@@ -1,6 +1,7 @@
 // Behaviour and fleeing of persons (docs/sim.md, "Behaviour and fleeing").
 #include "oe/sim/simulation.hpp"
 
+#include "oe/sim/queries.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
@@ -43,6 +44,11 @@ void Simulation::apply_behaviour(const cmd::SetPersonBehaviour& c) {
     switch (c.what) {
     case cmd::BehaviourSetting::Behaviour:
         p->behaviour = static_cast<std::int32_t>(c.value);
+        {
+            GangsterMemory& mem = npc_.memory[c.person.value];
+            mem.behaviour_set = true;
+            mem.has_post = false; // a guard guards where it is now
+        }
         break;
     case cmd::BehaviourSetting::Fleeing:
         if (!c.flag) {
@@ -82,6 +88,7 @@ void Simulation::apply_behaviour(const cmd::SetPersonBehaviour& c) {
         break;
     case cmd::BehaviourSetting::CivilsFleeing:
         p->civils_fleeing = c.flag;
+        npc_.memory[c.person.value].civils_fleeing = c.flag ? 1 : 0; // a script decided: no automatic panic
         break;
     case cmd::BehaviourSetting::CivilsFleeRange:
         if (c.value >= 0) {
@@ -101,6 +108,49 @@ void Simulation::apply_behaviour(const cmd::SetPersonBehaviour& c) {
             }
         }
         break;
+    case cmd::BehaviourSetting::ActiveShooter:
+        set_active_shooter(*p, m, c.flag, c.value);
+        break;
+    case cmd::BehaviourSetting::ShooterSurrender:
+        if (ActiveShooter* s = npc_.shooter(c.person)) {
+            s->surrender = c.flag;
+        }
+        break;
+    case cmd::BehaviourSetting::ShooterSightAngle:
+        if (ActiveShooter* s = npc_.shooter(c.person); s && std::isfinite(c.value)) {
+            s->sight_angle = std::clamp(c.value, 0.0f, 360.0f);
+        }
+        break;
+    }
+}
+
+// Civilians within `range` of `at` run from it (a gangster attacking, a shot). Hostages stay,
+// and so do those who cannot run (in a vehicle or a house, carried, led, down).
+void Simulation::scare_civilians(Vec3 at, float range, ObjectId source) {
+    if (range <= 0) {
+        return;
+    }
+    static thread_local std::vector<QueryHit> found;
+    QueryFilter filter;
+    filter.kinds = kQueryPersons;
+    filter.exclude = source;
+    query_radius(world_, at, range, filter, found);
+    for (const QueryHit& hit : found) {
+        PersonState* q = persons_.find(hit.id);
+        if (!q || q->role != PersonRole::Civilian || q->fleeing || q->injured || q->dead || q->carried_by ||
+            q->led_by || q->arrested || q->behaviour == kBehaviourCivilianHostage) {
+            continue;
+        }
+        const Mover* qm = world_.mover(hit.id);
+        if (!qm || !free_to_run(*qm)) {
+            continue;
+        }
+        q->fleeing = true;
+        q->flee_from = at;
+        q->flee_range = range + setup_.behaviour.safe_margin;
+        q->flee_tries = 0;
+        q->flee_retry = 0;
+        q->resorting = false;
     }
 }
 
@@ -115,8 +165,13 @@ Vec3 Simulation::flee_danger(const PersonState& p, Vec3 pos, float heading) cons
         if (o.id == p.id || o.dead || o.injured) {
             continue;
         }
-        const int rank =
-            (o.civils_fleeing || o.role == PersonRole::Gangster) ? 2 : o.role == PersonRole::Squad ? 1 : 0;
+        // A gangster runs from the police (mission 10's owner, mission 18's guards); everybody
+        // else from those that make civilians flee, gangsters, then the police.
+        const int rank = p.role == PersonRole::Gangster
+                             ? (o.role == PersonRole::Squad ? 2 : 0)
+                             : (o.civils_fleeing || o.role == PersonRole::Gangster) ? 2
+                             : o.role == PersonRole::Squad                         ? 1
+                                                                                   : 0;
         if (rank == 0) {
             continue;
         }
@@ -150,6 +205,15 @@ std::optional<Vec3> Simulation::safe_spot(const Mover& m, Vec3 pos, Vec3 danger,
         return danger + away * (range + margin);
     }
     const MoverClass cls = m.params.mover_class;
+    // An unarmed gangster on the run looks for people to vanish among (**likely**: the editor
+    // manual's "flees and hides among civilians" for BEHAVIOUR_GANGSTER_CIVILUNARMED).
+    const PersonState* self = persons_.find(m.id);
+    const bool hide = self && self->role == PersonRole::Gangster &&
+                      self->behaviour == static_cast<std::int32_t>(GangsterBehaviour::CivilUnarmed);
+    QueryFilter civilians;
+    civilians.kinds = kQueryPersons;
+    civilians.owner = 0;
+    civilians.exclude = m.id;
     std::optional<Vec3> best;
     float best_score = std::numeric_limits<float>::max();
     for (int k = 0; k < 12; ++k) { // straight away first, then 30 degrees to either side, ...
@@ -162,7 +226,11 @@ std::optional<Vec3> Simulation::safe_spot(const Mover& m, Vec3 pos, Vec3 danger,
                 continue;
             }
             const bool seen = grid_.line_passable(cls, danger, *spot);
-            const float score = distance_xy(pos, *spot) + (seen ? 500.0f : 0.0f);
+            float score = distance_xy(pos, *spot) + (seen ? 500.0f : 0.0f);
+            if (hide) {
+                const std::size_t around = std::min<std::size_t>(4, query_count(world_, *spot, 600, civilians));
+                score -= 200.0f * static_cast<float>(around);
+            }
             if (score < best_score) {
                 best_score = score;
                 best = *spot;
@@ -212,34 +280,30 @@ void Simulation::calm_down(PersonState& p, Mover& m) {
 }
 
 void Simulation::update_behaviour() {
-    auto& people = persons_.all_mutable();
     // People who make civilians flee: civilians in range run from them.
-    for (const PersonState& src : people) {
-        if (!src.civils_fleeing || src.dead || src.injured) {
+    static thread_local std::vector<std::pair<ObjectId, Vec3>> sources;
+    sources.clear();
+    for (const PersonState& src : persons_.all()) {
+        if (!src.civils_fleeing || src.dead || src.injured || src.arrested || src.civils_flee_range <= 0) {
             continue;
         }
-        const std::uint32_t ss = world_.slot(src.id);
-        if (ss == World::kNoSlot) {
-            continue;
-        }
-        const Vec3 sp = world_.position(ss);
-        for (PersonState& q : people) {
-            if (q.id == src.id || q.role != PersonRole::Civilian || q.fleeing || q.injured || q.dead || q.carried_by ||
-                q.behaviour == 2) {
-                continue; // (behaviour 2: a hostage stays where it is)
-            }
-            const Mover* qm = world_.mover(q.id);
-            if (!qm || !free_to_run(*qm) || distance_xy(world_.position(qm->slot), sp) > src.civils_flee_range) {
-                continue;
-            }
-            q.fleeing = true;
-            q.flee_from = sp;
-            q.flee_range = src.civils_flee_range + setup_.behaviour.safe_margin;
-            q.flee_tries = 0;
-            q.flee_retry = 0;
-            q.resorting = false;
+        if (const std::uint32_t ss = world_.slot(src.id); ss != World::kNoSlot) {
+            sources.emplace_back(src.id, world_.position(ss));
         }
     }
+    for (const auto& [id, at] : sources) {
+        scare_civilians(at, persons_.find(id)->civils_flee_range, id);
+    }
+    // Shots: civilians near whoever fired run from the shooter (**likely**; the police's
+    // shots too, since a bystander cannot tell).
+    if (setup_.gangsters.enabled && setup_.gangsters.shot_panic_range > 0) {
+        for (const Event& e : events_) {
+            if (const auto* shot = std::get_if<event::ShotFired>(&e)) {
+                scare_civilians(shot->origin, setup_.gangsters.shot_panic_range, shot->shooter);
+            }
+        }
+    }
+    auto& people = persons_.all_mutable();
     for (PersonState& p : people) {
         if (!p.fleeing && !p.resorting) {
             continue;

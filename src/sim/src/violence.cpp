@@ -553,8 +553,9 @@ void Simulation::throw_step(Mover& m, Action& a) {
     }
     case ThrowKind::Molotov: {
         const float radius = a.radius > 0 ? a.radius : r.molotov_radius;
+        // A negative power: a molotov that did not catch (a crowd's ChanceMolotovFire, crowds.cpp).
         const float heat = a.power > 0 ? a.power : 1000.0f;
-        for (std::uint32_t s = 0; s < world_.size(); ++s) {
+        for (std::uint32_t s = 0; a.power >= 0 && s < world_.size(); ++s) {
             if (world_.flags(s) & (kHidden | kInVehicle)) {
                 continue;
             }

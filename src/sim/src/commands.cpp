@@ -27,6 +27,9 @@ template <class A> void fields(A& a, cmd::TurnTo& c) {
 template <class A> void fields(A& a, cmd::MoveToPoint& c) {
     a(c.object, c.target, c.speed, c.insert);
 }
+template <class A> void fields(A& a, cmd::SetCrowd& c) {
+    a(c.crowd, c.op, c.person, c.value, c.count, c.flag, c.point);
+}
 template <class A> void fields(A& a, cmd::EnterVehicle& c) {
     a(c.person, c.vehicle, c.insert);
 }
@@ -699,6 +702,9 @@ constexpr std::uint8_t max_enum(MessageKind) {
 constexpr std::uint8_t max_enum(cmd::AnimOp) {
     return static_cast<std::uint8_t>(cmd::AnimOp::Stop);
 }
+constexpr std::uint8_t max_enum(cmd::CrowdOp) {
+    return cmd::kCrowdOpCount - 1;
+}
 
 class Writer {
   public:
@@ -1011,6 +1017,10 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::Wait& c) const {
             return "Wait " + id_text(c.object) + " " + std::to_string(c.seconds) + " s";
+        }
+        std::string operator()(const cmd::SetCrowd& c) const {
+            return "SetCrowd " + std::to_string(c.crowd) + " op " + std::to_string(static_cast<int>(c.op)) + " " +
+                   id_text(c.person) + " " + std::to_string(c.value) + " " + std::to_string(c.count);
         }
         std::string operator()(const cmd::MoveToPoint& c) const {
             return "MoveToPoint " + id_text(c.object) + " to " + id_text(c.target) + " at " + std::to_string(c.speed);

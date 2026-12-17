@@ -99,6 +99,7 @@ enum ArrestResist { RESIST_SHOVE = 1, RESIST_FIGHT = 2, RESIST_FLEE = 4, RESIST_
 enum ArrestOutcome { ARREST_ROLL = 0, ARREST_COMPLY = 1, ARREST_SHOVE = 2, ARREST_FIGHT = 3, ARREST_FLEE = 4 };
 enum ArrestFail { ARRESTFAIL_INVALID = 1, ARRESTFAIL_ESCAPED = 2, ARRESTFAIL_OFFICERDOWN = 3, ARRESTFAIL_SHOVED = 4 };
 enum Struggle { STRUGGLE_NONE = 0, STRUGGLE_ARRESTING = 1, STRUGGLE_BEINGARRESTED = 2, STRUGGLE_LEADING = 3, STRUGGLE_LED = 4, STRUGGLE_SHOVING = 5, STRUGGLE_SHOVED = 6, STRUGGLE_FISTSTRIKE = 7, STRUGGLE_FISTGUARD = 8, STRUGGLE_FISTHIT = 9, STRUGGLE_GAVEUP = 10 };
+enum RiotKind { RIOT_FISTS = 0, RIOT_STONES = 1, RIOT_MOLOTOVS = 2, RIOT_GUN = 3 };
 }
 namespace OEQuery {
 enum Kind { PERSONS = 1, VEHICLES = 2, HOUSES = 4, OBJECTS = 8, ALL = 15, HIDDEN = 16 };
@@ -1832,6 +1833,35 @@ GameObject* GetArrestingOfficer(GameObject*);
 void GiveUp(GameObject*, float = 10.0f);
 bool HasGivenUp(GameObject*);
 int GetStruggle(GameObject*);
+void SetActiveShooter(GameObject*, bool = true, float = 3000.0f, float = -1.0f, bool = false);
+bool IsActiveShooter(GameObject*);
+int GetShooterState(GameObject*);
+int GetShooterVictims(GameObject*);
+void SetShooterSightAngle(GameObject*, float);
+void MakeRioter(GameObject*, int = RIOT_FISTS);
+void CalmRioter(GameObject*);
+int CreateCrowd(GameObject* = nullptr);
+void RemoveCrowd(int);
+bool IsCrowd(int);
+void JoinCrowd(int, GameObject*);
+void LeaveCrowd(GameObject*);
+int GetCrowd(GameObject*);
+void SetCrowdLeader(int, GameObject*);
+GameObject* GetCrowdLeader(int);
+int GetCrowdSize(int);
+GameObjectList GetCrowdMembers(int);
+Vector GetCrowdCentre(int);
+void SetCrowdMood(int, float);
+void AddCrowdMood(int, float);
+float GetCrowdMood(int);
+void SetCrowdMoodRate(int, float);
+void SetCrowdRecruit(int, float, int, int = -1);
+void SetCrowdBrawl(int, bool = true);
+void SetCrowdMolotovChance(int, float);
+void SetCrowdMolotovInterval(int, float);
+void RiotCrowd(int, int = RIOT_FISTS);
+void CalmCrowd(int);
+void DisperseCrowd(int, const Vector&, float = 0.0f);
 }
 
 namespace OEQuery {

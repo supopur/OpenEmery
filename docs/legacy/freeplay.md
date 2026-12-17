@@ -178,6 +178,11 @@ Common child elements on every `<EFP*>` block (all use `value="..."`):
 | `EFPRiotMob` | `ID_SUPERV_EVENT43` | `InfectRadius`, `ChanceMolotovFire`, `MinMobSize`, `MaxMobSize`, `MolotovPause` | `base_mp`, BFERF, KH: violent mob recruiting bystanders and throwing Molotovs (**likely**). |
 | `EFPPunchFest` | `ID_SUPERV_EVENT46` | `InfectRadius`, `MinPunchFestSize`, `MaxPunchFestSize` | `base_mp`, BFERF, KH: mass brawl recruiting bystanders (**likely**). |
 
+OpenEmery plays out `EFPRunningAmok`, `EFPRowdy`, `EFPBecomingMurderer`, `EFPDemonstration`,
+`EFPRiotMob` and `EFPPunchFest` with the parameters above (docs/sim.md "Gangsters and crowds").
+How the original uses them was not watched: what they do there is **likely** (from the names
+and values), and so are the units (metres for the distances, world units for `InfectRadius`).
+
 ### C. Deluxe-only events (13 in `base_deluxe`; 4 in BFERF; 0 in KH)
 
 | Event tag | `SupervisorStart` | Sub-parameters | Availability & behaviour |

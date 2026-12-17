@@ -16,6 +16,8 @@ add_library(oe_sim
   src/violence.cpp
   src/struggle.cpp
   src/sustained.cpp
+  src/gangsters.cpp
+  src/crowds.cpp
   src/water_air.cpp
   src/fire.cpp
   src/fire_params.cpp

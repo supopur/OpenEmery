@@ -192,6 +192,7 @@ oe_add_tests(script
     script/test_police_bridge.cpp
     script/test_towing_bridge.cpp
     script/test_violence_bridge.cpp
+    script/test_police_npc_bridge.cpp
     script/test_object_animation_bridge.cpp
     script/test_water_air_bridge.cpp
     script/test_physics_bridge.cpp
@@ -242,6 +243,7 @@ oe_add_tests(sim
     sim/test_violence.cpp
     sim/test_arrest.cpp
     sim/test_keep_action.cpp
+    sim/test_gangsters.cpp
     sim/test_ladder.cpp
     sim/test_water_air.cpp
     sim/test_lights.cpp

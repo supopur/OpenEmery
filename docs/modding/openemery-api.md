@@ -889,3 +889,66 @@ stops it. A script can start it (a stab wound) or stop it (a tourniquet):
 `100 / (100 + value)` of its damage. All of this is in docs/sim.md "Violence".
 
 **Multiplayer:** the server decides; everyone sees the bleeding and the vest.
+## OEPolice: crowds, rioters and active shooters
+
+Gangsters already fight by their behaviour (`SetBehaviour(BEHAVIOUR_GANGSTER_ATTACKSQUAD)` and
+the others, docs/sim.md "Gangsters and crowds"). These functions add what the original leaves to
+long scripts: groups of people with a mood, people who riot, and a gunman who shoots anybody. A
+null person or a crowd number that is none changes nothing and reads as empty (0, NULL).
+
+### Active shooter
+
+| Function | What it does |
+|---|---|
+| `SetActiveShooter(person, on = true, radius = 3000.0f, accuracy = -1.0f, surrender = false)` | makes the person a gangster with a weapon that shoots whoever it sees within `radius` (police close by first, then bystanders, then police), walks on to find more, and runs for cover when outnumbered; `surrender` true: gives up instead. `accuracy` 0..1, negative keeps the person's own |
+| `IsActiveShooter(person)` | still at it (not down, arrested, gone or switched off) |
+| `GetShooterState(person)` | -1 none, 0 roaming, 1 holding out in cover, 2 surrendered |
+| `GetShooterVictims(person)` | people it brought down |
+| `SetShooterSightAngle(person, degrees)` | sees only ahead (0: all round); the police right next to it are always seen |
+
+Events (`OEEvent`): `ActiveShooterStarted`, `ActiveShooterVictim` (`GetOther()` the victim,
+`GetInt()` the count), `ActiveShooterCornered` (`GetOther()` a policeman), `ActiveShooterSurrendered`,
+`ActiveShooterStopped` (`GetInt()` 0 switched off, 1 down, 2 arrested, 3 gone). `GetObject()` is the
+shooter.
+
+### Rioters
+
+`MakeRioter(person, kind = RIOT_FISTS)` makes anybody a gangster who goes for the police:
+`RIOT_FISTS`, `RIOT_STONES`, `RIOT_MOLOTOVS` (police cars first) or `RIOT_GUN`.
+`CalmRioter(person)` makes it a civilian again and stops the fight.
+
+### Crowds
+
+| Function | What it does |
+|---|---|
+| `CreateCrowd(leader = NULL)` | a new crowd (its number, never reused), the leader its first member |
+| `RemoveCrowd(crowd)`, `IsCrowd(crowd)` | |
+| `JoinCrowd(crowd, person)`, `LeaveCrowd(person)`, `GetCrowd(person)` | a person is in one crowd at most; 0: none |
+| `SetCrowdLeader(crowd, person)`, `GetCrowdLeader(crowd)` | the leader is a member; when it leaves, another member leads |
+| `GetCrowdSize(crowd)`, `GetCrowdMembers(crowd)`, `GetCrowdCentre(crowd)` | the centre is the leader's position |
+| `SetCrowdMood(crowd, m)`, `AddCrowdMood(crowd, m)`, `GetCrowdMood(crowd)` | 0 calm .. 1 furious |
+| `SetCrowdMoodRate(crowd, perSecond)` | the mood changes by itself (negative: calms down) |
+| `SetCrowdRecruit(crowd, radius, maxSize, riot = -1)` | idle bystanders within `radius` join until `maxSize`, and riot as `riot` if it is a kind |
+| `SetCrowdBrawl(crowd, on = true)` | its fist fighters hit each other when no police are near |
+| `SetCrowdMolotovChance(crowd, chance)`, `SetCrowdMolotovInterval(crowd, seconds)` | its molotovs catch fire with `chance` (0..1), one per `seconds` |
+| `RiotCrowd(crowd, kind)`, `CalmCrowd(crowd)` | every member riots, or calms down (they stay in the crowd) |
+| `DisperseCrowd(crowd, from, range = 0.0f)` | the members calm down and run from `from`; the crowd ends |
+
+The mood rises by itself when the police arrest or hurt a member. Events: `CrowdMood`
+(`GetObject()` the leader, `GetInt()` the crowd, `GetFloat()` the mood) when the mood passes a
+quarter, `CrowdEnded` (`GetInt()` the crowd) when it is removed, dispersed or has nobody left.
+
+### Old way, new way
+
+A demonstration that turns violent, in the original (KH's `FOXDemo.script`): a list of names,
+a timer that picks members and pushes `PushActionThrowStone` and `PushActionFistFight` at the
+nearest policeman every few seconds, and a loop that counts who is left.
+
+```cpp
+#ifdef OPENEMERY
+    int demo = OEPolice::CreateCrowd(leader);
+    OEPolice::SetCrowdRecruit(demo, 2500.0f, 20);   // bystanders join
+    OEPolice::SetCrowdMoodRate(demo, 1.0f / 120.0f); // furious after two minutes
+    OEEvent::Subscribe("CrowdMood", "OnDemoMood");   // at 1: OEPolice::RiotCrowd(demo, OEPolice::RIOT_STONES)
+#endif
+```

@@ -1,0 +1,129 @@
+{
+  "note": "OpenEmery extensions to the script API: crowds, rioters and active shooters (docs/modding/openemery-api.md \"OEPolice\", docs/sim.md \"Gangsters and crowds\"). Merged into namespace OEPolice with police.json. Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEPolice",
+      "enums": [
+        {
+          "name": "RiotKind",
+          "values": [
+            ["RIOT_FISTS", 0],
+            ["RIOT_STONES", 1],
+            ["RIOT_MOLOTOVS", 2],
+            ["RIOT_GUN", 3]
+          ]
+        }
+      ],
+      "functions": [
+        {"name": "SetActiveShooter", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "bool", "default": "true"},
+          {"type": "float", "default": "3000.0f"},
+          {"type": "float", "default": "-1.0f"},
+          {"type": "bool", "default": "false"}
+        ]},
+        {"name": "IsActiveShooter", "returns": "bool", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "GetShooterState", "returns": "int", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "GetShooterVictims", "returns": "int", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "SetShooterSightAngle", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "MakeRioter", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "int", "default": "RIOT_FISTS"}
+        ]},
+        {"name": "CalmRioter", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "CreateCrowd", "returns": "int", "params": [
+          {"type": "GameObject*", "default": "NULL"}
+        ]},
+        {"name": "RemoveCrowd", "returns": "void", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "IsCrowd", "returns": "bool", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "JoinCrowd", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "LeaveCrowd", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "GetCrowd", "returns": "int", "params": [
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "SetCrowdLeader", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "GameObject*", "default": null}
+        ]},
+        {"name": "GetCrowdLeader", "returns": "GameObject*", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetCrowdSize", "returns": "int", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetCrowdMembers", "returns": "GameObjectList", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "GetCrowdCentre", "returns": "Vector", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "SetCrowdMood", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "AddCrowdMood", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "GetCrowdMood", "returns": "float", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "SetCrowdMoodRate", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "SetCrowdRecruit", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "float", "default": null},
+          {"type": "int", "default": null},
+          {"type": "int", "default": "-1"}
+        ]},
+        {"name": "SetCrowdBrawl", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "bool", "default": "true"}
+        ]},
+        {"name": "SetCrowdMolotovChance", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "SetCrowdMolotovInterval", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "RiotCrowd", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "int", "default": "RIOT_FISTS"}
+        ]},
+        {"name": "CalmCrowd", "returns": "void", "params": [
+          {"type": "int", "default": null}
+        ]},
+        {"name": "DisperseCrowd", "returns": "void", "params": [
+          {"type": "int", "default": null},
+          {"type": "const Vector&", "default": null},
+          {"type": "float", "default": "0.0f"}
+        ]}
+      ]
+    }
+  ]
+}
