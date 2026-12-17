@@ -24,6 +24,7 @@
 // The command scripts are the game's or the mod's (Scripts/Game/Command/...); they run
 // on the server. Their messages go to stderr.
 
+#include "combat_view.hpp"
 #include "fire_debug.hpp"
 #include "game_link.hpp"
 #include "hose_view.hpp"
@@ -93,6 +94,10 @@ class SimView {
     bool route_shown() const { return route_overlay_; }
     // The simulation's fire for the effects and sounds (SimFire), as of the last frame().
     const model::FireFrame& fire_frame() const { return fire_.frame(); }
+    // Combat (docs/presentation.md "Combat"): blood, hit effects, muzzle flashes and their sounds, as
+    // of the last frame(). Its apply() goes after the fire's; its cues() to ViewerAudio::combat.
+    CombatView& combat() { return combat_; }
+    const CombatView& combat() const { return combat_; }
     // Objects fire has touched: their windows show the fire, not the night schedule.
     const std::unordered_set<std::uint32_t>& burnt_objects() const { return fire_.burnt_objects(); }
     // --fire-demo <n>: sets the n burnable houses nearest to `centre` on fire.
@@ -397,6 +402,7 @@ class SimView {
     std::vector<render::Vertex> route_vertices_;
     FireDebug fire_debug_;
     SimFire fire_;
+    CombatView combat_;
     ViewLights lights_;
     AssetLoader* loader_ = nullptr;
 };

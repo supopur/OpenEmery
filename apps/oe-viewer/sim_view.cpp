@@ -1028,6 +1028,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     hose_view_.draw(renderer, scene, stream, latest.hoses, hose_hands_, scene.camera.eye());
     update_route_overlay(renderer, scene, latest);
     fire_.update(latest, stream, scene, hose_hands_);
+    combat_.update(latest, *link_, hose_hands_, scene, width, height);
     hose_hands_.clear();
     gather_target_parts(stream);
 }
@@ -1314,7 +1315,8 @@ std::string SimView::status() const {
                   static_cast<unsigned long long>(view.latest ? view.latest->tick : 0), stats.total_ms,
                   stats.moving, selected_.size(), overlay_ ? ", roads shown" : "",
                   view.latest ? fire_debug_.status(*view.latest).c_str() : "");
-    return std::string(text) + fire_.status();
+    const std::string combat = combat_.status();
+    return std::string(text) + fire_.status() + (combat.empty() ? "" : " | " + combat);
 }
 
 } // namespace oe::viewer

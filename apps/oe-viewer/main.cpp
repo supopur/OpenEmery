@@ -1575,6 +1575,7 @@ int main(int argc, char** argv) {
         }
         scene.water = graphics.water.quality;
         fire.apply_settings(graphics.fire);
+        sim_view.combat().set_settings(graphics.combat);
         using Casters = oe::render::LightFrameBuilder::ShadowCasters;
         using Emergency = oe::render::ShadowSettings::Emergency;
         const Casters casters = graphics.shadows.emergency == Emergency::Off   ? Casters::None
@@ -1689,6 +1690,7 @@ int main(int argc, char** argv) {
         auto frame_params = [&] {
             auto p = scene.frame(aspect);
             fire.apply(p);
+            sim_view.combat().apply(p);
             p.ui = hud.loaded() ? &hud.draw_list() : nullptr;
             p.lamps = lamp_frame(0, true);
             p.hero = hero_frame(0, true);
@@ -2026,6 +2028,7 @@ int main(int argc, char** argv) {
         if (audio) {
             if (const auto* game = sim_view.game()) {
                 audio->script_sounds(game->view(), game->paused());
+                audio->combat(sim_view.combat().cues()); // the last frame's shots and blows
             }
             audio->update(scene.camera, fire.enabled() ? &fire.fire_frame() : nullptr,
                           static_cast<float>(dt));
@@ -2069,6 +2072,7 @@ int main(int argc, char** argv) {
         }
         auto params = scene.frame(aspect);
         fire.apply(params);
+        sim_view.combat().apply(params); // blood, hits, muzzle flashes over the fire's particles
         params.ui = hud.loaded() && game_hud ? &hud.draw_list() : nullptr;
         // In a benchmark the flash clock follows the frame number, so that runs compare.
         const double light_clock = benchmark ? static_cast<double>(records.size()) / 60.0 : time_ms / 1000.0;

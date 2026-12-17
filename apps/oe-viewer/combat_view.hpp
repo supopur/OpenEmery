@@ -1,0 +1,76 @@
+#pragma once
+// Combat in the viewer (--sim; docs/presentation.md "Combat"): what the replicated state says of
+// shots, fist hits, wounds and bleeding becomes render::CombatEffects (blood, hit effects, holes,
+// muzzle flashes, tracers) and audio cues (shots, impacts, fights). Looks and sound only: it reads
+// the snapshot and the client's object table, and never sends anything (D-093).
+//
+// Each event of Snapshot::recent_combat_events is shown once (the view keeps the number of the last
+// one), however many ticks pass between frames; the first frame shows none of those from before it.
+
+#include "game_link.hpp"
+#include "scene.hpp"
+
+#include "oe/audio/combat.hpp"
+#include "oe/render/combat.hpp"
+#include "oe/render/frame.hpp"
+#include "oe/sim/simulation.hpp"
+
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace oe::viewer {
+
+class CombatView {
+  public:
+    // Once per frame after the movers were placed. `hands`: where persons' right hands are this
+    // frame (by id), for the muzzle. `width`, `height`: the view, for culling.
+    void update(const sim::Snapshot& latest, const GameLink& link,
+                const std::unordered_map<std::uint32_t, Vec3>& hands, const Scene& scene, std::uint32_t width,
+                std::uint32_t height);
+    // Puts this frame's combat particles and muzzle lights into `frame`, merged with the fire's
+    // particles already there. Call after the fire's apply(); `frame` must not outlive this.
+    void apply(render::FrameParams& frame);
+
+    // The sounds of this frame's events, for ViewerAudio::combat (cleared by the next update()).
+    const std::vector<audio::CombatCue>& cues() const { return cues_; }
+
+    void set_settings(const render::CombatSettings& settings) { effects_.settings() = settings; }
+    const render::CombatEffects& effects() const { return effects_; }
+    std::string status() const;
+    // Forgets the marks and what was seen (a new map).
+    void reset();
+
+  private:
+    struct Wound {
+        double time = 0;               // when it was last hit
+        render::HitZone zone = render::HitZone::None;
+    };
+    struct Trail {
+        Vec3 last;          // where the last drops fell
+        double next = 0;    // when a person standing still drips next
+        bool started = false;
+    };
+
+    void shot(const sim::event::ShotFired& e, std::uint64_t seq, const sim::Snapshot& latest, const GameLink& link,
+              const std::unordered_map<std::uint32_t, Vec3>& hands, double now);
+    void pool_under(const sim::ObjectState& person, float radius, double now);
+    // 0 open ground .. 1 a street between houses, from the houses of the object table near `at`.
+    float enclosure(const GameLink& link, Vec3 at);
+
+    render::CombatEffects effects_;
+    render::ParticleFrame merged_;
+    std::vector<audio::CombatCue> cues_;
+    std::unordered_map<std::uint32_t, Wound> wounds_; // persons hit, by id
+    std::unordered_map<std::uint32_t, Trail> trails_; // persons bleeding, by id
+    std::uint64_t last_seq_ = 0;
+    bool seen_ = false;
+    // Houses per cell of a coarse grid, built when the object table changes.
+    std::shared_ptr<const net::ObjectList> houses_of_;
+    std::unordered_map<std::int64_t, std::uint16_t> houses_;
+    double last_time_ = -1;
+};
+
+} // namespace oe::viewer
