@@ -844,6 +844,11 @@ Result<LightSetupFile> read_light_setup(std::string_view text) {
     if (!parsed) {
         return make_error(parsed.error().message);
     }
+    return light_setup_from_table(*parsed);
+}
+
+Result<LightSetupFile> light_setup_from_table(const Table& root) {
+    const Table* parsed = &root;
     if (parsed->get_string("kind") != "lights") {
         return make_error("kind must be \"lights\"");
     }
@@ -858,8 +863,8 @@ Result<LightSetupFile> read_light_setup(std::string_view text) {
     // Older schemas would be upgraded here (docs/editor-plan.md 3.3); 1 is the first.
     Reader r;
     LightSetupFile out;
-    const Value* root = parsed->find("lights");
-    const Table* lights = root ? Reader::table(*root) : nullptr;
+    const Value* lights_value = parsed->find("lights");
+    const Table* lights = lights_value ? Reader::table(*lights_value) : nullptr;
     if (!lights) {
         r.warn("there is no [lights] table");
     } else {
@@ -881,6 +886,10 @@ Result<LightSetupFile> read_light_setup(std::string_view text) {
 }
 
 std::string write_light_setup(const model::LightSetup& setup) {
+    return write_toml(light_setup_table(setup));
+}
+
+Table light_setup_table(const model::LightSetup& setup) {
     Table root;
     root.set("schema", kLightSchema);
     root.set("kind", "lights");
@@ -1098,7 +1107,7 @@ std::string write_light_setup(const model::LightSetup& setup) {
         lights.set("hide", ids_value(setup.hidden));
     }
     root.set("lights", Value(std::move(lights)));
-    return write_toml(root);
+    return root;
 }
 
 std::string light_setup_path(std::string_view prototype_path) {

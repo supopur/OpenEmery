@@ -40,9 +40,7 @@ class LightTools {
     struct Setup {
         std::string prototype;                         // as the view shows it
         const editor::Project* project = nullptr;      // where the sidecar is saved; null: nowhere
-        std::filesystem::path base;                    // the game's Data folder: nothing is written into it
         std::filesystem::path cache_root;              // for recovery outside the project
-        std::vector<std::string> writable_legacy_mods; // Preferences::writable_legacy_mods
         editor::LightClip* clip = nullptr;             // what was copied, kept between vehicles
     };
     // `view` shows the prototype and outlives this.
@@ -52,12 +50,16 @@ class LightTools {
     // With a file behind it: saving, recovery and autosave. Null if it cannot be saved.
     editor::OpenDocument* file() { return file_.get(); }
     bool dirty() const { return file_ ? file_->dirty() : loose_history_->dirty(); }
-    std::string name() const { return name_; } // of the sidecar
+    std::string name() const { return name_; } // of the prototype file
     // Why it cannot be saved; "" if it can.
     const std::string& read_only_reason() const { return reason_; }
-    // Saving would put a new file into a legacy mod folder: ask first.
+    // Saving would convert a prototype into a legacy mod folder (the file is new there): ask first.
     bool adds_to_legacy_mod() const;
     Result<void> save();
+    // A new prototype next to this one that only says "extends this" (docs/formats/native-prototype.md
+    // "Variants"): what it changes later is saved as the difference. The file must be saved first, so
+    // the variant has a base to read. Returns the new file's name.
+    Result<std::string> create_variant(const std::string& name);
 
     // The panels, each inside its window.
     void outliner();
@@ -93,7 +95,7 @@ class LightTools {
     };
 
     LightTools(MapView& view, Log& log) : view_(view), log_(log) {}
-    editor::LightDocument& document() { return *document_; }
+    editor::PrototypeDocument& document() { return *document_; }
     const model::LightSetup& setup() const { return document_->setup(); }
     std::optional<std::size_t> light_index(const std::string& id) const;
     std::optional<std::size_t> beacon_index(const std::string& id) const;
@@ -103,7 +105,9 @@ class LightTools {
     // or a pattern, group, polygon or quad.
     void select(Kind kind, const std::string& name); // that one; a group: also its lights
     void select_lamp(std::size_t at) { select_one(lamp_pick(at)); }
-    Pick lamp_pick(std::size_t at) const { return {Kind::Lamp, {}, lamps_[at].id, at}; }
+    Pick lamp_pick(std::size_t at) const { return {Kind::Lamp, {}, lamps()[at].id, at}; }
+    // The prototype's own lamps: part of the document, so they can be changed and taken out.
+    const std::vector<model::Light>& lamps() const { return document_->lamps(); }
     void select_one(const Pick& pick);
     // A click: plain, with Ctrl (adds or takes out) or with Shift (from the last one, by the list).
     void click(const Pick& pick, bool toggle, bool range);
@@ -117,11 +121,8 @@ class LightTools {
     std::optional<std::size_t> shown_light() const;
 
     bool taken(std::uint32_t lamp) const;
-    bool hidden(std::uint32_t lamp) const; // by the sidecar's `hide`
-    // The legacy lamps among the selected that no light has taken over.
-    std::vector<std::uint32_t> selected_lamps() const;
-    // Removes these lights and hides the vehicle's own lamps they took over: one step.
-    void hide_originals(const std::vector<std::string>& ids);
+    // The places in lamps() of the selected lamps that no light has taken over.
+    std::vector<std::size_t> selected_lamps() const;
     // Where a light is shown: its own position, else its first lamp's.
     std::optional<Vec3> light_position(const model::SetupLight& light) const;
     std::optional<Vec3> pivot() const; // of the selected light or beacon
@@ -166,6 +167,8 @@ class LightTools {
     void pattern_fields(std::size_t i);
     void group_fields(std::size_t i);
     void setup_fields();
+    // The prototype's properties as a tree, each value editable; a variant shows which are its own.
+    void property_fields();
     // The gesture of the change a field makes now: what is done while it is held is one step.
     std::uint64_t field_gesture();
     void end_field(); // once a panel: nothing is held any more
@@ -176,16 +179,17 @@ class LightTools {
     MapView& view_;
     Log& log_;
     std::shared_ptr<const viewer::Prototype> prototype_;
-    std::vector<model::Light> lamps_; // the prototype's and its parts', placed
     std::string name_, reason_;
+    std::string target_;                // the prototype's native file, as the VFS names it
+    std::array<char, 48> variant_{};    // the name typed for a variant
     bool legacy_mod_ = false;
     std::filesystem::path path_; // of the sidecar; empty if it cannot be saved
 
     // With a file the document and its history are the OpenDocument's.
     std::unique_ptr<editor::OpenDocument> file_;
-    std::unique_ptr<editor::LightDocument> loose_;
+    std::unique_ptr<editor::PrototypeDocument> loose_;
     std::unique_ptr<editor::CommandStack> loose_history_;
-    editor::LightDocument* document_ = nullptr;
+    editor::PrototypeDocument* document_ = nullptr;
     std::unique_ptr<editor::LightEdit> edit_;
 
     Pick picked_;

@@ -3,6 +3,26 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-118 — 2026-12-17 — glTF import through cgltf, wrapped in `codec/gltf` (editor phase 5)
+Models in glTF 2.0 (`.glb`, `.gltf`) load wherever a `.v3o` does: the asset loader picks the codec
+by extension, so a prototype's `ModelName` may name a `.glb`. cgltf 1.14 (MIT, one C header,
+parse only, fetched by CMake with a pinned hash, or taken from the system) is wrapped in
+`codec/gltf` so that a bad file is an error and never a crash: limits on file size, vertices,
+triangles, nodes and depth; indices and accessors checked; nothing outside the model's folder is
+read. Built: meshes with positions, normals, first UV set and vertex colours, node transforms
+baked (a mirrored node keeps its faces outwards), materials (base colour texture, alpha mode,
+double sided), named empty nodes as attachment points, embedded and external images, a `.gltf`
+with its buffers, `<model>.import.toml` (`scale`, `up`), and `write_glb` / `oe-tool glb-export`
+for static legacy models. Not built yet: skins, morph targets and animations (a warning says so),
+tangents and other material maps, `.oemesh` bake, live reimport, the editor's import UI, the
+export of skinned models (persons).
+- **Units:** 50 engine units per glTF metre (editor-plan 3.5, **likely**), Y up to Z up by
+  (x, y, z) -> (x, -z, y), a proper rotation, so winding is kept. Both can be set per model.
+- **Fuzzing:** the unit tests cut a file at every 7th byte and flip bytes in 3000 files and in
+  3000 JSON texts; none may crash or give inconsistent output. A libFuzzer target and an ASan run
+  are still to be added.
+Rejected: tinygltf (JSON library, exceptions), fastgltf (heavier to vendor), Assimp (huge).
+
 ## D-117 — 2026-12-17 — Simulation LOD: far areas keep simulating, at lower detail
 Everything keeps running wherever it is; **nothing is paused or frozen** (the maintainer, 2026-12-17:
 bigger, streamed maps must keep simulating far-away areas at lower detail). Each object has a tier,
@@ -27,6 +47,38 @@ Consequences: the radii (8,000 / 20,000 around a camera, 3,500 / 9,000 around a 
 chosen from the default camera, not from play; a fire or person that would change state inside a long
 step does so up to 0.5 s late; two coarse cars can drive through each other (confirmed fine).
 
+## D-116 — 2026-12-17 — Prototypes are converted whole into native files; legacy mods are writable (editor phase 5)
+Supersedes D-105. Decided by the maintainer:
+- **Opening a legacy prototype converts it.** The editor builds a native prototype at once
+  (`<name>.oeproto.toml`, docs/formats/native-prototype.md): every property of the `.e4p`, and every
+  lamp (corona, lit polygons, radiation, switch group, schedule, flash) as an editable lamp. There
+  are no "legacy lamp" rows, no Convert or Take over step and no Hidden list: a lamp is deleted,
+  moved, duplicated or batch edited like any light. Saving writes the native file next to the
+  `.e4p`, which is never deleted.
+- **The game uses the converted file.** When a prototype has both `X.e4p` and `X.oeproto.toml`, the
+  native one wins in the game, viewer, server and tools (`codec::legacy::read_prototype_source`, the
+  one place that pairs the names). It is read from the source folder as TOML, through the same
+  `model::` types, so nothing downstream knows the difference. This is the part of the bake
+  (editor-plan phase 3) that prototypes need; the baked binary `.oeproto` is later.
+- **Legacy mods are writable.** The editor refuses nothing by mod: it can save into any mod folder
+  the user opened, legacy ones too, after one ordinary question when the file is new ("converts X in
+  <mod>"). The preference `writable_legacy_mod` and the read-only lock on legacy mods are removed.
+  "Never write into the base game or BFERF" stays a rule for agents, scripts and unit tests, which
+  work on temp copies; it is not a restriction of the program. A legacy mod's recovery data stays
+  outside its folder (cache root).
+- **Variants.** A native prototype may `extends` another (native or legacy, up to 8 deep). The file
+  holds only what differs; the editor shows the complete prototype and marks each value as its own
+  or the base's, so a variant changes with its base. Tables merge by key, lists of tables by
+  identity (`id`, else `name`, else place), with explicit markers for removal (`drop`, `del`,
+  `del_props`) and order.
+- **Lamps of attached prototypes** (doors, wheels) are not copied into the vehicle: they stay with
+  their own prototypes, so converting a vehicle does not duplicate them.
+- The old `<name>.oelights.toml` sidecar is still read beside a legacy prototype that has no native
+  file, and applied when the editor converts it.
+Rejected: keeping legacy lamps as read-only rows beside native lights (the old model, confusing);
+writing the converted prototype only as a sidecar (every other field of the `.e4p` stays closed);
+a permission list for legacy mods (the user picks the folder to open; the question on first save is
+enough); converting on disk silently (the maintainer wants the choice at save time).
 ## D-115 — 2026-12-17 — `sim::Command` is our own tagged union, not a `std::variant`
 `Command` (196 alternatives) is a class in `commands.hpp` with the same operations a variant
 had (`index()`, `get_if<T>()`, `holds<T>()`, `get<T>()`, `visit(f)`) and its copy, move and

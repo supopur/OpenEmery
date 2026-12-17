@@ -12,7 +12,7 @@ TEST_CASE("editor preferences survive writing and reading") {
     p.window_height = 1080;
     p.show_outliner = false;
     p.show_log = false;
-    p.writable_legacy_mods = {"/mods/kh", "/mods/a = b"};
+    p.recent_mods = {"/mods/kh", "/mods/a = b"};
     CHECK(parse_preferences(write_preferences(p)) == p);
 }
 

@@ -149,3 +149,20 @@ if(NOT Jolt_FOUND)
   set_target_properties(Jolt PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "")
   target_include_directories(Jolt SYSTEM INTERFACE ${_oe_jolt_inc})
 endif()
+
+# cgltf 1.14 (MIT, single C header, parse only): glTF 2.0 import (D-118). Our own code wraps it
+# (codec/gltf), so that bad files give an error and never a crash.
+find_path(OE_CGLTF_INCLUDE_DIR cgltf.h PATH_SUFFIXES cgltf)
+if(OE_CGLTF_INCLUDE_DIR)
+  add_library(oe_cgltf INTERFACE)
+  target_include_directories(oe_cgltf SYSTEM INTERFACE "${OE_CGLTF_INCLUDE_DIR}")
+else()
+  message(STATUS "cgltf not found on the system, fetching v1.14")
+  FetchContent_Declare(cgltf
+    URL https://github.com/jkuhlmann/cgltf/archive/refs/tags/v1.14.tar.gz
+    URL_HASH SHA256=2f3c97a6b989943f50e7d7f228688f6558fe37b1411c13a350e3560d061707d8)
+  FetchContent_MakeAvailable(cgltf)
+  add_library(oe_cgltf INTERFACE)
+  target_include_directories(oe_cgltf SYSTEM INTERFACE "${cgltf_SOURCE_DIR}")
+endif()
+add_library(oe::cgltf ALIAS oe_cgltf)

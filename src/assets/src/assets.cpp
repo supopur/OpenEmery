@@ -1,12 +1,15 @@
 #include "oe/assets/assets.hpp"
 
+#include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/lights.hpp"
+#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/vmo.hpp"
 #include "oe/codec/native/lights.hpp"
+#include "oe/codec/native/prototype.hpp"
 #include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
 #include "oe/vfs/path.hpp"
@@ -375,24 +378,76 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
             warn("model not found: " + path);
             return;
         }
+        const std::string folded_path = vfs::fold_case(path);
+        const bool is_gltf = folded_path.ends_with(".glb") || folded_path.ends_with(".gltf");
         std::vector<std::string> codec_warnings;
-        auto mesh = codec::legacy::read_v3o(*data, &codec_warnings);
-        if (!mesh) {
-            warn(path + ": " + mesh.error().message);
-            return;
+        model::Mesh loaded;
+        // A glTF model's own images (a .glb carries them), per material.
+        std::vector<std::shared_ptr<const CpuTexture>> embedded;
+        if (is_gltf) {
+            codec::gltf::ImportSettings settings;
+            const std::string settings_path = without_extension(path) + ".import.toml";
+            if (vfs_.exists(settings_path)) {
+                if (const auto text = read(settings_path)) {
+                    if (auto parsed = codec::gltf::parse_import_settings(
+                            std::string_view(reinterpret_cast<const char*>(text->data()), text->size()))) {
+                        settings = *parsed;
+                    } else {
+                        warn(settings_path + ": " + parsed.error().message);
+                    }
+                }
+            }
+            const std::string dir = parent_path(path);
+            auto imported = codec::gltf::read_gltf(*data, settings, [&](const std::string& name) {
+                return read(join(dir, name));
+            });
+            if (!imported) {
+                warn(path + ": " + imported.error().message);
+                return;
+            }
+            for (const std::string& w : imported->warnings) {
+                warn(path + ": " + w);
+            }
+            embedded.resize(imported->mesh.materials.size());
+            for (std::size_t i = 0; i < embedded.size() && i < imported->material_image.size(); ++i) {
+                const std::int32_t k = imported->material_image[i];
+                if (k < 0 || static_cast<std::size_t>(k) >= imported->images.size() ||
+                    imported->images[static_cast<std::size_t>(k)].data.empty()) {
+                    continue;
+                }
+                auto t = std::make_shared<CpuTexture>();
+                t->path = path + "#" + imported->images[static_cast<std::size_t>(k)].name;
+                if (auto img = codec::image::read_image(imported->images[static_cast<std::size_t>(k)].data)) {
+                    t->image = std::move(*img);
+                    ++stats_.textures;
+                } else {
+                    warn(t->path + ": " + img.error().message);
+                    ++stats_.textures_failed;
+                }
+                embedded[i] = std::move(t);
+            }
+            loaded = std::move(imported->mesh);
+        } else {
+            auto mesh = codec::legacy::read_v3o(*data, &codec_warnings);
+            if (!mesh) {
+                warn(path + ": " + mesh.error().message);
+                return;
+            }
+            loaded = std::move(*mesh);
         }
         auto out = std::make_shared<CpuModel>();
         out->path = path;
-        out->mesh = std::move(*mesh);
+        out->mesh = std::move(loaded);
         out->render = render::build_render_mesh(out->mesh);
         out->textures.resize(out->render.materials.size());
         for (std::size_t i = 0; i < out->mesh.materials.size() && i < out->render.materials.size(); ++i) {
             const auto& src = out->mesh.materials[i];
-            out->textures[i] = texture_for_model(path, src.texture);
-            // SRF field 7 = 2 marks alpha-tested surfaces (docs/formats/v3o.md).
-            out->render.materials[i].alpha = !reflective && src.extra.get_int("srf7").value_or(0) == 2
-                                                 ? render::AlphaMode::Test
-                                                 : render::AlphaMode::Opaque;
+            out->textures[i] = i < embedded.size() && embedded[i] ? embedded[i] : texture_for_model(path, src.texture);
+            // SRF field 7 = 2 marks alpha-tested surfaces (docs/formats/v3o.md); a glTF material says MASK.
+            const bool tested = src.extra.get_int("srf7").value_or(0) == 2 ||
+                                src.extra.get_string("alpha_mode").value_or("") == "MASK";
+            out->render.materials[i].alpha = !reflective && tested ? render::AlphaMode::Test
+                                                                   : render::AlphaMode::Opaque;
             const auto& texture = out->textures[i];
             out->render.materials[i].reflective = reflective && texture && carries_shine_mask(*texture);
         }
@@ -414,17 +469,19 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
 }
 
 bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int depth, Prototype& out) {
-    auto data = read(path);
-    if (!data) {
+    if (!vfs_.exists(path) && !vfs_.exists(codec::native::native_prototype_path(path))) {
         warn("prototype not found: " + path);
         return false;
     }
-    auto doc = codec::legacy::read_e4p(*data);
-    if (!doc) {
-        warn(path + ": " + doc.error().message);
+    auto source = codec::legacy::read_prototype_source([this](const std::string& p) { return read(p); }, path);
+    if (!source) {
+        warn(path + ": " + source.error().message);
         return false;
     }
-    const model::PropertyNode* proto = doc->root.child("Prototype");
+    for (const std::string& w : source->warnings) {
+        warn(source->file + ": " + w);
+    }
+    const model::PropertyNode* proto = source->tree.root.child("Prototype");
     if (!proto) {
         warn(path + ": no Prototype node");
         return false;
@@ -443,8 +500,16 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
         out.movable = folded.find("prototypes/vehicles/") != std::string::npos ||
                       folded.find("prototypes/persons/") != std::string::npos;
     }
-    if (auto lights = codec::legacy::read_lights(*proto); !lights.empty()) {
-        out.lights.push_back({std::move(lights), parent});
+    if (depth == 0 && source->native) {
+        // The native file holds the light setup too (no sidecar beside it is read).
+        out.native = true;
+        const model::LightSetup& setup = source->setup;
+        if (!setup.empty() || !setup.patterns.empty() || setup.sync || !setup.blue_switch.empty()) {
+            out.light_setup = std::make_shared<const model::LightSetup>(setup);
+        }
+    }
+    if (!source->lamps.empty()) {
+        out.lights.push_back({std::move(source->lamps), parent, depth == 0});
     }
     const std::string model_name = proto->get_string("ModelName").value_or("");
     if (!model_name.empty()) {
@@ -503,7 +568,7 @@ std::shared_ptr<const Prototype> AssetLoader::load_prototype(const std::string& 
         }
         // The lights a mod adds in a file of its own; a bad one only loses its own lights.
         const std::string sidecar = codec::native::light_setup_path(path);
-        if (p->status != Prototype::Status::Broken && vfs_.exists(sidecar)) {
+        if (p->status != Prototype::Status::Broken && !p->native && vfs_.exists(sidecar)) {
             if (auto text = read(sidecar)) {
                 auto file = codec::native::read_light_setup(
                     std::string_view(reinterpret_cast<const char*>(text->data()), text->size()));

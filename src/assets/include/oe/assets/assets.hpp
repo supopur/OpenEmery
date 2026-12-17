@@ -67,6 +67,7 @@ struct PrototypePart {
 struct PrototypeLights {
     std::vector<model::Light> lights;
     Mat4 transform;
+    bool own = false; // the prototype's own lamps, not those of a part
 };
 
 struct Prototype {
@@ -85,6 +86,7 @@ struct Prototype {
     // not cached. Taken from the prototype's folder until prototypes are typed.
     bool movable = false;
     bool casts_shadow = true; // the prototype's CastShadow (default 1)
+    bool native = false;      // read from a native file (<name>.oeproto.toml): it holds its light setup
 };
 
 struct AssetStats {

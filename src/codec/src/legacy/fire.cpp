@@ -1,6 +1,7 @@
 #include "oe/codec/legacy/fire.hpp"
 
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/xml.hpp"
 
 #include <algorithm>
@@ -202,11 +203,7 @@ std::unordered_map<std::string, model::FirePrototype> fire_prototypes(const File
         if (!tried.emplace(key, true).second) {
             return;
         }
-        const auto data = read(path);
-        if (!data) {
-            return;
-        }
-        const auto doc = read_e4p(*data);
+        const auto doc = read_prototype_tree(read, path);
         if (!doc) {
             return;
         }

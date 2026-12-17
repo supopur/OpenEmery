@@ -4,8 +4,11 @@
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/xml.hpp"
+#include "oe/codec/gltf/gltf.hpp"
+#include "oe/codec/native/prototype.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <array>
 #include <unordered_set>
 
@@ -42,6 +45,22 @@ class References {
         }
         out_.emplace_back(text);
     }
+    // Every text of a native file: tree properties, lamp textures, `extends`.
+    void add_native(const native::Value& value, int depth = 0) {
+        if (const auto* s = std::get_if<std::string>(&value.data)) {
+            add(*s);
+        } else if (depth > 64) {
+            return;
+        } else if (const auto* a = std::get_if<native::Array>(&value.data)) {
+            for (const auto& item : *a) {
+                add_native(item, depth + 1);
+            }
+        } else if (const auto* t = std::get_if<native::Table>(&value.data)) {
+            for (const auto& entry : t->entries) {
+                add_native(entry.second, depth + 1);
+            }
+        }
+    }
     void add(const model::PropertyNode& node, int depth = 0) {
         for (const auto& p : node.properties) {
             if (const auto* s = std::get_if<std::string>(&p.value)) {
@@ -65,10 +84,13 @@ class References {
 
 std::optional<model::AssetKind> asset_kind(std::string_view path) {
     const std::string ext = extension(path);
+    if (lower(path).ends_with(native::kPrototypeExtension)) {
+        return model::AssetKind::Prototype;
+    }
     if (ext == "e4p" || ext == "e3p") {
         return model::AssetKind::Prototype;
     }
-    if (ext == "v3o") {
+    if (ext == "v3o" || ext == "glb" || ext == "gltf") {
         return model::AssetKind::Model;
     }
     if (std::find(kImages.begin(), kImages.end(), ext) != kImages.end()) {
@@ -85,12 +107,29 @@ std::optional<model::AssetKind> asset_kind(std::string_view path) {
 
 Result<std::vector<std::string>> asset_references(model::AssetKind kind, ByteView data) {
     References refs;
-    if (kind == model::AssetKind::Prototype) {
+    if (kind == model::AssetKind::Prototype && !detect_e4p(data)) {
+        auto table = native::parse_prototype({reinterpret_cast<const char*>(data.data()), data.size()});
+        if (!table) {
+            return table.error();
+        }
+        refs.add_native(native::Value(std::move(*table)));
+    } else if (kind == model::AssetKind::Prototype) {
         auto doc = legacy::read_e4p(data);
         if (!doc) {
             return doc.error();
         }
         refs.add(doc->root);
+    } else if (kind == model::AssetKind::Model && data.size() >= 4 && std::memcmp(data.data(), "glTF", 4) == 0) {
+        // A .glb: the textures it names by file (images inside it are not references).
+        auto in = gltf::read_gltf(data);
+        if (!in) {
+            return in.error();
+        }
+        for (const gltf::Image& image : in->images) {
+            refs.add(image.uri);
+        }
+    } else if (kind == model::AssetKind::Model && !data.empty() && data[0] == '{') {
+        // A .gltf needs its buffers to be read; the textures are found when it is loaded.
     } else if (kind == model::AssetKind::Model) {
         auto mesh = legacy::read_v3o(data);
         if (!mesh) {

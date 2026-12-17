@@ -2,7 +2,8 @@
 // The mod the editor works on: its folder, what it says about itself, and the documents open in it.
 //
 // A mod project has mod.toml (docs/editor-plan.md 3.3). A folder of a legacy mod, without one, can
-// be opened to look through it: it is read only, and nothing is ever written into it.
+// be opened too and written into (D-116): what the editor saves there is converted to our formats
+// and sits beside the original files, which are never deleted. Its recovery data stays outside it.
 
 #include "oe/editor/open_document.hpp"
 #include "oe/model/asset.hpp"
@@ -28,19 +29,13 @@ Result<model::ModInfo> read_mod_toml(std::string_view text, std::int64_t* schema
 // Empty for a path that names no file.
 std::filesystem::path file_in_folder(const std::filesystem::path& folder, std::string_view path);
 
-// "" when the editor may write into the legacy mod folder `folder`, else one line saying why not.
-// `listed`: the folders the user allows (Preferences::writable_legacy_mods). `base`: the game's data
-// folder as the editor was given it, empty for none. The game's own folder is refused even if listed.
-std::string legacy_write_refusal(const std::filesystem::path& folder, const std::filesystem::path& base,
-                                 const std::vector<std::string>& listed);
-
 class Project {
   public:
     // Makes the folders, mod.toml and .gitignore in `folder`, which must be new or empty.
     static Result<std::unique_ptr<Project>> create(const std::filesystem::path& folder,
                                                    const model::ModInfo& info);
-    // Opens a mod project or a legacy mod folder. `cache_root`: where the caches of a read-only
-    // mod go (empty: nowhere).
+    // Opens a mod project or a legacy mod folder. `cache_root`: where the recovery data and caches
+    // of a legacy or read-only mod go (empty: nowhere).
     static Result<std::unique_ptr<Project>> open(const std::filesystem::path& folder,
                                                  const std::filesystem::path& cache_root);
 
@@ -51,8 +46,8 @@ class Project {
     // Why it is read only, or other things to tell once; "" for nothing.
     const std::string& note() const { return note_; }
 
-    // For recovery, undo and caches: .oe-editor in the project; for a read-only mod a folder of
-    // its own under the cache root. May be empty.
+    // For recovery, undo and caches: .oe-editor in the project; for a legacy or read-only mod a
+    // folder of its own under the cache root. May be empty.
     const std::filesystem::path& state_folder() const { return state_; }
 
     // Opens `relative` (a path inside the project) as `document`, or gives the one already open.

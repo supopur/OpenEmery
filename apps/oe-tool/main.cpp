@@ -2,6 +2,7 @@
 // compatibility testing. See `oe-tool help`.
 
 #include "assets.hpp"
+#include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fonts.hpp"
@@ -24,6 +25,8 @@
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <map>
 #include <string>
 #include <string_view>
@@ -272,6 +275,10 @@ Usage:
                                                         save a legacy map as a native map folder
                                                         (docs/formats/native-map.md) and check that it
                                                         reads back the same
+  oe-tool glb-export --base <dir> [--mod <dir>]... --out <file.glb> <model.v3o>
+                                                        write a legacy model as a binary glTF (static models;
+                                                        textures stay files, named in the glTF)
+  oe-tool glb-check <file.glb|file.gltf>...             import each with cgltf and report counts and warnings
   oe-tool corpus <dir>...                               read every file through the VFS and the codecs, report
   oe-tool scripts <game dir> [<mod dir>]...             load every .script into the script host, call its
                                                         functions against the stub API, report per corpus
@@ -570,6 +577,72 @@ int cmd_corpus(const Options& opt) {
     return exit_code;
 }
 
+
+// Writes a legacy model as a .glb, to look at in Blender or to start a native model from.
+int cmd_glb_export(const Options& opt) {
+    if (opt.positional.size() != 1 || opt.out.empty()) {
+        std::fputs("usage: oe-tool glb-export --base <dir> [--mod <dir>]... --out <file.glb> <model.v3o>\n", stderr);
+        return 2;
+    }
+    oe::vfs::Vfs vfs;
+    if (!build_vfs(opt, vfs)) {
+        return 2;
+    }
+    const auto data = vfs.read(opt.positional[0]);
+    if (!data) {
+        std::fprintf(stderr, "%s: %s\n", opt.positional[0].c_str(), data.error().message.c_str());
+        return 1;
+    }
+    const auto mesh = oe::codec::legacy::read_v3o(*data);
+    if (!mesh) {
+        std::fprintf(stderr, "%s: %s\n", opt.positional[0].c_str(), mesh.error().message.c_str());
+        return 1;
+    }
+    const auto glb = oe::codec::gltf::write_glb(*mesh);
+    if (!glb) {
+        std::fprintf(stderr, "%s: %s\n", opt.positional[0].c_str(), glb.error().message.c_str());
+        return 1;
+    }
+    std::ofstream file(std::filesystem::path(std::u8string(opt.out.begin(), opt.out.end())), std::ios::binary);
+    file.write(reinterpret_cast<const char*>(glb->data()), static_cast<std::streamsize>(glb->size()));
+    if (!file) {
+        std::fprintf(stderr, "%s: cannot write\n", opt.out.c_str());
+        return 1;
+    }
+    std::printf("%s: %zu vertices, %zu triangles, %zu materials, %zu bytes\n", opt.out.c_str(),
+                mesh->vertices.size(), mesh->triangles.size(), mesh->materials.size(), glb->size());
+    return 0;
+}
+
+int cmd_glb_check(const Options& opt) {
+    int code = 0;
+    for (const std::string& name : opt.positional) {
+        const std::filesystem::path path(std::u8string(name.begin(), name.end()));
+        std::ifstream file(path, std::ios::binary);
+        std::vector<std::uint8_t> data((std::istreambuf_iterator<char>(file)), std::istreambuf_iterator<char>());
+        const auto folder = path.parent_path();
+        const auto in = oe::codec::gltf::read_gltf(data, {}, [&](const std::string& n) -> std::optional<std::vector<std::uint8_t>> {
+            std::ifstream f(folder / std::filesystem::path(std::u8string(n.begin(), n.end())), std::ios::binary);
+            if (!f) {
+                return std::nullopt;
+            }
+            return std::vector<std::uint8_t>((std::istreambuf_iterator<char>(f)), std::istreambuf_iterator<char>());
+        });
+        if (!in) {
+            std::printf("%s: %s\n", name.c_str(), in.error().message.c_str());
+            code = 1;
+            continue;
+        }
+        std::printf("%s: %zu vertices, %zu triangles, %zu materials, %zu images, %zu attachments\n", name.c_str(),
+                    in->mesh.vertices.size(), in->mesh.triangles.size(), in->mesh.materials.size(),
+                    in->images.size(), in->attachments.size());
+        for (const std::string& w : in->warnings) {
+            std::printf("  warning: %s\n", w.c_str());
+        }
+    }
+    return code;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -596,6 +669,12 @@ int main(int argc, char** argv) {
     }
     if (cmd == "map-import") {
         return cmd_map_import(opt);
+    }
+    if (cmd == "glb-export") {
+        return cmd_glb_export(opt);
+    }
+    if (cmd == "glb-check") {
+        return cmd_glb_check(opt);
     }
     if (cmd == "corpus") {
         return cmd_corpus(opt);

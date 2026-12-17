@@ -18,6 +18,7 @@
 #include "fire_tools.hpp"
 #include "lod_bench.hpp"
 #include "net_bench.hpp"
+#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fire.hpp"
@@ -131,12 +132,12 @@ std::optional<Loaded> load(const std::vector<std::string>& positional, bool with
         }
     }
     if (!single_proto.empty()) {
-        auto data = vfs.read(single_proto);
-        if (!data) {
-            std::fprintf(stderr, "%s: %s\n", single_proto.c_str(), data.error().message.c_str());
-            return std::nullopt;
-        }
-        auto doc = codec::legacy::read_e4p(*data);
+        auto doc = codec::legacy::read_prototype_tree(
+            [&vfs](const std::string& p) -> std::optional<Bytes> {
+                auto data = vfs.read(p);
+                return data ? std::optional<Bytes>(std::move(*data)) : std::nullopt;
+            },
+            single_proto);
         if (!doc) {
             std::fprintf(stderr, "%s: %s\n", single_proto.c_str(), doc.error().message.c_str());
             return std::nullopt;

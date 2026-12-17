@@ -71,57 +71,7 @@ std::filesystem::path find_entry(const std::filesystem::path& folder, std::strin
     return {};
 }
 
-bool same_folder(const std::filesystem::path& a, const std::filesystem::path& b) {
-    std::error_code error;
-    return std::filesystem::equivalent(a, b, error) && !error;
-}
-
-// The game's install or data folder, or something inside the data folder. Mods/<mod> in the install
-// is a mod.
-bool is_game_folder(const std::filesystem::path& folder, const std::filesystem::path& base) {
-    std::error_code error;
-    const auto real = std::filesystem::weakly_canonical(folder, error);
-    const auto has_program = [](const std::filesystem::path& in) {
-        return !find_entry(in, codec::legacy::kLegacyGameProgram).empty();
-    };
-    const auto named_data = [](const std::filesystem::path& p) {
-        return vfs::fold_case(utf8_name(p)) == "data";
-    };
-    if (has_program(real) || (named_data(real) && has_program(real.parent_path()))) {
-        return true;
-    }
-    if (base.empty()) {
-        return false;
-    }
-    const auto data = std::filesystem::weakly_canonical(base, error);
-    if (named_data(data) && same_folder(real, data.parent_path())) {
-        return true;
-    }
-    for (auto p = real;; p = p.parent_path()) {
-        if (same_folder(p, data)) {
-            return true;
-        }
-        if (p == p.parent_path()) {
-            return false;
-        }
-    }
-}
-
 } // namespace
-
-std::string legacy_write_refusal(const std::filesystem::path& folder, const std::filesystem::path& base,
-                                 const std::vector<std::string>& listed) {
-    if (is_game_folder(folder, base)) {
-        return "Read only: the game's own folder is never written.";
-    }
-    for (const std::string& entry : listed) {
-        const std::filesystem::path allowed{std::u8string(entry.begin(), entry.end())};
-        if (allowed.is_absolute() && same_folder(folder, allowed)) {
-            return {};
-        }
-    }
-    return "Read only: this legacy mod is not listed as writable (writable_legacy_mod in preferences.ini).";
-}
 
 std::filesystem::path file_in_folder(const std::filesystem::path& folder, std::string_view path) {
     const std::string relative = vfs::parse(path).path; // ".." cannot leave it
@@ -258,7 +208,7 @@ Result<std::unique_ptr<Project>> Project::open(const std::filesystem::path& fold
             p->note_ = "read only: mod.toml is of a newer editor";
         }
     } else {
-        p->legacy_ = p->read_only_ = true;
+        p->legacy_ = true;
         const auto info_file = find_entry(root, codec::legacy::kLegacyModInfoFile);
         bool looks_like_a_mod = !info_file.empty();
         for (const char* known : {"prototypes", "models", "maps", "textures", "audio", "scripts"}) {
@@ -277,9 +227,9 @@ Result<std::unique_ptr<Project>> Project::open(const std::filesystem::path& fold
         if (p->info_.name.empty()) {
             p->info_.name = utf8_name(root);
         }
-        p->note_ = "read only: a legacy mod folder";
+        p->note_ = "a legacy mod folder: what is saved here is converted to the OpenEmery format";
     }
-    if (!p->read_only_) {
+    if (!p->read_only_ && !p->legacy_) {
         p->state_ = root / ".oe-editor";
     } else if (!cache_root.empty()) {
         const std::u8string key = root.generic_u8string();

@@ -15,6 +15,7 @@ add_library(oe_codec
   src/legacy/fire.cpp
   src/legacy/units.cpp
   src/legacy/lights.cpp
+  src/legacy/prototype_source.cpp
   src/legacy/ui.cpp
   src/legacy/freeplay.cpp
   src/legacy/campaign.cpp
@@ -45,8 +46,16 @@ target_sources(oe_codec PRIVATE
 target_sources(oe_codec PRIVATE
   src/native/toml.cpp
   src/native/lights.cpp
+  src/native/prototype.cpp
   src/native/map.cpp
   src/native/mod_config.cpp
   src/legacy/asset_refs.cpp
 )
 target_link_libraries(oe_codec PRIVATE $<BUILD_INTERFACE:tomlplusplus::tomlplusplus>)
+
+# codec/gltf: glTF 2.0 / GLB models <-> model::Mesh (cgltf wrapped, D-118), not legacy.
+target_sources(oe_codec PRIVATE
+  src/gltf/gltf.cpp
+  src/gltf/import_settings.cpp
+)
+target_link_libraries(oe_codec PRIVATE oe::cgltf)

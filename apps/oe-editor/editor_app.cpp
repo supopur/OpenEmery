@@ -270,15 +270,10 @@ std::string EditorApp::map_write_refusal() const {
     if (!p) {
         return "Open a mod to save maps: nothing is written into the game's folder.";
     }
-    if (p->read_only() && !p->legacy()) {
+    if (p->read_only()) {
         return p->note();
     }
     if (p->legacy()) {
-        const std::string refusal =
-            editor::legacy_write_refusal(p->folder(), setup_.base, preferences_.writable_legacy_mods);
-        if (!refusal.empty()) {
-            return refusal;
-        }
         if (p->state_folder().empty() && setup_.cache_root.empty()) {
             return "There is no cache folder to keep recovery data in.";
         }
@@ -1872,16 +1867,14 @@ bool EditorApp::can_edit_lights() const {
     std::string end = view_path_.substr(view_path_.size() - 4);
     std::transform(end.begin(), end.end(), end.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-    return end == ".e4p";
+    return end == ".e4p" || view_path_.ends_with(".oeproto.toml");
 }
 
 void EditorApp::edit_lights() {
     LightTools::Setup setup;
     setup.prototype = view_path_;
     setup.project = workspace_ ? workspace_->project.get() : nullptr;
-    setup.base = setup_.base;
     setup.cache_root = setup_.cache_root;
-    setup.writable_legacy_mods = preferences_.writable_legacy_mods;
     setup.clip = &light_clip_;
     auto opened = LightTools::open(*view_, setup, log_);
     if (!opened) {
@@ -1924,7 +1917,7 @@ void EditorApp::sequencer_panel() {
 }
 
 void EditorApp::lights_popups() {
-    constexpr const char* kLegacy = "New mod file?";
+    constexpr const char* kLegacy = "Convert prototype?";
     constexpr const char* kUnsaved = "Save lights?";
     if (ask_legacy_save_ && lights_) {
         if (!ImGui::IsPopupOpen(kLegacy)) {
@@ -1932,7 +1925,8 @@ void EditorApp::lights_popups() {
         }
         if (ImGui::BeginPopupModal(kLegacy, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
             ImGui::TextUnformatted(lights_->name().c_str());
-            help("New in this legacy mod folder. Only this file is written.");
+            help("This converts the prototype to the OpenEmery format in this legacy mod folder. "
+                 "The .e4p stays; the game then uses the new file.");
             ImGui::Spacing();
             const bool yes = ImGui::Button("Save");
             ui_mark("legacy.save");
@@ -1962,8 +1956,8 @@ void EditorApp::lights_popups() {
             ImGui::TextDisabled("Read only");
             help(lights_->read_only_reason().c_str());
         } else if (lights_->adds_to_legacy_mod()) {
-            ImGui::TextDisabled("New mod file");
-            help("Saving adds this file to the legacy mod folder.");
+            ImGui::TextDisabled("Converts it");
+            help("Saving writes the prototype in the OpenEmery format into the legacy mod folder; the .e4p stays.");
         }
         ImGui::Spacing();
         bool done = false, go_on = false;

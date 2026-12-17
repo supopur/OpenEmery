@@ -1,6 +1,7 @@
 #include "oe/codec/legacy/vehicle_sizes.hpp"
 
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 
 #include <algorithm>
@@ -17,11 +18,7 @@ std::string lower(std::string s) {
 } // namespace
 
 std::optional<Aabb> prototype_model_bounds(const FileReader& read, const std::string& prototype_path) {
-    const auto data = read(prototype_path);
-    if (!data) {
-        return std::nullopt;
-    }
-    const auto doc = read_e4p(*data);
+    const auto doc = read_prototype_tree(read, prototype_path);
     if (!doc) {
         return std::nullopt;
     }
