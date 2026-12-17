@@ -424,24 +424,26 @@ bool SimView::selectable(sim::ObjectId id, const sim::Snapshot& snapshot) const 
            (!is_vehicle(id) && (o->flags & (sim::kInjured | sim::kDead)) != 0);
 }
 
-void SimView::pick(const Ray& ray, const sim::Snapshot& snapshot, bool add) {
-    sim::ObjectId best = object_at(ray, snapshot);
-    if (!selectable(best, snapshot)) {
-        best = {}; // a click on what cannot be selected is a click on the ground
-    }
-    const auto it = std::find(selected_.begin(), selected_.end(), best);
-    if (!best) {
-        if (!add) {
-            selected_.clear(); // a click on empty ground
+void SimView::pick(const Ray& ray, const sim::Snapshot& snapshot, net::SelectClick mode, const Scene& scene,
+                   std::uint32_t width, std::uint32_t height) {
+    // Every unit that may be selected, its type (the prototype; none for a downed person who is
+    // not a player unit) and whether it is in the picture.
+    const auto& cam = scene.camera;
+    const Vec3 eye = cam.eye(), forward = cam.forward(), right = cam.right(), up = cam.up();
+    const float tan_half = std::tan(cam.lens_fov() * 0.5f);
+    const float aspect = static_cast<float>(width) / static_cast<float>(std::max(height, 1u));
+    std::vector<net::SelectableUnit> units;
+    for (const auto& o : snapshot.objects) {
+        if (!selectable(o.id, snapshot)) {
+            continue;
         }
-    } else if (it != selected_.end()) {
-        selected_.erase(it); // a click on a selected unit
-    } else {
-        if (!add) {
-            selected_.clear();
-        }
-        selected_.push_back(best);
+        const UnitInfo* info = (o.flags & sim::kPlayerUnit) != 0 ? unit(o.id) : nullptr;
+        const Vec3 centre = o.position + Vec3{0, 0, is_vehicle(o.id) ? 90.0f : 80.0f};
+        const bool shown = (o.flags & sim::kInVehicle) == 0 &&
+                           net::in_view(eye, forward, right, up, tan_half, aspect, centre);
+        units.push_back({o.id, info ? std::string_view{info->prototype} : std::string_view{}, shown});
     }
+    selected_ = net::click_selection(selected_, object_at(ray, snapshot), mode, units);
     link_->watch(selected_.empty() ? sim::kNoObject : selected_.front());
 }
 
@@ -827,7 +829,12 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         if (!current_.empty() && current_left_click_ && (hovered || ground)) {
             order(selected_, current_, hovered, point, false, floor, aim.behind);
         } else {
-            pick(ray, latest, in.is_held(drivers::Key::Shift));
+            // Ctrl (Cmd on macOS): one unit in or out; Shift: its type on screen (net/click_selection.hpp).
+            const net::SelectClick mode =
+                in.is_held(drivers::Key::Ctrl) || in.is_held(drivers::Key::Cmd) ? net::SelectClick::Toggle
+                : in.is_held(drivers::Key::Shift)                                ? net::SelectClick::SameType
+                                                                                 : net::SelectClick::Plain;
+            pick(ray, latest, mode, scene, width, height);
         }
     }
     if (in.right_clicked && !selected_.empty() && (hovered || ground)) {

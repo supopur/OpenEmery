@@ -1495,8 +1495,9 @@ multi-object fire & attack scenarios on real prototypes.
 ## Viewer
 
 `oe-viewer --sim` runs the simulation of the map being viewed: left click selects a
-vehicle or person (on the selected one or empty ground: deselects; Shift: add or
-remove), right click sends the selection there (several: `MoveGroup`), `G` shows the
+vehicle or person (on the selected one or empty ground: deselects; Shift: every player unit
+of its type on screen, added when the selection holds another type; Ctrl or Cmd: add or
+remove one; docs/legacy/behaviour.md "Selection and orders"), right click sends the selection there (several: `MoveGroup`), `G` shows the
 road network (yellow centre lines, cyan street edges at the street width, `street_half_width()`, blue
 waterways) and the route of the first selected unit, **`N`** ignites the burnable object
 or map fire under the cursor, and **`P`** toggles the 3D fire debug overlay (heat
