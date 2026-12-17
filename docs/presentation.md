@@ -48,7 +48,8 @@ SDL_GPU stage has 4 uniform slots; `water.frag` uses all four) or becomes a stor
 Built (docs/graphics-plan.md stage 0a, D-120): `render::GraphicsSettings`
 (`src/render/include/oe/render/graphics_settings.hpp`) is the one struct that holds every graphics
 switch: MSAA samples and SMAA, sun shadows, light shadows and emergency-lamp shadows, beacons,
-bloom, fog light, wet roads, water, fire quality and budgets, lit night windows. One sub-struct per
+bloom, fog light, wet roads, water, fire quality and budgets, lit night windows, and the target
+highlight (D-131, an interface aid kept here so it is saved with the rest). One sub-struct per
 effect; a stage adds its fields to its own sub-struct **and one line to `visit_graphics_fields`**
 in the header, which saving, "Custom", clamping and the debug HUD's panel all read.
 
@@ -1218,6 +1219,39 @@ screenshots), `--hud-open fire|police|ambulance|technical|messages|callouts` (`c
 its first tab, the calls). Tooltips are known
 (`Hud::tooltip`) but not drawn yet. Cost: about 0.1 ms CPU per frame, 62 draws
 ([performance.md](performance.md)).
+
+### Target highlight
+
+Built (D-131), our addition: the original shows only the command's cursor over a valid target.
+While the player has picked a command that wants a target (extinguish, treat, cut open, connect a
+hose…), every object near the view that the command's `CheckTarget` accepts pulses with a soft
+blue tint, stronger at its silhouette. It works for every mod, since the scripts decide. Which
+objects, and how often the client asks the server: [multiplayer.md](multiplayer.md#target-highlight).
+
+- **Look** (`render/target_highlight.hpp`): the surface is blended towards a light blue
+  (`kTargetColour`, linear 0.12, 0.42, 1.0, divided by the exposure so it reads the same by day and
+  at night): `colour · k + scene · (1 − k)` with `k = strength · (0.4 + 0.6 · rim)` and
+  `rim = (1 − |n·v|)²`. The strength pulses 1.5 times a second between 0.15 and 0.5 (a raised
+  cosine, `target_pulse`), so the targets stay marked between pulses; each pick starts at the dim
+  point. Alpha-tested materials (leaves, fences) are cut as in the scene; blended overlays,
+  glass and water are not tinted.
+- **Drawing** (`src/drivers`, `target_highlight.frag`): `FrameParams::targets` holds the targets'
+  visible instances, grouped by mesh (`render::TargetHighlight`, built from the instances of the
+  objects the server named and culled by the view). The renderer appends them to the frame's
+  instance buffer and draws them **last in the scene pass**, after water, with the scene's own
+  vertex shaders (`mesh.vert`, `skinned.vert`: `invariant` positions, so a depth test of
+  greater-or-equal passes exactly on the visible surfaces) and a small fragment shader; depth is
+  tested, not written, and only the colour target is written (distance and reflection masked).
+  No change to the mesh shaders and no full-screen pass.
+- **Cost (expected, not measured).** Nothing while no command is picked. With one: one draw per
+  submesh of each target mesh in view (typically 10–60 draws, `FrameStats::highlight_draws`), the
+  targets' triangles once more, and a fragment shader of a texture read and a few ALU ops on
+  their pixels, with MSAA's per-sample blending; well under 0.1 ms on the MacBook Air for a few
+  dozen targets. CPU: one pass over the placed objects to find the targets' instances (a binary
+  search each) and a sort of at most a few hundred instances. Uniforms: 32 bytes.
+- **Switch:** the graphics settings' `target_highlight` table (`on`, default true at every tier;
+  `strength`, 0..2, 1 as designed), in the debug HUD's **View/Graphics** panel. The debug HUD's
+  command bar shows the number of targets and the highlight's draws.
 
 ## Fire
 

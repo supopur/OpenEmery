@@ -58,8 +58,8 @@ void draw_frame_panel(DebugContext& ctx) {
     }
 
     if (ImGui::CollapsingHeader("Scene & UI stats", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Text("Draws: %u (prepass %u, overlay %u, water %u)", s.draws, s.prepass_draws,
-                    s.overlay_draws, s.water_draws);
+        ImGui::Text("Draws: %u (prepass %u, overlay %u, water %u, targets %u)", s.draws, s.prepass_draws,
+                    s.overlay_draws, s.water_draws, s.highlight_draws);
         ImGui::Text("Instances: %u  |  Triangles: %" PRIu64, s.instances, s.triangles);
         ImGui::Text("Particles: %u slots (%u draws)", s.particles, s.particle_draws);
         ImGui::Text("Lights: %u draws  |  Coronas: %u slots", s.light_draws, s.corona_slots);

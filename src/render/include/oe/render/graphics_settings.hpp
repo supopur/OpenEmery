@@ -113,6 +113,13 @@ struct ReflectionSettings {
     bool car_paint = true;             // glossy vehicle materials
 };
 
+// The target highlight (D-131, render/target_highlight.hpp): while a command that wants a target is
+// picked, what it could be used on pulses blue. An interface aid, the same at every tier.
+struct TargetHighlightSettings {
+    bool on = true;
+    float strength = 1.0f; // of the tint, 0..2 (1 as designed)
+};
+
 struct GraphicsSettings {
     GraphicsTier tier = GraphicsTier::High; // the last tier applied; fields may differ (Custom)
     AntiAliasingSettings anti_aliasing;
@@ -125,6 +132,7 @@ struct GraphicsSettings {
     GroundWeatherSettings ground_weather;
     StormSettings storm;
     ReflectionSettings reflections;
+    TargetHighlightSettings target_highlight;
     // Later stages add: bounce light (6).
 
     // Every field as the tier says (docs/graphics-plan.md section 2). Low keeps today's cost on
@@ -257,6 +265,12 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
     v.flag({"reflections", "glass", "On glass", "Building and vehicle windows."}, s.reflections.glass);
     v.flag({"reflections", "car_paint", "On car paint", "Glossy vehicle materials."},
            s.reflections.car_paint);
+
+    v.flag({"target_highlight", "on", "Target highlight",
+            "While a command waits for a target, what it could be used on pulses blue."},
+           s.target_highlight.on);
+    v.real({"target_highlight", "strength", "Highlight strength", "Of the blue tint; 1 as designed."},
+           s.target_highlight.strength, 0.0f, 2.0f);
 }
 
 // The settings file (docs/presentation.md "Graphics settings"): TOML, schema 1, kind "graphics",

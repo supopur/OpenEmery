@@ -271,6 +271,11 @@ void draw_command_bar(DebugContext& ctx) {
         if (ImGui::SmallButton("Cancel")) {
             ctx.sim.drop_current_command();
         }
+        ImGui::Text("Targets: %zu, %u draws", ctx.sim.targets().size(), ctx.gpu.stats().highlight_draws);
+        if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("The target highlight (D-131): objects near the view the picked command "
+                              "accepts, as the server last answered, and the draws that tinted them.");
+        }
     }
     const auto bar = ctx.sim.command_bar();
     if (bar.buttons.empty()) {

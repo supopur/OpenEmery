@@ -16,7 +16,7 @@
 
 namespace oe::net {
 
-inline constexpr std::uint32_t kProtocolVersion = 16;
+inline constexpr std::uint32_t kProtocolVersion = 17;
 
 // --- Client to server ------------------------------------------------------------
 
@@ -101,11 +101,28 @@ struct NavigatorReport {
     bool window_open = false, fire_window_open = false;
     std::string selected_vehicle;
 };
+// The target highlight (D-131, docs/multiplayer.md "Target highlight"): which objects near where
+// the player looks the picked command could be used on. The server looks at the objects nearest
+// `centre` within `radius`, at most kMaxTargetCandidates of them and never further than
+// kMaxTargetRadius, and asks the command's CheckTarget for the first kMaxTargetUnits of `units` it
+// may command. It answers with Targets, also when there is nothing (an empty list).
+inline constexpr std::uint32_t kMaxTargetCandidates = 256;
+inline constexpr float kMaxTargetRadius = 12000; // world units (about 120 m)
+inline constexpr std::uint32_t kMaxTargetUnits = 4;
+struct RequestTargets {
+    std::uint32_t serial = 0; // echoed in the answer, so a client knows its latest
+    std::vector<sim::ObjectId> units;
+    std::string command; // the picked command
+    Vec3 centre;         // where the view looks, on the ground
+    float radius = 0;
+    std::uint8_t keys = 0; // as for RequestPointer
+};
 
 // The order of the alternatives is part of the encoded form.
 using ClientMessage =
     std::variant<Hello, SendCommand, Order, RequestCommandBar, RequestPointer, PickCommand, CallUnit, Control,
-                 Watch, RequestFireParams, SpawnSquad, StartCallout, RequestDetails, NavigatorReport>;
+                 Watch, RequestFireParams, SpawnSquad, StartCallout, RequestDetails, NavigatorReport,
+                 RequestTargets>;
 
 // --- Server to client ------------------------------------------------------------
 
@@ -222,9 +239,16 @@ struct ObjectDetails {
 struct Details {
     std::vector<ObjectDetails> objects;
 };
+// The answer to RequestTargets: the objects the command accepts, nearest to the centre first. The
+// units themselves are never among them.
+struct Targets {
+    std::uint32_t serial = 0;
+    std::string command;
+    std::vector<sim::ObjectId> objects;
+};
 
 using ServerMessage =
-    std::variant<Welcome, Refused, State, CommandBar, Pointer, OrderDone, SquadSpawned, Details>;
+    std::variant<Welcome, Refused, State, CommandBar, Pointer, OrderDone, SquadSpawned, Details, Targets>;
 
 // One message as bytes: a u8 type, then its fields.
 Bytes encode(const ClientMessage& message);

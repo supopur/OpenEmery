@@ -139,6 +139,17 @@ Vec4 InstanceSet::sphere(Id id) const {
     return id < slot_of_id_.size() ? sphere_[slot_of_id_[id]] : Vec4{};
 }
 
+std::optional<InstanceSet::Drawable> InstanceSet::drawable(Id id) const {
+    if (id >= slot_of_id_.size()) {
+        return std::nullopt;
+    }
+    const std::uint32_t s = slot_of_id_[id];
+    if ((flags_[s] & kHidden) != 0) {
+        return std::nullopt;
+    }
+    return Drawable{mesh_[s], gpu_[s], sphere_[s]};
+}
+
 std::optional<InstanceSet::Pick> InstanceSet::pick(Vec3 origin, Vec3 direction, float max_radius) const {
     std::optional<Pick> best;
     for (std::size_t s = 0; s < sphere_.size(); ++s) {

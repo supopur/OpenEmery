@@ -63,6 +63,9 @@ template <class A> void fields(A& a, RequestDetails& m) {
 template <class A> void fields(A& a, NavigatorReport& m) {
     a(m.window_open, m.fire_window_open, m.selected_vehicle);
 }
+template <class A> void fields(A& a, RequestTargets& m) {
+    a(m.serial, m.units, m.command, m.centre, m.radius, m.keys);
+}
 
 template <class A> void fields(A& a, Callout& c) {
     a(c.id, c.service, c.name);
@@ -125,6 +128,9 @@ template <class A> void fields(A& a, ObjectDetails& d) {
 }
 template <class A> void fields(A& a, Details& m) {
     a(m.objects);
+}
+template <class A> void fields(A& a, Targets& m) {
+    a(m.serial, m.command, m.objects);
 }
 
 } // namespace wire

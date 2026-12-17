@@ -269,3 +269,78 @@ TEST_CASE("navigator script functions reach the interface state") {
     reset_navigator();
     CHECK_FALSE(navigator_state().hidden);
 }
+
+TEST_CASE("command dispatch: the target highlight's targets are exactly what CheckTarget accepts") {
+    // A medic whose Treat takes persons marked Hurt (scripts/targets.script). Around it: hurt and
+    // unhurt persons, a hurt vehicle (not a valid target type), a hidden hurt person, and one too far.
+    sim::SimSetup setup;
+    model::UnitPrototype medic;
+    medic.commands = {"Treat", "Walk"};
+    setup.units.emplace("medic.e4p", medic);
+    sim::Simulation sim(setup);
+    const auto spawn = [&](sim::ObjectKind kind, const char* prototype, const char* name, float x) {
+        const sim::ObjectId id = sim.world().next_id();
+        sim.execute(sim::cmd::Spawn{kind, prototype, name, {x, 0, 0}, 0, sim::PlayerId{1}});
+        REQUIRE(sim.world().exists(id));
+        return id;
+    };
+    using K = sim::ObjectKind;
+    const sim::ObjectId doc = spawn(K::Person, "medic.e4p", "doc", 0);
+    const sim::ObjectId hurt_near = spawn(K::Person, "", "hurt_near", 300);
+    const sim::ObjectId fine = spawn(K::Person, "", "fine", 400);
+    const sim::ObjectId car = spawn(K::Vehicle, "", "car", 200);
+    const sim::ObjectId hurt_mid = spawn(K::Person, "", "hurt_mid", 2000);
+    const sim::ObjectId hidden = spawn(K::Person, "", "hidden", 600);
+    const sim::ObjectId hurt_far = spawn(K::Person, "", "hurt_far", 9000);
+    const sim::ObjectId doc2 = spawn(K::Person, "medic.e4p", "doc2", 700);
+    for (const sim::ObjectId id : {hurt_near, car, hurt_mid, hidden, hurt_far, doc, doc2}) {
+        sim.execute(sim::cmd::AssignCommand{id, "Hurt"});
+    }
+    sim.execute(sim::cmd::SetHidden{hidden, true});
+
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+    REQUIRE(host.load_source("mod:Scripts/Game/Command/targets.script", read_script("targets.script")));
+    const Vec3 centre{0, 0, 0};
+    const sim::ObjectId units[] = {doc};
+
+    SUBCASE("exactly the accepted ones, nearest first; the caller and hidden objects left out") {
+        // doc2 is hurt too and not selected: a target like any other person.
+        const auto targets = valid_targets(host, sim, "Treat", units, centre, 5000, 256);
+        CHECK(targets == std::vector<sim::ObjectId>{hurt_near, doc2, hurt_mid});
+        // The same, one by one: what check_target says of each.
+        for (const sim::ObjectId id : {hurt_near, doc2, hurt_mid}) {
+            CHECK(check_target(host, sim, "Treat", doc, id, {}).valid);
+        }
+        for (const sim::ObjectId id : {fine, car}) {
+            CHECK_FALSE(check_target(host, sim, "Treat", doc, id, {}).valid);
+        }
+        // Both medics selected: neither is a target, and the others are found once.
+        const sim::ObjectId both[] = {doc, doc2};
+        CHECK(valid_targets(host, sim, "Treat", both, centre, 5000, 256) ==
+              std::vector<sim::ObjectId>{hurt_near, hurt_mid});
+    }
+
+    SUBCASE("the radius and the cap on candidates") {
+        CHECK(valid_targets(host, sim, "Treat", units, centre, 1000, 256) ==
+              std::vector<sim::ObjectId>{hurt_near, doc2});
+        CHECK(valid_targets(host, sim, "Treat", units, centre, 10000, 256) ==
+              std::vector<sim::ObjectId>{hurt_near, doc2, hurt_mid, hurt_far});
+        // Only the nearest candidates are looked at (the caller does not count): car, hurt_near and
+        // fine are the three nearest, so of the accepted ones only hurt_near remains.
+        CHECK(valid_targets(host, sim, "Treat", units, centre, 10000, 3) == std::vector<sim::ObjectId>{hurt_near});
+        CHECK(valid_targets(host, sim, "Treat", units, centre, 10000, 0).empty());
+        CHECK(valid_targets(host, sim, "Treat", units, centre, 0, 256).empty());
+    }
+
+    SUBCASE("nothing for a command that turns highlighting off, or that the units lack") {
+        CHECK(check_target(host, sim, "Walk", doc, fine, {}).valid);
+        CHECK(valid_targets(host, sim, "Walk", units, centre, 5000, 256).empty());
+        CHECK(valid_targets(host, sim, "Heal", units, centre, 5000, 256).empty());
+        const sim::ObjectId nobody[] = {fine};
+        CHECK(valid_targets(host, sim, "Treat", nobody, centre, 5000, 256).empty());
+    }
+}

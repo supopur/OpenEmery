@@ -454,6 +454,84 @@ TEST_CASE("server: command scripts read the game's texts while they load, and ev
     fs::remove_all(temp);
 }
 
+TEST_CASE("server: the target highlight names exactly the objects the command's CheckTarget accepts") {
+    // A medic's Treat takes persons that carry the flag "Hurt". The server answers a client's
+    // RequestTargets with those near the centre, nearest first, and never the medic itself.
+    namespace fs = std::filesystem;
+    const fs::path temp = fs::temp_directory_path() / "oe_server_targets_test";
+    fs::remove_all(temp);
+    const fs::path mod = temp / "mymod";
+    fs::create_directories(mod / "Scripts" / "Game" / "Command");
+    {
+        std::ofstream out(mod / "Scripts" / "Game" / "Command" / "treat.script", std::ios::binary);
+        out << "object Treat : CommandScript\n{\n\tTreat() { SetValidTargets(ACTOR_PERSON); }\n"
+               "\tbool CheckTarget(GameObject *Caller, Actor *Target, int childID)\n\t{\n"
+               "\t\tGameObject obj(Target);\n\t\treturn obj.HasCommand(\"Hurt\");\n\t}\n"
+               "\tvoid PushActions(GameObject *Caller, Actor *Target, int childID) { }\n};\n";
+    }
+    vfs::Vfs vfs;
+    auto mount = vfs::DirectoryMount::open(mod);
+    REQUIRE(mount);
+    vfs.add_mount("mod1", std::move(*mount));
+    server::ServerOptions options;
+    options.map = "flat";
+    options.policy = sim::ControlPolicy::Shared;
+    options.log = [](const std::string&) {};
+    auto created = server::GameServer::create(vfs, std::move(options));
+    REQUIRE(created);
+    server::GameServer& server = **created;
+    Player host(server, "host", true);
+    step(server, {&host});
+    // One at a time, so that each id is the world's next.
+    const auto spawn = [&](sim::ObjectKind kind, const char* name, float x, bool hurt) {
+        const sim::ObjectId id = server.simulation().world().next_id();
+        host.client->game_command(sim::cmd::Spawn{kind, "", name, {x, 0, 0}, 0, sim::kHostPlayer});
+        step(server, {&host});
+        REQUIRE(server.simulation().world().exists(id));
+        if (hurt) {
+            host.client->game_command(sim::cmd::AssignCommand{id, "Hurt"});
+        }
+        return id;
+    };
+    using K = sim::ObjectKind;
+    const sim::ObjectId medic = spawn(K::Person, "medic", 0, true);
+    const sim::ObjectId hurt = spawn(K::Person, "hurt", 500, true);
+    const sim::ObjectId fine = spawn(K::Person, "fine", 300, false);
+    const sim::ObjectId car = spawn(K::Vehicle, "car", 200, true);
+    const sim::ObjectId hurt2 = spawn(K::Person, "hurt2", 1500, true);
+    const sim::ObjectId far = spawn(K::Person, "far", 30000, true);
+    host.client->game_command(sim::cmd::SetCommandable{medic, true});
+    host.client->game_command(sim::cmd::AssignCommand{medic, "Treat"});
+    step(server, {&host});
+    (void)fine;
+    (void)car;
+    (void)far;
+
+    host.client->send(net::RequestTargets{5, {medic}, "Treat", {0, 0, 0}, 4000, 0});
+    step(server, {&host});
+    REQUIRE(host.client->targets_serial() == 1);
+    CHECK(host.client->targets().serial == 5);
+    CHECK(host.client->targets().command == "Treat");
+    CHECK(host.client->targets().objects == std::vector<sim::ObjectId>{hurt, hurt2});
+
+    // Always an answer: a radius over the limit is cut to it (`far` stays out), a command the
+    // unit lacks or no unit gives an empty list.
+    host.client->send(net::RequestTargets{6, {medic}, "Treat", {0, 0, 0}, 1e9f, 0});
+    step(server, {&host});
+    CHECK(host.client->targets().serial == 6);
+    CHECK(host.client->targets().objects == std::vector<sim::ObjectId>{hurt, hurt2});
+    host.client->send(net::RequestTargets{7, {medic}, "Heal", {0, 0, 0}, 4000, 0});
+    step(server, {&host});
+    CHECK(host.client->targets().serial == 7);
+    CHECK(host.client->targets().objects.empty());
+    host.client->send(net::RequestTargets{8, {}, "Treat", {0, 0, 0}, 4000, 0});
+    step(server, {&host});
+    CHECK(host.client->targets_serial() == 4);
+    CHECK(host.client->targets().serial == 8);
+    CHECK(host.client->targets().objects.empty());
+    fs::remove_all(temp);
+}
+
 TEST_CASE("server: with the owner policy a player commands only its own units") {
     const vfs::Vfs vfs;
     auto server = flat_server(vfs, sim::ControlPolicy::Owner);

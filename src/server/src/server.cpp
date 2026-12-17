@@ -376,6 +376,8 @@ struct GameServer::Impl {
             command_bar(c, *bar);
         } else if (const auto* pointer = std::get_if<net::RequestPointer>(&message)) {
             pointer_at(c, *pointer);
+        } else if (const auto* request = std::get_if<net::RequestTargets>(&message)) {
+            targets(c, *request);
         } else if (const auto* pick = std::get_if<net::PickCommand>(&message)) {
             c.current_command = pick->name;
             if (session->scripts) {
@@ -600,6 +602,34 @@ struct GameServer::Impl {
                 check({}, ground);
             }
             done_answering();
+        }
+        c.connection->send(net::encode(out));
+    }
+
+    // The target highlight (D-131): what the client's picked command could be used on near where
+    // it looks. Always answered, with an empty list when there is nothing to check.
+    void targets(const Client& c, const net::RequestTargets& m) {
+        net::Targets out;
+        out.serial = m.serial;
+        out.command = m.command;
+        sim::Simulation& s = sim();
+        if (session->scripts && !m.command.empty()) {
+            std::vector<sim::ObjectId> units;
+            for (const sim::ObjectId unit : m.units) {
+                if (units.size() == net::kMaxTargetUnits) {
+                    break;
+                }
+                if (s.may_command(c.player, unit)) {
+                    units.push_back(unit);
+                }
+            }
+            if (!units.empty()) {
+                answer_for(c, m.keys);
+                out.objects = script::valid_targets(*session->scripts, s, m.command, units, m.centre,
+                                                    std::clamp(m.radius, 0.0f, net::kMaxTargetRadius),
+                                                    net::kMaxTargetCandidates);
+                done_answering();
+            }
         }
         c.connection->send(net::encode(out));
     }

@@ -137,6 +137,14 @@ class InstanceSet {
     std::size_t size() const { return mesh_.size(); }
     // World bounding sphere (center, radius) of an instance.
     Vec4 sphere(Id id) const;
+    // What cull() draws of one instance (the target highlight draws it again): its mesh, its GPU
+    // data and its world bounding sphere. Nothing for an unknown or hidden instance.
+    struct Drawable {
+        std::uint32_t mesh = 0;
+        GpuInstance gpu;
+        Vec4 sphere;
+    };
+    std::optional<Drawable> drawable(Id id) const;
 
     // The instance whose bounding sphere the ray (unit `direction`) enters first,
     // among those no larger than `max_radius` (to skip terrain chunks and the like).

@@ -94,6 +94,7 @@ one line in `main.cpp`).
 | View | Camera: position, target, distance, copy as `--camera` | hud-render | done |
 | Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | done |
 | Sim | Selection: inspector for the selected objects (prototype, state, actions, script data by key prefix, commands) | hud-select | done |
+| Sim | Selection, command bar: with a command picked, the number of its targets the server named and the target highlight's draws (D-131); the Frame panel's draw line counts them as `targets` | target-highlight | written, not built |
 | Sim | Script data: the global values and each player's (`OEData`; server-only keys do not show) | E2 | written, not built |
 | Sim | Selection: the selected object's tags (`OETags`) above its script data | E3 | written, not built |
 | Sim | Script timers (`OETimer`): all in Script data, the object's own in Selection; callback, time left, interval, paused (the first 128) | E5 | written, not built |

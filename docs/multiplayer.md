@@ -46,7 +46,7 @@ pointers, so nothing can go around the protocol. A socket transport implements t
 A message is one byte of type and its fields: integers as varints, floats as their 4 bytes, lists
 with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses unknown types,
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
-`kProtocolVersion` must change with any change of the encoded form. It is 16 now (`RequestCommandBar` carries the keys held, after snow on vehicle roofs at 15 and the weather and the ground's wetness at 14): the script camera, mission and weather state (written as protocol 11) and the script interface, mod settings and callouts (12) were built on separate branches, so the "protocol version" numbers named below are the numbers those branches used, not steps of one line.
+`kProtocolVersion` must change with any change of the encoded form. It is 17 now (`RequestTargets` and `Targets`, the target highlight; `RequestCommandBar` carrying the keys held was 16, snow on vehicle roofs 15 and the weather and the ground's wetness at 14): the script camera, mission and weather state (written as protocol 11) and the script interface, mod settings and callouts (12) were built on separate branches, so the "protocol version" numbers named below are the numbers those branches used, not steps of one line.
 
 | Client → server | Meaning | Who |
 |---|---|---|
@@ -54,6 +54,7 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 | `SendCommand` | a `sim::Command`; the server sets the issuer. `as_game`: as the game itself | `as_game`: host |
 | `Order` | a command script (or the default action) on what was clicked | units the player may command |
 | `RequestCommandBar`, `RequestPointer` | what `CheckPossible` / `CheckTarget` say | same |
+| `RequestTargets` | which objects near the view the picked command accepts (the target highlight, below) | same |
 | `PickCommand` | the command picked on the bar (scripts ask for it) | anyone |
 | `CallUnit` | buy a unit of the catalogue and bring it in; `free` is a debug tool | anyone (`free`: host) |
 | `Watch`, `RequestFireParams` | what the client's snapshots should carry (debug drawing) | anyone |
@@ -66,7 +67,7 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 | `Welcome` | player id, host or not, tick rate, map, setup notes, callouts, what can burn |
 | `Refused` | wrong protocol or the server is full |
 | `State` | the game's state after a tick (below), pause and time scale, tick statistics |
-| `CommandBar`, `Pointer`, `OrderDone`, `SquadSpawned`, `Details` | answers |
+| `CommandBar`, `Pointer`, `OrderDone`, `SquadSpawned`, `Details`, `Targets` | answers |
 
 Messages are handled at the start of a tick (and while paused). A client keeps one command bar
 and one pointer question outstanding, and asks again only when the selection or the target
@@ -77,6 +78,38 @@ and the second answer sent (`script::settled_command_bar`, [legacy/scripts.md](l
 
 `CheckPossible`/`CheckTarget` are answered by the server, not by a second script host on the
 client: CINT allows one host per process, and scripts keep state that only the server has.
+
+### Target highlight
+
+While the player has picked a command that wants a target, the objects it could be used on pulse
+blue (D-131; how it looks: [presentation.md](presentation.md#target-highlight)). The client asks
+with `RequestTargets`: a serial, the selection, the picked command, where the view looks (the
+camera's pivot) and a radius (as far as the screen's corners reach on the pivot's level, 1000 to
+`kMaxTargetRadius` = 12000 units, about 120 m), and the keys held. The server
+(`GameServer::Impl::targets`, `script::valid_targets`) takes the first `kMaxTargetUnits` (4) units
+the player may command, the `kMaxTargetCandidates` (256) objects nearest the centre within the
+radius (`sim::query_nearest`; hidden objects and the units themselves left out), and keeps those
+for which `check_target` passes for some unit and the command leaves highlighting on
+(`SetHighlightingEnabled(false)` turns it off, as ground commands do). It always answers with
+`Targets`: the serial, the command and the objects, nearest first (empty when there is nothing).
+
+When to ask (`net::TargetRequestPacer`, `oe/net/target_requests.hpp`): only while a command is
+picked and the highlight is switched on; at once when the command or the selection changes;
+again when the view has moved by a quarter of its radius, but not within 0.25 s of the last
+request; otherwise every 0.5 s, since the world changes under a still camera. One request is out
+at a time (given up after 2 s); a changed command or selection does not wait, and the client keeps
+only the answer to its latest request, and only while that command is still picked. Dropping the
+command clears the targets at once.
+
+**Cost (expected, not measured).** A request is one `CheckTarget` call per candidate and unit
+at most, on the server thread between ticks (it shows as receive time). Candidates of a type the
+command does not take (`SetValidTargets`) and units without the command cost no script call, so a
+command for persons in a street calls the script for the few dozen persons in view. At an assumed
+10–30 µs a call that is well under a millisecond a request, and at most 256 × 4 calls, a few ms to
+about 30 ms in the worst case, twice a second. Nothing at all while no command is picked. The
+answer is a few hundred bytes at most. Scripts that log in `CheckTarget` (two mission commands of
+the base game) log once a candidate; scripts that keep state from `CheckTarget` for `PushActions`
+are safe, since an order runs both back to back on the same thread.
 
 ## Replication
 

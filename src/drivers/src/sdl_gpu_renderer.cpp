@@ -50,6 +50,7 @@
 #include "oe/render/fire.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/precipitation.hpp"
+#include "oe/render/target_highlight.hpp"
 #include "oe/render/ui.hpp"
 #include "oe/render/weather_textures.hpp"
 
@@ -124,6 +125,11 @@ struct MaterialUniforms {
 struct VertexFrameUniforms {
     Mat4 view_projection;
     float params[4]; // x: overlay pull (fraction of the distance), y: least pull (units)
+};
+// target_highlight.frag's Highlight block (D-131).
+struct HighlightUniforms {
+    float eye[4];
+    float colour[4]; // rgb: linear, divided by the exposure; a: strength now
 };
 struct ParticleCameraUniforms {
     Mat4 view_projection;
@@ -366,7 +372,8 @@ class SdlGpuRenderer final : public Renderer {
     Result<void> upload_frame_data(SDL_GPUCommandBuffer* cmd, const render::DrawList& list,
                                    const render::ShadowFrame* shadows, const render::LampFrame* lamps,
                                    const render::HeroFrame* heroes,
-                                   const render::EmergencyShadowFrame* vehicles);
+                                   const render::EmergencyShadowFrame* vehicles,
+                                   const render::DrawList* highlight);
     bool ensure_buffer(SDL_GPUBuffer*& buffer, std::uint32_t& capacity, std::uint32_t needed,
                        SDL_GPUBufferUsageFlags usage);
     bool ensure_transfer(SDL_GPUTransferBuffer*& buffer, std::uint32_t& capacity, std::uint32_t needed);
@@ -429,6 +436,8 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUGraphicsPipeline* overlay_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* detail_pipeline_ = nullptr;
     SDL_GPUGraphicsPipeline* water_pipeline_ = nullptr;
+    // The target highlight (D-131): static, skinned; blended over the scene's own surfaces.
+    SDL_GPUGraphicsPipeline* highlight_pipelines_[2] = {};
     SDL_GPUTextureFormat dist_format_ = SDL_GPU_TEXTUREFORMAT_R16_FLOAT;
     SDL_GPUGraphicsPipeline* particle_pipeline_ = nullptr;
     SDL_GPUTexture* particle_textures_ = nullptr; // 2D array, render::build_particle_textures
@@ -454,6 +463,7 @@ class SdlGpuRenderer final : public Renderer {
     std::size_t hero_base_ = 0;    // of the hero lights' renders in shadow_bases_
     std::size_t vehicle_base_ = 0; // of the vehicles' emergency shadows
     std::size_t lamp_base_ = 0;    // of the lamp map's renders in shadow_bases_
+    std::size_t highlight_base_ = 0; // of the target highlight's instances (D-131)
     SDL_GPUTexture* wave_map_ = nullptr;
     SDL_GPUTexture* terrain_heights_ = nullptr; // R16 UNORM, or 1 x 1 until set
     // The ground weather's two small textures (RGBA8, renewed only when a byte changed): the sim's
@@ -532,6 +542,7 @@ class SdlGpuRenderer final : public Renderer {
     std::uint32_t bones_dirty_begin_ = 0, bones_dirty_end_ = 0; // in bones
     bool bones_reupload_ = false;
     std::vector<DrawItem> buckets_[kBucketCount];
+    std::vector<DrawItem> highlight_buckets_[kBucketCount]; // the target highlight's, the same buckets
 
     // Shadows.
     SDL_GPUGraphicsPipeline* shadow_pipelines_[kShadowFormatCount][kBucketCount] = {};
@@ -628,7 +639,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         }
         for (auto* p : {prepass_pipelines_[0], prepass_pipelines_[1], after_prepass_pipelines_[0],
                         after_prepass_pipelines_[1], overlay_pipeline_, detail_pipeline_, water_pipeline_,
-                        particle_pipeline_}) {
+                        particle_pipeline_, highlight_pipelines_[0], highlight_pipelines_[1]}) {
             if (p) {
                 SDL_ReleaseGPUGraphicsPipeline(device_, p);
             }
@@ -948,20 +959,21 @@ Result<void> SdlGpuRenderer::create_pipelines() {
     SDL_GPUShader* water_fs = make_shader(shaders::kWaterFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     SDL_GPUShader* detail_fs = make_shader(shaders::kDetailFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     SDL_GPUShader* depth_fs = make_shader(shaders::kDepthOnlyFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    SDL_GPUShader* highlight_fs = make_shader(shaders::kTargetHighlightFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     fullscreen_vs_ = make_shader(shaders::kFullscreenVert, SDL_GPU_SHADERSTAGE_VERTEX);
     tonemap_fs_ = make_shader(shaders::kTonemapFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     ui_vs_ = make_shader(shaders::kUiVert, SDL_GPU_SHADERSTAGE_VERTEX);
     ui_fs_ = make_shader(shaders::kUiFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     auto release = [&] {
         for (auto* s : {mesh_vs, skinned_vs, opaque_fs, alpha_fs, overlay_vs, overlay_fs, water_fs, detail_fs,
-                        depth_fs}) {
+                        depth_fs, highlight_fs}) {
             if (s) {
                 SDL_ReleaseGPUShader(device_, s);
             }
         }
     };
     if (!mesh_vs || !skinned_vs || !opaque_fs || !alpha_fs || !overlay_vs || !overlay_fs || !water_fs ||
-        !detail_fs || !depth_fs || !fullscreen_vs_ || !tonemap_fs_ || !ui_vs_ || !ui_fs_) {
+        !detail_fs || !depth_fs || !highlight_fs || !fullscreen_vs_ || !tonemap_fs_ || !ui_vs_ || !ui_fs_) {
         const std::string error = sdl_error("SDL_CreateGPUShader");
         release();
         return make_error(error);
@@ -1127,6 +1139,24 @@ Result<void> SdlGpuRenderer::create_pipelines() {
     water_pipeline_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
     if (!overlay_pipeline_ || !detail_pipeline_ || !water_pipeline_) {
         return failed();
+    }
+    // The target highlight (D-131): the targets' surfaces again, with the scene's vertex shaders so
+    // the depths are the same, blended towards the highlight's colour (premultiplied); depth tested,
+    // not written; the distance and reflection targets are left as they are.
+    const SDL_GPUColorTargetDescription highlight_targets[3] = {premultiplied, dist_masked, reflect_masked};
+    pi.target_info.color_target_descriptions = highlight_targets;
+    pi.fragment_shader = highlight_fs;
+    for (int k = 0; k < 2; ++k) {
+        const bool skinned = k == 1;
+        pi.vertex_shader = skinned ? skinned_vs : mesh_vs;
+        pi.vertex_input_state.vertex_buffer_descriptions = skinned ? skinned_buffers : buffers;
+        pi.vertex_input_state.vertex_attributes = skinned ? skinned_attrs : static_attrs;
+        pi.vertex_input_state.num_vertex_attributes = skinned ? static_cast<Uint32>(std::size(skinned_attrs))
+                                                              : static_cast<Uint32>(std::size(static_attrs));
+        highlight_pipelines_[k] = SDL_CreateGPUGraphicsPipeline(device_, &pi);
+        if (!highlight_pipelines_[k]) {
+            return failed();
+        }
     }
     release();
     return {};
@@ -2079,16 +2109,18 @@ Result<void> SdlGpuRenderer::upload_frame_data(SDL_GPUCommandBuffer* cmd, const 
                                                const render::ShadowFrame* shadows,
                                                const render::LampFrame* lamps,
                                                const render::HeroFrame* heroes,
-                                               const render::EmergencyShadowFrame* vehicles) {
+                                               const render::EmergencyShadowFrame* vehicles,
+                                               const render::DrawList* highlight) {
     // The scene's instances first, then those of every shadow render, of the lamp map's, of the
-    // hero lights' and of the vehicles'.
+    // hero lights' and of the vehicles', then the target highlight's (one more render).
     std::size_t instance_count = list.instances.size();
     const std::size_t shadow_renders = shadows ? shadows->render_count : 0;
     const std::size_t lamp_renders = lamps ? lamps->render_count : 0;
     lamp_base_ = shadow_renders;
     hero_base_ = shadow_renders + lamp_renders;
     vehicle_base_ = hero_base_ + (heroes ? heroes->count : 0);
-    const std::size_t renders = vehicle_base_ + (vehicles ? vehicles->count : 0);
+    highlight_base_ = vehicle_base_ + (vehicles ? vehicles->count : 0);
+    const std::size_t renders = highlight_base_ + (highlight ? 1 : 0);
     if (shadow_bases_.size() < renders) {
         shadow_bases_.resize(renders);
     }
@@ -2096,7 +2128,8 @@ Result<void> SdlGpuRenderer::upload_frame_data(SDL_GPUCommandBuffer* cmd, const 
         return i < shadow_renders  ? shadows->renders[i].list.instances
                : i < hero_base_    ? lamps->renders[i - shadow_renders].list.instances
                : i < vehicle_base_ ? heroes->renders[i - hero_base_].list.instances
-                                   : vehicles->renders[i - vehicle_base_].list.instances;
+               : i < highlight_base_ ? vehicles->renders[i - vehicle_base_].list.instances
+                                     : highlight->instances;
     };
     for (std::size_t i = 0; i < renders; ++i) {
         shadow_bases_[i] = static_cast<std::uint32_t>(instance_count);
@@ -2184,7 +2217,13 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             return r;
         }
     }
-    if (auto r = upload_frame_data(cmd, list, shadows, frame.lamps, frame.hero, frame.vehicle_shadows); !r) {
+    const render::TargetHighlightFrame* targets =
+        frame.targets && !frame.targets->empty() && highlight_pipelines_[0] && highlight_pipelines_[1]
+            ? frame.targets
+            : nullptr;
+    if (auto r = upload_frame_data(cmd, list, shadows, frame.lamps, frame.hero, frame.vehicle_shadows,
+                                   targets ? &targets->list : nullptr);
+        !r) {
         return r;
     }
     upload_ground(cmd, frame.ground);
@@ -2255,6 +2294,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     stats_.prepass_draws = 0;
     stats_.overlay_draws = 0;
     stats_.water_draws = 0;
+    stats_.highlight_draws = 0;
     stats_.instances = 0;
     stats_.triangles = 0;
     std::uint8_t overlay_layers = 0;
@@ -2291,6 +2331,33 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
                 buckets_[(alpha ? kStaticAlpha : kStaticOpaque) + (m.skinned ? 1 : 0)].push_back(item);
             }
             stats_.triangles += std::uint64_t{sm.index_count / 3} * range.count;
+        }
+    }
+    // The target highlight's items: the targets' surfaces as the scene sorts them; overlays, glass
+    // and water are left untinted.
+    for (auto& b : highlight_buckets_) {
+        b.clear();
+    }
+    if (targets) {
+        const std::uint32_t base = shadow_bases_[highlight_base_];
+        for (const auto& range : targets->list.ranges) {
+            if (range.mesh >= meshes_.size() || range.count == 0) {
+                continue;
+            }
+            const GpuMesh& m = meshes_[range.mesh];
+            for (std::uint32_t s = 0; s < m.submeshes.size(); ++s) {
+                const auto& sm = m.submeshes[s];
+                const render::Material mat =
+                    sm.material < m.materials.size() ? m.materials[sm.material] : render::Material{};
+                const bool untinted =
+                    mat.shading == render::Shading::Water || mat.alpha == render::AlphaMode::Blend;
+                if (untinted && !m.skinned) {
+                    continue;
+                }
+                const bool alpha = mat.alpha == render::AlphaMode::Test;
+                highlight_buckets_[(alpha ? kStaticAlpha : kStaticOpaque) + (m.skinned ? 1 : 0)].push_back(
+                    {range.mesh, s, base + range.first, range.count});
+            }
         }
     }
 
@@ -2540,6 +2607,32 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         const std::uint32_t before = stats_.draws;
         draw_items(pass, cmd, water_items_, true, 0);
         stats_.water_draws = stats_.draws - before;
+    }
+
+    // The target highlight last (D-131): blended over what the scene drew of the targets. Its own
+    // fragment uniform in slot 0 is the last push of this pass.
+    if (targets) {
+        const float e = std::max(frame.exposure, 1e-3f);
+        const HighlightUniforms hu{{frame.eye.x, frame.eye.y, frame.eye.z, 0},
+                                   {targets->colour.x / e, targets->colour.y / e, targets->colour.z / e,
+                                    std::clamp(targets->strength, 0.0f, 1.0f)}};
+        const std::uint32_t before = stats_.draws;
+        for (int k = 0; k < 2; ++k) {
+            const auto& opaque = highlight_buckets_[k == 0 ? kStaticOpaque : kSkinnedOpaque];
+            const auto& tested = highlight_buckets_[k == 0 ? kStaticAlpha : kSkinnedAlpha];
+            if (opaque.empty() && tested.empty()) {
+                continue;
+            }
+            SDL_BindGPUGraphicsPipeline(pass, highlight_pipelines_[k]);
+            SDL_PushGPUVertexUniformData(cmd, 0, &vfu, sizeof(vfu));
+            SDL_PushGPUFragmentUniformData(cmd, 0, &hu, sizeof(hu));
+            if (k == 1) {
+                SDL_BindGPUVertexStorageBuffers(pass, 0, &bones_, 1);
+            }
+            draw_items(pass, cmd, opaque, true, 0);            // opaque: nothing is cut out
+            draw_items(pass, cmd, tested, true, kAlphaCutoff); // cut out as the scene does
+        }
+        stats_.highlight_draws = stats_.draws - before;
     }
     SDL_EndGPURenderPass(pass);
     gpu_lights_.record_glow(cmd, target.hdr, target.dist);

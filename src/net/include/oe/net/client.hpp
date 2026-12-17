@@ -97,6 +97,9 @@ class GameClient {
     std::vector<OrderDone> take_order_results() { return std::exchange(orders_, {}); }
     const SquadSpawned& squad() const { return squad_; }
     const std::vector<ObjectDetails>& details() const { return details_.objects; }
+    // The latest answer to RequestTargets (the target highlight); its serial says which request.
+    const Targets& targets() const { return targets_; }
+    std::uint64_t targets_serial() const { return targets_serial_; }
 
     // Bytes of the messages received so far (for measurements).
     std::uint64_t bytes_received() const { return bytes_received_; }
@@ -152,6 +155,8 @@ class GameClient {
     std::vector<OrderDone> orders_;
     SquadSpawned squad_;
     Details details_;
+    Targets targets_;
+    std::uint64_t targets_serial_ = 0;
     std::uint64_t bytes_received_ = 0;
 };
 

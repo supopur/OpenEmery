@@ -293,6 +293,11 @@ unknown, this is our reading of the data; each such point is in the
 - **Target check.** `SetValidTargets` first (bare ground counts as `ACTOR_FLOOR`, the unit
   itself always passes), then `CheckTarget`; settings are read right after the call (priority,
   cursor, highlight).
+- **Target highlight** (ours, D-131). While a command is picked, the server also calls its
+  `CheckTarget` for the objects nearest the view (at most 256, the first 4 selected units, twice a
+  second and when the view moves; [multiplayer.md](../multiplayer.md#target-highlight)), the way a
+  hover does. A script that logs or switches something in `CheckTarget` does so once a candidate;
+  state kept for `PushActions` is safe, since an order runs both back to back.
 - **Running.** `CheckTarget` and `PushActions` back to back with the same arguments, unit after
   unit. Afterwards the unit is deselected unless `SetDeselectCaller(false)`, and the current
   command is dropped unless `SetKeepAsCurrentCommand(true)`.

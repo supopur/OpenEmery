@@ -163,6 +163,7 @@ struct FrameStats {
     std::uint32_t prepass_draws = 0;
     std::uint32_t overlay_draws = 0;
     std::uint32_t water_draws = 0;
+    std::uint32_t highlight_draws = 0; // the target highlight's (FrameParams::targets; 0 while none)
     std::uint32_t particle_draws = 0; // fire, smoke and explosion particles (one draw)
     std::uint32_t particles = 0;      // particle slots drawn
     std::uint32_t precip_draws = 0;   // rain, snow and splash draws (0 when nothing falls)

@@ -13,6 +13,8 @@
 //                vehicle, EmptyCar on itself, MoveTo on the ground...). On the ground,
 //                several units spread out around the point.
 //   Escape: drop the picked command.
+//   While a picked command waits for its target, what it could be used on near the view pulses
+//   blue (the target highlight, D-131; the graphics settings' target_highlight switches it).
 //   F1 / F2: blue lights / headlights of the selected vehicles on or off; F3: their
 //      blinkers (off, left, right, both). Brake lights and blinkers also come on by
 //      themselves while driving (docs/sim.md).
@@ -31,8 +33,10 @@
 
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/ui.hpp"
+#include "oe/net/target_requests.hpp"
 #include "oe/render/script_camera.hpp"
 #include "oe/render/slush_map.hpp"
+#include "oe/render/target_highlight.hpp"
 #include "oe/server/server.hpp"
 
 #include <array>
@@ -182,6 +186,15 @@ class SimView {
         bool valid = false;
     };
     const Pointer& pointer() const { return pointer_; }
+    // The target highlight (D-131, docs/presentation.md "Target highlight"). While on and a picked
+    // command waits for a target, frame() asks the server which objects near the view it could be
+    // used on (net::TargetRequestPacer says when); off, nothing is asked or drawn. Set every frame.
+    void set_target_highlight(bool on) { highlight_on_ = on; }
+    // The objects of the last answer, sorted by id (debug HUD).
+    const std::vector<sim::ObjectId>& targets() const { return targets_; }
+    // This frame's highlight for FrameParams::targets (after frame()), or null when there is none.
+    // `strength` scales the tint (the settings' target_highlight.strength).
+    const render::TargetHighlightFrame* target_frame(const Scene& scene, float aspect, float strength);
     // Whether the pointer is over the world (not over the interface): the viewer tells.
     void set_pointer_over_world(bool over) { pointer_over_world_ = over; }
     // Buys a unit from the vehicle list: the server spends its price and brings it in at
@@ -251,6 +264,11 @@ class SimView {
     void apply_hidden(MapStream& stream, Scene& scene);
     void toggle_lights(const drivers::InputFrame& input, const sim::Snapshot& snapshot);
     void request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor = nullptr);
+    // The target highlight: asks for the picked command's targets around the view when due, and
+    // gathers the instances of those the last answer named.
+    void request_targets(const Scene& scene, std::uint32_t width, std::uint32_t height, double now);
+    void gather_target_parts(const MapStream& stream);
+    void clear_targets();
     void sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene& scene);
     // Scripts select and deselect units (GameObject::Select); the player's choice goes back
     // the same way, so IsSelected answers for it.
@@ -351,6 +369,14 @@ class SimView {
     std::string current_;             // the picked command ("" for none)
     bool current_left_click_ = false; // it runs on a left click (SetActivationByLeftClick)
     bool pointer_over_world_ = true;
+    // The target highlight (D-131).
+    bool highlight_on_ = true;
+    net::TargetRequestPacer target_pacer_;
+    std::uint64_t targets_answered_ = 0;                  // the client's serial seen
+    std::vector<sim::ObjectId> targets_;                  // of the last answer, sorted
+    std::vector<render::InstanceSet::Id> target_parts_;   // their instances, this frame
+    render::TargetHighlight target_highlight_;
+    double target_since_ = 0; // when the current command was picked: its pulse starts there
     std::uint8_t keys_ = 0;        // net::kLeftShift and the rest, held now
     sim::NavigatorState reported_; // what the server was last told of the navigator
     bool reported_any_ = false;
