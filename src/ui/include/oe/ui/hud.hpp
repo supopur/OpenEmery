@@ -2,8 +2,8 @@
 // The in-game interface (HUD) of the original: the bottom bar (navigator with the
 // vehicle-service tabs, game speed, statistics, groups and command grid; the
 // selected unit's panel), the minimap at the top right, the messages panel at the
-// top and the vehicle list on the left, each a Panel built from the game's own
-// UI files.
+// top (its first tab lists the freeplay calls) and the vehicle list on the left, each a
+// Panel built from the game's own UI files.
 //
 // The HUD knows nothing of the simulation: each frame it gets a HudData (what to
 // show) and pointer input, and answers with HudEvents (what the player asked
@@ -53,6 +53,22 @@ enum class RadarSymbol : std::uint8_t {
 // Minimap layers switched by the buttons under the map.
 enum class RadarLayer : std::uint8_t { Fires, Injured, People, Vehicles, Count };
 
+// A freeplay call (OECallout, docs/sim.md "Callouts") as the messages panel's first tab lists
+// it: its name in the colour of its urgency, the time since the report, and the casualties and
+// fires as icons with counts when there are any.
+enum class CalloutColour : std::uint8_t { Grey, Orange, Red };
+// The colour a call's name is written in (R, G, B, A bytes, as model::UiColor::packed).
+std::uint32_t callout_colour(CalloutColour c);
+
+struct CalloutRow {
+    std::uint32_t id = 0;
+    std::string title; // a text or a string table id
+    double age = 0;    // seconds since the report
+    int casualties = 0;
+    int fires = 0;
+    CalloutColour colour = CalloutColour::Orange;
+};
+
 struct HudData {
     std::int32_t money = 0;
     bool money_blink = false;
@@ -84,6 +100,8 @@ struct HudData {
     // of the top panel, and the hint window ("" for none).
     std::vector<std::string> ticker;
     std::string hint;
+    // The calls, in the order the messages panel's first tab lists them.
+    std::vector<CalloutRow> callouts;
 
     std::array<bool, 6> groups_used{}; // groups that have members
 
@@ -136,6 +154,7 @@ struct HudEvents {
     std::string call_unit;                                       // UnitEntry::id clicked in the vehicle list
     int command = -1;                                            // command grid button clicked (0..19)
     int equipment = -1;                                          // equipment button clicked (0..9)
+    std::optional<std::uint32_t> show_callout;                   // a call's row clicked: look at it
 };
 
 // Pointer input in window pixels.
@@ -148,6 +167,7 @@ struct HudInput {
     bool right_pressed = false;
     bool right_released = false;
     bool ctrl = false;
+    float wheel = 0; // wheel steps this frame, positive away from the player
 };
 
 class Hud {
@@ -185,6 +205,16 @@ class Hud {
     void set_collapsed(Part p, bool c) { collapsed_[static_cast<std::size_t>(p)] = c; }
     // Screen rectangle of a panel's picture (for tests and screenshots).
     render::UiRect screen_rect(Part p) const;
+    // The messages panel's tabs (btn1..btn5 of basewindow.xml): the picked one, 0..4. The
+    // first lists the calls (HudData::callouts); the others show nothing yet.
+    int message_tab() const { return message_tab_; }
+    // Opens the messages panel on a tab, as a click on the tab does.
+    void open_message_tab(int tab);
+    // The Tab key: opens the messages panel on the calls, or closes it if it shows them.
+    void toggle_callouts();
+    // Screen rectangle of a call's row, empty unless the panel shows it (tests, input scripts).
+    render::UiRect callout_rect(std::uint32_t id) const;
+
     // Screen rectangle of command button `i` (0..19), empty without one.
     render::UiRect command_rect(int i) const;   // the grid's cell i (button<i>)
     render::UiRect equipment_rect(int i) const; // buttonEqu<i>
@@ -208,6 +238,15 @@ class Hud {
     void run_ticker(const HudData& data);
     void draw_ticker(render::UiDrawList& list) const;
     std::pair<float, float> minimap_to_world(float sx, float sy) const;
+    // The calls on the messages panel's first tab (hud_callouts.cpp).
+    void init_callouts();
+    void update_callouts(const HudInput& input, HudEvents& out);
+    void draw_callouts(render::UiDrawList& list) const;
+    bool callouts_shown() const;
+    int callout_lines() const;           // rows that fit
+    int callouts_listed() const;         // rows shown now
+    render::UiRect callout_area() const; // layout pixels of the panel
+    render::UiRect callout_line(int line) const;
 
     Ticker ticker_;
     double ticker_time_ = 0; // HudData::real_time of the last step
@@ -274,6 +313,24 @@ class Hud {
     std::vector<HudData::Symbol> symbols_;
     float world_[4] = {0, 0, 1, 1};
     int radar_map_ = -1, radar_square_ = -1, radar_display_ = -1;
+
+    // The calls on the messages panel's first tab, laid out on the objectives' lines
+    // (boxObjectives: ob_text, ob_score and ob_status columns) in layout pixels of the panel.
+    struct CalloutLayout {
+        int style = -1;           // ob_text0: the font of the panel's lines
+        render::UiRect box;       // where the rows go; empty: the panel has no such box
+        float top = 0, line = 20; // the first row and the distance between rows
+        float name_x0 = 0, name_x1 = 0, time_x0 = 0, time_x1 = 0, counts_x0 = 0;
+        // The tips' scroll bar (boxTipps), shown when there are more calls than rows; empty: none.
+        render::UiRect track, lane; // its picture and the knob's lane
+        std::string track_image, knob_image;
+        float knob_height = 22; // layout pixels (and rows of the knob's picture)
+    } calls_;
+    std::vector<CalloutRow> callouts_;
+    int message_tab_ = 0;
+    int first_call_ = 0;  // the first row shown
+    int hover_call_ = -1; // the line under the pointer
+    std::optional<std::uint32_t> held_call_;
 };
 
 } // namespace oe::ui

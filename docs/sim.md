@@ -1070,8 +1070,22 @@ writes as script objects with a few methods (docs/modding/openemery-api.md).
   within 800 of a burning thing of the call every `30 / speed` s, and the life drain of its
   injured times `speed` (restored on arrival).
 - **Views:** `Snapshot::callouts` (`CalloutList`: id, name, place, report time, casualties,
-  fires, urgency, revealed), rebuilt twice a second, the same for every player. The client's
-  list is `ui::CalloutList` (Tab).
+  fires, urgency, revealed), rebuilt twice a second, the same for every player.
+- **The client's list** (decided by the maintainer): the **first tab** of the original's
+  messages panel (`basewindow.xml`, left of the minimap), labelled "Calls"; the other four tabs
+  are empty for now. The viewer fills `HudData::callouts` (`ui::CalloutRow`) from the snapshot;
+  `ui::Hud` draws a row per call on the lines of the original's objectives list
+  (`boxObjectives`: `ob_text`, `ob_score`, `ob_status` columns, 20 pixels apart, the panel's
+  font): the **name in the urgency colour** (`ui::callout_colour`: grey, orange, red; the
+  text's own colour, lighter under the pointer), the **time since the report** (`m:ss`), and
+  the **casualties and fires** as the minimap buttons' icons with counts, **only above zero**.
+  No place (it is not known to the player). A click on a row answers `HudEvents::show_callout`
+  and the viewer moves the camera to the call, revealed or not. The panel's own arrows open
+  it; **Tab** (`Hud::toggle_callouts`) opens it on the calls, or closes it when it already
+  shows them; nothing opens it by itself when a call comes in. More calls than lines (19 in
+  the base game's box): the **wheel** scrolls a line at a time and the tips tab's scroll bar
+  (`boxTipps`: `bmpScrollbar`, the `sliderInfo` knob) shows where the list is; the bar takes
+  no clicks. `oe-viewer --hud-open callouts` opens it for screenshots.
 - **Shared with the director (S7):** `FreeplayState::rng` and `rng_weighted`; a reported call is
   a freeplay event (`cmd::ShowFreeplayEvent`, `FinishFreeplayEvent` at its end).
 
