@@ -639,7 +639,7 @@ TEST_CASE("server: a free play game keeps two clients in step" *
     host.client->game_command(sim::cmd::SetLight{engine, sim::LightKind::Blue, 1});
     host.client->send(net::RequestCommandBar{{engine}, 0});
     host.client->send(
-        net::Order{{engine}, "", {{}, {start.x + 3000, start.y, start.z}, false, {}}, false, 0});
+        net::Order{{engine}, "", {{}, {start.x + 3000, start.y, start.z}, false, {}, {}}, false, 0});
     for (const net::Burnable& b : host.client->welcome().burnables) {
         if (b.object && b.kind == sim::ObjectKind::House) {
             host.client->game_command(sim::cmd::Ignite{b.object, sim::kNoFire, 0});

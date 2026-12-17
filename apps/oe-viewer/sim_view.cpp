@@ -392,7 +392,7 @@ SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, cons
         const float score = length(rel - ray.direction * along) / radius;
         if (along > 0 && along < distance + 2 * radius && score < best) {
             best = score;
-            aim = {e.object, true, e.position, aim.floor};
+            aim = {e.object, true, e.position, aim.floor, {}};
         }
     }
     if (!aim.id && hit) {
