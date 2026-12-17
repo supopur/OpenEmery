@@ -7,6 +7,7 @@
 #include "oe/render/daylight.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/terrain.hpp"
+#include "oe/render/water_mask.hpp"
 #include "oe/render/texture_decode.hpp"
 #include "oe/vfs/path.hpp"
 
@@ -18,6 +19,10 @@
 
 namespace oe::viewer {
 namespace {
+
+// Footprint (units squared) of a static part that counts as a building or other big scenery for
+// the snow overlay: 250 x 250 units, 4 x 4 m.
+constexpr float kSnowFootprint = 250.0f * 250.0f;
 
 using render::operator*;
 using render::operator+;
@@ -123,6 +128,16 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         const Mat4 offset = part.transform * g.local;
         const auto id =
             instances.add(g.mesh, world * offset, g.bounds, g.bone_base, mobility, p.casts_shadow);
+        // Snow (docs/presentation.md "Weather"): ground, roads and the roofs of big static objects take
+        // the weather grid's snow; people and vehicles have their own (vehicles get theirs from the
+        // simulation view), props and small things none. "Big" is a footprint of about 4 x 4 m: the
+        // prototypes carry no type to tell a building from a prop with.
+        const Vec3 extent = g.bounds.max - g.bounds.min;
+        if (mobility == render::Mobility::Dynamic || extent.x * extent.y < kSnowFootprint) {
+            instances.set_snow(id, 0.0f);
+        } else {
+            instances.set_snow(id, render::kSnowOnScenery); // buildings: snow and wet, no puddles
+        }
         if (parts) {
             parts->push_back({id, offset, part.model.get()});
         }
@@ -664,6 +679,7 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     }
 
     scene.terrain = map->terrain;
+    scene.water_mask = render::build_water_mask(*map);
     if (view.daylight && !map->time_gradient.empty()) {
         load_daylight(loader, map->time_gradient, scene);
         scene.day_forced = view.time_of_day.has_value();

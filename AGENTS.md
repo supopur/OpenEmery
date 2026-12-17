@@ -136,6 +136,7 @@ not renamed. Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders` (all lighting in `lighting.glsl`), compiled by `tools/compile_shaders.py`. **A uniform block is at most 4096 bytes** (docs/presentation.md "Uniform blocks") |
 | `src/script/` | Legacy script host (`LegacyScriptHost::set_simulation(sim::Simulation*)`): CINT, script preprocessing, the legacy API + `OEFire`, command scripts by name without case and their settings (`find_command`, `legacy_commands.hpp`). `generated/` is written by `tools/gen_legacy_bindings.py` (do not edit); real API implementations in `src/api/`, listed in `legacy_api_implemented.txt` |
 | `third_party/cint/` | CINT 5.18, vendored and patched; its README lists every change. Only `src/script` includes it. **Changing CINT is welcome** (maintainer): when it is the problem (speed, a bug, a dialect gap), fix it there instead of working around it, and add the change to its README |
+| `data/engine/` | The engine's own CC0 data (thunder recordings, ...), looked up after the game's and mods' files so a mod can replace them (D-123, [data/engine/README.md](data/engine/README.md)) |
 | `apps/` | Executables (`oe-tool`, `oe-viewer`, `oe-editor`, `oe-sound`, `oe-sim` now; `openemery`, `oe-server` later) |
 | `tests/` | Unit tests (doctest), one folder per module |
 | `spikes/` | Throwaway experiments that settled a decision; not part of the build |
@@ -266,7 +267,8 @@ shows the roads, `N` ignites under the cursor, `P` toggles the fire overlay, F1/
 blue lights, headlights and blinkers of the selection (`--lights blue,head,...` shows them in
 any view; `--lights search` lights the squad helicopter's searchlight, `--light-shadows off` drops
 the real shadows of searchlights and near lamps, `--wet 1`, `--fog 1` and `--bloom 0` switch rain,
-fog light and bloom; the lights start in the enhanced look,
+fog light and bloom, `--snow-cover 1` whitens up-facing ground, roads and roofs (docs/presentation.md "Weather on surfaces");
+`--rain 0.8`, `--snow 0.6`, `--wind 8,30` and `--splashes off` make rain and snow fall, docs/presentation.md "Weather"; the lights start in the enhanced look,
 `--lights legacy` or F4 shows the original's;
 `--lineup --lights blue "<game>" "<mod>" "<prototype folder>,..."` shows every vehicle
 of the folders with blue lights side by side, and `<prototype>.e4p@x:y:yaw` places one thing;

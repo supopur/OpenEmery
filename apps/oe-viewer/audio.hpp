@@ -7,12 +7,14 @@
 #include "oe/audio/fire.hpp"
 #include "oe/audio/library.hpp"
 #include "oe/audio/script_sounds.hpp"
+#include "oe/audio/thunder.hpp"
 #include "oe/model/fire.hpp"
 #include "oe/render/camera.hpp"
 #include "game_link.hpp"
 #include "oe/vfs/vfs.hpp"
 
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <string>
 #include <vector>
@@ -22,14 +24,23 @@ namespace oe::viewer {
 class ViewerAudio {
 public:
     // Opens the audio device and starts reading the map's sounds in the
-    // background. Null (after printing why) if there is no audio device.
-    static std::unique_ptr<ViewerAudio> start(const vfs::Vfs& vfs, const std::string& map_path);
+    // background. Null (after printing why) if there is no audio device. `engine_data` is the
+    // engine's own data folder (docs/presentation.md "Engine data folder", D-123): the sounds the
+    // base game lacks, such as thunder, are read from it when the game and its mods have none.
+    static std::unique_ptr<ViewerAudio> start(const vfs::Vfs& vfs, const std::string& map_path,
+                                              const std::filesystem::path& engine_data = {});
     virtual ~ViewerAudio() = default;
 
     // Once per frame: moves the listener with the camera, starts areas that have
     // loaded, and plays the fires of `fire` (null: none). `dt`: seconds since the
     // previous call.
     virtual void update(const render::Camera& camera, const model::FireFrame* fire, float dt) = 0;
+
+    // A lightning bolt hit `position`, `distance` away from the listener, `delay` seconds from now;
+    // the thunder follows after the sound has travelled (audio::ThunderSounds). Dropped while the
+    // thunder recordings are still loading.
+    virtual void thunder(Vec3 position, float distance, float loudness, std::uint32_t seed, float delay) = 0;
+    virtual const audio::ThunderSounds* thunder_sounds() const = 0;
 
     // With --sim, once per frame before update(): plays the sounds the scripts started, as
     // of `view`, following their objects. `paused`: the simulation stands still.

@@ -38,6 +38,7 @@
 #include "gpu_fog.hpp"
 #include "gpu_lamps.hpp"
 #include "gpu_lights.hpp"
+#include "gpu_precip.hpp"
 #include "gpu_smaa.hpp"
 #include "gpu_ssr.hpp"
 #include "shaders.generated.hpp"
@@ -48,6 +49,7 @@
 
 #include "oe/render/fire.hpp"
 #include "oe/render/math.hpp"
+#include "oe/render/precipitation.hpp"
 #include "oe/render/ui.hpp"
 
 #include <SDL3/SDL.h>
@@ -93,10 +95,14 @@ struct LightingUniforms {
     float lamp_map[4];
     float lamp_params[4];
     float hero_count[4];
+    float ground_grid[4];   // xy: origin of the weather grid, zw: 1 / its size
+    float ground_params[4]; // x: wetness everywhere (< 0: the grid), y: snow cover, z: rain
+    std::uint32_t ground_flags[4]; // x: wet quality, y: puddles, z: snow, w: slush
+    float ground_water[4];  // xy: origin of the water mask, zw: 1 / its size (zw 0: none)
     render::HeroLightGpu hero[render::kMaxHeroLights];
 };
 static_assert(sizeof(LightingUniforms) == 96 + 48 * render::kMaxLights + 16 + 16 +
-                                              16 * render::kDaylightColumns + 48 + 48 + 32 + 16 +
+                                              16 * render::kDaylightColumns + 48 + 48 + 32 + 16 + 64 +
                                               112 * render::kMaxHeroLights);
 static_assert(sizeof(LightingUniforms) <= kMaxUniformBlock);
 struct FireShapeUniforms {
@@ -428,6 +434,7 @@ class SdlGpuRenderer final : public Renderer {
     GpuLamps gpu_lamps_;
     GpuBloom gpu_bloom_;
     GpuFog gpu_fog_;
+    GpuPrecip gpu_precip_;
     GpuSmaa gpu_smaa_;
     GpuSsr gpu_ssr_;
     bool fog_this_frame_ = false;
@@ -440,6 +447,19 @@ class SdlGpuRenderer final : public Renderer {
     std::size_t lamp_base_ = 0;    // of the lamp map's renders in shadow_bases_
     SDL_GPUTexture* wave_map_ = nullptr;
     SDL_GPUTexture* terrain_heights_ = nullptr; // R16 UNORM, or 1 x 1 until set
+    // The ground weather's two small textures (RGBA8, renewed only when a byte changed): the sim's
+    // grids (r wetness, g snow) and the slush map (r). `held_*` are the bytes as last given.
+    struct GroundTexture {
+        SDL_GPUTexture* texture = nullptr;
+        std::uint32_t width = 0, height = 0;
+        std::vector<std::uint8_t> held_r, held_g;
+    };
+    GroundTexture ground_grid_, slush_, water_mask_; // water_mask_: r 255 on water
+    bool ground_any_wet_ = false, ground_any_snow_ = false, slush_any_ = false;
+    void upload_ground_texture(SDL_GPUCommandBuffer* cmd, GroundTexture& t, std::uint32_t width,
+                               std::uint32_t height, const std::uint8_t* r, const std::uint8_t* g,
+                               bool& any_r, bool& any_g);
+    void upload_ground(SDL_GPUCommandBuffer* cmd, const render::GroundWeatherFrame& ground);
     WaterUniforms water_{};
     SDL_GPUSampler* clamp_linear_ = nullptr;
     std::vector<DrawItem> overlay_items_;
@@ -547,6 +567,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         gpu_lamps_.release();
         gpu_bloom_.release();
         gpu_fog_.release();
+        gpu_precip_.release();
         gpu_smaa_.release();
         gpu_ssr_.release();
         if (shadow_dummy_) {
@@ -583,7 +604,8 @@ SdlGpuRenderer::~SdlGpuRenderer() {
                 SDL_ReleaseGPUTransferBuffer(device_, t);
             }
         }
-        for (auto* t : {wave_map_, terrain_heights_, particle_textures_, ui_picture_}) {
+        for (auto* t : {wave_map_, terrain_heights_, particle_textures_, ui_picture_, ground_grid_.texture,
+                        slush_.texture, water_mask_.texture}) {
             if (t) {
                 SDL_ReleaseGPUTexture(device_, t);
             }
@@ -751,6 +773,11 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     }
     if (auto r = gpu_fog_.create(device_, frame_sampler_); !r) {
         return r;
+    }
+    // Rain and snow are an extra: if their pipelines cannot be made the frames are drawn without.
+    if (auto r = gpu_precip_.create(device_, frame_sampler_, clamp_linear_, kHdrFormat); !r) {
+        SDL_Log("Rain and snow are off: %s", r.error().message.c_str());
+        gpu_precip_.release();
     }
     // SMAA is an extra: if it cannot be made the frames are drawn without it.
     if (auto r = gpu_smaa_.create(device_, clamp_linear_, frame_sampler_); !r) {
@@ -933,7 +960,7 @@ Result<void> SdlGpuRenderer::create_pipelines() {
         {4, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(0)},
         {5, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(1)},
         {6, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT4, row(2)},
-        {7, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT2, offsetof(render::GpuInstance, burn)},
+        {7, 1, SDL_GPU_VERTEXELEMENTFORMAT_FLOAT3, offsetof(render::GpuInstance, burn)}, // burn, heat, snow
     };
     SDL_GPUVertexBufferDescription skinned_buffers[2] = {buffers[0], buffers[1]};
     skinned_buffers[0].pitch = sizeof(render::SkinnedVertex);
@@ -2122,6 +2149,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     if (auto r = upload_frame_data(cmd, list, shadows, frame.lamps, frame.hero, frame.vehicle_shadows); !r) {
         return r;
     }
+    upload_ground(cmd, frame.ground);
     const render::ParticleFrame* particles =
         frame.particles && frame.particles->particles > 0 && particle_pipeline_ ? frame.particles : nullptr;
     stats_.particle_draws = 0;
@@ -2314,7 +2342,35 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         for (std::size_t c = 0; c < 3; ++c) {
             lu.cluster_forward[c] = -frame.view.m[2][c];
         }
-        lu.cluster_forward[3] = frame.wetness;
+    }
+    {
+        // Wet ground, snow and slush (docs/presentation.md "Weather"): the grid's mapping, the
+        // constants that replace it (--wet, --snow-cover, the editor's rain) and what is switched on.
+        const render::GroundWeatherFrame& gw = frame.ground;
+        const bool grid = gw.wet && gw.width > 0 && gw.height > 0 && gw.cell > 0;
+        if (grid) {
+            lu.ground_grid[0] = gw.origin_x;
+            lu.ground_grid[1] = gw.origin_y;
+            lu.ground_grid[2] = 1.0f / (static_cast<float>(gw.width) * gw.cell);
+            lu.ground_grid[3] = 1.0f / (static_cast<float>(gw.height) * gw.cell);
+        }
+        const float wet_all = gw.wet_all >= 0 ? gw.wet_all : grid ? -1.0f : frame.wetness;
+        const float snow_all = gw.snow_all >= 0 ? gw.snow_all : grid && gw.snow ? -1.0f : 0.0f;
+        if (gw.water && gw.water_width > 0 && gw.water_height > 0 && gw.water_size_x > 0 && gw.water_size_y > 0) {
+            lu.ground_water[0] = gw.water_origin_x;
+            lu.ground_water[1] = gw.water_origin_y;
+            lu.ground_water[2] = 1.0f / gw.water_size_x;
+            lu.ground_water[3] = 1.0f / gw.water_size_y;
+        }
+        lu.ground_params[0] = wet_all;
+        lu.ground_params[1] = snow_all;
+        lu.ground_params[2] = gw.rain;
+        const bool wet_here = wet_all > 0.0f || (wet_all < 0.0f && ground_any_wet_);
+        const bool snow_here = snow_all > 0.0f || (snow_all < 0.0f && ground_any_snow_);
+        lu.ground_flags[0] = wet_here ? gw.wet_quality : 0u;
+        lu.ground_flags[1] = gw.puddles ? 1u : 0u;
+        lu.ground_flags[2] = gw.snow_cover && snow_here ? 1u : 0u;
+        lu.ground_flags[3] = gw.slush_on && grid && slush_any_ && snow_here ? 1u : 0u;
     }
     for (std::uint32_t i = 0; i < lights; ++i) {
         const render::Light& l = frame.lights[i];
@@ -2440,6 +2496,18 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     if (particles) {
         record_particles(cmd, target, frame, *particles);
     }
+    stats_.precip_draws = 0;
+    stats_.precip_particles = 0;
+    if (frame.precipitation && frame.precipitation->active()) {
+        const render::PrecipFrame& precip = *frame.precipitation;
+        stats_.precip_draws = gpu_precip_.record(cmd, target.hdr, target.dist, target.width, target.height,
+                                                 gpu_matrix(render::operator*(frame.projection, frame.view)),
+                                                 frame, precip);
+        if (stats_.precip_draws > 0) {
+            stats_.precip_particles = precip.rain_instances + precip.snow_instances + precip.splash_instances;
+            stats_.draws += stats_.precip_draws;
+        }
+    }
     // Reflections of the lit scene (fire and smoke included), added before the fog and the bloom.
     const bool reflections =
         gpu_ssr_.run(cmd, {target.hdr, target.dist, target.reflect, target.width, target.height}, frame);
@@ -2495,6 +2563,120 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     return {};
 }
 
+namespace {
+
+bool same_bytes(const std::vector<std::uint8_t>& held, const std::uint8_t* given, std::size_t n) {
+    if (held.size() != n) {
+        return false;
+    }
+    if (!given) {
+        return std::all_of(held.begin(), held.end(), [](std::uint8_t b) { return b == 0; });
+    }
+    return n == 0 || std::memcmp(held.data(), given, n) == 0;
+}
+
+} // namespace
+
+// Renews one of the ground weather's textures when the bytes it should show are not the ones it
+// holds (the sim sends new grids about every 2 s, the slush map twice a second while it changes).
+// Null bytes are zeros; no bytes at all make a 1 x 1 texture of zeros, which the shader never reads.
+void SdlGpuRenderer::upload_ground_texture(SDL_GPUCommandBuffer* cmd, GroundTexture& t, std::uint32_t width,
+                                           std::uint32_t height, const std::uint8_t* r, const std::uint8_t* g,
+                                           bool& any_r, bool& any_g) {
+    if (!r && !g) {
+        width = height = 1;
+    }
+    const std::size_t n = std::size_t{width} * height;
+    if (n == 0 || n > (1u << 22)) {
+        return;
+    }
+    if (t.texture && t.width == width && t.height == height && same_bytes(t.held_r, r, n) &&
+        same_bytes(t.held_g, g, n)) {
+        return;
+    }
+    if (!t.texture || t.width != width || t.height != height) {
+        SDL_GPUTextureCreateInfo ci{};
+        ci.type = SDL_GPU_TEXTURETYPE_2D;
+        ci.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+        ci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+        ci.width = width;
+        ci.height = height;
+        ci.layer_count_or_depth = 1;
+        ci.num_levels = 1;
+        SDL_GPUTexture* made = SDL_CreateGPUTexture(device_, &ci);
+        if (!made) {
+            return; // keeps what it had
+        }
+        if (t.texture) {
+            SDL_ReleaseGPUTexture(device_, t.texture); // SDL keeps it alive while frames use it
+        }
+        t.texture = made;
+        t.width = width;
+        t.height = height;
+    }
+    SDL_GPUTransferBufferCreateInfo ti{};
+    ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    ti.size = static_cast<Uint32>(n * 4);
+    SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(device_, &ti);
+    auto* p = tb ? static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(device_, tb, false)) : nullptr;
+    if (!p) {
+        if (tb) {
+            SDL_ReleaseGPUTransferBuffer(device_, tb);
+        }
+        return;
+    }
+    any_r = any_g = false;
+    for (std::size_t i = 0; i < n; ++i) {
+        p[i * 4] = r ? r[i] : 0;
+        p[i * 4 + 1] = g ? g[i] : 0;
+        p[i * 4 + 2] = 0;
+        p[i * 4 + 3] = 255;
+        any_r |= p[i * 4] != 0;
+        any_g |= p[i * 4 + 1] != 0;
+    }
+    SDL_UnmapGPUTransferBuffer(device_, tb);
+    SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
+    SDL_GPUTextureTransferInfo src{};
+    src.transfer_buffer = tb;
+    SDL_GPUTextureRegion dst{};
+    dst.texture = t.texture;
+    dst.w = width;
+    dst.h = height;
+    dst.d = 1;
+    SDL_UploadToGPUTexture(copy, &src, &dst, true);
+    SDL_EndGPUCopyPass(copy);
+    SDL_ReleaseGPUTransferBuffer(device_, tb); // SDL keeps it until the copy is done
+    t.held_r.assign(r ? r : nullptr, r ? r + n : nullptr);
+    if (!r) {
+        t.held_r.assign(n, 0);
+    }
+    t.held_g.assign(g ? g : nullptr, g ? g + n : nullptr);
+    if (!g) {
+        t.held_g.assign(n, 0);
+    }
+}
+
+void SdlGpuRenderer::upload_ground(SDL_GPUCommandBuffer* cmd, const render::GroundWeatherFrame& ground) {
+    const bool grid = ground.wet && ground.width > 0 && ground.height > 0;
+    upload_ground_texture(cmd, ground_grid_, grid ? ground.width : 0, grid ? ground.height : 0,
+                          grid ? ground.wet : nullptr, grid ? ground.snow : nullptr, ground_any_wet_,
+                          ground_any_snow_);
+    const bool slush = ground.slush && ground.slush_width > 0 && ground.slush_height > 0;
+    bool unused = false;
+    upload_ground_texture(cmd, slush_, slush ? ground.slush_width : 0, slush ? ground.slush_height : 0,
+                          slush ? ground.slush : nullptr, nullptr, slush_any_, unused);
+    if (!slush) {
+        slush_any_ = false;
+    }
+    const bool water = ground.water && ground.water_width > 0 && ground.water_height > 0;
+    bool water_any = false;
+    upload_ground_texture(cmd, water_mask_, water ? ground.water_width : 0, water ? ground.water_height : 0,
+                          water ? ground.water : nullptr, nullptr, water_any, unused);
+    if (!grid) {
+        ground_any_wet_ = ground_any_snow_ = false;
+    }
+}
+
 void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::ShadowFrame* shadows) {
     if (shadows) {
         const SDL_GPUTextureSamplerBinding maps[3] = {{shadow_.cache[shadows->current_set & 1], shadow_wrap_},
@@ -2517,6 +2699,12 @@ void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::Sha
     const SDL_GPUTextureSamplerBinding atlases[2] = {{hero_atlas_, shadow_clamp_},
                                                      {vehicle_atlas_, shadow_clamp_}};
     SDL_BindGPUFragmentSamplers(pass, 7, atlases, 2);
+    if (ground_grid_.texture && slush_.texture && water_mask_.texture) {
+        const SDL_GPUTextureSamplerBinding ground[3] = {{ground_grid_.texture, clamp_linear_},
+                                                        {slush_.texture, clamp_linear_},
+                                                        {water_mask_.texture, clamp_linear_}};
+        SDL_BindGPUFragmentSamplers(pass, 9, ground, 3);
+    }
     gpu_lights_.bind_clusters(pass);
 }
 

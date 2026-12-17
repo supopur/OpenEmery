@@ -282,6 +282,26 @@ multisampled), which costs the scene pass bandwidth whether or not the quality i
 | `--ssr low` | | | quarter-size trace, 20 steps |
 | `--ssr medium` | | | half-size, 32 steps |
 | `--ssr high` | | | half-size, 48 steps |
+### Rain and snow (graphics plan stages 3 and 4, precipitation session)
+
+**Not measured yet**: written without a build; the coordinator measures it (KH freeplay map, Release,
+`oe-viewer --benchmark 20 --rain 1` / `--snow 1` / `--rain 1 --snow 1` against no weather, `--gpu-wait`;
+`--graphics low|medium|high|ultra` for the particle budgets; day and `--time-of-day 22:00`).
+Expected after the culling, thinning, strips and per-vertex scene test (presentation.md "Weather"): High 0.1 to 0.3 ms, Ultra up to twice that, Low under 0.1 ms; record `FrameStats::precip_particles` too. Budget: Low costs under 0.5 ms on the MacBook Air, Ultra a few ms at most; nothing falls: zero.
+
+| Setup | GPU ms per frame | Draws | Notes |
+|---|---|---|---|
+| no weather (before) | | 0 | |
+| `--rain 1`, Low (24576 budget, no splashes) | | | |
+| `--rain 1`, High (49152 budget, splashes) | | | |
+| `--rain 1`, Ultra (65536 budget, splashes) | | | |
+| `--snow 1`, High | | | |
+| `--rain 1 --snow 1`, High | | | |
+| `--rain 1`, High, night with lamps | | | the lamp loop |
+| `--snow 1`, Low and Ultra, `--camera 0,0,0,0,20,1200` | | | heavy snow: about 3000 to 6000 flakes drawn at Ultra (`FrameStats::precip_particles` counts instances, up to about 12000 with the cells' off-screen parts), a third at Low; shapes at 1.5 to 10 m |
+| `--rain 1`, Low and Ultra | | | |
+| `--snow 1`, High, camera low (flakes of 5 px and more) | | | the atlas read |
+| `--snow 1`, High, camera looking at the sky | | 0 | every cell culled: no draw |
 
 ### Light sidecars and emergency shadows (step 8, D-104)
 

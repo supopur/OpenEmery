@@ -401,3 +401,107 @@ TEST_CASE("weather: the rain values are fire parameters") {
     run(b, 40.0f);
     CHECK(b.fire().heat_release(cb) == doctest::Approx(a.fire().heat_release(ca)));
 }
+
+// --- Snow on vehicle roofs -----------------------------------------------------------
+
+namespace {
+
+float roof_snow(Simulation& sim, ObjectId id) {
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    for (const VehicleSnow& v : snap.vehicle_snow) {
+        if (v.id == id) {
+            return static_cast<float>(v.amount) / 255.0f;
+        }
+    }
+    return 0.0f;
+}
+
+ObjectId park(Simulation& sim, const char* name, Vec3 at) {
+    sim.submit(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", name, at, 0, kNoPlayer});
+    sim.tick();
+    return sim.world().find_by_name(name);
+}
+
+} // namespace
+
+TEST_CASE("weather: a vehicle that stands still in snow collects it on its roof, after a while") {
+    Simulation sim(SimSetup{});
+    const ObjectId car = park(sim, "PARKED", {0, 0, 0});
+    REQUIRE(car);
+    sim.execute(cmd::SetWeatherTarget{kWeatherSnow, snow_of(1.0f), 0.0f});
+    run(sim, 10.0f); // not yet "standing for a while"
+    CHECK(roof_snow(sim, car) == 0.0f);
+    run(sim, 60.0f);
+    const float after_70 = roof_snow(sim, car);
+    CHECK(after_70 > 0.1f);
+    run(sim, 120.0f);
+    CHECK(roof_snow(sim, car) > after_70);
+    run(sim, 200.0f);
+    CHECK(roof_snow(sim, car) == doctest::Approx(1.0f).epsilon(0.01)); // a full roof, and no more
+}
+
+TEST_CASE("weather: lighter snowfall builds the roof more slowly, and a dry day builds none") {
+    const auto after = [](float snow) {
+        Simulation sim(SimSetup{});
+        const ObjectId car = park(sim, "PARKED", {0, 0, 0});
+        sim.execute(cmd::SetWeatherTarget{kWeatherSnow, snow_of(snow), 0.0f});
+        run(sim, 80.0f);
+        return roof_snow(sim, car);
+    };
+    const float heavy = after(1.0f), light = after(0.4f);
+    CHECK(heavy > light);
+    CHECK(light > 0.0f);
+    CHECK(after(0.0f) == 0.0f);
+    CHECK(after(0.03f) == 0.0f); // below the snowfall that lays anything (snow_melt_below)
+}
+
+TEST_CASE("weather: snow melts off a vehicle that drives, and a driving one collects none") {
+    Simulation sim(SimSetup{});
+    const ObjectId car = park(sim, "CAR", {0, 0, 0});
+    REQUIRE(car);
+    sim.execute(cmd::SetWeatherTarget{kWeatherSnow, snow_of(1.0f), 0.0f});
+    run(sim, 200.0f);
+    const float full = roof_snow(sim, car);
+    REQUIRE(full > 0.9f);
+    sim.submit(cmd::MoveTo{car, {16000, 0, 0}}); // too far to arrive within the test
+    run(sim, 4.0f);
+    const float driven = roof_snow(sim, car);
+    CHECK(driven < full);
+    run(sim, 4.0f);
+    CHECK(roof_snow(sim, car) < driven);
+}
+
+TEST_CASE("weather: snow melts off a burning vehicle and leaves the roofs of the others") {
+    SimSetup setup = fire_setup();
+    setup.fire.prototypes["car.e4p"].children.push_back(child("FireObject", "WoodCrate", 60, 600, false));
+    Simulation sim(setup);
+    const ObjectId burning = park(sim, "BURNS", {0, 0, 0});
+    const ObjectId other = park(sim, "OTHER", {3000, 0, 0});
+    REQUIRE(burning);
+    REQUIRE(other);
+    sim.execute(cmd::SetWeatherTarget{kWeatherSnow, snow_of(1.0f), 0.0f});
+    run(sim, 200.0f);
+    REQUIRE(roof_snow(sim, burning) > 0.9f);
+    sim.execute(cmd::Ignite{burning, {}, 0});
+    run(sim, 20.0f);
+    REQUIRE(sim.fire().is_burning(burning));
+    CHECK(roof_snow(sim, burning) < 0.2f);
+    CHECK(roof_snow(sim, other) > 0.9f);
+}
+
+TEST_CASE("weather: snow melts off a roof once the snowfall stops, as slowly as the ground's") {
+    Simulation sim(SimSetup{});
+    const ObjectId car = park(sim, "PARKED", {0, 0, 0});
+    sim.execute(cmd::SetWeatherTarget{kWeatherSnow, snow_of(1.0f), 0.0f});
+    run(sim, 200.0f);
+    REQUIRE(roof_snow(sim, car) > 0.9f);
+    sim.execute(cmd::SetWeatherTarget{kWeatherSnow, snow_of(0.0f), 0.0f});
+    run(sim, 300.0f);
+    const float later = roof_snow(sim, car);
+    CHECK(later < 0.95f);
+    CHECK(later > 0.5f); // 1200 s to melt away entirely
+    sim.execute(cmd::SetWeatherTarget{kWeatherRain, rain_of(1.0f), 0.0f}); // rain melts it much faster
+    run(sim, 120.0f);
+    CHECK(roof_snow(sim, car) < later - 0.3f);
+}

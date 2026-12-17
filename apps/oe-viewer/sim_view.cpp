@@ -754,6 +754,18 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     last_frame_s_ = now_s;
     const auto& placed = stream.placed_objects();
     apply_hidden(stream, scene);
+    // Slush follows the weather grids' rectangle; made again when the map (and so the grid) changes.
+    const sim::WeatherGrids* grids = latest.weather_grids.get();
+    const bool snow_lies = grids && !grids->empty() && !grids->snow.empty();
+    if (snow_lies && (slush_.empty() || slush_grid_[0] != grids->width || slush_grid_[1] != grids->height)) {
+        render::SlushParams slush_params;
+        slush_params.cell_units = grids->cell * 0.5f; // two texels to a grid cell: the same rectangle
+        slush_.init(grids->origin_x, grids->origin_y, grids->cell * static_cast<float>(grids->width),
+                    grids->cell * static_cast<float>(grids->height), slush_params);
+        slush_grid_[0] = grids->width;
+        slush_grid_[1] = grids->height;
+    }
+    const float frame_dt = static_cast<float>(anim_dt_ms / 1000.0);
     // The lights of what is drawn: the simulation's switches, on its clock.
     light_time_ = previous.time + (latest.time - previous.time) * view.alpha;
     lights_.begin(*loader_, scene.camera,
@@ -810,6 +822,24 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             sim::interpolate(*a, *b, view.alpha, position, rotation);
         }
         const Mat4 world = render::affine(rotation, position);
+        if (is_vehicle(id)) {
+            // Snow on the roof (the simulation's value, replicated); tracks where it drives in snow.
+            float roof = 0.0f;
+            if (vehicle_snow_on_) {
+                const auto at = std::lower_bound(
+                    latest.vehicle_snow.begin(), latest.vehicle_snow.end(), id,
+                    [](const sim::VehicleSnow& v, sim::ObjectId k) { return v.id.value < k.value; });
+                if (at != latest.vehicle_snow.end() && at->id == id) {
+                    roof = static_cast<float>(at->amount) / 255.0f;
+                }
+            }
+            for (const auto& part : placed[i].parts) {
+                scene.instances.set_snow(part.id, roof);
+            }
+            if (slush_on_ && snow_lies && !slush_.empty() && grids->snow_at(position.x, position.y) > 0.1f) {
+                slush_.drive(position.x, position.y, b->speed, frame_dt);
+            }
+        }
         add_lights(placed[i], world);
         const auto on = std::lower_bound(
             latest.searchlights.begin(), latest.searchlights.end(), id,
@@ -849,6 +879,9 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 }
             }
         }
+    }
+    if (!slush_.empty()) {
+        slush_.fade(slush_on_ && snow_lies ? frame_dt : frame_dt * 20.0f); // gone quickly with no snow
     }
     // Hands that no longer hold anything (or are gone): their equipment hidden for reuse.
     for (auto it = held_.begin(); it != held_.end();) {

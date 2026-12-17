@@ -54,6 +54,56 @@ D-120 rules out, and it traces per fragment); a G-buffer pre-pass with normals (
 pass for one effect); reconstructing normals from depth only (cannot tell a puddle from dry road or
 water from ground, and costs four fetches per pixel); a compute Hi-Z into mips (above); a cube-map
 probe for the fallback (bounce light, stage 6); TAA-style jitter of the whole image (D-120).
+## D-124 — 2026-12-17 — Snowflake shapes from a procedural atlas; culled, thinned, strip-drawn precipitation (graphics stage 4)
+The maintainer wanted real snowflake shapes instead of round dots and a faster precipitation pass. A
+reference sheet of macro photographs of snowflakes was shown as a look to aim for; **we ship none of it**
+(source and licence unknown, and it is not used as data).
+- **Decision:** the shapes are our own, made by `tools/gen_snowflakes.py` from random parameters with a
+  fixed seed: six-fold symmetric dendrites, ferns, stars, plates with hollow windows, sectored plates
+  (hexagon core, tapering arms, side branches at 60 degrees, branches of branches). 64 flakes of 32 x 32 pixels,
+  one byte each, written as a generated array `src/render/src/snowflake_atlas.cpp` (65,536 bytes) like the
+  SMAA tables, with an FNV-1a checksum that `tests/render/test_snowflakes.cpp` pins and checks beside the
+  half-turn symmetry, the empty border and the variety. R8 texture, linear filter, one fetch.
+- **When:** a flake uses the shape only when its true size covers at least 5 pixels across; smaller ones stay the
+  soft dot (the shader picks per flake). The look stays the diffuse, capped, non-glowing one (D-120 notes).
+- **Optimisation:** the CPU culls the cells against the view frustum and the fade, thins far cells smoothly,
+  and gives the draw exactly the visible particles as instances (a cell list in the uniform block, a binary
+  search in the vertex shader); quads are four-vertex strips; the scene-distance test moved from the
+  fragment to the vertex shader, so the fragment shader reads at most the atlas and has no loop. Per frame:
+  one uniform block per kind, no allocation, no buffer upload.
+- **Amended 2026-12-17 (heavy snow):** the first version was too sparse (a few dozen dots, no shapes).
+  Flakes are 2.5 to 6 cm aggregates (radius 0.6 to 1.4 of 1.4 units), the near fade 1.5 m to 3 m, and
+  `max_particles` became a **density**: 65536 is one flake a cubic metre at snow 1 (rain a quarter of that),
+  so heavy snow at Ultra puts about 3000 to 6000 flakes on a 1280 x 720 frame (a third at Low). The cells
+  shrank to 8 m (13 x 13 grid, 24 m tall, 169 at most in the list) to cull and thin finer; snow is thinned by
+  `(10 m / distance)^2` (never under 0.04), rain by `45 m / distance` (never under 0.3). Tiers 24576 /
+  40960 / 49152 / 65536 with density 0.9 / 0.9 / 1 / 1.
+- **Rejected:** shipping or tracing the photographs (licence); a 3D snowflake mesh (cost, and invisible at a
+  few pixels); a fragment-shader flake drawn from a formula (a loop per pixel); mipmaps for the atlas
+  (a flake is drawn at 5 to 12 pixels from 32, and cells would bleed).
+
+## D-123 — 2026-12-17 — Engine data folder `data/engine`, below the base game; thunder is the first thing in it (graphics stage 3, storm)
+OpenEmery needs a few files the original game does not have (CC0 thunder recordings first, D-120).
+They live in the repository in **`data/engine/`**, laid out like a game folder
+(`data/engine/OpenEmery/Sounds/Weather/thunder_near_01.ogg` ...). Decisions:
+- **Looked up second.** A lookup of an engine path asks the game's VFS (base game and mods) first and
+  `data/engine` only if it has no such file, so **a mod replaces any engine file by putting a file at the
+  same path**. The engine folder is *not* a mount of that VFS: mounting it first would make it the
+  `base:` device (the first mount) and shift the "mod 1" numbering that tools use. Code that reads
+  engine data holds a second `Vfs` of its own (`audio::load_thunder_sounds` takes both).
+- **Found from the build.** The viewer gets the folder from `OE_ENGINE_DATA_DIR` (the source tree's
+  `data/engine`, set by CMake) or the `OE_ENGINE_DATA` environment variable. Installing and packaging
+  (copying it beside the executable) comes with the first release; the lookup is one function
+  (`engine_data_dir()` in the viewer) to change then.
+- **Licence rule.** Only CC0 or public domain files, each listed with source and licence in
+  `data/engine/SOURCES.md`; the maintainer approves every file before it is added. No audio file is
+  committed yet: without them thunder is silent and the log says so once.
+- **Fixed paths.** `audio::kThunderPaths`: three `near` (bolt under about 1.5 km: crack and roll) and
+  three `far` (rumble). Any may be missing; a mod may bring a `.wav` of the same name. This is also the
+  pattern for later engine sounds (rain loops, ...): `OpenEmery/Sounds/<group>/<name>`.
+Rejected: embedding the recordings in the executable (hundreds of KB per file, and no way for a mod to
+replace them without a second path scheme); mounting `data/engine` as the lowest mount of the game's VFS
+(see above); a download at first run (network at start-up, and a missing file would stop the game).
 
 ## D-122 — 2026-12-17 — SMAA 1x: our own GLSL port of the reference, its lookup textures embedded (graphics plan stage 1)
 SMAA 1x (Jimenez et al., [iryoku/smaa](https://github.com/iryoku/smaa), MIT) runs after the scene's

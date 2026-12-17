@@ -4,7 +4,7 @@ Status: written 2026-12-17 from the maintainer's answers (D-120). **Stages 0a, 0
 into main (2026-12-17)**: they build with the `check` preset and the KH freeplay screenshots (Low and
 Ultra, day and night, windows at 20:00, 23:00, 03:00) look right. Not yet done for them: the full
 module test run (stopped at 197 of 612 tests at the maintainer's request, none failed), the Release
-benchmark (Low against the old cost) and a Windows run. Stages 3 to 6 are not started. The shared settings header
+benchmark (Low against the old cost) and a Windows run. Stages 3 and 4 run as three sessions: **falling rain and snow with splashes are written** (precipitation session, 2026-12-17, not built or run, see the stage notes); wet ground, snow overlay and the storm are with the other two. Stages 5 and 6 are not started. The shared settings header
 `src/render/include/oe/render/graphics_settings.hpp` is on main as the stages' common interface.
 The next coordinator hands each stage to a session; sessions write code, tests and docs, and only
 the coordinator builds, compiles shaders (`tools/compile_shaders.py`) and tests (AGENTS.md).
@@ -100,7 +100,21 @@ the night windows run.
 - **Settings:** on/off, density (share of windows that may ever light up), light on the ground on/off.
 - **Check:** a night screenshot of the KH freeplay city at 20:00, 23:00 and 03:00.
 
-### Stage 3: rain, thunderstorm, wetness (medium, ~1500 lines)
+### Stage 3: rain, thunderstorm, wetness (medium, ~1500 lines) — merged 2026-12-17: built, render tests and the weather modules' tests pass, screenshots checked; thunder sounds (CC0) not yet fetched, Release benchmark pending
+- **Precipitation session (falling rain, splashes): written 2026-12-17, not built, not run.** Docs:
+  presentation.md "Weather". `render/precipitation.{hpp,cpp}` (CPU, tested in
+  `tests/render/test_precipitation.cpp`), `drivers/src/gpu_precip.{hpp,cpp}`, shaders `precip.vert/.frag` and
+  `precip_splash.vert/.frag`, `FrameParams::precipitation`, viewer flags `--rain`, `--snow`, `--wind`,
+  `--splashes`. Stateless GPU particles in a box around the camera's focus, hidden by the scene's distance
+  (so they stop on ground and roofs), splashes from random screen pixels on up-facing surfaces, the 8
+  nearest lamps and fires make streaks glow. Left for the coordinator: build, shader compile, night and day
+  screenshots, the cost (performance.md "Rain and snow"). Not done: rain sound, the drops lit by the cluster
+  grid or shadowed, a map's own `MapEnvironment` rain.
+  **Fix 2026-12-17 (maintainer's play):** drops moved with the camera and snow flakes glowed as huge orbs. Now
+  world-stable cells (16 m, hashed per cell, only time and wind move them), flakes 1 to 2 cm and at most 4 px
+  on screen, a near fade within 3 m, colour capped under the bloom threshold and a rare glint.
+  **Next 2026-12-17 (D-124):** procedural snowflake shapes (atlas from `tools/gen_snowflakes.py`), CPU frustum
+  culling and distance thinning of the cells, strips, and the scene test moved into the vertex shader.
 - **Falling rain:**
   - GPU particles in a box around the camera: streaks, lit by the cluster lights and lamps at night.
   - Splashes on the ground and roofs, from a depth lookup.
@@ -116,7 +130,17 @@ the night windows run.
   - Lightning does nothing in the sim.
 - **Settings:** particle count, splashes on/off, puddles on/off, wet-road quality, lightning flashes on/off (for players who are sensitive to flashes).
 
-### Stage 4: snow (medium, ~1200 lines)
+**Surfaces part of stages 3 and 4, ground session (written 2026-12-17, nothing built or run yet):**
+wet ground from the sim's grids sampled per pixel (`GroundWeatherFrame`, a small RGBA8 texture
+renewed when a byte changes), puddles, rain ripples, the snow overlay with a noise edge, slush from a
+client-side traffic map, and per-vehicle roof snow (sim value, replicated, protocol 15). Details,
+rules and what is not done: docs/presentation.md "Weather on surfaces", docs/sim.md "Snow on vehicles".
+Flags: `--snow-cover`, `--wet`. The particles and the storm are other sessions.
+
+### Stage 4: snow (medium, ~1200 lines) — merged 2026-12-17: built and checked in screenshots (falling snow with procedural flake shapes, cover, slush, vehicle roofs); Release benchmark pending
+- **Precipitation session (falling snow): written 2026-12-17 with the rain**, the same system with
+  flakes (slower, carried by the wind, sway, glitter in sun and lamps). Snow cover, vehicle roofs and slush
+  are the ground session's. Heavy snow (2026-12-17, D-124 amended): 2.5 to 6 cm flakes with atlas shapes at 1.5 to 10 m, `max_particles` a density (65536 = 1 flake a m³), about 3000 to 6000 flakes in view at Ultra, a third at Low.
 - **Falling snow:** GPU particles that drift with the wind and glitter in lights.
 - **Snow cover, the fake overlay:**
   - Roads and ground, building roofs and vehicle roofs turn white over time from the sim's per-tile snow cover.
@@ -170,7 +194,7 @@ the night windows run.
 - **Stages 3 and 4 share the particle system;** 4 builds on 3. **Run instead as three side-by-side sessions (2026-12-17)**, split by files, with their settings sub-structs (`PrecipitationSettings`, `GroundWeatherSettings`, `StormSettings`) already on main:
   - *precipitation*: falling rain and snow, splashes, wind tilt; new particle shaders only;
   - *ground*: wet ground and puddles, the snow overlay, slush, snow on vehicle roofs (a replicated per-vehicle sim value); owns `lighting.glsl`;
-  - *storm*: lightning flash, sky darkening, thunder sound (`src/audio`); no shader changes beyond frame parameters.
+  - *storm*: lightning flash, sky darkening, thunder sound (`src/audio`); no shader changes beyond frame parameters. **Status (2026-12-17): written, not built or tested** (render/storm, audio/thunder, viewer `--storm`; presentation.md "Weather"). The engine data folder `data/engine` exists (D-123) but holds **no recordings yet**: thunder is silent until the maintainer approves CC0 files (candidates in the session report).
 - **Stages 5 and 6 come last;** 5 uses the wetness of stage 3.
 - **Shaders:** every stage changes `lighting.glsl` or adds passes. Never run two shader-changing sessions at once on the same files. The coordinator regenerates `shaders.generated.hpp` after each merge; sessions do not commit it.
 

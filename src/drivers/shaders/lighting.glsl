@@ -39,10 +39,14 @@ layout(set = 3, binding = 0) uniform Lighting {
     vec4 view_z;
     uvec4 cluster_grid;   // x, y: tiles; z: tile size (pixels); w: 1 when the light grid is filled
     vec4 cluster_depth;   // x: near, y: scale (cluster_slice); w: 1 at night
-    vec4 cluster_forward; // xyz: the camera's forward; w: how wet the ground is (rain)
+    vec4 cluster_forward; // xyz: the camera's forward
     vec4 lamp_map;        // xy: world origin of the lamp map, zw: 1 / its size
     vec4 lamp_params;     // x: how much it shows (0: none), y: size of a texel
     vec4 hero_count;      // x: lights with real shadows
+    vec4 ground_grid;     // xy: world origin of the weather grid, zw: 1 / its size (zw 0: no grid)
+    vec4 ground_params;   // x: wetness everywhere (< 0: read the grid), y: snow cover everywhere (< 0: the grid), z: rain now
+    uvec4 ground_flags;   // x: wet quality 0..2, y: puddles, z: snow on the ground, w: slush
+    vec4 ground_water;    // xy: world origin of the water mask, zw: 1 / its size (zw 0: no mask)
     HeroLight hero[4];
 };
 
@@ -57,6 +61,15 @@ struct Surface {
 // How much of a reflective material this pixel is (the alpha of an AlphaReflection texture):
 // it sends the lamps' light back, whatever way it faces.
 float surface_shine = 0.0;
+
+// Weather on this surface, set before it is lit (see "Ground weather" below): the instance's snow
+// (below 0: ground, road (-1) or big scenery (-2), which take the weather grid's snow where they stand; 0..1 its
+// own snow on the surfaces that face up, a vehicle's roof; 0 none) and how burnt or hot it is
+// (such surfaces keep no snow).
+float surface_snow = -1.0;
+// 0 on alpha-tested surfaces (foliage): they may be wet but hold no puddle.
+float surface_puddles = 1.0;
+float surface_hot = 0.0;
 
 // How much of light `index` reaches the surface (1 = all): sun shadows for the
 // shadowed light; later shadow maps of local lights.
@@ -277,20 +290,19 @@ layout(std430, set = 2, binding = CLUSTER_STORAGE + 2) readonly buffer ClusterIn
 
 // The lamps of this pixel's cluster: the light they put on the surface, in `retro` what
 // reaches its reflective material (shine_back), and in `streak` their mirror image in a wet
-// surface (`wet` 0: dry).
-vec3 cluster_lighting(Surface s, float wet, out vec3 retro, out vec3 streak) {
+// surface (`wet` 0: dry; `puddle` 0..1 of it is standing water: sharper and stronger).
+vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out vec3 streak) {
     retro = vec3(0.0);
     streak = vec3(0.0);
     // A wet road mirrors a lamp narrow across the line of sight and long along it. The water
     // stands in patches (puddles), where the image is sharper and stronger.
     vec3 mirrored = vec3(0.0);
     vec2 side = vec2(0.0);
-    float across_width = 0.0, puddle = 0.0;
+    float across_width = 0.0;
     if (wet > 0.0) {
         vec3 view = normalize(eye.xyz - s.position);
         mirrored = vec3(-view.x, -view.y, view.z);
         side = normalize(vec2(-mirrored.y, mirrored.x) + vec2(0.0, 1e-5));
-        puddle = smoothstep(0.35, 0.7, value_noise3(s.position * 0.004));
         across_width = mix(0.11, 0.04, puddle) * (0.7 + 0.6 * value_noise3(s.position * 0.06));
     }
     uvec2 tile = min(uvec2(gl_FragCoord.xy) / cluster_grid.z, cluster_grid.xy - 1u);
@@ -348,19 +360,175 @@ vec3 cluster_lighting(Surface s, float wet, out vec3 retro, out vec3 streak) {
 }
 #endif
 
+// ---- Ground weather (docs/presentation.md "Weather", surfaces) -------------------------------
+// Wet ground, puddles, the snow overlay and slush, from the sim's wetness and snow grids (a small
+// texture the renderer renews when they change) and the viewer's slush map. Nothing is done while
+// no flag is set, so a dry clear day costs a few uniform reads.
+
+// Light from the sky arriving from direction `dir` (unit length, pointing away from
+// the surface): a gradient from the horizon (the fog color) to a deeper zenith.
+// The hook for a time-of-day sky (the maps' time-gradient textures) later.
+vec3 sky_radiance(vec3 dir) {
+    float up = clamp(dir.z, 0.0, 1.0);
+    vec3 horizon = fog_color.rgb * 1.2;
+    vec3 zenith = fog_color.rgb * vec3(0.5, 0.68, 1.0);
+    return mix(horizon, zenith, sqrt(up));
+}
+
+#ifdef GROUND_MAP
+layout(set = 2, binding = GROUND_MAP) uniform sampler2D ground_grid_map; // r: wetness, g: snow cover
+layout(set = 2, binding = GROUND_MAP + 1) uniform sampler2D slush_map;   // r: where traffic drove
+layout(set = 2, binding = GROUND_MAP + 2) uniform sampler2D water_mask;  // r: 1 on the map's water
+#endif
+
+// Wetness and snow cover under a point (0..1), and in `slush` how much traffic drove there.
+vec2 ground_cover(vec3 p, out float slush) {
+    vec2 cover = vec2(max(ground_params.x, 0.0), max(ground_params.y, 0.0));
+    slush = 0.0;
+#ifdef GROUND_MAP
+    if (ground_grid.z > 0.0) {
+        vec2 uv = (p.xy - ground_grid.xy) * ground_grid.zw;
+        if (ground_params.x < 0.0 || ground_params.y < 0.0) {
+            vec2 g = textureLod(ground_grid_map, uv, 0.0).rg;
+            cover = vec2(ground_params.x < 0.0 ? g.x : cover.x, ground_params.y < 0.0 ? g.y : cover.y);
+        }
+        if (ground_flags.w != 0u) {
+            slush = smoothstep(0.05, 0.7, textureLod(slush_map, uv, 0.0).r);
+        }
+    }
+    // Water gets neither: the terrain under a river is seen through the water surface.
+    if (ground_water.z > 0.0) {
+        float water = textureLod(water_mask, (p.xy - ground_water.xy) * ground_water.zw, 0.0).r;
+        cover *= 1.0 - smoothstep(0.15, 0.85, water);
+        slush *= 1.0 - smoothstep(0.15, 0.85, water);
+    }
+#endif
+    return cover;
+}
+
+// Rain ripples: the slope that rings spreading on standing water add. Two layers of cells (34 and
+// 52 units, about half a metre); a drop lands in a cell each cycle at a random place and its ring
+// stays inside the cell.
+vec2 ripple_slope(vec2 p, float t, float rain) {
+    vec2 slope = vec2(0.0);
+    for (int layer = 0; layer < 2; ++layer) {
+        float size = layer == 0 ? 34.0 : 52.0;
+        vec2 q = p / size + vec2(float(layer) * 17.3, float(layer) * 9.1);
+        vec2 cell = floor(q);
+        uint h = hash_u32(uint(int(cell.x)) * 73856093u ^ uint(int(cell.y)) * 19349663u ^ uint(layer + 1) * 83492791u);
+        float cycles = t * mix(0.4, 1.1, rain) + hash01(h);
+        uint h2 = hash_u32(h ^ (uint(cycles) * 2654435761u));
+        if (hash01(h2) > 0.25 + 0.7 * rain) {
+            continue; // no drop in this cell this time
+        }
+        float phase = fract(cycles);
+        vec2 centre = vec2(hash01(h2 + 1u), hash01(h2 + 2u)) * 0.5 + 0.25;
+        vec2 d = (fract(q) - centre) * size;
+        float dist = length(d);
+        float x = (dist - phase * 0.24 * size) / (0.045 * size);
+        float ring = sin(x * 2.5) * exp(-x * x) * (1.0 - phase) * (1.0 - phase);
+        slope += d / max(dist, 1e-3) * ring;
+    }
+    return slope * 0.6;
+}
+
+// What weather does to the surface: darkens it and whitens it (in `s.albedo`), and returns how wet it
+// is, how much of that is puddle, and the normal wet ground and puddles mirror the sky in.
+void ground_weather(inout Surface s, out float wet, out float puddle, out float shine,
+                    out vec3 mirror_normal) {
+    wet = 0.0;
+    puddle = 0.0;
+    shine = 0.0;
+    mirror_normal = s.normal;
+    bool own = surface_snow >= 0.0; // a vehicle, a prop or a person: not the ground
+    bool wet_on = ground_flags.x != 0u;
+    bool snow_on = own ? surface_snow > 0.0 : ground_flags.z != 0u;
+    if (!wet_on && !snow_on) {
+        return;
+    }
+    float slush;
+    vec2 cover = ground_cover(s.position, slush);
+
+    // Snow lies on what faces up (a vehicle: its roof and bonnet only), with a ragged edge.
+    float snow = 0.0;
+    float amount = own ? surface_snow : cover.y;
+    if (snow_on && amount > 0.0) {
+        float facing = own ? smoothstep(0.78, 0.93, s.normal.z) : smoothstep(0.55, 0.85, s.normal.z);
+        if (facing > 0.0) {
+            float edge = 0.6 * value_noise3(s.position * 0.025) + 0.4 * value_noise3(s.position * 0.11);
+            snow = smoothstep(0.0, 0.25, amount * 1.25 - edge * 0.9) * facing;
+            snow *= 1.0 - smoothstep(0.0, 0.15, surface_hot); // burnt or burning: it melts
+        }
+    }
+
+    // Asphalt and concrete are grey or black: low saturation, low to mid brightness, in the surface's
+    // own colour before the weather touches it, with soft edges so that the texture's pixels do not
+    // show in the mask. Grass, dirt, sand and everything coloured is not (no game data decides this).
+    float high = max(s.albedo.r, max(s.albedo.g, s.albedo.b));
+    float chroma = high - min(s.albedo.r, min(s.albedo.g, s.albedo.b));
+    float luma = dot(s.albedo, vec3(0.2126, 0.7152, 0.0722));
+    float grey = (1.0 - smoothstep(0.14, 0.30, chroma / max(high, 0.03))) *
+                 (1.0 - smoothstep(0.30, 0.50, luma));
+
+    // Wet: flat surfaces, patchy while it dries, and not under snow.
+    float flat_up = smoothstep(0.9, 0.98, s.normal.z);
+    if (wet_on && cover.x > 0.0 && flat_up > 0.0) {
+        float patchy = value_noise3(s.position * 0.01);
+        wet = smoothstep(0.5 * patchy, 0.5 * patchy + 0.35, cover.x) * flat_up * (1.0 - snow);
+        // Puddles fill the low spots as the ground gets wetter: noise stands for the lows.
+        float level = clamp((cover.x - 0.45) / 0.55, 0.0, 1.0);
+        // Puddles lie only on grey or black surfaces (the mask above) of the terrain and roads, and on
+        // flat roofs (normal.z above ~0.97, about 14 degrees; scenery, surface_snow below -1.5): never
+        // on grass, pitched roofs, foliage (alpha-tested), props, people or vehicles (own).
+        bool roof = surface_snow <= -1.5;
+        float flat_roof = roof ? smoothstep(0.965, 0.985, s.normal.z) : 1.0;
+        if (wet > 0.0 && ground_flags.y != 0u && !own && level > 0.0 && surface_puddles > 0.5 && grey * flat_roof > 0.0) {
+            float n = 0.7 * value_noise3(s.position * 0.0045 + vec3(11.0)) + 0.3 * value_noise3(s.position * 0.02);
+            float edge = 0.9 - 0.25 * level;
+            puddle = smoothstep(edge, edge + 0.08, n) * wet * grey * flat_roof;
+            if (puddle > 0.0 && ground_flags.x >= 2u && ground_params.z > 0.02) {
+                vec2 slope = ripple_slope(s.position.xy, fire_params.y, ground_params.z);
+                mirror_normal = normalize(s.normal - vec3(slope, 0.0) * puddle);
+            }
+        }
+    }
+    s.albedo *= 1.0 - 0.3 * wet - 0.25 * puddle;
+    // The sky shows in wet grey ground; coloured ground (grass) only darkens, a little shine.
+    shine = wet * mix(0.25, 1.0, grey);
+    if (snow > 0.0) {
+        // Where traffic drove the snow is trodden grey; on a roof or the verge it stays white.
+        vec3 colour = mix(vec3(0.80, 0.82, 0.86), vec3(0.16, 0.16, 0.17), 0.85 * (own ? 0.0 : slush));
+        s.albedo = mix(s.albedo, colour, snow);
+    }
+}
+
+// Sky mirrored in wet ground: weak on a wet road (rough), a mirror in a puddle; stronger at grazing
+// angles (Fresnel). The lamps' mirror images are the streaks of cluster_lighting. Screen-space
+// reflections replace the sky later (docs/graphics-plan.md stage 5).
+vec3 wet_gloss(Surface s, float wet, float puddle, vec3 mirror_normal) {
+    vec3 v = normalize(eye.xyz - s.position);
+    float n_dot_v = clamp(dot(mirror_normal, v), 0.0, 1.0);
+    float fresnel = pow(1.0 - n_dot_v, 5.0);
+    float f = mix(0.02 + 0.3 * fresnel, 0.2 + 0.7 * fresnel, puddle);
+    return sky_radiance(reflect(-v, mirror_normal)) * (f * wet);
+}
+
 // Light leaving the surface towards the eye.
 vec3 evaluate_lighting(Surface s) {
     bool by_time = light_count.y != 0u;
-    // Rain wets what faces the sky, and wet ground is darker.
-    float wet = cluster_forward.w * smoothstep(0.9, 0.98, s.normal.z);
-    s.albedo *= 1.0 - 0.35 * wet;
+    // Weather: wet ground is darker and glossy, puddles mirror, snow whitens what faces up.
+    float wet, puddle;
+    vec3 mirror_normal;
+    float shine;
+    ground_weather(s, wet, puddle, shine, mirror_normal);
+    float streaks = ground_flags.x >= 2u ? wet : 0.0; // the lamps' images in wet ground
     vec3 streak = vec3(0.0);
     vec3 irradiance = by_time ? time_of_day_light(s) : ambient_light(s);
     vec3 retro = vec3(0.0);
 #ifdef CLUSTER_STORAGE
     bool clustered = cluster_grid.w != 0u;
     if (clustered) {
-        irradiance += cluster_lighting(s, wet, retro, streak);
+        irradiance += cluster_lighting(s, streaks, puddle, retro, streak);
     }
 #else
     bool clustered = false;
@@ -379,17 +547,8 @@ vec3 evaluate_lighting(Surface s) {
             irradiance += lights[i].color.rgb * (n_dot_l * attenuation * light_visibility(i, s, n_dot_l));
         }
     }
-    return s.albedo * irradiance + shine_back(s, retro) + streak * (0.35 * wet);
-}
-
-// Light from the sky arriving from direction `dir` (unit length, pointing away from
-// the surface): a gradient from the horizon (the fog color) to a deeper zenith.
-// The hook for a time-of-day sky (the maps' time-gradient textures) later.
-vec3 sky_radiance(vec3 dir) {
-    float up = clamp(dir.z, 0.0, 1.0);
-    vec3 horizon = fog_color.rgb * 1.2;
-    vec3 zenith = fog_color.rgb * vec3(0.5, 0.68, 1.0);
-    return mix(horizon, zenith, sqrt(up));
+    vec3 gloss = shine > 0.0 ? wet_gloss(s, shine, puddle, mirror_normal) : vec3(0.0);
+    return s.albedo * irradiance + shine_back(s, retro) + streak * (0.35 * streaks + 0.65 * puddle) + gloss;
 }
 
 // GGX normal distribution for a roughness `a` (alpha = roughness squared).

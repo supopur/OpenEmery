@@ -5,6 +5,7 @@
 
 #include "oe/core/math.hpp"
 #include "oe/render/emergency_shadows.hpp"
+#include "oe/render/ground_weather.hpp"
 #include "oe/render/hero_lights.hpp"
 #include "oe/render/lamps.hpp"
 #include "oe/render/smaa.hpp"
@@ -21,6 +22,7 @@ inline constexpr std::uint32_t kMaxLights =
 struct ParticleFrame; // oe/render/fire.hpp
 struct UiDrawList;    // oe/render/ui.hpp
 struct LightFrame;    // oe/render/lights.hpp
+struct PrecipFrame;   // oe/render/precipitation.hpp
 
 struct Light {
     enum class Type : std::uint8_t { Directional, Point, Spot };
@@ -77,7 +79,8 @@ struct FrameParams {
     float exposure = 1;
     // The better look's extras (docs/presentation.md "Lights"), 0: off.
     float bloom = 0;               // bright lamps, coronas and fire bleed light; 1 as designed
-    float wetness = 0;             // rain on the ground: lamps streak on it, 0..1
+    float wetness = 0;             // rain on the ground: lamps streak on it, 0..1 (everywhere, unless
+                                   // `ground` carries the grid)
     float fog = 0;                 // light scattered in fog and rain: halos and cones; 1 a light mist
     std::uint8_t bloom_levels = 6; // quality: halved textures of the bloom, 1..6
     std::uint8_t fog_divide = 8;   // quality: the fog's pass is the frame divided by this
@@ -100,6 +103,10 @@ struct FrameParams {
     // Fire, smoke and explosion particles (render::FireEffects), drawn after the
     // scene; null draws none. Must stay alive until the draw call returns.
     const ParticleFrame* particles = nullptr;
+    // Falling rain and snow with their splashes (render::build_precip_frame), drawn after the
+    // particles and before the bloom; null or empty draws none. Must stay alive until the draw
+    // call returns.
+    const PrecipFrame* precipitation = nullptr;
     // Lights of vehicles and objects (render::LightFrameBuilder): coronas, lit
     // polygons and radiation quads; null draws none. Must stay alive until the
     // draw call returns.
@@ -112,6 +119,9 @@ struct FrameParams {
     SmaaParams smaa;
     // Screen-space reflections on the lit scene before tone mapping (render/ssr.hpp); off by default.
     SsrParams ssr;
+    // Wet ground, puddles, snow and slush from the sim's grids (render/ground_weather.hpp). Its
+    // default is dry and clear; `wetness` above is the wet value when it has no grid.
+    GroundWeatherFrame ground;
     // The interface (render::UiDrawList), drawn over the finished, tone-mapped
     // frame in pixels of the target; null draws none. Must stay alive until the
     // draw call returns.

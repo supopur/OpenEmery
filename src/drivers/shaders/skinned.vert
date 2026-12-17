@@ -23,7 +23,7 @@ layout(location = 10) in vec4 in_color;     // sRGB
 layout(location = 11) in vec4 in_row0;
 layout(location = 12) in vec4 in_row1;
 layout(location = 13) in vec4 in_row2;
-layout(location = 14) in uvec4 in_instance; // x: first bone of the palette; y, z: burn, heat (float bits)
+layout(location = 14) in uvec4 in_instance; // x: first bone of the palette; y, z, w: burn, heat, snow (float bits)
 
 // Vertex storage buffer 0 (SDL_GPU: set 0, binding 0).
 layout(std430, set = 0, binding = 0) readonly buffer Bones {
@@ -39,7 +39,7 @@ layout(location = 0) out vec3 out_world;
 layout(location = 1) out vec3 out_normal;
 layout(location = 2) out vec2 out_uv;
 layout(location = 3) out vec4 out_color;
-layout(location = 4) flat out vec2 out_burn;
+layout(location = 4) flat out vec3 out_burn;
 
 // The depth pre-pass and the main pass must compute bit-identical depths.
 invariant gl_Position;
@@ -70,7 +70,7 @@ void main() {
     out_world = world;
     out_normal = transform_rows(in_row0, in_row1, in_row2, vec4(n, 0.0));
     out_uv = in_uv;
-    out_burn = vec2(uintBitsToFloat(in_instance.y), uintBitsToFloat(in_instance.z));
+    out_burn = vec3(uintBitsToFloat(in_instance.y), uintBitsToFloat(in_instance.z), uintBitsToFloat(in_instance.w));
     out_color = vec4(srgb_to_linear(in_color.rgb), in_color.a);
     gl_Position = view_projection * vec4(world, 1.0);
 }

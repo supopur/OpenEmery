@@ -79,7 +79,7 @@ struct NightWindowSettings {
 struct PrecipitationSettings {
     bool on = true;
     float density = 1.0f;     // share of the full particle count, 0..1
-    std::uint32_t max_particles = 32768; // at full rain or snow
+    std::uint32_t max_particles = 49152; // flakes per 65536 m^3 at full snow (65536 = 1 a m^3; heavy snow at Ultra)
     bool splashes = true;     // rain splashes on the ground and roofs
 };
 
@@ -218,7 +218,7 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
            s.precipitation.on);
     v.real({"precipitation", "density", "Drop density", "Share of the full particle count."},
            s.precipitation.density, 0.0f, 1.0f);
-    v.whole({"precipitation", "max_particles", "Max drops", "Particles at full rain or snow."},
+    v.whole({"precipitation", "max_particles", "Max drops", "Flakes per 65536 cubic metres at full snow (65536: one a cubic metre)."},
             s.precipitation.max_particles, 1024u, 262144u);
     v.flag({"precipitation", "splashes", "Splashes", "Rain splashes on the ground and roofs."},
            s.precipitation.splashes);

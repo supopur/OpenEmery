@@ -817,6 +817,55 @@ Each is its own session, in this order.
    runs stage 1-3 and a traffic advisor with a rotating beacon at night in fog, a scene of many
    lit units holds its measured budget, and vehicles without a sidecar look exactly as before.
 
+## Weather on surfaces
+
+Stages 3 and 4 of [graphics-plan.md](graphics-plan.md), the ground session (D-120). What falls
+(particles) and the storm are other sections; this is what rain and snow do to **surfaces**. All in
+`lighting.glsl` ("Ground weather"), applied to every mesh the scene shaders light (terrain, roads,
+buildings, vehicles); water is its own shader and gets none.
+
+**Where it comes from.** The sim's wetness and snow grids ([sim.md](sim.md) "Weather", one byte per
+8 m cell, renewed every 2 s) go to one small RGBA8 texture (`r` wetness, `g` snow) that the
+renderer renews only when a byte differs from what it holds (`SdlGpuRenderer::upload_ground`; a
+compare of 2 x 4,356 bytes a frame, an upload every ~2 s at most). The shader samples it bilinearly
+by world position, so wet and dry areas show. `render::GroundWeatherFrame` (`FrameParams::ground`)
+carries the grid, the settings and the constants that replace it: `--wet` and `--snow-cover`
+(`wet_all`, `snow_all`), and `FrameParams::wetness` for a view with no grid (the editor). With no
+wet and no snow anywhere the shader returns after reading a few uniforms (the renderer sets the
+flags from the grid's contents).
+
+**Per instance.** `GpuInstance::snow` (render/instances.hpp, the old reserved word of the 64-byte
+instance; vertex attribute 7 is now `vec3 burn, heat, snow`): below 0 (the default) the instance is
+ground, road or building and takes the grid's snow where it stands; 0..1 is its own snow on its
+up-facing surfaces (a vehicle's roof, the simulation's value); 0 none. The viewer's `Scene::place`
+gives 0 to people, vehicles (until the simulation view sets theirs) and **static parts with a
+footprint under 4 x 4 m** (props, trees, lamps): the prototypes have no type to tell a building from
+a prop, so size stands in (decision of this session: the maintainer may replace it with a per-prototype
+flag). Roads, pavements and terrain take the grid's snow. Static parts above the footprint get
+`kSnowOnScenery` (-2): the grid's snow and wetness; roofs and tree canopies darken and gloss when
+wet and whiten in snow, and only **flat, grey roofs** may hold a puddle (rule in the table below),
+where terrain and roads (the default `kSnowFromGround`, -1) take puddles on their grey surfaces. Burnt or burning instances (`burn` or
+`heat` above 0) keep no snow.
+
+| Effect | Rule (`GroundWeatherSettings`) |
+|---|---|
+| **Wet ground** | `wet_quality` 0 off, 1 darker albedo (30%) and a subtle sky mirror that grows towards grazing angles (Fresnel; a quarter as strong on coloured ground such as grass, which only darkens), 2 also the lamps' streaks (the cluster loop's images, as before) and rain ripples. Only on flat surfaces (normal.z above 0.9), patchy while it dries (a noise threshold on the grid's value), none under snow |
+| **Puddles** (`puddles`) | Standing water, only where the surface is **grey or black like asphalt or concrete**: a colour mask on the surface's own albedo (before the weather: saturation `(max - min) / max` under ~0.14 fading out by 0.30, luminance under ~0.30 fading out by 0.50, both soft so the texture's pixels do not show), multiplied with the noise and the wetness. Grass, dirt, sand and any coloured surface get none, however wet; no game data classifies anything. On terrain and roads (`kSnowFromGround`), and on **flat roofs only** (scenery with the world normal above ~0.97, about 14 degrees, fading in from 0.965; pitched roofs get none) that also pass the mask. Never on alpha-tested surfaces (foliage), props, people or vehicles. Wetness above 0.45 fills them (full at 1: up to about a quarter of the grey ground). Darker, mirror-like (sky at a strong Fresnel, much sharper lamp streaks), and at `wet_quality` 2 with rain falling, ripple rings (two layers of 0.5 m cells, a drop per cell per cycle, `ripple_slope`). No height lookup yet: noise stands for the low spots; SSR (stage 5) replaces the sky reflection |
+| **Snow** (`snow_cover`) | Surfaces facing up (normal.z 0.55 to 0.85 for ground, roads and roofs; 0.78 to 0.93 for a vehicle's own) mix to snow white by the grid's cover, with a ragged edge from two octaves of noise: patches at low cover, everywhere at 1 |
+| **Water** | The map's water (`render::WaterMask`, built from the area grid's value 253 when the map loads, 256 x 256 bytes over the terrain) gets no snow, wetness or slush: the terrain under a river is seen through the semi-transparent water and would turn it white. A third small texture, sampled at the same place as the grid. Known gap: a bridge over water gets none either (no heights to tell a deck from the bed). A map with no area grid shows snow on its water |
+| **Slush** (`slush`) | `render::SlushMap` (render/slush_map.hpp): a client-only map over the grid's rectangle, 4 m texels (two to a grid cell), filled where vehicles drive in snow (a full texel in 1.5 s at speed, gone in 240 s) from the snapshot's positions; renewed as a texture twice a second while it changes. The shader turns snow dark grey there (not on vehicle roofs). Built by `SimView`, never replicated |
+| **Vehicle roof snow** (`vehicle_snow`) | The simulation's per-vehicle value ([sim.md](sim.md) "Snow on vehicles"), replicated; `SimView` writes it to `set_snow` of the vehicle's instances each frame |
+
+`--snow-cover <0..1>` shows snow over the whole map without a simulation, `--wet <0..1>` the wet
+ground; precipitation flags belong to the particle session. Costs: dry or clear, a few uniform reads
+per pixel; wet or snowy, two texture reads and up to six `value_noise3` calls (not measured:
+**the coordinator should measure** at Low and Ultra with `--wet 1` and `--snow-cover 1`; Low turns
+puddles and slush off).
+
+Not done: wetness and snow ignore terrain height (puddles are noise, not the real lows), snow on
+flat roofs follows the grid cell under the building, not a roof's own history, and a vehicle's snow
+edge is a world-space noise, so it swims while the vehicle drives (it is melting then).
+
 ## Later: the visual target
 
 - Lighting: physically based shading approximated from legacy materials, sun and
@@ -947,6 +996,117 @@ particles are in the scene the trace sees and lie over the reflection they are i
 in one frame (the editor's viewports) share one history, which the motion test rejects.
 
 **Cost: to be measured** (docs/performance.md "Screen-space reflections").
+## Weather
+
+Graphics plan stages 3 and 4 ([graphics-plan.md](graphics-plan.md), D-120). This section is the
+**falling precipitation**: rain streaks with splashes, and snow flakes. Wet ground, puddles, the snow
+overlay and vehicle roof snow are the ground session's (`lighting.glsl`), lightning and thunder the storm
+session's. What falls and how hard is the sim's weather ([sim.md](sim.md) "Weather"); the settings only say
+how it is drawn.
+
+**Where it is.** `render::build_precip_frame` (`render/precipitation.{hpp,cpp}`, no GPU, tested in
+`tests/render/test_precipitation.cpp`) turns the weather (`PrecipitationInput`: rain and snow 0..1, wind in
+m/s, the clock, the focus, the lamps), `GraphicsSettings::precipitation` and the frame into a
+`PrecipFrame` of about forty numbers. `FrameParams::precipitation` points to it; null or `!active()` means
+**no pass and no draw**. `GpuPrecip` (`gpu_precip.cpp`) draws it, in `record_scene` after the fire particles
+and before the fog and bloom passes, so bloom and SMAA see the rain. Without a GPU pipeline (it could not be
+made) frames are drawn without it, with a line in the log.
+
+**Stateless, world-stable particles.** As the fire particles (D-070): nothing is spawned, stored or read
+back; the vertex shader computes each particle, the CPU uploads one uniform block per draw (about 0.6 KB,
+about 3.2 KB, under the 4096-byte limit).
+- **Cells.** The world is tiled in cells of a constant 8 m. A cell's particles come from a hash of
+  (cell x, cell y, index in the cell), so **a particle's place never depends on the camera**: panning,
+  turning and zooming change only which cells are drawn (a 13 x 13 grid around the focus, the point the
+  camera looks at, `scene.camera.pivot`, so a high strategy camera still sees rain on the ground) and how
+  far out they fade (from 31 m to 48 m from the focus). `max_particles` is a **density** (flakes per
+  65536 m³ at snow 1; 65536 is one flake a cubic metre, which is heavy snow).
+- **Culling and thinning (CPU, per frame, no allocation).** Each cell's box (24 m tall, 1 m wider) is tested
+  against the five planes of the view frustum (read from `projection * view`) and against the fade circle;
+  cells that cannot be seen are not drawn at all. A far cell keeps fewer particles: for rain `45 m / distance of its
+  middle from the eye`, never under 0.3, for snow `(10 m / distance)²`, never under 0.04 (flakes are
+  small, so the screen holds about as many per ring of distance beyond 10 m), and the rest are up to twice as opaque.
+  The share falls smoothly with the distance, so no particle pops. The visible cells go to the vertex shader
+  as one list in the uniform block (`PrecipCell`: cell, first instance, particles; at most 169), and a draw
+  has exactly the visible particles as instances; an eight-step binary search finds an instance's cell. This
+  changes only whether a particle is drawn, never where it is.
+- **Motion.** Fall and wind move every particle by one displacement (`PrecipState`, kept by the viewer and
+  added up frame by frame from the weather's clock, so a gust bends the paths instead of jumping the
+  field); a particle wraps inside its own cell, in x and y at the cell's sides and in z between the
+  cell's bottom (6 m under the focus' height rounded to 8 m) and 24 m above it. Only
+  time and wind move a particle. The clock is the game clock (`time_ms`, stopped by a pause, the frame
+  number in a benchmark), never the camera's.
+- **Count.** `snow * density * max_particles / 65536` flakes a cubic metre (rain: a quarter of that, drops are
+  bigger; both may fall at once, two draws), so a cell (8 x 8 x 24 m) holds `count * 1536 / 65536` (1536
+  flakes at Ultra in snow 1). The per-cell count is fractional: particle `j` of a cell shows with `min(1, per_cell - j)`, so a changing intensity
+  fades particles in and out. Below 0.004 intensity nothing is drawn.
+- **Near the eye.** Nothing nearer than 1.5 m is drawn, fully there from 3 m (no huge discs or streaks in
+  front of the lens). Colour is capped at 0.6 of the bloom threshold (`0.6 / exposure`), for rain and snow
+  alike: particles are never lights. Only a glint passes it.
+- **Rain.** A quad stretched along the drop's velocity (9 m/s, tilted by the wind: 0.6 of the wind speed,
+  the angle capped at 0.8 of the fall speed), `0.05 s` long, at least 5 pixels and at most 8 % of the
+  distance; half a width of 1.4 cm, never less than 0.6 pixel (a thinner streak is widened and made
+  fainter). A round head, a fading tail. Opacity 0.32, mostly added light. Lamp light at a gain of 0.5.
+- **Snow.** Camera-facing quads: falling aggregates 2.5 to 6 cm across (radius 0.6 to 1.4 of 1.4 units), **clamped on screen to 1.4 to 12 pixels across** (a smaller
+  one is fainter instead). **Shapes (D-124):** a flake whose true size covers at least 5 pixels across takes
+  the shape of a snowflake from a small atlas (`render/snowflakes.hpp`, `snowflake_atlas.cpp`: 8 x 8
+  procedural six-fold flakes of 32 x 32 pixels, R8, 64 KB, written by `tools/gen_snowflakes.py`): a cell
+  picked from its hash, a random turn about the view axis, a slow spin, and a slow tumble (the quad
+  squeezed along one axis by `|cos|` of a turning angle, at least 0.3). A smaller flake stays a soft dot.
+  The colour is the same diffuse, capped one either way; in practice shapes show from 1.5 m out to about
+  7 to 10 m (5 to 15 pixels across on 1280 x 720), beyond that a flake is a soft dot of 1.4 to 4 pixels. 1.2 m/s, carried by 0.85 of the wind (at most 6 m/s), a gentle sway. A flake
+  is a white diffuse thing, not a light: colour = 0.8 x (ambient + sun while up x 0.75 + lamp light x 0.4
+  at the flake), capped as above, so at night flakes are dim grey-blue except by a lamp. One flake in
+  thirty has a rare, short glint (up to 1.5, for a fraction of a second every few seconds). Sway and glint
+  use whole-number turns per 600 s of the wrapped clock (`PrecipFrame::time`).
+- **Ground and roofs.** There is no depth buffer in the pass. `precip.vert` reads the scene's distance from the
+  eye (the target the fire particles use) once, at the particle's own pixel, and drops the particle when it
+  is behind a surface: it fades out over 0.5 m as it reaches one, and "stops" on whatever the camera sees,
+  with no terrain or roof heights. The fragment shader reads no scene distance. (A streak is tested at its
+  head.)
+- **Splashes** (`precip_splash.vert`, behind `splashes`, rain only, perspective only). Each of
+  `0.2 * rain_count` instances picks a random pixel every 0.4 s, reads the scene's distance there and at
+  two neighbours (a vertex texture fetch), rebuilds the world point from the camera's rays, and lays a
+  small horizontal quad on it when the surface faces up (normal z at least 0.8, no edges or steep slopes):
+  ground and roofs alike. A ring that widens with a bright dot at the start, 0.2 m at most (at least 1.2
+  pixels). Pixels in the sky, and pixels outside the faded edge of the grid, hide the instance. A splash lives 0.4 s at the pixel it picked, so a fast pan slides it a little (drops do not move with the camera, splashes only for that long).
+- **Light.** Sun and sky as the frame has them (as `FireEffects::set_sky`), plus a few lights taken from
+  the frame by `build_precip_frame`: the **8 lights nearest the focus** out of the frame's point and spot
+  lights (fires) and the fixed lamps of the lamp map (`LampMap::lamps()`, scaled by the lamps' strength:
+  zero by day, so day costs no lamp work). A drop or flake near one glows (`(1 - d / range)^2` times the
+  light, capped), and the bloom spreads it, so a street lamp in rain gets glittering streaks. The
+  cluster light grid is not read: eight lights cost nothing, and the fog pass (light in rain, halos and cones)
+  already lights the air itself. The glow is per particle, not per pixel; lamps farther than the 8th do
+  not light the rain.
+- **Orthographic views** (an editor axis view): rain and snow work (the pixel size is a constant), splashes
+  are not drawn.
+
+**Settings** (`PrecipitationSettings`): `on`, `density` (0..1), `max_particles`, `splashes`. Tiers (Low /
+Medium / High / Ultra): 24576 / 40960 / 49152 / 65536, density 0.9 / 0.9 / 1 / 1, so the flakes of snow 1 are
+0.34 / 0.56 / 0.75 / 1 a cubic metre, splashes off on Low. **Expected look (snow 1, Ultra, a low camera 12 m
+from the focus on a 1280 x 720 frame): about 3000 to 6000 flakes drawn, a third of that at Low**; snow 0.3 is light. Flags: `oe-viewer --rain <0..1>`, `--snow <0..1>`, `--wind <m/s>,<degrees>` (degrees
+counter-clockwise from +X, the direction it blows towards), `--splashes on|off`. With `--sim` the
+simulation's weather (the snapshot's `weather_now`: rain, snow, wind) drives it; a flag replaces just that
+value. The View/Graphics panel shows the settings (they come from `visit_graphics_fields`); the weather itself
+is Sim/Weather. Screenshots: `--rain 0.8 --wind 8,30 --time-of-day 21:00`, `--snow 0.6`.
+
+**Cost and optimisation.** Four vertices a particle (triangle strip), the visible cells' particles only (the
+frustum test and the thinning above), no hidden-instance early-outs, a fragment shader with one texture
+read at most (the atlas, for a shaped flake) and no loop, no vertex or index buffer, and per frame one
+uniform block of about 3.2 KB per kind (the 8 lights, the cell list): no allocation, no other upload.
+**Expected, not measured** (MacBook Air, 1080p): snow or rain 1 at High about 15 to 20 k particles after
+culling (60 to 80 k vertices, each with an eight-light loop, a texture read and a six-step search) and a
+few pixels each: 0.1 to 0.3 ms; Ultra up to twice that; Low (12 k budget, no splashes) under 0.1 ms; the
+splashes 8 k quads of three texture reads each, under 0.1 ms. Before the culling it was about twice the
+vertices. To be measured: docs/performance.md "Rain and snow". Nothing is drawn, uploaded or allocated
+while nothing falls or nothing is in view.
+
+**Not done / known limits.** Splashes use the camera's view, so something hidden has none and a wall's foot
+may get a ring that reaches slightly past the wall; rain does not fall *under* a roof from a side view
+only because of the scene-distance test; a hill higher than the cells' top (36 m) hides the rain behind it
+correctly but a valley deeper than 4 m under the focus shows a gap; no rain sound, no rain on the camera;
+the glow does not use shadows (a lamp lights drops through walls); no per-map `MapEnvironment` values yet
+(the viewer takes the sim's weather).
 
 ## In-game interface
 
@@ -1119,6 +1279,48 @@ whose holder a script hid (KH's stand-in at a splitter) or who is indoors lies f
 ground to the holder's place (`Snapshot::HoseLine::in_hand`).
 
 
+## Weather
+
+### Thunderstorm (graphics plan stage 3, the storm session; looks and sound only)
+
+Lightning does nothing in the simulation and is not replicated (D-093): every client runs its own
+schedule from the same seed, and the sim's storm intensity (`sim::WeatherValues::storm`, 0..1) is
+the only input. Where it lives: `src/render/storm.hpp` (`Lightning`, `apply_flash`,
+`apply_storm_sky`), `src/audio/thunder.hpp` (`ThunderSounds`), glue in `apps/oe-viewer/storm_view.*`.
+- **Schedule.** Time is cut into 0.5 s slots; each slot rolls once, from a hash of the seed (the map's
+  path) and the slot number, whether a bolt strikes in it. The chance follows the storm: none up to
+  0.2, then 1.5 bolts a minute rising linearly to 14 at 1 (`LightningSettings`, all tunable). The
+  clock is the sim's time (so clients agree on when), or the viewer's without a sim. A bolt lands 250 m
+  to 4 km from where the camera looks, area-uniform (most are far), and has 1 to 3 pulses within
+  about 0.3 s, each a 10 ms rise and a 35 ms exponential fall. Frame rate does not change which
+  bolts happen; a clock that jumps skips the missed slots instead of replaying them. Positions are
+  relative to the camera when the bolt is rolled, so players looking at different places see different
+  bolts at the same moment: "well enough", not exact.
+- **Flash.** For the frames of a pulse the frame gets a cold blue-white **directional light** (appended to
+  the light list, without shadows, 35 degrees up, **from the bolt's side**: surfaces facing it light up, the
+  rest stays dark), a little of it in the ambient terms and the time-of-day light, and a pale violet
+  on the sky (also the distance fog's colour). It is a flash, not an overcast day, so it depends on
+  how bright the scene already is (`day` 0..1, a smoothstep of the luminance of the brightest
+  time-of-day column, 0.08 to 0.6): key light **0.7 at night, 0.35 by day (the midday sun is about 1.35)**; ambient **+0.06 at night,
+  +0.15 by day** (ground ambient 0.4 of it); sky **+0.22 at night, +0.10 by day** in
+  (0.65, 0.55, 0.95). A far bolt flashes at 0.3 of a near one. No shader change: it is all
+  `FrameParams` (`FlashLook`, **tuned from the first screenshot; tune again**). Settings: `storm.flashes`
+  off draws none (thunder still plays), `storm.flash_strength` scales it; both are in the Graphics panel.
+- **Storm sky.** `storm_darkness = max(storm, 0.6 rain)`; at 1 the sun is 15% as strong, the time-of-day
+  light loses 60% of its sun-side contrast and 45% of its level, ambient light turns grey and 30%
+  darker, the sky (and the fog colour) 55% darker and greyer, and fog starts at 60% and ends at 70% of its
+  distances (only where the map has fog).
+- **Viewer.** `--storm <0..1>` shows a storm without `--sim` (rain 0.8 of it), `--storm-flash` holds one
+  flash for screenshots; with `--sim` the simulation's weather is used. Flashes need no `--audio`;
+  thunder does.
+- **Not done.** No rain particles or wet look of its own (precipitation and ground sessions); no
+  lightning bolt drawn in the sky; the flash does not light the ground's puddles specially.
+
+### Engine data folder
+
+Sounds the base game lacks are shipped in `data/engine/` ([data/engine/README.md](../data/engine/README.md),
+D-123), looked up after the game's own folders so a mod replaces them by a file at the same path.
+
 ## Sound
 
 Built (D-020, `src/audio`):
@@ -1139,6 +1341,17 @@ Built (D-020, `src/audio`):
   messages"), and it starts, moves and stops voices to match, with Doppler from the
   interpolated movement and silence while paused. How far they carry (full volume to 400
   units, silent at 6,000) is a guess.
+
+- **Thunder** (`audio/thunder.hpp`, D-123): a bolt of the client's lightning schedule
+  ([Weather](#weather)) calls `ThunderSounds::strike()`; the sound reaches the listener after
+  distance / speed of sound (343 m/s, 50 units per metre) plus the bolt's own delay, as a positional voice
+  at the bolt on the Ambience bus (full volume to 400 m, rolloff 0.35, silent from 8 km). Under 1.5 km it
+  plays one of the three `thunder_near_*` recordings (sharp, a little spread), beyond that one of the
+  `thunder_far_*` (pitch 0.92, volume 0.9, spread 0.7: a rumble from all around); a missing kind falls
+  back to the other. The files are looked up at `OpenEmery/Sounds/Weather/thunder_{near,far}_0{1,2,3}.ogg`
+  in the game's VFS first (a mod puts its own there, `.wav` too), then in the engine data folder. With
+  none, thunder is silent and one log line says so. At most 16 thunders wait at once. There is no low-pass
+  filter in the mixer, so "far" is a different recording plus lower pitch, not a filtered near one.
 
 Later:
 

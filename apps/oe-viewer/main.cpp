@@ -17,12 +17,14 @@
 #include "scene.hpp"
 #include "flat_map.hpp"
 #include "sim_view.hpp"
+#include "storm_view.hpp"
 #include "view_lights.hpp"
 
 #include "oe/codec/image/image.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/graphics_settings.hpp"
 #include "oe/render/math.hpp"
+#include "oe/render/precipitation.hpp"
 #include "oe/render/texture_decode.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
@@ -35,6 +37,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <memory>
+#include <optional>
 #include <fstream>
 #include <functional>
 #include <new>
@@ -110,7 +114,18 @@ options:
   --bloom <amount>         the better look's glow around lamps, coronas and fire (default 1, 0 off)
   --wet <0..1>             the better look in rain: lamps streak on wet ground (with --sim, without
                            this the wetness comes from the simulation's weather around the camera)
+  --snow-cover <0..1>      snow on up-facing ground, roads and building roofs over the whole map
+                           (with --sim, without this the cover comes from the simulation's weather)
+  --storm <0..1>           a thunderstorm of this intensity without the simulation (with --sim the
+                           simulation's storm is used): darker sky, lightning flashes (graphics
+                           storm.flashes), thunder with --audio; --storm-flash holds one flash
   --fog <amount>           the better look in fog: halos and cones of light (1: a light mist)
+  --rain <0..1>            falling rain with splashes, this heavy (with --sim: instead of the simulation's
+                           weather; the rest of the weather stays the simulation's)
+  --snow <0..1>            falling snow, this heavy (as --rain)
+  --wind <m/s>,<deg>       wind that slants rain and carries snow: speed in m/s and the direction it blows
+                           towards, degrees counter-clockwise from +X (as --rain)
+  --splashes on|off        rain splashes on the ground and roofs (default on; Low tier: off)
   --night-windows on|off   the better look's lit house windows at night (default on); the windows are
                            found in the buildings' textures and follow one schedule: most lit in the
                            evening, going dark through the night (use with --time-of-day 20:00, 23:00, 03:00)
@@ -238,6 +253,24 @@ bool parse_floats(const std::string& s, std::vector<float>& out) {
 
 std::filesystem::path to_path(const std::string& utf8) {
     return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
+}
+
+// The engine's own data folder (data/engine of the source tree: D-123), found at the place the viewer
+// was built from; OE_ENGINE_DATA names another one. It holds what the base game lacks, such as the
+// thunder recordings. Empty if there is none.
+std::filesystem::path engine_data_dir() {
+    std::string where;
+    if (const char* env = std::getenv("OE_ENGINE_DATA"); env && *env) {
+        where = env;
+    }
+#ifdef OE_ENGINE_DATA_DIR
+    if (where.empty()) {
+        where = OE_ENGINE_DATA_DIR;
+    }
+#endif
+    std::error_code ec;
+    const std::filesystem::path dir = to_path(where);
+    return !where.empty() && std::filesystem::is_directory(dir, ec) ? dir : std::filesystem::path{};
 }
 
 bool ends_with_ci(const std::string& s, const std::string& suffix) {
@@ -678,6 +711,12 @@ struct Options {
     bool lights_enhanced = true;    // --lights legacy: the original's look
     oe::viewer::LightExtras extras; // --wet, --fog: the weather the extras show
     bool wet_given = false;         // --wet: this wetness, not the simulation's
+    float snow_cover = -1;          // --snow-cover: this snow everywhere, not the simulation's (< 0: not given)
+    float rain = -1, snow = -1;     // --rain, --snow: falling this heavy, not the simulation's weather (-1: not given)
+    bool wind_given = false;        // --wind: this wind, not the simulation's
+    float wind_x = 0, wind_y = 0;   // m/s
+    std::optional<float> storm;     // --storm: this storm intensity, not the simulation's
+    bool storm_flash = false;       // --storm-flash: a flash that stays on, for screenshots
     std::size_t light_stress = 0;
     oe::viewer::HoseView::Style hose_style = oe::viewer::HoseView::Style::Auto;
     std::uint32_t hose_stress = 0; // --hose-stress: made-up hoses to measure
@@ -804,6 +843,52 @@ int main(int argc, char** argv) {
                 (a == "--wet" ? opt.extras.wet : opt.extras.fog) = amount;
             }
             opt.wet_given |= a == "--wet";
+        } else if (a == "--snow-cover") {
+            const std::string v = next();
+            float amount = 0;
+            if (std::sscanf(v.c_str(), "%f", &amount) != 1 || !(amount >= 0 && amount <= 1)) {
+                std::fprintf(stderr, "--snow-cover takes a number from 0 to 1\n");
+                return 2;
+            }
+            opt.snow_cover = amount;
+        } else if (a == "--rain" || a == "--snow") {
+            float amount = 0;
+            if (std::sscanf(next().c_str(), "%f", &amount) != 1 || !(amount >= 0 && amount <= 1)) {
+                std::fprintf(stderr, "%s takes a number from 0 to 1\n", a.c_str());
+                return 2;
+            }
+            (a == "--rain" ? opt.rain : opt.snow) = amount;
+        } else if (a == "--wind") {
+            float speed = 0, degrees = 0;
+            if (std::sscanf(next().c_str(), "%f,%f", &speed, &degrees) < 1 || !(speed >= 0 && speed <= 60)) {
+                std::fprintf(stderr, "--wind takes <m/s>,<degrees>, the speed from 0 to 60\n");
+                return 2;
+            }
+            const float radians = degrees * 3.14159265f / 180.0f;
+            opt.wind_x = speed * std::cos(radians);
+            opt.wind_y = speed * std::sin(radians);
+            opt.wind_given = true;
+        } else if (a == "--splashes") {
+            const std::string v = next();
+            if (v != "on" && v != "off") {
+                std::fprintf(stderr, "--splashes takes on or off\n");
+                return 2;
+            }
+            opt.graphics_overrides.push_back(
+                [on = v == "on"](oe::render::GraphicsSettings& g) { g.precipitation.splashes = on; });
+        } else if (a == "--storm") {
+            const std::string v = next();
+            float amount = 0;
+            if (std::sscanf(v.c_str(), "%f", &amount) != 1 || !(amount >= 0 && amount <= 1)) {
+                std::fprintf(stderr, "--storm takes a number from 0 to 1\n");
+                return 2;
+            }
+            opt.storm = amount;
+        } else if (a == "--storm-flash") {
+            opt.storm_flash = true;
+            if (!opt.storm) {
+                opt.storm = 1.0f;
+            }
         } else if (a == "--time-of-day") {
             const std::string value = next();
             int h = 0, m = 0;
@@ -1282,6 +1367,7 @@ int main(int argc, char** argv) {
     };
     // The better look's lights with real shadows. Call after lamp_frame().
     bool bloom_variant = true, wet_variant = true, fog_variant = true; // --light-compare: without
+    std::shared_ptr<const oe::sim::WeatherGrids> ground_grids; // the frame's weather grids, kept alive
     // The better look's extras of one frame.
     auto set_extras = [&](oe::render::FrameParams& p) {
         const bool on = !opt.lights_off && model_lights.enhanced && model_lights.parts != 0;
@@ -1299,7 +1385,64 @@ int main(int argc, char** argv) {
                 }
             }
         }
-        p.wetness = on && wet_variant && l.wet_roads ? std::min(wet, 1.0f) : 0.0f;
+        p.wetness = on && wet_variant ? std::min(wet, 1.0f) : 0.0f;
+        // What weather does to surfaces (docs/presentation.md "Weather"): the simulation's grids on a
+        // small texture (the pointers stay valid: `ground_grids` holds them), or --wet and
+        // --snow-cover everywhere.
+        {
+            const oe::render::GroundWeatherSettings& gw = graphics.ground_weather;
+            oe::render::GroundWeatherFrame& g = p.ground;
+            g = {};
+            g.wet_quality = on && wet_variant ? (l.wet_roads ? gw.wet_quality : std::min<std::uint8_t>(gw.wet_quality, 1)) : 0;
+            g.puddles = gw.puddles;
+            g.snow_cover = gw.snow_cover;
+            g.slush_on = gw.slush;
+            sim_view.set_ground_weather(gw.vehicle_snow, gw.slush);
+            ground_grids.reset();
+            if (opt.sim) {
+                if (const oe::viewer::GameLink* game = sim_view.game()) {
+                    const auto latest = game->view().latest;
+                    if (latest) {
+                        g.rain = latest->weather_now.rain;
+                        const auto& grids = latest->weather_grids;
+                        const std::size_t cells = grids ? std::size_t{grids->width} * grids->height : 0;
+                        if (cells > 0 && grids->wet.size() == cells) {
+                            ground_grids = grids;
+                            g.width = grids->width;
+                            g.height = grids->height;
+                            g.cell = grids->cell;
+                            g.origin_x = grids->origin_x;
+                            g.origin_y = grids->origin_y;
+                            g.wet = grids->wet.data();
+                            g.snow = grids->snow.size() == cells ? grids->snow.data() : nullptr;
+                            const oe::render::SlushMap& slush = sim_view.slush();
+                            if (!slush.empty() && slush.width() == 2 * grids->width &&
+                                slush.height() == 2 * grids->height) {
+                                g.slush_width = slush.width();
+                                g.slush_height = slush.height();
+                                g.slush = slush.data();
+                            }
+                        }
+                    }
+                }
+            }
+            if (scene.water_mask) { // the river stays water: no snow or wet ground on it
+                const oe::render::WaterMask& w = *scene.water_mask;
+                g.water_width = w.width;
+                g.water_height = w.height;
+                g.water_origin_x = w.origin_x;
+                g.water_origin_y = w.origin_y;
+                g.water_size_x = w.size_x;
+                g.water_size_y = w.size_y;
+                g.water = w.bytes.data();
+            }
+            if (opt.wet_given) {
+                g.wet_all = std::min(opt.extras.wet, 1.0f);
+            }
+            if (opt.snow_cover >= 0) {
+                g.snow_all = opt.snow_cover;
+            }
+        }
         // Rain alone brings a little mist.
         p.fog = on && fog_variant && l.fog_light ? std::max(opt.extras.fog, 0.35f * std::min(wet, 1.0f))
                                                  : 0.0f;
@@ -1308,6 +1451,47 @@ int main(int argc, char** argv) {
         p.smaa = oe::render::smaa_params(graphics.anti_aliasing.smaa);
         p.ssr = oe::render::ssr_params(graphics.reflections);
         p.ssr.depth_only = opt.ssr_depth_only;
+    };
+    // Falling rain and snow (docs/presentation.md "Weather"): how much falls and the wind come from the
+    // simulation's weather, or from --rain, --snow and --wind. Empty (no draw) when nothing falls.
+    oe::render::PrecipFrame precip_frame;
+    oe::render::PrecipState precip_state; // how far the wind has moved the particles: follows the clock only
+    auto set_precipitation = [&](oe::render::FrameParams& p, double clock, std::uint32_t screen_height) {
+        oe::render::PrecipitationInput in;
+        in.rain = std::max(opt.rain, 0.0f);
+        in.snow = std::max(opt.snow, 0.0f);
+        if (opt.wind_given) {
+            in.wind_x = opt.wind_x;
+            in.wind_y = opt.wind_y;
+        }
+        if (opt.sim && (opt.rain < 0 || opt.snow < 0 || !opt.wind_given)) {
+            if (const oe::viewer::GameLink* game = sim_view.game()) {
+                if (const auto latest = game->view().latest) {
+                    const auto& w = latest->weather_now;
+                    in.rain = opt.rain < 0 ? w.rain : in.rain;
+                    in.snow = opt.snow < 0 ? w.snow : in.snow;
+                    if (!opt.wind_given) {
+                        in.wind_x = w.wind_x;
+                        in.wind_y = w.wind_y;
+                    }
+                }
+            }
+        }
+        precip_frame = {};
+        if (in.rain <= 0 && in.snow <= 0) {
+            p.precipitation = nullptr;
+            return;
+        }
+        in.time = clock;
+        in.focus = scene.camera.pivot;
+        in.screen_height = screen_height;
+        const oe::viewer::ViewLights& shown = opt.sim ? sim_view.view_lights() : model_lights;
+        if (is_map && !opt.lights_off && model_lights.parts != 0) {
+            in.lamps = shown.lamp_map().lamps();
+            in.lamp_strength = p.lamps ? p.lamps->strength : (scene.night() ? 1.0f : 0.0f);
+        }
+        precip_frame = oe::render::build_precip_frame(graphics.precipitation, in, p, precip_state);
+        p.precipitation = precip_frame.active() ? &precip_frame : nullptr;
     };
     auto hero_frame = [&](double frame_seconds, bool all) -> const oe::render::HeroFrame* {
         if (!is_map || opt.lights_off || model_lights.parts == 0) {
@@ -1335,6 +1519,23 @@ int main(int argc, char** argv) {
     const bool sim_fire = opt.sim && is_map;
     fire.configure(graphics.fire.quality, is_map && !sim_fire ? opt.fire_demo : 0,
                    is_map && !sim_fire ? opt.fire_test : oe::viewer::FireTestConfig{});
+    // The thunderstorm (graphics plan stage 3): the sim's storm intensity or --storm, lightning, the
+    // storm sky; thunder goes to the audio. Client-only, never read by the simulation (D-093).
+    oe::viewer::StormView storm_view;
+    storm_view.configure(path, opt.storm, opt.storm_flash);
+    auto storm_update = [&](double fallback_clock, oe::viewer::ViewerAudio* sound) {
+        if (!is_map) {
+            return;
+        }
+        std::shared_ptr<const oe::sim::Snapshot> latest; // keeps the state alive for the call
+        if (opt.sim) {
+            if (const oe::viewer::GameLink* game = sim_view.game()) {
+                latest = game->view().latest;
+            }
+        }
+        storm_view.update(latest ? latest->time : fallback_clock, latest ? &latest->weather_now : nullptr,
+                          scene.camera.pivot, sound);
+    };
     // Pushes the graphics settings into what draws: the scene, the lights and the fire effects. It
     // runs before the first frame and at the start of every one (a few compares), so a flag, the
     // debug HUD's panel and the saved file all take this one path.
@@ -1462,6 +1663,9 @@ int main(int argc, char** argv) {
             p.lamps = lamp_frame(0, true);
             p.hero = hero_frame(0, true);
             set_extras(p);
+            set_precipitation(p, opt.view.time_ms / 1000.0 + 5.0, opt.height);
+            storm_update(0, nullptr);
+            storm_view.apply(p, graphics.storm);
             p.object_lights = view_lights(aspect, opt.height, opt.view.time_ms / 1000.0, 0);
             if (p.object_lights) {
                 oe::viewer::ViewLights& shown = opt.sim ? sim_view.view_lights() : model_lights;
@@ -1551,7 +1755,8 @@ int main(int argc, char** argv) {
         load_all();
     }
     // Declared after the renderer, so it closes first (the renderer's SDL_Quit ends all of SDL).
-    const auto audio = opt.audio && is_map ? oe::viewer::ViewerAudio::start(vfs, path) : nullptr;
+    const auto audio = opt.audio && is_map ? oe::viewer::ViewerAudio::start(vfs, path, engine_data_dir())
+                                                  : nullptr;
 
     // Frame loop. With --benchmark: warm-up frames, then the camera path flown
     // twice: the first pass meets every view for the first time (textures and
@@ -1784,6 +1989,8 @@ int main(int argc, char** argv) {
             audio->update(scene.camera, fire.enabled() ? &fire.fire_frame() : nullptr,
                           static_cast<float>(dt));
         }
+        // After the camera moved and before the frame is built. A pause stops the clock, so no new bolts.
+        storm_update(time_ms / 1000.0, audio.get());
         if (!paused) {
             time_ms += dt * 1000.0;
         }
@@ -1856,6 +2063,8 @@ int main(int argc, char** argv) {
         const auto hero_start = Clock::now();
         params.hero = hero_frame(dt, false);
         set_extras(params);
+        set_precipitation(params, light_clock + 5.0, h);
+        storm_view.apply(params, graphics.storm);
         if (measuring && params.hero) {
             current.hero_ms = ms_since(hero_start);
             current.heroes = params.hero->count;
