@@ -147,7 +147,15 @@ TEST_CASE("precip: only cells that can be seen are drawn, and the far ones are t
     away.view = look_at(away.eye, {0, -40000, 3000}, {0, 0, 1});
     const PrecipFrame none = build(settings(20000), in, away);
     CHECK(none.rain_cell_count == 0);
-    CHECK_FALSE(none.active());
+    CHECK(none.rain_instances == 0);
+    // The far bands still draw rain over the view...
+    CHECK(none.active());
+    CHECK(none.far_layers > 0);
+    CHECK(none.rain_level > 0);
+    // ...and without them there is nothing to draw.
+    PrecipitationSettings no_far = settings(20000);
+    no_far.far_layers = 0;
+    CHECK_FALSE(build(no_far, in, away).active());
 
     // Looking straight down at the focus sees every cell inside the fade.
     FrameParams down;

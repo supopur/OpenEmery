@@ -55,6 +55,18 @@ struct SplashCameraUniforms {
 };
 static_assert(sizeof(SplashCameraUniforms) <= 4096);
 
+// As precip_far.frag reads it.
+struct FarUniforms {
+    float eye[4];      // w: kind (0 rain, 1 snow)
+    float forward[4];  // w: how much falls
+    float right[4];    // w: tan of half the horizontal field of view
+    float up[4];       // w: tan of half the vertical field of view
+    float screen[4];   // xy: size, z: pixel size per unit of distance, w: bands
+    float phase[4];    // w: opacity of a drop
+    float velocity[4]; // w: streak seconds
+    float colour[4];   // w: share of the background a drop covers
+};
+
 void put3(float* dst, Vec3 v, float w = 0) {
     dst[0] = v.x;
     dst[1] = v.y;
@@ -194,7 +206,8 @@ Result<void> GpuPrecip::create(SDL_GPUDevice* device, SDL_GPUSampler* nearest, S
     atlas_ = upload_atlas();
     streaks_ = make_pipeline(device_, shaders::kPrecipVert, shaders::kPrecipFrag, hdr_format);
     splashes_ = make_pipeline(device_, shaders::kPrecipSplashVert, shaders::kPrecipSplashFrag, hdr_format);
-    if (!streaks_ || !splashes_ || !atlas_ || !atlas_sampler_) {
+    far_ = make_pipeline(device_, shaders::kFullscreenVert, shaders::kPrecipFarFrag, hdr_format);
+    if (!streaks_ || !splashes_ || !far_ || !atlas_ || !atlas_sampler_) {
         const std::string error = std::string("creating the rain and snow pipelines: ") + SDL_GetError();
         release();
         return make_error(error);
@@ -214,7 +227,7 @@ void GpuPrecip::release() {
         SDL_ReleaseGPUSampler(device_, atlas_sampler_);
         atlas_sampler_ = nullptr;
     }
-    for (SDL_GPUGraphicsPipeline** p : {&streaks_, &splashes_}) {
+    for (SDL_GPUGraphicsPipeline** p : {&streaks_, &splashes_, &far_}) {
         if (*p) {
             SDL_ReleaseGPUGraphicsPipeline(device_, *p);
             *p = nullptr;
@@ -225,7 +238,7 @@ void GpuPrecip::release() {
 std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, SDL_GPUTexture* distance,
                                 std::uint32_t width, std::uint32_t height, const Mat4& view_projection,
                                 const render::FrameParams& frame, const render::PrecipFrame& precip) {
-    if (!streaks_ || !splashes_ || !precip.active() || width == 0 || height == 0) {
+    if (!streaks_ || !splashes_ || !far_ || !precip.active() || width == 0 || height == 0) {
         return 0;
     }
     SDL_GPUColorTargetInfo color{};
@@ -292,6 +305,48 @@ std::uint32_t GpuPrecip::record(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, 
         SDL_PushGPUVertexUniformData(cmd, 0, &cu, sizeof(cu));
         SDL_DrawGPUPrimitives(pass, 4, instances, 0, 0);
         ++draws;
+    }
+
+    // Far rain and snow: one full-screen triangle per kind, world-fixed drops in depth bands
+    // (precip_far.frag), so it falls over the whole view and not only in the box around the focus.
+    if (precip.far_layers > 0 && (precip.rain_level > 0 || precip.snow_level > 0)) {
+        SDL_BindGPUGraphicsPipeline(pass, far_);
+        SDL_BindGPUFragmentSamplers(pass, 0, &scene, 1);
+        const float p00 = frame.projection.m[0][0], p11 = frame.projection.m[1][1];
+        const float sun_up = std::clamp(-precip.sun_direction.z * 2.0f, 0.0f, 1.0f);
+        for (const bool snow : {false, true}) {
+            const float level = snow ? precip.snow_level : precip.rain_level;
+            if (level <= 0) {
+                continue;
+            }
+            FarUniforms fu{};
+            put3(fu.eye, frame.eye, snow ? 1.0f : 0.0f);
+            put3(fu.forward, forward, level);
+            put3(fu.right, right, std::fabs(p00) > 1e-6f ? 1.0f / std::fabs(p00) : 1.0f);
+            put3(fu.up, up, std::fabs(p11) > 1e-6f ? 1.0f / std::fabs(p11) : 1.0f);
+            fu.screen[0] = static_cast<float>(width);
+            fu.screen[1] = static_cast<float>(height);
+            fu.screen[2] = precip.pixel_per_depth;
+            fu.screen[3] = static_cast<float>(precip.far_layers);
+            put3(fu.phase, snow ? precip.snow_phase : precip.rain_phase, snow ? 0.55f : 0.3f);
+            put3(fu.velocity, snow ? precip.snow_velocity : precip.rain_velocity, precip.streak_seconds);
+            // Lit like the near particles (precip.vert), without the lamps: far drops are many and faint.
+            Vec3 lit;
+            if (snow) {
+                lit = {0.8f * (precip.ambient.x + precip.sun_color.x * sun_up * 0.75f),
+                       0.8f * (precip.ambient.y + precip.sun_color.y * sun_up * 0.75f),
+                       0.8f * (precip.ambient.z + precip.sun_color.z * sun_up * 0.75f)};
+            } else {
+                lit = {precip.ambient.x * 1.1f + precip.sun_color.x * sun_up * 0.45f + 0.012f,
+                       precip.ambient.y * 1.1f + precip.sun_color.y * sun_up * 0.45f + 0.012f,
+                       precip.ambient.z * 1.1f + precip.sun_color.z * sun_up * 0.45f + 0.012f};
+            }
+            lit = {std::min(lit.x, colour_cap), std::min(lit.y, colour_cap), std::min(lit.z, colour_cap)};
+            put3(fu.colour, lit, snow ? 0.85f : 0.5f);
+            SDL_PushGPUFragmentUniformData(cmd, 0, &fu, sizeof(fu));
+            SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
+            ++draws;
+        }
     }
 
     // Splashes of the rain, on every surface that faces up.

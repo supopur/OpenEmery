@@ -140,7 +140,14 @@ struct PrecipFrame {
     float snow_thin_near = 10.0f * 65.0f, snow_thin_least = 0.04f;
     bool orthographic = false;
 
-    bool active() const { return rain_instances > 0 || snow_instances > 0; }
+    // Far rain and snow (precip_far.frag): how many depth bands, and how much of each falls (0..1,
+    // already times the density). Drawn even when no near cell is in view.
+    std::uint32_t far_layers = 0;
+    float rain_level = 0, snow_level = 0;
+
+    bool active() const {
+        return rain_instances > 0 || snow_instances > 0 || (far_layers > 0 && (rain_level > 0 || snow_level > 0));
+    }
 };
 
 // The grid and the speeds (metres; written here so the docs have one place).

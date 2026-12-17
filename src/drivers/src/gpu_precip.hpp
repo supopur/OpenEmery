@@ -40,6 +40,7 @@ class GpuPrecip {
     SDL_GPUSampler* atlas_sampler_ = nullptr; // linear, mipmapped, clamped; ours
     SDL_GPUGraphicsPipeline* streaks_ = nullptr; // rain streaks and snow flakes
     SDL_GPUGraphicsPipeline* splashes_ = nullptr;
+    SDL_GPUGraphicsPipeline* far_ = nullptr; // far rain and snow, full screen (precip_far.frag)
 };
 
 } // namespace oe::drivers

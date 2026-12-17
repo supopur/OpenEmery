@@ -99,6 +99,13 @@ PrecipFrame build_precip_frame(const PrecipitationSettings& settings, const Prec
     } else {
         out.pixel_per_depth = 2.0f * std::fabs(tan_y) / height;
     }
+    // Far bands: perspective views only (an axis view of the editor has no depth to fill).
+    if (!out.orthographic) {
+        out.far_layers = std::min(settings.far_layers, 8u);
+        const float share = std::min(settings.density, 1.0f);
+        out.rain_level = rain_count > 0 ? rain * share : 0.0f;
+        out.snow_level = snow_count > 0 ? snow * share : 0.0f;
+    }
 
     // The grid of cells around the focus. Which cells are drawn follows the focus; what a cell
     // holds never does (precip.vert hashes the cell's own numbers).
