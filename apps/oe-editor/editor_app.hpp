@@ -235,7 +235,7 @@ class EditorApp {
     model::Image picture_source_;      // the render or import being touched up; empty: none
     editor::PictureLook picture_look_;
     std::uint64_t picture_image_ = 0;  // the interface's picture of what is shown
-    std::uint64_t picture_shown_ = 0;  // the document's revision it shows (0: show it again)
+    std::optional<Bytes> picture_loaded_; // the document's picture the interface shows (none: show it again)
     std::array<char, 512> picture_path_{};
     std::string picture_message_;
     std::array<char, 128> text_edit_{};

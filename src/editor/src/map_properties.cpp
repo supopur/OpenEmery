@@ -36,7 +36,7 @@ const std::vector<ConditionCounter> kCounters = [] {
                                  {"persons", "all persons"}};
     // The texts are kept for the table's life: the counters point at them.
     static std::vector<std::string> texts;
-    texts.reserve(64);
+    texts.reserve(256); // the counters point into these strings: no growing later
     const auto add = [&](const char* kind_id, const char* kind_label, const char* group_name, const Group& g) {
         texts.push_back(std::string(kind_id) + "_" + g.id);
         const std::string& id = texts.back();

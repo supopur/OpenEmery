@@ -137,10 +137,11 @@ void EditorApp::properties_panel() {
         };
         field("Fog", "How thick the fog is, 0 to 1", &E::fog_intensity, 0, 1, 0.01f);
         float colour[3] = {e.fog_colour.x, e.fog_colour.y, e.fog_colour.z};
-        if (ImGui::ColorEdit3("Fog colour", colour, ImGuiColorEditFlags_NoInputs)) {
+        const bool tinted = ImGui::ColorEdit3("Fog colour", colour, ImGuiColorEditFlags_NoInputs);
+        began();
+        if (tinted) {
             change([&](MapSettings& s) { s.environment.fog_colour = {colour[0], colour[1], colour[2]}; }, "Fog colour");
         }
-        began();
         ended();
         field("Rain", "How hard it rains, 0 to 1", &E::rain, 0, 1, 0.01f);
         field("Snow", "How hard it snows, 0 to 1", &E::snow, 0, 1, 0.01f);
@@ -433,8 +434,8 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
         }
     };
     // What the document has, once per change.
-    if (picture_shown_ != document.revision() && picture_source_.rgba.empty()) {
-        picture_shown_ = document.revision();
+    if (picture_source_.rgba.empty() && (!picture_loaded_ || *picture_loaded_ != document.picture())) {
+        picture_loaded_ = document.picture();
         if (!document.picture().empty()) {
             if (auto image = codec::image::read_image(document.picture())) {
                 show(*image);
@@ -487,7 +488,7 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
                 if (auto png = editor::picture_png(*image)) {
                     edit.set_picture(std::move(*png), "Import map picture");
                 }
-                picture_shown_ = 0;
+                picture_loaded_.reset();
             } else {
                 picture_source_ = std::move(*image);
                 picture_look_ = {0, 0, 0, false};
@@ -521,7 +522,7 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
             if (auto png = editor::picture_png(made)) {
                 edit.set_picture(std::move(*png), "Map picture");
                 picture_source_ = {};
-                picture_shown_ = 0;
+                picture_loaded_.reset();
             }
         }
         ui_mark("properties.picture.use");
@@ -529,13 +530,13 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
         ImGui::SameLine();
         if (ImGui::Button("Discard")) {
             picture_source_ = {};
-            picture_shown_ = 0;
+            picture_loaded_.reset();
         }
     }
     if (!document.picture().empty() && !working) {
         if (ImGui::SmallButton("Remove picture")) {
             edit.set_picture({}, "Remove map picture");
-            picture_shown_ = 0;
+            picture_loaded_.reset();
         }
         tip("The map has none then");
     }
