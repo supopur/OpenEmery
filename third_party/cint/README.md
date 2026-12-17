@@ -131,6 +131,22 @@ headers needs the same macros: they are PUBLIC on the target.
     KH's water logic writes `obj.HasCommand("Pumpenstand") ? OEData::GetBool(&obj, "..") : true`;
     its pump never fed the hose. Test: `tests/script/test_legacy_host.cpp`, "a conditional with a
     scope operator".
+23. **`Type name = expr;` in a loop body** (`src/decl.cxx`, `G__define_var`, the copy-constructor
+    branch of a class object's declaration): the loop is no longer compiled to bytecode and runs
+    interpreted (as README changes 18, 19, 20 and 21 do for their forms). Seen in KH's
+    `FOXCallManager.script` and `FOXCMHelper::SpawnCall`: a member function ran `for (...) { Person p
+    = Game::CreatePerson(...); ... }` and afterwards `ShowEvent(...)` failed with "not defined in
+    current scope", or `this->...` with "Can't use 'this' pointer in static member func" (the
+    interpreter's `G__tagnum` / `G__store_struct_offset` were left changed by the loop's bytecode),
+    and in a small script the same loop crashed in `malloc` in `Game::CreatePerson` on a later call
+    (heap corruption). Cause (**likely**, from reading the code; the declaration's bytecode is the
+    temporary of the returned object, the copy constructor, `SETSTROS`/`POPSTROS` around the
+    previous object's destructor, `REDECL`, and `SETTEMP`/`FREETEMP` for the temporaries it saw while
+    compiling the first pass, which the bytecode pass does not create the same way): the interpreted
+    path of the same declaration (`G__class_2nd_decl`: destroy the previous pass's object, keep the
+    new one) is what ordinary code outside loops uses and is sound. An explicit constructor call
+    (`Vector v = Vector(1, 2, 3);`) and a default constructor keep their bytecode. Tests:
+    `tests/script/test_create_objects_bridge.cpp`, three "loop_scope" cases.
 8. **String literals** (`src/Api.cxx`, `G__saveconststring`): a hash set of C strings
    instead of building two `std::string`s and searching a `std::set` each time a
    literal is evaluated.

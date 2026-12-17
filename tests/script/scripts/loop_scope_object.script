@@ -1,0 +1,62 @@
+// A loop whose body declares an object of a script class (third_party/cint/README.md,
+// change 23). There is no block scope in CINT, so the object is declared again on every pass; the
+// loop must still run every pass and leave the enclosing member function's scope (this, class)
+// as it was. (Whether `a` starts at 0 on each pass is not tested; the pass count is.)
+
+class Acc
+{
+public:
+	int mSum;
+
+	Acc()
+	{
+		mSum = 0;
+	}
+
+	void Add(int v)
+	{
+		mSum += v;
+	}
+
+	int Get()
+	{
+		return mSum;
+	}
+};
+
+class Outer
+{
+public:
+	int mTotal;
+
+	Outer()
+	{
+		mTotal = 0;
+	}
+
+	void Note(int v)
+	{
+		mTotal += v;
+	}
+
+	int Work(int n)
+	{
+		for (int i = 0; i < n; i++)
+		{
+			Acc a;
+			a.Add(i);
+			if (a.Get() >= i)
+			{
+				Note(1);
+			}
+		}
+		Note(100);
+		return mTotal + this->mTotal;
+	}
+};
+
+int Run(int n)
+{
+	Outer o;
+	return o.Work(n);
+}

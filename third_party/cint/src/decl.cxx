@@ -3104,6 +3104,18 @@ void G__define_var(int tagnum, int typenum)
                      }
                   }
                   else {
+                     // OpenEmery (README change 23): `Type name = expr;` in a loop body is left out
+                     // of the loop's bytecode. The bytecode of this form (temporary of the returned
+                     // object, copy constructor, destructor of the previous iteration's object,
+                     // REDECL) leaves the interpreter's scope state (G__tagnum,
+                     // G__store_struct_offset) and the temporary list out of step with what the
+                     // interpreter keeps: after the loop `this` was null and the class's member
+                     // functions were not found, and the next declaration of this form crashed in
+                     // malloc. The loop is interpreted instead; the interpreter destroys the
+                     // previous object itself (G__class_2nd_decl).
+                     if (G__asm_noverflow && (G__asm_wholefunction == G__ASM_FUNC_NOP)) {
+                        G__abortbytecode();
+                     }
                      char store_var_typeB;
                      int store_tagnumB, store_typenumB;
                      G__long store_struct_offsetB = G__store_struct_offset;

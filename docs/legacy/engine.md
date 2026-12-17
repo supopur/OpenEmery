@@ -138,6 +138,20 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
 - Function bodies are parsed when a function first runs, not when the file loads, so
   a script with errors in a function body loads, and fails only when that function is
   called. Mods rely on this: they ship code that never compiled (see below).
+- **A loop that declares `Type name = expr;`** (KH's `FOXCallManager.script`, `Person p =
+  Game::CreatePerson(...)` in a spawn loop inside a member function): CINT compiles loops to
+  bytecode after the first pass (we run optimize level 3, loops only), and the bytecode of this
+  declaration (copy construction from the returned temporary, the previous pass's object
+  destroyed, `REDECL`) left the interpreter's scope state changed. Afterwards the member function
+  lost its class (`Show(...)`: "not defined in current scope") or its `this` ("Can't use 'this'
+  pointer in static member func"), and in a smaller script a later call crashed in `malloc`. CINT
+  has no block scope, so the object is declared again on every pass. Fixed in our CINT
+  (`third_party/cint/README.md`, change 23): such a loop is not compiled, it runs interpreted.
+  Scripts need no workaround (the one used so far, calling the member function before the loop,
+  can go). An explicit constructor (`Vector v = Vector(x, y, z);`) is still compiled.
+  Tests: `tests/script/test_create_objects_bridge.cpp`, the three "loop_scope" cases.
+  The exact bytecode instruction that goes wrong is **likely** the temporary or `SETSTROS` handling
+  (found by reading; confirm with an ASan run of the first case if it ever returns).
 
 ### Preprocessing
 
