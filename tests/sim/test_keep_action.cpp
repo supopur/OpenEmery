@@ -238,17 +238,27 @@ TEST_CASE("keep action: a firefighter sprays while walking with the hose") {
         REQUIRE(mover(sim, ff).sustained);
         CHECK(mover(sim, ff).sustained->type == Action::Type::Extinguish);
         bool jets_while_walking = false;
+        std::optional<bool> finished;
         for (int i = 0; i < 40; ++i) {
             sim.tick();
             Snapshot snap;
             sim.write_snapshot(snap);
             jets_while_walking = jets_while_walking || (!snap.agent_jets.empty() && mover(sim, ff).speed > 0);
+            for (const auto& e : sim.events()) {
+                if (const auto* f = std::get_if<event::ActionFinished>(&e);
+                    f && f->object == ff && f->action == Action::Type::Extinguish) {
+                    finished = f->success;
+                }
+            }
         }
         CHECK(jets_while_walking);
         const Log log = run(sim, 300, ff, Action::Type::Extinguish);
+        if (log.finished) {
+            finished = log.finished;
+        }
         CHECK_FALSE(sim.fire().is_burning(crate));
-        REQUIRE(log.finished);
-        CHECK(*log.finished);
+        REQUIRE(finished);
+        CHECK(*finished);
         CHECK(distance_xy(pos(sim, ff), {650, 320, 0}) < 50);
     }
     SUBCASE("walking out of reach ends it; the walk goes on") {
