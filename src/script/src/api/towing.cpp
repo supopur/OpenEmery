@@ -239,4 +239,9 @@ bool Vehicle::RemoveTrainWaggon(GameObject* waggon) {
     return true;
 }
 
+int Vehicle::GetNumTrainWaggons() {
+    const sim::Mover* m = mover_of(*this);
+    return m ? static_cast<int>(m->waggons.size()) : 0;
+}
+
 } // namespace oe::legacy_api

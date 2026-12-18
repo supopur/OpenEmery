@@ -244,6 +244,14 @@ float Path::GetPathSpeed()
     return resolve_path(*this) ? kDefaultPathSpeed : 0.0f;
 }
 
+void Path::SetOnFinishDeleteObject(bool delete_on_finish)
+{
+    if (resolve_path(*this))
+    {
+        bridge::execute(sim::cmd::SetPathOnFinishDeleteObject{oe_id_ - 1, delete_on_finish});
+    }
+}
+
 // --- Math --------------------------------------------------------------------
 
 void Math::EulerToMatrix(float yaw, float pitch, float roll, float* out)

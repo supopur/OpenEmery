@@ -195,6 +195,24 @@ bool ExistsFreeRescueDog() {
     return s && s->exists_free_rescue_dog();
 }
 
+bool ExistsPickableAnimal() {
+    const sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    const sim::World& w = s->world();
+    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
+        if (w.kind(slot) != sim::ObjectKind::Person || (w.flags(slot) & sim::kHidden)) {
+            continue;
+        }
+        const sim::PersonState* ps = s->persons().find(w.id(slot));
+        if (ps && ps->role == sim::PersonRole::Animal && ps->dead && !ps->carried_by) {
+            return true;
+        }
+    }
+    return false;
+}
+
 // **likely**: "normal" objects leave out hidden ones and buildings.
 bool ExistsNormalObjectWithFlagSet(int flag) {
     return count_with_flag(flag, true) > 0;

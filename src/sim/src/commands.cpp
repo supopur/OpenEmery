@@ -335,6 +335,9 @@ template <class A> void fields(A& a, cmd::Escape& c) {
 template <class A> void fields(A& a, cmd::SetObjectPath& c) {
     a(c.object, c.path);
 }
+template <class A> void fields(A& a, cmd::SetPathOnFinishDeleteObject& c) {
+    a(c.path_index, c.delete_on_finish);
+}
 template <class A> void fields(A& a, cmd::RemovePassenger& c) {
     a(c.vehicle, c.person);
 }
@@ -1371,6 +1374,10 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetObjectPath& c) const {
             return "SetObjectPath " + id_text(c.object) + " " + c.path;
+        }
+        std::string operator()(const cmd::SetPathOnFinishDeleteObject& c) const {
+            return "SetPathOnFinishDeleteObject " + std::to_string(c.path_index) + " " +
+                   (c.delete_on_finish ? "true" : "false");
         }
         std::string operator()(const cmd::SetMaxTransports& c) const {
             return "SetMaxTransports " + id_text(c.vehicle) + " " + std::to_string(c.max);

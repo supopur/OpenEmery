@@ -1135,6 +1135,10 @@ void Simulation::apply(const CommandMessage& msg) {
                     world_.ensure_mover(c.object, default_params(world_.kind(s))).object_path =
                         path ? static_cast<std::int32_t>(*path) : -1;
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetPathOnFinishDeleteObject>) {
+                if (system_only() && c.path_index < paths_.size()) {
+                    paths_[c.path_index].on_finish_delete_object = c.delete_on_finish;
+                }
             } else if constexpr (std::is_same_v<T, cmd::Wait>) {
                 // Any object can wait and run commands: scripts drive loops on hidden
                 // helper objects (BFERF and KH sirens).
@@ -3810,7 +3814,13 @@ void Simulation::update(Mover& m) {
             }
             plan_path(m, path); // round again, or back
         } else {
+            const bool delete_on_finish = path.on_finish_delete_object;
+            const ObjectId id = m.id;
             finish_action(m, true);
+            if (delete_on_finish && world_.slot(id) != World::kNoSlot) {
+                world_.remove(id);
+                events_.push_back(event::Removed{id});
+            }
         }
         break;
     }

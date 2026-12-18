@@ -151,6 +151,11 @@ struct SetObjectPath {
     ObjectId object;
     std::string path;
 };
+// Sets whether finishing a map path deletes the object (Path::SetOnFinishDeleteObject).
+struct SetPathOnFinishDeleteObject {
+    std::uint32_t path_index = 0;
+    bool delete_on_finish = false;
+};
 struct Wait {
     ObjectId object;
     float seconds = 0;
@@ -1504,7 +1509,7 @@ using CommandTypes = detail::TypeList<
     cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
     cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause, cmd::SetWeatherTarget, cmd::MoveToPoint,
     cmd::SetArrestValue, cmd::SetCrowd, cmd::SetFleet, cmd::BuyUnit, cmd::SellUnit, cmd::DeployUnit,
-    cmd::SetDaySpeed, cmd::SetMoverClass, cmd::SetAreaTerrain>;
+    cmd::SetDaySpeed, cmd::SetMoverClass, cmd::SetAreaTerrain, cmd::SetPathOnFinishDeleteObject>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

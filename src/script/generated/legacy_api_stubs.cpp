@@ -94,7 +94,6 @@ bool Game::IsMission() { return false; }
 bool Game::IsInGroup(GameObject*, int) { return false; }
 void Game::SetNavigatorCounter(const char*) {}
 const char* Game::GetNavigatorCounter() { return ""; }
-bool Game::ExistsPickableAnimal() { return false; }
 bool Game::IsHomicideEventRunning() { return false; }
 int Game::GetMaxParkingSpace() { return 0; }
 void Game::SetMaxParkingSpace(int) {}
@@ -302,7 +301,6 @@ int OpenHouse::GetJumppadID() const { return 0; }
 void OpenHouse::SetCeilingCollision(bool) {}
 int OpenHouse::GetChildID(int) const { return 0; }
 void OpenHouse::UpdateOpenCloseState() {}
-void Path::SetOnFinishDeleteObject(bool) {}
 bool Path::GetOnFinishDeleteObject() const { return false; }
 void Path::SetPathType(PathType) {}
 PathType Path::GetPathType() const { return static_cast<PathType>(0); }
@@ -345,7 +343,6 @@ bool Vehicle::IsDecontaminating() const { return false; }
 float Vehicle::IsValidLandingPosition(GameObject*, float, float, float) const { return 0; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, const Vector&) const { return false; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, float, float, float) const { return false; }
-bool Vehicle::HasTransportOnStretcher() const { return false; }
 int Vehicle::GetBridgeInstallPoint(Vector&) const { return 0; }
 int Vehicle::GetBridgeInstallPoint(float&, float&, float&) { return 0; }
 const char* Vehicle::GetStandardPath() { return ""; }
@@ -355,7 +352,6 @@ void Vehicle::ShootOutOfGetawayCar(GameObject*, float) {}
 bool Vehicle::CanUnloadTransEvac() const { return false; }
 bool Vehicle::AddSquad(Person*) { return false; }
 void Vehicle::SetSirenFile(const char*) {}
-int Vehicle::GetNumTrainWaggons() { return 0; }
 void Vehicle::SetWaterStreamStartWidth(float) {}
 float Vehicle::GetWaterStreamStartWidth() const { return 0; }
 void Vehicle::SetWaterStreamEndWidth(float) {}

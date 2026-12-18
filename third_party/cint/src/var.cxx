@@ -7592,7 +7592,8 @@ struct G__var_array* G__searchvariable(char* varname, int varhash, G__var_array*
 #endif
    }
    //--
-   switch (G__scopeoperator(varname, &varhash, &scope_struct_offset, &scope_tagnum)) {
+   int scope_op = G__scopeoperator(varname, &varhash, &scope_struct_offset, &scope_tagnum);
+   switch (scope_op) {
       case G__GLOBALSCOPE:
          ilg = G__GLOBAL;
          break;
@@ -7813,6 +7814,39 @@ struct G__var_array* G__searchvariable(char* varname, int varhash, G__var_array*
       }
    }
 #endif // G__ROOT
+   // OpenEmery: Em4 scripts are each wrapped in a file namespace, yet mods reference
+   // file-scope globals from another script without qualification (e.g. Montana
+   // LASiren.script using USERDATA_DELETE from Use.script). Fall back to other
+   // top-level namespaces only on unqualified lookups that missed local, member,
+   // enclosing-namespace, and global scopes.
+   if (!isdecl && !scope_op) {
+      for (int tag = 0; tag < G__struct.alltag; ++tag) {
+         if (G__struct.type[tag] != 'n' || G__struct.parent_tagnum[tag] != -1) {
+            continue;
+         }
+         G__incsetup_memvar(tag);
+         for (struct G__var_array* nvar = G__struct.memvar[tag]; nvar; nvar = nvar->next) {
+            for (int ig15 = 0; ig15 < nvar->allvar; ++ig15) {
+               if ((varhash == nvar->hash[ig15]) &&
+                   !strcmp(varname, nvar->varnamebuf[ig15]) &&
+                   ((nvar->statictype[ig15] < 0) ||
+                    G__filescopeaccess(G__ifile.filenum, nvar->statictype[ig15])) &&
+                   (nvar->access[ig15] & G__PUBLIC)) {
+                  *pG__struct_offset = 0;
+#ifdef G__ASM_WHOLEFUNC
+                  *pstore_struct_offset = G__ASM_VARGLOBAL;
+#else
+                  *pstore_struct_offset = 0;
+#endif
+                  if (pig15) {
+                     *pig15 = ig15;
+                  }
+                  return nvar;
+               }
+            }
+         }
+      }
+   }
    return 0;
 }
 

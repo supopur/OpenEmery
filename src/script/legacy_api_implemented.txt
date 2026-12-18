@@ -469,6 +469,7 @@ Path::IsValid() const
 Path::GetStartPosition() const
 Path::GetDistance(const Vector&) const
 Path::GetPathSpeed()
+Path::SetOnFinishDeleteObject(bool)
 Path::GetNumPoints()
 Path::GetPoint(int)
 Path::GetPointID(int)
@@ -565,6 +566,7 @@ Vehicle::RemovePassenger(Person&)
 Vehicle::AddTransport(Person&)
 Vehicle::RemoveTransport(Person&)
 Vehicle::HasEnclosedPerson() const
+Vehicle::HasTransportOnStretcher() const
 Vehicle::SetEnclosedPerson(const char*)
 Vehicle::RemoveEnclosedPerson()
 Game::ExistsCarWithEnclosedPerson()
@@ -627,6 +629,7 @@ GameObject::PushActionCallDog(ActionInsertMode,Actor*)
 GameObject::PushActionDogSearch(ActionInsertMode)
 GameObject::PushActionDogDig(ActionInsertMode,float)
 Game::ExistsFreeRescueDog()
+Game::ExistsPickableAnimal()
 Game::IsCivilianInTrigger(const char*,unsigned int,bool)
 Game::ExistsNormalObjectWithFlagSet(int)
 Game::ExistsObjectWithFlagSet(int)
@@ -746,6 +749,7 @@ Vehicle::CanBeDropped(GameObject*)
 Vehicle::CheckUnloadPossible(GameObject*,const Vector&) const
 Vehicle::CheckUnloadPossible(GameObject*,float,float,float)
 Vehicle::AddTrainWaggon(GameObject*)
+Vehicle::GetNumTrainWaggons()
 Vehicle::RemoveTrainWaggon(GameObject*)
 GameObject::PushActionBasketUp(ActionInsertMode)
 GameObject::PushActionBasketDown(ActionInsertMode,const Vector&)

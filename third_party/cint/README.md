@@ -147,6 +147,11 @@ headers needs the same macros: they are PUBLIC on the target.
     new one) is what ordinary code outside loops uses and is sound. An explicit constructor call
     (`Vector v = Vector(1, 2, 3);`) and a default constructor keep their bytecode. Tests:
     `tests/script/test_create_objects_bridge.cpp`, three "loop_scope" cases.
+24. **Cross-script globals** (`src/var.cxx`, `G__searchvariable`): when an unqualified variable
+    lookup (`!isdecl && !scope_op`) misses local, member, enclosing-namespace, and global scopes,
+    it falls back to searching top-level namespaces (`G__struct.type[tag] == 'n'`,
+    `parent_tagnum == -1`). Montana's `LASiren.script` references `USERDATA_DELETE`, which is
+    defined at file scope in `Use.script` and `mt_missionscript.script`.
 8. **String literals** (`src/Api.cxx`, `G__saveconststring`): a hash set of C strings
    instead of building two `std::string`s and searching a `std::set` each time a
    literal is evaluated.

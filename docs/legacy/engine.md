@@ -114,7 +114,10 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
   `KHHelper::Init(ident)`. Standard C++ rejects this; CINT accepts it. This is
   why legacy scripts must run on CINT and not on a standards-conforming compiler.
 - File-scope global variables (`int x, y; Vector pos; Vehicle SyncVehicle;`)
-  and C library calls (`snprintf`) are used.
+  and C library calls (`snprintf`) are used. Unqualified variable lookups that miss
+  the script's own scope and global scope fall back to other top-level script
+  namespaces (`third_party/cint/README.md`, change 24; e.g. Montana's
+  `LASiren.script` referencing `USERDATA_DELETE` from `Use.script`).
 - Default arguments, `Vehicle v(Caller)` construction from a `GameObject*`,
   pointer and value use mixed freely.
 - Source encoding: ANSI (assumed Windows-1252), CRLF.

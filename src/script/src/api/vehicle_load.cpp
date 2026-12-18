@@ -103,6 +103,16 @@ bool Vehicle::RemoveTransport(Person& person) {
     return pm && !pm->vehicle;
 }
 
+bool Vehicle::HasTransportOnStretcher() const {
+    const sim::ObjectId vehicle = vehicle_id(*this);
+    sim::Simulation* s = bridge::simulation();
+    if (!s || !vehicle) {
+        return false;
+    }
+    const sim::Mover* v = s->world().mover(vehicle);
+    return v && !v->transports.empty();
+}
+
 bool Vehicle::HasEnclosedPerson() const {
     const sim::ObjectId vehicle = vehicle_id(*this);
     sim::Simulation* s = bridge::simulation();
