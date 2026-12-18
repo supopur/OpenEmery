@@ -352,7 +352,8 @@ sim::ObjectId SimView::object_at(const Ray& ray, const sim::Snapshot& snapshot) 
     sim::ObjectId best;
     float best_score = 1;
     for (const auto& o : snapshot.objects) {
-        if (o.flags & (sim::kHidden | sim::kInVehicle)) {
+        // Not drawn: hidden, inside a vehicle, or lying on a paramedic team's stretcher.
+        if ((o.flags & (sim::kHidden | sim::kInVehicle)) || (o.pose.bits & sim::kPoseStretcher)) {
             continue;
         }
         const bool vehicle = is_vehicle(o.id);
@@ -417,8 +418,8 @@ bool SimView::selectable(sim::ObjectId id, const sim::Snapshot& snapshot) const 
     // Only the players' units (the server decides, sim::kPlayerUnit), and downed persons to
     // see their health: not parked cars, standpipes or civilians (maintainer, 2026-12-17).
     const sim::ObjectState* o = id ? snapshot.find(id) : nullptr;
-    if (!o || (o->flags & (sim::kHidden | sim::kNotSelectable)) != 0) {
-        return false;
+    if (!o || (o->flags & (sim::kHidden | sim::kNotSelectable)) != 0 || (o->pose.bits & sim::kPoseStretcher)) {
+        return false; // a casualty on a stretcher is part of the team (the original: not selectable)
     }
     return (o->flags & sim::kPlayerUnit) != 0 ||
            (!is_vehicle(id) && (o->flags & (sim::kInjured | sim::kDead)) != 0);
