@@ -213,6 +213,7 @@ struct Mover {
     float overtake_time = 0; // vehicles: seconds left in the oncoming lane
     float stuck_time = 0;
     float reverse_time = 0;  // vehicles: seconds left backing up (out of a space, a three-point turn)
+    bool backing = false;    // vehicles: driving backwards to a point close behind
     bool queued = false;     // vehicles: held back last tick by what is ahead (a queue, a junction)
     float follow_time = 0;   // vehicles: seconds spent held back behind a slow vehicle
     ObjectId overtaken;      // vehicles: the vehicle being overtaken

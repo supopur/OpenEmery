@@ -1103,10 +1103,17 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   nearly behind: 50 at most), corners ahead within
   braking distance, the end of the route, and the gap to the vehicle ahead (a
   spatial hash of vehicles, 1,024-unit cells). Speed is negative while backing up.
-- Turning: an aim point inside the turning circle cannot be reached forwards, so the
-  vehicle backs up for up to 3 s with the nose swinging towards it (out of a parking
-  space, a three-point turn), and drives on as soon as the aim can be reached forwards
-  (after at least 0.5 s); near the end it parks instead. A vehicle circling
+- Reversing (the maintainer: vehicles must be able to go in reverse): a destination at most
+  1,200 units away and within 70 degrees of straight behind is driven to backwards
+  (`Mover::backing`), the rear steering towards a point on the route behind it, at most
+  250 units/s (0.4 of the top speed; 80 while steering hard), braking for the end. It
+  stops backing when the end swings past 100 degrees off the rear or more than 1,500 away.
+  Not for chases or map paths.
+- Turning: when the way on lies behind (the aim more than 92 degrees off the nose, or
+  inside the turning circle), a slow vehicle makes a three-point turn: it backs up for up
+  to 3 s with the nose swinging towards the aim, and drives on once the nose is within 46
+  degrees of it (or, after 0.5 s, the aim can be reached forwards within 92 degrees); near
+  the end it parks instead. A vehicle circling
   its end point for 3 s parks. (This replaced driving in circles round such
   points.)
 - Vehicles collide: each body is a capsule (its centre line, `length − width`

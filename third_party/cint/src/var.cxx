@@ -7827,7 +7827,9 @@ struct G__var_array* G__searchvariable(char* varname, int varhash, G__var_array*
          G__incsetup_memvar(tag);
          for (struct G__var_array* nvar = G__struct.memvar[tag]; nvar; nvar = nvar->next) {
             for (int ig15 = 0; ig15 < nvar->allvar; ++ig15) {
-               if ((varhash == nvar->hash[ig15]) &&
+               // Constants only: a mutable global of one script must never stand in for a
+               // local or a later declaration of another (KH's `Vector wache`).
+               if ((varhash == nvar->hash[ig15]) && (nvar->constvar[ig15] & G__CONSTVAR) &&
                    !strcmp(varname, nvar->varnamebuf[ig15]) &&
                    ((nvar->statictype[ig15] < 0) ||
                     G__filescopeaccess(G__ifile.filenum, nvar->statictype[ig15])) &&

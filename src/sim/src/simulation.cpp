@@ -100,6 +100,7 @@ constexpr float kVehicleCell = 1024;     // vehicle index cell size
 constexpr float kTrafficStuck = 30;      // seconds standing before NPC traffic is removed
 constexpr float kSpawnClear = 500;       // a vehicle spawns only with no vehicle this close to the start
 constexpr float kJamTime = 6;            // seconds hardly moving before passing through (gridlock)
+constexpr float kReverseReach = 1200;   // a point at most this far behind is driven to backwards
 constexpr float kTurnRadius = 180;      // every vehicle's turning circle (ours: good enough for all sizes)
 constexpr float kGiveUpTime = 4;         // seconds hardly moving near the goal before giving up there
 constexpr float kGiveUpMin = 400;        // "near the goal": 1.5 vehicle lengths, at least this
@@ -2555,6 +2556,7 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     m.route.clear();
     m.next = 1;
     m.phasing_time = -1;
+    m.backing = false;
     const bool direct_ok = grid_.empty() || grid_.line_passable(cls, from, target); // no grid: open ground
     auto straight = [&] {
         m.route = {{from, 0, true}, {target, 0, true}};
@@ -3249,7 +3251,18 @@ bool Simulation::drive(Mover& m) {
         m.response = Response::Lights;
     }
     const float err = wrap_angle(heading_to(pos, aim) - m.heading);
-    if (to_end < 1.5f * p.turn_radius && inside_turn(end) && std::abs(m.speed) < 60) {
+    // Reversing: a point close behind (within 70 degrees of straight back) is driven to
+    // backwards, steering by the rear, rather than looped round to (the maintainer).
+    const float rear_to_end = wrap_angle(heading_to(pos, end) - (m.heading + kPi));
+    if (chasing || following_path || to_end <= 40) {
+        m.backing = false;
+    } else if (!m.backing && to_end < kReverseReach && std::abs(rear_to_end) < 1.2f && std::abs(m.speed) < 80) {
+        m.backing = true;
+        m.reverse_time = 0;
+    } else if (m.backing && (std::abs(rear_to_end) > 1.8f || to_end > kReverseReach + 300)) {
+        m.backing = false;
+    }
+    if (!m.backing && to_end < 1.5f * p.turn_radius && inside_turn(end) && std::abs(m.speed) < 60) {
         m.speed = 0; // close enough: park rather than shunt back and forth
         return true;
     }
@@ -3262,13 +3275,30 @@ bool Simulation::drive(Mover& m) {
         m.jam_time = 0;
         return true;
     }
-    if (m.reverse_time <= 0 && std::abs(err) > 1.2f && std::abs(m.speed) < 60 && inside_turn(aim)) {
-        m.reverse_time = 3; // out of a parking space, or a three-point turn
+    // The way on lies behind (out of a parking space, a turn on the road): a three-point turn,
+    // backing up with the nose swinging round, instead of a wide loop.
+    if (!m.backing && m.reverse_time <= 0 && std::abs(m.speed) < 60 &&
+        (std::abs(err) > 1.6f || (std::abs(err) > 1.2f && inside_turn(aim)))) {
+        m.reverse_time = 3;
     }
 
     float new_heading = m.heading;
     bool at_light = false; // waiting at a red traffic light
-    if (m.reverse_time > 0) {
+    if (m.backing) {
+        // Backwards along the route: the rear steers towards a point ahead of it on the route.
+        m.queued = false;
+        m.reverse_time = 0;
+        const Vec3 rear_aim = point_at(std::clamp(std::abs(m.speed) * 0.5f, 100.0f, 250.0f));
+        const float rear_err = wrap_angle(heading_to(pos, rear_aim) - (m.heading + kPi));
+        float target = -std::min(250.0f, p.max_speed * 0.4f);
+        target = std::max(target, -std::sqrt(2 * decel * std::max(0.0f, to_end - 20)));
+        if (std::abs(rear_err) > 0.8f) {
+            target = std::max(target, -80.0f); // steering hard: slowly
+        }
+        m.speed = m.speed > target ? std::max(target, m.speed - decel * dt) : std::min(target, m.speed + accel * dt);
+        const float yaw = std::abs(m.speed) / p.turn_radius * dt;
+        new_heading = wrap_angle(m.heading + std::clamp(rear_err, -yaw, yaw));
+    } else if (m.reverse_time > 0) {
         // Backwards with the wheels turned: the nose swings towards the aim.
         m.queued = false;
         m.reverse_time -= dt;
@@ -3276,7 +3306,7 @@ bool Simulation::drive(Mover& m) {
         m.speed = m.speed > target ? std::max(target, m.speed - p.deceleration * dt) : target;
         const float yaw = std::abs(m.speed) / p.turn_radius * dt;
         new_heading = wrap_angle(m.heading + std::clamp(err, -yaw, yaw));
-        if (std::abs(err) < 0.5f || (m.reverse_time < 2.5f && !inside_turn(aim))) {
+        if (std::abs(err) < 0.8f || (m.reverse_time < 2.5f && !inside_turn(aim) && std::abs(err) < 1.6f)) {
             m.reverse_time = 0; // can go on forwards now
         }
     } else {
@@ -3543,7 +3573,7 @@ bool Simulation::drive(Mover& m) {
         m.speed = 0;
         return true;
     }
-    if (to_end < 2 * p.turn_radius && std::abs(err) > 1.75f && m.reverse_time <= 0) {
+    if (to_end < 2 * p.turn_radius && std::abs(err) > 1.75f && m.reverse_time <= 0 && !m.backing) {
         m.stuck_time += dt;
         if (m.stuck_time > 3) {
             m.stuck_time = 0;
