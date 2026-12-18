@@ -291,6 +291,16 @@ Vehicle* borrow_vehicle(sim::ObjectId id) {
     return &slot;
 }
 
+LegacyWeather& legacy_weather() {
+    static LegacyWeather weather;
+    return weather;
+}
+
+std::unordered_map<std::uint32_t, bool>& parking() {
+    static std::unordered_map<std::uint32_t, bool> values;
+    return values;
+}
+
 oe::Vec3 command_pos() {
     return state().command_pos;
 }
@@ -361,6 +371,8 @@ void set_bridge_simulation(sim::Simulation* sim) {
     st.fire_cursor = 0;
     st.person_cursor = 0;
     st.vehicle_cursor = 0;
+    legacy_api::bridge::legacy_weather() = {};
+    legacy_api::bridge::parking().clear();
 }
 
 sim::Simulation* bridge_simulation() {

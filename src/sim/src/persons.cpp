@@ -247,6 +247,19 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value, std::ve
             p->dying = 0;
         }
         break;
+    case PersonValue::Revive:
+        if (p->dead) {
+            break;
+        }
+        p->injured = false;
+        p->stable = false;
+        p->dying = 0;
+        p->bleeding = 0;
+        p->life = p->max_life;
+        if (p->health <= 0) {
+            p->health = p->max_health;
+        }
+        break;
     case PersonValue::MaxLife:
         p->max_life = std::max(1.0f, value);
         p->life = std::min(p->life, p->max_life);

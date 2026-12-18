@@ -372,6 +372,22 @@ bool GameObject::IsMoving() const {
                                                             m->actions.front().type == sim::Action::Type::FollowPath)));
 }
 
+// **likely**: a vehicle parks while it stands, unless a script said otherwise.
+bool Vehicle::IsParking() const {
+    const sim::ObjectId id = bridge::as_object(*this);
+    if (!id) {
+        return false;
+    }
+    const auto found = bridge::parking().find(id.value);
+    return found != bridge::parking().end() ? found->second : !IsMoving();
+}
+
+void Vehicle::SetParking(bool on) {
+    if (const sim::ObjectId id = bridge::as_object(*this)) {
+        bridge::parking()[id.value] = on;
+    }
+}
+
 bool GameObject::HasAnyAction() const {
     const sim::Mover* m = mover_of(*this);
     return m && !m->actions.empty();

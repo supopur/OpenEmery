@@ -77,6 +77,7 @@ enum class PersonValue : std::uint8_t {
     Bleeding,         // health per second it bleeds; 0 stops it
     Vest,             // ballistic vest protection 0..1 (OEPolice::SetVest); 0: none
     LongGun,          // which long gun EQUIP_RIFLE is: a LongGun number (OEPolice::SetLongGun)
+    Revive, // the injury is over: stands up with full life; the dead stay dead
 };
 inline constexpr std::uint8_t kPersonValueCount = 16;
 

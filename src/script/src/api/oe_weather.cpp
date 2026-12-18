@@ -104,4 +104,122 @@ float GetSnowCover(float x, float y) {
 }
 
 } // namespace OEWeather
+
+// The original's weather as Montana's transitions drive it. Rain and snow fall as the
+// simulation's; the lightning ("flash") is its storm. Fog and clouds are only remembered.
+namespace Weather {
+namespace {
+
+void apply() {
+    const bridge::LegacyWeather& l = bridge::legacy_weather();
+    OEWeather::SetRain(l.rain_on ? std::clamp(l.rain, 0.0f, 1.0f) : 0.0f, 0.3f);
+    OEWeather::SetSnow(l.snow_on ? std::clamp(l.snow, 0.0f, 1.0f) : 0.0f, 0.3f);
+    OEWeather::SetStorm(l.flash_on ? std::clamp(l.flash, 0.0f, 1.0f) : 0.0f, 0.3f);
+}
+
+float finite(float v) {
+    return std::isfinite(v) ? v : 0.0f;
+}
+
+} // namespace
+
+void SetRainIntensity(float value) {
+    bridge::legacy_weather().rain = finite(value);
+    apply();
+}
+
+float GetRainIntensity() {
+    return bridge::legacy_weather().rain;
+}
+
+void SetRainVisible(bool on) {
+    bridge::legacy_weather().rain_on = on;
+    apply();
+}
+
+bool IsRainVisible() {
+    return bridge::legacy_weather().rain_on;
+}
+
+void SetSnowIntensity(float value) {
+    bridge::legacy_weather().snow = finite(value);
+    apply();
+}
+
+float GetSnowIntensity() {
+    return bridge::legacy_weather().snow;
+}
+
+void SetSnowVisible(bool on) {
+    bridge::legacy_weather().snow_on = on;
+    apply();
+}
+
+bool IsSnowVisible() {
+    return bridge::legacy_weather().snow_on;
+}
+
+void SetFogIntensity(float value) {
+    bridge::legacy_weather().fog = finite(value);
+    apply();
+}
+
+float GetFogIntensity() {
+    return bridge::legacy_weather().fog;
+}
+
+void SetFogVisible(bool on) {
+    bridge::legacy_weather().fog_on = on;
+    apply();
+}
+
+bool IsFogVisible() {
+    return bridge::legacy_weather().fog_on;
+}
+
+void SetStormIntensity(float value) {
+    bridge::legacy_weather().storm = finite(value);
+    apply();
+}
+
+float GetStormIntensity() {
+    return bridge::legacy_weather().storm;
+}
+
+void SetStormVisible(bool on) {
+    bridge::legacy_weather().storm_on = on;
+    apply();
+}
+
+bool IsStormVisible() {
+    return bridge::legacy_weather().storm_on;
+}
+
+void SetFlashIntensity(float value) {
+    bridge::legacy_weather().flash = finite(value);
+    apply();
+}
+
+float GetFlashIntensity() {
+    return bridge::legacy_weather().flash;
+}
+
+void SetFlashVisible(bool on) {
+    bridge::legacy_weather().flash_on = on;
+    apply();
+}
+
+bool IsFlashVisible() {
+    return bridge::legacy_weather().flash_on;
+}
+
+void SetStormSpeed(float value) {
+    bridge::legacy_weather().storm_speed = finite(value);
+}
+
+float GetStormSpeed() {
+    return bridge::legacy_weather().storm_speed;
+}
+
+} // namespace Weather
 } // namespace oe::legacy_api

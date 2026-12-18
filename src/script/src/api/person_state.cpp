@@ -71,6 +71,10 @@ void Person::SetBloodPuddle(bool on) {
     set_value(*this, sim::PersonValue::BloodPuddle, on ? 1.0f : 0.0f);
 }
 
+void Person::Revive() {
+    set_value(*this, sim::PersonValue::Revive, 0.0f);
+}
+
 bool Person::SetResistance(InjuryReason reason, float value) {
     const int r = static_cast<int>(reason);
     const sim::ObjectId id = bridge::as_object(*this);

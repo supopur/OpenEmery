@@ -112,8 +112,6 @@ void GameObject::SetPlacementNone() {}
 void GameObject::SetPlacement(FloorPlacement) {}
 void GameObject::ComputePlacement(float&, float&, float&) {}
 void GameObject::SetRotationPutInXY(float, float, float, float, float, float, float, float, float) {}
-void GameObject::SetLookatDir(float, float, float) {}
-void GameObject::SetLookatDir(Vector&) {}
 void GameObject::GetModelPosition(float&, float&, float&) {}
 float GameObject::GetPositionOffset() { return 0; }
 const char* GameObject::GetModelFileName() { return ""; }
@@ -185,7 +183,6 @@ void GameObject::PushActionOpenDoor(ActionInsertMode, Actor*, int) {}
 void GameObject::PushActionUseCannon(ActionInsertMode) {}
 void GameObject::PushActionEnableEffect(ActionInsertMode, bool) {}
 void GameObject::PushActionLetDownOnRope(ActionInsertMode, const Vector&) {}
-void GameObject::PushActionRotateTarget(ActionInsertMode, Actor*, float, float, float, float) {}
 void GameObject::PushActionJumpOnPad(ActionInsertMode, Actor*) {}
 void GameObject::PushActionCrossBridge(ActionInsertMode, int) {}
 void GameObject::PushActionExamineVehicle(ActionInsertMode, Actor*) {}
@@ -335,7 +332,6 @@ const char* Person::GetMessageGroup() const { return ""; }
 bool Person::HasMsgGroup() const { return false; }
 bool Person::CanBeAsked() const { return false; }
 void Person::OnAskPerson(Person*) {}
-void Person::Revive() {}
 bool Person::IsAutoTargetEnabled() const { return false; }
 bool Person::IsInSight(int) const { return false; }
 void Person::SetSpreadAngle(float) {}
@@ -357,9 +353,7 @@ Vector SpawnPoint::GetPosition() const { return {}; }
 void SpawnPoint::GetPosition(float&, float&, float&) {}
 GameObject SpawnPoint::SpawnSingleObject(const char*) { return {}; }
 void SpawnPoint::SetEnabled(bool) {}
-bool Vehicle::IsParking() const { return false; }
 bool Vehicle::IsDecontaminating() const { return false; }
-void Vehicle::SetParking(bool) {}
 float Vehicle::IsValidLandingPosition(GameObject*, float, float, float) const { return 0; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, const Vector&) const { return false; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, float, float, float) const { return false; }
@@ -378,32 +372,10 @@ void Vehicle::SetWaterStreamStartWidth(float) {}
 float Vehicle::GetWaterStreamStartWidth() const { return 0; }
 void Vehicle::SetWaterStreamEndWidth(float) {}
 float Vehicle::GetWaterStreamEndWidth() const { return 0; }
-void Weather::SetRainIntensity(float) {}
-float Weather::GetRainIntensity() { return 0; }
-void Weather::SetSnowIntensity(float) {}
-float Weather::GetSnowIntensity() { return 0; }
-void Weather::SetFogIntensity(float) {}
-float Weather::GetFogIntensity() { return 0; }
 void Weather::SetFogColor(int, unsigned char) {}
 unsigned char Weather::GetFogColor(int) { return 0; }
-void Weather::SetStormIntensity(float) {}
-float Weather::GetStormIntensity() { return 0; }
-void Weather::SetStormSpeed(float) {}
-float Weather::GetStormSpeed() { return 0; }
-void Weather::SetFlashIntensity(float) {}
-float Weather::GetFlashIntensity() { return 0; }
 void Weather::SetFlashNow() {}
 bool Weather::IsFlashing() { return false; }
-void Weather::SetRainVisible(bool) {}
-void Weather::SetFogVisible(bool) {}
-void Weather::SetSnowVisible(bool) {}
-void Weather::SetStormVisible(bool) {}
-void Weather::SetFlashVisible(bool) {}
-bool Weather::IsRainVisible() { return false; }
-bool Weather::IsFogVisible() { return false; }
-bool Weather::IsSnowVisible() { return false; }
-bool Weather::IsStormVisible() { return false; }
-bool Weather::IsFlashVisible() { return false; }
 void Weather::SetHail(bool) {}
 bool Weather::GetHail() { return false; }
 GameDialog::GameDialog() {}

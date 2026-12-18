@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <numbers>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -95,6 +96,37 @@ void GameObject::SetRotation(const GameObject* other) {
             set_rotation(*this, r);
         }
     }
+}
+
+// Faces the direction on the ground; a zero or vertical one changes nothing.
+void GameObject::SetLookatDir(float x, float y, float) {
+    const float length = std::hypot(x, y);
+    if (!(length > 1e-6f) || !std::isfinite(length)) {
+        return;
+    }
+    const float c = x / length;
+    const float s = y / length;
+    set_rotation(*this, Mat3{{{{c, -s, 0}, {s, c, 0}, {0, 0, 1}}}});
+}
+
+void GameObject::SetLookatDir(Vector& direction) {
+    SetLookatDir(direction.x, direction.y, direction.z);
+}
+
+// **likely**: the second angle is the heading in degrees, 0 along +X (Montana's station starts
+// turn their cars to -90 where the police ones use SetLookatDir(0, -1, 0)). The object turns
+// itself; the actor argument and the speed are not used.
+void GameObject::PushActionRotateTarget(ActionInsertMode mode, Actor*, float, float heading, float, float) {
+    sim::ObjectId id;
+    std::uint32_t slot = 0;
+    const sim::Simulation* s = bound(*this, id, slot);
+    if (!s || !std::isfinite(heading)) {
+        return;
+    }
+    const float rad = heading * (std::numbers::pi_v<float> / 180.0f);
+    const oe::Vec3 at = s->world().position(slot);
+    bridge::execute(sim::cmd::TurnTo{id, {at.x + 100.0f * std::cos(rad), at.y + 100.0f * std::sin(rad), at.z},
+                                     bridge::insert_mode(mode)});
 }
 
 // Positions and rotations take effect at once here; there is nothing to update.

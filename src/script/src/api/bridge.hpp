@@ -6,6 +6,7 @@
 #include "oe/sim/simulation.hpp"
 
 #include <atomic>
+#include <unordered_map>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -100,6 +101,16 @@ Actor* borrow_actor(std::uint32_t kind, std::uint32_t id);
 GameObject* borrow_game_object(sim::ObjectId id);
 Person* borrow_person(sim::ObjectId id);
 Vehicle* borrow_vehicle(sim::ObjectId id);
+
+// The legacy Weather namespace's own values: intensity and visibility are apart there, and
+// fog and cloud ("storm") have no counterpart in the simulation's weather.
+struct LegacyWeather {
+    float rain = 0, snow = 0, fog = 0, storm = 0, flash = 0, storm_speed = 0;
+    bool rain_on = false, snow_on = false, fog_on = false, storm_on = false, flash_on = false;
+};
+LegacyWeather& legacy_weather();
+// Vehicle::SetParking by object id; unset vehicles park while they stand.
+std::unordered_map<std::uint32_t, bool>& parking();
 
 // What the command being dispatched clicked (oe/script/legacy_dispatch.hpp).
 oe::Vec3 command_pos();
