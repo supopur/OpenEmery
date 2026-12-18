@@ -259,4 +259,27 @@ Result<model::FreeplayParams> read_freeplay_params(ByteView data) {
     return out;
 }
 
+Result<std::vector<model::FreeplayBaseVehicle>> read_freeplay_base(ByteView data) {
+    auto doc = read_legacy_xml(data);
+    if (!doc) {
+        return doc.error();
+    }
+    const auto* root = doc->root.child("freeplaybase");
+    if (!root) {
+        return make_error("missing <freeplaybase> element");
+    }
+    std::vector<model::FreeplayBaseVehicle> out;
+    for (const auto& v : root->children) {
+        if (v.name != "vehicle") {
+            continue;
+        }
+        const auto prototype = v.get_string("prototype");
+        if (!prototype || prototype->empty()) {
+            continue;
+        }
+        out.push_back({*prototype, std::max<std::int32_t>(0, v.get_int("count").value_or(0))});
+    }
+    return out;
+}
+
 } // namespace oe::codec::legacy

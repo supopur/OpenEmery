@@ -14,6 +14,7 @@
 #include <algorithm>
 #include <chrono>
 #include <initializer_list>
+#include <limits>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -307,6 +308,8 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     dialogs.basewindow = dialog("mod:UI/Game/BaseWindow/basewindow.xml");
     dialogs.vehicle_browser = dialog("mod:UI/Game/VehicleBrowser/VehicleBrowser.xml");
     dialogs.vehicle_info = dialog("mod:UI/Game/VehicleBrowser/VehicleInfo.xml");
+    dialogs.add_info = dialog("mod:UI/Game/VehicleBrowser/AddInfo.xml");
+    dialogs.buy_sell = dialog("mod:UI/Game/Freeplay/FreeplayBuySell.xml");
     dialogs.help_text = dialog("mod:UI/Game/HelpTextWindow/HelpTextWindow.xml");
     if (!dialogs.navigator && !dialogs.infobar && !dialogs.radar) {
         scene.notes.push_back("hud: no interface files; HUD off");
@@ -628,16 +631,40 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     }
 
     commands(sim);
-    // The purchase panel: how many of its unit (by prototype) are in play.
-    data.info_active = -1;
-    if (const std::string& shown = hud_->info_unit(); !shown.empty() && view.latest) {
-        if (const model::UnitEntry* u = catalog_->find(shown)) {
-            const std::string key = model::unit_prototype_key(u->prototype);
-            data.info_active = static_cast<int>(
-                std::count_if(view.latest->spawned.begin(), view.latest->spawned.end(),
-                              [&key](const auto& s) { return model::unit_prototype_key(s.prototype) == key; }));
+    // The purchase panel and the info panel: how many of their unit (by prototype) are in play.
+    const auto in_play = [&](const std::string& unit) {
+        if (unit.empty() || !view.latest) {
+            return -1;
+        }
+        const model::UnitEntry* u = catalog_->find(unit);
+        if (!u) {
+            return -1;
+        }
+        const std::string key = model::unit_prototype_key(u->prototype);
+        return static_cast<int>(
+            std::count_if(view.latest->spawned.begin(), view.latest->spawned.end(),
+                          [&key](const auto& s) { return model::unit_prototype_key(s.prototype) == key; }));
+    };
+    data.info_active = in_play(hud_->info_unit());
+    data.add_info_active = in_play(hud_->add_info_unit());
+    // Free play's fleet (docs/sim.md "Purchase"): converted when the server's changed.
+    const std::shared_ptr<const sim::Fleet> fleet = view.latest ? view.latest->fleet : nullptr;
+    if (fleet != fleet_from_) {
+        fleet_from_ = fleet;
+        fleet_shown_.reset();
+        if (fleet) {
+            auto shown = std::make_shared<ui::HudFleet>();
+            shown->active = fleet->active;
+            shown->parking = fleet->parking;
+            shown->free_spaces = fleet->free_spaces();
+            shown->units.reserve(fleet->units.size());
+            for (const sim::FleetUnit& u : fleet->units) {
+                shown->units.push_back({u.unit, u.owned, u.deployed, u.buy_price, u.sell_price});
+            }
+            fleet_shown_ = std::move(shown);
         }
     }
+    data.fleet = fleet_shown_;
     // Pointer, in the window's pixels.
     ui::HudInput in;
     in.mouse_x = input.mouse_x;
@@ -802,17 +829,25 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     if (ev.equipment >= 0 && static_cast<std::size_t>(ev.equipment) < equipment_buttons_.size()) {
         sim.press_command(equipment_buttons_[static_cast<std::size_t>(ev.equipment)]);
     }
+    if (!ev.buy_unit.empty() || !ev.sell_unit.empty()) { // confirmed in the buy or sell dialog
+        sim.trade_unit(ev.buy_unit.empty() ? ev.sell_unit : ev.buy_unit, ev.buy_unit.empty());
+    }
     if (!ev.call_unit.empty()) {
         for (const auto& u : catalog_->units) {
             if (u.service == hud_->open_service() && !u.prototype.empty() && u.id == ev.call_unit) {
                 // The purchase panel's send buttons: `call_count` of them, from the entry or to
-                // the point clicked next.
+                // the point clicked next, with the crew it seated.
+                const std::vector<std::string>* crew = ev.call_crew_chosen ? &ev.call_crew : nullptr;
+                const std::int64_t full_cost =
+                    catalog_->deployment_cost(u, crew ? *crew : catalog_->default_crew(u));
+                const auto cost = static_cast<std::int32_t>(
+                    std::clamp<std::int64_t>(full_cost, 0, std::numeric_limits<std::int32_t>::max()));
                 bool bought = false;
                 if (ev.call_to_target) {
-                    bought = sim.call_unit_to_target(u.id, u.service, u.price, ev.call_count);
+                    bought = sim.call_unit_to_target(u.id, u.service, cost, ev.call_count, crew);
                 } else {
                     for (int n = 0; n < std::max(1, ev.call_count); ++n) {
-                        bought = sim.call_unit(u.id, u.service, u.price) || bought;
+                        bought = sim.call_unit(u.id, u.service, cost, false, crew) || bought;
                     }
                 }
                 if (!bought) {

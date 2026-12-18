@@ -709,6 +709,10 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     static const sim::CalloutList kNoCalls;
     const sim::CalloutList& calls = s.callouts ? *s.callouts : kNoCalls;
     write_if_changed(w, was ? (was->callouts ? was->callouts.get() : &kNoCalls) : nullptr, calls);
+    // Free play's fleet: whole when it changed (a purchase, a vehicle sent in or gone).
+    static const sim::Fleet kNoFleet;
+    const sim::Fleet& fleet = s.fleet ? *s.fleet : kNoFleet;
+    write_if_changed(w, was ? (was->fleet ? was->fleet.get() : &kNoFleet) : nullptr, fleet);
 }
 
 void write_player(const Snapshot* base, const sim::NavigatorState* base_navigator, const Snapshot& next,
@@ -856,6 +860,18 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
         s.callouts = std::make_shared<const sim::CalloutList>(std::move(calls));
     } else if (!s.callouts) {
         s.callouts = std::make_shared<const sim::CalloutList>(std::move(calls));
+    }
+    sim::Fleet fleet = s.fleet ? *s.fleet : sim::Fleet{};
+    bool fleet_changed = false;
+    r(fleet_changed);
+    if (fleet_changed && r.ok()) {
+        r(fleet);
+        if (r.ok() && fleet.units.size() > sim::kMaxFleetUnits) {
+            r.fail("fleet too long");
+        }
+        s.fleet = std::make_shared<const sim::Fleet>(std::move(fleet));
+    } else if (!s.fleet) {
+        s.fleet = std::make_shared<const sim::Fleet>(std::move(fleet));
     }
 
     const auto mask = static_cast<std::uint16_t>(r.varint());

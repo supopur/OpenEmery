@@ -19,7 +19,9 @@ namespace oe::net {
 // 20: police work (ballistics, arrests, animation, combat effects): ObjectState struggle,
 // partner, sustained; MoveTo keep_action, Arrest fight, SetArrestValue; bleeding, vests;
 // ObjectState::pose, SwitchAnim::duration; numbered combat events and the blood list.
-inline constexpr std::uint32_t kProtocolVersion = 25;
+// 26: free play's fleet (Snapshot::fleet, SetFleet, BuyUnit, SellUnit, DeployUnit) and the crew of
+// CallUnit.
+inline constexpr std::uint32_t kProtocolVersion = 26;
 
 // --- Client to server ------------------------------------------------------------
 
@@ -72,15 +74,24 @@ struct RequestPointer {
 struct PickCommand {
     std::string name;
 };
-// Buys a unit of the server's catalogue (by its id) and brings it in: from the map's entry it
-// drives in, or to `target` (the purchase panel's "send to target").
+// Sends a unit of the server's catalogue (by its id) in, paying its deployment costs (its price
+// and its crew's): from the map's entry it drives in, or to `target` (the purchase panel's "send
+// to target"). In free play with a fleet (docs/sim.md "Purchase") a vehicle must be owned and not
+// on the map yet. Buying one for the fleet is sim::cmd::BuyUnit, sent as a command.
 struct CallUnit {
     std::string unit;
     std::uint8_t service = 0; // model::Service of the catalogue's entry
-    bool free = false;        // costs nothing (a debug tool; the host only)
+    bool free = false;        // costs nothing and needs no owned vehicle (a debug tool; the host only)
     bool to_target = false;
     Vec3 target;
+    // The persons in its seats (person unit ids) as the player chose them on the panel; refused
+    // when they do not fit the vehicle (model::UnitCatalog::crew_fits). Not chosen: the default
+    // crew (<defaultcount>).
+    bool crew_chosen = false;
+    std::vector<std::string> crew;
 };
+// The most persons a CallUnit may seat.
+inline constexpr std::size_t kMaxCallCrew = 32;
 // The server's own clock; the host only.
 enum class ControlKind : std::uint8_t { Pause, Resume, Step, TimeScale };
 struct Control {

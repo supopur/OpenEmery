@@ -39,7 +39,7 @@ template <class A> void fields(A& a, PickCommand& m) {
     a(m.name);
 }
 template <class A> void fields(A& a, CallUnit& m) {
-    a(m.unit, m.service, m.free, m.to_target, m.target);
+    a(m.unit, m.service, m.free, m.to_target, m.target, m.crew_chosen, m.crew);
 }
 template <class A> ControlKind enum_max(A&, ControlKind) {
     return ControlKind::TimeScale;

@@ -97,8 +97,8 @@ TEST_CASE("net: client messages survive encoding") {
               false,
               kLeftCtrl},
         RequestCommandBar{{sim::ObjectId{4}, sim::ObjectId{9}}, kLeftCtrl | kRightShift},
-        CallUnit{"RTW", 2, true, false, {}},
-        CallUnit{"BFE_ALL", 0, false, true, {-700, -7200, 10}},
+        CallUnit{"RTW", 2, true, false, {}, false, {}},
+        CallUnit{"BFE_ALL", 0, false, true, {-700, -7200, 10}, true, {"DOCTOR", "PARAMEDICS"}},
         Control{ControlKind::TimeScale, 4.0},
         NavigatorReport{true, false, "HLF"},
         RequestTargets{7, {sim::ObjectId{4}, sim::ObjectId{9}}, "Extinguish", {100, -200, 30}, 6400, kLeftShift},
@@ -562,6 +562,38 @@ TEST_CASE("net: the callout list reaches every client") {
     const SharedState second = state(4);
     REQUIRE(read_state(payload(&first, second, nullptr, {}, {}), false, client, navigator));
     CHECK(*client.snapshot.callouts == *second.snapshot.callouts);
+}
+
+TEST_CASE("net: free play's fleet reaches every client, again only when it changed") {
+    const auto state = [](std::int32_t deployed) {
+        SharedState s = sample();
+        sim::Fleet f;
+        f.active = true;
+        f.parking = 35;
+        f.units.push_back(sim::FleetUnit{"RW", 3, deployed, 15000, 7500});
+        f.units.push_back(sim::FleetUnit{"LPF", 0, 0, 30000, 15000});
+        s.snapshot.fleet = std::make_shared<const sim::Fleet>(std::move(f));
+        return s;
+    };
+    const SharedState first = state(1);
+    SharedState client;
+    sim::NavigatorState navigator;
+    const Bytes full = payload(nullptr, first, nullptr, {}, {});
+    REQUIRE(read_state(full, true, client, navigator));
+    REQUIRE(client.snapshot.fleet);
+    CHECK(*client.snapshot.fleet == *first.snapshot.fleet);
+    CHECK(client.snapshot.fleet->find("RW")->deployed == 1); // deployed is replicated
+
+    SharedState same = first; // the same view: nothing of it is sent
+    const Bytes nothing = payload(&first, same, nullptr, {}, {});
+    REQUIRE(read_state(nothing, false, client, navigator));
+    CHECK(*client.snapshot.fleet == *first.snapshot.fleet);
+
+    const SharedState second = state(2);
+    const Bytes changed = payload(&first, second, nullptr, {}, {});
+    CHECK(nothing.size() < changed.size());
+    REQUIRE(read_state(changed, false, client, navigator));
+    CHECK(*client.snapshot.fleet == *second.snapshot.fleet);
 }
 
 TEST_CASE("net: the weather and the ground's wetness arrive whole, then as small changes") {

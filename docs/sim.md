@@ -1800,6 +1800,55 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
 - **Challenge:** `ServerOptions::challenge` (`oe-viewer --challenge`), or a map with `challenge` in its name, loads `fp_params_challenge(_mp).xml`. The rating limits rise by `TimeFactor` each tick (the file's own comment). When the rating exceeds `UpperLimitHard` (risen) by `ChallengeAbortRatingDifference` (**likely**), `cmd::EndFreeplay` sets `Snapshot::freeplay_over`, shows a message of our own text and stops the director. The clock and the units keep running; there is no end screen.
 - **Not done yet:** dedicated multi-object setups for specialized `EFP*` events (such as `EFPEarthquake`, `EFPBankRobbery`, `EFPHostageTaking`), drawing the weather, `EditorScript::` (M8).
 
+## Purchase
+
+Free play's vehicles are owned (`sim/fleet.hpp`, `src/sim/src/fleet.cpp`): the base holds a
+number of them, the player buys more and sells them, and only an owned vehicle at the base can be
+sent in. Facts from the original: docs/legacy/ui.md "Vehicle list and purchase panel"; the
+interface: docs/presentation.md "In-game interface".
+
+- **State:** `Simulation::fleet()` (`Fleet`): `active`, `parking` (the base's spaces) and per
+  vehicle of the catalogue (`FleetUnit`) how many are `owned` and the `buy_price` and
+  `sell_price`. Which are on the map is not stored as a count: `cmd::DeployUnit` links the object
+  made to its unit, and `fleet_deployed(unit)` counts the linked objects that still exist. A
+  vehicle that leaves the map (sent home, removed) is back at the base.
+- **The start:** `Session::create` reads `Specs/freeplaybase.xml` (`freeplaybase_mp.xml` on
+  `mp_` maps, `freeplaybase_d.xml` on `_d.` maps, falling back to the first;
+  `codec::legacy::read_freeplay_base`) on a free play map without a mission and executes
+  `cmd::SetFleet{make_fleet(...)}`: one entry per vehicle of the catalogue with a free play
+  prototype that is not `<hidden>` (the base game's FMB), owned as the file's `<vehicle
+  prototype count>` says (matched by prototype, case and slashes ignored). The base game's file
+  lists 24 vehicles (NEF 3, RTW 3, RW 3, TLF 2, GTF 2, DLK 1, STW 3, MTW 1, SW 1, PHC 1, FGRI 1,
+  ASF 3), BFERF's its desk units (`__Leitstand`, BFE_ALL once). Without the file, outside free
+  play and in missions there is no fleet (`active` false) and every unit is sent without owning
+  it, as before.
+- **Prices:** cost price = the unit's free play `<price>` × `BuyFactor` (**confirmed**: the LPF,
+  3000 × 10 = 30.000 on shot 090612); sale price = cost price × `SellFactor` (**likely**; 0.5).
+  Deployment costs, paid when one is sent in = the vehicle's price + the prices of the persons in
+  its seats (**confirmed**: TLF 2500 + 25 = 2.525, LPF 3000 + 25 = 3.025). The MTW on shot 090747
+  shows 926 where its parts add up to 875 (500 + 3 × 25 + 300 for the profiler): **unknown**,
+  perhaps `SquadPriceGrowth`, which is not applied.
+- **Free Spaces** = `parking` (`MaxParkingSpace`, 35) − vehicles owned (**confirmed**: 35 − 24 = 11
+  at the base game's start; the tooltip calls them the base's free parking spaces). Vehicles on
+  the map still take their space.
+- **Commands:** `cmd::BuyUnit{unit}` (any player: needs a fleet, the unit, a free space and the
+  cost price; takes the money), `cmd::SellUnit{unit}` (any player: one at the base; pays the sale
+  price), `cmd::SetFleet{fleet}` and `cmd::DeployUnit{unit, object}` (the game only). Refusals
+  answer `event::CommandRejected`. Money is the shared `Simulation::money()`; there is no money
+  per player yet.
+- **Sending one in:** the client sends `net::CallUnit` with the crew chosen in the purchase panel
+  (`crew_chosen`, `crew`: person unit ids, at most `kMaxCallCrew`; the server checks they fit the
+  seats and may sit in it, `UnitCatalog::crew_fits`). The server takes the deployment costs, and
+  with a fleet needs one owned that is not on the map; after spawning it executes
+  `cmd::DeployUnit`. A host's free unit (`free`) costs nothing and is not counted.
+- **Views:** `Snapshot::fleet`, the fleet with `deployed` filled, rebuilt only when it or a
+  deployed count changed, and replicated whole when it changed (protocol 26). The viewer turns it
+  into `ui::HudFleet`.
+- **Not built:** `SquadPriceGrowth`, `MaxBudget` and earnings from the base; money per player in
+  multiplayer; buying persons (the original buys only vehicles; persons are paid per deployment).
+- Tests: `tests/sim/test_fleet.cpp`, `tests/codec/test_freeplay_params.cpp` (freeplaybase),
+  `tests/net/test_net.cpp` (replication), `tests/ui/test_hud_purchase.cpp`.
+
 ## Missions and triggers
 
 Stage S3 of [script-roadmap.md](script-roadmap.md). State and rules: `oe/sim/mission.hpp`,

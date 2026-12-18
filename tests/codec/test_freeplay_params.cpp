@@ -184,3 +184,20 @@ TEST_CASE("codec: read_freeplay_params reads BFERF's line-by-line commented-out 
     CHECK(res->events[1].name == "EFPPickpocketing");
     CHECK(res->events[1].enabled);
 }
+
+TEST_CASE("codec: read_freeplay_base lists the starting fleet in file order") {
+    constexpr std::string_view kXml = R"(<?xml version="1.0" encoding="utf-8"?>
+<freeplaybase>
+    <vehicle prototype="Units\Fire\RW.e4p" count="3" />
+    <!-- a comment -->
+    <vehicle prototype="Units\Fire\LPF.e4p" count="-2" />
+    <vehicle count="1" />
+    <other prototype="x.e4p" count="1" />
+</freeplaybase>)";
+    auto base = read_freeplay_base(bytes_of(kXml));
+    REQUIRE(base.ok());
+    REQUIRE(base->size() == 2);
+    CHECK((*base)[0] == model::FreeplayBaseVehicle{"Units\\Fire\\RW.e4p", 3});
+    CHECK((*base)[1] == model::FreeplayBaseVehicle{"Units\\Fire\\LPF.e4p", 0}); // never negative
+    CHECK_FALSE(read_freeplay_base(bytes_of("<freeplayparameters/>")).ok());
+}

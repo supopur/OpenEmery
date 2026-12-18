@@ -111,6 +111,9 @@ class HudView {
     std::string unit_name_;          // the selected unit's name, for the status line
     int status_command_ = -2;        // what the status line shows now (-1: no command)
     double money_blink_until_ = 0;   // a purchase was refused: the money blinks
+    // Free play's fleet as the HUD shows it, made again when the snapshot's changes.
+    std::shared_ptr<const sim::Fleet> fleet_from_;
+    std::shared_ptr<const ui::HudFleet> fleet_shown_;
     double last_time_ = 0;
 };
 

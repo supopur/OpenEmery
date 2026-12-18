@@ -80,6 +80,14 @@ struct FreeplayWeather {
     std::vector<FreeplayWeatherNext> next;
 };
 
+// One line of Specs/freeplaybase*.xml: how many of a vehicle the players own when free play
+// starts (docs/sim.md "Purchase").
+struct FreeplayBaseVehicle {
+    std::string prototype; // as the file writes it
+    std::int32_t count = 0;
+    bool operator==(const FreeplayBaseVehicle&) const = default;
+};
+
 struct FreeplayParams {
     float min_duration_between_events = 30.0f;
     float max_idle_duration = 5.0f;

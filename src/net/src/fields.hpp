@@ -68,6 +68,15 @@ template <class A> sim::CalloutUrgency enum_max(A&, sim::CalloutUrgency) {
 template <class A> void fields(A& a, sim::CalloutInfo& c) {
     a(c.id, c.title, c.place, c.reported, c.casualties, c.fires, c.urgency, c.revealed);
 }
+// --- Free play's fleet ---------------------------------------------------------------
+
+template <class A> void fields(A& a, sim::FleetUnit& u) {
+    a(u.unit, u.owned, u.deployed, u.buy_price, u.sell_price);
+}
+template <class A> void fields(A& a, sim::Fleet& f) {
+    a(f.active, f.parking, f.units);
+}
+
 template <class A> model::ConfigType enum_max(A&, model::ConfigType) {
     return static_cast<model::ConfigType>(model::kConfigTypeCount - 1);
 }

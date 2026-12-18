@@ -713,7 +713,8 @@ const std::vector<SimView::ObjectDetails>& SimView::selection_details() const {
     return link_ && !selected_.empty() ? link_->client().details() : kNone;
 }
 
-bool SimView::call_unit(const std::string& id, model::Service service, std::int32_t price, bool free) {
+bool SimView::call_unit(const std::string& id, model::Service service, std::int32_t price, bool free,
+                        const std::vector<std::string>* crew) {
     if (!link_ || id.empty()) {
         return false;
     }
@@ -721,11 +722,20 @@ bool SimView::call_unit(const std::string& id, model::Service service, std::int3
         return false; // the button refuses at once; the server checks again
     }
     last_called_ = id;
-    link_->client().send(net::CallUnit{id, static_cast<std::uint8_t>(service), free, false, {}});
+    net::CallUnit call;
+    call.unit = id;
+    call.service = static_cast<std::uint8_t>(service);
+    call.free = free;
+    if (crew) {
+        call.crew_chosen = true;
+        call.crew = *crew;
+    }
+    link_->client().send(call);
     return true;
 }
 
-bool SimView::call_unit_to_target(const std::string& id, model::Service service, std::int32_t price, int count) {
+bool SimView::call_unit_to_target(const std::string& id, model::Service service, std::int32_t price, int count,
+                                  const std::vector<std::string>* crew) {
     if (!link_ || id.empty()) {
         return false;
     }
@@ -733,8 +743,22 @@ bool SimView::call_unit_to_target(const std::string& id, model::Service service,
         return false;
     }
     drop_current_command(); // the next click is the target, not an order
-    pending_call_ = PendingCall{id, service, price, std::max(1, count)};
+    pending_call_ = PendingCall{id, service, price, std::max(1, count), {}};
+    if (crew) {
+        pending_call_->crew = *crew;
+    }
     return true;
+}
+
+void SimView::trade_unit(const std::string& id, bool sell) {
+    if (!link_ || id.empty()) {
+        return;
+    }
+    if (sell) {
+        link_->client().command(sim::cmd::SellUnit{id});
+    } else {
+        link_->client().command(sim::cmd::BuyUnit{id});
+    }
 }
 
 // Units made and removed since the last frame: traffic, and what scripts and players create.
@@ -840,9 +864,16 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             const Vec3 target = ground && !hovered ? *ground : point;
             last_called_ = pending_call_->id;
             for (int n = 0; n < pending_call_->count; ++n) { // the server checks the money of each
-                link_->client().send(net::CallUnit{pending_call_->id,
-                                                   static_cast<std::uint8_t>(pending_call_->service), false, true,
-                                                   target});
+                net::CallUnit call;
+                call.unit = pending_call_->id;
+                call.service = static_cast<std::uint8_t>(pending_call_->service);
+                call.to_target = true;
+                call.target = target;
+                if (pending_call_->crew) {
+                    call.crew_chosen = true;
+                    call.crew = *pending_call_->crew;
+                }
+                link_->client().send(call);
             }
         }
         pending_call_.reset();
