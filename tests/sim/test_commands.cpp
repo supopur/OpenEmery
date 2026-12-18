@@ -1,5 +1,6 @@
 #include "oe/sim/commands.hpp"
 
+#include <set>
 #include <doctest/doctest.h>
 
 #include <limits>
@@ -264,7 +265,12 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SellUnit{"RW"},
         cmd::DeployUnit{"RW", ObjectId{511}},
     };
-    REQUIRE(all.size() == Command::kCount);
+    // Every kind of command once at least (SwitchAnim is there twice, as SwitchAnim and InterruptAnim).
+    std::set<std::size_t> kinds;
+    for (const auto& c : all) {
+        kinds.insert(c.index());
+    }
+    REQUIRE(kinds.size() == Command::kCount);
     for (const auto& c : all) {
         CAPTURE(describe(c));
         const CommandMessage m{PlayerId{42}, c};

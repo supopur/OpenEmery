@@ -237,9 +237,12 @@ TEST_CASE("command dispatch: the bar keeps its buttons in place while a KH-style
     const sim::ObjectId units[] = {ff};
     using Names = std::vector<std::string>;
 
-    // No tab open: the tab buttons and the unit's commands, in the prototype's order.
+    // No tab open: the tab buttons and the unit's commands, in the prototype's order. CtrlOnly's
+    // CheckPossible fails without Ctrl: it keeps its place, greyed (KH's debug buttons have no
+    // picture, so nothing shows there).
     const auto closed = settled_command_bar(host, sim, units, {});
-    CHECK(names(closed) == Names{"TabOne", "TabTwo", "Walk"});
+    CHECK(names(closed) == Names{"TabOne", "TabTwo", "Walk", "CtrlOnly"});
+    CHECK_FALSE(closed[3].possible);
     CHECK(settled_command_bar(host, sim, units, closed) == closed);
 
     // Pressing tab 1 (a self-executing button) opens it: its CheckTarget is asked twice.
@@ -248,21 +251,21 @@ TEST_CASE("command dispatch: the bar keeps its buttons in place while a KH-style
     // CheckPossible having failed once (the original evaluates the bar every frame, so nobody
     // sees that there) ...
     const auto once = command_bar(host, sim, units);
-    CHECK(names(once) == Names{"TabOne", "TabTwo", "Walk", "TabItemA"});
+    CHECK(names(once) == Names{"TabOne", "TabTwo", "Walk", "CtrlOnly", "TabItemA"});
     CHECK_FALSE(once[0].possible);
     const auto after = command_bar(host, sim, units);
-    CHECK(names(after) == Names{"TabOne", "TabTwo", "Walk", "TabItemA"});
+    CHECK(names(after) == Names{"TabOne", "TabTwo", "Walk", "CtrlOnly", "TabItemA"});
     CHECK(after[0].possible);
     // ... and the bar a player is sent skips it: no button moves or greys, the tab's item is added.
     CHECK(run_command(host, sim, "TabOne", ff, ff, {0, 0, 0}).ran);
     const auto open = settled_command_bar(host, sim, units, closed);
-    CHECK(names(open) == Names{"TabOne", "TabTwo", "Walk", "TabItemA"});
+    CHECK(names(open) == Names{"TabOne", "TabTwo", "Walk", "CtrlOnly", "TabItemA"});
     CHECK(open[0].possible);
     CHECK(settled_command_bar(host, sim, units, open) == open);
 
     // Switching tabs shows tab 2's item instead; the buttons before it stay where they were.
     CHECK(run_command(host, sim, "TabTwo", ff, ff, {0, 0, 0}).ran);
-    CHECK(names(settled_command_bar(host, sim, units, open)) == Names{"TabOne", "TabTwo", "Walk", "TabItemB"});
+    CHECK(names(settled_command_bar(host, sim, units, open)) == Names{"TabOne", "TabTwo", "Walk", "CtrlOnly", "TabItemB"});
 
     // A command that shows only while Ctrl is held (the server asks with the client's keys).
     set_left_ctrl(true);

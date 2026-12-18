@@ -124,7 +124,7 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
 
 | Action | Command | What it does |
 |---|---|---|
-| Take equipment | `GetEquipment` | One `EQUIP_*` bit that the source carries (and has left, `vehicle_stock`); the person must stand within the source's half size + 250. Drops any hose it held, then holds the item. |
+| Take equipment | `GetEquipment` | One `EQUIP_*` bit that the source carries (and has left, `vehicle_stock`); an item with no `OF_HAS_*` flag (emergency case, pistol, rifle) every source gives (BFERF's and KH's `GetEmcase` take the case from their own vehicle, which has no flag for it; **likely** the original does the same, since they work there); the person must stand within the source's half size + 250. Drops any hose it held, then holds the item. |
 | Put equipment away | `RemoveEquipment` | Takes the hose off what it is on, holds nothing. |
 | Use equipment | `UseEquipment` | Waits `seconds`, then: with a hose on a hydrant or a vehicle with connectors, connects it (nearest free connector) or, if it is connected there, takes it off (`keep_hose_after_disconnect`). |
 | Check connector | `CheckFreeConnector` | Fails, and clears the rest of the queue, when the vehicle has no free connector. |
@@ -494,7 +494,8 @@ built, at `Spawn` and for traffic people:
   that name as in the original, and its own prototype again once it carries nobody, with the
   commands it had before lifting (also those a script assigned; **unknown** whether the original
   keeps them; BFERF's teams list theirs in the prototype, so either reading works there); the
-  carried person then has `kPoseStretcher` ([legacy/animations.md](legacy/animations.md#paramedic-team)).
+  carried person then has `kPoseStretcher` and is not drawn: the team's injured model has the
+  patient on its stretcher ([legacy/animations.md](legacy/animations.md#paramedic-team)).
   A paramedic team that gets into a vehicle with its patient **still carries it inside**
   (`IsCarryingPerson`, the `...injured.e4p` prototype): BFERF's `VCmdHospital` looks for such a
   passenger at the hospital and only then replaces the ambulance and its crew (**likely**, from that

@@ -85,7 +85,6 @@ class MpegPlayer {
     std::vector<Slot> slots_;      // made when the clip opens
     std::uint64_t produced_ = 0;   // pictures decoded (slot = number % size)
     std::uint64_t base_ = 0;       // the oldest picture still needed (the one shown)
-    bool shown_any_ = false;
     bool ended_ = false;           // the worker decoded the last picture
     bool stop_ = false;
     double last_time_ = 0;         // time of the last picture decoded

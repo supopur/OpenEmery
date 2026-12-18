@@ -167,10 +167,10 @@ TEST_CASE("hud callouts: the messages panel's first tab holds the calls") {
     hud.open_message_tab(0);
     frame(hud, data);
     CHECK_FALSE(hud.collapsed(Part::Basewindow));
-    // On the objectives' lines: the box at (33, 48) of the panel, which sits left of where the
-    // minimap would be (1024 - 610), one row every 20 pixels.
+    // On the objectives' lines: the box at (33, 48) of the panel, centred at the top (no minimap
+    // here: (1024 - 610) / 2), one row every 20 pixels.
     const render::UiRect first = hud.callout_rect(1);
-    CHECK(first.x0 == doctest::Approx(414 + 33));
+    CHECK(first.x0 == doctest::Approx(207 + 33));
     CHECK(first.y0 == doctest::Approx(48));
     CHECK(first.height() == doctest::Approx(20));
     CHECK(hud.callout_rect(2).y0 == doctest::Approx(first.y1));
@@ -292,7 +292,7 @@ TEST_CASE("hud callouts: more calls than lines scroll with the wheel and show th
     CHECK_FALSE(hud.callout_rect(19).empty());
     CHECK(hud.callout_rect(20).empty());
     // The rows stop where the scroll bar starts.
-    CHECK(hud.callout_rect(1).x1 == doctest::Approx(414 + 33 + 528));
+    CHECK(hud.callout_rect(1).x1 == doctest::Approx(207 + 33 + 528));
     render::UiDrawList drawn;
     hud.draw(drawn, 0);
     CHECK(quads(drawn, kKnobTexture) == 1);
@@ -312,7 +312,7 @@ TEST_CASE("hud callouts: more calls than lines scroll with the wheel and show th
     const ui::HudData few = calls(2);
     frame(hud, few);
     CHECK_FALSE(hud.callout_rect(1).empty());
-    CHECK(hud.callout_rect(1).x1 == doctest::Approx(414 + 33 + 542));
+    CHECK(hud.callout_rect(1).x1 == doctest::Approx(207 + 33 + 542));
     drawn.clear();
     hud.draw(drawn, 0);
     CHECK(quads(drawn, kKnobTexture) == 0);
@@ -331,7 +331,7 @@ TEST_CASE("hud callouts: the first task opens the panel on the Tasks tab, before
     CHECK_FALSE(hud.collapsed(Part::Basewindow));
     CHECK(hud.message_tab() == 0);
     const render::UiRect task = hud.task_rect(0);
-    CHECK(task.x0 == doctest::Approx(414 + 33));
+    CHECK(task.x0 == doctest::Approx(207 + 33));
     CHECK(task.y0 == doctest::Approx(48));
     CHECK(hud.task_rect(1).empty());
     CHECK(hud.callout_rect(1).y0 == doctest::Approx(task.y1)); // the calls follow

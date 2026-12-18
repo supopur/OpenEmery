@@ -1016,7 +1016,9 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             continue;
         }
         const sim::ObjectState* b = latest.find(id);
-        if (!b || (b->flags & (sim::kHidden | sim::kInVehicle))) { // removed or not to be seen
+        // A casualty on a paramedic team's stretcher is not drawn: the team's <name>injured model
+        // has a patient of its own on the stretcher (docs/legacy/animations.md "Paramedic team").
+        if (!b || (b->flags & (sim::kHidden | sim::kInVehicle)) || (b->pose.bits & sim::kPoseStretcher)) {
             for (const auto& part : placed[i].parts) {
                 scene.instances.set_transform(part.id, kHidden);
             }
@@ -1033,9 +1035,6 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         person.speed = b->speed;
         if (!is_vehicle(id)) {
             world = place_held(id, *b, latest, previous, view.alpha, world, frame_dt, person.speed);
-            if (b->pose.bits & sim::kPoseStretcher) {
-                world = world * render::translation({render::kStretcherX, render::kStretcherY, render::kStretcherZ});
-            }
             // Aiming: the upper body turns toward the target (the sim turns the whole body when it stands).
             if ((b->pose.bits & sim::kPoseAimAt) && b->pose.other) {
                 if (const sim::ObjectState* t = latest.find(b->pose.other)) {

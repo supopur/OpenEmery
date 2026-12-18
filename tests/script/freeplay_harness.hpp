@@ -156,7 +156,14 @@ struct FreePlay {
 
     // Runs `command` of `who` on `target` and waits until every one of `busy` has done its actions.
     bool order(const char* command, ObjectId who, ObjectId target, std::vector<ObjectId> busy = {}) {
-        const CommandRun r = run_command(*host, *sim, command, who, target, position(target));
+        return order_at(command, who, target, position(target), std::move(busy));
+    }
+
+    // The same on the ground at `at` (a click on the floor).
+    bool order_ground(const char* command, ObjectId who, Vec3 at) { return order_at(command, who, kNoObject, at); }
+
+    bool order_at(const char* command, ObjectId who, ObjectId target, Vec3 at, std::vector<ObjectId> busy = {}) {
+        const CommandRun r = run_command(*host, *sim, command, who, target, at);
         if (!r.ran) {
             MESSAGE(std::string(command), " refused: ", std::string(r.refused));
             return false;

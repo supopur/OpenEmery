@@ -337,6 +337,11 @@ void Hud::show_info(const HudData& data) {
         p.node(node).image_color = colour;
     };
     set_image(i.icon, u.portrait.empty() ? u.button_images[0] : u.portrait);
+    if (i.icon >= 0 && !p.node(i.icon).visible) {
+        // No picture: the button stays, empty, so that a click still describes the unit.
+        p.set_visible(i.icon, true);
+        p.node(i.icon).image.reset();
+    }
     std::string name = "ID_NAME_" + u.id; // "HT Hydro tank"
     if (!strings.find(name)) {
         name = u.id;

@@ -491,8 +491,14 @@ void Simulation::equipment_step(Mover& m, Action& a) {
     case Action::Type::GetEquipment: {
         const std::uint32_t ss = world_.slot(a.other);
         const std::uint32_t item = a.path;
-        // One item, carried by the source, which is near.
-        if (ss == World::kNoSlot || item == 0 || (item & (item - 1)) != 0 || (carried_equipment(a.other) & item) == 0 ||
+        // One item, carried by the source, which is near. Only items that have an OF_HAS_* flag
+        // can be missing from a source: the emergency case (BFERF's and KH's "Notfallrucksack
+        // holen"), pistol and rifle have none, and the mods take them from any vehicle.
+        constexpr std::uint32_t kFlagged = model::kEquipFireExtinguisher | model::kEquipShears |
+                                           model::kEquipChainsaw | model::kEquipFireHose | model::kEquipJumppad |
+                                           model::kEquipRoadblock | model::kEquipFlashGrenade | model::kEquipFireAxe;
+        const bool carried = (item & kFlagged) == 0 || (carried_equipment(a.other) & item) != 0;
+        if (ss == World::kNoSlot || item == 0 || (item & (item - 1)) != 0 || !carried ||
             !in_reach(a.other, world_.position(ss))) {
             finish_action(m, false);
             break;

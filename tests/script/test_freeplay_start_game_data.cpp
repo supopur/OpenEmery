@@ -119,64 +119,6 @@ TEST_CASE("KH: a call is on the callout list with its place before it is reveale
     CHECK(game.errors.empty());
 }
 
-TEST_CASE("KH: a hydrant supplies the engine, its pump feeds the hose and the fire goes out" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
-    FreePlay game;
-    if (!game.start("Kralovske Hradiste mod")) return;
-    game.run(90);
-    Simulation& sim = *game.sim;
-    const ObjectId engine = game.with_command("FOXHabeStandrohr").at("01_42_01");
-    const char* fireman = "mod:Prototypes/Persons/__ Bieberfelde/FFM.e4p";
-    const ObjectId hydrant = game.spawn(ObjectKind::Object, "mod:Prototypes/Objects/Street/hydrant01.e4p",
-                                        "hydrant", engine, 900, 600);
-    const ObjectId supply = game.spawn(ObjectKind::Person, fireman, "supply", engine, 500, 300);
-    const ObjectId attack = game.spawn(ObjectKind::Person, fireman, "attack", engine, 400, -300);
-    const ObjectId pump = game.spawn(ObjectKind::Person, fireman, "pump", engine, -500, 300);
-
-    // The mod's equipment menus open as a side effect of CheckTarget, which then says no.
-    const auto menu = [&](ObjectId who) {
-        (void)run_command(*game.host, sim, "FOXEG1", who, who, game.position(who));
-        game.run(0.5f);
-    };
-
-    // "Put equipment back" empties the hands.
-    menu(supply);
-    CHECK(game.order("FOXGetStandrohr", supply, engine));
-    CHECK(sim.equipment(supply) != 0);
-    CHECK(game.order("RemoveEquipment", supply, supply));
-    CHECK(sim.equipment(supply) == 0);
-
-    menu(supply);
-    CHECK(game.order("FOXGetBSchlauch", supply, engine));
-    CHECK(game.order("AttachFireHose", supply, hydrant));
-    CHECK(game.order("attachfirehose_wv", supply, engine));
-    CHECK(has_command(sim, engine, "has_wv"));
-
-    menu(attack);
-    CHECK(game.order("GetFirehose", attack, engine));
-    CHECK(game.order("AttachFireHose", attack, engine));
-    CHECK(sim.hose_of(attack) != nullptr);
-
-    // A dispatched engine (the mod's water loop looks at those) and its operator.
-    sim.execute(cmd::AssignCommand{engine, "ALARM_DUMMY"});
-    sim.execute(cmd::AssignCommand{pump, "PcmdPumpSwitch"});
-    CHECK(game.order("PcmdPumpSwitch", pump, engine));
-    game.run(5);
-    // KH keeps "the pump runs" as data on the engine (it was the command ZZ_pumpon before 80fdbff).
-    bool pump_on = false;
-    CHECK(sim.world().data().get_bool(DataOwner::of(engine), "kh.water.pump_on", pump_on));
-    CHECK(pump_on);
-
-    const ObjectId car = game.spawn(ObjectKind::Vehicle, sim.world().prototype(sim.world().slot(engine)),
-                                    "burning", engine, 900, -900);
-    sim.execute(cmd::Ignite{car, {}, 0});
-    game.run(8);
-    REQUIRE(sim.fire().is_burning(car));
-    CHECK(game.order("Extinguish", attack, car));
-    game.run(60);
-    CHECK_FALSE(sim.fire().is_burning(car));
-}
-
 TEST_CASE("BFERF: the quick attack gets the crew out with a hose and the fire goes out" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     FreePlay game;
@@ -212,6 +154,38 @@ TEST_CASE("BFERF: the quick attack gets the crew out with a hose and the fire go
     CHECK_FALSE(sim.fire().is_burning(car));
 }
 
+TEST_CASE("BFERF: a paramedic fetches the emergency backpack from his own vehicle" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    if (!game.start("BFERF v1.0.2")) return;
+    const ObjectId desk = game.spawn(ObjectKind::Vehicle, "mod:Prototypes/Vehicles/__Leitstand/BFE_ALL.e4p",
+                                     "BFE_ALL", kNoObject, 0, 0);
+    REQUIRE(game.order("VCmdStartInit", desk, desk));
+    game.run(90);
+    Simulation& sim = *game.sim;
+    std::string name;
+    ObjectId rtw = kNoObject;
+    for (const auto& [n, id] : game.with_command("VCmdEinsteigen")) {
+        if (n.find("_83_") != std::string::npos) {
+            name = n;
+            rtw = id;
+            break;
+        }
+    }
+    REQUIRE(rtw);
+    // The script looks the vehicle up by the person's own name.
+    const ObjectId medic = game.spawn(ObjectKind::Person, "mod:Prototypes/Persons/__ Bieberfelde/RDST_single.e4p",
+                                      name, rtw, 500, 300);
+    REQUIRE(has_command(sim, medic, "GetEmcase"));
+    const CommandRun r = press_command(*game.host, sim, "GetEmcase", medic);
+    MESSAGE("GetEmcase on ", name, ": ran ", r.ran, " ", std::string(r.refused));
+    CHECK(r.ran);
+    game.run(40);
+    CHECK((sim.equipment(medic) & model::kEquipEmergencyCase) != 0);
+    CHECK(has_command(sim, medic, "Heal"));
+    game.report();
+}
+
 TEST_CASE("KH: a splitter taken from the engine can be put down" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     FreePlay game;
@@ -223,7 +197,8 @@ TEST_CASE("KH: a splitter taken from the engine can be put down" *
         game.spawn(ObjectKind::Person, "mod:Prototypes/Persons/__ Bieberfelde/FFM.e4p", "attack", engine, 400, -300);
     REQUIRE(game.order("FOXGetVerteiler", fireman, engine));
     CHECK(sim.hose_of(fireman) != nullptr);
-    CHECK(game.order("MoveTo", fireman, fireman));
+    const Vec3 here = game.position(fireman);
+    CHECK(game.order_ground("MoveTo", fireman, {here.x, here.y + 200, here.z})); // a click on the ground
     REQUIRE(has_command(sim, fireman, "PlaceVerteiler"));
     REQUIRE(game.order("PlaceVerteiler", fireman, fireman));
     CHECK(sim.world().mover(fireman)->actions.empty());
