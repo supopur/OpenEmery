@@ -5,6 +5,7 @@
 #include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/e4mod.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fonts.hpp"
 #include "oe/codec/legacy/lights.hpp"
@@ -292,6 +293,9 @@ Usage:
                                                         write a legacy model as a binary glTF (static models;
                                                         textures stay files, named in the glTF)
   oe-tool glb-check <file.glb|file.gltf>...             import each with cgltf and report counts and warnings
+  oe-tool e4mod-extract [--list] [--no-subdir] [--out <dir>] <file.e4mod>
+                                                        list or extract a legacy .e4mod (E4MP) mod package
+                                                        (creates <dir>/<mod name>/ unless --no-subdir)
   oe-tool corpus <dir>...                               read every file through the VFS and the codecs, report
   oe-tool scripts <game dir> [<mod dir>]...             load every .script into the script host, call its
                                                         functions against the stub API, report per corpus
@@ -310,6 +314,8 @@ struct Options {
     std::string mip_filter;  // floor-import: "linear" (default) or "srgb"
     bool no_mips = false;    // floor-import
     bool fast = false;       // floor-import: one refinement step a block
+    bool list = false;       // e4mod-extract: list entries without writing
+    bool no_subdir = false;  // e4mod-extract: extract directly into --out
     unsigned threads = 0;    // floor-import: 0 is one for each core
 };
 
@@ -328,6 +334,10 @@ bool parse_options(int argc, char** argv, int first, Options& opt) {
             opt.no_mips = true;
         } else if (a == "--fast") {
             opt.fast = true;
+        } else if (a == "--list") {
+            opt.list = true;
+        } else if (a == "--no-subdir") {
+            opt.no_subdir = true;
         } else if (a.starts_with("--")) {
             std::fprintf(stderr, "unknown option %s\n", argv[i]);
             return false;
@@ -767,6 +777,45 @@ int cmd_glb_check(const Options& opt) {
     return code;
 }
 
+int cmd_e4mod_extract(const Options& opt) {
+    if (opt.positional.size() != 1 || (!opt.list && opt.out.empty())) {
+        std::fputs("usage: oe-tool e4mod-extract [--list] [--no-subdir] [--out <dir>] <file.e4mod>\n", stderr);
+        return 2;
+    }
+    const std::string& archive = opt.positional[0];
+    const std::filesystem::path archive_path(std::u8string(archive.begin(), archive.end()));
+    if (opt.list) {
+        std::ifstream in(archive_path, std::ios::binary);
+        if (!in) {
+            std::fprintf(stderr, "%s: cannot open\n", archive.c_str());
+            return 1;
+        }
+        auto pkg = oe::codec::legacy::read_e4mod_index(in);
+        if (!pkg) {
+            std::fprintf(stderr, "%s: %s\n", archive.c_str(), pkg.error().message.c_str());
+            return 1;
+        }
+        std::printf("mod: %s (%zu dirs, %zu files)\n", pkg->mod_name.c_str(), pkg->dirs.size(),
+                    pkg->files.size());
+        for (const auto& f : pkg->files) {
+            std::printf("%10u  %s\n", f.size, f.path.c_str());
+        }
+        return 0;
+    }
+    const std::filesystem::path out_dir(std::u8string(opt.out.begin(), opt.out.end()));
+    oe::codec::legacy::E4modExtractOptions ex_opt;
+    ex_opt.create_mod_subdir = !opt.no_subdir;
+    auto stats = oe::codec::legacy::extract_e4mod(archive_path, out_dir, ex_opt);
+    if (!stats) {
+        std::fprintf(stderr, "%s: %s\n", archive.c_str(), stats.error().message.c_str());
+        return 1;
+    }
+    std::printf("%s: extracted %zu files (%llu bytes, %zu dirs) for \"%s\"\n", archive.c_str(),
+                stats->files_written, static_cast<unsigned long long>(stats->bytes_written),
+                stats->dirs_created, stats->mod_name.c_str());
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -802,6 +851,9 @@ int main(int argc, char** argv) {
     }
     if (cmd == "glb-check") {
         return cmd_glb_check(opt);
+    }
+    if (cmd == "e4mod-extract") {
+        return cmd_e4mod_extract(opt);
     }
     if (cmd == "corpus") {
         return cmd_corpus(opt);

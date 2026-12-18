@@ -63,6 +63,7 @@ oe_add_tests(codec
   SOURCES
     codec/test_e4m.cpp
     codec/test_e4m_game_data.cpp
+    codec/test_e4mod.cpp
     codec/test_e4p.cpp
     codec/test_e4p_game_data.cpp
     codec/test_lights.cpp

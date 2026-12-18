@@ -3,6 +3,7 @@
 add_library(oe_codec
   src/legacy/xml.cpp
   src/legacy/e4m.cpp
+  src/legacy/e4mod.cpp
   src/legacy/e4p.cpp
   src/legacy/v3o.cpp
   src/legacy/vmo.cpp
@@ -23,7 +24,7 @@ add_library(oe_codec
 )
 add_library(oe::codec ALIAS oe_codec)
 target_include_directories(oe_codec PUBLIC include)
-target_link_libraries(oe_codec PUBLIC oe::core oe::model PRIVATE pugixml::pugixml)
+target_link_libraries(oe_codec PUBLIC oe::core oe::model PRIVATE pugixml::pugixml ZLIB::ZLIB)
 oe_set_warnings(oe_codec)
 
 # codec/image: common image formats (DDS, PNG, JPEG, TGA, BMP), not specific to the original game.

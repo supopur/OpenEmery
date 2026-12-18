@@ -35,6 +35,7 @@ File counts are from the reference install (`reference/game/911 - First Responde
 | `.e3p` | mods | Emergency 3-era prototype | UTF-16LE XML | [e4p.md](e4p.md) | readable |
 | `e4mod.info` | 1 per mod | Mod manifest: `<mod name author comment major minor>`; major/minor = required game version (BFERF: 1.3), so a legacy mod has no version of its own | UTF-16LE XML | — | readable; C++ read (name, author, comment) for the editor |
 | `e4mod.dds` | 1 per mod | Mod thumbnail | DDS | — | — |
+| `.e4mod` | installer | Mod package archive (`E4MP` magic, directory tree, 65535-byte chunked zlib) | binary + zlib | [e4mod.md](e4mod.md) | layout confirmed (9,206/9,206 files); C++ read & extract (`oe-tool e4mod-extract`) |
 
 **Bare file names.** Data files often name a texture or sound without a folder. Besides the folder of
 the file that names it, these hold such files: `Textures/Coronas/`, `Textures/Lightmaps/`
