@@ -101,6 +101,9 @@ script of theirs reads Ctrl for moving, **confirmed** by search). KH's `move.scr
 
 ## In-game interface (HUD)
 
+Where each panel sits, what it shows and how a free-play session flows, from recordings of the
+original: [ui.md](ui.md).
+
 From the maintainer and a screenshot of the base game (2026-12-15). Layout and graphics
 come from the UI XML and its textures; which script functions drive each part is listed
 per panel (names from [script-api.md](script-api.md)).
@@ -117,9 +120,12 @@ top edge (**confirmed**).
    disable and highlight it.
 2. **Game controls and map statistics.**
    - Game speed buttons: pause, normal, 2× and 4× (**confirmed**).
-   - Statistics: money (`GetMoneyLeft`), elapsed time, the number of injured or downed people,
-     and a fourth field with an hourglass, which belongs to missions, not freeplay (**likely**:
-     a mission's time limit). Dead people are counted too.
+   - Statistics: money (`GetMoneyLeft`), time of day, the number of injured or downed people,
+     and a fourth field (`countdown`): in free play the **score**, starting at 100 and growing by
+     each finished task's points, flashing red when it changes (**confirmed**, recordings of
+     2026-12-18, [ui.md](ui.md)); in missions the countdown. Dead people are counted too.
+   - After a speed change the game-speed sign (`GameSpeedWindow`) shows for a few seconds
+     (**confirmed**, [ui.md](ui.md)).
    - **Groups:** buttons 1–6 and a group button. Units can be put into groups; a group may be
      a single unit. Mods define groups by default, e.g. for dispatch-centre (Leitstelle)
      logic. Script side: `IsInGroup` and related functions.

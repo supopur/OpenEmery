@@ -98,8 +98,12 @@ Where the game puts each dialog is decided by the program, not the files (most s
 | `Game/VehicleBrowser/VehicleBrowser.xml` (165 × 600) | left, above the navigator, while a service tab is on | likely |
 | `Game/VehicleBrowser/VehicleInfo.xml` (box `box_p` at `x="160"`, 318 × 475) | right of the vehicle list (where the list's 165 pixels end), its top at the list's top, while a unit picked in the list is shown | x confirmed by the file; the top is OpenEmery's choice (**unknown**) |
 
-- **Scale:** the 1024 × 768 layout scaled evenly by `min(width / 1024, height / 768)`.
-  OpenEmery's choice; the original's behaviour at other resolutions is **unknown**.
+- **Scale:** OpenEmery scales the 1024 × 768 layout evenly by `min(width / 1024, height / 768)`.
+  The original **stretches** it over the whole screen, x by `width / 1024` and y by
+  `height / 768` (**confirmed** on 16:9 recordings, [../legacy/ui.md](../legacy/ui.md) "Screen
+  layout"). OpenEmery deliberately does not (maintainer, 2026-12-18): panels keep their
+  proportions and are anchored to the screen edge or corner where the original places them,
+  and the extra width goes to the world view.
 - **Collapsing:** each of these has `btnOpen` and `btnClose` at the same place; one shows
   at a time. The bottom panels slide down to their tab, the minimap and the messages
   panel slide up (the messages panel keeps its message line, `boxMessageTicker`, and tab).

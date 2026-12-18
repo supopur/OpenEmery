@@ -82,6 +82,7 @@ original game.
 | [docs/legacy/light-survey.md](docs/legacy/light-survey.md) | Generated (`tools/light_survey.py`): light counts and field values, lights placed on maps and reflective textures of base, BFERF and KH |
 | [docs/legacy/animations.md](docs/legacy/animations.md) | Person clips (adult_anim.vmo), which one fits what, equipment in the right hand; what the viewer plays |
 | [docs/legacy/behaviour.md](docs/legacy/behaviour.md) | How the original plays (selection, orders, casualties, traffic, camera): facts from the maintainer; what is script-driven |
+| [docs/legacy/ui.md](docs/legacy/ui.md) | The original's interface and free-play flow from recordings: screen layout (stretched 1024 × 768), every HUD panel, purchase panel and buy dialog, supervisor window, menus; screenshots in `reference/screenshots/` |
 | [docs/legacy/scripts.md](docs/legacy/scripts.md) | What every base game and BFERF `.script` does ([base](docs/legacy/scripts-base.md), [BFERF](docs/legacy/scripts-bferf.md)), how the engine calls commands and missions (CheckPossible, CheckTarget, PushActions, default actions), what OpenEmery needs, engine functions to implement first |
 | [docs/legacy/script-api.md](docs/legacy/script-api.md) | Generated: the full legacy script API (every class, namespace, function, enum) with per-mod usage counts |
 | [docs/legacy/script-api-usage.md](docs/legacy/script-api-usage.md) | Generated: every name the scripts use, ranked (raw survey) |

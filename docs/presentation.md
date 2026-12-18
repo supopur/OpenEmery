@@ -1212,7 +1212,9 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 - Every panel collapses with its tab. The layout scales evenly with the window; clicks on
   the HUD never reach the world.
 
-**Not built:** the supervisor window at the right, which plays the caller's video
+**Not built:** the supervisor window at the right (where it sits, what the original shows:
+[legacy/ui.md](legacy/ui.md) "Supervisor window"; free-play events play
+`Lang/<lang>/Supervisor/<SupervisorStart key>.mpg`), which plays the caller's video
 (`Lang/de/Melder/*.mpg`, `Mission::PlayComment` with a `mod:` path; the report's sound is in the
 video) and the intro videos of missions (`Specs/campaign.xml`, `.mpg`, MPEG-1 **likely**). Scripts'
 calls to it show the video's title in the ticker (docs/sim.md "Script texts"). D-002 names
