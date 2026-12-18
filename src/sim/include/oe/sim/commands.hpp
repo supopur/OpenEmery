@@ -451,6 +451,10 @@ struct SetDaySpeed {
     float speed = 1;
 };
 // Which terrain a mover may cross (legacy Actor::SetTerrain; the game only).
+struct SetAreaTerrain {
+    std::uint32_t area = 0; // index of the map's virtual object
+    std::string terrain;    // a terrain type of Specs/terrain.xml
+};
 struct SetMoverClass {
     ObjectId object;
     std::uint8_t mover_class = 0; // model::MoverClass
@@ -1500,7 +1504,7 @@ using CommandTypes = detail::TypeList<
     cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
     cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause, cmd::SetWeatherTarget, cmd::MoveToPoint,
     cmd::SetArrestValue, cmd::SetCrowd, cmd::SetFleet, cmd::BuyUnit, cmd::SellUnit, cmd::DeployUnit,
-    cmd::SetDaySpeed, cmd::SetMoverClass>;
+    cmd::SetDaySpeed, cmd::SetMoverClass, cmd::SetAreaTerrain>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

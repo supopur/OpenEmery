@@ -42,7 +42,7 @@ bool restricts_nobody(const model::TerrainType& t) {
     return t.speed_of(MoverClass::Car) > 0 && t.speed_of(MoverClass::Boat) > 0;
 }
 
-bool point_in_polygon(const std::vector<Vec3>& poly, float x, float y) {
+bool point_in_polygon(std::span<const Vec3> poly, float x, float y) {
     bool inside = false;
     for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
         const Vec3 a = poly[i], b = poly[j];
@@ -124,6 +124,9 @@ NavGrid NavGrid::build(const model::Map& map, const Options& options) {
     }
 
     g.deck_.assign(g.types_.size(), std::numeric_limits<float>::quiet_NaN());
+    g.ground_ = g.types_;
+    g.street_.assign(g.types_.size(), false);
+    g.built_.assign(g.types_.size(), false);
     // 2. Areas with a terrain type that restricts someone (rivers drawn as "Deep Water"...).
     if (types) {
         for (const auto& e : map.entities) {
@@ -193,6 +196,9 @@ NavGrid NavGrid::build(const model::Map& map, const Options& options) {
                     // Over the area grid's ground and water, and over water areas (bridges);
                     // not over areas that restrict the road (barricades, gates, "No vehicles").
                     const std::uint8_t under = g.types_[cell];
+                    if (segment_distance_sq(center.x, center.y, a, b) <= half * half) {
+                        g.street_[cell] = true;
+                    }
                     const bool replaceable = under == kLand || under == kWater || under == kRoad ||
                                              (under != kOutside && g.water_cell(static_cast<std::uint32_t>(cell)));
                     if (replaceable && segment_distance_sq(center.x, center.y, a, b) <= half * half) {
@@ -272,11 +278,57 @@ std::size_t NavGrid::add_obstacle(Vec3 centre, float half_length, float half_wid
     std::size_t marked = 0;
     for_cells_in(centre, half_length, half_width, heading, [&](std::uint32_t cell) {
         if (types_[cell] == kLand) {
+            built_[cell] = true;
             types_[cell] = obstacle_type_;
             ++marked;
         }
     });
     return marked;
+}
+
+bool NavGrid::set_area_terrain(std::span<const Vec3> polygon, std::string_view type) {
+    std::size_t index = 4; // the given types follow the built-in ones
+    const auto same = [&](const model::TerrainType& t) {
+        return std::equal(t.name.begin(), t.name.end(), type.begin(), type.end(), [](char x, char y) {
+            const auto fold = [](char ch) { return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch; };
+            return fold(x) == fold(y);
+        });
+    };
+    while (index < table_.size() && !same(table_[index])) {
+        ++index;
+    }
+    if (index >= table_.size() || types_.empty() || polygon.size() < 3) {
+        return false;
+    }
+    const bool open = restricts_nobody(table_[index]);
+    float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
+    for (const Vec3& p : polygon) {
+        x0 = std::min(x0, p.x);
+        y0 = std::min(y0, p.y);
+        x1 = std::max(x1, p.x);
+        y1 = std::max(y1, p.y);
+    }
+    const auto c0 = std::max<std::int64_t>(0, static_cast<std::int64_t>((x0 - origin_.x) / cell_));
+    const auto c1 = std::min<std::int64_t>(width_ - 1, static_cast<std::int64_t>((x1 - origin_.x) / cell_));
+    const auto r0 = std::max<std::int64_t>(0, static_cast<std::int64_t>((y0 - origin_.y) / cell_));
+    const auto r1 = std::min<std::int64_t>(height_ - 1, static_cast<std::int64_t>((y1 - origin_.y) / cell_));
+    for (auto r = r0; r <= r1; ++r) {
+        for (auto c = c0; c <= c1; ++c) {
+            const auto cell = static_cast<std::size_t>(r) * width_ + static_cast<std::size_t>(c);
+            const Vec3 p = cell_center(static_cast<std::uint32_t>(cell));
+            if (!point_in_polygon(polygon, p.x, p.y)) {
+                continue;
+            }
+            std::uint8_t t = static_cast<std::uint8_t>(index);
+            if (open) {
+                t = street_[cell] && ground_[cell] != kOutside ? kRoad
+                    : built_[cell] && ground_[cell] == kLand   ? obstacle_type_
+                                                               : ground_[cell];
+            }
+            types_[cell] = t;
+        }
+    }
+    return true;
 }
 
 float NavGrid::road_share(Vec3 centre, float half_length, float half_width, float heading) const {

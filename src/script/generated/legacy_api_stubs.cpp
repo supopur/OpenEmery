@@ -15,7 +15,6 @@ MissionScript::MissionScript() = default;
 EditorScript::EditorScript() = default;
 
 void Actor::DrawBoundingBox(unsigned char, unsigned char, unsigned char) {}
-bool Actor::SetVirtualObjectTerrain(const char*) { return false; }
 bool Actor::RemoveFromRouter() { return false; }
 int Actor::AttachSound(const char*) { return 0; }
 void Audio::PlaySample3D(int, const Vector&, bool) {}

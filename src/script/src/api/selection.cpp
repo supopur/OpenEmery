@@ -292,3 +292,19 @@ bool Actor::SetTerrain(TerrainClass terrain) {
 }
 
 } // namespace oe::legacy_api
+
+namespace oe::legacy_api {
+
+// A virtual object's terrain type: mods close the road to traffic with "TLRed" and open it
+// with "Freely accessible".
+bool Actor::SetVirtualObjectTerrain(const char* terrain) {
+    sim::Simulation* s = bridge::simulation();
+    const auto area = bridge::as_area(*this);
+    if (!s || !area || !terrain) {
+        return false;
+    }
+    bridge::execute(sim::cmd::SetAreaTerrain{static_cast<std::uint32_t>(*area), terrain});
+    return true;
+}
+
+} // namespace oe::legacy_api

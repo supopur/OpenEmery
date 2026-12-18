@@ -21,6 +21,8 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
+#include <string_view>
 #include <vector>
 
 namespace oe::sim {
@@ -82,6 +84,10 @@ class NavGrid {
     // `heading`, half width) as an obstacle for people (Civilian, Squad, Animal); vehicles,
     // roads, water and areas keep their types. Returns how many cells it marked.
     std::size_t add_obstacle(Vec3 centre, float half_length, float half_width, float heading);
+    // Gives the cells inside the polygon the named terrain type at run time (a mod's gate
+    // or station lights). A type that restricts nobody puts back the ground and streets
+    // under it. False for an unknown type.
+    bool set_area_terrain(std::span<const Vec3> polygon, std::string_view type);
     // Share (0..1) of the cells whose centre lies inside such a rectangle that are road.
     float road_share(Vec3 centre, float half_length, float half_width, float heading) const;
 
@@ -104,6 +110,8 @@ class NavGrid {
     Vec2 origin_; // world X, Y of the minimum corner
     std::vector<std::uint8_t> types_;         // per cell: index into table_
     std::vector<float> deck_;                 // per cell: street height, NaN off the streets
+    std::vector<std::uint8_t> ground_;        // per cell: the area grid's type, under areas and streets
+    std::vector<bool> street_, built_;        // per cell: a street crosses it; an obstacle stands on it
     std::vector<model::TerrainType> table_;   // terrain types
     std::vector<std::uint16_t> class_mask_;   // per type: bit c set if MoverClass c may enter
     std::uint8_t obstacle_type_ = 0xff;       // the "Obstacle" type once add_obstacle made it

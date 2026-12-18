@@ -1028,6 +1028,11 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only() && check_mover(c.object) && c.mover_class < model::kMoverClassCount) {
                     world_.mover(c.object)->params.mover_class = static_cast<MoverClass>(c.mover_class);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetAreaTerrain>) {
+                if (system_only() && (c.area >= virtual_areas_.size() ||
+                                      !grid_.set_area_terrain(virtual_areas_[c.area].polygon, c.terrain))) {
+                    reject("no such area or terrain type '" + c.terrain + "'");
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetDayCycle>) {
                 if (system_only()) {
                     day_cycle_ = model::DayCycle{c.night_from, c.night_to};
@@ -3322,6 +3327,25 @@ bool Simulation::drive(Mover& m) {
                 making_way = making_way || (ahead < 0 && ahead > -900 && std::abs(side) < 250 &&
                                             std::cos(o.heading - m.heading) > 0.5f);
             });
+        }
+        // Traffic stops before an area closed to it but not to other cars (terrain "TLRed":
+        // the red lights mods put up at a station's exit).
+        if (!chasing && m.response == Response::None && world_.owner(m.slot) == kNoPlayer && !grid_.empty()) {
+            const Vec3 forward{std::cos(m.heading), std::sin(m.heading), 0};
+            const Vec3 nose = pos + forward * (p.length * 0.5f);
+            const auto closed = [&](Vec3 q) {
+                return !grid_.passable(MoverClass::Traffic, q.x, q.y) && grid_.passable(MoverClass::Car, q.x, q.y);
+            };
+            if (!closed(nose)) { // one already inside drives out
+                const float reach = std::max(150.0f, m.speed * m.speed / (2 * std::max(decel, 1.0f)) + 100);
+                for (float d = 50; d <= reach; d += 50) {
+                    if (closed(nose + forward * d)) {
+                        target = std::min(target, std::sqrt(2 * decel * std::max(0.0f, d - 60)));
+                        m.jam_time = 0; // waiting at a light is not being stuck
+                        break;
+                    }
+                }
+            }
         }
         if (making_way) {
             m.lane_target = r[seg].half_width * 0.35f;

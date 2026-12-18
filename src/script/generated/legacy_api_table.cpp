@@ -21,7 +21,7 @@ const FunctionInfo kFunctions[] = {
     {"Actor", "GetBoundingRadiusXY", "float Actor::GetBoundingRadiusXY()", true},
     {"Actor", "GetBoundingRadiusDistXYToObject", "float Actor::GetBoundingRadiusDistXYToObject(Actor*)", true},
     {"Actor", "DrawBoundingBox", "void Actor::DrawBoundingBox(unsigned char, unsigned char, unsigned char)", false},
-    {"Actor", "SetVirtualObjectTerrain", "bool Actor::SetVirtualObjectTerrain(const char*)", false},
+    {"Actor", "SetVirtualObjectTerrain", "bool Actor::SetVirtualObjectTerrain(const char*)", true},
     {"Actor", "SetTerrain", "bool Actor::SetTerrain(TerrainClass)", true},
     {"Actor", "RemoveFromRouter", "bool Actor::RemoveFromRouter()", false},
     {"Actor", "IsValid", "bool Actor::IsValid() const", true},
