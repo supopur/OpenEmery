@@ -88,6 +88,9 @@ class NavGrid {
     // or station lights). A type that restricts nobody puts back the ground and streets
     // under it. False for an unknown type.
     bool set_area_terrain(std::span<const Vec3> polygon, std::string_view type);
+    // Whether road traffic must stop before this spot: an area a script closed to it, or
+    // one of the map's that keeps out traffic but not cars ("TLRed").
+    bool shut_to_traffic(float x, float y) const;
     // Share (0..1) of the cells whose centre lies inside such a rectangle that are road.
     float road_share(Vec3 centre, float half_length, float half_width, float heading) const;
 
@@ -112,6 +115,7 @@ class NavGrid {
     std::vector<float> deck_;                 // per cell: street height, NaN off the streets
     std::vector<std::uint8_t> ground_;        // per cell: the area grid's type, under areas and streets
     std::vector<bool> street_, built_;        // per cell: a street crosses it; an obstacle stands on it
+    std::vector<bool> closed_;                // per cell: a script closed it to road traffic
     std::vector<model::TerrainType> table_;   // terrain types
     std::vector<std::uint16_t> class_mask_;   // per type: bit c set if MoverClass c may enter
     std::uint8_t obstacle_type_ = 0xff;       // the "Obstacle" type once add_obstacle made it

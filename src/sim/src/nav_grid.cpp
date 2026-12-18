@@ -127,6 +127,7 @@ NavGrid NavGrid::build(const model::Map& map, const Options& options) {
     g.ground_ = g.types_;
     g.street_.assign(g.types_.size(), false);
     g.built_.assign(g.types_.size(), false);
+    g.closed_.assign(g.types_.size(), false);
     // 2. Areas with a terrain type that restricts someone (rivers drawn as "Deep Water"...).
     if (types) {
         for (const auto& e : map.entities) {
@@ -326,9 +327,18 @@ bool NavGrid::set_area_terrain(std::span<const Vec3> polygon, std::string_view t
                                                                : ground_[cell];
             }
             types_[cell] = t;
+            closed_[cell] = !open && table_[index].speed_of(MoverClass::Traffic) <= 0;
         }
     }
     return true;
+}
+
+bool NavGrid::shut_to_traffic(float x, float y) const {
+    const auto cell = cell_at(x, y);
+    if (!cell || closed_.empty()) {
+        return false;
+    }
+    return closed_[*cell] || (!passable(MoverClass::Traffic, x, y) && passable(MoverClass::Car, x, y));
 }
 
 float NavGrid::road_share(Vec3 centre, float half_length, float half_width, float heading) const {

@@ -3328,20 +3328,18 @@ bool Simulation::drive(Mover& m) {
                                             std::cos(o.heading - m.heading) > 0.5f);
             });
         }
-        // Traffic stops before an area closed to it but not to other cars (terrain "TLRed":
-        // the red lights mods put up at a station's exit).
+        // Traffic stops before an area shut to it: red lights, stop signs, rail gates and
+        // closed station exits. Waiting counts as being stuck, so one never let through is
+        // cleared away like any jammed car.
         if (!chasing && m.response == Response::None && world_.owner(m.slot) == kNoPlayer && !grid_.empty()) {
             const Vec3 forward{std::cos(m.heading), std::sin(m.heading), 0};
             const Vec3 nose = pos + forward * (p.length * 0.5f);
-            const auto closed = [&](Vec3 q) {
-                return !grid_.passable(MoverClass::Traffic, q.x, q.y) && grid_.passable(MoverClass::Car, q.x, q.y);
-            };
+            const auto closed = [&](Vec3 q) { return grid_.shut_to_traffic(q.x, q.y); };
             if (!closed(nose)) { // one already inside drives out
                 const float reach = std::max(150.0f, m.speed * m.speed / (2 * std::max(decel, 1.0f)) + 100);
                 for (float d = 50; d <= reach; d += 50) {
                     if (closed(nose + forward * d)) {
                         target = std::min(target, std::sqrt(2 * decel * std::max(0.0f, d - 60)));
-                        m.jam_time = 0; // waiting at a light is not being stuck
                         break;
                     }
                 }

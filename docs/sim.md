@@ -333,8 +333,8 @@ the event queue (`RaiseEvent` and engine events).
 
 **Areas changed at run time.** `Actor::SetVirtualObjectTerrain(type)` repaints a virtual
 object's grid cells; a type that restricts nobody puts the ground and streets back (other
-areas overlapping it are not repainted). Road traffic without an owner stops before cells that
-are closed to `Traffic` but open to `Car` (`TLRed`).
+areas overlapping it are not repainted). Road traffic without an owner stops before cells a script
+closed to `Traffic` (`TLRed`, `Barricade`) and before the map's own `TLRed` areas.
 
 **Legacy clock speed, terrain and placement.** `Game::SetTimeSpeed(n)` sets how many clock
 seconds pass per simulated second (**likely**). `Actor::SetTerrain` changes a mover's
