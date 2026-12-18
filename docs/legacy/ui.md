@@ -95,6 +95,8 @@ eye buttons (saved cameras) and layer buttons.
 - Open (`090708`): tabs *Tasks* and *Tips*. Each task row: the time it started ("07:31"), its
   name ("Vehicle on fire!"), its points once done ("1500") and its state (yellow
   *STILL OPEN*, green *COMPLETE*, `090734`).
+- A click on a task row moves the camera to where that task happens (maintainer, 2026-12-18;
+  OpenEmery: `HudEvents::show_task`, the event's object where it is now, else its place).
 - The ticker line at its bottom scrolls the event's text ("Vehicle on fire! +++ Vehicle fire,
   caused by a technical defect! Extinguish the fire …") and results ("You receive 1500 points
   for successfully completing: Vehicle on fire!").

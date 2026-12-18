@@ -256,6 +256,7 @@ struct HudEvents {
     int command = -1;                                            // command grid button clicked (0..19)
     int equipment = -1;                                          // equipment button clicked (0..9)
     std::optional<std::uint32_t> show_callout;                   // a call's row clicked: look at it
+    std::optional<int> show_task; // a task's row clicked (an index into HudData::tasks): look at it
 };
 
 // Pointer input in window pixels.
@@ -557,6 +558,7 @@ class Hud {
     int first_call_ = 0;  // the first row shown
     int hover_call_ = -1; // the line under the pointer
     std::optional<std::uint32_t> held_call_;
+    std::optional<int> held_task_; // the task row pressed (an index into tasks_)
 
     float width_ = 1024, height_ = 768; // the window, as the last update() had it
     double real_time_ = 0;              // HudData::real_time of the last update()

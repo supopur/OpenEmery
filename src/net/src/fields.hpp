@@ -164,7 +164,7 @@ template <class A> void fields(A& a, sim::ActiveFreeplayEvent& e) {
     a(e.id, e.key, e.position, e.type, e.target, e.worth);
 }
 template <class A> void fields(A& a, sim::FreeplayTask& t) {
-    a(t.id, t.type, t.key, t.started, t.points, t.state);
+    a(t.id, t.type, t.key, t.started, t.points, t.state, t.position, t.target);
 }
 template <class A> void fields(A& a, sim::WeatherState& w) {
     a(w.name, w.fog, w.fog_red, w.fog_green, w.fog_blue, w.rain, w.storm, w.storm_speed, w.flash,

@@ -343,10 +343,28 @@ TEST_CASE("hud callouts: the first task opens the panel on the Tasks tab, before
     // The whole row in the open colour: the label and the state, four corners a glyph.
     CHECK(vertices_coloured(drawn, ui::task_colour(ui::TaskStatus::Open)) >= 20 * 4);
 
-    // A task's row answers no click.
+    // A click on a task's row looks at the task, as on a call's (the maintainer, 2026-12-18).
     ui::HudInput in = at(task);
-    in.left_pressed = in.left_released = true;
-    CHECK_FALSE(frame(hud, data, in).show_callout);
+    CHECK_FALSE(frame(hud, data, in).show_task);
+    CHECK(hud.captures_mouse());
+    CHECK(hud.tooltip() == "Show on map");
+    in.left_down = in.left_pressed = true;
+    CHECK_FALSE(frame(hud, data, in).show_task);
+    in.left_down = in.left_pressed = false;
+    in.left_released = true;
+    const ui::HudEvents clicked = frame(hud, data, in);
+    CHECK(clicked.show_task == std::optional<int>(0));
+    CHECK_FALSE(clicked.show_callout);
+    // Pressed on the task and let go over a call: nothing.
+    in = at(task);
+    in.left_down = in.left_pressed = true;
+    frame(hud, data, in);
+    in = at(hud.callout_rect(1));
+    in.left_released = true;
+    const ui::HudEvents moved = frame(hud, data, in);
+    CHECK_FALSE(moved.show_task);
+    CHECK_FALSE(moved.show_callout);
+    frame(hud, data); // the pointer away
 
     // Closed again, a later task leaves it closed.
     hud.toggle_callouts();

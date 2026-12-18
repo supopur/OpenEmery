@@ -244,7 +244,7 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
             ActiveFreeplayEvent{id, c->key, c->position, c->type, kNoObject, c->worth});
         // The messages panel's task list: past kKeptTasks the oldest that is over goes.
         auto& tasks = freeplay_.tasks;
-        tasks.push_back(FreeplayTask{id, c->type, c->key, time_of_day_, 0, TaskState::Open});
+        tasks.push_back(FreeplayTask{id, c->type, c->key, time_of_day_, 0, TaskState::Open, c->position, kNoObject});
         if (tasks.size() > kKeptTasks) {
             const auto over = std::find_if(tasks.begin(), tasks.end(),
                                            [](const FreeplayTask& t) { return t.state != TaskState::Open; });
@@ -545,6 +545,10 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
     }
     if (!freeplay_.active_events.empty() && freeplay_.active_events.back().id == id) {
         freeplay_.active_events.back().target = target;
+        if (!freeplay_.tasks.empty() && freeplay_.tasks.back().id == id) {
+            freeplay_.tasks.back().target = target;
+            freeplay_.tasks_view = std::make_shared<const FreeplayTaskList>(freeplay_.tasks);
+        }
         if (target && (is_medical_event(def.name) || is_hazmat_event(def.name))) {
             freeplay_.casualties[id] = {target};
         }

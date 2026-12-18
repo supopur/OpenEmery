@@ -576,6 +576,8 @@ TEST_CASE("net: the free play's tasks and flag reach every client") {
         task.started = 7 * 3600 + 31 * 60;
         task.points = points;
         task.state = st;
+        task.position = {1200, -3400, 0};
+        task.target = sim::ObjectId{42};
         s.snapshot.freeplay_tasks = std::make_shared<const sim::FreeplayTaskList>(sim::FreeplayTaskList{task});
         return s;
     };

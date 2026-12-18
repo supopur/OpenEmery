@@ -86,6 +86,10 @@ TEST_CASE("sim freeplay: director spawns events deterministically, respects paus
     CHECK(sim.freeplay_tasks()[0].state == TaskState::Open);
     CHECK(sim.freeplay_tasks()[0].started <= sim.time_of_day());
     CHECK(sim.freeplay_tasks()[0].started >= sim.time_of_day() - 1.0);
+    // Where it happens, for the camera: the event's place and its object, the crate.
+    CHECK(sim.freeplay_tasks()[0].target == crate);
+    CHECK(sim.freeplay_tasks()[0].position.x == doctest::Approx(sim.freeplay_events()[0].position.x));
+    CHECK(sim.freeplay_tasks()[0].position.y == doctest::Approx(sim.freeplay_events()[0].position.y));
 
     const Mover* unit_mover = sim.world().mover(player_unit);
     REQUIRE(unit_mover != nullptr);

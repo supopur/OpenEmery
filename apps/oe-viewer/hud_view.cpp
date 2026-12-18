@@ -959,6 +959,16 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
             }
         }
     }
+    // A task's row: look at its object where it is now (a casualty that is carried, a car that
+    // drove on), else at the place the event began. data.tasks was made from tasks_shown_, one
+    // row a task.
+    if (ev.show_task && tasks_shown_ && static_cast<std::size_t>(*ev.show_task) < tasks_shown_->size()) {
+        const sim::FreeplayTask& t = (*tasks_shown_)[static_cast<std::size_t>(*ev.show_task)];
+        const sim::ObjectState* o = view.latest && t.target ? view.latest->find(t.target) : nullptr;
+        const Vec3 place = o ? o->position : t.position;
+        scene.camera.pivot.x = place.x;
+        scene.camera.pivot.y = place.y;
+    }
     if (ev.minimap_jump) {
         scene.camera.pivot.x = ev.minimap_jump->first;
         scene.camera.pivot.y = ev.minimap_jump->second;

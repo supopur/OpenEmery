@@ -1239,7 +1239,8 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 - **Messages panel** (top): starts collapsed (to its tab; to its message line while a message
   runs). Its first tab, **Tasks**, lists free play's tasks ("07:31 Vehicle on fire!", the
   points once over, STILL OPEN in yellow, COMPLETE in green, FAILED in red), then the calls;
-  the first task opens the panel on it. The second tab is **Tips**; the other three are hidden.
+  the first task opens the panel on it. A click on a task's or a call's row moves the camera
+  there (a task: its object where it is now, else the event's place). The second tab is **Tips**; the other three are hidden.
 - **Tooltips:** a dark box with one white line just below and right of the pointer, for the
   elements that have one in the files and for command buttons (the command's name).
 - Every panel collapses with its tab. Clicks on the HUD never reach the world.

@@ -63,6 +63,10 @@ struct FreeplayTask {
     double started = 0;  // the time of day it began, seconds after midnight
     std::int32_t points = 0; // what finishing it gave (negative: what failing it cost)
     TaskState state = TaskState::Open;
+    // Where it happens, for the camera when the player clicks its row: the event's place, and its
+    // main object (the casualty, the burning car) when it has one; kNoObject for a script's.
+    Vec3 position;
+    ObjectId target;
     bool operator==(const FreeplayTask&) const = default;
 };
 using FreeplayTaskList = std::vector<FreeplayTask>;

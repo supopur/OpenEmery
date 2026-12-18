@@ -247,28 +247,42 @@ void Hud::update_callouts(const HudInput& input, HudEvents& out) {
     if (over) {
         const int line = static_cast<int>((input.mouse_y - area.y0) / std::max(area.height(), 1.0f) *
                                           static_cast<float>(callout_lines()));
-        // Only a call's row answers the pointer; a task's does not (**unknown** in the original).
-        if (line >= 0 && line < callouts_listed() && first_call_ + line >= static_cast<int>(tasks_.size())) {
+        // A task's row and a call's both answer the pointer: a click looks at the place (as the
+        // original's task rows do, maintainer 2026-12-18).
+        if (line >= 0 && line < callouts_listed()) {
             hover_call_ = line;
         }
     }
+    const int tasks = static_cast<int>(tasks_.size());
     std::optional<std::uint32_t> under;
+    std::optional<int> under_task;
     if (hover_call_ >= 0) {
-        under = callouts_[static_cast<std::size_t>(first_call_ + hover_call_) - tasks_.size()].id;
+        if (const int row = first_call_ + hover_call_; row < tasks) {
+            under_task = row;
+        } else {
+            under = callouts_[static_cast<std::size_t>(row - tasks)].id;
+        }
         tooltip_ = &kShowOnMap;
     }
-    // A click is a press and a release on the same call.
+    // A click is a press and a release on the same row.
     if (input.left_pressed) {
         held_call_ = under;
+        held_task_ = under_task;
     }
-    captures_ = captures_ || (over && !input.left_down && !input.right_down) || (held_call_ && input.left_down);
+    const bool held = held_call_ || held_task_;
+    captures_ = captures_ || (over && !input.left_down && !input.right_down) || (held && input.left_down);
     if (input.left_released) {
         if (held_call_ && held_call_ == under) {
             out.show_callout = *held_call_;
         }
+        if (held_task_ && held_task_ == under_task) {
+            out.show_task = *held_task_;
+        }
         held_call_.reset();
+        held_task_.reset();
     } else if (!input.left_down) {
         held_call_.reset(); // the release was missed (focus lost)
+        held_task_.reset();
     }
 }
 
@@ -297,7 +311,7 @@ void Hud::draw_callouts(render::UiDrawList& list) const {
             const TaskText& t = task_texts_[row];
             if (font) {
                 render::UiTextStyle look = text;
-                look.color = t.colour;
+                look.color = line == hover_call_ ? lighter(t.colour) : t.colour;
                 render::draw_text(list, t.label, on_screen(at, {calls_.name_x0, r.y0, calls_.name_x1 - 4, r.y1}),
                                   look, clip);
                 render::draw_text(list, t.points, on_screen(at, {calls_.time_x0, r.y0, calls_.time_x1 - 4, r.y1}),

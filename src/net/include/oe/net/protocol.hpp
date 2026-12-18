@@ -24,7 +24,8 @@ namespace oe::net {
 //     CallUnit; Pointer::label (the status line names the command under the pointer),
 //     CommandButton::possible.
 //     sim::MessageKind::Supervisor (a clip for the supervisor window) in TextMessage.
-inline constexpr std::uint32_t kProtocolVersion = 26;
+// 27: FreeplayTask position and target (a task's row moves the camera there).
+inline constexpr std::uint32_t kProtocolVersion = 27;
 
 // --- Client to server ------------------------------------------------------------
 
