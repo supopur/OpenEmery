@@ -1196,6 +1196,8 @@ class Simulation {
     // Where m.route (its first point the vehicle's place) joins the road: moved on to a point
     // ahead that it can drive to. True if it was moved.
     bool join_ahead(Mover& m);
+    // Takes m.route round what stands on the road. Where it cannot, the place that is in the way.
+    std::optional<Vec3> clear_road(Mover& m, PathPlan* plan);
     void gather_standing(const Mover& self, ObstacleSet& out) const;
     std::vector<ObjectId> touching(const Mover& m, const ObstacleSet& standing) const;
     bool footprint_free(const Mover& m, Vec3 position, float heading, const ObstacleSet& standing,

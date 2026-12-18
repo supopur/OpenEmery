@@ -415,7 +415,8 @@ std::optional<RoadGraph::Place> RoadGraph::nearest(Vec3 p, bool water, float max
 
 bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, std::vector<RoutePoint>& out,
                            float start_heading,
-                           std::vector<std::uint32_t>* expanded) const {
+                           std::vector<std::uint32_t>* expanded,
+                           const std::vector<std::uint32_t>* closed) const {
     out.clear();
     if (from.edge >= edges_.size() || to.edge >= edges_.size()) {
         return false;
@@ -488,7 +489,8 @@ bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, 
         }
         for (auto i = first_[node]; i < first_[node + 1]; ++i) {
             const RoadEdge& e = edges_[adjacent_[i]];
-            if (e.water != fe.water) {
+            if (e.water != fe.water ||
+                (closed && std::find(closed->begin(), closed->end(), adjacent_[i]) != closed->end())) {
                 continue;
             }
             const std::uint32_t next = e.a == node ? e.b : e.a;

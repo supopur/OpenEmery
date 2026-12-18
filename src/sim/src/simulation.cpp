@@ -2652,6 +2652,9 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
             plan->raw.push_back(point.position);
         }
     }
+    constexpr int kRoadTries = 4;
+    std::vector<std::uint32_t> closed; // road edges with something on them
+    for (int attempt = 0;; ++attempt) {
     // Onto the road (if not on it), along it, then off-road to the target if it is
     // close enough to the road and the ground allows; otherwise park at the road's
     // nearest point (docs/legacy/engine.md, "Movement and navigation"). A vehicle beside the
@@ -2687,7 +2690,24 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
         m.route.insert(m.route.begin(), {from, 0, true});
     }
     detour(m, target, plan);
-    return done(true);
+    // Nothing may be driven through: round it, else another way by road, else not at all.
+    const std::optional<Vec3> in_the_way = clear_road(m, plan);
+    if (!in_the_way) {
+        return done(true);
+    }
+    const auto edge = roads_.nearest(*in_the_way, water, kRoadReach);
+    if (attempt < kRoadTries && edge && edge->edge != start->edge && edge->edge != goal->edge) {
+        closed.push_back(edge->edge);
+        if (roads_.find_route(*start, *goal, route_scratch_, route_points_, m.heading, nullptr, &closed)) {
+            note("No way round there: tries another road.");
+            m.route.clear();
+            continue;
+        }
+    }
+    note("The way is obstructed and there is no other: does not go.");
+    m.route.clear();
+    return done(false);
+    }
 }
 
 bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {

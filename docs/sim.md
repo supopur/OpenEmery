@@ -1269,6 +1269,15 @@ A player's vehicle standing or crawling side-on to its route (more than 69 degre
 the point it steers at and the road) backs up while turning until it is within 29 degrees,
 for at most 3 s, then drives on.
 
+### Vehicles: obstructions on the road
+
+The lane a player's or script's vehicle would drive is tested against the collision shapes of
+buildings and props along the whole route (`Simulation::clear_road`). An obstructed stretch is
+replaced by a way round it (`plan_around`, from 350 units before to 300 past). Where there is
+none, that road edge is closed and another road route is taken (up to 4 times); with none left
+the order fails and the vehicle stays. Traffic and chases are not tested; vehicles standing on
+the road are passed by the driving itself.
+
 ### Vehicles: leaving the road
 
 A vehicle's route follows the streets (A* on the road graph). When that route ends more than

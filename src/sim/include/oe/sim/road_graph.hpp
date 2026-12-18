@@ -102,7 +102,8 @@ class RoadGraph {
     // that lies behind costs a U-turn (kUTurnCost) more.
     bool find_route(const Place& from, const Place& to, RouteScratch& scratch, std::vector<RoutePoint>& out,
                     float start_heading = std::numeric_limits<float>::quiet_NaN(),
-                    std::vector<std::uint32_t>* expanded = nullptr) const; // debug view: the nodes
+                    std::vector<std::uint32_t>* expanded = nullptr, // debug view: the nodes
+                    const std::vector<std::uint32_t>* closed = nullptr) const; // edges not to take
     static constexpr float kUTurnCost = 3000; // about a three-point turn's time, driven
 
   private:

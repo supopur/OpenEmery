@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 namespace oe::sim {
 namespace {
@@ -52,6 +53,9 @@ bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, co
     box.heading = heading;
     box.half_length = std::max(m.params.length, 100.0f) * 0.5f;
     box.half_width = std::max(m.params.width, 60.0f) * 0.5f + kMargin;
+    const float ground = ground_height(position.x, position.y);
+    box.z_min = ground + 30;
+    box.z_max = ground + 150;
     if (!grid_.empty()) {
         const float c = std::cos(heading), s = std::sin(heading);
         for (const float along : {-0.9f, 0.0f, 0.9f}) {
@@ -146,6 +150,131 @@ bool Simulation::join_ahead(Mover& m) {
         along += length;
     }
     return false;
+}
+
+// Buildings and props standing on the road: the lane the vehicle would drive is tested along the
+// whole route, and each obstructed stretch replaced by a way round it. Vehicles on the road are
+// left to the driving (nudging past, overtaking).
+std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan) {
+    constexpr float kStep = 60;
+    constexpr float kBefore = 350; // leaves the lane this far before the obstruction
+    constexpr float kAfter = 300;  // and is back this far past it
+    constexpr int kMaxStretches = 6;
+    const MoverClass cls = m.params.mover_class;
+    if (!m.id || m.traffic || m.chasing || cls == MoverClass::Boat || cls == MoverClass::Ship ||
+        static_obstacles_.empty()) {
+        return std::nullopt;
+    }
+    const std::vector<ObjectId> ignore = touching(m, ObstacleSet{});
+    const float lane = m.response == Response::LightsAndSiren ? 0.0f : 0.5f;
+
+    for (int stretch = 0; stretch <= kMaxStretches; ++stretch) {
+        // The driven line, sampled.
+        struct Sample {
+            Vec3 at;
+            float heading;
+            std::size_t segment;
+            float along;
+        };
+        std::vector<Sample> line;
+        float along = 0;
+        for (std::size_t i = 0; i + 1 < m.route.size(); ++i) {
+            const Vec3 a = m.route[i].position, b = m.route[i + 1].position;
+            const float length = distance_xy(a, b);
+            if (length < 1) {
+                continue;
+            }
+            const Vec3 right{(b.y - a.y) / length, -(b.x - a.x) / length, 0};
+            const float heading = std::atan2(b.y - a.y, b.x - a.x);
+            for (float s = 0; s < length; s += kStep) {
+                line.push_back({lerp(a, b, s / length) + right * (m.route[i].half_width * lane), heading, i,
+                                along + s});
+            }
+            along += length;
+        }
+        const auto obstructed = [&](const Sample& s) {
+            Obstacle box;
+            box.x = s.at.x;
+            box.y = s.at.y;
+            box.heading = s.heading;
+            box.half_length = std::max(m.params.length, 100.0f) * 0.5f;
+            box.half_width = std::max(m.params.width, 60.0f) * 0.5f;
+            box.z_min = s.at.z + 30;
+            box.z_max = s.at.z + 150;
+            return static_obstacles_.blocked(box, &ignore);
+        };
+        std::size_t first = 0;
+        while (first < line.size() && !obstructed(line[first])) {
+            ++first;
+        }
+        if (first == line.size()) {
+            return std::nullopt; // clear
+        }
+        const Vec3 where = line[first].at;
+        if (stretch == kMaxStretches) {
+            return where;
+        }
+        std::size_t last = first;
+        for (std::size_t i = first + 1; i < line.size() && line[i].along - line[last].along <= kAfter; ++i) {
+            if (obstructed(line[i])) {
+                last = i;
+            }
+        }
+        std::size_t in = first, out = last;
+        while (in > 0 && line[first].along - line[in].along < kBefore) {
+            --in;
+        }
+        while (out + 1 < line.size() && line[out].along - line[last].along < kAfter) {
+            ++out;
+        }
+        if (out <= last) {
+            return where; // the obstruction reaches to the end of the route
+        }
+        gather_standing(m, standing_);
+        const bool from_start = line[in].along < 1;
+        VehiclePlanRequest request;
+        request.start = from_start ? m.route.front().position : line[in].at;
+        request.heading = from_start ? m.heading : line[in].heading;
+        request.goal = line[out].at;
+        request.turn_radius = std::max(m.params.turn_radius, 120.0f);
+        request.goal_radius = 100;
+        request.budget = 20000;
+        request.kerb_cost = 600;
+        request.ground = [&](Vec3 position, float heading, bool& on_road) {
+            if (!footprint_free(m, position, heading, standing_, ignore)) {
+                return -1.0f;
+            }
+            on_road = !grid_.empty() && grid_.deck_height(position.x, position.y).has_value();
+            return on_road ? 1.0f : 3.0f;
+        };
+        VehiclePlanResult result;
+        if (!plan_around(request, result) || !result.reached) {
+            return where;
+        }
+        std::vector<Waypoint> route(m.route.begin(),
+                                    m.route.begin() + static_cast<std::ptrdiff_t>(line[in].segment) + 1);
+        if (!from_start) {
+            route.push_back({line[in].at, 0, false});
+        } else {
+            route.assign(1, m.route.front());
+        }
+        route.back().half_width = 0;
+        for (Vec3 p : result.points) {
+            p.z = ground_height(p.x, p.y);
+            route.push_back({p, 0, true});
+        }
+        // Back in the lane: the rest of the route from the segment the way round ends on.
+        const std::size_t segment = line[out].segment;
+        route.back().half_width = m.route[segment].half_width;
+        route.back().ground = m.route[segment].ground;
+        route.insert(route.end(), m.route.begin() + static_cast<std::ptrdiff_t>(segment) + 1, m.route.end());
+        m.route = std::move(route);
+        m.next = 1;
+        if (plan) {
+            plan->log.push_back("Something stands on the road: goes round it.");
+        }
+    }
+    return std::nullopt;
 }
 
 // Replaces the end of m.route when it does not take the vehicle to `target`.

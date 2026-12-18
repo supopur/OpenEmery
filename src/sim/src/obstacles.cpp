@@ -93,7 +93,9 @@ void ObstacleSet::add(const Obstacle& o) {
 bool ObstacleSet::blocked(const Obstacle& box, const std::vector<ObjectId>* ignore) const {
     bool hit = false;
     near(box.x, box.y, std::hypot(box.half_length, box.half_width), [&](const Obstacle& o) {
-        if (!hit && overlaps(box, o) &&
+        // A box with heights only meets what shares them (a bridge above, a kerb below).
+        const bool level = box.z_max <= box.z_min || (o.z_max > box.z_min && o.z_min < box.z_max);
+        if (!hit && level && overlaps(box, o) &&
             !(ignore && std::find(ignore->begin(), ignore->end(), o.id) != ignore->end())) {
             hit = true;
         }
