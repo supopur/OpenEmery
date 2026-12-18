@@ -68,15 +68,17 @@ struct VehiclePlanRequest {
     // `on_road` says whether that is on a road (leaving one costs `kerb_cost` once).
     std::function<float(Vec3 position, float heading, bool& on_road)> ground;
     float kerb_cost = 2500;
+    bool reverse = true;              // may back up (three-point turns)
 };
 
 struct VehiclePlanResult {
     bool reached = false;     // the goal; otherwise `points` ends as near as it got
     float end_distance = 0;   // from the last point to the goal
     std::vector<Vec3> points; // after the start, z = 0
+    std::vector<bool> backwards; // per point: the leg to it is driven in reverse
 };
 
-// Hybrid A*: forward arcs no tighter than the turning circle. False when it gets no nearer.
+// Hybrid A*: arcs, forward and in reverse, no tighter than the turning circle. False when it gets no nearer.
 bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out,
                  std::vector<Vec3>* expanded = nullptr);
 

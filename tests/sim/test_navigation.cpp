@@ -229,7 +229,8 @@ TEST_CASE("vehicle planner: drives round a wall, and turns round for what is beh
     }
     CHECK(widest > 500);
 
-    request.goal = {-800, 0, 0}; // straight behind: a loop, not a spot turn
+    request.goal = {-800, 0, 0}; // straight behind, forwards only: a loop, not a spot turn
+    request.reverse = false;
     REQUIRE(plan_around(request, result));
     CHECK(result.reached);
     CHECK(result.points.size() > 800 / 75);

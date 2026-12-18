@@ -1211,6 +1211,8 @@ class Simulation {
     void sample_explored(PathPlan& plan, const std::vector<std::uint32_t>& expanded, bool cells);
     // Moves along the route; true when the end is reached.
     bool drive(Mover& m);
+    // A leg of a route with a gear (three-point turns): the planned line, exactly.
+    bool manoeuvre(Mover& m);
     // Level of detail (lod.cpp): the tier of every object, and what a lower tier does.
     void update_lod();
     void step_mover(Mover& m);

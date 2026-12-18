@@ -16,6 +16,26 @@ constexpr float kMargin = 10;         // kept clear beside the vehicle
 constexpr float kOffRoadCost = 3;     // per unit, against 1 on a road
 constexpr float kStanding = 30;       // a slower vehicle is an obstacle
 
+// Puts a plan's points after `route`. One with reversing in it is manoeuvred exactly up to the
+// last reversed leg and the one after.
+template <typename Height>
+void append_plan(std::vector<Waypoint>& route, const VehiclePlanResult& plan, Height&& height) {
+    std::size_t exact = 0; // legs driven exactly
+    for (std::size_t i = 0; i < plan.backwards.size(); ++i) {
+        if (plan.backwards[i]) {
+            exact = std::min(i + 2, plan.backwards.size());
+        }
+    }
+    for (std::size_t i = 0; i < plan.points.size(); ++i) {
+        if (i < exact) {
+            route.back().gear = plan.backwards[i] ? std::int8_t{-1} : std::int8_t{1};
+        }
+        Vec3 p = plan.points[i];
+        p.z = height(p.x, p.y);
+        route.push_back({p, 0, true});
+    }
+}
+
 } // namespace
 
 // What stands now that the buildings and props do not: vehicles not moving and people.
@@ -239,6 +259,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan) {
         request.turn_radius = std::max(m.params.turn_radius, 120.0f);
         request.goal_radius = 100;
         request.budget = 20000;
+        request.reverse = from_start; // no backing up in the middle of the road
         request.kerb_cost = 600;
         request.ground = [&](Vec3 position, float heading, bool& on_road) {
             if (!footprint_free(m, position, heading, standing_, ignore)) {
@@ -259,10 +280,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan) {
             route.assign(1, m.route.front());
         }
         route.back().half_width = 0;
-        for (Vec3 p : result.points) {
-            p.z = ground_height(p.x, p.y);
-            route.push_back({p, 0, true});
-        }
+        append_plan(route, result, [&](float x, float y) { return ground_height(x, y); });
         // Back in the lane: the rest of the route from the segment the way round ends on.
         const std::size_t segment = line[out].segment;
         route.back().half_width = m.route[segment].half_width;
@@ -322,6 +340,7 @@ void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan) {
     request.goal = target;
     request.turn_radius = std::max(m.params.turn_radius, 120.0f);
     request.goal_radius = kThere * 0.7f;
+    request.budget = 60000;
     request.ground = [&](Vec3 position, float heading, bool& on_road) {
         if (!footprint_free(m, position, heading, standing_, ignore)) {
             return -1.0f;
@@ -355,10 +374,7 @@ void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan) {
     }
     m.route.back().half_width = 0;
     m.route.back().ground = true;
-    for (Vec3 p : result.points) {
-        p.z = ground_height(p.x, p.y);
-        m.route.push_back({p, 0, true});
-    }
+    append_plan(m.route, result, [&](float x, float y) { return ground_height(x, y); });
     m.next = 1;
     note(std::string(result.reached ? "Found a way round: " : "Gets as near as it can: ") +
          std::to_string(result.points.size()) + " points, " + std::to_string(expanded.size()) + " poses tried.");

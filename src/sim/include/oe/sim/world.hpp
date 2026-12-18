@@ -170,6 +170,9 @@ struct Waypoint {
     Vec3 position;
     float half_width = 0; // road half width from here to the next point; 0 off the road
     bool ground = false;  // the leg to the next point follows the ground (z from terrain or street deck)
+    // Manoeuvring: the leg to the next point is driven exactly, forwards (1) or in reverse (-1);
+    // 0: steered along the route as usual.
+    std::int8_t gear = 0;
 };
 
 // Movement parameters (world units, seconds, radians).

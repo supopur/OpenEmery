@@ -1283,11 +1283,13 @@ the road are passed by the driving itself.
 A vehicle's route follows the streets (A* on the road graph). When that route ends more than
 150 units from the target, or a leg off the road runs into something, `Simulation::detour`
 plans the rest with `plan_around` (`oe/sim/obstacles.hpp`): a hybrid A* over position and 16
-headings, forward arcs no tighter than the turning circle, the vehicle's whole footprint
+headings, arcs forwards and in reverse (three-point turns; reverse costs double, changing
+direction 200) no tighter than the turning circle, steered by the way round obstacles on a
+coarse grid. A plan that reverses is driven exactly (`Waypoint::gear`, `manoeuvre`), slowly; the vehicle's whole footprint
 tested against the walk grid (water, outside), the collision shapes of buildings and props,
 and the vehicles and people standing still. Off the road costs 3 per unit and leaving the road
 2500 once. Targets within 6000 units are planned from the vehicle; farther ones from a point of
-the road route. At most 40,000 poses; if the target is not reached the vehicle drives as near
+the road route. At most 60,000 poses; if the target is not reached the vehicle drives as near
 as was found. Boats and ships do not do this. Obstacles that appear while it drives do not
 make it plan again.
 

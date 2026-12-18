@@ -3217,6 +3217,54 @@ void Simulation::set_on_ground(Mover& m, Vec3 pos, float heading, float road_z, 
     world_.set_flags(m.slot, world_.flags(m.slot) & ~kUpright);
 }
 
+bool Simulation::manoeuvre(Mover& m) {
+    constexpr float kForwards = 180, kReverse = 120;
+    constexpr float kBlockedGiveUp = 8; // seconds
+    const Waypoint& from = m.route[m.next - 1];
+    const float gear = static_cast<float>(from.gear);
+    const Vec3 to = m.route[m.next].position;
+    const Vec3 pos = world_.position(m.slot);
+    const float dt = dt_;
+    m.backing = false;
+    m.reverse_time = 0;
+    m.queued = false;
+    m.stuck_time = 0;
+    if (m.speed * gear < 0) {
+        m.speed = 0; // stopped to change direction
+    }
+    const float speed = std::min(std::abs(m.speed) + m.params.acceleration * dt, from.gear > 0 ? kForwards : kReverse);
+    const float left = distance_xy(pos, to);
+    const float step = std::min(speed * dt, left);
+    Vec3 next = left > 1e-3f ? pos + (to - pos) * (step / left) : to;
+    float heading = m.heading;
+    if (left > 5) {
+        const float want = wrap_angle(heading_to(pos, to) + (from.gear < 0 ? kPi : 0.0f));
+        const float yaw = 1.5f * speed / std::max(m.params.turn_radius, 120.0f) * dt;
+        heading = wrap_angle(heading + std::clamp(wrap_angle(want - heading), -yaw, yaw));
+    }
+    if (collides(m, pos, next, heading, gear, &m.blocker)) {
+        m.speed = 0;
+        m.blocked_time += dt;
+        if (m.blocked_time > kBlockedGiveUp) {
+            m.blocked_time = 0;
+            return true;
+        }
+        return false;
+    }
+    m.blocked_time = 0;
+    m.speed = speed * gear;
+    m.heading = heading;
+    set_on_ground(m, next, heading, std::numeric_limits<float>::quiet_NaN(), 0);
+    if (left - step < 1) {
+        ++m.next;
+        if (m.next >= m.route.size()) {
+            m.speed = 0;
+            return true;
+        }
+    }
+    return false;
+}
+
 bool Simulation::drive(Mover& m) {
     if (flowing_) {
         return flow(m); // a vehicle far from every player (lod.hpp)
@@ -3225,6 +3273,9 @@ bool Simulation::drive(Mover& m) {
     if (r.size() < 2 || m.next >= r.size()) {
         m.speed = 0;
         return true;
+    }
+    if (m.next > 0 && r[m.next - 1].gear != 0) {
+        return manoeuvre(m);
     }
     Vec3 pos = world_.position(m.slot);
     const float dt = dt_;
