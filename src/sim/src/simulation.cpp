@@ -3218,7 +3218,7 @@ void Simulation::set_on_ground(Mover& m, Vec3 pos, float heading, float road_z, 
 }
 
 bool Simulation::manoeuvre(Mover& m) {
-    constexpr float kForwards = 180, kReverse = 120;
+    constexpr float kReverse = 150, kTurning = 250;
     constexpr float kBlockedGiveUp = 8; // seconds
     const Waypoint& from = m.route[m.next - 1];
     const float gear = static_cast<float>(from.gear);
@@ -3232,8 +3232,18 @@ bool Simulation::manoeuvre(Mover& m) {
     if (m.speed * gear < 0) {
         m.speed = 0; // stopped to change direction
     }
-    const float speed = std::min(std::abs(m.speed) + m.params.acceleration * dt, from.gear > 0 ? kForwards : kReverse);
     const float left = distance_xy(pos, to);
+    // Brake for the end and for a change of direction; slower in turns and in reverse.
+    float ahead = left;
+    std::size_t last = m.next;
+    while (last + 1 < m.route.size() && m.route[last].gear == from.gear && ahead < 2000) {
+        ahead += distance_xy(m.route[last].position, m.route[last + 1].position);
+        ++last;
+    }
+    const float turn = left > 5 ? std::abs(wrap_angle(heading_to(pos, to) + (from.gear < 0 ? kPi : 0.0f) - m.heading)) : 0.0f;
+    float top = from.gear < 0 ? kReverse : turn > 0.15f ? kTurning : m.params.max_speed * 0.6f;
+    top = std::min(top, std::max(60.0f, std::sqrt(2 * m.params.deceleration * ahead)));
+    const float speed = std::min(std::abs(m.speed) + m.params.acceleration * dt, top);
     const float step = std::min(speed * dt, left);
     Vec3 next = left > 1e-3f ? pos + (to - pos) * (step / left) : to;
     float heading = m.heading;
@@ -3242,7 +3252,14 @@ bool Simulation::manoeuvre(Mover& m) {
         const float yaw = 1.5f * speed / std::max(m.params.turn_radius, 120.0f) * dt;
         heading = wrap_angle(heading + std::clamp(wrap_angle(want - heading), -yaw, yaw));
     }
-    if (collides(m, pos, next, heading, gear, &m.blocker)) {
+    // What it already touches does not hold it: the plan leads out.
+    bool blocked = collides(m, pos, next, heading, gear, &m.blocker);
+    if (blocked) {
+        gather_standing(m, standing_);
+        const std::vector<ObjectId> touched = touching(m, standing_);
+        blocked = std::find(touched.begin(), touched.end(), m.blocker) == touched.end();
+    }
+    if (blocked) {
         m.speed = 0;
         m.blocked_time += dt;
         if (m.blocked_time > kBlockedGiveUp) {
@@ -3487,7 +3504,8 @@ bool Simulation::drive(Mover& m) {
     const bool ordered = world_.owner(m.slot) != kNoPlayer && !chasing && !following_path;
     const bool side_on = ordered && std::abs(err) > 1.2f &&
                          std::abs(wrap_angle(heading_to(r[seg].position, r[seg + 1].position) - m.heading)) > 1.2f;
-    if (!m.backing && m.reverse_time <= 0 && std::abs(m.speed) < 60 &&
+    const Vec3 behind{pos.x - std::cos(m.heading) * 60, pos.y - std::sin(m.heading) * 60, pos.z};
+    if (!m.backing && m.reverse_time <= 0 && std::abs(m.speed) < 60 && !collides(m, pos, behind, m.heading, -1) &&
         (side_on || std::abs(err) > 1.6f || (std::abs(err) > 1.2f && inside_turn(aim)))) {
         m.reverse_time = 3;
     }

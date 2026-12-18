@@ -16,20 +16,12 @@ constexpr float kMargin = 10;         // kept clear beside the vehicle
 constexpr float kOffRoadCost = 3;     // per unit, against 1 on a road
 constexpr float kStanding = 30;       // a slower vehicle is an obstacle
 
-// Puts a plan's points after `route`. One with reversing in it is manoeuvred exactly up to the
-// last reversed leg and the one after.
+// Puts a plan's points after `route`. They are driven exactly (`manoeuvre`): steering along
+// them as along a road cut corners and started turns the plan did not have.
 template <typename Height>
 void append_plan(std::vector<Waypoint>& route, const VehiclePlanResult& plan, Height&& height) {
-    std::size_t exact = 0; // legs driven exactly
-    for (std::size_t i = 0; i < plan.backwards.size(); ++i) {
-        if (plan.backwards[i]) {
-            exact = std::min(i + 2, plan.backwards.size());
-        }
-    }
     for (std::size_t i = 0; i < plan.points.size(); ++i) {
-        if (i < exact) {
-            route.back().gear = plan.backwards[i] ? std::int8_t{-1} : std::int8_t{1};
-        }
+        route.back().gear = plan.backwards[i] ? std::int8_t{-1} : std::int8_t{1};
         Vec3 p = plan.points[i];
         p.z = height(p.x, p.y);
         route.push_back({p, 0, true});

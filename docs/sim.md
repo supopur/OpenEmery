@@ -1285,7 +1285,7 @@ A vehicle's route follows the streets (A* on the road graph). When that route en
 plans the rest with `plan_around` (`oe/sim/obstacles.hpp`): a hybrid A* over position and 16
 headings, arcs forwards and in reverse (three-point turns; reverse costs double, changing
 direction 200) no tighter than the turning circle, steered by the way round obstacles on a
-coarse grid. A plan that reverses is driven exactly (`Waypoint::gear`, `manoeuvre`), slowly; the vehicle's whole footprint
+coarse grid. A planned way is driven exactly (`Waypoint::gear`, `manoeuvre`), slower in turns and in reverse; the vehicle's whole footprint
 tested against the walk grid (water, outside), the collision shapes of buildings and props,
 and the vehicles and people standing still. Off the road costs 3 per unit and leaving the road
 2500 once. Targets within 6000 units are planned from the vehicle; farther ones from a point of
