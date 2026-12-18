@@ -1236,6 +1236,7 @@ class Simulation {
         float half_length = 0, half_width = 0;
         float heading = 0;              // of the length
         ObjectId id;
+        bool shaped = false; // a building with collision shapes
     };
     std::vector<Footprint> building_footprints_; // the map's houses, from their bounds
     void add_building_footprint(ObjectId id, const Aabb& bounds, float heading);

@@ -304,7 +304,11 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             }
         }
         if (id && (spec.kind == ObjectKind::House || spec.kind == ObjectKind::OpenHouse)) {
+            const std::size_t before = building_footprints_.size();
             add_building_footprint(id, o.bounds, heading_of(o.rotation));
+            if (shapes && building_footprints_.size() > before) {
+                building_footprints_.back().shaped = true; // walkers go by its walls
+            }
             if (!shapes) {
                 const Footprint& f = building_footprints_.back();
                 constexpr float kInset = 40;
@@ -393,10 +397,40 @@ void Simulation::add_obstacles(const model::Map& map) {
     }
     constexpr float kHouseInset = 40; // map bounds are a little generous; doors stay reachable
     for (const Footprint& f : building_footprints_) {
-        grid_.add_obstacle({f.x, f.y, 0}, f.half_length - kHouseInset, f.half_width - kHouseInset, f.heading);
+        if (!f.shaped) {
+            grid_.add_obstacle({f.x, f.y, 0}, f.half_length - kHouseInset, f.half_width - kHouseInset, f.heading);
+        }
     }
+    // With collision shapes, only those stop people: a station's walls, not its hall.
+    const auto block_shapes = [&](const model::MapObject& o, const std::vector<model::CollisionShape>& shapes) {
+        constexpr float kWall = 100;  // a box this long (half) is a wall
+        constexpr float kSolid = 40;  // and is widened to this, so its cells make an unbroken line
+        const float ground = ground_height(o.position.x, o.position.y);
+        for (const model::CollisionShape& shape : shapes) {
+            const Obstacle box = obstacle_of(shape, o.position, o.rotation, {});
+            if (box.z_max <= ground + 30 || box.z_min >= ground + 150) {
+                continue;
+            }
+            float half_l = box.half_length, half_w = box.half_width;
+            if (std::max(half_l, half_w) >= kWall) {
+                half_l = std::max(half_l, kSolid);
+                half_w = std::max(half_w, kSolid);
+            }
+            grid_.add_obstacle({box.x, box.y, 0}, half_l, half_w, box.heading);
+        }
+    };
     for (const auto& o : map.objects) {
-        if (kind_of(o.kind) != ObjectKind::Object) {
+        const ObjectKind kind = kind_of(o.kind);
+        const bool building = kind == ObjectKind::House || kind == ObjectKind::OpenHouse;
+        if (!building && kind != ObjectKind::Object) {
+            continue;
+        }
+        const auto found = setup_.collision.find(lower_ascii(o.prototype));
+        const bool shaped = found != setup_.collision.end() && !found->second.empty();
+        if (building) {
+            if (shaped) {
+                block_shapes(o, found->second);
+            }
             continue;
         }
         const Aabb& b = o.bounds;
@@ -407,6 +441,10 @@ void Simulation::add_obstacles(const model::Map& map) {
         const std::string folder = lower_ascii(o.prototype);
         if (std::any_of(std::begin(kWalkThrough), std::end(kWalkThrough),
                         [&](std::string_view w) { return folder.find(w) != std::string::npos; })) {
+            continue;
+        }
+        if (shaped) {
+            block_shapes(o, found->second);
             continue;
         }
         const Vec3 centre{(b.min.x + b.max.x) * 0.5f, (b.min.y + b.max.y) * 0.5f, 0};

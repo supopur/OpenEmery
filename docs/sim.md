@@ -1217,6 +1217,9 @@ and set the vehicle's top speed to 0.3 m/s.
 
 ### People: the nav grid
 
+Where a building or prop has collision shapes, only those of them at body height block
+walking (walls are widened to 80 units so they stay unbroken); without shapes its map bounds do.
+
 - Cells of 64 units over the terrain (512 × 512 for a 32,768-unit map). Each cell has
   a terrain type with a speed factor per mover class (`model::TerrainTypes`, from
   `Specs/terrain.xml`; 0 = may not enter). Built in three steps: the map's area grid
