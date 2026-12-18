@@ -440,7 +440,7 @@ Objects: `GoHome` (CommandScript)
 - **Engine functions:** Vehicles: `PushActionReturnToBase*`, `IsDecontaminating*`, `IsInstalled*`, `IsReady*`, `IsUplifting*`, `IsUplifted*`, `HasTransportOnStretcher*`, `GetNumTransported*`, `GetVehicleType*`, `IsLightOn*`, `PushActionLightOn*`, `PushActionBasketDown*`, `PushActionDeinstall*`; Objects: `GetCarriedObjects*`, list `GetNumObjects`; UI: `ShowMessageTickerTextForSinglePlayer*`.
 - **Reads:** text key `HINT_FGRT_NOBACKTOBASE`.
 - **OpenEmery:** run unchanged. **BFERF:** replaced.
-- **Notes:** what "return to base" means (drive to the map's exit/spawn point, vanish, credit patients/prisoners?) is engine behaviour (**unknown**; ask maintainer). BFERF replaces this, likely to send vehicles to its station instead.
+- **Notes:** "return to base" drives to the edge of the map and vanishes; a patient on board counts as rescued (maintainer, 2026-12-17, [behaviour.md](behaviour.md#units-and-casualties-scripts)). Which edge point, and whether prisoners are credited the same way, is **unknown**. BFERF replaces this, likely to send vehicles to its station instead.
 
 ### `Game/Command/Halt.script`
 Objects: `Halt` (CommandScript)

@@ -204,6 +204,9 @@ options:
   --squad                  with --sim: a test squad near the camera (fire engine, ambulance,
                            rescue helicopter, two firefighters, two paramedics)
   --no-hud                 with --sim: without the game's interface
+  --ui-scale <x>           with --sim: the interface's size, 0.5 to 2 (1: the panels as high,
+                           relative to the window, as the original's; they keep their shape and
+                           sit at the window's edges, the world takes the rest)
   --debug-overlay          with --sim: the original's debug overlay (em4.cfg's debug settings): frame
                            rate and triangles at the top left, the scripts' newest log line above
                            the navigator
@@ -217,7 +220,7 @@ options:
   --select <name>          with --sim: select the vehicle or person with this name at the start
   --hud-open <part>        with --sim: open fire, police, ambulance, technical (vehicle lists) or
                            messages, or callouts (the messages panel on its calls tab) at the start
-                           (repeatable)
+                           (repeatable); fire:<unit id> also opens that unit's purchase panel
   --command <name>         with --select and --screenshot: press this command button of the
                            selection's command bar first
   --pointer <x>,<y>        with --screenshot: the mouse pointer there (pixels), for its cursor
@@ -706,6 +709,7 @@ struct Options {
     bool hud = true;             // with --sim: the game's interface
     bool debug_hud = false;      // --debug-hud: start with the developer debug overlay visible
     bool debug_overlay = false;  // --debug-overlay: the original's frame rate and script log lines
+    float ui_scale = 1;          // --ui-scale: the HUD's size on top of its even scale
     std::string debug_panel;     // --debug-panel: a panel of it open from the start
     bool measure_lights = false; // --measure-lights
     int measure_graphics = 0;    // --measure-graphics: frames of each variant, 0 off
@@ -1132,6 +1136,8 @@ int main(int argc, char** argv) {
             opt.hud = false;
         } else if (a == "--debug-overlay") {
             opt.debug_overlay = true;
+        } else if (a == "--ui-scale") {
+            opt.ui_scale = static_cast<float>(std::atof(next().c_str()));
         } else if (a == "--debug-hud") {
             opt.debug_hud = true;
         } else if (a == "--measure-lights") {
@@ -1303,6 +1309,7 @@ int main(int argc, char** argv) {
     if (opt.sim && is_map && opt.hud) {
         hud.load(loader, gpu, path, scene); // before the simulation: it sets the clock
         hud.set_debug_overlay(opt.debug_overlay);
+        hud.set_ui_scale(opt.ui_scale);
     }
     if (opt.sim && is_map) {
         if (opt.challenge) {
@@ -1964,9 +1971,9 @@ int main(int argc, char** argv) {
                 pending_command.clear();
             }
         }
-        // Escape quits, unless it drops a picked command.
+        // Escape quits, unless it drops a picked command or a "send to target" waiting for its click.
         if (in.quit || (in.was_pressed(oe::drivers::Key::Escape) && sim_view.current_command().empty() &&
-                       !hud.fullscreen_open())) {
+                       !sim_view.picking_call_target() && !hud.fullscreen_open())) {
             break;
         }
         if (in.was_pressed(oe::drivers::Key::F4)) { // the lights' look

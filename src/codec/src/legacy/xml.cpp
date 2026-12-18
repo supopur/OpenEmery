@@ -4,7 +4,11 @@
 
 #include <pugixml.hpp>
 
+#include <algorithm>
+#include <cstddef>
 #include <string>
+#include <string_view>
+#include <vector>
 
 namespace oe::codec::legacy {
 namespace {
@@ -49,10 +53,64 @@ bool only_end_tags(std::string_view s) {
     }
 }
 
+// The names of the elements open at `end` (outermost first), skipping comments, CDATA,
+// processing instructions, declarations and quoted attribute values. Used only on text that
+// pugixml has read up to `end` without an error.
+std::vector<std::string_view> open_elements(std::string_view s, std::size_t end) {
+    std::vector<std::string_view> open;
+    const auto skip_to = [&](std::size_t from, std::string_view token) {
+        const std::size_t at = s.find(token, from);
+        return at == std::string_view::npos ? end : at + token.size();
+    };
+    const auto name_at = [&](std::size_t from) {
+        std::size_t to = from;
+        while (to < end && s[to] != '>' && s[to] != '/' && s[to] != ' ' && s[to] != '\t' && s[to] != '\r' &&
+               s[to] != '\n') {
+            ++to;
+        }
+        return s.substr(from, to - from);
+    };
+    std::size_t i = 0;
+    while (i < end) {
+        if (s[i] != '<') {
+            ++i;
+        } else if (s.compare(i, 4, "<!--") == 0) {
+            i = skip_to(i + 4, "-->");
+        } else if (s.compare(i, 9, "<![CDATA[") == 0) {
+            i = skip_to(i + 9, "]]>");
+        } else if (s.compare(i, 2, "<?") == 0) {
+            i = skip_to(i + 2, "?>");
+        } else if (s.compare(i, 2, "<!") == 0) {
+            i = skip_to(i + 2, ">");
+        } else if (s.compare(i, 2, "</") == 0) {
+            if (!open.empty() && open.back() == name_at(i + 2)) {
+                open.pop_back();
+            }
+            i = skip_to(i + 2, ">");
+        } else {
+            const std::string_view name = name_at(i + 1);
+            std::size_t j = i + 1 + name.size();
+            char quote = 0;
+            for (; j < end && (quote || s[j] != '>'); ++j) {
+                if (quote) {
+                    quote = s[j] == quote ? 0 : quote;
+                } else if (s[j] == '"' || s[j] == '\'') {
+                    quote = s[j];
+                }
+            }
+            if (j < end && s[j - 1] != '/') {
+                open.push_back(name);
+            }
+            i = j + 1;
+        }
+    }
+    return open;
+}
+
 } // namespace
 
 Result<model::PropertyDocument> read_legacy_xml(ByteView data) {
-    const std::string utf8 = text::decode_legacy_text(data);
+    std::string utf8 = text::decode_legacy_text(data);
 
     // parse_default checks well-formedness only loosely: no duplicate-attribute
     // check, several top-level elements allowed, unknown entities (a bare '&')
@@ -60,6 +118,26 @@ Result<model::PropertyDocument> read_legacy_xml(ByteView data) {
     pugi::xml_document doc;
     const unsigned options = pugi::parse_default & ~pugi::parse_wconv_attribute;
     pugi::xml_parse_result res = doc.load_buffer(utf8.data(), utf8.size(), options, pugi::encoding_utf8);
+    // A closing tag inside an element that closes no element open there is dropped: a block
+    // commented out by its start tag only ("<!--<EFPBomber> <!-- ... -->" ... "</EFPBomber>-->"),
+    // whose end tag stays behind. OpenEmery's leniency; whether the original's reader takes it
+    // is unknown.
+    for (int dropped = 0; res.status == pugi::status_end_element_mismatch && dropped < 32; ++dropped) {
+        const std::size_t stray = utf8.rfind("</", static_cast<std::size_t>(res.offset));
+        const std::size_t close = stray == std::string::npos ? std::string::npos : utf8.find('>', stray);
+        if (close == std::string::npos) {
+            break;
+        }
+        const std::vector<std::string_view> open = open_elements(utf8, stray);
+        const std::string name(std::string_view(utf8).substr(stray + 2, close - stray - 2));
+        const auto trimmed = name.substr(0, name.find_first_of(" \t\r\n"));
+        if (open.empty() || std::find(open.begin(), open.end(), trimmed) != open.end()) {
+            break; // at the top level (below) or a real closing tag whose element was left open
+        }
+        std::fill(utf8.begin() + static_cast<std::ptrdiff_t>(stray),
+                  utf8.begin() + static_cast<std::ptrdiff_t>(close) + 1, ' ');
+        res = doc.load_buffer(utf8.data(), utf8.size(), options, pugi::encoding_utf8);
+    }
     if (res.status == pugi::status_end_element_mismatch) {
         // A closing tag with no opening tag after the last element (base
         // UI/Game/ingame_defs.xml ends with a stray "</dialog>"). If only such tags

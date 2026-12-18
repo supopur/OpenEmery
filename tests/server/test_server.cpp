@@ -621,7 +621,7 @@ TEST_CASE("server: a free play game keeps two clients in step" *
     check_replicated(server, guest);
 
     // A squad on the road, at night, with its blue lights on; a house on fire; a bought unit.
-    host.client->send(net::SpawnSquad{{0, 0, 0}, false, false});
+    host.client->send(net::SpawnSquad{{0, 0, 0}, false, false, false, {}});
     step(server, {&host, &guest});
     REQUIRE(host.client->squad().labels.size() == 7);
     const auto unit = [&](std::string_view label) {

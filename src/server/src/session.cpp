@@ -126,13 +126,14 @@ Squad choose_squad(const vfs::Vfs& vfs, const sim::SimSetup& setup, const model:
 // Called units arrive at an entry point and leave at an exit (docs/formats/e4m.md,
 // "Entry points"). Which entry the original picks is unknown: the one farthest from the
 // playable area's centre (a road at the edge, so units drive in), and the exit nearest to
-// it as the base units return to.
+// it as the base units return to. An entry drives at least a world unit in: BFERF's and KH's
+// maps hold garbage such as 1.8e-40 in the distance of most records, which are no entries.
 std::optional<Entry> choose_entry(const model::Map& map, Vec3 centre, sim::SimSetup& setup) {
     const auto distance = [](Vec3 a, Vec3 b) { return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z); };
     const auto points = codec::legacy::map_entry_points(map);
     const model::MapEntryPoint* best = nullptr;
     for (const auto& p : points) {
-        if (p.distance > 0 && std::hypot(p.direction.x, p.direction.y) > 0.5f &&
+        if (p.distance >= 1 && std::hypot(p.direction.x, p.direction.y) > 0.5f &&
             (!best || distance(p.position, centre) > distance(best->position, centre))) {
             best = &p;
         }
@@ -344,6 +345,18 @@ std::optional<model::FreeplayParams> load_freeplay_params(const vfs::Vfs& vfs, s
     if (!parsed) {
         notes.push_back(std::string(path) + ": " + parsed.error().message);
         return std::nullopt;
+    }
+    // The rescue reward and the events' scores are only in the master file
+    // (docs/legacy/freeplay.md, "Money"); the mode's own values win.
+    if (auto master_bytes = vfs.read("Specs/freeplayparameters.xml")) {
+        if (auto master = codec::legacy::read_freeplay_params(*master_bytes)) {
+            if (!parsed->injured_saved_reward) {
+                parsed->injured_saved_reward = master->injured_saved_reward;
+            }
+            parsed->event_scores.merge(master->event_scores);
+        } else {
+            notes.push_back("Specs/freeplayparameters.xml: " + master.error().message);
+        }
     }
     return *parsed;
 }

@@ -721,7 +721,19 @@ bool SimView::call_unit(const std::string& id, model::Service service, std::int3
         return false; // the button refuses at once; the server checks again
     }
     last_called_ = id;
-    link_->client().send(net::CallUnit{id, static_cast<std::uint8_t>(service), free});
+    link_->client().send(net::CallUnit{id, static_cast<std::uint8_t>(service), free, false, {}});
+    return true;
+}
+
+bool SimView::call_unit_to_target(const std::string& id, model::Service service, std::int32_t price, int count) {
+    if (!link_ || id.empty()) {
+        return false;
+    }
+    if (const auto view = link_->view(); view.latest && view.latest->money < price) {
+        return false;
+    }
+    drop_current_command(); // the next click is the target, not an order
+    pending_call_ = PendingCall{id, service, price, std::max(1, count)};
     return true;
 }
 
@@ -822,7 +834,19 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     hovered_ = pointer_over_world_ ? hovered : sim::ObjectId{};
     const std::optional<Vec3> ground = ground_hit(ray);
     const Vec3 point = aim.point;
-    if (in.left_double_clicked && unit_hovered && selectable(unit_hovered, latest)) {
+    if (pending_call_ && (in.left_clicked || in.right_clicked || in.was_pressed(drivers::Key::Escape))) {
+        // The purchase panel's "send to target": this click is where the units go.
+        if (in.left_clicked && (hovered || ground)) {
+            const Vec3 target = ground && !hovered ? *ground : point;
+            last_called_ = pending_call_->id;
+            for (int n = 0; n < pending_call_->count; ++n) { // the server checks the money of each
+                link_->client().send(net::CallUnit{pending_call_->id,
+                                                   static_cast<std::uint8_t>(pending_call_->service), false, true,
+                                                   target});
+            }
+        }
+        pending_call_.reset();
+    } else if (in.left_double_clicked && unit_hovered && selectable(unit_hovered, latest)) {
         // Like a left click and then a right click on the unit: its default action on itself.
         selected_ = {hovered};
         order(selected_, "", hovered, point, true);
@@ -971,6 +995,9 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         person.speed = b->speed;
         if (!is_vehicle(id)) {
             world = place_held(id, *b, latest, previous, view.alpha, world, frame_dt, person.speed);
+            if (b->pose.bits & sim::kPoseStretcher) {
+                world = world * render::translation({render::kStretcherX, render::kStretcherY, render::kStretcherZ});
+            }
             // Aiming: the upper body turns toward the target (the sim turns the whole body when it stands).
             if ((b->pose.bits & sim::kPoseAimAt) && b->pose.other) {
                 if (const sim::ObjectState* t = latest.find(b->pose.other)) {
@@ -1020,7 +1047,23 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             }
             searchlights_.push_back(light);
         }
+        // Children a script switched on or off (BFERF's signs on an ambulance).
+        const auto switched = std::lower_bound(
+            latest.child_states.begin(), latest.child_states.end(), id,
+            [](const sim::ChildStates& c, sim::ObjectId v) { return c.id.value < v.value; });
+        const sim::ChildStates* children =
+            switched != latest.child_states.end() && switched->id == id ? &*switched : nullptr;
         for (const auto& part : placed[i].parts) {
+            if (part.child >= 0) {
+                bool shown = part.child_on;
+                if (children) {
+                    const auto has = [&](const std::vector<std::int32_t>& v) {
+                        return std::find(v.begin(), v.end(), part.child) != v.end();
+                    };
+                    shown = has(children->on) || (shown && !has(children->off));
+                }
+                scene.instances.set_visible(part.id, shown);
+            }
             scene.instances.set_transform(part.id, world * part.offset);
             if (part.model && part.model->skinned) {
                 const std::optional<Mat4> hand =
@@ -1272,6 +1315,7 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     in.injured = (state.flags & sim::kInjured) != 0;
     in.dead = (state.flags & sim::kDead) != 0;
     in.carried = (state.flags & sim::kCarried) != 0;
+    in.stretcher = (state.pose.bits & sim::kPoseStretcher) != 0;
     if (state.patient) {
         const sim::ObjectState* p = snapshot.find(state.patient);
         in.carrying = p && (p->flags & sim::kCarried) != 0;
@@ -1288,14 +1332,15 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     in.variant = state.id.value;
     in.activity = person_activity(state);
     if (state.animation && snapshot.animation_names && state.animation < snapshot.animation_names->size()) {
-        // A one-shot clip plays once, then the person's own clips again.
+        // A one-shot clip plays once and holds its last frame until the person moves on.
         const std::string& name = (*snapshot.animation_names)[state.animation];
         const std::string key = vfs::fold_case(name);
         const auto found = mc.by_name.find(key);
         const auto mode = clip_loops_.find(key);
         in.scripted = pa.scripted.update(name, mode == clip_loops_.end() || mode->second,
                                          found != mc.by_name.end() ? found->second.duration_ms : 0, dt_ms,
-                                         pose.anim_serial);
+                                         pose.anim_serial,
+                                         in.activity != render::PersonActivity::None || std::abs(state.speed) > 1.0f);
     } else {
         pa.scripted.update({}, true, 0, dt_ms, pose.anim_serial);
     }

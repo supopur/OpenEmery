@@ -349,3 +349,23 @@ TEST_CASE("KH: the default order on ground, vehicle and splitter is what the scr
     CHECK(commandable()); // SetCommandable(false) while placing, true again at the end
     CHECK(sim.equipment(piper) == 0);
 }
+
+// The player buys BFERF's "Singleplayer LST" (BFE_ALL, an antenna) in the fire department's list;
+// it must show its VCmdStartInit button, which has no CheckPossible.
+TEST_CASE("BFERF: the singleplayer dispatch antenna shows its start button" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    if (!game.start("BFERF v1.0.2")) return;
+    const ObjectId desk = game.spawn(ObjectKind::Vehicle, "mod:Prototypes/Vehicles/__Leitstand/BFE_ALL.e4p",
+                                     "BFE_ALL", kNoObject, 0, 0);
+    const ObjectId one[] = {desk};
+    std::string names;
+    bool found = false;
+    for (const auto& button : command_bar(*game.host, *game.sim, one)) {
+        names += " " + button.name;
+        found = found || folded(button.name) == "vcmdstartinit";
+    }
+    CAPTURE(names);
+    CHECK(found);
+    for (const auto& e : game.errors) MESSAGE(e);
+}

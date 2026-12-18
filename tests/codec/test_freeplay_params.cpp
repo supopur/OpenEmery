@@ -132,3 +132,55 @@ TEST_CASE("codec: read_freeplay_params reads time zones and the climate") {
     REQUIRE(w.next.size() == 1);
     CHECK(w.next[0].state == "misty");
 }
+
+TEST_CASE("codec: read_freeplay_params reads the rescue reward and the events' scores") {
+    constexpr std::string_view kMaster = R"(<freeplayparameters>
+    <InjuredSavedReward value = "100" />
+    <ScoreHeartAttack value="1000"/>
+    <ScoreFall value="250"/>
+    <InitialScorePerMinute value="500.0"/>
+    <Rating><ScoreUpperLimitBonus value = "0.0" /></Rating>
+</freeplayparameters>
+)";
+    const auto params = read_freeplay_params(bytes_of(kMaster));
+    REQUIRE(params);
+    CHECK(params->injured_saved_reward == 100);
+    CHECK(params->event_scores.size() == 2);
+    CHECK(params->event_scores.at("HeartAttack") == 1000);
+    CHECK(params->event_scores.at("Fall") == 250);
+
+    const auto mode = read_freeplay_params(bytes_of("<freeplayparameters><Seed value=\"1\"/></freeplayparameters>"));
+    REQUIRE(mode);
+    CHECK_FALSE(mode->injured_saved_reward);
+    CHECK(mode->event_scores.empty());
+}
+
+TEST_CASE("codec: read_freeplay_params reads BFERF's line-by-line commented-out bomber event") {
+    // BFERF's Specs/fp_params_endless.xml comments out <EFPBomber> by opening a comment on every
+    // line; each ends at the first "-->", so nothing is nested and the file is well-formed. A
+    // reader that counted "<!--" as nesting lost the rest of the file (and the start money).
+    constexpr std::string_view kXml = R"(<freeplayparameters>
+    <StartBudget value = "4000000" />
+    <events>
+        <EFPBecomingMurderer><Enabled value = "1" /></EFPBecomingMurderer>
+        <!--<EFPBomber> <!-- a bomber -->
+            <!--<Enabled value = "0" />
+            <AverageFrequency value = "0.1" />
+            <!-- MaxDistance: in meter -->
+            <!--<MaxDistance value = "50.0" />
+            <!-- Armed: probability in percent -->
+            <!--<Armed value = "100.0" />
+            <Worth value = "1.0" />
+        </EFPBomber>-->
+        <EFPPickpocketing><Enabled value = "1" /></EFPPickpocketing>
+    </events>
+</freeplayparameters>
+)";
+    const auto res = read_freeplay_params(bytes_of(kXml));
+    REQUIRE_MESSAGE(res, res.error().message);
+    CHECK(res->start_budget == 4000000);
+    REQUIRE(res->events.size() == 2);
+    CHECK(res->events[0].name == "EFPBecomingMurderer");
+    CHECK(res->events[1].name == "EFPPickpocketing");
+    CHECK(res->events[1].enabled);
+}

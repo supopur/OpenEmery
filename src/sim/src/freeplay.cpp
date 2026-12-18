@@ -39,6 +39,17 @@ bool is_crime_event(std::string_view type) {
            type == "EFPPunchFest" || type == "EFPRabidDog" || type == "EFPSniper";
 }
 
+// Money for finishing an event: the master file's Score<Name> (docs/legacy/freeplay.md, "Money").
+std::int32_t event_score(const model::FreeplayParams& params, std::string_view type) {
+    if (type.starts_with("EFPEvent")) {
+        type.remove_prefix(8);
+    } else if (type.starts_with("EFP")) {
+        type.remove_prefix(3);
+    }
+    const auto it = params.event_scores.find(type);
+    return it != params.event_scores.end() ? it->second : 0;
+}
+
 // The <timezones> tag that scales an event type, null for none.
 const char* timezone_tag(std::string_view type) {
     struct Tag {
@@ -324,13 +335,46 @@ void Simulation::update_freeplay() {
             continue;
         }
         bool resolved = false;
-        if (!world_.exists(ev.target)) {
+        bool success = true;
+        if (is_medical_event(ev.type) || is_hazmat_event(ev.type)) {
+            // Ends when every casualty has left the map alive or is gone; fails when most of
+            // them died (one casualty: when it died). Maintainer, 2026-12-17.
+            const auto found = freeplay_.casualties.find(ev.id);
+            const std::vector<ObjectId> single{ev.target};
+            const std::vector<ObjectId>& casualties = found != freeplay_.casualties.end() ? found->second : single;
+            std::size_t dead = 0;
+            std::size_t open = 0;
+            for (const ObjectId c : casualties) {
+                const PersonState* p = persons_.find(c);
+                if (p && p->dead) {
+                    freeplay_.died.insert(c);
+                }
+                if (freeplay_.died.contains(c)) {
+                    ++dead;
+                } else if (!freeplay_.rescued.contains(c) && world_.exists(c) && p &&
+                           !(is_hazmat_event(ev.type) && !p->injured && p->contamination == 0)) {
+                    ++open; // still waiting; a decontaminated, uninjured person is done on the spot
+                }
+            }
+            if (dead * 2 > casualties.size()) {
+                resolved = true;
+                success = false;
+            } else {
+                resolved = open == 0;
+            }
+            if (resolved) {
+                for (const ObjectId c : casualties) {
+                    freeplay_.rescued.erase(c);
+                    freeplay_.died.erase(c);
+                }
+                if (found != freeplay_.casualties.end()) {
+                    freeplay_.casualties.erase(found);
+                }
+            }
+        } else if (!world_.exists(ev.target)) {
             resolved = true;
         } else if (is_fire_event(ev.type)) {
             resolved = !fire_.is_burning(ev.target);
-        } else if (is_medical_event(ev.type) || is_hazmat_event(ev.type)) {
-            const PersonState* p = persons_.find(ev.target);
-            resolved = !p || (!p->injured && !p->dead && p->contamination == 0);
         } else if (const auto fc = std::find_if(npc_.freeplay_crowds.begin(), npc_.freeplay_crowds.end(),
                                                 [&](const FreeplayCrowd& c) { return c.event == ev.id; });
                    fc != npc_.freeplay_crowds.end()) {
@@ -349,7 +393,11 @@ void Simulation::update_freeplay() {
         if (resolved) {
             const std::int32_t id = ev.id;
             const std::int32_t worth = ev.worth;
-            apply(CommandMessage{kSystemPlayer, cmd::FinishFreeplayEvent{id, true, worth}});
+            const std::int32_t money = event_score(params, ev.type);
+            apply(CommandMessage{kSystemPlayer, cmd::FinishFreeplayEvent{id, success, worth}});
+            if (money != 0) {
+                apply(CommandMessage{kSystemPlayer, cmd::AddMoney{success ? money : -money}});
+            }
             continue;
         }
         ++i;
@@ -481,6 +529,9 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
     apply(CommandMessage{kSystemPlayer, cmd::ShowFreeplayEvent{key, pos, def.name, def.worth}});
     if (!freeplay_.active_events.empty() && freeplay_.active_events.back().id == id) {
         freeplay_.active_events.back().target = target;
+        if (target && (is_medical_event(def.name) || is_hazmat_event(def.name))) {
+            freeplay_.casualties[id] = {target};
+        }
     }
 
     freeplay_.last_event_time = time();

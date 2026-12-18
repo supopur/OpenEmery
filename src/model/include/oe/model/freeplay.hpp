@@ -3,6 +3,8 @@
 // weather, and EFP* event definitions. Format-free (UTF-8).
 
 #include <cstdint>
+#include <map>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -98,6 +100,12 @@ struct FreeplayParams {
     float contamination_range = 10.0f;
     float train_cycle = 240.0f;
     std::string initial_weather = "fair";
+    // Money for each injured person taken off the map alive (InjuredSavedReward; only the
+    // master Specs/freeplayparameters.xml has it). Unset: the file does not say.
+    std::optional<std::int32_t> injured_saved_reward;
+    // Score<Name> values (master file only): money for a finished event, by the event's name
+    // without its "EFPEvent" / "EFP" prefix ("HeartAttack" for EFPEventHeartAttack).
+    std::map<std::string, std::int32_t, std::less<>> event_scores;
 
     FreeplayRating rating;
     FreeplayCleanup cleanup;

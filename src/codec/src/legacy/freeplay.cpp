@@ -1,7 +1,6 @@
 #include "oe/codec/legacy/freeplay.hpp"
 
 #include "oe/codec/legacy/xml.hpp"
-#include "oe/core/text.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -11,30 +10,6 @@
 
 namespace oe::codec::legacy {
 namespace {
-
-// Strips XML comments leniently, handling nested "<!--" inside commented-out blocks
-// (BFERF/KH fp_params_*.xml contain a nested comment inside <!--<EFPBomber>...-->).
-std::string strip_lenient_comments(std::string_view utf8) {
-    std::string out;
-    out.reserve(utf8.size());
-    int depth = 0;
-    std::size_t i = 0;
-    while (i < utf8.size()) {
-        if (utf8.compare(i, 4, "<!--") == 0) {
-            ++depth;
-            i += 4;
-        } else if (depth > 0 && utf8.compare(i, 3, "-->") == 0) {
-            --depth;
-            i += 3;
-        } else {
-            if (depth == 0) {
-                out.push_back(utf8[i]);
-            }
-            ++i;
-        }
-    }
-    return out;
-}
 
 std::optional<float> child_float(const model::PropertyNode& parent, std::string_view name) {
     if (const auto* n = parent.child(name)) {
@@ -218,8 +193,11 @@ model::FreeplayEventDef read_event(const model::PropertyNode& node) {
 } // namespace
 
 Result<model::FreeplayParams> read_freeplay_params(ByteView data) {
-    const std::string utf8 = strip_lenient_comments(text::decode_legacy_text(data));
-    auto doc = read_legacy_xml(ByteView{reinterpret_cast<const std::uint8_t*>(utf8.data()), utf8.size()});
+    // Comments end at the first "-->", as in the original's reader: BFERF and KH comment out
+    // <EFPBomber> line by line ("<!--<EFPBomber> <!-- ... -->", "<!--<Enabled .../>", ...), which
+    // a reader counting "<!--" as nesting gets wrong (it swallowed real tags, 2026-12-17). A
+    // stray "</EFPBomber>" left behind is dropped by read_legacy_xml.
+    auto doc = read_legacy_xml(data);
     if (!doc) {
         return doc.error();
     }
@@ -247,6 +225,14 @@ Result<model::FreeplayParams> read_freeplay_params(ByteView data) {
     if (auto v = child_float(*root, "InitialScorePerMinute")) out.initial_score_per_minute = *v;
     if (auto v = child_float(*root, "ContaminationRange")) out.contamination_range = *v;
     if (auto v = child_float(*root, "TrainCycle")) out.train_cycle = *v;
+    if (auto v = child_int(*root, "InjuredSavedReward")) out.injured_saved_reward = *v;
+    for (const auto& child : root->children) {
+        if (child.name.size() > 5 && child.name.starts_with("Score")) {
+            if (const auto v = child.get_int("value")) {
+                out.event_scores[child.name.substr(5)] = *v;
+            }
+        }
+    }
 
     if (const auto* climate = root->child("climate")) {
         if (const auto init = climate->get_string("initial")) {

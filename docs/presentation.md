@@ -1187,8 +1187,11 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 ([formats/ui-xml.md](formats/ui-xml.md)):
 
 - **Navigator** (bottom left): service tabs open the **vehicle list** above it (one row
-  per unit of `Units/`, with its picture, price and count; a click buys the unit, which
-  comes in at the map's entry point), game speed pause/1×/2×/4× (also keypad 0–3) set
+  per unit of `Units/`, with its picture, price and count; a click opens the unit's
+  **purchase panel** beside it, `VehicleInfo.xml`: picture, price, how many are in play, crew,
+  budget, how many to send, **send** (they come in at the map's entry point) and **send to
+  target** (the next left click in the world is where they drive; right click or Escape gives
+  up); docs/formats/ui-xml.md), game speed pause/1×/2×/4× (also keypad 0–3) set
   the sim's tick rate (for three seconds after a change the game-speed sign,
   `UI/Game/GameSpeedWindow/speed0–2.dds`, shows at layout (160, 150)), money, time of day and
   casualties, the fourth counter (a mission's countdown in red, else free play's score in
@@ -1215,13 +1218,15 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
   the first task opens the panel on it. The second tab is **Tips**; the other three are hidden.
 - **Tooltips:** a dark box with one white line just below and right of the pointer, for the
   elements that have one in the files and for command buttons (the command's name).
-- Every panel collapses with its tab. The layout keeps the original's proportions: one even
-  scale, `min(width / 1024, height / 768)`, and each panel anchored to its edge or corner
-  (navigator bottom left, info bar bottom right, minimap top right, messages panel top, left of
-  the minimap); the original stretches the 1024 × 768 layout to the window, OpenEmery does not
-  (maintainer, 2026-12-18; [legacy/ui.md](legacy/ui.md)). `Hud::above_infobar` gives the
-  supervisor window its place, at the right edge on the info bar. Clicks on the HUD never reach
-  the world.
+- Every panel collapses with its tab. Clicks on the HUD never reach the world.
+- **Layout adapts to the screen.** The original was made for 4:3 and stretches its 1024 × 768
+  layout over any window; OpenEmery does not (maintainer, 2026-12-18). The panels keep their
+  proportions with one even scale, `min(width / 1024, height / 768)` times the UI scale
+  (`--ui-scale`, 0.5 to 2), and each is anchored to the edge or corner the original puts it at:
+  navigator bottom left, info bar bottom right, minimap top right, messages panel top centre
+  (never under the minimap), vehicle list left, the supervisor window at the right above the
+  info bar (`Hud::above_infobar`), the game-speed sign near the top left. On a wide screen the
+  free room goes to the world view ([formats/ui-xml.md](formats/ui-xml.md) "Scale").
 - **Debug overlay** (`--debug-overlay`, off by default; the original's debug settings): frame
   rate ("FPS: 21.46 (200)": averaged over half a second, then 1000 / the last frame's whole
   milliseconds), triangles and ktris/s at the top left, and the scripts' newest `System::Log`
@@ -1236,7 +1241,7 @@ calls to it show the video's title in the ticker (docs/sim.md "Script texts"). D
 
 Options: `--no-hud`, `--select <object name>` (select a unit at start, e.g. for
 screenshots), `--hud-open fire|police|ambulance|technical|messages|callouts` (`callouts`: the messages panel on
-its first tab, the calls), `--debug-overlay`. Cost: about 0.1 ms CPU per frame, 62 draws
+its first tab, the calls), `--ui-scale <x>`, `--debug-overlay`. Cost: about 0.1 ms CPU per frame, 62 draws
 ([performance.md](performance.md)).
 
 ### Target highlight

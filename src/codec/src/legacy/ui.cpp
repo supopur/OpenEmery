@@ -227,7 +227,8 @@ model::UiKind kind_of(std::string_view tag) {
         {"button", K::Button},         {"togglebutton", K::ToggleButton}, {"em3scrolltext", K::ScrollText},
         {"textwindow", K::Box},        {"texttemplate", K::Text},     {"slider", K::Slider},
         {"em3vehiclelist", K::ItemList}, {"prev", K::ListPrev},       {"next", K::ListNext},
-        {"element", K::ItemTemplate},  {"modelpreview", K::ModelPreview}};
+        {"element", K::ItemTemplate},  {"modelpreview", K::ModelPreview},
+        {"em3simplebutton", K::Button}}; // the purchase panel's crew and equipment icons
     const auto it = kinds.find(tag);
     return it == kinds.end() ? K::Style : it->second;
 }
@@ -713,6 +714,10 @@ model::UnitCatalog load_unit_catalog(const std::vector<std::string>& files, cons
                 unit->button_images[static_cast<std::size_t>(i)] =
                     picture(std::string("browser_") + kButtonStates[i] + ".dds");
             }
+            for (int i = 0; i < 3; ++i) {
+                unit->icon_images[static_cast<std::size_t>(i)] =
+                    picture(std::string("icon_") + kButtonStates[i] + ".dds");
+            }
             unit->portrait = picture("big.dds");
         } else {
             // Persons have variants: big_<variant>.dds, browser_<variant>_<state>.dds.
@@ -726,6 +731,10 @@ model::UnitCatalog load_unit_catalog(const std::vector<std::string>& files, cons
             for (int i = 0; i < 4; ++i) {
                 unit->button_images[static_cast<std::size_t>(i)] =
                     picture("browser_" + variant + kButtonStates[i] + ".dds");
+            }
+            for (int i = 0; i < 3; ++i) {
+                unit->icon_images[static_cast<std::size_t>(i)] =
+                    picture("icon_" + variant + kButtonStates[i] + ".dds");
             }
             if (!unit->portraits.empty()) {
                 unit->portrait = unit->portraits.front().second;

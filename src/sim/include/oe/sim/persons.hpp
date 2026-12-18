@@ -93,6 +93,9 @@ struct WoundRules {
     float max_bleeding = 40;        // health per second
     float vest_protection = 0.85f;  // of a vest a squad police prototype wears (see vest_resistance)
     float vest_resistance = 100;    // Shot resistance from which a squad police prototype is vested
+    // A casualty whose life runs out is not dead yet: for this long a doctor can still revive it
+    // with an ordinary treatment (base game, maintainer: "about 20-30 s"; docs/sim.md "Casualties").
+    float revive_seconds = 25;
 };
 
 struct PersonState {
@@ -111,6 +114,7 @@ struct PersonState {
     bool classified = false; // triage done (a treatment started, or a script said so)
     bool gangster_symbol_disabled = false; // no gangster marker over the person (scripts set it)
     bool stable = false;     // treated until life was full: drains no more
+    float dying = 0;         // seconds left to revive it after its life ran out; 0: not dying
     bool keep_alive = false; // the current treatment only holds life (PushActionHeal's flag)
     bool paramedic_team = false, rescue_dog = false; // from the prototype
     bool blood_puddle = false;     // set when it goes down from a shot or bleeding (or by a script)
@@ -191,6 +195,7 @@ class PersonSystem {
     PersonState* find(ObjectId id);
     const PersonState* find(ObjectId id) const;
     const std::vector<PersonState>& all() const { return persons_; }
+    std::vector<PersonState>& all() { return persons_; }
     std::vector<PersonState>& all_mutable() { return persons_; }
 
     void set_rules(const WoundRules& rules) { rules_ = rules; }
@@ -227,6 +232,7 @@ class PersonSystem {
 
   private:
     void set_dead(PersonState& p, InjuryReason reason, std::vector<PersonEvent>& events);
+    void start_dying(PersonState& p, std::vector<PersonEvent>& events);
     // Vest of a prototype: its own (OpenEmery), else one from a squad police Shot resistance.
     void take_vest(PersonState& p, const model::PersonPrototype& prototype) const;
     std::vector<PersonState> persons_; // sorted by id

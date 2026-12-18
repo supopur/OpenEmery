@@ -70,6 +70,12 @@ class HudView {
     // The original's debug overlay (--debug-overlay): frame rate, triangles and the scripts'
     // newest log line. set_frame_stats gives it the last frame's time and triangles.
     void set_debug_overlay(bool on) { debug_overlay_ = on; }
+    // The HUD's size on top of its even scale (--ui-scale; ui::kMinUiScale..kMaxUiScale). After load().
+    void set_ui_scale(float s) {
+        if (hud_) {
+            hud_->set_ui_scale(s);
+        }
+    }
     void set_frame_stats(double frame_ms, std::uint64_t triangles);
 
   private:

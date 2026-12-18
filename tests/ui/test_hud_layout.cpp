@@ -89,6 +89,12 @@ const char* kGameSpeed = R"(<?xml version="1.0"?>
   <staticbitmap id="speedicon" width="1024" height="768" canbepicked="false"/>
 </dialog>)";
 
+// The minimap and the messages panel, as large as the original's, without contents.
+const char* kRadar = R"(<?xml version="1.0"?>
+<dialog version="1" id="radar" x="774" width="250" height="205"/>)";
+const char* kBaseWindow = R"(<?xml version="1.0"?>
+<dialog version="1" id="basewindow" x="164" width="610" height="512"/>)";
+
 model::UiDialog read(const char* xml) {
     const std::string text = xml;
     Bytes bytes(text.begin(), text.end());
@@ -102,6 +108,16 @@ ui::Hud make_hud(TestResources& res) {
     dialogs.navigator = read(kNavigator);
     dialogs.infobar = read(kInfobar);
     dialogs.game_speed = read(kGameSpeed);
+    return ui::Hud(std::move(dialogs), res, nullptr);
+}
+
+// The four panels of the screen's edges.
+ui::Hud make_edges(TestResources& res) {
+    ui::HudDialogs dialogs;
+    dialogs.navigator = read(kNavigator);
+    dialogs.infobar = read(kInfobar);
+    dialogs.radar = read(kRadar);
+    dialogs.basewindow = read(kBaseWindow);
     return ui::Hud(std::move(dialogs), res, nullptr);
 }
 
@@ -178,6 +194,59 @@ TEST_CASE("hud layout: one even scale, each bottom panel at its own corner") {
     CHECK(at.scale == doctest::Approx(k));
     CHECK(at.sx(222) == doctest::Approx(1920));
     CHECK(at.sy(161) == doctest::Approx(hud.screen_rect(Part::Infobar).y0));
+}
+
+TEST_CASE("hud layout: the messages panel at the top centre, never under the minimap") {
+    TestResources res;
+    ui::Hud hud = make_edges(res);
+    ui::HudData data;
+    hud.set_collapsed(Part::Basewindow, false);
+
+    // 4:3: where the original has it, ending where the minimap begins.
+    hud.update({}, data, 1024, 768);
+    render::UiRect base = hud.screen_rect(Part::Basewindow);
+    render::UiRect radar = hud.screen_rect(Part::Radar);
+    CHECK(radar.x1 == doctest::Approx(1024));
+    CHECK(base.x0 == doctest::Approx(164));
+    CHECK(base.x1 == doctest::Approx(774));
+    CHECK(base.y0 == doctest::Approx(0));
+
+    // 16:9 and 21:9: centred, the room on both sides going to the world.
+    for (const float w : {1920.0f, 2560.0f}) {
+        hud.update({}, data, w, 1080);
+        base = hud.screen_rect(Part::Basewindow);
+        radar = hud.screen_rect(Part::Radar);
+        const float k = 1080.0f / 768.0f;
+        CAPTURE(w);
+        CHECK(base.width() == doctest::Approx(610 * k));
+        CHECK(base.x0 + base.x1 == doctest::Approx(w));
+        CHECK(base.x1 <= radar.x0);
+        CHECK(radar.x1 == doctest::Approx(w));
+    }
+}
+
+TEST_CASE("hud layout: the player's UI scale multiplies the even scale") {
+    TestResources res;
+    ui::Hud hud = make_edges(res);
+    ui::HudData data;
+    CHECK(hud.ui_scale() == doctest::Approx(1));
+    hud.set_ui_scale(1.25f);
+    hud.update({}, data, 1920, 1080);
+    const float k = 1080.0f / 768.0f * 1.25f;
+    CHECK(hud.scale() == doctest::Approx(k));
+    // The panels stay at their edges.
+    CHECK(hud.screen_rect(Part::Navigator).x0 == doctest::Approx(0));
+    CHECK(hud.screen_rect(Part::Navigator).y1 == doctest::Approx(1080));
+    CHECK(hud.screen_rect(Part::Navigator).width() == doctest::Approx(629 * k));
+    CHECK(hud.screen_rect(Part::Infobar).x1 == doctest::Approx(1920));
+    CHECK(hud.screen_rect(Part::Radar).x1 == doctest::Approx(1920));
+    // Kept within its range; nonsense means 1.
+    hud.set_ui_scale(10);
+    CHECK(hud.ui_scale() == doctest::Approx(ui::kMaxUiScale));
+    hud.set_ui_scale(0.1f);
+    CHECK(hud.ui_scale() == doctest::Approx(ui::kMinUiScale));
+    hud.set_ui_scale(std::nanf(""));
+    CHECK(hud.ui_scale() == doctest::Approx(1));
 }
 
 TEST_CASE("hud layout: free play's score in the fourth field blinks when it changes") {

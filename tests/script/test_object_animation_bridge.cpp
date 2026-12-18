@@ -8,6 +8,7 @@
 #include <doctest/doctest.h>
 
 #include <string>
+#include <vector>
 
 using namespace oe;
 using namespace oe::script;
@@ -135,4 +136,14 @@ TEST_CASE("script: an animation on a moving object shows as its current animatio
     sim.execute(cmd::SetChildEnabled{ObjectId{999}, "smoke", true});
     sim.execute(cmd::SetChildEnabled{plane, "nothing", true});
     CHECK(sim.world().anim_state(plane).children.empty());
+
+    // Switched children reach the snapshot by their ID (BFERF's signs on an ambulance).
+    sim.execute(cmd::SetChildEnabled{plane, "SMOKE", true});
+    sim.execute(cmd::SetChildEnabled{plane, "light", false});
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.child_states.size() == 1);
+    CHECK(snap.child_states[0].id == plane);
+    CHECK(snap.child_states[0].on == std::vector<std::int32_t>{0});
+    CHECK(snap.child_states[0].off == std::vector<std::int32_t>{1});
 }

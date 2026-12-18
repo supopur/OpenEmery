@@ -126,10 +126,26 @@ const PersonState* PersonSystem::find(ObjectId id) const {
     return const_cast<PersonSystem*>(this)->find(id);
 }
 
+// Life ran out: an injured person has rules_.revive_seconds left for a doctor; one not lying
+// injured (a script setting life 0 on a standing person) and a zero countdown die at once.
+void PersonSystem::start_dying(PersonState& p, std::vector<PersonEvent>& events) {
+    if (p.dead || p.dying > 0) {
+        return;
+    }
+    p.life = 0;
+    p.stable = false;
+    if (!p.injured || rules_.revive_seconds <= 0) {
+        set_dead(p, p.reason, events);
+        return;
+    }
+    p.dying = rules_.revive_seconds;
+}
+
 void PersonSystem::set_dead(PersonState& p, InjuryReason reason, std::vector<PersonEvent>& events) {
     if (p.dead) {
         return;
     }
+    p.dying = 0;
     if (!p.injured) {
         p.injured = true;
         p.reason = reason;
@@ -226,7 +242,9 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value, std::ve
         }
         p->life = std::clamp(value, 0.0f, p->max_life);
         if (p->life <= 0) {
-            set_dead(*p, p->reason, events);
+            start_dying(*p, events);
+        } else {
+            p->dying = 0;
         }
         break;
     case PersonValue::MaxLife:
@@ -305,6 +323,15 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
         if (p.dead) {
             continue;
         }
+        // Hidden by a script or free play (an accident scene not happened yet; not one inside a
+        // vehicle or a house): it waits as it is, losing no life (likely: BFERF hides its scenes
+        // with injured people until their event starts; docs/sim.md "Casualties").
+        if (const std::uint32_t slot = world.slot(p.id); slot != World::kNoSlot) {
+            const std::uint32_t f = world.flags(slot);
+            if ((f & kHidden) && !(f & (kInVehicle | kInHouse))) {
+                continue;
+            }
+        }
         // A person of a lower LOD tier is stepped every `lod_period` ticks with a longer step
         // (docs/sim.md "Simulation LOD"); one being treated stays exact.
         float dt = base_dt;
@@ -342,6 +369,20 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
             }
         }
         if (p.injured) {
+            if (p.dying > 0) {
+                // Life ran out: a treatment now revives (also one that would only hold life),
+                // otherwise the countdown runs down to death.
+                if (treated) {
+                    p.life = std::min(p.max_life, p.life + p.medical_gain * dt);
+                    p.dying = 0;
+                } else {
+                    p.dying -= dt;
+                    if (p.dying <= 0) {
+                        set_dead(p, p.reason, events);
+                    }
+                }
+                continue;
+            }
             float rate = 0;
             if (treated) {
                 rate = p.keep_alive ? 0 : p.medical_gain;
@@ -354,7 +395,7 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
             }
             p.life = std::clamp(p.life + rate * dt, 0.0f, p.max_life);
             if (p.life <= 0) {
-                set_dead(p, p.reason, events);
+                start_dying(p, events);
                 continue;
             }
             if (treated && !p.keep_alive && !p.stable && p.life >= p.max_life) {
