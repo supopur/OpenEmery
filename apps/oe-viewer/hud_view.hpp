@@ -19,6 +19,7 @@
 #include "scene.hpp"
 #include "sim_view.hpp"
 
+#include "oe/audio/engine.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/camera.hpp"
 #include "oe/render/ui.hpp"
@@ -36,6 +37,7 @@
 namespace oe::viewer {
 
 class HudResources;
+class SupervisorView;
 
 // The options menu (the original's, with the mods' settings) before a map loads: editable, and
 // OK saves the player's values. With a screenshot path it draws one frame into that file
@@ -55,6 +57,8 @@ class HudView {
     // HUD stays off.
     void load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path, Scene& scene);
     bool loaded() const { return hud_ != nullptr; }
+    // The engine the supervisor window's clips play their sound through (null: silent).
+    void set_audio(audio::Engine* engine);
     // A full-screen menu a script made is open: Escape closes it.
     bool fullscreen_open() const { return script_ui_ && script_ui_->fullscreen_open(); }
     // Opens part of the interface by name: "fire", "police", "ambulance", "technical"
@@ -94,6 +98,8 @@ class HudView {
     std::unique_ptr<HudResources> resources_;
     std::unique_ptr<ui::Hud> hud_;
     std::unique_ptr<ui::ScriptUi> script_ui_; // the elements scripts made (OEUI)
+    std::unique_ptr<SupervisorView> supervisor_; // the supervisor window (supervisor_view.hpp)
+    audio::Engine* audio_ = nullptr;
     std::vector<ui::ScriptUiEvent> script_ui_events_;
     // The options menu over the game (F10): locked while a map is loaded.
     std::unique_ptr<ui::OptionsMenu> options_;

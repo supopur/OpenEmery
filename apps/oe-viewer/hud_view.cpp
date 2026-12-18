@@ -1,4 +1,5 @@
 #include "hud_view.hpp"
+#include "supervisor_view.hpp"
 
 #include "oe/render/math.hpp"
 #include "system_font.hpp"
@@ -349,6 +350,13 @@ void HudView::set_frame_stats(double frame_ms, std::uint64_t triangles) {
     }
 }
 
+void HudView::set_audio(audio::Engine* engine) {
+    audio_ = engine;
+    if (supervisor_) {
+        supervisor_->set_audio(engine);
+    }
+}
+
 void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
                    Scene& scene) {
     const auto t0 = std::chrono::steady_clock::now();
@@ -418,6 +426,12 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     minimap_ = "mod:" + map_stem(map_path) + ".dds";
     hud_ = std::make_unique<ui::Hud>(std::move(dialogs), *resources_, catalog_.get());
     script_ui_ = std::make_unique<ui::ScriptUi>(*resources_);
+    supervisor_ = std::make_unique<SupervisorView>(loader, renderer, *resources_, warnings);
+    if (!supervisor_->loaded()) {
+        supervisor_.reset();
+    } else if (audio_) {
+        supervisor_->set_audio(audio_);
+    }
     options_ = load_options_menu(loader, *resources_);
     for (const auto& w : warnings) {
         loader.warn("hud: " + w);
@@ -629,6 +643,10 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
                 data.hint = m.text;
                 // Without a duration of its own a hint stays 5 seconds (**unknown**).
                 hint_until_ = time + (m.duration >= 0 ? m.duration : 5.0f);
+            } else if (m.kind == sim::MessageKind::Supervisor) {
+                if (supervisor_) {
+                    supervisor_->push(m.text, m.duration);
+                }
             } else {
                 data.ticker.push_back(m.text);
             }
@@ -891,6 +909,10 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     }
     const ui::HudEvents ev =
         hud_->update(in, data, static_cast<float>(width), static_cast<float>(height));
+    if (supervisor_) { // right of the panels, above the info bar: placed after the HUD
+        supervisor_->frame(in, *hud_, static_cast<float>(width), static_cast<float>(height), time);
+    }
+    const bool over_supervisor = supervisor_ && supervisor_->captures_mouse();
 
     // Keys: keypad 0-3 game speed, 1-6 groups.
     ui::HudEvents keys;
@@ -983,13 +1005,16 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
                          hud_->open_service() == model::Service::Fire, selected_vehicle_);
     // The command's cursor replaces the system's over the world.
     if (renderer_) {
-        renderer_->show_cursor(data.cursor.empty() || hud_->captures_mouse() || over_panel);
+        renderer_->show_cursor(data.cursor.empty() || hud_->captures_mouse() || over_panel || over_supervisor);
     }
-    const bool captured = hud_->captures_mouse() || over_panel;
+    const bool captured = hud_->captures_mouse() || over_panel || over_supervisor;
     sim.set_pointer_over_world(!captured);
 
     list_.clear();
     hud_->draw(list_, time);
+    if (supervisor_) {
+        supervisor_->draw(list_, time);
+    }
     script_ui_->draw(list_);
     if (options_open_) {
         options_->draw(list_, static_cast<float>(width), static_cast<float>(height), time);

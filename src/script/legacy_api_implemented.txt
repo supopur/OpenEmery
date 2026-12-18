@@ -1143,6 +1143,7 @@ OEUI::Tab(int,const char*,int,const char*)
 OEUI::WorldLabel(GameObject*,const char*,const char*,int,const char*,int)
 OEUI::WorldLabelAt(const Vector&,const char*,const char*,int,const char*,int)
 OEUI::SetPause(int,bool)
+OEUI::ShowSupervisor(const char*,float)
 
 # Mod settings (api/config.cpp)
 OEConfig::Has(const char*)

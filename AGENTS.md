@@ -127,12 +127,13 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | `src/codec/legacy/` | Emergency 4 formats ⇄ model. The only code that knows legacy formats |
 | `src/codec/image/` | Common image formats (DDS, PNG, JPEG, TGA, BMP) ⇄ model |
 | `src/codec/gltf/` | glTF 2.0 / GLB models ⇄ `model::Mesh` (cgltf wrapped, D-118) |
+| `src/codec/video/` | MPEG-1 videos (`.mpg`): pictures through pl_mpeg, sound through minimp3, `MpegPlayer` decodes ahead on a worker (D-137, [docs/formats/mpeg.md](docs/formats/mpeg.md)) |
 | `src/codec/native/` | Our own text formats: TOML read and the canonical writer (D-097), light sidecars, mods' `oeconfig.toml`, native maps ([docs/formats/native-map.md](docs/formats/native-map.md)) |
 | `src/assets/` | `AssetLoader` and `GpuAssets`: models, prototypes and textures from the VFS to the GPU; used by the viewer and the editor |
 | `src/audio/` | Sound without a device: the mixer (voices, priorities, positional sound, Doppler, streaming), `SoundLibrary`, map ambience areas (D-020), fire sounds (D-075), combat sounds (shots, impacts, fists) |
 | `src/codec/audio/` | WAV and Ogg Vorbis ⇄ `model::SoundClip` / `SoundStream` (not legacy formats) |
 | `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights, fire particles (D-071), combat effects (blood, bullet holes, muzzle flashes; docs/presentation.md "Combat") |
-| `src/ui/` | Interface without a GPU (D-078): `Panel` lays out, draws and picks a legacy dialog; `Hud` is the in-game HUD (navigator, info bar, minimap, messages, vehicle list) fed by `HudData`, answering with `HudEvents` |
+| `src/ui/` | Interface without a GPU (D-078): `Panel` lays out, draws and picks a legacy dialog; `Hud` is the in-game HUD (navigator, info bar, minimap, messages, vehicle list) fed by `HudData`, answering with `HudEvents`; `SupervisorWindow` the supervisor window and its clip queue |
 | `src/editor/` | The editor's logic without SDL, GPU or ImGui (`oe::editor`); the interface is `apps/oe-editor` (docs/editor.md) |
 | `src/sim/` | Simulation without GPU: world, commands, navigation, spatial index and queries, fixed tick (docs/sim.md) |
 | `src/net/` | Messages, replication, transport and `GameClient` (docs/multiplayer.md) |

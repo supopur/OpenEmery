@@ -62,3 +62,16 @@ target_sources(oe_codec PRIVATE
   src/gltf/import_settings.cpp
 )
 target_link_libraries(oe_codec PRIVATE oe::cgltf)
+
+# codec/video: MPEG-1 clips (the supervisor window), not legacy. pl_mpeg and minimp3 are compiled in a
+# library of their own, as C, without our warning flags (D-137).
+add_library(oe_codec_video_impl STATIC
+  src/video/pl_mpeg_impl.c
+  src/video/minimp3_impl.c
+)
+target_link_libraries(oe_codec_video_impl PRIVATE oe::pl_mpeg oe::minimp3)
+target_sources(oe_codec PRIVATE
+  src/video/mpeg.cpp
+  src/video/mpeg_player.cpp
+)
+target_link_libraries(oe_codec PRIVATE oe::pl_mpeg oe::minimp3 oe_codec_video_impl)

@@ -7,7 +7,7 @@ target_link_libraries(oe_view PUBLIC oe::assets oe::server Threads::Threads)
 oe_set_warnings(oe_view)
 
 add_executable(oe-viewer main.cpp fire_debug.cpp sim_view.cpp sim_fire.cpp hud_view.cpp
-  system_font.cpp input_script.cpp hose_view.cpp)
+  system_font.cpp input_script.cpp hose_view.cpp supervisor_view.cpp)
 target_link_libraries(oe-viewer PRIVATE oe_view oe::sim oe::net oe::ui)
 oe_set_warnings(oe-viewer)
 

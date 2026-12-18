@@ -262,6 +262,17 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         }
         if (c->success) {
             freeplay_.score += c->score;
+            // The event's closing clip, if its parameters name one (every one of the base game is empty;
+            // **likely** played on success only).
+            if (setup_.freeplay_params) {
+                for (const model::FreeplayEventDef& def : setup_.freeplay_params->events) {
+                    if (def.name == it->type && !def.supervisor_finish.empty()) {
+                        apply(CommandMessage{kSystemPlayer, cmd::ShowMessage{MessageKind::Supervisor, kNoObject,
+                                                                             def.supervisor_finish, -1.0f, {1, 1, 1}}});
+                        break;
+                    }
+                }
+            }
         } else {
             freeplay_.score -= c->score;
         }
@@ -527,6 +538,11 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
     const std::string key = def.supervisor_start.empty() ? def.name : def.supervisor_start;
     const std::int32_t id = freeplay_.next_event_id;
     apply(CommandMessage{kSystemPlayer, cmd::ShowFreeplayEvent{key, pos, def.name, def.worth}});
+    // The dispatcher's clip in the supervisor window (ID_SUPERV_EVENT09.mpg for a vehicle fire).
+    if (!def.supervisor_start.empty()) {
+        apply(CommandMessage{kSystemPlayer, cmd::ShowMessage{MessageKind::Supervisor, kNoObject, def.supervisor_start,
+                                                             -1.0f, {1, 1, 1}}});
+    }
     if (!freeplay_.active_events.empty() && freeplay_.active_events.back().id == id) {
         freeplay_.active_events.back().target = target;
         if (target && (is_medical_event(def.name) || is_hazmat_event(def.name))) {

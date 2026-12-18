@@ -1940,6 +1940,7 @@ float GetValue(int);
 void Destroy(int);
 void DestroyAll();
 int GetPlayer();
+void ShowSupervisor(const char*, float = -1.0f);
 }
 
 namespace OEWeather {

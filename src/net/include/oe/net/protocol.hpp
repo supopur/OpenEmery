@@ -23,6 +23,7 @@ namespace oe::net {
 //     free play's fleet (Snapshot::fleet, SetFleet, BuyUnit, SellUnit, DeployUnit) and the crew of
 //     CallUnit; Pointer::label (the status line names the command under the pointer),
 //     CommandButton::possible.
+//     sim::MessageKind::Supervisor (a clip for the supervisor window) in TextMessage.
 inline constexpr std::uint32_t kProtocolVersion = 26;
 
 // --- Client to server ------------------------------------------------------------

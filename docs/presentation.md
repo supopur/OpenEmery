@@ -1257,13 +1257,35 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
   line at layout x 200, 223 pixels above the bottom. The server sends that line to the client
   in a `ScriptLog` message ([multiplayer.md](multiplayer.md)).
 
-**Not built:** the supervisor window at the right (where it sits, what the original shows:
-[legacy/ui.md](legacy/ui.md) "Supervisor window"; free-play events play
-`Lang/<lang>/Supervisor/<SupervisorStart key>.mpg`), which plays the caller's video
-(`Lang/de/Melder/*.mpg`, `Mission::PlayComment` with a `mod:` path; the report's sound is in the
-video) and the intro videos of missions (`Specs/campaign.xml`, `.mpg`, MPEG-1 **likely**). Scripts'
-calls to it show the video's title in the ticker (docs/sim.md "Script texts"). D-002 names
-`pl_mpeg` as the decoder to use; adding it is a decision to log first.
+- **Supervisor window** (right edge, above the info bar; `UI/Game/Supervisor/supervisor.xml`,
+  `ui::SupervisorWindow`, `apps/oe-viewer/supervisor_view.cpp`, D-137): plays the dispatcher's clip with
+  its sound when a free-play event starts (its `SupervisorStart` key, `ID_SUPERV_EVENT09` for a vehicle
+  fire), when its parameters name a `SupervisorFinish` clip and it is solved, for `Mission::PlayComment`
+  and `Mission::AddObjectivePlayComment` (the comment's key), and for `OEUI::ShowSupervisor`. The ticker
+  shows the clip's text as before. The server sends the clip's name as a text message of kind
+  `Supervisor`; each view finds the file itself (`ui::find_supervisor_file`): a key in
+  `Lang/<lang>/Supervisor/`, `Supervisor/` (BFERF), `Lang/us/`, `Lang/de/`, a mod's own file first; a
+  name with a folder or device (`mod:Lang/de/Melder/EVENT_FEU1`) as a file, `.mpg` added when it has no
+  extension. The video ([formats/mpeg.md](formats/mpeg.md)) is decoded on a worker thread a few
+  pictures ahead, its pictures go to a streamed texture drawn in the dialog's `supervisor` picture
+  (stretched over it: BFERF's is 148 × 85), its sound plays on the voice bus. A clip with no file shows
+  its text alone.
+  - **A still picture** (OpenEmery): a `.png`, `.jpg`, `.dds`, `.tga` or `.bmp` file in place of the
+    video, by path or under a key in the same folders, stays for its seconds (default 6).
+  - **Behaviour, ours where the original's is not known:** a new clip waits for the one that plays
+    (**unknown**; `SupervisorSettings::queue`), at most 4 wait and the oldest waiting is dropped; a
+    collapsed window opens when a clip starts (**unknown**); between clips the screen shows the
+    background's empty screen (**likely**); collapsed, only the button stays at the right edge
+    (**likely**). The clips play on while the game is paused (**unknown**).
+  - Cost: the clip's file is read and opened on the worker; per frame one 77 KB copy into the texture
+    when a new picture is due (25 a second), no allocation.
+
+**Not built:** the multiplayer form of the window (`mpalarm.xml`: players' names, a *Next* button
+and a countdown), the sub-objective clips of free-play events (`ID_SUPERV_EVOBJ_*`, "You have
+extinguished the fires", **unknown** when the original plays them), the awards (`ID_SUPERV_AWARD*`,
+the original plays them from the engine at a mission's end) and the other videos: mission intros
+(`Video/missionNN.mpg`), the menu background, the tutorial clips. The decoder plays all of them
+([formats/mpeg.md](formats/mpeg.md)).
 
 Options: `--no-hud`, `--select <object name>` (select a unit at start, e.g. for
 screenshots), `--hud-open fire|police|ambulance|technical|messages|callouts` (`callouts`: the messages panel on

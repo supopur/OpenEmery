@@ -709,7 +709,7 @@ constexpr std::uint8_t max_enum(ObjectKind) {
 }
 
 constexpr std::uint8_t max_enum(MessageKind) {
-    return static_cast<std::uint8_t>(MessageKind::HintWindow);
+    return static_cast<std::uint8_t>(MessageKind::Supervisor);
 }
 constexpr std::uint8_t max_enum(cmd::AnimOp) {
     return static_cast<std::uint8_t>(cmd::AnimOp::Stop);
@@ -1328,7 +1328,10 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetRotation& c) const { return "SetRotation " + id_text(c.object); }
         std::string operator()(const cmd::ShowMessage& c) const {
-            return (c.kind == MessageKind::HintWindow ? "ShowHint '" : "ShowTicker '") + c.text + "'";
+            const char* kind = c.kind == MessageKind::HintWindow ? "ShowHint '"
+                               : c.kind == MessageKind::Supervisor ? "ShowSupervisor '"
+                                                                   : "ShowTicker '";
+            return kind + c.text + "'";
         }
         std::string operator()(const cmd::ChangePrototype& c) const {
             return "ChangePrototype " + id_text(c.object) + " " + c.prototype;

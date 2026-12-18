@@ -29,7 +29,7 @@ File counts are from the reference install (`reference/game/911 - First Responde
 | `.xff`, `.vfn`, `.def` | | Bitmap fonts (`.def` = glyph rects for a same-name texture) | binary | [fonts.md](fonts.md) | layout confirmed; C++ read (47/47) |
 | `Emitters/*.xml` | 242 | Particle effects (fire, smoke, explosions, spray, weather): layers with texture, blending, emission and curves | UTF-16LE XML | [emitters.md](emitters.md) | surveyed (base + 2 mods); fields mostly likely; not read by the engine yet |
 | `.wav`, `.ogg` | 714 + 31 | Sounds: effects, voices, ambience loops (WAV); soundtracks (Ogg Vorbis) | standard | [audio.md](audio.md) | surveyed with every reference to sounds; C++ read 2,689/2,689 (base + mods) |
-| `.mpg` | 307 | Videos (MPEG-1 likely) | standard | — | — |
+| `.mpg` | 307 | Videos: the supervisor window's clips, mission intros, menu background | MPEG-1 system stream, MPEG-1 video, MPEG audio Layer II (mods also Layer III) | [mpeg.md](mpeg.md) | confirmed (ffprobe, all); C++ read (pl_mpeg + minimp3); supervisor clips played |
 | `.lit`, `.v3d` | 1 each | Lightmap / Vision terrain template (`empty.*`, only templates exist) | binary / text | [e4m.md](e4m.md) | mapped from one file each |
 | `Specs/xml.key` | 1 | 4 bytes, likely a checksum; mods installed by ModInstaller have `e4mod.key` | | [specs-xml.md](specs-xml.md) | algorithm unknown |
 | `.e3p` | mods | Emergency 3-era prototype | UTF-16LE XML | [e4p.md](e4p.md) | readable |

@@ -825,7 +825,10 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     for (const sim::TextMessage& m : latest.messages) {
         if (m.seq > messages_shown_) {
             messages_shown_ = m.seq;
-            std::fprintf(stderr, "%s: %s\n", m.kind == sim::MessageKind::HintWindow ? "hint" : "ticker",
+            std::fprintf(stderr, "%s: %s\n",
+                         m.kind == sim::MessageKind::HintWindow   ? "hint"
+                         : m.kind == sim::MessageKind::Supervisor ? "supervisor"
+                                                                  : "ticker",
                          m.text.c_str());
         }
     }

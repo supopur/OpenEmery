@@ -1446,10 +1446,11 @@ their commands. What the engine does for that (D-090):
 - `Camera::SetMinCamZ` / `SetMaxCamZ` limit the eye's height (`cmd::SetCameraLimit`);
   before a script sets one there is no limit (**unknown** what the original's are).
 - `Game::ShowEvent` and `Mission::PlayHint` only write their text (ticker, hint window).
-- `Mission::PlayComment(key)` puts the key's text (KH: the call's title) in the ticker. The
-  original plays the report's video (`Lang/de/Melder/*.mpg`) in the small supervisor window
-  at the right; not built (docs/presentation.md "In-game interface", "Not built"). Texts: see
-  "Script texts" below.
+- `Mission::PlayComment(key)` puts the key's text (KH: the call's title) in the ticker and plays the
+  key's clip in the supervisor window (`Lang/us/Supervisor/<key>.mpg`, or the file a path names: KH's
+  callers in `Lang/de/Melder/*.mpg`), as a `TextMessage` of kind `Supervisor` with the key as the
+  script gave it (docs/presentation.md "In-game interface"). `AddObjectivePlayComment` plays its
+  comment's clip the same way. Texts: see "Script texts" below.
 - `Camera::Set(pos)` puts the player's eye there with its direction unchanged
   (`cmd::SetCamera`); `Camera::Get` and `GetDirection` answer from what the view reports
   (`cmd::ReportCamera`). KH's call list moves to a call this way.
@@ -1472,9 +1473,8 @@ and hint), `Game::ShowEvent` and a mission's end comment.
   the ticker. The path is itself a key of the mod's `Lang/de/supervevents.xml` (the call's title),
   so it is looked up like any name; a path without its extension (`.mpg`) is also tried without
   it. A virtual path (`mod:`, `base:`, `lang:`, `data:`) or a media file (`.mpg`, `.wav`...) with
-  no entry shows **nothing**, never the path (**likely**). The video itself is not played
-  (docs/presentation.md "Not built"); the caller's voice is part of the `.mpg`, so there is no
-  separate sound to play.
+  no entry shows **nothing**, never the path (**likely**). The supervisor window plays the video,
+  whose sound is the caller's voice (docs/presentation.md "In-game interface").
 - Tests: `tests/script/test_message_texts_bridge.cpp`.
 
 ## Callouts
