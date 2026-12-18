@@ -990,6 +990,14 @@ std::optional<std::string> game_string(std::string_view key)
     return g_host->game_string(key);
 }
 
+std::optional<oe::Bytes> read_game_file(std::string_view path)
+{
+    if (g_host == nullptr) return std::nullopt;
+    Result<Bytes> data = g_host->vfs.read(path);
+    if (!data) return std::nullopt;
+    return std::move(*data);
+}
+
 float sound_length(std::string_view path)
 {
     if (g_host == nullptr) return 0;

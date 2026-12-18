@@ -448,8 +448,10 @@ void ScriptUi::update(const std::shared_ptr<const model::ScriptUiView>& view, co
     captures_ = false;
     mouse_x_ = input.mouse_x;
     mouse_y_ = input.mouse_y;
+    update_dialogs(input, out);
     if (nodes_.empty()) {
         held_widget_ = 0;
+        captures_ = over_dialog_;
         return;
     }
     place_labels();
@@ -510,7 +512,7 @@ void ScriptUi::update(const std::shared_ptr<const model::ScriptUiView>& view, co
     } else if (!input.left_down && !input.left_pressed) {
         held_widget_ = 0;
     }
-    captures_ = (hover_.node >= 0 && !through) || held_widget_ != 0 || fullscreen_ >= 0;
+    captures_ = (hover_.node >= 0 && !through) || held_widget_ != 0 || fullscreen_ >= 0 || over_dialog_;
 }
 
 UiRect ScriptUi::to_screen(const UiRect& r) const {
@@ -689,7 +691,120 @@ void ScriptUi::draw_node(render::UiDrawList& list, int i) const {
     }
 }
 
+void ScriptUi::apply_dialog(Dialog& d, const model::Widget& w) {
+    Panel& p = *d.panel;
+    for (const model::WidgetItem& item : w.items) {
+        int node = 0; // "": the whole dialog
+        if (!item.text.empty()) {
+            const auto found = d.ids.find(item.text);
+            if (found == d.ids.end()) {
+                continue;
+            }
+            node = found->second;
+        }
+        p.node(node).visible = (item.user & model::kDialogHidden) == 0;
+        if (item.user & model::kDialogHasText) {
+            p.node(node).text = item.tooltip;
+        }
+    }
+    // Parts in the window's outer thirds stay at that edge of a window of another shape.
+    const float dx = layout_width_ - 1024.0f, dy = layout_height_ - 768.0f;
+    p.set_rect(0, {0, 0, layout_width_, layout_height_});
+    std::size_t k = 0;
+    for (const int c : p.node(0).children) {
+        const render::UiRect r = d.home[k++];
+        const float cx = d.x + (r.x0 + r.x1) * 0.5f, cy = d.y + (r.y0 + r.y1) * 0.5f;
+        const float ox = d.x + (cx > 683 ? dx : cx > 341 ? dx * 0.5f : 0.0f);
+        const float oy = d.y + (cy > 512 ? dy : cy > 256 ? dy * 0.5f : 0.0f);
+        p.set_rect(c, {r.x0 + ox, r.y0 + oy, r.x1 + ox, r.y1 + oy});
+    }
+}
+
+void ScriptUi::update_dialogs(const HudInput& input, std::vector<ScriptUiEvent>& out) {
+    dialog_order_.clear();
+    over_dialog_ = false;
+    dialog_time_ += 1.0 / 60.0;
+    if (!view_ || !dialog_loader_) {
+        return;
+    }
+    const UiPlacement at{0, 0, scale_};
+    std::uint32_t top = 0;
+    Panel::Hit top_hit;
+    for (const Widget& w : view_->widgets) {
+        if (w.kind != WidgetKind::Dialog || !w.visible) {
+            continue;
+        }
+        Dialog& d = dialogs_[w.id];
+        if (d.path != w.icon) {
+            d = {};
+            d.path = w.icon;
+            if (auto file = dialog_loader_(w.icon)) {
+                d.x = static_cast<float>(file->root.x.value_or(0));
+                d.y = static_cast<float>(file->root.y.value_or(0));
+                d.panel = std::make_unique<Panel>(std::move(*file), *resources_);
+                for (const int c : d.panel->node(0).children) {
+                    d.home.push_back(d.panel->node(c).rect);
+                }
+                for (int i = 1; i < static_cast<int>(d.panel->size()); ++i) {
+                    d.ids.emplace(d.panel->id(i), i);
+                }
+            }
+        }
+        if (!d.panel) {
+            continue;
+        }
+        apply_dialog(d, w);
+        d.panel->set_hover({});
+        d.panel->set_held({});
+        dialog_order_.push_back(w.id);
+        if (input.mouse_x >= 0) {
+            if (const Panel::Hit hit = d.panel->pick(input.mouse_x, input.mouse_y, at)) {
+                const model::UiKind kind = d.panel->node(hit.node).element->kind;
+                if (kind != model::UiKind::Dialog && kind != model::UiKind::Box) {
+                    top = w.id;
+                    top_hit = hit;
+                }
+            }
+        }
+    }
+    if (top != 0) {
+        over_dialog_ = true;
+        Panel& p = *dialogs_[top].panel;
+        p.set_hover(top_hit);
+        const Panel::Node& n = p.node(top_hit.node);
+        if (!n.element->tooltip.empty()) {
+            tooltip_ = text(n.element->tooltip);
+        }
+        const bool button = n.enabled && (n.element->kind == model::UiKind::Button ||
+                                          n.element->kind == model::UiKind::ToggleButton);
+        if (button && input.left_pressed) {
+            dialog_held_ = top;
+            dialog_held_node_ = top_hit.node;
+        }
+        if (dialog_held_ == top && dialog_held_node_ == top_hit.node) {
+            p.set_held(top_hit);
+            if (!input.left_down) { // released on it
+                out.push_back({top, model::UiInputKind::Click, top_hit.node});
+            }
+        }
+    }
+    if (!input.left_down) {
+        dialog_held_ = 0;
+        dialog_held_node_ = -1;
+    }
+    over_dialog_ = over_dialog_ || dialog_held_ != 0;
+}
+
+void ScriptUi::draw_dialogs(render::UiDrawList& list) const {
+    const UiPlacement at{0, 0, scale_};
+    const render::UiRect clip{0, 0, layout_width_ * scale_, layout_height_ * scale_};
+    for (const std::uint32_t id : dialog_order_) {
+        dialogs_.at(id).panel->draw(list, at, clip, dialog_time_);
+    }
+}
+
 void ScriptUi::draw(render::UiDrawList& list) const {
+    draw_dialogs(list);
     for (const int l : labels_) {
         draw_node(list, l);
     }

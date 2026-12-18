@@ -331,6 +331,12 @@ the event queue (`RaiseEvent` and engine events).
 
 ## Script interface
 
+**A mod's own dialogs** (legacy `GameDialog`: `Load`, `Show`, `StaticText_SetText`; Montana's
+camera menu, dispatch buttons, water, air, clock and medical panels) are elements of kind
+`Dialog`: the path of the file and what scripts changed. The client reads the file and draws it;
+a click sends the element's index and the mission's `OnClickedElement(dialog id, element id)`
+runs. Not done: the other `GameDialog` methods, sounds of the buttons, text edits.
+
 Panels, buttons, lists and bars that scripts make (`namespace OEUI`,
 [modding/openemery-api.md](modding/openemery-api.md)). `ScriptUiTable` (`oe/sim/script_ui.hpp`)
 in the `World` holds them as trees; an element is a `model::Widget` (format-free, no layout)

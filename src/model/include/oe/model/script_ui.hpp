@@ -23,8 +23,15 @@ enum class WidgetKind : std::uint8_t {
     Image,    // `icon` is a picture path
     Checkbox,
     WorldLabel, // text and a picture above an object or a point of the world; a root, like a panel
+    // A mod's own dialog file (legacy GameDialog); a root. `icon` is its path, each item an
+    // element scripts changed: text the element's id, tooltip its new text, user kDialog* bits.
+    Dialog,
 };
-inline constexpr std::uint8_t kWidgetKindCount = 10;
+inline constexpr std::uint8_t kWidgetKindCount = 11;
+
+// WidgetItem::user of a Dialog. An element id of "" is the whole dialog.
+inline constexpr std::int32_t kDialogHidden = 1;
+inline constexpr std::int32_t kDialogHasText = 2;
 
 // Where a panel sits: a corner, an edge or the middle of the screen.
 enum class UiAnchor : std::uint8_t {

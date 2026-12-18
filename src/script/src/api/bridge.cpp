@@ -373,6 +373,7 @@ void set_bridge_simulation(sim::Simulation* sim) {
     st.vehicle_cursor = 0;
     legacy_api::bridge::legacy_weather() = {};
     legacy_api::bridge::parking().clear();
+    reset_dialogs();
 }
 
 sim::Simulation* bridge_simulation() {

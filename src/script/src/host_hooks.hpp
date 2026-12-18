@@ -1,4 +1,6 @@
 #pragma once
+#include <vector>
+#include <cstddef>
 // Internal: what the hand-written legacy API implementations (src/api/) need from the
 // host. Free of CINT.
 
@@ -48,6 +50,13 @@ bool run_mission_command_hook(const char* method, std::string_view command, sim:
                               sim::ObjectId target);
 // Active (script id, object name) pairs for loaded MissionScript objects.
 std::vector<std::pair<ScriptId, std::string>> mission_objects();
+// A file of the game or a mod.
+std::optional<oe::Bytes> read_game_file(std::string_view path);
+// A click in a mod's own dialog: calls the mission's OnClickedElement (api/game_dialog.cpp).
+// False if the widget is no such dialog.
+bool run_dialog_click(const sim::WidgetInput& input);
+// Forgets the loaded dialogs (a new simulation).
+void reset_dialogs();
 // Calls the callback of a clicked interface element (api/ui.cpp).
 void run_ui_callback(const sim::WidgetInput& input);
 // A method of a callout type (api/callout.cpp). False only if OnSetup refused.

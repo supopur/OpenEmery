@@ -43,6 +43,10 @@ class ScriptUi {
                 float width, float height, float scale, std::vector<ScriptUiEvent>& out);
     void draw(render::UiDrawList& list) const;
 
+    // Reads a mod's dialog file (for WidgetKind::Dialog); set by whoever has the files.
+    using DialogLoader = std::function<std::optional<model::UiDialog>(const std::string& path)>;
+    void set_dialog_loader(DialogLoader loader) { dialog_loader_ = std::move(loader); }
+
     // Whether the pointer is over a panel (or holding a button pressed on one): the HUD and
     // the world must then ignore the mouse. A full-screen menu takes all of it.
     bool captures_mouse() const { return captures_; }
@@ -100,6 +104,26 @@ class ScriptUi {
                     model::UiHAlign halign = model::UiHAlign::Left, bool title = false) const;
     void draw_picture(render::UiDrawList& list, const std::string& path, const render::UiRect& r) const;
     render::UiRect to_screen(const render::UiRect& r) const;
+
+    // A mod's own dialog: its panel, and where this frame's window puts it.
+    struct Dialog {
+        std::string path;
+        std::unique_ptr<Panel> panel; // null: the file could not be read
+        float x = 0, y = 0;           // the dialog's own position, layout pixels of 1024 x 768
+        std::vector<render::UiRect> home; // the root's children as the file places them
+        std::unordered_map<std::string, int> ids;
+    };
+    void update_dialogs(const HudInput& input, std::vector<ScriptUiEvent>& out);
+    void apply_dialog(Dialog& d, const model::Widget& w);
+    void draw_dialogs(render::UiDrawList& list) const;
+
+    DialogLoader dialog_loader_;
+    std::unordered_map<std::uint32_t, Dialog> dialogs_;
+    std::vector<std::uint32_t> dialog_order_; // shown, oldest first
+    std::uint32_t dialog_held_ = 0;
+    int dialog_held_node_ = -1;
+    bool over_dialog_ = false;
+    double dialog_time_ = 0;
 
     UiResources* resources_;
     std::shared_ptr<const model::ScriptUiView> view_;

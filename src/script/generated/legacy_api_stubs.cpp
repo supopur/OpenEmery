@@ -378,13 +378,7 @@ void Weather::SetFlashNow() {}
 bool Weather::IsFlashing() { return false; }
 void Weather::SetHail(bool) {}
 bool Weather::GetHail() { return false; }
-GameDialog::GameDialog() {}
-GameDialog::~GameDialog() = default;
-bool GameDialog::Load(const char*) { return false; }
-void GameDialog::Show(bool) {}
-void GameDialog::Show(const char*, bool) {}
 const char* GameDialog::StaticText_GetText(const char*) { return ""; }
-bool GameDialog::StaticText_SetText(const char*, const char*) { return false; }
 const char* GameDialog::TextEdit_GetText(const char*) { return ""; }
 bool GameDialog::TextEdit_SetText(const char*, const char*) { return false; }
 bool GameDialog::Togglebutton_GetValue(const char*) { return false; }

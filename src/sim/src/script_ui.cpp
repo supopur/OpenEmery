@@ -57,7 +57,8 @@ WidgetStatus ScriptUiTable::check(const ScriptWidget& w, std::uint32_t parent) c
         return WidgetStatus::TooLong;
     }
     PlayerId player = w.player;
-    if (v.kind == model::WidgetKind::Panel || v.kind == model::WidgetKind::WorldLabel) {
+    if (v.kind == model::WidgetKind::Panel || v.kind == model::WidgetKind::WorldLabel ||
+        v.kind == model::WidgetKind::Dialog) {
         if (parent != 0) {
             return WidgetStatus::BadParent;
         }
@@ -69,7 +70,7 @@ WidgetStatus ScriptUiTable::check(const ScriptWidget& w, std::uint32_t parent) c
                 it != panels_.end() && it->second >= kMaxPanelsPerPlayer) {
                 return WidgetStatus::TooManyPanels;
             }
-        } else if (!std::isfinite(v.at_x) || !std::isfinite(v.at_y) || !std::isfinite(v.at_z)) {
+        } else if (v.kind == model::WidgetKind::WorldLabel && (!std::isfinite(v.at_x) || !std::isfinite(v.at_y) || !std::isfinite(v.at_z))) {
             return WidgetStatus::BadKind;
         }
     } else {
@@ -233,6 +234,9 @@ bool ScriptUiTable::input(std::uint32_t id, model::UiInputKind kind, std::int32_
     std::string text = v.text;
     switch (kind) {
     case model::UiInputKind::Click:
+        if (v.kind == model::WidgetKind::Dialog) {
+            break; // `value` is the element's index in the dialog file
+        }
         value = 0;
         if (v.kind == model::WidgetKind::Panel && v.anchor == model::UiAnchor::Fullscreen) {
             v.visible = false; // its X
@@ -448,7 +452,7 @@ bool Simulation::apply_script_ui(const CommandMessage& msg) {
         return true;
     }
     ui.edit(items->widget, [&](model::Widget& w) {
-        if (w.kind != model::WidgetKind::List) {
+        if (w.kind != model::WidgetKind::List && w.kind != model::WidgetKind::Dialog) {
             return false;
         }
         const auto n = static_cast<std::int32_t>(w.items.size());
@@ -465,6 +469,10 @@ bool Simulation::apply_script_ui(const CommandMessage& msg) {
         case model::WidgetItemOp::Set:
             if (at < 0 || at >= n) {
                 return false;
+            }
+            if (w.kind == model::WidgetKind::Dialog) {
+                w.items[static_cast<std::size_t>(at)] = std::move(item);
+                return true;
             }
             w.items[static_cast<std::size_t>(at)].text = std::move(item.text);
             return true;

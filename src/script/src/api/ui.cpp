@@ -398,6 +398,9 @@ void run_ui_callback(const sim::WidgetInput& input) {
     if (!s) {
         return;
     }
+    if (run_dialog_click(input)) {
+        return;
+    }
     if (!script_loaded(input.script)) {
         s->execute(sim::cmd::DestroyWidget{0, input.script});
         return;

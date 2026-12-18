@@ -426,6 +426,14 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     minimap_ = "mod:" + map_stem(map_path) + ".dds";
     hud_ = std::make_unique<ui::Hud>(std::move(dialogs), *resources_, catalog_.get());
     script_ui_ = std::make_unique<ui::ScriptUi>(*resources_);
+    script_ui_->set_dialog_loader([&loader, read](const std::string& path) -> std::optional<model::UiDialog> {
+        const auto bytes = loader.read(path);
+        if (!bytes) {
+            return std::nullopt;
+        }
+        auto d = codec::legacy::read_ui_dialog(*bytes, read);
+        return d ? std::optional(std::move(*d)) : std::nullopt;
+    });
     supervisor_ = std::make_unique<SupervisorView>(loader, renderer, *resources_, warnings);
     if (!supervisor_->loaded()) {
         supervisor_.reset();
