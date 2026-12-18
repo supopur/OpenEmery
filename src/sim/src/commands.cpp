@@ -275,6 +275,12 @@ template <class A> void fields(A& a, cmd::StopMovement& c) {
 template <class A> void fields(A& a, cmd::SetTimeOfDay& c) {
     a(c.seconds);
 }
+template <class A> void fields(A& a, cmd::SetDaySpeed& c) {
+    a(c.speed);
+}
+template <class A> void fields(A& a, cmd::SetMoverClass& c) {
+    a(c.object, c.mover_class);
+}
 template <class A> void fields(A& a, cmd::SetDayCycle& c) {
     a(c.night_from, c.night_to);
 }
@@ -1302,6 +1308,12 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::StopMovement& c) const {
             return "StopMovement " + id_text(c.object);
+        }
+        std::string operator()(const cmd::SetDaySpeed& c) const {
+            return "SetDaySpeed " + std::to_string(c.speed);
+        }
+        std::string operator()(const cmd::SetMoverClass& c) const {
+            return "SetMoverClass " + id_text(c.object) + " " + std::to_string(c.mover_class);
         }
         std::string operator()(const cmd::SetTimeOfDay& c) const {
             return "SetTimeOfDay " + std::to_string(c.seconds);

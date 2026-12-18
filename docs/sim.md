@@ -331,6 +331,12 @@ the event queue (`RaiseEvent` and engine events).
 
 ## Script interface
 
+**Legacy clock speed, terrain and placement.** `Game::SetTimeSpeed(n)` sets how many clock
+seconds pass per simulated second (**likely**). `Actor::SetTerrain` changes a mover's
+`MoverClass`. `GameObject::SetPlacement` is remembered and applied when a script next moves the
+object: onto the floor if within 200 units of it, tilted with the slope except for axis-aligned
+(**likely**).
+
 **A mod's own dialogs** (legacy `GameDialog`: `Load`, `Show`, `StaticText_SetText`; Montana's
 camera menu, dispatch buttons, water, air, clock and medical panels) are elements of kind
 `Dialog`: the path of the file and what scripts changed. The client reads the file and draws it;

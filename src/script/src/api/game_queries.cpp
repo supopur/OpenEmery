@@ -152,3 +152,18 @@ void SetGlobalEventFrequencyFactor(float factor) {
 
 } // namespace Game
 } // namespace oe::legacy_api
+
+namespace oe::legacy_api::Game {
+
+// How fast the day passes: **likely** clock seconds per second (Montana fits its shift into
+// the hours left with it).
+void SetTimeSpeed(int speed) {
+    bridge::execute(sim::cmd::SetDaySpeed{static_cast<float>(speed)});
+}
+
+int GetTimeSpeed() {
+    const sim::Simulation* s = bridge::simulation();
+    return s ? static_cast<int>(s->day_speed()) : 1;
+}
+
+} // namespace oe::legacy_api::Game

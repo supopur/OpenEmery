@@ -445,6 +445,16 @@ struct SetGroup {
 struct SetTimeOfDay {
     float seconds = 0;
 };
+// Game seconds the clock advances per simulated second (legacy Game::SetTimeSpeed; the
+// game only). 0 stops the clock.
+struct SetDaySpeed {
+    float speed = 1;
+};
+// Which terrain a mover may cross (legacy Actor::SetTerrain; the game only).
+struct SetMoverClass {
+    ObjectId object;
+    std::uint8_t mover_class = 0; // model::MoverClass
+};
 
 // --- Open houses (legacy OpenHouse::OpenDoor, ShowCeiling; the game only). Door IDs are
 // 1-based indexes into the house prototype's doors (**likely**). ---
@@ -1489,7 +1499,8 @@ using CommandTypes = detail::TypeList<
     cmd::CreateWidget, cmd::SetWidget,
     cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
     cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause, cmd::SetWeatherTarget, cmd::MoveToPoint,
-    cmd::SetArrestValue, cmd::SetCrowd, cmd::SetFleet, cmd::BuyUnit, cmd::SellUnit, cmd::DeployUnit>;
+    cmd::SetArrestValue, cmd::SetCrowd, cmd::SetFleet, cmd::BuyUnit, cmd::SellUnit, cmd::DeployUnit,
+    cmd::SetDaySpeed, cmd::SetMoverClass>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

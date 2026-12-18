@@ -166,3 +166,64 @@ bool GameObject::HasObjectPath(const char* name) {
 }
 
 } // namespace oe::legacy_api
+
+// How an object sits on the floor, **likely** as the editor's placement: it is applied when a
+// script moves the object. The map's own objects are already placed, so setting it moves nothing.
+namespace oe::legacy_api {
+
+void GameObject::SetPlacement(FloorPlacement mode) {
+    if (const sim::ObjectId id = bridge::as_object(*this)) {
+        bridge::placement()[id.value] = static_cast<int>(mode);
+    }
+}
+
+void GameObject::SetPlacementNone() { SetPlacement(PLACEMENT_NONE); }
+
+namespace bridge {
+
+void set_position(sim::ObjectId id, oe::Vec3 position) {
+    sim::Simulation* s = simulation();
+    const auto found = placement().find(id.value);
+    const int mode = found == placement().end() ? PLACEMENT_NONE : found->second;
+    const bool to_floor = mode >= PLACEMENT_AXISALIGNED && mode <= PLACEMENT_ALIGNED_SAMPLED;
+    bool placed = false;
+    if (s && to_floor) {
+        // Only what is near the floor: a roof or a bridge must not drop its things below it.
+        const float floor = s->ground_height(position.x, position.y);
+        if (std::fabs(position.z - floor) < 200.0f) {
+            position.z = floor;
+            placed = true;
+        }
+    }
+    execute(sim::cmd::SetPosition{id, position});
+    if (!placed || mode == PLACEMENT_AXISALIGNED) {
+        return;
+    }
+    // Tilted with the slope, keeping the way it faces.
+    const std::uint32_t slot = s->world().slot(id);
+    if (slot == sim::World::kNoSlot) {
+        return;
+    }
+    constexpr float kStep = 50.0f;
+    const float dx = (s->ground_height(position.x + kStep, position.y) -
+                      s->ground_height(position.x - kStep, position.y)) / (2 * kStep);
+    const float dy = (s->ground_height(position.x, position.y + kStep) -
+                      s->ground_height(position.x, position.y - kStep)) / (2 * kStep);
+    const float n = std::sqrt(dx * dx + dy * dy + 1.0f);
+    const oe::Vec3 up{-dx / n, -dy / n, 1.0f / n};
+    const auto& r = s->world().rotation(slot).m;
+    const float heading = std::atan2(r[1][0], r[0][0]);
+    oe::Vec3 f{std::cos(heading), std::sin(heading), 0};
+    const float along = f.x * up.x + f.y * up.y;
+    f = {f.x - up.x * along, f.y - up.y * along, -up.z * along};
+    const float length = std::hypot(f.x, f.y, f.z);
+    if (!(length > 1e-3f)) {
+        return;
+    }
+    f = {f.x / length, f.y / length, f.z / length};
+    const oe::Vec3 left{up.y * f.z - up.z * f.y, up.z * f.x - up.x * f.z, up.x * f.y - up.y * f.x};
+    execute(sim::cmd::SetRotation{id, {f.x, left.x, up.x}, {f.y, left.y, up.y}, {f.z, left.z, up.z}});
+}
+
+} // namespace bridge
+} // namespace oe::legacy_api

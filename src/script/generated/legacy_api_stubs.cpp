@@ -16,7 +16,6 @@ EditorScript::EditorScript() = default;
 
 void Actor::DrawBoundingBox(unsigned char, unsigned char, unsigned char) {}
 bool Actor::SetVirtualObjectTerrain(const char*) { return false; }
-bool Actor::SetTerrain(TerrainClass) { return false; }
 bool Actor::RemoveFromRouter() { return false; }
 int Actor::AttachSound(const char*) { return 0; }
 void Audio::PlaySample3D(int, const Vector&, bool) {}
@@ -89,8 +88,6 @@ void Game::ActivateSceneLens(bool) {}
 void Game::SetMapBoundsBlockCamera(bool) {}
 void Game::ForceShowContextMenu(bool) {}
 void Game::EnableMultiSelection(bool) {}
-int Game::GetTimeSpeed() { return 0; }
-void Game::SetTimeSpeed(int) {}
 void Game::DrawPermanentLine(Vector&, Vector&, int, int, int) {}
 GameMode Game::GetGameMode() { return static_cast<GameMode>(0); }
 bool Game::IsCampaign() { return false; }
@@ -107,8 +104,6 @@ void Game::SetTimeActivePlayerSwitchMP(float) {}
 bool Game::IsPositionAcceptable(Vector) { return false; }
 ActionCallback::ActionCallback() {}
 bool GameObject::IsAnimationFinished() const { return false; }
-void GameObject::SetPlacementNone() {}
-void GameObject::SetPlacement(FloorPlacement) {}
 void GameObject::ComputePlacement(float&, float&, float&) {}
 void GameObject::SetRotationPutInXY(float, float, float, float, float, float, float, float, float) {}
 void GameObject::GetModelPosition(float&, float&, float&) {}

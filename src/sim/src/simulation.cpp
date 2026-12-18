@@ -1020,6 +1020,14 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only()) {
                     time_of_day_ = wrap_time_of_day(c.seconds);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::SetDaySpeed>) {
+                if (system_only() && std::isfinite(c.speed)) {
+                    day_speed_ = std::clamp(c.speed, 0.0f, 10000.0f);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetMoverClass>) {
+                if (system_only() && check_mover(c.object) && c.mover_class < model::kMoverClassCount) {
+                    world_.mover(c.object)->params.mover_class = static_cast<MoverClass>(c.mover_class);
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetDayCycle>) {
                 if (system_only()) {
                     day_cycle_ = model::DayCycle{c.night_from, c.night_to};
@@ -4703,7 +4711,7 @@ void Simulation::tick() {
     }
     update_behaviour();
     // **likely**: advances at 1 game second per sim second until time speed is modelled.
-    time_of_day_ = wrap_time_of_day(time_of_day_ + dt_);
+    time_of_day_ = wrap_time_of_day(time_of_day_ + dt_ * day_speed_);
     ++tick_;
     update_sounds(); // after everything moved
     update_area_events();

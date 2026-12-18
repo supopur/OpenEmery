@@ -600,6 +600,7 @@ class Simulation {
     double time() const { return static_cast<double>(tick_) * base_dt_; }
     // Time of day in seconds since midnight, in [0, 86400).
     double time_of_day() const { return time_of_day_; }
+    float day_speed() const { return day_speed_; }
     // False until a map loader has sent its day cycle (cmd::SetDayCycle).
     bool night() const { return day_cycle_ && day_cycle_->is_night(time_of_day_); }
     bool is_freeplay() const { return setup_.freeplay; }
@@ -1348,7 +1349,8 @@ class Simulation {
     std::vector<ObjectId> hunters_;                               // the vehicles pursuing this tick
     void extinguish_step(Mover& m, Action& a);
     std::uint64_t tick_ = 0;
-    double time_of_day_ = 0; // seconds since midnight [0, 86400); advances 1:1 with sim time (**likely**)
+    double time_of_day_ = 0; // seconds since midnight [0, 86400)
+    float day_speed_ = 1;    // clock seconds per sim second; 1 until a script says (**likely**)
     std::optional<model::DayCycle> day_cycle_;
     float game_speed_ = 1;
     std::int32_t money_ = 0;

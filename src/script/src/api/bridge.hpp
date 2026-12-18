@@ -111,6 +111,10 @@ struct LegacyWeather {
 LegacyWeather& legacy_weather();
 // Vehicle::SetParking by object id; unset vehicles park while they stand.
 std::unordered_map<std::uint32_t, bool>& parking();
+// GameObject::SetPlacement by object id: the FloorPlacement value, none if unset.
+std::unordered_map<std::uint32_t, int>& placement();
+// Moves an object as SetPosition does, onto the floor if its placement asks for that.
+void set_position(sim::ObjectId id, oe::Vec3 position);
 
 // What the command being dispatched clicked (oe/script/legacy_dispatch.hpp).
 oe::Vec3 command_pos();

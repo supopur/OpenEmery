@@ -64,7 +64,7 @@ void classify_object(const sim::Simulation& s, sim::ObjectId id, bool& squad, bo
 
 void Actor::SetPosition(const Vector& pos) {
     if (const sim::ObjectId id = bridge::as_object(*this)) {
-        bridge::execute(sim::cmd::SetPosition{id, bridge::vec_from_legacy(pos)});
+        bridge::set_position(id, bridge::vec_from_legacy(pos));
     } else if (const sim::FireId fid = bridge::as_fire(*this)) {
         bridge::execute(sim::cmd::SetFirePosition{fid, bridge::vec_from_legacy(pos)});
     }
@@ -78,7 +78,7 @@ void FireObject::SetPosition(const Vector& pos) {
 
 void GameObject::SetPosition(const Vector& pos) {
     if (const sim::ObjectId id = bridge::as_object(*this)) {
-        bridge::execute(sim::cmd::SetPosition{id, bridge::vec_from_legacy(pos)});
+        bridge::set_position(id, bridge::vec_from_legacy(pos));
     }
 }
 
@@ -91,7 +91,7 @@ void GameObject::SetPosition(const GameObject* target) {
     }
     const std::uint32_t slot = s->world().slot(tid);
     if (slot != sim::World::kNoSlot) {
-        bridge::execute(sim::cmd::SetPosition{id, s->world().position(slot)});
+        bridge::set_position(id, s->world().position(slot));
     }
 }
 
@@ -271,5 +271,24 @@ void SetObjectsSelectable(bool selectable) {
 }
 
 } // namespace Game
+
+} // namespace oe::legacy_api
+
+namespace oe::legacy_api {
+
+// Which terrain the mover may cross; only movers have a terrain class.
+bool Actor::SetTerrain(TerrainClass terrain) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::as_object(*this);
+    if (!s || !id || terrain < TERRAIN_ANYTHING || terrain >= TERRAIN_NUMCLASSES) {
+        return false;
+    }
+    const std::uint32_t slot = s->world().slot(id);
+    if (slot == sim::World::kNoSlot || s->world().mover_index(slot) == sim::World::kNoSlot) {
+        return false;
+    }
+    bridge::execute(sim::cmd::SetMoverClass{id, static_cast<std::uint8_t>(terrain)});
+    return true;
+}
 
 } // namespace oe::legacy_api

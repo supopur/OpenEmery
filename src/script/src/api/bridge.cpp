@@ -296,6 +296,11 @@ LegacyWeather& legacy_weather() {
     return weather;
 }
 
+std::unordered_map<std::uint32_t, int>& placement() {
+    static std::unordered_map<std::uint32_t, int> values;
+    return values;
+}
+
 std::unordered_map<std::uint32_t, bool>& parking() {
     static std::unordered_map<std::uint32_t, bool> values;
     return values;
@@ -373,6 +378,7 @@ void set_bridge_simulation(sim::Simulation* sim) {
     st.vehicle_cursor = 0;
     legacy_api::bridge::legacy_weather() = {};
     legacy_api::bridge::parking().clear();
+    legacy_api::bridge::placement().clear();
     reset_dialogs();
 }
 
