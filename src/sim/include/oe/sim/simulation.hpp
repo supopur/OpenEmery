@@ -35,6 +35,7 @@
 #include <map>
 #include <memory>
 #include <functional>
+#include <future>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -129,6 +130,9 @@ struct SimSetup {
     // NPC traffic: the map's spawn points make vehicles and persons that follow
     // their path and are removed at its end (docs/sim.md, "Traffic").
     bool traffic = false;
+    // The long searches of a player's vehicle route (leaving the road, going round what stands
+    // on it) run on other threads and are applied a fixed number of ticks later.
+    bool async_planning = false;
     // Length (along the heading) and width of vehicle prototypes, keyed by the
     // prototype path in ASCII lower case; the app fills it from the models.
     std::unordered_map<std::string, std::pair<float, float>> vehicle_sizes;
@@ -1193,15 +1197,46 @@ class Simulation {
     // beside them: the nearest free spot around the point. None when the point is free or there
     // is no room near it (docs/sim.md, "People: the nav grid").
     std::optional<Vec3> free_stand_spot(const Mover& m, Vec3 target);
-    bool plan_vehicle(Mover& m, Vec3 from, Vec3 target);
+    bool plan_vehicle(Mover& m, Vec3 from, Vec3 target, std::vector<std::uint32_t> closed = {});
     bool plan_walk(Mover& m, Vec3 from, Vec3 target);
     // Leaving the road for what the roads do not reach (vehicle_detour.cpp).
-    void detour(Mover& m, Vec3 target, PathPlan* plan);
+    // What a route search reads of the moving world, taken on the tick's thread. With this the
+    // searches touch only what a tick does not change, so they may run beside it.
+    struct PlanView {
+        Vec3 here;
+        ObstacleSet standing;
+        std::vector<ObjectId> touched;        // what the vehicle already touches
+        std::vector<ObjectId> touched_static; // the same, buildings and props only
+    };
+    PlanView plan_view(const Mover& m) const;
+    void detour(Mover& m, Vec3 target, PathPlan* plan, const PlanView& view) const;
     // Where m.route (its first point the vehicle's place) joins the road: moved on to a point
     // ahead that it can drive to. True if it was moved.
     bool join_ahead(Mover& m);
     // Takes m.route round what stands on the road. Where it cannot, the place that is in the way.
-    std::optional<Vec3> clear_road(Mover& m, PathPlan* plan);
+    std::optional<Vec3> clear_road(Mover& m, PathPlan* plan, const PlanView& view) const;
+
+    // A route being finished on another thread (SimSetup::async_planning).
+    struct PlanResult {
+        std::vector<Waypoint> route;
+        std::uint32_t next = 1;
+        std::optional<Vec3> in_the_way;
+        PathPlan log; // for the debug view
+    };
+    struct PlanJob {
+        ObjectId id;
+        std::uint32_t serial = 0;
+        std::uint64_t due = 0; // the tick it is applied in, waiting for it if need be
+        Vec3 target;
+        std::vector<std::uint32_t> closed; // road edges given up on
+        std::vector<Vec3> input;           // the route it started from
+        std::uint32_t traced = 0;          // PathPlan::serial, 0: not traced
+        bool road = true;                  // false: there was no road route at all
+        std::future<PlanResult> result;
+    };
+    bool plans_in_background(const Mover& m) const;
+    void submit_plan(Mover& m, Vec3 target, std::vector<std::uint32_t> closed, bool road, const PathPlan* plan);
+    void apply_plans();
     void gather_standing(const Mover& self, ObstacleSet& out) const;
     std::vector<ObjectId> touching(const Mover& m, const ObstacleSet& standing) const;
     bool footprint_free(const Mover& m, Vec3 position, float heading, const ObstacleSet& standing,
@@ -1534,6 +1569,10 @@ class Simulation {
     void update_trigger_events();
     bool touches_polygon(std::uint32_t slot, const std::vector<Vec3>& polygon) const;
     static bool point_in_area(const std::vector<Vec3>& polygon, Vec3 point);
+
+    // Last: their threads read the members above, and are waited for before those go.
+    std::uint32_t plan_job_serial_ = 0;
+    std::vector<PlanJob> plan_jobs_;
 };
 
 } // namespace oe::sim

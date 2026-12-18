@@ -1291,6 +1291,16 @@ player's walker also sidesteps people right in front of it (`past_people`).
 To keep NPCs cheap (those with no owner, traffic): they look for vehicles every fourth tick,
 do not sidestep people, and NPC traffic gets no detour planning.
 
+### Vehicles: searching on other threads
+
+With `SimSetup::async_planning` (the server sets it) the road route of a player's vehicle is
+found on the tick, and `detour` and `clear_road` run on their own thread. The vehicle waits,
+and the result is applied 6 ticks later; a tick that gets there first waits for the search, so
+the outcome does not depend on timing. The search gets a copy of what moves (`PlanView`) and
+otherwise reads only the grid, the static obstacles and the terrain: **a command that changes
+those must wait for the searches first**, as `SetAreaTerrain` does. Chases, traffic, walkers
+and road A* still run on the tick.
+
 ### Vehicles: leaving the road
 
 A vehicle's route follows the streets (A* on the road graph). When that route ends more than

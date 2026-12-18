@@ -164,10 +164,120 @@ bool Simulation::join_ahead(Mover& m) {
     return false;
 }
 
+Simulation::PlanView Simulation::plan_view(const Mover& m) const {
+    PlanView view;
+    view.here = world_.position(m.slot);
+    gather_standing(m, view.standing);
+    view.touched = touching(m, view.standing);
+    view.touched_static = touching(m, ObstacleSet{});
+    return view;
+}
+
+bool Simulation::plans_in_background(const Mover& m) const {
+    return setup_.async_planning && m.id && !m.traffic && !m.chasing && m.params.mover_class != MoverClass::Boat &&
+           m.params.mover_class != MoverClass::Ship && world_.owner(m.slot) != kNoPlayer;
+}
+
+void Simulation::submit_plan(Mover& m, Vec3 target, std::vector<std::uint32_t> closed, bool road,
+                             const PathPlan* plan) {
+    constexpr std::uint64_t kTicks = 6; // long enough for most searches, short enough not to be seen
+    PlanJob job;
+    job.id = m.id;
+    job.serial = ++plan_job_serial_;
+    job.due = tick_ + kTicks;
+    job.target = target;
+    job.closed = std::move(closed);
+    job.road = road;
+    job.traced = plan ? plan->serial : 0;
+    for (const Waypoint& w : m.route) {
+        job.input.push_back(w.position);
+    }
+    Mover copy = m;
+    copy.actions.clear();
+    PlanView view = plan_view(m);
+    job.result = std::async(std::launch::async, [this, copy = std::move(copy), view = std::move(view), target,
+                                                 road, traced = plan != nullptr]() mutable {
+        PlanResult result;
+        PathPlan* log = traced ? &result.log : nullptr;
+        detour(copy, target, log, view);
+        if (road) {
+            result.in_the_way = clear_road(copy, log, view);
+        }
+        result.route = std::move(copy.route);
+        result.next = copy.next;
+        return result;
+    });
+    m.planning = job.serial;
+    m.plan_target = target;
+    plan_jobs_.push_back(std::move(job));
+}
+
+void Simulation::apply_plans() {
+    constexpr std::size_t kRoadTries = 4;
+    constexpr float kRoadReach = 4000; // as in plan_vehicle
+    while (!plan_jobs_.empty() && plan_jobs_.front().due <= tick_) {
+        PlanJob job = std::move(plan_jobs_.front());
+        plan_jobs_.erase(plan_jobs_.begin());
+        PlanResult result = job.result.get();
+        Mover* m = world_.mover(job.id);
+        if (!m || m->planning != job.serial) {
+            continue; // gone, or ordered elsewhere since
+        }
+        m->planning = 0;
+        if (m->route.size() != job.input.size() ||
+            !std::equal(job.input.begin(), job.input.end(), m->route.begin(), [](Vec3 a, const Waypoint& b) {
+                return distance_xy(a, b.position) < 1;
+            })) {
+            continue; // something else gave it a route meanwhile
+        }
+        PathPlan* traced = nullptr;
+        for (PathPlan& p : traced_plans_) {
+            if (job.traced && p.serial == job.traced) {
+                traced = &p;
+            }
+        }
+        if (traced) {
+            traced->log.insert(traced->log.end(), result.log.log.begin(), result.log.log.end());
+            traced->explored.insert(traced->explored.end(), result.log.explored.begin(), result.log.explored.end());
+            traced->explored_total += result.log.explored_total;
+            traced->route.clear();
+            for (const Waypoint& w : result.route) {
+                traced->route.push_back(w.position);
+            }
+        }
+        const Vec3 from = world_.position(m->slot);
+        bool ok = !result.route.empty() && (job.road || distance_xy(result.route.back().position, from) > 1);
+        if (ok && result.in_the_way) {
+            // Another way by road, or none.
+            const bool water = false;
+            const auto edge = roads_.nearest(*result.in_the_way, water, kRoadReach);
+            const auto start = roads_.nearest(from, water, kRoadReach, m->heading);
+            const auto goal = roads_.nearest(job.target, water, 1e9f);
+            ok = false;
+            if (job.closed.size() < kRoadTries && edge && start && goal && edge->edge != start->edge &&
+                edge->edge != goal->edge) {
+                job.closed.push_back(edge->edge);
+                if (roads_.find_route(*start, *goal, route_scratch_, route_points_, m->heading, nullptr,
+                                      &job.closed)) {
+                    plan_vehicle(*m, from, job.target, std::move(job.closed)); // waits again
+                    continue;
+                }
+            }
+        }
+        if (!ok) {
+            m->route.clear();
+            finish_action(*m, false);
+            continue;
+        }
+        m->route = std::move(result.route);
+        m->next = result.next;
+    }
+}
+
 // Buildings and props standing on the road: the lane the vehicle would drive is tested along the
 // whole route, and each obstructed stretch replaced by a way round it. Vehicles on the road are
 // left to the driving (nudging past, overtaking).
-std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan) {
+std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanView& view) const {
     constexpr float kStep = 60;
     constexpr float kBefore = 350; // leaves the lane this far before the obstruction
     constexpr float kAfter = 300;  // and is back this far past it
@@ -177,7 +287,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan) {
         static_obstacles_.empty()) {
         return std::nullopt;
     }
-    const std::vector<ObjectId> ignore = touching(m, ObstacleSet{});
+    const std::vector<ObjectId>& ignore = view.touched_static;
     const float lane = m.response == Response::LightsAndSiren ? 0.0f : 0.5f;
 
     for (int stretch = 0; stretch <= kMaxStretches; ++stretch) {
@@ -242,7 +352,6 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan) {
         if (out <= last) {
             return where; // the obstruction reaches to the end of the route
         }
-        gather_standing(m, standing_);
         const bool from_start = line[in].along < 1;
         VehiclePlanRequest request;
         request.start = from_start ? m.route.front().position : line[in].at;
@@ -254,7 +363,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan) {
         request.reverse = from_start; // no backing up in the middle of the road
         request.kerb_cost = 600;
         request.ground = [&](Vec3 position, float heading, bool& on_road) {
-            if (!footprint_free(m, position, heading, standing_, ignore)) {
+            if (!footprint_free(m, position, heading, view.standing, ignore)) {
                 return -1.0f;
             }
             on_road = !grid_.empty() && grid_.deck_height(position.x, position.y).has_value();
@@ -288,7 +397,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan) {
 }
 
 // Replaces the end of m.route when it does not take the vehicle to `target`.
-void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan) {
+void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan, const PlanView& view) const {
     const MoverClass cls = m.params.mover_class;
     if (!m.id || m.traffic || cls == MoverClass::Boat || cls == MoverClass::Ship || m.route.size() < 2) {
         return; // a probe of driving_distance, water, or traffic (too many to plan for)
@@ -298,13 +407,12 @@ void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan) {
             plan->log.push_back(std::move(text));
         }
     };
-    gather_standing(m, standing_);
-    const std::vector<ObjectId> ignore = touching(m, standing_);
+    const std::vector<ObjectId>& ignore = view.touched;
     const Vec3 end = m.route.back().position;
     bool clear = true; // the legs off the road
     for (std::size_t i = 0; i + 1 < m.route.size() && clear; ++i) {
         if (m.route[i].half_width <= 0 && distance_xy(m.route[i].position, m.route[i + 1].position) > 30) {
-            clear = sweep_free(m, m.route[i].position, m.route[i + 1].position, standing_, ignore);
+            clear = sweep_free(m, m.route[i].position, m.route[i + 1].position, view.standing, ignore);
         }
     }
     if (distance_xy(end, target) <= kThere && clear) {
@@ -315,7 +423,7 @@ void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan) {
 
     // From the vehicle, or for a far target from a point of the road route before its end.
     std::size_t keep = 0; // route points kept; 0: plan from the vehicle
-    const Vec3 here = world_.position(m.slot);
+    const Vec3 here = view.here;
     if (distance_xy(here, target) > kPlanFrom) {
         for (std::size_t i = m.route.size(); i-- > 1;) {
             if (distance_xy(m.route[i].position, target) > kPlanFrom * 0.5f) {
@@ -334,7 +442,7 @@ void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan) {
     request.goal_radius = kThere * 0.7f;
     request.budget = 60000;
     request.ground = [&](Vec3 position, float heading, bool& on_road) {
-        if (!footprint_free(m, position, heading, standing_, ignore)) {
+        if (!footprint_free(m, position, heading, view.standing, ignore)) {
             return -1.0f;
         }
         on_road = false;

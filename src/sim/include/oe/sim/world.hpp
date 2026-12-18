@@ -223,6 +223,8 @@ struct Mover {
     float phasing_time = -1; // player vehicles: seconds driving through every vehicle to get unstuck; -1: not
     std::int8_t path_direction = 1; // FollowPath: +1 forward, -1 backward
     bool traffic = false;           // civilian traffic from a spawn point
+    std::uint32_t planning = 0;     // vehicles: the route search it waits for (PlanJob::serial)
+    Vec3 plan_target{};             // where that search goes
     Vec3 avoid{};                   // people: the corner they make for, to get round a vehicle
     bool avoiding = false;
     float avoid_time = 0;           // people: how long they have been going round; too long: straight on

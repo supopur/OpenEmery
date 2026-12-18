@@ -502,6 +502,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     sim::SimSetup setup;
     setup.terrain_types = session->terrain_types ? &*session->terrain_types : nullptr;
     setup.traffic = options.traffic;
+    setup.async_planning = true;
     setup.policy = options.policy;
     setup.control = options.control;
     const auto slash = options.map.find_last_of("/\\:");

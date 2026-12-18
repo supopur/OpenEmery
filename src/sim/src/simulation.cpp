@@ -1090,6 +1090,9 @@ void Simulation::apply(const CommandMessage& msg) {
                     world_.mover(c.object)->params.mover_class = static_cast<MoverClass>(c.mover_class);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetAreaTerrain>) {
+                for (const PlanJob& job : plan_jobs_) {
+                    job.result.wait(); // route searches read the grid
+                }
                 if (system_only() && (c.area >= virtual_areas_.size() ||
                                       !grid_.set_area_terrain(virtual_areas_[c.area].polygon, c.terrain))) {
                     reject("no such area or terrain type '" + c.terrain + "'");
@@ -1857,6 +1860,7 @@ void Simulation::finish_action(Mover& m, bool success) {
     if (m.actions.empty()) {
         return;
     }
+    m.planning = 0;
     const Action& done = m.actions.front();
     queue_action_call(success ? MissionCall::Kind::PostAction : MissionCall::Kind::AbortAction, m, done);
     if (success && done.type == Action::Type::FollowPath && done.path < paths_.size() && mission_running()) {
@@ -2531,6 +2535,11 @@ bool Simulation::start_action(Mover& m, Action& a) {
 }
 
 bool Simulation::plan_move(Mover& m, Vec3 target) {
+    // Asked again while its search runs (a follow, a repeated order): the search stands.
+    if (m.planning && !m.route.empty() && distance_xy(m.plan_target, target) < 150) {
+        return true;
+    }
+    m.planning = 0;
     const Vec3 pos = world_.position(m.slot);
     if (m.params.mover_class == MoverClass::Airplane) { // aircraft ignore roads and ground
         m.route = {{pos, 0, false}, {target, 0, false}};
@@ -2610,7 +2619,7 @@ std::optional<Vec3> Simulation::free_stand_spot(const Mover& m, Vec3 target) {
     return std::nullopt;
 }
 
-bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
+bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target, std::vector<std::uint32_t> closed) {
     const auto t0 = Clock::now();
     ++stats_.routes_planned;
     const MoverClass cls = m.params.mover_class;
@@ -2656,7 +2665,7 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     expanded_.clear();
     const bool routed = start && goal &&
                         roads_.find_route(*start, *goal, route_scratch_, route_points_, m.heading,
-                                          plan ? &expanded_ : nullptr);
+                                          plan ? &expanded_ : nullptr, &closed);
     if (plan) {
         if (!start) {
             note("No " + std::string(water ? "waterway" : "road") + " within " +
@@ -2674,7 +2683,11 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     if (!routed) {
         if (!direct_ok) {
             m.route = {{from, 0, true}, {from, 0, true}};
-            detour(m, target, plan);
+            if (plans_in_background(m)) {
+                submit_plan(m, target, {}, false, plan);
+                return done(true);
+            }
+            detour(m, target, plan, plan_view(m));
             const bool moved = distance_xy(m.route.back().position, from) > 1;
             if (!moved) {
                 m.route.clear();
@@ -2691,7 +2704,6 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
         }
     }
     constexpr int kRoadTries = 4;
-    std::vector<std::uint32_t> closed; // road edges with something on them
     for (int attempt = 0;; ++attempt) {
     // Onto the road (if not on it), along it, then off-road to the target if it is
     // close enough to the road and the ground allows; otherwise park at the road's
@@ -2727,9 +2739,14 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     if (m.route.size() < 2) {
         m.route.insert(m.route.begin(), {from, 0, true});
     }
-    detour(m, target, plan);
+    if (plans_in_background(m)) {
+        submit_plan(m, target, std::move(closed), true, plan);
+        return done(true);
+    }
+    const PlanView view = plan_view(m);
+    detour(m, target, plan, view);
     // Nothing may be driven through: round it, else another way by road, else not at all.
-    const std::optional<Vec3> in_the_way = clear_road(m, plan);
+    const std::optional<Vec3> in_the_way = clear_road(m, plan, view);
     if (!in_the_way) {
         return done(true);
     }
@@ -3331,6 +3348,10 @@ bool Simulation::manoeuvre(Mover& m) {
 }
 
 bool Simulation::drive(Mover& m) {
+    if (m.planning) {
+        m.speed = 0; // its route is still being searched
+        return false;
+    }
     if (flowing_) {
         return flow(m); // a vehicle far from every player (lod.hpp)
     }
@@ -5113,6 +5134,8 @@ void Simulation::tick() {
     update_lod();
     build_vehicle_index();
     take(stats_.lod_ms);
+    apply_plans();
+    take(stats_.step_ms);
     auto_combat();
     update_gangsters(); // gangster behaviours, crowds, active shooters: their attacks start this tick
     update_pursuits();
