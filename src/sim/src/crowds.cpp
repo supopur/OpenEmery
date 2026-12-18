@@ -436,6 +436,7 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
     // A crowd round the target.
     FreeplayCrowd fc;
     fc.event = freeplay_.next_event_id; // the event ShowFreeplayEvent makes next
+    fc.opened = time();
     fc.crowd = npc_.next_crowd;
     apply(CommandMessage{kSystemPlayer, cmd::SetCrowd{0, cmd::CrowdOp::Create, target, 0, 0, false, {}}});
     auto crowd = [&](cmd::CrowdOp op, float value, std::int32_t count = 0, bool flag = false) {
@@ -513,6 +514,9 @@ void Simulation::update_freeplay_crowds() {
                 break;
             }
         }
+        // They go home after CalmDownTime with the police near, not at once: a crowd that has just
+        // come together is at mood 0 and would "calm down" the second a unit of ours stood near.
+        fc.police_seconds = police ? fc.police_seconds + 1.0f : 0.0f;
         if (police && fc.escalated) {
             c->mood_rate = 0; // a riot that started goes on until the police end it
         } else {
@@ -522,7 +526,8 @@ void Simulation::update_freeplay_crowds() {
             fc.escalated = true;
             make_rioter(c->leader, RiotKind::Molotovs);
         }
-        if (police && !fc.escalated && c->mood <= 0.0f) {
+        if (police && !fc.escalated && fc.formed && c->mood <= 0.0f &&
+            fc.police_seconds >= 1.0f / std::max(fc.calm, 1.0e-6f)) {
             // Calmed down: they go home (the crowd ends; the event is done).
             const Vec3 at = *centre;
             const std::int32_t id = fc.crowd;

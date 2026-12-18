@@ -106,6 +106,11 @@ struct FreeplayState {
     std::map<std::int32_t, std::vector<ObjectId>> casualties;
     std::set<ObjectId> rescued;
     std::set<ObjectId> died;
+    // Fire and accident events (by event id): which have been seen burning, and when each opened.
+    // An event is over when its fire is out, never because it did not burn in the first place
+    // (docs/sim.md "Free play calls close only when they are over"). Kept by the server only.
+    std::set<std::int32_t> burn_seen;
+    std::map<std::int32_t, double> opened;
 
     void init(const model::FreeplayParams& params, std::uint32_t fallback_seed) {
         rng.seed(params.seed != 0 ? params.seed : (fallback_seed != 0 ? fallback_seed : 1u));
@@ -125,6 +130,8 @@ struct FreeplayState {
         casualties.clear();
         rescued.clear();
         died.clear();
+        burn_seen.clear();
+        opened.clear();
     }
 };
 

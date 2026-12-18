@@ -455,3 +455,34 @@ TEST_CASE("gangsters: free play's punch fest is a brawl that ends with its crowd
     sim.tick();
     CHECK(sim.freeplay_events().empty()); // its crowd has gone: done
 }
+
+TEST_CASE("gangsters: a demonstration nobody joins stays open for a while and is then called off") {
+    Simulation sim(freeplay_setup("EFPDemonstration", {{"MaxAttractRadius", "10"}, {"MaxDemonstrants", "5"}}));
+    person(sim, "", {0, 0, 0}); // the only civilian: a leader without a crowd
+    sim.tick();
+    wait_for_event(sim);
+    run(sim, 30);
+    CHECK(sim.freeplay_events().size() == 1); // a lone leader is not over, and not done
+    run(sim, 100);
+    REQUIRE(!sim.freeplay_tasks().empty());
+    CHECK(sim.freeplay_tasks().front().state == TaskState::Failed); // called off: nobody came
+    CHECK(sim.freeplay_tasks().front().points == 0);
+}
+
+TEST_CASE("gangsters: a demonstration with a unit of ours near goes home after CalmDownTime, not at once") {
+    Simulation sim(freeplay_setup("EFPDemonstration", {{"MaxAttractRadius", "25"},
+                                                       {"MaxDemonstrants", "4"},
+                                                       {"MaxMolCockTime", "1000"},
+                                                       {"CalmDownTime", "60"}}));
+    person(sim, "cop.e4p", {0, 0, 0});
+    for (int i = 0; i < 4; ++i) {
+        person(sim, "", {300.0f * static_cast<float>(i + 1), 0, 0});
+    }
+    sim.tick();
+    wait_for_event(sim);
+    run(sim, 20);
+    CHECK(sim.freeplay_events().size() == 1); // the mood was 0 when the police stood there; they stay a minute
+    run(sim, 80);
+    REQUIRE(!sim.freeplay_tasks().empty());
+    CHECK(sim.freeplay_tasks().front().state == TaskState::Complete); // calmed down and gone
+}

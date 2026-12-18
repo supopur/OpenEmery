@@ -4,6 +4,8 @@
 
 #include "freeplay_harness.hpp"
 
+#include <algorithm>
+
 using namespace freeplay_test;
 
 TEST_CASE("KH: free play starts and every station's vehicles get the mod's commands" *
@@ -76,31 +78,47 @@ TEST_CASE("BFERF: the engine's director sends calls once the stations are up" *
 }
 
 // A call of the engine's director stays open until someone deals with it: nobody sends a unit here, so
-// it must still be open half a minute after it came in (the maintainer saw a call "complete" on its
-// own in a play test; BFERF's calls never end by themselves).
-TEST_CASE("BFERF: a call of the director is still open half a minute after it came in" *
+// every call must still be open half a minute after it came in, whatever its kind (a play test showed
+// a demonstration "complete" on its own). Runs up to 15 minutes and watches the first calls.
+TEST_CASE("BFERF: calls of the director are still open half a minute after they came in" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     FreePlay game;
     if (!game.start("BFERF v1.0.2", true)) return;
     game.run(1);
-    std::int32_t id = 0;
-    std::string type;
-    for (int i = 0; i < static_cast<int>(300 / game.sim->dt()) && id == 0; ++i) {
+    struct Seen {
+        std::string type;
+        double since;
+        bool open = true;
+    };
+    std::map<std::int32_t, Seen> seen;
+    std::string too_early, kinds;
+    const int ticks = static_cast<int>(900 / game.sim->dt());
+    for (int i = 0; i < ticks; ++i) {
         game.sim->tick();
-        if (!game.sim->freeplay_events().empty()) {
-            id = game.sim->freeplay_events().front().id;
-            type = game.sim->freeplay_events().front().type;
+        const double now = game.sim->time();
+        for (const auto& ev : game.sim->freeplay_events()) {
+            if (seen.emplace(ev.id, Seen{ev.type, now}).second) kinds += " " + ev.type;
+        }
+        for (auto& [id, call] : seen) {
+            const bool still = std::any_of(game.sim->freeplay_events().begin(), game.sim->freeplay_events().end(),
+                                           [&, id = id](const auto& ev) { return ev.id == id; });
+            if (call.open && !still) {
+                call.open = false;
+                if (now - call.since < 30.0) {
+                    too_early += " " + call.type + "#" + std::to_string(id) + " after " +
+                                 std::to_string(now - call.since) + " s;";
+                }
+            }
+        }
+        if (seen.size() >= 5 && i > static_cast<int>(60 / game.sim->dt())) {
+            bool all_old = true;
+            for (const auto& [id, call] : seen) all_old = all_old && now - call.since >= 30.0;
+            if (all_old) break;
         }
     }
-    REQUIRE(id != 0);
-    game.run(30);
-    bool open = false;
-    for (const auto& ev : game.sim->freeplay_events()) open = open || ev.id == id;
-    std::string state;
-    for (const auto& t : game.sim->freeplay_tasks()) {
-        if (t.id == id) state = "task state " + std::to_string(static_cast<int>(t.state));
-    }
-    CHECK_MESSAGE(open, "the call ", type, " (", id, ") was closed by itself within 30 s, ", state);
+    MESSAGE("calls seen:", kinds);
+    CHECK_MESSAGE(too_early.empty(), "closed by themselves within 30 s:", too_early);
+    CHECK(seen.size() >= 3);
 }
 
 // BFERF's own calls (Bieberfelde.script) start from `Zufallseinsatz`, which VCmdHospital runs after an
@@ -124,15 +142,29 @@ TEST_CASE("BFERF: which of the mod's own call starters make a call" *
         game.sim->execute(c);
         game.run(2);
     };
-    const char* const starters[] = {"zufall_gefahrgut", "bmaeinsatz", "oelspureinsatz", "pretteinsatz", "feueinsatz",
+    const char* const starters[] = {"zufall_gefahrgut", "bmaeinsatz", "oelspureinsatz", "pretteinsatz",
                                     "ruhestoerung",     "Mord",       "bombenfund",     "demo",          "GenRD",
-                                    "Vermisst",         "Betrunken",  "EBox",           "EMA_A",         "KT_Start"};
+                                    "Vermisst",         "Betrunken",  "EBox",           "EMA_A"};
     std::string started, silent;
     for (const char* name : starters) {
         const std::int32_t before = game.sim->next_freeplay_event_id();
         run_by_hand(name);
         (game.sim->next_freeplay_event_id() > before ? started : silent) += std::string(" ") + name;
         run_by_hand("EinsatzAbschliessen"); // the debug button: ends the current call, so the next may start
+    }
+    // feueinsatz reports its call 20..200 s after it was started (melderfeu); KT_Start gives up at
+    // night (75 %) and when the house already has a patient, so it is asked up to 30 times.
+    {
+        const std::int32_t before = game.sim->next_freeplay_event_id();
+        run_by_hand("feueinsatz");
+        game.run(205);
+        (game.sim->next_freeplay_event_id() > before ? started : silent) += " feueinsatz";
+        run_by_hand("EinsatzAbschliessen");
+    }
+    {
+        const std::int32_t before = game.sim->next_freeplay_event_id();
+        for (int i = 0; i < 30 && game.sim->next_freeplay_event_id() == before; ++i) run_by_hand("KT_Start");
+        (game.sim->next_freeplay_event_id() > before ? started : silent) += " KT_Start";
     }
     MESSAGE("calls made by:", started);
     MESSAGE("no call from:", silent);
