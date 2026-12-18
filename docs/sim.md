@@ -1255,6 +1255,14 @@ and set the vehicle's top speed to 0.3 m/s.
   a vehicle or a house do not count. A point with nobody near is kept exactly. Persons do not
   avoid each other while walking yet.
 
+### Vehicles: joining the road
+
+A vehicle more than 30 units beside a street's centre line does not have to drive to the
+nearest point of it. If that point is not ahead (more than 35 degrees off the heading), it
+joins at the first point of its route that is, at least 300 units away, within 2500 units of
+route, meeting the road at under 60 degrees and with a free straight way there
+(`Simulation::join_ahead`). With no such point (the target is behind) the route is unchanged.
+
 ### Vehicles: leaving the road
 
 A vehicle's route follows the streets (A* on the road graph). When that route ends more than

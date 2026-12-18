@@ -2654,8 +2654,10 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     }
     // Onto the road (if not on it), along it, then off-road to the target if it is
     // close enough to the road and the ground allows; otherwise park at the road's
-    // nearest point (docs/legacy/engine.md, "Movement and navigation").
-    if (start->distance > 30) {
+    // nearest point (docs/legacy/engine.md, "Movement and navigation"). A vehicle beside the
+    // road joins it ahead (join_ahead).
+    const bool beside = start->distance > 30;
+    if (beside) {
         m.route.push_back({from, 0, true});
     }
     for (std::size_t i = 0; i < route_points_.size(); ++i) {
@@ -2666,6 +2668,9 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
             continue;
         }
         m.route.push_back({p.position, p.half_width, false});
+    }
+    if (beside && join_ahead(m)) {
+        note("The road's nearest point is beside or behind: joins it further ahead.");
     }
     if (goal->distance > 30 && goal->distance <= kMaxOffroad && grid_.line_passable(cls, goal->point, target)) {
         m.route.back().ground = true;

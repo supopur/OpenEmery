@@ -1193,6 +1193,9 @@ class Simulation {
     bool plan_walk(Mover& m, Vec3 from, Vec3 target);
     // Leaving the road for what the roads do not reach (vehicle_detour.cpp).
     void detour(Mover& m, Vec3 target, PathPlan* plan);
+    // Where m.route (its first point the vehicle's place) joins the road: moved on to a point
+    // ahead that it can drive to. True if it was moved.
+    bool join_ahead(Mover& m);
     void gather_standing(const Mover& self, ObstacleSet& out) const;
     std::vector<ObjectId> touching(const Mover& m, const ObstacleSet& standing) const;
     bool footprint_free(const Mover& m, Vec3 position, float heading, const ObstacleSet& standing,

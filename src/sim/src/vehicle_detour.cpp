@@ -101,6 +101,53 @@ std::vector<ObjectId> Simulation::touching(const Mover& m, const ObstacleSet& st
     return out;
 }
 
+// The road's nearest point may lie beside or behind the vehicle, which would make it shuffle
+// back and forth to get there. It joins the route further on instead, at the first point that
+// is well ahead, along the way the road goes, and reachable in a straight line.
+bool Simulation::join_ahead(Mover& m) {
+    constexpr float kMinAhead = 300;  // the join is at least this far
+    constexpr float kLook = 2500;     // of the route, searched for it
+    constexpr float kBearing = 0.61f; // off the vehicle's heading at most (35 degrees)
+    constexpr float kMerge = 1.05f;   // between the way there and the road's direction (60 degrees)
+    constexpr float kStep = 100;
+    const MoverClass cls = m.params.mover_class;
+    if (!m.id || cls == MoverClass::Boat || cls == MoverClass::Ship || m.route.size() < 3) {
+        return false;
+    }
+    const Vec3 from = m.route.front().position;
+    const auto off = [](float a, float b) { return std::abs(std::remainder(a - b, 6.2831853f)); };
+    const auto towards = [](Vec3 a, Vec3 b) { return std::atan2(b.y - a.y, b.x - a.x); };
+    const auto ahead = [&](Vec3 q) {
+        return distance_xy(from, q) >= kMinAhead && off(towards(from, q), m.heading) <= kBearing;
+    };
+    // Nothing to do when the first road point is already fine.
+    if (ahead(m.route[1].position) || (distance_xy(from, m.route[1].position) < kMinAhead &&
+                                       off(towards(from, m.route[1].position), m.heading) <= kBearing)) {
+        return false;
+    }
+    gather_standing(m, standing_);
+    const std::vector<ObjectId> ignore = touching(m, standing_);
+    float along = 0;
+    for (std::size_t i = 1; i + 1 < m.route.size() && along < kLook; ++i) {
+        const Vec3 a = m.route[i].position, b = m.route[i + 1].position;
+        const float length = distance_xy(a, b);
+        const float road = towards(a, b);
+        for (float s = 0; s < length && along + s < kLook; s += kStep) {
+            const Vec3 q = lerp(a, b, s / length);
+            if (!ahead(q) || off(towards(from, q), road) > kMerge || !sweep_free(m, from, q, standing_, ignore)) {
+                continue;
+            }
+            Waypoint join = m.route[i];
+            join.position = q;
+            m.route.erase(m.route.begin() + 1, m.route.begin() + static_cast<std::ptrdiff_t>(i) + 1);
+            m.route.insert(m.route.begin() + 1, join);
+            return true;
+        }
+        along += length;
+    }
+    return false;
+}
+
 // Replaces the end of m.route when it does not take the vehicle to `target`.
 void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan) {
     const MoverClass cls = m.params.mover_class;
