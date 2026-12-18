@@ -100,6 +100,9 @@ struct FreeplayCrowd {
     float rise = 0;           // mood per second while no squad member is near
     float calm = 0;           // mood per second it loses while one is
     bool escalated = false;   // the demonstration's molotov thrower has started
+    bool formed = false;      // the crowd has had a second member: only then can it have ended
+    double opened = 0;        // sim time the call came in
+    float police_seconds = 0; // how long the police have been near (a demonstration goes home after CalmDownTime)
 };
 
 // A person that shoots at anybody around it (OEPolice::SetActiveShooter).

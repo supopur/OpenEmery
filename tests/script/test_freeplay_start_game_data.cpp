@@ -4,6 +4,8 @@
 
 #include "freeplay_harness.hpp"
 
+#include <algorithm>
+
 using namespace freeplay_test;
 
 TEST_CASE("KH: free play starts and every station's vehicles get the mod's commands" *
@@ -39,6 +41,135 @@ TEST_CASE("BFERF: the dispatch desk spawns every station's vehicles with the mod
     for (const auto& [name, id] : vehicles) names += " " + name;
     MESSAGE(vehicles.size(), " vehicles:", names);
     CHECK(vehicles.size() > 60);
+}
+
+// BFERF's calls are the engine's own events (Specs/fp_params_endless.xml, the director) next to the
+// script events of Bieberfelde.script. Its params file comments out `<EFPBomber>` with several
+// "<!-- ... -->" in a row, which the loader once read as nested comments, lost the rest of the file
+// and with it the whole director: no call ever came. The desk's `estop` / the RD vehicle's `estart`
+// must also bring the saved frequency back (docs/legacy/scripts-bferf.md, "Events").
+TEST_CASE("BFERF: the engine's director sends calls once the stations are up" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    if (!game.start("BFERF v1.0.2", true)) return;
+    // The mission script saved the file's frequency (esetzen runs on its first tick).
+    game.run(1);
+    CHECK(game.sim->event_frequency_factor() == doctest::Approx(2.0f));
+    const ObjectId desk = game.sim->world().next_id();
+    game.sim->execute(cmd::Spawn{ObjectKind::Vehicle, "mod:Prototypes/Vehicles/__Leitstand/BFE_ALL.e4p", "BFE_ALL",
+                                 {0, 0, 0}, 0, PlayerId{1}});
+    game.run(1);
+    const Vec3 at = game.sim->world().position(game.sim->world().slot(desk));
+    const CommandRun run = run_command(*game.host, *game.sim, "VCmdStartInit", desk, desk, at);
+    CAPTURE(std::string(run.refused));
+    REQUIRE(run.ran);
+    // estop pauses the calls while the stations spawn, and the last RD01 vehicle (51_83_01) runs estart.
+    game.run(5);
+    CHECK(game.sim->event_frequency_factor() == doctest::Approx(0.0f));
+    bool called = false;
+    // Looked at every tick: a call that resolves at once (nothing to burn) would be gone a second later.
+    for (int i = 0; i < static_cast<int>(300 / game.sim->dt()) && !called; ++i) {
+        game.sim->tick();
+        called = !game.sim->freeplay_events().empty();
+    }
+    CHECK(game.sim->event_frequency_factor() == doctest::Approx(2.0f));
+    CHECK(called);
+    for (const auto& ev : game.sim->freeplay_events()) MESSAGE("call: ", ev.type, " ", ev.key);
+}
+
+// A call of the engine's director stays open until someone deals with it: nobody sends a unit here, so
+// every call must still be open half a minute after it came in, whatever its kind (a play test showed
+// a demonstration "complete" on its own). Runs up to 15 minutes and watches the first calls.
+TEST_CASE("BFERF: calls of the director are still open half a minute after they came in" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    if (!game.start("BFERF v1.0.2", true)) return;
+    game.run(1);
+    struct Seen {
+        std::string type;
+        double since;
+        bool open = true;
+    };
+    std::map<std::int32_t, Seen> seen;
+    std::string too_early, kinds;
+    const int ticks = static_cast<int>(900 / game.sim->dt());
+    for (int i = 0; i < ticks; ++i) {
+        game.sim->tick();
+        const double now = game.sim->time();
+        for (const auto& ev : game.sim->freeplay_events()) {
+            if (seen.emplace(ev.id, Seen{ev.type, now}).second) kinds += " " + ev.type;
+        }
+        for (auto& [id, call] : seen) {
+            const bool still = std::any_of(game.sim->freeplay_events().begin(), game.sim->freeplay_events().end(),
+                                           [&, id = id](const auto& ev) { return ev.id == id; });
+            if (call.open && !still) {
+                call.open = false;
+                if (now - call.since < 30.0) {
+                    too_early += " " + call.type + "#" + std::to_string(id) + " after " +
+                                 std::to_string(now - call.since) + " s;";
+                }
+            }
+        }
+        if (seen.size() >= 5 && i > static_cast<int>(60 / game.sim->dt())) {
+            bool all_old = true;
+            for (const auto& [id, call] : seen) all_old = all_old && now - call.since >= 30.0;
+            if (all_old) break;
+        }
+    }
+    MESSAGE("calls seen:", kinds);
+    CHECK_MESSAGE(too_early.empty(), "closed by themselves within 30 s:", too_early);
+    CHECK(seen.size() >= 3);
+}
+
+// BFERF's own calls (Bieberfelde.script) start from `Zufallseinsatz`, which VCmdHospital runs after an
+// ambulance has delivered a patient, and from the BMA monitor; no timer or engine event starts them
+// (docs/legacy/scripts-bferf.md, "Events"). This runs every starter by hand, one after the other, and
+// lists which of them make a call, so a starter that does nothing in OpenEmery shows up by name.
+TEST_CASE("BFERF: which of the mod's own call starters make a call" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    if (!game.start("BFERF v1.0.2")) return;
+    game.run(10); // the mission's queued bmaeinsatz_initialisierung and esetzen
+    const ObjectId desk = game.sim->world().next_id();
+    game.sim->execute(cmd::Spawn{ObjectKind::Vehicle, "mod:Prototypes/Vehicles/__Leitstand/BFE_ALL.e4p", "BFE_ALL",
+                                 {0, 0, 0}, 0, PlayerId{1}});
+    game.run(1);
+    const auto run_by_hand = [&](const char* name) {
+        cmd::ExecuteCommand c;
+        c.object = c.target = desk;
+        c.command = name;
+        c.check_target = false;
+        game.sim->execute(c);
+        game.run(2);
+    };
+    const char* const starters[] = {"zufall_gefahrgut", "bmaeinsatz", "oelspureinsatz", "pretteinsatz",
+                                    "ruhestoerung",     "Mord",       "bombenfund",     "demo",          "GenRD",
+                                    "Vermisst",         "Betrunken",  "EBox",           "EMA_A"};
+    std::string started, silent;
+    for (const char* name : starters) {
+        const std::int32_t before = game.sim->next_freeplay_event_id();
+        run_by_hand(name);
+        (game.sim->next_freeplay_event_id() > before ? started : silent) += std::string(" ") + name;
+        run_by_hand("EinsatzAbschliessen"); // the debug button: ends the current call, so the next may start
+    }
+    // feueinsatz reports its call 20..200 s after it was started (melderfeu); KT_Start gives up at
+    // night (75 %) and when the house already has a patient, so it is asked up to 30 times.
+    {
+        const std::int32_t before = game.sim->next_freeplay_event_id();
+        run_by_hand("feueinsatz");
+        game.run(205);
+        (game.sim->next_freeplay_event_id() > before ? started : silent) += " feueinsatz";
+        run_by_hand("EinsatzAbschliessen");
+    }
+    {
+        const std::int32_t before = game.sim->next_freeplay_event_id();
+        for (int i = 0; i < 30 && game.sim->next_freeplay_event_id() == before; ++i) run_by_hand("KT_Start");
+        (game.sim->next_freeplay_event_id() > before ? started : silent) += " KT_Start";
+    }
+    MESSAGE("calls made by:", started);
+    MESSAGE("no call from:", silent);
+    CHECK(!started.empty());
+    game.report();
 }
 
 // KH's calls run on OECallout (the call manager registers its types at game start and the engine

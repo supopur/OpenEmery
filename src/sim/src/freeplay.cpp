@@ -76,6 +76,10 @@ const char* timezone_tag(std::string_view type) {
 constexpr float kCleanupUnitsPerMetre = 62.5f;
 // A safety radius from here on means "never remove" (KH writes 2000000000).
 constexpr float kCleanupNever = 1.0e6f;
+// A fire call whose thing never burned is called off after this many seconds (an ignition is at once).
+constexpr double kNeverBurned = 15.0;
+// A crowd call whose crowd is still one person after this many seconds is called off.
+constexpr double kCrowdMustGather = 120.0;
 
 } // namespace
 
@@ -338,7 +342,10 @@ void Simulation::update_freeplay() {
         return;
     }
 
-    // Auto-complete director-spawned events when their primary target is resolved.
+    // Auto-complete director-spawned events when their primary target is resolved. A call closes only
+    // when it is over: its fire is out (after it burned), its casualties are rescued or dead, its
+    // crowd (after it gathered) has gone, its perpetrator is arrested or down. A call whose scene
+    // never came about is called off (failed, no points), never reported as done.
     for (std::size_t i = 0; i < freeplay_.active_events.size();) {
         const ActiveFreeplayEvent& ev = freeplay_.active_events[i];
         if (!ev.target) {
@@ -347,6 +354,9 @@ void Simulation::update_freeplay() {
         }
         bool resolved = false;
         bool success = true;
+        bool called_off = false;
+        const auto fc = std::find_if(npc_.freeplay_crowds.begin(), npc_.freeplay_crowds.end(),
+                                     [&](const FreeplayCrowd& c) { return c.event == ev.id; });
         if (is_medical_event(ev.type) || is_hazmat_event(ev.type)) {
             // Ends when every casualty has left the map alive or is gone; fails when most of
             // them died (one casualty: when it died). Maintainer, 2026-12-17.
@@ -382,29 +392,51 @@ void Simulation::update_freeplay() {
                     freeplay_.casualties.erase(found);
                 }
             }
-        } else if (!world_.exists(ev.target)) {
-            resolved = true;
-        } else if (is_fire_event(ev.type)) {
-            resolved = !fire_.is_burning(ev.target);
-        } else if (const auto fc = std::find_if(npc_.freeplay_crowds.begin(), npc_.freeplay_crowds.end(),
-                                                [&](const FreeplayCrowd& c) { return c.event == ev.id; });
-                   fc != npc_.freeplay_crowds.end()) {
+        } else if (fc != npc_.freeplay_crowds.end()) {
             // A demonstration, riot or brawl ends when its crowd has gone (arrested, down,
-            // dispersed or calmed), not when its first member is arrested.
-            resolved = !npc_.crowd(fc->crowd);
+            // dispersed or calmed), not when its first member is arrested, and not before it
+            // gathered: a leader alone, or a crowd that ended at once, is no call. The leader
+            // being gone does not end it either.
+            const Crowd* crowd = npc_.crowd(fc->crowd);
+            if (crowd && crowd->members.size() >= 2) {
+                fc->formed = true;
+            }
+            if (!crowd) {
+                resolved = true;
+                called_off = !fc->formed;
+            } else if (!fc->formed && time() - fc->opened > kCrowdMustGather) {
+                apply(CommandMessage{kSystemPlayer, cmd::SetCrowd{fc->crowd, cmd::CrowdOp::Remove, kNoObject, 0, 0, false, {}}});
+                resolved = true;
+                called_off = true;
+            }
             if (resolved) {
                 npc_.freeplay_crowds.erase(fc);
+            }
+        } else if (!world_.exists(ev.target)) {
+            resolved = true;
+        } else if (is_fire_event(ev.type) || is_accident_event(ev.type)) {
+            if (fire_.is_burning(ev.target)) {
+                freeplay_.burn_seen.insert(ev.id);
+            } else if (freeplay_.burn_seen.contains(ev.id)) {
+                resolved = true; // it burned and is out
+            } else if (const auto opened = freeplay_.opened.find(ev.id);
+                       opened == freeplay_.opened.end() || time() - opened->second > kNeverBurned) {
+                resolved = true; // it never caught: no call
+                called_off = true;
             }
         } else if (is_crime_event(ev.type)) {
             const PersonState* p = persons_.find(ev.target);
             resolved = !p || p->arrested || p->dead;
-        } else if (is_accident_event(ev.type)) {
-            resolved = !fire_.is_burning(ev.target);
+        }
+        if (called_off) {
+            success = false;
         }
         if (resolved) {
             const std::int32_t id = ev.id;
-            const std::int32_t worth = ev.worth;
-            const std::int32_t money = event_score(params, ev.type);
+            const std::int32_t worth = called_off ? 0 : ev.worth;
+            const std::int32_t money = called_off ? 0 : event_score(params, ev.type);
+            freeplay_.burn_seen.erase(id);
+            freeplay_.opened.erase(id);
             apply(CommandMessage{kSystemPlayer, cmd::FinishFreeplayEvent{id, success, worth}});
             if (money != 0) {
                 apply(CommandMessage{kSystemPlayer, cmd::AddMoney{success ? money : -money}});
@@ -494,7 +526,9 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
             target = burnables[rng_index(freeplay_.rng, burnables.size())];
             pos = world_.position(world_.slot(target));
             apply(CommandMessage{kSystemPlayer, cmd::Ignite{target, {}, 0.0f}});
-            if (def.name == "EFPGasExplosion") {
+            if (!fire_.is_burning(target)) {
+                target = kNoObject; // it did not catch: no call
+            } else if (def.name == "EFPGasExplosion") {
                 apply(CommandMessage{kSystemPlayer, cmd::ExplodeAt{pos, 2000.0f, 300.0f}});
             }
         }
@@ -511,15 +545,17 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
     } else if (is_accident_event(def.name)) {
         std::vector<ObjectId> vehicles;
         for (std::uint32_t s = 0; s < world_.size(); ++s) {
-            if (world_.kind(s) == ObjectKind::Vehicle && world_.owner(s) == kNoPlayer) {
+            // One that can burn: a car with no fire data would be a call nobody could end.
+            if (world_.kind(s) == ObjectKind::Vehicle && world_.owner(s) == kNoPlayer && fire_.has_fire(world_.id(s))) {
                 vehicles.push_back(world_.id(s));
             }
         }
         if (!vehicles.empty()) {
             target = vehicles[rng_index(freeplay_.rng, vehicles.size())];
             pos = world_.position(world_.slot(target));
-            if (fire_.has_fire(target)) {
-                apply(CommandMessage{kSystemPlayer, cmd::Ignite{target, {}, 0.0f}});
+            apply(CommandMessage{kSystemPlayer, cmd::Ignite{target, {}, 0.0f}});
+            if (!fire_.is_burning(target)) {
+                target = kNoObject;
             }
         }
     } else if (spawn_gang_event(def, target, pos)) {
@@ -535,6 +571,12 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
         }
     }
 
+    // No scene, no call: an event that found nobody and nothing to happen to (or one the director
+    // does not play out: an earthquake, a lightning strike, zombies) would stay in the list for ever.
+    // The next tick draws another.
+    if (!target) {
+        return;
+    }
     const std::string key = def.supervisor_start.empty() ? def.name : def.supervisor_start;
     const std::int32_t id = freeplay_.next_event_id;
     apply(CommandMessage{kSystemPlayer, cmd::ShowFreeplayEvent{key, pos, def.name, def.worth}});
@@ -548,6 +590,10 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
         if (!freeplay_.tasks.empty() && freeplay_.tasks.back().id == id) {
             freeplay_.tasks.back().target = target;
             freeplay_.tasks_view = std::make_shared<const FreeplayTaskList>(freeplay_.tasks);
+        }
+        freeplay_.opened[id] = time();
+        if ((is_fire_event(def.name) || is_accident_event(def.name)) && fire_.is_burning(target)) {
+            freeplay_.burn_seen.insert(id); // burning from the start: out means over
         }
         if (target && (is_medical_event(def.name) || is_hazmat_event(def.name))) {
             freeplay_.casualties[id] = {target};
