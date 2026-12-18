@@ -149,7 +149,8 @@ roads, light in fog) are built; step 8 is not.
   - `brightlight` polygons take the glow texture, `darklight` ones multiply; textured and glow
     polygons with other than four corners are mapped by their extent;
   - `burnstatus` is ignored;
-  - traffic lights show what a script switches; nothing cycles them.
+  - junction traffic lights cycle by themselves (sim.md "Traffic lights"); other traffic
+    lights show what a script switches.
 - **Differences from the original:** a corona fades with how much of five taps of the scene
   distance around it are hidden (the original traces each corona), and lamps on a side of the
   body facing away fade out (below; the outward direction is the nearest side of the model's

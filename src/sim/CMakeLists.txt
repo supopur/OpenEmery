@@ -7,6 +7,7 @@ add_library(oe_sim
   src/nav_grid.cpp
   src/road_graph.cpp
   src/simulation.cpp
+  src/traffic_lights.cpp
   src/parking.cpp
   src/behaviour.cpp
   src/equipment.cpp

@@ -1051,6 +1051,35 @@ class Simulation {
     std::vector<VirtualArea> virtual_areas_;
     bool is_virtual_object_named(std::size_t index, std::string_view name) const;
     bool touches_area(std::uint32_t slot, std::size_t index) const;
+    // Junction traffic lights (traffic_lights.cpp).
+    struct SignalLine {
+        Vec3 middle, along; // `along` is a unit vector
+        float half_length = 0;
+    };
+    struct SignalGroup {
+        std::vector<SignalLine> lines;
+        std::vector<ObjectId> lamps;
+        std::uint8_t phase = 0;
+    };
+    struct Signal {
+        Vec3 centre;
+        float radius = 0; // to the furthest stop line
+        std::vector<SignalGroup> groups;
+        std::vector<float> green; // seconds, by phase
+        float cycle = 0;          // seconds of all phases
+        float left = 0;           // seconds of this step
+        std::uint8_t phase = 0;
+        std::uint8_t step = 0; // green, yellow, all red
+    };
+    std::vector<Signal> signals_;
+    void build_signals(const model::Map& map);
+    void show_signal(const Signal& s);
+    void update_signals();
+    // How far ahead of `nose` the nearest stop line is that shows stop (1e30: none within
+    // `reach`); a yellow one nearer than `comfortable` is driven over.
+    float red_light_ahead(Vec3 nose, Vec3 forward, float reach, float comfortable) const;
+    // The longest wait the lights near `p` can ask for, seconds (0: no lights).
+    float signal_wait_at(Vec3 p) const;
     // The route searches of this tick (driving_distance).
     struct RouteKey {
         float from_x = 0, from_y = 0, to_x = 0, to_y = 0;

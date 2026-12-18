@@ -1130,8 +1130,19 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   vehicle at a time. A vehicle claims the next junction on its route when it is
   within braking distance + 150 of its edge and the road up to it is clear (so a
   vehicle in a queue never holds the junction the queue waits for); the others stop
-  before the edge. A holder blocked for 4 s loses its claim. This is an all-way stop;
-  the original's right of way and traffic lights are an open question.
+  before the edge. A holder blocked for 4 s loses its claim. This is an all-way stop
+  (lights add to it, below); the original's right of way is an open question.
+- **Traffic lights** (`src/sim/src/traffic_lights.cpp`). Maps name them: an object
+  `traffic_<junction>_<group>_<seconds>` (a light mast, or only a sign) belongs to a group,
+  and the virtual object `traffic_<junction>_<group>` is the group's stop line, a thin strip
+  across the incoming lanes (BFERF, Montana; Em4.exe reports a light without its virtual
+  object). **Ours, likely not the original's exact timing:** groups with parallel stop lines
+  share a phase (all parallel: odd and even groups take turns), green lasts the largest
+  `<seconds>` of the phase, then 3 s yellow and 3 s all red. Lamps show the state
+  (overriding `EnableTrafficLight` on these objects at the next change). Only unowned traffic
+  without emergency lights stops, only on the way in; a waiting car claims no junction and is
+  not cleared away as jammed. The stop lines are tested as geometry: the walk grid's 64-unit
+  cells are wider than some of them.
 - Deadlocks: a vehicle blocked by a collision backs up for 1.5 s after
   2–4 s (staggered by id), only when the one in the way stands too and nothing is
   behind; a vehicle crossing in front is waited for. Last resort against gridlock: a
@@ -1812,9 +1823,11 @@ Facts to get from the maintainer or the original game (not to guess):
   value at the middle of each lane and the kerb at about twice it; parked cars along
   KH streets stand just outside twice the value. The engine now reads twice the
   stored value as the half width (`street_half_width()`).
-- Right of way at junctions: does the original have priority rules, stop signs or
-  traffic lights that AI traffic obeys (some mods place traffic lights)? Today every
-  junction is an all-way stop, one vehicle at a time.
+- Right of way at junctions: does the original have priority rules or stop signs that AI
+  traffic obeys? Today every junction is an all-way stop, one vehicle at a time, plus the
+  traffic lights above.
+- Traffic lights: which groups does the original show green together, what are the
+  `<seconds>` in their names, and how long are yellow and all red?
 - How the original resolves gridlock: do vehicles pass through each other, wait, or
   get removed? Today a vehicle jammed for 8 s passes through the vehicle in its way.
 - End of path: the official editor manual ([editor-manual.md](legacy/editor-manual.md))

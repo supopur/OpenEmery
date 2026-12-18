@@ -319,6 +319,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     }
     rng_ = setup.seed * 6364136223846793005ull + 1442695040888963407ull;
     build_spawners(map);
+    build_signals(map);
     build_water_air(map);
     // The delegated constructor built fires for an empty world; now for the map's objects.
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
@@ -3262,6 +3263,7 @@ bool Simulation::drive(Mover& m) {
     }
 
     float new_heading = m.heading;
+    bool at_light = false; // waiting at a red traffic light
     if (m.reverse_time > 0) {
         // Backwards with the wheels turned: the nose swings towards the aim.
         m.queued = false;
@@ -3345,6 +3347,17 @@ bool Simulation::drive(Mover& m) {
                 }
             }
         }
+        // Traffic waits at a red light (traffic_lights.cpp).
+        if (!signals_.empty() && !chasing && m.response == Response::None && world_.owner(m.slot) == kNoPlayer) {
+            const Vec3 forward{std::cos(m.heading), std::sin(m.heading), 0};
+            const float stopping = m.speed * m.speed / (2 * std::max(decel, 1.0f));
+            const float line = red_light_ahead(pos + forward * (p.length * 0.5f), forward,
+                                               std::max(250.0f, stopping + 150), stopping);
+            if (line < 1e29f) {
+                target = std::min(target, std::sqrt(2 * decel * std::max(0.0f, line - 30)));
+                at_light = true;
+            }
+        }
         if (making_way) {
             m.lane_target = r[seg].half_width * 0.35f;
             m.lane_hold = 1.5f;
@@ -3401,12 +3414,13 @@ bool Simulation::drive(Mover& m) {
         if (priority || passing || (nudging && gap.distance > 20)) {
             target = std::max(target, passing ? 120.0f : 60.0f); // creep on; the collision check has the last word
         }
-        if (m.ghost_time <= 0 && !chasing) {
+        // Waiting at a light, it claims no junction: the others need it.
+        if (m.ghost_time <= 0 && !chasing && !at_light) {
             const float junction = junction_limit(m, pos, gap.distance);
             held = held || junction < target;
             target = std::min(target, junction);
         }
-        m.queued = held;
+        m.queued = held || at_light;
         m.speed = m.speed < target ? std::min(target, m.speed + accel * dt)
                                    : std::max(target, m.speed - decel * dt);
     }
@@ -3418,6 +3432,10 @@ bool Simulation::drive(Mover& m) {
         m.jam_time += dt;
     } else {
         m.jam_time = std::max(0.0f, m.jam_time - 2 * dt);
+    }
+    // Waiting at a light, or behind who waits there, is no jam to drive through.
+    if (at_light || (m.queued && world_.owner(m.slot) == kNoPlayer && signal_wait_at(pos) > 0)) {
+        m.jam_time = 0;
     }
     // A player's vehicle stuck for long (pinned against a parked car, wedged off the road)
     // drives through every vehicle until it is clear of them all and back on its route, at
@@ -4386,7 +4404,8 @@ void Simulation::retire_traffic() {
             return false;
         }
         m.idle_time += dt_;
-        return m.idle_time > kTrafficStuck;
+        // A wait at a red light is not being stuck.
+        return m.idle_time > kTrafficStuck && m.idle_time > kTrafficStuck + signal_wait_at(pos);
     };
     // Only NPC traffic that is still just that: no owner, and its one action the path it was
     // given. A vehicle a script ordered, pathed or gave to a player is never removed.
@@ -4607,6 +4626,7 @@ void Simulation::tick() {
     // Scripts' timers first: a timer of n ticks runs after n of them were simulated, and what
     // its callback changes counts from this tick on.
     run_timers();
+    update_signals();
     mission_pre_actions();
     update_lod();
     build_vehicle_index();
