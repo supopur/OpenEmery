@@ -18,6 +18,7 @@
 #include "oe/sim/callouts.hpp"
 #include "oe/sim/data.hpp"
 #include "oe/sim/fire.hpp"
+#include "oe/sim/fleet.hpp"
 #include "oe/sim/ids.hpp"
 #include "oe/sim/lights.hpp"
 #include "oe/sim/ladder.hpp"
@@ -1411,6 +1412,33 @@ struct SetWeatherTarget {
     float seconds = 0;
 };
 
+// --- Free play's fleet (fleet.hpp, docs/sim.md "Purchase"). ---
+
+// The fleet as free play starts: whether there is one, the base's parking spaces and every unit
+// with how many are owned and what buying and selling one costs. Replaces the fleet; vehicles
+// already sent in stay counted. The game only.
+struct SetFleet {
+    Fleet fleet;
+};
+// Buys one vehicle for the fleet (the purchase panel's +, then Buy in the dialog): its cost price
+// leaves the money. Refused without a fleet, for a unit it does not have, when the base has no
+// free space or the money is short. Any player: the players share the fleet and the money.
+struct BuyUnit {
+    std::string unit; // model::UnitEntry::id
+};
+// Sells one vehicle of the fleet that is not on the map (the panel's -): its sale price goes to the
+// money. Refused when every owned one is deployed. Any player.
+struct SellUnit {
+    std::string unit;
+};
+// `object` is a vehicle of the fleet's `unit` that was just sent in: it counts as deployed until it
+// leaves the game. Refused when as many as are owned are on the map already. The game only (the
+// server, after it made the vehicle).
+struct DeployUnit {
+    std::string unit;
+    ObjectId object;
+};
+
 } // namespace cmd
 
 // Unit groups: the keys 1..6 of the original, numbered from 1.
@@ -1461,7 +1489,7 @@ using CommandTypes = detail::TypeList<
     cmd::CreateWidget, cmd::SetWidget,
     cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
     cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause, cmd::SetWeatherTarget, cmd::MoveToPoint,
-    cmd::SetArrestValue, cmd::SetCrowd>;
+    cmd::SetArrestValue, cmd::SetCrowd, cmd::SetFleet, cmd::BuyUnit, cmd::SellUnit, cmd::DeployUnit>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

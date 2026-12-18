@@ -695,7 +695,7 @@ void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_arrest(msg) || apply_ladder(msg) || apply_water_air(msg) ||
         apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
         apply_events(msg) || apply_script_ui(msg) || apply_freeplay(msg) || apply_callouts(msg) || apply_weather(msg) ||
-        apply_presentation(msg) || apply_mission(msg)) {
+        apply_presentation(msg) || apply_mission(msg) || apply_fleet(msg)) {
         return;
     }
     std::string reason;
@@ -4569,6 +4569,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     write_lights(out);
     out.game_speed = game_speed_;
     out.money = money_;
+    write_fleet(out);
     out.camera_min_z = camera_min_z_;
     out.camera_max_z = camera_max_z_;
     out.traffic_enabled = setup_.traffic;

@@ -76,6 +76,7 @@ const char* kInfo = R"(<?xml version="1.0"?>
     <em3simplebutton id="bntActCrewp0" x="33" y="216" width="36" height="23"/>
     <em3simplebutton id="bntActCrewp1" x="70" y="216" width="36" height="23"/>
     <em3simplebutton id="bntPotCrewp0" x="33" y="304" width="36" height="23"/>
+    <em3simplebutton id="bntPotCrewp1" x="70" y="304" width="36" height="23"/>
     <modelpreview id="v_bitmap_p" x="33" y="62" width="143" height="118"/>
     <staticbitmap id="bmpWndBackground" image="infobg"/>
   </box>
@@ -179,12 +180,14 @@ TEST_CASE("hud purchase panel: a unit of the list opens it, and its send buttons
     CHECK(info.x0 == doctest::Approx(160)); // right of the list, where the dialog's box starts
     CHECK(info.y0 == doctest::Approx(browser.y0));
 
-    // Its picture and crew: the vehicle's big picture, one firefighter, a diver it may take.
+    // Its picture and crew: the vehicle's big picture, one firefighter in a seat, and the person
+    // types it can seat: firefighters and divers.
     render::UiDrawList list;
     hud.draw(list, 0);
     CHECK(quads(list, kPortraitTexture) == 1);
-    CHECK(quads(list, kCrewTexture) == 1);
+    CHECK(quads(list, kCrewTexture) == 2);
     CHECK(quads(list, kOptionalCrewTexture) == 1);
+    CHECK(hud.info_crew() == std::vector<std::string>{"FF"});
     // The screen-wide pause overlay is hidden: the world keeps the mouse beside the panels.
     frame(hud, data, [] {
         ui::HudInput in;
@@ -201,6 +204,8 @@ TEST_CASE("hud purchase panel: a unit of the list opens it, and its send buttons
     CHECK(ev.call_unit == "RW");
     CHECK(ev.call_count == 3);
     CHECK_FALSE(ev.call_to_target);
+    CHECK(ev.call_crew_chosen);
+    CHECK(ev.call_crew == std::vector<std::string>{"FF"});
     CHECK(hud.info_unit().empty()); // sending closes it
 
     // The second unit, at most two at once, sent to a target.

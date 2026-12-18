@@ -56,7 +56,7 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 | `RequestCommandBar`, `RequestPointer` | what `CheckPossible` / `CheckTarget` say | same |
 | `RequestTargets` | which objects near the view the picked command accepts (the target highlight, below) | same |
 | `PickCommand` | the command picked on the bar (scripts ask for it) | anyone |
-| `CallUnit` | buy a unit of the catalogue and bring it in, from the entry or to `target` (the purchase panel's send to target, protocol version 25); `free` is a debug tool | anyone (`free`: host) |
+| `CallUnit` | send a unit of the catalogue in, from the entry or to `target` (the purchase panel's send to target, protocol version 25), with the crew chosen in its seats (`crew_chosen`, `crew`, protocol 26), paying its deployment costs; in free play only an owned vehicle at the base ([sim.md](sim.md) "Purchase"); `free` is a debug tool | anyone (`free`: host) |
 | `Watch`, `RequestFireParams` | what the client's snapshots should carry (debug drawing) | anyone |
 | `Control` | pause, step, time scale | host |
 | `SpawnSquad`, `StartCallout`, `RequestDetails` | debug tools | host |
@@ -133,6 +133,8 @@ A joining client gets everything (`full`); after that, only changes:
   (owner, callback, due tick, interval, paused) and the total, for the debug HUD,
 - script events ([sim.md](sim.md) "Events") run on the server only; clients get the first 128
   subscriptions and last 32 recent events (`EventView`, protocol version 6), for the debug HUD,
+- free play's fleet ([sim.md](sim.md) "Purchase", protocol 26): owned, deployed and prices per
+  vehicle, the base's spaces, whole when it changed,
 - the campaign mission's status (result, cut-scene, black bars, texts), objectives and
   countdown ([sim.md](sim.md) "Missions and triggers", protocol version 9),
 - the weather ([sim.md](sim.md) "Weather", protocol 14): the values now and their targets (whole when

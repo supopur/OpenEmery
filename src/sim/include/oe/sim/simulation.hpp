@@ -431,6 +431,10 @@ struct Snapshot {
     std::shared_ptr<const model::ConfigList> config;
     // The list of freeplay calls (OECallout), the same for every player.
     std::shared_ptr<const CalloutList> callouts;
+    // Free play's fleet (fleet.hpp, docs/sim.md "Purchase"), with FleetUnit::deployed filled; the
+    // same for every player and the same pointer while nothing changes. Null before the first
+    // snapshot.
+    std::shared_ptr<const Fleet> fleet;
     // What scripts play (sorted by handle) and the last messages they wrote, oldest first.
     // A view shows the messages whose `seq` it has not seen yet.
     std::vector<ScriptSound> sounds;
@@ -603,6 +607,11 @@ class Simulation {
     const std::vector<ActiveFreeplayEvent>& freeplay_events() const { return freeplay_.active_events; }
     const FreeplayTaskList& freeplay_tasks() const { return freeplay_.tasks; }
     bool freeplay_over() const { return freeplay_.over; }
+    // Free play's fleet (fleet.cpp, docs/sim.md "Purchase"); FleetUnit::deployed is not kept here:
+    // ask fleet_deployed.
+    const Fleet& fleet() const { return fleet_; }
+    // How many vehicles of a fleet unit are on the map now.
+    std::int32_t fleet_deployed(std::string_view unit) const;
     // The camera state of the player a script answers (the host without one); each player has
     // their own (docs/sim.md "Script camera and sound").
     const model::ScriptCamera& script_camera() const { return view_of(camera_player()).camera; }
@@ -996,6 +1005,9 @@ class Simulation {
     bool apply_events(const CommandMessage& message);
     // Commands of the interface scripts make (script_ui.cpp).
     bool apply_script_ui(const CommandMessage& message);
+    // Free play's fleet: buying, selling and sending in (fleet.cpp).
+    bool apply_fleet(const CommandMessage& message);
+    void write_fleet(Snapshot& out) const;
     // Freeplay callouts (callouts.cpp).
     bool apply_callouts(const CommandMessage& message);
     void set_callout(const cmd::SetCallout& set);
@@ -1326,6 +1338,13 @@ class Simulation {
     std::optional<model::DayCycle> day_cycle_;
     float game_speed_ = 1;
     std::int32_t money_ = 0;
+    // Free play's fleet (fleet.cpp) and the vehicles sent in from it, with their unit (a vehicle
+    // that left the game no longer counts, and its entry is dropped at the next fleet command).
+    Fleet fleet_;
+    std::vector<std::pair<ObjectId, std::string>> fleet_links_;
+    std::uint64_t fleet_version_ = 0; // grows when fleet_ changes
+    mutable std::shared_ptr<const Fleet> fleet_view_; // the last snapshot's
+    mutable std::uint64_t fleet_view_version_ = 0;
     std::optional<float> camera_min_z_, camera_max_z_;
     bool objects_selectable_ = true;
     // Prototype path (as the world stores it) -> its unit type, for is_player_unit without

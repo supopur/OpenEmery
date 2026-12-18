@@ -1187,11 +1187,9 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 ([formats/ui-xml.md](formats/ui-xml.md)):
 
 - **Navigator** (bottom left): service tabs open the **vehicle list** above it (one row
-  per unit of `Units/`, with its picture, price and count; a click opens the unit's
-  **purchase panel** beside it, `VehicleInfo.xml`: picture, price, how many are in play, crew,
-  budget, how many to send, **send** (they come in at the map's entry point) and **send to
-  target** (the next left click in the world is where they drive; right click or Escape gives
-  up); docs/formats/ui-xml.md), game speed pause/1×/2×/4× (also keypad 0–3) set
+  per vehicle of `Units/`, in folder order, with its picture, price and, in free play, how many
+  are owned; a click opens the unit's **purchase panel** beside it, see "Purchase" below), game
+  speed pause/1×/2×/4× (also keypad 0–3) set
   the sim's tick rate (for three seconds after a change the game-speed sign,
   `UI/Game/GameSpeedWindow/speed0–2.dds`, shows at layout (160, 150)), money, time of day and
   casualties, the fourth counter (a mission's countdown in red, else free play's score in
@@ -1201,6 +1199,30 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
   selection's commands, each button with its normal, over, pressed and disabled
   picture; the picked one shows pressed) and the equipment row below it. Scripts hide,
   open, disable and make its buttons and vehicle rows blink.
+- **Purchase** (`src/ui/src/hud_purchase.cpp`; the original: docs/legacy/ui.md "Vehicle list
+  and purchase panel"; the rules: docs/sim.md "Purchase"):
+  - the **purchase panel** (`VehicleInfo.xml`): the vehicle's big picture (the 3D picture is not
+    built), its name, **deployment costs** (its price and its seated crew's), **Deployed n/m**
+    (on the map / owned; without a fleet, how many are in play), **buy (+)** and **sell (−)**
+    (free play only; their tooltips name the price: "Buy Cost Price: 30.000,-"), the **seats**
+    (who sits in them; empty seats as a dark person icon, **likely**), the **equipment** on board
+    (`Units/Equipment/<folder>/unit.xml` icons), the **person types** it can seat (left click:
+    one gets in, while a seat is free; on a seat: gets out; right click: described in the info
+    panel; the status line `textHelp` says so), how many to send (no more than are at the base),
+    **Free Spaces** n/35, budget and remaining budget (blinking when short), **send** (they come
+    in at the map's entry point, with the crew chosen) and **send to target** (the next left
+    click in the world is where they drive; right click or Escape gives up). Sending needs one at
+    the base and the money.
+  - the **info panel** (`AddInfo.xml`, right of it; its **i** tab and close button toggle it):
+    the vehicle or the person last picked, its picture, its own price, deployed count and its
+    description (`ID_PURPOSE_<id>`), word-wrapped with the infotexts markup (`§(2)§` green key
+    words, `§(-1)§` back, `§{POI_X}§...§{}§` a link (not followed yet), `\n` line breaks;
+    `ui::parse_info_text`); the wheel and its arrows scroll it, the knob shows where.
+  - the **buy / sell dialog** (`FreeplayBuySell.xml`) in the middle of a darkened screen:
+    Vehicle, Free Spaces, Cost Price (Sale Price), Budget, "Do you want to buy this vehicle?",
+    Buy (Sell) and Cancel. While it is open nothing else takes clicks. Buy and Sell send
+    `cmd::BuyUnit` / `SellUnit`.
+  - Money in these panels is written as the original does: "75.000,-" (`ui::money_text`).
 - **Command cursor:** with a command picked or a default under the pointer, the
   command's cursor picture (`UI/Game/Icons/Cursor/`) replaces the system pointer over
   the world.

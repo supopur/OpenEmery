@@ -18,8 +18,10 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace oe::ui {
@@ -32,6 +34,8 @@ struct HudDialogs {
     std::optional<model::UiDialog> basewindow;      // UI/Game/BaseWindow/basewindow.xml
     std::optional<model::UiDialog> vehicle_browser; // UI/Game/VehicleBrowser/VehicleBrowser.xml
     std::optional<model::UiDialog> vehicle_info;    // UI/Game/VehicleBrowser/VehicleInfo.xml
+    std::optional<model::UiDialog> add_info;        // UI/Game/VehicleBrowser/AddInfo.xml
+    std::optional<model::UiDialog> buy_sell;        // UI/Game/Freeplay/FreeplayBuySell.xml
     std::optional<model::UiDialog> help_text;       // UI/Game/HelpTextWindow/HelpTextWindow.xml
     std::optional<model::UiDialog> game_speed;      // UI/Game/GameSpeedWindow/GameSpeedWindow.xml
 };
@@ -91,6 +95,35 @@ struct CalloutRow {
     int casualties = 0;
     int fires = 0;
     CalloutColour colour = CalloutColour::Orange;
+};
+
+// A piece of an info text (Lang/<lang>/infotexts.xml, the info panel's description) in one colour.
+// The markup: "§(2)§" switches to colour 2 (green in the original), "§(-1)§" back to the text's
+// colour; "§{POI_X}§" starts a link to a text of poi.xml and "§{}§" ends it; a written "\n" is a
+// line break. Unknown markup is dropped (docs/presentation.md "In-game interface").
+struct InfoTextRun {
+    std::string text;
+    int colour = -1;  // -1: the text's own
+    std::string link; // the poi.xml id of a link, or empty
+    bool line_break = false; // a run of its own: the line ends here
+    bool operator==(const InfoTextRun&) const = default;
+};
+std::vector<InfoTextRun> parse_info_text(std::string_view text);
+// Money as the purchase panel writes it: "75.000,-".
+std::string money_text(std::int64_t amount);
+
+// Free play's fleet (docs/sim.md "Purchase") as the vehicle list, the purchase panel and the buy
+// dialog show it.
+struct HudFleetUnit {
+    std::string unit; // UnitEntry id
+    int owned = 0, deployed = 0;
+    int buy_price = 0, sell_price = 0;
+};
+struct HudFleet {
+    bool active = false; // false: units are sent without owning them, no buy or sell
+    int parking = 0, free_spaces = 0;
+    std::vector<HudFleetUnit> units;
+    const HudFleetUnit* find(std::string_view unit) const; // ASCII case ignored
 };
 
 struct HudData {
@@ -195,6 +228,11 @@ struct HudData {
         std::string log;           // the newest script log line
     };
     std::optional<Debug> debug;
+    // The info panel beside it: how many of its unit (Hud::add_info_unit, a vehicle or a person)
+    // are in play; -1: not known. A vehicle of the fleet shows the fleet's numbers instead.
+    int add_info_active = -1;
+    // Free play's fleet; null: none. Shared, so a frame copies no list.
+    std::shared_ptr<const HudFleet> fleet;
 };
 
 struct HudEvents {
@@ -208,6 +246,12 @@ struct HudEvents {
     std::string call_unit;
     int call_count = 1;
     bool call_to_target = false;
+    // The persons in its seats as the panel shows them (person UnitEntry ids); `call_crew_chosen`
+    // false: the unit's default crew (the list without a purchase panel).
+    std::vector<std::string> call_crew;
+    bool call_crew_chosen = false;
+    // A vehicle bought or sold in the buy dialog (UnitEntry id): a cmd::BuyUnit or cmd::SellUnit.
+    std::string buy_unit, sell_unit;
     int command = -1;                                            // command grid button clicked (0..19)
     int equipment = -1;                                          // equipment button clicked (0..9)
     std::optional<std::uint32_t> show_callout;                   // a call's row clicked: look at it
@@ -267,6 +311,21 @@ class Hud {
     // Opens it for a unit of the open list (UnitEntry id; empty closes it). False if the unit
     // is not in the list.
     bool open_info(const std::string& unit);
+    // The persons in the purchase panel's seats (person UnitEntry ids): the unit's default crew
+    // when it opens; a click on an available person seats one, on a seat lets it out.
+    const std::vector<std::string>& info_crew() const;
+    // The info panel (AddInfo.xml) right of the purchase panel: the unit or person it describes
+    // (UnitEntry id), or empty when it is closed.
+    const std::string& add_info_unit() const;
+    // The buy or sell dialog (FreeplayBuySell.xml) over everything; while it is open the rest of
+    // the interface and the world take no clicks.
+    enum class Trade : std::uint8_t { None, Buy, Sell };
+    Trade trade() const;
+    // Screen rectangle of an element of the info panel or the dialog, empty when not shown.
+    render::UiRect add_info_rect(const std::string& id) const;
+    render::UiRect trade_rect(const std::string& id) const;
+    // The lines of the info panel's description as laid out last (tests).
+    int add_info_lines() const;
 
     enum class Part : std::uint8_t { Navigator, Infobar, Radar, Basewindow, VehicleBrowser, VehicleInfo, Count };
     bool collapsed(Part p) const { return collapsed_[static_cast<std::size_t>(p)]; }
@@ -324,6 +383,17 @@ class Hud {
     std::vector<const model::UnitEntry*> listed_units() const;
     void init_info();
     void show_info(const HudData& data);
+    // The info panel, the buy dialog and the purchase panel's clicks (hud_purchase.cpp).
+    void init_purchase(HudDialogs& dialogs);
+    void place_purchase(float width, float height);
+    bool update_purchase(const HudInput& input, HudEvents& out); // true: it took the pointer
+    void purchase_tooltip();
+    void clicked_info(const Panel::Hit& hit, bool right, HudEvents& out);
+    void draw_purchase(render::UiDrawList& list, double time) const;
+    void show_add_info(const HudData& data);
+    void show_trade(const HudData& data);
+    void layout_add_info_text();
+    const HudFleetUnit* fleet_unit(const model::UnitEntry& u) const;
     void clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, const HudInput& input);
     void run_ticker(const HudData& data);
     void draw_ticker(render::UiDrawList& list) const;
@@ -414,7 +484,44 @@ class Hud {
         int icon = -1, name = -1, price = -1, active = -1, count_text = -1, count_up = -1, count_down = -1;
         int budget = -1, remaining = -1;
         std::array<int, 6> crew{-1, -1, -1, -1, -1, -1}, optional_crew{-1, -1, -1, -1, -1, -1};
+        // Free play (hud_purchase.cpp).
+        std::array<int, 6> equipment{-1, -1, -1, -1, -1, -1};
+        int buy = -1, sell = -1, send = -1, send_target = -1, help = -1, info = -1;
+        int box_mission = -1, box_freeplay = -1, parking = -1, budget_fp = -1, remaining_fp = -1;
+        std::vector<std::string> seats;               // person unit ids in the seats
+        std::vector<const model::UnitEntry*> options; // the available personnel, in order
     } info_panel_;
+
+    // The info panel and the buy dialog (hud_purchase.cpp).
+    struct Purchase {
+        Panel add_info, trade;
+        UiPlacement add_info_at, trade_at;
+        bool add_info_open = true; // the info button toggles it
+        const model::UnitEntry* add_info_unit = nullptr;
+        bool add_info_shown = false;
+        Trade trade_kind = Trade::None;
+        const model::UnitEntry* trade_unit = nullptr;
+        std::shared_ptr<const HudFleet> fleet;
+        std::int32_t money = 0;
+        // The pointer over the info panel or the dialog: held there since the press.
+        int held = 0; // 0 none, 1 info panel, 2 dialog
+        Panel::Hit held_hit;
+        std::string tooltip;       // composed (the buy button's price)
+        std::string shown_text_id; // the description laid out
+        struct Line {
+            std::vector<InfoTextRun> runs;
+        };
+        std::vector<Line> lines;
+        int first_line = 0;
+        float line_height = 10; // layout pixels
+        // Elements found once.
+        int name = -1, icon = -1, model = -1, price = -1, counter = -1, text_window = -1, text_template = -1;
+        int slider = -1, scroll_up = -1, scroll_down = -1, close = -1;
+        int t_title = -1, t_name = -1, t_parking_title = -1, t_parking = -1, t_price_title = -1, t_price = -1;
+        int t_budget_title = -1, t_budget = -1, t_message = -1, t_ok = -1, t_cancel = -1;
+        std::string knob_image;
+        float knob_height = 22;
+    } purchase_;
 
     // Minimap.
     const model::UiElement* symbol_styles_[static_cast<std::size_t>(RadarSymbol::Count)] = {};

@@ -658,9 +658,10 @@ struct GameServer::Impl {
         c.connection->send(net::encode(out));
     }
 
-    // Buys a unit of the catalogue: spends its price and brings it in at the map's entry
-    // point, driving in (or to the player's target), with its default crew (unit.xml
-    // <personnel>) in its seats.
+    // Sends a unit of the catalogue in: spends its deployment costs (its price and its crew's) and
+    // brings it in at the map's entry point, driving in (or to the player's target), with the crew
+    // the player chose (else its default crew, unit.xml <personnel>) in its seats. In free play with
+    // a fleet a vehicle must be owned and not on the map yet (docs/sim.md "Purchase").
     void call_unit(const Client& c, const net::CallUnit& m) {
         sim::Simulation& s = sim();
         const model::UnitCatalog& catalog = session->catalog;
@@ -672,14 +673,32 @@ struct GameServer::Impl {
         if (it == catalog.units.end()) {
             return;
         }
-        const std::int32_t price = m.free && c.host ? 0 : it->price;
-        if (s.money() < price) {
+        const bool free = m.free && c.host;
+        std::vector<std::string> crew_units = catalog.default_crew(*it);
+        if (m.crew_chosen) {
+            if (m.crew.size() > net::kMaxCallCrew || !catalog.crew_fits(*it, m.crew)) {
+                return;
+            }
+            crew_units = m.crew;
+        }
+        const std::int64_t cost = free ? 0 : catalog.deployment_cost(*it, crew_units);
+        if (s.money() < cost) {
             return;
         }
+        // A vehicle of the fleet: one that is owned and at the base.
+        const sim::Fleet& fleet = s.fleet();
+        const bool from_fleet = fleet.active && it->vehicle && !free;
+        if (from_fleet) {
+            const sim::FleetUnit* owned = fleet.find(it->id);
+            if (!owned || s.fleet_deployed(it->id) >= owned->owned) {
+                return;
+            }
+        }
+        const auto price = static_cast<std::int32_t>(cost);
         std::vector<std::string> crew;
-        for (const auto& member : it->crew) {
-            const model::UnitEntry* person = catalog.find(member.unit);
-            for (int i = 0; person && !person->prototype.empty() && i < member.count; ++i) {
+        for (const std::string& member : crew_units) {
+            const model::UnitEntry* person = catalog.find(member);
+            if (person && !person->prototype.empty()) {
                 crew.push_back(person->prototype);
             }
         }
@@ -697,6 +716,9 @@ struct GameServer::Impl {
         if (!s.world().exists(id)) {
             s.execute(sim::cmd::AddMoney{price}); // could not be made: the money back
             return;
+        }
+        if (from_fleet) {
+            s.execute(sim::cmd::DeployUnit{it->id, id});
         }
         std::vector<sim::ObjectId> arrived{id};
         for (const std::string& person : crew) { // seated inside (unnamed: likely)

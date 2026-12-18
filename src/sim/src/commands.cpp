@@ -27,6 +27,18 @@ template <class A> void fields(A& a, cmd::TurnTo& c) {
 template <class A> void fields(A& a, cmd::MoveToPoint& c) {
     a(c.object, c.target, c.speed, c.insert);
 }
+template <class A> void fields(A& a, cmd::SetFleet& c) {
+    a(c.fleet);
+}
+template <class A> void fields(A& a, cmd::BuyUnit& c) {
+    a(c.unit);
+}
+template <class A> void fields(A& a, cmd::SellUnit& c) {
+    a(c.unit);
+}
+template <class A> void fields(A& a, cmd::DeployUnit& c) {
+    a(c.unit, c.object);
+}
 template <class A> void fields(A& a, cmd::SetCrowd& c) {
     a(c.crowd, c.op, c.person, c.value, c.count, c.flag, c.point);
 }
@@ -763,6 +775,17 @@ class Writer {
             put(id);
         }
     }
+    void put(const Fleet& f) {
+        put(f.active);
+        put(f.parking);
+        u32(static_cast<std::uint32_t>(f.units.size()));
+        for (const FleetUnit& u : f.units) {
+            put(u.unit);
+            put(u.owned);
+            put(u.buy_price);
+            put(u.sell_price);
+        }
+    }
 
     Bytes& out_;
 };
@@ -839,6 +862,29 @@ class Reader {
         v.resize(n);
         for (auto& id : v) {
             get(id);
+        }
+    }
+    void get(Fleet& f) {
+        get(f.active);
+        get(f.parking);
+        std::uint32_t n = 0;
+        take(in_.u32(), n);
+        if (!ok()) {
+            return;
+        }
+        if (n > kMaxFleetUnits) {
+            fail("fleet too long");
+            return;
+        }
+        f.units.resize(n);
+        for (FleetUnit& u : f.units) {
+            get(u.unit);
+            get(u.owned);
+            get(u.buy_price);
+            get(u.sell_price);
+            if (!ok()) {
+                return;
+            }
         }
     }
     template <class E> requires std::is_enum_v<E> void get(E& v) {
@@ -1231,6 +1277,15 @@ std::string describe(const Command& command) {
             return std::string(c.link_only ? "Link " : "Arrest ") + id_text(c.object) + " holds " + id_text(c.target);
         }
         std::string operator()(const cmd::Release& c) const { return "Release " + id_text(c.object); }
+        std::string operator()(const cmd::SetFleet& c) const {
+            return std::string("SetFleet ") + (c.fleet.active ? "on" : "off") + " parking " +
+                   std::to_string(c.fleet.parking) + ", " + std::to_string(c.fleet.units.size()) + " units";
+        }
+        std::string operator()(const cmd::BuyUnit& c) const { return "BuyUnit " + c.unit; }
+        std::string operator()(const cmd::SellUnit& c) const { return "SellUnit " + c.unit; }
+        std::string operator()(const cmd::DeployUnit& c) const {
+            return "DeployUnit " + c.unit + " " + id_text(c.object);
+        }
         std::string operator()(const cmd::SetArrestValue& c) const {
             return "SetArrestValue " + id_text(c.person) + " value " + std::to_string(static_cast<int>(c.what)) +
                    " = " + std::to_string(c.value);

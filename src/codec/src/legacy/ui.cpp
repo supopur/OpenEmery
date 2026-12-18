@@ -594,6 +594,17 @@ Result<model::UnitEntry> read_unit(ByteView data, const std::string& folder, mod
             e.price = value_int(*m, "price").value_or(0);
             e.count = value_int(*m, "count").value_or(0);
             e.space = value_int(*m, "space").value_or(0);
+            e.hidden = value_int(*m, "hidden").value_or(0) != 0;
+            if (const auto* equipment = child_ci(*m, "equipment")) {
+                for (const auto& u : equipment->children) {
+                    if (lower(u.name) == "unit") {
+                        std::string id(trim(attr_ci(u, "id").value_or("")));
+                        if (!id.empty()) {
+                            e.equipment.push_back(std::move(id));
+                        }
+                    }
+                }
+            }
             if (const auto* personnel = child_ci(*m, "personnel")) {
                 for (const auto& u : personnel->children) {
                     if (lower(u.name) != "unit") {
@@ -650,6 +661,7 @@ model::UnitCatalog load_unit_catalog(const std::vector<std::string>& files, cons
     std::vector<Found> found;
     // Pictures by folder (lower case): file names (lower case) -> stored path.
     std::map<std::string, std::vector<std::pair<std::string, std::string>>> pictures;
+    std::vector<std::string> equipment_folders; // Units/Equipment/<folder>
     for (const auto& f : files) {
         std::string norm = f;
         std::replace(norm.begin(), norm.end(), '\\', '/');
@@ -664,6 +676,15 @@ model::UnitCatalog load_unit_catalog(const std::vector<std::string>& files, cons
             const std::size_t slash = rest.find('/');
             parts.push_back(rest.substr(0, slash));
             rest = slash == std::string_view::npos ? std::string_view{} : rest.substr(slash + 1);
+        }
+        if (parts.size() == 4 && lower(parts[1]) == "equipment") { // units/equipment/<folder>/<file>
+            const std::string folder = std::string(parts[0]) + "/" + std::string(parts[1]) + "/" + std::string(parts[2]);
+            const std::string file = lower(parts[3]);
+            pictures[lower(folder)].emplace_back(file, norm);
+            if (file == "unit.xml") {
+                equipment_folders.push_back(folder);
+            }
+            continue;
         }
         if (parts.size() != 5) {
             continue;
@@ -741,6 +762,43 @@ model::UnitCatalog load_unit_catalog(const std::vector<std::string>& files, cons
             }
         }
         catalog.units.push_back(std::move(*unit));
+    }
+    // Equipment, in folder order (the number prefix: F010, F020, ..., P010).
+    std::sort(equipment_folders.begin(), equipment_folders.end(),
+              [](const std::string& a, const std::string& b) { return lower(a) < lower(b); });
+    for (const auto& folder : equipment_folders) {
+        const auto bytes = read("mod:" + folder + "/unit.xml");
+        if (!bytes) {
+            continue;
+        }
+        auto doc = read_legacy_xml(*bytes);
+        if (!doc) {
+            if (warnings) {
+                warnings->push_back(folder + "/unit.xml: " + doc.error().message);
+            }
+            continue;
+        }
+        for (const auto& c : doc->root.children) {
+            if (lower(c.name) != "unit") {
+                continue;
+            }
+            model::EquipmentEntry e;
+            e.id = std::string(trim(attr_ci(c, "id").value_or("")));
+            e.folder = folder;
+            if (e.id.empty()) {
+                continue;
+            }
+            const auto& pics = pictures[lower(folder)];
+            static constexpr const char* kIcons[3] = {"icon.dds", "icon_active.dds", "icon_down.dds"};
+            for (std::size_t i = 0; i < 3; ++i) {
+                for (const auto& [file, path] : pics) {
+                    if (file == kIcons[i]) {
+                        e.icon_images[i] = "mod:" + path;
+                    }
+                }
+            }
+            catalog.equipment.push_back(std::move(e));
+        }
     }
     if (const auto bytes = read("mod:Specs/portraits.xml")) {
         if (auto r = read_portraits(*bytes, catalog); !r && warnings) {

@@ -361,6 +361,33 @@ std::optional<model::FreeplayParams> load_freeplay_params(const vfs::Vfs& vfs, s
     return *parsed;
 }
 
+// The vehicles owned when free play starts (Specs/freeplaybase*.xml, the mode's file as for the
+// parameters: _mp for multiplayer, _d for Deluxe maps). None: the mod has no file.
+std::optional<std::vector<model::FreeplayBaseVehicle>> load_freeplay_base(const vfs::Vfs& vfs,
+                                                                          std::string_view map_file,
+                                                                          std::vector<std::string>& notes) {
+    const char* path = "Specs/freeplaybase.xml";
+    if (map_file.starts_with("mp_")) {
+        path = "Specs/freeplaybase_mp.xml";
+    } else if (map_file.find("_d.") != std::string_view::npos) {
+        path = "Specs/freeplaybase_d.xml";
+    }
+    auto bytes = vfs.read(path);
+    if (!bytes && std::string_view(path) != "Specs/freeplaybase.xml") {
+        path = "Specs/freeplaybase.xml";
+        bytes = vfs.read(path);
+    }
+    if (!bytes) {
+        return std::nullopt;
+    }
+    auto parsed = codec::legacy::read_freeplay_base(*bytes);
+    if (!parsed) {
+        notes.push_back(std::string(path) + ": " + parsed.error().message);
+        return std::nullopt;
+    }
+    return std::move(*parsed);
+}
+
 } // namespace
 
 Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const ServerOptions& options) {
@@ -477,6 +504,17 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
                              std::to_string(roads.streets()) + " streets, " +
                              std::to_string(roads.edges().size()) + " edges, " +
                              std::to_string(roads.components()) + " connected parts");
+
+    // Free play's fleet (docs/sim.md "Purchase"): what the players own at the start, the base's
+    // room and the prices, before any script runs.
+    if (setup.freeplay && !mission && setup.freeplay_params) {
+        if (const auto base = load_freeplay_base(vfs, map_file, session->notes)) {
+            sim::cmd::SetFleet fleet{sim::make_fleet(session->catalog, *setup.freeplay_params, *base)};
+            session->notes.push_back("free play: " + std::to_string(fleet.fleet.owned_total()) + " vehicles owned, " +
+                                     std::to_string(fleet.fleet.parking) + " parking spaces");
+            sim.execute(std::move(fleet));
+        }
+    }
 
     script::reset_navigator();
     if (options.scripts) {
