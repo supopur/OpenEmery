@@ -1,0 +1,95 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="674" viewBox="0 0 800 674" role="img" aria-label="OpenEmery progress by milestone" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
+<rect x="0.5" y="0.5" width="799" height="673" rx="12" fill="#0d1117" stroke="#30363d"/>
+<text x="28" y="40" font-size="20" font-weight="700" fill="#f0f6fc">Progress</text>
+<text x="28" y="63" font-size="13" fill="#8b949e">Milestones from the roadmap, as of December 2026</text>
+<line x1="28" y1="86" x2="772" y2="86" stroke="#21262d"/>
+<circle cx="36" cy="106" r="5" fill="#3f8f6b"/>
+<text x="52" y="111" font-size="12" fill="#8b949e">M0</text>
+<text x="92" y="111" font-size="14" font-weight="600" fill="#e6edf3">Research and docs</text>
+<text x="272" y="111" font-size="13" fill="#8b949e">File formats and the original&#x27;s behaviour</text>
+<rect x="658" y="95" width="114" height="22" rx="11" fill="#3f8f6b"/>
+<text x="715" y="110" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Mostly done</text>
+<line x1="28" y1="126" x2="772" y2="126" stroke="#21262d"/>
+<circle cx="36" cy="146" r="5" fill="#3f8f6b"/>
+<text x="52" y="151" font-size="12" fill="#8b949e">M1</text>
+<text x="92" y="151" font-size="14" font-weight="600" fill="#e6edf3">Build system</text>
+<text x="272" y="151" font-size="13" fill="#8b949e">CMake on macOS, Windows, Linux</text>
+<rect x="658" y="135" width="114" height="22" rx="11" fill="#3f8f6b"/>
+<text x="715" y="150" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Mostly done</text>
+<line x1="28" y1="166" x2="772" y2="166" stroke="#21262d"/>
+<circle cx="36" cy="186" r="5" fill="#238636"/>
+<text x="52" y="191" font-size="12" fill="#8b949e">M2</text>
+<text x="92" y="191" font-size="14" font-weight="600" fill="#e6edf3">Original file formats</text>
+<text x="272" y="191" font-size="13" fill="#8b949e">Models, maps, prototypes, scripts load</text>
+<rect x="658" y="175" width="114" height="22" rx="11" fill="#238636"/>
+<text x="715" y="190" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Done</text>
+<line x1="28" y1="206" x2="772" y2="206" stroke="#21262d"/>
+<circle cx="36" cy="226" r="5" fill="#238636"/>
+<text x="52" y="231" font-size="12" fill="#8b949e">M3</text>
+<text x="92" y="231" font-size="14" font-weight="600" fill="#e6edf3">3D viewer</text>
+<text x="272" y="231" font-size="13" fill="#8b949e">Whole maps, animation, shadows, water</text>
+<rect x="658" y="215" width="114" height="22" rx="11" fill="#238636"/>
+<text x="715" y="230" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Done</text>
+<line x1="28" y1="246" x2="772" y2="246" stroke="#21262d"/>
+<circle cx="36" cy="266" r="5" fill="#238636"/>
+<text x="52" y="271" font-size="12" fill="#8b949e">A1</text>
+<text x="92" y="271" font-size="14" font-weight="600" fill="#e6edf3">Audio engine</text>
+<text x="272" y="271" font-size="13" fill="#8b949e">Positional sound, music, ambience</text>
+<rect x="658" y="255" width="114" height="22" rx="11" fill="#238636"/>
+<text x="715" y="270" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Done</text>
+<line x1="28" y1="286" x2="772" y2="286" stroke="#21262d"/>
+<circle cx="36" cy="306" r="5" fill="#238636"/>
+<text x="52" y="311" font-size="12" fill="#8b949e">M4</text>
+<text x="92" y="311" font-size="14" font-weight="600" fill="#e6edf3">Script host</text>
+<text x="272" y="311" font-size="13" fill="#8b949e">The mods&#x27; C++ scripts run</text>
+<rect x="658" y="295" width="114" height="22" rx="11" fill="#238636"/>
+<text x="715" y="310" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Done</text>
+<line x1="28" y1="326" x2="772" y2="326" stroke="#21262d"/>
+<circle cx="36" cy="346" r="5" fill="#b7791f"/>
+<text x="52" y="351" font-size="12" fill="#8b949e">M5</text>
+<text x="92" y="351" font-size="14" font-weight="600" fill="#e6edf3">Gameplay</text>
+<text x="272" y="351" font-size="13" fill="#8b949e">Units, fire, casualties, police, missions</text>
+<rect x="658" y="335" width="114" height="22" rx="11" fill="#b7791f"/>
+<text x="715" y="350" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">In progress</text>
+<line x1="28" y1="366" x2="772" y2="366" stroke="#21262d"/>
+<circle cx="36" cy="386" r="5" fill="#b7791f"/>
+<text x="52" y="391" font-size="12" fill="#8b949e">M7</text>
+<text x="92" y="391" font-size="14" font-weight="600" fill="#e6edf3">Multiplayer</text>
+<text x="272" y="391" font-size="13" fill="#8b949e">Server/client split done, no network play yet</text>
+<rect x="658" y="375" width="114" height="22" rx="11" fill="#b7791f"/>
+<text x="715" y="390" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">In progress</text>
+<line x1="28" y1="406" x2="772" y2="406" stroke="#21262d"/>
+<circle cx="36" cy="426" r="5" fill="#b7791f"/>
+<text x="52" y="431" font-size="12" fill="#8b949e">M8</text>
+<text x="92" y="431" font-size="14" font-weight="600" fill="#e6edf3">Editor</text>
+<text x="272" y="431" font-size="13" fill="#8b949e">Place objects, save maps, edit vehicle lights</text>
+<rect x="658" y="415" width="114" height="22" rx="11" fill="#b7791f"/>
+<text x="715" y="430" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">In progress</text>
+<line x1="28" y1="446" x2="772" y2="446" stroke="#21262d"/>
+<circle cx="36" cy="466" r="5" fill="#57606a"/>
+<text x="52" y="471" font-size="12" fill="#8b949e">M6</text>
+<text x="92" y="471" font-size="14" font-weight="600" fill="#e6edf3">Mods fully playable</text>
+<text x="272" y="471" font-size="13" fill="#8b949e">BFERF, LA Mod, the maintainer&#x27;s mod</text>
+<rect x="658" y="455" width="114" height="22" rx="11" fill="#57606a"/>
+<text x="715" y="470" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Not started</text>
+<line x1="28" y1="486" x2="772" y2="486" stroke="#21262d"/>
+<circle cx="36" cy="506" r="5" fill="#57606a"/>
+<text x="52" y="511" font-size="12" fill="#8b949e">M9</text>
+<text x="92" y="511" font-size="14" font-weight="600" fill="#e6edf3">Modern modding API</text>
+<text x="272" y="511" font-size="13" fill="#8b949e">Beyond the original</text>
+<rect x="658" y="495" width="114" height="22" rx="11" fill="#57606a"/>
+<text x="715" y="510" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Not started</text>
+<line x1="28" y1="526" x2="772" y2="526" stroke="#21262d"/>
+<circle cx="36" cy="546" r="5" fill="#57606a"/>
+<text x="52" y="551" font-size="12" fill="#8b949e">M10</text>
+<text x="92" y="551" font-size="14" font-weight="600" fill="#e6edf3">Wegberg</text>
+<text x="272" y="551" font-size="13" fill="#8b949e">The final compatibility test</text>
+<rect x="658" y="535" width="114" height="22" rx="11" fill="#57606a"/>
+<text x="715" y="550" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Not started</text>
+<line x1="28" y1="566" x2="772" y2="566" stroke="#30363d"/>
+<text x="28" y="598" font-size="14" font-weight="600" fill="#e6edf3">Base game script functions</text>
+<text x="772" y="598" font-size="13" text-anchor="end" fill="#8b949e">326 of 483 missing ones now implemented (67%)</text>
+<rect x="28" y="612" width="744" height="10" rx="5" fill="#21262d"/>
+<rect x="28" y="612" width="502" height="10" rx="5" fill="#238636"/>
+<text x="28" y="646" font-size="12" fill="#8b949e">Counts the functions the original scripts call that did nothing when the count started. 157 are left.</text>
+</svg>

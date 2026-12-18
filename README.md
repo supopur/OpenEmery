@@ -1,18 +1,112 @@
+<div align="center">
+
 # OpenEmery
 
-An open-source, cross-platform engine for **Emergency 4 / 911: First Responders**,
-in the spirit of OpenTTD and OpenMW. You need your own copy of the original game.
+**A new, open-source engine for _Emergency 4_ / _911: First Responders_**
 
-Goals: run existing mods unchanged, on Windows, Linux and macOS, fast, with
-large multiplayer, a better modding API and a much better editor.
+Your copy of the game. Your mods. A modern engine underneath.
 
-Status: research. Nothing playable yet. See [docs/roadmap.md](docs/roadmap.md).
+![License: GPL-3.0-or-later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)
+![Language: C++20](https://img.shields.io/badge/C%2B%2B-20-00599C)
+![Platforms: Windows, Linux, macOS](https://img.shields.io/badge/platforms-Windows%20%7C%20Linux%20%7C%20macOS-555)
+![Status: early development](https://img.shields.io/badge/status-early%20development-orange)
 
-- Architecture: [docs/architecture.md](docs/architecture.md)
-- Decisions: [docs/decisions.md](docs/decisions.md)
-- File formats: [docs/formats/](docs/formats/README.md)
-- For AI agents working on this repo: [AGENTS.md](AGENTS.md)
+[What is it?](#what-is-it) · [Progress](#progress) · [Quick start](#quick-start) · [Contributing](CONTRIBUTING.md) · [Docs](#documentation)
 
-License: GPL-3.0-or-later, see [LICENSE](LICENSE).
-Emergency 4 and 911: First Responders are trademarks of their respective owners;
-this project is not affiliated with them and contains none of their files.
+</div>
+
+---
+
+## What is it?
+
+Emergency 4 is a 2006 game about running fire, police, ambulance and rescue units. Its
+modding community is still busy, but the engine is old: 32-bit, Windows only, and it runs
+out of memory with big mods.
+
+OpenEmery rebuilds that engine from scratch, the way
+[OpenTTD](https://www.openttd.org/) and [OpenMW](https://openmw.org/) did for their games.
+**You bring your own copy of the game**, this project contains none of its files.
+
+What we are aiming for:
+
+| | |
+|---|---|
+| **Your mods work** | Existing maps, models and C++ scripts, unchanged |
+| **Runs everywhere** | Windows, Linux and macOS, 64-bit |
+| **Fast and stable** | Multithreaded, modern GPU APIs, broken mod files never crash it |
+| **Looks and sounds better** | New lighting and shadows, a physical fire simulation, weather |
+| **Bigger multiplayer** | More than 4 players, flexible control of units |
+| **Better tools** | A much better editor and a richer modding API |
+
+Not planned: loading original save games, or playing online against the original game.
+
+## Progress
+
+> [!NOTE]
+> OpenEmery is **not a finished game yet**. You can open the original maps, order units
+> around, fight fires and treat casualties, but plenty is missing or rough.
+
+<p align="center">
+  <img src="docs/assets/progress.svg" alt="Progress: file formats, viewer, audio and script host are done; gameplay, multiplayer and editor are in progress; full mod support and the modern API are not started." width="800">
+</p>
+
+The details are in the [roadmap](docs/roadmap.md) and the
+[script roadmap](docs/script-roadmap.md).
+
+## Quick start
+
+You need **Git**, **CMake 3.25+**, **Ninja**, a **C++20 compiler** and your own
+**installed copy of the game**. Everything else is downloaded by the build if your system
+does not have it.
+
+```bash
+git clone https://github.com/supopur/OpenEmery.git
+```
+
+```bash
+cd OpenEmery
+```
+
+```bash
+cmake --preset release
+```
+
+```bash
+cmake --build --preset release
+```
+
+Then start a map, with the path to your game folder:
+
+```bash
+./build/release/apps/oe-viewer/oe-viewer --sim --audio "/path/to/911 - First Responders" Maps/freeplay.e4m
+```
+
+**[Building and development setup](docs/building.md)** has the per-system install steps,
+controls, mods, tests and fixes for common problems.
+
+## Contributing
+
+Help is welcome, and not only with C++: testing, bug reports with mods, notes on how the
+original game behaves, sounds and docs all count.
+
+**[Read CONTRIBUTING.md](CONTRIBUTING.md)**
+
+## Documentation
+
+| Read this | For |
+|---|---|
+| [Building and development setup](docs/building.md) | Compiling, running, testing |
+| [Architecture](docs/architecture.md) | How the engine is put together |
+| [Modding API](docs/modding/openemery-api.md) | What OpenEmery adds for modders |
+| [Editor](docs/editor.md) | `oe-editor`, as it is today |
+| [File formats](docs/formats/README.md) | The original game's files, documented |
+| [Decision log](docs/decisions.md) | What was decided and why |
+| [AGENTS.md](AGENTS.md) | The full map of the repo and its rules (written for AI agents, useful for people) |
+
+## License
+
+[GPL-3.0-or-later](LICENSE). The engine's own data in [`data/engine`](data/engine/README.md)
+is CC0.
+
+_Emergency 4_ and _911: First Responders_ are trademarks of their respective owners. This
+project is not affiliated with them and contains none of their files.

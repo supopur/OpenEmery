@@ -58,6 +58,8 @@ original game.
 
 | Path | Content |
 |---|---|
+| [README.md](README.md), [CONTRIBUTING.md](CONTRIBUTING.md) | For people: what the project is, progress, quick start, how to contribute. The progress card `docs/assets/progress.svg` is hand-made: update it when a milestone's status changes |
+| [docs/building.md](docs/building.md) | For people: dev environment, compiling, running, testing |
 | [docs/architecture.md](docs/architecture.md) | Layers, model/codec/driver split, threading, multiplayer |
 | [docs/performance.md](docs/performance.md) | Performance targets, measurement and stability rules |
 | [docs/presentation.md](docs/presentation.md) | Graphics and sound: what is built now, the later visual target |

@@ -1,0 +1,162 @@
+# Building and development setup
+
+[← Back to the README](../README.md)
+
+## What you need
+
+| Tool | Why |
+|---|---|
+| Git | Cloning, and fetching some dependencies |
+| CMake 3.25 or newer | Build system |
+| Ninja | Used by all the presets |
+| A C++20 compiler | Apple Clang, MSVC 2022 or GCC |
+| The original game, installed | To run anything; not needed to build |
+| Internet on the first configure | Missing libraries are downloaded at pinned versions |
+
+Optional: [ccache](https://ccache.dev/) (used automatically, much faster rebuilds), Python 3
+(research tools and code generators in `tools/`), `glslangValidator` and `spirv-cross` (only
+if you change shaders).
+
+The libraries (zlib, pugixml, toml++, SDL3, Dear ImGui, Jolt Physics, stb, cgltf, pl_mpeg,
+minimp3, doctest) need no manual install. CINT, the script interpreter, is in `third_party/`.
+Compiled shaders are committed.
+
+## Set up your system
+
+### macOS
+
+```bash
+xcode-select --install
+```
+
+```bash
+brew install cmake ninja ccache
+```
+
+### Windows
+
+Install **Visual Studio 2022** (or its Build Tools) with the *Desktop development with C++*
+workload, which includes CMake and Ninja, and [Git](https://git-scm.com/download/win).
+Run all build commands in the **x64 Native Tools Command Prompt for VS 2022**.
+
+### Linux
+
+Linux is a target but gets the least testing. On Ubuntu or Debian, start with:
+
+```bash
+sudo apt install build-essential git cmake ninja-build ccache pkg-config libasound2-dev libpulse-dev libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev libgl1-mesa-dev libegl1-mesa-dev libdbus-1-dev libudev-dev
+```
+
+These are what SDL3 needs when it is built from source; see SDL's
+[Linux notes](https://wiki.libsdl.org/SDL3/README-linux) for other distributions. The viewer
+renders through Vulkan, so you also need a working Vulkan driver.
+
+## Compile
+
+```bash
+git clone https://github.com/supopur/OpenEmery.git
+```
+
+```bash
+cd OpenEmery
+```
+
+```bash
+cmake --preset release
+```
+
+```bash
+cmake --build --preset release
+```
+
+The programs end up in `build/release/apps/<name>/`.
+
+| Preset | Use it for |
+|---|---|
+| `release` | Playing and measuring speed |
+| `check` | Everyday development: debug, warnings are errors, small build folder |
+| `dev` | Stepping through code in a debugger (large build folder) |
+| `asan` | Hunting memory bugs (Clang and GCC only) |
+
+A full debug build takes several GB of disk. To build less, name one target
+(`--target oe-viewer`), or configure with `-DOE_BUILD_VIEWER=OFF` to skip the viewer, editor
+and SDL3, or `-DOE_BUILD_EDITOR=OFF` to skip only the editor.
+
+## Run
+
+| Program | What it is |
+|---|---|
+| `oe-viewer` | Shows models and maps, and runs the game with `--sim` |
+| `oe-editor` | The editor ([editor.md](editor.md)) |
+| `oe-tool` | Inspect and check game files |
+| `oe-sim` | Simulation benchmarks without a window |
+| `oe-sound` | Play and check sounds |
+
+The viewer takes your game folder, then any mod folders, then the thing to open:
+
+```bash
+./build/release/apps/oe-viewer/oe-viewer --sim --audio "/path/to/911 - First Responders" Maps/freeplay.e4m
+```
+
+With a mod, where `mod:` means "a file from the mounted folders":
+
+```bash
+./build/release/apps/oe-viewer/oe-viewer --sim --audio "/path/to/911 - First Responders" "/path/to/your/mod" mod:Maps/freeplay.e4m
+```
+
+`oe-viewer --help` lists every option.
+
+**Controls:** left drag orbits, right drag or WASD pans, wheel zooms, Q and E turn, Esc
+quits. With `--sim`, left click selects, right click gives the default order, the command bar
+holds the rest, and 1 to 6 are unit groups.
+
+## Running the tests
+
+```bash
+cmake --preset check
+```
+
+```bash
+cmake --build --preset check
+```
+
+```bash
+ctest --preset check
+```
+
+To test only the module you changed (faster):
+
+```bash
+cmake --build --preset check --target oe_tests_sim
+```
+
+```bash
+ctest --preset check -L sim
+```
+
+Tests that need game data are skipped unless `OE_GAME_DIR` points at your install:
+
+```bash
+OE_GAME_DIR="/path/to/911 - First Responders" ctest --preset check
+```
+
+## The `reference/` folder
+
+A place in your checkout for your own copy of the game and mods. Git ignores it, and the
+tools only read from it.
+
+```
+reference/
+  game/911 - First Responders/
+  mods/<mod>/
+  tools/
+```
+
+## Common problems
+
+| Problem | Fix |
+|---|---|
+| `ninja` or the compiler is not found on Windows | Use the x64 Native Tools Command Prompt |
+| SDL3 fails to configure on Linux | A development package is missing; the CMake output names it |
+| A dependency download fails | Check the network, delete the build folder, configure again |
+| Out of disk or memory while building | Use `check` or `release`, and limit jobs: `cmake --build --preset release -j 4` |
