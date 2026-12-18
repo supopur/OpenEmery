@@ -131,6 +131,16 @@ void execute_queued_command(const sim::Simulation::ScriptCommandCall& call) {
     }
     if (call.has_pos) {
         set_command_position(call.target_pos);
+        // **likely**: a command queued at a position calls PushActionsWithPosition. It has no
+        // target actor, so CheckTarget is not asked. Montana's station start depends on it: its
+        // vehicles queue VcmdPoliceStart at their own position, and running PushActions instead
+        // spawned the whole station again each time.
+        if (has_method(c->script, c->name, "PushActionsWithPosition")) {
+            const Value pos_args[] = {game_object_ref(call.caller), double{call.target_pos.x},
+                                      double{call.target_pos.y}, double{call.target_pos.z}};
+            (void)call_method(c->script, c->name, "PushActionsWithPosition", pos_args);
+            return;
+        }
     }
     const Value args[] = {game_object_ref(call.caller), oe::legacy_api::target_ref(call.target, call.fire),
                           std::int64_t{call.child_id}};

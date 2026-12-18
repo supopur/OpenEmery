@@ -108,6 +108,12 @@ TEST_CASE("execute command: Game::ExecuteCommand and GameObject::PushActionExecu
         CHECK(user_data(sim, unit) == 321);
     }
 
+    SUBCASE("PushActionExecuteCommand Vector overload calls PushActionsWithPosition when defined") {
+        run("QueuedDriver", unit, sim::kNoObject, 6);
+        sim.tick();
+        CHECK(user_data(sim, unit) == 777); // x + y; PushActions would leave 1
+    }
+
     SUBCASE("PushActionExecuteCommand chains across ticks and ignores unknown commands") {
         run("ChainCmd", unit, target, 1);
         CHECK(user_data(sim, unit) == 10);

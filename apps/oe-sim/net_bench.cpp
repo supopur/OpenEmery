@@ -77,7 +77,7 @@ int net_bench(const std::vector<std::string>& folders, const std::string& map, i
                 client.objects().size());
 
     // Something to replicate: a squad at work and a few houses on fire.
-    client.send(net::SpawnSquad{{0, 0, 0}, false, true});
+    client.send(net::SpawnSquad{{0, 0, 0}, false, true, false, {}});
     int fires = 0;
     for (const net::Burnable& b : client.welcome().burnables) {
         if (fires < 5 && b.object && b.kind == sim::ObjectKind::House) {

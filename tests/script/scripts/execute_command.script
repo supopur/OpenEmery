@@ -54,6 +54,26 @@ object PosCmd : CommandScript
 	}
 };
 
+object PosMethodCmd : CommandScript
+{
+	PosMethodCmd() {}
+
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		return false; // there is no target actor at a position: not asked
+	}
+
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		Caller->SetUserData(1);
+	}
+
+	void PushActionsWithPosition(GameObject *Caller, float x, float y, float z)
+	{
+		Caller->SetUserData((int)(x + y));
+	}
+};
+
 object ChainCmd : CommandScript
 {
 	ChainCmd() {}
@@ -118,6 +138,9 @@ object QueuedDriver : CommandScript
 			Caller->PushActionExecuteCommand(ACTION_NEWLIST, "PosCmd", pos);
 		} else if (childID == 5) {
 			Caller->PushActionExecuteCommand(ACTION_NEWLIST, "UnknownNoOp", Target, 0, true);
+		} else if (childID == 6) {
+			Vector pos(321.0f, 456.0f, 0.0f);
+			Caller->PushActionExecuteCommand(ACTION_NEWLIST, "PosMethodCmd", pos);
 		}
 	}
 };

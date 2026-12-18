@@ -99,7 +99,7 @@ up to five callbacks:
 | `CheckGroupVisibility` | `bool (GameObject *Caller)` | 32 base, 29 BFERF | which member of a command group fills the group's one button slot |
 | `CheckTarget` | `bool (GameObject *Caller, Actor *Target, int childID)` | all | is this target valid for this unit; runs on hover (**likely**) |
 | `PushActions` | `void (GameObject *Caller, Actor *Target, int childID)` | all base, 409 BFERF | carry the command out: queue actions, or change state at once |
-| `PushActionsWithPosition` | `(GameObject*, float, float, float)` | none | an exe string only |
+| `PushActionsWithPosition` | `(GameObject*, float, float, float)` | none in base or BFERF; 9 in Montana | a command queued with `PushActionExecuteCommand(mode, name, Vector&)` calls this instead of `PushActions`, without `CheckTarget` (**likely**); Montana station starts loop without it |
 
 The setters describe the command to the engine; the host records them
 (`oe/script/legacy_commands.hpp`). Their meaning, **likely** from how the scripts use them:
