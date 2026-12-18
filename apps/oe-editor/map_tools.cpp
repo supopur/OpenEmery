@@ -884,8 +884,7 @@ bool MapTools::run(Action action) {
         paste();
         break;
     case Action::Duplicate: {
-        const float step = settings_.snap ? grid_units() : 2 * editor::kUnitsPerMetre;
-        edit_.duplicate({step, -step, 0});
+        edit_.duplicate({});
         break;
     }
     case Action::SelectAll:
