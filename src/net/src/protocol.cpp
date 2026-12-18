@@ -83,7 +83,8 @@ template <class A> void fields(A& a, sim::PathBox& b) {
 template <class A> void fields(A& a, sim::PathLive& l) {
     a(l.exists, l.vehicle, l.position, l.heading, l.speed, l.length, l.width, l.radius, l.next, l.route);
     a(l.blocker, l.gap, l.lane_offset, l.blocked_time, l.jam_time, l.overtake_time, l.reverse_time,
-      l.ghost_time, l.phasing, l.backing, l.queued, l.cell_size, l.blocked_cells, l.others);
+      l.ghost_time, l.phasing, l.backing, l.queued, l.cell_size, l.blocked_cells, l.others,
+      l.obstacles);
 }
 template <class A> void fields(A& a, PathDebug& m) {
     a(m.object, m.live, m.plans);

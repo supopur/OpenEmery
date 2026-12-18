@@ -1,0 +1,83 @@
+#pragma once
+// Obstacles as rectangles on the ground, from collision shapes, and the vehicle planner that
+// drives round them (docs/sim.md "Vehicles: leaving the road").
+
+#include "oe/core/math.hpp"
+#include "oe/model/collision.hpp"
+#include "oe/sim/ids.hpp"
+
+#include <cstdint>
+#include <functional>
+#include <unordered_map>
+#include <vector>
+
+namespace oe::sim {
+
+// A rectangle on the ground with the heights it takes up.
+struct Obstacle {
+    float x = 0, y = 0;                  // centre
+    float half_length = 0, half_width = 0;
+    float heading = 0;                   // of the length
+    float z_min = 0, z_max = 0;
+    ObjectId id;
+};
+
+// The rectangle a shape of an object at `position` with `rotation` covers (a tilted shape: the
+// box around it).
+Obstacle obstacle_of(const model::CollisionShape& shape, Vec3 position, const Mat3& rotation, ObjectId id);
+
+bool overlaps(const Obstacle& a, const Obstacle& b);
+
+// Obstacles by area.
+class ObstacleSet {
+  public:
+    void clear();
+    void add(const Obstacle& o);
+    bool empty() const { return items_.empty(); }
+    const std::vector<Obstacle>& items() const { return items_; }
+    // Calls `fn(obstacle)` for those whose area comes near the point; an obstacle may come twice.
+    template <typename Fn> void near(float x, float y, float radius, Fn&& fn) const {
+        for (int cy = cell(y - radius); cy <= cell(y + radius); ++cy) {
+            for (int cx = cell(x - radius); cx <= cell(x + radius); ++cx) {
+                if (const auto it = cells_.find(key(cx, cy)); it != cells_.end()) {
+                    for (const std::uint32_t i : it->second) {
+                        fn(items_[i]);
+                    }
+                }
+            }
+        }
+    }
+    // Whether `box` touches one of them. `ignore`: the ids to pass through.
+    bool blocked(const Obstacle& box, const std::vector<ObjectId>* ignore = nullptr) const;
+
+  private:
+    static int cell(float v);
+    static std::uint64_t key(int x, int y);
+    std::vector<Obstacle> items_;
+    std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> cells_;
+};
+
+struct VehiclePlanRequest {
+    Vec3 start;
+    float heading = 0;
+    Vec3 goal;
+    float turn_radius = 180;
+    float goal_radius = 150;          // this close counts as there
+    std::uint32_t budget = 40000;     // poses expanded at most
+    // The cost per unit length of the vehicle standing at a pose, or below 0 where it cannot;
+    // `on_road` says whether that is on a road (leaving one costs `kerb_cost` once).
+    std::function<float(Vec3 position, float heading, bool& on_road)> ground;
+    float kerb_cost = 2500;
+};
+
+struct VehiclePlanResult {
+    bool reached = false;     // the goal; otherwise `points` ends as near as it got
+    float end_distance = 0;   // from the last point to the goal
+    std::vector<Vec3> points; // after the start, z = 0
+};
+
+// Hybrid A*: forward arcs no tighter than the turning circle. False when it gets no nearer.
+bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out,
+                 std::vector<Vec3>* expanded = nullptr);
+
+} // namespace oe::sim

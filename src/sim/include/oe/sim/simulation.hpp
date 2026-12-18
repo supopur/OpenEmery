@@ -22,6 +22,7 @@
 #include "oe/sim/lod.hpp"
 #include "oe/sim/mission.hpp"
 #include "oe/sim/nav_grid.hpp"
+#include "oe/sim/obstacles.hpp"
 #include "oe/sim/path_trace.hpp"
 #include "oe/sim/persons.hpp"
 #include "oe/sim/physics.hpp"
@@ -131,6 +132,9 @@ struct SimSetup {
     // Length (along the heading) and width of vehicle prototypes, keyed by the
     // prototype path in ASCII lower case; the app fills it from the models.
     std::unordered_map<std::string, std::pair<float, float>> vehicle_sizes;
+    // Collision shapes of the prototypes the map places, keyed like vehicle_sizes. Buildings and
+    // props with none keep their map bounds.
+    std::unordered_map<std::string, std::vector<model::CollisionShape>> collision;
     std::uint32_t seed = 1; // for the spawners' choices
     std::int32_t money = 0; // what the players start with (free play: StartBudget)
     // Fire: materials, the fire part of prototypes, the map's FireObjects and the
@@ -1187,6 +1191,14 @@ class Simulation {
     std::optional<Vec3> free_stand_spot(const Mover& m, Vec3 target);
     bool plan_vehicle(Mover& m, Vec3 from, Vec3 target);
     bool plan_walk(Mover& m, Vec3 from, Vec3 target);
+    // Leaving the road for what the roads do not reach (vehicle_detour.cpp).
+    void detour(Mover& m, Vec3 target, PathPlan* plan);
+    void gather_standing(const Mover& self, ObstacleSet& out) const;
+    std::vector<ObjectId> touching(const Mover& m, const ObstacleSet& standing) const;
+    bool footprint_free(const Mover& m, Vec3 position, float heading, const ObstacleSet& standing,
+                        const std::vector<ObjectId>& ignore) const;
+    bool sweep_free(const Mover& m, Vec3 a, Vec3 b, const ObstacleSet& standing,
+                    const std::vector<ObjectId>& ignore) const;
     void plan_path(Mover& m, const MapPath& path);
     // The record of this search, or null when the mover is not the traced one (path_trace.cpp).
     PathPlan* begin_plan(const Mover& m, PathPlanner planner, Vec3 from, Vec3 target);
@@ -1418,6 +1430,8 @@ class Simulation {
     ObjectId traced_; // the debug view's unit; not game state
     std::vector<PathPlan> traced_plans_;
     std::uint32_t plan_serial_ = 0;
+    ObstacleSet static_obstacles_; // buildings and solid props, as vehicles meet them
+    ObstacleSet standing_;         // scratch of detour()
     std::vector<std::uint32_t> expanded_; // scratch: what a traced search expanded
     mutable bool fire_params_requested_ = false;
 

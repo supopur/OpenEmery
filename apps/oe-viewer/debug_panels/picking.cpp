@@ -3,7 +3,9 @@
 #include "game_link.hpp"
 #include "painter.hpp"
 #include "panels.hpp"
+#include "pick_shapes.hpp"
 #include "sim_view.hpp"
+#include "scene.hpp"
 
 #include "imgui.h"
 
@@ -25,6 +27,24 @@ void box(const Painter& paint, const Aabb& b, ImU32 color, float width) {
         for (const int bit : {1, 2, 4}) {
             if ((i & bit) == 0) {
                 paint.line(corner(i), corner(i | bit), color, width);
+            }
+        }
+    }
+}
+
+void shapes(const Painter& paint, const std::vector<model::CollisionShape>& list, Vec3 position,
+            const Mat3& rotation, ImU32 color, float width) {
+    for (const model::CollisionShape& s : list) {
+        const auto corner = [&](int i) {
+            const Vec3 local{(i & 1) ? s.half.x : -s.half.x, (i & 2) ? s.half.y : -s.half.y,
+                             (i & 4) ? s.half.z : -s.half.z};
+            return position + turned(rotation, s.centre + turned(s.rotation, local));
+        };
+        for (int i = 0; i < 8; ++i) {
+            for (const int bit : {1, 2, 4}) {
+                if ((i & bit) == 0) {
+                    paint.line(corner(i), corner(i | bit), color, width);
+                }
             }
         }
     }
@@ -53,8 +73,8 @@ void draw_panel(State& s, DebugContext& ctx) {
         ImGui::TextDisabled("Simulation not running (start with --sim).");
         return;
     }
-    ImGui::Checkbox("Units (spheres, green)", &s.units);
-    ImGui::Checkbox("Scenery (boxes, grey)", &s.scenery);
+    ImGui::Checkbox("Units (green)", &s.units);
+    ImGui::Checkbox("Scenery (grey; cyan: collision shapes)", &s.scenery);
     ImGui::Checkbox("Flames (spheres, orange)", &s.flames);
     ImGui::SliderFloat("Range", &s.range, 500, 20000, "%.0f");
 
@@ -90,16 +110,29 @@ void draw_panel(State& s, DebugContext& ctx) {
             }
         }
     }
+    if (s.scenery) {
+        for (const auto& object : ctx.stream->static_objects()) {
+            const Vec3 position{object.world.m[0][3], object.world.m[1][3], object.world.m[2][3]};
+            if (!object.prototype || !near(position)) {
+                continue;
+            }
+            Mat3 rotation;
+            for (int r = 0; r < 3; ++r) {
+                for (int c = 0; c < 3; ++c) {
+                    rotation.m[r][c] = object.world.m[r][c];
+                }
+            }
+            shapes(paint, object.prototype->collision, position, rotation, IM_COL32(60, 220, 255, 150), 1);
+        }
+    }
     if (s.units) {
         for (const sim::ObjectState& o : view.latest->objects) {
             if ((o.flags & (sim::kHidden | sim::kInVehicle)) || (o.pose.bits & sim::kPoseStretcher) ||
                 !near(o.position)) {
                 continue;
             }
-            const bool vehicle = ctx.sim.picks_as_vehicle(o.id);
             const bool is_hit = !hit.scenery && hit.id == o.id;
-            sphere(paint, o.position + Vec3{0, 0, SimView::pick_height(vehicle)},
-                   vehicle ? SimView::kVehiclePickRadius : SimView::kPersonPickRadius,
+            shapes(paint, ctx.sim.pick_shapes(o.id), o.position, o.rotation,
                    is_hit ? marked : IM_COL32(60, 255, 90, 170), is_hit ? 3.0f : 1.0f);
         }
     }

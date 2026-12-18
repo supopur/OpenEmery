@@ -126,6 +126,11 @@ void draw_overlay(const State& s, const Scene& scene) {
             paint.line(p + Vec3{-h, h, 0}, p + Vec3{h, -h, 0}, color, 1);
         }
     }
+    if (s.blocked) {
+        for (const sim::PathBox& o : live.obstacles) {
+            paint.box(o.position, o.heading, o.length, o.width, IM_COL32(60, 220, 255, 200), 1);
+        }
+    }
     if (const sim::PathPlan* plan = shown_plan(s)) {
         if (s.explored) {
             for (const Vec3& p : plan->explored) {
@@ -211,7 +216,7 @@ void draw_path_panel(State& s, DebugContext& ctx) {
     ImGui::Checkbox("Route (violet, green)", &s.route);
     ImGui::Checkbox("Collision box (yellow)", &s.box);
     ImGui::SameLine();
-    ImGui::Checkbox("Blocked cells (red)", &s.blocked);
+    ImGui::Checkbox("Blocked (red, cyan)", &s.blocked);
     ImGui::SameLine();
     ImGui::Checkbox("Vehicles near", &s.others);
 

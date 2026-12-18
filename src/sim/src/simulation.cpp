@@ -288,8 +288,29 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             spec.id = kNoObject;
             id = world_.create(spec);
         }
+        const std::vector<model::CollisionShape>* shapes = nullptr;
+        if (const auto it = setup.collision.find(lower_ascii(o.prototype));
+            it != setup.collision.end() && !is_mover && !it->second.empty()) {
+            shapes = &it->second;
+        }
+        if (id && shapes) {
+            const float ground = ground_height(o.position.x, o.position.y);
+            for (const model::CollisionShape& shape : *shapes) {
+                const Obstacle box = obstacle_of(shape, o.position, o.rotation, id);
+                // In a vehicle's way: not under the road and not above its roof.
+                if (box.z_max > ground + 30 && box.z_min < ground + 150) {
+                    static_obstacles_.add(box);
+                }
+            }
+        }
         if (id && (spec.kind == ObjectKind::House || spec.kind == ObjectKind::OpenHouse)) {
             add_building_footprint(id, o.bounds, heading_of(o.rotation));
+            if (!shapes) {
+                const Footprint& f = building_footprints_.back();
+                constexpr float kInset = 40;
+                static_obstacles_.add({f.x, f.y, f.half_length - kInset, f.half_width - kInset, f.heading,
+                                       o.bounds.min.z, o.bounds.max.z, id});
+            }
         }
         if (!is_mover) {
             continue;
@@ -2561,7 +2582,11 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     m.next = 1;
     m.phasing_time = -1;
     m.backing = false;
-    const bool direct_ok = grid_.empty() || grid_.line_passable(cls, from, target); // no grid: open ground
+    bool direct_ok = grid_.empty() || grid_.line_passable(cls, from, target); // no grid: open ground
+    if (direct_ok && m.id && !water && distance_xy(from, target) < kDirectDrive) {
+        gather_standing(m, standing_);
+        direct_ok = sweep_free(m, from, target, standing_, touching(m, standing_));
+    }
     PathPlan* plan = begin_plan(m, PathPlanner::Vehicle, from, target);
     auto note = [&](std::string text) {
         if (plan) {
@@ -2610,8 +2635,14 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     }
     if (!routed) {
         if (!direct_ok) {
-            note("No road route and no straight line: the order fails.");
-            return done(false);
+            m.route = {{from, 0, true}, {from, 0, true}};
+            detour(m, target, plan);
+            const bool moved = distance_xy(m.route.back().position, from) > 1;
+            if (!moved) {
+                m.route.clear();
+                note("No road route and no way round: the order fails.");
+            }
+            return done(moved);
         }
         note("No road route: drive straight.");
         return straight();
@@ -2650,6 +2681,7 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     if (m.route.size() < 2) {
         m.route.insert(m.route.begin(), {from, 0, true});
     }
+    detour(m, target, plan);
     return done(true);
 }
 

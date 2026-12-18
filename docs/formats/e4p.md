@@ -156,6 +156,23 @@ with `RigidBody`/`Geom` (mass, density, friction, box size, collision mode).
 
 Print any file with `python3 -I tools/e4p_tree.py <file.e4p>`.
 
+## Collision shapes
+
+`<PhysicsObject>` holds `modelTransX/Y/Z` and `<RigidBody>` nodes (`x y z`) with `<Geom>`
+children. A geom's centre is modelTrans + body + its own `x y z`, in prototype space
+(**confirmed** on vehicles and trees against their sizes).
+
+| Geom attribute | Meaning | Status |
+|---|---|---|
+| `class` | 1 box, 2 sphere, 3 and 4 cylinder along Z | likely |
+| `width`, `height`, `length` | box sides along X, Y, Z | confirmed (cars, tree trunks) |
+| `radius`, `length` | sphere, cylinder | likely |
+| `Yaw`, `Pitch`, `Roll` | radians about X, Y, Z: `R = Rz(Roll) Ry(Pitch) Rx(Yaw)` (**Roll is the vertical axis**) | likely; the signs are not checked against the game |
+
+Base game: 5,146 of 5,269 geoms are boxes. Many prototypes have none (most doors and wheels,
+persons), and then OpenEmery uses the map's bounds or the models'. `Collision = 0` switches the
+shapes off. Read by `codec::legacy::collision_shapes`.
+
 ## Model and attached prototypes
 
 - `ModelName` on the `Prototype` node names the `.v3o` (**confirmed**: the viewer

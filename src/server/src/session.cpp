@@ -1,6 +1,7 @@
 #include "session.hpp"
 #include "oe/script/script_report.hpp"
 
+#include "oe/codec/legacy/collision.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/campaign.hpp"
 #include "oe/codec/legacy/e4m.hpp"
@@ -511,6 +512,15 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     setup.freeplay =
         setup.challenge || map_file.starts_with("freeplay") || map_file.starts_with("mp_freeplay");
     setup.vehicle_sizes = codec::legacy::vehicle_sizes(read, *map);
+    for (const auto& object : map->objects) {
+        std::string key = lower_ascii(object.prototype);
+        if (key.empty() || setup.collision.contains(key)) {
+            continue;
+        }
+        const auto doc = codec::legacy::read_prototype_tree(read, object.prototype);
+        setup.collision.emplace(std::move(key), doc ? codec::legacy::collision_shapes(*doc)
+                                                    : std::vector<model::CollisionShape>{});
+    }
     setup.person_traits = codec::legacy::person_traits; // people a map places injured start so
     // Unit data (doors, seats, flying): the prototypes, with seats from Specs/vehicles.xml.
     std::unordered_map<std::string, std::pair<int, int>> seats;

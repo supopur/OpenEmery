@@ -1255,6 +1255,19 @@ and set the vehicle's top speed to 0.3 m/s.
   a vehicle or a house do not count. A point with nobody near is kept exactly. Persons do not
   avoid each other while walking yet.
 
+### Vehicles: leaving the road
+
+A vehicle's route follows the streets (A* on the road graph). When that route ends more than
+150 units from the target, or a leg off the road runs into something, `Simulation::detour`
+plans the rest with `plan_around` (`oe/sim/obstacles.hpp`): a hybrid A* over position and 16
+headings, forward arcs no tighter than the turning circle, the vehicle's whole footprint
+tested against the walk grid (water, outside), the collision shapes of buildings and props,
+and the vehicles and people standing still. Off the road costs 3 per unit and leaving the road
+2500 once. Targets within 6000 units are planned from the vehicle; farther ones from a point of
+the road route. At most 40,000 poses; if the target is not reached the vehicle drives as near
+as was found. Boats and ships do not do this. Obstacles that appear while it drives do not
+make it plan again.
+
 ### Map paths
 
 Vehicles and persons placed on a map path follow it from the nearest point, blindly,

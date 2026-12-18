@@ -15,6 +15,7 @@ add_library(oe_codec
   src/legacy/vehicle_sizes.cpp
   src/legacy/fire.cpp
   src/legacy/units.cpp
+  src/legacy/collision.cpp
   src/legacy/lights.cpp
   src/legacy/prototype_source.cpp
   src/legacy/ui.cpp

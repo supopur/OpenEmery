@@ -56,6 +56,7 @@ struct PathLive {
     float cell_size = 0;             // of the walk grid; 0: no grid
     std::vector<Vec3> blocked_cells; // centres of the cells around it that it may not enter
     std::vector<PathBox> others;     // vehicles near it
+    std::vector<PathBox> obstacles;  // buildings and props near it that vehicles drive round
 };
 
 inline constexpr std::size_t kMaxExplored = 6000;

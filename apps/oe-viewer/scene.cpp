@@ -1,4 +1,5 @@
 #include "scene.hpp"
+#include "pick_shapes.hpp"
 #include "flat_map.hpp"
 
 #include "map_surfaces.hpp"
@@ -865,7 +866,19 @@ std::uint32_t MapStream::pick_scenery(Vec3 origin, Vec3 direction, float& distan
             continue;
         }
         float nearest = limit;
-        for (std::size_t p = 0; p < s.prototype->parts.size(); ++p) {
+        // The collision shapes where the prototype has them, else its triangles.
+        const bool shaped = !s.prototype->collision.empty();
+        if (shaped) {
+            const Vec3 position{s.world.m[0][3], s.world.m[1][3], s.world.m[2][3]};
+            Mat3 rotation;
+            for (int r = 0; r < 3; ++r) {
+                for (int c = 0; c < 3; ++c) {
+                    rotation.m[r][c] = s.world.m[r][c];
+                }
+            }
+            nearest = ray_shapes(origin, direction, s.prototype->collision, position, rotation, limit);
+        }
+        for (std::size_t p = 0; !shaped && p < s.prototype->parts.size(); ++p) {
             if (p < s.hidden_parts.size() && s.hidden_parts[p]) {
                 continue; // a child the map leaves off is not there
             }

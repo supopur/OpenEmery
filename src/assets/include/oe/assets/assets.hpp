@@ -11,6 +11,7 @@
 // It knows the legacy formats and the original game's lookup rules (where a
 // model's textures are, which prototype property names the model).
 
+#include "oe/model/collision.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/animation.hpp"
 #include "oe/model/image.hpp"
@@ -87,6 +88,7 @@ struct Prototype {
     Status status = Status::Ok;
     std::vector<PrototypePart> parts;
     std::vector<PrototypeLights> lights;
+    std::vector<model::CollisionShape> collision; // what the pointer hits; empty: the models
     // From <name>.oelights.toml beside the prototype (docs/modding/vehicle-lights.md), or null.
     std::shared_ptr<const model::LightSetup> light_setup;
     // Vehicles and persons move in the game: their shadows are drawn every frame,

@@ -124,6 +124,7 @@ collapsed:
 | orange | the search's own path, before line of sight shortened it (vehicles: the road route) |
 | violet | the route the unit was given; green: what is left of the current route |
 | red crosses | cells near the unit its mover class may not enter |
+| cyan | buildings and props a vehicle drives round (their collision shapes) |
 | grey / red boxes | vehicles near / the one in the way |
 
 The panel lists the plans with each one's decisions in words, what holds the vehicle up now
@@ -133,8 +134,9 @@ while moving. Orders that need no search (inside a building, aircraft, map paths
 ### Picking
 
 Sim/Picking draws what the pointer's ray is tested against (`SimView::aim_at`): a fixed sphere
-for each vehicle (radius 170) and person (70), whatever the model's size; the box of each piece
-of scenery, after which its triangles decide; a sphere for each flame. The one that would be hit
+the collision shapes of each unit (without any: the box of its models, a person 70 x 70 x 190);
+the box of each piece of scenery, then its collision shapes, or its triangles without them; a
+sphere for each flame. The one that would be hit
 is yellow. "Range" limits what is drawn to the surroundings of the view's middle.
 
 ### Lights: what the numbers mean

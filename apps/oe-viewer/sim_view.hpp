@@ -260,15 +260,15 @@ class SimView {
     using ObjectDetails = net::ObjectDetails;
     // What a click at this pointer position would hit, for the debug view: the same test as
     // hovering (units are spheres, scenery is its box and then its triangles).
-    static constexpr float kVehiclePickRadius = 170, kPersonPickRadius = 70;
-    static float pick_height(bool vehicle) { return vehicle ? 90.0f : 80.0f; } // the sphere's centre
+    // The shapes a unit is picked by: its prototype's collision shapes, else one box (a
+    // vehicle's models', a person's size).
+    std::vector<model::CollisionShape> pick_shapes(sim::ObjectId id) const;
     struct Hovered {
         sim::ObjectId id;
         bool scenery = false;
     };
     Hovered hovered(const Scene& scene, const MapStream& stream, float x, float y, std::uint32_t width,
                     std::uint32_t height) const;
-    bool picks_as_vehicle(sim::ObjectId id) const { return is_vehicle(id); }
     void request_selection_details(double now);
     const std::vector<ObjectDetails>& selection_details() const;
 
@@ -292,6 +292,7 @@ class SimView {
         Vec3 point, floor; // the point aimed at, and the ground behind it
         std::vector<sim::ObjectId> behind; // scenery: further map objects under the pointer
     };
+    const MapStream* pick_stream_ = nullptr; // the drawn objects and their prototypes
     Aim aim_at(const Ray& ray, const sim::Snapshot& snapshot, const MapStream& stream) const;
     // Sends the order: `command` (empty: each unit's default action) for `units` on
     // `target` (kNoObject: the ground at `position`); `on_self`: every unit is its own

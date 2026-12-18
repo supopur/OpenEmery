@@ -1,5 +1,6 @@
 #include "oe/assets/assets.hpp"
 
+#include "oe/codec/legacy/collision.hpp"
 #include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
@@ -526,6 +527,7 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
         out.movable = folded.find("prototypes/vehicles/") != std::string::npos ||
                       folded.find("prototypes/persons/") != std::string::npos;
         out.person = proto->get_int("Role").has_value(); // only person prototypes carry it
+        out.collision = codec::legacy::collision_shapes(source->tree);
     }
     if (depth == 0 && source->native) {
         // The native file holds the light setup too (no sidecar beside it is read).

@@ -1,6 +1,7 @@
 #include "sim_test_maps.hpp"
 
 #include "oe/sim/nav_grid.hpp"
+#include "oe/sim/obstacles.hpp"
 #include "oe/sim/road_graph.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -207,4 +208,29 @@ TEST_CASE("road graph: a route starts the way the vehicle faces") {
     REQUIRE(along);
     const RoadEdge& e = cg.edges()[along->edge];
     CHECK(std::abs(cg.nodes()[e.a].x - cg.nodes()[e.b].x) < 1); // north-south
+}
+
+TEST_CASE("vehicle planner: drives round a wall, and turns round for what is behind") {
+    ObstacleSet walls;
+    walls.add({600, 0, 50, 500, 0, 0, 200, ObjectId{1}}); // across the straight line
+    VehiclePlanRequest request;
+    request.goal = {1400, 0, 0};
+    request.ground = [&](Vec3 p, float heading, bool& road) {
+        road = false;
+        return walls.blocked({p.x, p.y, 100, 50, heading, 0, 150, {}}) ? -1.0f : 1.0f;
+    };
+    VehiclePlanResult result;
+    REQUIRE(plan_around(request, result));
+    CHECK(result.reached);
+    float widest = 0;
+    for (const Vec3& p : result.points) {
+        CHECK_FALSE(walls.blocked({p.x, p.y, 1, 1, 0, 0, 150, {}}));
+        widest = std::max(widest, std::abs(p.y));
+    }
+    CHECK(widest > 500);
+
+    request.goal = {-800, 0, 0}; // straight behind: a loop, not a spot turn
+    REQUIRE(plan_around(request, result));
+    CHECK(result.reached);
+    CHECK(result.points.size() > 800 / 75);
 }

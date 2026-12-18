@@ -1,4 +1,5 @@
 #include "sim_view.hpp"
+#include "pick_shapes.hpp"
 #include "flat_map.hpp"
 
 #include "oe/codec/legacy/terrain_types.hpp"
@@ -373,26 +374,59 @@ std::optional<Vec3> SimView::ground_hit(const Ray& ray) const {
     return std::nullopt;
 }
 
+std::vector<model::CollisionShape> SimView::pick_shapes(sim::ObjectId id) const {
+    const bool vehicle = is_vehicle(id);
+    if (pick_stream_) {
+        for (const auto& placed : pick_stream_->placed_objects()) {
+            if (placed.map_id != id.value || !placed.prototype || !vehicle) {
+                continue;
+            }
+            if (!placed.prototype->collision.empty()) {
+                return placed.prototype->collision;
+            }
+            Aabb box{{1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}};
+            for (const auto& part : placed.prototype->parts) {
+                const Aabb& b = part.model->render.bounds;
+                for (int i = 0; i < 8; ++i) {
+                    const Vec3 p = render::transform_point(
+                        part.transform, {(i & 1) ? b.max.x : b.min.x, (i & 2) ? b.max.y : b.min.y,
+                                         (i & 4) ? b.max.z : b.min.z});
+                    box.min = {std::min(box.min.x, p.x), std::min(box.min.y, p.y), std::min(box.min.z, p.z)};
+                    box.max = {std::max(box.max.x, p.x), std::max(box.max.y, p.y), std::max(box.max.z, p.z)};
+                }
+            }
+            if (box.min.x <= box.max.x) {
+                model::CollisionShape shape;
+                shape.centre = (box.min + box.max) * 0.5f;
+                shape.half = (box.max - box.min) * 0.5f;
+                return {shape};
+            }
+        }
+    }
+    model::CollisionShape shape; // a person, or a vehicle whose model is not there yet
+    shape.centre = {0, 0, 95};
+    shape.half = vehicle ? Vec3{150, 70, 95} : Vec3{35, 35, 95};
+    return {shape};
+}
+
 sim::ObjectId SimView::object_at(const Ray& ray, const sim::Snapshot& snapshot) const {
-    // The object nearest to the ray, measured against its size.
+    // The unit whose shapes the ray enters first.
     sim::ObjectId best;
-    float best_score = 1;
+    float nearest = 1e9f;
     for (const auto& o : snapshot.objects) {
         // Not drawn: hidden, inside a vehicle, or lying on a paramedic team's stretcher.
         if ((o.flags & (sim::kHidden | sim::kInVehicle)) || (o.pose.bits & sim::kPoseStretcher)) {
             continue;
         }
-        const bool vehicle = is_vehicle(o.id);
-        const Vec3 centre = o.position + Vec3{0, 0, pick_height(vehicle)};
-        const Vec3 rel = centre - ray.origin;
+        // Far from the ray: not worth looking at its shapes.
+        const Vec3 rel = o.position - ray.origin;
         const float along = dot(rel, ray.direction);
-        if (along <= 0) {
+        if (along <= 0 || length(rel - ray.direction * along) > 1000) {
             continue;
         }
-        const float off = length(rel - ray.direction * along);
-        const float score = off / (vehicle ? kVehiclePickRadius : kPersonPickRadius);
-        if (score < best_score) {
-            best_score = score;
+        const float t = ray_shapes(ray.origin, ray.direction, pick_shapes(o.id), o.position, o.rotation, nearest);
+        if (t < nearest) {
+            nearest = t;
             best = o.id;
         }
     }
@@ -996,6 +1030,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     const double anim_dt_ms =
         last_frame_s_ < 0 ? 0 : std::min(0.25, now_s - last_frame_s_) * 1000.0 * latest.game_speed;
     last_frame_s_ = now_s;
+    pick_stream_ = &stream;
     const auto& placed = stream.placed_objects();
     apply_hidden(stream, scene);
     // Slush follows the weather grids' rectangle; made again when the map (and so the grid) changes.

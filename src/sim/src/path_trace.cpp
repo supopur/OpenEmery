@@ -97,6 +97,12 @@ PathLive Simulation::path_live() {
             }
         }
     }
+    static_obstacles_.near(live.position.x, live.position.y, 1500, [&](const Obstacle& o) {
+        if (live.obstacles.size() < 256) {
+            live.obstacles.push_back({o.id, {o.x, o.y, ground_height(o.x, o.y)}, o.heading, o.half_length * 2,
+                                      o.half_width * 2});
+        }
+    });
     if (!grid_.empty() && m->params.mover_class != MoverClass::Airplane) {
         const float cell = grid_.cell_size();
         live.cell_size = cell;
