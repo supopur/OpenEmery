@@ -204,6 +204,9 @@ options:
   --squad                  with --sim: a test squad near the camera (fire engine, ambulance,
                            rescue helicopter, two firefighters, two paramedics)
   --no-hud                 with --sim: without the game's interface
+  --debug-overlay          with --sim: the original's debug overlay (em4.cfg's debug settings): frame
+                           rate and triangles at the top left, the scripts' newest log line above
+                           the navigator
   --debug-hud              start with the developer debug overlay visible (F12 or ` toggles)
   --debug-panel <title>    ... and with this panel of it open, e.g. Lights
   --measure-lights         in a window: what each light feature costs the GPU (the Lights
@@ -702,6 +705,7 @@ struct Options {
     bool sim_traffic = false;    // send every vehicle and person somewhere at the start
     bool hud = true;             // with --sim: the game's interface
     bool debug_hud = false;      // --debug-hud: start with the developer debug overlay visible
+    bool debug_overlay = false;  // --debug-overlay: the original's frame rate and script log lines
     std::string debug_panel;     // --debug-panel: a panel of it open from the start
     bool measure_lights = false; // --measure-lights
     int measure_graphics = 0;    // --measure-graphics: frames of each variant, 0 off
@@ -1126,6 +1130,8 @@ int main(int argc, char** argv) {
             opt.hose_stress = static_cast<std::uint32_t>(std::max(0, std::atoi(next().c_str())));
         } else if (a == "--no-hud") {
             opt.hud = false;
+        } else if (a == "--debug-overlay") {
+            opt.debug_overlay = true;
         } else if (a == "--debug-hud") {
             opt.debug_hud = true;
         } else if (a == "--measure-lights") {
@@ -1296,6 +1302,7 @@ int main(int argc, char** argv) {
     oe::viewer::HudView hud;
     if (opt.sim && is_map && opt.hud) {
         hud.load(loader, gpu, path, scene); // before the simulation: it sets the clock
+        hud.set_debug_overlay(opt.debug_overlay);
     }
     if (opt.sim && is_map) {
         if (opt.challenge) {
@@ -1979,6 +1986,7 @@ int main(int argc, char** argv) {
             if (!opt.offscreen) {
                 gpu.drawable_size(hw, hh);
             }
+            hud.set_frame_stats(frame_time, gpu.stats().triangles); // the last frame's, for --debug-overlay
             in = hud.frame(in, sim_view, scene, hw, hh,
                            std::chrono::duration<double>(now - start_time).count());
         }

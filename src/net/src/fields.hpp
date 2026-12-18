@@ -47,6 +47,9 @@ template <class A> sim::MissionResult enum_max(A&, sim::MissionResult) {
 template <class A> sim::MessageKind enum_max(A&, sim::MessageKind) {
     return sim::MessageKind::HintWindow;
 }
+template <class A> sim::TaskState enum_max(A&, sim::TaskState) {
+    return sim::TaskState::Failed;
+}
 template <class A> model::FireClass enum_max(A&, model::FireClass) {
     return static_cast<model::FireClass>(model::kFireClassCount - 1);
 }
@@ -150,6 +153,9 @@ template <class A> void fields(A& a, sim::RecentEventEntry& e) {
 }
 template <class A> void fields(A& a, sim::ActiveFreeplayEvent& e) {
     a(e.id, e.key, e.position, e.type, e.target, e.worth);
+}
+template <class A> void fields(A& a, sim::FreeplayTask& t) {
+    a(t.id, t.type, t.key, t.started, t.points, t.state);
 }
 template <class A> void fields(A& a, sim::WeatherState& w) {
     a(w.name, w.fog, w.fog_red, w.fog_green, w.fog_blue, w.rain, w.storm, w.storm_speed, w.flash,

@@ -91,22 +91,28 @@ Where the game puts each dialog is decided by the program, not the files (most s
 | Dialog | Place | Confidence |
 |---|---|---|
 | `Game/Navigator/navigator.xml` (630 × 455) | left edge; its picture (`bg`) on the bottom edge | confirmed for the base game; BFERF leaves the picture's left part transparent (no service tabs drawn in it) |
-| `Game/InfoBar/infobar.xml` (594 × 173, `x="430" y="595"`) | right of the navigator's picture, on the bottom edge | confirmed at 1024 × 768 (629 + 395); wider windows: likely |
+| `Game/InfoBar/infobar.xml` (594 × 173, `x="430" y="595"`) | right of the navigator's picture, on the bottom edge; on wider windows at the right edge | confirmed at 1024 × 768 (629 + 395); wider windows: OpenEmery's choice |
 | `Game/radar/radar.xml` (250 × 205) | top right | likely |
 | `Game/BaseWindow/basewindow.xml` (610 × 512, `x="164"`) | top, left of the minimap (164 + 610 = 1024 − 250) | likely |
 | `Game/VehicleBrowser/VehicleBrowser.xml` (165 × 600) | left, above the navigator, while a service tab is on | likely |
+| `Game/GameSpeedWindow/GameSpeedWindow.xml` (`x="160" y="150"`) | where the file says, for a while after the game speed changed; pictures `speed0.dds` (1×, one triangle), `speed1.dds`, `speed2.dds` | position and 1×: confirmed; 2× and 4×: likely; how long it shows: unknown (OpenEmery: 3 s) |
 
-- **Scale:** the 1024 × 768 layout scaled evenly by `min(width / 1024, height / 768)`.
-  OpenEmery's choice; the original's behaviour at other resolutions is **unknown**.
+- **Scale:** the original stretches the 1024 × 768 layout to the window ([legacy/ui.md](../legacy/ui.md)).
+  OpenEmery does not (maintainer, 2026-12-18): one even scale, `min(width / 1024, height / 768)`,
+  and each panel anchored to the edge or corner the original puts it at; the info bar keeps to
+  the right edge and never covers the navigator.
 - **Collapsing:** each of these has `btnOpen` and `btnClose` at the same place; one shows
   at a time. The bottom panels slide down to their tab, the minimap and the messages
   panel slide up (the messages panel keeps its message line, `boxMessageTicker`, and tab).
-  Arrows point where the panel will go. **likely**; the messages panel starts collapsed
-  (**likely**).
+  Arrows point where the panel will go. **likely**. Collapsed, the messages panel shows its
+  message line only while a message runs, else only its tab (**confirmed** from screenshots).
+  It starts collapsed; in Endless Game the first task opens it on the Tasks tab (**likely**).
 - **Navigator ids:** `btnFireDept`, `btnPolice`, `btnAmbulance`, `btnTHW` (service tabs),
   `btnGroup` and `btnGroup1`–`6`, `btnSpeed0`–`3` (pause, 1×, 2×, 4×), `budget`,
-  `timeofday`, `survivors` (casualties still in the area), `countdown` with
-  `btnCountdown`/`bmpCountdownBG` (missions), `boxCommands` with `button0`–`19` (toggle
+  `timeofday` (`07:33`), `survivors` (casualties still in the area), `countdown` with
+  `btnCountdown`/`bmpCountdownBG` (an `em3blinktext`, `color` and `blinkcolor` `ff0000`: a
+  mission's countdown in red; in free play the score in white, blinking red after it changed,
+  **confirmed** from screenshots), `boxCommands` with `button0`–`19` (toggle
   buttons, 5 per row) and `buttonEqu0`–`9` (equipment), all without pictures: the game
   sets command icons at run time. **confirmed** ids, **likely** roles.
 - **Info bar ids:** `selection` (`selected` portrait, `selstate` 7 × 90 health bar,
@@ -133,11 +139,20 @@ Where the game puts each dialog is decided by the program, not the files (most s
   `bmpScrollbar`), `boxScores` (`player0`–`3`), `boxObjectives` (`ob_button`, `ob_text` at
   x 20, 330 wide, `ob_score` at x 355, `ob_status` at x 420, 0–9, 20 apart, `defFont`), and
   `map_Box` (`point0`–`29`, `btnStartMission0`–`19`). **confirmed** ids, **likely** roles
-  (quests, tips, scores, objectives, mission map). OpenEmery lists the freeplay calls on the
-  first tab, on the objectives' lines (docs/sim.md "Callouts").
+  (quests, tips, scores, objectives, mission map). In free play the game names two tabs,
+  `ID_STATIC_OBJECTIVES` ("Tasks") and `ID_STATIC_TIPS` ("Tips"); the others do not show.
+  Tasks lists each event: start time and name (`ID_FREEPLAY_EVENT_<NAME>`, `Lang/*/events.xml`)
+  at `ob_text`, the points once over at `ob_score`, the state at `ob_status` (`ID_RUNNING`
+  "STILL OPEN", `ID_SOLVED` "COMPLETE", `ID_FAILED` "FAILED"), the row in basewindow.xml's
+  `defRunningColorNormal` (`ffff00`), `defSolvedColorNormal` (`50ff50`) or
+  `defFailedColorNormal` (`ff5050`). **confirmed** texts and colours, **likely** columns.
+  OpenEmery lists the freeplay calls after the tasks (docs/sim.md "Callouts").
 - **Vehicle list:** one row per unit of the open service from `Units/`
   ([units.md](units.md)); row texts `textPrice`, `textCount`, `textRemainingTime`; the
   button `btnSelect` takes the unit's `browser_on/ov/cl/dis.dds`. **likely**
+- **Score:** Endless Game's score starts at 100 and adds each task's points; where the 100
+  comes from is **unknown** (no file has it), and so is how the original reckons a task's
+  points (a task of `Worth` 5 gave 1,500).
 - **Free play values:** start money (`StartBudget`) and the clock's start (`starttime`,
   e.g. `7:30`) from `Specs/fp_params_endless.xml`; `timeofday` shows `h:mm`. **likely**
 

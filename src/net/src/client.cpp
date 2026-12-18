@@ -144,6 +144,9 @@ Result<void> GameClient::handle(Delivery& delivery) {
     } else if (auto* targets = std::get_if<Targets>(&*message)) {
         targets_ = std::move(*targets);
         ++targets_serial_;
+    } else if (auto* log = std::get_if<ScriptLog>(&*message)) {
+        script_log_ = std::move(log->text);
+        ++script_log_serial_;
     }
     return {};
 }

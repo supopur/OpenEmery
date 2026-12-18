@@ -19,7 +19,8 @@ namespace oe::net {
 // 20: police work (ballistics, arrests, animation, combat effects): ObjectState struggle,
 // partner, sustained; MoveTo keep_action, Arrest fight, SetArrestValue; bleeding, vests;
 // ObjectState::pose, SwitchAnim::duration; numbered combat events and the blood list.
-inline constexpr std::uint32_t kProtocolVersion = 23;
+// 24: Snapshot::freeplay and freeplay_tasks (the messages panel's Tasks), the ScriptLog message.
+inline constexpr std::uint32_t kProtocolVersion = 24;
 
 // --- Client to server ------------------------------------------------------------
 
@@ -255,9 +256,14 @@ struct Targets {
     std::string command;
     std::vector<sim::ObjectId> objects;
 };
+// The newest line the scripts wrote with System::Log (or Print, LogFile), sent when it changed:
+// the original's debug overlay shows it (docs/legacy/ui.md "Screen layout"). Not game state.
+struct ScriptLog {
+    std::string text;
+};
 
-using ServerMessage =
-    std::variant<Welcome, Refused, State, CommandBar, Pointer, OrderDone, SquadSpawned, Details, Targets>;
+using ServerMessage = std::variant<Welcome, Refused, State, CommandBar, Pointer, OrderDone, SquadSpawned,
+                                   Details, Targets, ScriptLog>;
 
 // One message as bytes: a u8 type, then its fields.
 Bytes encode(const ClientMessage& message);

@@ -100,6 +100,9 @@ class GameClient {
     // The latest answer to RequestTargets (the target highlight); its serial says which request.
     const Targets& targets() const { return targets_; }
     std::uint64_t targets_serial() const { return targets_serial_; }
+    // The newest line the server's scripts logged (ScriptLog), for the debug overlay.
+    const std::string& script_log() const { return script_log_; }
+    std::uint64_t script_log_serial() const { return script_log_serial_; }
 
     // Bytes of the messages received so far (for measurements).
     std::uint64_t bytes_received() const { return bytes_received_; }
@@ -157,6 +160,8 @@ class GameClient {
     Details details_;
     Targets targets_;
     std::uint64_t targets_serial_ = 0;
+    std::string script_log_;
+    std::uint64_t script_log_serial_ = 0;
     std::uint64_t bytes_received_ = 0;
 };
 

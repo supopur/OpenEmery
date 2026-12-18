@@ -67,6 +67,10 @@ class HudView {
                               std::uint32_t height, double time);
     const render::UiDrawList& draw_list() const { return list_; }
     double last_ms() const { return last_ms_; } // CPU time of the last frame()
+    // The original's debug overlay (--debug-overlay): frame rate, triangles and the scripts'
+    // newest log line. set_frame_stats gives it the last frame's time and triangles.
+    void set_debug_overlay(bool on) { debug_overlay_ = on; }
+    void set_frame_stats(double frame_ms, std::uint64_t triangles);
 
   private:
     // The minimap symbol of a unit (a ui::RadarSymbol), or -1; found once per unit.
@@ -112,6 +116,13 @@ class HudView {
     int status_command_ = -2;        // what the status line shows now (-1: no command)
     double money_blink_until_ = 0;   // a purchase was refused: the money blinks
     double last_time_ = 0;
+    std::shared_ptr<const sim::FreeplayTaskList> tasks_shown_; // the list data_.tasks was made from
+    // The debug overlay: on or off, and the frame rate averaged over about half a second.
+    bool debug_overlay_ = false;
+    double fps_ms_ = 0, last_frame_ms_ = 0;
+    int fps_frames_ = 0;
+    float fps_ = 0;
+    std::uint64_t triangles_ = 0;
 };
 
 } // namespace oe::viewer

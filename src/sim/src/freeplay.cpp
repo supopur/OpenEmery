@@ -231,6 +231,15 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         const std::int32_t id = freeplay_.next_event_id++;
         freeplay_.active_events.push_back(
             ActiveFreeplayEvent{id, c->key, c->position, c->type, kNoObject, c->worth});
+        // The messages panel's task list: past kKeptTasks the oldest that is over goes.
+        auto& tasks = freeplay_.tasks;
+        tasks.push_back(FreeplayTask{id, c->type, c->key, time_of_day_, 0, TaskState::Open});
+        if (tasks.size() > kKeptTasks) {
+            const auto over = std::find_if(tasks.begin(), tasks.end(),
+                                           [](const FreeplayTask& t) { return t.state != TaskState::Open; });
+            tasks.erase(over != tasks.end() ? over : tasks.begin());
+        }
+        freeplay_.tasks_view = std::make_shared<const FreeplayTaskList>(tasks);
         apply(CommandMessage{kSystemPlayer, cmd::ShowMessage{MessageKind::Ticker, kNoObject, c->key, -1.0f, {1, 1, 1}}});
         return true;
     }
@@ -244,6 +253,13 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
             freeplay_.score += c->score;
         } else {
             freeplay_.score -= c->score;
+        }
+        for (FreeplayTask& t : freeplay_.tasks) {
+            if (t.id == c->id) {
+                t.state = c->success ? TaskState::Complete : TaskState::Failed;
+                t.points = c->success ? c->score : -c->score;
+                freeplay_.tasks_view = std::make_shared<const FreeplayTaskList>(freeplay_.tasks);
+            }
         }
         freeplay_.active_events.erase(it);
         return true;

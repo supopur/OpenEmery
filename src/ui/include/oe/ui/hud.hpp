@@ -2,8 +2,9 @@
 // The in-game interface (HUD) of the original: the bottom bar (navigator with the
 // vehicle-service tabs, game speed, statistics, groups and command grid; the
 // selected unit's panel), the minimap at the top right, the messages panel at the
-// top (its first tab lists the freeplay calls) and the vehicle list on the left, each a
-// Panel built from the game's own UI files.
+// top (its first tab, Tasks, lists the free play's tasks and the freeplay calls) and the
+// vehicle list on the left, each a Panel built from the game's own UI files; the game-speed
+// sign, tooltips and the original's debug overlay (docs/legacy/ui.md).
 //
 // The HUD knows nothing of the simulation: each frame it gets a HudData (what to
 // show) and pointer input, and answers with HudEvents (what the player asked
@@ -31,7 +32,27 @@ struct HudDialogs {
     std::optional<model::UiDialog> basewindow;      // UI/Game/BaseWindow/basewindow.xml
     std::optional<model::UiDialog> vehicle_browser; // UI/Game/VehicleBrowser/VehicleBrowser.xml
     std::optional<model::UiDialog> help_text;       // UI/Game/HelpTextWindow/HelpTextWindow.xml
+    std::optional<model::UiDialog> game_speed;      // UI/Game/GameSpeedWindow/GameSpeedWindow.xml
 };
+
+// How long a counter blinks after its value changed, and how long the game-speed sign shows
+// after the speed changed (both **unknown** in the original; picked to match the recordings).
+inline constexpr double kCounterFlashSeconds = 3.0;
+inline constexpr double kSpeedSignSeconds = 3.0;
+
+// A free play task (an event) as the messages panel's Tasks tab lists it (docs/legacy/ui.md
+// "Messages panel"): when it began, its name, the points it gave once it is over, its state.
+enum class TaskStatus : std::uint8_t { Open, Complete, Failed };
+struct TaskRow {
+    double started = 0;      // time of day, seconds after midnight
+    std::string title;       // a text or a string table id
+    std::int32_t points = 0; // shown once the task is over
+    TaskStatus status = TaskStatus::Open;
+    bool operator==(const TaskRow&) const = default;
+};
+// The colour a task's row is written in (basewindow.xml's defRunningColorNormal, defSolved…,
+// defFailed…), R, G, B, A bytes as model::UiColor::packed.
+std::uint32_t task_colour(TaskStatus s);
 
 // What a minimap symbol stands for; the radar dialog has a style for each.
 enum class RadarSymbol : std::uint8_t {
@@ -76,6 +97,12 @@ struct HudData {
     int injured = 0;            // casualties still in the area
     int dead = 0;
     std::optional<double> countdown_seconds; // a mission's time limit; hidden without
+    // Free play's score, shown in the same field (navigator's `countdown`) when there is no
+    // countdown; it blinks for kCounterFlashSeconds after it changed, as the money does.
+    std::optional<std::int32_t> score;
+    // False until the game's state has arrived: the counters and the speed then change without
+    // blinking or showing the speed sign.
+    bool state_known = true;
     float game_speed = 1;
 
     struct Selection {
@@ -100,7 +127,9 @@ struct HudData {
     // of the top panel, and the hint window ("" for none).
     std::vector<std::string> ticker;
     std::string hint;
-    // The calls, in the order the messages panel's first tab lists them.
+    // The free play's tasks, oldest first, and the calls after them: the messages panel's first
+    // tab (Tasks) lists both.
+    std::vector<TaskRow> tasks;
     std::vector<CalloutRow> callouts;
 
     std::array<bool, 6> groups_used{}; // groups that have members
@@ -123,6 +152,7 @@ struct HudData {
         std::array<std::string, 4> images;
         bool enabled = true;
         bool current = false; // the picked command
+        std::string tooltip;  // its name (a text or a string table id), shown under the pointer
     };
     std::vector<Command> commands;  // up to 20, five per row
     // The equipment commands (CGROUP_GETEQUIPMENT), up to 10. When there are any, the first
@@ -143,6 +173,16 @@ struct HudData {
     std::array<bool, 4> service_enabled{true, true, true, true}; // tabs, by model::Service
     std::array<bool, 4> service_blink{};
     std::vector<std::string> blinking_units; // UnitEntry ids whose list button blinks
+
+    // The original's debug overlay (em4.cfg's debug settings; off in a normal game): frame rate
+    // and triangles at the top left, the newest System::Log line of the scripts lower down.
+    struct Debug {
+        float fps = 0;             // frames per second, averaged
+        float frame_fps = 0;       // the second number: 1000 / the last frame's whole milliseconds
+        std::uint64_t triangles = 0; // drawn in the last frame
+        std::string log;           // the newest script log line
+    };
+    std::optional<Debug> debug;
 };
 
 struct HudEvents {
@@ -218,6 +258,20 @@ class Hud {
     // Screen rectangle of command button `i` (0..19), empty without one.
     render::UiRect command_rect(int i) const;   // the grid's cell i (button<i>)
     render::UiRect equipment_rect(int i) const; // buttonEqu<i>
+    // Screen rectangle of task row `i` (HudData::tasks), empty unless the panel shows it.
+    render::UiRect task_rect(int i) const;
+
+    // The money and the score (or countdown) blink now.
+    bool money_flashing() const { return money_flash_; }
+    bool score_flashing() const { return score_flash_; }
+    // The game-speed sign, while it shows: its screen rectangle and picture.
+    render::UiRect speed_sign_rect() const;
+    const std::string& speed_sign_image() const { return speed_image_; }
+
+    // Where a panel the HUD does not own goes (the supervisor window, docs/legacy/ui.md "Screen
+    // layout"): `frame` (the layout rectangle of its picture) at the right edge, its bottom on the
+    // info bar's top. The HUD's scale; valid after update().
+    UiPlacement above_infobar(const render::UiRect& frame) const;
 
   private:
     struct Slot {
@@ -243,10 +297,17 @@ class Hud {
     void update_callouts(const HudInput& input, HudEvents& out);
     void draw_callouts(render::UiDrawList& list) const;
     bool callouts_shown() const;
+    // The list's rows are the tasks, then the calls; row r is task r or call r - tasks.
+    int rows() const { return static_cast<int>(tasks_.size() + callouts_.size()); }
     int callout_lines() const;           // rows that fit
     int callouts_listed() const;         // rows shown now
     render::UiRect callout_area() const; // layout pixels of the panel
     render::UiRect callout_line(int line) const;
+    void show_tasks(const HudData& data);
+    void show_counters(const HudData& data);
+    // Over everything: the tooltip and the debug overlay.
+    void draw_tooltip(render::UiDrawList& list) const;
+    void draw_debug(render::UiDrawList& list) const;
 
     Ticker ticker_;
     double ticker_time_ = 0; // HudData::real_time of the last step
@@ -327,10 +388,40 @@ class Hud {
         float knob_height = 22; // layout pixels (and rows of the knob's picture)
     } calls_;
     std::vector<CalloutRow> callouts_;
+    // The tasks, and what their rows say, made when they change.
+    std::vector<TaskRow> tasks_;
+    struct TaskText {
+        std::string label;  // "07:31 Vehicle on fire!"
+        std::string points; // once it is over
+        std::string status; // STILL OPEN, COMPLETE, FAILED
+        std::uint32_t colour = 0xffffffffu;
+    };
+    std::vector<TaskText> task_texts_;
+    bool tasks_seen_ = false; // the first task opened the panel
     int message_tab_ = 0;
     int first_call_ = 0;  // the first row shown
     int hover_call_ = -1; // the line under the pointer
     std::optional<std::uint32_t> held_call_;
+
+    float width_ = 1024, height_ = 768; // the window, as the last update() had it
+    double real_time_ = 0;              // HudData::real_time of the last update()
+    // Counters: the score shown and until when the money and the score blink.
+    std::int64_t shown_score_ = INT64_MIN;
+    double money_flash_until_ = -1, score_flash_until_ = -1;
+    bool money_flash_ = false, score_flash_ = false;
+    // The game-speed sign: the speed it was made for, its picture and until when it shows; where
+    // GameSpeedWindow.xml puts it (layout pixels from the top left).
+    float shown_speed_ = -1;
+    std::string speed_image_;
+    double speed_sign_until_ = -1;
+    bool speed_sign_ = false;
+    float speed_x_ = 160, speed_y_ = 150;
+    // The command button under the pointer's name, for the tooltip.
+    std::string command_tip_;
+    // The debug overlay's lines, formatted each frame while it shows.
+    bool debug_shown_ = false;
+    std::array<std::string, 3> debug_lines_;
+    std::string debug_log_;
 };
 
 } // namespace oe::ui

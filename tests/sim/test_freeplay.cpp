@@ -75,6 +75,13 @@ TEST_CASE("sim freeplay: director spawns events deterministically, respects paus
     CHECK(sim.freeplay_events()[0].type == "EFPRandomFire");
     CHECK(sim.freeplay_events()[0].target == crate);
     CHECK(sim.fire().is_burning(crate));
+    // The messages panel's task list has it, open, from the time of day it began.
+    REQUIRE(sim.freeplay_tasks().size() == 1);
+    CHECK(sim.freeplay_tasks()[0].id == sim.freeplay_events()[0].id);
+    CHECK(sim.freeplay_tasks()[0].type == "EFPRandomFire");
+    CHECK(sim.freeplay_tasks()[0].state == TaskState::Open);
+    CHECK(sim.freeplay_tasks()[0].started <= sim.time_of_day());
+    CHECK(sim.freeplay_tasks()[0].started >= sim.time_of_day() - 1.0);
 
     const Mover* unit_mover = sim.world().mover(player_unit);
     REQUIRE(unit_mover != nullptr);
@@ -86,6 +93,15 @@ TEST_CASE("sim freeplay: director spawns events deterministically, respects paus
     sim.tick();
     CHECK(sim.freeplay_events().empty());
     CHECK(sim.freeplay_score() == 120);
+    // The task stays, complete, with its points; snapshots carry the list and the free play flag.
+    REQUIRE(sim.freeplay_tasks().size() == 1);
+    CHECK(sim.freeplay_tasks()[0].state == TaskState::Complete);
+    CHECK(sim.freeplay_tasks()[0].points == 120);
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    CHECK(snap.freeplay);
+    REQUIRE(snap.freeplay_tasks);
+    CHECK(*snap.freeplay_tasks == sim.freeplay_tasks());
 }
 
 TEST_CASE("sim freeplay: the time of day scales how often events come") {

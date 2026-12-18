@@ -199,10 +199,14 @@ void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Ses
     auto preprocessed = std::make_shared<std::size_t>(0);
     const bool verbose = std::getenv("OE_VIEWER_VERBOSE") != nullptr;
     host_options.log_missing_data_keys = verbose;
-    host_options.on_message = [started, preprocessed, verbose,
-                               log = options.log](const script::ScriptMessage& m) {
+    host_options.on_message = [started, preprocessed, verbose, log = options.log,
+                               last = session.script_log](const script::ScriptMessage& m) {
         if (!*started) {
             return;
+        }
+        if (m.severity == script::ScriptMessage::Severity::Log) {
+            last->text = m.text;
+            ++last->seq;
         }
         if (m.text.starts_with("the file holds a script the original engine had already preprocessed")) {
             ++*preprocessed;

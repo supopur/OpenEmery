@@ -563,6 +563,49 @@ TEST_CASE("net: the callout list reaches every client") {
     CHECK(*client.snapshot.callouts == *second.snapshot.callouts);
 }
 
+TEST_CASE("net: the free play's tasks and flag reach every client") {
+    const auto state = [](sim::TaskState st, std::int32_t points) {
+        SharedState s = sample();
+        s.snapshot.freeplay = true;
+        s.snapshot.freeplay_score = points;
+        sim::FreeplayTask task;
+        task.id = 1;
+        task.type = "EFPEventCivilcarDefect";
+        task.key = "ID_SUPERV_EVENT09";
+        task.started = 7 * 3600 + 31 * 60;
+        task.points = points;
+        task.state = st;
+        s.snapshot.freeplay_tasks = std::make_shared<const sim::FreeplayTaskList>(sim::FreeplayTaskList{task});
+        return s;
+    };
+    const SharedState first = state(sim::TaskState::Open, 0);
+    SharedState client;
+    sim::NavigatorState navigator;
+    REQUIRE(read_state(payload(nullptr, first, nullptr, {}, {}), true, client, navigator));
+    CHECK(client.snapshot.freeplay);
+    REQUIRE(client.snapshot.freeplay_tasks);
+    CHECK(*client.snapshot.freeplay_tasks == *first.snapshot.freeplay_tasks);
+
+    const SharedState second = state(sim::TaskState::Complete, 1500);
+    REQUIRE(read_state(payload(&first, second, nullptr, {}, {}), false, client, navigator));
+    CHECK(*client.snapshot.freeplay_tasks == *second.snapshot.freeplay_tasks);
+    CHECK(client.snapshot.freeplay_score == 1500);
+}
+
+TEST_CASE("net: the scripts' newest log line reaches the client") {
+    const Bytes bytes = encode(ServerMessage{ScriptLog{"Einsatzfrequenz gespeichert"}});
+    const auto decoded = decode_server(bytes);
+    REQUIRE(decoded);
+    CHECK(encode(*decoded) == bytes);
+    auto [mine, theirs] = make_local_connection();
+    GameClient client(std::move(mine), "test");
+    CHECK(client.script_log_serial() == 0);
+    theirs->send(bytes);
+    REQUIRE(client.update());
+    CHECK(client.script_log_serial() == 1);
+    CHECK(client.script_log() == "Einsatzfrequenz gespeichert");
+}
+
 TEST_CASE("net: the weather and the ground's wetness arrive whole, then as small changes") {
     const auto grids = [](std::uint8_t wet, std::uint8_t patch) {
         auto g = std::make_shared<sim::WeatherGrids>();
