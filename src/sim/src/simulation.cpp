@@ -4880,14 +4880,24 @@ void Simulation::tick() {
     const auto t1 = Clock::now();
     // Scripts' timers first: a timer of n ticks runs after n of them were simulated, and what
     // its callback changes counts from this tick on.
+    auto lap = Clock::now(); // quick profile: time since the last lap goes to one phase
+    const auto take = [&lap](double& into) {
+        const auto now = Clock::now();
+        into += std::chrono::duration<double, std::milli>(now - lap).count();
+        lap = now;
+    };
     run_timers();
+    take(stats_.timers_ms);
     update_signals();
     mission_pre_actions();
+    take(stats_.mission_ms);
     update_lod();
     build_vehicle_index();
+    take(stats_.lod_ms);
     auto_combat();
     update_gangsters(); // gangster behaviours, crowds, active shooters: their attacks start this tick
     update_pursuits();
+    take(stats_.combat_ms);
     auto& movers = world_.movers();
     for (auto& m : movers) {
         if (!m.actions.empty() || m.speed != 0 || m.sustained) {
@@ -4895,6 +4905,7 @@ void Simulation::tick() {
             step_mover(m);
         }
     }
+    take(stats_.step_ms);
     // Carried people go with their carrier. A carry inside a vehicle ends when the two are no
     // longer in the same one (one got out or was taken out).
     for (PersonState& p : persons_.all()) {
@@ -4916,6 +4927,7 @@ void Simulation::tick() {
             world_.set_rotation(ps, world_.rotation(cs));
         }
     }
+    take(stats_.carry_ms);
     update_stretchers();
     // Held people stand in front of their officer, those taken hold of stand still, those who
     // gave up count down (struggle.cpp).
@@ -4962,16 +4974,19 @@ void Simulation::tick() {
         }
         dispatch_mission_calls();
     }
+    take(stats_.mission_ms);
     remove_doomed();
     update_driving_lights();
     update_ladders();
     update_hoses();
+    take(stats_.equipment_ms);
     // Traffic: new vehicles and persons first (the vehicle index is this tick's),
     // then those done or stuck leave.
     if (setup_.traffic) {
         run_spawners();
     }
     retire_traffic();
+    take(stats_.traffic_ms);
     if (!pending_script_commands_.empty()) {
         auto calls = std::move(pending_script_commands_);
         pending_script_commands_.clear();
@@ -4991,8 +5006,10 @@ void Simulation::tick() {
     fire_.update(world_, dt_, fire_events_);
     take_fire_events();
     stats_.fire_ms = ms_since(t2);
+    take(stats_.fire_ms_unused);
     persons_.update(world_, fire_, tick_, dt_, person_events_);
     take_person_events();
+    take(stats_.persons_ms);
     {
         const auto t3 = Clock::now();
         physics_events_.clear();
@@ -5006,18 +5023,23 @@ void Simulation::tick() {
         stats_.bodies = static_cast<std::uint32_t>(physics_.body_count());
         stats_.physics_ms = ms_since(t3);
     }
+    take(stats_.fire_ms_unused);
     update_behaviour();
+    take(stats_.behaviour_ms);
     // **likely**: advances at 1 game second per sim second until time speed is modelled.
     time_of_day_ = wrap_time_of_day(time_of_day_ + dt_ * day_speed_);
     ++tick_;
     update_sounds(); // after everything moved
     update_area_events();
     update_script_camera(); // before the mission, which hears of a move that ended
+    take(stats_.sound_ms);
     update_mission();
     update_freeplay();
     run_callouts();
+    take(stats_.mission_ms);
     queue_sim_events();
     dispatch_events();
+    take(stats_.events_ms);
     stats_.total_ms = ms_since(t0);
 }
 

@@ -352,7 +352,9 @@ template <class A> void fields(A& a, sim::FireStats& s) {
 }
 template <class A> void fields(A& a, sim::TickStats& s) {
     a(s.total_ms, s.commands_ms, s.movement_ms, s.planning_ms, s.fire_ms, s.physics_ms, s.bodies, s.commands,
-      s.moving, s.routes_planned, s.traffic_spawned, s.traffic_arrived, s.traffic_stuck);
+      s.moving, s.routes_planned, s.traffic_spawned, s.traffic_arrived, s.traffic_stuck,
+      s.timers_ms, s.mission_ms, s.lod_ms, s.combat_ms, s.step_ms, s.carry_ms, s.equipment_ms, s.traffic_ms,
+      s.persons_ms, s.behaviour_ms, s.sound_ms, s.events_ms, s.fire_ms_unused);
 }
 template <class A> void fields(A& a, sim::TextMessage& m) {
     a(m.seq, m.kind, m.object, m.text, m.duration, m.color);

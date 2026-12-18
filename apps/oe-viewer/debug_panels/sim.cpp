@@ -11,6 +11,7 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <iterator>
 #include <cinttypes>
 #include <cmath>
 #include <cstdio>
@@ -170,6 +171,28 @@ void draw_sim_panel(DebugContext& ctx) {
         ImGui::Text("  Movement: %.2f ms (plan %.2f ms, %u routes, %u moving)", st.movement_ms,
                     st.planning_ms, st.routes_planned, st.moving);
         ImGui::Text("  Fire: %.2f ms  |  Physics: %.2f ms (%u bodies)", st.fire_ms, st.physics_ms, st.bodies);
+        if (ImGui::TreeNodeEx("Profile (ms per tick, smoothed)", ImGuiTreeNodeFlags_DefaultOpen)) {
+            struct Row {
+                const char* name;
+                double ms;
+            };
+            const Row rows[] = {{"timers (scripts)", st.timers_ms}, {"mission/doomed", st.mission_ms},
+                                {"lod + vehicle index", st.lod_ms}, {"combat/gangsters/pursuits", st.combat_ms},
+                                {"step movers", st.step_ms}, {"carry/stretchers/struggles", st.carry_ms},
+                                {"ladders/hoses/lights", st.equipment_ms}, {"traffic", st.traffic_ms},
+                                {"fire", st.fire_ms}, {"persons", st.persons_ms}, {"physics", st.physics_ms},
+                                {"behaviour", st.behaviour_ms}, {"sounds/camera", st.sound_ms},
+                                {"events dispatch", st.events_ms}};
+            static double smooth[std::size(rows)] = {};
+            for (std::size_t i = 0; i < std::size(rows); ++i) {
+                smooth[i] += (rows[i].ms - smooth[i]) * 0.1;
+                ImGui::ProgressBar(static_cast<float>(smooth[i] / std::max(0.01, double(budget_ms))),
+                                   ImVec2(160, 0), "");
+                ImGui::SameLine();
+                ImGui::Text("%6.3f  %s", smooth[i], rows[i].name);
+            }
+            ImGui::TreePop();
+        }
         ImGui::Text("Traffic tick: +%u spawned, -%u arrived, %u stuck", st.traffic_spawned,
                     st.traffic_arrived, st.traffic_stuck);
     }

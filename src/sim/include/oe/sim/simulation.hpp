@@ -498,6 +498,10 @@ struct TickStats {
     double planning_ms = 0; // part of movement: route searches
     double fire_ms = 0;
     double physics_ms = 0;
+    // Quick profile of the running tick (laps; fire_ms_unused is time between phases, ignore it).
+    double timers_ms = 0, mission_ms = 0, lod_ms = 0, combat_ms = 0, step_ms = 0, carry_ms = 0,
+           equipment_ms = 0, traffic_ms = 0, persons_ms = 0, behaviour_ms = 0, sound_ms = 0,
+           events_ms = 0, fire_ms_unused = 0;
     std::uint32_t bodies = 0; // bodies Jolt holds after the tick
     std::uint32_t commands = 0;
     std::uint32_t moving = 0; // movers with an action or speed
