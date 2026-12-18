@@ -175,7 +175,7 @@ Simulation::PlanView Simulation::plan_view(const Mover& m) const {
 
 bool Simulation::plans_in_background(const Mover& m) const {
     return setup_.async_planning && m.id && !m.traffic && !m.chasing && m.params.mover_class != MoverClass::Boat &&
-           m.params.mover_class != MoverClass::Ship && world_.owner(m.slot) != kNoPlayer;
+           m.params.mover_class != MoverClass::Ship && is_player_unit(m.id);
 }
 
 void Simulation::submit_plan(Mover& m, Vec3 target, std::vector<std::uint32_t> closed, bool road,

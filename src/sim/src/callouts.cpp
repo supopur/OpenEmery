@@ -392,7 +392,7 @@ ObjectId Simulation::player_unit_near(Vec3 center, float radius) {
     query_radius(world_, center, radius, filter, callout_hits_);
     for (const QueryHit& hit : callout_hits_) {
         const std::uint32_t s = world_.slot(hit.id);
-        if (s != World::kNoSlot && world_.owner(s) != kNoPlayer) {
+        if (s != World::kNoSlot && is_player_unit(hit.id)) {
             return hit.id;
         }
     }
@@ -437,7 +437,7 @@ void Simulation::update_objectives(Callout& c, bool may_finish) {
                 const ObjectId in = m ? m->vehicle : kNoObject;
                 for (const ObjectId by : {holder, in}) {
                     const std::uint32_t s = by ? world_.slot(by) : World::kNoSlot;
-                    taken = taken || (s != World::kNoSlot && world_.owner(s) != kNoPlayer);
+                    taken = taken || (s != World::kNoSlot && is_player_unit(by));
                 }
             }
             done = failed || taken;
@@ -550,7 +550,7 @@ void Simulation::escalate_callout(Callout& c) {
         for (const QueryHit& hit : callout_hits_) {
             const std::uint32_t s = world_.slot(hit.id);
             // Things, never people: an ignored call must not set its own casualties alight.
-            if (world_.kind(s) == ObjectKind::Person || world_.owner(s) != kNoPlayer ||
+            if (world_.kind(s) == ObjectKind::Person || is_player_unit(hit.id) ||
                 !fire_.has_fire(hit.id) || fire_.is_burning(hit.id) ||
                 fire_.burn_amount(hit.id) > 0.5f) {
                 continue;
@@ -751,7 +751,7 @@ void Simulation::remove_spawned(std::uint32_t id) {
     const bool out_of_view = c->remove_out_of_view;
     const auto players = [&](ObjectId by) {
         const std::uint32_t s = by ? world_.slot(by) : World::kNoSlot;
-        return s != World::kNoSlot && world_.owner(s) != kNoPlayer;
+        return s != World::kNoSlot && is_player_unit(by);
     };
     const auto held = [&](ObjectId object) {
         if (const PersonState* p = persons_.find(object)) {

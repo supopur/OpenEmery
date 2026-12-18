@@ -3570,7 +3570,7 @@ bool Simulation::drive(Mover& m) {
     // The way on lies behind (out of a parking space, a turn on the road): a three-point turn,
     // backing up with the nose swinging round, instead of a wide loop.
     // A player's vehicle side-on to its route (a "T") does the same.
-    const bool ordered = world_.owner(m.slot) != kNoPlayer && !chasing && !following_path;
+    const bool ordered = is_player_unit(m.id) && !chasing && !following_path;
     const bool side_on = ordered && std::abs(err) > 1.2f &&
                          std::abs(wrap_angle(heading_to(r[seg].position, r[seg + 1].position) - m.heading)) > 1.2f;
     const Vec3 behind{pos.x - std::cos(m.heading) * 60, pos.y - std::sin(m.heading) * 60, pos.z};
@@ -3895,7 +3895,7 @@ std::optional<Vec3> Simulation::walk_aim(Mover& m, Vec3 pos) {
         return std::nullopt;
     }
     // NPCs look every fourth tick, staggered, and keep their corner in between.
-    const bool npc = m.traffic || world_.owner(m.slot) == kNoPlayer;
+    const bool npc = m.traffic || !is_player_unit(m.id);
     if (npc && (tick_ + m.id.value) % 4 != 0) {
         if (m.avoiding && distance_xy(pos, m.avoid) > 10) {
             return m.avoid;
@@ -3992,7 +3992,7 @@ std::optional<Vec3> Simulation::walk_aim(Mover& m, Vec3 pos) {
 Vec3 Simulation::past_people(const Mover& m, Vec3 pos, Vec3 next) const {
     constexpr float kApart = 45;
     // NPCs pass through each other: a crowd is many, and it shows little.
-    if (m.house || m.traffic || world_.owner(m.slot) == kNoPlayer) {
+    if (m.house || m.traffic || !is_player_unit(m.id)) {
         return next;
     }
     const float step = distance_xy(pos, next);
