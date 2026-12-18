@@ -461,8 +461,14 @@ const std::array<std::string, 4>& HudView::command_images(const std::string& ico
     return command_images_.emplace(icon, std::move(images)).first->second;
 }
 
-bool HudView::command_visible(const std::string& icon) {
-    const ui::UiImage* image = resources_->image("mod:UI/Game/Icons/Commands/" + icon + "_normal.dds");
+bool HudView::command_visible(const std::string& icon, bool greyed) {
+    // The picture the button shows: a greyed one its disabled picture where the game has one
+    // (KH's FOXA_1, whose CheckPossible is always false, has only FOXA_1_disable.dds).
+    const std::string base = "mod:UI/Game/Icons/Commands/" + icon;
+    const ui::UiImage* image = greyed ? resources_->image(base + "_disable.dds") : nullptr;
+    if (!image) {
+        image = resources_->image(base + "_normal.dds");
+    }
     if (!image) {
         return false;
     }
@@ -506,38 +512,37 @@ void HudView::commands(SimView& sim) {
             for (const auto& b : bar.buttons) {
                 auto& buttons = b.equipment ? equipment_buttons_ : command_buttons_;
                 auto& shown = b.equipment ? data.equipment : data.commands;
-                if (shown.size() >= (b.equipment ? 10u : 20u) || !command_visible(b.icon)) {
+                if (shown.size() >= (b.equipment ? 10u : 20u) ||
+                    !command_visible(b.icon, !b.enabled || !b.possible)) {
                     continue;
                 }
                 ui::HudData::Command c;
                 c.images = command_images(b.icon);
                 c.enabled = b.enabled;
                 c.tooltip = b.label; // the command's name (Lang/*/command.xml), `092119`
+                c.possible = b.possible;
                 c.current = sim::same_command_name(b.name, bar_current_);
                 shown.push_back(std::move(c));
                 buttons.push_back(b);
             }
         }
-        status_command_ = -2;
+        status_dirty_ = true;
     }
-    // The status line: the unit, and the command under the pointer.
+    // The status line: the unit, and the command a click on the world under the pointer runs (the
+    // picked one, else the default action), as the original shows it: "Debug Leitstelle - Objekt
+    // anzünden" over a tree, "... (HLF) - Fahrzeug alarmbereit machen" over the ground. A hovered
+    // button names itself only in its tooltip; over the interface the last answer stays
+    // (docs/legacy/ui.md "Command behaviour seen").
     if (data.selection) {
-        const int hovered = hud_->hovered_command() >= 0 ? hud_->hovered_command()
-                            : hud_->hovered_equipment() >= 0 ? 100 + hud_->hovered_equipment()
-                            : hud_->hovered_equip_button()   ? 1000
-                                                             : -1;
-        if (hovered != status_command_) {
-            status_command_ = hovered;
-            const sim::CommandButton* b =
-                hovered >= 100 && static_cast<std::size_t>(hovered - 100) < equipment_buttons_.size()
-                    ? &equipment_buttons_[static_cast<std::size_t>(hovered - 100)]
-                : hovered >= 0 && static_cast<std::size_t>(hovered) < command_buttons_.size()
-                    ? &command_buttons_[static_cast<std::size_t>(hovered)]
-                    : nullptr;
+        const SimView::Pointer& p = sim.pointer();
+        static const std::string kNoLabel;
+        const std::string& key = p.valid ? p.label : kNoLabel;
+        if (status_dirty_ || key != status_label_) {
+            status_dirty_ = false;
+            status_label_ = key;
             data.selection->name = unit_name_;
-            static const std::string kEquip = "GetEquipment"; // "Equip" (Lang/*/command.xml)
-            if (b || hovered == 1000) {
-                const std::string& label = resources_->strings().text(b ? b->label : kEquip);
+            if (!key.empty()) {
+                const std::string& label = resources_->strings().text(key);
                 data.selection->name += unit_name_.empty() ? label : " - " + label;
             }
         }
@@ -695,7 +700,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
                     }
                 }
                 unit_name_ = s.name;
-                status_command_ = -2;
+                status_dirty_ = true;
                 data.selection = std::move(s);
             }
             data.selection->health = o->health;

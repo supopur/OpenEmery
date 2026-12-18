@@ -212,7 +212,7 @@ void SimView::take_in() {
     if (client.pointer_serial() != pointer_answered_) {
         pointer_answered_ = client.pointer_serial();
         pointer_pending_ = false;
-        pointer_ = {client.pointer().cursor, client.pointer().valid};
+        pointer_ = {client.pointer().cursor, client.pointer().valid, client.pointer().label};
     }
     if (client.targets_serial() != targets_answered_) {
         targets_answered_ = client.targets_serial();
@@ -561,6 +561,10 @@ void SimView::press_command(const sim::CommandButton& button) {
     clear_targets(); // those of another command
     target_since_ = clock_seconds();
     link_->client().send(net::PickCommand{button.name});
+    // The units themselves are offered first (docs/legacy/scripts.md "Pressing a button"): a
+    // command whose CheckTarget takes its own unit runs now, and the server's OrderDone drops it
+    // again (BFERF's VCmdAlarm, KH's GetFirehose); any other stays picked for a target click.
+    order(selected_, button.name, sim::kNoObject, {}, true);
 }
 
 void SimView::drop_current_command() {

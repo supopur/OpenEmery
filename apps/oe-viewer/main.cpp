@@ -1704,9 +1704,10 @@ int main(int argc, char** argv) {
             }
             if (std::getenv("OE_PRINT_BAR")) {
                 for (const auto& b : sim_view.command_bar().buttons) {
-                    std::fprintf(stderr, "bar: %s icon=%s label=%s%s%s%s\n", b.name.c_str(), b.icon.c_str(),
+                    std::fprintf(stderr, "bar: %s icon=%s label=%s%s%s%s%s\n", b.name.c_str(), b.icon.c_str(),
                                  b.label.c_str(), b.equipment ? " equipment" : "",
-                                 b.self_execute ? " self" : "", b.enabled ? "" : " disabled");
+                                 b.self_execute ? " self" : "", b.enabled ? "" : " disabled",
+                                 b.possible ? "" : " greyed");
                 }
             }
         }

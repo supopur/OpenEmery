@@ -364,7 +364,7 @@ template <class A> void fields(A& a, sim::FireSystem::FireInfo& f) {
       f.burning, f.burnt_out, f.inside, f.active, f.live);
 }
 template <class A> void fields(A& a, sim::CommandButton& b) {
-    a(b.name, b.icon, b.label, b.enabled, b.self_execute, b.equipment, b.left_click);
+    a(b.name, b.icon, b.label, b.enabled, b.possible, b.self_execute, b.equipment, b.left_click);
 }
 
 } // namespace oe::net::wire

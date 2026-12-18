@@ -403,4 +403,10 @@ ObjectRef game_object_ref(sim::ObjectId id) {
     return ObjectRef{"GameObject", legacy_api::bridge::borrow_game_object(id)};
 }
 
+ObjectRef ground_ref() {
+    auto* ground = legacy_api::bridge::borrow_game_object(sim::kNoObject);
+    ground->oe_kind_ = legacy_api::bridge::kGround;
+    return ObjectRef{"GameObject", ground};
+}
+
 } // namespace oe::script

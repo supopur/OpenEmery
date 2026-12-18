@@ -89,7 +89,7 @@ template <class A> void fields(A& a, CommandBar& m) {
     a(m.units, m.buttons);
 }
 template <class A> void fields(A& a, Pointer& m) {
-    a(m.cursor, m.valid);
+    a(m.cursor, m.valid, m.label);
 }
 template <class A> void fields(A& a, OrderDone& m) {
     a(m.deselect, m.drop_current);

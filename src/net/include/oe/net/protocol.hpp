@@ -21,7 +21,8 @@ namespace oe::net {
 // ObjectState::pose, SwitchAnim::duration; numbered combat events and the blood list.
 // 26: Snapshot::freeplay and freeplay_tasks (the messages panel's Tasks), the ScriptLog message;
 //     free play's fleet (Snapshot::fleet, SetFleet, BuyUnit, SellUnit, DeployUnit) and the crew of
-// CallUnit.
+//     CallUnit; Pointer::label (the status line names the command under the pointer),
+//     CommandButton::possible.
 inline constexpr std::uint32_t kProtocolVersion = 26;
 
 // --- Client to server ------------------------------------------------------------
@@ -198,6 +199,7 @@ struct CommandBar {
 struct Pointer {
     std::string cursor; // "" for the normal pointer
     bool valid = false;
+    std::string label;  // the command's text key for the status line (SetCommandName, else its name)
 };
 struct OrderDone {
     std::vector<sim::ObjectId> deselect; // units the commands deselected

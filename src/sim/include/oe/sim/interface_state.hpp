@@ -39,7 +39,13 @@ struct CommandButton {
     std::string icon;          // SetIcon, else the name in lower case (UI/Game/Icons/Commands/<icon>_*.dds)
     std::string label;         // SetCommandName, else the name: the text id of the label (Lang/*/command.xml)
     bool enabled = true;       // false: the object has it, disabled (EnableCommand(…, false))
-    bool self_execute = false; // RESTRICT_SELFEXECUTE: pressing the button runs it on the units at once
+    // false: its CheckPossible failed. The button keeps its place and shows its disabled picture,
+    // and a press still offers it the units (likely: BFERF's greyed patrol buttons work).
+    bool possible = true;
+    // RESTRICT_SELFEXECUTE: pressing the button runs it on the units at once and never picks it.
+    // Any other button is picked and also offered the units themselves: it runs at once when its
+    // CheckTarget takes them (script::press_command).
+    bool self_execute = false;
     bool equipment = false;  // CGROUP_GETEQUIPMENT: shown behind the Equip button (docs/legacy/behaviour.md)
     bool left_click = false; // SetActivationByLeftClick: once picked, a left click runs it (likely)
 

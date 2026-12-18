@@ -194,6 +194,7 @@ struct HudData {
         // Pictures: normal, under the pointer, pressed (also: the picked command), disabled.
         std::array<std::string, 4> images;
         bool enabled = true;
+        bool possible = true; // false: drawn disabled (its CheckPossible failed), still clickable
         bool current = false; // the picked command
         std::string tooltip;  // its name (a text or a string table id), shown under the pointer
     };

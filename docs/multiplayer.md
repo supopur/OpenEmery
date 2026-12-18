@@ -52,7 +52,7 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 |---|---|---|
 | `Hello` | join, with the protocol version | anyone |
 | `SendCommand` | a `sim::Command`; the server sets the issuer. `as_game`: as the game itself | `as_game`: host |
-| `Order` | a command script (or the default action) on what was clicked | units the player may command |
+| `Order` | a command script (or the default action) on what was clicked; `on_self` with a command is a button press, which runs the command on the unit if its `CheckTarget` takes it and otherwise leaves it picked (protocol version 26, [scripts.md](legacy/scripts.md#pressing-a-button)) | units the player may command |
 | `RequestCommandBar`, `RequestPointer` | what `CheckPossible` / `CheckTarget` say | same |
 | `RequestTargets` | which objects near the view the picked command accepts (the target highlight, below) | same |
 | `PickCommand` | the command picked on the bar (scripts ask for it) | anyone |
@@ -67,7 +67,7 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 | `Welcome` | player id, host or not, tick rate, map, setup notes, callouts, what can burn |
 | `Refused` | wrong protocol or the server is full |
 | `State` | the game's state after a tick (below), pause and time scale, tick statistics |
-| `CommandBar`, `Pointer`, `OrderDone`, `SquadSpawned`, `Details`, `Targets` | answers |
+| `CommandBar`, `Pointer`, `OrderDone`, `SquadSpawned`, `Details`, `Targets` | answers (`Pointer` names the command a click there would run, for the status line; `CommandBar` marks buttons whose `CheckPossible` failed, both protocol version 26) |
 | `ScriptLog` | the scripts' newest `System::Log` line, when it changed (the HUD's debug overlay; not game state) |
 
 Messages are handled at the start of a tick (and while paused). A client keeps one command bar
