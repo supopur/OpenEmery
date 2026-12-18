@@ -480,7 +480,8 @@ struct MapGeometry {
     RoadGraph roads;
 
     static MapGeometry build(const model::Map& map, const model::TerrainTypes* terrain_types, float cell = 64);
-    // Ground height at x, y: a street deck if there is one, else the terrain.
+    // Ground height at x, y: a bridge's deck (a street well above the terrain) if there is
+    // one, else the terrain.
     float ground_height(float x, float y) const;
 };
 
@@ -733,8 +734,11 @@ class Simulation {
     // Writes the movers' states and the last tick's events; reuses the vectors' storage.
     void write_snapshot(Snapshot& out) const;
 
-    // Ground height at x, y: a street deck if there is one, else the terrain.
+    // Ground height at x, y: a bridge's deck (a street well above the terrain) if there is
+    // one, else the terrain.
     float ground_height(float x, float y) const;
+    // The terrain alone, without bridges.
+    float terrain_height(float x, float y) const;
 
     // Default movement parameters of a kind.
     static MoverParams default_params(ObjectKind kind);
@@ -1167,12 +1171,14 @@ class Simulation {
     };
     std::vector<Footprint> building_footprints_; // the map's houses, from their bounds
     void add_building_footprint(ObjectId id, const Aabb& bounds, float heading);
+    void add_obstacles(const model::Map& map);
     Footprint footprint_of(const Mover* m, std::uint32_t slot, Vec3 pos, float heading) const;
     struct Gap {
         float distance = 1e30f; // free length ahead to the nearest vehicle in the way
         float heading = 0, speed = 0; // of that vehicle
         ObjectId id;
         bool parked = false; // it has nothing to do
+        bool queued = false; // it waits behind something itself (a queue, a junction): never overtaken
         float side = 0;        // its centre to the right (+) or left (-) of my heading line
         float half_extent = 0; // its half size across my heading
     };
@@ -1183,6 +1189,11 @@ class Simulation {
     bool collides(const Mover& m, Vec3 from, Vec3 to, float heading, float direction,
                   ObjectId* hit_by = nullptr) const;
     template <typename Fn> void for_each_vehicle_near(Vec3 p, Fn&& fn) const;
+    // True if no vehicle comes the other way within `distance` ahead on the road of `m`.
+    bool oncoming_clear(const Mover& m, float distance, float half_width, ObjectId ignore) const;
+    // Places a vehicle on the ground at `pos` facing `heading`: height and tilt from the
+    // surface under its wheels (`road_z`: the street's height there, NaN off the streets).
+    void set_on_ground(Mover& m, Vec3 pos, float heading, float road_z, float road_slope);
     void build_vehicle_index();
     // Traffic (SimSetup::traffic).
     struct Spawner {

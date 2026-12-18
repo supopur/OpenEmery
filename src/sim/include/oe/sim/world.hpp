@@ -206,12 +206,17 @@ struct Mover {
     float jam_time = 0;      // vehicles: how long it has hardly moved (backing up included)
     float ghost_time = 0;    // vehicles: seconds left passing through `blocker`
     float ghost_total = 0;   // vehicles: seconds of the current passing through
-    float idle_time = 0;     // seconds standing (traffic stuck that long is removed)
+    float idle_time = 0;     // seconds without getting 300 units from idle_anchor (stuck traffic is removed)
+    Vec3 idle_anchor{};      // where the vehicle was when idle_time started
     ObjectId blocker;        // vehicles: the vehicle last in the way
     float blocked_time = 0;  // vehicles: seconds spent stopped behind another vehicle
     float overtake_time = 0; // vehicles: seconds left in the oncoming lane
     float stuck_time = 0;
     float reverse_time = 0;  // vehicles: seconds left backing up (out of a space, a three-point turn)
+    bool queued = false;     // vehicles: held back last tick by what is ahead (a queue, a junction)
+    float follow_time = 0;   // vehicles: seconds spent held back behind a slow vehicle
+    ObjectId overtaken;      // vehicles: the vehicle being overtaken
+    float phasing_time = -1; // player vehicles: seconds driving through every vehicle to get unstuck; -1: not
     std::int8_t path_direction = 1; // FollowPath: +1 forward, -1 backward
     bool traffic = false;           // civilian traffic from a spawn point
     bool collides = true;           // vehicles: others keep clear of it (UnitPrototype::collision; not

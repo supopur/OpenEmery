@@ -151,3 +151,60 @@ TEST_CASE("nav grid: area grid, streets and areas set the ground") {
     REQUIRE(snapped);
     CHECK(std::abs(snapped->y) > 120);
 }
+
+TEST_CASE("nav grid: obstacles stop people, not vehicles, and never the road") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 80, "road");
+    auto g = NavGrid::build(map);
+    // A house south of the road, turned 30 degrees; its rectangle reaches onto the road.
+    const std::size_t marked = g.add_obstacle({0, -400, 0}, 500, 300, 0.5f);
+    CHECK(marked > 50);
+    CHECK_FALSE(g.passable(MoverClass::Civilian, 0, -400));
+    CHECK_FALSE(g.passable(MoverClass::Squad, 0, -400));
+    CHECK(g.passable(MoverClass::Car, 0, -400));
+    CHECK(g.passable(MoverClass::Civilian, 0, 0)); // the road stays open
+    CHECK(g.road_share({0, 0, 0}, 300, 100, 0) > 0.5f);
+    CHECK(g.road_share({0, -400, 0}, 100, 100, 0) == doctest::Approx(0));
+
+    // A walk past the house goes round it.
+    GridSearchScratch scratch;
+    std::vector<Vec3> path;
+    REQUIRE(g.find_path(MoverClass::Civilian, {-900, -400, 0}, {900, -400, 0}, scratch, path));
+    Vec3 prev{-900, -400, 0};
+    for (const Vec3& p : path) {
+        for (int k = 1; k <= 20; ++k) {
+            const Vec3 q = lerp(prev, p, static_cast<float>(k) / 20);
+            CHECK(g.passable(MoverClass::Civilian, q.x, q.y));
+        }
+        prev = p;
+    }
+}
+
+TEST_CASE("road graph: a route starts the way the vehicle faces") {
+    auto map = test::flat_map();
+    // A ring: south, east, north and west sides. The vehicle stands on the south side near its
+    // west end, facing east; the goal is on the north side, a little nearer turning round.
+    test::add_street(map, {{-1500, -1500, 0}, {1500, -1500, 0}, {1500, 1500, 0}, {-1500, 1500, 0},
+                           {-1500, -1500, 0}},
+                     100, "ring");
+    const auto g = RoadGraph::build(map);
+    const auto from = g.nearest({-1300, -1500, 0}, false, 200, 0.0f);
+    const auto to = g.nearest({500, 1500, 0}, false, 200);
+    REQUIRE(from);
+    REQUIRE(to);
+    RouteScratch scratch;
+    std::vector<RoutePoint> route;
+    REQUIRE(g.find_route(*from, *to, scratch, route));
+    CHECK(passes_near(route, {-1500, -1500, 0}, 5)); // no heading: the short way, behind
+    REQUIRE(g.find_route(*from, *to, scratch, route, 0.0f));
+    CHECK(passes_near(route, {1500, -1500, 0}, 5)); // facing east: on round the ring
+    CHECK_FALSE(passes_near(route, {-1500, -1500, 0}, 5));
+
+    // In a crossing, the street along the heading wins over the crossing one.
+    const auto cross = test::cross_map();
+    const auto cg = RoadGraph::build(cross);
+    const auto along = cg.nearest({30, 25, 0}, false, 300, kPi / 2); // facing north, nearer east-west
+    REQUIRE(along);
+    const RoadEdge& e = cg.edges()[along->edge];
+    CHECK(std::abs(cg.nodes()[e.a].x - cg.nodes()[e.b].x) < 1); // north-south
+}

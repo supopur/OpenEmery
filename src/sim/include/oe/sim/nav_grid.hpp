@@ -11,8 +11,9 @@
 //   3. streets, which make their cells road (bridges cross water this way), except
 //      streets mostly over water (waterways).
 // People find their way across the grid with A* (8 neighbours) and shorten the
-// result by line of sight. This is the first, coarse step: it knows nothing of
-// buildings or objects yet. The plan for a navigation mesh is in docs/sim.md.
+// result by line of sight. Buildings and solid props are added afterwards as obstacles
+// (add_obstacle): their land cells keep the land's speeds for vehicles but stop people.
+// The plan for a navigation mesh is in docs/sim.md.
 
 #include "oe/core/math.hpp"
 #include "oe/model/map.hpp"
@@ -77,6 +78,13 @@ class NavGrid {
     // Height of the street surface in a road cell (bridges, ramps), or nullopt off the streets.
     std::optional<float> deck_height(float x, float y) const;
 
+    // Marks the land cells whose centre lies inside a rectangle (centre, half length along
+    // `heading`, half width) as an obstacle for people (Civilian, Squad, Animal); vehicles,
+    // roads, water and areas keep their types. Returns how many cells it marked.
+    std::size_t add_obstacle(Vec3 centre, float half_length, float half_width, float heading);
+    // Share (0..1) of the cells whose centre lies inside such a rectangle that are road.
+    float road_share(Vec3 centre, float half_length, float half_width, float heading) const;
+
     // True if a straight line from a to b crosses only cells `c` may enter.
     bool line_passable(MoverClass c, Vec3 a, Vec3 b) const;
 
@@ -98,6 +106,10 @@ class NavGrid {
     std::vector<float> deck_;                 // per cell: street height, NaN off the streets
     std::vector<model::TerrainType> table_;   // terrain types
     std::vector<std::uint16_t> class_mask_;   // per type: bit c set if MoverClass c may enter
+    std::uint8_t obstacle_type_ = 0xff;       // the "Obstacle" type once add_obstacle made it
+
+    template <typename Fn> void for_cells_in(Vec3 centre, float half_length, float half_width, float heading,
+                                             Fn&& fn) const;
 };
 
 } // namespace oe::sim

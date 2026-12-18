@@ -16,6 +16,8 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace oe::server {
@@ -25,6 +27,8 @@ struct Entry {
     Vec3 position;
     Vec3 direction;
     float distance = 0;
+    std::uint32_t medium = 0;       // 0 = land, 1 = water, 2 = air
+    std::uint32_t vehicle_type = 0; // VehicleType or 500 = any
 };
 
 // The newest line the scripts logged (System::Log, Print, LogFile), for the clients' debug
@@ -51,7 +55,12 @@ struct Session {
     model::UnitCatalog catalog;
     Squad squad;
     std::optional<Entry> entry;
+    std::vector<Entry> entries;
+    std::unordered_map<std::string, std::pair<model::MoverClass, std::int32_t>> unit_roles;
     Vec3 centre; // of the playable area
+
+    // Best entry point for a prototype (by its medium and VehicleType, falling back to `entry`).
+    std::optional<Entry> entry_for(const std::string& prototype) const;
     std::vector<net::Callout> callouts;
     std::vector<std::string> notes;
     std::shared_ptr<ScriptLogLine> script_log = std::make_shared<ScriptLogLine>();

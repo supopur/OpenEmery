@@ -1280,13 +1280,19 @@ std::vector<model::MapEntryPoint> map_entry_points(const model::Map& map) {
     if (!bytes) {
         return out;
     }
-    // u32 ×3 (0 in every map seen), position 3f, direction 3f, distance f32, u32 (0).
+    // u32 (258), u32 exit (0 entry, 1 exit), u32 medium (0 land, 1 water, 2 air),
+    // position 3f, direction 3f, distance f32, u32 vehicle_type (VehicleType or 500).
     constexpr std::size_t kSize = 44;
     for (std::size_t at = 0; at + kSize <= bytes->size(); at += kSize) {
         float f[11];
         std::memcpy(f, bytes->data() + at, sizeof f);
         model::MapEntryPoint e{{f[3], f[4], f[5]}, {f[6], f[7], f[8]}, f[9]};
-        std::memcpy(&e.kind, bytes->data() + at, 4);
+        std::uint32_t u[3]{};
+        std::memcpy(u, bytes->data() + at, sizeof u);
+        e.kind = u[0];
+        e.exit = u[1] != 0;
+        e.medium = u[2];
+        std::memcpy(&e.vehicle_type, bytes->data() + at + 40, 4);
         bool finite = true;
         for (int k = 3; k < 10; ++k) {
             finite = finite && std::isfinite(f[k]) && std::fabs(f[k]) < 1e7f;
@@ -1303,10 +1309,12 @@ void set_entry_points(model::Map& map, const std::vector<model::MapEntryPoint>& 
     for (std::size_t i = 0; i < points.size(); ++i) {
         const model::MapEntryPoint& p = points[i];
         std::uint8_t* at = bytes.data() + i * 44;
-        std::memcpy(at, &p.kind, 4);
+        const std::uint32_t u[3] = {p.kind, p.exit ? 1u : 0u, p.medium};
+        std::memcpy(at, u, sizeof u);
         const float f[7] = {p.position.x, p.position.y, p.position.z, p.direction.x,
                             p.direction.y, p.direction.z, p.distance};
         std::memcpy(at + 12, f, sizeof f);
+        std::memcpy(at + 40, &p.vehicle_type, 4);
     }
     map.extra.set("entry_points", to_hex(bytes));
 }

@@ -1056,21 +1056,40 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   edge. Bridges stay apart from the roads below them.
 - Streets mostly over water (water cells of the nav grid) are waterways, a network
   of their own for boats (KH's river `Fluss`).
-- Routing: the nearest point of the network to the vehicle (within 4,000 units)
-  and to the target, A* between them over virtual start and goal points on their
-  edges.
+- Routing: the nearest point of the network to the vehicle (within 4,000 units;
+  an edge along the vehicle's heading wins over a crossing one up to 80 units nearer, so
+  a vehicle in a junction starts on the street it drives on) and to the target, A* between
+  them over virtual start and goal points on their edges. Leaving through the end of the
+  start edge behind the vehicle costs a U-turn (`RoadGraph::kUTurnCost`, 3,000 units), so a
+  route starts the way the vehicle faces unless turning round saves more. Route points
+  under 30 units apart (a crossing split into several nodes, a join's stub) are merged.
 - Following: progress along the route by projection (on to a later segment that is
   clearly nearer when a corner is cut; never backwards), then pure pursuit on a
   point ahead, offset into the right-hand lane (`+0.5 × half width`), the middle with
-  `Response::LightsAndSiren`, the left lane while overtaking. Turning is limited by a
-  turning radius (120 by default, about half a car length; at least 100 units/s of
-  turning speed, so a slow car still turns); speed by the steering angle (an aim
+  `Response::LightsAndSiren`, the left lane while overtaking. The lane ahead is a curve:
+  at each corner the lane lines of the two legs meet where they cross (on a right turn
+  before the junction's middle, on a left turn after it), rounded with the vehicle's
+  turning circle (a quadratic curve through the crossing, its ends at most half the next
+  leg and what is left of this one away), so the vehicle turns in before the corner.
+  Before, each leg's lane ran on to the junction's middle, and right turns overshot by
+  half a lane and swung back. The look-ahead is half the speed in units, 120 to 450
+  (a chase: a quarter, 150 to 300). The aim must lie outside
+  both turning circles: at a tight corner the vehicle looks further along the route
+  (up to 3 turning radii more) until it does, so it takes the corner as tightly as it can
+  instead of shunting. Turning is limited by the turning radius: the yaw rate is the
+  speed divided by it, so a vehicle turns only as it rolls and never on the spot (a
+  standing vehicle used to keep turning while it waited). The radius is 180 units for
+  every vehicle (`kTurnRadius`, **ours**: the maintainer asked for one good-enough radius,
+  not one per vehicle). A vehicle following a map path (`FollowPath`: traffic, a path a
+  script set) has none: it turns as the path turns. A chase
+  turns at 0.75 of it. Speed by the steering angle (an aim
   nearly behind: 50 at most), corners ahead within
   braking distance, the end of the route, and the gap to the vehicle ahead (a
   spatial hash of vehicles, 1,024-unit cells). Speed is negative while backing up.
 - Turning: an aim point inside the turning circle cannot be reached forwards, so the
   vehicle backs up for up to 3 s with the nose swinging towards it (out of a parking
-  space, a three-point turn); near the end it parks instead. A vehicle circling
+  space, a three-point turn), and drives on as soon as the aim can be reached forwards
+  (after at least 0.5 s); near the end it parks instead. A vehicle circling
   its end point for 3 s parks. (This replaced driving in circles round such
   points.)
 - Vehicles collide: each body is a capsule (its centre line, `length − width`
@@ -1079,10 +1098,17 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   travel is not taken; keeping the distance or moving apart is. A vehicle whose
   prototype says `Collision = 0` (`UnitPrototype::collision`, `Mover::collides`; KH's
   parking marker `pos_maker.e4p`) is driven through.
-- Parked vehicles (no actions) in the lane: shifted past sideways within the road
-  (and 80 units of its edge) when they stand partly in the way, else overtaken in
-  the left lane for 5 s after 2 s of waiting. Vehicles that wait (in a queue, at a
-  junction) are never overtaken: queues stay single file.
+- Queued: a vehicle held back by what is ahead (the gap to the vehicle ahead, a
+  junction, a collision) is `Mover::queued`. A vehicle standing for reasons of its own
+  (parked, at work, arrived: not queued) is shifted past sideways within the road (and
+  80 units of its edge) when it stands partly in the way.
+- Overtaking, in the left lane, only when no vehicle comes the other way within 1,200
+  units (and nothing stands in that lane within 600; `oncoming_clear`), not within a
+  length + 400 of the end: a vehicle standing for reasons of its own after 1.5 s; a slow
+  one (moving, under 0.6 of the top speed, same way, not queued) after 3 s behind it;
+  with siren, whatever holds it up. It lasts until the overtaken vehicle is behind,
+  unless traffic comes within 500. Queued vehicles are never overtaken by normal traffic:
+  queues stay single file.
 - Junctions (three or more streets meet; nodes close together count as one): one
   vehicle at a time. A vehicle claims the next junction on its route when it is
   within braking distance + 150 of its edge and the road up to it is clear (so a
@@ -1090,10 +1116,23 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   before the edge. A holder blocked for 4 s loses its claim. This is an all-way stop;
   the original's right of way and traffic lights are an open question.
 - Deadlocks: a vehicle blocked by a collision backs up for 1.5 s after
-  2–4 s (staggered by id). Last resort against gridlock (two vehicles nose to nose
-  that backing up did not untangle): a vehicle that has hardly moved for 8 s passes
-  through the one driving vehicle in its way until clear of it (3–10 s); never
-  through a parked one.
+  2–4 s (staggered by id), only when the one in the way stands too and nothing is
+  behind; a vehicle crossing in front is waited for. Last resort against gridlock: a
+  vehicle that has hardly moved for 6 s (backing up counts as not moving; before, the
+  back-and-forth reset the count, and vehicles shunted in junctions until traffic was
+  removed after 30 s) passes through the one driving vehicle in its way until clear of
+  it (3–10 s); never through a parked one.
+- Player vehicles always recover: one owned by a player that has hardly moved for 6 s
+  (pinned against a parked car, wedged off the road) drives through every vehicle
+  (`Mover::phasing_time`) until it overlaps none and is back within max(150, the road's
+  half width) of its route, at most 30 s. A new route ends it. NPC traffic does not do
+  this: it waits, or is removed when stuck (see "Traffic").
+- Waggons coupled behind a vehicle and what it carries are never in its way; vehicles
+  loaded on or inside another are not in the collision index.
+- On the ground: a vehicle stands on the terrain under its wheels (4 points at 0.4 of
+  its length and width; on a crest, not into it) and tilts with it; on a bridge (a
+  street more than 80 units above the terrain) on the street, tilted by its slope.
+  Tilted vehicles are not `kUpright`; drawing blends their rotation between ticks.
 - Off the network: targets closer than 800 units are driven to straight if the
   ground allows. Otherwise the vehicle drives along the roads to the point nearest
   the target, then leaves the road if the target is at most 1,500 units away and the
@@ -1154,7 +1193,21 @@ and set the vehicle's top speed to 0.3 m/s.
 - A* over 8 neighbours (no cutting corners), cost divided by the speed factor,
   octile heuristic, a budget of 150,000 expanded cells; the result is shortened by
   line of sight. Searches reuse their buffers and do not allocate in steady state.
-- Heights: on a street cell the street's surface (bridges), else the terrain.
+- Heights (`ground_height`): the terrain, or a street's height where the street runs more
+  than 80 units above the terrain or over water (a bridge). Before, every street cell
+  gave its one height, so people and vehicles stepped above and below the drawn ground.
+- Obstacles (`NavGrid::add_obstacle`, `Simulation::add_obstacles`): the land cells whose
+  centre lies in a building's footprint (40 units in from its bounds, so doors stay
+  reachable) or a solid prop's become the type "Obstacle": the land's speeds, but
+  Civilian, Squad and Animal may not enter. Vehicles, roads, water and areas are
+  unchanged. A prop counts when it is at least 80 units high, stands on the ground
+  (bottom at most 80 above it), is at most 3,000 across, lies less than 20 % on street
+  cells (bridges, road pieces), and its prototype folder is none of trees, bushes,
+  plants, particles, children and vehicle parts, dummies, debris, street, highway,
+  bridges, railway, signs, lanterns, traffic lights and equipment (**ours**: the
+  prototypes' "router collision" flag of the original is not found yet; `collMode` is 4
+  on nearly all). The grid is built once: a prop a script removes stays an obstacle. A
+  person standing on an obstacle starts its walk from the nearest free spot within 300.
 - `MoveGroup` gives each object its own spot on rings around the target (persons
   90 units apart), nearest object to the nearest spot, so a group spreads out
   instead of queueing for one point.
@@ -1194,16 +1247,19 @@ moved for 4 s within 1.5 of its lengths (400 to 800 units) of the end of its rou
 counts as arrived: the spot is taken or a queue stands ahead. For path traffic that
 ends its path (and it is removed).
 
-**Stuck NPC vehicles are removed**: spawned traffic standing for 30 s, and placed
-NPC vehicles (no owner) driving a map path that stand for 30 s. Never a player's
-units, never parked vehicles. In base `freeplay` most such removals are placed path
+**Stuck NPC vehicles are removed** (the maintainer: only NPC traffic, never one that
+belongs to a script): a vehicle that has not got 300 units from where it was for 30 s of
+game time (so shunting to and fro counts as standing), when it is still just traffic: no
+owner, its one action the path it was given, no path a script set (`SetObjectPath`).
+Spawned traffic, and placed vehicles driving the map's path when unnamed (scripts find
+placed objects by name). Never a player's units, never parked vehicles, never one a script
+ordered. In base `freeplay` most such removals are placed path
 vehicles queued at dead ends at the map's edge, behind one that has reached the end
 of its path and stays there (see the open questions).
 
 Vehicle sizes come from the prototypes' models (`codec::legacy::vehicle_sizes`: the
 model's x extent is the length, y the width), filled in by the apps into
 `SimSetup::vehicle_sizes`; placed vehicles without one fall back to the map bounds.
-Vehicles turn no tighter than half their length (buses and trucks swing wider).
 
 ## Simulation LOD
 
@@ -1702,10 +1758,10 @@ it stands in for exists; search the code for `STOPGAP`.
 
 ## Plan: a navigation mesh
 
-The grid is the first, coarse step: it knows the area grid, areas and streets, but
-not buildings, fences or other objects, so people walk through houses. Next:
+The grid is the first, coarse step: it knows the area grid, areas and streets, and
+buildings and solid props as cells of 64 units (from their map bounds). Next:
 
-1. **Obstacles from objects.** Footprints of placed objects (prototype collision or
+1. **Obstacles from objects** (started: bounds rectangles in the grid). Footprints of placed objects (prototype collision or
    render meshes, projected to the ground, buildings with their doors) rasterized
    into the grid, then into a mesh.
 2. **A navigation mesh** built from the terrain, the object footprints and the area

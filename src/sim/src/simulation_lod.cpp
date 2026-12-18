@@ -220,12 +220,17 @@ bool Simulation::flow(Mover& m) {
     }
     const Vec3 a = r[seg].position, b = r[seg + 1].position;
     Vec3 next = lerp(a, b, t) + right_of(a, b) * lateral;
-    next.z = r[seg].ground ? ground_height(next.x, next.y) : a.z + (b.z - a.z) * t;
+    if (r[seg].ground) {
+        next.z = ground_height(next.x, next.y);
+    } else { // a street at grade is drawn on the terrain; a bridge has its own height
+        const float road = a.z + (b.z - a.z) * t, terrain = terrain_height(next.x, next.y);
+        next.z = std::abs(road - terrain) > 80 ? road : terrain;
+    }
     const float heading = heading_to(a, b);
     m.next = static_cast<std::uint32_t>(seg + 1);
     m.heading = wrap_angle(m.heading + std::clamp(wrap_angle(heading - m.heading),
-                                                  -std::max(m.speed, 100.0f) / p.turn_radius * dt,
-                                                  std::max(m.speed, 100.0f) / p.turn_radius * dt));
+                                                  -std::abs(m.speed) / p.turn_radius * dt,
+                                                  std::abs(m.speed) / p.turn_radius * dt));
     m.lane_offset = 0; // the sideways place is the vehicle's own now
     m.lane_target = 0;
     place(m, next);

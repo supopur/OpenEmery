@@ -167,6 +167,10 @@ Print any file with `python3 -I tools/e4p_tree.py <file.e4p>`.
   2 = wheel, 3 = door, 4 = superstructure in the samples; **likely**), `ID`, `Name`,
   `Filename` (the attached `.e4p`), `PosX/PosY/PosZ`, `Rotation`, `Instantiate`,
   `BurnStatus` and a type-specific node (`VehicleWheel`, `Door`, `VehicleSuperstructure`).
+  `VehicleWheel Steering` is 1 on the front wheels and 0 on the rear ones of the base
+  vehicles looked at, but the maintainer says the engine does not really define front wheels,
+  so OpenEmery ignores it: the viewer finds the front axle from where the wheels are
+  (docs/presentation.md "Wheels").
 - `Instantiate` of a `Children` entry: 1, always there; 0, there on a map object only if the
   map lists its `ID` ([e4m.md](e4m.md#object-children), **likely**). It means nothing visible
   for `Wheels`, `Doors` and `Superstructures`, which are always drawn.

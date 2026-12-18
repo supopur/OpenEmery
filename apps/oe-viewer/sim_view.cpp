@@ -70,6 +70,31 @@ std::string lower_ascii(std::string s) {
     return s;
 }
 
+// A wheel turned about its hub: steered round the vehicle's up axis, then rolled round its
+// axle (the vehicle's Y axis), in the vehicle's space.
+Mat4 wheel_turn(const Scene::Part& part, float steer, double rolled) {
+    const double turn = part.radius > 1 ? std::fmod(rolled / part.radius, 2 * std::numbers::pi) : 0.0;
+    const float a = static_cast<float>(turn), sa = std::sin(a), ca = std::cos(a);
+    const float ss = std::sin(steer), cs = std::cos(steer);
+    Mat3 r; // Rz(steer) * Ry(roll)
+    r.m = {{{cs * ca, -ss, cs * sa}, {ss * ca, cs, ss * sa}, {-sa, 0, ca}}};
+    const Vec3 h = part.hub;
+    const Vec3 rh{r.m[0][0] * h.x + r.m[0][1] * h.y + r.m[0][2] * h.z,
+                  r.m[1][0] * h.x + r.m[1][1] * h.y + r.m[1][2] * h.z,
+                  r.m[2][0] * h.x + r.m[2][1] * h.y + r.m[2][2] * h.z};
+    return render::affine(r, h - rh);
+}
+
+// A front wheel's angle for the turn the vehicle makes (Ackermann: the wheel on the inside of
+// the turn, nearer the turn's centre, turns more). The turn's centre is 1 / bend to the left of
+// the rear axle; the wheel sits `hub.y` to the left of the middle.
+float steer_angle(const Scene::Part& part, float base, float bend) {
+    if (!part.steers || std::abs(bend) < 1e-6f) {
+        return 0.0f;
+    }
+    return std::clamp(std::atan2(base * bend, 1 - part.hub.y * bend), -0.8f, 0.8f);
+}
+
 } // namespace
 
 std::filesystem::path mod_settings_folder() {
@@ -1023,6 +1048,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             for (const auto& part : placed[i].parts) {
                 scene.instances.set_transform(part.id, kHidden);
             }
+            wheels_.erase(id.value);
             continue;
         }
         const sim::ObjectState* a = previous.find(id);
@@ -1047,6 +1073,44 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                         person.aim_yaw = std::clamp(yaw, -1.6f, 1.6f); // the hips do the rest
                     }
                 }
+            }
+        }
+        // Wheels roll by the distance driven and steer by how sharply the vehicle turns.
+        const WheelState* wheel_state = nullptr;
+        if (is_vehicle(id)) {
+            float steer_x = 0, fixed_x = 0;
+            int steer_n = 0, fixed_n = 0;
+            for (const auto& part : placed[i].parts) {
+                if (part.wheel) {
+                    (part.steers ? steer_x : fixed_x) += part.hub.x;
+                    ++(part.steers ? steer_n : fixed_n);
+                }
+            }
+            if (steer_n + fixed_n > 0) {
+                WheelState& w = wheels_[id.value];
+                const Vec3 fwd{world.m[0][0], world.m[1][0], world.m[2][0]};
+                const float yaw = std::atan2(fwd.y, fwd.x);
+                if (w.seen) {
+                    const Vec3 d = position - w.position;
+                    const float ds = d.x * fwd.x + d.y * fwd.y + d.z * fwd.z;
+                    if (std::abs(ds) < 1000) { // else placed somewhere else: no roll
+                        w.rolled += ds;
+                        const float base = steer_n > 0 && fixed_n > 0
+                                               ? std::abs(steer_x / static_cast<float>(steer_n) -
+                                                          fixed_x / static_cast<float>(fixed_n))
+                                               : 0.0f;
+                        if (std::abs(ds) > 0.05f && base > 1) {
+                            const float bend = std::remainder(yaw - w.yaw, 2 * std::numbers::pi_v<float>) / ds;
+                            const float want = std::clamp(bend, -1.0f / base, 1.0f / base); // ~45 degrees
+                            w.bend += (want - w.bend) * std::min(1.0f, 8 * frame_dt);
+                        }
+                        w.base = base;
+                    }
+                }
+                w.position = position;
+                w.yaw = yaw;
+                w.seen = true;
+                wheel_state = &w;
             }
         }
         if (is_vehicle(id)) {
@@ -1102,7 +1166,11 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 }
                 scene.instances.set_visible(part.id, shown);
             }
-            scene.instances.set_transform(part.id, world * part.offset);
+            scene.instances.set_transform(part.id, part.wheel && wheel_state
+                                                       ? world * wheel_turn(part, steer_angle(part, wheel_state->base, wheel_state->bend),
+                                                                            wheel_state->rolled) *
+                                                             part.offset
+                                                       : world * part.offset);
             if (part.model && part.model->skinned) {
                 const std::optional<Mat4> hand =
                     animate_part(renderer, scene, part, *b, latest, anim_dt_ms, person);

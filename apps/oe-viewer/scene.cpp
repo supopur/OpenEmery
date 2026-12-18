@@ -122,6 +122,7 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
                                                     bool dynamic, std::vector<Part>* parts,
                                                     const std::vector<bool>* hidden) {
     std::optional<render::InstanceSet::Id> first;
+    const std::size_t first_part = parts ? parts->size() : 0;
     for (std::size_t index = 0; index < p.parts.size(); ++index) {
         const PrototypePart& part = p.parts[index];
         const GpuModel& g = gpu.model(*part.model);
@@ -148,10 +149,34 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
             instances.set_visible(id, false); // kept, so the parts stay in step with the prototype's
         }
         if (parts) {
-            parts->push_back({id, offset, part.model.get(), part.child, !off});
+            Part placed{id, offset, part.model.get(), part.child, !off};
+            if (part.wheel) {
+                const Vec3 mid = (g.bounds.min + g.bounds.max) * 0.5f;
+                const Vec3 size = g.bounds.max - g.bounds.min;
+                placed.wheel = true;
+                placed.hub = render::transform_point(offset, mid);
+                placed.radius = std::max({size.x, size.y, size.z}) * 0.5f;
+            }
+            parts->push_back(placed);
         }
         if (!first) {
             first = id;
+        }
+    }
+    // Which wheels steer: the front axle, the wheels furthest forward (the prototypes' Steering
+    // flag is not to be relied on).
+    if (parts) {
+        float min_x = 1e30f, max_x = -1e30f;
+        for (std::size_t k = first_part; k < parts->size(); ++k) {
+            if ((*parts)[k].wheel) {
+                min_x = std::min(min_x, (*parts)[k].hub.x);
+                max_x = std::max(max_x, (*parts)[k].hub.x);
+            }
+        }
+        const float front_from = max_x - 0.25f * (max_x - min_x);
+        for (std::size_t k = first_part; k < parts->size(); ++k) {
+            Part& w = (*parts)[k];
+            w.steers = w.wheel && max_x - min_x > 20 && w.hub.x >= front_from;
         }
     }
     return first;

@@ -3,8 +3,12 @@
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
+#include <limits>
+#include <numbers>
+#include <string_view>
 
 namespace oe::sim {
 namespace {
@@ -95,7 +99,8 @@ Vec3 right_of(Vec3 a, Vec3 b) {
 constexpr float kVehicleCell = 1024;     // vehicle index cell size
 constexpr float kTrafficStuck = 30;      // seconds standing before NPC traffic is removed
 constexpr float kSpawnClear = 500;       // a vehicle spawns only with no vehicle this close to the start
-constexpr float kJamTime = 8;            // seconds hardly moving before passing through (gridlock)
+constexpr float kJamTime = 6;            // seconds hardly moving before passing through (gridlock)
+constexpr float kTurnRadius = 180;      // every vehicle's turning circle (ours: good enough for all sizes)
 constexpr float kGiveUpTime = 4;         // seconds hardly moving near the goal before giving up there
 constexpr float kGiveUpMin = 400;        // "near the goal": 1.5 vehicle lengths, at least this
 constexpr float kGiveUpMax = 800;        // and at most this
@@ -135,7 +140,7 @@ MoverParams Simulation::default_params(ObjectKind kind) {
         p.acceleration = 220;
         p.deceleration = 500;
         p.turn_rate = 0;
-        p.turn_radius = 120; // about half a car length: arcade-tight, like the original
+        p.turn_radius = kTurnRadius;
         p.length = 240;
         p.width = 110;
     }
@@ -178,10 +183,13 @@ MapGeometry MapGeometry::build(const model::Map& map, const model::TerrainTypes*
 
 namespace {
 
-float ground_height_of(const model::Heightfield& t, const NavGrid& grid, float x, float y) {
-    if (auto deck = grid.deck_height(x, y)) {
-        return *deck;
-    }
+// The terrain, or a bridge's deck: a street cell's height counts only where the street runs
+// clearly above the terrain. A street at grade follows the terrain, which is what is drawn;
+// its cells hold one height each, and stepping from cell to cell put vehicles and people
+// above and below the ground.
+constexpr float kBridge = 80; // a street this far above the terrain is a bridge or a ramp
+
+float terrain_of(const model::Heightfield& t, float x, float y) {
     if (t.width < 2 || t.height < 2 || t.spacing <= 0) {
         return 0;
     }
@@ -192,6 +200,20 @@ float ground_height_of(const model::Heightfield& t, const NavGrid& grid, float x
     const float u = fx - static_cast<float>(c), v = fy - static_cast<float>(r);
     const float* h = t.heights.data() + std::size_t{r} * t.width + c;
     return (h[0] * (1 - u) + h[1] * u) * (1 - v) + (h[t.width] * (1 - u) + h[t.width + 1] * u) * v;
+}
+
+float ground_height_of(const model::Heightfield& t, const NavGrid& grid, float x, float y) {
+    const auto deck = grid.deck_height(x, y);
+    if (t.width < 2 || t.height < 2 || t.spacing <= 0) {
+        return deck.value_or(0);
+    }
+    const float terrain = terrain_of(t, x, y);
+    if (!deck) {
+        return terrain;
+    }
+    const auto cell = grid.cell_at(x, y);
+    const bool over_water = cell && grid.water_cell(*cell); // a street there is a bridge however low
+    return *deck > terrain + kBridge || over_water ? *deck : terrain;
 }
 
 } // namespace
@@ -288,6 +310,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             }
         }
     }
+    add_obstacles(map);
     for (const auto& [id, path] : on_paths) {
         Action a;
         a.type = Action::Type::FollowPath;
@@ -310,6 +333,71 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
 // debris, oil and props `ccard_<n>`, people `ccarp_<n>` (BFERF also `ccars_<n>`), many injured.
 // The original hides them when a free play game starts (Em4.exe names the prefixes; BFERF's
 // tutorial, not a free play map, hides "ccar" itself). docs/sim.md "Free play start".
+namespace {
+
+// Prototype folders whose objects never stop people: plants (their bounds are the crown), road
+// and rail pieces, signs and poles, parts of other things, effects and helpers (likely; the
+// prototypes' "router collision" flag is not read yet, docs/sim.md "People: the nav grid").
+constexpr std::string_view kWalkThrough[] = {
+    "trees", "bushes", "plants", "particles", "objectchildren", "housechildren", "vehicleparts",
+    "dummy", "debris", "street", "highway", "bridges", "railway", "signs", "verkehrszeichen",
+    "lanterns", "_lsa", "equipment"};
+
+// The rectangle whose turned outline fits world bounds: half length, half width and heading.
+// Near 45 degrees the two cannot be told apart: the square inside the bounds.
+std::array<float, 3> rect_in_bounds(const Aabb& b, float heading) {
+    const float ex = (b.max.x - b.min.x) * 0.5f, ey = (b.max.y - b.min.y) * 0.5f;
+    const float c = std::abs(std::cos(heading)), s = std::abs(std::sin(heading));
+    const float det = c * c - s * s;
+    const float half_l = std::abs(det) >= 0.3f ? (c * ex - s * ey) / det : 0.0f;
+    const float half_w = std::abs(det) >= 0.3f ? (c * ey - s * ex) / det : 0.0f;
+    if (half_l > 0 && half_w > 0) {
+        return {half_l, half_w, heading};
+    }
+    const float half = std::min(ex, ey) * std::numbers::sqrt2_v<float> * 0.5f;
+    return {half, half, kPi / 4};
+}
+
+} // namespace
+
+// Buildings and solid props stop people: their cells of the walk grid become obstacles for
+// walkers (vehicles keep the ground as it was). A prop counts when it stands on the ground, is
+// at least knee high, not huge, and mostly off the streets (bridges and road pieces are not
+// obstacles). Thin things (lamp posts) cover no cell centre and stay walk-through.
+void Simulation::add_obstacles(const model::Map& map) {
+    if (grid_.empty()) {
+        return;
+    }
+    constexpr float kHouseInset = 40; // map bounds are a little generous; doors stay reachable
+    for (const Footprint& f : building_footprints_) {
+        grid_.add_obstacle({f.x, f.y, 0}, f.half_length - kHouseInset, f.half_width - kHouseInset, f.heading);
+    }
+    for (const auto& o : map.objects) {
+        if (kind_of(o.kind) != ObjectKind::Object) {
+            continue;
+        }
+        const Aabb& b = o.bounds;
+        const float dz = b.max.z - b.min.z;
+        if (!std::isfinite(dz) || dz < 80 || !std::isfinite(b.min.x) || !std::isfinite(b.max.y)) {
+            continue;
+        }
+        const std::string folder = lower_ascii(o.prototype);
+        if (std::any_of(std::begin(kWalkThrough), std::end(kWalkThrough),
+                        [&](std::string_view w) { return folder.find(w) != std::string::npos; })) {
+            continue;
+        }
+        const Vec3 centre{(b.min.x + b.max.x) * 0.5f, (b.min.y + b.max.y) * 0.5f, 0};
+        if (b.min.z > ground_height(centre.x, centre.y) + 80) {
+            continue; // hangs above the ground (a roof, a sign, a bridge deck)
+        }
+        const auto [half_l, half_w, heading] = rect_in_bounds(b, heading_of(o.rotation));
+        if (half_l > 1500 || half_w > 1500 || grid_.road_share(centre, half_l, half_w, heading) > 0.2f) {
+            continue;
+        }
+        grid_.add_obstacle(centre, half_l, half_w, heading);
+    }
+}
+
 void Simulation::hide_event_layouts() {
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
         const std::string& name = world_.name(s);
@@ -325,8 +413,6 @@ MoverParams Simulation::vehicle_params(const std::string& prototype) const {
         p.length = std::clamp(it->second.first, 50.0f, 3000.0f);
         p.width = std::clamp(it->second.second, 30.0f, 600.0f);
     }
-    // Long vehicles (buses, trucks) turn wider.
-    p.turn_radius = std::max(p.turn_radius, p.length * 0.5f);
     return p;
 }
 
@@ -367,6 +453,10 @@ void Simulation::build_spawners(const model::Map& map) {
 
 float Simulation::ground_height(float x, float y) const {
     return ground_height_of(terrain_, grid_, x, y);
+}
+
+float Simulation::terrain_height(float x, float y) const {
+    return terrain_.width >= 2 ? terrain_of(terrain_, x, y) : ground_height(x, y);
 }
 
 // --- Players --------------------------------------------------------------------
@@ -2445,6 +2535,7 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     target.z = ground_height(target.x, target.y);
     m.route.clear();
     m.next = 1;
+    m.phasing_time = -1;
     const bool direct_ok = grid_.empty() || grid_.line_passable(cls, from, target); // no grid: open ground
     auto straight = [&] {
         m.route = {{from, 0, true}, {target, 0, true}};
@@ -2454,9 +2545,11 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     if (distance_xy(from, target) < kDirectDrive && direct_ok) {
         return straight();
     }
-    const auto start = roads_.nearest(from, water, kRoadReach);
+    // From the street the vehicle faces along, and preferably on in the way it faces (no U-turn
+    // first, no start along a crossing street in the middle of a junction).
+    const auto start = roads_.nearest(from, water, kRoadReach, m.heading);
     const auto goal = roads_.nearest(target, water, 1e9f);
-    if (!start || !goal || !roads_.find_route(*start, *goal, route_scratch_, route_points_)) {
+    if (!start || !goal || !roads_.find_route(*start, *goal, route_scratch_, route_points_, m.heading)) {
         stats_.planning_ms += ms_since(t0);
         return direct_ok && straight();
     }
@@ -2466,7 +2559,13 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     if (start->distance > 30) {
         m.route.push_back({from, 0, true});
     }
-    for (const auto& p : route_points_) {
+    for (std::size_t i = 0; i < route_points_.size(); ++i) {
+        const auto& p = route_points_[i];
+        // Nodes a few units apart (a crossing split into several, a join's stub) only make the
+        // route zigzag in the junction: keep one.
+        if (!m.route.empty() && i + 1 < route_points_.size() && distance_xy(m.route.back().position, p.position) < 30) {
+            continue;
+        }
         m.route.push_back({p.position, p.half_width, false});
     }
     if (goal->distance > 30 && goal->distance <= kMaxOffroad && grid_.line_passable(cls, goal->point, target)) {
@@ -2494,8 +2593,22 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     if (m.house) {
         walk_points_ = {target};
         ok = true;
-    } else if (goal && grid_.find_path(cls, from, *goal, grid_scratch_, walk_points_, kGridBudget)) {
-        ok = true;
+    } else if (goal) {
+        // Standing on an obstacle (next to a wall, just out of a building): from the nearest
+        // spot people may stand on.
+        Vec3 start = from;
+        if (!grid_.passable(cls, from.x, from.y)) {
+            start = grid_.nearest_passable(cls, from, 300).value_or(from);
+        }
+        if (grid_.find_path(cls, start, *goal, grid_scratch_, walk_points_, kGridBudget)) {
+            if (distance_xy(start, from) > 1) {
+                walk_points_.insert(walk_points_.begin(), start);
+            }
+            ok = true;
+        }
+    }
+    if (ok || m.house) {
+        // planned
     } else if (!grid_.passable(cls, from.x, from.y) || grid_.empty()) {
         // Standing somewhere the grid says it cannot be (or no grid): walk straight.
         walk_points_ = {target};
@@ -2711,8 +2824,9 @@ void Simulation::build_vehicle_index() {
         const Mover& v = movers[i];
         // A coarse vehicle (LOD) is never within a cell of an exact one, and flows past the others.
         // One that collides with nothing (a marker) is driven through.
-        if (!v.vehicle_like() || !v.collides || (world_.flags(v.slot) & kHidden) ||
-            (lod_active_ && v.lod == LodTier::Coarse)) {
+        // A vehicle carried by another (on a flatbed, inside) moves with it.
+        if (!v.vehicle_like() || !v.collides || v.loaded_on || v.vehicle ||
+            (world_.flags(v.slot) & (kHidden | kInVehicle)) || (lod_active_ && v.lod == LodTier::Coarse)) {
             continue;
         }
         const Vec3 p = world_.position(v.slot);
@@ -2757,6 +2871,12 @@ float segment_distance(Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
     return std::min({point_segment(a, c, d), point_segment(b, c, d), point_segment(c, a, b), point_segment(d, a, b)});
 }
 
+// Waggons coupled behind `m` and what it carries ride with it: never in its way.
+bool tows(const Mover& m, ObjectId other) {
+    return std::find(m.waggons.begin(), m.waggons.end(), other) != m.waggons.end() ||
+           std::find(m.carried_objects.begin(), m.carried_objects.end(), other) != m.carried_objects.end();
+}
+
 // A vehicle's footprint as a capsule: the segment along its length (less the
 // rounded ends), radius half its width.
 std::pair<Vec3, Vec3> spine(Vec3 centre, float heading, const MoverParams& p) {
@@ -2775,8 +2895,11 @@ Simulation::Gap Simulation::gap_ahead(const Mover& m) const {
     const Vec3 fwd{std::cos(m.heading), std::sin(m.heading), 0};
     const Vec3 probe_end = p + fwd * (m.params.length * 0.5f + kLookAhead);
     Gap gap;
+    if (m.phasing_time >= 0) {
+        return gap; // getting unstuck: nothing is in the way
+    }
     for_each_vehicle_near(p, [&](const Mover& o) {
-        if (o.id == m.id || (m.ghost_time > 0 && o.id == m.blocker)) {
+        if (o.id == m.id || (m.ghost_time > 0 && o.id == m.blocker) || tows(m, o.id)) {
             return;
         }
         const Vec3 op = world_.position(o.slot);
@@ -2812,6 +2935,7 @@ Simulation::Gap Simulation::gap_ahead(const Mover& m) const {
             gap.speed = o.speed;
             gap.id = o.id;
             gap.parked = o.actions.empty();
+            gap.queued = o.queued && !o.actions.empty();
             gap.side = rel.x * fwd.y - rel.y * fwd.x;
             gap.half_extent = (o.params.width * (1 - across) + o.params.length * across) * 0.5f;
         }
@@ -2825,8 +2949,11 @@ bool Simulation::collides(const Mover& m, Vec3 from, Vec3 to, float heading, flo
     const auto [a_old, b_old] = spine(from, m.heading, m.params);
     const Vec3 travel{std::cos(heading) * direction, std::sin(heading) * direction, 0};
     bool hit = false;
+    if (m.phasing_time >= 0) {
+        return false; // getting unstuck: drives through
+    }
     for_each_vehicle_near(to, [&](const Mover& o) {
-        if (hit || o.id == m.id || (m.ghost_time > 0 && o.id == m.blocker)) {
+        if (hit || o.id == m.id || (m.ghost_time > 0 && o.id == m.blocker) || tows(m, o.id)) {
             return;
         }
         const Vec3 op = world_.position(o.slot);
@@ -2847,6 +2974,73 @@ bool Simulation::collides(const Mover& m, Vec3 from, Vec3 to, float heading, flo
     return hit;
 }
 
+bool Simulation::oncoming_clear(const Mover& m, float distance, float half_width, ObjectId ignore) const {
+    const Vec3 p = world_.position(m.slot);
+    const Vec3 fwd{std::cos(m.heading), std::sin(m.heading), 0};
+    // The other lane: left of this vehicle's own (side < 0), about one lane over.
+    const float near_side = -std::max(40.0f, half_width * 0.3f), far_side = -(half_width * 1.5f + 200);
+    bool clear = true;
+    for (float step = 0; step <= distance + kVehicleCell && clear; step += kVehicleCell) {
+        for_each_vehicle_near(p + fwd * step, [&](const Mover& o) {
+            if (!clear || o.id == m.id || o.id == ignore || tows(m, o.id)) {
+                return;
+            }
+            const Vec3 rel = world_.position(o.slot) - p;
+            const float ahead = rel.x * fwd.x + rel.y * fwd.y, side = rel.x * fwd.y - rel.y * fwd.x;
+            if (std::abs(rel.z) > 300 || ahead < -m.params.length || ahead > distance || side > near_side ||
+                side < far_side) {
+                return;
+            }
+            const bool coming = std::abs(o.speed) > 10 && std::cos(o.heading - m.heading) < 0.3f;
+            clear = !coming && ahead > 600; // something standing in the other lane, close: not now
+        });
+    }
+    return clear;
+}
+
+void Simulation::set_on_ground(Mover& m, Vec3 pos, float heading, float road_z, float road_slope) {
+    const float c = std::cos(heading), s = std::sin(heading);
+    const float hl = std::max(m.params.length * 0.4f, 1.0f), hw = std::max(m.params.width * 0.4f, 1.0f);
+    // A street well above the terrain is a bridge: its own height and slope. Elsewhere the
+    // terrain under the wheels (a street at grade is drawn on the terrain).
+    const bool on_road = std::isfinite(road_z);
+    const bool bridge = on_road && std::abs(road_z - terrain_height(pos.x, pos.y)) > kBridge;
+    auto surface = [&](float along, float across) {
+        if (bridge) {
+            return road_z + road_slope * along;
+        }
+        const float x = pos.x + c * along - s * across, y = pos.y + s * along + c * across;
+        return on_road ? terrain_height(x, y) : ground_height(x, y);
+    };
+    const float front = surface(hl, 0), back = surface(-hl, 0), left = surface(0, hw), right = surface(0, -hw);
+    pos.z = std::max(surface(0, 0), (front + back + left + right) * 0.25f); // on a crest: not into it
+    place(m, pos);
+    const float sx = std::clamp((front - back) / (2 * hl), -0.6f, 0.6f);
+    const float sy = std::clamp((left - right) / (2 * hw), -0.6f, 0.6f);
+    if (std::abs(sx) < 0.003f && std::abs(sy) < 0.003f) {
+        world_.set_rotation(m.slot, rotation_z(heading));
+        world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
+        return;
+    }
+    // Tilted with the ground: forward axis up the slope, up axis the ground's normal.
+    auto normalize = [](Vec3 v) {
+        const float l = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
+        return l > 0 ? v * (1 / l) : Vec3{0, 0, 1};
+    };
+    const Vec3 x = normalize({1, 0, sx});
+    const Vec3 z = normalize({-sx, -sy, 1});
+    const Vec3 y{z.y * x.z - z.z * x.y, z.z * x.x - z.x * x.z, z.x * x.y - z.y * x.x};
+    Mat3 r;
+    const Vec3 axes[3] = {x, y, z};
+    for (int j = 0; j < 3; ++j) { // column j: the axis turned by the heading
+        r.m[0][j] = c * axes[j].x - s * axes[j].y;
+        r.m[1][j] = s * axes[j].x + c * axes[j].y;
+        r.m[2][j] = axes[j].z;
+    }
+    world_.set_rotation(m.slot, r);
+    world_.set_flags(m.slot, world_.flags(m.slot) & ~kUpright);
+}
+
 bool Simulation::drive(Mover& m) {
     if (flowing_) {
         return flow(m); // a vehicle far from every player (lod.hpp)
@@ -2864,11 +3058,25 @@ bool Simulation::drive(Mover& m) {
     const float top = p.max_speed * (chasing ? m.boost : 1.0f);
     const float accel = p.acceleration * (chasing ? 1.6f : 1.0f);
     const float decel = p.deceleration * (chasing ? 1.4f : 1.0f);
-    const float turn_radius = p.turn_radius * (chasing ? 0.4f : 1.0f);
+    // A vehicle following a map path (traffic) has no turning circle: it follows the path as
+    // drawn (the maintainer). Others turn no tighter than the circle; a chase a little tighter.
+    const bool following_path = !m.actions.empty() && m.actions.front().type == Action::Type::FollowPath;
+    const float turn_radius = following_path ? 1.0f : p.turn_radius * (chasing ? 0.75f : 1.0f);
 
     // Lane: right-hand lane normally, the middle when responding with siren,
     // the oncoming lane while overtaking.
     float lane = chasing || m.response == Response::LightsAndSiren ? 0.0f : 0.5f;
+    // Overtaking lasts until the overtaken vehicle is behind, unless traffic comes the other way.
+    if (m.overtake_time > 0 && m.overtaken) {
+        if (const Mover* o = world_.mover(m.overtaken); o && o->slot < world_.size()) {
+            const Vec3 rel = world_.position(o->slot) - pos;
+            const float along = rel.x * std::cos(m.heading) + rel.y * std::sin(m.heading);
+            if (along > -(p.length + o->params.length) * 0.5f - 150 &&
+                oncoming_clear(m, 500, r[std::clamp<std::size_t>(m.next, 1, r.size() - 1) - 1].half_width, o->id)) {
+                m.overtake_time = std::max(m.overtake_time, 0.5f);
+            }
+        }
+    }
     if (m.overtake_time > 0) {
         lane = -0.5f;
         m.overtake_time = std::max(0.0f, m.overtake_time - dt);
@@ -2927,20 +3135,92 @@ bool Simulation::drive(Mover& m) {
     // Steer towards a point ahead on the route (pure pursuit).
     // (a chase looks less far ahead, so it turns at the corner rather than cutting it)
     float look = chasing ? std::clamp(std::abs(m.speed) * 0.25f, 150.0f, 300.0f)
-                         : std::clamp(std::abs(m.speed) * 0.7f, 150.0f, 600.0f);
-    Vec3 aim = end;
+                         : std::clamp(std::abs(m.speed) * 0.5f, 120.0f, 450.0f);
+    // The lane ahead as a curve: the lane lines of two legs meet where they cross (on a right
+    // turn before the junction's middle, on a left turn after it), and each corner is rounded
+    // with the vehicle's turning circle, so it starts turning before the corner instead of
+    // running on to the middle of the junction and swinging round from there.
+    std::array<Vec3, 96> lane_pts;
+    std::size_t lane_n = 0;
+    const float lane_reach = look + 3 * turn_radius + 600;
     {
-        std::size_t k = seg;
-        float t = t_now;
-        for (; k + 1 < r.size(); ++k, t = 0) {
-            const float len = distance_xy(r[k].position, r[k + 1].position);
-            const float left = len * (1 - t);
-            if (look <= left && len > 0) {
-                aim = offset_point(k, t + look / len);
-                break;
+        auto put = [&](Vec3 q) {
+            if (lane_n < lane_pts.size()) {
+                lane_pts[lane_n++] = q;
             }
-            look -= left;
+        };
+        const auto dir_of = [&](std::size_t k) {
+            const Vec3 a = r[k].position, b = r[k + 1].position;
+            const float len = std::max(distance_xy(a, b), 1e-3f);
+            return Vec3{(b.x - a.x) / len, (b.y - a.y) / len, 0};
+        };
+        const auto offset_of = [&](std::size_t k) { return r[k].half_width * lane + m.lane_offset; };
+        Vec3 last = offset_point(seg, t_now);
+        put(last);
+        float along = 0;
+        for (std::size_t k = seg + 1; k + 1 < r.size() && along < lane_reach && lane_n + 12 < lane_pts.size(); ++k) {
+            const Vec3 node = r[k].position;
+            const Vec3 d1 = dir_of(k - 1), d2 = dir_of(k);
+            const Vec3 p1 = node + right_of(r[k - 1].position, node) * offset_of(k - 1);
+            const Vec3 p2 = node + right_of(node, r[k + 1].position) * offset_of(k);
+            const float cross = d1.x * d2.y - d1.y * d2.x, dot = d1.x * d2.x + d1.y * d2.y;
+            const float angle = std::atan2(cross, dot); // + left, - right
+            if (std::abs(angle) < 0.05f || std::abs(cross) < 1e-3f) {
+                const Vec3 q = (p1 + p2) * 0.5f;
+                along += distance_xy(last, q);
+                put(q);
+                last = q;
+                continue;
+            }
+            // Where the two lane lines cross: p1 + d1 s = p2 + d2 u.
+            const Vec3 w = p2 - p1;
+            const float s1 = (w.x * d2.y - w.y * d2.x) / cross;
+            Vec3 corner = p1 + d1 * s1;
+            // The rounding: tangent points at turn_radius * tan(angle / 2) either side, no further
+            // than what is left of the leg behind (from the last point) and half the leg ahead.
+            const float next_len = distance_xy(node, r[k + 1].position);
+            const float room_in = (corner.x - last.x) * d1.x + (corner.y - last.y) * d1.y;
+            if (room_in <= 1) {
+                continue; // already past this corner's crossing (in the junction): on to the next leg
+            }
+            const float tangent = std::min({turn_radius * std::tan(std::min(std::abs(angle), 2.6f) * 0.5f),
+                                            room_in, next_len * 0.5f});
+            const Vec3 a = corner - d1 * tangent, b = corner + d2 * tangent;
+            const int steps = std::clamp(static_cast<int>(std::abs(angle) / 0.2f), 2, 8);
+            for (int i = 0; i <= steps; ++i) { // a quadratic curve through the corner: near an arc
+                const float u = static_cast<float>(i) / static_cast<float>(steps);
+                const Vec3 q = a * ((1 - u) * (1 - u)) + corner * (2 * u * (1 - u)) + b * (u * u);
+                along += distance_xy(last, q);
+                put(q);
+                last = q;
+            }
         }
+        if (along < lane_reach) {
+            put(end);
+        }
+    }
+    auto point_at = [&](float ahead) { // the lane point `ahead` along the lane curve from here
+        for (std::size_t i = 1; i < lane_n; ++i) {
+            const float len = distance_xy(lane_pts[i - 1], lane_pts[i]);
+            if (ahead <= len && len > 0) {
+                return lerp(lane_pts[i - 1], lane_pts[i], ahead / len);
+            }
+            ahead -= len;
+        }
+        return lane_pts[lane_n - 1];
+    };
+    // Points inside either turning circle cannot be reached driving forwards.
+    auto inside_turn = [&](Vec3 q) {
+        const Vec3 left{-std::sin(m.heading) * turn_radius, std::cos(m.heading) * turn_radius, 0};
+        const float r2 = turn_radius * turn_radius * 0.95f;
+        return distance_sq_xy(q, pos + left) < r2 || distance_sq_xy(q, pos - left) < r2;
+    };
+    // An aim inside a turning circle makes the vehicle back up and shunt: at a tight corner or
+    // a junction it looks further along the route until the aim can be reached driving on (the
+    // corner is then taken as tightly as the vehicle can turn).
+    Vec3 aim = point_at(look);
+    for (float extra = 40; inside_turn(aim) && extra <= 3 * turn_radius + 200; extra += 40) {
+        aim = point_at(look + extra);
     }
     const float to_end = distance_xy(pos, end);
     // Responding: close to the destination the siren goes off and it slows down.
@@ -2950,13 +3230,6 @@ bool Simulation::drive(Mover& m) {
         m.response = Response::Lights;
     }
     const float err = wrap_angle(heading_to(pos, aim) - m.heading);
-
-    // Points inside either turning circle cannot be reached driving forwards.
-    auto inside_turn = [&](Vec3 q) {
-        const Vec3 left{-std::sin(m.heading) * turn_radius, std::cos(m.heading) * turn_radius, 0};
-        const float r2 = turn_radius * turn_radius * 0.95f;
-        return distance_sq_xy(q, pos + left) < r2 || distance_sq_xy(q, pos - left) < r2;
-    };
     if (to_end < 1.5f * p.turn_radius && inside_turn(end) && std::abs(m.speed) < 60) {
         m.speed = 0; // close enough: park rather than shunt back and forth
         return true;
@@ -2977,16 +3250,19 @@ bool Simulation::drive(Mover& m) {
     float new_heading = m.heading;
     if (m.reverse_time > 0) {
         // Backwards with the wheels turned: the nose swings towards the aim.
+        m.queued = false;
         m.reverse_time -= dt;
         const float target = -std::min(150.0f, p.max_speed * 0.3f);
         m.speed = m.speed > target ? std::max(target, m.speed - p.deceleration * dt) : target;
         const float yaw = std::abs(m.speed) / p.turn_radius * dt;
         new_heading = wrap_angle(m.heading + std::clamp(err, -yaw, yaw));
-        if (std::abs(err) < 0.5f) {
-            m.reverse_time = 0;
+        if (std::abs(err) < 0.5f || (m.reverse_time < 2.5f && !inside_turn(aim))) {
+            m.reverse_time = 0; // can go on forwards now
         }
     } else {
-        const float max_yaw = std::max(m.speed, 100.0f) / turn_radius;
+        // A vehicle turns only as it rolls: never more than its turning circle allows, so it
+        // never spins on the spot (it backs up instead, above).
+        const float max_yaw = std::abs(m.speed) / turn_radius;
         new_heading = wrap_angle(m.heading + std::clamp(err, -max_yaw * dt, max_yaw * dt));
 
         // Speed: top speed, less for sharp steering, corners, the end, and vehicles ahead.
@@ -3011,7 +3287,7 @@ bool Simulation::drive(Mover& m) {
         const float needed = (p.width * 0.5f + gap.half_extent) * kClearance + 15;
         const float room = r[seg].half_width + 80;
         bool nudging = false;
-        if (standing && gap.parked && std::abs(gap.side) > 15 && std::abs(gap.side) < needed) {
+        if (standing && (gap.parked || !gap.queued) && std::abs(gap.side) > 15 && std::abs(gap.side) < needed) {
             const float move = gap.side > 0 ? -(needed - gap.side) : needed + gap.side;
             const float base = r[seg].half_width * lane;
             const float want = std::clamp(m.lane_offset + move, -room - base, room - base);
@@ -3067,23 +3343,39 @@ bool Simulation::drive(Mover& m) {
                 m.overtake_time = 1.5f;
             }
         }
+        bool held = false; // by what is ahead: then this vehicle is queued itself
         if (gap_limit < target && !priority) {
             target = gap_limit;
+            held = gap.distance < 600;
         }
-        // Go round a parked vehicle in the way on a road, in the other lane. Vehicles
-        // that wait (in a queue, at a junction) are not overtaken.
-        if (!nudging && m.blocked_time > 2 && r[seg].half_width > 0 && m.overtake_time <= 0 && standing &&
-            gap.parked) {
-            m.overtake_time = 5;
+        // Overtaking in the other lane, when it is clear of traffic coming the other way: a
+        // vehicle standing for reasons of its own (parked, at work, arrived) after 1.5 s, a slow
+        // one after 3 s behind it; with siren, whatever holds it up. Vehicles that wait
+        // themselves (in a queue, at a junction) are not overtaken: queues stay single file.
+        const bool same_way = std::cos(gap.heading - m.heading) > 0.7f;
+        const bool slow = gap.distance < 300 && same_way && gap.speed > 5 && gap.speed < top * 0.6f && !gap.queued;
+        m.follow_time = slow && held ? m.follow_time + dt : 0.0f;
+        const bool siren = m.response == Response::LightsAndSiren && !approaching && !chasing;
+        const bool want = r[seg].half_width > 0 && m.overtake_time <= 0 && !nudging && gap.distance < 400 &&
+                          to_end > p.length + 400 &&
+                          ((standing && !gap.queued && m.blocked_time > 1.5f) || m.follow_time > 3 ||
+                           (siren && held && same_way && m.blocked_time > 0.5f));
+        if (want && oncoming_clear(m, 1200, r[seg].half_width, gap.id)) {
+            m.overtake_time = 2;
+            m.overtaken = gap.id;
             m.blocked_time = 0;
+            m.follow_time = 0;
         }
-        const bool passing = m.overtake_time > 0 && gap.parked;
+        const bool passing = m.overtake_time > 0 && gap.id == m.overtaken;
         if (priority || passing || (nudging && gap.distance > 20)) {
-            target = std::max(target, 60.0f); // creep on; the collision check has the last word
+            target = std::max(target, passing ? 120.0f : 60.0f); // creep on; the collision check has the last word
         }
         if (m.ghost_time <= 0 && !chasing) {
-            target = std::min(target, junction_limit(m, pos, gap.distance));
+            const float junction = junction_limit(m, pos, gap.distance);
+            held = held || junction < target;
+            target = std::min(target, junction);
         }
+        m.queued = held;
         m.speed = m.speed < target ? std::min(target, m.speed + accel * dt)
                                    : std::max(target, m.speed - decel * dt);
     }
@@ -3091,10 +3383,35 @@ bool Simulation::drive(Mover& m) {
     // Last resort against gridlock (two vehicles in each other's way that backing up
     // did not untangle): a vehicle jammed for long passes through the driving vehicle
     // in its way for a moment (never through a parked one).
-    if (std::abs(m.speed) < 100) {
+    if (std::abs(m.speed) < 100 || m.reverse_time > 0) { // shunting back and forth is no progress
         m.jam_time += dt;
     } else {
         m.jam_time = std::max(0.0f, m.jam_time - 2 * dt);
+    }
+    // A player's vehicle stuck for long (pinned against a parked car, wedged off the road)
+    // drives through every vehicle until it is clear of them all and back on its route, at
+    // most 30 s (the maintainer: player vehicles must always recover). NPC traffic waits or
+    // is removed instead.
+    if (m.phasing_time >= 0) {
+        m.phasing_time += dt;
+        bool overlapping = false;
+        const auto [a1, b1] = spine(pos, m.heading, p);
+        for_each_vehicle_near(pos, [&](const Mover& o) {
+            if (overlapping || o.id == m.id || tows(m, o.id)) {
+                return;
+            }
+            const auto [c1, d1] = spine(world_.position(o.slot), o.heading, o.params);
+            overlapping = segment_distance(a1, b1, c1, d1) < (p.width + o.params.width) * 0.5f * kClearance + 20;
+        });
+        const bool on_route = distance_to(seg) < std::max(150.0f, r[seg].half_width);
+        if ((!overlapping && on_route) || m.phasing_time > 30) {
+            m.phasing_time = -1;
+            m.jam_time = 0;
+        }
+    } else if (world_.owner(m.slot) != kNoPlayer && m.jam_time > kJamTime && m.ghost_time <= 0 && !chasing) {
+        m.phasing_time = 0;
+        m.jam_time = 0;
+        m.reverse_time = 0;
     }
     if (m.ghost_time > 0) {
         m.ghost_time = std::max(0.0f, m.ghost_time - dt);
@@ -3131,13 +3448,18 @@ bool Simulation::drive(Mover& m) {
     next.x += std::cos(new_heading) * m.speed * dt;
     next.y += std::sin(new_heading) * m.speed * dt;
     if (m.speed != 0 && collides(m, pos, next, new_heading, m.speed > 0 ? 1.0f : -1.0f, &m.blocker)) {
-        // Two vehicles in each other's way back off in turn (their ids stagger the wait).
+        // Two vehicles stuck in each other's way back off in turn (their ids stagger the wait),
+        // if there is room behind. A vehicle that only crosses in front is waited for.
+        const Mover* other = world_.mover(m.blocker);
+        const Vec3 back{-std::cos(m.heading) * 150, -std::sin(m.heading) * 150, 0};
         if (m.reverse_time > 0) {
             m.reverse_time = 0;
-        } else if (m.blocked_time > 2 + static_cast<float>(m.id.value % 5) * 0.5f) {
+        } else if (m.blocked_time > 2 + static_cast<float>(m.id.value % 5) * 0.5f && other &&
+                   std::abs(other->speed) < 20 && !collides(m, pos, pos + back, m.heading, -1)) {
             m.reverse_time = 1.5f;
             m.blocked_time = 0;
         }
+        m.queued = true;
         m.speed = 0;
         m.blocked_time += dt;
         return false;
@@ -3154,11 +3476,14 @@ bool Simulation::drive(Mover& m) {
     m.heading = new_heading;
     pos = next;
     const float t_new = std::clamp(project_t(seg), 0.0f, 1.0f);
-    pos.z = r[seg].ground ? ground_height(pos.x, pos.y)
-                          : r[seg].position.z + (r[seg + 1].position.z - r[seg].position.z) * t_new;
-    place(m, pos);
-    world_.set_rotation(m.slot, rotation_z(m.heading + m.slide));
-    world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
+    float road_z = std::numeric_limits<float>::quiet_NaN(), road_slope = 0;
+    if (!r[seg].ground) {
+        const Vec3 a = r[seg].position, b = r[seg + 1].position;
+        const float len = distance_xy(a, b);
+        road_z = a.z + (b.z - a.z) * t_new;
+        road_slope = len > 1 ? (b.z - a.z) / len * std::cos(m.heading - heading_to(a, b)) : 0.0f;
+    }
+    set_on_ground(m, pos, m.heading + m.slide, road_z, road_slope);
 
     // Arrived, or circling the end: park.
     if (to_end < 40 && std::abs(m.speed) < 60) {
@@ -4020,6 +4345,24 @@ void Simulation::run_spawners() {
 }
 
 void Simulation::retire_traffic() {
+    // Stuck: not 300 units from where it was for kTrafficStuck seconds, so shunting to and fro
+    // in a junction counts as standing.
+    const auto stuck = [&](Mover& m) {
+        const Vec3 pos = world_.position(m.slot);
+        if (m.idle_time <= 0 || distance_xy(pos, m.idle_anchor) > 300) {
+            m.idle_anchor = pos;
+            m.idle_time = dt_;
+            return false;
+        }
+        m.idle_time += dt_;
+        return m.idle_time > kTrafficStuck;
+    };
+    // Only NPC traffic that is still just that: no owner, and its one action the path it was
+    // given. A vehicle a script ordered, pathed or gave to a player is never removed.
+    const auto untouched = [&](const Mover& m) {
+        return world_.owner(m.slot) == kNoPlayer && m.actions.size() == 1 &&
+               m.actions.front().type == Action::Type::FollowPath && m.object_path < 0;
+    };
     for (std::size_t k = 0; k < traffic_.size();) {
         TrafficObject& t = traffic_[k];
         Mover* m = world_.mover(t.id);
@@ -4027,12 +4370,9 @@ void Simulation::retire_traffic() {
         if (m && m->actions.empty()) {
             drop = true; // the end of its path
             ++stats_.traffic_arrived;
-        } else if (m) {
-            m->idle_time = std::abs(m->speed) < 20 ? m->idle_time + dt_ : 0.0f;
-            if (m->idle_time > kTrafficStuck) {
-                drop = true; // hopelessly stuck: NPC traffic only, never placed or player units
-                ++stats_.traffic_stuck;
-            }
+        } else if (m && stuck(*m) && untouched(*m)) {
+            drop = true; // hopelessly stuck: NPC traffic only, never player units or a script's
+            ++stats_.traffic_stuck;
         }
         if (!drop) {
             ++k;
@@ -4048,16 +4388,19 @@ void Simulation::retire_traffic() {
         }
         traffic_.pop_back();
     }
-    // Placed NPC vehicles driving a map path that have stood that long go too; never
-    // a player's units, and never parked ones (no path to follow).
+    // Placed NPC vehicles driving the map path the map gave them go too, when unnamed (a
+    // script finds a placed object by its name); never a player's units, never parked ones (no
+    // path to follow), never one a script ordered.
     stuck_scratch_.clear();
     for (auto& m : world_.movers()) {
-        if (!m.vehicle_like() || m.actions.empty() || m.actions.front().type != Action::Type::FollowPath ||
-            world_.owner(m.slot) != kNoPlayer || (world_.flags(m.slot) & kTraffic)) {
+        if (!m.vehicle_like() || (world_.flags(m.slot) & kTraffic) || !untouched(m)) {
             continue;
         }
-        m.idle_time = std::abs(m.speed) < 20 ? m.idle_time + dt_ : 0.0f;
-        if (m.idle_time > kTrafficStuck) {
+        const std::string& name = world_.name(m.slot);
+        if (!name.empty() && !equal_ci(name, "Unnamed")) {
+            continue;
+        }
+        if (stuck(m)) {
             stuck_scratch_.push_back(m.id);
         }
     }
@@ -4695,8 +5038,29 @@ void interpolate(const ObjectState& a, const ObjectState& b, float t, Vec3& posi
     position = lerp(a.position, b.position, t);
     if ((a.flags & kUpright) && (b.flags & kUpright)) {
         rotation = rotation_z(a.heading + wrap_angle(b.heading - a.heading) * t);
-    } else {
+        return;
+    }
+    // Tilted (a vehicle on a slope): blend the forward and up axes and square them again. A
+    // big jump (placed, turned by a script) is not blended.
+    const Vec3 xa{a.rotation.m[0][0], a.rotation.m[1][0], a.rotation.m[2][0]};
+    const Vec3 xb{b.rotation.m[0][0], b.rotation.m[1][0], b.rotation.m[2][0]};
+    const Vec3 za{a.rotation.m[0][2], a.rotation.m[1][2], a.rotation.m[2][2]};
+    const Vec3 zb{b.rotation.m[0][2], b.rotation.m[1][2], b.rotation.m[2][2]};
+    auto dot = [](Vec3 u, Vec3 v) { return u.x * v.x + u.y * v.y + u.z * v.z; };
+    if (dot(xa, xb) < 0.8f || dot(za, zb) < 0.8f) {
         rotation = t < 0.5f ? a.rotation : b.rotation;
+        return;
+    }
+    auto normalize = [&](Vec3 v) { return v * (1 / std::sqrt(std::max(dot(v, v), 1e-12f))); };
+    const Vec3 x = normalize(lerp(xa, xb, t));
+    Vec3 z = lerp(za, zb, t);
+    z = normalize(z - x * dot(z, x));
+    const Vec3 y{z.y * x.z - z.z * x.y, z.z * x.x - z.x * x.z, z.x * x.y - z.y * x.x};
+    for (int i = 0; i < 3; ++i) {
+        const float xi = i == 0 ? x.x : i == 1 ? x.y : x.z;
+        const float yi = i == 0 ? y.x : i == 1 ? y.y : y.z;
+        const float zi = i == 0 ? z.x : i == 1 ? z.y : z.z;
+        rotation.m[i] = {xi, yi, zi};
     }
 }
 

@@ -513,23 +513,26 @@ Where called units arrive and leave. `n_ep` records of 44 bytes
 
 | Offset | Type | Field | Status |
 |---|---|---|---|
-| 0 | `u32 × 3` | 0 in every map seen | **confirmed** (base, BFERF) |
+| 0 | `u32` | `258` (`0x0102`) in base, BFERF, KH, LA Mod | **confirmed** |
+| 4 | `u32` | role: `0` = entry, `1` = exit | **confirmed** (base, BFERF, KH, LA Mod) |
+| 8 | `u32` | medium: `0` = land, `1` = water, `2` = air | **confirmed** (base, BFERF, KH, LA Mod) |
 | 12 | `3f` | position (world units) | **confirmed** |
 | 24 | `3f` | direction, unit length along x or y | **confirmed** |
 | 36 | `f32` | distance: > 0 an entry (how far a unit drives in), 0 an exit | **likely** |
-| 40 | `u32` | 0 | **confirmed** |
+| 40 | `u32` | `VehicleType` (e.g. `8` = TLF, `24` = RTW) or `500` = any/default | **confirmed** (base, BFERF, KH, LA Mod) |
 
-Base `freeplay` holds 27 records: an entry at the west edge, (−16140, −2640) facing +x,
-distance 6,700, and clusters of 1,400 near the fire station. BFERF `freeplay` holds 11 at the
-map's edges, but only three carry a real distance: two entries at the west edge,
-(−15707, 1492) facing +x, 1,193 and 1,202 units, and the exit beside them, 0. The other
-eight hold garbage there (1.8e-40, 5.2e-31, 1.9e-19, ...; one 1.9e31, which the reader drops
-with any value that is not finite or ≥ 1e7). KH's map has the same records moved (its
-entries at the north edge). Base EP 22 holds 1.2e-23 beside the 6,700 entry. Real distances
-are whole numbers (**likely**). Which entry the original uses for a call is **unknown**;
-OpenEmery takes the entry farthest from the map's centre among those driving at least one
-unit in (until 2026-12-17 any distance above 0 counted, which sent BFERF's units to a far
-corner off the playable area) and the exit (distance ≤ 0) nearest to it as the base.
+Base `freeplay` holds 27 records: land entries per `VehicleType` (`1..24`, `200`, `300`) at
+`(−11454..−10676, −1225..−1272)` with distance 1,400, an air entry at the west edge
+`(−16140, −2640)` (`u2 = 2`, `u10 = 500`, distance 6,700), and a water entry at the south river
+`(−1061, −15417)` (`u2 = 1`, `u10 = 500`, distance 1,400). LA Mod `freeplay` holds 32 records:
+land entries per `VehicleType` at the map edges and fire/police stations, a water entry in the
+northwest ocean (`u2 = 1`, `u10 = 500`, `z = −1252.6`), and an air entry (`u2 = 2`, `u10 = 500`).
+BFERF `freeplay` holds 11 at the map's edges, with `u10 = 500` and garbage distances on exits
+(`u1 = 1`: `1.8e-40`, `5.2e-31`, `1.9e31`, which the reader drops when not finite or `>= 1e7`).
+KH's map has the same records moved. OpenEmery filters out exits (`u1 == 1`), matches the unit's
+medium (`Boat`/`Ship` → `1`, `Airplane`/`HeliLanding` → `2`, else `0`) and `VehicleType`
+(falling back to `500`/`0`, and never spawning land vehicles at water `u2 == 1` entries), and
+uses land exits (`u1 == 1`, `u2 == 0`) for the base return point.
 
 - **Lossless.** Values whose meaning is unknown go into the records' `extra`
   nodes, under the field names of this document (`aver`, `gover`, `u_placed`,

@@ -200,9 +200,14 @@ struct MapEntryPoint {
     Vec3 position;
     Vec3 direction;
     float distance = 0;
-    // Ours: 0 land, 1 air, 2 water vehicles (the editor manual has the three kinds; the record's
-    // first three u32 are 0 in every map seen, and the first is where the editor keeps this).
+    // Editor-preserved u32 at offset 0 (258 in legacy maps).
     std::uint32_t kind = 0;
+    // Offset 4 (u32): 0 = entry, 1 = exit.
+    bool exit = false;
+    // Offset 8 (u32): 0 = land, 1 = water, 2 = air.
+    std::uint32_t medium = 0;
+    // Offset 40 (u32): legacy VehicleType (e.g. 8 = TLF, 24 = RTW), or 500 = any/default.
+    std::uint32_t vehicle_type = 0;
 
     bool operator==(const MapEntryPoint&) const = default;
 };

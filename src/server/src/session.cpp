@@ -124,35 +124,66 @@ Squad choose_squad(const vfs::Vfs& vfs, const sim::SimSetup& setup, const model:
 }
 
 // Called units arrive at an entry point and leave at an exit (docs/formats/e4m.md,
-// "Entry points"). Which entry the original picks is unknown: the one farthest from the
-// playable area's centre (a road at the edge, so units drive in), and the exit nearest to
-// it as the base units return to. An entry drives at least a world unit in: BFERF's and KH's
-// maps hold garbage such as 1.8e-40 in the distance of most records, which are no entries.
-std::optional<Entry> choose_entry(const model::Map& map, Vec3 centre, sim::SimSetup& setup) {
-    const auto distance = [](Vec3 a, Vec3 b) { return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z); };
+// "Entry points"). Each entry has a medium (0 land, 1 water, 2 air) and an optional
+// VehicleType (or 500 for any); exits have `exit` set (offset 4) or distance <= 0.
+// When multiple entries match the same tier, pick the one farthest from the playable
+// area's centre.
+void choose_entries(const model::Map& map, Vec3 centre, sim::SimSetup& setup, Session& session) {
+    const auto dist = [](Vec3 a, Vec3 b) { return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z); };
     const auto points = codec::legacy::map_entry_points(map);
-    const model::MapEntryPoint* best = nullptr;
+    session.entries.clear();
     for (const auto& p : points) {
-        if (p.distance >= 1 && std::hypot(p.direction.x, p.direction.y) > 0.5f &&
-            (!best || distance(p.position, centre) > distance(best->position, centre))) {
-            best = &p;
+        if (p.exit || p.distance < 1) {
+            continue;
         }
-    }
-    if (!best) {
-        return std::nullopt;
-    }
-    const model::MapEntryPoint* exit = nullptr;
-    for (const auto& p : points) {
-        if (p.distance <= 0 &&
-            (!exit || distance(p.position, best->position) < distance(exit->position, best->position))) {
-            exit = &p;
+        const float length = std::hypot(p.direction.x, p.direction.y);
+        if (length <= 0.5f) {
+            continue;
         }
+        session.entries.push_back(
+            Entry{p.position, {p.direction.x / length, p.direction.y / length, 0}, p.distance, p.medium, p.vehicle_type});
+    }
+    const auto pick_farthest = [&](auto pred) -> std::optional<Entry> {
+        const Entry* best = nullptr;
+        for (const Entry& e : session.entries) {
+            if (pred(e) && (!best || dist(e.position, centre) > dist(best->position, centre))) {
+                best = &e;
+            }
+        }
+        return best ? std::optional<Entry>(*best) : std::nullopt;
+    };
+    session.entry = pick_farthest([](const Entry& e) {
+        return e.medium == 0 && (e.vehicle_type == 500 || e.vehicle_type == 0);
+    });
+    if (!session.entry) {
+        session.entry = pick_farthest([](const Entry& e) { return e.medium == 0; });
+    }
+    if (!session.entry) {
+        session.entry = pick_farthest([](const Entry& e) { return e.medium != 1; });
+    }
+    if (!session.entry) {
+        session.entry = pick_farthest([](const Entry&) { return true; });
+    }
+    const Vec3 ref = session.entry ? session.entry->position : centre;
+    const auto pick_exit = [&](auto pred) -> const model::MapEntryPoint* {
+        const model::MapEntryPoint* best = nullptr;
+        for (const auto& p : points) {
+            if (pred(p) && (!best || dist(p.position, ref) < dist(best->position, ref))) {
+                best = &p;
+            }
+        }
+        return best;
+    };
+    const model::MapEntryPoint* exit = pick_exit([](const auto& p) { return p.exit && p.medium == 0; });
+    if (!exit) {
+        exit = pick_exit([](const auto& p) { return p.distance <= 0 && p.medium == 0; });
+    }
+    if (!exit) {
+        exit = pick_exit([](const auto& p) { return p.exit || p.distance <= 0; });
     }
     if (exit && !setup.base) {
         setup.base = exit->position;
     }
-    const float length = std::hypot(best->direction.x, best->direction.y);
-    return Entry{best->position, {best->direction.x / length, best->direction.y / length, 0}, best->distance};
 }
 
 // Materials, the fire parts of prototypes and the map's FireObjects.
@@ -390,6 +421,62 @@ std::optional<std::vector<model::FreeplayBaseVehicle>> load_freeplay_base(const 
 
 } // namespace
 
+std::optional<Entry> Session::entry_for(const std::string& prototype) const {
+    if (entries.empty()) {
+        return entry;
+    }
+    std::uint32_t target_medium = 0;
+    std::int32_t target_type = 0;
+    if (const auto it = unit_roles.find(lower_ascii(prototype)); it != unit_roles.end()) {
+        const auto [mc, vt] = it->second;
+        target_type = vt;
+        if (mc == model::MoverClass::Boat || mc == model::MoverClass::Ship) {
+            target_medium = 1;
+        } else if (mc == model::MoverClass::Airplane || mc == model::MoverClass::HeliLanding) {
+            target_medium = 2;
+        }
+    }
+    const auto dist = [this](Vec3 a) {
+        return std::hypot(a.x - centre.x, a.y - centre.y, a.z - centre.z);
+    };
+    const auto pick = [&](auto pred) -> std::optional<Entry> {
+        const Entry* best = nullptr;
+        for (const Entry& e : entries) {
+            if (pred(e) && (!best || dist(e.position) > dist(best->position))) {
+                best = &e;
+            }
+        }
+        return best ? std::optional<Entry>(*best) : std::nullopt;
+    };
+    if (target_type > 0) {
+        if (auto e = pick([&](const Entry& e) {
+                return e.medium == target_medium &&
+                       e.vehicle_type == static_cast<std::uint32_t>(target_type);
+            })) {
+            return e;
+        }
+    }
+    if (auto e = pick([&](const Entry& e) {
+            return e.medium == target_medium && (e.vehicle_type == 500 || e.vehicle_type == 0);
+        })) {
+        return e;
+    }
+    if (auto e = pick([&](const Entry& e) { return e.medium == target_medium; })) {
+        return e;
+    }
+    if (target_medium == 0) {
+        if (auto e = pick([](const Entry& e) {
+                return e.medium != 1 && (e.vehicle_type == 500 || e.vehicle_type == 0);
+            })) {
+            return e;
+        }
+        if (auto e = pick([](const Entry& e) { return e.medium != 1; })) {
+            return e;
+        }
+    }
+    return entry;
+}
+
 Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const ServerOptions& options) {
     auto map = read_map(vfs, options.map);
     if (!map) {
@@ -442,6 +529,9 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     more.push_back(kSquadFirefighter);
     more.push_back(kSquadParamedic);
     setup.units = codec::legacy::unit_prototypes(read, *map, seats, more);
+    for (const auto& [path, unit] : setup.units) {
+        session->unit_roles.emplace(path, std::pair{unit.mover_class, unit.type});
+    }
     session->squad = choose_squad(vfs, setup, session->catalog, crew);
     setup.freeplay_params = load_freeplay_params(vfs, map_file, setup.challenge, session->notes);
     const std::optional<model::CampaignMission> mission =
@@ -452,7 +542,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
                                                                  : 0);
     const auto bounds = playable_bounds(*map);
     session->centre = {(bounds[0] + bounds[2]) * 0.5f, (bounds[1] + bounds[3]) * 0.5f, 0};
-    session->entry = choose_entry(*map, session->centre, setup);
+    choose_entries(*map, session->centre, setup, *session);
     prepare_fire(vfs, *map, *session, setup);
     // Units that the map does not place but that can be spawned (every vehicle of the
     // catalogue, the --squad crew) need their fire data too: scripts read a vehicle's

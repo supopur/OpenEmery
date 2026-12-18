@@ -354,6 +354,16 @@ class SimView {
     bool fight_demo_ = false;
     std::string fight_cop_;
     std::unordered_map<std::uint32_t, Vec3> hose_hands_; // this frame's hands, by person id
+    // Wheels of driving vehicles, by id: where the vehicle was last frame, how far it has rolled
+    // and how sharply it turns (docs/presentation.md "Wheels").
+    struct WheelState {
+        Vec3 position{};
+        float yaw = 0, bend = 0; // bend: turn per unit driven (+ left), eased
+        double rolled = 0;
+        float base = 0; // front axle to the middle of the others
+        bool seen = false;
+    };
+    std::unordered_map<std::uint32_t, WheelState> wheels_;
 
     struct ClipRef {
         const model::AnimationClip* clip = nullptr;

@@ -15,6 +15,7 @@
 #include "oe/model/map.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <vector>
@@ -88,13 +89,20 @@ class RoadGraph {
         return {adjacent_.data() + first_[node], adjacent_.data() + first_[node + 1]};
     }
 
-    // The nearest point of the roads (or waterways) within `max_distance`, or nullopt.
-    std::optional<Place> nearest(Vec3 p, bool water, float max_distance) const;
+    // The nearest point of the roads (or waterways) within `max_distance`, or nullopt. With a
+    // `heading` (radians; NaN: none) an edge along it wins over a crossing one up to 80 units
+    // nearer (a vehicle in a junction belongs to the street it drives on).
+    std::optional<Place> nearest(Vec3 p, bool water, float max_distance,
+                                 float heading = std::numeric_limits<float>::quiet_NaN()) const;
 
     // Shortest route along the network from one place to another: `from.point`, the
     // nodes in between, `to.point`. False if they are not connected. Does not
     // allocate once the scratch buffers and `out` have grown.
-    bool find_route(const Place& from, const Place& to, RouteScratch& scratch, std::vector<RoutePoint>& out) const;
+    // With a `start_heading` (radians; NaN: none), leaving through the end of the start edge
+    // that lies behind costs a U-turn (kUTurnCost) more.
+    bool find_route(const Place& from, const Place& to, RouteScratch& scratch, std::vector<RoutePoint>& out,
+                    float start_heading = std::numeric_limits<float>::quiet_NaN()) const;
+    static constexpr float kUTurnCost = 3000; // about a three-point turn's time, driven
 
   private:
     void index_edges();

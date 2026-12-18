@@ -89,6 +89,22 @@ in the header, which saving, "Custom", clamping and the debug HUD's panel all re
 - **Not yet drawn.** `smaa` and `night_windows` are stored and shown, but nothing draws them until
   stages 1 and 2 land.
 
+## Wheels
+
+Wheels are the parts a vehicle prototype attaches through its `Wheels` list
+(`assets::PrototypePart::wheel`). The steering ones are the front axle, found from where the
+wheels are (the front quarter of their spread along +X; `VehicleWheel Steering` is not relied
+on), and each wheel's side from its hub's Y. The viewer turns
+each about its hub (the middle of its model's bounds) in the vehicle's space: rolled about
+the vehicle's Y axis by the distance the vehicle moved along its heading divided by the
+wheel's radius (half its largest extent), and the steering wheels turned about the up axis
+for the turn the vehicle makes, the inner wheel more than the outer (Ackermann:
+atan2(wheelbase × bend, 1 − hub Y × bend), bend the turn per unit driven, eased in, at most
+0.8 rad). Both come from the
+interpolated pose each frame (`SimView::wheels_`), so nothing is replicated for them; a
+jump of over 1,000 units does not roll them. Vehicles tilt with the ground in the
+simulation (docs/sim.md "Vehicles: the road graph").
+
 ## Lights
 
 Design (D-083) for every light emitter: vehicles, street lamps, windows, traffic lights and

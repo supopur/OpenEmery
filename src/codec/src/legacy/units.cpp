@@ -279,8 +279,11 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
             continue;
         }
         if (equal_ci(list, "Wheels")) {
+            // Each wheel is a Child with a VehicleWheel node.
             for (const auto& c : l->children) {
-                out.wheels += equal_ci(c.name, "VehicleWheel") ? 1 : 0;
+                if (equal_ci(c.name, "VehicleWheel") || find_child_ci(c, "VehicleWheel")) {
+                    ++out.wheels;
+                }
             }
         }
         for (const auto& c : l->children) {

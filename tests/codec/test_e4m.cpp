@@ -389,15 +389,19 @@ TEST_CASE("eft: layout and round trip") {
 TEST_CASE("e4m: entry points of called units") {
     // Two records of 44 bytes as the map stores them: an entry (drives 1193 in along +x)
     // and one whose distance is not a number seen in maps (BFERF holds such a record).
-    auto record = [](float x, float y, float z, float dx, float dy, float distance) {
+    auto record = [](float x, float y, float z, float dx, float dy, float distance,
+                     std::uint32_t exit = 0, std::uint32_t medium = 0, std::uint32_t vt = 0) {
         float f[11] = {0, 0, 0, x, y, z, dx, dy, 0, distance, 0};
         std::string bytes(sizeof f, '\0');
         std::memcpy(bytes.data(), f, sizeof f);
+        const std::uint32_t u[3] = {258, exit, medium};
+        std::memcpy(bytes.data(), u, sizeof u);
+        std::memcpy(bytes.data() + 40, &vt, 4);
         return bytes;
     };
-    const std::string raw = record(-15706.9f, 1491.7f, -784.2f, 1, 0, 1193) +
-                            record(16112.1f, 1453.2f, -784.2f, 1, 0, 1.9e31f) +
-                            record(-16161.4f, 2103.6f, -784.2f, -1, 0, 0);
+    const std::string raw = record(-15706.9f, 1491.7f, -784.2f, 1, 0, 1193, 0, 0, 8) +
+                            record(16112.1f, 1453.2f, -784.2f, 1, 0, 1.9e31f, 1, 0, 500) +
+                            record(-16161.4f, 2103.6f, -784.2f, -1, 0, 0, 1, 1, 500);
     std::string hex;
     for (const char c : raw) {
         static constexpr char kDigits[] = "0123456789abcdef";
@@ -411,7 +415,14 @@ TEST_CASE("e4m: entry points of called units") {
     CHECK(points[0].position.x == doctest::Approx(-15706.9f));
     CHECK(points[0].direction.x == doctest::Approx(1));
     CHECK(points[0].distance == doctest::Approx(1193));
+    CHECK(points[0].kind == 258);
+    CHECK_FALSE(points[0].exit);
+    CHECK(points[0].medium == 0);
+    CHECK(points[0].vehicle_type == 8);
     CHECK(points[1].distance == 0); // an exit
+    CHECK(points[1].exit);
+    CHECK(points[1].medium == 1);
+    CHECK(points[1].vehicle_type == 500);
     // Nothing stored, or not hex: none.
     CHECK(oe::codec::legacy::map_entry_points(oe::model::Map{}).empty());
     map.extra.set("entry_points", std::string("xyz"));

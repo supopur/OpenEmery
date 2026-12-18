@@ -364,7 +364,7 @@ std::size_t RoadGraph::components() const {
     return n;
 }
 
-std::optional<RoadGraph::Place> RoadGraph::nearest(Vec3 p, bool water, float max_distance) const {
+std::optional<RoadGraph::Place> RoadGraph::nearest(Vec3 p, bool water, float max_distance, float heading) const {
     if (edges_.empty()) {
         return std::nullopt;
     }
@@ -392,21 +392,29 @@ std::optional<RoadGraph::Place> RoadGraph::nearest(Vec3 p, bool water, float max
                         continue;
                     }
                     const auto [t, d2] = project(p, nodes_[e.a], nodes_[e.b]);
-                    if (d2 < best_d2) {
-                        best_d2 = d2;
-                        best = Place{bucket_edges_[i], t, lerp(nodes_[e.a], nodes_[e.b], t), 0};
+                    float score = d2; // squared, with the penalty of crossing the heading
+                    if (std::isfinite(heading) && d2 < best_d2) {
+                        const Vec3 a = nodes_[e.a], b = nodes_[e.b];
+                        const float len = distance_xy(a, b);
+                        const float along =
+                            len > 0 ? std::abs(((b.x - a.x) * std::cos(heading) + (b.y - a.y) * std::sin(heading)) / len)
+                                    : 1.0f;
+                        const float d = std::sqrt(d2) + 80 * (1 - along);
+                        score = d * d;
+                    }
+                    if (score < best_d2) {
+                        best_d2 = score;
+                        best = Place{bucket_edges_[i], t, lerp(nodes_[e.a], nodes_[e.b], t), std::sqrt(d2)};
                     }
                 }
             }
         }
     }
-    if (best) {
-        best->distance = std::sqrt(best_d2);
-    }
     return best;
 }
 
-bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, std::vector<RoutePoint>& out) const {
+bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, std::vector<RoutePoint>& out,
+                           float start_heading) const {
     out.clear();
     if (from.edge >= edges_.size() || to.edge >= edges_.size()) {
         return false;
@@ -443,8 +451,17 @@ bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, 
         s.open.emplace_back(cost + h(node), node);
         std::push_heap(s.open.begin(), s.open.end(), heap_less);
     };
-    relax(fe.a, fe.length * from.t, kNone);
-    relax(fe.b, fe.length * (1 - from.t), kNone);
+    // Leaving through the end behind the vehicle means turning round first.
+    auto behind = [&](std::uint32_t node) {
+        if (!std::isfinite(start_heading)) {
+            return 0.0f;
+        }
+        const Vec3 d = nodes_[node] - from.point;
+        const bool back = d.x * std::cos(start_heading) + d.y * std::sin(start_heading) < 0;
+        return back && distance_xy(nodes_[node], from.point) > 1 ? kUTurnCost : 0.0f;
+    };
+    relax(fe.a, fe.length * from.t + behind(fe.a), kNone);
+    relax(fe.b, fe.length * (1 - from.t) + behind(fe.b), kNone);
     // The goal is reached through either end of its edge; the best total wins.
     float best = 1e30f;
     std::uint32_t best_end = kNone;

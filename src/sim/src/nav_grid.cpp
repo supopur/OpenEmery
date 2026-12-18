@@ -227,6 +227,67 @@ Vec3 NavGrid::cell_center(std::uint32_t cell) const {
     return {origin_.x + (static_cast<float>(c) + 0.5f) * cell_, origin_.y + (static_cast<float>(r) + 0.5f) * cell_, 0};
 }
 
+template <typename Fn>
+void NavGrid::for_cells_in(Vec3 centre, float half_length, float half_width, float heading, Fn&& fn) const {
+    if (types_.empty() || !(half_length > 0) || !(half_width > 0) || !std::isfinite(heading)) {
+        return;
+    }
+    const float c = std::cos(heading), s = std::sin(heading);
+    const float ex = std::abs(c) * half_length + std::abs(s) * half_width;
+    const float ey = std::abs(s) * half_length + std::abs(c) * half_width;
+    const auto c0 = std::max<std::int64_t>(0, static_cast<std::int64_t>(std::floor((centre.x - ex - origin_.x) / cell_)));
+    const auto c1 = std::min<std::int64_t>(width_ - 1, static_cast<std::int64_t>(std::floor((centre.x + ex - origin_.x) / cell_)));
+    const auto r0 = std::max<std::int64_t>(0, static_cast<std::int64_t>(std::floor((centre.y - ey - origin_.y) / cell_)));
+    const auto r1 = std::min<std::int64_t>(height_ - 1, static_cast<std::int64_t>(std::floor((centre.y + ey - origin_.y) / cell_)));
+    for (auto r = r0; r <= r1; ++r) {
+        for (auto col = c0; col <= c1; ++col) {
+            const auto cell = static_cast<std::uint32_t>(r * width_ + col);
+            const Vec3 p = cell_center(cell);
+            const float dx = p.x - centre.x, dy = p.y - centre.y;
+            if (std::abs(dx * c + dy * s) <= half_length && std::abs(-dx * s + dy * c) <= half_width) {
+                fn(cell);
+            }
+        }
+    }
+}
+
+std::size_t NavGrid::add_obstacle(Vec3 centre, float half_length, float half_width, float heading) {
+    if (obstacle_type_ == 0xff) {
+        if (table_.size() >= 255) {
+            return 0;
+        }
+        model::TerrainType t = table_[kLand];
+        t.name = "Obstacle";
+        for (const MoverClass walker : {MoverClass::Civilian, MoverClass::Squad, MoverClass::Animal}) {
+            t.speed[idx(walker)] = 0;
+        }
+        std::uint16_t mask = 0;
+        for (std::size_t k = 0; k < kMoverClassCount; ++k) {
+            mask = static_cast<std::uint16_t>(mask | (t.speed[k] > 0 ? 1u << k : 0u));
+        }
+        obstacle_type_ = static_cast<std::uint8_t>(table_.size());
+        table_.push_back(std::move(t));
+        class_mask_.push_back(mask);
+    }
+    std::size_t marked = 0;
+    for_cells_in(centre, half_length, half_width, heading, [&](std::uint32_t cell) {
+        if (types_[cell] == kLand) {
+            types_[cell] = obstacle_type_;
+            ++marked;
+        }
+    });
+    return marked;
+}
+
+float NavGrid::road_share(Vec3 centre, float half_length, float half_width, float heading) const {
+    std::size_t all = 0, road = 0;
+    for_cells_in(centre, half_length, half_width, heading, [&](std::uint32_t cell) {
+        ++all;
+        road += types_[cell] == kRoad || !std::isnan(deck_[cell]);
+    });
+    return all ? static_cast<float>(road) / static_cast<float>(all) : 0.0f;
+}
+
 std::optional<float> NavGrid::deck_height(float x, float y) const {
     const auto cell = cell_at(x, y);
     if (!cell || deck_.empty() || std::isnan(deck_[*cell])) {

@@ -714,9 +714,10 @@ struct GameServer::Impl {
                 crew.push_back(person->prototype);
             }
         }
-        const Vec3 at = session->entry ? session->entry->position : session->centre;
-        const Vec3 direction = session->entry ? session->entry->direction : Vec3{1, 0, 0};
-        const float distance = session->entry ? session->entry->distance : 0;
+        const std::optional<Entry> chosen = session->entry_for(it->prototype);
+        const Vec3 at = chosen ? chosen->position : session->centre;
+        const Vec3 direction = chosen ? chosen->direction : Vec3{1, 0, 0};
+        const float distance = chosen ? chosen->distance : 0;
 
         const sim::ObjectId id = s.world().next_id();
         Vec3 start = at;
