@@ -6,6 +6,7 @@
 
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/fire.hpp"
+#include "oe/codec/legacy/freeplay.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
@@ -52,8 +53,10 @@ struct FreePlay {
     model::StringTable strings;
     std::vector<std::string> errors;
 
-    // False if the mod is not there.
-    bool start(const char* mod_folder) {
+    // False if the mod is not there. With `director`, the mod's Specs/fp_params_endless.xml is loaded
+    // as the server does, so the engine's own event director runs (off by default: the tests that
+    // run the mod's scripts for a while do not want calls coming in).
+    bool start(const char* mod_folder, bool director = false) {
         if (std::getenv("OE_GAME_DIR") == nullptr) {
             MESSAGE("skipped, OE_GAME_DIR is not set");
             return false;
@@ -87,6 +90,14 @@ struct FreePlay {
         REQUIRE(seats);
         SimSetup setup;
         setup.freeplay = true;
+        if (director) {
+            const auto params_bytes = vfs.read("Specs/fp_params_endless.xml");
+            REQUIRE(params_bytes);
+            auto params = codec::legacy::read_freeplay_params(*params_bytes);
+            CAPTURE(params ? std::string() : params.error().message);
+            REQUIRE(params);
+            setup.freeplay_params = std::move(*params);
+        }
         setup.units = codec::legacy::unit_prototypes(read, map, *seats);
         setup.load_prototype = [this, seats = *seats](const std::string& path) {
             return codec::legacy::prototype_data(read, path, seats);

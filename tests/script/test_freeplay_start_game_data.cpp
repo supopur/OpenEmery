@@ -41,6 +41,40 @@ TEST_CASE("BFERF: the dispatch desk spawns every station's vehicles with the mod
     CHECK(vehicles.size() > 60);
 }
 
+// BFERF's calls are the engine's own events (Specs/fp_params_endless.xml, the director) next to the
+// script events of Bieberfelde.script. Its params file comments out `<EFPBomber>` with several
+// "<!-- ... -->" in a row, which the loader once read as nested comments, lost the rest of the file
+// and with it the whole director: no call ever came. The desk's `estop` / the RD vehicle's `estart`
+// must also bring the saved frequency back (docs/legacy/scripts-bferf.md, "Events").
+TEST_CASE("BFERF: the engine's director sends calls once the stations are up" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    if (!game.start("BFERF v1.0.2", true)) return;
+    // The mission script saved the file's frequency (esetzen runs on its first tick).
+    game.run(1);
+    CHECK(game.sim->event_frequency_factor() == doctest::Approx(2.0f));
+    const ObjectId desk = game.sim->world().next_id();
+    game.sim->execute(cmd::Spawn{ObjectKind::Vehicle, "mod:Prototypes/Vehicles/__Leitstand/BFE_ALL.e4p", "BFE_ALL",
+                                 {0, 0, 0}, 0, PlayerId{1}});
+    game.run(1);
+    const Vec3 at = game.sim->world().position(game.sim->world().slot(desk));
+    const CommandRun run = run_command(*game.host, *game.sim, "VCmdStartInit", desk, desk, at);
+    CAPTURE(std::string(run.refused));
+    REQUIRE(run.ran);
+    // estop pauses the calls while the stations spawn, and the last RD01 vehicle (51_83_01) runs estart.
+    game.run(5);
+    CHECK(game.sim->event_frequency_factor() == doctest::Approx(0.0f));
+    bool called = false;
+    // Looked at every tick: a call that resolves at once (nothing to burn) would be gone a second later.
+    for (int i = 0; i < static_cast<int>(300 / game.sim->dt()) && !called; ++i) {
+        game.sim->tick();
+        called = !game.sim->freeplay_events().empty();
+    }
+    CHECK(game.sim->event_frequency_factor() == doctest::Approx(2.0f));
+    CHECK(called);
+    for (const auto& ev : game.sim->freeplay_events()) MESSAGE("call: ", ev.type, " ", ev.key);
+}
+
 // KH's calls run on OECallout (the call manager registers its types at game start and the engine
 // lists them on Tab). This replaces the overview desk of the old call manager (unit group 6 with a
 // FOXCM<k> button per open call): a call is listed as soon as it comes in, hidden or not, with the

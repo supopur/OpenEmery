@@ -81,6 +81,7 @@ prototypes carries `VCmdStartInit` (in `VCmdStart.script`).
 - **Engine events** come from `Specs/fp_params_endless.xml` (`GlobalEventFrequencyFactor` 2.0;
   `MinDurationBetweenEvents` 70; 29 of 33 `EFP*` events enabled, among them
   CirculatoryCollapse, Fall, RandomFire, CarAccident, BankRobbery and Demonstration).
+  - **OpenEmery (fixed 2026-12-18):** these engine events never came because the engine could not load this file (its comment block `<!--<EFPBomber> <!-- … -->` read as nested comments cut the file off, see docs/sim.md "Freeplay" > Loading). `esetzen` (mission start) saves `Game::GetGlobalEventFrequencyFactor()` = 2.0; `BFE_ALL` runs `estop` (0) and the last RD01 vehicle `51_83_01` (KTW_BFE_RD_518_1, the 14th, ~50 s later) runs `estart` and restores it. The first call then comes `InitialEventWaitDuration` (120 s) after the start, with the 1000× initial boost, i.e. at once. Starting only single stations (not `BFE_ALL`) never runs `estop`.
   - The debug buttons `estart` / `estop` / `eboost` set the global factor to the saved value,
     to 0 or to 22.
   - Spawning the RD vehicle `51_83_01` runs `estart`.

@@ -132,3 +132,54 @@ TEST_CASE("codec: read_freeplay_params reads time zones and the climate") {
     REQUIRE(w.next.size() == 1);
     CHECK(w.next[0].state == "misty");
 }
+
+// BFERF's and KH's fp_params_endless.xml comment out `<EFPBomber>` as several comments in a row,
+// each ending at its first "-->" (as every XML reader sees it). Counting "<!--" inside a comment as
+// nesting never got back to zero: the loader lost every event after it, the time zones and the
+// closing tags, failed, and a free play had no calls at all.
+TEST_CASE("codec: read_freeplay_params reads a file whose commented-out event has comments in it") {
+    constexpr std::string_view kXml = R"(<freeplayparameters>
+    <GlobalEventFrequencyFactor value="2.0"/>
+    <events>
+        <EFPBecomingMurderer>
+            <Enabled value = "1" />
+            <AverageFrequency value = "0.5" />
+        </EFPBecomingMurderer>
+
+        <!--<EFPBomber> <!-- Gangster zuendet eine Bombe -->
+            <!--<Enabled value = "0" />
+            <AverageFrequency value = "0.1" />
+            <!-- MaxDistance: in meter (max. way between bomb and bomber) -->
+            <!--<MaxDistance value = "50.0" />
+            <!-- MinBombTime: minimum seconds till bomb explodes -->
+            <!--<MinBombTime value = "120.0" />
+            <Worth value = "1.0" />
+            <SupervisorStart value = "ID_SUPERV_EVENT14" />
+        </EFPBomber>-->
+
+        <EFPPickpocketing> <!-- note -->
+            <Enabled value = "1" />
+            <AverageFrequency value = "0.8" />
+        </EFPPickpocketing>
+    </events>
+    <cleanup>
+        <wait min="340.0" max="580.0"/>
+    </cleanup>
+    <timezones>
+        <timezone starttime="06:00">
+            <pickpocketing factor="1.5"/>
+        </timezone>
+    </timezones>
+</freeplayparameters>
+)";
+    const auto parsed = read_freeplay_params(bytes_of(kXml));
+    REQUIRE_MESSAGE(parsed, parsed.error().message);
+    CHECK(parsed->global_event_frequency_factor == doctest::Approx(2.0f));
+    REQUIRE(parsed->events.size() == 2);
+    CHECK(parsed->events[0].name == "EFPBecomingMurderer");
+    CHECK(parsed->events[1].name == "EFPPickpocketing"); // after the commented-out block
+    CHECK(parsed->events[1].average_frequency == doctest::Approx(0.8f));
+    CHECK(parsed->cleanup.wait_min == doctest::Approx(340.0f));
+    REQUIRE(parsed->timezones.size() == 1);
+    CHECK(parsed->timezones[0].factors.at("pickpocketing") == doctest::Approx(1.5f));
+}

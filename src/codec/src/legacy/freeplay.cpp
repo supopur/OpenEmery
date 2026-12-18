@@ -12,9 +12,12 @@
 namespace oe::codec::legacy {
 namespace {
 
-// Strips XML comments leniently, handling nested "<!--" inside commented-out blocks
-// (BFERF/KH fp_params_*.xml contain a nested comment inside <!--<EFPBomber>...-->).
-std::string strip_lenient_comments(std::string_view utf8) {
+// Strips XML comments, counting a "<!--" inside a comment as a nested one that needs its own "-->".
+// Only the fallback: a real XML comment ends at its first "-->", and the mods' files are written
+// that way (BFERF and KH comment out `<EFPBomber>` as `<!--<EFPBomber> <!-- note -->` ... `-->`,
+// several comments in a row that no depth counting can follow: it never gets back to zero and
+// cuts off the rest of the file, closing tags and all). See `parse_params_xml`.
+std::string strip_nested_comments(std::string_view utf8) {
     std::string out;
     out.reserve(utf8.size());
     int depth = 0;
@@ -34,6 +37,21 @@ std::string strip_lenient_comments(std::string_view utf8) {
         }
     }
     return out;
+}
+
+// The document as the XML reader sees it, comments ending at their first "-->" (what the mods'
+// files are written for). A file that only parses with nested comments counted gets that second try.
+Result<model::PropertyDocument> parse_params_xml(ByteView data) {
+    auto doc = read_legacy_xml(data);
+    if (doc) {
+        return doc;
+    }
+    const std::string utf8 = strip_nested_comments(text::decode_legacy_text(data));
+    auto nested = read_legacy_xml(ByteView{reinterpret_cast<const std::uint8_t*>(utf8.data()), utf8.size()});
+    if (nested) {
+        return nested;
+    }
+    return doc.error(); // the plain reading's message is the one that points at the file
 }
 
 std::optional<float> child_float(const model::PropertyNode& parent, std::string_view name) {
@@ -218,8 +236,7 @@ model::FreeplayEventDef read_event(const model::PropertyNode& node) {
 } // namespace
 
 Result<model::FreeplayParams> read_freeplay_params(ByteView data) {
-    const std::string utf8 = strip_lenient_comments(text::decode_legacy_text(data));
-    auto doc = read_legacy_xml(ByteView{reinterpret_cast<const std::uint8_t*>(utf8.data()), utf8.size()});
+    auto doc = parse_params_xml(data);
     if (!doc) {
         return doc.error();
     }
