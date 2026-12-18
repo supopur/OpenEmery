@@ -317,3 +317,52 @@ TEST_CASE("hud callouts: more calls than lines scroll with the wheel and show th
     hud.draw(drawn, 0);
     CHECK(quads(drawn, kKnobTexture) == 0);
 }
+
+TEST_CASE("hud callouts: the first task opens the panel on the Tasks tab, before the calls") {
+    TestResources res;
+    ui::Hud hud = make_hud(res);
+    ui::HudData data = calls(2);
+    frame(hud, data);
+    CHECK(hud.collapsed(Part::Basewindow));
+
+    // Endless Game starts with the panel open and the first event in it (`090708`).
+    data.tasks.push_back({7 * 3600 + 31 * 60, "Vehicle on fire!", 0, ui::TaskStatus::Open});
+    frame(hud, data);
+    CHECK_FALSE(hud.collapsed(Part::Basewindow));
+    CHECK(hud.message_tab() == 0);
+    const render::UiRect task = hud.task_rect(0);
+    CHECK(task.x0 == doctest::Approx(414 + 33));
+    CHECK(task.y0 == doctest::Approx(48));
+    CHECK(hud.task_rect(1).empty());
+    CHECK(hud.callout_rect(1).y0 == doctest::Approx(task.y1)); // the calls follow
+    render::UiDrawList drawn;
+    hud.draw(drawn, 0);
+    CHECK(glyph_drawn(drawn, U'7')); // "07:31 Vehicle on fire!"
+    CHECK(glyph_drawn(drawn, U'V'));
+    CHECK(glyph_drawn(drawn, U'S')); // STILL OPEN
+    // The whole row in the open colour: the label and the state, four corners a glyph.
+    CHECK(vertices_coloured(drawn, ui::task_colour(ui::TaskStatus::Open)) >= 20 * 4);
+
+    // A task's row answers no click.
+    ui::HudInput in = at(task);
+    in.left_pressed = in.left_released = true;
+    CHECK_FALSE(frame(hud, data, in).show_callout);
+
+    // Closed again, a later task leaves it closed.
+    hud.toggle_callouts();
+    data.tasks.push_back({8 * 3600, "Rioter!", 0, ui::TaskStatus::Open});
+    frame(hud, data);
+    CHECK(hud.collapsed(Part::Basewindow));
+
+    // Done: its points and COMPLETE, in green (`090734`).
+    hud.open_message_tab(0);
+    data.tasks[0].status = ui::TaskStatus::Complete;
+    data.tasks[0].points = 1500;
+    frame(hud, data);
+    drawn.clear();
+    hud.draw(drawn, 0);
+    CHECK(vertices_coloured(drawn, ui::task_colour(ui::TaskStatus::Complete)) >= 28 * 4);
+    CHECK(ui::task_colour(ui::TaskStatus::Open) != ui::task_colour(ui::TaskStatus::Complete));
+    CHECK(ui::task_colour(ui::TaskStatus::Complete) != ui::task_colour(ui::TaskStatus::Failed));
+    CHECK(hud.callout_rect(1).y0 == doctest::Approx(hud.task_rect(1).y1));
+}

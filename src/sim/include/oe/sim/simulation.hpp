@@ -440,8 +440,12 @@ struct Snapshot {
     float watched_smoke_fed = 0;
     std::optional<FireParams> fire_params;
     float event_frequency_factor = 1.0f;
+    bool freeplay = false; // SimSetup::freeplay: the HUD shows the score
     std::int32_t freeplay_score = 0;
     std::vector<ActiveFreeplayEvent> freeplay_events;
+    // The free play's tasks for the messages panel, oldest first; the same pointer while nothing
+    // changes; null before the first snapshot.
+    std::shared_ptr<const FreeplayTaskList> freeplay_tasks;
     bool freeplay_over = false;
     WeatherState weather;
     // The weather that rains and blows (weather.hpp): the values now and what they are changing
@@ -597,6 +601,7 @@ class Simulation {
     float event_frequency_factor() const { return freeplay_.event_frequency_factor; }
     std::int32_t freeplay_score() const { return freeplay_.score; }
     const std::vector<ActiveFreeplayEvent>& freeplay_events() const { return freeplay_.active_events; }
+    const FreeplayTaskList& freeplay_tasks() const { return freeplay_.tasks; }
     bool freeplay_over() const { return freeplay_.over; }
     // The camera state of the player a script answers (the host without one); each player has
     // their own (docs/sim.md "Script camera and sound").

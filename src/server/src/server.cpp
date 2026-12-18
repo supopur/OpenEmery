@@ -63,6 +63,7 @@ struct Client {
     sim::Snapshot sent, next;
     sim::NavigatorState navigator;
     std::vector<sim::CommandButton> bar_shown; // the last command bar sent (settled_command_bar)
+    std::uint64_t script_log_seq = 0;          // the last ScriptLog sent (Session::script_log)
 };
 
 // Spots around `centre` for `n` units, so that a group spreads out instead of queueing
@@ -909,6 +910,11 @@ struct GameServer::Impl {
             std::swap(c->sent, c->next);
             c->navigator = navigator;
             c->needs_full = false;
+            // The scripts' newest log line, when it changed (the debug overlay).
+            if (const ScriptLogLine& line = *session->script_log; line.seq != c->script_log_seq) {
+                c->script_log_seq = line.seq;
+                c->connection->send(net::encode(net::ServerMessage{net::ScriptLog{line.text}}));
+            }
         }
         std::swap(sent, scratch);
     }

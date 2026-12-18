@@ -1,7 +1,9 @@
-// The freeplay calls (OECallout) on the first tab of the messages panel (basewindow.xml), the
-// big panel left of the minimap. The rows sit on the lines of the original's objectives list
+// The first tab (Tasks) of the messages panel (basewindow.xml), the big panel left of the
+// minimap: the free play's tasks as the original lists them ("07:31 Vehicle on fire!", the
+// points once done, STILL OPEN / COMPLETE in the row's colour, `090708`, `090734`), then the
+// freeplay calls (OECallout). The rows sit on the lines of the original's objectives list
 // (boxObjectives: the text, score and status columns, 20 pixels apart) and use its font; the
-// tips' scroll bar (boxTipps) shows when there are more calls than lines, and the wheel
+// tips' scroll bar (boxTipps) shows when there are more rows than lines, and the wheel
 // scrolls them a line at a time.
 #include "oe/ui/hud.hpp"
 
@@ -62,6 +64,18 @@ const model::UiLook* picture_look(const model::UiElement& e) {
 
 } // namespace
 
+std::uint32_t task_colour(TaskStatus s) {
+    switch (s) {
+    case TaskStatus::Open:
+        return style::rgba(255, 255, 0); // defRunningColorNormal ffff00
+    case TaskStatus::Complete:
+        return style::rgba(80, 255, 80); // defSolvedColorNormal 50ff50
+    case TaskStatus::Failed:
+        break;
+    }
+    return style::rgba(255, 80, 80); // defFailedColorNormal ff5050
+}
+
 std::uint32_t callout_colour(CalloutColour c) {
     switch (c) {
     case CalloutColour::Grey:
@@ -79,9 +93,18 @@ void Hud::init_callouts() {
     if (base.empty()) {
         return;
     }
-    // The first tab is picked from the start and says what it holds; the others keep their
-    // empty labels until they show something.
-    base.set_text(ids_.tabs[0], "Calls");
+    // The game names two tabs in free play, Tasks and Tips (`090708`); the other three stay
+    // hidden. The first is picked from the start.
+    static const std::string kTasks = "Tasks", kTips = "Tips";
+    const auto game = [this](const char* id, const std::string& fallback) {
+        const std::string* t = resources_ ? resources_->strings().find(id) : nullptr;
+        return t ? *t : fallback;
+    };
+    base.set_text(ids_.tabs[0], game("ID_STATIC_OBJECTIVES", kTasks));
+    base.set_text(ids_.tabs[1], game("ID_STATIC_TIPS", kTips));
+    for (std::size_t i = 2; i < ids_.tabs.size(); ++i) {
+        base.set_visible(ids_.tabs[i], false);
+    }
     for (std::size_t i = 0; i < ids_.tabs.size(); ++i) {
         if (const int n = ids_.tabs[i]; n >= 0) {
             base.node(n).checked = static_cast<int>(i) == message_tab_;
@@ -147,11 +170,11 @@ int Hud::callout_lines() const {
 }
 
 int Hud::callouts_listed() const {
-    return std::clamp(static_cast<int>(callouts_.size()) - first_call_, 0, callout_lines());
+    return std::clamp(rows() - first_call_, 0, callout_lines());
 }
 
 UiRect Hud::callout_area() const {
-    const bool scrolls = static_cast<int>(callouts_.size()) > callout_lines() && !calls_.track.empty();
+    const bool scrolls = rows() > callout_lines() && !calls_.track.empty();
     const float right = scrolls ? calls_.track.x0 : calls_.box.x1;
     return {calls_.box.x0, calls_.top, right, calls_.top + static_cast<float>(callout_lines()) * calls_.line};
 }
@@ -166,12 +189,25 @@ UiRect Hud::callout_rect(std::uint32_t id) const {
     if (!callouts_shown()) {
         return {};
     }
+    const int tasks = static_cast<int>(tasks_.size());
     for (int line = 0; line < callouts_listed(); ++line) {
-        if (callouts_[static_cast<std::size_t>(first_call_ + line)].id == id) {
+        const int row = first_call_ + line;
+        if (row >= tasks && callouts_[static_cast<std::size_t>(row - tasks)].id == id) {
             return on_screen(slot(Part::Basewindow).at, callout_line(line));
         }
     }
     return {};
+}
+
+UiRect Hud::task_rect(int i) const {
+    if (!callouts_shown() || i < 0 || i >= static_cast<int>(tasks_.size())) {
+        return {};
+    }
+    const int line = i - first_call_;
+    if (line < 0 || line >= callouts_listed()) {
+        return {};
+    }
+    return on_screen(slot(Part::Basewindow).at, callout_line(line));
 }
 
 void Hud::open_message_tab(int tab) {
@@ -195,7 +231,7 @@ void Hud::toggle_callouts() {
 
 void Hud::update_callouts(const HudInput& input, HudEvents& out) {
     hover_call_ = -1;
-    const int most = std::max(0, static_cast<int>(callouts_.size()) - callout_lines());
+    const int most = std::max(0, rows() - callout_lines());
     first_call_ = std::clamp(first_call_, 0, most);
     if (!callouts_shown()) {
         held_call_.reset();
@@ -211,13 +247,14 @@ void Hud::update_callouts(const HudInput& input, HudEvents& out) {
     if (over) {
         const int line = static_cast<int>((input.mouse_y - area.y0) / std::max(area.height(), 1.0f) *
                                           static_cast<float>(callout_lines()));
-        if (line >= 0 && line < callouts_listed()) {
+        // Only a call's row answers the pointer; a task's does not (**unknown** in the original).
+        if (line >= 0 && line < callouts_listed() && first_call_ + line >= static_cast<int>(tasks_.size())) {
             hover_call_ = line;
         }
     }
     std::optional<std::uint32_t> under;
     if (hover_call_ >= 0) {
-        under = callouts_[static_cast<std::size_t>(first_call_ + hover_call_)].id;
+        under = callouts_[static_cast<std::size_t>(first_call_ + hover_call_) - tasks_.size()].id;
         tooltip_ = &kShowOnMap;
     }
     // A click is a press and a release on the same call.
@@ -253,8 +290,23 @@ void Hud::draw_callouts(render::UiDrawList& list) const {
         }
     };
     for (int line = 0; line < listed; ++line) {
-        const CalloutRow& c = callouts_[static_cast<std::size_t>(first_call_ + line)];
+        const auto row = static_cast<std::size_t>(first_call_ + line);
         const UiRect r = callout_line(line);
+        if (row < task_texts_.size()) {
+            // A task: its time and name, its points once over and its state, all in its colour.
+            const TaskText& t = task_texts_[row];
+            if (font) {
+                render::UiTextStyle look = text;
+                look.color = t.colour;
+                render::draw_text(list, t.label, on_screen(at, {calls_.name_x0, r.y0, calls_.name_x1 - 4, r.y1}),
+                                  look, clip);
+                render::draw_text(list, t.points, on_screen(at, {calls_.time_x0, r.y0, calls_.time_x1 - 4, r.y1}),
+                                  look, clip);
+                render::draw_text(list, t.status, on_screen(at, {calls_.counts_x0, r.y0, r.x1, r.y1}), look, clip);
+            }
+            continue;
+        }
+        const CalloutRow& c = callouts_[row - task_texts_.size()];
         if (font) {
             render::UiTextStyle name = text;
             name.color = line == hover_call_ ? lighter(callout_colour(c.colour)) : callout_colour(c.colour);
@@ -280,7 +332,7 @@ void Hud::draw_callouts(render::UiDrawList& list) const {
 
     // The scroll bar, when there are more calls than lines: its picture texel for pixel, the
     // knob's stretched over its height.
-    const int most = static_cast<int>(callouts_.size()) - callout_lines();
+    const int most = rows() - callout_lines();
     if (most <= 0 || calls_.track.empty()) {
         return;
     }

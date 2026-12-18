@@ -13,11 +13,15 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <initializer_list>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
 
 namespace oe::viewer {
 
@@ -151,6 +155,68 @@ std::string map_stem(const std::string& map_path) {
     return p;
 }
 
+// What free play's score shows at the start: Endless Game begins at 100 and adds each task's
+// points (`090708`, `090734`); where the 100 comes from is **unknown** (no file has it).
+constexpr std::int32_t kScoreStart = 100;
+
+// The name a task's row shows: the event's ID_FREEPLAY_EVENT_<NAME> (Lang/*/events.xml: the
+// event's name without its EFPEvent or EFP prefix, upper case; a few are spelt otherwise) where the
+// tables have it, else the part of its ticker text before "+++" ("Vehicle on fire! +++ Vehicle
+// fire, caused by …"), else its text. Which text the original takes is **likely**.
+std::string task_title(const model::StringTable& strings, const sim::FreeplayTask& t) {
+    static constexpr std::pair<std::string_view, std::string_view> kSpelt[] = {
+        {"BecomingMurderer", "MURDER"},
+        {"CirculatoryCollapse", "CIRCULATORY_COLLAPSE"},
+        {"FoodPoisoning", "FOOD_POISONING"},
+        {"RailwayCrossingFailure", "DEFECTIVERAILWAYGATE"},
+        {"SuicideDrowning", "SUICIDE"},
+        {"SuicideTrack", "SUICIDE_TRACK"},
+        {"SuicideWindow", "SUICIDE_WINDOW"},
+        {"TrafficLightFailure", "DEFECTIVETRAFFICLIGHT"}};
+    std::string_view name = t.type;
+    for (const std::string_view prefix : {std::string_view("EFPEvent"), std::string_view("EFP")}) {
+        if (name.starts_with(prefix)) {
+            name.remove_prefix(prefix.size());
+            break;
+        }
+    }
+    if (!name.empty()) {
+        std::string id = "ID_FREEPLAY_EVENT_";
+        const auto spelt = std::find_if(std::begin(kSpelt), std::end(kSpelt),
+                                        [&](const auto& s) { return s.first == name; });
+        if (spelt != std::end(kSpelt)) {
+            id += spelt->second;
+        } else {
+            for (const char c : name) {
+                id += c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+            }
+        }
+        if (strings.find(id)) {
+            return id;
+        }
+    }
+    std::string text = strings.text(t.key);
+    if (const auto cut = text.find("+++"); cut != std::string::npos) {
+        text.resize(cut);
+        while (!text.empty() && text.back() == ' ') {
+            text.pop_back();
+        }
+    }
+    return text;
+}
+
+ui::TaskStatus task_status(sim::TaskState s) {
+    switch (s) {
+    case sim::TaskState::Open:
+        return ui::TaskStatus::Open;
+    case sim::TaskState::Complete:
+        return ui::TaskStatus::Complete;
+    case sim::TaskState::Failed:
+        break;
+    }
+    return ui::TaskStatus::Failed;
+}
+
 ui::RadarSymbol symbol_for(model::Service s, bool vehicle) {
     using R = ui::RadarSymbol;
     switch (s) {
@@ -269,6 +335,19 @@ bool run_options_screen(AssetLoader& loader, drivers::Renderer& renderer, const 
 HudView::HudView() = default;
 HudView::~HudView() = default;
 
+void HudView::set_frame_stats(double frame_ms, std::uint64_t triangles) {
+    last_frame_ms_ = frame_ms;
+    triangles_ = triangles;
+    // The frame rate over about half a second, so that its decimals can be read.
+    fps_ms_ += frame_ms;
+    ++fps_frames_;
+    if (fps_ms_ >= 500) {
+        fps_ = static_cast<float>(1000.0 * fps_frames_ / fps_ms_);
+        fps_ms_ = 0;
+        fps_frames_ = 0;
+    }
+}
+
 void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
                    Scene& scene) {
     const auto t0 = std::chrono::steady_clock::now();
@@ -308,6 +387,7 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     dialogs.vehicle_browser = dialog("mod:UI/Game/VehicleBrowser/VehicleBrowser.xml");
     dialogs.vehicle_info = dialog("mod:UI/Game/VehicleBrowser/VehicleInfo.xml");
     dialogs.help_text = dialog("mod:UI/Game/HelpTextWindow/HelpTextWindow.xml");
+    dialogs.game_speed = dialog("mod:UI/Game/GameSpeedWindow/GameSpeedWindow.xml");
     if (!dialogs.navigator && !dialogs.infobar && !dialogs.radar) {
         scene.notes.push_back("hud: no interface files; HUD off");
         resources_.reset();
@@ -429,6 +509,7 @@ void HudView::commands(SimView& sim) {
                 ui::HudData::Command c;
                 c.images = command_images(b.icon);
                 c.enabled = b.enabled;
+                c.tooltip = b.label; // the command's name (Lang/*/command.xml), `092119`
                 c.current = sim::same_command_name(b.name, bar_current_);
                 shown.push_back(std::move(c));
                 buttons.push_back(b);
@@ -550,6 +631,24 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         data.money = snap.money;
         data.game_speed = snap.game_speed;
         data.time_of_day_seconds = snap.time_of_day;
+        // The fourth counter: a mission's countdown, else free play's score.
+        data.countdown_seconds.reset();
+        data.score.reset();
+        if (snap.mission_countdown.active) {
+            data.countdown_seconds = static_cast<double>(snap.mission_countdown.remaining_seconds);
+        } else if (snap.freeplay) {
+            data.score = kScoreStart + snap.freeplay_score;
+        }
+        // The tasks, made again only when the list changed.
+        if (snap.freeplay_tasks != tasks_shown_) {
+            tasks_shown_ = snap.freeplay_tasks;
+            data.tasks.clear();
+            for (std::size_t i = 0; tasks_shown_ && i < tasks_shown_->size(); ++i) {
+                const sim::FreeplayTask& t = (*tasks_shown_)[i];
+                data.tasks.push_back(
+                    {t.started, task_title(resources_->strings(), t), t.points, task_status(t.state)});
+            }
+        }
         for (std::size_t g = 0; g < data.groups_used.size(); ++g) {
             data.groups_used[g] = !snap.groups[g].empty();
         }
@@ -627,6 +726,20 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         }
     }
 
+    data.state_known = view.latest != nullptr;
+    if (debug_overlay_) {
+        ui::HudData::Debug& d = data.debug ? *data.debug : data.debug.emplace();
+        d.fps = fps_;
+        // The second number: the last frame in whole milliseconds, as a rate ((200), (333), (100)).
+        const float whole_ms = std::max(1.0f, std::round(static_cast<float>(last_frame_ms_)));
+        d.frame_fps = last_frame_ms_ > 0 ? 1000.0f / whole_ms : 0;
+        d.triangles = triangles_;
+        if (game && d.log != game->client().script_log()) {
+            d.log = game->client().script_log();
+        }
+    } else {
+        data.debug.reset();
+    }
     commands(sim);
     // The purchase panel: how many of its unit (by prototype) are in play.
     data.info_active = -1;

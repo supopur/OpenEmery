@@ -645,7 +645,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     const Snapshot* was = base ? &base->snapshot : nullptr;
     w(s.tick, s.time, s.time_of_day, s.night, s.game_speed, s.money, s.traffic_enabled, s.camera_min_z,
       s.camera_max_z, s.kind_counts, s.wind_direction, s.wind_speed, s.fire_stats,
-      s.event_frequency_factor, s.freeplay_score, s.freeplay_over);
+      s.event_frequency_factor, s.freeplay, s.freeplay_score, s.freeplay_over);
 
     const bool objects_changed = !base || base->objects != next.objects;
     w(objects_changed);
@@ -709,6 +709,10 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     static const sim::CalloutList kNoCalls;
     const sim::CalloutList& calls = s.callouts ? *s.callouts : kNoCalls;
     write_if_changed(w, was ? (was->callouts ? was->callouts.get() : &kNoCalls) : nullptr, calls);
+    // The free play's tasks: whole when one changed (a task begins or ends).
+    static const sim::FreeplayTaskList kNoTasks;
+    const sim::FreeplayTaskList& tasks = s.freeplay_tasks ? *s.freeplay_tasks : kNoTasks;
+    write_if_changed(w, was ? (was->freeplay_tasks ? was->freeplay_tasks.get() : &kNoTasks) : nullptr, tasks);
 }
 
 void write_player(const Snapshot* base, const sim::NavigatorState* base_navigator, const Snapshot& next,
@@ -785,7 +789,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
 
     r(s.tick, s.time, s.time_of_day, s.night, s.game_speed, s.money, s.traffic_enabled, s.camera_min_z,
       s.camera_max_z, s.kind_counts, s.wind_direction, s.wind_speed, s.fire_stats,
-      s.event_frequency_factor, s.freeplay_score, s.freeplay_over);
+      s.event_frequency_factor, s.freeplay, s.freeplay_score, s.freeplay_over);
 
     bool objects_changed = false;
     r(objects_changed);
@@ -856,6 +860,18 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
         s.callouts = std::make_shared<const sim::CalloutList>(std::move(calls));
     } else if (!s.callouts) {
         s.callouts = std::make_shared<const sim::CalloutList>(std::move(calls));
+    }
+    bool tasks_changed = false;
+    r(tasks_changed);
+    if (tasks_changed && r.ok()) {
+        sim::FreeplayTaskList tasks;
+        r(tasks);
+        if (r.ok() && tasks.size() > 4 * sim::kKeptTasks) {
+            r.fail("too many tasks");
+        }
+        s.freeplay_tasks = std::make_shared<const sim::FreeplayTaskList>(std::move(tasks));
+    } else if (!s.freeplay_tasks) {
+        s.freeplay_tasks = std::make_shared<const sim::FreeplayTaskList>();
     }
 
     const auto mask = static_cast<std::uint16_t>(r.varint());

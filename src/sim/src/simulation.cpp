@@ -4484,8 +4484,10 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.time_of_day = time_of_day_;
     out.night = night();
     out.event_frequency_factor = freeplay_.event_frequency_factor;
+    out.freeplay = setup_.freeplay;
     out.freeplay_score = freeplay_.score;
     out.freeplay_events = freeplay_.active_events;
+    out.freeplay_tasks = freeplay_.tasks_view;
     out.freeplay_over = freeplay_.over;
     out.script_audio = script_audio_;
     out.weather = freeplay_.weather;

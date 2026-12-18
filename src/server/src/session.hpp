@@ -12,6 +12,7 @@
 #include "oe/sim/simulation.hpp"
 
 #include <array>
+#include <cstdint>
 #include <memory>
 #include <optional>
 #include <string>
@@ -24,6 +25,13 @@ struct Entry {
     Vec3 position;
     Vec3 direction;
     float distance = 0;
+};
+
+// The newest line the scripts logged (System::Log, Print, LogFile), for the clients' debug
+// overlay; `seq` grows with every line.
+struct ScriptLogLine {
+    std::uint64_t seq = 0;
+    std::string text;
 };
 
 // The units of a test squad (--squad), as prototypes.
@@ -46,6 +54,7 @@ struct Session {
     Vec3 centre; // of the playable area
     std::vector<net::Callout> callouts;
     std::vector<std::string> notes;
+    std::shared_ptr<ScriptLogLine> script_log = std::make_shared<ScriptLogLine>();
     bool free_play = false; // the mod's free play script runs
     bool mission = false;   // a campaign mission script runs
 };

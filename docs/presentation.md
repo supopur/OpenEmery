@@ -1192,7 +1192,11 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
   budget, how many to send, **send** (they come in at the map's entry point) and **send to
   target** (the next left click in the world is where they drive; right click or Escape gives
   up); docs/formats/ui-xml.md), game speed pause/1×/2×/4× (also keypad 0–3) set
-  the sim's tick rate, money, time of day and casualties, groups 1–6 (`btnGroup` or
+  the sim's tick rate (for three seconds after a change the game-speed sign,
+  `UI/Game/GameSpeedWindow/speed0–2.dds`, shows at layout (160, 150)), money, time of day and
+  casualties, the fourth counter (a mission's countdown in red, else free play's score in
+  white: 100 plus the tasks' points; money and score blink red for three seconds when they
+  change), groups 1–6 (`btnGroup` or
   Ctrl+number stores the selection, a number selects it), the **command grid** (the
   selection's commands, each button with its normal, over, pressed and disabled
   picture; the picked one shows pressed) and the equipment row below it. Scripts hide,
@@ -1208,9 +1212,26 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
   casualties, people and fires, four layer switches, the camera's view frame, click or
   drag to move the camera, three saved camera positions (click saves, then restores,
   right click deletes).
-- **Messages panel** (top): starts collapsed to its message line.
-- Every panel collapses with its tab. The layout scales evenly with the window; clicks on
-  the HUD never reach the world.
+- **Messages panel** (top): starts collapsed (to its tab; to its message line while a message
+  runs). Its first tab, **Tasks**, lists free play's tasks ("07:31 Vehicle on fire!", the
+  points once over, STILL OPEN in yellow, COMPLETE in green, FAILED in red), then the calls;
+  the first task opens the panel on it. The second tab is **Tips**; the other three are hidden.
+- **Tooltips:** a dark box with one white line just below and right of the pointer, for the
+  elements that have one in the files and for command buttons (the command's name).
+- Every panel collapses with its tab. Clicks on the HUD never reach the world.
+- **Layout adapts to the screen.** The original was made for 4:3 and stretches its 1024 × 768
+  layout over any window; OpenEmery does not (maintainer, 2026-12-18). The panels keep their
+  proportions with one even scale, `min(width / 1024, height / 768)` times the UI scale
+  (`--ui-scale`, 0.5 to 2), and each is anchored to the edge or corner the original puts it at:
+  navigator bottom left, info bar bottom right, minimap top right, messages panel top centre
+  (never under the minimap), vehicle list left, the supervisor window at the right above the
+  info bar (`Hud::above_infobar`), the game-speed sign near the top left. On a wide screen the
+  free room goes to the world view ([formats/ui-xml.md](formats/ui-xml.md) "Scale").
+- **Debug overlay** (`--debug-overlay`, off by default; the original's debug settings): frame
+  rate ("FPS: 21.46 (200)": averaged over half a second, then 1000 / the last frame's whole
+  milliseconds), triangles and ktris/s at the top left, and the scripts' newest `System::Log`
+  line at layout x 200, 223 pixels above the bottom. The server sends that line to the client
+  in a `ScriptLog` message ([multiplayer.md](multiplayer.md)).
 
 **Not built:** the supervisor window at the right (where it sits, what the original shows:
 [legacy/ui.md](legacy/ui.md) "Supervisor window"; free-play events play
@@ -1222,8 +1243,7 @@ calls to it show the video's title in the ticker (docs/sim.md "Script texts"). D
 
 Options: `--no-hud`, `--select <object name>` (select a unit at start, e.g. for
 screenshots), `--hud-open fire|police|ambulance|technical|messages|callouts` (`callouts`: the messages panel on
-its first tab, the calls). Tooltips are known
-(`Hud::tooltip`) but not drawn yet. Cost: about 0.1 ms CPU per frame, 62 draws
+its first tab, the calls), `--ui-scale <x>`, `--debug-overlay`. Cost: about 0.1 ms CPU per frame, 62 draws
 ([performance.md](performance.md)).
 
 ### Target highlight

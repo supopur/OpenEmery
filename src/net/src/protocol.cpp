@@ -135,6 +135,9 @@ template <class A> void fields(A& a, Details& m) {
 template <class A> void fields(A& a, Targets& m) {
     a(m.serial, m.command, m.objects);
 }
+template <class A> void fields(A& a, ScriptLog& m) {
+    a(m.text);
+}
 
 } // namespace wire
 
