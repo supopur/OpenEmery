@@ -1,0 +1,214 @@
+# The original's interface and flow (from recordings)
+
+What the original game's screens look like, where each panel sits and how a free-play session
+flows, read from two recordings the maintainer made on 2026-12-18 (Windows, GTX 1070, US 1.3f,
+debug overlay switched on in `em4.cfg`), with the maintainer's notes. The goal is a 1:1 copy of
+the base game; BFERF and KH are mods that work once the base game is copied exactly.
+
+**Screenshots** are local only (copyrighted game footage, gitignored): full size in
+`reference/screenshots/original/`, small copies (1024 px wide JPEG) in
+[`reference/screenshots/small/`](../../reference/screenshots/small/). The file name is the
+capture time (`HHMMSS`). All are frames of two VLC recordings, so a VLC window frame surrounds the
+game (title bar, the player's bar at the bottom, and a white "II" pause sign that is **VLC's**, not
+the game's).
+
+- **Recording A** (`2026-12-18 08-58-44.mp4`, 6:52): base game, Endless Game on the base
+  free-play map, then the Esc menu, multiplayer, options, save/load and quit. Shots `085038`–`090951`.
+- **Recording B** (`2026-12-18 09-10-20.mp4`, 10:08): BFERF v1.0.2 free play at night. Shots
+  `092049`–`092542`.
+
+Related: [behaviour.md](behaviour.md) (HUD panels and what scripts drive),
+[../formats/ui-xml.md](../formats/ui-xml.md) (dialog files), [../presentation.md](../presentation.md)
+"In-game interface" (what OpenEmery has built).
+
+## Screen layout
+
+**The original stretches the 1024 × 768 layout over the whole screen** (**confirmed** from the
+16:9 recordings): every panel's x is scaled by `screen width / 1024` and its y by
+`screen height / 768`, separately, so on a 16:9 screen the panels are wider than in the files
+and sit flush with the screen edges. Measured on shot `090718` (positions in 1024 × 768 units):
+navigator picture 0–629 at the bottom (629 ✓), info bar 629–1024 (395 ✓), minimap 774–1024
+at the top right (250 ✓), vehicle list 0–165 (✓), bottom bar height about 165 of 768 (✓ with
+the 173-high info bar and its tab), game-speed sign at x ≈ 160, y ≈ 150 (`GameSpeedWindow.xml`:
+`x="160" y="150"` ✓). **OpenEmery does not copy the stretch** (maintainer, 2026-12-18): the original was made for
+4:3, and stretching distorts it on other screens. OpenEmery keeps the panels' proportions with
+one uniform scale and anchors each panel to the screen edge or corner the original puts it at,
+so a wider screen shows more of the world. What is copied is which panels exist, their order
+and alignment, and what they show ([../formats/ui-xml.md](../formats/ui-xml.md) "Scale").
+
+**Open:** the options page of recording A says *1280 × 1024*, but the picture is 16:9. Whether
+the game stretches its own 4:3 layout or the monitor stretched a 5:4 picture is **unknown**
+(ask the maintainer). Either way the player sees a full-screen, stretched interface.
+
+| Part | Where (1024 × 768 units) | Shots |
+|---|---|---|
+| Navigator (service tabs, game controls, statistics, groups, command grid) | bottom left, 0–629, picture on the bottom edge; collapse tab at the top centre of its picture | all in-game shots |
+| Info bar (selected unit, passengers, second unit, status line) | bottom right, 629–1024; collapse tab at its top centre | `090753`, `092142` |
+| Minimap with its button row (3 saved cameras, layers fire / injured / people / vehicles) | top right, about 774–1024 × 0–175; collapse tab under its centre | all |
+| Messages panel (`basewindow.xml`) | top, 164–774. Collapsed: only the message line (newest message) with a tab under it. Open: tabs *Tasks* / *Tips*, the list, the scrolling ticker at its bottom | `090708`, `090734`, `092213` |
+| Vehicle list (`VehicleBrowser.xml`) | left, 0–165, from the top down to the navigator; collapse tab on its right edge | `090612`, `090718`, `090747` |
+| Purchase panel (`VehicleInfo.xml`) and info panel (`AddInfo.xml`) | right of the list: unit panel about 160–475, info panel 475–685, top to about 500; each with a collapse tab at its bottom | `090718`, `090747`, `092106` |
+| Supervisor window (`supervisor.xml`, 222 × 161) | right edge, above the info bar (about 800–1024 × 440–600); collapse tab on its left edge | `090708`, `092213` |
+| Game-speed sign (`GameSpeedWindow`) | x 160, y 150: a blue triangle sign (`speed0..2.dds`) for a few seconds after the speed changes | `090734`, `092518` |
+| Modal dialogs (buy confirmation, Esc menu) | centred, about 300–700 × 230–540 | `090612`, `090848` |
+| Debug overlay (not in a normal game: `em4.cfg` debug settings) | top left: `FPS: x (y)`, `Tris`, `ktris/s`; the newest `System::Log` line in white at about x 200, y 545 | `092100`, `092142` |
+
+## In-game panels in detail
+
+### Navigator (bottom left)
+
+- **Service tabs** (left column, four stacked buttons): fire, police, ambulance, technical. In
+  BFERF the fourth is drawn disabled (`092049`). A tab opens the vehicle list.
+- **Game controls** (`090718`): the group button (people icon) and groups 1–6 in two rows of
+  three; the speed buttons pause / 1× / 2× / 4×; then two rows of counters:
+  - money (`budget`, blinks red when it changes) and time of day (`timeofday`, starts at the
+    free play's `starttime`: 7:30 base, 6:00 BFERF);
+  - casualties (`survivors`, a lying-person icon) and the **score** (`countdown`): Endless Game
+    starts at 100 and adds each task's points (100 → 1600 after a 1500-point task, `090718` →
+    `090734`); the number **flashes red when it changes** (maintainer). In missions the same
+    field is the countdown.
+- **Command grid**: 5 columns × 4 rows. Buttons have normal, hover, pressed and disabled
+  pictures. A tooltip with the command's name shows on hover (`092119` "Fahrzeuge
+  initialisieren", `092415` "Brandmeldeanlage auslösen", `092527` "Streifenpfad 2 benutzen").
+
+### Info bar (bottom right)
+
+- Left box: the selected unit's portrait and a vertical green health bar (`092142`).
+- Middle box: the passengers, one icon per seat in a grid, each with a small health bar; the
+  tooltip names the person ("Notarzt (BF)", `092346`). An ambulance shows its crew seats and,
+  separately, the patient (green icon, `092346`).
+- Right box: the second unit (equipment the selected person holds: the hose picture in
+  `092206`), the EKG of a casualty.
+- Status line under the boxes: "<unit name> - <command>": the command under the pointer or in
+  progress ("Police helicopter - Follow" `090801`, "Berufsfeuerwehrmann - Bewegen - Schlauch"
+  `092206`, "Debug Leitstelle - Objekt anzünden" while hovering a tree with that command picked,
+  `092423`).
+
+### Minimap (top right)
+
+The map picture with symbols by service, the HQ marker in the base game, fleeing suspects shown
+too (maintainer). BFERF's minimap picture has compass letters N/W/O/S. The row under it: three
+eye buttons (saved cameras) and layer buttons.
+
+### Messages panel (top)
+
+- Open (`090708`): tabs *Tasks* and *Tips*. Each task row: the time it started ("07:31"), its
+  name ("Vehicle on fire!"), its points once done ("1500") and its state (yellow
+  *STILL OPEN*, green *COMPLETE*, `090734`).
+- The ticker line at its bottom scrolls the event's text ("Vehicle on fire! +++ Vehicle fire,
+  caused by a technical defect! Extinguish the fire …") and results ("You receive 1500 points
+  for successfully completing: Vehicle on fire!").
+- Collapsed (`090842`, `092213`): only the message line under the top edge.
+- **Endless Game starts with the panel open** and the first event already in it (game time
+  07:33, `090708`).
+
+### Supervisor window (right)
+
+Plays the event's video with its sound: a dispatcher with a headset when Endless Game's first
+event starts (`090708`). The clip is the event's `SupervisorStart` key as a file:
+`Lang/<lang>/Supervisor/<key>.mpg` (the vehicle fire is `ID_SUPERV_EVENT09`; its text is in
+`Lang/us/supervevents.xml`, which is what the ticker shows). 279 clips in the US version
+(events, sub-objectives, awards, campaign intros, results and failures). BFERF plays a green
+pager screen there ("RTW/NA Notfall 3-001 (Abdomen akut): Bieberfelde", `092213`), also a video
+(maintainer: the original only shows videos there). OpenEmery may also allow pictures.
+
+### Vehicle list and purchase panel (Endless Game)
+
+Base game (`090612`, `090718`, `090747`):
+
+- **Vehicle list**: one row per unit of the service (`Units/…`, ordered by the folders' number
+  prefix, `010RW`, `020GTF`…): picture, price at the top right, and at the bottom right the
+  **number the player owns**.
+- **Unit panel** (`VehicleInfo.xml`): title, picture; *Deployment costs*; *Deployed n/m*
+  (**n on the map, m owned**, maintainer); a **buy (+)** and a **sell (−)** button; *Places*
+  (the seats, filled with personnel icons); *Equipment*; *Available Personnel* (the person
+  types that can sit in it; tooltip with the name, "Left-click: Enter. Right-click: Info" in
+  the status line); *Deploy: Number* (− n +); *Free Spaces* (11/35: how many more units the
+  player can own, **likely**); *Budget*; *Remaining Budget* (budget minus the deployment
+  costs); two send buttons, *send to the entry point* and *Send Vehicle to Target*.
+- **Info panel** (`AddInfo.xml`), right of it: the picked unit or person (picture,
+  *Deployment costs*, *Deployed*) and a scrolling description with highlighted key words
+  (green and yellow).
+- **Buy** (`090612`): a centred dialog "Vehicle: HT Hydro tank / Free Spaces: 11 / Cost
+  Price: 30.000 / Budget: 69.792 / Do you want to buy this vehicle?" with *Buy* and *Cancel*;
+  hovering the buy button shows "Buy Cost Price: 30.000".
+
+BFERF (`092106`): the list holds its dispatch centres and stations ("Singleplayer LST", "BF
+Wache 1", "FF Wache 3", "Debug LST", …, price 0) and scrolls with arrows under it; the unit panel
+has the same fields (budget 4.000.000). The send button's tooltip is "Fahrzeug zu Sammelpunkt
+senden".
+
+### Markers in the world
+
+- A fleeing suspect carries a black square with a white running man above his head (`090813`)
+  and shows on the minimap (maintainer).
+- A **selected** helicopter is drawn tinted blue and see-through, rotor disc included
+  (`090753`, maintainer).
+- A move order leaves a red ring on the ground at the target (`092305`).
+- A hose is drawn as a thick bright-yellow line from the vehicle to the firefighter (`092206`).
+
+## Flow of a free-play session
+
+1. **Main menu** (`085038`, `090658`): the PDA "EM.GUARD" over a blurred background video,
+   the 911 logo at the top, eight buttons (Campaign, Free Play, Multiplayer, Modifications |
+   Options, Saved Games, Credits, Back to Windows) and *Continue Game* (greyed until a game
+   runs). Hovering a button shows its description in the middle screen. *Modifications* is
+   greyed while a game runs (`090658`). Version at the bottom left ("v1.3f - us").
+2. Free Play → Endless Game (or Challenge) → **loading screen** (`090702`: "Loading … /
+   Loading: Endless Game" on the PDA over a view of the map).
+3. **Start** (`090708`): the messages panel open with the first event, the supervisor video, the ticker;
+   money 75.000, score 100, 07:3x.
+4. Open a service tab → pick a vehicle → buy it if none is owned (dialog) → choose crew → send
+   it to the entry point or to a target. It drives in from the map edge.
+5. Events arrive with a ticker line and supervisor clip; finishing one adds its points, shows
+   *COMPLETE* and a ticker line.
+6. **Esc** (`090848`): centred dialog *Continue Mission*, *End Mission*, *Main Menu* over the
+   game.
+
+BFERF night start (`092049`–`092142`): time 06:03, dark. Selecting the "Singleplayer
+Leitstelle" and pressing its only button, *Fahrzeuge initialisieren* (`092119`), needs no
+target; the debug log line shows "Einsatzfrequenz gespeichert", then "Einsatzstop". The
+Leitstelle building is an open house drawn without its roof (desks BF1, BF2, DEBUG, POL, NEF,
+RTW, `092134`); selecting the "Rettungsdienst-Leitstelle" shows 11 alarm buttons.
+
+## Command behaviour seen
+
+- **Commands without a target run on the click** (maintainer): *Fahrzeuge initialisieren*
+  (`092119`) and *Fahrzeug alarmbereit machen* (`092142`, `092451`: the police car drove out of
+  its garage by itself) need no click in the world. The same goes for KH's firefighter
+  *get hose* in the original: the script finds the vehicle itself, the player only clicks the
+  command. OpenEmery demands a target for these today (to fix: [scripts.md](scripts.md)).
+- **A button drawn disabled can still be clicked** (`092527`, `092542`: *Streifenpfad 2
+  benutzen* looks disabled and worked). BFERF may have its normal and disabled pictures swapped;
+  OpenEmery must draw whichever picture the files say and still accept the click whenever the
+  original would.
+- **Default command under the pointer**: with the debug Leitstelle's *Objekt anzünden* picked,
+  hovering a tree names it in the status line (`092423`). The debug Leitstelle's grid
+  (`092415`, `092423`) and the HLF's (`092142`) show the original's button order to compare
+  with ours.
+- **The emergency doctor treats a patient inside the ambulance** (`092336`–`092409`): the
+  patient (about 70% health) sits in the RTW with the paramedics and the doctor from the NEF;
+  the doctor can be left in the RTW to treat.
+- **Doors** (BFERF scripts, **likely**): station garage doors and gates open for a vehicle
+  (`092153`, `092235`, `092251`–`092305`); the HLF's side shutters open while equipment is out
+  (`092206`); the RTW's rear and side doors and the NEF's tailgate open while people get in or
+  out (`092357`–`092409`).
+
+## Other screens (not planned yet)
+
+Noted for later, with the shots that show them:
+
+| Screen | Content | Shots |
+|---|---|---|
+| Main menu | PDA, 8 buttons + Continue Game, hover descriptions | `085038`, `090658` |
+| Modifications | list of mods with icon and name, author and description below, OK / Back | `092049` |
+| Loading | PDA with progress bar and "Loading: Endless Game" | `090702` |
+| Esc menu | Continue Mission / End Mission / Main Menu | `090848` |
+| Multiplayer, join | mode Direct IP / LAN / Internet (arrows), server address or list (lock, name, players, mode, latency), Refresh, Name, Password, Join / Back | `090858`, `090904`, `090907` |
+| Multiplayer, host | Public / Private server, Name, Server Name, Password, mode (Endless Game), players (4), own IP, Create / Back | `090900`, `090912` |
+| Options: Game | Difficulty (greyed in a running game), Tooltips, Introduction - Vehicles, Scroll Speed, Tutorial | `090923` |
+| Options: Graphics | Screen Resolution, Brightness slider, Colour Depth, Details, Particle Details, Object Shadows, Floor Shadows | `090926` |
+| Options: Sound | Music, SFX, Video volume sliders | `090929` |
+| Options: Multiplayer | Enter Name | `090932` |
+| Saved games | Load / Save tabs; columns Name, Game Time, Date, Time; thumbnail per save; OK / Back | `090936`, `090939` |
+| Quit | "Do you really want to quit?" OK / Cancel | `090951` |

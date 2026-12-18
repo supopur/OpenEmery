@@ -241,6 +241,7 @@ enum PoseBit : std::uint16_t {
     kPosePolice = 1u << 6,  // a police squad member (its own fist fight clip)
     kPoseGangster = 1u << 7,
     kPoseLightGun = 1u << 8, // its rifle is a light long gun (LongGun::Smg, Carbine): aims standing
+    kPoseStretcher = 1u << 9, // carried lying on a paramedic team's stretcher (Simulation::begin_stretcher)
 };
 // Counters only grow (they wrap at 256): a view plays one clip per new shot, blow, hit or throw
 // even when it skips snapshots, and restarts a script's clip when the same one is set again.
@@ -317,6 +318,16 @@ struct SearchlightState {
     bool operator==(const SearchlightState&) const = default;
 };
 
+// The prototype children a script switched on or off (GameObject::SetChildEnabled), by their
+// ID in the prototype's Children list: BFERF's signs on an ambulance (Snapshot::child_states).
+// Children not listed are as the prototype or the map makes them.
+struct ChildStates {
+    ObjectId id;
+    std::vector<std::int32_t> on;
+    std::vector<std::int32_t> off;
+    bool operator==(const ChildStates&) const = default;
+};
+
 // A person who bleeds or lies in a puddle of blood (Snapshot::blood), for drawing.
 struct BloodState {
     ObjectId id;
@@ -386,6 +397,7 @@ struct Snapshot {
     std::vector<NumberedEvent> recent_combat_events;
     // Persons with bleeding > 0 or a blood puddle, sorted by id: pools and trails of blood.
     std::vector<BloodState> blood;
+    std::vector<ChildStates> child_states; // sorted by id
     // Agent coming out of hoses, extinguishers and cannons in this tick, for drawing and sound.
     std::vector<AgentJet> agent_jets;
     // Connected hoses, from the hydrant or connector to the holder, sorted by id.
@@ -419,6 +431,10 @@ struct Snapshot {
     std::shared_ptr<const model::ConfigList> config;
     // The list of freeplay calls (OECallout), the same for every player.
     std::shared_ptr<const CalloutList> callouts;
+    // Free play's fleet (fleet.hpp, docs/sim.md "Purchase"), with FleetUnit::deployed filled; the
+    // same for every player and the same pointer while nothing changes. Null before the first
+    // snapshot.
+    std::shared_ptr<const Fleet> fleet;
     // What scripts play (sorted by handle) and the last messages they wrote, oldest first.
     // A view shows the messages whose `seq` it has not seen yet.
     std::vector<ScriptSound> sounds;
@@ -428,8 +444,12 @@ struct Snapshot {
     float watched_smoke_fed = 0;
     std::optional<FireParams> fire_params;
     float event_frequency_factor = 1.0f;
+    bool freeplay = false; // SimSetup::freeplay: the HUD shows the score
     std::int32_t freeplay_score = 0;
     std::vector<ActiveFreeplayEvent> freeplay_events;
+    // The free play's tasks for the messages panel, oldest first; the same pointer while nothing
+    // changes; null before the first snapshot.
+    std::shared_ptr<const FreeplayTaskList> freeplay_tasks;
     bool freeplay_over = false;
     WeatherState weather;
     // The weather that rains and blows (weather.hpp): the values now and what they are changing
@@ -585,7 +605,13 @@ class Simulation {
     float event_frequency_factor() const { return freeplay_.event_frequency_factor; }
     std::int32_t freeplay_score() const { return freeplay_.score; }
     const std::vector<ActiveFreeplayEvent>& freeplay_events() const { return freeplay_.active_events; }
+    const FreeplayTaskList& freeplay_tasks() const { return freeplay_.tasks; }
     bool freeplay_over() const { return freeplay_.over; }
+    // Free play's fleet (fleet.cpp, docs/sim.md "Purchase"); FleetUnit::deployed is not kept here:
+    // ask fleet_deployed.
+    const Fleet& fleet() const { return fleet_; }
+    // How many vehicles of a fleet unit are on the map now.
+    std::int32_t fleet_deployed(std::string_view unit) const;
     // The camera state of the player a script answers (the host without one); each player has
     // their own (docs/sim.md "Script camera and sound").
     const model::ScriptCamera& script_camera() const { return view_of(camera_player()).camera; }
@@ -979,6 +1005,9 @@ class Simulation {
     bool apply_events(const CommandMessage& message);
     // Commands of the interface scripts make (script_ui.cpp).
     bool apply_script_ui(const CommandMessage& message);
+    // Free play's fleet: buying, selling and sending in (fleet.cpp).
+    bool apply_fleet(const CommandMessage& message);
+    void write_fleet(Snapshot& out) const;
     // Freeplay callouts (callouts.cpp).
     bool apply_callouts(const CommandMessage& message);
     void set_callout(const cmd::SetCallout& set);
@@ -1083,12 +1112,26 @@ class Simulation {
     // ChangePrototype: the new prototype's commands and person role.
     void adopt_prototype(ObjectId id, const std::string& prototype);
     // Where a vehicle's person door is (for getting in and out), on the ground.
-    Vec3 vehicle_door(const Mover& v, Vec3 from) const;
+    // Where a person gets in or out; `rear`: the rear (Special) door where the vehicle has one,
+    // for stretcher teams and the people on stretchers.
+    Vec3 vehicle_door(const Mover& v, Vec3 from, bool rear = false) const;
+    bool uses_rear_door(const Mover& person) const;
+    ObjectId patient_inside(const Mover& m, ObjectId target) const;
     void remove_doomed();
+    void rescue_transported(const Mover& m);
+    void begin_stretcher(ObjectId team);
+    void update_stretchers();
     // Interns a name (ASCII case ignored) in the table snapshots share as animation_names:
     // animation names and right-hand model paths. 0 for "".
     std::uint32_t animation_index(const std::string& name);
     std::vector<ObjectId> doomed_; // removed after this tick's movement (DeleteOwner, ReturnToBase)
+    // Paramedic teams carrying on their stretcher, with the prototype they had before
+    // (begin_stretcher); ordered, so every machine changes them back in the same order.
+    struct StretcherTeam {
+        std::string prototype;               // its own, to change back to
+        std::vector<ObjectCommand> commands; // with those scripts gave it, given back
+    };
+    std::map<ObjectId, StretcherTeam> stretcher_teams_;
     std::vector<std::string> animations_{std::string{}};
     mutable std::shared_ptr<const std::vector<std::string>> animation_names_; // snapshots' copy of animations_
     void finish_action(Mover& m, bool success);
@@ -1157,6 +1200,8 @@ class Simulation {
         std::string prototype;
     };
     void build_spawners(const model::Map& map);
+    void hide_event_layouts(); // free play: the car accident scenes
+
     void set_path_lanes(std::vector<Waypoint>& route) const;
     void run_spawners();
     void retire_traffic();
@@ -1293,6 +1338,13 @@ class Simulation {
     std::optional<model::DayCycle> day_cycle_;
     float game_speed_ = 1;
     std::int32_t money_ = 0;
+    // Free play's fleet (fleet.cpp) and the vehicles sent in from it, with their unit (a vehicle
+    // that left the game no longer counts, and its entry is dropped at the next fleet command).
+    Fleet fleet_;
+    std::vector<std::pair<ObjectId, std::string>> fleet_links_;
+    std::uint64_t fleet_version_ = 0; // grows when fleet_ changes
+    mutable std::shared_ptr<const Fleet> fleet_view_; // the last snapshot's
+    mutable std::uint64_t fleet_view_version_ = 0;
     std::optional<float> camera_min_z_, camera_max_z_;
     bool objects_selectable_ = true;
     // Prototype path (as the world stores it) -> its unit type, for is_player_unit without

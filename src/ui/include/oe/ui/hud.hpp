@@ -2,8 +2,9 @@
 // The in-game interface (HUD) of the original: the bottom bar (navigator with the
 // vehicle-service tabs, game speed, statistics, groups and command grid; the
 // selected unit's panel), the minimap at the top right, the messages panel at the
-// top (its first tab lists the freeplay calls) and the vehicle list on the left, each a
-// Panel built from the game's own UI files.
+// top (its first tab, Tasks, lists the free play's tasks and the freeplay calls) and the
+// vehicle list on the left, each a Panel built from the game's own UI files; the game-speed
+// sign, tooltips and the original's debug overlay (docs/legacy/ui.md).
 //
 // The HUD knows nothing of the simulation: each frame it gets a HudData (what to
 // show) and pointer input, and answers with HudEvents (what the player asked
@@ -17,8 +18,10 @@
 
 #include <array>
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace oe::ui {
@@ -30,8 +33,33 @@ struct HudDialogs {
     std::optional<model::UiDialog> radar;           // UI/Game/radar/radar.xml
     std::optional<model::UiDialog> basewindow;      // UI/Game/BaseWindow/basewindow.xml
     std::optional<model::UiDialog> vehicle_browser; // UI/Game/VehicleBrowser/VehicleBrowser.xml
+    std::optional<model::UiDialog> vehicle_info;    // UI/Game/VehicleBrowser/VehicleInfo.xml
+    std::optional<model::UiDialog> add_info;        // UI/Game/VehicleBrowser/AddInfo.xml
+    std::optional<model::UiDialog> buy_sell;        // UI/Game/Freeplay/FreeplayBuySell.xml
     std::optional<model::UiDialog> help_text;       // UI/Game/HelpTextWindow/HelpTextWindow.xml
+    std::optional<model::UiDialog> game_speed;      // UI/Game/GameSpeedWindow/GameSpeedWindow.xml
 };
+
+// How long a counter blinks after its value changed, and how long the game-speed sign shows
+// after the speed changed (both **unknown** in the original; picked to match the recordings).
+inline constexpr double kCounterFlashSeconds = 3.0;
+inline constexpr double kSpeedSignSeconds = 3.0;
+// The range of Hud::set_ui_scale.
+inline constexpr float kMinUiScale = 0.5f, kMaxUiScale = 2.0f;
+
+// A free play task (an event) as the messages panel's Tasks tab lists it (docs/legacy/ui.md
+// "Messages panel"): when it began, its name, the points it gave once it is over, its state.
+enum class TaskStatus : std::uint8_t { Open, Complete, Failed };
+struct TaskRow {
+    double started = 0;      // time of day, seconds after midnight
+    std::string title;       // a text or a string table id
+    std::int32_t points = 0; // shown once the task is over
+    TaskStatus status = TaskStatus::Open;
+    bool operator==(const TaskRow&) const = default;
+};
+// The colour a task's row is written in (basewindow.xml's defRunningColorNormal, defSolved…,
+// defFailed…), R, G, B, A bytes as model::UiColor::packed.
+std::uint32_t task_colour(TaskStatus s);
 
 // What a minimap symbol stands for; the radar dialog has a style for each.
 enum class RadarSymbol : std::uint8_t {
@@ -69,6 +97,35 @@ struct CalloutRow {
     CalloutColour colour = CalloutColour::Orange;
 };
 
+// A piece of an info text (Lang/<lang>/infotexts.xml, the info panel's description) in one colour.
+// The markup: "§(2)§" switches to colour 2 (green in the original), "§(-1)§" back to the text's
+// colour; "§{POI_X}§" starts a link to a text of poi.xml and "§{}§" ends it; a written "\n" is a
+// line break. Unknown markup is dropped (docs/presentation.md "In-game interface").
+struct InfoTextRun {
+    std::string text;
+    int colour = -1;  // -1: the text's own
+    std::string link; // the poi.xml id of a link, or empty
+    bool line_break = false; // a run of its own: the line ends here
+    bool operator==(const InfoTextRun&) const = default;
+};
+std::vector<InfoTextRun> parse_info_text(std::string_view text);
+// Money as the purchase panel writes it: "75.000,-".
+std::string money_text(std::int64_t amount);
+
+// Free play's fleet (docs/sim.md "Purchase") as the vehicle list, the purchase panel and the buy
+// dialog show it.
+struct HudFleetUnit {
+    std::string unit; // UnitEntry id
+    int owned = 0, deployed = 0;
+    int buy_price = 0, sell_price = 0;
+};
+struct HudFleet {
+    bool active = false; // false: units are sent without owning them, no buy or sell
+    int parking = 0, free_spaces = 0;
+    std::vector<HudFleetUnit> units;
+    const HudFleetUnit* find(std::string_view unit) const; // ASCII case ignored
+};
+
 struct HudData {
     std::int32_t money = 0;
     bool money_blink = false;
@@ -76,6 +133,12 @@ struct HudData {
     int injured = 0;            // casualties still in the area
     int dead = 0;
     std::optional<double> countdown_seconds; // a mission's time limit; hidden without
+    // Free play's score, shown in the same field (navigator's `countdown`) when there is no
+    // countdown; it blinks for kCounterFlashSeconds after it changed, as the money does.
+    std::optional<std::int32_t> score;
+    // False until the game's state has arrived: the counters and the speed then change without
+    // blinking or showing the speed sign.
+    bool state_known = true;
     float game_speed = 1;
 
     struct Selection {
@@ -92,6 +155,13 @@ struct HudData {
         float health = 1; // 0..1
         bool dead = false;
         bool vehicle = false;
+        // A living casualty: which transports may take it (the on or off pictures of the
+        // ambulance and helicopter icons; docs/legacy/behaviour.md "Transport icons").
+        bool by_ambulance = false;
+        bool by_helicopter = false;
+        // Its life ran out and a doctor can still revive it: the life bar blinks and shows the
+        // share of that countdown left (`health`).
+        bool dying = false;
     };
     std::optional<Casualty> casualty;
     double real_time = 0; // seconds; moves the heartbeat
@@ -100,7 +170,9 @@ struct HudData {
     // of the top panel, and the hint window ("" for none).
     std::vector<std::string> ticker;
     std::string hint;
-    // The calls, in the order the messages panel's first tab lists them.
+    // The free play's tasks, oldest first, and the calls after them: the messages panel's first
+    // tab (Tasks) lists both.
+    std::vector<TaskRow> tasks;
     std::vector<CalloutRow> callouts;
 
     std::array<bool, 6> groups_used{}; // groups that have members
@@ -122,7 +194,9 @@ struct HudData {
         // Pictures: normal, under the pointer, pressed (also: the picked command), disabled.
         std::array<std::string, 4> images;
         bool enabled = true;
+        bool possible = true; // false: drawn disabled (its CheckPossible failed), still clickable
         bool current = false; // the picked command
+        std::string tooltip;  // its name (a text or a string table id), shown under the pointer
     };
     std::vector<Command> commands;  // up to 20, five per row
     // The equipment commands (CGROUP_GETEQUIPMENT), up to 10. When there are any, the first
@@ -143,6 +217,23 @@ struct HudData {
     std::array<bool, 4> service_enabled{true, true, true, true}; // tabs, by model::Service
     std::array<bool, 4> service_blink{};
     std::vector<std::string> blinking_units; // UnitEntry ids whose list button blinks
+    // The purchase panel: how many of its unit (Hud::info_unit) are in play; -1: not known.
+    int info_active = -1;
+
+    // The original's debug overlay (em4.cfg's debug settings; off in a normal game): frame rate
+    // and triangles at the top left, the newest System::Log line of the scripts lower down.
+    struct Debug {
+        float fps = 0;             // frames per second, averaged
+        float frame_fps = 0;       // the second number: 1000 / the last frame's whole milliseconds
+        std::uint64_t triangles = 0; // drawn in the last frame
+        std::string log;           // the newest script log line
+    };
+    std::optional<Debug> debug;
+    // The info panel beside it: how many of its unit (Hud::add_info_unit, a vehicle or a person)
+    // are in play; -1: not known. A vehicle of the fleet shows the fleet's numbers instead.
+    int add_info_active = -1;
+    // Free play's fleet; null: none. Shared, so a frame copies no list.
+    std::shared_ptr<const HudFleet> fleet;
 };
 
 struct HudEvents {
@@ -151,7 +242,17 @@ struct HudEvents {
     int assign_group = 0; // 1..6: put the selection into the group
     int camera_save = 0, camera_restore = 0, camera_delete = 0; // 1..3
     std::optional<std::pair<float, float>> minimap_jump;         // world x, y to look at
-    std::string call_unit;                                       // UnitEntry::id clicked in the vehicle list
+    // The purchase panel's send buttons: buy `call_count` of this unit (a UnitEntry id). They drive
+    // in from the map's entry; `call_to_target`: to a point the player clicks next in the world.
+    std::string call_unit;
+    int call_count = 1;
+    bool call_to_target = false;
+    // The persons in its seats as the panel shows them (person UnitEntry ids); `call_crew_chosen`
+    // false: the unit's default crew (the list without a purchase panel).
+    std::vector<std::string> call_crew;
+    bool call_crew_chosen = false;
+    // A vehicle bought or sold in the buy dialog (UnitEntry id): a cmd::BuyUnit or cmd::SellUnit.
+    std::string buy_unit, sell_unit;
     int command = -1;                                            // command grid button clicked (0..19)
     int equipment = -1;                                          // equipment button clicked (0..9)
     std::optional<std::uint32_t> show_callout;                   // a call's row clicked: look at it
@@ -192,15 +293,42 @@ class Hud {
     bool hovered_equip_button() const { return hovered_equip_; }
     bool equipment_open() const { return equipment_open_; }
 
+    // Screen pixels per layout pixel: min(width / 1024, height / 768) times the UI scale.
     float scale() const { return scale_; }
+    // The player's UI scale (1: the panels as high, relative to the screen, as the original's on
+    // 4:3), kept within kMinUiScale..kMaxUiScale; takes effect at the next update().
+    void set_ui_scale(float s);
+    float ui_scale() const { return ui_scale_; }
     bool layer(RadarLayer l) const { return layers_[static_cast<std::size_t>(l)]; }
     void set_layer(RadarLayer l, bool on) { layers_[static_cast<std::size_t>(l)] = on; }
     // The service whose vehicle list is open, or Service::Count for none.
     model::Service open_service() const { return service_; }
     // Opens a service's vehicle list (Service::Count closes it), as its tab does.
     void open_service(model::Service s);
+    // The purchase panel (VehicleInfo.xml) beside the list: a click on a unit of the list opens
+    // it, with the unit's picture, price, crew, how many to send and the two send buttons.
+    // The unit it shows (UnitEntry id), or empty when it is closed.
+    const std::string& info_unit() const;
+    // Opens it for a unit of the open list (UnitEntry id; empty closes it). False if the unit
+    // is not in the list.
+    bool open_info(const std::string& unit);
+    // The persons in the purchase panel's seats (person UnitEntry ids): the unit's default crew
+    // when it opens; a click on an available person seats one, on a seat lets it out.
+    const std::vector<std::string>& info_crew() const;
+    // The info panel (AddInfo.xml) right of the purchase panel: the unit or person it describes
+    // (UnitEntry id), or empty when it is closed.
+    const std::string& add_info_unit() const;
+    // The buy or sell dialog (FreeplayBuySell.xml) over everything; while it is open the rest of
+    // the interface and the world take no clicks.
+    enum class Trade : std::uint8_t { None, Buy, Sell };
+    Trade trade() const;
+    // Screen rectangle of an element of the info panel or the dialog, empty when not shown.
+    render::UiRect add_info_rect(const std::string& id) const;
+    render::UiRect trade_rect(const std::string& id) const;
+    // The lines of the info panel's description as laid out last (tests).
+    int add_info_lines() const;
 
-    enum class Part : std::uint8_t { Navigator, Infobar, Radar, Basewindow, VehicleBrowser, Count };
+    enum class Part : std::uint8_t { Navigator, Infobar, Radar, Basewindow, VehicleBrowser, VehicleInfo, Count };
     bool collapsed(Part p) const { return collapsed_[static_cast<std::size_t>(p)]; }
     void set_collapsed(Part p, bool c) { collapsed_[static_cast<std::size_t>(p)] = c; }
     // Screen rectangle of a panel's picture (for tests and screenshots).
@@ -215,9 +343,27 @@ class Hud {
     // Screen rectangle of a call's row, empty unless the panel shows it (tests, input scripts).
     render::UiRect callout_rect(std::uint32_t id) const;
 
+    // Screen rectangle of an element of a part (by its id), empty when it is not shown (tests,
+    // input scripts).
+    render::UiRect element_rect(Part p, const std::string& id) const;
+
     // Screen rectangle of command button `i` (0..19), empty without one.
     render::UiRect command_rect(int i) const;   // the grid's cell i (button<i>)
     render::UiRect equipment_rect(int i) const; // buttonEqu<i>
+    // Screen rectangle of task row `i` (HudData::tasks), empty unless the panel shows it.
+    render::UiRect task_rect(int i) const;
+
+    // The money and the score (or countdown) blink now.
+    bool money_flashing() const { return money_flash_; }
+    bool score_flashing() const { return score_flash_; }
+    // The game-speed sign, while it shows: its screen rectangle and picture.
+    render::UiRect speed_sign_rect() const;
+    const std::string& speed_sign_image() const { return speed_image_; }
+
+    // Where a panel the HUD does not own goes (the supervisor window, docs/legacy/ui.md "Screen
+    // layout"): `frame` (the layout rectangle of its picture) at the right edge, its bottom on the
+    // info bar's top. The HUD's scale; valid after update().
+    UiPlacement above_infobar(const render::UiRect& frame) const;
 
   private:
     struct Slot {
@@ -234,6 +380,21 @@ class Hud {
     void place(float width, float height);
     void show(const HudData& data);
     void fill_vehicle_list();
+    // The units of the open list, in its order.
+    std::vector<const model::UnitEntry*> listed_units() const;
+    void init_info();
+    void show_info(const HudData& data);
+    // The info panel, the buy dialog and the purchase panel's clicks (hud_purchase.cpp).
+    void init_purchase(HudDialogs& dialogs);
+    void place_purchase(float width, float height);
+    bool update_purchase(const HudInput& input, HudEvents& out); // true: it took the pointer
+    void purchase_tooltip();
+    void clicked_info(const Panel::Hit& hit, bool right, HudEvents& out);
+    void draw_purchase(render::UiDrawList& list, double time) const;
+    void show_add_info(const HudData& data);
+    void show_trade(const HudData& data);
+    void layout_add_info_text();
+    const HudFleetUnit* fleet_unit(const model::UnitEntry& u) const;
     void clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, const HudInput& input);
     void run_ticker(const HudData& data);
     void draw_ticker(render::UiDrawList& list) const;
@@ -243,10 +404,17 @@ class Hud {
     void update_callouts(const HudInput& input, HudEvents& out);
     void draw_callouts(render::UiDrawList& list) const;
     bool callouts_shown() const;
+    // The list's rows are the tasks, then the calls; row r is task r or call r - tasks.
+    int rows() const { return static_cast<int>(tasks_.size() + callouts_.size()); }
     int callout_lines() const;           // rows that fit
     int callouts_listed() const;         // rows shown now
     render::UiRect callout_area() const; // layout pixels of the panel
     render::UiRect callout_line(int line) const;
+    void show_tasks(const HudData& data);
+    void show_counters(const HudData& data);
+    // Over everything: the tooltip and the debug overlay.
+    void draw_tooltip(render::UiDrawList& list) const;
+    void draw_debug(render::UiDrawList& list) const;
 
     Ticker ticker_;
     double ticker_time_ = 0; // HudData::real_time of the last step
@@ -255,7 +423,7 @@ class Hud {
     UiPlacement help_at_;
     bool help_shown_ = false;
     std::array<Slot, static_cast<std::size_t>(Part::Count)> slots_;
-    std::array<bool, static_cast<std::size_t>(Part::Count)> collapsed_{false, false, false, true, false};
+    std::array<bool, static_cast<std::size_t>(Part::Count)> collapsed_{false, false, false, true, false, false};
     UiResources* resources_ = nullptr;
     const model::UnitCatalog* catalog_ = nullptr;
     std::array<bool, static_cast<std::size_t>(RadarLayer::Count)> layers_{true, true, true, true};
@@ -263,6 +431,7 @@ class Hud {
     bool group_mode_ = false; // the group button is down: group numbers assign
     std::array<bool, 3> camera_slots_{};
     float scale_ = 1;
+    float ui_scale_ = 1;
 
     // Pointer.
     Part hover_part_ = Part::Count, held_part_ = Part::Count;
@@ -293,6 +462,7 @@ class Hud {
     int shown_injured_ = -1;
     struct InfoIds {
         int box = -1, flat = -1, pulse = -1, repair = -1, health = -1;
+        int rtw_on = -1, rtw_off = -1, rhc_on = -1, rhc_off = -1;
         float health_top = 0, health_bottom = 0, pulse_x = 0;
     } info_;
     std::array<int, 20> command_ids_{};
@@ -307,6 +477,52 @@ class Hud {
     std::string cursor_;
     float mouse_x_ = -1, mouse_y_ = -1;
     float health_top_ = 0, health_bottom_ = 0; // the health bar's full extent (layout)
+
+    // The purchase panel.
+    struct InfoPanel {
+        const model::UnitEntry* unit = nullptr; // shown; null: closed
+        int count = 1;                          // how many to send
+        int icon = -1, name = -1, price = -1, active = -1, count_text = -1, count_up = -1, count_down = -1;
+        int budget = -1, remaining = -1;
+        std::array<int, 6> crew{-1, -1, -1, -1, -1, -1}, optional_crew{-1, -1, -1, -1, -1, -1};
+        // Free play (hud_purchase.cpp).
+        std::array<int, 6> equipment{-1, -1, -1, -1, -1, -1};
+        int buy = -1, sell = -1, send = -1, send_target = -1, help = -1, info = -1;
+        int box_mission = -1, box_freeplay = -1, parking = -1, budget_fp = -1, remaining_fp = -1;
+        std::vector<std::string> seats;               // person unit ids in the seats
+        std::vector<const model::UnitEntry*> options; // the available personnel, in order
+    } info_panel_;
+
+    // The info panel and the buy dialog (hud_purchase.cpp).
+    struct Purchase {
+        Panel add_info, trade;
+        UiPlacement add_info_at, trade_at;
+        bool add_info_open = true; // the info button toggles it
+        const model::UnitEntry* add_info_unit = nullptr;
+        bool add_info_shown = false;
+        Trade trade_kind = Trade::None;
+        const model::UnitEntry* trade_unit = nullptr;
+        std::shared_ptr<const HudFleet> fleet;
+        std::int32_t money = 0;
+        // The pointer over the info panel or the dialog: held there since the press.
+        int held = 0; // 0 none, 1 info panel, 2 dialog
+        Panel::Hit held_hit;
+        std::string tooltip;       // composed (the buy button's price)
+        std::string shown_text_id; // the description laid out
+        struct Line {
+            std::vector<InfoTextRun> runs;
+        };
+        std::vector<Line> lines;
+        int first_line = 0;
+        float line_height = 10; // layout pixels
+        // Elements found once.
+        int name = -1, icon = -1, model = -1, price = -1, counter = -1, text_window = -1, text_template = -1;
+        int slider = -1, scroll_up = -1, scroll_down = -1, close = -1;
+        int t_title = -1, t_name = -1, t_parking_title = -1, t_parking = -1, t_price_title = -1, t_price = -1;
+        int t_budget_title = -1, t_budget = -1, t_message = -1, t_ok = -1, t_cancel = -1;
+        std::string knob_image;
+        float knob_height = 22;
+    } purchase_;
 
     // Minimap.
     const model::UiElement* symbol_styles_[static_cast<std::size_t>(RadarSymbol::Count)] = {};
@@ -327,10 +543,40 @@ class Hud {
         float knob_height = 22; // layout pixels (and rows of the knob's picture)
     } calls_;
     std::vector<CalloutRow> callouts_;
+    // The tasks, and what their rows say, made when they change.
+    std::vector<TaskRow> tasks_;
+    struct TaskText {
+        std::string label;  // "07:31 Vehicle on fire!"
+        std::string points; // once it is over
+        std::string status; // STILL OPEN, COMPLETE, FAILED
+        std::uint32_t colour = 0xffffffffu;
+    };
+    std::vector<TaskText> task_texts_;
+    bool tasks_seen_ = false; // the first task opened the panel
     int message_tab_ = 0;
     int first_call_ = 0;  // the first row shown
     int hover_call_ = -1; // the line under the pointer
     std::optional<std::uint32_t> held_call_;
+
+    float width_ = 1024, height_ = 768; // the window, as the last update() had it
+    double real_time_ = 0;              // HudData::real_time of the last update()
+    // Counters: the score shown and until when the money and the score blink.
+    std::int64_t shown_score_ = INT64_MIN;
+    double money_flash_until_ = -1, score_flash_until_ = -1;
+    bool money_flash_ = false, score_flash_ = false;
+    // The game-speed sign: the speed it was made for, its picture and until when it shows; where
+    // GameSpeedWindow.xml puts it (layout pixels from the top left).
+    float shown_speed_ = -1;
+    std::string speed_image_;
+    double speed_sign_until_ = -1;
+    bool speed_sign_ = false;
+    float speed_x_ = 160, speed_y_ = 150;
+    // The command button under the pointer's name, for the tooltip.
+    std::string command_tip_;
+    // The debug overlay's lines, formatted each frame while it shows.
+    bool debug_shown_ = false;
+    std::array<std::string, 3> debug_lines_;
+    std::string debug_log_;
 };
 
 } // namespace oe::ui

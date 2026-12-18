@@ -155,17 +155,27 @@ TEST_CASE("persons: hurt, injured, drain, death") {
 
     // 2 life per second by default: 1000 life last 500 s.
     sim.execute(cmd::SetPersonValue{p, PersonValue::InjuredLifeDrain, 100});
-    run(sim, 9.9f);
+    run(sim, 10.2f);
+    // Life ran out: a countdown in which a doctor can still revive it.
+    CHECK(person(sim, p).life == 0);
+    CHECK_FALSE(person(sim, p).dead);
+    CHECK(person(sim, p).dying > 0);
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    CHECK((snap.find(p)->flags & kDying) != 0);
+    CHECK((snap.find(p)->flags & kInjured) != 0);
+    CHECK(snap.find(p)->health > 0.9f); // the countdown's share left
+    run(sim, 24.5f);
     CHECK_FALSE(person(sim, p).dead);
     bool died = false;
-    for (int i = 0; i < 10 && !died; ++i) {
+    for (int i = 0; i < 60 && !died; ++i) {
         sim.tick();
         died = count_events<event::PersonDied>(sim, p) == 1;
     }
     CHECK(died);
     CHECK(person(sim, p).dead);
+    CHECK(person(sim, p).dying == 0);
     CHECK(person(sim, p).injured); // the dead count as injured, as in the original
-    Snapshot snap;
     sim.write_snapshot(snap);
     CHECK((snap.find(p)->flags & kDead) != 0);
     CHECK((snap.find(p)->flags & kInjured) == 0);
@@ -329,9 +339,53 @@ TEST_CASE("persons: lift, carry, put down, load into an ambulance") {
     REQUIRE(v);
     CHECK(std::find(v->passengers.begin(), v->passengers.end(), team) != v->passengers.end());
     CHECK(std::find(v->transports.begin(), v->transports.end(), pat) != v->transports.end());
+    CHECK((sim.world().flags(sim.world().slot(pat)) & kInVehicle) != 0);
+    // Inside, the team still has the patient on its stretcher (BFERF's hospital script asks).
+    run(sim, 3);
+    CHECK(person(sim, team).carrying == pat);
+    CHECK(person(sim, pat).carried_by == team);
+
+    // The team gets out alone: the patient stays inside, the carry is over.
+    sim.execute(cmd::LeaveVehicle{team});
+    run(sim, 2);
     CHECK_FALSE(person(sim, team).carrying);
     CHECK_FALSE(person(sim, pat).carried_by);
-    CHECK((sim.world().flags(sim.world().slot(pat)) & kInVehicle) != 0);
+    CHECK(std::find(v->transports.begin(), v->transports.end(), pat) != v->transports.end());
+}
+
+TEST_CASE("persons: a paramedic team carries on its stretcher as its injured prototype") {
+    SimSetup setup = person_setup();
+    setup.units["paramedicinjured.e4p"] = setup.units.at("paramedic.e4p");
+    Simulation sim(setup);
+    const ObjectId team = spawn(sim, ObjectKind::Person, "paramedic.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId pat = spawn(sim, ObjectKind::Person, "civil.e4p", {300, 0, 0});
+    const auto prototype = [&] { return sim.world().prototype(sim.world().slot(team)); };
+    // A command a script gave the team survives carrying.
+    sim.execute(cmd::AssignCommand{team, "PcmdStretcherVehicle"});
+    sim.execute(cmd::InjurePerson{pat, InjuryReason::Shot});
+    sim.execute(cmd::Lift{team, pat, ActionInsert::NewList});
+    run(sim, 6);
+    REQUIRE(person(sim, team).carrying == pat);
+    CHECK(prototype() == "paramedicinjured.e4p");
+    CHECK(person(sim, team).paramedic_team);
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    CHECK((snap.find(pat)->pose.bits & kPoseStretcher) != 0);
+
+    // Put down: the team is itself again, the casualty lies on the ground.
+    sim.execute(cmd::UnloadPerson{team});
+    sim.tick();
+    CHECK(prototype() == "paramedic.e4p");
+    CHECK(sim.world().commands(sim.world().slot(team)).back().name == "PcmdStretcherVehicle");
+    sim.write_snapshot(snap);
+    CHECK((snap.find(pat)->pose.bits & kPoseStretcher) == 0);
+
+    // A firefighter carries without a stretcher: no prototype to change to.
+    const ObjectId doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {0, 0, 0}, PlayerId{1});
+    sim.execute(cmd::Lift{doc, pat, ActionInsert::NewList});
+    run(sim, 6);
+    CHECK(person(sim, doc).carrying == pat);
+    CHECK(sim.world().prototype(sim.world().slot(doc)) == "doctor.e4p");
 }
 
 TEST_CASE("persons: a carrier going down drops the person") {
@@ -442,4 +496,67 @@ TEST_CASE("persons: removed persons are dropped") {
     sim.execute(cmd::Remove{p});
     sim.tick();
     CHECK_FALSE(sim.persons().find(p));
+}
+
+TEST_CASE("persons: a hidden casualty waits, one inside a vehicle does not") {
+    Simulation sim(person_setup());
+    const ObjectId scene = spawn(sim, ObjectKind::Person, "civil.e4p", {0, 0, 0});
+    const ObjectId shown = spawn(sim, ObjectKind::Person, "civil.e4p", {400, 0, 0});
+    for (const ObjectId p : {scene, shown}) {
+        sim.execute(cmd::InjurePerson{p, InjuryReason::Shot});
+    }
+    sim.execute(cmd::SetHidden{scene, true}); // an accident scene free play keeps for later
+    run(sim, 5);
+    CHECK(person(sim, scene).life == doctest::Approx(1000));
+    CHECK(person(sim, shown).life < 1000);
+    sim.execute(cmd::SetHidden{scene, false}); // its event starts
+    run(sim, 5);
+    CHECK(person(sim, scene).life < 1000);
+}
+
+TEST_CASE("persons: a doctor revives a casualty whose life ran out, before its countdown ends") {
+    Simulation sim(person_setup());
+    const ObjectId doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId pat = spawn(sim, ObjectKind::Person, "civil.e4p", {400, 0, 0});
+    sim.execute(cmd::InjurePerson{pat, InjuryReason::Shot});
+    sim.execute(cmd::SetPersonValue{pat, PersonValue::Life, 0});
+    REQUIRE(person(sim, pat).dying > 0);
+    run(sim, 10);
+    REQUIRE_FALSE(person(sim, pat).dead);
+    // An ordinary treatment brings it back, and goes on as for any casualty.
+    sim.execute(cmd::Heal{doc, pat, false, ActionInsert::NewList});
+    run(sim, 8);
+    CHECK_FALSE(person(sim, pat).dead);
+    CHECK(person(sim, pat).dying == 0);
+    CHECK(person(sim, pat).life > 0);
+    CHECK(sim.being_treated(pat));
+}
+
+TEST_CASE("persons: a doctor inside the ambulance treats its patient by the vehicle") {
+    Simulation sim(person_setup());
+    const ObjectId team = spawn(sim, ObjectKind::Person, "paramedic.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {0, 900, 0}, PlayerId{1});
+    const ObjectId pat = spawn(sim, ObjectKind::Person, "civil.e4p", {300, 0, 0});
+    const ObjectId rtw = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", {0, 1500, 0}, PlayerId{1});
+    sim.execute(cmd::InjurePerson{pat, InjuryReason::Shot});
+    sim.execute(cmd::SetPersonValue{pat, PersonValue::Life, 300});
+    sim.execute(cmd::Lift{team, pat, ActionInsert::NewList});
+    sim.execute(cmd::EnterVehicle{team, rtw, ActionInsert::Append});
+    sim.execute(cmd::EnterVehicle{doc, rtw, ActionInsert::NewList});
+    run(sim, 30);
+    REQUIRE(sim.world().mover(doc)->vehicle == rtw);
+    REQUIRE(sim.world().mover(pat)->vehicle == rtw);
+
+    // From outside, clicking the vehicle treats nobody.
+    const ObjectId other = spawn(sim, ObjectKind::Person, "doctor.e4p", {0, 1200, 0}, PlayerId{1});
+    sim.execute(cmd::Heal{other, rtw, false, ActionInsert::NewList});
+    run(sim, 1);
+    CHECK_FALSE(sim.being_treated(pat));
+
+    const float before = person(sim, pat).life;
+    sim.execute(cmd::Heal{doc, rtw, false, ActionInsert::NewList});
+    run(sim, 3);
+    CHECK(sim.being_treated(pat));
+    CHECK(person(sim, pat).life > before);
+    CHECK(sim.world().mover(doc)->vehicle == rtw); // treats from where it sits
 }

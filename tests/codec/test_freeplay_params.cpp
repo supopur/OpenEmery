@@ -133,53 +133,71 @@ TEST_CASE("codec: read_freeplay_params reads time zones and the climate") {
     CHECK(w.next[0].state == "misty");
 }
 
-// BFERF's and KH's fp_params_endless.xml comment out `<EFPBomber>` as several comments in a row,
-// each ending at its first "-->" (as every XML reader sees it). Counting "<!--" inside a comment as
-// nesting never got back to zero: the loader lost every event after it, the time zones and the
-// closing tags, failed, and a free play had no calls at all.
-TEST_CASE("codec: read_freeplay_params reads a file whose commented-out event has comments in it") {
-    constexpr std::string_view kXml = R"(<freeplayparameters>
-    <GlobalEventFrequencyFactor value="2.0"/>
-    <events>
-        <EFPBecomingMurderer>
-            <Enabled value = "1" />
-            <AverageFrequency value = "0.5" />
-        </EFPBecomingMurderer>
-
-        <!--<EFPBomber> <!-- Gangster zuendet eine Bombe -->
-            <!--<Enabled value = "0" />
-            <AverageFrequency value = "0.1" />
-            <!-- MaxDistance: in meter (max. way between bomb and bomber) -->
-            <!--<MaxDistance value = "50.0" />
-            <!-- MinBombTime: minimum seconds till bomb explodes -->
-            <!--<MinBombTime value = "120.0" />
-            <Worth value = "1.0" />
-            <SupervisorStart value = "ID_SUPERV_EVENT14" />
-        </EFPBomber>-->
-
-        <EFPPickpocketing> <!-- note -->
-            <Enabled value = "1" />
-            <AverageFrequency value = "0.8" />
-        </EFPPickpocketing>
-    </events>
-    <cleanup>
-        <wait min="340.0" max="580.0"/>
-    </cleanup>
-    <timezones>
-        <timezone starttime="06:00">
-            <pickpocketing factor="1.5"/>
-        </timezone>
-    </timezones>
+TEST_CASE("codec: read_freeplay_params reads the rescue reward and the events' scores") {
+    constexpr std::string_view kMaster = R"(<freeplayparameters>
+    <InjuredSavedReward value = "100" />
+    <ScoreHeartAttack value="1000"/>
+    <ScoreFall value="250"/>
+    <InitialScorePerMinute value="500.0"/>
+    <Rating><ScoreUpperLimitBonus value = "0.0" /></Rating>
 </freeplayparameters>
 )";
-    const auto parsed = read_freeplay_params(bytes_of(kXml));
-    REQUIRE_MESSAGE(parsed, parsed.error().message);
-    CHECK(parsed->global_event_frequency_factor == doctest::Approx(2.0f));
-    REQUIRE(parsed->events.size() == 2);
-    CHECK(parsed->events[0].name == "EFPBecomingMurderer");
-    CHECK(parsed->events[1].name == "EFPPickpocketing"); // after the commented-out block
-    CHECK(parsed->events[1].average_frequency == doctest::Approx(0.8f));
-    CHECK(parsed->cleanup.wait_min == doctest::Approx(340.0f));
-    REQUIRE(parsed->timezones.size() == 1);
-    CHECK(parsed->timezones[0].factors.at("pickpocketing") == doctest::Approx(1.5f));
+    const auto params = read_freeplay_params(bytes_of(kMaster));
+    REQUIRE(params);
+    CHECK(params->injured_saved_reward == 100);
+    CHECK(params->event_scores.size() == 2);
+    CHECK(params->event_scores.at("HeartAttack") == 1000);
+    CHECK(params->event_scores.at("Fall") == 250);
+
+    const auto mode = read_freeplay_params(bytes_of("<freeplayparameters><Seed value=\"1\"/></freeplayparameters>"));
+    REQUIRE(mode);
+    CHECK_FALSE(mode->injured_saved_reward);
+    CHECK(mode->event_scores.empty());
+}
+
+TEST_CASE("codec: read_freeplay_params reads BFERF's line-by-line commented-out bomber event") {
+    // BFERF's Specs/fp_params_endless.xml comments out <EFPBomber> by opening a comment on every
+    // line; each ends at the first "-->", so nothing is nested and the file is well-formed. A
+    // reader that counted "<!--" as nesting lost the rest of the file (and the start money).
+    constexpr std::string_view kXml = R"(<freeplayparameters>
+    <StartBudget value = "4000000" />
+    <events>
+        <EFPBecomingMurderer><Enabled value = "1" /></EFPBecomingMurderer>
+        <!--<EFPBomber> <!-- a bomber -->
+            <!--<Enabled value = "0" />
+            <AverageFrequency value = "0.1" />
+            <!-- MaxDistance: in meter -->
+            <!--<MaxDistance value = "50.0" />
+            <!-- Armed: probability in percent -->
+            <!--<Armed value = "100.0" />
+            <Worth value = "1.0" />
+        </EFPBomber>-->
+        <EFPPickpocketing><Enabled value = "1" /></EFPPickpocketing>
+    </events>
+</freeplayparameters>
+)";
+    const auto res = read_freeplay_params(bytes_of(kXml));
+    REQUIRE_MESSAGE(res, res.error().message);
+    CHECK(res->start_budget == 4000000);
+    REQUIRE(res->events.size() == 2);
+    CHECK(res->events[0].name == "EFPBecomingMurderer");
+    CHECK(res->events[1].name == "EFPPickpocketing");
+    CHECK(res->events[1].enabled);
+}
+
+TEST_CASE("codec: read_freeplay_base lists the starting fleet in file order") {
+    constexpr std::string_view kXml = R"(<?xml version="1.0" encoding="utf-8"?>
+<freeplaybase>
+    <vehicle prototype="Units\Fire\RW.e4p" count="3" />
+    <!-- a comment -->
+    <vehicle prototype="Units\Fire\LPF.e4p" count="-2" />
+    <vehicle count="1" />
+    <other prototype="x.e4p" count="1" />
+</freeplaybase>)";
+    auto base = read_freeplay_base(bytes_of(kXml));
+    REQUIRE(base.ok());
+    REQUIRE(base->size() == 2);
+    CHECK((*base)[0] == model::FreeplayBaseVehicle{"Units\\Fire\\RW.e4p", 3});
+    CHECK((*base)[1] == model::FreeplayBaseVehicle{"Units\\Fire\\LPF.e4p", 0}); // never negative
+    CHECK_FALSE(read_freeplay_base(bytes_of("<freeplayparameters/>")).ok());
 }

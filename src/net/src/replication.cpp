@@ -645,7 +645,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     const Snapshot* was = base ? &base->snapshot : nullptr;
     w(s.tick, s.time, s.time_of_day, s.night, s.game_speed, s.money, s.traffic_enabled, s.camera_min_z,
       s.camera_max_z, s.kind_counts, s.wind_direction, s.wind_speed, s.fire_stats,
-      s.event_frequency_factor, s.freeplay_score, s.freeplay_over);
+      s.event_frequency_factor, s.freeplay, s.freeplay_score, s.freeplay_over);
 
     const bool objects_changed = !base || base->objects != next.objects;
     w(objects_changed);
@@ -698,6 +698,8 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
         w, was ? &was->recent_combat_events : nullptr, s.recent_combat_events,
         [](const auto& v) { return v.seq; }, [](const auto& a, const auto& b) { return a.seq == b.seq; });
     write_keyed(w, was ? &was->blood : nullptr, s.blood, [](const auto& v) { return v.id; }, equal);
+    write_keyed(w, was ? &was->child_states : nullptr, s.child_states, [](const auto& v) { return v.id; },
+                equal);
     write_if_changed(w, was ? &was->script_audio : nullptr, s.script_audio);
     // Mod settings: whole when one changed (they change seldom).
     static const model::ConfigList kNoSettings;
@@ -707,6 +709,14 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     static const sim::CalloutList kNoCalls;
     const sim::CalloutList& calls = s.callouts ? *s.callouts : kNoCalls;
     write_if_changed(w, was ? (was->callouts ? was->callouts.get() : &kNoCalls) : nullptr, calls);
+    // The free play's tasks: whole when one changed (a task begins or ends).
+    static const sim::FreeplayTaskList kNoTasks;
+    const sim::FreeplayTaskList& tasks = s.freeplay_tasks ? *s.freeplay_tasks : kNoTasks;
+    write_if_changed(w, was ? (was->freeplay_tasks ? was->freeplay_tasks.get() : &kNoTasks) : nullptr, tasks);
+    // Free play's fleet: whole when it changed (a purchase, a vehicle sent in or gone).
+    static const sim::Fleet kNoFleet;
+    const sim::Fleet& fleet = s.fleet ? *s.fleet : kNoFleet;
+    write_if_changed(w, was ? (was->fleet ? was->fleet.get() : &kNoFleet) : nullptr, fleet);
 }
 
 void write_player(const Snapshot* base, const sim::NavigatorState* base_navigator, const Snapshot& next,
@@ -783,7 +793,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
 
     r(s.tick, s.time, s.time_of_day, s.night, s.game_speed, s.money, s.traffic_enabled, s.camera_min_z,
       s.camera_max_z, s.kind_counts, s.wind_direction, s.wind_speed, s.fire_stats,
-      s.event_frequency_factor, s.freeplay_score, s.freeplay_over);
+      s.event_frequency_factor, s.freeplay, s.freeplay_score, s.freeplay_over);
 
     bool objects_changed = false;
     r(objects_changed);
@@ -829,6 +839,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_keyed(r, s.vehicle_snow, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.recent_combat_events, [](const auto& v) { return v.seq; }, ignore);
     read_keyed(r, s.blood, [](const auto& v) { return v.id; }, ignore);
+    read_keyed(r, s.child_states, [](const auto& v) { return v.id; }, ignore);
     read_if_changed(r, s.script_audio);
     model::ConfigList config = s.config ? *s.config : model::ConfigList{};
     bool config_changed = false;
@@ -853,6 +864,30 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
         s.callouts = std::make_shared<const sim::CalloutList>(std::move(calls));
     } else if (!s.callouts) {
         s.callouts = std::make_shared<const sim::CalloutList>(std::move(calls));
+    }
+    bool tasks_changed = false;
+    r(tasks_changed);
+    if (tasks_changed && r.ok()) {
+        sim::FreeplayTaskList tasks;
+        r(tasks);
+        if (r.ok() && tasks.size() > 4 * sim::kKeptTasks) {
+            r.fail("too many tasks");
+        }
+        s.freeplay_tasks = std::make_shared<const sim::FreeplayTaskList>(std::move(tasks));
+    } else if (!s.freeplay_tasks) {
+        s.freeplay_tasks = std::make_shared<const sim::FreeplayTaskList>();
+    }
+    sim::Fleet fleet = s.fleet ? *s.fleet : sim::Fleet{};
+    bool fleet_changed = false;
+    r(fleet_changed);
+    if (fleet_changed && r.ok()) {
+        r(fleet);
+        if (r.ok() && fleet.units.size() > sim::kMaxFleetUnits) {
+            r.fail("fleet too long");
+        }
+        s.fleet = std::make_shared<const sim::Fleet>(std::move(fleet));
+    } else if (!s.fleet) {
+        s.fleet = std::make_shared<const sim::Fleet>(std::move(fleet));
     }
 
     const auto mask = static_cast<std::uint16_t>(r.varint());

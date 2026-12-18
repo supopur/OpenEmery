@@ -1,0 +1,103 @@
+// Pressing a command button (script::press_command): the unit itself is offered as the target
+// first. Modelled on what the mods declare, in our own words: BFERF's turnout button (no target
+// types; the ground with priority 1000, else only its own vehicle), KH's fetch-the-hose button
+// (takes its own firefighter unless Shift is held, else a vehicle), BFERF's aggregat (vehicles and
+// objects only, a CheckTarget that takes anything). PushActions marks the caller with a flag
+// command so the test can see what ran and on what.
+
+object Alarm : CommandScript
+{
+	Alarm()
+	{
+		SetPossibleCallers(ACTOR_VEHICLE);
+		SetCommandName("AlarmLabel");
+		SetCursor("alarm");
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		SetPriority(0);
+		if (Caller->HasCommand("Alarmed"))
+			return false;
+		if (Target->GetType() == ACTOR_FLOOR || Target->GetType() == ACTOR_STREET)
+		{
+			SetPriority(1000);
+			return true;
+		}
+		return Caller->GetID() == Target->GetID();
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		Caller->AssignCommand("Alarmed");
+		if (Caller->GetID() == Target->GetID())
+			Caller->AssignCommand("AlarmedOnPress");
+		Vector at = Game::GetCommandPos();
+		if (at.x > 299.0f && at.x < 301.0f)
+			Caller->AssignCommand("AlarmedAtItself");
+	}
+};
+
+// A vehicle's walking: the ground and objects, never the vehicle itself.
+object Drive : CommandScript
+{
+	Drive()
+	{
+		SetValidTargets(ACTOR_FLOOR | ACTOR_OBJECT);
+		SetPriority(200);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		Caller->AssignCommand("Drove");
+	}
+};
+
+object NeverSelf : CommandScript
+{
+	NeverSelf()
+	{
+		SetRestrictions(RESTRICT_SELFEXECUTE);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return false; }
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		Caller->AssignCommand("RanNeverSelf");
+	}
+};
+
+object FetchHose : CommandScript
+{
+	FetchHose()
+	{
+		SetValidTargets(ACTOR_VEHICLE | ACTOR_PERSON);
+		SetPossibleCallers(ACTOR_PERSON);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
+	{
+		if (!Target->IsValid())
+			return false;
+		if (Target->GetType() == ACTOR_PERSON && !Input::LShiftPressed())
+			return Caller->GetID() == Target->GetID();
+		return Target->GetType() == ACTOR_VEHICLE;
+	}
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		if (Caller->GetID() == Target->GetID())
+			Caller->AssignCommand("HoseFoundItself");
+		else
+			Caller->AssignCommand("HoseFromVehicle");
+	}
+};
+
+object Fetch : CommandScript
+{
+	Fetch()
+	{
+		SetValidTargets(ACTOR_VEHICLE | ACTOR_OBJECT);
+		SetPossibleCallers(ACTOR_PERSON);
+	}
+	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
+	void PushActions(GameObject *Caller, Actor *Target, int childID)
+	{
+		Caller->AssignCommand("Fetched");
+	}
+};

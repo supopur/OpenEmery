@@ -166,3 +166,40 @@ else()
   target_include_directories(oe_cgltf SYSTEM INTERFACE "${cgltf_SOURCE_DIR}")
 endif()
 add_library(oe::cgltf ALIAS oe_cgltf)
+
+# pl_mpeg (MIT, single C header): demuxes the original's MPEG-1 system streams (`.mpg`: the supervisor
+# window's clips, D-002) and decodes their MPEG-1 video. minimp3 (CC0, single C header): decodes their
+# sound, MPEG audio Layer I, II and III; pl_mpeg decodes only Layer II, and BFERF's clips carry Layer III
+# (D-137). No releases or tags: pinned to a commit. Our own code wraps both (codec/video), so that bad
+# files give an error and never a crash. One translation unit compiles each (src/codec/src/video).
+find_path(OE_PL_MPEG_INCLUDE_DIR pl_mpeg.h PATH_SUFFIXES pl_mpeg)
+if(OE_PL_MPEG_INCLUDE_DIR)
+  add_library(oe_pl_mpeg INTERFACE)
+  target_include_directories(oe_pl_mpeg SYSTEM INTERFACE "${OE_PL_MPEG_INCLUDE_DIR}")
+else()
+  message(STATUS "pl_mpeg not found on the system, fetching commit c871f2b")
+  FetchContent_Declare(pl_mpeg
+    GIT_REPOSITORY https://github.com/phoboslab/pl_mpeg.git
+    GIT_TAG c871f2be022ece7ef4f64230b4fb8e1fb9eb6023
+    SOURCE_SUBDIR oe-header-only) # no such folder: the header only, none of the repository's CMake
+  FetchContent_MakeAvailable(pl_mpeg)
+  add_library(oe_pl_mpeg INTERFACE)
+  target_include_directories(oe_pl_mpeg SYSTEM INTERFACE "${pl_mpeg_SOURCE_DIR}")
+endif()
+add_library(oe::pl_mpeg ALIAS oe_pl_mpeg)
+
+find_path(OE_MINIMP3_INCLUDE_DIR minimp3.h PATH_SUFFIXES minimp3)
+if(OE_MINIMP3_INCLUDE_DIR)
+  add_library(oe_minimp3 INTERFACE)
+  target_include_directories(oe_minimp3 SYSTEM INTERFACE "${OE_MINIMP3_INCLUDE_DIR}")
+else()
+  message(STATUS "minimp3 not found on the system, fetching commit 1e6bba1")
+  FetchContent_Declare(minimp3
+    GIT_REPOSITORY https://github.com/lieff/minimp3.git
+    GIT_TAG 1e6bba12c4e0a9dbe6f6df3f2b63948afd408a13
+    SOURCE_SUBDIR oe-header-only)
+  FetchContent_MakeAvailable(minimp3)
+  add_library(oe_minimp3 INTERFACE)
+  target_include_directories(oe_minimp3 SYSTEM INTERFACE "${minimp3_SOURCE_DIR}")
+endif()
+add_library(oe::minimp3 ALIAS oe_minimp3)

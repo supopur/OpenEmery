@@ -161,8 +161,14 @@ struct UnitEntry {
     };
     std::vector<Crew> crew;
     std::vector<std::string> optional_crew;
+    // Vehicles: the equipment on board (<equipment> unit ids, Units/Equipment/<folder>/unit.xml).
+    std::vector<std::string> equipment;
+    // Left out of the vehicle list (<hidden value="1"/>: the base game's FMB).
+    bool hidden = false;
     // Button pictures in the vehicle list: normal, highlighted, pressed, disabled.
     std::array<std::string, 4> button_images;
+    // Its small icon (the crew of the purchase panel): normal, highlighted, pressed.
+    std::array<std::string, 3> icon_images;
     std::string portrait; // the big picture of the selected unit (vehicles)
     // Persons: big pictures by variant ("male", "fem_up", ...), file paths.
     std::vector<std::pair<std::string, std::string>> portraits;
@@ -175,8 +181,17 @@ struct UnitPortrait {
     std::string text;    // short name id
 };
 
+// A piece of equipment a vehicle carries (Units/Equipment/<folder>/unit.xml): the purchase
+// panel shows its icon.
+struct EquipmentEntry {
+    std::string id;     // e.g. "FIRE HOSE"
+    std::string folder; // where its pictures are
+    std::array<std::string, 3> icon_images; // icon.dds, icon_active.dds, icon_down.dds
+};
+
 struct UnitCatalog {
     std::vector<UnitEntry> units; // vehicles then personnel, per service in list order
+    std::vector<EquipmentEntry> equipment; // in folder order
     // Prototype path (ASCII lower case, '/' separators, no device) -> portrait.
     std::unordered_map<std::string, UnitPortrait> portraits;
 
@@ -186,6 +201,20 @@ struct UnitCatalog {
     const UnitEntry* for_prototype(std::string_view prototype, std::string* variant = nullptr) const;
     // The picture that shows a unit of this prototype, or an empty string.
     std::string portrait_image(std::string_view prototype) const;
+    // The equipment with this id (ASCII case ignored), or nullptr.
+    const EquipmentEntry* find_equipment(std::string_view id) const;
+
+    // Free play (docs/sim.md "Purchase"). The person types a vehicle can seat, in its file's
+    // order (<personnel>: the default crew's types first as listed, then the others).
+    std::vector<const UnitEntry*> personnel_of(const UnitEntry& vehicle) const;
+    // The crew a vehicle comes with: one unit id per seat (<defaultcount>), at most its seats.
+    std::vector<std::string> default_crew(const UnitEntry& vehicle) const;
+    // Whether `crew` (person unit ids) may ride in `vehicle`: known persons it can seat, no more
+    // than its seats.
+    bool crew_fits(const UnitEntry& vehicle, const std::vector<std::string>& crew) const;
+    // What sending one vehicle with this crew costs (the panel's "Deployment costs"): its price
+    // and its crew's (**confirmed**: 2,500 + 25 for a water tender with one firefighter).
+    std::int64_t deployment_cost(const UnitEntry& vehicle, const std::vector<std::string>& crew) const;
 };
 
 // ASCII lower case, '\' as '/', without a "mod:" or "base:" device: the key of

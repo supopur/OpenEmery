@@ -41,6 +41,7 @@ struct PersonPoseInput {
     bool injured = false, dead = false;
     bool carried = false;  // carried by another person
     bool carrying = false; // carrying a person
+    bool stretcher = false; // carried lying on a paramedic team's stretcher (sim::kPoseStretcher)
     std::string_view scripted; // the last SwitchAnim, or empty
     bool led = false;      // held by an officer (arrested or linked): its own walk or idle
     bool leading = false;  // holds a person: the officer's arrest clips
@@ -77,11 +78,15 @@ bool person_kneels(const PersonPoseInput& in);
 class ScriptedClip {
 public:
     // `scripted`: the last SwitchAnim ("" none); `loops` and `duration_ms` describe that clip
-    // (a duration of 0: unknown, played as a loop); `dt_ms`: since the last call. Returns what
-    // to pass as PersonPoseInput::scripted: the clip, or "" once a one-shot clip has played.
-    // `serial` (sim::PoseState::anim_serial) restarts the same clip when a script sets it again.
+    // (a duration of 0: the model has no such clip); `dt_ms`: since the last call; `active`: the
+    // person does something of its own (walks, works). Returns what to pass as
+    // PersonPoseInput::scripted. A looping clip plays whenever the person is idle. A one-shot clip
+    // plays once and holds its last frame (BFERF's medic stays kneeling until its script plays
+    // "standup"; maintainer, 2026-12-17) until the person does something else, which ends it. A
+    // clip the model lacks gives "" (the person's own clips). `serial`
+    // (sim::PoseState::anim_serial) restarts the same clip when a script sets it again.
     std::string_view update(std::string_view scripted, bool loops, double duration_ms, double dt_ms,
-                            std::uint8_t serial = 0);
+                            std::uint8_t serial = 0, bool active = false);
     // How far into the clip it is, in milliseconds.
     double played_ms() const { return played_ms_; }
 
@@ -89,6 +94,7 @@ private:
     std::string name_;
     double played_ms_ = 0;
     std::uint8_t serial_ = 0;
+    bool ended_ = false; // a one-shot clip the person moved on from
 };
 
 // The counters of sim::PoseState a view follows (they wrap).
@@ -185,6 +191,11 @@ inline constexpr float kPersonRunSpeed = 190;
 inline constexpr float kLeadForward = 38;
 // Seconds a person takes to move into the held place when the officer takes hold of it.
 inline constexpr float kLeadBlendSeconds = 0.4f;
+// Where a casualty on a paramedic team's stretcher has its origin, in the team's space: the
+// stretcher bone (Dummy03 of paramedic_injured.vmo, at 6, 0.6, 44 while carried) less the
+// lying clip's own reach, so its body lies along the stretcher (docs/legacy/animations.md,
+// "Paramedic team").
+inline constexpr float kStretcherX = -12, kStretcherY = 0.6f, kStretcherZ = 40;
 
 // The wind-up of a throw (sim::CombatRules::throw_time by default): throwgrenade01 is played this
 // fast; throwgrenade02 follows when the thing lands.

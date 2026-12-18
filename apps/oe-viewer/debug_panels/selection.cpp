@@ -308,8 +308,8 @@ void draw_command_bar(DebugContext& ctx) {
         }
         ImGui::EndDisabled();
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-            ImGui::SetTooltip("%s%s%s", btn.name.c_str(), btn.self_execute ? " [self-execute]" : "",
-                              btn.enabled ? "" : " [disabled]");
+            ImGui::SetTooltip("%s%s%s%s", btn.name.c_str(), btn.self_execute ? " [self-execute]" : "",
+                              btn.enabled ? "" : " [disabled]", btn.possible ? "" : " [CheckPossible false]");
         }
     }
 }

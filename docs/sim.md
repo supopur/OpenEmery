@@ -124,7 +124,7 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
 
 | Action | Command | What it does |
 |---|---|---|
-| Take equipment | `GetEquipment` | One `EQUIP_*` bit that the source carries (and has left, `vehicle_stock`); the person must stand within the source's half size + 250. Drops any hose it held, then holds the item. |
+| Take equipment | `GetEquipment` | One `EQUIP_*` bit that the source carries (and has left, `vehicle_stock`); an item with no `OF_HAS_*` flag (emergency case, pistol, rifle) every source gives (BFERF's and KH's `GetEmcase` take the case from their own vehicle, which has no flag for it; **likely** the original does the same, since they work there); the person must stand within the source's half size + 250. Drops any hose it held, then holds the item. |
 | Put equipment away | `RemoveEquipment` | Takes the hose off what it is on, holds nothing. |
 | Use equipment | `UseEquipment` | Waits `seconds`, then: with a hose on a hydrant or a vehicle with connectors, connects it (nearest free connector) or, if it is connected there, takes it off (`keep_hose_after_disconnect`). |
 | Check connector | `CheckFreeConnector` | Fails, and clears the rest of the queue, when the vehicle has no free connector. |
@@ -463,8 +463,22 @@ built, at `Spawn` and for traffic people:
   accepts only `LeaveVehicle`, `Wait`, `DeleteOwner` and `SwitchAnim`.
 - **Life** (default 1000) counts only while injured: it drains at the injured life drain
   (default 2 per second, so 500 s from full) and the contamination drain while
-  contaminated. At 0 the person is **dead**, for good. A dead person is still injured
-  (the scripts test `IsInjured` before `IsDead`).
+  contaminated. At 0 the person is **dying**, not dead yet (`PersonState::dying`): for
+  `WoundRules::revive_seconds` (25 s) any treatment brings it back (life rises again, the doctor
+  carries on as with any casualty, also with `keep_alive`); then it is **dead**, for good. A
+  script's `SetLife(0)` on an injured person starts the countdown too, on a standing person it
+  kills. Snapshots mark a dying person `kDying`, its `health` the share of the countdown left; the
+  HUD's life bar blinks and shows it. A dead person is still injured (the scripts test
+  `IsInjured` before `IsDead`).
+- **Hidden casualties wait**: a person hidden by a script or by free play (`kHidden`, not inside
+  a vehicle or a house) loses no life and does not bleed until it is shown (**likely**: free play
+  hides the ready-made accident scenes `ccar*` with injured people until their event, and BFERF
+  hides its own; they would otherwise be dead when it starts).
+- **Treatment inside a vehicle**: a doctor in an ambulance treats a patient in there when
+  ordered onto the vehicle (or the patient); the worst off living casualty inside is picked
+  (`patient_inside`) and treated without walking (BFERF's `heal.script`; maintainer: "the doctor
+  must be inside the ambulance, then you click the ambulance"). From outside, a vehicle is no
+  target. BFERF's ambulance energy bar during this is its own script's (`BehandelnRTW`).
 - **Treatment** (`Heal`): each tick a healer is next to the patient, life rises at the
   patient's medical gain (default 10 per second) instead of draining. Full life makes the
   patient **stable**: it no longer drains, stays injured (lying, to be carried off) and
@@ -474,7 +488,21 @@ built, at `Spawn` and for traffic people:
 - **Carrying** (`Lift`, `UnloadPerson`): a carrier next to an injured or drowning person
   picks it up; the carried person (`kCarried`) moves with the carrier. `UnloadPerson`
   puts it down 60 units in front. Entering a vehicle with a free transport place
-  (`EnterVehicle`) loads the carried person into it, as `PutInVehicle` does.
+  (`EnterVehicle`) loads the carried person into it, as `PutInVehicle` does. A paramedic team
+  carrying someone becomes its `<prototype>injured.e4p` (the team with the casualty on its
+  stretcher; `begin_stretcher`, `update_stretchers`) through `ChangePrototype`, so scripts read
+  that name as in the original, and its own prototype again once it carries nobody, with the
+  commands it had before lifting (also those a script assigned; **unknown** whether the original
+  keeps them; BFERF's teams list theirs in the prototype, so either reading works there); the
+  carried person then has `kPoseStretcher` and is not drawn: the team's injured model has the
+  patient on its stretcher ([legacy/animations.md](legacy/animations.md#paramedic-team)).
+  A paramedic team that gets into a vehicle with its patient **still carries it inside**
+  (`IsCarryingPerson`, the `...injured.e4p` prototype): BFERF's `VCmdHospital` looks for such a
+  passenger at the hospital and only then replaces the ambulance and its crew (**likely**, from that
+  script). The carry ends when either gets out or is taken out (`LeaveVehicle`; any other way is
+  noticed in the next tick). Stretcher teams and people in a transport place get in and out at the
+  vehicle's rear (`Special`) door where it has one (`uses_rear_door`; **likely**: BFERF's `entercar`
+  and `emptycar` send its teams to the rear point `POS_G2`).
 - **Arrest** (`Arrest`, `Release`): see "Arrests and fights". The officer walks up, takes hold
   for the length of the `arrest` clip and then leads the suspect: `PersonState::leading` /
   `led_by`, `Mover::linked` of the officer, `arrested` on the suspect (not for `link_only`). The
@@ -1381,15 +1409,34 @@ their commands. What the engine does for that (D-090):
 - **KH** starts by itself: `OnLoad` runs `SpawnAll` on the map object `SpawnObject`, which
   creates the fleet at the virtual object `FZspwn` and hidden desk vehicles with the
   dispatch commands (`__Leitstand/*_DISPO`, the overview desks `FOXAZ`).
-- **BFERF** waits for the player: call `BFE_ALL` (free, in the fire department's list) and
-  run its `VCmdStartInit`.
+- **BFERF** waits for the player: call `BFE_ALL` ("Singleplayer LST", a radio antenna, free,
+  in the fire department's list, then **send** on its purchase panel) and run its
+  `VCmdStartInit` (select it, press its alarm button, then click anywhere), which spawns all
+  13 stations. It comes in at the map's west-edge entry (-15707, 1492) and stops 1,193 units
+  in, on the road. Until 2026-12-17 OpenEmery took a record with a garbage distance as the
+  entry and the antenna landed in a far corner off the playable area, where nobody could
+  select it (docs/formats/e4m.md "Entry points"). BFERF ships the **send to target** button's
+  pictures fully transparent: the mod hides it (OpenEmery still takes a click there).
+- **The car accident scenes are hidden.** Free play maps hold prepared accident layouts:
+  wrecks `ccar_<n>`, debris, oil, props and people `ccard_<n>`, injured `ccarp_<n>` (BFERF also
+  `ccars_<n>`), on both the base game's and BFERF's map. The original shows none of them at the
+  start (the maintainer, 2026-12-17); a traffic accident call brings one in. `Simulation`
+  hides every object whose name starts with `ccar` (ASCII case ignored) when
+  `SimSetup::freeplay` is set (`hide_event_layouts`). Em4.exe names `ccar`, `ccard` and `ccars`
+  in one list with the other free play event prefixes (`bomb`, `hostages`, `demotarget_`,
+  `bank`, `house_person`, `trafficobj_`, ...); BFERF's tutorial hides them again itself
+  (`Game::HideObjects(Game::GetGameObjectsWithPrefix("ccar"))`). Not built: the free play
+  accident event showing one of the layouts; its stand-in still picks a civilian car. A hidden
+  injured person still loses life (the casualties' code does not pause for kHidden).
 - Each new vehicle runs the mod's `VCmdInit`, which creates it again under its call sign,
   assigns its commands and moves it to the map's virtual object of that name or to a
   `P_<name>` object.
 - **Prototypes named at run time** (from game strings) have no preloaded unit data:
   `SimSetup::load_prototype` reads commands, seats, doors, fire data and size when a unit
   is first made from one.
-- Views learn every unit made while the game runs from `Snapshot::spawned`.
+- Views learn every unit made while the game runs from `Snapshot::spawned`, and every object a
+  script creates (`Game::CreateObject`; BFERF's triage tags): such an object stays a plain object,
+  and `Snapshot::objects` carries its place (as for a mover) so the view can draw it.
 - `Game::GetActors(name)` also finds the map's virtual objects, **before** any unit: the
   scripts name the new vehicle after its call sign and take the first actor of that name as
   its parking spot. A virtual object's position is the centre of its polygon (**likely**).
@@ -1400,10 +1447,11 @@ their commands. What the engine does for that (D-090):
 - `Camera::SetMinCamZ` / `SetMaxCamZ` limit the eye's height (`cmd::SetCameraLimit`);
   before a script sets one there is no limit (**unknown** what the original's are).
 - `Game::ShowEvent` and `Mission::PlayHint` only write their text (ticker, hint window).
-- `Mission::PlayComment(key)` puts the key's text (KH: the call's title) in the ticker. The
-  original plays the report's video (`Lang/de/Melder/*.mpg`) in the small supervisor window
-  at the right; not built (docs/presentation.md "In-game interface", "Not built"). Texts: see
-  "Script texts" below.
+- `Mission::PlayComment(key)` puts the key's text (KH: the call's title) in the ticker and plays the
+  key's clip in the supervisor window (`Lang/us/Supervisor/<key>.mpg`, or the file a path names: KH's
+  callers in `Lang/de/Melder/*.mpg`), as a `TextMessage` of kind `Supervisor` with the key as the
+  script gave it (docs/presentation.md "In-game interface"). `AddObjectivePlayComment` plays its
+  comment's clip the same way. Texts: see "Script texts" below.
 - `Camera::Set(pos)` puts the player's eye there with its direction unchanged
   (`cmd::SetCamera`); `Camera::Get` and `GetDirection` answer from what the view reports
   (`cmd::ReportCamera`). KH's call list moves to a call this way.
@@ -1426,9 +1474,8 @@ and hint), `Game::ShowEvent` and a mission's end comment.
   the ticker. The path is itself a key of the mod's `Lang/de/supervevents.xml` (the call's title),
   so it is looked up like any name; a path without its extension (`.mpg`) is also tried without
   it. A virtual path (`mod:`, `base:`, `lang:`, `data:`) or a media file (`.mpg`, `.wav`...) with
-  no entry shows **nothing**, never the path (**likely**). The video itself is not played
-  (docs/presentation.md "Not built"); the caller's voice is part of the `.mpg`, so there is no
-  separate sound to play.
+  no entry shows **nothing**, never the path (**likely**). The supervisor window plays the video,
+  whose sound is the caller's voice (docs/presentation.md "In-game interface").
 - Tests: `tests/script/test_message_texts_bridge.cpp`.
 
 ## Callouts
@@ -1590,7 +1637,8 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   viewer yet.
 - Units bought in the vehicle list pay their price (`AddMoney`, refused when money is
   short) and appear at the map's entry point (the entry farthest from the map's
-  centre, [formats/e4m.md](formats/e4m.md)), driving its distance in.
+  centre, [formats/e4m.md](formats/e4m.md)), driving its distance in, or, sent to a target
+  from the purchase panel (`net::CallUnit::to_target`), driving to the clicked point.
 
 Objects get their commands from their prototype's `<commands>` list, then the map's
 own list; spawned objects (traffic, bought units, `cmd::Spawn`) get their prototype's.
@@ -1731,15 +1779,77 @@ Facts to get from the maintainer or the original game (not to guess):
 
 Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy::read_freeplay_params` into `model::FreeplayParams`, `src/sim/src/freeplay.cpp`, `src/sim/include/oe/sim/freeplay.hpp`).
 
-- **State (`FreeplayState`):** deterministic RNG (`std::mt19937` seeded from `FreeplayParams::seed`, falling back to `SimSetup::seed`), `event_frequency_factor` (initialized from `GlobalEventFrequencyFactor`, changed via `cmd::SetEventFrequency`), active `ActiveFreeplayEvent` list (`cmd::ShowFreeplayEvent`, `cmd::FinishFreeplayEvent`), and `freeplay_score` — all replicated in `Snapshot`, as are `freeplay_over` and `weather` (protocol version 10).
-- **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, healed, or arrested. Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. `EFPRunningAmok`, `EFPRowdy`, `EFPBecomingMurderer`, `EFPDemonstration`, `EFPRiotMob` and `EFPPunchFest` are played out ("Gangsters and crowds"); the other crime events only set a civilian fleeing. A crowd event ends when its crowd has gone, not when its first member is arrested. Player-owned units are never dispatched by the director.
-- **Loading:** the server reads `Specs/fp_params_endless.xml` of the mod (else the game's); a file that does not load gives a note and **no director at all** (no calls, weather, clean-up or start budget). BFERF's and KH's `fp_params_endless*.xml` comment out `<EFPBomber>` as a row of `<!--` … `-->` pairs: comments end at their first `-->` ([formats/specs-xml.md](formats/specs-xml.md)); counting nested `<!--` made these files fail and BFERF free play had no calls (fixed 2026-12-18). Test: `tests/codec/test_freeplay_params.cpp`, and `BFERF: the engine's director sends calls...` in `tests/script/test_freeplay_start_game_data.cpp` (the harness loads the params only with `start(mod, true)`).
+- **State (`FreeplayState`):** deterministic RNG (`std::mt19937` seeded from `FreeplayParams::seed`, falling back to `SimSetup::seed`), `event_frequency_factor` (initialized from `GlobalEventFrequencyFactor`, changed via `cmd::SetEventFrequency`), active `ActiveFreeplayEvent` list (`cmd::ShowFreeplayEvent`, `cmd::FinishFreeplayEvent`), and `freeplay_score` — all replicated in `Snapshot`, as are `freeplay_over` and `weather` (protocol version 10). The task list `FreeplayState::tasks` keeps every event shown (type, ticker key, start time of day, state open/complete/failed, points), the oldest finished dropped past `kKeptTasks` (64); `Snapshot::freeplay_tasks` shares it (a new list only when it changes) and `Snapshot::freeplay` says the map is free play: the HUD's Tasks tab and score (protocol 26).
+- **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, rescued, or arrested (casualties: see "Free play casualties" below). Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. `EFPRunningAmok`, `EFPRowdy`, `EFPBecomingMurderer`, `EFPDemonstration`, `EFPRiotMob` and `EFPPunchFest` are played out ("Gangsters and crowds"); the other crime events only set a civilian fleeing. A crowd event ends when its crowd has gone, not when its first member is arrested. Player-owned units are never dispatched by the director.
+- **Free play casualties** (maintainer, 2026-12-17; `FreeplayState::casualties`, `rescued`, `died`):
+  a medical or hazmat event (`EFPEventHeartAttack`, ..., `EFPBirdFlu`) keeps the people it must
+  get rescued (today one: the event's target). A casualty is **rescued** when a vehicle sent
+  home (`ReturnToBase`) reaches the base and leaves the map with it in a transport place, alive
+  and injured (`Simulation::rescue_transported`); each rescue adds the master file's
+  `InjuredSavedReward` (100) to the money. Treating or loading is not the end. The event
+  **fails** as soon as more than half of its casualties are dead (one casualty: when it dies),
+  and **succeeds** when none is left waiting (each rescued, gone from the world, or, for hazmat,
+  decontaminated and not injured). Deaths in fire and police events never fail them. A finished
+  director event adds its `Score<Name>` from `Specs/freeplayparameters.xml` to the money on
+  success and takes it on failure (`ScoreHeartAttack` 1000 for `EFPEventHeartAttack`; **likely**,
+  the maintainer does not know the amounts), besides the event's `Worth` to the score.
+  `MaxBudget` is not applied to this money (**unknown** whether it caps it).
+- **Loading:** the server reads `Specs/fp_params_endless.xml` of the mod (else the game's); a file that does not load gives a note and **no director at all** (no calls, weather, clean-up or start budget). Comments end at their first `-->` ([formats/specs-xml.md](formats/specs-xml.md)): counting nested `<!--` made BFERF's and KH's files fail (BFERF free play had no calls; fixed 2026-12-17). Tests: `tests/codec/test_freeplay_params.cpp`, and `BFERF: the engine's director sends calls...` in `tests/script/test_freeplay_start_game_data.cpp` (the harness loads the params only with `start(mod, true)`).
 - **Script API:** `Game::ShowEvent` creates an active freeplay event and returns its id; `Game::SetEventFinished` closes an active event and updates score; `Game::Get/SetGlobalEventFrequencyFactor` read and update the simulation's frequency factor.
 - **Time of day (`<timezones>`, **likely**):** each block holds from its `starttime` until the next one; before the first of the day the day's last holds. A block's factor multiplies the event's `AverageFrequency` (pickpocketing, runningamok, murderer, shoplifting, bomber, rowdy, hostagetaking, arsonist, rabiddog, demonstration, bankrobbery; other events are not scaled), and `vehicletraffic` / `persontraffic` divide the wait between NPC spawns (0 stops them). The map's spawn limit stays.
 - **Weather (`<climate>`, **likely**):** starts in `initial`, stays a random `minduration`..`maxduration` seconds, then moves along a weighted `transition` (`cmd::SetWeather`, the game only). `Snapshot::weather` carries the target state (fog and its colour, rain, storm and wind speed, lightning factor, `changeduration` seconds). State only: nothing draws or plays it yet (no `sound`, `sound2`), and the sim's own wind and fire do not follow it.
 - **Clean-up (`<cleanup>`, **likely**):** once a second, burnt-out vehicles (fire energy 0) and dead people that belong to no player are removed `wait min`..`max` seconds after they appear, once no player unit is within `deletewreck` / `killedperson` `safetyradius` (metres, 62.5 units; a huge value such as KH's 2000000000 means never). Occupied, towed, loaded and carried ones stay. `choppedtree`, `deleteobject`, `unburnobject`, `restoreposition` and `sliceablecar` are read or ignored but not applied.
 - **Challenge:** `ServerOptions::challenge` (`oe-viewer --challenge`), or a map with `challenge` in its name, loads `fp_params_challenge(_mp).xml`. The rating limits rise by `TimeFactor` each tick (the file's own comment). When the rating exceeds `UpperLimitHard` (risen) by `ChallengeAbortRatingDifference` (**likely**), `cmd::EndFreeplay` sets `Snapshot::freeplay_over`, shows a message of our own text and stops the director. The clock and the units keep running; there is no end screen.
 - **Not done yet:** dedicated multi-object setups for specialized `EFP*` events (such as `EFPEarthquake`, `EFPBankRobbery`, `EFPHostageTaking`), drawing the weather, `EditorScript::` (M8).
+
+## Purchase
+
+Free play's vehicles are owned (`sim/fleet.hpp`, `src/sim/src/fleet.cpp`): the base holds a
+number of them, the player buys more and sells them, and only an owned vehicle at the base can be
+sent in. Facts from the original: docs/legacy/ui.md "Vehicle list and purchase panel"; the
+interface: docs/presentation.md "In-game interface".
+
+- **State:** `Simulation::fleet()` (`Fleet`): `active`, `parking` (the base's spaces) and per
+  vehicle of the catalogue (`FleetUnit`) how many are `owned` and the `buy_price` and
+  `sell_price`. Which are on the map is not stored as a count: `cmd::DeployUnit` links the object
+  made to its unit, and `fleet_deployed(unit)` counts the linked objects that still exist. A
+  vehicle that leaves the map (sent home, removed) is back at the base.
+- **The start:** `Session::create` reads `Specs/freeplaybase.xml` (`freeplaybase_mp.xml` on
+  `mp_` maps, `freeplaybase_d.xml` on `_d.` maps, falling back to the first;
+  `codec::legacy::read_freeplay_base`) on a free play map without a mission and executes
+  `cmd::SetFleet{make_fleet(...)}`: one entry per vehicle of the catalogue with a free play
+  prototype that is not `<hidden>` (the base game's FMB), owned as the file's `<vehicle
+  prototype count>` says (matched by prototype, case and slashes ignored). The base game's file
+  lists 24 vehicles (NEF 3, RTW 3, RW 3, TLF 2, GTF 2, DLK 1, STW 3, MTW 1, SW 1, PHC 1, FGRI 1,
+  ASF 3), BFERF's its desk units (`__Leitstand`, BFE_ALL once). Without the file, outside free
+  play and in missions there is no fleet (`active` false) and every unit is sent without owning
+  it, as before.
+- **Prices:** cost price = the unit's free play `<price>` × `BuyFactor` (**confirmed**: the LPF,
+  3000 × 10 = 30.000 on shot 090612); sale price = cost price × `SellFactor` (**likely**; 0.5).
+  Deployment costs, paid when one is sent in = the vehicle's price + the prices of the persons in
+  its seats (**confirmed**: TLF 2500 + 25 = 2.525, LPF 3000 + 25 = 3.025). The MTW on shot 090747
+  shows 926 where its parts add up to 875 (500 + 3 × 25 + 300 for the profiler): **unknown**,
+  perhaps `SquadPriceGrowth`, which is not applied.
+- **Free Spaces** = `parking` (`MaxParkingSpace`, 35) − vehicles owned (**confirmed**: 35 − 24 = 11
+  at the base game's start; the tooltip calls them the base's free parking spaces). Vehicles on
+  the map still take their space.
+- **Commands:** `cmd::BuyUnit{unit}` (any player: needs a fleet, the unit, a free space and the
+  cost price; takes the money), `cmd::SellUnit{unit}` (any player: one at the base; pays the sale
+  price), `cmd::SetFleet{fleet}` and `cmd::DeployUnit{unit, object}` (the game only). Refusals
+  answer `event::CommandRejected`. Money is the shared `Simulation::money()`; there is no money
+  per player yet.
+- **Sending one in:** the client sends `net::CallUnit` with the crew chosen in the purchase panel
+  (`crew_chosen`, `crew`: person unit ids, at most `kMaxCallCrew`; the server checks they fit the
+  seats and may sit in it, `UnitCatalog::crew_fits`). The server takes the deployment costs, and
+  with a fleet needs one owned that is not on the map; after spawning it executes
+  `cmd::DeployUnit`. A host's free unit (`free`) costs nothing and is not counted.
+- **Views:** `Snapshot::fleet`, the fleet with `deployed` filled, rebuilt only when it or a
+  deployed count changed, and replicated whole when it changed (protocol 26). The viewer turns it
+  into `ui::HudFleet`.
+- **Not built:** `SquadPriceGrowth`, `MaxBudget` and earnings from the base; money per player in
+  multiplayer; buying persons (the original buys only vehicles; persons are paid per deployment).
+- Tests: `tests/sim/test_fleet.cpp`, `tests/codec/test_freeplay_params.cpp` (freeplaybase),
+  `tests/net/test_net.cpp` (replication), `tests/ui/test_hud_purchase.cpp`.
 
 ## Missions and triggers
 

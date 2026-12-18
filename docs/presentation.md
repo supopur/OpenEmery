@@ -1187,38 +1187,109 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 ([formats/ui-xml.md](formats/ui-xml.md)):
 
 - **Navigator** (bottom left): service tabs open the **vehicle list** above it (one row
-  per unit of `Units/`, with its picture, price and count; a click buys the unit, which
-  comes in at the map's entry point), game speed pause/1×/2×/4× (also keypad 0–3) set
-  the sim's tick rate, money, time of day and casualties, groups 1–6 (`btnGroup` or
+  per vehicle of `Units/`, in folder order, with its picture, price and, in free play, how many
+  are owned; a click opens the unit's **purchase panel** beside it, see "Purchase" below), game
+  speed pause/1×/2×/4× (also keypad 0–3) set
+  the sim's tick rate (for three seconds after a change the game-speed sign,
+  `UI/Game/GameSpeedWindow/speed0–2.dds`, shows at layout (160, 150)), money, time of day and
+  casualties, the fourth counter (a mission's countdown in red, else free play's score in
+  white: 100 plus the tasks' points; money and score blink red for three seconds when they
+  change), groups 1–6 (`btnGroup` or
   Ctrl+number stores the selection, a number selects it), the **command grid** (the
   selection's commands, each button with its normal, over, pressed and disabled
   picture; the picked one shows pressed) and the equipment row below it. Scripts hide,
   open, disable and make its buttons and vehicle rows blink.
+- **Purchase** (`src/ui/src/hud_purchase.cpp`; the original: docs/legacy/ui.md "Vehicle list
+  and purchase panel"; the rules: docs/sim.md "Purchase"):
+  - the **purchase panel** (`VehicleInfo.xml`): the vehicle's big picture (the 3D picture is not
+    built), its name, **deployment costs** (its price and its seated crew's), **Deployed n/m**
+    (on the map / owned; without a fleet, how many are in play), **buy (+)** and **sell (−)**
+    (free play only; their tooltips name the price: "Buy Cost Price: 30.000,-"), the **seats**
+    (who sits in them; empty seats as a dark person icon, **likely**), the **equipment** on board
+    (`Units/Equipment/<folder>/unit.xml` icons), the **person types** it can seat (left click:
+    one gets in, while a seat is free; on a seat: gets out; right click: described in the info
+    panel; the status line `textHelp` says so), how many to send (no more than are at the base),
+    **Free Spaces** n/35, budget and remaining budget (blinking when short), **send** (they come
+    in at the map's entry point, with the crew chosen) and **send to target** (the next left
+    click in the world is where they drive; right click or Escape gives up). Sending needs one at
+    the base and the money.
+  - the **info panel** (`AddInfo.xml`, right of it; its **i** tab and close button toggle it):
+    the vehicle or the person last picked, its picture, its own price, deployed count and its
+    description (`ID_PURPOSE_<id>`), word-wrapped with the infotexts markup (`§(2)§` green key
+    words, `§(-1)§` back, `§{POI_X}§...§{}§` a link (not followed yet), `\n` line breaks;
+    `ui::parse_info_text`); the wheel and its arrows scroll it, the knob shows where.
+  - the **buy / sell dialog** (`FreeplayBuySell.xml`) in the middle of a darkened screen:
+    Vehicle, Free Spaces, Cost Price (Sale Price), Budget, "Do you want to buy this vehicle?",
+    Buy (Sell) and Cancel. While it is open nothing else takes clicks. Buy and Sell send
+    `cmd::BuyUnit` / `SellUnit`.
+  - Money in these panels is written as the original does: "75.000,-" (`ui::money_text`).
 - **Command cursor:** with a command picked or a default under the pointer, the
   command's cursor picture (`UI/Game/Icons/Cursor/`) replaces the system pointer over
   the world.
 - **Info bar** (bottom, right of the navigator): the selected unit's portrait, name and
-  health bar; the status line adds the command under the pointer ("FWM - Move"). Its
+  health bar; the status line adds the command a click on the world under the pointer
+  would run, picked or default ("FWM - Move"; over the HUD the last answer stays, and a
+  hovered button only shows its tooltip, as in the original). Its
   second box shows the casualty under the pointer: a scrolling EKG and life bar, a flat
   line for the dead, the repair picture for a damaged vehicle.
 - **Minimap** (top right): the map's minimap picture with symbols for units by service,
   casualties, people and fires, four layer switches, the camera's view frame, click or
   drag to move the camera, three saved camera positions (click saves, then restores,
   right click deletes).
-- **Messages panel** (top): starts collapsed to its message line.
-- Every panel collapses with its tab. The layout scales evenly with the window; clicks on
-  the HUD never reach the world.
+- **Messages panel** (top): starts collapsed (to its tab; to its message line while a message
+  runs). Its first tab, **Tasks**, lists free play's tasks ("07:31 Vehicle on fire!", the
+  points once over, STILL OPEN in yellow, COMPLETE in green, FAILED in red), then the calls;
+  the first task opens the panel on it. The second tab is **Tips**; the other three are hidden.
+- **Tooltips:** a dark box with one white line just below and right of the pointer, for the
+  elements that have one in the files and for command buttons (the command's name).
+- Every panel collapses with its tab. Clicks on the HUD never reach the world.
+- **Layout adapts to the screen.** The original was made for 4:3 and stretches its 1024 × 768
+  layout over any window; OpenEmery does not (maintainer, 2026-12-18). The panels keep their
+  proportions with one even scale, `min(width / 1024, height / 768)` times the UI scale
+  (`--ui-scale`, 0.5 to 2), and each is anchored to the edge or corner the original puts it at:
+  navigator bottom left, info bar bottom right, minimap top right, messages panel top centre
+  (never under the minimap), vehicle list left, the supervisor window at the right above the
+  info bar (`Hud::above_infobar`), the game-speed sign near the top left. On a wide screen the
+  free room goes to the world view ([formats/ui-xml.md](formats/ui-xml.md) "Scale").
+- **Debug overlay** (`--debug-overlay`, off by default; the original's debug settings): frame
+  rate ("FPS: 21.46 (200)": averaged over half a second, then 1000 / the last frame's whole
+  milliseconds), triangles and ktris/s at the top left, and the scripts' newest `System::Log`
+  line at layout x 200, 223 pixels above the bottom. The server sends that line to the client
+  in a `ScriptLog` message ([multiplayer.md](multiplayer.md)).
 
-**Not built:** the supervisor window at the right, which plays the caller's video
-(`Lang/de/Melder/*.mpg`, `Mission::PlayComment` with a `mod:` path; the report's sound is in the
-video) and the intro videos of missions (`Specs/campaign.xml`, `.mpg`, MPEG-1 **likely**). Scripts'
-calls to it show the video's title in the ticker (docs/sim.md "Script texts"). D-002 names
-`pl_mpeg` as the decoder to use; adding it is a decision to log first.
+- **Supervisor window** (right edge, above the info bar; `UI/Game/Supervisor/supervisor.xml`,
+  `ui::SupervisorWindow`, `apps/oe-viewer/supervisor_view.cpp`, D-137): plays the dispatcher's clip with
+  its sound when a free-play event starts (its `SupervisorStart` key, `ID_SUPERV_EVENT09` for a vehicle
+  fire), when its parameters name a `SupervisorFinish` clip and it is solved, for `Mission::PlayComment`
+  and `Mission::AddObjectivePlayComment` (the comment's key), and for `OEUI::ShowSupervisor`. The ticker
+  shows the clip's text as before. The server sends the clip's name as a text message of kind
+  `Supervisor`; each view finds the file itself (`ui::find_supervisor_file`): a key in
+  `Lang/<lang>/Supervisor/`, `Supervisor/` (BFERF), `Lang/us/`, `Lang/de/`, a mod's own file first; a
+  name with a folder or device (`mod:Lang/de/Melder/EVENT_FEU1`) as a file, `.mpg` added when it has no
+  extension. The video ([formats/mpeg.md](formats/mpeg.md)) is decoded on a worker thread a few
+  pictures ahead, its pictures go to a streamed texture drawn in the dialog's `supervisor` picture
+  (stretched over it: BFERF's is 148 × 85), its sound plays on the voice bus. A clip with no file shows
+  its text alone.
+  - **A still picture** (OpenEmery): a `.png`, `.jpg`, `.dds`, `.tga` or `.bmp` file in place of the
+    video, by path or under a key in the same folders, stays for its seconds (default 6).
+  - **Behaviour, ours where the original's is not known:** a new clip waits for the one that plays
+    (**unknown**; `SupervisorSettings::queue`), at most 4 wait and the oldest waiting is dropped; a
+    collapsed window opens when a clip starts (**unknown**); between clips the screen shows the
+    background's empty screen (**likely**); collapsed, only the button stays at the right edge
+    (**likely**). The clips play on while the game is paused (**unknown**).
+  - Cost: the clip's file is read and opened on the worker; per frame one 77 KB copy into the texture
+    when a new picture is due (25 a second), no allocation.
+
+**Not built:** the multiplayer form of the window (`mpalarm.xml`: players' names, a *Next* button
+and a countdown), the sub-objective clips of free-play events (`ID_SUPERV_EVOBJ_*`, "You have
+extinguished the fires", **unknown** when the original plays them), the awards (`ID_SUPERV_AWARD*`,
+the original plays them from the engine at a mission's end) and the other videos: mission intros
+(`Video/missionNN.mpg`), the menu background, the tutorial clips. The decoder plays all of them
+([formats/mpeg.md](formats/mpeg.md)).
 
 Options: `--no-hud`, `--select <object name>` (select a unit at start, e.g. for
 screenshots), `--hud-open fire|police|ambulance|technical|messages|callouts` (`callouts`: the messages panel on
-its first tab, the calls). Tooltips are known
-(`Hud::tooltip`) but not drawn yet. Cost: about 0.1 ms CPU per frame, 62 draws
+its first tab, the calls), `--ui-scale <x>`, `--debug-overlay`. Cost: about 0.1 ms CPU per frame, 62 draws
 ([performance.md](performance.md)).
 
 ### Target highlight

@@ -1,5 +1,6 @@
 #include "oe/sim/commands.hpp"
 
+#include <set>
 #include <doctest/doctest.h>
 
 #include <limits>
@@ -258,8 +259,18 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::SetWeatherTarget{kWeatherRain | kWeatherWind, WeatherValues{0.5f, 0.25f, 1.0f, -3.0f, 4.0f}, 12.5f},
         cmd::MoveToPoint{ObjectId{508}, ObjectId{509}, 18.75f, ActionInsert::Insert},
         cmd::SetArrestValue{ObjectId{510}, ArrestValue::GiveUp, 2.5f},
+        cmd::SetCrowd{4, cmd::CrowdOp::Create, ObjectId{512}, 0.5f, 3, true, oe::Vec3{1.0f, 2.0f, 3.0f}},
+        cmd::SetFleet{Fleet{true, 35, {FleetUnit{"RW", 3, 0, 15000, 7500}, FleetUnit{"LPF", 0, 0, 30000, 15000}}}},
+        cmd::BuyUnit{"LPF"},
+        cmd::SellUnit{"RW"},
+        cmd::DeployUnit{"RW", ObjectId{511}},
     };
-    REQUIRE(all.size() == Command::kCount);
+    // Every kind of command once at least (SwitchAnim is there twice, as SwitchAnim and InterruptAnim).
+    std::set<std::size_t> kinds;
+    for (const auto& c : all) {
+        kinds.insert(c.index());
+    }
+    REQUIRE(kinds.size() == Command::kCount);
     for (const auto& c : all) {
         CAPTURE(describe(c));
         const CommandMessage m{PlayerId{42}, c};

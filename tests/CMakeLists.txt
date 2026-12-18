@@ -94,6 +94,8 @@ oe_add_tests(codec
     codec/test_ui.cpp
     codec/test_toml.cpp
     codec/test_mod_config.cpp
+    codec/test_mpeg.cpp
+    codec/test_mpeg_game_data.cpp
 )
 
 oe_add_tests(image
@@ -227,6 +229,7 @@ oe_add_tests(sim
     sim/test_weather.cpp
     sim/test_events.cpp
     sim/test_freeplay.cpp
+    sim/test_fleet.cpp
     sim/test_mission.cpp
     sim/test_fire.cpp
     sim/test_fire_game_data.cpp
@@ -261,8 +264,12 @@ oe_add_tests(ui
     ui/test_script_ui.cpp
     ui/test_options_menu.cpp
     ui/test_hud_callouts.cpp
+    ui/test_hud_layout.cpp
+    ui/test_hud_vehicle_info.cpp
+    ui/test_hud_purchase.cpp
     ui/test_ticker.cpp
     ui/test_hud_game_data.cpp
+    ui/test_supervisor.cpp
 )
 
 oe_add_tests(net

@@ -126,13 +126,14 @@ Squad choose_squad(const vfs::Vfs& vfs, const sim::SimSetup& setup, const model:
 // Called units arrive at an entry point and leave at an exit (docs/formats/e4m.md,
 // "Entry points"). Which entry the original picks is unknown: the one farthest from the
 // playable area's centre (a road at the edge, so units drive in), and the exit nearest to
-// it as the base units return to.
+// it as the base units return to. An entry drives at least a world unit in: BFERF's and KH's
+// maps hold garbage such as 1.8e-40 in the distance of most records, which are no entries.
 std::optional<Entry> choose_entry(const model::Map& map, Vec3 centre, sim::SimSetup& setup) {
     const auto distance = [](Vec3 a, Vec3 b) { return std::hypot(a.x - b.x, a.y - b.y, a.z - b.z); };
     const auto points = codec::legacy::map_entry_points(map);
     const model::MapEntryPoint* best = nullptr;
     for (const auto& p : points) {
-        if (p.distance > 0 && std::hypot(p.direction.x, p.direction.y) > 0.5f &&
+        if (p.distance >= 1 && std::hypot(p.direction.x, p.direction.y) > 0.5f &&
             (!best || distance(p.position, centre) > distance(best->position, centre))) {
             best = &p;
         }
@@ -199,10 +200,14 @@ void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Ses
     auto preprocessed = std::make_shared<std::size_t>(0);
     const bool verbose = std::getenv("OE_VIEWER_VERBOSE") != nullptr;
     host_options.log_missing_data_keys = verbose;
-    host_options.on_message = [started, preprocessed, verbose,
-                               log = options.log](const script::ScriptMessage& m) {
+    host_options.on_message = [started, preprocessed, verbose, log = options.log,
+                               last = session.script_log](const script::ScriptMessage& m) {
         if (!*started) {
             return;
+        }
+        if (m.severity == script::ScriptMessage::Severity::Log) {
+            last->text = m.text;
+            ++last->seq;
         }
         if (m.text.starts_with("the file holds a script the original engine had already preprocessed")) {
             ++*preprocessed;
@@ -341,7 +346,46 @@ std::optional<model::FreeplayParams> load_freeplay_params(const vfs::Vfs& vfs, s
         notes.push_back(std::string(path) + ": " + parsed.error().message);
         return std::nullopt;
     }
+    // The rescue reward and the events' scores are only in the master file
+    // (docs/legacy/freeplay.md, "Money"); the mode's own values win.
+    if (auto master_bytes = vfs.read("Specs/freeplayparameters.xml")) {
+        if (auto master = codec::legacy::read_freeplay_params(*master_bytes)) {
+            if (!parsed->injured_saved_reward) {
+                parsed->injured_saved_reward = master->injured_saved_reward;
+            }
+            parsed->event_scores.merge(master->event_scores);
+        } else {
+            notes.push_back("Specs/freeplayparameters.xml: " + master.error().message);
+        }
+    }
     return *parsed;
+}
+
+// The vehicles owned when free play starts (Specs/freeplaybase*.xml, the mode's file as for the
+// parameters: _mp for multiplayer, _d for Deluxe maps). None: the mod has no file.
+std::optional<std::vector<model::FreeplayBaseVehicle>> load_freeplay_base(const vfs::Vfs& vfs,
+                                                                          std::string_view map_file,
+                                                                          std::vector<std::string>& notes) {
+    const char* path = "Specs/freeplaybase.xml";
+    if (map_file.starts_with("mp_")) {
+        path = "Specs/freeplaybase_mp.xml";
+    } else if (map_file.find("_d.") != std::string_view::npos) {
+        path = "Specs/freeplaybase_d.xml";
+    }
+    auto bytes = vfs.read(path);
+    if (!bytes && std::string_view(path) != "Specs/freeplaybase.xml") {
+        path = "Specs/freeplaybase.xml";
+        bytes = vfs.read(path);
+    }
+    if (!bytes) {
+        return std::nullopt;
+    }
+    auto parsed = codec::legacy::read_freeplay_base(*bytes);
+    if (!parsed) {
+        notes.push_back(std::string(path) + ": " + parsed.error().message);
+        return std::nullopt;
+    }
+    return std::move(*parsed);
 }
 
 } // namespace
@@ -460,6 +504,17 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
                              std::to_string(roads.streets()) + " streets, " +
                              std::to_string(roads.edges().size()) + " edges, " +
                              std::to_string(roads.components()) + " connected parts");
+
+    // Free play's fleet (docs/sim.md "Purchase"): what the players own at the start, the base's
+    // room and the prices, before any script runs.
+    if (setup.freeplay && !mission && setup.freeplay_params) {
+        if (const auto base = load_freeplay_base(vfs, map_file, session->notes)) {
+            sim::cmd::SetFleet fleet{sim::make_fleet(session->catalog, *setup.freeplay_params, *base)};
+            session->notes.push_back("free play: " + std::to_string(fleet.fleet.owned_total()) + " vehicles owned, " +
+                                     std::to_string(fleet.fleet.parking) + " parking spaces");
+            sim.execute(std::move(fleet));
+        }
+    }
 
     script::reset_navigator();
     if (options.scripts) {

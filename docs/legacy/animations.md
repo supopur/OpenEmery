@@ -43,7 +43,37 @@ scripts of the base game and BFERF, person and equipment prototypes).
 | police and crowd | `stopperson`, `stopvehicle`, `sendperson`, `sendvehicle`, `talkmegaphone`, `talkto`, `demonstrate`, `waveflag`, `panic`, `hostage_kneel`, `hostage_down`, `getblended` (flash grenade, confirmed in scripts) |
 | throwing | `throwgrenade01` (wind-up and throw, 1933 ms), `throwgrenade02` (the throw alone, 1700 ms) |
 
-There is no stretcher clip; how two persons carry one is **unknown**.
+There is no stretcher clip for the casualty: see "Paramedic team" below.
+
+## Paramedic team
+
+Measured 2026-12-17 (`tools/vmo_survey.py`, `tools/e4p_tree.py`):
+
+- **Two prototypes per team (confirmed).** `paramedic.e4p` (model `paramedic.V3O`: two
+  paramedics with an empty stretcher; clips `idle`, `walk`, `run`, `paramedicget`,
+  `paramedicput`, `paramedictreat*`) and `paramedicinjured.e4p` ("Paramedic with Injured",
+  `paramedic_injured.V3O`; clips `idle`, `walk`, `paramedicrun2`, `paramedicget`,
+  `paramedicput`). The same pattern for the upgrades (`paramedic_upgradedinjured.e4p`,
+  `paramedic_upgraded2injured.e4p`), in BFERF (`BFSTinjured.e4p`, `RDSTinjured.e4p`,
+  `Bestatterinjured.e4p` for the hearse crew, ...) and in KH (`DRKNS_Minjured.e4p`, ...).
+- **The engine swaps them (likely).** No base or BFERF script names an `injured` prototype,
+  but KH's `VCmdHospital` compares a carrying team's `GetPrototypeFileName()` with these names,
+  so a team carrying a casualty *is* the `<name>injured.e4p` prototype to scripts.
+- **The stretcher bone.** `paramedic_injured.vmo` has 42 bones: `Dummy02` (root), the two
+  paramedics (`anchor` at x -57 with the standard bones, `anchor01` at x +62 with
+  `anchor01_*`) and `Dummy03`, unrotated, at (6, 0.6, 44) in `idle`, `walk` and
+  `paramedicrun2`; `paramedicput` lowers it to 7, `paramedicget` raises it from 7. The injured model has a
+  patient of its own on the stretcher and the real casualty is not shown while carried
+  (**confirmed** by the maintainer in BFERF, 2026-12-18; BFERF's `*_injured.v3o` are 33 KB bigger
+  than the empty teams', the base game's compressed one 3.8 KB).
+- **Lying clips lie along the person's forward axis**, head forward, the body about 10 above
+  its origin (`layingwounded02`: head at x 54, feet at x -25, pelvis at 14, 11 up).
+
+OpenEmery: `Simulation::begin_stretcher` changes a carrying team to `<prototype>injured.e4p`
+when that prototype exists and back when it carries nobody (docs/sim.md "Casualties"); the
+casualty gets `kPoseStretcher` and the viewer does not draw it: the team's model shows the
+patient. Not yet: the team plays no one-shot clip for lifting and putting down
+(`paramedicget` / `paramedicput`).
 
 **Arrest and fight clips** (lengths measured with `tools/vmo_survey.py`, **confirmed**; which
 fits which phase **likely**): `arrest` 0.999 s (the officer takes hold), `arrestidle` 6.7 s (the
@@ -85,13 +115,15 @@ each skinned person its own bone palette and draws the equipment prototype at th
 (`ObjectState::equipment`, `animation`, `action`, `Snapshot::animation_names`).
 
 A clip a script switches to (`PushActionSwitchAnim`) plays as `Data/Specs/animationinfo.xml`
-says: a looping one (`mode="1"`, `idleequipped2`) until something replaces it, a one-shot one
-(`mode="0"`, `putobj03_b`, `kneeldown`) once, and then the person's own clips again
-(`render::ScriptedClip`; clips the file does not list loop). The action itself ends at once,
-which is why scripts wait after it (KH's `FOXUseStandrohr`: `putobj03_b`, then a 1 s wait).
-Before 2026-12-17 every switched clip looped and stayed: a firefighter who had set a standpipe
-kept bending over the hydrant. That the original plays a one-shot clip once and then returns
-to the person's own clips is **likely** (from `mode` and the scripts' waits), not confirmed.
+says: a looping one (`mode="1"`, `idleequipped2`) whenever the person is idle, until something
+replaces it; a one-shot one (`mode="0"`, `putobj03_b`, `kneeldown`) once, and then it **holds its
+last frame** until the script switches to another clip (confirmed by the maintainer, 2026-12-17:
+BFERF's medic stays kneeling after `kneeldown` until its script plays `standup`). Walking off or
+any work of the person's own ends a held one-shot clip for good (**likely**). A clip the model
+does not have (BFERF's `standup`: the base `adult_anim.vmo` has 187 clips, all listed in
+`animationinfo.xml` but `zombiewalk`, and no `standup`) gives the person's own clips again, so
+the medic stands (`render::ScriptedClip`). The action itself ends at once, which is why scripts
+wait after it (KH's `FOXUseStandrohr`: `putobj03_b`, then a 1 s wait).
 
 ## Police and combat (research of 2026-12-17)
 
@@ -186,6 +218,6 @@ Not yet: `fistfightend02` (the simulation snaps the held person into place, so t
 jump), `streetfight01`/`02` and the `mg_*` clips (no situation picks them), `demonstrate` and
 `hostage_down` without a script asking, `getblended` without a script asking (no flash-grenade
 effect sends one), a standing rifle aim (no clip), female clips, idle variants, one-shot clips
-the person's own pose picks (`getinjuredup` loops), the paramedic-team carrying model, the cost
+the person's own pose picks (`getinjuredup` loops), the paramedic team's lift and put-down clips, the cost
 of animating every person every frame (not yet measured in a Release build). Nothing here has
 been looked at in the viewer yet.

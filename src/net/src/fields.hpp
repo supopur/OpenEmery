@@ -45,7 +45,10 @@ template <class A> sim::MissionResult enum_max(A&, sim::MissionResult) {
     return sim::MissionResult::Failed;
 }
 template <class A> sim::MessageKind enum_max(A&, sim::MessageKind) {
-    return sim::MessageKind::HintWindow;
+    return sim::MessageKind::Supervisor;
+}
+template <class A> sim::TaskState enum_max(A&, sim::TaskState) {
+    return sim::TaskState::Failed;
 }
 template <class A> model::FireClass enum_max(A&, model::FireClass) {
     return static_cast<model::FireClass>(model::kFireClassCount - 1);
@@ -68,6 +71,15 @@ template <class A> sim::CalloutUrgency enum_max(A&, sim::CalloutUrgency) {
 template <class A> void fields(A& a, sim::CalloutInfo& c) {
     a(c.id, c.title, c.place, c.reported, c.casualties, c.fires, c.urgency, c.revealed);
 }
+// --- Free play's fleet ---------------------------------------------------------------
+
+template <class A> void fields(A& a, sim::FleetUnit& u) {
+    a(u.unit, u.owned, u.deployed, u.buy_price, u.sell_price);
+}
+template <class A> void fields(A& a, sim::Fleet& f) {
+    a(f.active, f.parking, f.units);
+}
+
 template <class A> model::ConfigType enum_max(A&, model::ConfigType) {
     return static_cast<model::ConfigType>(model::kConfigTypeCount - 1);
 }
@@ -150,6 +162,9 @@ template <class A> void fields(A& a, sim::RecentEventEntry& e) {
 }
 template <class A> void fields(A& a, sim::ActiveFreeplayEvent& e) {
     a(e.id, e.key, e.position, e.type, e.target, e.worth);
+}
+template <class A> void fields(A& a, sim::FreeplayTask& t) {
+    a(t.id, t.type, t.key, t.started, t.points, t.state);
 }
 template <class A> void fields(A& a, sim::WeatherState& w) {
     a(w.name, w.fog, w.fog_red, w.fog_green, w.fog_blue, w.rain, w.storm, w.storm_speed, w.flash,
@@ -307,6 +322,9 @@ template <class A> void fields(A& a, sim::VehicleSnow& v) {
 template <class A> void fields(A& a, sim::BloodState& b) {
     a(b.id, b.bleeding, b.puddle);
 }
+template <class A> void fields(A& a, sim::ChildStates& c) {
+    a(c.id, c.on, c.off);
+}
 template <class A> void fields(A& a, sim::FireEmitter& e) {
     a(e.fire, e.object, e.position, e.size, e.intensity, e.smoke, e.heat_release, e.fire_class, e.category,
       e.inside);
@@ -346,7 +364,7 @@ template <class A> void fields(A& a, sim::FireSystem::FireInfo& f) {
       f.burning, f.burnt_out, f.inside, f.active, f.live);
 }
 template <class A> void fields(A& a, sim::CommandButton& b) {
-    a(b.name, b.icon, b.label, b.enabled, b.self_execute, b.equipment, b.left_click);
+    a(b.name, b.icon, b.label, b.enabled, b.possible, b.self_execute, b.equipment, b.left_click);
 }
 
 } // namespace oe::net::wire

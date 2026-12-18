@@ -52,7 +52,13 @@ starting with `._`: Králové Hradiště contains a real prototype named
 - **`logfile.txt` output.** BFERF ships `1_FMS_TOOL/EmLogSyncer.exe`, an
   external tool configured by JSON that apparently reads the game log (FMS =
   German radio status system). If it parses log lines, our log format for those
-  lines is part of the compatibility surface. **Open:** find which lines it reads.
+  lines is part of the compatibility surface. It matches the lines BFERF writes with
+  `System::Log`: the vehicle's radio name from its `config.json` (`"log": "Florian Bieberfelde
+  01.10.01"`) followed by the status, e.g. `Florian Bieberfelde 01.83.01 -3-` and, at the free
+  play's start, `Florian Bieberfelde <prototype> --6--` (`fp_freeplay.script`). With the debug
+  setting on, the original also shows the newest log line on screen
+  ([legacy/ui.md](legacy/ui.md)). **Open:** the exact line format the tool parses (a log of a
+  BFERF session would show it).
 - **Mod installers** (`1_TOOLS/gui_installer_1.1.exe`) that modify the game
   folder. To check what they change.
 

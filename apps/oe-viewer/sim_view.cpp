@@ -212,7 +212,7 @@ void SimView::take_in() {
     if (client.pointer_serial() != pointer_answered_) {
         pointer_answered_ = client.pointer_serial();
         pointer_pending_ = false;
-        pointer_ = {client.pointer().cursor, client.pointer().valid};
+        pointer_ = {client.pointer().cursor, client.pointer().valid, client.pointer().label};
     }
     if (client.targets_serial() != targets_answered_) {
         targets_answered_ = client.targets_serial();
@@ -352,7 +352,8 @@ sim::ObjectId SimView::object_at(const Ray& ray, const sim::Snapshot& snapshot) 
     sim::ObjectId best;
     float best_score = 1;
     for (const auto& o : snapshot.objects) {
-        if (o.flags & (sim::kHidden | sim::kInVehicle)) {
+        // Not drawn: hidden, inside a vehicle, or lying on a paramedic team's stretcher.
+        if ((o.flags & (sim::kHidden | sim::kInVehicle)) || (o.pose.bits & sim::kPoseStretcher)) {
             continue;
         }
         const bool vehicle = is_vehicle(o.id);
@@ -417,8 +418,8 @@ bool SimView::selectable(sim::ObjectId id, const sim::Snapshot& snapshot) const 
     // Only the players' units (the server decides, sim::kPlayerUnit), and downed persons to
     // see their health: not parked cars, standpipes or civilians (maintainer, 2026-12-17).
     const sim::ObjectState* o = id ? snapshot.find(id) : nullptr;
-    if (!o || (o->flags & (sim::kHidden | sim::kNotSelectable)) != 0) {
-        return false;
+    if (!o || (o->flags & (sim::kHidden | sim::kNotSelectable)) != 0 || (o->pose.bits & sim::kPoseStretcher)) {
+        return false; // a casualty on a stretcher is part of the team (the original: not selectable)
     }
     return (o->flags & sim::kPlayerUnit) != 0 ||
            (!is_vehicle(id) && (o->flags & (sim::kInjured | sim::kDead)) != 0);
@@ -561,6 +562,10 @@ void SimView::press_command(const sim::CommandButton& button) {
     clear_targets(); // those of another command
     target_since_ = clock_seconds();
     link_->client().send(net::PickCommand{button.name});
+    // The units themselves are offered first (docs/legacy/scripts.md "Pressing a button"): a
+    // command whose CheckTarget takes its own unit runs now, and the server's OrderDone drops it
+    // again (BFERF's VCmdAlarm, KH's GetFirehose); any other stays picked for a target click.
+    order(selected_, button.name, sim::kNoObject, {}, true);
 }
 
 void SimView::drop_current_command() {
@@ -713,7 +718,8 @@ const std::vector<SimView::ObjectDetails>& SimView::selection_details() const {
     return link_ && !selected_.empty() ? link_->client().details() : kNone;
 }
 
-bool SimView::call_unit(const std::string& id, model::Service service, std::int32_t price, bool free) {
+bool SimView::call_unit(const std::string& id, model::Service service, std::int32_t price, bool free,
+                        const std::vector<std::string>* crew) {
     if (!link_ || id.empty()) {
         return false;
     }
@@ -721,8 +727,43 @@ bool SimView::call_unit(const std::string& id, model::Service service, std::int3
         return false; // the button refuses at once; the server checks again
     }
     last_called_ = id;
-    link_->client().send(net::CallUnit{id, static_cast<std::uint8_t>(service), free});
+    net::CallUnit call;
+    call.unit = id;
+    call.service = static_cast<std::uint8_t>(service);
+    call.free = free;
+    if (crew) {
+        call.crew_chosen = true;
+        call.crew = *crew;
+    }
+    link_->client().send(call);
     return true;
+}
+
+bool SimView::call_unit_to_target(const std::string& id, model::Service service, std::int32_t price, int count,
+                                  const std::vector<std::string>* crew) {
+    if (!link_ || id.empty()) {
+        return false;
+    }
+    if (const auto view = link_->view(); view.latest && view.latest->money < price) {
+        return false;
+    }
+    drop_current_command(); // the next click is the target, not an order
+    pending_call_ = PendingCall{id, service, price, std::max(1, count), {}};
+    if (crew) {
+        pending_call_->crew = *crew;
+    }
+    return true;
+}
+
+void SimView::trade_unit(const std::string& id, bool sell) {
+    if (!link_ || id.empty()) {
+        return;
+    }
+    if (sell) {
+        link_->client().command(sim::cmd::SellUnit{id});
+    } else {
+        link_->client().command(sim::cmd::BuyUnit{id});
+    }
 }
 
 // Units made and removed since the last frame: traffic, and what scripts and players create.
@@ -785,7 +826,10 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     for (const sim::TextMessage& m : latest.messages) {
         if (m.seq > messages_shown_) {
             messages_shown_ = m.seq;
-            std::fprintf(stderr, "%s: %s\n", m.kind == sim::MessageKind::HintWindow ? "hint" : "ticker",
+            std::fprintf(stderr, "%s: %s\n",
+                         m.kind == sim::MessageKind::HintWindow   ? "hint"
+                         : m.kind == sim::MessageKind::Supervisor ? "supervisor"
+                                                                  : "ticker",
                          m.text.c_str());
         }
     }
@@ -822,7 +866,26 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     hovered_ = pointer_over_world_ ? hovered : sim::ObjectId{};
     const std::optional<Vec3> ground = ground_hit(ray);
     const Vec3 point = aim.point;
-    if (in.left_double_clicked && unit_hovered && selectable(unit_hovered, latest)) {
+    if (pending_call_ && (in.left_clicked || in.right_clicked || in.was_pressed(drivers::Key::Escape))) {
+        // The purchase panel's "send to target": this click is where the units go.
+        if (in.left_clicked && (hovered || ground)) {
+            const Vec3 target = ground && !hovered ? *ground : point;
+            last_called_ = pending_call_->id;
+            for (int n = 0; n < pending_call_->count; ++n) { // the server checks the money of each
+                net::CallUnit call;
+                call.unit = pending_call_->id;
+                call.service = static_cast<std::uint8_t>(pending_call_->service);
+                call.to_target = true;
+                call.target = target;
+                if (pending_call_->crew) {
+                    call.crew_chosen = true;
+                    call.crew = *pending_call_->crew;
+                }
+                link_->client().send(call);
+            }
+        }
+        pending_call_.reset();
+    } else if (in.left_double_clicked && unit_hovered && selectable(unit_hovered, latest)) {
         // Like a left click and then a right click on the unit: its default action on itself.
         selected_ = {hovered};
         order(selected_, "", hovered, point, true);
@@ -954,7 +1017,9 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             continue;
         }
         const sim::ObjectState* b = latest.find(id);
-        if (!b || (b->flags & (sim::kHidden | sim::kInVehicle))) { // removed or not to be seen
+        // A casualty on a paramedic team's stretcher is not drawn: the team's <name>injured model
+        // has a patient of its own on the stretcher (docs/legacy/animations.md "Paramedic team").
+        if (!b || (b->flags & (sim::kHidden | sim::kInVehicle)) || (b->pose.bits & sim::kPoseStretcher)) {
             for (const auto& part : placed[i].parts) {
                 scene.instances.set_transform(part.id, kHidden);
             }
@@ -1020,7 +1085,23 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             }
             searchlights_.push_back(light);
         }
+        // Children a script switched on or off (BFERF's signs on an ambulance).
+        const auto switched = std::lower_bound(
+            latest.child_states.begin(), latest.child_states.end(), id,
+            [](const sim::ChildStates& c, sim::ObjectId v) { return c.id.value < v.value; });
+        const sim::ChildStates* children =
+            switched != latest.child_states.end() && switched->id == id ? &*switched : nullptr;
         for (const auto& part : placed[i].parts) {
+            if (part.child >= 0) {
+                bool shown = part.child_on;
+                if (children) {
+                    const auto has = [&](const std::vector<std::int32_t>& v) {
+                        return std::find(v.begin(), v.end(), part.child) != v.end();
+                    };
+                    shown = has(children->on) || (shown && !has(children->off));
+                }
+                scene.instances.set_visible(part.id, shown);
+            }
             scene.instances.set_transform(part.id, world * part.offset);
             if (part.model && part.model->skinned) {
                 const std::optional<Mat4> hand =
@@ -1272,6 +1353,7 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     in.injured = (state.flags & sim::kInjured) != 0;
     in.dead = (state.flags & sim::kDead) != 0;
     in.carried = (state.flags & sim::kCarried) != 0;
+    in.stretcher = (state.pose.bits & sim::kPoseStretcher) != 0;
     if (state.patient) {
         const sim::ObjectState* p = snapshot.find(state.patient);
         in.carrying = p && (p->flags & sim::kCarried) != 0;
@@ -1288,14 +1370,15 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     in.variant = state.id.value;
     in.activity = person_activity(state);
     if (state.animation && snapshot.animation_names && state.animation < snapshot.animation_names->size()) {
-        // A one-shot clip plays once, then the person's own clips again.
+        // A one-shot clip plays once and holds its last frame until the person moves on.
         const std::string& name = (*snapshot.animation_names)[state.animation];
         const std::string key = vfs::fold_case(name);
         const auto found = mc.by_name.find(key);
         const auto mode = clip_loops_.find(key);
         in.scripted = pa.scripted.update(name, mode == clip_loops_.end() || mode->second,
                                          found != mc.by_name.end() ? found->second.duration_ms : 0, dt_ms,
-                                         pose.anim_serial);
+                                         pose.anim_serial,
+                                         in.activity != render::PersonActivity::None || std::abs(state.speed) > 1.0f);
     } else {
         pa.scripted.update({}, true, 0, dt_ms, pose.anim_serial);
     }

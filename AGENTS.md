@@ -82,6 +82,7 @@ original game.
 | [docs/legacy/light-survey.md](docs/legacy/light-survey.md) | Generated (`tools/light_survey.py`): light counts and field values, lights placed on maps and reflective textures of base, BFERF and KH |
 | [docs/legacy/animations.md](docs/legacy/animations.md) | Person clips (adult_anim.vmo), which one fits what, equipment in the right hand; what the viewer plays |
 | [docs/legacy/behaviour.md](docs/legacy/behaviour.md) | How the original plays (selection, orders, casualties, traffic, camera): facts from the maintainer; what is script-driven |
+| [docs/legacy/ui.md](docs/legacy/ui.md) | The original's interface and free-play flow from recordings: screen layout (stretched 1024 × 768), every HUD panel, purchase panel and buy dialog, supervisor window, menus; screenshots in `reference/screenshots/` |
 | [docs/legacy/scripts.md](docs/legacy/scripts.md) | What every base game and BFERF `.script` does ([base](docs/legacy/scripts-base.md), [BFERF](docs/legacy/scripts-bferf.md)), how the engine calls commands and missions (CheckPossible, CheckTarget, PushActions, default actions), what OpenEmery needs, engine functions to implement first |
 | [docs/legacy/script-api.md](docs/legacy/script-api.md) | Generated: the full legacy script API (every class, namespace, function, enum) with per-mod usage counts |
 | [docs/legacy/script-api-usage.md](docs/legacy/script-api-usage.md) | Generated: every name the scripts use, ranked (raw survey) |
@@ -126,12 +127,13 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | `src/codec/legacy/` | Emergency 4 formats ⇄ model. The only code that knows legacy formats |
 | `src/codec/image/` | Common image formats (DDS, PNG, JPEG, TGA, BMP) ⇄ model |
 | `src/codec/gltf/` | glTF 2.0 / GLB models ⇄ `model::Mesh` (cgltf wrapped, D-118) |
+| `src/codec/video/` | MPEG-1 videos (`.mpg`): pictures through pl_mpeg, sound through minimp3, `MpegPlayer` decodes ahead on a worker (D-137, [docs/formats/mpeg.md](docs/formats/mpeg.md)) |
 | `src/codec/native/` | Our own text formats: TOML read and the canonical writer (D-097), light sidecars, mods' `oeconfig.toml`, native maps ([docs/formats/native-map.md](docs/formats/native-map.md)) |
 | `src/assets/` | `AssetLoader` and `GpuAssets`: models, prototypes and textures from the VFS to the GPU; used by the viewer and the editor |
 | `src/audio/` | Sound without a device: the mixer (voices, priorities, positional sound, Doppler, streaming), `SoundLibrary`, map ambience areas (D-020), fire sounds (D-075), combat sounds (shots, impacts, fists) |
 | `src/codec/audio/` | WAV and Ogg Vorbis ⇄ `model::SoundClip` / `SoundStream` (not legacy formats) |
 | `src/render/` | Rendering without a GPU: meshes for drawing, instance set and culling, animation and skinning, terrain, cameras, lights, fire particles (D-071), combat effects (blood, bullet holes, muzzle flashes; docs/presentation.md "Combat") |
-| `src/ui/` | Interface without a GPU (D-078): `Panel` lays out, draws and picks a legacy dialog; `Hud` is the in-game HUD (navigator, info bar, minimap, messages, vehicle list) fed by `HudData`, answering with `HudEvents` |
+| `src/ui/` | Interface without a GPU (D-078): `Panel` lays out, draws and picks a legacy dialog; `Hud` is the in-game HUD (navigator, info bar, minimap, messages, vehicle list) fed by `HudData`, answering with `HudEvents`; `SupervisorWindow` the supervisor window and its clip queue |
 | `src/editor/` | The editor's logic without SDL, GPU or ImGui (`oe::editor`); the interface is `apps/oe-editor` (docs/editor.md) |
 | `src/sim/` | Simulation without GPU: world, commands, navigation, spatial index and queries, fixed tick (docs/sim.md) |
 | `src/net/` | Messages, replication, transport and `GameClient` (docs/multiplayer.md) |

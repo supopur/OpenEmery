@@ -63,6 +63,7 @@ struct Client {
     sim::Snapshot sent, next;
     sim::NavigatorState navigator;
     std::vector<sim::CommandButton> bar_shown; // the last command bar sent (settled_command_bar)
+    std::uint64_t script_log_seq = 0;          // the last ScriptLog sent (Session::script_log)
 };
 
 // Spots around `centre` for `n` units, so that a group spreads out instead of queueing
@@ -481,6 +482,9 @@ struct GameServer::Impl {
         const Vec3 position = m.click.position;
         const Vec3 below = scenery ? m.click.floor : position;
         const std::string& command = m.command;
+        // A button pressed: each unit is offered itself first; a command that does not take it is
+        // picked and waits for the player's target (script::press_command).
+        const bool press = on_self && !command.empty();
         std::vector<sim::ObjectId> units;
         for (const sim::ObjectId unit : m.units) {
             std::string reason;
@@ -527,10 +531,17 @@ struct GameServer::Impl {
                 }
                 continue;
             }
-            const script::CommandRun r = script::run_command(host, s, name, unit, on, at);
+            if (press) {
+                at = s.world().position(s.world().slot(unit));
+            }
+            const script::CommandRun r = press ? script::press_command(host, s, name, unit)
+                                               : script::run_command(host, s, name, unit, on, at);
             if (order_log) {
                 order_log->order(s, name, !command.empty(), unit, on, at,
                                  r.ran ? std::string_view{} : r.refused);
+            }
+            if (!r.ran && r.waits) {
+                continue; // picked: the player's next click is its target
             }
             if (!r.ran) {
                 const sim::Mover* mover = s.world().mover(unit);
@@ -603,6 +614,7 @@ struct GameServer::Impl {
                     const script::TargetCheck t = script::check_target(host, s, name, m.unit, on, where);
                     out.valid = t.valid;
                     out.cursor = t.cursor;
+                    out.label = t.label;
                 }
             };
             if (m.click.scenery && m.click.target) { // as the order does: the first one taken
@@ -614,6 +626,7 @@ struct GameServer::Impl {
                 if (hit.target) {
                     out.valid = hit.check.valid;
                     out.cursor = hit.check.cursor;
+                    out.label = hit.check.label;
                 }
             } else {
                 check(m.click.target, at);
@@ -657,8 +670,10 @@ struct GameServer::Impl {
         c.connection->send(net::encode(out));
     }
 
-    // Buys a unit of the catalogue: spends its price and brings it in at the map's entry
-    // point, driving in, with its default crew (unit.xml <personnel>) in its seats.
+    // Sends a unit of the catalogue in: spends its deployment costs (its price and its crew's) and
+    // brings it in at the map's entry point, driving in (or to the player's target), with the crew
+    // the player chose (else its default crew, unit.xml <personnel>) in its seats. In free play with
+    // a fleet a vehicle must be owned and not on the map yet (docs/sim.md "Purchase").
     void call_unit(const Client& c, const net::CallUnit& m) {
         sim::Simulation& s = sim();
         const model::UnitCatalog& catalog = session->catalog;
@@ -670,14 +685,32 @@ struct GameServer::Impl {
         if (it == catalog.units.end()) {
             return;
         }
-        const std::int32_t price = m.free && c.host ? 0 : it->price;
-        if (s.money() < price) {
+        const bool free = m.free && c.host;
+        std::vector<std::string> crew_units = catalog.default_crew(*it);
+        if (m.crew_chosen) {
+            if (m.crew.size() > net::kMaxCallCrew || !catalog.crew_fits(*it, m.crew)) {
+                return;
+            }
+            crew_units = m.crew;
+        }
+        const std::int64_t cost = free ? 0 : catalog.deployment_cost(*it, crew_units);
+        if (s.money() < cost) {
             return;
         }
+        // A vehicle of the fleet: one that is owned and at the base.
+        const sim::Fleet& fleet = s.fleet();
+        const bool from_fleet = fleet.active && it->vehicle && !free;
+        if (from_fleet) {
+            const sim::FleetUnit* owned = fleet.find(it->id);
+            if (!owned || s.fleet_deployed(it->id) >= owned->owned) {
+                return;
+            }
+        }
+        const auto price = static_cast<std::int32_t>(cost);
         std::vector<std::string> crew;
-        for (const auto& member : it->crew) {
-            const model::UnitEntry* person = catalog.find(member.unit);
-            for (int i = 0; person && !person->prototype.empty() && i < member.count; ++i) {
+        for (const std::string& member : crew_units) {
+            const model::UnitEntry* person = catalog.find(member);
+            if (person && !person->prototype.empty()) {
                 crew.push_back(person->prototype);
             }
         }
@@ -696,6 +729,9 @@ struct GameServer::Impl {
             s.execute(sim::cmd::AddMoney{price}); // could not be made: the money back
             return;
         }
+        if (from_fleet) {
+            s.execute(sim::cmd::DeployUnit{it->id, id});
+        }
         std::vector<sim::ObjectId> arrived{id};
         for (const std::string& person : crew) { // seated inside (unnamed: likely)
             const sim::ObjectId p = s.world().next_id();
@@ -709,7 +745,11 @@ struct GameServer::Impl {
         for (const sim::ObjectId unit : arrived) {
             s.execute(sim::cmd::AnnounceSquadArrival{unit});
         }
-        if (distance > 0) { // drive (walk) in from the entry
+        if (m.to_target) { // the purchase panel's "send to target": to the clicked point
+            Vec3 goal = m.target;
+            goal.z = s.ground_height(goal.x, goal.y);
+            s.execute(sim::cmd::MoveTo{id, goal});
+        } else if (distance > 0) { // drive (walk) in from the entry
             Vec3 goal = start + direction * distance;
             goal.z = s.ground_height(goal.x, goal.y);
             s.execute(sim::cmd::MoveTo{id, goal});
@@ -904,6 +944,11 @@ struct GameServer::Impl {
             std::swap(c->sent, c->next);
             c->navigator = navigator;
             c->needs_full = false;
+            // The scripts' newest log line, when it changed (the debug overlay).
+            if (const ScriptLogLine& line = *session->script_log; line.seq != c->script_log_seq) {
+                c->script_log_seq = line.seq;
+                c->connection->send(net::encode(net::ServerMessage{net::ScriptLog{line.text}}));
+            }
         }
         std::swap(sent, scratch);
     }

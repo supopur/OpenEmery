@@ -22,7 +22,9 @@ Confidence markers used throughout:
 - **confirmed:** `Scripts/Game/Mission/fp_freeplay.script` and `mp_freeplay.script` define `OnLoad()` -> `start()` -> `Process::Kill(); return true;` (no `MissionScript` class).
 - **confirmed:** `start()` hides map callout props (`DummyIsOelspur`, `DummyIsOelspurVerursacher`, `bombe`, `ema`, `POS_`, `gsg`, `ding`), locks random `ACTOR_OPEN_HOUSE` doors, sets civilian fire resistance, and on the hidden `Person` `"EINSATZGEBER"` queues:
   1. `bmaeinsatz_initialisierung` (BMA alarm setup)
-  2. `esetzen` (saves `Game::GetGlobalEventFrequencyFactor()` and calls `Game::SetGlobalEventFrequencyFactor(0.f)` to suppress engine-generated events until the player starts the round).
+  2. `esetzen` (only saves `Game::GetGlobalEventFrequencyFactor()` for `estart`; it does not set it to 0. Read from the decompressed `VCmdStart.script`, 2026-12-17. Events are paused by `estop`, which `BFE_ALL`'s `VCmdStartInit` runs before it spawns the stations).
+- **confirmed:** OpenEmery runs `fp_freeplay.script` on the BFERF map without script errors (2026-12-17; `oe-viewer --sim` log shows the hint "Einsatzfrequenz gespeichert" from `esetzen`).
+- **confirmed (maintainer, 2026-12-17):** the map's prepared car accident layouts (`ccar_<n>` wrecks, `ccard_<n>` debris and people, `ccarp_<n>` injured, BFERF also `ccars_<n>`) are not shown at the start of free play; a traffic accident call brings one in. The base `freeplay.e4m` has them too. OpenEmery hides them (docs/sim.md "Free play start"); showing one for an accident event is not built.
 - **confirmed:** BFERF still keeps several `EFPEvent*` entries enabled in `Specs/fp_params_endless*.xml` (medical, fire, accidents, some police, plus Deluxe `EFPBirdFlu` and `EFPZombie`).
 
 ### Kralovske Hradiste mod (KH)
@@ -45,7 +47,7 @@ Confidence markers used throughout:
 | `bool Game::SetEventFinished(int id, bool success, int score)` | Closes the event `id`, clears its marker/list entry, and awards/penalizes score (**confirmed** / **likely**) | **Stubbed** (`legacy_api_stubs.cpp:160`): returns `false`. |
 
 - **confirmed:** `src/server/src/session.cpp:291-302` currently only reads `<freeplayparameters><StartBudget value="..."/>` from `fp_params_endless.xml`.
-- **confirmed (XML quirk):** Both BFERF and KH `fp_params_*.xml` contain a nested `<!--` inside a commented-out `<EFPBomber>` block (`<!--<EFPBomber> <!-- Gangster ... --> ... </EFPBomber>-->`). TinyXML in Em4 tolerates this; strict XML parsers reject it unless comments are stripped leniently.
+- **confirmed (XML quirk):** Both BFERF and KH `fp_params_*.xml` comment out `<EFPBomber>` line by line: `<!--<EFPBomber> <!-- Gangster ... -->`, then `<!--<Enabled value = "0" />`, field lines, `<!-- MaxDistance: ... -->`, `<!--<MaxDistance .../>`, ..., and the last comment runs from `<!--<Armed .../>` to `</EFPBomber>-->`. Every comment ends at its first `-->`, so nothing is nested and all 23 `fp_params_*.xml` / `freeplayparameters.xml` of the base game, BFERF and KH are well-formed (pugixml reads them, 2026-12-17). Until 2026-12-17 `read_freeplay_params` stripped comments counting `<!--` as nesting; that swallowed real elements and failed with "Start-end tags mismatch", so BFERF started with the defaults (0 money instead of `StartBudget` 4,000,000). It now parses the text as it is. `read_legacy_xml` also drops an end tag that closes no open element (a block commented out by its start tag only), OpenEmery's leniency.
 
 ---
 
@@ -122,6 +124,22 @@ Each `<timezone starttime="...">` scales ambient traffic and crime event frequen
 Present in all files. Defines 6 `<weather>` states (`fair`, `cloudy`, `misty`, `light rain`, `heavy rain`, `thunderstorm`) with `changeduration`, `minduration`, `maxduration`, plus child tags `<fog intensity color/>`, `<rain intensity/>`, `<storm intensity speed/>`, `<flash frequencyfactor/>`, `<sound name/>`, `<sound2 name/>`, and weighted Markov `<transition state weight/>` (**confirmed**).
 
 ---
+
+### Money
+
+- **confirmed:** only the master `Specs/freeplayparameters.xml` has `InjuredSavedReward` (`100`)
+  and one `Score<Name>` per event (`ScoreHeartAttack` `1000`, `ScoreFall` `250`, ...,
+  `ScoreZombie` `15000`); the `fp_params_*.xml` mode files have neither. OpenEmery reads them
+  from the master file into the mode's parameters (`load_freeplay_params`), a mode's own value
+  winning.
+- **maintainer (2026-12-17):** a rescued patient earns money and a death costs money; a casualty
+  event ends when its patient has left the map in an ambulance; a single-casualty event fails
+  when its casualty dies, a multi-casualty one when most of them die; fire and police events do
+  not fail on deaths.
+- **likely** (amounts unknown to the maintainer): each patient taken off the map alive earns
+  `InjuredSavedReward`; a finished event earns its `Score<Name>`, a failed one costs it. The name
+  is the event's without `EFPEvent` / `EFP` (`EFPElectricShock` -> `ScoreElectricShock`).
+  Implementation: [sim.md](../sim.md), "Free play casualties".
 
 ## 4. All 48 `<EFP*>` event types
 

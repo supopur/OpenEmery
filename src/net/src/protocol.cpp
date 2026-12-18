@@ -39,7 +39,7 @@ template <class A> void fields(A& a, PickCommand& m) {
     a(m.name);
 }
 template <class A> void fields(A& a, CallUnit& m) {
-    a(m.unit, m.service, m.free);
+    a(m.unit, m.service, m.free, m.to_target, m.target, m.crew_chosen, m.crew);
 }
 template <class A> ControlKind enum_max(A&, ControlKind) {
     return ControlKind::TimeScale;
@@ -89,7 +89,7 @@ template <class A> void fields(A& a, CommandBar& m) {
     a(m.units, m.buttons);
 }
 template <class A> void fields(A& a, Pointer& m) {
-    a(m.cursor, m.valid);
+    a(m.cursor, m.valid, m.label);
 }
 template <class A> void fields(A& a, OrderDone& m) {
     a(m.deselect, m.drop_current);
@@ -134,6 +134,9 @@ template <class A> void fields(A& a, Details& m) {
 }
 template <class A> void fields(A& a, Targets& m) {
     a(m.serial, m.command, m.objects);
+}
+template <class A> void fields(A& a, ScriptLog& m) {
+    a(m.text);
 }
 
 } // namespace wire

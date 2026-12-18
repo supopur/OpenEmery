@@ -97,7 +97,8 @@ TEST_CASE("net: client messages survive encoding") {
               false,
               kLeftCtrl},
         RequestCommandBar{{sim::ObjectId{4}, sim::ObjectId{9}}, kLeftCtrl | kRightShift},
-        CallUnit{"RTW", 2, true},
+        CallUnit{"RTW", 2, true, false, {}, false, {}},
+        CallUnit{"BFE_ALL", 0, false, true, {-700, -7200, 10}, true, {"DOCTOR", "PARAMEDICS"}},
         Control{ControlKind::TimeScale, 4.0},
         NavigatorReport{true, false, "HLF"},
         RequestTargets{7, {sim::ObjectId{4}, sim::ObjectId{9}}, "Extinguish", {100, -200, 30}, 6400, kLeftShift},
@@ -230,7 +231,7 @@ TEST_CASE("net: a server refuses what a client should not send") {
     CHECK_FALSE(decode_client(Bytes{}));
     CHECK_FALSE(decode_client(Bytes{200}));
     const float nan = std::numeric_limits<float>::quiet_NaN();
-    CHECK_FALSE(decode_client(encode(ClientMessage{SpawnSquad{{nan, 0, 0}, false, false}})));
+    CHECK_FALSE(decode_client(encode(ClientMessage{SpawnSquad{{nan, 0, 0}, false, false, false, {}}})));
     CHECK_FALSE(decode_client(encode(ClientMessage{
         SendCommand{false, {sim::kNoPlayer, sim::cmd::MoveTo{sim::ObjectId{5}, {nan, 0, 0}}}}})));
     // A list that claims more items than the message holds.
@@ -563,6 +564,81 @@ TEST_CASE("net: the callout list reaches every client") {
     CHECK(*client.snapshot.callouts == *second.snapshot.callouts);
 }
 
+TEST_CASE("net: the free play's tasks and flag reach every client") {
+    const auto state = [](sim::TaskState st, std::int32_t points) {
+        SharedState s = sample();
+        s.snapshot.freeplay = true;
+        s.snapshot.freeplay_score = points;
+        sim::FreeplayTask task;
+        task.id = 1;
+        task.type = "EFPEventCivilcarDefect";
+        task.key = "ID_SUPERV_EVENT09";
+        task.started = 7 * 3600 + 31 * 60;
+        task.points = points;
+        task.state = st;
+        s.snapshot.freeplay_tasks = std::make_shared<const sim::FreeplayTaskList>(sim::FreeplayTaskList{task});
+        return s;
+    };
+    const SharedState first = state(sim::TaskState::Open, 0);
+    SharedState client;
+    sim::NavigatorState navigator;
+    REQUIRE(read_state(payload(nullptr, first, nullptr, {}, {}), true, client, navigator));
+    CHECK(client.snapshot.freeplay);
+    REQUIRE(client.snapshot.freeplay_tasks);
+    CHECK(*client.snapshot.freeplay_tasks == *first.snapshot.freeplay_tasks);
+
+    const SharedState second = state(sim::TaskState::Complete, 1500);
+    REQUIRE(read_state(payload(&first, second, nullptr, {}, {}), false, client, navigator));
+    CHECK(*client.snapshot.freeplay_tasks == *second.snapshot.freeplay_tasks);
+    CHECK(client.snapshot.freeplay_score == 1500);
+}
+
+TEST_CASE("net: the scripts' newest log line reaches the client") {
+    const Bytes bytes = encode(ServerMessage{ScriptLog{"Einsatzfrequenz gespeichert"}});
+    const auto decoded = decode_server(bytes);
+    REQUIRE(decoded);
+    CHECK(encode(*decoded) == bytes);
+    auto [mine, theirs] = make_local_connection();
+    GameClient client(std::move(mine), "test");
+    CHECK(client.script_log_serial() == 0);
+    theirs->send(bytes);
+    REQUIRE(client.update());
+    CHECK(client.script_log_serial() == 1);
+    CHECK(client.script_log() == "Einsatzfrequenz gespeichert");
+}
+
+TEST_CASE("net: free play's fleet reaches every client, again only when it changed") {
+    const auto state = [](std::int32_t deployed) {
+        SharedState s = sample();
+        sim::Fleet f;
+        f.active = true;
+        f.parking = 35;
+        f.units.push_back(sim::FleetUnit{"RW", 3, deployed, 15000, 7500});
+        f.units.push_back(sim::FleetUnit{"LPF", 0, 0, 30000, 15000});
+        s.snapshot.fleet = std::make_shared<const sim::Fleet>(std::move(f));
+        return s;
+    };
+    const SharedState first = state(1);
+    SharedState client;
+    sim::NavigatorState navigator;
+    const Bytes full = payload(nullptr, first, nullptr, {}, {});
+    REQUIRE(read_state(full, true, client, navigator));
+    REQUIRE(client.snapshot.fleet);
+    CHECK(*client.snapshot.fleet == *first.snapshot.fleet);
+    CHECK(client.snapshot.fleet->find("RW")->deployed == 1); // deployed is replicated
+
+    SharedState same = first; // the same view: nothing of it is sent
+    const Bytes nothing = payload(&first, same, nullptr, {}, {});
+    REQUIRE(read_state(nothing, false, client, navigator));
+    CHECK(*client.snapshot.fleet == *first.snapshot.fleet);
+
+    const SharedState second = state(2);
+    const Bytes changed = payload(&first, second, nullptr, {}, {});
+    CHECK(nothing.size() < changed.size());
+    REQUIRE(read_state(changed, false, client, navigator));
+    CHECK(*client.snapshot.fleet == *second.snapshot.fleet);
+}
+
 TEST_CASE("net: the weather and the ground's wetness arrive whole, then as small changes") {
     const auto grids = [](std::uint8_t wet, std::uint8_t patch) {
         auto g = std::make_shared<sim::WeatherGrids>();
@@ -652,6 +728,25 @@ TEST_CASE("net: snow on vehicle roofs arrives whole, then only what changed") {
     const SharedState bare = state({});
     REQUIRE(read_state(payload(&second, bare, nullptr, {}, {}), false, client, navigator));
     CHECK(client.snapshot.vehicle_snow.empty());
+}
+
+TEST_CASE("net: children a script switched reach the client, then only what changed") {
+    const auto state = [](std::vector<sim::ChildStates> children) {
+        SharedState s = sample();
+        s.snapshot.child_states = std::move(children);
+        return s;
+    };
+    const SharedState first = state({{sim::ObjectId{4}, {28614}, {}}});
+    SharedState client;
+    sim::NavigatorState navigator;
+    REQUIRE(read_state(payload(nullptr, first, nullptr, {}, {}), true, client, navigator));
+    CHECK(client.snapshot.child_states == first.snapshot.child_states);
+
+    // The sign changes from "doctor" to "doctor and police", another vehicle shows one.
+    const SharedState second = state({{sim::ObjectId{4}, {28616}, {28614}}, {sim::ObjectId{7}, {28615}, {}}});
+    REQUIRE(read_state(payload(&first, second, nullptr, {}, {}), false, client, navigator));
+    CHECK(client.snapshot.child_states == second.snapshot.child_states);
+    CHECK(whole(client) == whole(second));
 }
 
 TEST_CASE("net: shots, fist hits and blood reach the client, each shot once") {

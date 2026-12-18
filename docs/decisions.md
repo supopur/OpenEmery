@@ -3,6 +3,31 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-137 — 2026-12-18 — Videos: pl_mpeg for the stream and the pictures, minimp3 for the sound; the supervisor window on the client
+Every `.mpg` of the base game and the target mods is an MPEG-1 system stream ([formats/mpeg.md](formats/mpeg.md)).
+- **Dependencies.** pl_mpeg (MIT, one C header, D-002) demultiplexes and decodes the video. Its sound decoder
+  knows only Layer II, and 11 of BFERF's clips carry **Layer III**; minimp3 (CC0, one C header, Layers I, II
+  and III) decodes all sound from pl_mpeg's demultiplexed packets, so there is one sound path. Both are
+  pinned to a commit (neither has releases), compiled as C in a library of their own without our warning
+  flags, and wrapped in `codec/video` (not `codec/legacy`: MPEG is not the original's format), which gives
+  errors for bad files.
+- **Threads.** `MpegPlayer` reads, opens and decodes on a worker thread, a few pictures ahead into buffers
+  made when the clip opens; the frame loop takes the picture due at its clock. The sound is a
+  `model::SoundStream` read by the audio engine's streaming thread, started in the same frame as the
+  picture clock. The renderer gained streamed textures (`create_stream_texture`, `update_stream_texture`:
+  a persistent transfer buffer per texture, mapped with cycling, copied at the start of the next frame).
+- **The supervisor window is the client's** (D-093): the server sends only the clip's name, as a
+  `TextMessage` of a new kind `Supervisor` (protocol 26), from the free-play director (`SupervisorStart`,
+  `SupervisorFinish`), `Mission::PlayComment`, `AddObjectivePlayComment` and `OEUI::ShowSupervisor`. Each
+  view finds the file in its own data and plays it; the queue (wait or cut off, how many wait) is a view
+  setting, since the original's is not known.
+- **Pictures** (an OpenEmery extension the maintainer asked for): a picture file in place of a video,
+  shown for a duration the message carries.
+Rejected: FFmpeg (large, LGPL, far more than MPEG-1 needs); pl_mpeg's own Layer II decoder plus minimp3 for
+Layer III only (two sound paths for one kind of file); decoding on the render thread (a 720 × 416 intro
+picture costs milliseconds); a new snapshot field for the clip queue (the message list already carries
+numbered one-shot texts to every client, and a view that joins late need not replay old clips).
+
 ## D-136 — 2026-12-17 — Combat looks and sound: marks and bursts on the fire's particle system, events and blood replicated, the original's shot sounds first
 The police work needs shooting to be seen and heard. Everything is on the client (D-093), from what the server
 replicates:

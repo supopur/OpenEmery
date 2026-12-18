@@ -1,5 +1,7 @@
 #include "oe/ui/hud.hpp"
 
+#include "panel_style.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -74,10 +76,11 @@ std::string thousands(std::int64_t v) {
     return negative ? "-" + out : out;
 }
 
+// "07:33", as the original writes the time of day (two digits for the hour, `090708`).
 std::string time_of_day(double seconds) {
     const auto m = static_cast<long long>(std::max(0.0, seconds)) / 60;
     char buf[32];
-    std::snprintf(buf, sizeof buf, "%lld:%02lld", (m / 60) % 24, m % 60);
+    std::snprintf(buf, sizeof buf, "%02lld:%02lld", (m / 60) % 24, m % 60);
     return buf;
 }
 
@@ -113,8 +116,15 @@ RadarLayer layer_of(RadarSymbol s) {
     }
 }
 
+// A text of the game's tables, or `fallback` where a mod's tables lack it.
+const std::string& game_text(UiResources* resources, const char* id, const std::string& fallback) {
+    const std::string* t = resources ? resources->strings().find(id) : nullptr;
+    return t ? *t : fallback;
+}
+
 // Front to back, for the pointer.
-constexpr Part kPickOrder[] = {Part::VehicleBrowser, Part::Navigator, Part::Infobar, Part::Radar, Part::Basewindow};
+constexpr Part kPickOrder[] = {Part::VehicleInfo, Part::VehicleBrowser, Part::Navigator, Part::Infobar, Part::Radar,
+                               Part::Basewindow};
 
 } // namespace
 
@@ -125,9 +135,16 @@ Hud::Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* c
     init_slot(Part::Radar, dialogs.radar, "radarbackground");
     init_slot(Part::Basewindow, dialogs.basewindow, "background");
     init_slot(Part::VehicleBrowser, dialogs.vehicle_browser, "bmpWndBackground");
+    init_slot(Part::VehicleInfo, dialogs.vehicle_info, "bmpWndBackground");
     if (dialogs.help_text) {
         help_ = Panel(std::move(*dialogs.help_text), resources);
         ids_.help_text = help_.find("helptext");
+    }
+    // The game-speed sign: only where the dialog puts it (x 160, y 150 in the base game); its
+    // one picture (`speedicon`) has none of its own, the game sets speed0..2.dds.
+    if (dialogs.game_speed) {
+        speed_x_ = static_cast<float>(dialogs.game_speed->root.x.value_or(160));
+        speed_y_ = static_cast<float>(dialogs.game_speed->root.y.value_or(150));
     }
 
     Panel& radar = slot(Part::Radar).panel;
@@ -205,6 +222,10 @@ Hud::Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* c
         info_.pulse = info.find("dlg/info/ekg/1");
         info_.repair = info.find("dlg/info/repair");
         info_.health = info.find("dlg/info/selstate");
+        info_.rtw_on = info.find("dlg/info/transprtwon");
+        info_.rtw_off = info.find("dlg/info/transprtwoff");
+        info_.rhc_on = info.find("dlg/info/transprhcon");
+        info_.rhc_off = info.find("dlg/info/transprhcoff");
         if (info_.health >= 0) {
             info_.health_top = info.rect(info_.health).y0;
             info_.health_bottom = info.rect(info_.health).y1;
@@ -242,6 +263,8 @@ Hud::Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* c
     if (!browser.empty()) {
         ids_.list = browser.find("listVehicles");
     }
+    init_info();
+    init_purchase(dialogs);
     init_callouts();
 }
 
@@ -291,9 +314,20 @@ UiRect Hud::screen_rect(Part p) const {
     return {s.at.sx(s.frame.x0), s.at.sy(s.frame.y0), s.at.sx(s.frame.x1), s.at.sy(s.frame.y1)};
 }
 
+void Hud::set_ui_scale(float s) {
+    ui_scale_ = std::isfinite(s) ? std::clamp(s, kMinUiScale, kMaxUiScale) : 1.0f;
+}
+
 void Hud::place(float width, float height) {
-    // The original was made for 1024 x 768; larger windows scale it up evenly.
-    scale_ = std::max(0.5f, std::min(width / 1024.0f, height / 768.0f));
+    // The original was made for 1024 x 768 and stretches that over any screen. OpenEmery scales it
+    // evenly instead (maintainer, 2026-12-18): the panels keep their proportions and each sits at
+    // the screen edge or corner the original puts it at, so a wider screen shows more of the
+    // world (docs/formats/ui-xml.md "Scale"). The even scale fits the 1024 x 768 layout into the
+    // screen: on 4:3 it fills it as the original's; on 16:10, 16:9 and 21:9 the panels are as high
+    // as there, and the room left and right goes to the world. The player's UI scale multiplies it.
+    width_ = width;
+    height_ = height;
+    scale_ = std::max(0.25f, std::min(width / 1024.0f, height / 768.0f) * ui_scale_);
     const float k = scale_;
     auto tab = [](const Slot& s) { return s.open >= 0 ? s.panel.rect(s.open) : s.frame; };
 
@@ -310,11 +344,12 @@ void Hud::place(float width, float height) {
         bar_right = nav.at.sx(nav.frame.x1);
         bar_top = nav.at.sy(nav.frame.y0);
     }
-    // Right of it: the selected unit.
+    // Bottom right: the selected unit, its picture's right edge on the screen's (629-1024 at
+    // 1024 x 768, where it also touches the navigator); never over the navigator.
     Slot& info = slot(Part::Infobar);
     if (!info.panel.empty()) {
         info.at.scale = k;
-        info.at.x = bar_right - info.frame.x0 * k;
+        info.at.x = std::max(bar_right - info.frame.x0 * k, width - info.frame.x1 * k);
         info.at.y = collapsed(Part::Infobar) ? height - tab(info).y1 * k : height - info.frame.y1 * k;
     }
     // Top right: the minimap. Collapsed, it slides up to its tab.
@@ -326,16 +361,18 @@ void Hud::place(float width, float height) {
         radar.at.y = collapsed(Part::Radar) ? -tab(radar).y0 * k : -radar.frame.y0 * k;
         radar_left = radar.at.sx(radar.panel.rect(0).x0);
     }
-    // Left of the minimap at the top: messages and objectives. Collapsed, the
-    // message line and the tab stay.
+    // The messages panel at the top: centred on the screen, but never under the minimap, so at
+    // 4:3 it ends where the minimap begins (164-774, as the original's). Collapsed, the message
+    // line stays while a message runs on it (`092213`), else only the tab (`092518`).
     Slot& base = slot(Part::Basewindow);
     if (!base.panel.empty()) {
         base.at.scale = k;
-        base.at.x = radar_left - base.panel.rect(0).x1 * k;
+        const UiRect r = base.panel.rect(0);
+        base.at.x = std::min(width * 0.5f - (r.x0 + r.x1) * 0.5f * k, radar_left - r.x1 * k);
         float up = 0;
         if (collapsed(Part::Basewindow)) {
             const int ticker = base.panel.find("boxMessageTicker");
-            up = ticker >= 0 ? base.panel.rect(ticker).y0 - 6 : tab(base).y0;
+            up = ticker >= 0 && !ticker_.items().empty() ? base.panel.rect(ticker).y0 - 6 : tab(base).y0;
         }
         base.at.y = -up * k;
     }
@@ -353,42 +390,56 @@ void Hud::place(float width, float height) {
         browser.at.y = bar_top - browser.frame.y1 * k;
         browser.shown = service_ != model::Service::Count;
     }
+    // Right of the list, its top at the list's top: the purchase panel of the unit picked in it.
+    // The dialog places its box at x 160 of the screen, where the list (165 wide) ends.
+    Slot& buy = slot(Part::VehicleInfo);
+    if (!buy.panel.empty()) {
+        buy.at.scale = k;
+        buy.at.x = browser.panel.empty() ? 0 : browser.at.x;
+        const float top = browser.panel.empty() ? 0 : browser.at.sy(browser.frame.y0);
+        buy.at.y = top - buy.frame.y0 * k;
+        buy.shown = info_panel_.unit != nullptr && (browser.panel.empty() || browser.shown);
+    }
+    place_purchase(width, height); // the info panel and the buy dialog (hud_purchase.cpp)
 }
 
-void Hud::fill_vehicle_list() {
-    Panel& p = slot(Part::VehicleBrowser).panel;
-    const int list = p.find("listVehicles");
-    if (list < 0) {
-        return;
+UiRect Hud::element_rect(Part p, const std::string& id) const {
+    const Slot& s = slot(p);
+    if (s.panel.empty() || !s.shown) {
+        return {};
     }
-    auto& n = p.node(list);
-    n.items.clear();
-    n.first_item = 0;
-    if (!catalog_ || service_ == model::Service::Count) {
-        return;
+    const int n = s.panel.find(id);
+    if (n < 0) {
+        return {};
     }
-    for (const auto& u : catalog_->units) {
-        if (u.service != service_ || u.prototype.empty()) {
-            continue;
-        }
-        UiListItem item;
-        item.button_id = "btnSelect";
-        item.button_images = u.button_images;
-        item.texts.emplace_back("textPrice", std::to_string(u.price));
-        item.texts.emplace_back("textRemainingTime", "");
-        if (u.count > 0) {
-            item.texts.emplace_back("textCount", std::to_string(u.count));
-        } else {
-            item.hidden = {"textCount", "imgCountBG"};
-        }
-        item.hidden.emplace_back("imgSlots");
-        item.blink = std::any_of(blinking_units_.begin(), blinking_units_.end(),
-                                 [&](const std::string& id) { return eq(id, u.id); });
-        n.items.push_back(std::move(item));
+    const UiRect r = s.panel.rect(n);
+    return {s.at.sx(r.x0), s.at.sy(r.y0), s.at.sx(r.x1), s.at.sy(r.y1)};
+}
+
+UiPlacement Hud::above_infobar(const UiRect& frame) const {
+    UiPlacement at;
+    at.scale = scale_;
+    at.x = width_ - frame.x1 * scale_;
+    const Slot& info = slot(Part::Infobar);
+    const float bottom = info.panel.empty() ? height_ : info.at.sy(info.frame.y0);
+    at.y = bottom - frame.y1 * scale_;
+    return at;
+}
+
+UiRect Hud::speed_sign_rect() const {
+    const UiImage* img = speed_sign_ && resources_ ? resources_->image(speed_image_) : nullptr;
+    if (!img || img->width <= 0) {
+        return {};
     }
+    // The top left corner of the screen, as the other panels at an even scale.
+    const float x = speed_x_ * scale_, y = speed_y_ * scale_;
+    return {x, y, x + static_cast<float>(img->width) * scale_, y + static_cast<float>(img->height) * scale_};
 }
 
 void Hud::open_service(model::Service s) {
+    if (s != service_) {
+        info_panel_.unit = nullptr;
+    }
     service_ = s;
     fill_vehicle_list();
 }
@@ -428,10 +479,120 @@ void Hud::draw_ticker(render::UiDrawList& list) const {
     }
 }
 
+void Hud::show_tasks(const HudData& data) {
+    if (data.tasks == tasks_) {
+        return;
+    }
+    // The first task opens the messages panel on it: Endless Game starts so, with the first
+    // event in it (`090708`); BFERF, which has none at the start, keeps it closed (`092100`).
+    // Whether later tasks open it again is **unknown**; they do not.
+    if (!tasks_seen_ && !data.tasks.empty()) {
+        tasks_seen_ = true;
+        open_message_tab(0);
+    }
+    tasks_ = data.tasks;
+    static const std::string kOpen = "STILL OPEN", kComplete = "COMPLETE", kFailed = "FAILED";
+    task_texts_.clear();
+    for (const TaskRow& t : tasks_) {
+        TaskText x;
+        x.label = time_of_day(t.started);
+        x.label += ' ';
+        x.label += resources_ ? resources_->strings().text(t.title) : t.title;
+        switch (t.status) {
+        case TaskStatus::Open:
+            x.status = game_text(resources_, "ID_RUNNING", kOpen);
+            break;
+        case TaskStatus::Complete:
+            x.status = game_text(resources_, "ID_SOLVED", kComplete);
+            x.points = std::to_string(t.points);
+            break;
+        case TaskStatus::Failed:
+            x.status = game_text(resources_, "ID_FAILED", kFailed);
+            x.points = std::to_string(t.points);
+            break;
+        }
+        x.colour = task_colour(t.status);
+        task_texts_.push_back(std::move(x));
+    }
+}
+
+void Hud::show_counters(const HudData& data) {
+    Panel& nav = slot(Part::Navigator).panel;
+    const double now = data.real_time;
+    // The money blinks for a while when it changes (`090734`), and while a purchase is refused.
+    if (data.money != shown_money_) {
+        if (shown_money_ != INT64_MIN && data.state_known) {
+            money_flash_until_ = now + kCounterFlashSeconds;
+        }
+        shown_money_ = data.money;
+        nav.set_text(ids_.budget, thousands(data.money));
+    }
+    money_flash_ = data.money_blink || now < money_flash_until_;
+    if (ids_.budget >= 0) {
+        nav.node(ids_.budget).blink = money_flash_;
+    }
+    if (const auto minute = static_cast<long long>(std::max(0.0, data.time_of_day_seconds)) / 60;
+        minute != shown_minute_) {
+        shown_minute_ = minute;
+        nav.set_text(ids_.timeofday, time_of_day(data.time_of_day_seconds));
+    }
+    if (data.injured != shown_injured_) {
+        shown_injured_ = data.injured;
+        nav.set_text(ids_.survivors, std::to_string(data.injured));
+    }
+    // The fourth field: a mission's countdown (red, as the file writes it), else free play's
+    // score in white, which blinks red for a while when it changes (`090708`, `090734`).
+    const bool countdown = data.countdown_seconds.has_value();
+    const bool score = !countdown && data.score.has_value();
+    nav.set_visible(ids_.countdown, countdown || score);
+    nav.set_visible(ids_.countdown_button, countdown || score);
+    nav.set_visible(ids_.countdown_bg, countdown || score);
+    score_flash_ = false;
+    if (countdown) {
+        shown_score_ = INT64_MIN;
+        if (const auto s = static_cast<long long>(std::max(0.0, *data.countdown_seconds)); s != shown_countdown_) {
+            shown_countdown_ = s;
+            nav.set_text(ids_.countdown, clock(*data.countdown_seconds));
+        }
+        if (ids_.countdown >= 0) {
+            nav.node(ids_.countdown).text_color.reset();
+            nav.node(ids_.countdown).blink = false;
+        }
+    } else if (score) {
+        shown_countdown_ = -1;
+        if (*data.score != shown_score_) {
+            if (shown_score_ != INT64_MIN && data.state_known) {
+                score_flash_until_ = now + kCounterFlashSeconds;
+            }
+            shown_score_ = *data.score;
+            nav.set_text(ids_.countdown, std::to_string(*data.score));
+        }
+        score_flash_ = now < score_flash_until_;
+        if (ids_.countdown >= 0) {
+            nav.node(ids_.countdown).text_color = model::UiColor{}; // white; the file's red blinks
+            nav.node(ids_.countdown).blink = score_flash_;
+        }
+    }
+}
+
 void Hud::show(const HudData& data) {
     run_ticker(data);
+    show_tasks(data);
+    // The game-speed sign, for a while after the speed changed: speed0 for 1x, speed1 for 2x,
+    // speed2 for 4x (1x shows one triangle, `090734`, `092518`; **likely** for the others),
+    // nothing while paused (**likely**).
+    if (data.game_speed != shown_speed_) {
+        if (shown_speed_ >= 0 && data.state_known) {
+            speed_sign_until_ = data.real_time + kSpeedSignSeconds;
+        }
+        shown_speed_ = data.game_speed;
+        const int n = data.game_speed <= 0 ? -1 : data.game_speed < 1.5f ? 0 : data.game_speed < 3 ? 1 : 2;
+        speed_image_ = n < 0 ? std::string() : "mod:UI/Game/GameSpeedWindow/speed" + std::to_string(n) + ".dds";
+    }
+    speed_sign_ = !speed_image_.empty() && data.real_time < speed_sign_until_;
     help_.set_text(ids_.help_text, data.hint);
     help_shown_ = !data.hint.empty();
+    show_info(data);
 
     // Navigator.
     Panel& nav = slot(Part::Navigator).panel;
@@ -467,7 +628,7 @@ void Hud::show(const HudData& data) {
                 if (over) {
                     hovered = static_cast<int>(i);
                 }
-                const std::size_t state = !c.enabled                                      ? 3
+                const std::size_t state = !c.enabled || !c.possible                       ? 3
                                           : (over && held_here && held_.node == b) || c.current ? 2
                                           : over                                         ? 1
                                                                                          : 0;
@@ -504,32 +665,7 @@ void Hud::show(const HudData& data) {
             fill(cells, data.commands, hovered_command_);
             fill(equipment_ids_, kNone, hovered_equipment_);
         }
-        if (data.money != shown_money_) {
-            shown_money_ = data.money;
-            nav.set_text(ids_.budget, thousands(data.money));
-        }
-        if (ids_.budget >= 0) {
-            nav.node(ids_.budget).blink = data.money_blink;
-        }
-        if (const auto minute = static_cast<long long>(std::max(0.0, data.time_of_day_seconds)) / 60;
-            minute != shown_minute_) {
-            shown_minute_ = minute;
-            nav.set_text(ids_.timeofday, time_of_day(data.time_of_day_seconds));
-        }
-        if (data.injured != shown_injured_) {
-            shown_injured_ = data.injured;
-            nav.set_text(ids_.survivors, std::to_string(data.injured));
-        }
-        const bool countdown = data.countdown_seconds.has_value();
-        nav.set_visible(ids_.countdown, countdown);
-        nav.set_visible(ids_.countdown_button, countdown);
-        nav.set_visible(ids_.countdown_bg, countdown);
-        if (countdown) {
-            if (const auto s = static_cast<long long>(std::max(0.0, *data.countdown_seconds)); s != shown_countdown_) {
-                shown_countdown_ = s;
-                nav.set_text(ids_.countdown, clock(*data.countdown_seconds));
-            }
-        }
+        show_counters(data);
         const int speed_button = data.game_speed <= 0 ? 0 : data.game_speed < 1.5f ? 1 : data.game_speed < 3 ? 2 : 3;
         for (int i = 0; i < 4; ++i) {
             if (const int b = ids_.speed[static_cast<std::size_t>(i)]; b >= 0) {
@@ -558,6 +694,11 @@ void Hud::show(const HudData& data) {
             info.set_visible(info_.flat, !c->vehicle && c->dead);
             info.set_visible(info_.pulse, !c->vehicle && !c->dead);
             info.set_visible(info_.repair, c->vehicle);
+            const bool living = !c->vehicle && !c->dead;
+            info.set_visible(info_.rtw_on, living && c->by_ambulance);
+            info.set_visible(info_.rtw_off, living && !c->by_ambulance);
+            info.set_visible(info_.rhc_on, living && c->by_helicopter);
+            info.set_visible(info_.rhc_off, living && !c->by_helicopter);
             if (info_.pulse >= 0 && !c->vehicle && !c->dead) {
                 render::UiRect r = info.rect(info_.pulse);
                 const float w = r.x1 - r.x0, period = w / 4;
@@ -569,6 +710,7 @@ void Hud::show(const HudData& data) {
                 }
             }
             if (info_.health >= 0) {
+                info.set_visible(info_.health, !c->dying || std::fmod(data.real_time, 0.5) < 0.25);
                 const float health = std::clamp(c->health, 0.0f, 1.0f);
                 render::UiRect r = info.rect(info_.health);
                 const float y0 = info_.health_bottom - (info_.health_bottom - info_.health_top) * health;
@@ -691,6 +833,7 @@ void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, con
     if (eq(id, "btnClose")) {
         if (p == Part::VehicleBrowser) {
             service_ = model::Service::Count;
+            info_panel_.unit = nullptr;
         } else {
             set_collapsed(p, true);
         }
@@ -708,8 +851,7 @@ void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, con
         for (std::size_t i = 0; i < std::size(kServiceButtons); ++i) {
             if (eq(id, kServiceButtons[i])) {
                 const auto service = static_cast<model::Service>(i);
-                service_ = service_ == service ? model::Service::Count : service;
-                fill_vehicle_list();
+                open_service(service_ == service ? model::Service::Count : service);
                 return;
             }
         }
@@ -782,20 +924,23 @@ void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, con
             n.first_item = std::max(0, n.first_item - 1);
         } else if (eq(id, "btnDown")) {
             n.first_item = std::clamp(n.first_item + 1, 0, std::max(0, static_cast<int>(n.items.size()) - rows));
-        } else if (hit.node == list && hit.item >= 0 && catalog_) {
-            int index = 0;
-            for (const auto& u : catalog_->units) {
-                if (u.service != service_ || u.prototype.empty()) {
-                    continue;
-                }
-                if (index++ == hit.item) {
-                    out.call_unit = u.id;
-                    break;
+        } else if (hit.node == list && hit.item >= 0) {
+            // A unit of the list opens its purchase panel (without one, it is bought at once).
+            const auto units = listed_units();
+            if (static_cast<std::size_t>(hit.item) < units.size()) {
+                const model::UnitEntry* u = units[static_cast<std::size_t>(hit.item)];
+                if (slot(Part::VehicleInfo).panel.empty()) {
+                    out.call_unit = u->id;
+                } else {
+                    open_info(u->id);
                 }
             }
         }
         return;
     }
+    case Part::VehicleInfo: // the purchase panel (hud_purchase.cpp)
+        clicked_info(hit, right, out);
+        return;
     default:
         return;
     }
@@ -808,11 +953,16 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
     camera_slots_ = data.camera_slots;
     callouts_.assign(data.callouts.begin(), data.callouts.end());
     place(width, height);
+    // The buy dialog and the info panel first (hud_purchase.cpp): what they take, the rest does not get.
+    const bool purchase_took = update_purchase(input, out);
 
     // What is under the pointer, front to back.
     Panel::Hit hover;
     Part hover_part = Part::Count;
     for (const Part p : kPickOrder) {
+        if (purchase_took) {
+            break;
+        }
         Slot& s = slot(p);
         if (s.panel.empty() || !s.shown) {
             continue;
@@ -851,7 +1001,8 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
         held_ = {};
     }
     // A drag that began in the world keeps going over the interface.
-    captures_ = held_part_ != Part::Count || (hover_part != Part::Count && !input.left_down && !input.right_down);
+    captures_ = purchase_took || held_part_ != Part::Count ||
+                (hover_part != Part::Count && !input.left_down && !input.right_down);
 
     tooltip_ = nullptr;
     for (std::size_t p = 0; p < slots_.size(); ++p) {
@@ -867,9 +1018,42 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
             tooltip_ = tip.empty() ? nullptr : &tip;
         }
     }
-    update_callouts(input, out);
+    purchase_tooltip();
+    update_callouts(purchase_took ? HudInput{} : input, out);
 
     show(data);
+    // A command button names its command under the pointer (`092119`, `092527`).
+    const auto size = [](const std::vector<HudData::Command>& v) { return static_cast<int>(v.size()); };
+    const HudData::Command* command =
+        hovered_command_ >= 0 && hovered_command_ < size(data.commands)
+            ? &data.commands[static_cast<std::size_t>(hovered_command_)]
+        : hovered_equipment_ >= 0 && hovered_equipment_ < size(data.equipment)
+            ? &data.equipment[static_cast<std::size_t>(hovered_equipment_)]
+            : nullptr;
+    if (command && !command->tooltip.empty()) {
+        if (command_tip_ != command->tooltip) {
+            command_tip_ = command->tooltip;
+        }
+        tooltip_ = &command_tip_;
+    }
+    real_time_ = data.real_time;
+    // The debug overlay's lines (docs/legacy/ui.md "Screen layout": `092100`, `092142`).
+    debug_shown_ = data.debug.has_value();
+    if (data.debug) {
+        const HudData::Debug& d = *data.debug;
+        char line[64];
+        std::snprintf(line, sizeof line, "FPS: %.2f (%.0f)", static_cast<double>(d.fps),
+                      static_cast<double>(d.frame_fps));
+        debug_lines_[0] = line;
+        std::snprintf(line, sizeof line, "Tris: %llu", static_cast<unsigned long long>(d.triangles));
+        debug_lines_[1] = line;
+        std::snprintf(line, sizeof line, "%.0f ktris/s",
+                      static_cast<double>(d.triangles) * static_cast<double>(d.fps) / 1000.0);
+        debug_lines_[2] = line;
+        if (debug_log_ != d.log) {
+            debug_log_ = d.log;
+        }
+    }
     place(width, height); // collapsing or opening may have moved panels
     return out;
 }
@@ -877,7 +1061,7 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
 void Hud::draw(render::UiDrawList& list, double time) const {
     const UiRect screen{-1e6f, -1e6f, 1e6f, 1e6f};
     constexpr Part kDrawOrder[] = {Part::Basewindow, Part::Radar, Part::Infobar, Part::Navigator,
-                                   Part::VehicleBrowser};
+                                   Part::VehicleBrowser, Part::VehicleInfo};
     for (const Part p : kDrawOrder) {
         const Slot& s = slot(p);
         if (s.panel.empty() || !s.shown) {
@@ -922,12 +1106,86 @@ void Hud::draw(render::UiDrawList& list, double time) const {
     if (help_shown_ && !help_.empty()) {
         help_.draw(list, help_at_, screen, time);
     }
+    draw_purchase(list, time); // the info panel and the buy dialog, over the rest
+    // The game-speed sign: its picture texel for pixel where GameSpeedWindow.xml puts it, over
+    // the messages panel's edge (`090734`).
+    if (const UiRect r = speed_sign_rect(); !r.empty()) {
+        list.quad(r, {0, 0, 1, 1}, resources_->image(speed_image_)->texture, 0xffffffffu, screen);
+    }
+    draw_debug(list);
     // The command's cursor at the pointer, over everything (not over the interface).
     if (!cursor_.empty() && !captures_ && mouse_x_ >= 0) {
         if (const UiImage* img = resources_->image(cursor_); img && img->width > 0) {
             const float w = static_cast<float>(img->width) * scale_, h = static_cast<float>(img->height) * scale_;
             list.quad({mouse_x_, mouse_y_, mouse_x_ + w, mouse_y_ + h}, {0, 0, 1, 1}, img->texture, 0xffffffffu, screen);
         }
+    }
+    draw_tooltip(list);
+}
+
+namespace {
+
+// The small font of the tooltips and the debug overlay, and its spacing: its glyph cells carry a
+// shadow margin, as arial_8_bold's (docs/formats/ui-xml.md "charspaceh").
+const char* const kSmallFont = "mod:Fonts/arial_8";
+constexpr float kSmallSpacing = -6.0f;
+
+} // namespace
+
+void Hud::draw_tooltip(render::UiDrawList& list) const {
+    if (!tooltip_ || tooltip_->empty() || mouse_x_ < 0 || !resources_) {
+        return;
+    }
+    const std::string& text = resources_->strings().text(*tooltip_);
+    render::UiTextStyle look;
+    look.font = resources_->font(kSmallFont);
+    if (text.empty() || !look.font) {
+        return;
+    }
+    look.scale = scale_;
+    look.char_spacing = kSmallSpacing;
+    look.color = 0xffffffffu;
+    look.valign = model::UiVAlign::Center;
+    // A dark box just below and right of the pointer's tip, one line of white text in it
+    // (`092119`, `092527`), moved inside the screen where it would leave it.
+    const float pad = 3 * scale_;
+    const float w = render::text_width(text, look) + 2 * pad;
+    const float h = look.font->line_height() * scale_ + 2 * pad;
+    float x = mouse_x_ + 5 * scale_, y = mouse_y_ + 6 * scale_;
+    x = std::max(0.0f, std::min(x, width_ - w));
+    if (y + h > height_) {
+        y = mouse_y_ - h - 2 * scale_;
+    }
+    const UiRect box{x, y, x + w, y + h};
+    const UiRect screen{-1e6f, -1e6f, 1e6f, 1e6f};
+    list.quad(box, {0, 0, 1, 1}, 0, style::rgba(24, 24, 24, 215), screen);
+    render::draw_text(list, text, {box.x0 + pad, box.y0, box.x1, box.y1}, look, screen);
+}
+
+void Hud::draw_debug(render::UiDrawList& list) const {
+    if (!debug_shown_ || !resources_) {
+        return;
+    }
+    render::UiTextStyle look;
+    look.font = resources_->font(kSmallFont);
+    if (!look.font) {
+        return;
+    }
+    look.scale = scale_;
+    look.char_spacing = kSmallSpacing;
+    look.color = 0xffffffffu;
+    const UiRect screen{-1e6f, -1e6f, 1e6f, 1e6f};
+    // Frame rate and triangles at the top left, 13 layout pixels apart (`092119`).
+    const float k = scale_;
+    for (std::size_t i = 0; i < debug_lines_.size(); ++i) {
+        const float y = (57 + 13 * static_cast<float>(i)) * k;
+        render::draw_text(list, debug_lines_[i], {4 * k, y, 400 * k, y + 13 * k}, look, screen);
+    }
+    // The newest script log line at x 200, 223 layout pixels above the bottom edge (y 545 at
+    // 768, above the navigator: `092100`, `092518`).
+    if (!debug_log_.empty()) {
+        const float y = height_ - (768 - 545) * k;
+        render::draw_text(list, debug_log_, {200 * k, y, width_, y + 13 * k}, look, screen);
     }
 }
 

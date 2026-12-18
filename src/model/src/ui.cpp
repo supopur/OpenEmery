@@ -1,5 +1,7 @@
 #include "oe/model/ui.hpp"
 
+#include <algorithm>
+
 namespace oe::model {
 namespace {
 
@@ -114,6 +116,67 @@ std::string UnitCatalog::portrait_image(std::string_view prototype) const {
         }
     }
     return u->portraits.front().second;
+}
+
+const EquipmentEntry* UnitCatalog::find_equipment(std::string_view id) const {
+    for (const auto& e : equipment) {
+        if (equal_ci(e.id, id)) {
+            return &e;
+        }
+    }
+    return nullptr;
+}
+
+std::vector<const UnitEntry*> UnitCatalog::personnel_of(const UnitEntry& vehicle) const {
+    std::vector<const UnitEntry*> out;
+    auto add = [&](std::string_view id) {
+        const UnitEntry* p = find(id);
+        if (p && !p->vehicle && std::find(out.begin(), out.end(), p) == out.end()) {
+            out.push_back(p);
+        }
+    };
+    for (const auto& c : vehicle.crew) {
+        add(c.unit);
+    }
+    for (const auto& id : vehicle.optional_crew) {
+        add(id);
+    }
+    return out;
+}
+
+std::vector<std::string> UnitCatalog::default_crew(const UnitEntry& vehicle) const {
+    std::vector<std::string> out;
+    const std::size_t seats = vehicle.space > 0 ? static_cast<std::size_t>(vehicle.space) : 64;
+    for (const auto& c : vehicle.crew) {
+        const UnitEntry* p = find(c.unit);
+        for (int n = 0; p && !p->vehicle && n < c.count && out.size() < seats; ++n) {
+            out.push_back(p->id);
+        }
+    }
+    return out;
+}
+
+bool UnitCatalog::crew_fits(const UnitEntry& vehicle, const std::vector<std::string>& crew) const {
+    if (vehicle.space > 0 && crew.size() > static_cast<std::size_t>(vehicle.space)) {
+        return false;
+    }
+    const std::vector<const UnitEntry*> types = personnel_of(vehicle);
+    for (const std::string& id : crew) {
+        if (std::none_of(types.begin(), types.end(), [&](const UnitEntry* t) { return equal_ci(t->id, id); })) {
+            return false;
+        }
+    }
+    return true;
+}
+
+std::int64_t UnitCatalog::deployment_cost(const UnitEntry& vehicle, const std::vector<std::string>& crew) const {
+    std::int64_t cost = vehicle.price;
+    for (const std::string& id : crew) {
+        if (const UnitEntry* p = find(id)) {
+            cost += p->price;
+        }
+    }
+    return cost;
 }
 
 } // namespace oe::model

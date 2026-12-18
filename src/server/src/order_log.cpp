@@ -61,7 +61,7 @@ void OrderLog::state(const sim::Simulation& sim, std::span<const sim::ObjectId> 
     if (!selection.empty()) {
         selection += "\n  buttons:";
         for (const script::CommandButton& b : buttons) {
-            selection += " " + b.name + (b.enabled ? "" : "(off)");
+            selection += " " + b.name + (b.enabled ? "" : "(off)") + (b.possible ? "" : "(grey)");
         }
     }
     if (selection != selection_) {

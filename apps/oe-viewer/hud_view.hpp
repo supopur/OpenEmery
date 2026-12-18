@@ -19,6 +19,7 @@
 #include "scene.hpp"
 #include "sim_view.hpp"
 
+#include "oe/audio/engine.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/camera.hpp"
 #include "oe/render/ui.hpp"
@@ -36,6 +37,7 @@
 namespace oe::viewer {
 
 class HudResources;
+class SupervisorView;
 
 // The options menu (the original's, with the mods' settings) before a map loads: editable, and
 // OK saves the player's values. With a screenshot path it draws one frame into that file
@@ -55,6 +57,8 @@ class HudView {
     // HUD stays off.
     void load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path, Scene& scene);
     bool loaded() const { return hud_ != nullptr; }
+    // The engine the supervisor window's clips play their sound through (null: silent).
+    void set_audio(audio::Engine* engine);
     // A full-screen menu a script made is open: Escape closes it.
     bool fullscreen_open() const { return script_ui_ && script_ui_->fullscreen_open(); }
     // Opens part of the interface by name: "fire", "police", "ambulance", "technical"
@@ -67,6 +71,16 @@ class HudView {
                               std::uint32_t height, double time);
     const render::UiDrawList& draw_list() const { return list_; }
     double last_ms() const { return last_ms_; } // CPU time of the last frame()
+    // The original's debug overlay (--debug-overlay): frame rate, triangles and the scripts'
+    // newest log line. set_frame_stats gives it the last frame's time and triangles.
+    void set_debug_overlay(bool on) { debug_overlay_ = on; }
+    // The HUD's size on top of its even scale (--ui-scale; ui::kMinUiScale..kMaxUiScale). After load().
+    void set_ui_scale(float s) {
+        if (hud_) {
+            hud_->set_ui_scale(s);
+        }
+    }
+    void set_frame_stats(double frame_ms, std::uint64_t triangles);
 
   private:
     // The minimap symbol of a unit (a ui::RadarSymbol), or -1; found once per unit.
@@ -74,8 +88,9 @@ class HudView {
     // The pictures of a command icon (normal, over, pressed, disabled), found once.
     const std::array<std::string, 4>& command_images(const std::string& icon);
     // Whether a command's picture shows anything: scripts hide commands (and keep notes
-    // about a person) with a blank picture or none.
-    bool command_visible(const std::string& icon);
+    // about a person) with a blank picture or none. `greyed`: the button shows its disabled
+    // picture (disabled, or its CheckPossible failed).
+    bool command_visible(const std::string& icon, bool greyed);
     // A cursor picture path, or "" if the game has none of that name.
     const std::string& cursor_image(const std::string& cursor);
     void commands(SimView& sim);
@@ -83,6 +98,8 @@ class HudView {
     std::unique_ptr<HudResources> resources_;
     std::unique_ptr<ui::Hud> hud_;
     std::unique_ptr<ui::ScriptUi> script_ui_; // the elements scripts made (OEUI)
+    std::unique_ptr<SupervisorView> supervisor_; // the supervisor window (supervisor_view.hpp)
+    audio::Engine* audio_ = nullptr;
     std::vector<ui::ScriptUiEvent> script_ui_events_;
     // The options menu over the game (F10): locked while a map is loaded.
     std::unique_ptr<ui::OptionsMenu> options_;
@@ -109,9 +126,20 @@ class HudView {
     std::unordered_map<std::string, std::array<std::string, 4>> command_images_;
     std::unordered_map<std::string, std::string> cursor_images_;
     std::string unit_name_;          // the selected unit's name, for the status line
-    int status_command_ = -2;        // what the status line shows now (-1: no command)
+    std::string status_label_;       // the command the status line names now (a text key)
+    bool status_dirty_ = true;       // the unit changed: write the status line again
     double money_blink_until_ = 0;   // a purchase was refused: the money blinks
+    // Free play's fleet as the HUD shows it, made again when the snapshot's changes.
+    std::shared_ptr<const sim::Fleet> fleet_from_;
+    std::shared_ptr<const ui::HudFleet> fleet_shown_;
     double last_time_ = 0;
+    std::shared_ptr<const sim::FreeplayTaskList> tasks_shown_; // the list data_.tasks was made from
+    // The debug overlay: on or off, and the frame rate averaged over about half a second.
+    bool debug_overlay_ = false;
+    double fps_ms_ = 0, last_frame_ms_ = 0;
+    int fps_frames_ = 0;
+    float fps_ = 0;
+    std::uint64_t triangles_ = 0;
 };
 
 } // namespace oe::viewer

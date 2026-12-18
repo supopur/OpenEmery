@@ -46,17 +46,17 @@ pointers, so nothing can go around the protocol. A socket transport implements t
 A message is one byte of type and its fields: integers as varints, floats as their 4 bytes, lists
 with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses unknown types,
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
-`kProtocolVersion` must change with any change of the encoded form. It is 20 now (the police work, at 20: the shot's hit zone and pierced cover in `ShotFired`, combat events and blood (`Snapshot::recent_combat_events`, `Snapshot::blood`), a person's `bleeding` and vest; the arrest and fight phases, `ObjectState::struggle` and `partner`, and the kept action, `ObjectState::sustained`, in the mover fields, `cmd::SetArrestValue`, `keep_action` on `MoveTo` / `MoveWithHose` and `fight` on `Arrest`; `ObjectState::pose` and `cmd::SwitchAnim::duration` for the combat and police animation; `RequestTargets` and `Targets`, the target highlight, at 19; a click carries the map objects behind the one it hit, `Click::behind`, at 18; `cmd::MoveToPoint` and its action at 17; `RequestCommandBar` carrying the keys held at 16, snow on vehicle roofs at 15 and the weather and the ground's wetness at 14): 
+`kProtocolVersion` must change with any change of the encoded form. It is 26 now (free play's flag and tasks, `Snapshot::freeplay` and `freeplay_tasks`, the `ScriptLog` message, free play's fleet, `Pointer::label`, `CommandButton::possible` and supervisor clips in text messages (`MessageKind::Supervisor`) at 26; the police work, at 20: the shot's hit zone and pierced cover in `ShotFired`, combat events and blood (`Snapshot::recent_combat_events`, `Snapshot::blood`), a person's `bleeding` and vest; the arrest and fight phases, `ObjectState::struggle` and `partner`, and the kept action, `ObjectState::sustained`, in the mover fields, `cmd::SetArrestValue`, `keep_action` on `MoveTo` / `MoveWithHose` and `fight` on `Arrest`; `ObjectState::pose` and `cmd::SwitchAnim::duration` for the combat and police animation; `RequestTargets` and `Targets`, the target highlight, at 19; a click carries the map objects behind the one it hit, `Click::behind`, at 18; `cmd::MoveToPoint` and its action at 17; `RequestCommandBar` carrying the keys held at 16, snow on vehicle roofs at 15 and the weather and the ground's wetness at 14): 
 
 | Client → server | Meaning | Who |
 |---|---|---|
 | `Hello` | join, with the protocol version | anyone |
 | `SendCommand` | a `sim::Command`; the server sets the issuer. `as_game`: as the game itself | `as_game`: host |
-| `Order` | a command script (or the default action) on what was clicked | units the player may command |
+| `Order` | a command script (or the default action) on what was clicked; `on_self` with a command is a button press, which runs the command on the unit if its `CheckTarget` takes it and otherwise leaves it picked (protocol version 26, [scripts.md](legacy/scripts.md#pressing-a-button)) | units the player may command |
 | `RequestCommandBar`, `RequestPointer` | what `CheckPossible` / `CheckTarget` say | same |
 | `RequestTargets` | which objects near the view the picked command accepts (the target highlight, below) | same |
 | `PickCommand` | the command picked on the bar (scripts ask for it) | anyone |
-| `CallUnit` | buy a unit of the catalogue and bring it in; `free` is a debug tool | anyone (`free`: host) |
+| `CallUnit` | send a unit of the catalogue in, from the entry or to `target` (the purchase panel's send to target, protocol version 25), with the crew chosen in its seats (`crew_chosen`, `crew`, protocol 26), paying its deployment costs; in free play only an owned vehicle at the base ([sim.md](sim.md) "Purchase"); `free` is a debug tool | anyone (`free`: host) |
 | `Watch`, `RequestFireParams` | what the client's snapshots should carry (debug drawing) | anyone |
 | `Control` | pause, step, time scale | host |
 | `SpawnSquad`, `StartCallout`, `RequestDetails` | debug tools | host |
@@ -67,7 +67,8 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 | `Welcome` | player id, host or not, tick rate, map, setup notes, callouts, what can burn |
 | `Refused` | wrong protocol or the server is full |
 | `State` | the game's state after a tick (below), pause and time scale, tick statistics |
-| `CommandBar`, `Pointer`, `OrderDone`, `SquadSpawned`, `Details`, `Targets` | answers |
+| `CommandBar`, `Pointer`, `OrderDone`, `SquadSpawned`, `Details`, `Targets` | answers (`Pointer` names the command a click there would run, for the status line; `CommandBar` marks buttons whose `CheckPossible` failed, both protocol version 26) |
+| `ScriptLog` | the scripts' newest `System::Log` line, when it changed (the HUD's debug overlay; not game state) |
 
 Messages are handled at the start of a tick (and while paused). A client keeps one command bar
 and one pointer question outstanding, and asks again only when the selection or the target
@@ -132,6 +133,8 @@ A joining client gets everything (`full`); after that, only changes:
   (owner, callback, due tick, interval, paused) and the total, for the debug HUD,
 - script events ([sim.md](sim.md) "Events") run on the server only; clients get the first 128
   subscriptions and last 32 recent events (`EventView`, protocol version 6), for the debug HUD,
+- free play's fleet ([sim.md](sim.md) "Purchase", protocol 26): owned, deployed and prices per
+  vehicle, the base's spaces, whole when it changed,
 - the campaign mission's status (result, cut-scene, black bars, texts), objectives and
   countdown ([sim.md](sim.md) "Missions and triggers", protocol version 9),
 - the weather ([sim.md](sim.md) "Weather", protocol 14): the values now and their targets (whole when
@@ -149,6 +152,9 @@ A joining client gets everything (`full`); after that, only changes:
   deaths, numbered (`Snapshot::recent_combat_events`, keyed by number, so each event goes once and a view shows it
   once), and every person that bleeds or has a puddle of blood (`Snapshot::blood`, `{id, bleeding, puddle}`, keyed
   by id); `PersonState::bleeding` also travels with the persons. Blood pools, holes and sounds are each client's own,
+- the prototype children a script switched on or off (protocol 24, `GameObject::SetChildEnabled`; BFERF's
+  doctor / police / obese signs on an ambulance): `Snapshot::child_states`, `{id, on, off}` by child ID, keyed by
+  object; children not listed are as the prototype or map makes them,
 - the free play weather and whether a challenge is lost ([sim.md](sim.md) "Freeplay", protocol version 10),
 - what scripts ask of the cameras and the music ([sim.md](sim.md) "Script camera and sound", protocol version 11); each client carries it out with its own camera and mixer; the camera is per player (a script's move reaches only its target, D-111) and travels in the per-player part,
 - events of the tick,

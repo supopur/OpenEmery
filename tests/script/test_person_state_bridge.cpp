@@ -76,8 +76,8 @@ int Setters()
     if (p.IsComatose()) return -5;
     p.SetLife(100.0f);
     if (!p.IsComatose()) return -6;
-    p.SetLife(0.0f);
-    if (p.IsComatose()) return -7;
+    p.SetLife(0.0f); // life ran out: not dead yet, a doctor can still revive it
+    if (p.IsDead() || !p.IsComatose()) return -7;
     if (p.IsInDLKBasket() || Game::IsCivilianInTrigger("t")) return -8;
     return 1;
 }

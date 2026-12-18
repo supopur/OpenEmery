@@ -1,7 +1,7 @@
 // Equipment tabs as KH builds them (its FOXEquip.script, told in our own words): a
 // self-executing tab button opens its tab on the second CheckTarget since the bar last
-// asked for it (a press asks twice), and hides itself for the one bar evaluation after
-// that, since its CheckPossible counts those calls. The tab's items are groups of one
+// asked for it (a press asks twice), and its CheckPossible fails for the one bar evaluation
+// after that, since it counts those calls. The tab's items are groups of one
 // member that show while their tab is open. CtrlOnly is a debug command shown only while
 // Ctrl is held.
 

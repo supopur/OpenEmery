@@ -301,6 +301,22 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
         fire_.add_object(world_, world_.id(s));
     }
+    if (setup_.freeplay) {
+        hide_event_layouts();
+    }
+}
+
+// Free play maps hold the scenes of the engine's car accidents ready-made: wrecks `ccar_<n>`,
+// debris, oil and props `ccard_<n>`, people `ccarp_<n>` (BFERF also `ccars_<n>`), many injured.
+// The original hides them when a free play game starts (Em4.exe names the prefixes; BFERF's
+// tutorial, not a free play map, hides "ccar" itself). docs/sim.md "Free play start".
+void Simulation::hide_event_layouts() {
+    for (std::uint32_t s = 0; s < world_.size(); ++s) {
+        const std::string& name = world_.name(s);
+        if (name.size() >= 4 && equal_ci(name.substr(0, 4), "ccar")) {
+            world_.set_flags(s, world_.flags(s) | kHidden);
+        }
+    }
 }
 
 MoverParams Simulation::vehicle_params(const std::string& prototype) const {
@@ -679,7 +695,7 @@ void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_arrest(msg) || apply_ladder(msg) || apply_water_air(msg) ||
         apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
         apply_events(msg) || apply_script_ui(msg) || apply_freeplay(msg) || apply_callouts(msg) || apply_weather(msg) ||
-        apply_presentation(msg) || apply_mission(msg)) {
+        apply_presentation(msg) || apply_mission(msg) || apply_fleet(msg)) {
         return;
     }
     std::string reason;
@@ -756,7 +772,15 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::Heal> || std::is_same_v<T, cmd::Lift>) {
                 if (check_mover(c.object)) {
-                    if (!persons_.find(c.object) || !persons_.find(c.target) || c.object == c.target) {
+                    // A doctor inside an ambulance treats its patient by clicking the vehicle
+                    // (BFERF's heal.script; the action finds the patient when it starts).
+                    bool vehicle_target = false;
+                    if constexpr (std::is_same_v<T, cmd::Heal>) {
+                        const Mover* tv = world_.mover(c.target);
+                        vehicle_target = tv && tv->vehicle_like();
+                    }
+                    if (!persons_.find(c.object) || (!persons_.find(c.target) && !vehicle_target) ||
+                        c.object == c.target) {
                         reject("a person acts on another person");
                     } else {
                         Action a = action(std::is_same_v<T, cmd::Heal> ? Action::Type::Heal : Action::Type::Lift);
@@ -828,6 +852,7 @@ void Simulation::apply(const CommandMessage& msg) {
                             cm->linked = c.person;
                         }
                         world_.set_flags(world_.slot(c.person), world_.flags(world_.slot(c.person)) | kCarried);
+                        begin_stretcher(c.carrier);
                     } else if (p->carried_by) {
                         const ObjectId from = p->carried_by;
                         if (PersonState* old = persons_.find(from); old && old->carrying == c.person) {
@@ -1381,9 +1406,7 @@ void Simulation::apply(const CommandMessage& msg) {
                         }
                     }
                     fire_.add_object(world_, id);
-                    if (is_mover) {
-                        created_.push_back(id);
-                    }
+                    created_.push_back(id); // objects too: BFERF's triage tags are drawn
                     events_.push_back(event::Spawned{id});
                 }
             } else if constexpr (std::is_same_v<T, cmd::Remove>) {
@@ -1863,7 +1886,12 @@ Vec3 Simulation::approach_point(ObjectId object, Vec3 from, float gap) const {
     return p;
 }
 
-Vec3 Simulation::vehicle_door(const Mover& v, Vec3 from) const {
+Vec3 Simulation::vehicle_door(const Mover& v, Vec3 from, bool rear) const {
+    if (rear) {
+        if (auto p = door_point(v.id, model::DoorUse::Special, from)) {
+            return *p;
+        }
+    }
     if (auto p = door_point(v.id, model::DoorUse::Person, from)) {
         return *p;
     }
@@ -1872,6 +1900,48 @@ Vec3 Simulation::vehicle_door(const Mover& v, Vec3 from) const {
     Vec3 door = world_.position(v.slot) + Vec3{std::sin(h), -std::cos(h), 0} * (v.params.width * 0.5f + 50);
     door.z = ground_height(door.x, door.y);
     return door;
+}
+
+// The injured person in the vehicle `m` sits in that a treatment ordered on `target` (the vehicle
+// or one of its people) is for: the named one, or the living injured one with the least life.
+ObjectId Simulation::patient_inside(const Mover& m, ObjectId target) const {
+    const Mover* v = world_.mover(m.vehicle);
+    if (!v || (target != m.vehicle && !std::count(v->transports.begin(), v->transports.end(), target) &&
+               !std::count(v->passengers.begin(), v->passengers.end(), target))) {
+        return kNoObject;
+    }
+    const auto treatable = [&](ObjectId id) {
+        const PersonState* p = persons_.find(id);
+        return p && id != m.id && !p->dead && (p->injured || p->wounded_squad() || p->bleeding > 0);
+    };
+    if (target != m.vehicle) {
+        return treatable(target) ? target : kNoObject;
+    }
+    ObjectId best;
+    float least = 0;
+    for (const auto* inside : {&v->transports, &v->passengers}) {
+        for (const ObjectId id : *inside) {
+            if (treatable(id) && (!best || persons_.find(id)->life < least)) {
+                best = id;
+                least = persons_.find(id)->life;
+            }
+        }
+    }
+    return best;
+}
+
+// A stretcher goes in and out at the back (likely: BFERF's entercar sends its stretcher teams to
+// the ambulance's rear point POS_G2, and its emptycar puts them there before they get out).
+bool Simulation::uses_rear_door(const Mover& person) const {
+    const PersonState* p = persons_.find(person.id);
+    if (!p) {
+        return false;
+    }
+    if (p->paramedic_team) {
+        return true;
+    }
+    const Mover* v = world_.mover(person.vehicle);
+    return v && std::find(v->transports.begin(), v->transports.end(), person.id) != v->transports.end();
 }
 
 std::uint32_t Simulation::animation_index(const std::string& name) {
@@ -1936,6 +2006,23 @@ bool Simulation::fly(Mover& m, const Action& a) {
         world_.set_flags(m.slot, world_.flags(m.slot) | kAirborne);
     }
     return done;
+}
+
+// A vehicle sent home leaves the map: in free play, every live injured person it transports
+// is rescued and earns the mode's InjuredSavedReward (docs/sim.md "Free play casualties").
+void Simulation::rescue_transported(const Mover& m) {
+    if (!setup_.freeplay || !setup_.freeplay_params) {
+        return;
+    }
+    for (const ObjectId p : m.transports) {
+        const PersonState* ps = persons_.find(p);
+        if (!ps || !ps->injured || ps->dead || !freeplay_.rescued.insert(p).second) {
+            continue;
+        }
+        if (const auto reward = setup_.freeplay_params->injured_saved_reward; reward && *reward != 0) {
+            apply(CommandMessage{kSystemPlayer, cmd::AddMoney{*reward}});
+        }
+    }
 }
 
 void Simulation::remove_doomed() {
@@ -2065,6 +2152,15 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::Heal:
     case Action::Type::Lift:
     case Action::Type::Arrest: {
+        if (a.type == Action::Type::Heal && inside) {
+            // Inside a vehicle: its patient, named or by the vehicle (the worst off first).
+            const ObjectId patient = patient_inside(m, a.other);
+            if (!patient) {
+                return false;
+            }
+            a.other = patient;
+            return true;
+        }
         const std::uint32_t ts = world_.slot(a.other);
         const PersonState* t = persons_.find(a.other);
         const PersonState* me = persons_.find(m.id);
@@ -2158,7 +2254,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (m.equipment != 0 && !setup_.hoses.enter_vehicle_with_equipment) {
             return false; // put the equipment away first
         }
-        return plan_walk(m, pos, vehicle_door(*v, pos)) || plan_walk(m, pos, world_.position(vs));
+        return plan_walk(m, pos, vehicle_door(*v, pos, uses_rear_door(m))) || plan_walk(m, pos, world_.position(vs));
     }
     case Action::Type::LeaveVehicle: {
         Mover* v = world_.mover(m.vehicle);
@@ -2166,7 +2262,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
             return false;
         }
         const Vec3 vp = world_.position(v->slot);
-        Vec3 door = vehicle_door(*v, vp);
+        Vec3 door = vehicle_door(*v, vp, uses_rear_door(m));
         // People getting out one after another stand side by side along the vehicle, in
         // further rows where there is no room. Spots are compared after snapping to walkable
         // ground, which can bring several to one place.
@@ -2195,6 +2291,16 @@ bool Simulation::start_action(Mover& m, Action& a) {
         door = stand;
         door.z = ground_height(door.x, door.y);
         const ObjectId vehicle = m.vehicle;
+        // A team getting out leaves its patient inside, and the other way round.
+        if (PersonState* me = persons_.find(m.id)) {
+            for (const ObjectId other : {me->carrying, me->carried_by}) {
+                if (PersonState* o = other ? persons_.find(other) : nullptr) {
+                    (o->carried_by == m.id ? o->carried_by : o->carrying) = kNoObject;
+                }
+            }
+            me->carrying = kNoObject;
+            me->carried_by = kNoObject;
+        }
         std::erase(v->passengers, m.id);
         std::erase(v->transports, m.id);
         m.vehicle = kNoObject;
@@ -3163,8 +3269,11 @@ void Simulation::update(Mover& m) {
                              a.type == Action::Type::EnterHouse;
     if (m.vehicle && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait &&
         a.type != Action::Type::DeleteOwner && a.type != Action::Type::SwitchAnim &&
-        a.type != Action::Type::ExecuteCommand && a.type != Action::Type::ShowHide && !(basket_work && in_basket(m))) {
-        finish_action(m, false); // inside a vehicle: only getting out, waiting, animating, going away
+        a.type != Action::Type::ExecuteCommand && a.type != Action::Type::ShowHide && a.type != Action::Type::Heal &&
+        !(basket_work && in_basket(m))) {
+        // Inside a vehicle: only getting out, waiting, animating, going away, treating a patient
+        // in there (the Heal start checks that).
+        finish_action(m, false);
         return;
     }
     if (!m.vehicle_like() && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait &&
@@ -3266,6 +3375,7 @@ void Simulation::update(Mover& m) {
             }
         }
         if (there) {
+            rescue_transported(m);
             doomed_.push_back(m.id);
             finish_action(m, true);
         }
@@ -3376,6 +3486,15 @@ void Simulation::update(Mover& m) {
         }
         if (carried) { // the person carried goes into a transport place (a stretcher)
             put_in_transport(*v, carried);
+            // A paramedic team still carries its patient on the stretcher inside: BFERF's
+            // VCmdHospital asks a passenger IsCarryingPerson and reads its "...injured.e4p"
+            // (likely, docs/legacy/animations.md "Paramedic team"). It ends when either gets out.
+            PersonState* team = persons_.find(m.id);
+            PersonState* patient = persons_.find(carried);
+            if (team && patient && team->paramedic_team) {
+                team->carrying = carried;
+                patient->carried_by = m.id;
+            }
         }
         v->passengers.push_back(m.id);
         m.vehicle = vehicle_id;
@@ -3626,13 +3745,19 @@ void Simulation::heal_step(Mover& m, Action& a) {
     PersonState* t = persons_.find(a.other);
     const Mover* tm = world_.mover(a.other);
     const std::uint32_t ts = world_.slot(a.other);
-    if (!t || ts == World::kNoSlot || t->dead || t->carried_by || (tm && tm->vehicle)) {
+    // In the same vehicle: the patient on its stretcher, the doctor beside it.
+    const bool together = tm && m.vehicle && tm->vehicle == m.vehicle;
+    if (!t || ts == World::kNoSlot || t->dead || (!together && (t->carried_by || (tm && tm->vehicle)))) {
         finish_action(m, false);
         return;
     }
     const bool keep_alive = a.mode != 0;
     if ((!t->injured && !t->wounded_squad() && t->bleeding <= 0) || (t->injured && t->stable && !keep_alive)) {
         finish_action(m, true); // done: back to full life (or health), the bleeding stopped
+        return;
+    }
+    if (together) {
+        persons_.treat(*t, m.id, keep_alive, tick_);
         return;
     }
     const Vec3 pos = world_.position(m.slot), tp = world_.position(ts);
@@ -3759,6 +3884,52 @@ void Simulation::lift_step(Mover& m, Action& a) {
     world_.set_flags(ts, (world_.flags(ts) | kCarried) & ~kInHouse);
     world_.set_position(ts, world_.position(m.slot));
     finish_action(m, true);
+    begin_stretcher(m.id);
+}
+
+// A paramedic team carrying a casualty becomes its "<prototype>injured.e4p", the team with the
+// casualty on its stretcher (paramedic.e4p -> paramedicinjured.e4p), as the original does: KH's
+// VCmdHospital reads these names from a carrying team. Without such a prototype it stays as it is.
+void Simulation::begin_stretcher(ObjectId team) {
+    const PersonState* p = persons_.find(team);
+    const std::uint32_t s = world_.slot(team);
+    if (!p || !p->paramedic_team || !p->carrying || s == World::kNoSlot || stretcher_teams_.contains(team)) {
+        return;
+    }
+    const std::string original = world_.prototype(s);
+    if (original.size() < 4 || lower_ascii(original.substr(original.size() - 4)) != ".e4p") {
+        return;
+    }
+    std::string loaded = original.substr(0, original.size() - 4) + "injured.e4p";
+    ensure_prototype(loaded);
+    if (!setup_.units.contains(lower_ascii(loaded))) {
+        return;
+    }
+    StretcherTeam before{original, world_.commands(s)};
+    apply(CommandMessage{kSystemPlayer, cmd::ChangePrototype{team, std::move(loaded)}});
+    stretcher_teams_.emplace(team, std::move(before));
+}
+
+// A team that carries nobody any more (put down, loaded into a vehicle, its casualty gone)
+// becomes its own prototype again, with the commands it had before.
+void Simulation::update_stretchers() {
+    for (auto it = stretcher_teams_.begin(); it != stretcher_teams_.end();) {
+        const PersonState* p = persons_.find(it->first);
+        if (!p || world_.slot(it->first) == World::kNoSlot) {
+            it = stretcher_teams_.erase(it);
+            continue;
+        }
+        if (!p->carrying) {
+            const ObjectId team = it->first;
+            StretcherTeam before = std::move(it->second);
+            it = stretcher_teams_.erase(it);
+            apply(CommandMessage{kSystemPlayer, cmd::ChangePrototype{team, std::move(before.prototype)}});
+            // The commands it had before lifting, also those a script assigned or disabled.
+            world_.commands(world_.slot(team)) = std::move(before.commands);
+            continue;
+        }
+        ++it;
+    }
 }
 
 void Simulation::execute(const CommandMessage& message) {
@@ -3967,6 +4138,9 @@ void Simulation::write_person_pose(const PersonState& p, PoseState& pose) const 
         set_bit(pose, kPoseLed);
         pose.other = p.led_by; // it does nothing else while held
     }
+    if (p.carried_by && stretcher_teams_.contains(p.carried_by)) {
+        set_bit(pose, kPoseStretcher);
+    }
     if (p.leading) {
         set_bit(pose, kPoseLeading);
         if (!pose.other) {
@@ -4072,9 +4246,19 @@ void Simulation::tick() {
             step_mover(m);
         }
     }
-    // Carried people go with their carrier.
-    for (const PersonState& p : persons_.all()) {
+    // Carried people go with their carrier. A carry inside a vehicle ends when the two are no
+    // longer in the same one (one got out or was taken out).
+    for (PersonState& p : persons_.all()) {
         if (!p.carried_by) {
+            continue;
+        }
+        const Mover* pm = world_.mover(p.id);
+        const Mover* cm = world_.mover(p.carried_by);
+        if (pm && cm && pm->vehicle != cm->vehicle) {
+            if (PersonState* carrier = persons_.find(p.carried_by); carrier && carrier->carrying == p.id) {
+                carrier->carrying = kNoObject;
+            }
+            p.carried_by = kNoObject;
             continue;
         }
         const std::uint32_t ps = world_.slot(p.id), cs = world_.slot(p.carried_by);
@@ -4083,6 +4267,7 @@ void Simulation::tick() {
             world_.set_rotation(ps, world_.rotation(cs));
         }
     }
+    update_stretchers();
     // Held people stand in front of their officer, those taken hold of stand still, those who
     // gave up count down (struggle.cpp).
     update_struggles();
@@ -4299,8 +4484,10 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.time_of_day = time_of_day_;
     out.night = night();
     out.event_frequency_factor = freeplay_.event_frequency_factor;
+    out.freeplay = setup_.freeplay;
     out.freeplay_score = freeplay_.score;
     out.freeplay_events = freeplay_.active_events;
+    out.freeplay_tasks = freeplay_.tasks_view;
     out.freeplay_over = freeplay_.over;
     out.script_audio = script_audio_;
     out.weather = freeplay_.weather;
@@ -4334,12 +4521,35 @@ void Simulation::write_snapshot(Snapshot& out) const {
             s.health = p->injured ? std::clamp(p->life / p->max_life, 0.0f, 1.0f)
                                   : std::clamp(p->health / p->max_health, 0.0f, 1.0f);
             s.flags |= p->dead ? kDead : p->injured ? kInjured : 0u;
+            if (p->dying > 0) {
+                s.flags |= kDying;
+                s.health = std::clamp(p->dying / std::max(persons_.rules().revive_seconds, 0.001f), 0.0f, 1.0f);
+            }
             s.flags |= p->carried_by ? kCarried : 0u;
             s.patient = p->carrying;
             write_person_pose(*p, s.pose);
         } else if (const float max_energy = fire_.max_energy(m.id); max_energy > 0) {
             s.health = std::clamp(fire_.energy(m.id) / max_energy, 0.0f, 1.0f);
         }
+    }
+    // Objects a script created and never moved (BFERF's triage tags): where they are, to be drawn.
+    bool added = false;
+    for (const ObjectId id : created_) {
+        const std::uint32_t slot = world_.slot(id);
+        if (slot == World::kNoSlot || world_.mover(id)) {
+            continue;
+        }
+        ObjectState& s = out.objects.emplace_back();
+        s.id = id;
+        s.flags = world_.flags(slot);
+        s.position = world_.position(slot);
+        s.rotation = world_.rotation(slot);
+        s.health = 1;
+        added = true;
+    }
+    if (added) {
+        std::sort(out.objects.begin(), out.objects.end(),
+                  [](const ObjectState& a, const ObjectState& b) { return a.id < b.id; });
     }
     // Who treats whom this tick.
     for (const PersonState& p : persons_.all()) {
@@ -4359,6 +4569,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     write_lights(out);
     out.game_speed = game_speed_;
     out.money = money_;
+    write_fleet(out);
     out.camera_min_z = camera_min_z_;
     out.camera_max_z = camera_max_z_;
     out.traffic_enabled = setup_.traffic;
@@ -4408,6 +4619,24 @@ void Simulation::write_snapshot(Snapshot& out) const {
     }
     std::sort(out.blood.begin(), out.blood.end(),
               [](const BloodState& a, const BloodState& b) { return a.id < b.id; });
+    // Children scripts switched (in id order: anims_ is a map).
+    out.child_states.clear();
+    for (const auto& [id, anim] : world_.anim_states()) {
+        const model::UnitPrototype* u = anim.children.empty() ? nullptr : unit(id);
+        if (!u) {
+            continue;
+        }
+        ChildStates states{id, {}, {}};
+        for (const model::UnitChild& c : u->children) {
+            const auto it = anim.children.find(lower_ascii(c.name));
+            if (it != anim.children.end()) {
+                (it->second ? states.on : states.off).push_back(c.id);
+            }
+        }
+        if (!states.on.empty() || !states.off.empty()) {
+            out.child_states.push_back(std::move(states));
+        }
+    }
     write_player(kHostPlayer, watched_, out);
     out.fire_stats = fire_.stats();
     if (fire_params_requested_) {

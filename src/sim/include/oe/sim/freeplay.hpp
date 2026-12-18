@@ -9,7 +9,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <random>
+#include <set>
 #include <span>
 #include <string>
 #include <vector>
@@ -51,6 +53,23 @@ struct ActiveFreeplayEvent {
     bool operator==(const ActiveFreeplayEvent&) const = default;
 };
 
+// A task of the free play as the messages panel lists it (docs/legacy/ui.md "Messages panel"):
+// an event from its start, kept after it is over with its points and state.
+enum class TaskState : std::uint8_t { Open, Complete, Failed };
+struct FreeplayTask {
+    std::int32_t id = 0; // ActiveFreeplayEvent::id
+    std::string type;    // the event's name ("EFPEventCivilcarDefect"); empty for a script's ShowEvent
+    std::string key;     // its text (a string table id or a text), what the ticker showed
+    double started = 0;  // the time of day it began, seconds after midnight
+    std::int32_t points = 0; // what finishing it gave (negative: what failing it cost)
+    TaskState state = TaskState::Open;
+    bool operator==(const FreeplayTask&) const = default;
+};
+using FreeplayTaskList = std::vector<FreeplayTask>;
+// The tasks kept: past this the oldest that is over is dropped (**unknown** whether the
+// original keeps them all).
+inline constexpr std::size_t kKeptTasks = 64;
+
 // The free play weather as clients see it: the state the mode's <climate> is in or changing
 // to, over `change_seconds`. An empty name: no weather is modelled.
 struct WeatherState {
@@ -74,10 +93,19 @@ struct FreeplayState {
     float event_frequency_factor = 1.0f;
     std::int32_t score = 0;
     std::vector<ActiveFreeplayEvent> active_events;
+    FreeplayTaskList tasks;
+    // A copy of `tasks` for snapshots, made again when they change.
+    std::shared_ptr<const FreeplayTaskList> tasks_view = std::make_shared<const FreeplayTaskList>();
     bool over = false; // a challenge is lost
     WeatherState weather;
     double weather_until = 0.0;               // sim time of the next change
     std::map<ObjectId, double> cleanup_due;   // wrecks and bodies: when they may be removed
+    // Casualty events: the people each director event must get rescued (by event id), who
+    // left the map alive in a vehicle sent home, and who of them died (docs/sim.md
+    // "Free play casualties"). Kept by the server only.
+    std::map<std::int32_t, std::vector<ObjectId>> casualties;
+    std::set<ObjectId> rescued;
+    std::set<ObjectId> died;
 
     void init(const model::FreeplayParams& params, std::uint32_t fallback_seed) {
         rng.seed(params.seed != 0 ? params.seed : (fallback_seed != 0 ? fallback_seed : 1u));
@@ -88,10 +116,15 @@ struct FreeplayState {
         next_event_id = 1;
         score = 0;
         active_events.clear();
+        tasks.clear();
+        tasks_view = std::make_shared<const FreeplayTaskList>();
         over = false;
         weather = {};
         weather_until = 0.0;
         cleanup_due.clear();
+        casualties.clear();
+        rescued.clear();
+        died.clear();
     }
 };
 

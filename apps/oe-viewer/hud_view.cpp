@@ -1,4 +1,5 @@
 #include "hud_view.hpp"
+#include "supervisor_view.hpp"
 
 #include "oe/render/math.hpp"
 #include "system_font.hpp"
@@ -13,11 +14,16 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <initializer_list>
+#include <limits>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <iterator>
+#include <string_view>
 #include <unordered_map>
+#include <utility>
 
 namespace oe::viewer {
 
@@ -151,6 +157,68 @@ std::string map_stem(const std::string& map_path) {
     return p;
 }
 
+// What free play's score shows at the start: Endless Game begins at 100 and adds each task's
+// points (`090708`, `090734`); where the 100 comes from is **unknown** (no file has it).
+constexpr std::int32_t kScoreStart = 100;
+
+// The name a task's row shows: the event's ID_FREEPLAY_EVENT_<NAME> (Lang/*/events.xml: the
+// event's name without its EFPEvent or EFP prefix, upper case; a few are spelt otherwise) where the
+// tables have it, else the part of its ticker text before "+++" ("Vehicle on fire! +++ Vehicle
+// fire, caused by …"), else its text. Which text the original takes is **likely**.
+std::string task_title(const model::StringTable& strings, const sim::FreeplayTask& t) {
+    static constexpr std::pair<std::string_view, std::string_view> kSpelt[] = {
+        {"BecomingMurderer", "MURDER"},
+        {"CirculatoryCollapse", "CIRCULATORY_COLLAPSE"},
+        {"FoodPoisoning", "FOOD_POISONING"},
+        {"RailwayCrossingFailure", "DEFECTIVERAILWAYGATE"},
+        {"SuicideDrowning", "SUICIDE"},
+        {"SuicideTrack", "SUICIDE_TRACK"},
+        {"SuicideWindow", "SUICIDE_WINDOW"},
+        {"TrafficLightFailure", "DEFECTIVETRAFFICLIGHT"}};
+    std::string_view name = t.type;
+    for (const std::string_view prefix : {std::string_view("EFPEvent"), std::string_view("EFP")}) {
+        if (name.starts_with(prefix)) {
+            name.remove_prefix(prefix.size());
+            break;
+        }
+    }
+    if (!name.empty()) {
+        std::string id = "ID_FREEPLAY_EVENT_";
+        const auto spelt = std::find_if(std::begin(kSpelt), std::end(kSpelt),
+                                        [&](const auto& s) { return s.first == name; });
+        if (spelt != std::end(kSpelt)) {
+            id += spelt->second;
+        } else {
+            for (const char c : name) {
+                id += c >= 'a' && c <= 'z' ? static_cast<char>(c - 'a' + 'A') : c;
+            }
+        }
+        if (strings.find(id)) {
+            return id;
+        }
+    }
+    std::string text = strings.text(t.key);
+    if (const auto cut = text.find("+++"); cut != std::string::npos) {
+        text.resize(cut);
+        while (!text.empty() && text.back() == ' ') {
+            text.pop_back();
+        }
+    }
+    return text;
+}
+
+ui::TaskStatus task_status(sim::TaskState s) {
+    switch (s) {
+    case sim::TaskState::Open:
+        return ui::TaskStatus::Open;
+    case sim::TaskState::Complete:
+        return ui::TaskStatus::Complete;
+    case sim::TaskState::Failed:
+        break;
+    }
+    return ui::TaskStatus::Failed;
+}
+
 ui::RadarSymbol symbol_for(model::Service s, bool vehicle) {
     using R = ui::RadarSymbol;
     switch (s) {
@@ -269,6 +337,26 @@ bool run_options_screen(AssetLoader& loader, drivers::Renderer& renderer, const 
 HudView::HudView() = default;
 HudView::~HudView() = default;
 
+void HudView::set_frame_stats(double frame_ms, std::uint64_t triangles) {
+    last_frame_ms_ = frame_ms;
+    triangles_ = triangles;
+    // The frame rate over about half a second, so that its decimals can be read.
+    fps_ms_ += frame_ms;
+    ++fps_frames_;
+    if (fps_ms_ >= 500) {
+        fps_ = static_cast<float>(1000.0 * fps_frames_ / fps_ms_);
+        fps_ms_ = 0;
+        fps_frames_ = 0;
+    }
+}
+
+void HudView::set_audio(audio::Engine* engine) {
+    audio_ = engine;
+    if (supervisor_) {
+        supervisor_->set_audio(engine);
+    }
+}
+
 void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
                    Scene& scene) {
     const auto t0 = std::chrono::steady_clock::now();
@@ -306,7 +394,11 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     dialogs.radar = dialog("mod:UI/Game/radar/radar.xml");
     dialogs.basewindow = dialog("mod:UI/Game/BaseWindow/basewindow.xml");
     dialogs.vehicle_browser = dialog("mod:UI/Game/VehicleBrowser/VehicleBrowser.xml");
+    dialogs.vehicle_info = dialog("mod:UI/Game/VehicleBrowser/VehicleInfo.xml");
+    dialogs.add_info = dialog("mod:UI/Game/VehicleBrowser/AddInfo.xml");
+    dialogs.buy_sell = dialog("mod:UI/Game/Freeplay/FreeplayBuySell.xml");
     dialogs.help_text = dialog("mod:UI/Game/HelpTextWindow/HelpTextWindow.xml");
+    dialogs.game_speed = dialog("mod:UI/Game/GameSpeedWindow/GameSpeedWindow.xml");
     if (!dialogs.navigator && !dialogs.infobar && !dialogs.radar) {
         scene.notes.push_back("hud: no interface files; HUD off");
         resources_.reset();
@@ -334,6 +426,12 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     minimap_ = "mod:" + map_stem(map_path) + ".dds";
     hud_ = std::make_unique<ui::Hud>(std::move(dialogs), *resources_, catalog_.get());
     script_ui_ = std::make_unique<ui::ScriptUi>(*resources_);
+    supervisor_ = std::make_unique<SupervisorView>(loader, renderer, *resources_, warnings);
+    if (!supervisor_->loaded()) {
+        supervisor_.reset();
+    } else if (audio_) {
+        supervisor_->set_audio(audio_);
+    }
     options_ = load_options_menu(loader, *resources_);
     for (const auto& w : warnings) {
         loader.warn("hud: " + w);
@@ -377,8 +475,14 @@ const std::array<std::string, 4>& HudView::command_images(const std::string& ico
     return command_images_.emplace(icon, std::move(images)).first->second;
 }
 
-bool HudView::command_visible(const std::string& icon) {
-    const ui::UiImage* image = resources_->image("mod:UI/Game/Icons/Commands/" + icon + "_normal.dds");
+bool HudView::command_visible(const std::string& icon, bool greyed) {
+    // The picture the button shows: a greyed one its disabled picture where the game has one
+    // (KH's FOXA_1, whose CheckPossible is always false, has only FOXA_1_disable.dds).
+    const std::string base = "mod:UI/Game/Icons/Commands/" + icon;
+    const ui::UiImage* image = greyed ? resources_->image(base + "_disable.dds") : nullptr;
+    if (!image) {
+        image = resources_->image(base + "_normal.dds");
+    }
     if (!image) {
         return false;
     }
@@ -422,37 +526,37 @@ void HudView::commands(SimView& sim) {
             for (const auto& b : bar.buttons) {
                 auto& buttons = b.equipment ? equipment_buttons_ : command_buttons_;
                 auto& shown = b.equipment ? data.equipment : data.commands;
-                if (shown.size() >= (b.equipment ? 10u : 20u) || !command_visible(b.icon)) {
+                if (shown.size() >= (b.equipment ? 10u : 20u) ||
+                    !command_visible(b.icon, !b.enabled || !b.possible)) {
                     continue;
                 }
                 ui::HudData::Command c;
                 c.images = command_images(b.icon);
                 c.enabled = b.enabled;
+                c.tooltip = b.label; // the command's name (Lang/*/command.xml), `092119`
+                c.possible = b.possible;
                 c.current = sim::same_command_name(b.name, bar_current_);
                 shown.push_back(std::move(c));
                 buttons.push_back(b);
             }
         }
-        status_command_ = -2;
+        status_dirty_ = true;
     }
-    // The status line: the unit, and the command under the pointer.
+    // The status line: the unit, and the command a click on the world under the pointer runs (the
+    // picked one, else the default action), as the original shows it: "Debug Leitstelle - Objekt
+    // anzünden" over a tree, "... (HLF) - Fahrzeug alarmbereit machen" over the ground. A hovered
+    // button names itself only in its tooltip; over the interface the last answer stays
+    // (docs/legacy/ui.md "Command behaviour seen").
     if (data.selection) {
-        const int hovered = hud_->hovered_command() >= 0 ? hud_->hovered_command()
-                            : hud_->hovered_equipment() >= 0 ? 100 + hud_->hovered_equipment()
-                            : hud_->hovered_equip_button()   ? 1000
-                                                             : -1;
-        if (hovered != status_command_) {
-            status_command_ = hovered;
-            const sim::CommandButton* b =
-                hovered >= 100 && static_cast<std::size_t>(hovered - 100) < equipment_buttons_.size()
-                    ? &equipment_buttons_[static_cast<std::size_t>(hovered - 100)]
-                : hovered >= 0 && static_cast<std::size_t>(hovered) < command_buttons_.size()
-                    ? &command_buttons_[static_cast<std::size_t>(hovered)]
-                    : nullptr;
+        const SimView::Pointer& p = sim.pointer();
+        static const std::string kNoLabel;
+        const std::string& key = p.valid ? p.label : kNoLabel;
+        if (status_dirty_ || key != status_label_) {
+            status_dirty_ = false;
+            status_label_ = key;
             data.selection->name = unit_name_;
-            static const std::string kEquip = "GetEquipment"; // "Equip" (Lang/*/command.xml)
-            if (b || hovered == 1000) {
-                const std::string& label = resources_->strings().text(b ? b->label : kEquip);
+            if (!key.empty()) {
+                const std::string& label = resources_->strings().text(key);
                 data.selection->name += unit_name_.empty() ? label : " - " + label;
             }
         }
@@ -482,10 +586,13 @@ bool HudView::open(const std::string& what) {
                                                                          {"police", model::Service::Police},
                                                                          {"ambulance", model::Service::Ambulance},
                                                                          {"technical", model::Service::Technical}};
+    // "fire:RW": the list and the purchase panel of one of its units.
+    const std::size_t colon = what.find(':');
+    const std::string list = what.substr(0, colon);
     for (const auto& [name, service] : kServices) {
-        if (what == name) {
+        if (list == name) {
             hud_->open_service(service);
-            return true;
+            return colon == std::string::npos || hud_->open_info(what.substr(colon + 1));
         }
     }
     if (what == "messages") {
@@ -536,6 +643,10 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
                 data.hint = m.text;
                 // Without a duration of its own a hint stays 5 seconds (**unknown**).
                 hint_until_ = time + (m.duration >= 0 ? m.duration : 5.0f);
+            } else if (m.kind == sim::MessageKind::Supervisor) {
+                if (supervisor_) {
+                    supervisor_->push(m.text, m.duration);
+                }
             } else {
                 data.ticker.push_back(m.text);
             }
@@ -546,6 +657,24 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         data.money = snap.money;
         data.game_speed = snap.game_speed;
         data.time_of_day_seconds = snap.time_of_day;
+        // The fourth counter: a mission's countdown, else free play's score.
+        data.countdown_seconds.reset();
+        data.score.reset();
+        if (snap.mission_countdown.active) {
+            data.countdown_seconds = static_cast<double>(snap.mission_countdown.remaining_seconds);
+        } else if (snap.freeplay) {
+            data.score = kScoreStart + snap.freeplay_score;
+        }
+        // The tasks, made again only when the list changed.
+        if (snap.freeplay_tasks != tasks_shown_) {
+            tasks_shown_ = snap.freeplay_tasks;
+            data.tasks.clear();
+            for (std::size_t i = 0; tasks_shown_ && i < tasks_shown_->size(); ++i) {
+                const sim::FreeplayTask& t = (*tasks_shown_)[i];
+                data.tasks.push_back(
+                    {t.started, task_title(resources_->strings(), t), t.points, task_status(t.state)});
+            }
+        }
         for (std::size_t g = 0; g < data.groups_used.size(); ++g) {
             data.groups_used[g] = !snap.groups[g].empty();
         }
@@ -589,7 +718,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
                     }
                 }
                 unit_name_ = s.name;
-                status_command_ = -2;
+                status_dirty_ = true;
                 data.selection = std::move(s);
             }
             data.selection->health = o->health;
@@ -611,13 +740,67 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         }
         const SimView::UnitInfo* u = h ? sim.unit(h->id) : nullptr;
         if (h && (h->flags & (sim::kInjured | sim::kDead)) != 0) {
-            data.casualty = ui::HudData::Casualty{h->health, (h->flags & sim::kDead) != 0, false};
+            const bool dead = (h->flags & sim::kDead) != 0;
+            data.casualty = ui::HudData::Casualty{h->health, dead, false};
+            // The helicopter takes any living casualty, the ambulance only a stabilised one
+            // (full life; docs/legacy/behaviour.md "Transport icons").
+            data.casualty->dying = (h->flags & sim::kDying) != 0;
+            data.casualty->by_helicopter = !dead && !data.casualty->dying;
+            data.casualty->by_ambulance = !dead && !data.casualty->dying && h->health >= 0.999f;
         } else if (h && u && u->vehicle && h->health < 1) {
             data.casualty = ui::HudData::Casualty{h->health, false, true};
         }
     }
 
+    data.state_known = view.latest != nullptr;
+    if (debug_overlay_) {
+        ui::HudData::Debug& d = data.debug ? *data.debug : data.debug.emplace();
+        d.fps = fps_;
+        // The second number: the last frame in whole milliseconds, as a rate ((200), (333), (100)).
+        const float whole_ms = std::max(1.0f, std::round(static_cast<float>(last_frame_ms_)));
+        d.frame_fps = last_frame_ms_ > 0 ? 1000.0f / whole_ms : 0;
+        d.triangles = triangles_;
+        if (game && d.log != game->client().script_log()) {
+            d.log = game->client().script_log();
+        }
+    } else {
+        data.debug.reset();
+    }
     commands(sim);
+    // The purchase panel and the info panel: how many of their unit (by prototype) are in play.
+    const auto in_play = [&](const std::string& unit) {
+        if (unit.empty() || !view.latest) {
+            return -1;
+        }
+        const model::UnitEntry* u = catalog_->find(unit);
+        if (!u) {
+            return -1;
+        }
+        const std::string key = model::unit_prototype_key(u->prototype);
+        return static_cast<int>(
+            std::count_if(view.latest->spawned.begin(), view.latest->spawned.end(),
+                          [&key](const auto& s) { return model::unit_prototype_key(s.prototype) == key; }));
+    };
+    data.info_active = in_play(hud_->info_unit());
+    data.add_info_active = in_play(hud_->add_info_unit());
+    // Free play's fleet (docs/sim.md "Purchase"): converted when the server's changed.
+    const std::shared_ptr<const sim::Fleet> fleet = view.latest ? view.latest->fleet : nullptr;
+    if (fleet != fleet_from_) {
+        fleet_from_ = fleet;
+        fleet_shown_.reset();
+        if (fleet) {
+            auto shown = std::make_shared<ui::HudFleet>();
+            shown->active = fleet->active;
+            shown->parking = fleet->parking;
+            shown->free_spaces = fleet->free_spaces();
+            shown->units.reserve(fleet->units.size());
+            for (const sim::FleetUnit& u : fleet->units) {
+                shown->units.push_back({u.unit, u.owned, u.deployed, u.buy_price, u.sell_price});
+            }
+            fleet_shown_ = std::move(shown);
+        }
+    }
+    data.fleet = fleet_shown_;
     // Pointer, in the window's pixels.
     ui::HudInput in;
     in.mouse_x = input.mouse_x;
@@ -726,6 +909,10 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     }
     const ui::HudEvents ev =
         hud_->update(in, data, static_cast<float>(width), static_cast<float>(height));
+    if (supervisor_) { // right of the panels, above the info bar: placed after the HUD
+        supervisor_->frame(in, *hud_, static_cast<float>(width), static_cast<float>(height), time);
+    }
+    const bool over_supervisor = supervisor_ && supervisor_->captures_mouse();
 
     // Keys: keypad 0-3 game speed, 1-6 groups.
     ui::HudEvents keys;
@@ -782,10 +969,28 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     if (ev.equipment >= 0 && static_cast<std::size_t>(ev.equipment) < equipment_buttons_.size()) {
         sim.press_command(equipment_buttons_[static_cast<std::size_t>(ev.equipment)]);
     }
+    if (!ev.buy_unit.empty() || !ev.sell_unit.empty()) { // confirmed in the buy or sell dialog
+        sim.trade_unit(ev.buy_unit.empty() ? ev.sell_unit : ev.buy_unit, ev.buy_unit.empty());
+    }
     if (!ev.call_unit.empty()) {
         for (const auto& u : catalog_->units) {
             if (u.service == hud_->open_service() && !u.prototype.empty() && u.id == ev.call_unit) {
-                if (!sim.call_unit(u.id, u.service, u.price)) {
+                // The purchase panel's send buttons: `call_count` of them, from the entry or to
+                // the point clicked next, with the crew it seated.
+                const std::vector<std::string>* crew = ev.call_crew_chosen ? &ev.call_crew : nullptr;
+                const std::int64_t full_cost =
+                    catalog_->deployment_cost(u, crew ? *crew : catalog_->default_crew(u));
+                const auto cost = static_cast<std::int32_t>(
+                    std::clamp<std::int64_t>(full_cost, 0, std::numeric_limits<std::int32_t>::max()));
+                bool bought = false;
+                if (ev.call_to_target) {
+                    bought = sim.call_unit_to_target(u.id, u.service, cost, ev.call_count, crew);
+                } else {
+                    for (int n = 0; n < std::max(1, ev.call_count); ++n) {
+                        bought = sim.call_unit(u.id, u.service, cost, false, crew) || bought;
+                    }
+                }
+                if (!bought) {
                     money_blink_until_ = time + 2; // not enough money
                 }
                 if (u.service == model::Service::Fire) {
@@ -800,13 +1005,16 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
                          hud_->open_service() == model::Service::Fire, selected_vehicle_);
     // The command's cursor replaces the system's over the world.
     if (renderer_) {
-        renderer_->show_cursor(data.cursor.empty() || hud_->captures_mouse() || over_panel);
+        renderer_->show_cursor(data.cursor.empty() || hud_->captures_mouse() || over_panel || over_supervisor);
     }
-    const bool captured = hud_->captures_mouse() || over_panel;
+    const bool captured = hud_->captures_mouse() || over_panel || over_supervisor;
     sim.set_pointer_over_world(!captured);
 
     list_.clear();
     hud_->draw(list_, time);
+    if (supervisor_) {
+        supervisor_->draw(list_, time);
+    }
     script_ui_->draw(list_);
     if (options_open_) {
         options_->draw(list_, static_cast<float>(width), static_cast<float>(height), time);

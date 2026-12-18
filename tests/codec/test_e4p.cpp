@@ -158,6 +158,24 @@ TEST_CASE("lenient XML: what TinyXML accepted, we accept") {
     CHECK(stray->root.children[0].name == "stylesheet");
     CHECK_FALSE(read_e4p(utf16_file("<a></a></b><c/>")).ok());
     CHECK_FALSE(read_e4p(utf16_file("<a><b></a></c>")).ok());
+    CHECK_FALSE(read_e4p(utf16_file("<a><b></b>")).ok());
+
+    // A closing tag inside an element that closes nothing open there: a block commented out
+    // by its start tag only (the shape of tests/codec/test_freeplay_params.cpp's first file).
+    const std::string bferf = "<freeplayparameters x=\"a>b\"><StartBudget value=\"4000000\"/>\r\n"
+                              "<!--<EFPBomber> <!-- a bomber -->\r\n"
+                              "  <!--<Enabled value=\"0\" />\r\n  <AverageFrequency value=\"0.1\" />\r\n"
+                              "  <!-- MaxDistance: in metres -->\r\n  <MaxDistance value=\"50\"/>\r\n"
+                              "</EFPBomber>-->\r\n<EFPPickpocketing><Enabled value=\"1\"/></EFPPickpocketing>\r\n"
+                              "</freeplayparameters>";
+    auto fp = read_e4p(utf16_file(bferf));
+    REQUIRE(fp.ok());
+    REQUIRE(fp->root.children.size() == 1);
+    const PropertyNode& params = fp->root.children[0];
+    CHECK(*params.child("StartBudget")->get_int("value") == 4000000);
+    CHECK(params.child("MaxDistance") != nullptr); // the bomber's last field, now loose
+    CHECK(params.child("EFPPickpocketing") != nullptr);
+    CHECK(params.child("EFPBomber") == nullptr);
 }
 
 TEST_CASE("Windows-1252 and UTF-8 XML are decoded to UTF-8") {

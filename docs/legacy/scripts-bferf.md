@@ -55,7 +55,12 @@ prototypes carries `VCmdStartInit` (in `VCmdStart.script`).
 - It spawns the whole station: `DUMMYStartSpawn` N times, 1.5 s apart. Each call reads the game
   string `BF01<i>` and so on from `Strings/Command_childs.xml` / `Bieberfelde.xml` for the
   prototype path, creates the vehicle at the actor `Fzspwn`, and then runs **`VCmdInit`**.
-- `BFE_ALL` spawns all 13 stations and first runs `estop`.
+- `BFE_ALL` ("Singleplayer LST", a radio antenna model, unit folder
+  `Units/Vehicles/Fire Department/01BFE_ALL`, price 0) spawns all 13 stations and first runs
+  `estop`. Its `VCmdStartInit` has no `CheckPossible`: select the antenna, press its alarm
+  button and click. It arrives at the map's west-edge entry. BFERF's
+  `UI/Game/Icons/Commands/sendto_*.dds` are fully transparent, which hides the purchase panel's
+  "send to target" button: vehicles only come in at the entry (docs/sim.md "Free play start").
 - `VCmdInit` re-creates the vehicle under its prototype name (for example `01_46_01`), moves it to
   the station parking actor of the same name, and gives it its command set from
   `Command_childs.xml`. Units that are off the map are hidden.
@@ -81,7 +86,7 @@ prototypes carries `VCmdStartInit` (in `VCmdStart.script`).
 - **Engine events** come from `Specs/fp_params_endless.xml` (`GlobalEventFrequencyFactor` 2.0;
   `MinDurationBetweenEvents` 70; 29 of 33 `EFP*` events enabled, among them
   CirculatoryCollapse, Fall, RandomFire, CarAccident, BankRobbery and Demonstration).
-  - **OpenEmery (fixed 2026-12-18):** these engine events never came because the engine could not load this file (its comment block `<!--<EFPBomber> <!-- … -->` read as nested comments cut the file off, see docs/sim.md "Freeplay" > Loading). `esetzen` (mission start) saves `Game::GetGlobalEventFrequencyFactor()` = 2.0; `BFE_ALL` runs `estop` (0) and the last RD01 vehicle `51_83_01` (KTW_BFE_RD_518_1, the 14th, ~50 s later) runs `estart` and restores it. The first call then comes `InitialEventWaitDuration` (120 s) after the start, with the 1000× initial boost, i.e. at once. Starting only single stations (not `BFE_ALL`) never runs `estop`.
+  - **OpenEmery (fixed 2026-12-17):** these engine events never came because the engine could not load this file (its comment block `<!--<EFPBomber> <!-- … -->` read as nested comments cut the file off, see docs/sim.md "Freeplay" > Loading). `esetzen` (mission start) saves `Game::GetGlobalEventFrequencyFactor()` = 2.0; `BFE_ALL` runs `estop` (0) and the last RD01 vehicle `51_83_01` (KTW_BFE_RD_518_1, the 14th, ~50 s later) runs `estart` and restores it. The first call then comes `InitialEventWaitDuration` (120 s) after the start, with the 1000× initial boost, i.e. at once. Starting only single stations (not `BFE_ALL`) never runs `estop`.
   - The debug buttons `estart` / `estop` / `eboost` set the global factor to the saved value,
     to 0 or to 22.
   - Spawning the RD vehicle `51_83_01` runs `estart`.

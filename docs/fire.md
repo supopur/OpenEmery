@@ -329,7 +329,7 @@ it the same way (**likely**). Before this, a firefighter could not put out a bur
 | `smoke_min_toxic_k` | 0.05 | 1/m | Smoke extinction cutoff setting the person smoke search radius. |
 | `smoke_emitter_full_soot` | 40 | g/s | Soot generation rate mapped to FireEmitter::smoke = 1.0. |
 | `smoke_decay_time` | 45 | s | Time constant for lingering smoke after a fire is put out. |
-| `vehicle_smoke_below` | 0.5 | share | A vehicle starts smoking when energy/max_energy falls below this. |
+| `vehicle_smoke_below` | 0.5 | share | A vehicle starts smoking when fire, an explosion or a hit takes its energy/max_energy below this. A script's `SetEnergy` alone does not start it (BFERF's `BehandelnRTW` uses an ambulance's energy bar as treatment progress, from 1); what the original does is **unknown**. |
 | `ignition_dose_half_life` | 60 | s | Half-life of absorbed ignition dose when flux is below critical flux. |
 | `wetted_no_ignition_time` | 60 | s | Seconds a cooled/wetted fire cannot accumulate ignition dose. |
 | `cool_litres` | 20 | L | Cooling water (PushActionCool) that removes 63 % of a place's gathered ignition dose. |
