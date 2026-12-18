@@ -128,7 +128,17 @@ void draw_overlay(const State& s, const Scene& scene) {
     }
     if (s.blocked) {
         for (const sim::PathBox& o : live.obstacles) {
-            paint.box(o.position, o.heading, o.length, o.width, IM_COL32(60, 220, 255, 200), 1);
+            const ImU32 color = IM_COL32(60, 220, 255, 200);
+            const Vec3 top = o.position + Vec3{0, 0, o.height};
+            paint.box(o.position, o.heading, o.length, o.width, color, 1);
+            paint.box(top, o.heading, o.length, o.width, color, 1);
+            const Vec3 along{std::cos(o.heading) * o.length * 0.5f, std::sin(o.heading) * o.length * 0.5f, 0};
+            const Vec3 across{std::sin(o.heading) * o.width * 0.5f, -std::cos(o.heading) * o.width * 0.5f, 0};
+            for (const Vec3& corner : {along + across, along - across, -1.0f * along + across,
+                                       -1.0f * along - across}) {
+                const Vec3 lift{0, 0, kLift}; // as box() draws
+                paint.line(o.position + corner + lift, top + corner + lift, color, 1);
+            }
         }
     }
     if (const sim::PathPlan* plan = shown_plan(s)) {

@@ -1263,6 +1263,12 @@ joins at the first point of its route that is, at least 300 units away, within 2
 route, meeting the road at under 60 degrees and with a free straight way there
 (`Simulation::join_ahead`). With no such point (the target is behind) the route is unchanged.
 
+### Vehicles: side-on to the route
+
+A player's vehicle standing or crawling side-on to its route (more than 69 degrees off both
+the point it steers at and the road) backs up while turning until it is within 29 degrees,
+for at most 3 s, then drives on.
+
 ### Vehicles: leaving the road
 
 A vehicle's route follows the streets (A* on the road graph). When that route ends more than

@@ -3412,8 +3412,12 @@ bool Simulation::drive(Mover& m) {
     }
     // The way on lies behind (out of a parking space, a turn on the road): a three-point turn,
     // backing up with the nose swinging round, instead of a wide loop.
+    // A player's vehicle side-on to its route (a "T") does the same.
+    const bool ordered = world_.owner(m.slot) != kNoPlayer && !chasing && !following_path;
+    const bool side_on = ordered && std::abs(err) > 1.2f &&
+                         std::abs(wrap_angle(heading_to(r[seg].position, r[seg + 1].position) - m.heading)) > 1.2f;
     if (!m.backing && m.reverse_time <= 0 && std::abs(m.speed) < 60 &&
-        (std::abs(err) > 1.6f || (std::abs(err) > 1.2f && inside_turn(aim)))) {
+        (side_on || std::abs(err) > 1.6f || (std::abs(err) > 1.2f && inside_turn(aim)))) {
         m.reverse_time = 3;
     }
 
@@ -3441,7 +3445,12 @@ bool Simulation::drive(Mover& m) {
         m.speed = m.speed > target ? std::max(target, m.speed - p.deceleration * dt) : target;
         const float yaw = std::abs(m.speed) / p.turn_radius * dt;
         new_heading = wrap_angle(m.heading + std::clamp(err, -yaw, yaw));
-        if (std::abs(err) < 0.8f || (m.reverse_time < 2.5f && !inside_turn(aim) && std::abs(err) < 1.6f)) {
+        // A player's vehicle backs until it faces the way well enough: stopping as soon as a
+        // forward arc might do made it shuffle back and forth.
+        const bool done = ordered ? std::abs(err) < 0.5f
+                                  : std::abs(err) < 0.8f ||
+                                        (m.reverse_time < 2.5f && !inside_turn(aim) && std::abs(err) < 1.6f);
+        if (done) {
             m.reverse_time = 0; // can go on forwards now
         }
     } else {

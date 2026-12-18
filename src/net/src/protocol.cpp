@@ -78,7 +78,7 @@ template <class A> void fields(A& a, sim::PathPlan& p) {
       p.milliseconds);
 }
 template <class A> void fields(A& a, sim::PathBox& b) {
-    a(b.id, b.position, b.heading, b.length, b.width);
+    a(b.id, b.position, b.heading, b.length, b.width, b.height);
 }
 template <class A> void fields(A& a, sim::PathLive& l) {
     a(l.exists, l.vehicle, l.position, l.heading, l.speed, l.length, l.width, l.radius, l.next, l.route);

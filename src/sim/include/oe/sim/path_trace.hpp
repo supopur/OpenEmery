@@ -34,6 +34,7 @@ struct PathBox {
     ObjectId id;
     Vec3 position;
     float heading = 0, length = 0, width = 0;
+    float height = 0; // from position.z up; 0: only the rectangle on the ground
 };
 
 // The watched unit now.
