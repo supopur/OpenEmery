@@ -25,7 +25,8 @@ namespace oe::net {
 //     CommandButton::possible.
 //     sim::MessageKind::Supervisor (a clip for the supervisor window) in TextMessage.
 // 27: FreeplayTask position and target (a task's row moves the camera there).
-inline constexpr std::uint32_t kProtocolVersion = 27;
+// 28: RequestPathDebug and PathDebug (the pathfinding debug view).
+inline constexpr std::uint32_t kProtocolVersion = 28;
 
 // --- Client to server ------------------------------------------------------------
 
@@ -123,6 +124,12 @@ struct StartCallout {
 struct RequestDetails {
     std::vector<sim::ObjectId> objects;
 };
+// The pathfinding debug view of one unit (none: stop recording); the host only. The answer
+// holds the unit now and the plans recorded after serial `have`.
+struct RequestPathDebug {
+    sim::ObjectId object;
+    std::uint32_t have = 0;
+};
 // What scripts may ask about this player's interface.
 struct NavigatorReport {
     bool window_open = false, fire_window_open = false;
@@ -149,7 +156,7 @@ struct RequestTargets {
 using ClientMessage =
     std::variant<Hello, SendCommand, Order, RequestCommandBar, RequestPointer, PickCommand, CallUnit, Control,
                  Watch, RequestFireParams, SpawnSquad, StartCallout, RequestDetails, NavigatorReport,
-                 RequestTargets>;
+                 RequestTargets, RequestPathDebug>;
 
 // --- Server to client ------------------------------------------------------------
 
@@ -267,6 +274,12 @@ struct ObjectDetails {
 struct Details {
     std::vector<ObjectDetails> objects;
 };
+// The answer to RequestPathDebug.
+struct PathDebug {
+    sim::ObjectId object;
+    sim::PathLive live;
+    std::vector<sim::PathPlan> plans;
+};
 // The answer to RequestTargets: the objects the command accepts, nearest to the centre first. The
 // units themselves are never among them.
 struct Targets {
@@ -281,7 +294,7 @@ struct ScriptLog {
 };
 
 using ServerMessage = std::variant<Welcome, Refused, State, CommandBar, Pointer, OrderDone, SquadSpawned,
-                                   Details, Targets, ScriptLog>;
+                                   Details, Targets, ScriptLog, PathDebug>;
 
 // One message as bytes: a u8 type, then its fields.
 Bytes encode(const ClientMessage& message);

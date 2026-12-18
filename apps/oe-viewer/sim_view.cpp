@@ -383,14 +383,14 @@ sim::ObjectId SimView::object_at(const Ray& ray, const sim::Snapshot& snapshot) 
             continue;
         }
         const bool vehicle = is_vehicle(o.id);
-        const Vec3 centre = o.position + Vec3{0, 0, vehicle ? 90.0f : 80.0f};
+        const Vec3 centre = o.position + Vec3{0, 0, pick_height(vehicle)};
         const Vec3 rel = centre - ray.origin;
         const float along = dot(rel, ray.direction);
         if (along <= 0) {
             continue;
         }
         const float off = length(rel - ray.direction * along);
-        const float score = off / (vehicle ? 170.0f : 70.0f);
+        const float score = off / (vehicle ? kVehiclePickRadius : kPersonPickRadius);
         if (score < best_score) {
             best_score = score;
             best = o.id;
@@ -438,6 +438,16 @@ SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, cons
         }
     }
     return aim;
+}
+
+SimView::Hovered SimView::hovered(const Scene& scene, const MapStream& stream, float x, float y,
+                                  std::uint32_t width, std::uint32_t height) const {
+    const GameLink::View view = link_->view();
+    if (!view.latest) {
+        return {};
+    }
+    const Aim aim = aim_at(ray_at(scene, x, y, width, height), *view.latest, stream);
+    return {aim.id, aim.scenery};
 }
 
 bool SimView::selectable(sim::ObjectId id, const sim::Snapshot& snapshot) const {

@@ -437,6 +437,17 @@ struct GameServer::Impl {
                 details.objects.push_back(details_of(sim(), id));
             }
             c.connection->send(net::encode(details));
+        } else if (const auto* path = std::get_if<net::RequestPathDebug>(&message)) {
+            sim().trace_path(path->object);
+            net::PathDebug reply;
+            reply.object = path->object;
+            reply.live = sim().path_live();
+            for (const sim::PathPlan& plan : sim().traced_plans()) {
+                if (plan.serial > path->have) {
+                    reply.plans.push_back(plan);
+                }
+            }
+            c.connection->send(net::encode(reply));
         }
     }
 

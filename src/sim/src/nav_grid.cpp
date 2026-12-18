@@ -415,8 +415,10 @@ std::optional<Vec3> NavGrid::nearest_passable(MoverClass c, Vec3 p, float max_di
 }
 
 bool NavGrid::find_path(MoverClass mover, Vec3 from, Vec3 to, GridSearchScratch& s, std::vector<Vec3>& out,
-                        std::uint32_t max_cells) const {
+                        std::uint32_t max_cells,
+                        std::vector<std::uint32_t>* expanded_cells) const {
     out.clear();
+    s.cells.clear();
     const auto start = cell_at(from.x, from.y);
     const auto goal = cell_at(to.x, to.y);
     const std::uint16_t bit = static_cast<std::uint16_t>(1u << idx(mover));
@@ -468,6 +470,9 @@ bool NavGrid::find_path(MoverClass mover, Vec3 from, Vec3 to, GridSearchScratch&
         }
         if (++expanded > max_cells) {
             break;
+        }
+        if (expanded_cells) {
+            expanded_cells->push_back(cell);
         }
         const auto cc = static_cast<std::int32_t>(cell % width_), cr = static_cast<std::int32_t>(cell / width_);
         for (int k = 0; k < 8; ++k) {

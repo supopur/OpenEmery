@@ -141,6 +141,9 @@ Result<void> GameClient::handle(Delivery& delivery) {
         squad_ = std::move(*squad);
     } else if (auto* details = std::get_if<Details>(&*message)) {
         details_ = std::move(*details);
+    } else if (auto* path = std::get_if<PathDebug>(&*message)) {
+        path_debug_ = std::move(*path);
+        ++path_debug_serial_;
     } else if (auto* targets = std::get_if<Targets>(&*message)) {
         targets_ = std::move(*targets);
         ++targets_serial_;

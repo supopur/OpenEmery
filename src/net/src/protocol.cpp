@@ -67,6 +67,28 @@ template <class A> void fields(A& a, RequestTargets& m) {
     a(m.serial, m.units, m.command, m.centre, m.radius, m.keys);
 }
 
+template <class A> void fields(A& a, RequestPathDebug& m) {
+    a(m.object, m.have);
+}
+template <class A> sim::PathPlanner enum_max(A&, sim::PathPlanner) {
+    return sim::PathPlanner::Air;
+}
+template <class A> void fields(A& a, sim::PathPlan& p) {
+    a(p.serial, p.tick, p.planner, p.ok, p.from, p.target, p.log, p.explored, p.explored_total, p.raw, p.route,
+      p.milliseconds);
+}
+template <class A> void fields(A& a, sim::PathBox& b) {
+    a(b.id, b.position, b.heading, b.length, b.width);
+}
+template <class A> void fields(A& a, sim::PathLive& l) {
+    a(l.exists, l.vehicle, l.position, l.heading, l.speed, l.length, l.width, l.radius, l.next, l.route);
+    a(l.blocker, l.gap, l.lane_offset, l.blocked_time, l.jam_time, l.overtake_time, l.reverse_time,
+      l.ghost_time, l.phasing, l.backing, l.queued, l.cell_size, l.blocked_cells, l.others);
+}
+template <class A> void fields(A& a, PathDebug& m) {
+    a(m.object, m.live, m.plans);
+}
+
 template <class A> void fields(A& a, Callout& c) {
     a(c.id, c.service, c.name);
 }

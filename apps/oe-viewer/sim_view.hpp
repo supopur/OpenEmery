@@ -258,6 +258,17 @@ class SimView {
     const std::vector<ObjectSummary>& object_directory() const { return directory_; }
 
     using ObjectDetails = net::ObjectDetails;
+    // What a click at this pointer position would hit, for the debug view: the same test as
+    // hovering (units are spheres, scenery is its box and then its triangles).
+    static constexpr float kVehiclePickRadius = 170, kPersonPickRadius = 70;
+    static float pick_height(bool vehicle) { return vehicle ? 90.0f : 80.0f; } // the sphere's centre
+    struct Hovered {
+        sim::ObjectId id;
+        bool scenery = false;
+    };
+    Hovered hovered(const Scene& scene, const MapStream& stream, float x, float y, std::uint32_t width,
+                    std::uint32_t height) const;
+    bool picks_as_vehicle(sim::ObjectId id) const { return is_vehicle(id); }
     void request_selection_details(double now);
     const std::vector<ObjectDetails>& selection_details() const;
 

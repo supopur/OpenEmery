@@ -2476,6 +2476,10 @@ bool Simulation::plan_move(Mover& m, Vec3 target) {
     if (m.params.mover_class == MoverClass::Airplane) { // aircraft ignore roads and ground
         m.route = {{pos, 0, false}, {target, 0, false}};
         m.next = 1;
+        if (PathPlan* plan = begin_plan(m, PathPlanner::Air, pos, target)) {
+            plan->log.push_back("Aircraft: straight line, roads and ground are ignored.");
+            end_plan(plan, m, true, 0);
+        }
         return true;
     }
     return m.vehicle_like() ? plan_vehicle(m, pos, target) : plan_walk(m, pos, target);
@@ -2558,21 +2562,64 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     m.phasing_time = -1;
     m.backing = false;
     const bool direct_ok = grid_.empty() || grid_.line_passable(cls, from, target); // no grid: open ground
+    PathPlan* plan = begin_plan(m, PathPlanner::Vehicle, from, target);
+    auto note = [&](std::string text) {
+        if (plan) {
+            plan->log.push_back(std::move(text));
+        }
+    };
+    auto done = [&](bool ok) {
+        const double ms = ms_since(t0);
+        stats_.planning_ms += ms;
+        end_plan(plan, m, ok, ms);
+        return ok;
+    };
     auto straight = [&] {
         m.route = {{from, 0, true}, {target, 0, true}};
-        stats_.planning_ms += ms_since(t0);
-        return true;
+        return done(true);
     };
+    if (plan) {
+        note("Target " + std::to_string(static_cast<int>(distance_xy(from, target))) + " units away.");
+        note(direct_ok ? "Straight line to it is passable." : "Straight line to it is blocked.");
+    }
     if (distance_xy(from, target) < kDirectDrive && direct_ok) {
+        note("Closer than " + std::to_string(static_cast<int>(kDirectDrive)) + ": drive straight.");
         return straight();
     }
     // From the street the vehicle faces along, and preferably on in the way it faces (no U-turn
     // first, no start along a crossing street in the middle of a junction).
     const auto start = roads_.nearest(from, water, kRoadReach, m.heading);
     const auto goal = roads_.nearest(target, water, 1e9f);
-    if (!start || !goal || !roads_.find_route(*start, *goal, route_scratch_, route_points_, m.heading)) {
-        stats_.planning_ms += ms_since(t0);
-        return direct_ok && straight();
+    expanded_.clear();
+    const bool routed = start && goal &&
+                        roads_.find_route(*start, *goal, route_scratch_, route_points_, m.heading,
+                                          plan ? &expanded_ : nullptr);
+    if (plan) {
+        if (!start) {
+            note("No " + std::string(water ? "waterway" : "road") + " within " +
+                 std::to_string(static_cast<int>(kRoadReach)) + " of the vehicle.");
+        } else {
+            note("Joins the network " + std::to_string(static_cast<int>(start->distance)) + " units away.");
+        }
+        if (goal) {
+            note("The network's nearest point to the target is " +
+                 std::to_string(static_cast<int>(goal->distance)) + " units from it.");
+        }
+        sample_explored(*plan, expanded_, false);
+        note("Road search expanded " + std::to_string(plan->explored_total) + " nodes.");
+    }
+    if (!routed) {
+        if (!direct_ok) {
+            note("No road route and no straight line: the order fails.");
+            return done(false);
+        }
+        note("No road route: drive straight.");
+        return straight();
+    }
+    if (plan) {
+        for (const auto& point : route_points_) {
+            plan->raw.push_back(point.position);
+        }
     }
     // Onto the road (if not on it), along it, then off-road to the target if it is
     // close enough to the road and the ground allows; otherwise park at the road's
@@ -2593,12 +2640,17 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
         m.route.back().ground = true;
         m.route.back().half_width = 0;
         m.route.push_back({target, 0, true});
+        note("Leaves the road for the last stretch to the target.");
+    } else if (goal->distance > kMaxOffroad) {
+        note("The target is more than " + std::to_string(static_cast<int>(kMaxOffroad)) +
+             " off the road: parks at the road's nearest point.");
+    } else if (goal->distance > 30) {
+        note("The ground to the target is blocked: parks at the road's nearest point.");
     }
     if (m.route.size() < 2) {
         m.route.insert(m.route.begin(), {from, 0, true});
     }
-    stats_.planning_ms += ms_since(t0);
-    return true;
+    return done(true);
 }
 
 bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
@@ -2608,20 +2660,56 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     m.route.clear();
     m.next = 1;
     bool ok = false;
+    PathPlan* plan = begin_plan(m, PathPlanner::Walk, from, target);
+    auto note = [&](std::string text) {
+        if (plan) {
+            plan->log.push_back(std::move(text));
+        }
+    };
+    expanded_.clear();
     // Inside a building the walk grid (which sees the building as an obstacle) does not
     // apply: walk straight (docs/sim.md, "Unit actions").
     auto goal = m.house ? std::optional<Vec3>{} : grid_.nearest_passable(cls, target, 600);
     if (m.house) {
         walk_points_ = {target};
         ok = true;
+        note("Inside a building: the grid does not apply, walk straight.");
     } else if (goal) {
+        if (distance_xy(*goal, target) > grid_.cell_size()) {
+            note("The target is not passable: aims " +
+                 std::to_string(static_cast<int>(distance_xy(*goal, target))) + " units beside it.");
+        }
         // Standing on an obstacle (next to a wall, just out of a building): from the nearest
         // spot people may stand on.
         Vec3 start = from;
         if (!grid_.passable(cls, from.x, from.y)) {
             start = grid_.nearest_passable(cls, from, 300).value_or(from);
+            note("Stands on impassable ground: starts from the nearest passable cell.");
         }
-        if (grid_.find_path(cls, start, *goal, grid_scratch_, walk_points_, kGridBudget)) {
+        const bool found = grid_.find_path(cls, start, *goal, grid_scratch_, walk_points_, kGridBudget,
+                                           plan ? &expanded_ : nullptr);
+        if (plan) {
+            sample_explored(*plan, expanded_, true);
+            if (found && expanded_.empty()) {
+                note("The target is in line of sight: no search needed.");
+            } else {
+                note("Grid A* expanded " + std::to_string(plan->explored_total) + " cells (budget " +
+                     std::to_string(kGridBudget) + ").");
+            }
+            if (found && !expanded_.empty()) {
+                for (const std::uint32_t cell : grid_scratch_.cells) {
+                    Vec3 at = grid_.cell_center(cell);
+                    at.z = ground_height(at.x, at.y);
+                    plan->raw.push_back(at);
+                }
+                note("Shortened by line of sight: " + std::to_string(grid_scratch_.cells.size()) +
+                     " cells to " + std::to_string(walk_points_.size()) + " points.");
+            } else if (!found) {
+                note(expanded_.size() >= kGridBudget ? "The search ran out of its budget."
+                                                     : "No path: the target is cut off.");
+            }
+        }
+        if (found) {
             if (distance_xy(start, from) > 1) {
                 walk_points_.insert(walk_points_.begin(), start);
             }
@@ -2634,6 +2722,10 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
         // Standing somewhere the grid says it cannot be (or no grid): walk straight.
         walk_points_ = {target};
         ok = true;
+        note("Stands where the grid allows nobody: walk straight.");
+    }
+    if (!goal && !m.house) {
+        note("No passable cell within 600 units of the target.");
     }
     if (ok) {
         m.route.push_back({from, 0, true});
@@ -2642,7 +2734,9 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
             m.route.push_back({p, 0, true});
         }
     }
-    stats_.planning_ms += ms_since(t0);
+    const double ms = ms_since(t0);
+    stats_.planning_ms += ms;
+    end_plan(plan, m, ok, ms);
     return ok;
 }
 
@@ -2676,6 +2770,10 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
     m.next = 1;
     if (m.vehicle_like()) {
         set_path_lanes(m.route);
+    }
+    if (PathPlan* plan = begin_plan(m, PathPlanner::MapPath, pos, m.route.back().position)) {
+        plan->log.push_back("Follows the map path \"" + path.name + "\" from its nearest point, no search.");
+        end_plan(plan, m, true, 0);
     }
 }
 

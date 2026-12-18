@@ -101,10 +101,41 @@ one line in `main.cpp`).
 | Sim | Weather: sliders for rain, snow, storm and wind, a blend time, presets (clear, rain, storm, snow), the values now and the ground's wetness and snow under the camera; every change is a `cmd::SetWeatherTarget`; needs `--sim` | weather | written, not built |
 | Sim | Net: the server's tick loop (tick, snapshot and send, receive, interval, late start, ticks per wake-up, overruns) and the client's playout clock (snapshot interval, states per frame, delay, ticks behind, jitter, ran out of states, jumps), docs/multiplayer.md "Smooth movement"; needs `--sim` | net | written, not built |
 | Sim | Callouts: start any of the mod's callouts (KH's call manager, through its `FOXCMInsertCall`). The list is read from the `AddCallToList(id, service, type, ...); // name` lines of `FOXCallManager.script`, which KH's `FOXCMInit` also registers the OECallout types from; `FOXCMInsertCall` maps `id + 1000 * place` to the type (`kh.calltype.<id>`) and calls `OECallout::Start` | callouts | done |
+| Sim | Pathfinding: see "Pathfinding" below; needs `--sim` and the host | pathfinding | done |
+| Sim | Picking: see "Picking" below; needs `--sim` | picking | done |
 | Fire | Fire: overlay, ignite, explosion, balance values; without `--sim` also hoses, clear and `--fire-test` scenes | hud-fire | done |
 | Lights | Lights: groups of the selection (searchlight too), forced groups (search too), night, look, flash speed, counts | hud-lights | done |
 | Lights | Light features: GPU cost, hero shadows, bloom, wet road, fog, lamp map, light grid | hud-lights | done |
 | Audio | Audio: volumes, ambience areas, voices in use | hud-audio | done |
+
+### Pathfinding
+
+Sim/Pathfinding follows the selected unit ("Lock" keeps it after deselecting). The panel asks
+the server ten times a second (`net::RequestPathDebug` / `PathDebug`), and from then on the
+simulation records that unit's route searches, until another unit is asked for (`Simulation::trace_path`,
+`oe/sim/path_trace.hpp`, the last 8 on the server, 16 in the panel). Recording never changes the
+game. Drawn over the world with ImGui (so through buildings), while the panel is open and not
+collapsed:
+
+| Colour | What |
+|---|---|
+| yellow | the unit's collision box (vehicles: footprint, the mark is the front; people: their circle and the grid cell the walk search sees them in) |
+| blue | cells or road nodes the shown search expanded (a long search is thinned to 6000) |
+| orange | the search's own path, before line of sight shortened it (vehicles: the road route) |
+| violet | the route the unit was given; green: what is left of the current route |
+| red crosses | cells near the unit its mover class may not enter |
+| grey / red boxes | vehicles near / the one in the way |
+
+The panel lists the plans with each one's decisions in words, what holds the vehicle up now
+(gap ahead, lane offset, jam time, overtaking, reversing, passing through) and a log of changes
+while moving. Orders that need no search (inside a building, aircraft, map paths) say so.
+
+### Picking
+
+Sim/Picking draws what the pointer's ray is tested against (`SimView::aim_at`): a fixed sphere
+for each vehicle (radius 170) and person (70), whatever the model's size; the box of each piece
+of scenery, after which its triangles decide; a sphere for each flame. The one that would be hit
+is yellow. "Range" limits what is drawn to the surroundings of the view's middle.
 
 ### Lights: what the numbers mean
 

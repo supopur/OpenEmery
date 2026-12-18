@@ -22,6 +22,7 @@
 #include "oe/sim/lod.hpp"
 #include "oe/sim/mission.hpp"
 #include "oe/sim/nav_grid.hpp"
+#include "oe/sim/path_trace.hpp"
 #include "oe/sim/persons.hpp"
 #include "oe/sim/physics.hpp"
 #include "oe/sim/queries.hpp"
@@ -731,6 +732,13 @@ class Simulation {
     // Why the last refused command was refused, and forgets it ("" if none was).
     std::string take_rejection() { return std::exchange(rejection_, {}); }
 
+    // Records the route searches of this unit for the debug view (none: stop). Another unit
+    // drops what was recorded.
+    void trace_path(ObjectId unit);
+    ObjectId traced_path() const { return traced_; }
+    const std::vector<PathPlan>& traced_plans() const { return traced_plans_; }
+    // The traced unit now. Not const: it rebuilds the vehicle index.
+    PathLive path_live();
     // Includes the route of `id` in snapshots.
     void watch(ObjectId id) { watched_ = id; }
     // Includes a copy of FireParams in the next snapshot (cleared after writing).
@@ -1180,6 +1188,10 @@ class Simulation {
     bool plan_vehicle(Mover& m, Vec3 from, Vec3 target);
     bool plan_walk(Mover& m, Vec3 from, Vec3 target);
     void plan_path(Mover& m, const MapPath& path);
+    // The record of this search, or null when the mover is not the traced one (path_trace.cpp).
+    PathPlan* begin_plan(const Mover& m, PathPlanner planner, Vec3 from, Vec3 target);
+    void end_plan(PathPlan* plan, const Mover& m, bool ok, double milliseconds);
+    void sample_explored(PathPlan& plan, const std::vector<std::uint32_t>& expanded, bool cells);
     // Moves along the route; true when the end is reached.
     bool drive(Mover& m);
     // Level of detail (lod.cpp): the tier of every object, and what a lower tier does.
@@ -1403,6 +1415,10 @@ class Simulation {
     bool lod_active_ = false;       // some interest exists and LOD is on
     std::uint64_t lod_refreshed_ = 0; // tick of the last refresh (+1)
     ObjectId watched_;
+    ObjectId traced_; // the debug view's unit; not game state
+    std::vector<PathPlan> traced_plans_;
+    std::uint32_t plan_serial_ = 0;
+    std::vector<std::uint32_t> expanded_; // scratch: what a traced search expanded
     mutable bool fire_params_requested_ = false;
 
     RouteScratch route_scratch_;

@@ -1,0 +1,121 @@
+// Recording the pathfinder's decisions for the debug view (oe/sim/path_trace.hpp).
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace oe::sim {
+
+void Simulation::trace_path(ObjectId unit) {
+    if (unit != traced_) {
+        traced_ = unit;
+        traced_plans_.clear();
+    }
+}
+
+PathPlan* Simulation::begin_plan(const Mover& m, PathPlanner planner, Vec3 from, Vec3 target) {
+    if (!traced_ || m.id != traced_) {
+        return nullptr;
+    }
+    if (traced_plans_.size() >= kMaxTracedPlans) {
+        traced_plans_.erase(traced_plans_.begin());
+    }
+    PathPlan& plan = traced_plans_.emplace_back();
+    plan.serial = ++plan_serial_;
+    plan.tick = tick_;
+    plan.planner = planner;
+    plan.from = from;
+    plan.target = target;
+    return &plan;
+}
+
+void Simulation::end_plan(PathPlan* plan, const Mover& m, bool ok, double milliseconds) {
+    if (!plan) {
+        return;
+    }
+    plan->ok = ok;
+    plan->milliseconds = static_cast<float>(milliseconds);
+    if (ok) {
+        for (const Waypoint& w : m.route) {
+            plan->route.push_back(w.position);
+        }
+    }
+}
+
+// Keeps every n-th of the expanded places, so a long search stays a small message.
+void Simulation::sample_explored(PathPlan& plan, const std::vector<std::uint32_t>& expanded, bool cells) {
+    plan.explored_total = static_cast<std::uint32_t>(expanded.size());
+    const std::size_t stride = expanded.size() / kMaxExplored + 1;
+    for (std::size_t i = 0; i < expanded.size(); i += stride) {
+        Vec3 p = cells ? grid_.cell_center(expanded[i]) : roads_.nodes()[expanded[i]];
+        if (cells) {
+            p.z = ground_height(p.x, p.y);
+        }
+        plan.explored.push_back(p);
+    }
+}
+
+PathLive Simulation::path_live() {
+    PathLive live;
+    const Mover* m = traced_ ? world_.mover(traced_) : nullptr;
+    if (!m) {
+        return live;
+    }
+    live.exists = true;
+    live.vehicle = m->vehicle_like();
+    live.position = world_.position(m->slot);
+    live.heading = m->heading;
+    live.speed = m->speed;
+    live.length = m->params.length;
+    live.width = m->params.width;
+    live.radius = world_.radius_xy(m->slot);
+    live.next = m->next;
+    for (const Waypoint& w : m->route) {
+        live.route.push_back(w.position);
+    }
+    live.blocker = m->blocker;
+    live.lane_offset = m->lane_offset;
+    live.blocked_time = m->blocked_time;
+    live.jam_time = m->jam_time;
+    live.overtake_time = m->overtake_time;
+    live.reverse_time = m->reverse_time;
+    live.ghost_time = m->ghost_time;
+    live.phasing = m->phasing_time >= 0;
+    live.backing = m->backing;
+    live.queued = m->queued;
+    if (live.vehicle) {
+        build_vehicle_index(); // the last tick's may name movers that are gone
+        const Gap gap = gap_ahead(*m);
+        if (gap.id) {
+            live.gap = gap.distance;
+        }
+        for (const Mover& o : world_.movers()) { // every mover: ten times a second, one unit
+            if (o.id != m->id && o.vehicle_like() && (world_.flags(o.slot) & (kHidden | kInVehicle)) == 0 &&
+                live.others.size() < 64 && distance_xy(world_.position(o.slot), live.position) < 1500) {
+                live.others.push_back({o.id, world_.position(o.slot), o.heading, o.params.length, o.params.width});
+            }
+        }
+    }
+    if (!grid_.empty() && m->params.mover_class != MoverClass::Airplane) {
+        const float cell = grid_.cell_size();
+        live.cell_size = cell;
+        constexpr int kRadius = 16; // cells each way
+        const auto here = grid_.cell_at(live.position.x, live.position.y);
+        if (here) {
+            const Vec3 centre = grid_.cell_center(*here);
+            for (int dy = -kRadius; dy <= kRadius; ++dy) {
+                for (int dx = -kRadius; dx <= kRadius; ++dx) {
+                    const float x = centre.x + static_cast<float>(dx) * cell;
+                    const float y = centre.y + static_cast<float>(dy) * cell;
+                    if (grid_.cell_at(x, y) && !grid_.passable(m->params.mover_class, x, y)) {
+                        live.blocked_cells.push_back({x, y, ground_height(x, y)});
+                    }
+                }
+            }
+        }
+    }
+    return live;
+}
+
+} // namespace oe::sim

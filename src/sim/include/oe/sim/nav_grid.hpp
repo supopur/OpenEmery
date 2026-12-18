@@ -104,8 +104,11 @@ class NavGrid {
     // from the start (excluded) to `to` (included), shortened by line of sight. Empty
     // result: no path within `max_cells` expanded cells. Does not allocate once the
     // scratch buffers have grown.
+    // `expanded`, when given, gets every expanded cell (debug view); `scratch.cells` then holds
+    // the unshortened cell path of a search that found one.
     bool find_path(MoverClass c, Vec3 from, Vec3 to, GridSearchScratch& scratch, std::vector<Vec3>& out,
-                   std::uint32_t max_cells = 200000) const;
+                   std::uint32_t max_cells = 200000,
+                   std::vector<std::uint32_t>* expanded = nullptr) const;
 
   private:
     std::uint32_t width_ = 0, height_ = 0;

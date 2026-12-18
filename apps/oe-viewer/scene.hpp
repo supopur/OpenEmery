@@ -214,6 +214,8 @@ class MapStream {
     // hydrant under the leaves of a bush (the server takes the first a command takes).
     std::uint32_t pick_scenery(Vec3 origin, Vec3 direction, float& distance,
                                std::vector<std::uint32_t>* behind = nullptr) const;
+    // The boxes pick_scenery tests first (MapObject::id, world space), for the debug view.
+    std::vector<std::pair<std::uint32_t, Aabb>> pick_boxes() const;
     // Placed map objects with lights that are not in placed_objects(): lamps, windows, signs.
     struct LitObject {
         const Prototype* prototype = nullptr; // kept alive by the loader

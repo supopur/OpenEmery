@@ -20,6 +20,7 @@ struct GraphicsSettings;
 namespace oe::viewer {
 
 class FireDemo;
+class MapStream;
 class Scene;
 class SimView;
 class ViewLights;
@@ -46,6 +47,7 @@ struct DebugContext {
     // scene every frame, so a panel changes it and nothing else. `graphics_file`: where Save writes.
     render::GraphicsSettings* graphics = nullptr;
     const std::filesystem::path* graphics_file = nullptr;
+    const MapStream* stream = nullptr; // the map's objects, for picking
 };
 
 class DebugHud {

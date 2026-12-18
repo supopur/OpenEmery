@@ -98,6 +98,8 @@ void ScriptUi::measure(int i) {
     const float line = line_height();
     float width = 0, height = 0;
     switch (w.kind) {
+    case WidgetKind::Dialog: // a mod's own window: apply_dialog draws it
+        break;
     case WidgetKind::Panel:
     case WidgetKind::Column: {
         if (is_strip(w)) { // side by side, without a frame
@@ -573,6 +575,8 @@ void ScriptUi::draw_node(render::UiDrawList& list, int i) const {
     const std::uint32_t color = n.enabled ? kText : kDim;
     const UiRect& r = n.rect;
     switch (w.kind) {
+    case WidgetKind::Dialog: // a mod's own window: apply_dialog draws it
+        break;
     case WidgetKind::Panel:
         if (is_strip(w)) {
             break; // only its elements

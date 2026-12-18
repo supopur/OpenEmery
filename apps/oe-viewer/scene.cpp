@@ -905,6 +905,15 @@ std::uint32_t MapStream::pick_scenery(Vec3 origin, Vec3 direction, float& distan
     return count > 0 ? hits[0].id : 0;
 }
 
+std::vector<std::pair<std::uint32_t, Aabb>> MapStream::pick_boxes() const {
+    std::vector<std::pair<std::uint32_t, Aabb>> out;
+    out.reserve(scenery_.size());
+    for (const Scenery& s : scenery_) {
+        out.emplace_back(s.id, s.box);
+    }
+    return out;
+}
+
 std::vector<MapStream::StaticObject> MapStream::static_objects() const {
     std::vector<StaticObject> out;
     out.reserve(scenery_.size());

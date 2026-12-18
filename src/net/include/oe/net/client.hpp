@@ -97,6 +97,9 @@ class GameClient {
     std::vector<OrderDone> take_order_results() { return std::exchange(orders_, {}); }
     const SquadSpawned& squad() const { return squad_; }
     const std::vector<ObjectDetails>& details() const { return details_.objects; }
+    // The latest answer to RequestPathDebug; the serial grows with every one.
+    const PathDebug& path_debug() const { return path_debug_; }
+    std::uint64_t path_debug_serial() const { return path_debug_serial_; }
     // The latest answer to RequestTargets (the target highlight); its serial says which request.
     const Targets& targets() const { return targets_; }
     std::uint64_t targets_serial() const { return targets_serial_; }
@@ -158,6 +161,8 @@ class GameClient {
     std::vector<OrderDone> orders_;
     SquadSpawned squad_;
     Details details_;
+    PathDebug path_debug_;
+    std::uint64_t path_debug_serial_ = 0;
     Targets targets_;
     std::uint64_t targets_serial_ = 0;
     std::string script_log_;

@@ -102,6 +102,7 @@ TEST_CASE("net: client messages survive encoding") {
         Control{ControlKind::TimeScale, 4.0},
         NavigatorReport{true, false, "HLF"},
         RequestTargets{7, {sim::ObjectId{4}, sim::ObjectId{9}}, "Extinguish", {100, -200, 30}, 6400, kLeftShift},
+        RequestPathDebug{sim::ObjectId{6}, 12},
     };
     for (const ClientMessage& message : messages) {
         const Bytes bytes = encode(message);
@@ -165,6 +166,27 @@ TEST_CASE("net: the target highlight's request and answer round-trip, and the cl
     REQUIRE(client.update());
     CHECK(client.targets_serial() == 2);
     CHECK(client.targets().objects.empty());
+}
+
+TEST_CASE("net: the pathfinding debug answer round-trips") {
+    PathDebug reply;
+    reply.object = sim::ObjectId{6};
+    reply.live.exists = true;
+    reply.live.route = {{1, 2, 3}};
+    reply.live.others.push_back({sim::ObjectId{9}, {4, 5, 6}, 1.0f, 300, 120});
+    sim::PathPlan plan;
+    plan.serial = 3;
+    plan.planner = sim::PathPlanner::Vehicle;
+    plan.log = {"one", "two"};
+    plan.explored = {{7, 8, 9}};
+    reply.plans.push_back(plan);
+    const Bytes bytes = encode(ServerMessage{reply});
+    const auto back = decode_server(bytes);
+    REQUIRE(back);
+    CHECK(encode(*back) == bytes);
+    for (std::size_t n = 0; n < bytes.size(); ++n) {
+        CHECK_FALSE(decode_server(ByteView(bytes).first(n)));
+    }
 }
 
 TEST_CASE("net: target requests go out only while needed, and at most a few times a second") {

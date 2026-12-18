@@ -60,6 +60,7 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 | `Watch`, `RequestFireParams` | what the client's snapshots should carry (debug drawing) | anyone |
 | `Control` | pause, step, time scale | host |
 | `SpawnSquad`, `StartCallout`, `RequestDetails` | debug tools | host |
+| `RequestPathDebug` | the pathfinding debug view of one unit, answered with `PathDebug` (docs/debug-hud.md "Pathfinding") | host |
 | `NavigatorReport` | state of the interface that scripts read | taken from the host only |
 
 | Server → client | Meaning |

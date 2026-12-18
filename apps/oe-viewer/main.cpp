@@ -1901,6 +1901,8 @@ int main(int argc, char** argv) {
         oe::viewer::add_callout_panels(debug_hud);
         oe::viewer::add_graphics_panels(debug_hud);
         oe::viewer::add_net_panels(debug_hud);
+        oe::viewer::add_path_panels(debug_hud);
+        oe::viewer::add_picking_panels(debug_hud);
         debug_hud.set_visible(opt.debug_hud);
         if (!opt.debug_panel.empty() && !debug_hud.open(opt.debug_panel)) {
             std::fprintf(stderr, "--debug-panel: no panel %s\n", opt.debug_panel.c_str());
@@ -2206,6 +2208,7 @@ int main(int argc, char** argv) {
             ctx.game_hud = hud.loaded() ? &game_hud : nullptr;
             ctx.graphics = &graphics;
             ctx.graphics_file = &graphics_file;
+            ctx.stream = &stream;
             debug_hud.frame(ctx);
         }
         const auto drawn = opt.offscreen ? gpu.draw_and_wait(params, visible, w, h, shadows)

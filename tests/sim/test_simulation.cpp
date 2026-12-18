@@ -670,3 +670,40 @@ TEST_CASE("simulation: an object a script creates is drawn where it is put") {
     REQUIRE(state);
     CHECK(state->position.z == doctest::Approx(300));
 }
+
+TEST_CASE("simulation: the traced unit's route searches are recorded") {
+    auto map = test::cross_map();
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1400, -60, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::Person, 8, {-500, -500, 0}));
+    Simulation sim(map, {});
+    const ObjectId car{7}, person{8};
+
+    sim.submit(cmd::MoveTo{car, {800, 900, 0}}); // not traced: nothing recorded
+    sim.tick();
+    CHECK(sim.traced_plans().empty());
+
+    sim.trace_path(car);
+    sim.submit(cmd::MoveTo{car, {-800, 900, 0}});
+    sim.tick();
+    REQUIRE_FALSE(sim.traced_plans().empty());
+    const PathPlan& drive = sim.traced_plans().back();
+    CHECK(drive.planner == PathPlanner::Vehicle);
+    CHECK(drive.ok);
+    CHECK_FALSE(drive.log.empty());
+    CHECK(drive.route.size() == sim.world().mover(car)->route.size());
+    const PathLive live = sim.path_live();
+    CHECK(live.exists);
+    CHECK(live.vehicle);
+    CHECK(live.length > 0);
+
+    sim.trace_path(person); // another unit: the old plans go
+    CHECK(sim.traced_plans().empty());
+    sim.submit(cmd::MoveTo{person, {600, -500, 0}});
+    sim.tick();
+    REQUIRE_FALSE(sim.traced_plans().empty());
+    CHECK(sim.traced_plans().back().planner == PathPlanner::Walk);
+    CHECK(sim.traced_plans().back().ok);
+
+    sim.trace_path(kNoObject);
+    CHECK_FALSE(sim.path_live().exists);
+}
