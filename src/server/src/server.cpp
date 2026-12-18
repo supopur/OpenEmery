@@ -481,6 +481,9 @@ struct GameServer::Impl {
         const Vec3 position = m.click.position;
         const Vec3 below = scenery ? m.click.floor : position;
         const std::string& command = m.command;
+        // A button pressed: each unit is offered itself first; a command that does not take it is
+        // picked and waits for the player's target (script::press_command).
+        const bool press = on_self && !command.empty();
         std::vector<sim::ObjectId> units;
         for (const sim::ObjectId unit : m.units) {
             std::string reason;
@@ -527,10 +530,17 @@ struct GameServer::Impl {
                 }
                 continue;
             }
-            const script::CommandRun r = script::run_command(host, s, name, unit, on, at);
+            if (press) {
+                at = s.world().position(s.world().slot(unit));
+            }
+            const script::CommandRun r = press ? script::press_command(host, s, name, unit)
+                                               : script::run_command(host, s, name, unit, on, at);
             if (order_log) {
                 order_log->order(s, name, !command.empty(), unit, on, at,
                                  r.ran ? std::string_view{} : r.refused);
+            }
+            if (!r.ran && r.waits) {
+                continue; // picked: the player's next click is its target
             }
             if (!r.ran) {
                 const sim::Mover* mover = s.world().mover(unit);
@@ -603,6 +613,7 @@ struct GameServer::Impl {
                     const script::TargetCheck t = script::check_target(host, s, name, m.unit, on, where);
                     out.valid = t.valid;
                     out.cursor = t.cursor;
+                    out.label = t.label;
                 }
             };
             if (m.click.scenery && m.click.target) { // as the order does: the first one taken
@@ -614,6 +625,7 @@ struct GameServer::Impl {
                 if (hit.target) {
                     out.valid = hit.check.valid;
                     out.cursor = hit.check.cursor;
+                    out.label = hit.check.label;
                 }
             } else {
                 check(m.click.target, at);

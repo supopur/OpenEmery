@@ -19,7 +19,8 @@ namespace oe::net {
 // 20: police work (ballistics, arrests, animation, combat effects): ObjectState struggle,
 // partner, sustained; MoveTo keep_action, Arrest fight, SetArrestValue; bleeding, vests;
 // ObjectState::pose, SwitchAnim::duration; numbered combat events and the blood list.
-inline constexpr std::uint32_t kProtocolVersion = 25;
+// 26: Pointer::label (the status line names the command under the pointer), CommandButton::possible.
+inline constexpr std::uint32_t kProtocolVersion = 26;
 
 // --- Client to server ------------------------------------------------------------
 
@@ -186,6 +187,7 @@ struct CommandBar {
 struct Pointer {
     std::string cursor; // "" for the normal pointer
     bool valid = false;
+    std::string label;  // the command's text key for the status line (SetCommandName, else its name)
 };
 struct OrderDone {
     std::vector<sim::ObjectId> deselect; // units the commands deselected

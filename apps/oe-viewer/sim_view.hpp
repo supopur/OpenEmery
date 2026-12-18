@@ -199,6 +199,7 @@ class SimView {
     struct Pointer {
         std::string cursor;
         bool valid = false;
+        std::string label; // the command's text key, for the status line
     };
     const Pointer& pointer() const { return pointer_; }
     // The target highlight (D-131, docs/presentation.md "Target highlight"). While on and a picked

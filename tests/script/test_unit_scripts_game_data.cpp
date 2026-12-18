@@ -304,9 +304,12 @@ TEST_CASE("base game: the command bar and default right clicks run the game's ow
         CHECK(std::find(doctor.begin(), doctor.end(), "EnterCar") != doctor.end());
         const ObjectId heli[] = {rhc};
         const auto bar = command_bar(host, sim, heli);
-        CHECK(names(bar) == std::vector<std::string>{"FlyTo", "FlyToLanding", "GoHome"});
+        // EmptyCar's CheckPossible fails with nobody inside: greyed, in its place.
+        CHECK(names(bar) == std::vector<std::string>{"FlyTo", "FlyToLanding", "EmptyCar", "GoHome"});
         CHECK(bar[0].icon == "moveto");
-        CHECK(bar[2].self_execute);
+        CHECK_FALSE(bar[2].possible);
+        CHECK(bar[3].possible);
+        CHECK(bar[3].self_execute);
         const ObjectId firefighter[] = {ff};
         std::size_t equipment = 0;
         for (const auto& b : command_bar(host, sim, firefighter)) equipment += b.equipment;

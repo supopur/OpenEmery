@@ -141,6 +141,9 @@ const char* Actor::GetName() {
 }
 
 ActorType Actor::GetType() const {
+    if (oe_kind_ == bridge::kGround) {
+        return ACTOR_FLOOR; // a click on bare ground (script::ground_ref)
+    }
     sim::Simulation* s = bridge::simulation();
     if (!s) {
         return ACTOR_UNKNOWN;

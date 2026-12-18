@@ -67,18 +67,25 @@ TEST_CASE("command dispatch: bar, default actions, running commands") {
     SUBCASE("the bar: group order, one member per group, CheckPossible, callers, flags") {
         const sim::ObjectId units[] = {car};
         auto bar = command_bar(host, sim, units);
-        // LightOff comes first in the list, but LightOn passes CheckGroupVisibility.
-        CHECK(names(bar) == std::vector<std::string>{"MoveTo", "EmptyCar", "GoHome", "LightOn"});
+        // LightOff comes first in the list, but LightOn passes CheckGroupVisibility. Hidden's
+        // CheckPossible fails: it keeps its place, greyed (the original: BFERF's VCmdDebug
+        // without Shift). PersonOnly is not for a vehicle, SomeFlag has no script.
+        CHECK(names(bar) == std::vector<std::string>{"MoveTo", "EmptyCar", "GoHome", "Hidden", "LightOn"});
         CHECK(bar[0].icon == "moveto");
         CHECK(bar[1].icon == "emptycar"); // no SetIcon: the name
         CHECK(bar[1].self_execute);
         CHECK_FALSE(bar[0].self_execute);
+        CHECK(bar[3].enabled);
+        CHECK_FALSE(bar[3].possible);
+        CHECK(bar[2].possible);
+        CHECK(bar[4].possible);
         sim.execute(sim::cmd::AssignCommand{car, "LightIsOn"});
-        CHECK(names(command_bar(host, sim, units))[3] == "LightOff");
+        CHECK(names(command_bar(host, sim, units))[4] == "LightOff");
         sim.execute(sim::cmd::EnableCommand{car, "GoHome", false});
         bar = command_bar(host, sim, units);
-        REQUIRE(bar.size() == 4);
+        REQUIRE(bar.size() == 5);
         CHECK_FALSE(bar[2].enabled);
+        CHECK(bar[2].possible); // CheckPossible is not asked for a disabled command
 
         const sim::ObjectId medics[] = {doc};
         bar = command_bar(host, sim, medics);
@@ -237,14 +244,20 @@ TEST_CASE("command dispatch: the bar keeps its buttons in place while a KH-style
 
     // Pressing tab 1 (a self-executing button) opens it: its CheckTarget is asked twice.
     CHECK(run_command(host, sim, "TabOne", ff, ff, {0, 0, 0}).ran);
-    // The bar right after the press lacks the tab's own button for one evaluation
-    // (the original evaluates the bar every frame, so nobody sees that there) ...
-    CHECK(names(command_bar(host, sim, units)) == Names{"TabTwo", "Walk", "TabItemA"});
-    CHECK(names(command_bar(host, sim, units)) == Names{"TabOne", "TabTwo", "Walk", "TabItemA"});
-    // ... and the bar a player is sent skips it: no button moves, the tab's item is added.
+    // The bar right after the press shows the tab's own button greyed for one evaluation, its
+    // CheckPossible having failed once (the original evaluates the bar every frame, so nobody
+    // sees that there) ...
+    const auto once = command_bar(host, sim, units);
+    CHECK(names(once) == Names{"TabOne", "TabTwo", "Walk", "TabItemA"});
+    CHECK_FALSE(once[0].possible);
+    const auto after = command_bar(host, sim, units);
+    CHECK(names(after) == Names{"TabOne", "TabTwo", "Walk", "TabItemA"});
+    CHECK(after[0].possible);
+    // ... and the bar a player is sent skips it: no button moves or greys, the tab's item is added.
     CHECK(run_command(host, sim, "TabOne", ff, ff, {0, 0, 0}).ran);
     const auto open = settled_command_bar(host, sim, units, closed);
     CHECK(names(open) == Names{"TabOne", "TabTwo", "Walk", "TabItemA"});
+    CHECK(open[0].possible);
     CHECK(settled_command_bar(host, sim, units, open) == open);
 
     // Switching tabs shows tab 2's item instead; the buttons before it stay where they were.
@@ -414,5 +427,102 @@ TEST_CASE("command dispatch: the target highlight's targets are exactly what Che
         CHECK(valid_targets(host, sim, "Heal", units, centre, 5000, 256).empty());
         const sim::ObjectId nobody[] = {fine};
         CHECK(valid_targets(host, sim, "Treat", nobody, centre, 5000, 256).empty());
+    }
+}
+
+TEST_CASE("command dispatch: a pressed button runs on its own unit when its CheckTarget takes it") {
+    // docs/legacy/scripts.md "Pressing a button". scripts/press.script: a turnout button like BFERF's
+    // VCmdAlarm, a vehicle's walking, KH's fetch-the-hose and BFERF's aggregat.
+    sim::SimSetup setup;
+    model::UnitPrototype desk_type, firefighter;
+    desk_type.commands = {"Drive", "Alarm", "NeverSelf"};
+    firefighter.commands = {"FetchHose", "Fetch"};
+    setup.units.emplace("desk.e4p", desk_type);
+    setup.units.emplace("ffm.e4p", firefighter);
+    sim::Simulation sim(setup);
+    const auto spawn = [&](sim::ObjectKind kind, const char* prototype, const char* name, float x) {
+        const sim::ObjectId id = sim.world().next_id();
+        sim.execute(sim::cmd::Spawn{kind, prototype, name, {x, 0, 0}, 0, sim::PlayerId{1}});
+        REQUIRE(sim.world().exists(id));
+        return id;
+    };
+    const sim::ObjectId desk = spawn(sim::ObjectKind::Vehicle, "desk.e4p", "desk", 300);
+    const sim::ObjectId ff = spawn(sim::ObjectKind::Person, "ffm.e4p", "ff", 500);
+    const sim::ObjectId engine = spawn(sim::ObjectKind::Vehicle, "", "engine", 800);
+
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+    REQUIRE(host.load_source("mod:Scripts/Game/Command/press.script", read_script("press.script")));
+    set_left_shift(false);
+    const auto has = [&](sim::ObjectId id, const char* name) {
+        return sim.world().find_command(sim.world().slot(id), name) != nullptr;
+    };
+    const Vec3 ground{1000, 0, 0};
+
+    SUBCASE("a command that takes its own unit runs at once, at the unit's place") {
+        CommandRun r = press_command(host, sim, "Alarm", desk);
+        CHECK(r.ran);
+        CHECK_FALSE(r.waits);
+        CHECK(has(desk, "AlarmedOnPress"));
+        CHECK(has(desk, "AlarmedAtItself")); // Game::GetCommandPos is the unit's own place
+        // Now it refuses everything: a second press leaves it picked, waiting.
+        r = press_command(host, sim, "Alarm", desk);
+        CHECK_FALSE(r.ran);
+        CHECK(r.waits);
+    }
+
+    SUBCASE("commands that do not take their own unit wait for a target") {
+        // Drive's target types leave vehicles out: its CheckTarget is not even asked.
+        CommandRun r = press_command(host, sim, "Drive", desk);
+        CHECK_FALSE(r.ran);
+        CHECK(r.waits);
+        CHECK_FALSE(has(desk, "Drove"));
+        CHECK_FALSE(check_target(host, sim, "Drive", desk, desk, {300, 0, 0}).valid);
+        CHECK(run_command(host, sim, "Drive", desk, sim::kNoObject, ground).ran);
+        CHECK(has(desk, "Drove"));
+        // Fetch's CheckTarget takes anything, but a person is none of its target types.
+        r = press_command(host, sim, "Fetch", ff);
+        CHECK_FALSE(r.ran);
+        CHECK(r.waits);
+        CHECK_FALSE(has(ff, "Fetched"));
+        CHECK(run_command(host, sim, "Fetch", ff, engine, {800, 0, 0}).ran);
+        CHECK(has(ff, "Fetched"));
+        // A self-executing command that refuses: nothing runs, and it is not picked.
+        r = press_command(host, sim, "NeverSelf", desk);
+        CHECK_FALSE(r.ran);
+        CHECK_FALSE(r.waits);
+        CHECK_FALSE(has(desk, "RanNeverSelf"));
+        // A command the unit does not have.
+        r = press_command(host, sim, "Alarm", ff);
+        CHECK_FALSE(r.ran);
+        CHECK_FALSE(r.waits);
+    }
+
+    SUBCASE("KH-style: the firefighter finds the vehicle itself; with Shift the player picks one") {
+        CommandRun r = press_command(host, sim, "FetchHose", ff);
+        CHECK(r.ran);
+        CHECK(has(ff, "HoseFoundItself"));
+        set_left_shift(true);
+        r = press_command(host, sim, "FetchHose", ff);
+        CHECK_FALSE(r.ran);
+        CHECK(r.waits);
+        CHECK(run_command(host, sim, "FetchHose", ff, engine, {800, 0, 0}).ran);
+        CHECK(has(ff, "HoseFromVehicle"));
+        set_left_shift(false);
+    }
+
+    SUBCASE("bare ground is of type ACTOR_FLOOR: the turnout is the vehicle's right click there") {
+        const TargetCheck t = check_target(host, sim, "Alarm", desk, sim::kNoObject, ground);
+        CHECK(t.valid);
+        CHECK(t.priority == 1000);
+        CHECK(t.cursor == "alarm");
+        CHECK(t.label == "AlarmLabel"); // SetCommandName: the status line's text
+        CHECK(check_target(host, sim, "Drive", desk, sim::kNoObject, ground).label == "Drive");
+        CHECK(default_command(host, sim, desk, sim::kNoObject, ground) == "Alarm");
+        sim.execute(sim::cmd::AssignCommand{desk, "Alarmed"});
+        CHECK(default_command(host, sim, desk, sim::kNoObject, ground) == "Drive");
     }
 }

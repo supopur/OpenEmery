@@ -59,12 +59,16 @@ std::vector<CommandButton> settled_command_bar(LegacyScriptHost& host, sim::Simu
 struct TargetCheck {
     bool valid = false;
     std::string cursor;     // SetCursor, else the name in lower case (UI/Game/Icons/Cursor/<cursor>.dds)
+    std::string label;      // the status line's text key: SetCommandName, else the name (Lang/*/command.xml)
     std::int32_t priority = 0;
     bool highlight = true;  // SetHighlightingEnabled
 };
 
 // CheckTarget alone (hover). `target` kNoObject: the ground at `position` (scripts get
-// a non-null but invalid Target and read the point with Game::GetCommandPos).
+// a non-null but invalid Target and read the point with Game::GetCommandPos). The target
+// types (SetValidTargets) filter first, the unit itself included: it passes a self-executing
+// command (RESTRICT_SELFEXECUTE), and any other only when the command declares no target
+// types or the unit's own type among them (docs/legacy/scripts.md "Pressing a button").
 TargetCheck check_target(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
                          sim::ObjectId unit, sim::ObjectId target, Vec3 position, int child = 0);
 
@@ -86,6 +90,9 @@ struct CommandRun {
     // Why it did not run (for messages): "no such command", "disabled", "not a valid
     // target type", "CheckTarget said no"; empty when it ran.
     std::string_view refused;
+    // press_command only: it did not take the unit itself, and it is no self-executing command,
+    // so it is picked and waits for the player's target click (not an error).
+    bool waits = false;
 };
 
 // CheckTarget, then at once PushActions with the same arguments (scripts keep results
@@ -95,6 +102,16 @@ struct CommandRun {
 // (set_order_unit; docs/sim.md "Move keeps the action").
 CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
                        sim::ObjectId unit, sim::ObjectId target, Vec3 position, int child = 0);
+
+// The player pressed the command's button, for one selected unit: the original first offers the
+// unit itself as the target (likely, from what the scripts declare: docs/legacy/scripts.md
+// "Pressing a button"). run_command(unit, unit) at the unit's position: when the target types
+// and CheckTarget take the unit, the command runs at once (BFERF's VCmdAlarm and VCmdStartInit,
+// KH's GetFirehose, the base game's BasketUp, UnloadPerson, RemoveFirehose). Otherwise a
+// self-executing command (RESTRICT_SELFEXECUTE) does nothing, and any other `waits`: it stays
+// picked for a click on a target (MoveTo, Heal, Extinguish refuse their own unit).
+CommandRun press_command(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
+                         sim::ObjectId unit);
 
 // The command a right click with no picked command runs for `unit` on `target`
 // (kNoObject: the ground at `position`); "" if none. On the unit itself: among its

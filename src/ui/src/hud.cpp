@@ -629,7 +629,7 @@ void Hud::show(const HudData& data) {
                 if (over) {
                     hovered = static_cast<int>(i);
                 }
-                const std::size_t state = !c.enabled                                      ? 3
+                const std::size_t state = !c.enabled || !c.possible                       ? 3
                                           : (over && held_here && held_.node == b) || c.current ? 2
                                           : over                                         ? 1
                                                                                          : 0;

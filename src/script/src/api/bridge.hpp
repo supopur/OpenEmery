@@ -27,6 +27,9 @@ enum HandleKind : std::uint32_t {
     kObject = 1,
     kFire = 2,
     kArea = 4, // a virtual object of the map: id is its index + 1 (3 is a path)
+    // The Target of a player's click on bare ground: invalid (IsValid false, GetID 0), of type
+    // ACTOR_FLOOR (BFERF's station buttons accept `Target->GetType()==ACTOR_FLOOR`).
+    kGround = 8,
 };
 
 // Actor::GetID of a virtual object is this plus its index plus 1.

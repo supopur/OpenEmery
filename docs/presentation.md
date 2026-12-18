@@ -1201,7 +1201,9 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
   command's cursor picture (`UI/Game/Icons/Cursor/`) replaces the system pointer over
   the world.
 - **Info bar** (bottom, right of the navigator): the selected unit's portrait, name and
-  health bar; the status line adds the command under the pointer ("FWM - Move"). Its
+  health bar; the status line adds the command a click on the world under the pointer
+  would run, picked or default ("FWM - Move"; over the HUD the last answer stays, and a
+  hovered button only shows its tooltip, as in the original). Its
   second box shows the casualty under the pointer: a scrolling EKG and life bar, a flat
   line for the dead, the repair picture for a damaged vehicle.
 - **Minimap** (top right): the map's minimap picture with symbols for units by service,

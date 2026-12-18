@@ -95,7 +95,7 @@ up to five callbacks:
 
 | Callback | Signature | Defined by | Role |
 |---|---|---|---|
-| `CheckPossible` | `bool (GameObject *Caller)` | 44 of 100 base, 245 of 510 BFERF objects | is the button available for this unit; missing = available (**likely**) |
+| `CheckPossible` | `bool (GameObject *Caller)` | 44 of 100 base, 245 of 510 BFERF objects | is the button usable for this unit; false shows it greyed out, still in its place and still pressable (**likely**, [below](#pressing-a-button)); missing = usable |
 | `CheckGroupVisibility` | `bool (GameObject *Caller)` | 32 base, 29 BFERF | which member of a command group fills the group's one button slot |
 | `CheckTarget` | `bool (GameObject *Caller, Actor *Target, int childID)` | all | is this target valid for this unit; runs on hover (**likely**) |
 | `PushActions` | `void (GameObject *Caller, Actor *Target, int childID)` | all base, 409 BFERF | carry the command out: queue actions, or change state at once |
@@ -135,7 +135,9 @@ commands assigned at run time, minus removed or disabled ones), the engine **lik
 
 1. checks the static preconditions: `SetPossibleCallers`, `SetPossibleEquipment`,
    `SetPossibleExists`, `SetNeedsCarWithFlagSet`, `SetNeedsConnectedHose`;
-2. calls `CheckPossible(Caller)` if the object defines it;
+2. calls `CheckPossible(Caller)` if the object defines it; false greys the button out
+   (its `_disable` picture) without taking it off the bar (**likely**, see
+   [pressing a button](#pressing-a-button));
 3. for a grouped command, calls `CheckGroupVisibility(Caller)` and shows one member per group.
    The pairs have complementary conditions (LightOn/LightOff, DrawWeapon/HolsterWeapon,
    AttachFireHose/RemoveFirehose, Lift/UnloadPerson, PickUp/Drop, Pull/StopPull,
@@ -144,7 +146,10 @@ commands assigned at run time, minus removed or disabled ones), the engine **lik
 
 With several units selected the bar shows the commands all of them share
 ([behaviour.md](behaviour.md#in-game-interface-hud)). Hidden flag commands never show: BFERF
-keeps them off the bar with `CheckPossible` returning false or a private group ID.
+keeps them off the bar with a private group ID, or with a `CheckPossible` that is always false
+and no picture at all (its five such commands have none, so the greyed button has nothing to
+draw); KH ships a `_disable` picture only for the two of its 148 always-false commands that it
+means to show (`DLKAction3`/`4`) and for `FOXA_1`, whose only picture is `FOXA_1_disable.dds`.
 
 #### Targeting and running a command
 
@@ -178,8 +183,61 @@ keeps them off the bar with `CheckPossible` returning false or a private group I
    stops being the active one unless `SetKeepAsCurrentCommand(true)` (**likely**).
 
 `RESTRICT_SELFEXECUTE` commands (LightOn, EmptyCar, GoHome, DrawWeapon, Stop, WaterOn…) test
-`Target == Caller` in `CheckTarget`. Pressing their button **likely** runs them on the unit at
-once, without a target click.
+`Target == Caller` in `CheckTarget`. Pressing their button runs them on the unit at once,
+without a target click; so do other commands that accept the unit itself (next section).
+
+#### Pressing a button
+
+**Rule** (**likely**, read from the scripts and the maintainer's screenshots of 2026-12-18; no
+script or document states it): pressing a command button offers the unit itself as the
+target. The command's target types (`SetValidTargets`) must allow the unit's own type, or the
+command declares none, or it is `RESTRICT_SELFEXECUTE`; then `CheckTarget(Caller, Caller, 0)`
+runs, and if it passes, `PushActions(Caller, Caller, 0)` runs at once and the command is not
+left picked. Otherwise the command becomes the picked one and waits for a click on the world.
+`CheckPossible` returning false does not stop the press: it only greys the button out.
+
+Evidence that the unit is offered as target:
+
+- Nearly every targeted command of the base game refuses `Target == Caller` explicitly in
+  `CheckTarget` (MoveTo, EnterCar, FlyTo, Heal, Extinguish …). That test only makes sense if
+  the engine does offer the caller, and these are exactly the commands that must wait for a
+  target.
+- Base commands without `RESTRICT_SELFEXECUTE` whose `CheckTarget` accepts the caller act on
+  the press: BasketUp, BasketDown, UnloadPerson, ReleaseArrested, SendDog, RemoveFirehose,
+  ShipDropWater. BFERF has dozens written only for that, `CheckTarget` true exactly when the
+  target is the caller (estop, eboost, `To_KH_0`–`3`, the `LZA_*`, sichten, VcmdRoof,
+  Radarfalle_Abbauen …).
+- BFERF *Fahrzeuge initialisieren* (`VCmdStartInit`) declares no targets, its `CheckTarget`
+  is always true, and the maintainer's screenshot shows it working on the press.
+- BFERF *Fahrzeug alarmbereit machen* (`VCmdAlarm`) has its `SetValidTargets` and
+  `RESTRICT_SELFEXECUTE` commented out; its `CheckTarget` takes floor or street (priority 1000,
+  so it is also the vehicle's default right-click on the ground: the HLF screenshot shows its
+  cursor there) and otherwise only the vehicle itself. It runs on the press in the original.
+- KH's equipment commands (`GetFirehose` …, `FoxEquipHelper::CheckTarget`) accept the
+  firefighter itself when Shift is not held and `childID` is 0, and then find a vehicle on
+  their own; with Shift they want a vehicle clicked. Their target types include
+  `ACTOR_PERSON`.
+
+Evidence that the target types filter the unit itself: every double-clickable command of the
+base game, BFERF and KH lists its caller's own type, and BFERF's `aggregat` (vehicle or object,
+`CheckTarget` always true) is a "get equipment" button of persons that must wait for a vehicle.
+
+**Greyed buttons.** In the debug desk screenshot (092415) `VCmdDebug` (`CheckPossible`: Shift
+held) and `BombEvacCounter` (Ctrl held) show their disabled pictures in their places; nothing
+disabled them with `EnableCommand`. In 092527 a police car with two free seats shows BFERF's
+`VcmdPatrol_Path2` greyed (its `CheckPossible` wants no free seat and sets the icon
+`patrolpath02disabled`), yet the click worked: the car took path 2. The picture is the same
+either way (`patrolpath02disabled_normal.dds` and `patrolpath02_disable.dds` are byte for byte
+the same file), so the icon is not what greys it. Whether a button disabled with
+`EnableCommand(…, false)` can be pressed is **unknown** (OpenEmery refuses it).
+
+**Status line** (**likely**, screenshots 092119, 092415, 092423, 092451, 092527): it reads
+"<unit> - <label>", where the label (`SetCommandName`, from `Lang/<lang>/command.xml`) is that of
+the command a click on the world under the pointer would run: the picked one where it accepts
+the target, else the default action. Hovering a button only shows its tooltip, and over the
+interface the last answer from the world stays (092527 reads "Bieber 20/22 - Bewegen" with the
+pointer on *Streifenpfad 2*). With the debug desk's *Objekt anzünden* picked, a tree under the
+pointer shows "Debug Leitstelle - Objekt anzünden".
 
 #### Default actions
 
@@ -231,9 +289,11 @@ unknown, this is our reading of the data; each such point is in the
   list, then commands assigned at run time), dropping flags (commands without a script), those
   whose `SetPossibleCallers` excludes the unit, those that need equipment the person does not
   hold (`SetPossibleEquipment`: the simulation keeps no equipment yet, so every person holds
-  none and those commands stay hidden), and those whose `CheckPossible` returns false. A
-  command the world has disabled shows its disabled picture. Grouped commands: the first member
-  of the group, in list order, whose `CheckGroupVisibility` passes, else the first member.
+  none and those commands stay hidden). A command whose `CheckPossible` returns false keeps
+  its place and shows greyed out (`CommandButton::possible`); a command the world has disabled
+  shows its disabled picture too. Grouped commands: the first enabled member of the group, in
+  list order, whose `CheckGroupVisibility` passes, one whose `CheckPossible` also passes before
+  a greyed one; else the leader.
   **Order:** by group number, ascending, and within a group in list order (a stable sort).
   Ungrouped commands are group 0 (`CGROUP_DEFAULT` = 0 in the API) and so come first, in list
   order. That the original sorts by group is **likely** (the maintainer's memory, 2026-12-17,
@@ -245,11 +305,27 @@ unknown, this is our reading of the data; each such point is in the
   (`CGROUP_GETEQUIPMENT`: GetExtinguisher, GetAxe, GetShears…) goes to the navigator's
   equipment row (`buttonEqu0`–`9`, **likely**), the rest to the 5 × 4 grid. The button shows
   `UI/Game/Icons/Commands/<icon>_normal|_over|_mousedown|_disable.dds` (`SetIcon`, else the
-  command's name in lower case). A command whose normal picture is missing or blank (less
-  than 1 % of it visible: KH's `sendto` has two faint texels) takes no slot: mods hide
+  command's name in lower case). A command whose picture is missing or blank (the `_disable`
+  one for a greyed button, the `_normal` one otherwise; blank is less than 1 % of it visible:
+  KH's `sendto` has two faint texels) takes no slot: mods hide
   commands that way and use such commands to keep notes about a person (**confirmed** by
   the maintainer for blank pictures, 2026-12-16; missing pictures **likely**). The status line shows its
-  text from `Lang/us/command.xml` (`SetCommandName`), e.g. "FWM - Move".
+  text from `Lang/us/command.xml` (`SetCommandName`), e.g. "FWM - Move", for the command a
+  click under the pointer would run ([status line](#pressing-a-button); the server's `Pointer`
+  answer carries the label).
+- **Against the original** (screenshots 092415 and 092423, BFERF's debug desk `10_00_00`,
+  2026-12-18). The desk starts with `MoveTo`, `GoHome` and `VCmdInit`; `VCmdInit` rebuilds it with
+  `DUMMY_INIT` (group 20), `VCmdDebug` and the 28 commands of its `10_00_00_ac_*` list. The
+  original's grid matches our order where it can be read: the equipment toggle first, then the
+  ungrouped commands in list order (`bmaeinsatz`, `EMA_A`, `Vermisst`, `GenRD`, `Demo`,
+  `Bombenfund`, `Ruhestoerung`, `Pretteinsatz`, `Feueinsatz`, `Mord`, `KT_Start`, `Gefahrgut`,
+  `Betrunken`, `Oelspur`, `Zoom`, `BombEvacCounter` greyed, `EBox`); the list's entries without a
+  script (*Baum umgestürzt*, *Verkehrsunfall*) take no cell. Its equipment page holds the group
+  100 commands in list order (`estop`, `estart`, `eboost`, `DeleteFahrzeug`, `soundDebug`,
+  `PCmDExAll`, `feuerAnzuenden`, `EinsatzAbschliessen`, `PCmDDelAll`). Open: the second and third
+  cells, `VCmdDebug` (greyed) and a greyed `sendto` picture, are not in the order we give
+  ([questions](#questions-for-the-maintainer)). The HLF, RTW, Rettungsdienst-Leitstelle and
+  police car grids (092142, 092409, 092134, 092518) were not compared cell by cell.
 - **When the bar is asked.** The client asks the server on a selection change, when Shift or
   Ctrl is pressed or released (the scripts read them through `Input::LShiftPressed` and the
   rest: KH shows its debug commands only while Ctrl is held and switches its alarm buttons with
@@ -264,9 +340,12 @@ unknown, this is our reading of the data; each such point is in the
   …: 301xx tab 1, 302xx tab 2, 303xx tab 3) whose `CheckGroupVisibility` passes only while its
   tab is open. A tab button counts the `CheckTarget` calls since its last `CheckPossible`: the
   second one (a press asks twice, above) opens the tab, and the next `CheckPossible` returns
-  false, so the tab's own button is missing from exactly one evaluation of the bar. Shown for
-  0.3 s, that moved every later button one cell to the left and back (the "jumping buttons",
-  fixed 2026-12-17 by the settled bar above). Items of persons without `FOXEG1` (`FFI.e4p`,
+  false, so the tab's own button is greyed for exactly one evaluation of the bar. When such a
+  button was still dropped from the bar, showing that for 0.3 s moved every later button one
+  cell to the left and back (the "jumping buttons", fixed 2026-12-17 by the settled bar above;
+  since buttons are greyed rather than dropped, the cells no longer move anyway). The item
+  buttons find the vehicle themselves on a press ([pressing a button](#pressing-a-button));
+  with Shift held they wait for a vehicle to be clicked. Items of persons without `FOXEG1` (`FFI.e4p`,
   the instructor) ignore the tabs and always show. Whether the original lays the items out in
   list order or by their group numbers was open; the maintainer recalls the bar sorted by
   group (**likely**), so OpenEmery shows tab 1 as KH numbers it: `GetExtinguisher` 30101,
@@ -291,15 +370,23 @@ unknown, this is our reading of the data; each such point is in the
   it is a flag and has no button.
 - **Picking.** A click on a button makes it the current command and asks the script host to
   `set_current_command` (scripts' `IsCurrentCommand`); its cursor is
-  `UI/Game/Icons/Cursor/<SetCursor>.dds`. A self-executing command that refuses itself is
+  `UI/Game/Icons/Cursor/<SetCursor>.dds`. A self-executing command (`RESTRICT_SELFEXECUTE`)
+  runs on the unit at once instead. A self-executing command that refuses itself is
   asked a second time within the same click (**likely**: KH's call buttons arm on the first
   `CheckTarget` and move the camera on the second, and reset in `CheckPossible`).
-  A self-executing command (`RESTRICT_SELFEXECUTE`)
-  runs on the unit at once instead. Clicking the current command again, Esc, or an empty
+  Any other command is picked and also offered the selected units as targets
+  (`script::press_command`, the client's `Order` with `on_self`): a unit whose `CheckTarget`
+  takes itself runs it at once, at its own position (`Game::GetCommandPos`), and the command is
+  dropped again; otherwise it stays picked (`CommandRun::waits`). Greyed buttons press the same
+  way; buttons the world disabled do not. Clicking the current command again, Esc, or an empty
   selection drops it.
-- **Target check.** `SetValidTargets` first (bare ground counts as `ACTOR_FLOOR`, the unit
-  itself always passes), then `CheckTarget`; settings are read right after the call (priority,
-  cursor, highlight).
+- **Target check.** `SetValidTargets` first (bare ground counts as `ACTOR_FLOOR`; the unit
+  itself passes when the command is self-executing, declares no targets or lists the unit's
+  own type), then `CheckTarget`; settings are read right after the call (priority, cursor,
+  highlight, label). A ground click's `Target` is a non-null invalid object whose `GetType()`
+  is `ACTOR_FLOOR` (`script::ground_ref`): BFERF's `VCmdAlarm` and its station turnout buttons
+  (`VCmdHZW1` …) test for `ACTOR_FLOOR` or `ACTOR_STREET` there and refused every ground click
+  before (2026-12-18).
 - **Target highlight** (ours, D-131). While a command is picked, the server also calls its
   `CheckTarget` for the objects nearest the view (at most 256, the first 4 selected units, twice a
   second and when the view moves; [multiplayer.md](../multiplayer.md#target-highlight)), the way a
@@ -774,7 +861,15 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
   the prototype's command order (answered below: by group, likely)? Do the "get equipment" commands (group 100) appear in the
   row of small buttons below the grid? When neither member of a grouped pair passes
   `CheckGroupVisibility`, which one shows? Does a command whose `CheckPossible` fails vanish or
-  show greyed out?
+  show greyed out? (Answered by screenshots, 2026-12-18: greyed, in its place, still pressable;
+  see [pressing a button](#pressing-a-button).)
+- Pressing a button (2026-12-18, OpenEmery's reading): can a button disabled with
+  `EnableCommand(…, false)` be pressed, as a greyed one can? With several units selected, does a
+  press run the command on each unit that takes itself and leave it picked for the others
+  (OpenEmery drops it as soon as one unit ran it)?
+- The debug desk's bar (092415): its third button shows the `sendto` picture greyed. Which
+  command is it (`MoveTo` on a vehicle?), and why does `VCmdDebug` stand before it although the
+  desk's list has `MoveTo` first?
 - Command bar order: answered 2026-12-17, the original "probably" sorts the bar by group number
   (built so, **likely**). Still open: do ungrouped commands come first (as built) or last? Does the
   bar ever have more than 20 buttons, and what happens then (OpenEmery drops the rest)?

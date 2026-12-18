@@ -74,8 +74,9 @@ class HudView {
     // The pictures of a command icon (normal, over, pressed, disabled), found once.
     const std::array<std::string, 4>& command_images(const std::string& icon);
     // Whether a command's picture shows anything: scripts hide commands (and keep notes
-    // about a person) with a blank picture or none.
-    bool command_visible(const std::string& icon);
+    // about a person) with a blank picture or none. `greyed`: the button shows its disabled
+    // picture (disabled, or its CheckPossible failed).
+    bool command_visible(const std::string& icon, bool greyed);
     // A cursor picture path, or "" if the game has none of that name.
     const std::string& cursor_image(const std::string& cursor);
     void commands(SimView& sim);
@@ -109,7 +110,8 @@ class HudView {
     std::unordered_map<std::string, std::array<std::string, 4>> command_images_;
     std::unordered_map<std::string, std::string> cursor_images_;
     std::string unit_name_;          // the selected unit's name, for the status line
-    int status_command_ = -2;        // what the status line shows now (-1: no command)
+    std::string status_label_;       // the command the status line names now (a text key)
+    bool status_dirty_ = true;       // the unit changed: write the status line again
     double money_blink_until_ = 0;   // a purchase was refused: the money blinks
     double last_time_ = 0;
 };

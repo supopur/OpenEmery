@@ -65,7 +65,8 @@ Result<Value> call(LegacyScriptHost& host, const CommandInfo& c, std::string_vie
         const Value args[] = {game_object_ref(unit)};
         return host.call_method(c.script, c.name, method, args);
     }
-    const Value args[] = {game_object_ref(unit), game_object_ref(*target), std::int64_t{child}};
+    const Value args[] = {game_object_ref(unit), *target ? game_object_ref(*target) : ground_ref(),
+                          std::int64_t{child}};
     return host.call_method(c.script, c.name, method, args);
 }
 
@@ -82,8 +83,9 @@ const CommandInfo* usable(LegacyScriptHost& host, const sim::World& w, sim::Obje
     return host.find_command(name);
 }
 
-// The caller types the command allows, then CheckPossible.
-bool possible(LegacyScriptHost& host, const sim::World& w, const CommandInfo& c, sim::ObjectId unit) {
+// The caller types the command allows (SetPossibleCallers) and the equipment a person must hold
+// (SetPossibleEquipment): a unit that fails them has no button for the command.
+bool caller_allowed(const sim::World& w, const CommandInfo& c, sim::ObjectId unit) {
     if (const auto callers = c.settings.possible_callers; callers && *callers != 0) {
         const std::uint32_t type = actor_type(w, unit);
         if (type != 0 && (*callers & type) == 0) {
@@ -99,10 +101,17 @@ bool possible(LegacyScriptHost& host, const sim::World& w, const CommandInfo& c,
             return false;
         }
     }
-    if (host.has_method(c.script, c.name, "CheckPossible")) {
-        return truthy(call(host, c, "CheckPossible", unit));
-    }
     return true;
+}
+
+// CheckPossible; a command without one is possible.
+bool check_possible(LegacyScriptHost& host, const CommandInfo& c, sim::ObjectId unit) {
+    return !host.has_method(c.script, c.name, "CheckPossible") || truthy(call(host, c, "CheckPossible", unit));
+}
+
+// The caller types the command allows, then CheckPossible.
+bool possible(LegacyScriptHost& host, const sim::World& w, const CommandInfo& c, sim::ObjectId unit) {
+    return caller_allowed(w, c, unit) && check_possible(host, c, unit);
 }
 
 // SetNeedsConnectedHose: 1 = a hose holder only while it is connected, 2 = not while connected.
@@ -118,11 +127,21 @@ bool hose_allows(const sim::Simulation& sim, const CommandInfo& c, sim::ObjectId
     return connected || (sim.equipment(unit) & model::kEquipFireHose) == 0;
 }
 
+bool self_executing(const CommandInfo& c) {
+    return (c.settings.restrictions.value_or(0) & kRestrictSelfExecute) != 0;
+}
+
 bool target_allowed(const sim::World& w, const CommandInfo& c, sim::ObjectId unit, sim::ObjectId target) {
-    if (target == unit) {
-        return true; // self-executing commands test Target == Caller themselves
-    }
     const auto valid = c.settings.valid_targets;
+    if (target == unit) {
+        // Self-executing commands test Target == Caller themselves. Any other takes its own unit
+        // only through its target types: every double-clickable command of the base game, BFERF
+        // and KH declares its caller's own type (UnloadPerson ACTOR_PERSON, BasketUp
+        // ACTOR_VEHICLE), KH's GetFirehose adds ACTOR_PERSON to take the firefighter, and
+        // BFERF's aggregat (ACTOR_VEHICLE | ACTOR_OBJECT, a CheckTarget that returns true) must
+        // wait for the vehicle to fetch from (docs/legacy/scripts.md "Pressing a button").
+        return self_executing(c) || !valid || *valid == 0 || (*valid & actor_type(w, unit)) != 0;
+    }
     const std::uint32_t type = target ? actor_type(w, target) : kActorFloor;
     return !valid || *valid == 0 || type == 0 || (*valid & type) != 0;
 }
@@ -139,7 +158,7 @@ std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim
     struct Shown {
         const CommandInfo* info;
         bool enabled;
-        bool visible; // passed CheckPossible
+        bool possible; // CheckPossible passed (asked only while enabled)
         std::int32_t group;
         bool leader;
     };
@@ -151,59 +170,63 @@ std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim
     }
     for (const auto& [name, enabled] : names) {
         const CommandInfo* c = host.find_command(name);
-        if (!c) {
-            continue; // a flag
+        if (!c || !caller_allowed(w, *c, unit)) {
+            continue; // a flag, or not for this unit
         }
-        const bool visible = enabled ? possible(host, w, *c, unit) : true;
-        list.push_back({c, enabled, visible, c->settings.group_id.value_or(0), c->settings.group_leader.value_or(false)});
+        // A command whose CheckPossible fails keeps its place and shows its disabled picture
+        // (the original: BFERF's VCmdDebug without Shift, BombEvacCounter without Ctrl).
+        const bool ok = enabled ? check_possible(host, *c, unit) : true;
+        list.push_back({c, enabled, ok, c->settings.group_id.value_or(0), c->settings.group_leader.value_or(false)});
     }
     std::vector<std::int32_t> groups_done;
     std::vector<std::int32_t> out_groups; // the group of each button in `out`
     for (std::size_t i = 0; i < list.size(); ++i) {
-        const Shown& e = list[i];
-        const CommandInfo* chosen = e.visible ? e.info : nullptr;
-        bool enabled = e.enabled;
-        if (e.group != 0 && e.group != kGroupEquipment) {
-            if (std::find(groups_done.begin(), groups_done.end(), e.group) != groups_done.end()) {
+        const Shown* shown = &list[i];
+        const std::int32_t group = shown->group;
+        if (group != 0 && group != kGroupEquipment) {
+            if (std::find(groups_done.begin(), groups_done.end(), group) != groups_done.end()) {
                 continue;
             }
-            groups_done.push_back(e.group);
-            // One member of the group: the first whose CheckGroupVisibility passes, else the leader.
-            chosen = nullptr;
-            const CommandInfo* leader = nullptr;
-            for (std::size_t j = i; j < list.size(); ++j) {
+            groups_done.push_back(group);
+            // One member of the group: the first enabled one whose CheckGroupVisibility passes,
+            // one whose CheckPossible passes before one whose does not; else the leader.
+            const Shown* pick = nullptr;
+            const Shown* greyed = nullptr;
+            const Shown* leader = nullptr;
+            for (std::size_t j = i; j < list.size() && !pick; ++j) {
                 const Shown& m = list[j];
-                if (m.group != e.group || !m.visible) {
+                if (m.group != group) {
                     continue;
                 }
                 if (m.leader && !leader) {
-                    leader = m.info;
+                    leader = &m;
                 }
-                if (!chosen && m.enabled &&
-                    (!host.has_method(m.info->script, m.info->name, "CheckGroupVisibility") ||
-                     truthy(call(host, *m.info, "CheckGroupVisibility", unit)))) {
-                    chosen = m.info;
-                    enabled = m.enabled;
+                if (!m.enabled || (greyed && !m.possible)) {
+                    continue;
+                }
+                if (!host.has_method(m.info->script, m.info->name, "CheckGroupVisibility") ||
+                    truthy(call(host, *m.info, "CheckGroupVisibility", unit))) {
+                    (m.possible ? pick : greyed) = &m;
                 }
             }
-            if (!chosen) {
-                chosen = leader;
-            }
+            shown = pick ? pick : greyed ? greyed : leader;
         }
-        if (!chosen) {
+        if (!shown) {
             continue;
         }
+        const CommandInfo* chosen = shown->info;
         const CommandSettings& st = chosen->settings;
         CommandButton b;
         b.name = chosen->name;
         b.icon = lower(st.icon && !st.icon->empty() ? *st.icon : chosen->name);
         b.label = st.command_name && !st.command_name->empty() ? *st.command_name : chosen->name;
-        b.enabled = enabled;
+        b.enabled = shown->enabled;
+        b.possible = shown->possible;
         b.self_execute = (st.restrictions.value_or(0) & kRestrictSelfExecute) != 0;
         b.equipment = st.group_id.value_or(0) == kGroupEquipment;
         b.left_click = st.activation_by_left_click.value_or(false);
         out.push_back(std::move(b));
-        out_groups.push_back(e.group);
+        out_groups.push_back(group);
     }
     // The original lays the bar out by group number (likely, the maintainer's memory): KH numbers
     // its equipment tabs' items (30101, 30102, ...) and its alarm desks' vehicles by group in
@@ -264,6 +287,7 @@ std::vector<CommandButton> command_bar(LegacyScriptHost& host, sim::Simulation& 
                 return true;
             }
             b.enabled = b.enabled && it->enabled;
+            b.possible = b.possible && it->possible;
             return false;
         });
     }
@@ -295,6 +319,7 @@ TargetCheck check_target(LegacyScriptHost& host, sim::Simulation& sim, std::stri
                  truthy(call(host, *c, "CheckTarget", unit, target, child)));
     const CommandSettings& st = c->settings; // read after the call: scripts change them there
     out.cursor = lower(st.cursor && !st.cursor->empty() ? *st.cursor : c->name);
+    out.label = st.command_name && !st.command_name->empty() ? *st.command_name : c->name;
     out.priority = st.priority.value_or(0);
     out.highlight = st.highlighting_enabled.value_or(true);
     return out;
@@ -369,7 +394,7 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
         bool accepted = truthy(call(host, *c, "CheckTarget", unit, target, child));
         // A self-executing button asks twice (likely): KH's call list arms itself on the
         // first and moves the camera on the second.
-        if (!accepted && unit == target && (c->settings.restrictions.value_or(0) & kRestrictSelfExecute) != 0) {
+        if (!accepted && unit == target && self_executing(*c)) {
             accepted = truthy(call(host, *c, "CheckTarget", unit, target, child));
         }
         if (!accepted) {
@@ -389,6 +414,21 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
     out.ran = true;
     out.keep_current = c->settings.keep_as_current_command.value_or(false);
     out.deselect = c->settings.deselect_caller.value_or(true);
+    return out;
+}
+
+CommandRun press_command(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
+                         sim::ObjectId unit) {
+    const std::uint32_t s = sim.world().slot(unit);
+    // Game::GetCommandPos on a press: the unit's own place (BFERF's VCmdAlarm reads it for one
+    // vehicle); what the original gives there is unknown.
+    const Vec3 at = s == sim::World::kNoSlot ? Vec3{} : sim.world().position(s);
+    CommandRun out = run_command(host, sim, command, unit, unit, at);
+    if (!out.ran) {
+        // A command the unit has and that can take other targets is picked and waits for one.
+        const CommandInfo* c = usable(host, sim.world(), unit, command);
+        out.waits = c && !self_executing(*c);
+    }
     return out;
 }
 
