@@ -101,7 +101,7 @@ TEST_CASE("BFERF: calls of the director are still open half a minute after they 
         }
         for (auto& [id, call] : seen) {
             const bool still = std::any_of(game.sim->freeplay_events().begin(), game.sim->freeplay_events().end(),
-                                           [&, id = id](const auto& ev) { return ev.id == id; });
+                                           [&, key = id](const auto& ev) { return ev.id == key; });
             if (call.open && !still) {
                 call.open = false;
                 if (now - call.since < 30.0) {
