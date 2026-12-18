@@ -347,6 +347,7 @@ void Hud::place(float width, float height) {
     // Bottom right: the selected unit, its picture's right edge on the screen's (629-1024 at
     // 1024 x 768, where it also touches the navigator); never over the navigator.
     Slot& info = slot(Part::Infobar);
+    info.shown = !infobar_hidden_;
     if (!info.panel.empty()) {
         info.at.scale = k;
         info.at.x = std::max(bar_right - info.frame.x0 * k, width - info.frame.x1 * k);
@@ -355,6 +356,7 @@ void Hud::place(float width, float height) {
     // Top right: the minimap. Collapsed, it slides up to its tab.
     Slot& radar = slot(Part::Radar);
     float radar_left = width;
+    radar.shown = !radar_hidden_;
     if (!radar.panel.empty()) {
         radar.at.scale = k;
         radar.at.x = width - radar.panel.rect(0).x1 * k;
@@ -597,6 +599,8 @@ void Hud::show(const HudData& data) {
     // Navigator.
     Panel& nav = slot(Part::Navigator).panel;
     navigator_hidden_ = data.navigator_hidden;
+    radar_hidden_ = data.radar_hidden;
+    infobar_hidden_ = data.infobar_hidden;
     navigator_disabled_ = data.navigator_disabled;
     if (data.navigator_open_requests != open_requests_) {
         open_requests_ = data.navigator_open_requests;

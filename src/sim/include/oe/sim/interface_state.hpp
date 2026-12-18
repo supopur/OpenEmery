@@ -16,6 +16,8 @@ namespace oe::sim {
 struct NavigatorState {
     // Set by scripts.
     bool hidden = false;             // HideNavigator / ShowNavigator
+    bool radar_hidden = false;       // HideRadar / ShowRadar: the minimap
+    bool infobar_hidden = false;     // HideInfoBar / ShowInfoBar: the selected unit's panel
     bool disabled = false;           // DisableNavigator(true): it takes no clicks
     std::uint64_t open_requests = 0; // counts OpenNavigator calls: the interface opens it when this grows
     bool fire_enabled = true;        // EnableNavigatorFireDepartmentButton

@@ -212,6 +212,7 @@ struct HudData {
 
     // The navigator as scripts set it (ScriptInterface::…Navigator…).
     bool navigator_hidden = false;
+    bool radar_hidden = false, infobar_hidden = false;
     bool navigator_disabled = false;          // its buttons take no clicks
     std::uint64_t navigator_open_requests = 0; // grows with every OpenNavigator
     std::array<bool, 4> service_enabled{true, true, true, true}; // tabs, by model::Service
@@ -472,6 +473,7 @@ class Hud {
     bool hovered_equip_ = false, equip_shown_ = false, equipment_open_ = false;
     std::uint32_t equip_key_ = 0;
     std::vector<HudData::Command> equip_button_ = std::vector<HudData::Command>(1);
+    bool radar_hidden_ = false, infobar_hidden_ = false;
     bool navigator_hidden_ = false, navigator_disabled_ = false;
     std::uint64_t open_requests_ = 0;
     std::vector<std::string> blinking_units_;

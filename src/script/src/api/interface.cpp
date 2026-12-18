@@ -49,6 +49,10 @@ using script::NavigatorState;
 
 void ScriptInterface::HideNavigator() { change_navigator([](NavigatorState& s) { s.hidden = true; }); }
 void ScriptInterface::ShowNavigator() { change_navigator([](NavigatorState& s) { s.hidden = false; }); }
+void ScriptInterface::HideRadar() { change_navigator([](NavigatorState& s) { s.radar_hidden = true; }); }
+void ScriptInterface::ShowRadar() { change_navigator([](NavigatorState& s) { s.radar_hidden = false; }); }
+void ScriptInterface::HideInfoBar() { change_navigator([](NavigatorState& s) { s.infobar_hidden = true; }); }
+void ScriptInterface::ShowInfoBar() { change_navigator([](NavigatorState& s) { s.infobar_hidden = false; }); }
 void ScriptInterface::OpenNavigator() { change_navigator([](NavigatorState& s) { ++s.open_requests; }); }
 void ScriptInterface::DisableNavigator(bool disable) {
     change_navigator([disable](NavigatorState& s) { s.disabled = disable; });

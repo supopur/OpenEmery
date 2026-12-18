@@ -33,7 +33,6 @@ void Camera::ZoomOutTo(const float) {}
 void Camera::Restrict(const float) {}
 void Camera::SynchronizeWithPhysics() {}
 void Camera::SynchronizeWithGame() {}
-void Camera::StartTransition(const Vector&, float, float, float, float, float, bool, bool) {}
 void Camera::EnableEntryPoint() {}
 void FireObject::SetMaterial(const char*) {}
 void FireObject::Large() {}
@@ -169,7 +168,6 @@ void GameObject::DumpObjectPositionAndRotation(const char*) {}
 int GameObject::GetContainerObjectID() const { return 0; }
 void GameObject::SetLinkedPersonID(int) {}
 bool GameObject::HasBlockedPerson() { return false; }
-bool GameObject::IsInSight() { return false; }
 void GameObject::SetContaminationArea(ContaminationType, float) {}
 void GameObject::RemoveContaminationArea() {}
 void GameObject::PushActionPush(ActionInsertMode, Actor*, float) {}
@@ -214,12 +212,8 @@ void ScriptInterface::DisableInfoBar(bool) {}
 void ScriptInterface::DisableVehicleBrowser(bool) {}
 void ScriptInterface::ShowMap() {}
 void ScriptInterface::HideMap() {}
-void ScriptInterface::ShowRadar() {}
 void ScriptInterface::OpenRadar() {}
-void ScriptInterface::HideRadar() {}
-void ScriptInterface::ShowInfoBar() {}
 void ScriptInterface::OpenInfoBar() {}
-void ScriptInterface::HideInfoBar() {}
 void ScriptInterface::ShowVehicleBrowser() {}
 void ScriptInterface::HideVehicleBrowser() {}
 void ScriptInterface::ShowBriefing() {}

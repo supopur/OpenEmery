@@ -4,6 +4,7 @@
 
 #include "legacy_api.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 
@@ -95,6 +96,19 @@ void Camera::StartTransition(const Vector& position, float yaw, float pitch, flo
     if (finite(position) && std::isfinite(yaw) && std::isfinite(pitch)) {
         move(bridge::vec_from_legacy(position), model::camera_forward(yaw, pitch), seconds, true);
     }
+}
+
+// Moves to look at a point from a height (Montana's "go to the callout": the point, the
+// camera's height, yaw, pitch, roll, seconds). **Likely**, from that one use.
+void Camera::StartTransition(const Vector& target, float height, float yaw, float pitch, float, float seconds,
+                             bool, bool) {
+    if (!finite(target) || !std::isfinite(height) || !std::isfinite(yaw) || !std::isfinite(pitch)) {
+        return;
+    }
+    const oe::Vec3 at = bridge::vec_from_legacy(target);
+    const oe::Vec3 f = model::camera_forward(yaw, pitch);
+    const float back = f.z < -0.05f ? std::max((height - at.z) / -f.z, 300.0f) : 2000.0f;
+    move({at.x - f.x * back, at.y - f.y * back, at.z - f.z * back}, f, seconds, true);
 }
 
 void Camera::Move(const char* name, const float seconds) { to_named(name, seconds, true); }
@@ -244,5 +258,27 @@ void ClearTargetPlayer() {
 }
 
 } // namespace OECamera
+
+} // namespace oe::legacy_api
+
+namespace oe::legacy_api {
+
+// On the player's screen: **likely**. Judged from the camera the player last reported, with
+// a generous cone, since the window's shape is not known here.
+bool GameObject::IsInSight() {
+    const sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    const sim::ObjectId id = bridge::as_object(*this);
+    const std::uint32_t slot = id ? s->world().slot(id) : sim::World::kNoSlot;
+    if (slot == sim::World::kNoSlot || (s->world().flags(slot) & sim::kHidden)) {
+        return false;
+    }
+    const oe::Vec3 eye = s->camera_eye(), f = s->camera_forward(), p = s->world().position(slot);
+    const oe::Vec3 d{p.x - eye.x, p.y - eye.y, p.z - eye.z};
+    const float length = std::hypot(d.x, d.y, d.z);
+    return length < 1.0f || (d.x * f.x + d.y * f.y + d.z * f.z) / length > 0.6f;
+}
 
 } // namespace oe::legacy_api

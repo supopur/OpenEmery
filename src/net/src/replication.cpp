@@ -602,7 +602,7 @@ enum : std::uint16_t {
 
 namespace wire {
 template <class A> void fields(A& a, sim::NavigatorState& n) {
-    a(n.hidden, n.disabled, n.open_requests, n.fire_enabled, n.ambulance_enabled, n.fire_blink,
+    a(n.hidden, n.radar_hidden, n.infobar_hidden, n.disabled, n.open_requests, n.fire_enabled, n.ambulance_enabled, n.fire_blink,
       n.ambulance_blink, n.objectives_blink, n.open_close_blink, n.blinking_vehicles, n.window_open,
       n.fire_window_open, n.selected_vehicle);
 }

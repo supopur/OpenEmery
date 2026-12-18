@@ -577,6 +577,8 @@ void HudView::commands(SimView& sim) {
     // The navigator as scripts set it.
     const sim::NavigatorState st = sim.navigator();
     data.navigator_hidden = st.hidden;
+    data.radar_hidden = st.radar_hidden;
+    data.infobar_hidden = st.infobar_hidden;
     data.navigator_disabled = st.disabled;
     data.navigator_open_requests = st.open_requests;
     data.service_enabled = {st.fire_enabled, true, st.ambulance_enabled, true};
