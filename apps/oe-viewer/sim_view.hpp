@@ -89,6 +89,8 @@ class SimView {
     }
     // --log-orders (before start()): orders, buttons and hose water marks on stderr.
     void log_orders() { log_orders_ = true; }
+    // --log-stubs (before start()).
+    void report_scripts(std::string path) { script_report_ = std::move(path); }
     // --challenge (before start()): free play as a challenge.
     void challenge() { challenge_ = true; }
     // Input, then the placed movers moved to the latest simulation state; traffic
@@ -398,6 +400,7 @@ class SimView {
     std::unique_ptr<GameLink> link_;
     bool squad_pending_ = false; // asked for at the first frame, where the camera is
     bool log_orders_ = false;
+    std::string script_report_;
     bool challenge_ = false;
     // Units made while the game runs that the stream has, by id, with their prototype.
     std::map<std::uint32_t, std::string> shown_spawned_;

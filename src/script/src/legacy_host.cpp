@@ -6,6 +6,7 @@
 #include "host_hooks.hpp"
 #include "oe/core/text.hpp"
 #include "oe/script/legacy_preprocess.hpp"
+#include "oe/script/script_report.hpp"
 #include "oe/sim/world.hpp"
 #include "oe/codec/audio/sound.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
@@ -113,6 +114,10 @@ struct LegacyScriptHost::Impl {
     void add_message(ScriptId id, ScriptMessage m)
     {
         if (options.on_message) options.on_message(m);
+        if (m.severity != ScriptMessage::Severity::Log) {
+            report_message(m.severity == ScriptMessage::Severity::Error ? "error" : "warning", m.file, m.line,
+                           m.text);
+        }
         if (Script* s = find(id)) s->messages.push_back(std::move(m));
     }
 
@@ -601,6 +606,7 @@ Result<std::unique_ptr<LegacyScriptHost>> LegacyScriptHost::create(const vfs::Vf
 
 LegacyScriptHost::~LegacyScriptHost()
 {
+    finish_report();
     if (sim::Simulation* prev = detail::bridge_simulation(); prev != nullptr) {
         prev->set_command_handler({});
         prev->set_timer_handler({});

@@ -268,6 +268,10 @@ field of it (docs/presentation.md "Graphics settings"). Measure with `--benchmar
 nothing crashes with `--check-prototypes` (loads every `.e4p` of the game and mods).
 `--log-orders` (with `--sim`) prints every order with its outcome, the selection's commands and
 buttons and each connected hose's water marks, for explaining a missing order from a play log.
+`--log-stubs` (with `--sim`) writes `stub-log.txt` in the current folder: each stub or half-done
+script function on first call, script errors, commands the game refused, and counts at exit
+(half-done ones are the list in `src/script/src/script_report.cpp`; add to it). Read it after the
+maintainer's play session.
 `OE_VIEWER_VERBOSE=1` (with `--sim`) also prints a `net:` line a second: the server's tick loop (tick, send, receive
 ms, interval, ticks per wake-up) and the client's playout clock (delay, states run out of); the debug HUD's Sim / Net panel
 shows the same (docs/multiplayer.md "Smooth movement").

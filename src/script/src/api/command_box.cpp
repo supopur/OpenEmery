@@ -2,6 +2,8 @@
 // one small function per alternative, and the hook that queues a second ACTION_NEWLIST.
 #include "api/bridge.hpp"
 
+#include "oe/script/script_report.hpp"
+
 #include <algorithm>
 #include <memory>
 #include <utility>
@@ -42,7 +44,12 @@ void execute_alternative(const sim::detail::TypeList<Ts...>*, std::size_t index,
         std::unique_ptr<Ts> box(static_cast<Ts*>(p));
         queue_after_own_list(*box);
         if (sim::Simulation* s = simulation()) {
-            s->execute(sim::CommandMessage{sim::kSystemPlayer, sim::Command(std::move(*box))});
+            const sim::CommandMessage message{sim::kSystemPlayer, sim::Command(std::move(*box))};
+            (void)s->take_rejection();
+            s->execute(message);
+            if (const std::string why = s->take_rejection(); !why.empty() && script::reporting()) {
+                script::report_rejected(sim::describe(message.command) + ": " + why);
+            }
         }
     }...};
     table[index](owned);

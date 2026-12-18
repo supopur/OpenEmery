@@ -726,6 +726,8 @@ class Simulation {
     // True while someone treats the person.
     bool being_treated(ObjectId person) const;
     const std::vector<Event>& events() const { return events_; } // of the last tick
+    // Why the last refused command was refused, and forgets it ("" if none was).
+    std::string take_rejection() { return std::exchange(rejection_, {}); }
 
     // Includes the route of `id` in snapshots.
     void watch(ObjectId id) { watched_ = id; }
@@ -1252,6 +1254,7 @@ class Simulation {
     model::Heightfield terrain_;
     std::vector<MapPath> paths_;
     std::vector<CommandMessage> pending_, applying_;
+    std::string rejection_;
     std::vector<Event> events_, early_events_; // early: from execute() between ticks
     FireSystem fire_;
     PhysicsSystem physics_;

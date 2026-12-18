@@ -106,6 +106,7 @@ options:
   --fight-cop <prototype>  the officers of --fight-demo (a mod's, e.g. mod:Prototypes/...)
   --combat-demo            with --sim: shots, blood pools, drops and bullet holes around the
                            camera, looks and sound only (docs/presentation.md "Combat")
+  --log-stubs              with --sim: write stubs, script errors and refused commands to stub-log.txt
   --log-orders             with --sim: print orders, the selection's buttons and hose water marks
   --challenge              with --sim on a freeplay map: the challenge mode (too much chaos ends it)
   --light-stress <n>       maps without --sim: n flashing reference vehicles (blue,
@@ -747,6 +748,7 @@ struct Options {
     std::string fight_cop;   // --fight-cop
     bool combat_demo = false;
     bool log_orders = false;
+    bool log_stubs = false;
     bool challenge = false;
     bool light_worst = false;
     std::uint8_t light_parts = oe::render::kLightAllParts;
@@ -1126,6 +1128,8 @@ int main(int argc, char** argv) {
             opt.fight_cop = next();
         } else if (a == "--combat-demo") {
             opt.combat_demo = true;
+        } else if (a == "--log-stubs") {
+            opt.log_stubs = true;
         } else if (a == "--log-orders") {
             opt.log_orders = true;
         } else if (a == "--challenge") {
@@ -1314,6 +1318,9 @@ int main(int argc, char** argv) {
     if (opt.sim && is_map) {
         if (opt.challenge) {
             sim_view.challenge();
+        }
+        if (opt.log_stubs) {
+            sim_view.report_scripts("stub-log.txt");
         }
         if (opt.log_orders) {
             sim_view.log_orders();

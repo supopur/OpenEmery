@@ -1,4 +1,5 @@
 #include "session.hpp"
+#include "oe/script/script_report.hpp"
 
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/campaign.hpp"
@@ -258,6 +259,9 @@ void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Ses
     session.scripts = std::move(*host);
     session.scripts->set_game_string(std::move(game_string));
     *started = true;
+    if (!options.script_report.empty()) {
+        script::start_report(options.script_report);
+    }
     const auto t0 = std::chrono::steady_clock::now();
     std::size_t files = 0, failed = 0;
     for (const auto& path : vfs.list()) {

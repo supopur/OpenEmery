@@ -790,6 +790,7 @@ void Simulation::apply(const CommandMessage& msg) {
     }
     std::string reason;
     auto reject = [&](std::string why) {
+        rejection_ = why;
         events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
                                                  std::move(why)});
     };

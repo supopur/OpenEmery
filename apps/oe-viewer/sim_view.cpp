@@ -150,6 +150,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     options.traffic = traffic;
     options.hide_named = traffic; // STOPGAP: see docs/sim.md, "Temporary stopgaps"
     options.log_orders = log_orders_;
+    options.script_report = script_report_;
     options.challenge = challenge_;
     options.time_of_day = static_cast<float>(scene.day_seconds);
     if (scene.time_gradient) {

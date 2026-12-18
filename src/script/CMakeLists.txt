@@ -31,6 +31,7 @@ add_library(oe_script
   src/api/event.cpp
   src/api/ui.cpp
   src/api/game_dialog.cpp
+  src/script_report.cpp
   src/api/callout.cpp src/api/config.cpp
   src/api/units.cpp
   src/api/unit_kinds.cpp

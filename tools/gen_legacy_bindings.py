@@ -761,6 +761,7 @@ def gen_dict(api, fns):
     w('#include "cint_support.hpp"')
     w('#include "legacy_api.hpp"')
     w('#include "oe/script/legacy_api_table.hpp"')
+    w('#include "oe/script/script_report.hpp"')
     w("")
     w("#include <cstdint>")
     w("#include <new>")
@@ -832,6 +833,7 @@ def gen_dict(api, fns):
         w(f"int {sname}(OE_STUB_ARGS)")
         w("{")
         w(f"    ++g_call_counts[{fn.id}];")
+        w(f"    oe::script::detail::report_call({fn.id});")
         if fn.is_ctor:
             cls = f"{NS}::{s['name']}"
             w(f"    {cls}* p = nullptr;")
