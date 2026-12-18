@@ -1455,6 +1455,12 @@ class Simulation {
 
     // Vehicles by area, rebuilt every tick (cell, mover index), for following distance.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> vehicle_cells_;
+    // People by area in the same way, so walkers can step past each other.
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> people_cells_;
+    // Where a walker at `pos` must head instead of its route point, to get round a vehicle.
+    std::optional<Vec3> walk_aim(Mover& m, Vec3 pos);
+    // `next`, a walker's next place, moved sideways off a person it would walk through.
+    Vec3 past_people(const Mover& m, Vec3 pos, Vec3 next) const;
 
     std::vector<Junction> junctions_;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> junction_cells_; // (cell, junction)

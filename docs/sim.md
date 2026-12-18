@@ -1281,6 +1281,16 @@ none, that road edge is closed and another road route is taken (up to 4 times); 
 the order fails and the vehicle stays. Traffic and chases are not tested; vehicles standing on
 the road are passed by the driving itself.
 
+### People: vehicles and each other
+
+A walker whose way to its next route point crosses a vehicle's rectangle (25 units of room)
+within 200 units makes for a corner of it (`Simulation::walk_aim`). The vehicle it is going to,
+or is already against, is not gone round. After 8 s of going round it walks straight. A
+player's walker also sidesteps people right in front of it (`past_people`).
+
+To keep NPCs cheap (those with no owner, traffic): they look for vehicles every fourth tick,
+do not sidestep people, and NPC traffic gets no detour planning.
+
 ### Vehicles: leaving the road
 
 A vehicle's route follows the streets (A* on the road graph). When that route ends more than

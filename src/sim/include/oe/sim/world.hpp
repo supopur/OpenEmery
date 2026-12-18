@@ -223,6 +223,9 @@ struct Mover {
     float phasing_time = -1; // player vehicles: seconds driving through every vehicle to get unstuck; -1: not
     std::int8_t path_direction = 1; // FollowPath: +1 forward, -1 backward
     bool traffic = false;           // civilian traffic from a spawn point
+    Vec3 avoid{};                   // people: the corner they make for, to get round a vehicle
+    bool avoiding = false;
+    float avoid_time = 0;           // people: how long they have been going round; too long: straight on
     bool collides = true;           // vehicles: others keep clear of it (UnitPrototype::collision; not
                                     // KH's parking marker, which its own vehicle drives onto)
     float light_speed = 0;          // driving lights: the speed of the last tick

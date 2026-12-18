@@ -3033,12 +3033,21 @@ float Simulation::junction_limit(Mover& m, Vec3 pos, float free_ahead) {
 
 void Simulation::build_vehicle_index() {
     vehicle_cells_.clear();
+    people_cells_.clear();
     const auto& movers = world_.movers();
     for (std::uint32_t i = 0; i < movers.size(); ++i) {
         const Mover& v = movers[i];
         // A coarse vehicle (LOD) is never within a cell of an exact one, and flows past the others.
         // One that collides with nothing (a marker) is driven through.
         // A vehicle carried by another (on a flatbed, inside) moves with it.
+        if (!v.vehicle_like() && !v.vehicle && !v.house &&
+            !(world_.flags(v.slot) & (kHidden | kInVehicle | kInHouse)) &&
+            !(lod_active_ && v.lod == LodTier::Coarse)) {
+            const Vec3 p = world_.position(v.slot);
+            const auto cx = static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(p.x / kVehicleCell)) + 1024);
+            const auto cy = static_cast<std::uint32_t>(static_cast<std::int32_t>(std::floor(p.y / kVehicleCell)) + 1024);
+            people_cells_.emplace_back((cy << 16) | (cx & 0xffff), i);
+        }
         if (!v.vehicle_like() || !v.collides || v.loaded_on || v.vehicle ||
             (world_.flags(v.slot) & (kHidden | kInVehicle)) || (lod_active_ && v.lod == LodTier::Coarse)) {
             continue;
@@ -3049,6 +3058,7 @@ void Simulation::build_vehicle_index() {
         vehicle_cells_.emplace_back((cy << 16) | (cx & 0xffff), i);
     }
     std::sort(vehicle_cells_.begin(), vehicle_cells_.end());
+    std::sort(people_cells_.begin(), people_cells_.end());
 }
 
 template <typename Fn> void Simulation::for_each_vehicle_near(Vec3 p, Fn&& fn) const {
@@ -3857,6 +3867,145 @@ bool Simulation::drive(Mover& m) {
     return false;
 }
 
+std::optional<Vec3> Simulation::walk_aim(Mover& m, Vec3 pos) {
+    constexpr float kBody = 25;   // kept between a walker and a vehicle's side
+    constexpr float kGiveUp = 8;  // seconds of going round before going straight through
+    if (m.house || vehicle_cells_.empty()) {
+        return std::nullopt;
+    }
+    // NPCs look every fourth tick, staggered, and keep their corner in between.
+    const bool npc = m.traffic || world_.owner(m.slot) == kNoPlayer;
+    if (npc && (tick_ + m.id.value) % 4 != 0) {
+        if (m.avoiding && distance_xy(pos, m.avoid) > 10) {
+            return m.avoid;
+        }
+        m.avoiding = false;
+        return std::nullopt;
+    }
+    const float elapsed = dt_ * (npc ? 4.0f : 1.0f);
+    m.avoiding = false;
+    auto& r = m.route;
+    std::optional<Vec3> aim;
+    float nearest = 1e30f;
+    for_each_vehicle_near(pos, [&](const Mover& o) {
+        const Vec3 op = world_.position(o.slot);
+        if (std::abs(op.z - pos.z) > 300 || distance_xy(pos, op) > o.params.length * 0.5f + 250) {
+            return;
+        }
+        const float c = std::cos(o.heading), s = std::sin(o.heading);
+        const float hl = o.params.length * 0.5f, hw = o.params.width * 0.5f;
+        const auto local = [&](Vec3 q) {
+            return Vec3{(q.x - op.x) * c + (q.y - op.y) * s, -(q.x - op.x) * s + (q.y - op.y) * c, 0};
+        };
+        const auto outside = [&](Vec3 q) { return std::max(std::abs(q.x) - hl, std::abs(q.y) - hw); };
+        // A route point under the vehicle is passed over; the last one is where it is going.
+        while (m.next + 1 < r.size() && outside(local(r[m.next].position)) < kBody) {
+            ++m.next;
+        }
+        const Vec3 a = local(pos), b = local(r[m.next].position);
+        // Going to this vehicle (its door, someone in it) or already against it: no going round.
+        const float margin = std::min({kBody, outside(a) - 1, outside(b) - 1});
+        if (margin <= 0) {
+            return;
+        }
+        const float x = hl + margin, y = hw + margin;
+        // Where the straight way from p to q enters the box, 0..1; 2: it does not.
+        const auto entry = [&](Vec3 p, Vec3 q) {
+            float t0 = 0, t1 = 1;
+            for (const auto& [from, d, half] : {std::array<float, 3>{p.x, q.x - p.x, x},
+                                                std::array<float, 3>{p.y, q.y - p.y, y}}) {
+                if (std::abs(d) < 1e-4f) {
+                    if (std::abs(from) >= half) {
+                        return 2.0f;
+                    }
+                    continue;
+                }
+                float u = (-half - from) / d, v = (half - from) / d;
+                if (u > v) {
+                    std::swap(u, v);
+                }
+                t0 = std::max(t0, u);
+                t1 = std::min(t1, v);
+            }
+            return t0 < t1 - 1e-3f ? t0 : 2.0f;
+        };
+        const float t = entry(a, b);
+        const float along = t * distance_xy(a, b);
+        if (t > 1 || along > 200 || along >= nearest) {
+            return;
+        }
+        // The corner that gives the shortest way, seen from here.
+        float best = 1e30f;
+        std::optional<Vec3> corner;
+        for (const float sx : {-1.0f, 1.0f}) {
+            for (const float sy : {-1.0f, 1.0f}) {
+                const Vec3 q{sx * (x + 6), sy * (y + 6), 0};
+                if (distance_xy(a, q) < 10 || entry(a, q) <= 1) {
+                    continue;
+                }
+                const float cost = distance_xy(a, q) + distance_xy(q, b) + (entry(q, b) <= 1 ? 2 * hw : 0.0f);
+                const Vec3 world{op.x + q.x * c - q.y * s, op.y + q.x * s + q.y * c, pos.z};
+                if (cost < best && (grid_.empty() || grid_.passable(m.params.mover_class, world.x, world.y))) {
+                    best = cost;
+                    corner = world;
+                }
+            }
+        }
+        if (corner) {
+            nearest = along;
+            aim = corner;
+        }
+    });
+    m.avoid_time = std::max(0.0f, m.avoid_time + (aim ? elapsed : -0.5f * elapsed));
+    if (m.avoid_time > kGiveUp) {
+        m.avoid_time = std::min(m.avoid_time, kGiveUp * 1.5f); // boxed in: straight on for a while
+        return std::nullopt;
+    }
+    if (aim) {
+        m.avoid = *aim;
+        m.avoiding = true;
+    }
+    return aim;
+}
+
+Vec3 Simulation::past_people(const Mover& m, Vec3 pos, Vec3 next) const {
+    constexpr float kApart = 45;
+    // NPCs pass through each other: a crowd is many, and it shows little.
+    if (m.house || m.traffic || world_.owner(m.slot) == kNoPlayer) {
+        return next;
+    }
+    const float step = distance_xy(pos, next);
+    if (step < 0.01f) {
+        return next;
+    }
+    const Vec3 forward{(next.x - pos.x) / step, (next.y - pos.y) / step, 0};
+    const auto cx = static_cast<std::int32_t>(std::floor(pos.x / kVehicleCell)) + 1024;
+    const auto cy = static_cast<std::int32_t>(std::floor(pos.y / kVehicleCell)) + 1024;
+    float push = 0;
+    const auto& movers = world_.movers();
+    for (std::int32_t dy = -1; dy <= 1; ++dy) {
+        for (std::int32_t dx = -1; dx <= 1; ++dx) {
+            const std::uint32_t key =
+                (static_cast<std::uint32_t>(cy + dy) << 16) | (static_cast<std::uint32_t>(cx + dx) & 0xffff);
+            auto it = std::lower_bound(people_cells_.begin(), people_cells_.end(), std::pair{key, 0u});
+            for (; it != people_cells_.end() && it->first == key; ++it) {
+                const Mover& o = movers[it->second];
+                if (o.id == m.id || o.id == m.linked || o.linked == m.id) {
+                    continue;
+                }
+                const Vec3 rel = world_.position(o.slot) - next;
+                const float ahead = rel.x * forward.x + rel.y * forward.y;
+                const float side = rel.x * forward.y - rel.y * forward.x; // + on the right
+                if (ahead > 0 && ahead < kApart && std::abs(side) < kApart) {
+                    push = side >= 0 ? -1.0f : 1.0f; // head on: to the left, both of them
+                }
+            }
+        }
+    }
+    const Vec3 aside{next.x + forward.y * push * step * 0.7f, next.y - forward.x * push * step * 0.7f, next.z};
+    return push != 0 && (grid_.empty() || grid_.passable(m.params.mover_class, aside.x, aside.y)) ? aside : next;
+}
+
 bool Simulation::walk(Mover& m, float factor) {
     auto& r = m.route;
     if (r.size() < 2 || m.next >= r.size()) {
@@ -3871,8 +4020,21 @@ bool Simulation::walk(Mover& m, float factor) {
     }
     m.speed = std::min(p.max_speed * factor, m.speed + p.acceleration * dt);
     float step = m.speed * dt;
+    const Vec3 began = pos;
+    if (const auto aim = walk_aim(m, pos)) {
+        // Round a vehicle: towards its corner, the route point waits.
+        const float d = distance_xy(pos, *aim);
+        if (d > 0.01f) {
+            const float err = wrap_angle(heading_to(pos, *aim) - m.heading);
+            m.heading = wrap_angle(m.heading + std::clamp(err, -p.turn_rate * dt, p.turn_rate * dt));
+            const float t = std::min(1.0f, step / d);
+            pos.x += (aim->x - pos.x) * t;
+            pos.y += (aim->y - pos.y) * t;
+        }
+        step = -1;
+    }
     // Walk through as many route points as this step reaches.
-    while (m.next < r.size()) {
+    while (step >= 0 && m.next < r.size()) {
         const Vec3 target = r[m.next].position;
         const float d = distance_xy(pos, target);
         if (d > 0.01f) {
@@ -3891,6 +4053,7 @@ bool Simulation::walk(Mover& m, float factor) {
         pos.y = target.y;
         ++m.next;
     }
+    pos = past_people(m, began, pos);
     const std::size_t seg = std::min<std::size_t>(m.next, r.size() - 1) - 1;
     if (r[seg].ground) {
         pos.z = ground_height(pos.x, pos.y);

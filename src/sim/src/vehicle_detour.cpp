@@ -290,8 +290,8 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan) {
 // Replaces the end of m.route when it does not take the vehicle to `target`.
 void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan) {
     const MoverClass cls = m.params.mover_class;
-    if (!m.id || cls == MoverClass::Boat || cls == MoverClass::Ship || m.route.size() < 2) {
-        return; // a probe of driving_distance, or water
+    if (!m.id || m.traffic || cls == MoverClass::Boat || cls == MoverClass::Ship || m.route.size() < 2) {
+        return; // a probe of driving_distance, water, or traffic (too many to plan for)
     }
     auto note = [&](std::string text) {
         if (plan) {
