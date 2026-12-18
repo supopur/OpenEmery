@@ -195,7 +195,11 @@
           {"type": "int", "default": null}
         ]},
         {"name": "DestroyAll", "returns": "void", "params": []},
-        {"name": "GetPlayer", "returns": "int", "params": []}
+        {"name": "GetPlayer", "returns": "int", "params": []},
+        {"name": "ShowSupervisor", "returns": "void", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "float", "default": "-1.0f"}
+        ]}
       ]
     }
   ]

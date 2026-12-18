@@ -45,7 +45,7 @@ template <class A> sim::MissionResult enum_max(A&, sim::MissionResult) {
     return sim::MissionResult::Failed;
 }
 template <class A> sim::MessageKind enum_max(A&, sim::MessageKind) {
-    return sim::MessageKind::HintWindow;
+    return sim::MessageKind::Supervisor;
 }
 template <class A> model::FireClass enum_max(A&, model::FireClass) {
     return static_cast<model::FireClass>(model::kFireClassCount - 1);

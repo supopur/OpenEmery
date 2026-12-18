@@ -226,6 +226,20 @@ class Renderer {
     // the renderer goes). The handle is not used again. For what is made and thrown away at run
     // time, such as the editor's thumbnails.
     virtual void destroy_texture(std::uint32_t texture) { (void)texture; }
+    // A texture whose pixels change while it is shown (a video, such as the supervisor window's clips):
+    // RGBA8, one level, sampled as it is stored (as the interface's pictures are). Freed with
+    // destroy_texture(). update_stream_texture() hands it a new picture (width * height * 4 bytes, rows top
+    // to bottom), which goes to the GPU with the next frame drawn; the renderer copies the bytes at once,
+    // so the caller may reuse its buffer. Neither allocates once the texture exists.
+    virtual Result<std::uint32_t> create_stream_texture(std::uint32_t width, std::uint32_t height) {
+        (void)width;
+        (void)height;
+        return make_error("stream textures are not supported");
+    }
+    virtual void update_stream_texture(std::uint32_t texture, std::span<const std::uint8_t> rgba) {
+        (void)texture;
+        (void)rgba;
+    }
     virtual void destroy_mesh(std::uint32_t mesh) { (void)mesh; }
     // Frees every mesh, texture and bone palette made since the renderer started, and the terrain's
     // heights: for loading something else in the same run (the editor's maps). Pictures for the

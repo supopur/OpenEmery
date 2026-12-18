@@ -589,6 +589,34 @@ Clicks work while the game is paused.
 - **Multiplayer:** the server keeps the elements; a player is sent only its own panels and
   everybody's, and can press only those. A panel of a player who left stays for their return.
 
+### Supervisor window
+
+The small window at the right above the info bar plays the dispatcher's videos. The original only plays
+videos there (`Mission::PlayComment`); OpenEmery also shows a still picture, for as long as you ask:
+
+```cpp
+void OEUI::ShowSupervisor(const char* clip, float seconds = -1.0f);
+
+OEUI::ShowSupervisor("mod:Pictures/Pager/fire_alarm.png", 8.0f); // a picture for 8 seconds
+OEUI::ShowSupervisor("mod:Lang/de/Melder/EVENT_FEU1");          // a video (.mpg added), as PlayComment
+OEUI::ShowSupervisor("MY_PAGER_CALL");                           // a key: Supervisor/MY_PAGER_CALL.png...
+```
+
+- **`clip`:** a file (`mod:`, `base:` or `lang:` path; without an extension `.mpg` is tried, then
+  `.png`, `.jpg`, `.dds`, `.tga`), or a key looked up in `Lang/<language>/Supervisor/`, `Supervisor/`,
+  `Lang/us/Supervisor/` and `Lang/de/Supervisor/`, as a video and then as a picture. Your mod's own
+  file wins over the base game's of the same name.
+- **`seconds`:** how long a picture stays; negative: 6 seconds. A video plays to its end, with its
+  sound.
+- It does not write the ticker; use `Mission::PlayComment` for a clip with its text, or
+  `ShowMessageTickerTextForAll` beside this call.
+- Clips wait for the one that plays (at most 4 wait); every player sees it. A collapsed window opens.
+
+**Old way, new way.** A pager screen as a video: render the text into an `.mpg` with sound, one file per
+message (BFERF's `Lang/de/Melder/`). With OpenEmery: one picture per message, or the same video:
+`ShowSupervisor` plays both. Guard the call with `#ifdef OPENEMERY` if the script also runs in the
+original.
+
 ## OEConfig: mod settings
 
 A mod declares settings, the player changes them on an options page, scripts read them. A

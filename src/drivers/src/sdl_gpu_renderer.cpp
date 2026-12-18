@@ -306,6 +306,8 @@ class SdlGpuRenderer final : public Renderer {
 
     Result<std::uint32_t> create_texture(const model::Texture& texture, bool srgb) override;
     void destroy_texture(std::uint32_t texture) override;
+    Result<std::uint32_t> create_stream_texture(std::uint32_t width, std::uint32_t height) override;
+    void update_stream_texture(std::uint32_t texture, std::span<const std::uint8_t> rgba) override;
     void destroy_mesh(std::uint32_t mesh) override;
     void release_scene() override;
     Result<std::uint64_t> create_ui_image(const model::Image& image) override;
@@ -518,6 +520,17 @@ class SdlGpuRenderer final : public Renderer {
     std::uint32_t ui_picture_width_ = 0, ui_picture_height_ = 0;
     std::vector<SDL_GPUTexture*> textures_; // handle = index; 0 is plain white
     std::size_t own_textures_ = 0;          // the renderer's own come first and stay
+    // Textures whose pixels change (create_stream_texture): each has a transfer buffer of one picture,
+    // filled by update_stream_texture() and copied to the texture at the start of the next frame.
+    struct StreamTexture {
+        std::uint32_t handle = 0;
+        std::uint32_t width = 0, height = 0;
+        SDL_GPUTransferBuffer* transfer = nullptr;
+        bool dirty = false; // holds a picture the texture does not have yet
+    };
+    std::vector<StreamTexture> stream_textures_;
+    void upload_stream_textures(SDL_GPUCommandBuffer* cmd);
+    void release_stream_texture(std::uint32_t handle);
     std::vector<Block> blocks_;
     std::vector<GpuMesh> meshes_;
 
@@ -606,6 +619,9 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         }
         if (hero_atlas_) {
             SDL_ReleaseGPUTexture(device_, hero_atlas_);
+        }
+        for (const StreamTexture& st : stream_textures_) {
+            SDL_ReleaseGPUTransferBuffer(device_, st.transfer);
         }
         for (auto* t : textures_) {
             if (t) {
@@ -1745,6 +1761,95 @@ void SdlGpuRenderer::destroy_texture(std::uint32_t texture) {
     }
     SDL_ReleaseGPUTexture(device_, textures_[texture]); // SDL keeps it while frames use it
     textures_[texture] = nullptr;
+    release_stream_texture(texture);
+}
+
+void SdlGpuRenderer::release_stream_texture(std::uint32_t handle) {
+    for (std::size_t i = 0; i < stream_textures_.size(); ++i) {
+        if (stream_textures_[i].handle == handle) {
+            SDL_ReleaseGPUTransferBuffer(device_, stream_textures_[i].transfer); // kept while a copy uses it
+            stream_textures_.erase(stream_textures_.begin() + static_cast<std::ptrdiff_t>(i));
+            return;
+        }
+    }
+}
+
+Result<std::uint32_t> SdlGpuRenderer::create_stream_texture(std::uint32_t width, std::uint32_t height) {
+    if (width == 0 || height == 0 || width > 4096 || height > 4096) {
+        return make_error("bad stream texture size");
+    }
+    SDL_GPUTextureCreateInfo ci{};
+    ci.type = SDL_GPU_TEXTURETYPE_2D;
+    ci.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM; // as the interface's pictures (create_texture, srgb false)
+    ci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    ci.width = width;
+    ci.height = height;
+    ci.layer_count_or_depth = 1;
+    ci.num_levels = 1;
+    SDL_GPUTexture* tex = SDL_CreateGPUTexture(device_, &ci);
+    if (!tex) {
+        return make_error(sdl_error("SDL_CreateGPUTexture"));
+    }
+    SDL_GPUTransferBufferCreateInfo ti{};
+    ti.usage = SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD;
+    ti.size = width * height * 4;
+    SDL_GPUTransferBuffer* tb = SDL_CreateGPUTransferBuffer(device_, &ti);
+    if (!tb) {
+        SDL_ReleaseGPUTexture(device_, tex);
+        return make_error(sdl_error("SDL_CreateGPUTransferBuffer"));
+    }
+    textures_.push_back(tex);
+    const auto handle = static_cast<std::uint32_t>(textures_.size() - 1);
+    stream_textures_.push_back({handle, width, height, tb, false});
+    return handle;
+}
+
+void SdlGpuRenderer::update_stream_texture(std::uint32_t texture, std::span<const std::uint8_t> rgba) {
+    for (StreamTexture& st : stream_textures_) {
+        if (st.handle != texture) {
+            continue;
+        }
+        const std::size_t bytes = std::size_t{st.width} * st.height * 4;
+        if (rgba.size() < bytes) {
+            return;
+        }
+        // Cycling: a copy still in flight keeps its buffer, this picture gets a fresh one.
+        auto* p = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(device_, st.transfer, true));
+        if (!p) {
+            return;
+        }
+        std::memcpy(p, rgba.data(), bytes);
+        SDL_UnmapGPUTransferBuffer(device_, st.transfer);
+        st.dirty = true;
+        return;
+    }
+}
+
+void SdlGpuRenderer::upload_stream_textures(SDL_GPUCommandBuffer* cmd) {
+    SDL_GPUCopyPass* copy = nullptr;
+    for (StreamTexture& st : stream_textures_) {
+        if (!st.dirty || st.handle >= textures_.size() || !textures_[st.handle]) {
+            continue;
+        }
+        if (!copy) {
+            copy = SDL_BeginGPUCopyPass(cmd);
+            if (!copy) {
+                return;
+            }
+        }
+        SDL_GPUTextureTransferInfo src{};
+        src.transfer_buffer = st.transfer;
+        SDL_GPUTextureRegion dst{};
+        dst.texture = textures_[st.handle];
+        dst.w = st.width;
+        dst.h = st.height;
+        dst.d = 1;
+        SDL_UploadToGPUTexture(copy, &src, &dst, true); // a frame still drawing keeps the last picture
+        st.dirty = false;
+    }
+    if (copy) {
+        SDL_EndGPUCopyPass(copy);
+    }
 }
 
 void SdlGpuRenderer::destroy_mesh(std::uint32_t mesh) {
@@ -1772,6 +1877,10 @@ void SdlGpuRenderer::release_scene() {
         }
     }
     textures_.resize(std::min(own_textures_, textures_.size()));
+    for (const StreamTexture& st : stream_textures_) {
+        SDL_ReleaseGPUTransferBuffer(device_, st.transfer);
+    }
+    stream_textures_.clear();
     for (auto& b : blocks_) {
         if (b.vertices) { // destroy_mesh leaves its block empty
             SDL_ReleaseGPUBuffer(device_, b.vertices);
@@ -3459,6 +3568,7 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     stats_.ui_draws = 0;
     stats_.ui_vertices = 0;
     SDL_GPUGraphicsPipeline* ui = frame.ui && !frame.ui->empty() ? ui_pipeline(format) : nullptr;
+    upload_stream_textures(cmd); // a video's new picture, before the pass that draws it
     if (ui) {
         if (auto r = upload_ui(cmd, *frame.ui); !r) {
             return r;

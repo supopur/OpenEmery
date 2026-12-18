@@ -2,6 +2,7 @@
 // cut-scene flags), map triggers and virtual objects (Game::..Trigger, ..VirtualObject),
 // and the calls of the MissionScript the simulation asks for (docs/sim.md "Missions").
 #include "api/bridge.hpp"
+#include "api/supervisor.hpp"
 #include "api/texts.hpp"
 #include "host_hooks.hpp"
 
@@ -42,6 +43,9 @@ template <class C> void command(C c) {
 void add_objective(const char* key, const char* comment, const char* hint, bool play) {
     if (!named(key)) return;
     command(sim::cmd::AddMissionObjective{key, localized(comment), localized(hint), play});
+    if (play) {
+        play_supervisor(comment); // its clip, by the comment's key (the text goes to the ticker)
+    }
 }
 
 bool start_timer(const char* name, float seconds, bool repeat, bool paused) {

@@ -1809,6 +1809,15 @@ int main(int argc, char** argv) {
     // Declared after the renderer, so it closes first (the renderer's SDL_Quit ends all of SDL).
     const auto audio = opt.audio && is_map ? oe::viewer::ViewerAudio::start(vfs, path, engine_data_dir())
                                                   : nullptr;
+    // The supervisor window's clips speak through the voice bus. The HUD lives longer than the audio: this
+    // guard, made after it, lets go of the engine before it closes.
+    if (audio) {
+        hud.set_audio(&audio->engine());
+    }
+    struct HudAudioGuard {
+        oe::viewer::HudView& hud;
+        ~HudAudioGuard() { hud.set_audio(nullptr); }
+    } const hud_audio_guard{hud};
 
     // Frame loop. With --benchmark: warm-up frames, then the camera path flown
     // twice: the first pass meets every view for the first time (textures and

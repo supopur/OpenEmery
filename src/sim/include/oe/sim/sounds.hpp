@@ -34,6 +34,10 @@ inline constexpr float kScriptSoundLinger = 0.5f;
 enum class MessageKind : std::uint8_t {
     Ticker,     // ScriptInterface::ShowMessageTickerText…
     HintWindow, // Game::ShowHelpTextWindow
+    // A clip for the supervisor window (docs/presentation.md "In-game interface"): `text` is its key
+    // ("ID_SUPERV_EVENT09") or file ("mod:Lang/de/Melder/EVENT_FEU1", a picture: OEUI::ShowSupervisor);
+    // `duration` how long a picture stays (negative: the default). Free-play events, Mission::PlayComment.
+    Supervisor,
 };
 
 struct TextMessage {
@@ -41,7 +45,7 @@ struct TextMessage {
     MessageKind kind = MessageKind::Ticker;
     ObjectId object;       // the message is for this object's player; none: for everyone
     std::string text;
-    float duration = -1;   // HintWindow: seconds; negative: the default
+    float duration = -1;   // HintWindow, Supervisor (a picture): seconds; negative: the default
     Vec3 color{1, 1, 1};   // Ticker: red, green, blue
     bool operator==(const TextMessage&) const = default;
 };

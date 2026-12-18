@@ -2,6 +2,7 @@
 // limits, unit groups, event and hint texts, and queued hiding (docs/sim.md, "Free play
 // start").
 #include "api/bridge.hpp"
+#include "api/supervisor.hpp"
 #include "api/texts.hpp"
 #include "host_hooks.hpp"
 
@@ -147,12 +148,13 @@ bool Game::SetEventFinished(int id, bool success, int score) {
     return true;
 }
 
-// The original plays the report's video (a dispatcher reading the call) when the key is a path
-// (`mod:Lang/de/Melder/EVENT_FEU1`); only its title is shown, in the ticker (docs/presentation.md
-// "Not built": no video playback). The title is the path's own entry in the text tables.
+// The supervisor window plays the comment's clip (`SUPERV_OBJ_FIRE2`: Lang/<lang>/Supervisor/<key>.mpg,
+// or a file such as KH's caller `mod:Lang/de/Melder/EVENT_FEU1`), and the ticker shows its text: the
+// key's own entry in the text tables (a path with no entry shows nothing there).
 void Mission::PlayComment(const char* key) {
     if (bridge::simulation() && key && *key) {
         show_text(sim::MessageKind::Ticker, key);
+        play_supervisor(key);
         bridge::execute(sim::cmd::SetMissionCommentPlaying{40});
     }
 }

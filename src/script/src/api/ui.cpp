@@ -5,6 +5,7 @@
 // run_ui_callback calls the element's callback ("Function" or "Object::Method" of the script
 // that made it, void F(GameObject* owner, int element, int user)) as that player.
 #include "api/bridge.hpp"
+#include "api/supervisor.hpp"
 
 #include "host_hooks.hpp"
 #include "legacy_api.hpp"
@@ -374,6 +375,17 @@ void DestroyAll() {
 int GetPlayer() {
     const sim::Simulation* s = bridge::simulation();
     return s ? static_cast<int>(s->script_player().value) : 0;
+}
+
+// Plays a clip or shows a picture in every player's supervisor window, behind the clip that plays
+// (docs/modding/openemery-api.md "Supervisor window"). `seconds`: how long a picture stays (negative: the
+// default); a video plays to its end.
+void ShowSupervisor(const char* clip, float seconds) {
+    if (!clip || !*clip) {
+        report_once("ShowSupervisor: no clip");
+        return;
+    }
+    play_supervisor(clip, seconds);
 }
 
 } // namespace OEUI

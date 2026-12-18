@@ -94,6 +94,8 @@ oe_add_tests(codec
     codec/test_ui.cpp
     codec/test_toml.cpp
     codec/test_mod_config.cpp
+    codec/test_mpeg.cpp
+    codec/test_mpeg_game_data.cpp
 )
 
 oe_add_tests(image
@@ -264,6 +266,7 @@ oe_add_tests(ui
     ui/test_hud_vehicle_info.cpp
     ui/test_ticker.cpp
     ui/test_hud_game_data.cpp
+    ui/test_supervisor.cpp
 )
 
 oe_add_tests(net

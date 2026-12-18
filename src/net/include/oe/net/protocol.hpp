@@ -19,7 +19,8 @@ namespace oe::net {
 // 20: police work (ballistics, arrests, animation, combat effects): ObjectState struggle,
 // partner, sustained; MoveTo keep_action, Arrest fight, SetArrestValue; bleeding, vests;
 // ObjectState::pose, SwitchAnim::duration; numbered combat events and the blood list.
-inline constexpr std::uint32_t kProtocolVersion = 25;
+// 26: sim::MessageKind::Supervisor (a clip for the supervisor window) in TextMessage.
+inline constexpr std::uint32_t kProtocolVersion = 26;
 
 // --- Client to server ------------------------------------------------------------
 
