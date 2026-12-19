@@ -210,8 +210,11 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
     if (terrain >= 0 && terrain < static_cast<int>(model::kMoverClassCount)) {
         out.mover_class = static_cast<model::MoverClass>(terrain);
     }
-    if (const int n = proto->get_int("NumPassengers").value_or(0); n > 0) {
-        out.passengers = n;
+    // A typed vehicle with 0 seats has none unless the catalogue gives them (apply_seats): a mod's
+    // alarm panel built as a vehicle takes nobody. Civil cars (type 0) keep the engine's default,
+    // as missions put people into them.
+    if (const auto n = proto->get_int("NumPassengers"); n && (*n > 0 || (*n == 0 && out.type != 0))) {
+        out.passengers = *n;
     }
     if (const int n = proto->get_int("NumTransports").value_or(0); n > 0) {
         out.transports = n;
@@ -380,7 +383,7 @@ void apply_seats(model::UnitPrototype& u, const std::unordered_map<std::string, 
     if (it == seats.end()) {
         return;
     }
-    if (u.passengers < 0) {
+    if (u.passengers <= 0) {
         u.passengers = it->second.first;
     }
     if (u.transports < 0) {

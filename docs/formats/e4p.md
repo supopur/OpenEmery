@@ -227,7 +227,10 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
   terrain class (**likely** what the engine does).
 - `NumPassengers` / `NumTransports`: mostly 0 on squad vehicles (**confirmed**; ITW 4 / 9
   is an exception). The seats then come from `Specs/vehicles.xml` `space` / `loadspace`
-  ([specs-xml.md](specs-xml.md)); OpenEmery treats 0 as "not given".
+  ([specs-xml.md](specs-xml.md)). A vehicle with a `TaskType`, 0 seats and no catalogue entry
+  takes nobody until a script calls `SetMaxPassengers` (**likely**: AUBMP's fire alarm panel
+  `BMA_01` is such a vehicle, and its `EnterCar` refuses only a vehicle without a free seat).
+  A civil car (type 0) with 0 keeps OpenEmery's default of 4.
 - Doors: each `Doors` `Child` has `PosX/PosY/PosZ` and a `<Door>` node with `ActionType`
   and `Entrance`. `ActionType` 1 = equipment door, 2 = person (passenger) door,
   3 = special (rear door, loading) (**likely**: matches where the doors sit on TLF, RTW,
