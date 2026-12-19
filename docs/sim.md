@@ -2085,3 +2085,6 @@ cut-scenes and black bars in the viewer, and the callbacks `OnHalt`,
   origin (**likely**: Montana searches 20 units for an open house around a point deep inside one).
 - An open house is drawn without its ceiling while a player's unit is inside or after
   `ShowCeiling(false)`.
+  Clicks pass through a ceiling that is not drawn.
+- MoveTo of a person inside an open house: a point within the house's footprint keeps them inside,
+  any other leads them out through the door.

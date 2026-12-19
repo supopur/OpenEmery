@@ -607,7 +607,8 @@ bool Input::LShiftPressed() {
 
 // How a unit gets to the clicked point (MoveTo): straight there, or through the doors
 // of the buildings it leaves and enters. The target point is the clicked point
-// (Game::GetCommandPos); a click on an open house with an entrance means inside it.
+// (Game::GetCommandPos); a click on an open house with an entrance means inside it. For a
+// person already inside, the point decides: within that house it stays, else it leaves.
 MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int) {
     MoveResult mr;
     mr.Mode = MOVE_ABORT;
@@ -634,6 +635,9 @@ MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int)
         }
     }
     const sim::ObjectId from = m->house;
+    if (from && (!into || into == from)) {
+        into = s->in_building(from, goal) ? from : sim::kNoObject;
+    }
     if (into == from) {
         return mr; // within one house, or outside
     }
@@ -651,6 +655,11 @@ MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int)
         return mr;
     }
     mr.Mode = MOVE_INTO_HOUSE;
+    if (!s->in_building(into, goal)) { // clicked a part that overhangs: stop inside the door
+        if (const auto inside = s->door_point(into, model::DoorUse::None, here, true, -kDoorGap)) {
+            mr.Target = bridge::vec_to_legacy(*inside);
+        }
+    }
     mr.Intermediate1 = bridge::vec_to_legacy(*into_door);
     mr.EnterHouse = house_handle(into);
     return mr;

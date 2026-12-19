@@ -864,7 +864,7 @@ std::uint32_t MapStream::pick_scenery(Vec3 origin, Vec3 direction, float& distan
     const std::size_t keep = behind ? kBehind + 1 : 1;
     for (const Scenery& s : scenery_) {
         const float limit = count == keep ? hits[count - 1].t : kFar; // farther ones are not kept
-        if (!ray_box(origin, direction, s.box, limit)) {
+        if (hidden_.contains(s.id) || !ray_box(origin, direction, s.box, limit)) {
             continue;
         }
         float nearest = limit;
@@ -882,7 +882,8 @@ std::uint32_t MapStream::pick_scenery(Vec3 origin, Vec3 direction, float& distan
             nearest = ray_shapes(origin, direction, s.prototype->collision, position, rotation, limit);
         }
         for (std::size_t p = 0; !shaped && p < s.prototype->parts.size(); ++p) {
-            if (p < s.hidden_parts.size() && s.hidden_parts[p]) {
+            if ((p < s.hidden_parts.size() && s.hidden_parts[p]) ||
+                (s.prototype->parts[p].ceiling && roofless_.contains(s.id))) {
                 continue; // a child the map leaves off is not there
             }
             const auto& part = s.prototype->parts[p];

@@ -1932,6 +1932,13 @@ void Simulation::update_roofs() {
     ceilings_opened_.clear();
 }
 
+bool Simulation::in_building(ObjectId building, Vec3 point) const {
+    const std::uint32_t slot = world_.slot(building);
+    const bool known = std::ranges::any_of(building_footprints_,
+                                           [&](const Footprint& f) { return f.id == building; });
+    return !known || slot == World::kNoSlot || range_distance_sq(slot, point) <= 0.0f;
+}
+
 float Simulation::range_distance_sq(std::uint32_t slot, Vec3 from) const {
     const ObjectKind kind = world_.kind(slot);
     if (kind == ObjectKind::House || kind == ObjectKind::OpenHouse) {

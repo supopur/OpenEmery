@@ -294,6 +294,12 @@ void SimView::apply_hidden(MapStream& stream, Scene& scene) {
             hidden ? hidden_drawn_.insert(o.map_id).second : hidden_drawn_.erase(o.map_id) != 0;
         const bool roof_changed =
             roof_off ? roofless_drawn_.insert(o.map_id).second : roofless_drawn_.erase(o.map_id) != 0;
+        if (hidden_changed) {
+            stream.set_hidden(o.map_id, hidden);
+        }
+        if (roof_changed) {
+            stream.set_roof_off(o.map_id, roof_off);
+        }
         if (hidden_changed || roof_changed) {
             for (std::size_t i = 0; i < o.parts.size(); ++i) {
                 const bool ceiling =
@@ -312,6 +318,7 @@ void SimView::apply_hidden(MapStream& stream, Scene& scene) {
         }
     }
     for (const std::uint32_t id : hidden_changed_) {
+        stream.set_hidden(id, hidden_objects_.contains(id));
         if (const auto it = standing_.find(id); it != standing_.end() && placed[it->second].map_id == id) {
             draw(placed[it->second]);
         }
@@ -465,7 +472,9 @@ SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, cons
     // Flames stand higher than what burns: aiming at them aims at it.
     float best = 1;
     for (const sim::FireEmitter& e : snapshot.fire_emitters) {
-        if (!e.object || e.inside) {
+        const sim::ObjectState* burning = e.object ? snapshot.find(e.object) : nullptr;
+        if (!e.object || e.inside || hidden_objects_.contains(e.object.value) ||
+            (burning && (burning->flags & sim::kHidden))) {
             continue;
         }
         const float radius = std::max(e.size, 60.0f);

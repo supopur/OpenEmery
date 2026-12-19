@@ -204,6 +204,14 @@ class MapStream {
         std::uint8_t burnt = 0;               // the models shown: 0 its own, 1 half burnt, 2 burnt out
     };
     const std::vector<PlacedObject>& placed_objects() const { return tracked_; }
+    // What is not drawn is never clicked: pick_scenery skips a hidden object, and the ceiling
+    // of an open house while it is off.
+    void set_hidden(std::uint32_t map_id, bool hidden) {
+        hidden ? void(hidden_.insert(map_id)) : void(hidden_.erase(map_id));
+    }
+    void set_roof_off(std::uint32_t map_id, bool off) {
+        off ? void(roofless_.insert(map_id)) : void(roofless_.erase(map_id));
+    }
     // Shows one of placed_objects() with the models fire left of it (0, 1 or 2 as above). Called
     // with 0 while it only burns, this reads the burnt ones ahead on a loader thread.
     void show_burnt(const PlacedObject& object, std::uint8_t stage, Scene& scene);
@@ -272,6 +280,8 @@ class MapStream {
         bool open_house = false; // its physics box covers only the floor: pick its triangles
     };
     std::vector<Scenery> scenery_;
+    std::unordered_set<std::uint32_t> hidden_;   // objects not drawn, so not picked
+    std::unordered_set<std::uint32_t> roofless_; // open houses whose ceiling is not drawn or picked
     std::vector<PlacedObject> tracked_;
     std::vector<LitObject> lit_;
     std::unordered_map<std::string, std::shared_ptr<const Prototype>> movable_; // loaded vehicles and persons

@@ -897,6 +897,8 @@ class Simulation {
     // Squared XY distance from a point for script range searches: to a building's footprint (0
     // inside it), else to the object's position.
     float range_distance_sq(std::uint32_t slot, Vec3 from) const;
+    // Whether the point lies within the building's footprint; true for one without a footprint.
+    bool in_building(ObjectId building, Vec3 point) const;
     // The object stands in water (as SetInsideWater says, else by its position: a water cell, not on a deck).
     bool inside_water(ObjectId object) const;
     // The legacy vehicle type of the object (0 if not a vehicle with one).
