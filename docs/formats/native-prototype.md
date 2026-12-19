@@ -9,15 +9,16 @@ text says **likely**.
 
 ## Where it is used
 
-A prototype `a/b.e4p` is read from `a/b.oeproto.toml` **when that file exists** (the native one wins,
-in the mod that has both and in the order of the mount list as for any file); otherwise from the
-`.e4p`. This is one function, `codec::legacy::read_prototype_source`, used by the asset loader (viewer,
-editor, game), the server's fire data, unit data, vehicle sizes and the script host. A native file
-that is broken is an error with its name, not a silent fall back to the `.e4p`. A mod may also ship
-only the native file (no `.e4p`): `a/b.e4p` is then found through its native sibling.
+For a reference to `a/b.e4p`, the runtime tries a mounted
+[`a/b.oeproto` bake](baked.md), then `a/b.oeproto.toml`, then the original.
+Each candidate uses the VFS mount order. The original does not have to exist.
+A broken native file is reported with its path. This lookup supplies the asset
+loader, fire data, unit data, vehicle sizes and script host.
 
-Not built yet (phase 3's bake): a binary `.oeproto` baked from these files, and `oe-tool bake`. The
-engine reads the TOML from the source folder directly, through the same `model::PrototypeDefinition`.
+The editor opens the source for authoring. `oe-tool bake` and **File > Bake saved
+project** resolve variants into complete definitions. The generated prototype
+retains the child references, so a lightbar shared by two vehicles remains one
+asset. Its own prototype must be available to the loader.
 
 ## File
 
@@ -122,9 +123,30 @@ that value. The rules work on tables, so the tree, lamps and lights share them:
 The editor's inspector marks every property as `own` or `base` (`own_property_paths`) and **Reset**
 gives the base's value back.
 
+## Vehicle import checks
+
+`tests/editor/test_vehicle_import.cpp` uses each legacy file under
+`Prototypes/Vehicles`, including parts, as the source for an editor document.
+It writes native text, opens that text in a new document and checks that writing
+again gives identical bytes. It also checks the baked runtime definition against
+the imported tree, lamps and light setup, including derived doors, children and
+commands. The test only reads the original folders.
+
+Linux, 2026-12-19, all cases passed. These are counts of records in the tested
+folders. A prototype can be a part, and the same part can occur on many vehicles.
+
+| Source | Prototypes | Doors | Child entries |
+|---|---:|---:|---:|
+| Base | 684 | 228 | 1,081 |
+| BFERF v1.0.2 | 1,238 | 631 | 2,738 |
+| KH | 1,319 | 632 | 3,093 |
+
+This checks preservation of the imported data. Behaviour when a child is
+activated or a door opens requires separate runtime tests.
+
 ## What is left
 
-Not done: a binary bake of prototypes (`.oeproto`); a command that converts a whole mod folder;
-the lamps of attached prototypes are not editable from the vehicle; the original's engine fields
-that `.e4p` files do not carry (such as the unknown `.v3o` side) are untouched. Phase 5's glTF
-import is a separate format ([../editor-plan.md](../editor-plan.md)).
+Still planned are bulk conversion of a mod folder, editing attachments from
+the parent vehicle, and making each child's own light patterns, sirens and doors
+work with the vehicle. See the [vehicle acceptance criteria](../editor-plan.md#vehicle-authoring-acceptance-criteria-phase-6).
+The original's fields outside the prototype are a separate import concern.
