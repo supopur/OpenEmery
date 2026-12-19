@@ -655,7 +655,10 @@ class Simulation {
 
     // --- Missions & triggers (mission.hpp, docs/sim.md "Missions") ---
     // The mission script's calls; set by the script host.
-    void set_mission_handler(MissionHandler handler) { mission_handler_ = std::move(handler); }
+    void set_mission_handler(MissionHandler handler) {
+        mission_handler_ = std::move(handler);
+        fire_.defer_explosions(mission_handler_ && (is_freeplay() || mission_running()));
+    }
     const MissionStatus& mission_status() const { return mission_.status; }
     const std::vector<MissionObjective>& mission_objectives() const { return mission_.objectives; }
     const MissionCountdown& mission_countdown() const { return mission_.countdown; }
@@ -1621,6 +1624,7 @@ class Simulation {
     void queue_mission_call(MissionCall call);
     void queue_action_call(MissionCall::Kind kind, const Mover& m, const Action& a);
     void dispatch_mission_calls();
+    void resolve_explosions();
     void mission_pre_actions();
     void mission_events();
     void update_mission();

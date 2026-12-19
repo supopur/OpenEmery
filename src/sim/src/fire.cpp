@@ -787,7 +787,12 @@ float FireSystem::extinguish(ObjectId object_id, FireId fire, Agent agent, float
                 while (metal_water_[i] >= params_.metal_blast_interval) {
                     metal_water_[i] -= params_.metal_blast_interval;
                     const float blast_wu = params_.metal_blast_radius_m / std::max(1e-4f, params_.metres_per_unit);
-                    explode_at(pos_[i], params_.metal_blast_force, blast_wu, owners_[i], events);
+                    if (defer_explosions_ && owners_[i]) {
+                        pending_explosions_.push_back({PendingExplosion::Kind::Metal, owners_[i], ids_[i],
+                                                       params_.metal_blast_force, blast_wu});
+                    } else {
+                        explode_at(pos_[i], params_.metal_blast_force, blast_wu, owners_[i], events);
+                    }
                 }
                 continue;
             }
@@ -925,7 +930,51 @@ void FireSystem::extinguish_all(std::vector<FireEvent>& events) {
     }
 }
 
-void FireSystem::explode(const World& world, ObjectId object_id, float force, std::vector<FireEvent>& events) {
+void FireSystem::explode(const World& world, ObjectId id, float force, std::vector<FireEvent>& events) {
+    if (id == deciding_explosion_) return; // OnExplode requesting itself
+    if (defer_explosions_ && id) {
+        pending_explosions_.push_back({PendingExplosion::Kind::Object, id, {}, force});
+    } else {
+        explode_object(world, id, force, events);
+    }
+}
+
+void FireSystem::resolve_explosions(const World& world, std::vector<FireEvent>& events,
+                                    const std::function<bool(ObjectId)>& allow) {
+    if (pending_explosions_.empty()) return;
+    // New requests from a callback wait for the next batch. Never retain slots,
+    // fire indices or object pointers across script execution.
+    std::vector<PendingExplosion> batch;
+    batch.swap(pending_explosions_);
+    using Kind = PendingExplosion::Kind;
+    for (const auto& blast : batch) {
+        const auto id = blast.source;
+        if (!world.exists(id) || (blast.kind == Kind::Object && exploded(id))) continue;
+        if (blast.fire && index_of(blast.fire) == kNone) continue;
+        deciding_explosion_ = id;
+        const bool accepted = allow(id);
+        deciding_explosion_ = {};
+        if (!accepted || !world.exists(id)) continue;
+        if (blast.kind == Kind::Object) {
+            explode_object(world, id, blast.force, events);
+            continue;
+        }
+        const auto i = index_of(blast.fire);
+        if (i == kNone || owners_[i] != id || (flags_[i] & (kBurntOut | kDisabled))) continue;
+        if (blast.kind == Kind::Tank) {
+            trigger_bleve(i, events);
+        } else {
+            explode_at(pos_[i], blast.force, blast.radius, id, events);
+            if (blast.kind == Kind::Cloud) {
+                wetted_[i] = 0.0f;
+                start_burning(i, events, params_.reignite_peak_fraction);
+            }
+        }
+    }
+}
+
+void FireSystem::explode_object(const World& world, ObjectId object_id, float force,
+                                std::vector<FireEvent>& events) {
     const std::uint32_t slot = world.slot(object_id);
     if (slot == World::kNoSlot) {
         return;
@@ -1757,7 +1806,12 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
             } else if ((flags_[i] & kBurning) || ext_flux >= params_.bleve_impingement_flux) {
                 bleve_[i] += fdt / bleve_time_game;
                 if (bleve_[i] >= 1.0f) {
-                    trigger_bleve(i, events);
+                    if (defer_explosions_ && owners_[i]) {
+                        bleve_[i] = 0; // a veto consumes this pressure buildup
+                        pending_explosions_.push_back({PendingExplosion::Kind::Tank, owners_[i], ids_[i]});
+                    } else {
+                        trigger_bleve(i, events);
+                    }
                     continue;
                 }
             } else if (bleve_[i] > 0.0f) {
@@ -1864,6 +1918,11 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
                     gas_cloud_[i] = 0.0f;
                     const float force = m.force > 0.0f ? m.force : params_.explosion_default_force;
                     const float rad_wu = std::max(m.force_radius, 6.0f / mpu);
+                    if (defer_explosions_ && owners_[i]) {
+                        pending_explosions_.push_back({PendingExplosion::Kind::Cloud, owners_[i], ids_[i],
+                                                       force, rad_wu});
+                        continue;
+                    }
                     explode_at(pos_[i], force, rad_wu, owners_[i], events);
                     wetted_[i] = 0.0f;
                     start_burning(i, events, params_.reignite_peak_fraction);

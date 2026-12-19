@@ -35,6 +35,13 @@ Confidence markers used throughout:
 - **KH also has prepared accidents.** The installed KH map uses `FCM_*` scene names. Its `FOXCallManager` script assigns trapped victims and its `UseShears` script handles extraction. Some vehicles still have old `ccarp_*` link strings. Those strings alone do not identify a director scene.
 - **confirmed:** BFERF still keeps several `EFPEvent*` entries enabled in `Specs/fp_params_endless*.xml` (medical, fire, accidents, some police, plus Deluxe `EFPBirdFlu` and `EFPZombie`).
 
+### FUBMP
+- **Confirmed in the installed scripts.** Both `fp_freeplay.script` and `mp_freeplay.script`
+  return false from `OnExplode` for vehicles and true for other objects. The vehicle branch
+  also has a one-in-50 chance to check people within 150 units for scripted fire injuries.
+  KH's freeplay script uses the same pattern. FUBMP's endless parameters still specify
+  a 160-second mean breakdown timer. The script suppresses the default vehicle blast.
+
 ### Kralovske Hradiste mod (KH)
 - **confirmed:** `Scripts/Game/Mission/fp_freeplay.script` and `mp_freeplay.script` keep the mission script alive (`//Process::Kill();` commented out) and define `object fp_freeplay : MissionScript` / `mp_freeplay : MissionScript` with `OnPreAction`, `OnExplode`, and `OnRedirectVehicle`.
 - **confirmed:** `start()` runs the same `EINSATZGEBER` setup (`bmaeinsatz_initialisierung`, `esetzen`) and triggers `SpawnAll` on `"SpawnObject"`.

@@ -1974,7 +1974,8 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   sets it on fire before announcing the call. Traffic retirement and wreck cleanup leave
   it in place. The mode's `AverageTimeTillExplode` is in seconds (fallback 90). We interpret
   the stated 50% spread as a seeded uniform draw from half to one and a half times the mean.
-  If still burning at the deadline, the car explodes once. Putting out the fire cancels
+  If still burning at the deadline, the car attempts to explode once. A script veto consumes
+  the timer and leaves the fire and towing objectives in place. Putting out the fire cancels
   the timer and enables towing. A new fire blocks loading and return to base until it is out.
   The tow vehicle must return to base with the car to earn the reward, even after a blast.
   The simulation handles blast damage. Deleting the car calls off the event without payment.
@@ -2101,7 +2102,8 @@ running:
 | `OnTimer(name, seconds)` | a named timer is due | |
 | `OnCountDownEnded` | the countdown reaches 0 | |
 | `OnTrigger(name, actor)` | a person or vehicle enters an active trigger, also one that is inside at the start | **likely** |
-| `OnStartBurning`, `OnStopBurning`, `OnObjectFullburned`, `OnExplode`, `OnCollision`, `OnPhysicsEvent`, `OnHit`, `OnActionTag`, `OnPersonInjured`, `OnPersonKilled` | from the tick's events | |
+| `OnStartBurning`, `OnStopBurning`, `OnObjectFullburned`, `OnCollision`, `OnPhysicsEvent`, `OnHit`, `OnActionTag`, `OnPersonInjured`, `OnPersonKilled` | from the tick's events | |
+| `OnExplode(object)` | before a blast from an object, also in freeplay. Any explicit false answer suppresses the engine blast while keeping scripted effects. | |
 | `OnPreAction(name, data)` | before an action starts; `ACTION_SKIP` drops it | |
 | `OnPostAction` / `OnAbortAction` | the action succeeded / failed or was replaced by a new list | **likely** |
 | `OnPathFinished(path, object)` | a followed path ends; `PATH_DELETE` removes the object | |
@@ -2109,6 +2111,14 @@ running:
 | `OnMissionLeft(object)` | a unit leaves the map (before it is removed) | |
 | `OnCheckCommand(cmd, caller, target)` | a command is checked or run; `false` refuses it | **likely**: asked on hover too |
 | `OnPreCommand` / `OnPostCommand` | around a command a player runs | |
+
+With a mission handler in freeplay or an active campaign, object explosions wait for a
+safe point in the tick after commands, fire simulation or freeplay updates. This lets
+`OnExplode` change the world outside fire and movement loops. The simulation checks
+the source again before applying damage, ignition or a tank fireball. The same check
+covers metal and gas cloud blasts. A callback cannot explode its own source recursively.
+Missing, void or failed callbacks allow the default blast. A point explosion without
+a source object has no callback.
 
 `data.Parameters[0]` and `[3]` of an action hold the target's id, `[1]` the linked object's,
 `[2]` the equipment (**likely**). A move is reported as `EActionMove` and again as

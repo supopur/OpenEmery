@@ -481,6 +481,10 @@ class FireSystem {
     float cool(ObjectId object, FireId fire, Agent agent, float amount, const Vec3* at, ObjectId by,
                std::vector<FireEvent>& events);
     void extinguish_area(Vec3 at, float radius, Agent agent, float amount, std::vector<FireEvent>& events);
+    // Mission scripts may change the world. Ask outside the fire and movement loops.
+    void defer_explosions(bool enabled) { defer_explosions_ = enabled; }
+    void resolve_explosions(const World& world, std::vector<FireEvent>& events,
+                            const std::function<bool(ObjectId)>& allow);
     void explode(const World& world, ObjectId object, float force, std::vector<FireEvent>& events);
     void explode_at(Vec3 at, float force, float radius, ObjectId source, std::vector<FireEvent>& events);
     bool set_value(const World& world, ObjectId object, FireId fire, FireValue what, float value,
@@ -691,7 +695,17 @@ class FireSystem {
     std::vector<std::uint32_t> heated_next_;
     std::uint32_t spread_phase_ = 0, spread_slices_ = 1, pairs_next_ = 0;
     std::vector<ObjectId> touched_;
-    std::vector<ObjectId> pending_explosions_;
+    struct PendingExplosion {
+        enum class Kind { Object, Tank, Cloud, Metal };
+        Kind kind;
+        ObjectId source;
+        FireId fire{};
+        float force = 0, radius = 0;
+    };
+    bool defer_explosions_ = false;
+    ObjectId deciding_explosion_{};
+    std::vector<PendingExplosion> pending_explosions_;
+    void explode_object(const World& world, ObjectId id, float force, std::vector<FireEvent>& events);
     std::vector<std::uint32_t> scratch_;
     std::vector<float> weights_;
     float max_inner_ = 0;

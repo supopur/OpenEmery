@@ -42,7 +42,7 @@ void run_timer_callback(const sim::Simulation::TimerCall& call);
 // Calls the callback of a matched event subscription.
 void run_event_callback(const sim::Simulation::EventCall& call);
 // Calls the callback of the MissionScript objects a mission call asks for (OnTimer,
-// OnTrigger, OnPreAction...). 1: skip the action (PreAction).
+// OnTrigger, OnPreAction...). 1: skip the action (PreAction) or veto the blast (Explode).
 int run_mission_call(const sim::MissionCall& call);
 // The mission script's OnCheckCommand / OnPreCommand / OnPostCommand. False if one
 // answered false (only OnCheckCommand is asked to decide anything).

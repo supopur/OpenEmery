@@ -475,3 +475,37 @@ TEST_CASE("BFERF: the singleplayer dispatch antenna shows its start button" *
     CHECK(found);
     for (const auto& e : game.errors) MESSAGE(e);
 }
+
+TEST_CASE("FUBMP: OnExplode vetoes vehicle explosions in freeplay" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    const std::filesystem::path game = std::getenv("OE_GAME_DIR");
+    const auto* mods = std::getenv("OE_MODS_DIR");
+    const auto folder = (mods ? std::filesystem::path(mods) : game.parent_path().parent_path() / "mods") / "FUBMP";
+    if (!std::filesystem::is_directory(folder)) return;
+    vfs::Vfs vfs;
+    auto base = vfs::DirectoryMount::open(game / "Data");
+    auto mod = vfs::DirectoryMount::open(folder);
+    REQUIRE(base);
+    REQUIRE(mod);
+    vfs.add_mount("base", std::move(*base));
+    vfs.add_mount("mod", std::move(*mod));
+    SimSetup setup;
+    setup.freeplay = true;
+    Simulation sim(setup);
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    // Load only the mission object. OnLoad expects the entire station layout.
+    const char* path = nullptr;
+    SUBCASE("single player") { path = "Scripts/Game/Mission/fp_freeplay.script"; }
+    SUBCASE("multiplayer") { path = "Scripts/Game/Mission/mp_freeplay.script"; }
+    REQUIRE(path);
+    const auto sid = (*host)->load(path);
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "car", {}, 0, kNoPlayer});
+    sim.execute(cmd::Explode{car});
+    sim.tick();
+    REQUIRE(sim.mission_calls_made(MissionCall::Kind::Explode) == 1);
+    for (const auto& event : sim.events()) CHECK_FALSE(std::holds_alternative<event::Exploded>(event));
+}

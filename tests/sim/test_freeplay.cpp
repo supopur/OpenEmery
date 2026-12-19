@@ -686,3 +686,26 @@ TEST_CASE("sim freeplay: a breakdown skips hidden, reserved and player vehicles"
     CHECK(sim.freeplay_events().empty());
     CHECK(sim.fire().num_burning_objects() == 0);
 }
+
+TEST_CASE("sim freeplay: OnExplode veto consumes the breakdown timer and still allows recovery") {
+    Simulation sim(breakdown_setup());
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "crate.e4p", "", {}, 0, kNoPlayer});
+    sim.set_mission_handler([&](const MissionCall& call) {
+        CHECK(call.kind == MissionCall::Kind::Explode);
+        CHECK(call.object == car);
+        CHECK_FALSE(sim.fire().exploded(car));
+        return 1;
+    });
+    for (int i = 0; i < 160; ++i) {
+        sim.tick();
+        for (const auto& event : sim.events()) CHECK_FALSE(std::holds_alternative<event::Exploded>(event));
+    }
+    CHECK(sim.mission_calls_made(MissionCall::Kind::Explode) == 1);
+    CHECK_FALSE(sim.fire().exploded(car));
+    CHECK(sim.fire().is_burning(car));
+    CHECK(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::StopBurning{car, {}});
+    sim.tick();
+    CHECK((sim.object_flags(car) & 16u) != 0);
+}

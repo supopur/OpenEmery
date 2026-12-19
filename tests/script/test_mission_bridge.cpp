@@ -330,3 +330,45 @@ int Finished() { return g_finished; }
     CHECK(other.move > 0);
     CHECK(sim.script_camera().locks == host_locks);
 }
+
+TEST_CASE("script: OnExplode can replace vehicle blasts and allow other objects in freeplay") {
+    SimSetup setup;
+    setup.freeplay = true;
+    Simulation sim(setup);
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    const auto sid = (*host)->load_source("veto.script", R"(
+object TestVeto : MissionScript
+{
+    bool OnExplode(GameObject *source)
+    {
+        Vehicle car(source);
+        if (!car.IsValid()) return true;
+        Mission::SetMoney(321);
+        source->Explode();
+        return false;
+    }
+};
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "car", {}, 0, kNoPlayer});
+    const auto box = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "", "box", {2000, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Explode{car});
+    sim.execute(cmd::Explode{box});
+    sim.tick();
+    CHECK(sim.money() == 321);
+    int blasts = 0;
+    for (const auto& event : sim.events()) {
+        if (const auto* blast = std::get_if<event::Exploded>(&event)) {
+            CHECK(blast->object == box);
+            ++blasts;
+        }
+    }
+    CHECK(blasts == 1);
+    sim.tick();
+    CHECK(sim.mission_calls_made(MissionCall::Kind::Explode) == 2);
+}

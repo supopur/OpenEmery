@@ -281,6 +281,7 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
             mission_.countdown = {};
             mission_calls_.clear();
         }
+        fire_.defer_explosions(mission_handler_ && (is_freeplay() || mission_running()));
     } else if (const auto* scene = msg.command.get_if<cmd::SetMissionCutscene>()) {
         mission_.status.cutscene = scene->running;
         if (scene->running) {
@@ -563,6 +564,17 @@ void Simulation::dispatch_mission_calls() {
     }
 }
 
+void Simulation::resolve_explosions() {
+    fire_.resolve_explosions(world_, fire_events_, [this](ObjectId id) {
+        // Freeplay loads MissionScript objects without activating a campaign mission.
+        if (!mission_handler_ || (!is_freeplay() && !mission_running())) return true;
+        MissionCall call;
+        call.kind = MissionCall::Kind::Explode;
+        call.object = id;
+        return call_mission(call) != 1;
+    });
+}
+
 // OnPreAction for every action about to start; answering "skip" removes it. Outside the
 // movement loop, so the script may change anything.
 void Simulation::mission_pre_actions() {
@@ -645,10 +657,6 @@ void Simulation::mission_events() {
                         if (fire_.max_energy(ev.object) > 0.0f && fire_.energy(ev.object) <= 0.0f) {
                             call(MissionCall::Kind::FullBurned, ev.object);
                         }
-                    }
-                } else if constexpr (std::is_same_v<T, event::Exploded>) {
-                    if (ev.object) {
-                        call(MissionCall::Kind::Explode, ev.object);
                     }
                 } else if constexpr (std::is_same_v<T, event::ActionTag>) {
                     MissionCall c;

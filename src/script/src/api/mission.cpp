@@ -448,6 +448,14 @@ int action_call(const Target& t, const char* method, const sim::MissionCall& cal
     return result;
 }
 
+// Missing, void and failed calls leave the engine default in place.
+bool refused(const Result<Value>& answer) {
+    if (!answer) return false;
+    if (const auto* b = std::get_if<bool>(&*answer)) return !*b;
+    if (const auto* i = std::get_if<std::int64_t>(&*answer)) return *i == 0;
+    return false;
+}
+
 int run_on(const Target& t, const sim::MissionCall& call) {
     using Kind = sim::MissionCall::Kind;
     const auto object_call = [&](const char* method) {
@@ -485,7 +493,12 @@ int run_on(const Target& t, const sim::MissionCall& call) {
     case Kind::StartBurning: object_call("OnStartBurning"); break;
     case Kind::StopBurning: object_call("OnStopBurning"); break;
     case Kind::FullBurned: object_call("OnObjectFullburned"); break;
-    case Kind::Explode: object_call("OnExplode"); break;
+    case Kind::Explode:
+        if (t.has("OnExplode")) {
+            const Value args[] = {ObjectRef{"GameObject", game_object(call.object)}};
+            return refused(t.call("OnExplode", args)) ? 1 : 0;
+        }
+        break;
     case Kind::PhysicsEvent: object_call("OnPhysicsEvent"); break;
     case Kind::MissionLeft: object_call("OnMissionLeft"); break;
     case Kind::PersonInjured:
@@ -556,10 +569,7 @@ bool run_mission_command_hook(const char* method, std::string_view command, sim:
                               ObjectRef{"Actor", api::bridge::borrow_actor(api::bridge::kObject,
                                                                            target.value)}};
         const Result<Value> answer = call_method(sid, object, method, args);
-        // Void or a failed call agrees; only a false answer refuses.
-        if (!answer) continue;
-        if (const bool* b = std::get_if<bool>(&*answer); b && !*b) allowed = false;
-        if (const auto* i = std::get_if<std::int64_t>(&*answer); i && *i == 0) allowed = false;
+        if (refused(answer)) allowed = false;
     }
     return allowed;
 }

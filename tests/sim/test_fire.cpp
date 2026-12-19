@@ -765,3 +765,61 @@ TEST_CASE("SetFireParam live-updates category peak_mw and fuel_mj and Snapshot r
     w.sim.write_snapshot(snap);
     CHECK_FALSE(snap.fire_params.has_value());
 }
+
+TEST_CASE("fire: OnExplode runs once before campaign damage and can veto tank explosions") {
+    FireParams params;
+    params.agents_enabled = 1.0f;
+    params.bleve_time_100l = 6.0f;
+    FireWorld w(params);
+    const auto tank = w.spawn(ObjectKind::Object, "gastank.e4p", {});
+    const auto car = w.spawn(ObjectKind::Vehicle, "car.e4p", {5000, 0, 0});
+    w.sim.execute(cmd::SetMissionActive{true});
+    w.sim.set_mission_handler([&](const MissionCall& call) {
+        if (call.kind != MissionCall::Kind::Explode) return 0;
+        CHECK_FALSE(w.fire().exploded(call.object));
+        if (call.object == car) CHECK(w.fire().energy(car) > 0);
+        return call.object == tank ? 1 : 0;
+    });
+    w.sim.execute(cmd::Explode{car});
+    w.sim.execute(cmd::Ignite{tank, {}, 0});
+    w.run(6.0f);
+    CHECK(w.fire().exploded(car));
+    CHECK_FALSE(w.fire().exploded(tank));
+    CHECK(w.sim.mission_calls_made(MissionCall::Kind::Explode) == 2);
+    w.sim.execute(cmd::ExplodeAt{{10000, 0, 0}});
+    w.sim.tick();
+    CHECK(has_any_event<event::Exploded>(w.sim.events()));
+    CHECK(w.sim.mission_calls_made(MissionCall::Kind::Explode) == 2);
+}
+
+TEST_CASE("fire: OnExplode can suppress gas cloud ignition and metal blasts") {
+    FireParams params;
+    params.agents_enabled = 1.0f;
+    params.gas_cloud_delay = 2.0f;
+    FireWorld w(params);
+    const auto gas = w.spawn(ObjectKind::Object, "gas.e4p", {});
+    const auto metal = w.spawn(ObjectKind::Object, "metal.e4p", {4000, 0, 0});
+    w.sim.execute(cmd::SetMissionActive{true});
+    bool cloud = false, reaction = false;
+    w.sim.set_mission_handler([&](const MissionCall& call) {
+        if (call.kind != MissionCall::Kind::Explode) return 0;
+        cloud |= call.object == gas;
+        reaction |= call.object == metal;
+        return 1;
+    });
+    w.sim.execute(cmd::Ignite{gas, {}, 0});
+    w.sim.execute(cmd::Ignite{metal, {}, 0});
+    for (int i = 0; i < 10; ++i) {
+        w.sim.execute(cmd::Extinguish{gas, {}, Agent::Powder, 1.0f, {}});
+        w.sim.tick();
+    }
+    REQUIRE_FALSE(w.fire().is_burning(gas));
+    w.sim.execute(cmd::Extinguish{metal, {}, Agent::WaterJet, 20.0f, {}});
+    for (int i = 0; i < 80; ++i) {
+        w.sim.tick();
+        CHECK_FALSE(has_any_event<event::Exploded>(w.sim.events()));
+    }
+    CHECK(cloud);
+    CHECK(reaction);
+    CHECK_FALSE(w.fire().is_burning(gas));
+}

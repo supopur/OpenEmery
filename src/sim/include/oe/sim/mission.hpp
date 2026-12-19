@@ -120,7 +120,7 @@ struct MissionCall {
     std::array<std::int32_t, 5> params{};
 };
 
-// What a handler answers. PreAction: 1 skips the action (ACTION_SKIP).
+// What a handler answers. PreAction: 1 skips the action (ACTION_SKIP). Explode: 1 vetoes the blast.
 using MissionHandler = std::function<int(const MissionCall&)>;
 
 } // namespace oe::sim

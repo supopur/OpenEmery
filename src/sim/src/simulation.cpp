@@ -5505,6 +5505,7 @@ void Simulation::tick() {
     for (const auto& c : applying_) {
         apply(c);
     }
+    resolve_explosions();
     take_fire_events(); // and the persons' events
     stats_.commands = static_cast<std::uint32_t>(applying_.size());
     applying_.clear();
@@ -5655,6 +5656,7 @@ void Simulation::tick() {
     update_weather(); // this tick's jets are known, the fire model reads the weather next
     const auto t2 = Clock::now();
     fire_.update(world_, dt_, fire_events_);
+    resolve_explosions();
     take_fire_events();
     stats_.fire_ms = ms_since(t2);
     take(stats_.fire_ms_unused);
@@ -5686,6 +5688,7 @@ void Simulation::tick() {
     take(stats_.sound_ms);
     update_mission();
     update_freeplay();
+    resolve_explosions();
     run_callouts();
     take(stats_.mission_ms);
     queue_sim_events();
