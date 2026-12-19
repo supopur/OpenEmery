@@ -123,7 +123,10 @@ headers needs the same macros: they are PUBLIC on the target.
 21. **A temporary assigned to a data member in a loop** (`src/var.cxx`, `G__letvariable`):
     `mPerson = Person(obj);` in loop bytecode resolved the member of `this` wrongly after
     building the temporary ("Person::operator= called on a null object": base missions 6, 8
-    and the tutorial stopped in `Start`). Such a statement is left out of bytecode. Test:
+    and the tutorial stopped in `Start`). Such a statement is left out of bytecode. The same for a
+    local: `t = GameObject(list.GetObject(i));` in a loop left the function without its object, and
+    the next call to a sibling method failed with "not defined in current scope" (AUBMP's
+    firefighters could not get equipment). Test:
     `tests/script/test_legacy_host.cpp`.
 22. **A conditional with `::` in a branch** (`src/fread.cxx`, `G__getstream`): `cond ? Ns::F(x) : y`
     was split at the first `:`, the one of the scope operator, and failed with "Symbol Ns is
