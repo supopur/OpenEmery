@@ -7,7 +7,7 @@
 // One step per line, `#` starts a comment:
 //   <seconds> move <x> <y>       pointer to x, y (fractions of the window, 0..1)
 //   <seconds> left <x> <y>       left click there (press, then release next frame)
-//   <seconds> right <x> <y>      right click there
+//   <seconds> right <x> <y> [lctrl|rctrl]  right click with optional Ctrl key
 //   <seconds> double <x> <y>     left double click there
 //   <seconds> escape             the Escape key
 //   <seconds> look <unit> [d]    centre the camera on a vehicle or person by name (d: its distance;
@@ -52,6 +52,7 @@ class InputScript {
     std::vector<Step> steps_;
     std::size_t next_ = 0;
     float x_ = -1, y_ = -1;             // pointer, drawable pixels
+    drivers::Key click_modifier_ = drivers::Key::Count;
     enum class Release { None, Left, Right, Double } release_ = Release::None;
 };
 

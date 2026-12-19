@@ -81,6 +81,10 @@ bool InputScript::load(const std::string& path, std::string& error) {
                 error = path + ":" + std::to_string(number) + ": " + s.verb + " wants x y";
                 return false;
             }
+            if (s.verb == "right" && (in >> s.arg) && s.arg != "lctrl" && s.arg != "rctrl") {
+                error = path + ":" + std::to_string(number) + ": expected lctrl or rctrl";
+                return false;
+            }
         } else if (s.verb == "look" || s.verb == "select" || s.verb == "shot" || s.verb == "command" ||
                    s.verb == "key" || s.verb == "callout") {
             std::getline(in >> std::ws, s.arg);
@@ -112,9 +116,17 @@ std::vector<InputScript::Action> InputScript::apply(drivers::InputFrame& in, dou
         in.mouse_x = x_;
         in.mouse_y = y_;
     }
+    const auto apply_modifier = [&] {
+        if (click_modifier_ != drivers::Key::Count) {
+            in.held[static_cast<int>(click_modifier_)] = true;
+            in.held[static_cast<int>(drivers::Key::Ctrl)] = true;
+        }
+    };
     // A click presses in one frame and releases in the next.
     if (release_ != Release::None) {
         if (release_ == Release::Right) {
+            apply_modifier();
+            click_modifier_ = drivers::Key::Count;
             in.right_clicked = true;
         } else {
             in.left_clicked = true;
@@ -131,6 +143,9 @@ std::vector<InputScript::Action> InputScript::apply(drivers::InputFrame& in, dou
             x_ = in.mouse_x = s.x * width;
             y_ = in.mouse_y = s.y * height;
             if (s.verb == "right") {
+                if (s.arg == "lctrl") click_modifier_ = drivers::Key::LCtrl;
+                if (s.arg == "rctrl") click_modifier_ = drivers::Key::RCtrl;
+                apply_modifier();
                 in.right_pressed = in.right_button = true;
                 in.right_down_x = x_;
                 in.right_down_y = y_;

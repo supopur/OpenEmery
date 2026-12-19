@@ -1832,7 +1832,9 @@ The scripts' refusals and messages go to stderr. `--squad` puts a test squad of 
 player's on the roads nearest the camera (TLF, RTW, RHC, two firefighters, two
 paramedics), because maps place no squad. `--input <file>` plays timed clicks, keys, calls (`<s> callout <id>`) and
 screenshots in the window (`apps/oe-viewer/input_script.hpp`) to check orders without a
-person at the controls.
+person at the controls. A timed right-click accepts an optional final `lctrl` or
+`rctrl` argument. For example, `7 right 0.415 0.720 lctrl` holds left Ctrl through
+both the press and release frames. The server receives the same modifier as on a manual order.
 
 ## Lights of vehicles and objects
 
