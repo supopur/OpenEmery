@@ -124,6 +124,9 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
                                                     const std::vector<bool>* hidden) {
     std::optional<render::InstanceSet::Id> first;
     const std::size_t first_part = parts ? parts->size() : 0;
+    std::string folded = vfs::fold_case(p.path);
+    std::replace(folded.begin(), folded.end(), '\\', '/');
+    const bool vehicle = folded.find("prototypes/vehicles/") != std::string::npos;
     for (std::size_t index = 0; index < p.parts.size(); ++index) {
         const PrototypePart& part = p.parts[index];
         const GpuModel& g = gpu.model(*part.model);
@@ -142,11 +145,12 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         } else {
             instances.set_snow(id, render::kSnowOnScenery); // buildings: snow and wet, no puddles
         }
-        // Without the map's word (something created during the game), a child the prototype does
-        // not instantiate starts off, persons' too: a paramedic's stretcher or a firefighter's
-        // ladder shows once a script switches it on.
+        // Without the map's word (something created during the game), a vehicle has all its
+        // children, instantiated or not (AUBMP's ladders; scripts switch off what they do not
+        // want). A person's start off: a paramedic's stretcher or a firefighter's ladder shows
+        // once a script switches it on.
         const bool off = hidden ? (index < hidden->size() && (*hidden)[index])
-                                : (part.child >= 0 && !part.child_instantiated);
+                                : (!vehicle && part.child >= 0 && !part.child_instantiated);
         if (off) {
             instances.set_visible(id, false); // kept, so the parts stay in step with the prototype's
         }

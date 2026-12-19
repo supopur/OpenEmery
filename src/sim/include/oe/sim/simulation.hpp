@@ -863,6 +863,10 @@ class Simulation {
     const ScriptSound* find_sound(std::uint32_t id) const;
     // Looping sounds play until stopped, others for the length of their file (Audio::IsPlaying).
     bool sound_playing(std::uint32_t id) const;
+    // Made during the game by a command (a script, a purchase), not placed by the map.
+    bool created_by_command(ObjectId id) const {
+        return std::find(created_.begin(), created_.end(), id) != created_.end();
+    }
     // The handle the next cmd::PlaySound gives.
     std::uint32_t next_sound_id() const { return next_sound_id_; }
     // The last messages scripts wrote (kKeptMessages of them), oldest first.

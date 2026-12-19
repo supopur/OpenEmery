@@ -66,11 +66,16 @@ const model::UnitChild* find_child(const Bound& b, int id) {
     return nullptr;
 }
 
-// A child is on if a script said so, else as the prototype makes it.
+// A child is on if a script said so, else as the prototype makes it; a vehicle made during the
+// game has all of them.
 bool child_enabled(const Bound& b, const model::UnitChild& c) {
     const auto& over = b.sim->world().anim_state(b.id).children;
     const auto it = over.find(lower(c.name));
-    return it != over.end() ? it->second : c.instantiate;
+    if (it != over.end()) {
+        return it->second;
+    }
+    return c.instantiate || (b.sim->world().kind(b.sim->world().slot(b.id)) == sim::ObjectKind::Vehicle &&
+                             b.sim->created_by_command(b.id));
 }
 
 void play_door(const Actor& self, const std::string& door, bool open, float duration, GameObject* person) {
