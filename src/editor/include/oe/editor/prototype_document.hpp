@@ -36,11 +36,16 @@ struct PropertyItem {
     model::PropertyValue value;
 };
 
+// A structural edit can add a missing parent and change several nested nodes at once.
+struct TreeItem {
+    model::PropertyDocument tree;
+};
+
 // One entry of one of the setup's lists, a lamp, a property of the tree, or the setup's settings.
 // (The index of each alternative is written into the history: add new ones at the end.)
 using LightItem = std::variant<model::SetupLight, model::Beacon, model::StepPattern, model::LightGroupDef,
                                model::GlowSurface, LightSettings, model::LightMove, model::Light,
-                               PropertyItem>;
+                               PropertyItem, TreeItem>;
 
 // An entry added (no `before`), removed (no `after`) or changed. `index`: its place in the list.
 struct LightChange {

@@ -17,6 +17,7 @@ add_library(oe_editor
   src/view_axes.cpp
     src/viewport_controller.cpp
   src/prototype_document.cpp
+  src/vehicle_edit.cpp
   src/light_edit.cpp
   src/pick.cpp
   src/command_stack.cpp

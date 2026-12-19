@@ -1,0 +1,73 @@
+#include "oe/editor/vehicle_edit.hpp"
+
+#include <doctest/doctest.h>
+
+namespace {
+using namespace oe;
+using editor::VehicleEdit;
+
+TEST_CASE("vehicle attachments preserve nested settings, groups and ids through recovery and native save") {
+    model::PrototypeDefinition source;
+    auto& root = VehicleEdit::append(source.tree.root, "Prototype");
+    auto& children = VehicleEdit::append(root, "Children");
+    VehicleEdit::append(children, "FireChild").set("ID", 1);
+    VehicleEdit::append(children, "Child").set("ID", 2);
+    children.child_groups = {2};
+    root.child_groups = {1};
+    source.lamps.emplace_back();
+    editor::PrototypeDocument doc;
+    doc.assign(source);
+    editor::CommandStack history(doc, {});
+    std::vector<Bytes> records;
+    history.set_listener([&](editor::Change change, std::uint64_t, const Bytes& command) {
+        if (change == editor::Change::Apply) {
+            records.push_back(command);
+        }
+    });
+    VehicleEdit edit(doc);
+    CHECK_FALSE(edit.remove("Children", 0));
+    REQUIRE(edit.remove("Children", 1));
+    CHECK(edit.list("Children")->child_groups == std::vector<std::uint32_t>{1});
+    REQUIRE(edit.add("Doors", "mod:door.oeproto.toml") == 0);
+    auto* door = edit.part("Doors", 0);
+    REQUIRE(door);
+    door->children.front().set("ActionType", 3);
+    door->set("custom", std::string("preserve"));
+    REQUIRE(edit.add("Doors", {}, door) == 1);
+    CHECK(edit.part("Doors", 1)->get_int("ID") == 3);
+    CHECK(edit.part("Doors", 1)->get_string("custom") == "preserve");
+    CHECK(edit.part("Doors", 1)->child("Door")->get_int("ActionType") == 3);
+    REQUIRE(edit.commit(doc, history, "Add doors"));
+    REQUIRE(history.undo());
+    CHECK(doc.definition().tree == source.tree);
+    REQUIRE(history.redo());
+    CHECK(doc.lamps().size() == 1);
+    editor::PrototypeDocument restored;
+    restored.assign(source);
+    editor::CommandStack replay(restored, {});
+    REQUIRE(records.size() == 1);
+    auto command = editor::CommandStack::read_command(records.front(), restored.commands());
+    REQUIRE(command);
+    replay.push(std::move(command));
+    CHECK(restored.definition().tree == doc.definition().tree);
+    editor::PrototypeDocument reopened;
+    REQUIRE(reopened.read(doc.write()).ok());
+    CHECK(reopened.definition().tree == doc.definition().tree);
+}
+
+TEST_CASE("vehicle repeated prefab placement, wheels and superstructures") {
+    model::PrototypeDefinition source;
+    VehicleEdit::append(source.tree.root, "Prototype");
+    editor::PrototypeDocument doc;
+    doc.assign(source);
+    VehicleEdit edit(doc);
+    CHECK_FALSE(edit.add("Children", ""));
+    REQUIRE(edit.add("Children", "mod:bar.oeproto.toml") == 0);
+    REQUIRE(edit.add("Children", "mod:bar.oeproto.toml") == 1);
+    CHECK(edit.part("Children", 0)->get_int("ID") != edit.part("Children", 1)->get_int("ID"));
+    REQUIRE(edit.add("Wheels", "mod:wheel.oeproto.toml") == 0);
+    CHECK(edit.part("Wheels", 0)->child("VehicleWheel"));
+    REQUIRE(edit.add("Superstructures", "mod:boom.oeproto.toml") == 0);
+    CHECK(edit.part("Superstructures", 0)->child("VehicleSuperstructure"));
+}
+} // namespace

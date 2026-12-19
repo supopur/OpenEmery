@@ -296,6 +296,7 @@ oe_add_tests(editor
     editor/test_project.cpp
     editor/test_bake.cpp
     editor/test_vehicle_import.cpp
+    editor/test_vehicle_edit.cpp
     editor/test_native_map.cpp
     editor/test_assets.cpp
     editor/test_map.cpp

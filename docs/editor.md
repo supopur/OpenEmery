@@ -280,6 +280,13 @@ record in place and keep what they do not know. What the original's records hold
 shows (the trigger's flags, the virtual object's tail, the spawn point's unknown bytes) is kept
 and shown under **Record**.
 
+## Vehicle editing
+
+Attachment changes share the prototype undo stack and recovery journal with lights.
+Adding a door, wheel, superstructure or ordinary child creates its list if needed.
+Duplicating copies nested settings and unknown fields and allocates an unused ID.
+Removing an attachment leaves neighbouring records such as fire sources intact.
+
 ## Lights
 
 A prototype shown in the viewport has an **Edit lights** button. To show one on its own:

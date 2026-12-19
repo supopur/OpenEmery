@@ -282,6 +282,26 @@ bool read(ByteReader& in, model::GroundGlow& g) {
 }
 
 // The fields of each kind of entry, for writing and reading alike.
+void write(ByteWriter& out, const TreeItem& item) {
+    model::PrototypeDefinition snapshot;
+    snapshot.tree = item.tree;
+    write(out, codec::native::write_prototype(snapshot));
+}
+
+bool read(ByteReader& in, TreeItem& item) {
+    std::string text;
+    if (!read(in, text)) {
+        return false;
+    }
+    std::vector<std::string> warnings;
+    auto parsed = codec::native::read_prototype(text, &warnings);
+    if (!parsed || !warnings.empty()) {
+        return false;
+    }
+    item.tree = std::move(parsed->tree);
+    return true;
+}
+
 template <class T, class Fn> bool fields(T&& v, Fn&& f) {
     using Item = std::remove_cvref_t<T>;
     if constexpr (std::is_same_v<Item, model::SetupLight>) {
@@ -303,6 +323,8 @@ template <class T, class Fn> bool fields(T&& v, Fn&& f) {
     } else if constexpr (std::is_same_v<Item, model::Light>) {
         return f(v.id) && f(v.group) && f(v.schedule) && f(v.states) && f(v.position) && f(v.flash) &&
                f(v.corona) && f(v.polygons) && f(v.glow);
+    } else if constexpr (std::is_same_v<Item, TreeItem>) {
+        return f(v);
     } else if constexpr (std::is_same_v<Item, PropertyItem>) {
         return f(v.path) && f(v.key) && f(v.value);
     } else {
@@ -623,6 +645,11 @@ void PrototypeDocument::apply(const LightChange& change, bool forward) {
         break;
     case 7:
         change_list(definition_.lamps, from, to, change.index);
+        break;
+    case 9:
+        if (const auto* item = to ? std::get_if<TreeItem>(&*to) : nullptr) {
+            definition_.tree = item->tree;
+        }
         break;
     default:
         change_property(*this, definition_.tree, from, to, change.index);
