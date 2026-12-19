@@ -122,6 +122,9 @@ The setters describe the command to the engine; the host records them
 | `SetHighlightingEnabled(false)` | no highlight of the target under the cursor (ground clicks) | 10 / 4 |
 | `SetIcon`, `SetCursor` | button icon and mouse cursor; names are matched without case (**likely**) | 33 / 257, 36 / 190 |
 
+Of these OpenEmery applies `RESTRICT_SELFEXECUTE` and `RESTRICT_PULLABLE` (the target needs
+`OF_PULLABLE`); the others are left to `CheckTarget`.
+
 Scripts also call `SetPriority`, `SetIcon` and `SetCursor` inside `CheckPossible`,
 `CheckTarget` and `PushActions` (**confirmed**: EnterCar raises its priority from 200 to 2000
 while the priority key is held; GoHome returns 105 instead of 0 when an ambulance carries a

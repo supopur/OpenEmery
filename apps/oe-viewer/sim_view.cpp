@@ -396,12 +396,35 @@ std::optional<Vec3> SimView::ground_hit(const Ray& ray) const {
     return std::nullopt;
 }
 
+namespace {
+
+// An object, not a vehicle or a person: by where its prototype lies.
+bool prop_prototype(const Prototype& p) {
+    std::string folded = vfs::fold_case(p.path);
+    std::replace(folded.begin(), folded.end(), '\\', '/');
+    return folded.find("prototypes/objects/") != std::string::npos;
+}
+
+} // namespace
+
+bool SimView::is_prop(sim::ObjectId id) const {
+    if (pick_stream_) {
+        for (const auto& placed : pick_stream_->placed_objects()) {
+            if (placed.map_id == id.value && placed.prototype) {
+                return prop_prototype(*placed.prototype);
+            }
+        }
+    }
+    return false;
+}
+
 std::vector<model::CollisionShape> SimView::pick_shapes(sim::ObjectId id) const {
     const bool vehicle = is_vehicle(id);
     if (pick_stream_) {
         for (const auto& placed : pick_stream_->placed_objects()) {
-            const bool person = !vehicle && placed.mover && kPickByModelBounds;
-            if (placed.map_id != id.value || !placed.prototype || !(vehicle || person)) {
+            const bool prop = !vehicle && kPickByModelBounds && placed.prototype && prop_prototype(*placed.prototype);
+            const bool person = !vehicle && !prop && placed.mover && kPickByModelBounds;
+            if (placed.map_id != id.value || !placed.prototype || !(vehicle || person || prop)) {
                 continue;
             }
             if (!kPickByModelBounds && !placed.prototype->collision.empty()) {
@@ -461,6 +484,7 @@ sim::ObjectId SimView::object_at(const Ray& ray, const sim::Snapshot& snapshot) 
     // The unit whose shapes the ray enters first.
     sim::ObjectId best;
     float nearest = 1e9f;
+    std::vector<std::pair<float, sim::ObjectId>> props;
     for (const auto& o : snapshot.objects) {
         // Not drawn: hidden, inside a vehicle, or lying on a paramedic team's stretcher.
         if ((o.flags & (sim::kHidden | sim::kInVehicle)) || (o.pose.bits & sim::kPoseStretcher)) {
@@ -472,10 +496,35 @@ sim::ObjectId SimView::object_at(const Ray& ray, const sim::Snapshot& snapshot) 
         if (along <= 0 || length(rel - ray.direction * along) > 1000) {
             continue;
         }
-        const float t = ray_shapes(ray.origin, ray.direction, pick_shapes(o.id), o.position, o.rotation, nearest);
+        const std::vector<model::CollisionShape> shapes = pick_shapes(o.id);
+        const bool prop = is_prop(o.id);
+        const float t = ray_shapes(ray.origin, ray.direction, shapes, o.position, o.rotation,
+                                   prop ? 1e9f : nearest);
+        if (prop && t < 1e9f) {
+            props.emplace_back(t, o.id);
+        }
         if (t < nearest) {
             nearest = t;
             best = o.id;
+        }
+    }
+    // A thing on or in a vehicle (a basket, a seat) lies inside the vehicle's boxes: just behind
+    // the vehicle's side it still is what is pointed at, the smallest such thing first.
+    if (best && (is_vehicle(best) || is_prop(best))) {
+        constexpr float kBehind = 150;
+        float smallest = 1e30f;
+        for (const auto& [t, id] : props) {
+            if (t > nearest + kBehind) {
+                continue;
+            }
+            float volume = 0;
+            for (const model::CollisionShape& s : pick_shapes(id)) {
+                volume += s.half.x * s.half.y * s.half.z;
+            }
+            if (volume < smallest) {
+                smallest = volume;
+                best = id;
+            }
         }
     }
     return best;

@@ -141,6 +141,10 @@ the box of each piece of scenery, then its collision shapes, or its triangles wi
 sphere for each flame. The one that would be hit
 is yellow. "Range" limits what is drawn to the surroundings of the view's middle.
 
+Objects a script made (under `Prototypes/Objects`) are picked by their model boxes too. One lying
+at most 150 units behind a vehicle's box is what the pointer hits, the smallest first: a ladder
+truck's basket and seat lie within the truck's boxes.
+
 ### Lights: what the numbers mean
 
 - **GPU cost** is measured, not read: SDL_GPU has no timestamp queries. "Measure" draws 120

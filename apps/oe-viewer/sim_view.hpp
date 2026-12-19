@@ -267,6 +267,7 @@ class SimView {
     // The shapes a unit is picked by: its prototype's collision shapes, else one box (a
     // vehicle's models', a person's size).
     std::vector<model::CollisionShape> pick_shapes(sim::ObjectId id) const;
+    bool is_prop(sim::ObjectId id) const;
     struct Hovered {
         sim::ObjectId id;
         bool scenery = false;

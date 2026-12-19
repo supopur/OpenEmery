@@ -146,6 +146,14 @@ bool target_allowed(const sim::World& w, const CommandInfo& c, sim::ObjectId uni
     return !valid || *valid == 0 || type == 0 || (*valid & type) != 0;
 }
 
+// SetRestrictions(RESTRICT_PULLABLE): only what has OF_PULLABLE is a target (the base game's and
+// mods' Pull does not ask itself; without this a machinist drags the ladder truck's seat away).
+bool restriction_allows(const sim::Simulation& sim, const CommandInfo& c, sim::ObjectId target) {
+    constexpr std::uint32_t kRestrictPullable = 2097152, kFlagPullable = 32;
+    return !target || (c.settings.restrictions.value_or(0) & kRestrictPullable) == 0 ||
+           (sim.object_flags(target) & kFlagPullable) != 0;
+}
+
 // One unit's buttons, by group number (ungrouped commands are CGROUP_DEFAULT, 0), and in list
 // order within a group.
 std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim, sim::ObjectId unit) {
@@ -309,7 +317,7 @@ TargetCheck check_target(LegacyScriptHost& host, sim::Simulation& sim, std::stri
     TargetCheck out;
     const sim::World& w = sim.world();
     const CommandInfo* c = usable(host, w, unit, command);
-    if (!c || !target_allowed(w, *c, unit, target)) {
+    if (!c || !target_allowed(w, *c, unit, target) || !restriction_allows(sim, *c, target)) {
         return out;
     }
     set_command_position(position);
@@ -381,7 +389,7 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
         out.refused = !oc ? "the unit does not have it" : !oc->enabled ? "disabled" : "no script declares it";
         return out;
     }
-    if (!target_allowed(w, *c, unit, target)) {
+    if (!target_allowed(w, *c, unit, target) || !restriction_allows(sim, *c, target)) {
         out.refused = "not a valid target type";
         return out;
     }
