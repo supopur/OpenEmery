@@ -9,7 +9,9 @@
 #include "widgets.hpp"
 
 #include "oe/codec/image/image.hpp"
+#include "oe/core/uri.hpp"
 #include "oe/editor/entity_edit.hpp"
+#include "oe/editor/file_io.hpp"
 #include "oe/editor/map_picture.hpp"
 #include "oe/editor/map_properties.hpp"
 #include "oe/editor/transform.hpp"
@@ -32,6 +34,29 @@ namespace {
 using editor::MapSettings;
 
 constexpr float kUnit = editor::kUnitsPerMetre;
+
+Result<void> preview_minimap(const std::filesystem::path& cache, ByteView png) {
+    std::error_code ec;
+    const auto folder = std::filesystem::absolute(cache, ec);
+    if (cache.empty() || ec) {
+        return make_error("Cannot locate the preview folder.");
+    }
+    std::filesystem::create_directories(folder, ec);
+    if (ec) {
+        return make_error("Cannot create the preview folder.");
+    }
+    const auto path = folder / "minimap-preview.png";
+    if (auto result = editor::write_file_atomic(path, png); !result) {
+        return result.error();
+    }
+    const auto utf8 = path.generic_u8string();
+    const auto uri = text::file_uri(std::string(utf8.begin(), utf8.end()));
+    const auto open = ImGui::GetPlatformIO().Platform_OpenInShellFn;
+    if (!open || !open(ImGui::GetCurrentContext(), uri.c_str())) {
+        return make_error("Could not open the system PNG viewer.");
+    }
+    return {};
+}
 
 // A text field that changes the value as it is typed (one history step per time it is active).
 struct TextBox {
@@ -162,7 +187,8 @@ void EditorApp::properties_panel() {
         tip("Bright things bleed light. Needs a renderer that does it");
         if (e.bloom) {
             int passes = static_cast<int>(e.bloom_passes);
-            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9);
+            const float label_width = ImGui::CalcTextSize("Brightness").x + ImGui::GetStyle().ItemInnerSpacing.x;
+            ImGui::SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - label_width));
             const bool changed = ImGui::DragInt("Bloom passes", &passes, 0.1f, 0, 16);
             began();
             if (changed) {
@@ -280,7 +306,8 @@ void EditorApp::properties_panel() {
             const model::MapScoreRow& row = settings.scoring.rows[i];
             TextBox box;
             std::snprintf(box.text.data(), box.text.size(), "%s", row.name.c_str());
-            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9);
+            const float label_width = ImGui::CalcTextSize("Brightness").x + ImGui::GetStyle().ItemInnerSpacing.x;
+            ImGui::SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - label_width));
             const bool renamed = ImGui::InputText("##name", box.text.data(), box.text.size());
             tip("What is scored");
             began();
@@ -426,11 +453,14 @@ void EditorApp::properties_panel() {
 }
 
 void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& edit) {
-    const auto show = [&](const model::Image& image) {
+    const auto clear = [&] {
         if (picture_image_) {
             renderer_.destroy_ui_image(picture_image_);
             picture_image_ = 0;
         }
+    };
+    const auto show = [&](const model::Image& image) {
+        clear();
         if (auto ui = renderer_.create_ui_image(image)) {
             picture_image_ = *ui;
             picture_aspect_ = static_cast<float>(image.width) / static_cast<float>(image.height);
@@ -442,10 +472,12 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
         if (!document.picture().empty()) {
             if (auto image = codec::image::read_image(document.picture())) {
                 show(*image);
+            } else {
+                clear();
+                picture_message_ = image.error().message;
             }
-        } else if (picture_image_) {
-            renderer_.destroy_ui_image(picture_image_);
-            picture_image_ = 0;
+        } else {
+            clear();
         }
     }
     // ImGui retains the texture id until submission. Replace the preview before queuing
@@ -454,16 +486,40 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
         show(editor::native_picture(picture_source_, picture_look_));
     }
     picture_refresh_ = false;
-    const float side = ImGui::GetFontSize() * 12;
+    const bool working = !picture_source_.rgba.empty();
+    const auto adjusted_png = [&] {
+        return editor::picture_png(editor::native_picture(picture_source_, picture_look_));
+    };
     if (picture_image_) {
-        ImGui::Image(ImTextureRef(static_cast<ImTextureID>(picture_image_)), ImVec2(side * std::min(1.0f, picture_aspect_),
-                     side / std::max(1.0f, picture_aspect_)));
+        // Use the window height, independent of scrolling. Leave room for the controls below.
+        const float width = std::max(1.0f, ImGui::GetContentRegionAvail().x);
+        const float height = std::min(width / picture_aspect_, ImGui::GetWindowHeight() * 0.75f);
+        const ImVec2 size{height * picture_aspect_, height};
+        ImGui::SetCursorPosX(ImGui::GetCursorPosX() + (width - size.x) * 0.5f);
+        ImGui::Image(ImTextureRef(static_cast<ImTextureID>(picture_image_)), size);
+        tip("North up. Preview opens the full-resolution image.");
+        if (ImGui::Button("Preview")) {
+            picture_message_.clear();
+            const auto open = [&](ByteView png) {
+                if (auto result = preview_minimap(setup_.cache_root, png); !result) {
+                    picture_message_ = result.error().message;
+                }
+            };
+            if (!working) {
+                open(document.picture());
+            } else if (auto png = adjusted_png()) {
+                open(*png);
+            } else {
+                picture_message_ = png.error().message;
+            }
+        }
+        ui_mark("properties.picture.preview");
+        tip("Open the current picture, including adjustments, in your default PNG viewer.");
+        same_line_if_fits(ImGui::GetFontSize() * 6 + ImGui::CalcTextSize("Render size").x +
+                          ImGui::GetStyle().ItemInnerSpacing.x);
     } else {
         ImGui::TextDisabled("No picture yet");
     }
-    tip("North up, saved with the map.");
-
-    const bool working = !picture_source_.rgba.empty();
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
     ImGui::Combo("Render size", &picture_resolution_, "256\0" "512\0" "1024\0" "2048\0");
     tip("Longest edge in pixels. Render again to change resolution.");
@@ -478,8 +534,9 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
     }
     ui_mark("properties.picture.render");
     tip("Draw the terrain edge to edge at noon without lamps.");
-    ImGui::SameLine();
-    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
+    const float import_width = button_width("Import") + ImGui::GetStyle().ItemSpacing.x;
+    same_line_if_fits(import_width + ImGui::GetFontSize() * 6);
+    ImGui::SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - import_width));
     ImGui::InputText("##picture_path", picture_path_.data(), picture_path_.size());
     tip("A picture file of your own (PNG, JPEG, TGA, BMP or DDS)");
     ImGui::SameLine();
@@ -510,7 +567,8 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
     if (working) {
         bool again = false;
         const auto slider = [&](const char* label, const char* what, float& value) {
-            ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9);
+            const float label_width = ImGui::CalcTextSize("Brightness").x + ImGui::GetStyle().ItemInnerSpacing.x;
+            ImGui::SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - label_width));
             again = ImGui::SliderFloat(label, &value, -100, 100, "%.0f") || again;
             ui_mark(std::string("properties.picture.") + label);
             tip(what);
@@ -524,8 +582,7 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
             picture_refresh_ = true;
         }
         if (ImGui::Button("Use this picture")) {
-            const model::Image made = editor::native_picture(picture_source_, picture_look_);
-            if (auto png = editor::picture_png(made)) {
+            if (auto png = adjusted_png()) {
                 edit.set_picture(std::move(*png), "Map picture");
                 picture_source_ = {};
                 picture_loaded_.reset();

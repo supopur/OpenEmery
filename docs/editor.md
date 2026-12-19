@@ -268,6 +268,9 @@ camera cannot be deleted.
   its original aspect ratio. **Import** keeps the dimensions of your own image up to
   4096 pixels per side. Adjust brightness, contrast, colour and sharpening. The preview
   updates on the next frame so the renderer can finish drawing the previous texture.
+  The image fits the panel while keeping its proportions. **Preview** opens a full-resolution
+  PNG in the system image viewer with the current adjustments. It replaces
+  `cache/minimap-preview.png` in the editor configuration folder without changing the map.
   **Use this picture** keeps it as one undo step. Saving writes `minimap.png` in the map
   folder. Baking writes `Maps/<map>.dds` at the same resolution (BC1, no mipmaps).
   Existing padded images keep their layout until you replace them.
