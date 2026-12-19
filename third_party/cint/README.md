@@ -162,4 +162,8 @@ headers needs the same macros: they are PUBLIC on the target.
 - `disp.cxx`: added `G__oe_script_stack`, the names of the running script functions, for the
   call log (`oe-viewer --log-calls`).
 
+- **Namespace globals inside a method call** (`src/var.cxx`, `G__searchvariable`): a namespace
+  function called from a method still has the object as current, and a variable of its own
+  namespace was addressed at object + address: a segfault (AUBMP's `lang.lib`).
+
 OpenEmery may change CINT wherever it helps (maintainer's decision); list the change here.

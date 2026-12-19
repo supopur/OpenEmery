@@ -103,6 +103,45 @@ TEST_CASE("legacy preprocessing: \"Object\" spelling and void constructors")
     CHECK(pp.objects[1].had_constructor);
 }
 
+TEST_CASE("preprocessed scripts with a [longpath] header are recognized")
+{
+    using namespace std::string_literals;
+    const std::string blob = "\x12\x12\x12\x12\x12\0\0\0[longpath]d16209\0\0\0_Ad16209\x12\0\0"s
+                             "namespace A { const int PROCESS_ID=99;\nclass CLASS_A : public CommandScript\n{\npublic:\n"
+                             "CLASS_A() : CommandScript(\"CLASS_A\", \"A\") {}\n};\nCLASS_A A;\n};"s;
+    const auto pp = read_preprocessed_legacy_script(blob, "Scripts/Game/Command/A.script", 5);
+    REQUIRE(pp.has_value());
+    REQUIRE(pp->objects.size() == 1);
+    CHECK(pp->objects[0].name == "A");
+    CHECK(pp->source.rfind("namespace " + pp->namespace_name + " {", 0) == 0);
+    CHECK(pp->source.find("PROCESS_ID=5;") != std::string::npos);
+}
+
+TEST_CASE("a namespace function called from a method writes the namespace's globals")
+{
+    // AUBMP's lang.lib: CINT added the calling object's address to the global's.
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    const auto id = host.load_source("Scripts/Game/Command/Ns.script", R"(
+namespace Lang {
+bool init = false;
+int count = 1;
+void runInit() { count = count + 1; init = true; }
+int state() { return init ? count : -1; }
+}
+object NsCmd : CommandScript
+{
+	int Run() { if (!Lang::init) Lang::runInit(); return Lang::state(); }
+};
+)");
+    REQUIRE(id);
+    const auto result = host.call_method(*id, "NsCmd", "Run");
+    REQUIRE(result);
+    CHECK(std::get<std::int64_t>(*result) == 2);
+}
+
 TEST_CASE("scripts the original engine preprocessed are recognized")
 {
     const std::string source = "namespace _x1234 { const int PROCESS_ID=99;\nclass CLASS_A :  public  CommandScript\n{\npublic:\n"

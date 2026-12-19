@@ -8,6 +8,8 @@
 #include <cstdio>
 
 namespace oe::script {
+using namespace std::string_view_literals;
+
 namespace {
 
 enum class Tok { Ident, Punct, Other, End };
@@ -154,28 +156,48 @@ std::optional<PreprocessedScript> read_preprocessed_legacy_script(std::string_vi
         for (int i = 3; i >= 0; --i) v = (v << 8) | static_cast<std::uint8_t>(data[pos + static_cast<std::size_t>(i)]);
         return v;
     };
-    std::size_t pos = 4;
-    std::string_view fields[3];
-    for (std::string_view& field : fields) {
-        const auto len = u32_at(pos);
-        if (!len || *len > data.size() - pos - 4) return std::nullopt;
-        field = data.substr(pos + 4, *len);
-        pos += 4 + *len;
+    std::string_view original_path;
+    std::string_view original_ns;
+    std::string_view body;
+    std::string head;
+    // Some mods (AUBMP) ship a rewritten header: the u32s are filler, the path is replaced by
+    // "[longpath]" and the strings end in NULs, so there are no lengths to follow. The source
+    // starts at its namespace and ends the file.
+    constexpr std::string_view kLongPath = "\x12\x12\x12\x12\x12\0\0\0[longpath]"sv;
+    if (data.starts_with(kLongPath)) {
+        constexpr std::string_view kNamespace = "namespace ";
+        const std::size_t at = data.substr(0, 512).find(kNamespace);
+        if (at == std::string_view::npos) return std::nullopt;
+        body = data.substr(at);
+        std::size_t end = kNamespace.size();
+        while (end < body.size() && (std::isalnum(static_cast<unsigned char>(body[end])) || body[end] == '_')) ++end;
+        head = std::string(body.substr(0, end));
+        original_path = "[longpath]";
+    } else {
+        std::size_t pos = 4;
+        std::string_view fields[3];
+        for (std::string_view& field : fields) {
+            const auto len = u32_at(pos);
+            if (!len || *len > data.size() - pos - 4) return std::nullopt;
+            field = data.substr(pos + 4, *len);
+            pos += 4 + *len;
+        }
+        if (pos != data.size()) return std::nullopt;
+        original_path = fields[0];
+        original_ns = fields[1];
+        body = fields[2];
+        if (original_path.empty() || original_ns.empty() || original_ns.front() != '_') return std::nullopt;
+        for (char c : original_path) {
+            if (static_cast<unsigned char>(c) < 0x20) return std::nullopt;
+        }
+        head = "namespace " + std::string(original_ns);
+        if (body.substr(0, head.size()) != head) return std::nullopt;
     }
-    if (pos != data.size()) return std::nullopt;
-    const std::string_view original_path = fields[0];
-    const std::string_view original_ns = fields[1];
-    if (original_path.empty() || original_ns.empty() || original_ns.front() != '_') return std::nullopt;
-    for (char c : original_path) {
-        if (static_cast<unsigned char>(c) < 0x20) return std::nullopt;
-    }
-    const std::string head = "namespace " + std::string(original_ns);
-    if (fields[2].substr(0, head.size()) != head) return std::nullopt;
 
     PreprocessedScript out;
     out.namespace_name = namespace_for(path);
     std::string text = text::decode_legacy_text(
-        ByteView(reinterpret_cast<const std::uint8_t*>(fields[2].data()), fields[2].size()));
+        ByteView(reinterpret_cast<const std::uint8_t*>(body.data()), body.size()));
     // Own namespace (scripts copied from each other share the original's) and PROCESS_ID.
     text.replace(0, head.size(), "namespace " + out.namespace_name);
     const std::string pid = "const int PROCESS_ID=";

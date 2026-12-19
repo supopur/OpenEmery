@@ -175,6 +175,11 @@ text and keeps line numbers by editing within lines instead of `#line`. Its name
 names are `_<stem>_<hash>` (its own hash). Files already in the preprocessed layout
 are used as they are, with this host's namespace and `PROCESS_ID` put in.
 
+AUBMP's preprocessed files have a different header (**confirmed** on all 153): `12 12 12 12`,
+`12 00 00 00`, `[longpath]d<n>`, NULs, `_<stem>d<n>`, `12 00 00`, then the source to the end of the
+file. There are no usable lengths, and the namespace in the source is `<stem>`, without the `_`.
+The host recognizes the `[longpath]` mark and takes the source from its `namespace`.
+
 ### What the legacy host runs today (M4)
 
 `oe-tool scripts <game dir> [mod dir...]` loads every `.script` of the base game and

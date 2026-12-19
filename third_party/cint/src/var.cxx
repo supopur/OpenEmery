@@ -7644,6 +7644,11 @@ struct G__var_array* G__searchvariable(char* varname, int varhash, G__var_array*
                *pG__struct_offset = scope_struct_offset;
                G__incsetup_memvar(scope_tagnum);
                var = G__struct.memvar[scope_tagnum];
+               if (G__struct.type[scope_tagnum] == 'n') {
+                  /* OpenEmery: inside a namespace function called from a method the
+                     object is still current; a namespace's variable is not its member. */
+                  *pG__struct_offset = 0;
+               }
             }
             else {
                in_memfunc = 0;
