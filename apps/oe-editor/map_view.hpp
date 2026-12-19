@@ -57,7 +57,7 @@ class MapView {
     MapView(drivers::Renderer& renderer, const vfs::Vfs& files, std::filesystem::path spill = {},
             const render::GraphicsSettings& graphics = {});
 
-    void preview_model(const viewer::Prototype& model);
+    void preview_model(const viewer::Prototype& model, bool visible = true);
     Result<void> show_model(const std::string& path);
     Result<void> open_map(const std::string& path);
     // A native map in the folder `folder` of the mod. With `options` it is opened as a document

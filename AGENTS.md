@@ -328,6 +328,9 @@ from the system when present, otherwise CMake fetches a pinned version
 - When a selector would be easier to use, always use one instead of a text box. Choose files
   from the mounted assets and offer search for long lists. Keep text entry for free-form values
   such as names, and as a filter inside pickers.
+- Show boolean properties as checkboxes, enums such as TerrainClass as dropdowns, and flag
+  masks as grouped named checkboxes. Apply this in the property tree too. Choose the control
+  by field meaning, since a count or ID can also be 0 or 1. Preserve unknown flag bits.
 
 ### Code style
 

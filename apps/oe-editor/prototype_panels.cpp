@@ -4,7 +4,9 @@
 #include "oe/codec/legacy/asset_refs.hpp"
 #include "oe/codec/legacy/collision.hpp"
 #include "oe/codec/legacy/fire.hpp"
+#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
+#include "oe/codec/legacy/units.hpp"
 #include "oe/render/math.hpp"
 #include "oe/script/legacy_preprocess.hpp"
 #include "oe/vfs/path.hpp"
@@ -12,6 +14,7 @@
 #include "imgui.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 #include <numbers>
 
@@ -28,9 +31,117 @@ void toggle(PropertyNode& node, const char* key, const char* label, bool initial
     }
 }
 
-void option(PropertyNode& node, const char* key, const char* label, const char* items, int first = 0) {
-    int value = node.get_int(key).value_or(first);
-    // Keep unknown values intact until the user picks a known one.
+// Field semantics belong to the node. In particular, index, mode and count are not
+// switches just because the current value happens to be zero or one.
+bool is_switch(std::string_view node, std::string_view key) {
+    if (node == "Prototype") {
+        constexpr std::string_view keys[]{"isparticle", "CastShadow", "ReceiveShadow", "Collision",
+                                          "Lit", "Ambient", "PureAmbient", "FakeShadow", "Reflection",
+                                          "DirtSpot", "AlphaReflection"};
+        return std::ranges::find(keys, key) != std::end(keys);
+    }
+    if (node == "PhysicsObject") {
+        return key == "Enabled" || key == "UseAlwayPhysicsGeometry" || key == "static" ||
+               key == "freezed" || key == "noMulti";
+    }
+    if (node == "light") {
+        return key == "radiate" || key == "corona" || key == "billboard" || key == "capintensity" ||
+               key == "brightlight" || key == "darklight";
+    }
+    return (node == "Collision" && key == "collision") || (node == "Child" && key == "Instantiate") ||
+           (node == "VehicleWheel" && key == "Steering") || (node == "Door" && key == "Entrance") ||
+           (node == "JumppadTarget" && key == "IsUsed") || (node == "litpolygon" && key == "textured") ||
+           (node == "FireChild" && (key == "Inhouse" || key == "Unlink"));
+}
+
+bool flag_fields(int& value) {
+    const auto original = static_cast<std::uint32_t>(value);
+    auto flags = original;
+    std::uint32_t known = 0;
+    const auto flag = [&](const char* label, std::uint32_t mask) {
+        known |= mask;
+        bool on = (flags & mask) != 0;
+        if (ImGui::Checkbox(label, &on)) {
+            flags ^= mask;
+        }
+        ui_mark("flags." + std::to_string(mask));
+    };
+    ImGui::SeparatorText("Interaction");
+    flag("Usable", 1u << 2);
+    flag("Accessible", 1u << 6);
+    flag("Locked", 1u << 1);
+    flag("Blocked", 1u << 31);
+    flag("Hidden", 1u << 13);
+    flag("Person enclosed", 1u << 0);
+    flag("Coolable", 1u << 7);
+    flag("Shootable", 1u << 8);
+    flag("Cuttable", 1u << 9);
+    flag("Usable with megaphone", 1u << 10);
+    ImGui::SeparatorText("Movement and recovery");
+    flag("Transportable", 1u << 4);
+    flag("Pullable", 1u << 5);
+    flag("Recoverable", 1u << 11);
+    flag("Flotsam", 1u << 12);
+    flag("Bulldozable", 1u << 3);
+    flag("Carryable by bulldozer", 1u << 15);
+    ImGui::SeparatorText("Equipment");
+    const auto item = [&](const char* label, model::Equipment equipment) {
+        flag(label, codec::legacy::equipment_flag(equipment));
+    };
+    item("Fire extinguisher", model::kEquipFireExtinguisher);
+    item("Rescue shears", model::kEquipShears);
+    item("Chainsaw", model::kEquipChainsaw);
+    item("Fire hose", model::kEquipFireHose);
+    item("Jump pad", model::kEquipJumppad);
+    item("Roadblock", model::kEquipRoadblock);
+    item("Flash grenade", model::kEquipFlashGrenade);
+    item("Fire axe", model::kEquipFireAxe);
+    if (flags & ~known) {
+        ImGui::TextDisabled("Other bits kept: 0x%08X", static_cast<unsigned>(flags & ~known));
+    }
+    value = static_cast<std::int32_t>(flags);
+    return flags != original;
+}
+
+struct EnumOptions {
+    const char* labels;
+    int first = 0;
+};
+
+EnumOptions options(std::string_view node, std::string_view key) {
+    if (node == "Prototype") {
+        if (key == "TerrainClass") {
+            return {"Anything\0Car\0Truck\0Off-road\0Tracked\0Boat\0Ship\0Diver\0Airplane\0Civilian\0Squad\0"
+                    "Squad car\0Helicopter landing\0Animal\0Virtual floor\0Traffic\0"};
+        }
+        if (key == "Placement")
+            return {"None\0Axis aligned\0Box aligned\0Corners\0Sampled\0Physics\0Custom\0"};
+        if (key == "Role")
+            return {"Unknown\0Civilian\0Squad\0Gangster\0Drowning\0Animal\0"};
+        if (key == "SquadType")
+            return {"None\0Fire\0Police\0Ambulance\0Technical\0"};
+        if (key == "Gender")
+            return {"Male\0Female\0Child\0Animal\0"};
+        if (key == "Voice")
+            return {"None\0" "0\0" "1\0" "2\0", -1};
+        if (key == "AnimalRole")
+            return {"None\0Cat\0Sheep\0Cow\0Wolf\0Horse\0Deer\0Crow\0Dove\0Seagull\0Attacking wolf\0"
+                    "Pigeon\0Polar bear\0Rescue dog\0"};
+        if (key == "ShadowCull")
+            return {"Back (0)\0Mode 1\0Mode 2\0"};
+    }
+    if (node == "animation" && key == "mode")
+        return {"Single\0Looped\0Looped ping-pong\0"};
+    if (node == "Geom" && key == "class")
+        return {"Box\0Sphere\0Cylinder (3)\0Capsule (4)\0", 1};
+    if (node == "Door" && key == "ActionType")
+        return {"Unspecified\0Equipment\0Passenger\0Special / loading\0"};
+    return {nullptr};
+}
+
+bool enum_field(const char* label, int& value, EnumOptions choices) {
+    const auto [items, first] = choices;
+    const int original = value;
     const char* current = nullptr;
     int index = first;
     for (auto p = items; *p; p += std::char_traits<char>::length(p) + 1, ++index) {
@@ -41,10 +152,74 @@ void option(PropertyNode& node, const char* key, const char* label, const char* 
         index = first;
         for (auto p = items; *p; p += std::char_traits<char>::length(p) + 1, ++index) {
             if (ImGui::Selectable(p, index == value))
-                node.set(key, index);
+                value = index;
+            if (ImGui::IsItemVisible())
+                ui_mark("option." + std::string(p));
         }
         ImGui::EndCombo();
     }
+    return value != original;
+}
+
+void option(PropertyNode& node, const char* key, const char* label) {
+    const auto choices = options(node.name, key);
+    int value = node.get_int(key).value_or(choices.first);
+    if (choices.labels && enum_field(label, value, choices)) {
+        node.set(key, value);
+    }
+}
+
+bool vehicle_type(const char* label, int& value) {
+    constexpr std::pair<int, const char*> types[] = {{0, "Civilian"},
+                                                     {1, "BKF"},
+                                                     {2, "BLF"},
+                                                     {3, "EKW"},
+                                                     {4, "ASF"},
+                                                     {5, "DEKONP"},
+                                                     {6, "DLK"},
+                                                     {7, "RW"},
+                                                     {8, "TLF"},
+                                                     {9, "LF"},
+                                                     {10, "FLB"},
+                                                     {11, "LPF"},
+                                                     {12, "FMB"},
+                                                     {13, "TFMB"},
+                                                     {14, "SW"},
+                                                     {15, "MTW"},
+                                                     {16, "PHC"},
+                                                     {17, "STW"},
+                                                     {18, "WAW"},
+                                                     {19, "Police getaway"},
+                                                     {20, "ITW"},
+                                                     {21, "NEF"},
+                                                     {22, "RHC"},
+                                                     {23, "RHF"},
+                                                     {24, "RTW"},
+                                                     {25, "Taxi"},
+                                                     {26, "Bus"},
+                                                     {27, "Driver car"},
+                                                     {28, "Gangster getaway"},
+                                                     {29, "TV helicopter"},
+                                                     {100, "RL"},
+                                                     {101, "TRL"},
+                                                     {102, "BH"},
+                                                     {200, "GTF"},
+                                                     {300, "GTW"},
+                                                     {400, "Transport evacuation"}};
+    const int original = value;
+    std::string preview = std::to_string(value);
+    for (auto [id, name] : types) {
+        if (id == value)
+            preview = name;
+    }
+    if (ImGui::BeginCombo(label, preview.c_str())) {
+        for (auto [id, name] : types) {
+            if (ImGui::Selectable(name, id == value))
+                value = id;
+        }
+        ImGui::EndCombo();
+    }
+    return value != original;
 }
 
 void number(PropertyNode& node, const char* key, const char* label, float scale = 1, float minimum = 0,
@@ -72,6 +247,53 @@ void sorted_unique(std::vector<std::string>& items) {
     items.erase(std::unique(items.begin(), items.end()), items.end());
 }
 } // namespace
+
+// A disengaged result leaves the value to the generic property editor.
+std::optional<bool> LightTools::property_control(const PropertyNode& node, const std::string& key,
+                                                model::PropertyValue& value) {
+    constexpr auto label = "##value";
+    const bool flags = node.name == "Prototype" && key == "Flags";
+    const bool task = node.name == "Prototype" && key == "TaskType";
+    const bool checkbox = is_switch(node.name, key);
+    const auto choices = options(node.name, key);
+    if (!flags && !task && !checkbox && !choices.labels)
+        return std::nullopt;
+    const auto stored = node.get_int(key);
+    if (!stored)
+        return std::nullopt;
+    int number = *stored;
+    if (checkbox) {
+        bool on = number != 0;
+        if (ImGui::Checkbox(label, &on))
+            number = on ? 1 : 0;
+        ui_mark("property." + key);
+    } else if (flags) {
+        const auto count = std::popcount(static_cast<std::uint32_t>(number));
+        const auto title = std::to_string(count) + " enabled   Edit...###edit_flags";
+        if (ImGui::Button(title.c_str(), {-1, 0}))
+            ImGui::OpenPopup("flag_picker");
+        ui_mark("property.Flags");
+        if (ImGui::BeginPopup("flag_picker")) {
+            flag_fields(number);
+            ImGui::EndPopup();
+        }
+    } else if (task) {
+        vehicle_type(label, number);
+    } else {
+        enum_field(label, number, choices);
+        ui_mark("property." + key);
+    }
+    if (number == *stored)
+        return false;
+    // Keep XML-derived string and float storage intact through undo and native save.
+    if (std::holds_alternative<std::string>(value))
+        value = std::to_string(number);
+    else if (std::holds_alternative<float>(value))
+        value = static_cast<float>(number);
+    else
+        value = number;
+    return true;
+}
 
 void LightTools::choices(Choices source) {
     candidates_.clear();
@@ -339,7 +561,7 @@ void LightTools::animation_fields(VehicleEdit& edit) {
             ImGui::SameLine();
             if (ImGui::TreeNode("clip", "%s", node.get_string("name").value_or("(unknown)").c_str())) {
                 number(node, "speed", "Speed", 1, 0, 1);
-                option(node, "mode", "Mode", "Single\0Looped\0Looped ping-pong\0");
+                option(node, "mode", "Mode");
                 ImGui::TreePop();
             }
             ImGui::PopID();
@@ -358,55 +580,19 @@ void LightTools::prototype_fields(VehicleEdit& edit, PrototypeKind kind) {
         if (selector(label, value, source))
             node.set(key, std::move(value));
     };
+    const bool flags_open = ImGui::CollapsingHeader("Flags");
+    ui_mark("prototype.flags");
+    if (flags_open) {
+        ImGui::PushID("prototype_flags");
+        int flags = root.get_int("Flags").value_or(0);
+        if (flag_fields(flags))
+            root.set("Flags", flags);
+        ImGui::PopID();
+    }
     if (kind == PrototypeKind::Vehicle && ImGui::CollapsingHeader("Vehicle type")) {
-        constexpr std::pair<int, const char*> types[] = {{0, "Civilian"},
-                                                         {1, "BKF"},
-                                                         {2, "BLF"},
-                                                         {3, "EKW"},
-                                                         {4, "ASF"},
-                                                         {5, "DEKONP"},
-                                                         {6, "DLK"},
-                                                         {7, "RW"},
-                                                         {8, "TLF"},
-                                                         {9, "LF"},
-                                                         {10, "FLB"},
-                                                         {11, "LPF"},
-                                                         {12, "FMB"},
-                                                         {13, "TFMB"},
-                                                         {14, "SW"},
-                                                         {15, "MTW"},
-                                                         {16, "PHC"},
-                                                         {17, "STW"},
-                                                         {18, "WAW"},
-                                                         {19, "Police getaway"},
-                                                         {20, "ITW"},
-                                                         {21, "NEF"},
-                                                         {22, "RHC"},
-                                                         {23, "RHF"},
-                                                         {24, "RTW"},
-                                                         {25, "Taxi"},
-                                                         {26, "Bus"},
-                                                         {27, "Driver car"},
-                                                         {28, "Gangster getaway"},
-                                                         {29, "TV helicopter"},
-                                                         {100, "RL"},
-                                                         {101, "TRL"},
-                                                         {102, "BH"},
-                                                         {200, "GTF"},
-                                                         {300, "GTW"},
-                                                         {400, "Transport evacuation"}};
-        const int current = root.get_int("TaskType").value_or(0);
-        std::string label = std::to_string(current);
-        for (auto [id, name] : types)
-            if (id == current)
-                label = name;
-        if (ImGui::BeginCombo("Task force", label.c_str())) {
-            for (auto [id, name] : types) {
-                if (ImGui::Selectable(name, id == current))
-                    root.set("TaskType", id);
-            }
-            ImGui::EndCombo();
-        }
+        int task = root.get_int("TaskType").value_or(0);
+        if (vehicle_type("Task force", task))
+            root.set("TaskType", task);
     }
     if (kind == PrototypeKind::Particle) {
         pick(root, "ModelName", "Emitter", Choices::Emitter);
@@ -415,19 +601,12 @@ void LightTools::prototype_fields(VehicleEdit& edit, PrototypeKind kind) {
         pick(root, "ModelName", "Model", Choices::Model);
         if (kind == PrototypeKind::Person) {
             if (ImGui::CollapsingHeader("Person traits", ImGuiTreeNodeFlags_DefaultOpen)) {
-                option(root, "Role", "Role", "Unknown\0Civilian\0Squad\0Gangster\0Drowning\0Animal\0");
-                option(root, "SquadType", "Service", "None\0Fire\0Police\0Ambulance\0Technical\0");
-                option(root, "Gender", "Gender", "Male\0Female\0Child\0Animal\0");
-                option(root, "Voice", "Voice",
-                       "None\0"
-                       "0\0"
-                       "1\0"
-                       "2\0",
-                       -1);
+                option(root, "Role", "Role");
+                option(root, "SquadType", "Service");
+                option(root, "Gender", "Gender");
+                option(root, "Voice", "Voice");
                 if (root.get_int("Role") == 5 || root.get_int("AnimalRole").value_or(0) != 0) {
-                    option(root, "AnimalRole", "Animal role",
-                           "None\0Cat\0Sheep\0Cow\0Wolf\0Horse\0Deer\0Crow\0Dove\0Seagull\0Attacking "
-                           "wolf\0Pigeon\0Polar bear\0Rescue dog\0");
+                    option(root, "AnimalRole", "Animal role");
                 }
                 float vest = root.get_float("OEVest").value_or(0);
                 if (ImGui::SliderFloat("Vest", &vest, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp))
@@ -470,7 +649,7 @@ void LightTools::prototype_fields(VehicleEdit& edit, PrototypeKind kind) {
         physics_fields(edit);
         fire_fields(edit);
         if (ImGui::CollapsingHeader("Appearance")) {
-            option(root, "ShadowCull", "Shadow culling", "Back (0)\0Mode 1\0Mode 2\0");
+            option(root, "ShadowCull", "Shadow culling");
             toggle(root, "CastShadow", "Cast shadow", true);
             toggle(root, "ReceiveShadow", "Receive shadow", true);
             toggle(root, "FakeShadow", "Fake shadow");
@@ -484,30 +663,10 @@ void LightTools::prototype_fields(VehicleEdit& edit, PrototypeKind kind) {
                 pick(root, "DirtSpotTexture", "Texture", Choices::Dirt);
         }
     }
-    if (kind != PrototypeKind::Person && kind != PrototypeKind::Particle &&
-        ImGui::CollapsingHeader("Object traits")) {
-        constexpr const char* labels[] = {
-            "Person enclosed", "Locked",   "Usable",     "Bulldozable",
-            "Transportable",   "Pullable", "Accessible", "Coolable",
-            "Shootable",       "Cuttable", "Megaphone",  "Recoverable",
-            "Flotsam",         "Hidden",   nullptr,      "Carryable by bulldozer"};
-        auto flags = root.get_int("Flags").value_or(0);
-        for (int i = 0; i < 16; ++i) {
-            if (!labels[i])
-                continue;
-            bool on = (flags & (1 << i)) != 0;
-            if (ImGui::Checkbox(labels[i], &on)) {
-                flags ^= 1 << i;
-                root.set("Flags", flags);
-            }
-        }
-    }
     if (ImGui::CollapsingHeader("Placement and terrain")) {
-        option(root, "Placement", "Placement",
-               "None\0Axis aligned\0Box aligned\0Corners\0Sampled\0Physics\0Custom\0");
-        option(root, "TerrainClass", "Mover",
-               "Anything\0Car\0Truck\0Off-road\0Tracked\0Boat\0Ship\0Diver\0Airplane\0Civilian\0Squad\0Squad "
-               "car\0Helicopter landing\0Animal\0Virtual floor\0Traffic\0");
+        option(root, "Placement", "Placement");
+        option(root, "TerrainClass", "Terrain class");
+        ui_mark("prototype.terrain");
         pick(root, "TerrainNameN", "Normal", Choices::Terrain);
         pick(root, "TerrainNameHB", "Half burned", Choices::Terrain);
         pick(root, "TerrainNameFB", "Burned", Choices::Terrain);
@@ -585,7 +744,7 @@ void LightTools::physics_fields(VehicleEdit& edit) {
                 ImGui::PushID(shape_index);
                 if (ImGui::TreeNodeEx("shape", ImGuiTreeNodeFlags_DefaultOpen, "Shape %d", shape_index + 1)) {
                     const auto previous = shape.get_int("class").value_or(1);
-                    option(shape, "class", "Shape", "Box\0Sphere\0Cylinder (3)\0Capsule (4)\0", 1);
+                    option(shape, "class", "Shape");
                     ImGui::SetItemTooltip(
                         "Classes 3 and 4 are inferred. Both currently use a cylinder for picking.");
                     const auto type = shape.get_int("class").value_or(1);
@@ -653,24 +812,132 @@ void LightTools::physics_fields(VehicleEdit& edit) {
     }
 }
 
-void LightTools::draw_collision(ImDrawList& draw, Vec2 from, const editor::PickView& view) {
-    for (const auto& s : codec::legacy::collision_shapes(document_->definition().tree)) {
+void LightTools::refresh_overlays() {
+    const auto& tree = document_->definition().tree;
+    collision_preview_ = codec::legacy::collision_shapes(tree);
+    fire_preview_ = codec::legacy::fire_prototype(tree).children;
+    const auto* root = tree.root.child("Prototype");
+    const auto* physics = root ? root->child("PhysicsObject") : nullptr;
+    if (!physics || root->get_int("Collision") == 0 || !collision_preview_.empty()) {
+        return;
+    }
+    // Person prototypes often share one external set of bodies. Read it once per reference.
+    const auto file = physics->get_string("FileRef").value_or("");
+    if (file.empty()) {
+        return;
+    }
+    if (file != physics_reference_) {
+        physics_reference_ = file;
+        referenced_shapes_.clear();
+        const auto read = [this](const std::string& path) { return view_.loader().read(path); };
+        if (auto source = codec::legacy::read_prototype_tree(read, file)) {
+            referenced_shapes_ = codec::legacy::collision_shapes(*source);
+        }
+    }
+    collision_preview_ = referenced_shapes_;
+}
+
+void LightTools::overlay_label(ImDrawList& draw, Vec2 from, const editor::PickView& view, Vec3 point,
+                               const std::string& text, std::uint32_t color) {
+    const auto p = editor::project(view, point);
+    if (!p || !(p->x >= 0 && p->x <= view.size.x && p->y >= 0 && p->y <= view.size.y)) {
+        return;
+    }
+    const ImVec2 center{from.x + p->x, from.y + p->y};
+    draw.AddCircleFilled(center, 5, IM_COL32(0, 0, 0, 215));
+    draw.AddCircleFilled(center, 3, color);
+    // Many building parts have the same origin. Stack their names and cap dense clusters.
+    if (label_positions_.size() >= 48) {
+        return;
+    }
+    const float height = ImGui::GetTextLineHeight() + 6;
+    const float width = ImGui::CalcTextSize(text.c_str()).x + 12;
+    const float x = std::clamp(p->x + 10, 4.f, std::max(4.f, view.size.x - width - 4));
+    float y = std::max(4.f, p->y - height * 0.5f);
+    while (std::any_of(label_positions_.begin(), label_positions_.end(), [&](Vec2 pos) {
+        return std::abs(pos.x - x) < std::max(180.f, width) && std::abs(pos.y - y) < height + 1;
+    })) {
+        y += height + 2;
+    }
+    if (y + height > view.size.y) {
+        return;
+    }
+    label_positions_.push_back({x, y});
+    const ImVec2 corner{from.x + x, from.y + y};
+    draw.AddLine(center, {corner.x, corner.y + height * 0.5f}, color);
+    draw.AddRectFilled(corner, {corner.x + width, corner.y + height}, IM_COL32(12, 19, 28, 230), 4);
+    draw.AddText({corner.x + 6, corner.y + 3}, color, text.c_str());
+}
+
+void LightTools::draw_overlays(ImDrawList& draw, Vec2 from, const editor::PickView& view) {
+    if (!show_collision_ && !show_fire_) {
+        return;
+    }
+    constexpr auto green = IM_COL32(80, 255, 170, 255);
+    constexpr auto orange = IM_COL32(255, 145, 66, 255);
+    constexpr auto yellow = IM_COL32(255, 221, 80, 255);
+    const auto line = [&](Vec3 a, Vec3 b, ImU32 color) {
+        const auto p = editor::project(view, a);
+        const auto q = editor::project(view, b);
+        if (p && q) {
+            const ImVec2 first{from.x + p->x, from.y + p->y}, last{from.x + q->x, from.y + q->y};
+            draw.AddLine(first, last, IM_COL32(0, 0, 0, 155), 3.5f);
+            draw.AddLine(first, last, color, 1.6f);
+        }
+    };
+    float bottom = from.y + view.size.y;
+    const auto notice = [&](const char* text) {
+        bottom -= ImGui::GetTextLineHeight() + 10;
+        draw.AddRectFilled({from.x + 5, bottom}, {from.x + ImGui::CalcTextSize(text).x + 17,
+                           bottom + ImGui::GetTextLineHeight() + 6}, IM_COL32(12, 19, 28, 225), 4);
+        draw.AddText({from.x + 11, bottom + 3}, IM_COL32_WHITE, text);
+    };
+    if (show_fire_) {
+        if (fire_preview_.empty()) {
+            notice("No fire sources");
+        } else {
+            notice("Fire   Orange = inner radius    Yellow = outer radius");
+        }
+        for (std::size_t i = 0; i < std::min<std::size_t>(64, fire_preview_.size()); ++i) {
+            const auto& fire = fire_preview_[i];
+            const auto ring = [&](float radius, ImU32 color) {
+                if (!(radius > 0 && radius < 100000)) {
+                    return;
+                }
+                const auto at = [&](int j) {
+                    const float angle = static_cast<float>(j) * std::numbers::pi_v<float> / 32;
+                    return Vec3{fire.position.x + radius * std::cos(angle),
+                                fire.position.y + radius * std::sin(angle), fire.position.z};
+                };
+                auto previous = at(0);
+                for (int j = 1; j <= 64; ++j) {
+                    const auto next = at(j);
+                    line(previous, next, color);
+                    previous = next;
+                }
+            };
+            ring(fire.inner_radius, orange);
+            ring(fire.outer_radius, yellow);
+        }
+    }
+    if (show_collision_ && collision_preview_.empty()) {
+        const auto* root = document_->definition().tree.root.child("Prototype");
+        notice(root && root->get_int("Collision") == 0 ? "Collision is disabled" : "No collision shapes");
+    }
+    const auto shapes = show_collision_ ? std::span(collision_preview_) : std::span<model::CollisionShape>{};
+    for (const auto& s : shapes) {
         const auto matrix = render::affine(s.rotation, s.centre);
-        const auto line = [&](Vec3 a, Vec3 b) {
-            const auto p = editor::project(view, render::transform_point(matrix, a));
-            const auto q = editor::project(view, render::transform_point(matrix, b));
-            if (p && q)
-                draw.AddLine({from.x + p->x, from.y + p->y}, {from.x + q->x, from.y + q->y},
-                             IM_COL32(80, 255, 170, 215), 1.5f);
+        const auto edge = [&](Vec3 a, Vec3 b) {
+            line(render::transform_point(matrix, a), render::transform_point(matrix, b), green);
         };
         const auto h = s.half;
         using Type = model::CollisionShape::Type;
         if (s.type == Type::Box) {
             for (float a : {-1.f, 1.f})
                 for (float b : {-1.f, 1.f}) {
-                    line({-h.x, a * h.y, b * h.z}, {h.x, a * h.y, b * h.z});
-                    line({a * h.x, -h.y, b * h.z}, {a * h.x, h.y, b * h.z});
-                    line({a * h.x, b * h.y, -h.z}, {a * h.x, b * h.y, h.z});
+                    edge({-h.x, a * h.y, b * h.z}, {h.x, a * h.y, b * h.z});
+                    edge({a * h.x, -h.y, b * h.z}, {a * h.x, h.y, b * h.z});
+                    edge({a * h.x, b * h.y, -h.z}, {a * h.x, b * h.y, h.z});
                 }
         } else {
             for (int i = 0; i < 32; ++i) {
@@ -680,16 +947,29 @@ void LightTools::draw_collision(ImDrawList& draw, Vec2 from, const editor::PickV
                 };
                 const auto a = point(i), b = point(i + 1);
                 if (s.type == Type::Sphere) {
-                    line({a.x, a.y, 0}, {b.x, b.y, 0});
-                    line({a.x, 0, a.y}, {b.x, 0, b.y});
-                    line({0, a.x, a.y}, {0, b.x, b.y});
+                    edge({a.x, a.y, 0}, {b.x, b.y, 0});
+                    edge({a.x, 0, a.y}, {b.x, 0, b.y});
+                    edge({0, a.x, a.y}, {0, b.x, b.y});
                 } else {
                     for (float z : {-h.z, h.z})
-                        line({a.x, a.y, z}, {b.x, b.y, z});
+                        edge({a.x, a.y, z}, {b.x, b.y, z});
                     if (i % 8 == 0)
-                        line({a.x, a.y, -h.z}, {a.x, a.y, h.z});
+                        edge({a.x, a.y, -h.z}, {a.x, a.y, h.z});
                 }
             }
+        }
+    }
+    // Draw the labels last so edges never run through the text.
+    int index = 0;
+    for (const auto& shape : shapes) {
+        using Type = model::CollisionShape::Type;
+        const char* type = shape.type == Type::Box ? "Box" : shape.type == Type::Sphere ? "Sphere" : "Cylinder";
+        overlay_label(draw, from, view, shape.centre, std::string(type) + " " + std::to_string(++index), green);
+    }
+    if (show_fire_) {
+        for (std::size_t i = 0; i < std::min<std::size_t>(64, fire_preview_.size()); ++i) {
+            const auto& fire = fire_preview_[i];
+            overlay_label(draw, from, view, fire.position, "Fire #" + std::to_string(fire.id), orange);
         }
     }
 }

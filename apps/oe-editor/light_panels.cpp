@@ -1104,12 +1104,13 @@ void LightTools::property_fields() {
         help("What is not its own comes from the base and changes with it. Reset gives a value back.");
     }
     if (!variant) {
-        ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.55f);
+        const float space = ImGui::GetContentRegionAvail().x;
+        const float button = button_width("Create variant");
+        ImGui::SetNextItemWidth(std::max(space * 0.45f, space - button - ImGui::GetFontSize() * 3));
         ImGui::InputTextWithHint("##variant_name", "Variant name", variant_.data(), variant_.size());
         help("A new prototype next to this one that extends it: it holds only what you change in it, so a "
              "later change here reaches it too. Save this prototype first.");
-        ImGui::SameLine();
-        ui_mark("lights.create_variant");
+        same_line_if_fits(button);
         if (ImGui::Button("Create variant")) {
             const auto made = create_variant(variant_.data());
             if (made) {
@@ -1118,6 +1119,7 @@ void LightTools::property_fields() {
                 log_.add(made.error().message);
             }
         }
+        ui_mark("lights.create_variant");
     }
     const std::vector<std::string>& own_list = document_->own_properties();
     const std::unordered_set<std::string> own(own_list.begin(), own_list.end());
@@ -1130,8 +1132,17 @@ void LightTools::property_fields() {
             const std::string here = label.empty() ? keys[i] : label + "/" + keys[i];
             ImGui::PushID(static_cast<int>(i));
             path.push_back(static_cast<std::uint32_t>(i));
-            if (ImGui::TreeNodeEx(child.name.empty() ? "(node)" : child.name.c_str(),
-                                  ImGuiTreeNodeFlags_SpanAvailWidth)) {
+            const bool expanded = ImGui::TreeNodeEx(child.name.empty() ? "(node)" : child.name.c_str(),
+                                                     ImGuiTreeNodeFlags_SpanAvailWidth);
+            if (top) {
+                ui_mark("properties.prototype");
+            }
+            if (expanded) {
+                // ImGui places a widget's visible label after its width. Reserve a column for the
+                // key, or stack it above the value in a narrow or deeply nested inspector.
+                const float available = ImGui::GetContentRegionAvail().x;
+                const float key_width = std::min(available * 0.5f, ImGui::GetFontSize() * 14);
+                const bool stacked = available < ImGui::GetFontSize() * 17;
                 for (std::size_t p = 0; p < child.properties.size(); ++p) {
                     const model::Property& property = child.properties[p];
                     const std::string full = here + "/" + property.key;
@@ -1139,40 +1150,50 @@ void LightTools::property_fields() {
                     ImGui::PushID(static_cast<int>(p));
                     model::PropertyValue value = property.value;
                     bool changed = false;
+                    const float start = ImGui::GetCursorPosX();
+                    ImGui::AlignTextToFramePadding();
+                    ImGui::PushTextWrapPos(start + available);
+                    ImGui::TextUnformatted(property.key.c_str());
+                    ImGui::PopTextWrapPos();
+                    if (!stacked && ImGui::CalcTextSize(property.key.c_str()).x <= key_width) {
+                        ImGui::SameLine(start + key_width + ImGui::GetStyle().ItemInnerSpacing.x);
+                    }
+                    constexpr auto field = "##value";
                     ImGui::SetNextItemWidth(-1);
-                    if (auto* n = std::get_if<std::int32_t>(&value)) {
-                        changed = ImGui::DragInt(property.key.c_str(), n);
+                    if (const auto result = property_control(child, property.key, value)) {
+                        changed = *result;
+                    } else if (auto* n = std::get_if<std::int32_t>(&value)) {
+                        changed = ImGui::DragInt(field, n);
                     } else if (auto* f = std::get_if<float>(&value)) {
-                        changed = ImGui::DragFloat(property.key.c_str(), f, 0.01f, 0, 0, "%.4g");
+                        changed = ImGui::DragFloat(field, f, 0.01f, 0, 0, "%.4g");
                     } else if (auto* t = std::get_if<std::string>(&value)) {
                         const auto& key = property.key;
-                        if (key == "ModelName" && child.get_int("isparticle")==1) {
-                            changed = selector(key.c_str(), *t, Choices::Emitter);
+                        if (key == "ModelName" && child.get_int("isparticle") == 1) {
+                            changed = selector(field, *t, Choices::Emitter);
                         } else if (key == "ModelName" || key == "HalfBurnedModelName" || key == "FullBurnedModelName") {
-                            changed = selector(key.c_str(), *t, Choices::Model);
+                            changed = selector(field, *t, Choices::Model);
                         } else if (key == "Filename" || key == "FileRef" || key == "Wreck") {
-                            changed = selector(key.c_str(), *t, Choices::Prototype);
+                            changed = selector(field, *t, Choices::Prototype);
                         } else if (key == "Material") {
-                            changed = selector(key.c_str(), *t, Choices::Material);
+                            changed = selector(field, *t, Choices::Material);
                         } else if (key.starts_with("TerrainName")) {
-                            changed = selector(key.c_str(), *t, Choices::Terrain);
+                            changed = selector(field, *t, Choices::Terrain);
                         } else if (key == "Effect") {
-                            changed = selector(key.c_str(), *t, Choices::Emitter);
+                            changed = selector(field, *t, Choices::Emitter);
                         } else if (key == "smuttex" || key == "DirtSpotTexture") {
-                            changed = selector(key.c_str(), *t, key=="smuttex"?Choices::Smut:Choices::Dirt);
+                            changed = selector(field, *t, key == "smuttex" ? Choices::Smut : Choices::Dirt);
                         } else if (key == "name" && (child.name=="animation" || child.name=="defanim")) {
-                            changed = selector(key.c_str(), *t, Choices::Clip);
+                            changed = selector(field, *t, Choices::Clip);
                         } else if (t->size() < 79) {
-                            changed = text_field(property.key.c_str(), *t);
+                            changed = text_field(field, *t);
                         } else {
-                            ImGui::TextDisabled("%s: %.40s...", property.key.c_str(), t->c_str());
+                            ImGui::TextWrapped("%s", t->c_str());
                         }
                     }
                     if (changed) {
                         edit_->set_property(path, p, std::move(value), field_gesture());
                     }
                     if (variant) {
-                        ImGui::SameLine();
                         ImGui::TextDisabled(mine ? "own" : "base");
                         if (mine && document_->base()) {
                             if (const auto original = codec::native::property_at(*document_->base(), full)) {
@@ -1657,6 +1678,17 @@ void LightTools::toolbar() {
         ui_mark(mark);
         tip(about);
     };
+    if (vehicle_) {
+        const bool previous = show_model_;
+        box("Model", show_model_, "preview.model", "Hide the mesh to inspect the overlays in isolation");
+        if (previous != show_model_) {
+            shown_tree_.reset();
+            preview_revision_ = ~std::uint64_t{0};
+        }
+        box("Collisions", show_collision_, "preview.collisions", "Show the collision shapes through the model");
+        box("Fire radii", show_fire_, "preview.fire", "Orange: flame radius. Yellow: heat radius.");
+        box("Part names", show_parts_, "preview.parts", "Label attached prototypes at their origins");
+    }
     box("Blue", switch_blue_, "preview.blue", "The blue light switch");
     box("Head", head_, "preview.head", "Headlights");
     box("Brake", brake_, "preview.brake", "Brake lights");

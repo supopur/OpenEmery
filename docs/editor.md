@@ -289,7 +289,20 @@ and shown under **Record**.
 Open a prototype from the browser and choose **Edit prototype**. Select the first Outliner row
 to edit the whole prototype. **Edit lights** shares the same document, undo stack, recovery and
 native save. The inspector recognises standard folders and also looks for person, vehicle,
-open-house and particle data in custom folders. The Properties tree retains less common fields.
+open-house and particle data in custom folders. The Properties tree shows each key beside
+its value, or above it when the Inspector is narrow. Known switches such as CastShadow
+use checkboxes. **Terrain class** uses the same dropdown here and in **Placement and terrain**.
+The terrain names for each burn state are separate pickers.
+
+**Flags** groups all 24 known object flags under Interaction, Movement and recovery, and
+Equipment. Click the enabled count in the Properties tree for the same checkboxes in a popup.
+Unknown bits are displayed in hexadecimal and kept when a known flag changes.
+
+The viewport toolbar has independent preview switches. **Collisions** draws numbered green
+wireframes, including referenced person geometry. **Fire radii** shows source IDs and horizontal
+rings at source height (orange inner, yellow outer). **Part names** labels attachment origins.
+Turn off **Model** to isolate the overlays or **Handles** to hide the editing dots and gizmo.
+These switches do not change the saved prototype. Switching to lights restores the model.
 
 - **Persons** have role, service, gender, voice, animal role, vest and eight injury resistances.
   **Animations** lists compatible clips for the model. Search for a clip, pause, scrub, restart
@@ -301,11 +314,11 @@ open-house and particle data in custom folders. The Properties tree retains less
   can also come from an object. Open houses add **Walls**, **Ceiling**, **Doors** and a jump pad
   target. Use the same placement and transform controls as for vehicle parts below.
 - **Physics** edits rigid bodies, their shapes, offsets, rotation, dimensions, mass, density,
-  friction, bounce, routing and startup flags. Show collision shapes with viewport handles on.
+  friction, bounce, routing and startup flags. The shape switch here mirrors **Collisions** in the toolbar.
   Hide children to see the main model. Shape dimensions and offsets are in prototype metres,
   angles in degrees. Deleting a shape or body adjusts the remaining routing indices.
   Jointed bodies are protected against removal. A person can reference a separate physics
-  prototype. Open that file to edit the bodies. The wireframe shows the local picking geometry,
+  prototype. Open that file to edit the bodies. The wireframe uses the picking geometry reader,
   including the current cylinder approximation for capsules. Physics settings are saved for
   authoring. [Live physics](sim.md) still uses script activation and simple boxes.
 - **Fire and damage** selects a material and damaged models, previews burn stages, and edits
@@ -726,7 +739,7 @@ blocks and wrote no outputs. These checks cover one map and camera, not all game
 | Editing: undo and redo exact (also with steps on disk), command bytes and damaged ones, snapping, gizmo drags, align and distribute, copy and paste | `tests/editor/test_edit.cpp`, on Windows and macOS (2026-12-16) |
 | Editing in the interface: keyboard only, a gizmo drag, placing, the environment, dropping an edited map | the same UI test, on Windows |
 | Native maps: round trip of every base map and floor, one-chunk changes, bad files, save, journal and recovery, rename | `tests/codec/test_native_map.cpp`, `tests/editor/test_native_map.cpp`, macOS (2026-12-17); also run on Linux (2026-12-19), Windows outstanding |
-| Prototype inspectors and lights | Linux (2026-12-19), `tests/editor/test_vehicle_edit.cpp` and the `vehicle_parts`, `prototype_types` and `lights` flows in `tools/editor_ui_test.py`. The latter open base assets and save in temporary mods, checking person clips, a second rigid body, house fire sources, duplicate walls, emitter selection, vehicle attachments and lamp edits. |
+| Prototype inspectors and lights | Linux (2026-12-19), `tests/editor/test_vehicle_edit.cpp` and the `vehicle_parts`, `prototype_types` and `lights` flows in `tools/editor_ui_test.py`. The latter open base assets and save in temporary mods, checking person clips, CastShadow, terrain class, combined flags, a second rigid body, house fire sources, duplicate walls, emitter selection, vehicle attachments and lamp edits. |
 | Native prototypes: every `.e4p` of the base game, BFERF and KH converts to a native file and reads back the same tree, lamps and fire data; variants, own values, a changed base, bad files; lamps and properties as document commands | `tests/codec/test_native_prototype.cpp`, `tests/codec/test_native_prototype_game_data.cpp` (needs `OE_GAME_DIR`), `tests/editor/test_light_edit.cpp`, macOS (2026-12-17); also run on Linux (2026-12-19), Windows and ASan outstanding |
 | glTF: a mesh written as `.glb` reads back the same, a `.gltf` with an external buffer, node transforms, attachment points, bad and cut off files | `tests/codec/test_gltf.cpp`, macOS (2026-12-17); no libFuzzer run or ASan run yet |
 | Saving, recovery, New mod's map, rename in the interface | the UI test, on macOS (2026-12-17) |

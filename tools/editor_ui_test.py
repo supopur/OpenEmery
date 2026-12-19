@@ -448,12 +448,12 @@ def prototype_types(editor, root, flows, game):
         return [f"click prototype.select.{label}", "frames 4", f"type {query}", "frames 4",
                 "click prototype.result", "frames 3"]
 
-    def check(path, actions, expected):
+    def check(path, actions, expected, *options):
         name = path.split("/")[-1]
         saved = mod / "Prototypes" / (path + ".oeproto.toml")
         out = run(editor, root, name, opening + actions + [
             "click menu.file", "click action.Save", f"log saved {saved.name}",
-        ], game, str(mod), "Prototypes/" + path + ".e4p")
+        ], *options, game, str(mod), "Prototypes/" + path + ".e4p")
         text = saved.read_text(encoding="utf-8").lower() if saved.exists() else ""
         flows.check(f"Prototype {name}", out is not None and expected(text))
 
@@ -463,13 +463,20 @@ def prototype_types(editor, root, flows, game):
           ["click prototype.default", "click prototype.add_clip"],
           lambda s: "oevest" in s and s.count('name = "arrest"') >= 2)
     check("Objects/Stones/boulder06",
-          ["click prototype.physics", "click physics.add", "key ctrl+z", "key ctrl+shift+z"],
-          lambda s: s.count('name = "rigidbody"') == 2)
+          ["click prototype.flags", "frames 4", "click flags.2147483648", "click prototype.flags",
+           "frames 4", "click properties.prototype", "click property.CastShadow", "click property.TerrainClass",
+           "frames 3", "click option.Truck", "click property.Flags", "frames 3", "click flags.4",
+           "click viewport 0.1 0.3", "frames 4",
+           "click preview.collisions", "click preview.handles", "click preview.model", "frames 3",
+           "click preview.model", "click prototype.physics", "click physics.add", "key ctrl+z",
+           "key ctrl+shift+z"],
+          lambda s: s.count('name = "rigidbody"') == 2 and "castshadow = 0" in s
+          and "terrainclass = 2" in s and "flags = -2147483644" in s, "--size", "1920x1440")
     check("Houses/Dummy/m14_dummy",
-          ["click prototype.fire", "click fire.add"] + choose("Material", "houselarge"),
+          ["click prototype.fire", "click fire.add", "click preview.fire"] + choose("Material", "houselarge"),
           lambda s: 'name = "firechild"' in s and 'material = "houselarge"' in s)
     check("OpenHouses/ruin10/ruin10_floor",
-          ["click vehicle.Walls.0", "click vehicle.duplicate", "key escape"],
+          ["click preview.parts", "click vehicle.Walls.0", "click vehicle.duplicate", "key escape"],
           lambda s: s.count("ruin10_wall_floorpiece03.e4p") == 2)
     check("Objects/Particles/tuthousefire01", choose("Emitter", "smokegrenade"),
           lambda s: 'modelname = "smokegrenade"' in s)

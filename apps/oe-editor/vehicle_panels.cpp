@@ -2,7 +2,6 @@
 #include "ui_script.hpp"
 
 #include "oe/codec/legacy/asset_refs.hpp"
-#include "oe/codec/legacy/units.hpp"
 #include "oe/editor/vehicle_edit.hpp"
 #include "oe/render/math.hpp"
 #include "oe/vfs/path.hpp"
@@ -85,7 +84,8 @@ void LightTools::vehicle_mode(bool enabled) {
     placing_ = Placing::None;
     owns_left_ = place_part_ = false;
     vehicle_ = enabled;
-    if (!enabled && (hide_children_ || burn_preview_ != 0)) {
+    if (!enabled && (!show_model_ || hide_children_ || burn_preview_ != 0)) {
+        show_model_ = true;
         hide_children_ = false;
         burn_preview_ = 0;
         shown_tree_.reset();
@@ -165,7 +165,8 @@ void LightTools::assemble() {
             }
         }
     }
-    view_.preview_model(*preview);
+    refresh_overlays();
+    view_.preview_model(*preview, show_model_);
     assembled_ = std::move(preview);
 }
 
@@ -379,26 +380,36 @@ bool LightTools::vehicle_action(Action action) {
 }
 void LightTools::vehicle_draw(ImDrawList& draw, Vec2 from, Vec2 size) {
     const auto* root = document_->definition().tree.root.child("Prototype");
-    if (!root || !handles_) {
+    if (!root) {
         return;
     }
     const auto view = view_.view(size);
     draw.PushClipRect({from.x, from.y}, {from.x + size.x, from.y + size.y}, true);
-    if (!hide_children_)
+    label_positions_.clear();
+    draw_overlays(draw, from, view);
+    if (!hide_children_ && (handles_ || show_parts_)) {
         each_part(*root, [&](const char* group, std::size_t i, const PropertyNode& node) {
             const bool selected = group == part_group_ && part_index_ == i;
             const auto& placed = selected && moving_part_ ? *moving_part_ : node;
-            if (const auto p = editor::project(view, position_of(placed))) {
+            const auto point = position_of(placed);
+            const auto color = selected ? IM_COL32(255, 210, 40, 255) : IM_COL32(100, 220, 255, 255);
+            if (show_parts_) {
+                auto name = node.get_string("Name").value_or("");
+                if (name.empty()) {
+                    const auto file = node.get_string("Filename").value_or("");
+                    name = file.substr(file.find_last_of("/\\:") + 1);
+                }
+                overlay_label(draw, from, view, point, name.empty() ? group : name, color);
+            } else if (const auto p = editor::project(view, point)) {
                 const ImVec2 center{from.x + p->x, from.y + p->y};
                 draw.AddCircleFilled(center, selected ? 7 : 5, IM_COL32(0, 0, 0, 190));
-                draw.AddCircleFilled(center, selected ? 5 : 3,
-                                     selected ? IM_COL32(255, 210, 40, 255) : IM_COL32(100, 220, 255, 255));
+                draw.AddCircleFilled(center, selected ? 5 : 3, color);
             }
         });
-    if (show_collision_) {
-        draw_collision(draw, from, view);
     }
-    draw_handles(draw, from, view);
+    if (handles_) {
+        draw_handles(draw, from, view);
+    }
     draw.PopClipRect();
 }
 
@@ -471,25 +482,6 @@ void LightTools::vehicle_root() {
     bool collision = root->get_int("Collision").value_or(1) != 0;
     if (ImGui::Checkbox("Collision", &collision)) {
         root->set("Collision", collision ? 1 : 0);
-    }
-    if ((kind == editor::PrototypeKind::Vehicle || kind == editor::PrototypeKind::Object) &&
-        ImGui::CollapsingHeader("Equipment")) {
-        const auto item = [&](const char* label, model::Equipment equipment) {
-            const auto mask = codec::legacy::equipment_flag(equipment);
-            const auto flags = static_cast<std::uint32_t>(root->get_int("Flags").value_or(0));
-            bool enabled = (flags & mask) != 0;
-            if (ImGui::Checkbox(label, &enabled)) {
-                root->set("Flags", static_cast<std::int32_t>(enabled ? flags | mask : flags & ~mask));
-            }
-        };
-        item("Fire extinguisher", model::kEquipFireExtinguisher);
-        item("Rescue shears", model::kEquipShears);
-        item("Chainsaw", model::kEquipChainsaw);
-        item("Fire hose", model::kEquipFireHose);
-        item("Jump pad", model::kEquipJumppad);
-        item("Roadblock", model::kEquipRoadblock);
-        item("Flash grenade", model::kEquipFlashGrenade);
-        item("Fire axe", model::kEquipFireAxe);
     }
     prototype_fields(edit, kind);
     const bool show_commands = ImGui::CollapsingHeader("Commands");

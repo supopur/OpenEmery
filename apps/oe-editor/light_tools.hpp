@@ -11,6 +11,7 @@
 #include "modal_input.hpp"
 #include "view_lights.hpp"
 
+#include "oe/model/fire_data.hpp"
 #include "oe/editor/gizmo.hpp"
 #include "oe/editor/vehicle_edit.hpp"
 #include "oe/editor/light_edit.hpp"
@@ -97,6 +98,7 @@ class LightTools {
     std::string part_group_;
     std::size_t part_index_ = 0;
     std::array<char, 128> part_search_{}, command_name_{};
+    bool show_model_ = true, show_fire_ = false, show_parts_ = false;
     bool show_collision_ = false, playing_ = true, backwards_ = false, hide_children_ = false;
     double elapsed_ms_ = 0;
     float playback_rate_ = 1;
@@ -110,7 +112,15 @@ class LightTools {
     void animation_fields(editor::VehicleEdit& edit);
     void physics_fields(editor::VehicleEdit& edit);
     void fire_fields(editor::VehicleEdit& edit);
-    void draw_collision(ImDrawList& draw, Vec2 from, const editor::PickView& view);
+    void draw_overlays(ImDrawList& draw, Vec2 from, const editor::PickView& view);
+    void overlay_label(ImDrawList& draw, Vec2 from, const editor::PickView& view, Vec3 point,
+                       const std::string& text, std::uint32_t color);
+    std::vector<Vec2> label_positions_;
+    std::vector<model::CollisionShape> collision_preview_;
+    std::vector<model::FireChildSpec> fire_preview_;
+    std::string physics_reference_;
+    std::vector<model::CollisionShape> referenced_shapes_;
+    void refresh_overlays();
     std::string choose_command();
     float turn_degrees_ = 15;
     std::vector<std::string> candidates_;
@@ -221,6 +231,8 @@ class LightTools {
     void setup_fields();
     // The prototype's properties as a tree, each value editable; a variant shows which are its own.
     void property_fields();
+    static std::optional<bool> property_control(const model::PropertyNode& node, const std::string& key,
+                                                model::PropertyValue& value);
     // The gesture of the change a field makes now: what is done while it is held is one step.
     std::uint64_t field_gesture();
     void end_field(); // once a panel: nothing is held any more

@@ -139,7 +139,7 @@ Result<void> MapView::show_model(const std::string& path) {
     return {};
 }
 
-void MapView::preview_model(const viewer::Prototype& model) {
+void MapView::preview_model(const viewer::Prototype& model, bool visible) {
     auto& instances = scene_.instances;
     model_shapes_.clear();
     std::size_t i = 0;
@@ -154,10 +154,10 @@ void MapView::preview_model(const viewer::Prototype& model) {
             const auto id = model_slots_[i];
             instances.replace_geometry(id, g.mesh, g.bounds, transform);
             instances.set_bone_base(id, g.bone_base);
-            instances.set_visible(id, true);
             instances.set_casts_shadow(id, model.casts_shadow);
         }
-        if (part.model->render.indices.size() >= 3) {
+        instances.set_visible(model_slots_[i], visible);
+        if (visible && part.model->render.indices.size() >= 3) {
             model_shapes_.add_mesh({1}, part.model->render, part.transform);
         }
         ++i;
