@@ -91,7 +91,10 @@ class SimView {
     void log_orders() { log_orders_ = true; }
     // --log-stubs (before start()).
     void report_scripts(std::string path) { script_report_ = std::move(path); }
-    void log_calls(std::string path) { script_calls_ = std::move(path); }
+    void log_calls(std::string path, bool all) {
+        script_calls_ = std::move(path);
+        script_calls_all_ = all;
+    }
     // --challenge (before start()): free play as a challenge.
     void challenge() { challenge_ = true; }
     // Input, then the placed movers moved to the latest simulation state; traffic
@@ -415,6 +418,7 @@ class SimView {
     bool log_orders_ = false;
     std::string script_report_;
     std::string script_calls_;
+    bool script_calls_all_ = false;
     bool challenge_ = false;
     // Units made while the game runs that the stream has, by id, with their prototype.
     std::map<std::uint32_t, std::string> shown_spawned_;

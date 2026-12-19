@@ -10,6 +10,7 @@
 #include <cstring>
 #include <map>
 #include <set>
+#include <unordered_map>
 #include <vector>
 
 extern "C" void G__oe_script_stack(char* out, int size); // third_party/cint, disp.cxx
@@ -43,9 +44,40 @@ struct CallLog {
     std::chrono::steady_clock::time_point start;
     std::string last; // without its time
     std::uint64_t repeats = 0, lines = 0;
+    bool all = false; // every call, else only those that break the pattern
+    // A call's place: the script functions, file, line and API function.
+    struct Site {
+        double last = 0;
+        std::uint64_t count = 0;
+        std::vector<std::size_t> arguments; // hashes of the first few different ones
+    };
+    std::unordered_map<std::string, Site> sites;
 };
 CallLog g_calls;
 constexpr std::uint64_t kMaxLines = 3'000'000;
+// What breaks the pattern: a place called for the first time, one of its first few different
+// argument lists, or a rare place coming back after a quiet while (a click, an event). A loop
+// or a timer is seen once and then stays out of the log.
+constexpr std::size_t kVariants = 3;
+constexpr std::uint64_t kRare = 20; // calls
+constexpr double kQuiet = 10;       // seconds
+
+bool breaks_pattern(const std::string& site, const std::string& arguments, double at) {
+    CallLog::Site& s = g_calls.sites[site];
+    const bool first = s.count == 0;
+    const bool back = !first && at - s.last > kQuiet && s.count < kRare;
+    bool variant = false;
+    if (s.arguments.size() < kVariants) {
+        const std::size_t hash = std::hash<std::string>{}(arguments);
+        variant = std::find(s.arguments.begin(), s.arguments.end(), hash) == s.arguments.end();
+        if (variant) {
+            s.arguments.push_back(hash);
+        }
+    }
+    s.last = at;
+    ++s.count;
+    return first || back || variant;
+}
 
 // Each line is out at once, so the file can be followed while playing; repeats of the last one
 // are counted when another call comes.
@@ -104,7 +136,9 @@ void log_call(const legacy_api::FunctionInfo& f, const G__param* libp) {
     if (f.scope[0] != 0) {
         text += std::string(f.scope) + "::";
     }
-    text += std::string(f.name) + "(";
+    text += std::string(f.name);
+    const std::string site = text;
+    text += "(";
     for (int i = 0; libp && i < libp->paran; ++i) {
         text += (i ? ", " : "") + argument(libp->para[i]);
     }
@@ -112,12 +146,16 @@ void log_call(const legacy_api::FunctionInfo& f, const G__param* libp) {
     if (!f.implemented) {
         text += "  [stub]";
     }
-    if (text == g_calls.last) {
-        ++g_calls.repeats;
+    const double at = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_calls.start).count();
+    if (g_calls.all) {
+        if (text == g_calls.last) {
+            ++g_calls.repeats;
+            return;
+        }
+        write_repeats();
+    } else if (!breaks_pattern(site, text.substr(site.size()), at)) {
         return;
     }
-    write_repeats();
-    const double at = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_calls.start).count();
     std::fprintf(g_calls.file, "[%9.3f] %s\n", at, text.c_str());
     std::fflush(g_calls.file);
     g_calls.last = std::move(text);
@@ -155,8 +193,9 @@ void start_report(const std::string& path) {
 
 bool reporting() { return g_report.file != nullptr; }
 
-void start_call_log(const std::string& path) {
+void start_call_log(const std::string& path, bool all) {
     g_calls = {};
+    g_calls.all = all;
     g_calls.file = std::fopen(path.c_str(), "w");
     g_calls.start = std::chrono::steady_clock::now();
 }

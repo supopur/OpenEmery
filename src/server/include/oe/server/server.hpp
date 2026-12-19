@@ -27,7 +27,8 @@ struct ServerOptions {
     bool hide_named = false; // STOPGAP (docs/sim.md): hide callout assets if no free play script runs
     bool log_orders = false; // orders, buttons and hose water marks to `log`
     std::string script_report; // if set: a report of stubs and script errors, to this file
-    std::string script_calls;  // if set: every script API call in order, to this file
+    std::string script_calls;  // if set: a log of script API calls, to this file
+    bool script_calls_all = false; // every call, not only those that break the pattern
     bool scripts = true;     // load the command scripts and the free play script
     bool campaign = true;    // run the mission of Specs/campaign.xml on its map (needs scripts)
     // Free play as a challenge: its own parameter file, and too much chaos ends it.

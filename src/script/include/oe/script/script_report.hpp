@@ -16,10 +16,11 @@ void start_report(const std::string& path);
 bool reporting();
 void report_message(std::string_view severity, std::string_view file, int line, std::string_view text);
 void report_rejected(std::string_view what);
-// Starts (and empties) a log of every API call in order (oe-viewer --log-calls): seconds since
-// the start, the script functions running, file and line, the call and its arguments. A call
-// repeated at once is counted on its line.
-void start_call_log(const std::string& path);
+// Starts (and empties) a log of API calls (oe-viewer --log-calls): seconds since the start, the
+// script functions running, file and line, the call and its arguments. Only what breaks the
+// pattern: a call from a new place, its first few different arguments, or a rare one coming back
+// after 10 s. With `all`, every call, one repeated at once counted on its line.
+void start_call_log(const std::string& path, bool all);
 // Appends the counts and closes the files.
 void finish_report();
 
