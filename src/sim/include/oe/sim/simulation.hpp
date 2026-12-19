@@ -31,6 +31,7 @@
 #include "oe/sim/weather.hpp"
 #include "oe/sim/world.hpp"
 
+#include <algorithm>
 #include <array>
 #include <map>
 #include <memory>
@@ -608,7 +609,10 @@ class Simulation {
         std::uint32_t stride = 1; // ticks between its confirmations (a vehicle of a lower LOD tier)
     };
     const std::vector<Junction>& junctions() const { return junctions_; }
-    std::size_t spawners() const { return spawners_.size(); }
+    std::size_t spawners() const {
+        return static_cast<std::size_t>(
+            std::count_if(spawners_.begin(), spawners_.end(), [](const Spawner& s) { return s.enabled; }));
+    }
     std::size_t traffic_alive() const { return traffic_.size(); }
     double time() const { return static_cast<double>(tick_) * base_dt_; }
     // Time of day in seconds since midnight, in [0, 86400).
@@ -1331,6 +1335,8 @@ class Simulation {
     void build_vehicle_index();
     // Traffic (SimSetup::traffic).
     struct Spawner {
+        std::string name; // the spawn point's
+        bool enabled = true;
         std::uint32_t path = 0;
         bool vehicles = false;
         float interval = 0, limit = 0;

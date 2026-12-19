@@ -804,6 +804,12 @@ acts on none. `Game::GetRealTime` is wall-clock seconds since its first call.
 `Actor::RemoveFromRouter` takes a map object's obstacles out of route planning for good.
 `GameObject::SetPausePath` holds an object where it is on its path.
 
+**More small functions** (**likely**, 2026-12-19): `SpawnPoint::SetEnabled` turns a map spawn
+point's traffic on or off, also one the map starts inactive. `FireObject::Large` sets a fire to
+full size. `Weather::IsFlashing` is true in a storm. `IsParamedicWithInjuredInSelection` looks
+for a selected paramedic carrying or leading a casualty. `GetCurrentPathSpeed` is metres per
+second, 0 off a path.
+
 **Prototype/model swapping and vehicle load** (`src/script/src/api/vehicle_load.cpp`,
 real): `GameObject::ChangePrototype` and `ChangeModel` update `World::prototype` /
 `World::model` through `cmd::ChangePrototype` and `cmd::ChangeModel` (**likely**:

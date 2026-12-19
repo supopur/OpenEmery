@@ -1303,3 +1303,12 @@ System::SetEnv(const char*,const char*)
 System::SetEnv(const char*,float)
 Actor::RemoveFromRouter()
 GameObject::SetPausePath(bool)
+SpawnPoint::SetEnabled(bool)
+GameObject::RemoveRouterObject()
+GameObject::GetCurrentPathSpeed() const
+GameObject::IsForwardOnPath() const
+GameObject::GetModelFileName()
+FireObject::Large()
+Game::IsParamedicWithInjuredInSelection(GameObject*)
+System::GetTickCount()
+Weather::IsFlashing()

@@ -157,6 +157,14 @@ void SpawnPoint::GetPosition(float& x, float& y, float& z) {
     z = p.z;
 }
 
+void SpawnPoint::SetEnabled(bool enabled) {
+    sim::Simulation* s = bridge::simulation();
+    const auto index = bridge::as_spawn(*this);
+    if (s && index) {
+        bridge::execute(sim::cmd::SetSpawnPointEnabled{std::string(s->spawn_point_name(*index)), enabled});
+    }
+}
+
 // --- Actor -------------------------------------------------------------------
 
 bool Actor::IsValid() const {

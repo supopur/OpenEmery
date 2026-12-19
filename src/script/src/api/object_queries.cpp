@@ -94,6 +94,16 @@ const char* GameObject::GetPrototypeName() {
     return stem.empty() ? "" : bridge::intern_name(stem);
 }
 
+const char* GameObject::GetModelFileName() {
+    sim::Simulation* s = nullptr;
+    const std::uint32_t slot = object_slot(*this, s);
+    if (slot == sim::World::kNoSlot) {
+        return "";
+    }
+    const std::string& model = s->world().model(slot);
+    return model.empty() ? "" : bridge::intern_name(model);
+}
+
 const char* GameObject::GetPrototypeFileName() {
     sim::Simulation* s = nullptr;
     const std::uint32_t slot = object_slot(*this, s);

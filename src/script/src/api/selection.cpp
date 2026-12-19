@@ -236,6 +236,22 @@ bool GameObjectList::ContainsNonSquad() const {
 
 namespace Game {
 
+// **likely**: a selected paramedic who carries or leads a casualty.
+bool IsParamedicWithInjuredInSelection(GameObject*) {
+    sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
+        const sim::ObjectId id = s->world().id(slot);
+        const sim::PersonState* p = s->persons().find(id);
+        if (p && p->paramedic_team && p->carrying && s->is_selected(id, s->script_player())) {
+            return true;
+        }
+    }
+    return false;
+}
+
 int GetNumSelectedGameObjects() {
     sim::Simulation* s = bridge::simulation();
     if (!s) {

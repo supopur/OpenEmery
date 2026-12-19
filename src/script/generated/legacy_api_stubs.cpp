@@ -32,12 +32,10 @@ void Camera::SynchronizeWithPhysics() {}
 void Camera::SynchronizeWithGame() {}
 void Camera::EnableEntryPoint() {}
 void FireObject::SetMaterial(const char*) {}
-void FireObject::Large() {}
 void FireObject::Small() {}
 void FireObject::StopLarge() {}
 void FireObject::StopSmall() {}
 int Game::GetNumActors(ActorType) { return 0; }
-bool Game::IsParamedicWithInjuredInSelection(GameObject*) { return false; }
 PersonList Game::GetParamedics() { return {}; }
 PersonList Game::GetDoctors() { return {}; }
 PersonList Game::GetFirefighters() { return {}; }
@@ -103,7 +101,6 @@ void GameObject::ComputePlacement(float&, float&, float&) {}
 void GameObject::SetRotationPutInXY(float, float, float, float, float, float, float, float, float) {}
 void GameObject::GetModelPosition(float&, float&, float&) {}
 float GameObject::GetPositionOffset() { return 0; }
-const char* GameObject::GetModelFileName() { return ""; }
 void GameObject::GetOrientedBBoxPoint(unsigned int, float&, float&, float&) {}
 void GameObject::DrawOrientedBBox(unsigned char, unsigned char, unsigned char) {}
 bool GameObject::IsJumppad() const { return false; }
@@ -120,10 +117,8 @@ void GameObject::SetParticleEffectDirection(const float, const float, const floa
 void GameObject::SetParticleEffectSpeed(const float) {}
 void GameObject::SetParticleEffectSize(const float) {}
 bool GameObject::HasParticleEffectEnded() { return false; }
-bool GameObject::IsForwardOnPath() const { return false; }
 bool GameObject::IsPathPaused() const { return false; }
 void GameObject::SetCurrentPathSpeed(float, float) {}
-float GameObject::GetCurrentPathSpeed() const { return 0; }
 bool GameObject::HasArrived(const char*, const float) { return false; }
 bool GameObject::GetPhysicsAngularVelocity(int, Vector&) { return false; }
 bool GameObject::ReplacePhysicsObject(const GameObject*) { return false; }
@@ -142,7 +137,6 @@ void GameObject::SetHighlighted(bool) {}
 float GameObject::GetSpeedFactor(const Vector&) const { return 0; }
 float GameObject::GetTerrainSpeed(GameObject*) { return 0; }
 bool GameObject::IsBarricade() { return false; }
-void GameObject::RemoveRouterObject() {}
 bool GameObject::IsPontonBridge() { return false; }
 bool GameObject::IsBridgeInstalled() { return false; }
 bool GameObject::IsBridgeInUse() { return false; }
@@ -328,7 +322,6 @@ ScriptSerializer::~ScriptSerializer() = default;
 bool ScriptSerializer::IsValid() const { return false; }
 unsigned int ScriptSerializer::GetVersion() const { return 0; }
 GameObject SpawnPoint::SpawnSingleObject(const char*) { return {}; }
-void SpawnPoint::SetEnabled(bool) {}
 bool Vehicle::IsDecontaminating() const { return false; }
 float Vehicle::IsValidLandingPosition(GameObject*, float, float, float) const { return 0; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, const Vector&) const { return false; }
@@ -349,7 +342,6 @@ float Vehicle::GetWaterStreamEndWidth() const { return 0; }
 void Weather::SetFogColor(int, unsigned char) {}
 unsigned char Weather::GetFogColor(int) { return 0; }
 void Weather::SetFlashNow() {}
-bool Weather::IsFlashing() { return false; }
 void Weather::SetHail(bool) {}
 bool Weather::GetHail() { return false; }
 const char* GameDialog::StaticText_GetText(const char*) { return ""; }
@@ -359,7 +351,6 @@ bool GameDialog::Togglebutton_GetValue(const char*) { return false; }
 bool GameDialog::Togglebutton_SetValue(const char*, bool) { return false; }
 void System::Break() {}
 void System::Sleep(int) {}
-unsigned int System::GetTickCount() { return 0; }
 int System::GetEnvInt(const char*) { return 0; }
 float System::GetEnvFloat(const char*) { return 0; }
 void System::SetGFXFeatureFlag(const char*, bool) {}

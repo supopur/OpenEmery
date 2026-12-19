@@ -257,6 +257,18 @@ void FireObject::SetTemperature(float temp) {
     }
 }
 
+// **likely**: the fire jumps to its full size.
+void FireObject::Large() {
+    sim::Simulation* s = bridge::simulation();
+    const sim::FireId fid = bridge::as_fire(*this);
+    if (!s || !fid) {
+        return;
+    }
+    if (const auto info = s->fire().fire(fid)) {
+        bridge::execute(sim::cmd::SetFireValue{info->object, fid, sim::FireValue::Temperature, info->max_temperature});
+    }
+}
+
 float FireObject::GetMaxMaterialTemperature() const {
     sim::Simulation* s = bridge::simulation();
     const sim::FireId fid = bridge::as_fire(*this);

@@ -535,10 +535,14 @@ void Simulation::build_spawners(const model::Map& map) {
                 s.total_weight += c.weight;
             }
         }
-        if (s.choices.empty() || !e.spawn.active) {
-            continue; // inactive ones wait for a script (later)
+        if (s.choices.empty()) {
+            continue;
         }
-        s.timer = random01() * std::min(s.interval, 10.0f); // the first ones soon, not all at once
+        s.name = e.name;
+        s.enabled = e.spawn.active; // inactive ones wait for a script
+        if (s.enabled) {
+            s.timer = random01() * std::min(s.interval, 10.0f); // the first ones soon, not all at once
+        }
         spawners_.push_back(std::move(s));
     }
 }
@@ -1234,6 +1238,14 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only() && check(c.object)) {
                     unrouted_.insert(c.object.value);
                     set_in_pathfinder(c.object, false);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetSpawnPointEnabled>) {
+                if (system_only()) {
+                    for (Spawner& sp : spawners_) {
+                        if (equal_ci(sp.name, c.name)) {
+                            sp.enabled = c.enabled;
+                        }
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetPathPaused>) {
                 if (system_only() && check(c.object)) {
@@ -4936,6 +4948,9 @@ void Simulation::execute(const CommandMessage& message) {
 void Simulation::run_spawners() {
     for (std::uint32_t i = 0; i < spawners_.size(); ++i) {
         Spawner& sp = spawners_[i];
+        if (!sp.enabled) {
+            continue;
+        }
         sp.timer -= dt_;
         if (sp.timer > 0 || static_cast<float>(sp.alive) >= sp.limit) {
             continue;

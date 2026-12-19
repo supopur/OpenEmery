@@ -1,5 +1,6 @@
 // System: script output. The bindings have already formatted the arguments, so each
 // function receives ("%s", text).
+#include "bridge.hpp"
 #include "host_hooks.hpp"
 #include "legacy_api.hpp"
 
@@ -99,6 +100,17 @@ bool System::SetEnv(const char* name, const char* value) {
 
 bool System::SetEnv(const char* name, float value) {
     return set_variable(name, std::to_string(value));
+}
+
+unsigned int System::GetTickCount() {
+    const auto now = std::chrono::steady_clock::now().time_since_epoch();
+    return static_cast<unsigned int>(std::chrono::duration_cast<std::chrono::milliseconds>(now).count());
+}
+
+// **likely** as the radar and sound see it: a storm has lightning.
+bool Weather::IsFlashing() {
+    const sim::Simulation* s = bridge::simulation();
+    return s && s->current_weather().now().storm > 0;
 }
 
 // **likely** seconds of wall clock since the first call; scripts only log it.

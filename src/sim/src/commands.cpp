@@ -341,6 +341,9 @@ template <class A> void fields(A& a, cmd::RemoveFromRouter& c) {
 template <class A> void fields(A& a, cmd::SetPathPaused& c) {
     a(c.object, c.paused);
 }
+template <class A> void fields(A& a, cmd::SetSpawnPointEnabled& c) {
+    a(c.name, c.enabled);
+}
 template <class A> void fields(A& a, cmd::SetPathOnFinishDeleteObject& c) {
     a(c.path_index, c.delete_on_finish);
 }
@@ -1386,6 +1389,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetPathPaused& c) const {
             return "SetPathPaused " + id_text(c.object) + (c.paused ? " true" : " false");
+        }
+        std::string operator()(const cmd::SetSpawnPointEnabled& c) const {
+            return "SetSpawnPointEnabled " + c.name + (c.enabled ? " true" : " false");
         }
         std::string operator()(const cmd::SetPathOnFinishDeleteObject& c) const {
             return "SetPathOnFinishDeleteObject " + std::to_string(c.path_index) + " " +

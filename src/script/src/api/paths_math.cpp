@@ -447,6 +447,26 @@ void GameObject::SetPausePath(bool paused) {
     }
 }
 
+void GameObject::RemoveRouterObject() {
+    RemoveFromRouter();
+}
+
+// **likely** as GameObject::PushActionUsePath takes it: metres per second; 0 off a path.
+float GameObject::GetCurrentPathSpeed() const {
+    const sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::as_object(*this);
+    const sim::Mover* m = s && id ? s->world().mover(id) : nullptr;
+    const bool following = m && !m->actions.empty() && m->actions.front().type == sim::Action::Type::FollowPath;
+    return following ? m->params.max_speed / bridge::kUnitsPerScriptSpeed : 0.0f;
+}
+
+bool GameObject::IsForwardOnPath() const {
+    const sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::as_object(*this);
+    const sim::Mover* m = s && id ? s->world().mover(id) : nullptr;
+    return !m || m->path_direction > 0;
+}
+
 Path GameObject::GetObjectPath() const {
     const sim::Simulation* s = bridge::simulation();
     const sim::ObjectId id = bridge::as_object(*this);
