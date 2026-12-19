@@ -131,20 +131,42 @@ class EditorApp {
     void header_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
     // The panel of the map's properties (properties_panel.cpp) and its map picture.
     void properties_panel();
-    struct MarkerDraft {
-        codec::native::Markers list, saved, previous;
-        std::vector<codec::native::Markers> undo, redo;
-        int selected = -1;
+    struct MarkerState {
+        codec::native::Markers list;
+        std::vector<std::size_t> selected; // indices belong to this exact list, primary last
+    };
+    struct MarkerDraft : MarkerState {
+        codec::native::Markers saved;
+        std::vector<MarkerState> undo, redo;
+        std::optional<MarkerState> before;
+        std::optional<editor::GizmoDrag> drag;
+        std::optional<editor::ModalTransform> modal;
+        editor::Handle hover = editor::Handle::None;
+        bool active = false, placing = false, visible = true, reveal = false, pressed = false;
+        std::optional<Vec2> box;
         char item[128]{};
         std::string error;
+        void begin();
+        void finish(bool keep = true);
+        Vec3 pivot() const;
+        editor::Gizmo gizmo(const editor::PickView& view, const ToolSettings& settings) const;
+        void transform(const editor::Motion& motion, Vec3 origin);
     };
     std::unordered_map<std::string, MarkerDraft> marker_drafts_;
-    bool show_markers_ = false;
+    codec::native::Markers marker_clip_;
     std::function<void()> after_markers_;
-    MarkerDraft* marker_draft(bool include_closed = false);
+    const MarkerDraft* current_markers() const;
+    bool markers_dirty() const;
+    MarkerDraft* marker_draft(bool existing_only = false);
     bool save_markers(MarkerDraft& draft);
     void marker_popup();
-    void marker_panel();
+    void marker_outliner();
+    void marker_inspector(MarkerDraft& d);
+    void select_marker(MarkerDraft& d, std::size_t i, bool toggle);
+    void create_marker(MarkerDraft& d, Vec3 position);
+    bool marker_action(Action action);
+    ToolSettings marker_settings() const;
+    bool marker_viewport(Vec2 from, Vec2 size);
     void draw_markers(ImDrawList& draw, Vec2 from, Vec2 size);
     void picture_section(editor::MapDocument& document, editor::MapEdit& edit);
     void apply_text();             // what has been typed into an inspector field

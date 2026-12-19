@@ -214,7 +214,7 @@ std::string LightTools::choose_prototype() {
     return chosen;
 }
 
-void LightTools::vehicle_outliner() {
+void LightTools::vehicle_outliner(const std::function<void()>& marker_group) {
     const auto* root = document_->definition().tree.root.child("Prototype");
     if (!root) {
         return;
@@ -224,11 +224,13 @@ void LightTools::vehicle_outliner() {
         place_part_ = false;
     }
     const auto kind = editor::prototype_kind(*root, target_);
-    if (ImGui::Selectable(editor::prototype_label(kind), part_group_.empty())) {
+    if (ImGui::Selectable(editor::prototype_label(kind), part_group_.empty() && !marker_selected_)) {
+        marker_selected_ = false;
         part_group_.clear();
         place_part_ = false;
     }
     ui_mark("vehicle.root");
+    marker_group();
     for (const auto* group : kGroups) {
         const std::string_view name = group;
         if (!root->child(group) && name != "Children" &&
@@ -277,6 +279,7 @@ void LightTools::vehicle_outliner() {
                 ImGui::PushID(static_cast<int>(i));
                 if (ImGui::Selectable(label.empty() ? "(unnamed)" : label.c_str(),
                                       part_group_ == group && part_index_ == i)) {
+                    marker_selected_ = false;
                     part_group_ = group;
                     part_index_ = i;
                     place_part_ = false;

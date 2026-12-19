@@ -11,6 +11,7 @@
 
 #include "oe/editor/gizmo.hpp"
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -44,10 +45,11 @@ class MapTools {
 
     // --- The viewport ------------------------------------------------------------------------
     // The row of tool buttons, above the picture.
-    void toolbar();
+    void toolbar(const std::function<void()>& add_marker);
     // Mouse input of the viewport item just submitted, at `from` on the screen.
     void viewport(Vec2 from, Vec2 size);
     // The left button is busy with a tool: the camera leaves it alone.
+    bool boxing() const { return box_.has_value(); }
     bool owns_left() const { return owns_left_; }
     // A G, R or S transform is running: the keys and buttons are its own.
     bool modal() const { return modal_.has_value() || area_.grabbing(); }

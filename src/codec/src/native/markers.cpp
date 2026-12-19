@@ -42,6 +42,13 @@ Result<Markers> read_markers(std::string_view text) {
         };
         if (!number("x", m.position.x) || !number("y", m.position.y) || !number("z", m.position.z) ||
             !number("yaw", m.yaw)) return make_error("Invalid coordinates or yaw on " + m.name);
+        const auto optional = [&](const char* key, float& field) {
+            return !row->find(key) || number(key, field);
+        };
+        if (!optional("roll", m.roll) || !optional("tilt", m.tilt) ||
+            !optional("scale_x", m.scale.x) || !optional("scale_y", m.scale.y) ||
+            !optional("scale_z", m.scale.z) || m.scale.x <= 0 || m.scale.y <= 0 || m.scale.z <= 0)
+            return make_error("Invalid rotation or scale on " + m.name);
         if (const auto* contents = row->find("equipment")) {
             const auto* items = std::get_if<Table>(&contents->data);
             if (!items) return make_error("Expected an equipment table on " + m.name);
@@ -70,6 +77,11 @@ std::string write_markers(const Markers& markers) {
         row.set("y", double(m.position.y));
         row.set("z", double(m.position.z));
         row.set("yaw", double(m.yaw));
+        if (m.roll != 0) row.set("roll", double(m.roll));
+        if (m.tilt != 0) row.set("tilt", double(m.tilt));
+        if (m.scale.x != 1) row.set("scale_x", double(m.scale.x));
+        if (m.scale.y != 1) row.set("scale_y", double(m.scale.y));
+        if (m.scale.z != 1) row.set("scale_z", double(m.scale.z));
         if (!m.door.empty()) row.set("door", m.door);
         Table items;
         for (const auto& [key, count] : m.equipment) items.set(key, count);

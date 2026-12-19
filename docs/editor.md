@@ -205,6 +205,27 @@ over everything (the first 400, then one box around all); changing a prototype o
 person traits, and objects carried by others are not edited; a moved person or vehicle does not take
 what the map attached to it along.
 
+## Position markers
+
+On a map, choose **Add → Position marker** and click the terrain. Hold Shift to
+place several. Escape or a right-click ends placement. For a vehicle, building
+or other prototype, choose **Edit prototype** and click **+** beside **Position
+markers** in the Outliner. This adds a marker at the camera pivot. The group is
+hidden in preview and light editing.
+
+Click a dot or an Outliner row to edit it in the Inspector. Ctrl-click to toggle
+more markers, or drag a selection box. A multi-selection transforms together.
+The Inspector fields edit the primary marker. Double-click a row to center it.
+The group checkbox hides the markers. Use the Move, Rotate and Scale handles,
+local axes, snapping or G/R/S with optional axis keys and numeric input.
+Yaw controls the gameplay heading. Optional roll, tilt and scale adjust the
+editor's marker axes. On prototypes the Inspector also offers a door selector.
+Copies omit equipment keys already assigned in the destination.
+
+**Ctrl+S** saves marker changes to a [companion file](modding/openemery-api.md#position-markers-and-animated-attachments).
+Markers have their own undo and redo history while active. The editor prompts
+before leaving with unsaved changes. Marker files do not use map autosave.
+
 ## Map areas, points and properties
 
 The kinds below can be created, changed, deleted, saved and reopened.

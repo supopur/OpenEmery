@@ -624,11 +624,11 @@ original.
 
 ## Position markers and animated attachments
 
-Open a map or prototype in a mod project and enable **Position markers** in the editor's
-**View** menu. Pan to the desired point, choose **Add at center**, then edit its name, XYZ
-and yaw. **Focus** centers the view on the selected marker. **Move here** moves it to the
-camera pivot. **Face center** points it at that pivot. The short line shows forward.
-Use **Snap Z to terrain** on sloping maps. Use **Save markers** to write the companion file in the mod.
+In a map, choose **Add → Position marker** and click the terrain. For a prototype,
+choose **Edit prototype**, then **+** beside **Position markers** in the Outliner.
+The new prototype marker starts at the camera pivot. Select a marker in the Outliner
+or viewport to edit its transform, door and equipment in the Inspector. **Ctrl+S**
+writes the companion file in the project. See [editing markers](../editor.md#position-markers).
 
 Markers have no rendered model, collision, actor ID or selection footprint in game.
 Maps use world coordinates. Vehicle, building and other prototype markers use local

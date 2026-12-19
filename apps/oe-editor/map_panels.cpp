@@ -125,6 +125,7 @@ void EditorApp::map_outliner(editor::MapDocument& document) {
 
     ImGui::TextDisabled("%zu of %zu", outliner_found_.size(), document.live_count());
     ImGui::BeginChild("rows");
+    marker_outliner();
     int target = -1;
     if (selected) {
         const auto slot = static_cast<std::int32_t>(*document.slot(primary));

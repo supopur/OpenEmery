@@ -15,6 +15,8 @@ struct PositionMarker {
     std::string name;
     Vec3 position{};
     float yaw = 0; // degrees, counterclockwise from +X
+    float roll = 0, tilt = 0;
+    Vec3 scale{1, 1, 1}; // marker display axes, independent of the owning object's scale
     std::string door;
     std::map<std::string, int, std::less<>> equipment;
     bool operator==(const PositionMarker&) const = default;

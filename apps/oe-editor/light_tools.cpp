@@ -366,6 +366,7 @@ void LightTools::clear_selection() {
 }
 
 void LightTools::prune_selection() {
+    if (!selection_.empty() || !part_group_.empty() || placing()) marker_selected_ = false;
     std::erase_if(selection_, [&](const Pick& p) {
         return (p.kind == Kind::Light && !light_index(p.name)) ||
                (p.kind == Kind::Beacon && !beacon_index(p.name)) ||
@@ -983,7 +984,7 @@ std::string LightTools::hint() const {
         if (place_part_) {
             return "Click the model to place · G move · R rotate · S scale · Right-click to stop";
         }
-        return part_group_.empty() ? "Select a part in the list or click its handle."
+        return part_group_.empty() && !marker_selected_ ? "Select a part in the list or click its handle."
                                    : "Drag arrows · G move · R rotate · S scale · Shift+D duplicate";
     }
     if (placing_ == Placing::Light) {

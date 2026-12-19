@@ -669,7 +669,7 @@ std::string MapTools::hint() const {
 
 // --- Toolbar -----------------------------------------------------------------------------------
 
-void MapTools::toolbar() {
+void MapTools::toolbar(const std::function<void()>& add_marker) {
     transform_toolbar(settings_.tool, settings_.local, true);
     // The row wraps in a narrow viewport: every item asks whether it still fits.
     const auto toggle = [&](const char* name, bool& value, const char* about) {
@@ -720,6 +720,10 @@ void MapTools::toolbar() {
     ui_mark("tool.Add");
     tip("Draw a trigger, virtual object, path... Click points; Enter closes the shape");
     if (ImGui::BeginPopup("add_area")) {
+        if (ImGui::MenuItem("Position marker", nullptr, false, bool(add_marker))) add_marker();
+        ui_mark("tool.add.Position marker");
+        tip("Click the terrain to place a position marker");
+        ImGui::Separator();
         for (const DrawAction& a : kDrawActions) {
             const editor::EntityKindInfo* info = editor::entity_info(a.kind);
             if (!info || !drawable(a.kind)) {

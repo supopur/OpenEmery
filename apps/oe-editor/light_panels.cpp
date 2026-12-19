@@ -283,7 +283,7 @@ bool section(const char* title, std::size_t count, const char* add_tip, const ch
 
 } // namespace
 
-void LightTools::outliner() {
+void LightTools::outliner(const std::function<void()>& marker_group) {
     prune_selection();
     ImGui::TextDisabled("%s%s", name_.c_str(), dirty() ? "*" : "");
     tip(name_.c_str());
@@ -292,7 +292,7 @@ void LightTools::outliner() {
         help(reason_.c_str());
     }
     if (vehicle_) {
-        vehicle_outliner();
+        vehicle_outliner(marker_group);
         return;
     }
     ImGui::BeginDisabled(lamps().empty());

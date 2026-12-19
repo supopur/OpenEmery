@@ -144,6 +144,7 @@ void EditorApp::show(const std::string& path, bool map) {
 }
 
 std::optional<Vec3> EditorApp::selected_position() const {
+    if (const auto* d = current_markers(); d && !d->selected.empty()) return d->pivot();
     if (lights_) {
         return lights_->position();
     }
@@ -207,6 +208,12 @@ void EditorApp::load_view() {
         renderer_.capture_mouse(false);
     };
     fresh();
+    if (auto* d = marker_draft(true)) {
+        d->finish(false);
+        d->selected.clear();
+        d->active = d->pressed = d->placing = false;
+        d->box.reset();
+    }
     outliner_dirty_ = true;
     outliner_shows_ = {};
     text_field_ = 0;
@@ -379,7 +386,7 @@ void EditorApp::rename_popup() {
         ImGui::TextDisabled("%zu old files keep the old name", rename_left_);
         help("Prototypes, maps and scripts in the original formats are not rewritten.");
     }
-    const bool unsaved = map_edited() || (lights_ && lights_->dirty());
+    const bool unsaved = map_edited() || markers_dirty() || (lights_ && lights_->dirty());
     if (unsaved) {
         ImGui::TextDisabled("Save first");
         help("What is open has unsaved changes.");
@@ -467,6 +474,7 @@ std::string EditorApp::project_folder() const {
 }
 
 std::string EditorApp::selected_name() const {
+    if (const auto* d = current_markers(); d && !d->selected.empty()) return d->list[d->selected.back()].name;
     if (const editor::MapDocument* d = view_ ? view_->document() : nullptr) {
         const editor::MapElement* e = d->find(d->selection().primary());
         return e ? e->label : std::string();
@@ -615,7 +623,13 @@ void EditorApp::frame(double time, float dt) {
     const bool typing = ImGui::GetIO().WantTextInput;
     const bool popup = ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
     // A running G, R or S has the keyboard.
-    const bool transforming = (tools_ && tools_->modal()) || (lights_ && lights_->modal());
+    auto* markers = marker_draft();
+    if (markers && !view_is_map_ && !lights_->marker_selected() && markers->active) {
+        markers->finish(false);
+        markers->active = false;
+        markers->selected.clear();
+    }
+    const bool transforming = (markers && (markers->drag || markers->modal)) || (tools_ && tools_->modal()) || (lights_ && lights_->modal());
     const bool flying = controls_.flying(); // the letters are its own
     for (const auto& b : kModernKeys) {
         if (asking || popup || transforming || flying || b.chord == 0) {
@@ -628,7 +642,7 @@ void EditorApp::frame(double time, float dt) {
             continue;
         }
         // Escape is the map tools' own; while measuring, Backspace takes a point back.
-        if ((b.action == Action::Deselect && !lights_ && b.chord == ImGuiKey_Escape) ||
+        if ((b.action == Action::Deselect && !lights_ && !(markers && markers->active) && b.chord == ImGuiKey_Escape) ||
             (b.chord == ImGuiKey_Backspace && tool_settings_.measuring)) {
             continue;
         }
@@ -644,7 +658,7 @@ void EditorApp::frame(double time, float dt) {
             run(b.action);
         }
     }
-    if (tools_ && !asking && !popup && !typing && !flying) {
+    if (tools_ && !(markers && markers->active) && !asking && !popup && !typing && !flying) {
         tools_->keys(dt);
     }
     menu_bar(); // before the dock space, which fills what the bar leaves
@@ -681,12 +695,19 @@ void EditorApp::frame(double time, float dt) {
     }
     viewport_panel(time, dt);
     outliner_panel();
+    if (markers && markers->active) {
+        if ((view_->document() && !view_->document()->selection().empty()) ||
+            (lights_ && !lights_->marker_selected())) {
+            markers->finish();
+            markers->active = false;
+            markers->selected.clear();
+        }
+    }
     inspector_panel();
     history_panel();
     asset_panel();
     log_panel();
     properties_panel();
-    marker_panel();
     sequencer_panel();
     if (focus_assets_ > 0 && --focus_assets_ == 0 && preferences_.show_assets) {
         ImGui::SetWindowFocus(kAssets);
@@ -776,6 +797,10 @@ bool EditorApp::view_settled() const {
 void EditorApp::run(Action action) {
     switch (action) {
     case Action::Save:
+        if (auto* d = marker_draft(true); d && d->list != d->saved) {
+            if (!save_markers(*d)) return;
+            if (!map_edited() && !(lights_ && lights_->dirty())) return;
+        }
         if (!lights_ && view_ && view_->document()) {
             const editor::Project* p = workspace_->project.get();
             if (!view_->file() && p && p->legacy() && map_save_refusal().empty()) {
@@ -839,6 +864,7 @@ void EditorApp::run(Action action) {
 }
 
 void EditorApp::run_in_view(Action action) {
+    if (marker_action(action)) return;
     if (lights_ && lights_->run(action)) {
         return;
     }
@@ -1035,6 +1061,19 @@ void EditorApp::edit_menu() {
     if (!open) {
         return;
     }
+    if (const auto* d = marker_draft(true); d && d->active) {
+        ImGui::BeginDisabled(d->undo.empty());
+        menu_item(Action::Undo);
+        ImGui::EndDisabled();
+        ImGui::BeginDisabled(d->redo.empty());
+        menu_item(Action::Redo);
+        ImGui::EndDisabled();
+        for (auto action : {Action::ModalGrab, Action::ModalRotate, Action::ModalScale, Action::Cut,
+                            Action::Copy, Action::Paste, Action::Duplicate, Action::DuplicateGrab,
+                            Action::Delete, Action::SelectAll, Action::Deselect}) menu_item(action);
+        ImGui::EndMenu();
+        return;
+    }
     const bool map = view_ && view_->document();
     editor::CommandStack* history = map          ? view_->history()
                                     : lights_    ? &lights_->history()
@@ -1115,7 +1154,9 @@ void EditorApp::menu_bar() {
         map_menu();
         ImGui::Separator();
         const bool map = view_ && view_->document();
-        ImGui::BeginDisabled(lights_ ? !lights_->file() : !map && !document_);
+        auto* markers = marker_draft(true);
+        ImGui::BeginDisabled(!(markers && markers->list != markers->saved) &&
+                             (lights_ ? !lights_->file() : !map && !document_));
         menu_item(Action::Save);
         ImGui::EndDisabled();
         const auto* project = workspace_ ? workspace_->project.get() : nullptr;
@@ -1144,7 +1185,6 @@ void EditorApp::menu_bar() {
         ImGui::MenuItem("Problems", nullptr, &show_problems_);
         ImGui::MenuItem(kHistory, nullptr, &preferences_.show_history);
         ImGui::MenuItem(kPropertiesWindow, "Shift+F9", &preferences_.show_properties);
-        ImGui::MenuItem("Position markers", nullptr, &show_markers_);
         ImGui::Separator();
         layer_menu();
         ImGui::BeginDisabled(!view_);
@@ -1239,6 +1279,7 @@ void EditorApp::update_title() {
     if (document_) {
         title += " - " + document_->file().filename().string() + (document_->dirty() ? "*" : "");
     }
+    if (markers_dirty()) title += " - Markers*";
     if (title != title_) {
         title_ = std::move(title);
         renderer_.set_title(title_.c_str());
@@ -1281,7 +1322,18 @@ void EditorApp::viewport_panel(double time, float dt) {
         if (view_->document()) { // the tool row above the picture
             ImGui::BeginDisabled(!tools_);
             if (tools_) {
-                tools_->toolbar();
+                std::function<void()> add_marker;
+                if (auto* d = marker_draft(); d && d->error.empty()) {
+                    add_marker = [this, d] {
+                        tools_->cancel();
+                        tools_->areas().cancel();
+                        tool_settings_.measuring = false;
+                        view_->document()->selection().clear();
+                        d->selected.clear();
+                        d->placing = d->visible = d->active = true;
+                    };
+                }
+                tools_->toolbar(add_marker);
             }
             ImGui::EndDisabled();
             if (ImGui::Button("Environment")) {
@@ -1310,7 +1362,11 @@ void EditorApp::viewport_panel(double time, float dt) {
                 if (editing) {
                     ask_before_map([this] { close_lights_ = true; });
                 } else if (lights_) {
-                    lights_->vehicle_mode(false);
+                    if (auto* d = marker_draft(true); d && d->list != d->saved) {
+                        after_markers_ = [this] { lights_->vehicle_mode(false); };
+                    } else {
+                        lights_->vehicle_mode(false);
+                    }
                 } else {
                     edit_lights();
                 }
@@ -1352,10 +1408,11 @@ void EditorApp::viewport_panel(double time, float dt) {
                                    ImGuiButtonFlags_MouseButtonMiddle);
         ui_mark("viewport");
         // Flying has the pointer: its clicks only end it.
-        if (tools_ && !controls_.flying()) {
+        const bool consumed = !controls_.flying() && marker_viewport(at, extent);
+        if (!consumed && tools_ && !controls_.flying()) {
             tools_->viewport({from.x, from.y}, {picture_size.x, picture_size.y});
         }
-        if (lights_ && !controls_.flying()) {
+        if (!consumed && lights_ && !controls_.flying()) {
             lights_->viewport({from.x, from.y}, {picture_size.x, picture_size.y});
         }
         control_camera(dt);
@@ -1421,9 +1478,7 @@ editor::ViewportWorld EditorApp::viewport_world() {
     world.min_distance = view_->scene().zoom_min;
     world.max_distance = view_->scene().zoom_max;
     world.selection = selected_position();
-    if (lights_) {
-        world.selection = lights_->position();
-    } else if (const editor::MapDocument* d = view_->document(); d && d->selection().size() > 1) {
+    if (const editor::MapDocument* d = view_->document(); d && d->selection().size() > 1) {
         Vec3 sum{};
         float n = 0;
         for (const editor::ElementId id : d->selection().ids()) {
@@ -1699,9 +1754,11 @@ void EditorApp::outliner_panel() {
     }
     if (ImGui::Begin(kOutliner, &preferences_.show_outliner)) {
         if (lights_) {
-            lights_->outliner();
+            lights_->outliner([this] { marker_outliner(); });
         } else if (editor::MapDocument* map = view_ ? view_->document() : nullptr) {
             map_outliner(*map);
+        } else if (can_edit_lights()) {
+            ImGui::TextDisabled("Edit prototype to see its parts and markers.");
         } else if (editor::TestDocument* d = editable()) {
             if (ImGui::Button("Add marker")) {
                 add_marker();
@@ -1732,6 +1789,11 @@ void EditorApp::inspector_panel() {
         return;
     }
     if (ImGui::Begin(kInspector, &preferences_.show_inspector)) {
+        if (auto* d = marker_draft(true); d && !d->selected.empty()) {
+            marker_inspector(*d);
+            ImGui::End();
+            return;
+        }
         if (lights_) {
             lights_->inspector();
             ImGui::End();
@@ -1790,6 +1852,19 @@ void EditorApp::history_panel() {
         return;
     }
     if (ImGui::Begin(kHistory, &preferences_.show_history)) {
+        if (auto* d = marker_draft(true); d && d->active) {
+            ImGui::TextDisabled("Position markers%s", d->list != d->saved ? " *" : "");
+            ImGui::BeginDisabled(d->undo.empty());
+            if (ImGui::Button("Undo")) marker_action(Action::Undo);
+            ImGui::EndDisabled();
+            ImGui::SameLine();
+            ImGui::BeginDisabled(d->redo.empty());
+            if (ImGui::Button("Redo")) marker_action(Action::Redo);
+            ImGui::EndDisabled();
+            ImGui::TextDisabled("%zu of %zu edits", d->undo.size(), d->undo.size() + d->redo.size());
+            ImGui::End();
+            return;
+        }
         const bool map = view_ && view_->document();
         if (editor::CommandStack* shown = map          ? view_->history()
                                           : lights_    ? &lights_->history()

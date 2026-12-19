@@ -20,6 +20,7 @@
 
 #include <array>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -69,7 +70,20 @@ class LightTools {
     void restore_model();
 
     // The panels, each inside its window.
-    void outliner();
+    void outliner(const std::function<void()>& marker_group);
+    void select_marker() {
+        clear_selection();
+        part_group_.clear();
+        place_part_ = false;
+        placing_ = Placing::None;
+        marker_selected_ = true;
+    }
+    void deselect_marker() { marker_selected_ = false; }
+    bool marker_selected() const { return marker_selected_; }
+    bool placing() const { return place_part_ || placing_ != Placing::None; }
+    editor::Tool marker_tool() const { return part_tool_; }
+    bool marker_local() const { return part_local_; }
+    bool marker_tool_action(Action action) { return transform_action(action, part_tool_, part_local_); }
     void inspector();
     void sequencer(double time);
     // The preview's switches, above the picture.
@@ -90,6 +104,7 @@ class LightTools {
     bool can(Action action) const;
 
   private:
+    bool marker_selected_ = false;
     bool vehicle_ = false, place_part_ = false;
     editor::Tool part_tool_ = editor::Tool::Move;
     bool part_local_ = false;
@@ -137,7 +152,7 @@ class LightTools {
     void finish_part(bool keep);
     void assemble();
     void draw_handles(ImDrawList& draw, Vec2 from, const editor::PickView& view) const;
-    void vehicle_outliner();
+    void vehicle_outliner(const std::function<void()>& marker_group);
     void vehicle_root();
     void vehicle_inspector();
     bool vehicle_action(Action action);
