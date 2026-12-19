@@ -15,7 +15,6 @@ MissionScript::MissionScript() = default;
 EditorScript::EditorScript() = default;
 
 void Actor::DrawBoundingBox(unsigned char, unsigned char, unsigned char) {}
-bool Actor::RemoveFromRouter() { return false; }
 int Actor::AttachSound(const char*) { return 0; }
 void Audio::PlaySample3D(int, const Vector&, bool) {}
 int Audio::PlaySample3DAndReplace(const char*, const char*, const Vector&) { return 0; }
@@ -50,7 +49,6 @@ void Game::ScheduleMissionStart(int, bool) {}
 void Game::PlayEmitter(const char*, const Vector&) {}
 float Game::GetGameSpeed() { return 0; }
 void Game::SetGameSpeed(float) {}
-float Game::GetRealTime() { return 0; }
 void Game::SetDefaultMessageGroup(const char*) {}
 void Game::CloseHelpTextWindow() {}
 bool Game::CollectObstaclesOnPath(const char*, GameObjectList&) { return false; }
@@ -91,7 +89,6 @@ void Game::DrawPermanentLine(Vector&, Vector&, int, int, int) {}
 GameMode Game::GetGameMode() { return static_cast<GameMode>(0); }
 bool Game::IsCampaign() { return false; }
 bool Game::IsMission() { return false; }
-bool Game::IsInGroup(GameObject*, int) { return false; }
 void Game::SetNavigatorCounter(const char*) {}
 const char* Game::GetNavigatorCounter() { return ""; }
 bool Game::IsHomicideEventRunning() { return false; }
@@ -125,7 +122,6 @@ void GameObject::SetParticleEffectSize(const float) {}
 bool GameObject::HasParticleEffectEnded() { return false; }
 bool GameObject::IsForwardOnPath() const { return false; }
 bool GameObject::IsPathPaused() const { return false; }
-void GameObject::SetPausePath(bool) {}
 void GameObject::SetCurrentPathSpeed(float, float) {}
 float GameObject::GetCurrentPathSpeed() const { return 0; }
 bool GameObject::HasArrived(const char*, const float) { return false; }
@@ -365,11 +361,7 @@ void System::Break() {}
 void System::Sleep(int) {}
 unsigned int System::GetTickCount() { return 0; }
 int System::GetEnvInt(const char*) { return 0; }
-const char* System::GetEnvString(const char*) { return ""; }
 float System::GetEnvFloat(const char*) { return 0; }
-bool System::SetEnv(const char*, int) { return false; }
-bool System::SetEnv(const char*, const char*) { return false; }
-bool System::SetEnv(const char*, float) { return false; }
 void System::SetGFXFeatureFlag(const char*, bool) {}
 void Process::Kill() {}
 void Process::Boost(int, Process::ProcessPriority) {}

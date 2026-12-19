@@ -102,6 +102,16 @@ void Game::AddToGroup(GameObject* object, int group) {
     }
 }
 
+bool Game::IsInGroup(GameObject* object, int group) {
+    sim::Simulation* s = bridge::simulation();
+    const std::int32_t n = sim_group(group);
+    if (!s || n == 0 || !bridge::valid_ptr(object)) {
+        return false;
+    }
+    const std::vector<sim::ObjectId>& members = s->group(n);
+    return std::find(members.begin(), members.end(), bridge::as_object(*object)) != members.end();
+}
+
 bool Game::RemoveFromGroup(GameObject* object, int group) {
     sim::Simulation* s = bridge::simulation();
     const std::int32_t n = sim_group(group);

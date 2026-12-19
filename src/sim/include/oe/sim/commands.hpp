@@ -151,6 +151,15 @@ struct SetObjectPath {
     ObjectId object;
     std::string path;
 };
+// Takes a map object's obstacles out of route planning for good (Actor::RemoveFromRouter).
+struct RemoveFromRouter {
+    ObjectId object;
+};
+// Holds an object where it is on its path, or lets it go on (GameObject::SetPausePath).
+struct SetPathPaused {
+    ObjectId object;
+    bool paused = false;
+};
 // Sets whether finishing a map path deletes the object (Path::SetOnFinishDeleteObject).
 struct SetPathOnFinishDeleteObject {
     std::uint32_t path_index = 0;
@@ -1510,7 +1519,8 @@ using CommandTypes = detail::TypeList<
     cmd::SetWidgetItem, cmd::DestroyWidget, cmd::UiInput, cmd::RegisterCallout, cmd::SetCalloutRule, cmd::StartCallout, cmd::SetCallout,
     cmd::AddObjective, cmd::CompleteObjective, cmd::SetMenuPause, cmd::SetWeatherTarget, cmd::MoveToPoint,
     cmd::SetArrestValue, cmd::SetCrowd, cmd::SetFleet, cmd::BuyUnit, cmd::SellUnit, cmd::DeployUnit,
-    cmd::SetDaySpeed, cmd::SetMoverClass, cmd::SetAreaTerrain, cmd::SetPathOnFinishDeleteObject>;
+    cmd::SetDaySpeed, cmd::SetMoverClass, cmd::SetAreaTerrain, cmd::SetPathOnFinishDeleteObject,
+    cmd::RemoveFromRouter, cmd::SetPathPaused>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

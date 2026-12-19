@@ -1305,6 +1305,7 @@ class Simulation {
     };
     void add_walk_obstacle(ObjectId object, WalkRect rect);
     std::unordered_map<std::uint32_t, WalkObstacle> walk_obstacles_; // by object id
+    std::unordered_set<std::uint32_t> unrouted_;                     // cmd::RemoveFromRouter
     Footprint footprint_of(const Mover* m, std::uint32_t slot, Vec3 pos, float heading) const;
     struct Gap {
         float distance = 1e30f; // free length ahead to the nearest vehicle in the way

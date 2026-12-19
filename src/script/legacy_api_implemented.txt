@@ -1293,3 +1293,13 @@ SpawnPoint::~SpawnPoint()
 SpawnPoint::IsValid() const
 SpawnPoint::GetPosition() const
 SpawnPoint::GetPosition(float&,float&,float&)
+
+# Groups, engine variables, the clock, routing and pausing on a path (AUBMP)
+Game::IsInGroup(GameObject*,int)
+Game::GetRealTime()
+System::GetEnvString(const char*)
+System::SetEnv(const char*,int)
+System::SetEnv(const char*,const char*)
+System::SetEnv(const char*,float)
+Actor::RemoveFromRouter()
+GameObject::SetPausePath(bool)

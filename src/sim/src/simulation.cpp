@@ -403,6 +403,7 @@ void Simulation::add_walk_obstacle(ObjectId object, WalkRect r) {
 }
 
 void Simulation::set_in_pathfinder(ObjectId object, bool in) {
+    in = in && !unrouted_.contains(object.value); // showing it does not put it back
     static_obstacles_.set_enabled(object, in);
     const auto it = walk_obstacles_.find(object.value);
     if (it == walk_obstacles_.end() || it->second.in == in) {
@@ -1228,6 +1229,16 @@ void Simulation::apply(const CommandMessage& msg) {
                     const auto path = find_path_index(c.path);
                     world_.ensure_mover(c.object, default_params(world_.kind(s))).object_path =
                         path ? static_cast<std::int32_t>(*path) : -1;
+                }
+            } else if constexpr (std::is_same_v<T, cmd::RemoveFromRouter>) {
+                if (system_only() && check(c.object)) {
+                    unrouted_.insert(c.object.value);
+                    set_in_pathfinder(c.object, false);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetPathPaused>) {
+                if (system_only() && check(c.object)) {
+                    const std::uint32_t s = world_.slot(c.object);
+                    world_.ensure_mover(c.object, default_params(world_.kind(s))).path_paused = c.paused;
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetPathOnFinishDeleteObject>) {
                 if (system_only() && c.path_index < paths_.size()) {
@@ -4397,6 +4408,9 @@ void Simulation::update(Mover& m) {
         }
         break;
     case Action::Type::FollowPath: {
+        if (m.path_paused) {
+            break;
+        }
         if (!(m.vehicle_like() ? drive(m) : walk(m, 1))) {
             break;
         }

@@ -259,6 +259,7 @@ struct Mover {
     float bail_time = 0;    // seconds until the people in a car that is done for get out
     float slide = 0;        // tail-out angle of a fast turn (drawn only; steering ignores it)
     std::int32_t object_path = -1; // the map path a script gave it (SetObjectPath)
+    bool path_paused = false;      // it stands where it is on the path it follows (SetPathPaused)
     ObjectId house;                   // people: the building they are in
     ObjectId linked;                  // people: the person they lead or carry (PersonState::carrying)
     bool airborne = false;            // flying units: off the ground

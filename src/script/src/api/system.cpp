@@ -3,8 +3,10 @@
 #include "host_hooks.hpp"
 #include "legacy_api.hpp"
 
+#include <chrono>
 #include <cstdarg>
 #include <cstdio>
+#include <map>
 #include <string>
 
 namespace oe::legacy_api {
@@ -32,6 +34,20 @@ std::string format(const char* fmt, va_list args)
 }
 
 using Severity = oe::script::ScriptMessage::Severity;
+
+// The engine variables scripts set and read back (e4_*, s_language). We act on none of them.
+std::map<std::string, std::string, std::less<>>& environment() {
+    static std::map<std::string, std::string, std::less<>> values{{"s_language", "en"}};
+    return values;
+}
+
+bool set_variable(const char* name, std::string value) {
+    if (!name || !*name) {
+        return false;
+    }
+    environment()[name] = std::move(value);
+    return true;
+}
 
 } // namespace
 
@@ -66,6 +82,29 @@ void System::Error(const char* fmt, ...)
     // A script reporting a problem is not an interpreter error: the script keeps running.
     oe::script::detail::script_output(Severity::Warning, format(fmt, args));
     va_end(args);
+}
+
+const char* System::GetEnvString(const char* name) {
+    const auto it = environment().find(name ? name : "");
+    return it != environment().end() ? it->second.c_str() : "";
+}
+
+bool System::SetEnv(const char* name, int value) {
+    return set_variable(name, std::to_string(value));
+}
+
+bool System::SetEnv(const char* name, const char* value) {
+    return set_variable(name, value ? value : "");
+}
+
+bool System::SetEnv(const char* name, float value) {
+    return set_variable(name, std::to_string(value));
+}
+
+// **likely** seconds of wall clock since the first call; scripts only log it.
+float Game::GetRealTime() {
+    static const auto start = std::chrono::steady_clock::now();
+    return std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
 }
 
 } // namespace oe::legacy_api

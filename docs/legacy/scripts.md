@@ -793,6 +793,17 @@ non-hidden/outside-vehicle objects whose XY bounding radius + margin overlaps (*
 and `Vehicle::FindReachablePosition` queries `RoadGraph::nearest` + `find_route` (or
 `NavGrid::nearest_passable` / `approach_point`) toward the target (**likely**).
 
+**Hidden objects are not in range** (**likely**, 2026-12-19): `GetObjectsInRange` leaves out
+hidden objects, also people inside vehicles and houses. AUBMP's call manager shows the cars of a
+crash one at a time and deletes each that has another vehicle near it; with the hidden ones
+counted it deleted them all and the call finished as soon as it was revealed.
+
+**Groups, variables, clock, routing** (**likely**): `Game::IsInGroup` reads the unit groups.
+`System::SetEnv` / `GetEnvString` keep values for the session (`s_language` is `en`); the engine
+acts on none. `Game::GetRealTime` is wall-clock seconds since its first call.
+`Actor::RemoveFromRouter` takes a map object's obstacles out of route planning for good.
+`GameObject::SetPausePath` holds an object where it is on its path.
+
 **Prototype/model swapping and vehicle load** (`src/script/src/api/vehicle_load.cpp`,
 real): `GameObject::ChangePrototype` and `ChangeModel` update `World::prototype` /
 `World::model` through `cmd::ChangePrototype` and `cmd::ChangeModel` (**likely**:

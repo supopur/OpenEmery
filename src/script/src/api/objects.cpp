@@ -325,7 +325,9 @@ GameObjectList GameObject::GetObjectsInRange(float range, int actor_types) {
     };
     std::vector<Entry> matches;
     for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-        if (slot == caller_slot) {
+        // **likely**: hidden objects are not found. AUBMP shows its crash cars one at a time and
+        // checks that the space around each is free of vehicles: the hidden ones must not count.
+        if (slot == caller_slot || (s->world().flags(slot) & sim::kHidden)) {
             continue;
         }
         const auto type_bit = static_cast<std::uint32_t>(bridge::actor_type_of(s->world().kind(slot)));

@@ -432,6 +432,21 @@ void GameObject::RemoveObjectPath() {
     set_object_path(*this, "");
 }
 
+bool Actor::RemoveFromRouter() {
+    const sim::ObjectId id = bridge::as_object(*this);
+    if (!bridge::simulation() || !id) {
+        return false;
+    }
+    bridge::execute(sim::cmd::RemoveFromRouter{id});
+    return true;
+}
+
+void GameObject::SetPausePath(bool paused) {
+    if (const sim::ObjectId id = bridge::as_object(*this); bridge::simulation() && id) {
+        bridge::execute(sim::cmd::SetPathPaused{id, paused});
+    }
+}
+
 Path GameObject::GetObjectPath() const {
     const sim::Simulation* s = bridge::simulation();
     const sim::ObjectId id = bridge::as_object(*this);

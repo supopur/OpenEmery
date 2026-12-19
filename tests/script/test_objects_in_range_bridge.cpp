@@ -71,6 +71,25 @@ std::int64_t call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
     return std::get<std::int64_t>(*r);
 }
 
+const char* kHiddenScript = R"(
+int Run()
+{
+    GameObjectList l = Game::GetGameObjects("caller");
+    GameObject *caller = l.GetObject(0);
+    GameObjectList n = Game::GetGameObjects("veh_near");
+    n.GetObject(0)->Hide();
+    if (caller->GetObjectsInRange(2500.0f).GetNumObjects() != 0) return -1;
+    n.GetObject(0)->Show();
+    if (caller->GetObjectsInRange(2500.0f).GetNumObjects() != 1) return -2;
+    if (Game::IsInGroup(caller, 2)) return -3;
+    Game::AddToGroup(caller, 2);
+    if (!Game::IsInGroup(caller, 2)) return -4;
+    System::SetEnv("e4_rf_pos", "40");
+    if (StrCompare(System::GetEnvString("e4_rf_pos"), "40") != 0) return -5;
+    return 1;
+}
+)";
+
 } // namespace
 
 TEST_CASE("script: GameObject::GetObjectsInRange filters by distance, type and excludes caller") {
@@ -95,5 +114,21 @@ TEST_CASE("script: GameObject::GetObjectsInRange filters by distance, type and e
     CHECK(call_int(host, sid, "CheckCallerExcluded") == 0);
     CHECK(call_int(host, sid, "CheckInvalidCaller") == 0);
 
+    host.set_simulation(nullptr);
+}
+
+TEST_CASE("script: hidden objects are not in range; groups and engine variables read back") {
+    Simulation sim(SimSetup{});
+    spawn(sim, ObjectKind::Person, "caller", {0, 0, 0});
+    spawn(sim, ObjectKind::Vehicle, "veh_near", {500, 0, 0});
+
+    vfs::Vfs empty_vfs;
+    auto host_res = LegacyScriptHost::create(empty_vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("Scripts/Game/Command/hidden_range_test.script", kHiddenScript);
+    REQUIRE(sid);
+    CHECK(call_int(host, *sid, "Run") == 1);
     host.set_simulation(nullptr);
 }
