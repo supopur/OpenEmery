@@ -552,7 +552,7 @@ struct SetEquipment {
 };
 // The person uses its equipment on `target` (or at `point` without a target) for `seconds`.
 // With a hose: connects it to a hydrant or a free vehicle connector, or disconnects it
-// from the one it is on. Other equipment: only the time passes for now.
+// from the one it is on. Shears free a trapped person within reach.
 struct UseEquipment {
     ObjectId person;
     ObjectId target;

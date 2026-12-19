@@ -73,8 +73,9 @@ MapObject object(MapObjectKind kind, std::uint32_t id) {
     o.prototype = "mod:Prototypes/Objects/bench.e4p";
     o.position = {10, 20, -782};
     o.commands = {"Move"};
+    o.object_flags = 0x80;
     set_ints(o.extra, {{"aver", 0x103}, {"gover", 0x118}, {"gflag", 0}, {"u_placed", 0}, {"ua", 1}, {"ub", 0},
-                       {"uc", 0}, {"m1", -1}, {"u1", 1}, {"b0", 0}, {"flags", 0x80}, {"m2", -1},
+                       {"uc", 0}, {"m1", -1}, {"u1", 1}, {"b0", 0}, {"m2", -1},
                        {"b_has_lights", 0}, {"b1", 0}, {"b2", 0}});
     for (const char* key : {"l1", "l2", "lights", "tname"}) {
         o.extra.set(key, std::string());
@@ -183,7 +184,7 @@ TEST_CASE("e4m: every record kind round-trips") {
     set_hex(car.extra, "vehicle_a", 10);
     set_hex(car.extra, "vehicle_b", 6);
     set_hex(car.extra, "vehicle_c", 8);
-    car.extra.set("linked_object", std::string("ccarp_10"));
+    car.linked_object = "ccarp_10";
     m.objects.push_back(car);
 
     for (std::int32_t mode : {1, 3, 4}) {

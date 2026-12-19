@@ -358,14 +358,10 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         fire_.add_object(world_, world_.id(s));
     }
     if (setup_.freeplay) {
-        hide_event_layouts();
+        hide_event_layouts(map, map_ids);
     }
 }
 
-// Free play maps hold the scenes of the engine's car accidents ready-made: wrecks `ccar_<n>`,
-// debris, oil and props `ccard_<n>`, people `ccarp_<n>` (BFERF also `ccars_<n>`), many injured.
-// The original hides them when a free play game starts (Em4.exe names the prefixes; BFERF's
-// tutorial, not a free play map, hides "ccar" itself). docs/sim.md "Free play start".
 namespace {
 
 // Prototype folders whose objects never stop people: plants (their bounds are the crown), road
@@ -489,14 +485,44 @@ void Simulation::add_obstacles(const model::Map& map, const std::vector<ObjectId
     }
 }
 
-void Simulation::hide_event_layouts() {
-    for (std::uint32_t s = 0; s < world_.size(); ++s) {
-        const std::string& name = world_.name(s);
-        if (name.size() >= 4 && equal_ci(name.substr(0, 4), "ccar")) {
-            world_.set_flags(s, world_.flags(s) | kHidden);
-            set_in_pathfinder(world_.id(s), false);
+// Free play maps hold the scenes of the engine's car accidents ready-made: wrecks `ccar_<n>`,
+// debris, oil and props `ccard_<n>`, people `ccarp_<n>` (BFERF also `ccars_<n>`), many injured.
+// The original hides them when a free play game starts (Em4.exe names the prefixes; BFERF's
+// tutorial, not a free play map, hides "ccar" itself). docs/sim.md "Free play start".
+void Simulation::hide_event_layouts(const model::Map& map, const std::vector<ObjectId>& ids) {
+    for (std::size_t i = 0; i < map.objects.size(); ++i) {
+        const auto& o = map.objects[i];
+        const ObjectId id = ids[i];
+        if (!id || o.name.size() < 4 || !equal_ci(o.name.substr(0, 4), "ccar")) {
+            continue;
+        }
+        const auto slot = world_.slot(id);
+        world_.set_flags(slot, world_.flags(slot) | kHidden);
+        set_in_pathfinder(id, false);
+        const auto name = lower_ascii(o.name);
+        const auto prefix = name.substr(0, name.find('_'));
+        if (prefix != "ccar" && prefix != "ccard" && prefix != "ccarp" && prefix != "ccars") {
+            continue;
+        }
+        const auto start = prefix.size() + 1;
+        const auto end = name.find_first_not_of("0123456789", start);
+        if (start >= name.size() || end == start) {
+            continue;
+        }
+        auto& scene = freeplay_.layouts[name.substr(start, end - start)];
+        if (o.kind == model::MapObjectKind::Person) {
+            scene.people.push_back(id);
+        } else if (o.kind == model::MapObjectKind::Vehicle &&
+                   (prefix == "ccar" || (o.object_flags & 16u) || !o.linked_object.empty())) {
+            if (prefix == "ccar") {
+                scene.primary = id;
+            }
+            scene.wrecks.push_back({id, o.linked_object, o.object_flags});
+        } else {
+            scene.props.push_back(id); // includes vehicle-shaped scenery without OF_TRANSPORTABLE
         }
     }
+    std::erase_if(freeplay_.layouts, [](const auto& entry) { return !entry.second.primary; });
 }
 
 MoverParams Simulation::vehicle_params(const std::string& prototype) const {
@@ -1564,6 +1590,14 @@ void Simulation::apply(const CommandMessage& msg) {
                     world_.kind(world_.slot(c.person)) == ObjectKind::Person) {
                     const std::uint32_t vs = world_.slot(c.vehicle);
                     Mover& v = world_.ensure_mover(c.vehicle, vehicle_params(world_.prototype(vs)));
+                    if (freeplay_.wrecks.contains(c.vehicle)) {
+                        Mover* patient = world_.mover(c.person);
+                        if (!patient || patient->vehicle || v.enclosed_person) {
+                            return;
+                        }
+                        patient->vehicle = c.vehicle;
+                        world_.set_flags(patient->slot, world_.flags(patient->slot) | kHidden | kInVehicle);
+                    }
                     v.enclosed_person = c.person;
                     object_flags_[c.vehicle] = object_flags(c.vehicle) | 1u; // OF_PERSON_ENCLOSED
                 }
@@ -1571,6 +1605,11 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only() && check(c.vehicle) &&
                     world_.kind(world_.slot(c.vehicle)) == ObjectKind::Vehicle) {
                     if (Mover* v = world_.mover(c.vehicle)) {
+                        Mover* patient = world_.mover(v->enclosed_person);
+                        if (patient && patient->vehicle == c.vehicle && freeplay_.wrecks.contains(c.vehicle)) {
+                            patient->vehicle = kNoObject;
+                            world_.set_flags(patient->slot, world_.flags(patient->slot) & ~(kHidden | kInVehicle));
+                        }
                         v->enclosed_person = kNoObject;
                     }
                     object_flags_[c.vehicle] = object_flags(c.vehicle) & ~1u; // OF_PERSON_ENCLOSED
@@ -2557,7 +2596,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
     }
     case Action::Type::LeaveVehicle: {
         Mover* v = world_.mover(m.vehicle);
-        if (!inside || !v || v->airborne) {
+        if (!inside || !v || v->airborne || v->enclosed_person == m.id) {
             return false;
         }
         const Vec3 vp = world_.position(v->slot);
@@ -4474,6 +4513,11 @@ void Simulation::update(Mover& m) {
         }
         if (there) {
             rescue_transported(m);
+            for (const ObjectId load : m.carried_objects) {
+                if (freeplay_.wrecks.contains(load)) {
+                    doomed_.push_back(load);
+                }
+            }
             doomed_.push_back(m.id);
             finish_action(m, true);
         }

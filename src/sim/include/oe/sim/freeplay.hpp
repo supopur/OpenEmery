@@ -88,7 +88,22 @@ struct WeatherState {
     bool operator==(const WeatherState&) const = default;
 };
 
+struct AccidentScene {
+    struct Wreck {
+        ObjectId id;
+        std::string linked_person;
+        std::uint32_t flags;
+    };
+    ObjectId primary;
+    std::vector<Wreck> wrecks;
+    std::vector<ObjectId> people;
+    std::vector<ObjectId> props;
+};
+
 struct FreeplayState {
+    std::map<std::string, AccidentScene> layouts; // unused, by map suffix (including leading zeros)
+    std::map<std::int32_t, AccidentScene> accidents; // active, by event id
+    std::set<ObjectId> wrecks; // reserved for recovery while a call is open
     std::mt19937 rng{1};
     double last_event_time = 0.0;
     float next_min_gap = 0.0f;
@@ -110,7 +125,7 @@ struct FreeplayState {
     std::map<std::int32_t, std::vector<ObjectId>> casualties;
     std::set<ObjectId> rescued;
     std::set<ObjectId> died;
-    // Fire and accident events (by event id): which have been seen burning, and when each opened.
+    // Fires and car defects (by event id): which have been seen burning, and when each opened.
     // An event is over when its fire is out, never because it did not burn in the first place
     // (docs/sim.md "Free play calls close only when they are over"). Kept by the server only.
     std::set<std::int32_t> burn_seen;
@@ -131,6 +146,9 @@ struct FreeplayState {
         weather = {};
         weather_until = 0.0;
         cleanup_due.clear();
+        layouts.clear();
+        accidents.clear();
+        wrecks.clear();
         casualties.clear();
         rescued.clear();
         died.clear();

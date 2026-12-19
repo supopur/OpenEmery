@@ -27,9 +27,7 @@ bool is_hazmat_event(std::string_view type) {
     return type == "EFPBirdFlu" || type == "EFPRadioactiveCloud";
 }
 
-bool is_accident_event(std::string_view type) {
-    return type == "EFPEventCarAccident" || type == "EFPEventCivilcarDefect";
-}
+constexpr std::string_view kAccident = "EFPEventCarAccident";
 
 bool is_crime_event(std::string_view type) {
     return type == "EFPRowdy" || type == "EFPRunningAmok" || type == "EFPBecomingMurderer" ||
@@ -183,6 +181,7 @@ void Simulation::update_cleanup(const model::FreeplayParams& params) {
         if (world_.kind(s) != ObjectKind::Vehicle || world_.owner(s) != kNoPlayer) continue;
         if (!(fire_.max_energy(id) > 0.0f) || fire_.energy(id) > 0.0f || fire_.is_burning(id)) continue;
         const Mover* m = world_.mover(id);
+        if ((world_.flags(s) & kHidden) || freeplay_.wrecks.contains(id)) continue;
         if (m && (m->loaded_on || m->pulling)) continue;
         if (std::find(occupied.begin(), occupied.end(), id) != occupied.end()) continue;
         consider(id, c.delete_wreck_radius);
@@ -191,7 +190,7 @@ void Simulation::update_cleanup(const model::FreeplayParams& params) {
         const std::uint32_t s = world_.slot(p.id);
         if (s == World::kNoSlot || !p.dead || p.carried_by || world_.owner(s) != kNoPlayer) continue;
         const Mover* m = world_.mover(p.id);
-        if (m && (m->vehicle || m->house)) continue;
+        if ((world_.flags(s) & kHidden) || (m && (m->vehicle || m->house))) continue;
         consider(p.id, c.killed_person_radius);
     }
     for (const ObjectId id : remove) {
@@ -287,6 +286,19 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
                 freeplay_.tasks_view = std::make_shared<const FreeplayTaskList>(freeplay_.tasks);
             }
         }
+        if (auto scene = freeplay_.accidents.extract(c->id); !scene.empty()) {
+            for (const auto& w : scene.mapped().wrecks) {
+                freeplay_.wrecks.erase(w.id);
+            }
+            for (const auto person : scene.mapped().people) {
+                freeplay_.rescued.erase(person);
+            }
+            for (const auto prop : scene.mapped().props) {
+                if (world_.exists(prop)) {
+                    apply(CommandMessage{kSystemPlayer, cmd::Remove{prop}});
+                }
+            }
+        }
         freeplay_.active_events.erase(it);
         return true;
     }
@@ -307,6 +319,11 @@ float Simulation::freeplay_chaos_rating(const model::FreeplayRatingWeights& w) c
         }
     }
     for (const PersonState& p : persons_.all()) {
+        const auto slot = world_.slot(p.id);
+        if (slot == World::kNoSlot || ((world_.flags(slot) & kHidden) &&
+                                       !(world_.flags(slot) & (kInVehicle | kInHouse)))) {
+            continue;
+        }
         if (p.dead) {
             rating += w.dead_persons;
         } else if (p.injured) {
@@ -357,7 +374,9 @@ void Simulation::update_freeplay() {
         bool called_off = false;
         const auto fc = std::find_if(npc_.freeplay_crowds.begin(), npc_.freeplay_crowds.end(),
                                      [&](const FreeplayCrowd& c) { return c.event == ev.id; });
-        if (is_medical_event(ev.type) || is_hazmat_event(ev.type)) {
+        if (auto scene = freeplay_.accidents.find(ev.id); scene != freeplay_.accidents.end()) {
+            resolved = accident_finished(scene->second, success);
+        } else if (is_medical_event(ev.type) || is_hazmat_event(ev.type)) {
             // Ends when every casualty has left the map alive or is gone; fails when most of
             // them died (one casualty: when it died). Maintainer, 2026-12-17.
             const auto found = freeplay_.casualties.find(ev.id);
@@ -414,7 +433,7 @@ void Simulation::update_freeplay() {
             }
         } else if (!world_.exists(ev.target)) {
             resolved = true;
-        } else if (is_fire_event(ev.type) || is_accident_event(ev.type)) {
+        } else if (is_fire_event(ev.type) || ev.type == "EFPEventCivilcarDefect") {
             if (fire_.is_burning(ev.target)) {
                 freeplay_.burn_seen.insert(ev.id);
             } else if (freeplay_.burn_seen.contains(ev.id)) {
@@ -464,6 +483,9 @@ void Simulation::update_freeplay() {
     std::vector<const model::FreeplayEventDef*> candidates;
     std::vector<double> weights;
     for (const auto& ev : params.events) {
+        if (ev.name == kAccident && freeplay_.layouts.empty()) {
+            continue;
+        }
         const float weight = ev.average_frequency * freeplay_time_factor(timezone_tag(ev.name));
         if (ev.enabled && weight > 0.0f) {
             candidates.push_back(&ev);
@@ -489,6 +511,105 @@ void Simulation::update_freeplay() {
     spawn_freeplay_event(*candidates[rng_weighted(freeplay_.rng, weights)], params);
 }
 
+// Use each prepared layout once. Wrecks and patients leave the world on recovery.
+// Match links inside the chosen scene only: a typo must never trap an unrelated person.
+ObjectId Simulation::start_accident(const model::FreeplayEventDef& def) {
+    const float safety = def.param_float("SafetyRadius", 0) * kCleanupUnitsPerMetre;
+    const auto available = [&](ObjectId id) {
+        const auto s = world_.slot(id);
+        return s != World::kNoSlot && (world_.flags(s) & kHidden) && world_.owner(s) == kNoPlayer;
+    };
+    std::vector<decltype(freeplay_.layouts)::iterator> candidates;
+    for (auto it = freeplay_.layouts.begin(); it != freeplay_.layouts.end(); ++it) {
+        const auto& scene = it->second;
+        if (!std::all_of(scene.people.begin(), scene.people.end(), available) ||
+            !std::all_of(scene.props.begin(), scene.props.end(), available) ||
+            !std::all_of(scene.wrecks.begin(), scene.wrecks.end(), [&](const auto& w) { return available(w.id); })) {
+            continue;
+        }
+        const Vec3 at = world_.position(world_.slot(scene.primary));
+        if (safety > 0 && std::any_of(world_.movers().begin(), world_.movers().end(), [&](const Mover& m) {
+                return world_.owner(m.slot) != kNoPlayer && !(world_.flags(m.slot) & kHidden) &&
+                       distance_xy(at, world_.position(m.slot)) < safety;
+            })) {
+            continue;
+        }
+        candidates.push_back(it);
+    }
+    if (candidates.empty()) {
+        return kNoObject;
+    }
+    const auto chosen = candidates[rng_index(freeplay_.rng, candidates.size())];
+    auto& scene = freeplay_.accidents[freeplay_.next_event_id];
+    scene = std::move(chosen->second);
+    freeplay_.layouts.erase(chosen);
+    for (const ObjectId prop : scene.props) {
+        apply(CommandMessage{kSystemPlayer, cmd::SetHidden{prop, false}});
+    }
+    std::set<ObjectId> trapped;
+    for (const auto& w : scene.wrecks) {
+        freeplay_.wrecks.insert(w.id);
+        apply(CommandMessage{kSystemPlayer, cmd::SetHidden{w.id, false}});
+        // Transportable, with OF_PERSON_ENCLOSED set only for a valid link.
+        apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{w.id, (w.flags | 16u) & ~1u}});
+        if (!w.linked_person.empty()) {
+            const ObjectId person = world_.find_by_name(w.linked_person);
+            if (std::find(scene.people.begin(), scene.people.end(), person) != scene.people.end() &&
+                trapped.insert(person).second) {
+                apply(CommandMessage{kSystemPlayer, cmd::SetPosition{person, world_.position(world_.slot(w.id))}});
+                apply(CommandMessage{kSystemPlayer, cmd::SetEnclosedPerson{w.id, person}});
+            }
+        }
+    }
+    // A layout may also place a healthy bystander (BFERF). Preserve the map's
+    // injury state for unlinked people when it supplied one.
+    std::erase_if(scene.people, [&](ObjectId person) {
+        const auto* p = persons_.find(person);
+        if (setup_.person_traits && p && !p->injured && !trapped.contains(person)) {
+            apply(CommandMessage{kSystemPlayer, cmd::SetHidden{person, false}});
+            return true;
+        }
+        return false;
+    });
+    const float drain = def.param_float("LifeDrain", -1);
+    for (const ObjectId person : scene.people) {
+        if (!trapped.contains(person)) {
+            apply(CommandMessage{kSystemPlayer, cmd::SetHidden{person, false}});
+        }
+        apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{person}});
+        if (drain >= 0 && std::isfinite(drain)) {
+            apply(CommandMessage{kSystemPlayer, cmd::SetPersonValue{person, PersonValue::InjuredLifeDrain, drain}});
+        }
+    }
+    return scene.primary;
+}
+
+bool Simulation::accident_finished(const AccidentScene& scene, bool& success) {
+    bool open = false;
+    std::size_t lost = 0;
+    for (const ObjectId id : scene.people) {
+        if (freeplay_.rescued.contains(id)) {
+            continue;
+        }
+        const PersonState* p = persons_.find(id);
+        if (!world_.exists(id) || !p || p->dead) {
+            ++lost; // removing a living patient without transport is not a rescue
+        } else {
+            open = true;
+        }
+    }
+    for (const auto& w : scene.wrecks) {
+        if (const auto* wreck = world_.mover(w.id)) {
+            if (wreck->enclosed_person && !world_.exists(wreck->enclosed_person)) {
+                apply(CommandMessage{kSystemPlayer, cmd::RemoveEnclosedPerson{w.id}});
+            }
+            open = true;
+        }
+    }
+    success = lost * 2 <= scene.people.size();
+    return !open;
+}
+
 void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
                                       const model::FreeplayParams& params) {
     ObjectId target;
@@ -501,7 +622,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
         std::vector<ObjectId> pool;
         for (const PersonState& p : persons_.all()) {
             const std::uint32_t s = world_.slot(p.id);
-            if (s == World::kNoSlot || world_.owner(s) != kNoPlayer) continue;
+            if (s == World::kNoSlot || (world_.flags(s) & kHidden) || world_.owner(s) != kNoPlayer) continue;
             if (p.dead || p.injured || p.arrested) continue;
             pool.push_back(p.id);
         }
@@ -517,7 +638,9 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
         std::vector<ObjectId> burnables;
         for (std::uint32_t s = 0; s < world_.size(); ++s) {
             const ObjectId id = world_.id(s);
-            if (world_.owner(s) != kNoPlayer) continue;
+            if (world_.owner(s) != kNoPlayer || (world_.flags(s) & kHidden) || freeplay_.wrecks.contains(id)) {
+                continue;
+            }
             if (fire_.has_fire(id) && !fire_.is_burning(id)) {
                 burnables.push_back(id);
             }
@@ -542,11 +665,18 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
                 apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{target, InjuryReason::Unknown}});
             }
         }
-    } else if (is_accident_event(def.name)) {
+    } else if (def.name == kAccident) {
+        target = start_accident(def);
+        if (target) {
+            pos = world_.position(world_.slot(target));
+        }
+    } else if (def.name == "EFPEventCivilcarDefect") {
         std::vector<ObjectId> vehicles;
         for (std::uint32_t s = 0; s < world_.size(); ++s) {
             // One that can burn: a car with no fire data would be a call nobody could end.
-            if (world_.kind(s) == ObjectKind::Vehicle && world_.owner(s) == kNoPlayer && fire_.has_fire(world_.id(s))) {
+            if (world_.kind(s) == ObjectKind::Vehicle && world_.owner(s) == kNoPlayer &&
+                !(world_.flags(s) & kHidden) && !freeplay_.wrecks.contains(world_.id(s)) &&
+                fire_.has_fire(world_.id(s))) {
                 vehicles.push_back(world_.id(s));
             }
         }
@@ -592,7 +722,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
             freeplay_.tasks_view = std::make_shared<const FreeplayTaskList>(freeplay_.tasks);
         }
         freeplay_.opened[id] = time();
-        if ((is_fire_event(def.name) || is_accident_event(def.name)) && fire_.is_burning(target)) {
+        if ((is_fire_event(def.name) || def.name == "EFPEventCivilcarDefect") && fire_.is_burning(target)) {
             freeplay_.burn_seen.insert(id); // burning from the start: out means over
         }
         if (target && (is_medical_event(def.name) || is_hazmat_event(def.name))) {

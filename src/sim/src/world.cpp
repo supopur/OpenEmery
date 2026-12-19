@@ -107,6 +107,11 @@ bool World::remove(ObjectId id) {
     }
     // Passengers go with their vehicle; a person leaves the vehicle it is in.
     if (Mover* m = mover(id)) {
+        // A trapped patient is not cargo. A script removing the wreck leaves the patient behind.
+        if (Mover* p = mover(m->enclosed_person); p && p->vehicle == id) {
+            p->vehicle = kNoObject;
+            set_flags(p->slot, flags(p->slot) & ~(kHidden | kInVehicle));
+        }
         std::vector<ObjectId> inside = m->passengers;
         inside.insert(inside.end(), m->transports.begin(), m->transports.end());
         const ObjectId vehicle = m->vehicle;

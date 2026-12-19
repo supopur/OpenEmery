@@ -606,7 +606,7 @@ template <class IO> void object(IO& io, MapObject& o) {
     x_u32(io, o.extra, "u1");
     x_blob(io, o.extra, "l2", 4);
     x_u8(io, o.extra, "b0");
-    x_u32(io, o.extra, "flags");
+    io.u32(o.object_flags);
     x_i32(io, o.extra, "m2");
     x_u8(io, o.extra, "b_has_lights");
     x_blob(io, o.extra, "lights", 6);
@@ -633,7 +633,7 @@ template <class IO> void object(IO& io, MapObject& o) {
         x_bytes(io, o.extra, "vehicle_a", 10);
         io.lstr16(o.path);
         x_bytes(io, o.extra, "vehicle_b", 6);
-        x_lstr16(io, o.extra, "linked_object");
+        io.lstr16(o.linked_object);
         x_bytes(io, o.extra, "vehicle_c", 8);
         return;
     case MapObjectKind::Person: {

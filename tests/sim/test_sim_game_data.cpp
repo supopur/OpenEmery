@@ -5,6 +5,7 @@
 
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
+#include "oe/codec/legacy/units.hpp"
 #include "oe/sim/queries.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
@@ -214,4 +215,48 @@ TEST_CASE("sim queries: on the base game's freeplay map" *
         clear += line_of_sight(w, nodes[(i * 31) % nodes.size()], nodes[(i * 31 + 1) % nodes.size()]);
     }
     MESSAGE(clear, " of 100 neighbouring road points see each other");
+}
+
+TEST_CASE("sim freeplay: prepared accident layouts in base, BFERF and KH" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    const auto check = [](const std::filesystem::path& path, std::size_t scenes, std::size_t trapped) {
+        CAPTURE(path);
+        if (!std::filesystem::exists(path)) return;
+        auto v = mount(path);
+        REQUIRE(v);
+        auto data = load(*v, "Maps/freeplay.e4m");
+        REQUIRE(data);
+        SimSetup setup;
+        setup.freeplay = true;
+        setup.start_placed_paths = false;
+        setup.person_traits = codec::legacy::person_traits;
+        auto& fp = setup.freeplay_params.emplace();
+        fp.initial_event_wait_duration = 0;
+        fp.min_duration_between_events = 0;
+        fp.max_idle_duration = 0;
+        fp.rating.upper_limit_hard = 100000;
+        auto& accident = fp.events.emplace_back();
+        accident.name = "EFPEventCarAccident";
+        accident.enabled = true;
+        accident.average_frequency = 100000;
+        Simulation sim(data->map, setup);
+        for (std::size_t i = 0; i < scenes + 2; ++i) sim.tick();
+        CHECK(sim.freeplay_events().size() == scenes);
+        std::size_t found = 0;
+        for (const Mover& m : sim.world().movers()) {
+            if (m.enclosed_person) {
+                ++found;
+                CHECK((sim.world().flags(m.slot) & kHidden) == 0);
+                CHECK((sim.world().flags(sim.world().slot(m.enclosed_person)) & kHidden) != 0);
+                CHECK(sim.persons().find(m.enclosed_person)->injured);
+            }
+            if (sim.world().name(m.slot).starts_with("FCM_")) {
+                CHECK((sim.world().flags(m.slot) & kHidden) == 0);
+            }
+        }
+        CHECK(found == trapped);
+    };
+    check(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data", 12, 20);
+    check(mods_dir() / "BFERF v1.0.2", 28, 50);
+    check(mods_dir() / "Kralovske Hradiste mod", 0, 0);
 }

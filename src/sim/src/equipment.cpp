@@ -528,6 +528,21 @@ void Simulation::equipment_step(Mover& m, Action& a) {
             break;
         }
         bool ok = true;
+        // The script supplies the cutting time. Recheck the wreck when the cut finishes:
+        // it may have moved, or a second firefighter may already have freed the driver.
+        if (m.equipment == model::kEquipShears) {
+            const Mover* wreck = world_.mover(a.other);
+            if (wreck && wreck->enclosed_person) {
+                const ObjectId patient = wreck->enclosed_person;
+                ok = world_.exists(patient) && !wreck->loaded_on && !(world_.flags(wreck->slot) & kHidden) &&
+                     in_reach(a.other, world_.position(wreck->slot));
+                if (ok) {
+                    apply(CommandMessage{kSystemPlayer, cmd::RemoveEnclosedPerson{a.other}});
+                    apply(CommandMessage{kSystemPlayer, cmd::SetPosition{patient, pos}});
+                    apply(CommandMessage{kSystemPlayer, cmd::SetHidden{patient, false}});
+                }
+            }
+        }
         // A hose on a hydrant or a vehicle: connect it, or take it off the one it is on.
         if ((m.equipment & model::kEquipFireHose) && world_.exists(a.other) &&
             (is_hydrant(a.other) || connector_count(a.other) > 0)) {

@@ -72,6 +72,8 @@ struct MapObject {
     std::string animation;
     std::vector<std::string> commands;
     std::string path; // vehicles and persons: name of the path they follow
+    std::uint32_t object_flags = 0;
+    std::string linked_object; // vehicles: e.g. the name of a trapped person
     PropertyNode extra;
 
     bool operator==(const MapObject&) const = default;

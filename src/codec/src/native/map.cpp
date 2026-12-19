@@ -731,6 +731,10 @@ Table object_table(const MapObject& o, const NativeObject& n) {
         put(t, "commands", value_of(o.commands));
     }
     put_text(t, "path", o.path);
+    if (o.object_flags != 0) {
+        put(t, "object_flags", Value(static_cast<std::int64_t>(o.object_flags)));
+    }
+    put_text(t, "linked_object", o.linked_object);
     put_extra(t, "extra", o.extra);
     return t;
 }
@@ -776,6 +780,21 @@ void read_object(const Table& table, Problem& problem, const std::string& where,
     o.commands = f.texts("commands");
     o.path = f.text("path");
     o.extra = f.node("extra");
+    o.object_flags = f.u32("object_flags");
+    o.linked_object = f.text("linked_object");
+    // Early conversions kept both fields in extra. Only promote the old object
+    // records so arbitrary properties with the same names survive a round trip.
+    if (o.extra.find("gover") && o.extra.find("sub_ver")) {
+        if (!table.find("object_flags")) {
+            o.object_flags = static_cast<std::uint32_t>(o.extra.get_int("flags").value_or(0));
+        }
+        if (!table.find("linked_object") && o.kind == MapObjectKind::Vehicle) {
+            o.linked_object = o.extra.get_string("linked_object").value_or("");
+        }
+        std::erase_if(o.extra.properties, [&](const auto& p) {
+            return p.key == "flags" || (o.kind == MapObjectKind::Vehicle && p.key == "linked_object");
+        });
+    }
     unknown = f.unknown();
 }
 

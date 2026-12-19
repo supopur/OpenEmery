@@ -97,6 +97,8 @@ NativeMap full_map() {
     o.animation = "idle";
     o.commands = {"Command_A", "Command_B"};
     o.path = "route";
+    o.object_flags = 0x80000011u;
+    o.linked_object = "driver";
     o.extra = awkward_node();
     map.objects.push_back(o);
     model::MapObject plain;
@@ -216,6 +218,26 @@ TEST_CASE("native map: everything reads back the same, in the same bytes") {
     REQUIRE(again.ok());
     CHECK(*again == *files);
     CHECK(*codec::native::write_map(map) == *files);
+}
+
+TEST_CASE("native map: early conversions keep vehicle flags and the trapped person's name") {
+    NativeMap map = full_map();
+    auto& car = map.map.objects.front();
+    car.object_flags = 0;
+    car.linked_object.clear();
+    car.extra.set("gover", 0x118);
+    car.extra.set("sub_ver", 0x108);
+    car.extra.set("flags", 2449);
+    car.extra.set("linked_object", std::string("driver"));
+    const auto files = codec::native::write_map(map);
+    REQUIRE(files.ok());
+    const auto read = codec::native::read_map(*files);
+    REQUIRE(read.ok());
+    const auto& restored = read->map.objects.front();
+    CHECK(restored.object_flags == 2449);
+    CHECK(restored.linked_object == "driver");
+    CHECK_FALSE(restored.extra.find("flags"));
+    CHECK_FALSE(restored.extra.find("linked_object"));
 }
 
 TEST_CASE("native map: moving an object changes one chunk file, or two across chunks") {

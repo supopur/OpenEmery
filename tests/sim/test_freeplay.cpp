@@ -357,3 +357,140 @@ TEST_CASE("sim freeplay: the car accident scenes of the map are hidden at the st
     CHECK_FALSE(hidden(campaign, wreck));
     CHECK_FALSE(hidden(campaign, driver));
 }
+
+TEST_CASE("sim freeplay: accident needs extraction, patient transport and every wreck recovered") {
+    auto setup = casualty_setup();
+    setup.base.reset();
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPEventCarAccident";
+    def.params["LifeDrain"] = "5";
+    model::Map map = test::flat_map();
+    const auto place = [&](model::MapObjectKind kind, const char* name) {
+        auto& o = map.objects.emplace_back();
+        o.id = static_cast<std::uint32_t>(map.objects.size());
+        o.kind = kind;
+        o.name = name;
+        return ObjectId{o.id};
+    };
+    const auto wreck = place(model::MapObjectKind::Vehicle, "CCAR_01");
+    map.objects.back().linked_object = "ccarp_01_A";
+    const auto driver = place(model::MapObjectKind::Person, "ccarp_01_a");
+    const auto second = place(model::MapObjectKind::Vehicle, "ccars_01");
+    map.objects.back().object_flags = 16;
+    const auto debris = place(model::MapObjectKind::Object, "ccard_01");
+    const auto scenery = place(model::MapObjectKind::Vehicle, "ccard_01");
+    const auto unrelated = place(model::MapObjectKind::Person, "ccarp_010");
+    Simulation sim(map, setup);
+    const auto hidden = [&](ObjectId id) { return (sim.world().flags(sim.world().slot(id)) & kHidden) != 0; };
+    const auto run = [&](int ticks) {
+        for (int i = 0; i < ticks; ++i) sim.tick();
+    };
+    run(25);
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().target == wreck);
+    CHECK_FALSE(hidden(wreck));
+    CHECK_FALSE(hidden(second));
+    CHECK_FALSE(hidden(debris));
+    CHECK_FALSE(hidden(scenery));
+    CHECK(hidden(unrelated));
+    CHECK(hidden(driver));
+    CHECK(sim.world().mover(wreck)->enclosed_person == driver);
+    CHECK((sim.object_flags(wreck) & 17u) == 17u);
+    REQUIRE(sim.persons().find(driver));
+    CHECK(sim.persons().find(driver)->injured);
+    CHECK(sim.persons().find(driver)->life < 1000);
+
+    const auto spawn = [&](ObjectKind kind, const char* proto, float x) {
+        const auto id = sim.world().next_id();
+        sim.execute(cmd::Spawn{kind, proto, "", {x, 0, 0}, 0, kHostPlayer});
+        return id;
+    };
+    const auto ff = spawn(ObjectKind::Person, "", 2000);
+    const auto tow = spawn(ObjectKind::Vehicle, "", 150);
+    cmd::PushOrder load;
+    load.kind = OrderKind::LoadUp;
+    load.object = tow;
+    load.target = wreck;
+    sim.execute(load);
+    sim.execute(cmd::SetEquipment{ff, model::kEquipShears});
+    sim.execute(cmd::UseEquipment{ff, wreck, 0, {}, 0.1f});
+    run(10);
+    CHECK(hidden(driver)); // too far away
+    CHECK_FALSE(sim.world().mover(wreck)->loaded_on);
+    sim.execute(cmd::SetPosition{ff, {0, 100, 0}});
+    sim.execute(cmd::UseEquipment{ff, wreck, 0, {}, 1.0f});
+    run(10);
+    CHECK(hidden(driver));
+    run(15);
+    REQUIRE_FALSE(hidden(driver));
+    CHECK((sim.object_flags(wreck) & 17u) == 16u);
+    CHECK_FALSE(sim.world().mover(driver)->vehicle);
+    sim.execute(load);
+    run(3);
+    REQUIRE(sim.world().mover(wreck)->loaded_on == tow);
+    sim.execute(cmd::ReturnToBase{tow});
+    run(5);
+    REQUIRE_FALSE(sim.world().exists(wreck));
+    CHECK(sim.freeplay_events().size() == 1);
+
+    const auto medic = spawn(ObjectKind::Person, "", 80);
+    sim.execute(cmd::Heal{medic, driver});
+    run(100);
+    CHECK(sim.persons().find(driver)->stable);
+    const auto ambulance = spawn(ObjectKind::Vehicle, "rtw.e4p", -150);
+    sim.execute(cmd::AddTransport{ambulance, driver});
+    sim.execute(cmd::ReturnToBase{ambulance});
+    run(5);
+    CHECK_FALSE(sim.world().exists(driver));
+    CHECK(sim.freeplay_events().size() == 1);
+    CHECK(sim.world().exists(debris));
+    sim.execute(cmd::Remove{second});
+    run(40);
+    CHECK_FALSE(sim.world().exists(debris));
+    CHECK_FALSE(sim.world().exists(scenery));
+    CHECK(sim.freeplay_events().empty());
+    REQUIRE(sim.freeplay_tasks().size() == 1);
+    CHECK(sim.freeplay_tasks().front().state == TaskState::Complete);
+    CHECK(sim.freeplay_score() == 4);
+}
+
+TEST_CASE("sim freeplay: accident respects safety radius and a lost patient fails after recovery") {
+    auto setup = casualty_setup();
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPEventCarAccident";
+    def.params["SafetyRadius"] = "12";
+    model::Map map = test::flat_map();
+    auto& car = map.objects.emplace_back();
+    car.id = 1;
+    car.kind = model::MapObjectKind::Vehicle;
+    car.name = "ccar_7";
+    car.linked_object = "ccarp_77"; // bad link to a different scene
+    car.object_flags = 17;
+    auto& victim = map.objects.emplace_back();
+    victim.id = 2;
+    victim.kind = model::MapObjectKind::Person;
+    victim.name = "ccard_7";
+    auto& other = map.objects.emplace_back();
+    other.id = 3;
+    other.kind = model::MapObjectKind::Person;
+    other.name = "ccarp_77";
+    Simulation sim(map, setup);
+    const auto unit = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "", {}, 0, kHostPlayer});
+    for (int i = 0; i < 30; ++i) sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    sim.execute(cmd::SetPosition{unit, {2500, 0, 0}});
+    sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK((sim.object_flags(ObjectId{1}) & 1u) == 0);
+    CHECK(sim.persons().find(ObjectId{2})->injured);
+    CHECK_FALSE(sim.persons().find(ObjectId{3})->injured);
+    sim.execute(cmd::KillPerson{ObjectId{2}});
+    sim.tick();
+    CHECK(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::Remove{ObjectId{1}});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    REQUIRE(sim.freeplay_tasks().size() == 1);
+    CHECK(sim.freeplay_tasks().front().state == TaskState::Failed);
+}
