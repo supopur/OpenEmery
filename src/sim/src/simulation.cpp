@@ -37,6 +37,12 @@ bool equal_ci(const std::string& a, const std::string& b) {
     return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [&](char x, char y) { return l(x) == l(y); });
 }
 
+// Free play's car accident scenes (`ccar_<n>`) start hidden (hide_event_layouts): hidden objects
+// are not in the pathfinder, neither the vehicles' obstacles nor the walk grid.
+bool starts_hidden_scene(const std::string& name, bool freeplay) {
+    return freeplay && name.size() >= 4 && equal_ci(name.substr(0, 4), "ccar");
+}
+
 ObjectKind kind_of(model::MapObjectKind k) {
     switch (k) {
     case model::MapObjectKind::House: return ObjectKind::House;
@@ -296,7 +302,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             it != setup.collision.end() && !is_mover && !it->second.empty()) {
             shapes = &it->second;
         }
-        if (id && shapes) {
+        if (id && shapes && !starts_hidden_scene(o.name, setup_.freeplay)) {
             const float ground = ground_height(o.position.x, o.position.y);
             for (const model::CollisionShape& shape : *shapes) {
                 const Obstacle box = obstacle_of(shape, o.position, o.rotation, id);
@@ -423,6 +429,9 @@ void Simulation::add_obstacles(const model::Map& map) {
         }
     };
     for (const auto& o : map.objects) {
+        if (starts_hidden_scene(o.name, setup_.freeplay)) {
+            continue; // hidden objects are not in the pathfinder
+        }
         const ObjectKind kind = kind_of(o.kind);
         const bool building = kind == ObjectKind::House || kind == ObjectKind::OpenHouse;
         if (!building && kind != ObjectKind::Object) {
