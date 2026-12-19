@@ -8,9 +8,11 @@ with undo, save and recovery, mod projects, asset browser, view of legacy maps) 
 placing and editing objects on a map**. A map's placed objects can be selected, placed, moved,
 turned, scaled, aligned, copied, grouped, hidden, locked, deleted and given values of their own, with
 full undo, and **phase 2 is built: maps are saved as [native maps](formats/native-map.md)**, with
-autosave and recovery. Streets, areas, paths and points are still read only. **Phase 8a is built: the light editor**
+autosave and recovery. **Phase 3 has a first bake and runtime reader**. Streets,
+areas, paths, points and map properties are editable (phase 4). **Phase 8a is built: the light editor**
 ([Lights](#lights)), and **phase 5 is built in part: native prototypes** (D-116): opening a legacy prototype converts it whole
-to [`.oeproto.toml`](formats/native-prototype.md), and everything in it can be edited. Run on macOS (Metal) and Windows (Vulkan, MSVC), 2026-12-16.
+to [`.oeproto.toml`](formats/native-prototype.md), with a property inspector. Dedicated vehicle authoring is next. Earlier builds ran on
+macOS and Windows. The current bake and surface changes were checked on Linux (Vulkan, GCC).
 [What was checked where](#what-is-checked-and-what-is-not) lists the gaps.
 
 ## Build and run
@@ -119,9 +121,8 @@ viewer and server can read the source folder and [baked maps](formats/baked.md).
   has no model is picked at its mark.
 - **Inspector:** below ("Editing").
 - **Layers** (the tick in each Outliner group, or View > Layers) show or hide a kind, and only shown
-  things are picked. Placed objects, decals and detail polygons are on at first; lines and marks of
-  the rest are off (they are drawn over the picture, without depth). Decals and detail polygons are
-  switched together. Water is always drawn: the Liquids tick is for its outlines.
+  things are picked. Placed objects, liquids, decals and detail polygons are on at first.
+  Each layer switches independently. Hiding a liquid also hides its water surface.
 
 ## Bake a project
 
@@ -206,9 +207,8 @@ what the map attached to it along.
 
 ## Map areas, points and properties
 
-Every item the official editor's manual lists can be made, changed, deleted, saved and read back
-(phase 4; built and unit tested, not yet run by a person: the coordinator builds and tests). All of
-it is steps of the map's history. Hidden and locked work as for objects; the Outliner has a section
+The kinds below can be created, changed, deleted, saved and reopened.
+The map history records these operations. Hidden and locked work as for objects; the Outliner has a section
 for each kind with the same batch select, hide, lock and delete.
 
 | Kind | Draw | Fields in the Inspector |
@@ -271,10 +271,11 @@ camera cannot be deleted.
   folder, one step of the history; the DXT1 file the game reads (`Maps/<map>.dds`, no mipmaps) is
   written by the bake (phase 3), the encoder is `editor::picture_dds`. The render fills the picture with the terrain, edge to edge.
 
-Limits: an edited liquid, decal or detail polygon is drawn in the viewport as an outline until the map
-is saved and opened again (the scene's surface is not redrawn yet); a map made in the editor is saved
-as a native map only, because the legacy writer lacks bytes of the original's records that these
-kinds need (`write_e4m` refuses them); the fields marked "bytes follow the fields" patch the legacy
+The viewport rebuilds an edited liquid, decal or detail polygon immediately, including
+on undo and redo. An incomplete surface can appear as an outline. The editor keeps each
+surface separate for editing. The viewer batches them by texture, layer and cell.
+
+Maps save to native files only. The fields marked "bytes follow the fields" patch the legacy
 record in place and keep what they do not know. What the original's records hold that no field
 shows (the trigger's flags, the virtual object's tail, the spawn point's unknown bytes) is kept
 and shown under **Record**.
@@ -643,20 +644,28 @@ old and new values, writes itself and is registered in `commands()`.
 
 ## What is checked and what is not
 
+Linux, GCC 14 and Vulkan (2026-12-19). The local `check` build needed warning exceptions
+for existing GCC diagnostics. The repository warning policy is unchanged.
+KH freeplay converted and rewrote identically. Source, baked and original maps produced
+identical `oe-sim roads` reports. The original and baked Vulkan screenshots matched
+byte for byte, including the same 35 placeholder boxes. The editor checked the converted
+map with `--check-maps` and picked all 10,779 elements. A second bake reused all 1,597
+blocks and wrote no outputs. These checks cover one map and camera, not all gameplay.
+
 | What | How |
 |---|---|
 | Logic (`src/editor`) | unit tests (`ctest --preset check -L editor`) on macOS and Windows; under AddressSanitizer and UndefinedBehaviorSanitizer on macOS, with seeded damaged TOML, asset caches, mod descriptions and maps |
 | Editing: undo and redo exact (also with steps on disk), command bytes and damaged ones, snapping, gizmo drags, align and distribute, copy and paste | `tests/editor/test_edit.cpp`, on Windows and macOS (2026-12-16) |
 | Editing in the interface: keyboard only, a gizmo drag, placing, the environment, dropping an edited map | the same UI test, on Windows |
-| Native maps: round trip of every base map and floor, one-chunk changes, bad files, save, journal and recovery, rename | `tests/codec/test_native_map.cpp`, `tests/editor/test_native_map.cpp`, macOS (2026-12-17); not yet run on Windows or Linux |
-| Native prototypes: every `.e4p` of the base game, BFERF and KH converts to a native file and reads back the same tree, lamps and fire data; variants, own values, a changed base, bad files; lamps and properties as document commands | `tests/codec/test_native_prototype.cpp`, `tests/codec/test_native_prototype_game_data.cpp` (needs `OE_GAME_DIR`), `tests/editor/test_light_edit.cpp`, macOS (2026-12-17); not yet run on Windows or Linux, nor under ASan |
+| Native maps: round trip of every base map and floor, one-chunk changes, bad files, save, journal and recovery, rename | `tests/codec/test_native_map.cpp`, `tests/editor/test_native_map.cpp`, macOS (2026-12-17); also run on Linux (2026-12-19), Windows outstanding |
+| Native prototypes: every `.e4p` of the base game, BFERF and KH converts to a native file and reads back the same tree, lamps and fire data; variants, own values, a changed base, bad files; lamps and properties as document commands | `tests/codec/test_native_prototype.cpp`, `tests/codec/test_native_prototype_game_data.cpp` (needs `OE_GAME_DIR`), `tests/editor/test_light_edit.cpp`, macOS (2026-12-17); also run on Linux (2026-12-19), Windows and ASan outstanding |
 | glTF: a mesh written as `.glb` reads back the same, a `.gltf` with an external buffer, node transforms, attachment points, bad and cut off files | `tests/codec/test_gltf.cpp`, macOS (2026-12-17); no libFuzzer run or ASan run yet |
 | Saving, recovery, New mod's map, rename in the interface | the UI test, on macOS (2026-12-17) |
 | Views, G R S, touchpad scroll and pinch, Mac keys, the light editor's edits, opening a prototype from a map | the same UI test, on macOS (2026-12-16); scroll and pinch are sent by the script, not by a real touchpad, and it has not run on Windows since these were added |
 | The camera and what drives it: pan in front, side and top views, the point under the pointer, zoom to it, axis views, framing, poles and zero distance | `tests/render/test_camera.cpp`, `tests/editor/test_viewport.cpp`; middle-button, Alt-drag, box-select and fly flows in the UI test; macOS (2026-12-17), not on Windows or Linux. A real middle button, pointer capture while flying and a real touchpad are untried by a script |
 | Every map opens and everything on it can be picked | `oe-editor --check-maps <game> [mod]`: base (26), BFERF (4) and KH (3) maps, 2026-12-16, Windows (Release) and macOS (Debug): all opened, nothing unpickable |
 | Mod dialogs, recent mods, recovery, "Save changes?", opening and picking on a map | `tools/heavy.sh python3 -I tools/editor_ui_test.py build/dev/apps/oe-editor/oe-editor "<game dir>"`, on Windows and macOS |
-| Map areas and properties: the kinds and their fields, polygon operations, history, journal bytes, native save; boundaries, conditions, scoring, picture | `tests/editor/test_entity_edit.cpp`, `tests/editor/test_map_properties.cpp`; every area of KH `freeplay` through the editor's own forms (needs `OE_GAME_DIR`); **not yet built or run** (written without a build, 2026-12-17) |
+| Map areas and properties: the kinds and their fields, polygon operations, history, journal bytes, native save; boundaries, conditions, scoring, picture | `tests/editor/test_entity_edit.cpp`, `tests/editor/test_map_properties.cpp`; every area of KH `freeplay` through the editor's own forms (needs `OE_GAME_DIR`); passed on Linux (2026-12-19) |
 | Frame time (target: at most 10 ms) | KH `freeplay` turning, Release, `--benchmark 20`. Windows, GTX 1070, 1920x1080 window: mean 2.2 ms, 99th percentile 2.6 ms. macOS, M4, 2560x1440 pixels: mean 8.3 ms, 99th percentile 9.5 ms (looks held at 120 Hz by the system) |
 
 Editing on KH `freeplay` (9305 placed objects), `--benchmark-edit`, Release, Windows, GTX 1070,
@@ -682,7 +691,7 @@ it and the view reserve room to grow when a map is opened; after more than 500 o
 view makes their pick shapes over the following frames (1.5 ms each), or at once when something picks.
 
 Not checked: the **system's folder dialog**
-("Browse...": the script gives it its answer); Linux; and the Windows editor with a person at it.
+("Browse...": the script gives it its answer) and the Windows editor with a person at it.
 
 `toml++` 3.4 runs into its own asserts and "unreachable" branches on some bad input (an abort in a
 debug build, undefined behaviour in a release one). `codec/native/toml.cpp` turns its asserts off

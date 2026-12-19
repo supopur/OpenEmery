@@ -197,6 +197,16 @@ void InstanceSet::set_snow(Id id, float snow) {
     }
 }
 
+void InstanceSet::replace_geometry(Id id, std::uint32_t mesh, const Aabb& bounds, const Mat4& transform) {
+    if (id >= slot_of_id_.size()) {
+        return;
+    }
+    const Vec3 c = (bounds.min + bounds.max) * 0.5f;
+    local_sphere_[slot_of_id_[id]] = {c.x, c.y, c.z, length(bounds.max - bounds.min) * 0.5f};
+    set_mesh(id, mesh);
+    set_transform(id, transform);
+}
+
 void InstanceSet::set_mesh(Id id, std::uint32_t mesh) {
     if (id < slot_of_id_.size()) {
         mesh_[slot_of_id_[id]] = mesh;

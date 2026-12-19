@@ -148,6 +148,8 @@ bool UiScript::step(EditorApp& app, const Log& log) {
         float fx = 0.5f, fy = 0.5f;
         args >> mark >> fx >> fy;
         if (!args) {
+            // A whole widget name can contain spaces ("tool.add.Detail polygon").
+            mark = c.rest;
             fx = fy = 0.5f;
         }
         const bool twice = c.name == "double-click";
@@ -339,6 +341,9 @@ bool UiScript::step(EditorApp& app, const Log& log) {
         if (++phase_ > 9 + kSteps) {
             done();
         }
+    } else if (c.name == "surfaces") {
+        wait_for(app.view() && static_cast<long long>(app.view()->visible_surface_count()) ==
+                                   static_cast<long long>(remembered_surfaces_) + std::atoi(c.rest.c_str()));
     } else if (c.name == "objects") { // "+1": one more than at "remember"
         wait_for(static_cast<long long>(app.object_count()) ==
                  static_cast<long long>(remembered_count_) + std::atoi(c.rest.c_str()));
@@ -382,6 +387,7 @@ bool UiScript::step(EditorApp& app, const Log& log) {
     } else if (c.name == "remember") {
         remembered_ = app.selected_name();
         remembered_count_ = app.object_count();
+        remembered_surfaces_ = app.view() ? app.view()->visible_surface_count() : 0;
         remembered_at_ = app.selected_position();
         if (remembered_.empty() && c.rest != "any") {
             fail("nothing is selected");

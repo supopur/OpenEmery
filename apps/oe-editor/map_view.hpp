@@ -8,6 +8,7 @@
 
 #include "log.hpp"
 #include "scene.hpp"
+#include "map_surfaces.hpp"
 #include "view_lights.hpp"
 
 #include "oe/editor/map_edit.hpp"
@@ -17,7 +18,6 @@
 #include "oe/render/graphics_settings.hpp"
 
 #include <array>
-#include <deque>
 #include <filesystem>
 #include <memory>
 #include <span>
@@ -149,6 +149,7 @@ class MapView {
     // Once loaded: points at every element (a ray at its shape; for lines and areas the pointer, with
     // the camera turned to it) and reports those that are not found.
     MapCheck check();
+    std::size_t visible_surface_count() const; // UI test: actual surface draws, excluding outlines
 
   private:
     struct Shape {
@@ -157,7 +158,7 @@ class MapView {
         bool closed = false;
         std::array<Vec3, 8> box{}; // the corners of what a placed object fills
         bool has_box = false;
-        bool outline = false; // drawn as a line though the scene draws the surface: edited, so the scene is out of date
+        bool outline = false; // fallback for an incomplete or broken surface
     };
     // What is drawn of one element (by its slot).
     struct Visual {
@@ -173,6 +174,7 @@ class MapView {
     void add_entity_shapes();
     void add_entity_shape(std::size_t slot);
     void refresh_entity(std::size_t slot);
+    void refresh_surface(std::size_t slot);
     void add_placed();
     void finish(Log& log);
     void take_loaded();
@@ -215,7 +217,8 @@ class MapView {
     bool shapes_wait_ = false;                      // not in the frame of the move itself
     std::vector<Shape> overlay_;                    // one per element of the document
     std::vector<Visual> visuals_;                   // one per element of the document
-    std::deque<render::RenderMesh> surface_meshes_; // decals and detail polygons, to pick them
+    std::unordered_map<std::size_t, render::RenderMesh> surface_meshes_; // stable addresses for picking
+    std::unordered_map<std::size_t, viewer::EditableSurface> surfaces_;
     std::array<bool, editor::kMapLayers> shown_{};
     std::vector<std::uint32_t> changes_;
     std::vector<std::uint32_t> dragged_;

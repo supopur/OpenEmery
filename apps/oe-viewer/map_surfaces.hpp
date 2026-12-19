@@ -23,11 +23,20 @@ struct MapSurfaceCounts {
     std::size_t decals = 0, details = 0, overlay_triangles = 0, overlay_batches = 0;
 };
 
+// Only the editor needs to replace an individual surface without reloading the scene.
+struct EditableSurface {
+    std::vector<render::InstanceSet::Id> slots;
+    std::vector<std::uint32_t> handles;
+    bool pooled = true; // initial geometry shares static blocks, replacements can be released
+    void clear(drivers::Renderer& renderer, render::InstanceSet& instances);
+};
+
 // Builds the map's surfaces and adds them to `instances` as static instances that
 // cast no shadow; gives the renderer the terrain's heights for the water's depth.
 // Problems are logged through the loader and skipped.
 MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
                                   const model::Map& map, render::InstanceSet& instances,
-                                  std::vector<std::string>& notes);
+                                  std::vector<std::string>& notes, EditableSurface* surface = nullptr,
+                                  const model::MapEntity* entity = nullptr);
 
 } // namespace oe::viewer

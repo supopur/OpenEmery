@@ -38,6 +38,7 @@ struct ViewOptions {
     bool shadow_debug = false;
     render::WaterQuality water = render::WaterQuality::High;
     bool overlays = true; // decals and detail polygons
+    bool editable_surfaces = false; // the editor uploads and replaces its own surface meshes
     bool daylight = true; // maps: light by their time gradient (--time-of-day off: a plain sun)
     std::optional<double> time_of_day; // seconds after midnight, instead of the map's
 };

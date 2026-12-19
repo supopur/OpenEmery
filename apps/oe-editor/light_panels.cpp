@@ -1566,7 +1566,7 @@ void LightTools::sequencer(double time) {
     const float rows = static_cast<float>(p.rows.size()) * height;
     ImDrawList& draw = *ImGui::GetWindowDrawList();
     for (std::uint32_t s = 0; s < p.steps; s += 4) {
-        char number[8];
+        char number[12];
         std::snprintf(number, sizeof number, "%u", s + 1);
         draw.AddText(ImVec2(grid.x + static_cast<float>(s) * cell + 2, origin.y),
                      ImGui::GetColorU32(ImGuiCol_TextDisabled), number);

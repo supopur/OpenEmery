@@ -1,3 +1,4 @@
+#include "oe/render/instances.hpp"
 #include "oe/render/overlays.hpp"
 
 #include <doctest/doctest.h>
@@ -74,4 +75,20 @@ TEST_CASE("broken overlay triangles are skipped") {
     CHECK(b.triangles() == 1);
     b.add(model::Mesh{}, {}, 1, 0);
     CHECK(b.pieces() == 1);
+}
+
+TEST_CASE("replacing an edited overlay reuses its instance with new culling bounds") {
+    render::InstanceSet set;
+    auto id = set.add(3, Mat4{}, {{0, 0, 0}, {2, 2, 0}});
+    set.set_visible(id, false);
+    Mat4 world;
+    world.m[0][3] = 50;
+    set.replace_geometry(id, 4, {{100, 0, 0}, {110, 0, 0}}, world);
+    set.set_visible(id, true);
+    auto drawn = set.drawable(id);
+    REQUIRE(drawn.has_value());
+    CHECK(drawn->mesh == 4);
+    CHECK(drawn->sphere.x == 155);
+    CHECK(drawn->sphere.w == 5);
+    CHECK(set.size() == 1);
 }

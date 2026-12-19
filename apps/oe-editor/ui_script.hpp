@@ -19,6 +19,7 @@
 //   loaded                 until the viewport's content is all there
 //   remember [any]         keeps the selected element's name, place and the number of objects
 //   same, differs          until the selected element's name is (is not) the remembered one
+//   surfaces <+n|-n|0>     change in the number of drawable map surfaces since "remember"
 //   objects <+n|-n|0>      until the map holds that many more objects than at "remember"
 //   moved, unmoved         until the selected element is elsewhere than (where) it was
 //   edited <yes|no>        until the open map is changed (is as opened)
@@ -70,7 +71,7 @@ class UiScript {
     std::chrono::steady_clock::time_point waiting_since_;
     bool failed_ = false;
     std::string remembered_;
-    std::size_t remembered_count_ = 0;
+    std::size_t remembered_count_ = 0, remembered_surfaces_ = 0;
     std::optional<Vec3> remembered_at_;
     std::optional<std::array<float, 6>> camera_; // yaw, pitch, distance, target
     std::pair<float, float> drag_from_{};

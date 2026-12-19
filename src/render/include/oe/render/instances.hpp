@@ -121,6 +121,8 @@ class InstanceSet {
     void set_transform(Id id, const Mat4& transform);
     void set_bone_base(Id id, std::uint32_t bone_base);
     void set_mesh(Id id, std::uint32_t mesh);
+    // Replace editable geometry, updating both the local bounds and the culling sphere.
+    void replace_geometry(Id id, std::uint32_t mesh, const Aabb& bounds, const Mat4& transform);
     void set_casts_shadow(Id id, bool casts_shadow);
     // Changes whether it is cached as static or drawn every frame: the editor moves what is being
     // dragged out of the shadow cache and back when it is let go. The next culling sorts again.

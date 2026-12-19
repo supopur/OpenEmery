@@ -729,7 +729,9 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     }
 
     // Water, decals and detail polygons.
-    add_map_surfaces(loader, gpu, renderer, *map, scene.instances, scene.notes);
+    if (!view.editable_surfaces) {
+        add_map_surfaces(loader, gpu, renderer, *map, scene.instances, scene.notes);
+    }
 
     // Start above the middle of the map, looking north at an angle like the game's camera.
     const auto& t = map->terrain;

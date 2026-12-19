@@ -1,14 +1,12 @@
 #include "map_view.hpp"
 
-#include "flat_map.hpp"
-
 #include "oe/codec/legacy/prototype_source.hpp"
-#include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/editor/map_files.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/terrain.hpp"
+#include "oe/render/water.hpp"
 #include "oe/render/texture_decode.hpp"
 
 #include "imgui.h"
@@ -147,12 +145,15 @@ std::optional<Vec3> MapView::model_hit(Vec2 at, Vec2 size) const {
 }
 
 Result<void> MapView::open_map(const std::string& path) {
-    auto map = viewer::read_map(loader_, path);
-    if (!map) {
-        return map.error();
+    // Import the selected original even if a native conversion exists beside it.
+    auto data = loader_.vfs().read(path);
+    if (!data) {
+        return data.error();
     }
     auto document = std::make_unique<editor::MapDocument>();
-    document->set_map(std::move(*map));
+    if (auto result = document->read(*data); !result) {
+        return result.error();
+    }
     document_ = document.get();
     own_document_ = std::move(document);
     editor::CommandStack::Options history;
@@ -237,6 +238,7 @@ Result<void> MapView::show_map(const std::string& path) {
     viewer::ViewOptions options;
     options.shadows = graphics_.shadows.sun;
     options.water = graphics_.water.quality;
+    options.editable_surfaces = true;
     const model::TerrainTexture* floor = document_->floor() ? &*document_->floor() : nullptr;
     if (auto r = stream->start(loader_, assets_, renderer_, document_->map(), path, options, scene_, floor);
         !r) {
@@ -251,6 +253,9 @@ Result<void> MapView::show_map(const std::string& path) {
     stale_.clear();
     overlay_.assign(document_->elements().size(), {});
     visuals_.assign(document_->elements().size(), {});
+    if (auto r = renderer_.set_terrain_heights(render::build_height_texture(document_->map().terrain)); !r) {
+        loader_.warn("terrain heights for water: " + r.error().message);
+    }
     add_entity_shapes();
     // What reflective clothing and signs reflect (AlphaReflection).
     if (const auto t = loader_.texture("mod:Textures/alpha_spec.dds"); t && t->ok()) {
@@ -266,6 +271,7 @@ Result<void> MapView::show_map(const std::string& path) {
 void MapView::add_entity_shapes() {
     for (std::size_t i = 0; i < document_->elements().size(); ++i) {
         add_entity_shape(i);
+        refresh_surface(i);
     }
 }
 
@@ -312,7 +318,8 @@ void MapView::add_entity_shape(std::size_t i) {
         if (entity->kind == K::Decal && !entity->points.empty()) {
             at = entity->points[0];
         }
-        auto& mesh = surface_meshes_.emplace_back(render::build_render_mesh(*entity->mesh));
+        auto& mesh = surface_meshes_[i];
+        mesh = render::build_render_mesh(*entity->mesh);
         if (entity->kind == K::DetailPolygon && entity->area) {
             shape.line = entity->area->points; // its outline, for when it is selected or edited
             shape.closed = true;
@@ -357,7 +364,30 @@ void MapView::refresh_entity(std::size_t slot) {
     shapes_.remove_lines(e.id);
     overlay_[slot] = {};
     add_entity_shape(slot);
-    overlay_[slot].outline = true;
+    refresh_surface(slot);
+}
+
+void MapView::refresh_surface(std::size_t slot) {
+    const auto& e = document_->elements()[slot];
+    if (e.layer != MapLayer::Liquids && e.layer != MapLayer::DetailPolygons && e.layer != MapLayer::Decals) {
+        return;
+    }
+    auto [it, fresh] = surfaces_.try_emplace(slot);
+    auto& surface = it->second;
+    if (!fresh) {
+        surface.clear(renderer_, scene_.instances);
+    }
+    if (e.removed) {
+        surface_meshes_.erase(slot);
+        return;
+    }
+    const auto& map = document_->map();
+    viewer::add_map_surfaces(loader_, assets_, renderer_, map, scene_.instances, scene_.notes, &surface,
+                             &map.entities[e.index]);
+    overlay_[slot].outline = surface.handles.empty();
+    for (std::size_t i = 0; i < surface.handles.size(); ++i) {
+        scene_.instances.set_visible(surface.slots[i], visible(e));
+    }
 }
 
 MapView::Visual& MapView::visual(std::size_t slot) {
@@ -704,14 +734,19 @@ void MapView::pump(double budget_ms, Log& log) {
 }
 
 void MapView::set_shown(MapLayer layer, bool shown) {
-    // Decals and detail polygons are drawn together.
-    if (layer == MapLayer::Decals || layer == MapLayer::DetailPolygons) {
-        shown_[static_cast<std::size_t>(MapLayer::Decals)] = shown;
-        shown_[static_cast<std::size_t>(MapLayer::DetailPolygons)] = shown;
-        scene_.overlays = shown;
+    shown_[static_cast<std::size_t>(layer)] = shown;
+    if (document_ && (layer == MapLayer::Liquids || layer == MapLayer::Decals ||
+                      layer == MapLayer::DetailPolygons)) {
+        for (const auto& [slot, surface] : surfaces_) {
+            const auto& e = document_->elements()[slot];
+            if (e.layer == layer) {
+                for (std::size_t i = 0; i < surface.handles.size(); ++i) {
+                    scene_.instances.set_visible(surface.slots[i], visible(e));
+                }
+            }
+        }
         return;
     }
-    shown_[static_cast<std::size_t>(layer)] = shown;
     if (!document_ || !editor::is_object_layer(layer)) {
         return;
     }
@@ -1051,6 +1086,18 @@ Result<model::Image> MapView::render_overview(std::uint32_t longest) {
     scene_.camera = saved;
     aspect_ = saved_aspect;
     return image;
+}
+
+std::size_t MapView::visible_surface_count() const {
+    std::size_t count = 0;
+    for (const auto& entry : surfaces_) {
+        const auto& surface = entry.second;
+        if (std::any_of(surface.slots.begin(), surface.slots.end(),
+                        [&](auto id) { return scene_.instances.drawable(id).has_value(); })) {
+            ++count;
+        }
+    }
+    return count;
 }
 
 MapCheck MapView::check() {

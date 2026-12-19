@@ -198,17 +198,28 @@ def editing(editor, root, flows, game):
         "key 7", "log view: top", "frames 10",
         "click tool.Add", "click tool.add.Trigger",
         "click viewport 0.4 0.4", "click viewport 0.6 0.4", "click viewport 0.6 0.6", "key enter",
-        "selected trigger", "edited yes", "wait inspector.field.height",
+        "selected Trigger", "edited yes", "wait inspector.field.height",
         "click inspector.field.target", "type engine_1", "key enter",
-        "key g", "frames 3", "key escape", "selected trigger",
+        "key g", "frames 3", "key escape", "selected Trigger",
         "click tool.Add", "click tool.add.Virtual object",
         "click viewport 0.2 0.2", "click viewport 0.3 0.2", "click viewport 0.3 0.3", "click viewport 0.2 0.3",
-        "key enter", "selected virtual",
-        "key ctrl+z", "selected none", "key ctrl+z", "key ctrl+z", "key ctrl+z", "edited no",
+        "key enter", "selected Virtual",
+        "key ctrl+z", "selected Trigger", "key ctrl+z", "key ctrl+z", "edited no",
     ]
     out = run(editor, root, "areas", areas, game)
     flows.check("Areas: draw a trigger and a virtual object, set a field, G and Escape, undo it all",
                 out is not None)
+
+    # Check live meshes, including removal and restoration, without saving or reloading.
+    surfaces = open_map + ["key kp_7", "log view: top", "frames 10", "remember any"]
+    for kind in ("Liquid", "Detail polygon", "Decal"):
+        surfaces += ["click tool.Add", f"click tool.add.{kind}", "click viewport 0.4 0.4"]
+        if kind != "Decal":
+            surfaces += ["click viewport 0.6 0.4", "click viewport 0.6 0.6", "key enter"]
+        surfaces += ["surfaces +1", "key ctrl+z", "surfaces 0", "key ctrl+y", "surfaces +1",
+                     "key ctrl+z", "surfaces 0", "edited no"]
+    out = run(editor, root, "surfaces", surfaces, game)
+    flows.check("Surfaces: liquid, detail polygon and decal redraw on edit, undo and redo", out is not None)
 
     # A touchpad: two fingers orbit, with Shift pan, with Ctrl zoom, pinch zooms; a wheel still zooms
     # and a list scrolls without moving the view. A tap on a handle nudges nothing; the two-finger
@@ -507,6 +518,9 @@ def main():
     flows = Flows()
     with tempfile.TemporaryDirectory(prefix="oe-editor-ui-") as folder:
         root = pathlib.Path(folder).resolve()
+        # Test number-row shortcuts on every platform, including PCs that default to the keypad.
+        (root / "config").mkdir()
+        (root / "config" / "preferences.ini").write_text("emulate_numpad = true\n", encoding="utf-8")
         mods(editor, root, flows)
         unsaved_changes(editor, root, flows)
         if len(sys.argv) == 3:

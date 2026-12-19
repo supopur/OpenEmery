@@ -202,35 +202,65 @@ Vec4 water_tint(const CpuTexture& t) {
 
 } // namespace
 
+void EditableSurface::clear(drivers::Renderer& renderer, render::InstanceSet& instances) {
+    for (std::size_t i = 0; i < handles.size(); ++i) {
+        instances.set_visible(slots[i], false);
+        if (!pooled) {
+            renderer.destroy_mesh(handles[i]);
+        }
+    }
+    pooled = false;
+    handles.clear();
+}
+
 MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
                                   const model::Map& map, render::InstanceSet& instances,
-                                  std::vector<std::string>& notes) {
+                                  std::vector<std::string>& notes, EditableSurface* surface,
+                                  const model::MapEntity* entity) {
     MapSurfaceCounts counts;
-    if (auto r = renderer.set_terrain_heights(render::build_height_texture(map.terrain)); !r) {
-        loader.warn("terrain heights for water: " + r.error().message);
+    const auto entities = entity ? std::span(entity, 1) : std::span(map.entities);
+    if (!entity) {
+        if (auto r = renderer.set_terrain_heights(render::build_height_texture(map.terrain)); !r) {
+            loader.warn("terrain heights for water: " + r.error().message);
+        }
     }
     auto add_mesh = [&](const render::RenderMesh& mesh, const char* what) {
         if (mesh.indices.empty()) {
             return false;
         }
-        auto handle = renderer.create_mesh(mesh);
+        auto handle = renderer.create_mesh(mesh, surface && !surface->pooled);
         if (!handle) {
             loader.warn(std::string(what) + ": " + handle.error().message);
             return false;
         }
-        instances.add(*handle, Mat4{}, mesh.bounds, 0, render::Mobility::Static, false);
+        if (surface) {
+            const auto i = surface->handles.size();
+            if (i == surface->slots.size()) {
+                surface->slots.push_back(instances.add(*handle, Mat4{}, mesh.bounds, 0,
+                                                       render::Mobility::Static, false));
+            } else {
+                instances.replace_geometry(surface->slots[i], *handle, mesh.bounds, Mat4{});
+                instances.set_visible(surface->slots[i], true);
+            }
+            surface->handles.push_back(*handle);
+        } else {
+            instances.add(*handle, Mat4{}, mesh.bounds, 0, render::Mobility::Static, false);
+        }
         return true;
     };
 
     // Water.
-    const ShaderLibrary library(loader);
+    std::optional<ShaderLibrary> library;
     const bool verbose = std::getenv("OE_VIEWER_VERBOSE") != nullptr;
-    for (const auto& e : map.entities) {
+    for (const auto& e : entities) {
         if (e.kind != model::MapEntityKind::Liquid || !e.area) {
             continue;
         }
         ++counts.liquids;
-        const auto look = library.liquid(e.reference);
+        if (!library) {
+            library.emplace(loader);
+        }
+        const auto look = library->liquid(e.reference);
         std::string texture_path = look ? look->texture : "Textures/liquid0.dds";
         std::replace(texture_path.begin(), texture_path.end(), '\\', '/');
         if (!look) {
@@ -274,7 +304,7 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
         textures.emplace(key, handle);
         return handle;
     };
-    for (const auto& e : map.entities) {
+    for (const auto& e : entities) {
         if (!e.mesh || e.mesh->materials.empty()) {
             continue;
         }
@@ -304,6 +334,9 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
             batch.materials[0].shading = render::Shading::Detail;
         }
         counts.overlay_batches += add_mesh(batch, "overlay batch") ? 1 : 0;
+    }
+    if (entity) {
+        return counts;
     }
     notes.push_back("water: " + std::to_string(counts.liquid_meshes) + " of " + std::to_string(counts.liquids) +
                     " liquids; overlays: " + std::to_string(counts.details) + " detail polygons and " +
