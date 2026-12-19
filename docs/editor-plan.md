@@ -584,6 +584,17 @@ finish native loading, validation and baking. **Vehicle authoring is next**. Pla
 deferred. Unit, model, map and object creation take priority over launching the game.
 The numbers below are persistent references, not a strict implementation order.
 
+### Native authoring defaults
+
+Preserve old assets and behaviour on import. Design native tools around the creator's
+task. Keep legacy packing, numeric codes and arbitrary size limits inside compatibility
+paths wherever possible. Use named controls and reusable references in the editor.
+
+For example, the native minimap should have an adjustable resolution and fill its
+image with the selected map extent at its original aspect ratio. Use the same extent
+for markers and click navigation. Keep padded 256 × 256 pictures readable for old maps.
+The current picture generator still produces the original padded layout.
+
 ### Vehicle authoring acceptance criteria (phase 6)
 
 - Import the entire vehicle from either a legacy or a native prototype. Save to native
