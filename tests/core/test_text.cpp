@@ -1,4 +1,5 @@
 #include "oe/core/text.hpp"
+#include "oe/core/uri.hpp"
 
 #include <doctest/doctest.h>
 
@@ -66,4 +67,11 @@ TEST_CASE("UTF-8 to Windows-1252") {
         all += static_cast<char>(b);
     }
     CHECK(utf8_to_windows1252(windows1252_to_utf8(all)) == std::optional<std::string>(all));
+}
+
+TEST_CASE("URI paths preserve directories and encode UTF-8 and reserved characters") {
+    CHECK(uri_path("textures/blue #1%.png") == "textures/blue%20%231%25.png");
+    CHECK(file_uri("/tmp/Říjen/a?.png") == "file:///tmp/%C5%98%C3%ADjen/a%3F.png");
+    CHECK(file_uri("C:/My maps/map.png") == "file:///C:/My%20maps/map.png");
+    CHECK(file_uri("//server/share/map.png") == "file://server/share/map.png");
 }

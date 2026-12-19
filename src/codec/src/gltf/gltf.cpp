@@ -1,10 +1,10 @@
 #include "oe/codec/gltf/gltf.hpp"
+#include "oe/core/uri.hpp"
 
 #define CGLTF_IMPLEMENTATION
 #include <cgltf.h>
 
 #include <algorithm>
-#include <cctype>
 #include <tuple>
 #include <map>
 #include <array>
@@ -573,20 +573,6 @@ std::string json_string(const std::string& s) {
     return out + "\"";
 }
 
-std::string uri_encoded(const std::string& s) {
-    std::string out;
-    for (const unsigned char c : s) {
-        if (std::isalnum(c) || c == '-' || c == '_' || c == '.' || c == '~' || c == '/') {
-            out += static_cast<char>(c);
-        } else {
-            char buf[4];
-            std::snprintf(buf, sizeof buf, "%%%02X", c);
-            out += buf;
-        }
-    }
-    return out;
-}
-
 std::string number(float v) {
     char buf[32];
     std::snprintf(buf, sizeof buf, "%.9g", static_cast<double>(v));
@@ -727,7 +713,7 @@ Result<Bytes> write_glb(const model::Mesh& mesh, const ImportSettings& settings)
             const model::MeshMaterial& m = mesh.materials[i];
             std::string material = "{\"name\":" + json_string(m.name) + ",\"pbrMetallicRoughness\":{";
             if (!m.texture.empty()) {
-                images += std::string(image_count ? "," : "") + "{\"uri\":" + json_string(uri_encoded(m.texture)) + "}";
+                images += std::string(image_count ? "," : "") + "{\"uri\":" + json_string(text::uri_path(m.texture)) + "}";
                 textures += std::string(image_count ? "," : "") + "{\"source\":" + std::to_string(image_count) + "}";
                 material += "\"baseColorTexture\":{\"index\":" + std::to_string(image_count) + "},";
                 ++image_count;
