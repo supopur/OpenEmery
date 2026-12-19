@@ -274,6 +274,8 @@ buttons and each connected hose's water marks, for explaining a missing order fr
 script function on first call, script errors, commands the game refused, and counts at exit
 (half-done ones are the list in `src/script/src/script_report.cpp`; add to it). Read it after the
 maintainer's play session.
+`--log-calls` (with `--sim`) writes `call-log.txt`: every script API call in order, with the
+seconds since the start, the running script functions, file and line, and the arguments.
 `OE_VIEWER_VERBOSE=1` (with `--sim`) also prints a `net:` line a second: the server's tick loop (tick, send, receive
 ms, interval, ticks per wake-up) and the client's playout clock (delay, states run out of); the debug HUD's Sim / Net panel
 shows the same (docs/multiplayer.md "Smooth movement").

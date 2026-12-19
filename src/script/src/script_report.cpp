@@ -4,12 +4,15 @@
 #include "oe/script/legacy_api_table.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <map>
 #include <set>
 #include <vector>
+
+extern "C" void G__oe_script_stack(char* out, int size); // third_party/cint, disp.cxx
 
 namespace oe::script {
 namespace {
@@ -35,6 +38,92 @@ struct Report {
 };
 Report g_report;
 
+struct CallLog {
+    std::FILE* file = nullptr;
+    std::chrono::steady_clock::time_point start;
+    std::string last; // without its time
+    std::uint64_t repeats = 0, lines = 0;
+};
+CallLog g_calls;
+constexpr std::uint64_t kMaxLines = 3'000'000;
+
+// Each line is out at once, so the file can be followed while playing; repeats of the last one
+// are counted when another call comes.
+void write_repeats() {
+    if (g_calls.repeats > 0) {
+        std::fprintf(g_calls.file, "            ... %llu more times\n",
+                     static_cast<unsigned long long>(g_calls.repeats));
+        g_calls.repeats = 0;
+    }
+}
+
+std::string argument(const G__value& v) {
+    const auto pointer = static_cast<std::uintptr_t>(v.obj.i);
+    switch (v.type) {
+    case 'g': return v.obj.i ? "true" : "false";
+    case 'f':
+    case 'd': return std::to_string(G__double(v));
+    case 'C': {
+        const char* text = reinterpret_cast<const char*>(pointer);
+        if (!text) {
+            return "null";
+        }
+        std::string out = "\"";
+        for (int i = 0; i < 120 && text[i]; ++i) {
+            out += static_cast<unsigned char>(text[i]) < 32 ? ' ' : text[i];
+        }
+        return out + "\"";
+    }
+    case 'u':
+    case 'U': {
+        const char* name = v.tagnum >= 0 ? G__ClassInfo(v.tagnum).Name() : "object";
+        return std::string(v.type == 'U' ? "&" : "") + (name ? name : "object");
+    }
+    default: return std::to_string(G__int(v));
+    }
+}
+
+void log_call(const legacy_api::FunctionInfo& f, const G__param* libp) {
+    if (g_calls.lines >= kMaxLines) {
+        return;
+    }
+    char stack[512];
+    G__oe_script_stack(stack, static_cast<int>(sizeof stack));
+    std::string text = stack;
+    if (const G__input_file* at = G__get_ifile(); at && at->name[0] != 0) {
+        std::string file = at->name;
+        file = file.substr(file.find_last_of("/\\") + 1);
+        // The host loads X.script as oe<n>_X_script.cxx, line for line.
+        if (const auto underscore = file.find('_'); file.starts_with("oe") && underscore != std::string::npos &&
+                                                    file.ends_with("_script.cxx")) {
+            file = file.substr(underscore + 1, file.size() - underscore - 1 - 11) + ".script";
+        }
+        text += "  (" + file + ":" + std::to_string(at->line_number) + ")";
+    }
+    text += "  ";
+    if (f.scope[0] != 0) {
+        text += std::string(f.scope) + "::";
+    }
+    text += std::string(f.name) + "(";
+    for (int i = 0; libp && i < libp->paran; ++i) {
+        text += (i ? ", " : "") + argument(libp->para[i]);
+    }
+    text += ")";
+    if (!f.implemented) {
+        text += "  [stub]";
+    }
+    if (text == g_calls.last) {
+        ++g_calls.repeats;
+        return;
+    }
+    write_repeats();
+    const double at = std::chrono::duration<double>(std::chrono::steady_clock::now() - g_calls.start).count();
+    std::fprintf(g_calls.file, "[%9.3f] %s\n", at, text.c_str());
+    std::fflush(g_calls.file);
+    g_calls.last = std::move(text);
+    ++g_calls.lines;
+}
+
 const char* partial_note(const legacy_api::FunctionInfo& f) {
     for (const Partial& p : kPartial) {
         if (std::strcmp(p.scope, f.scope) == 0 && std::strcmp(p.name, f.name) == 0) {
@@ -52,7 +141,9 @@ void line(const std::string& text) {
 } // namespace
 
 void start_report(const std::string& path) {
-    finish_report();
+    if (g_report.file) {
+        std::fclose(g_report.file);
+    }
     g_report = {};
     g_report.file = std::fopen(path.c_str(), "w");
     if (g_report.file) {
@@ -63,6 +154,12 @@ void start_report(const std::string& path) {
 }
 
 bool reporting() { return g_report.file != nullptr; }
+
+void start_call_log(const std::string& path) {
+    g_calls = {};
+    g_calls.file = std::fopen(path.c_str(), "w");
+    g_calls.start = std::chrono::steady_clock::now();
+}
 
 void report_message(std::string_view severity, std::string_view file, int number, std::string_view text) {
     // Mods ship preprocessed scripts; the original runs them too.
@@ -83,6 +180,11 @@ void report_rejected(std::string_view what) {
 }
 
 void finish_report() {
+    if (g_calls.file) {
+        write_repeats();
+        std::fclose(g_calls.file);
+        g_calls.file = nullptr;
+    }
     if (!g_report.file) {
         return;
     }
@@ -113,7 +215,10 @@ void finish_report() {
 
 namespace detail {
 
-void report_call(std::size_t id) {
+void report_call(std::size_t id, const G__param* libp) {
+    if (g_calls.file && id < legacy_api::kFunctionCount) {
+        log_call(legacy_api::kFunctions[id], libp);
+    }
     if (!g_report.file || id >= g_report.called.size() || g_report.called[id]) {
         return;
     }

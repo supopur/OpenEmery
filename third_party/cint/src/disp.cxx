@@ -610,6 +610,32 @@ int G__showstack(FILE *fout)
 }
 
 /**************************************************************************
+* G__oe_script_stack() (OpenEmery)
+*
+* The interpreted functions running now, outermost first, as "A > C::B".
+**************************************************************************/
+extern "C" void G__oe_script_stack(char *out, int size)
+{
+  const char *cls[32], *name[32];
+  int depth = 0;
+  for (struct G__var_array *local = G__p_local; local && depth < 32; local = local->prev_local) {
+    if (!local->ifunc || local->ifn < 0) continue;
+    cls[depth] = (local->exec_memberfunc && -1 != local->tagnum) ? G__struct.name[local->tagnum] : 0;
+    name[depth] = G__get_ifunc_internal(local->ifunc)->funcname[local->ifn];
+    ++depth;
+  }
+  if (size <= 0) return;
+  out[0] = 0;
+  int used = 0;
+  while (depth-- > 0 && used < size - 1) {
+    const int n = snprintf(out + used, size - used, "%s%s%s%s", used ? " > " : "", cls[depth] ? cls[depth] : "",
+                           cls[depth] ? "::" : "", name[depth] ? name[depth] : "?");
+    if (n < 0) break;
+    used += n;
+  }
+}
+
+/**************************************************************************
 * G__getdictpos()
 **************************************************************************/
 struct G__dictposition* G__get_dictpos(char *fname)

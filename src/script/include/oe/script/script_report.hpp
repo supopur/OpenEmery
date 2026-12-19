@@ -7,6 +7,8 @@
 #include <string>
 #include <string_view>
 
+struct G__param;
+
 namespace oe::script {
 
 // Starts (and empties) the report. Scripts run on one thread.
@@ -14,12 +16,16 @@ void start_report(const std::string& path);
 bool reporting();
 void report_message(std::string_view severity, std::string_view file, int line, std::string_view text);
 void report_rejected(std::string_view what);
-// Appends the counts and closes the file.
+// Starts (and empties) a log of every API call in order (oe-viewer --log-calls): seconds since
+// the start, the script functions running, file and line, the call and its arguments. A call
+// repeated at once is counted on its line.
+void start_call_log(const std::string& path);
+// Appends the counts and closes the files.
 void finish_report();
 
 } // namespace oe::script
 
 namespace oe::script::detail {
-// From the CINT stubs: kFunctions entry `id` was just called.
-void report_call(std::size_t id);
+// From the CINT stubs: kFunctions entry `id` was just called with these arguments.
+void report_call(std::size_t id, const ::G__param* libp);
 } // namespace oe::script::detail

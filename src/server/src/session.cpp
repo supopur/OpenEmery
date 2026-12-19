@@ -260,6 +260,9 @@ void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Ses
     session.scripts = std::move(*host);
     session.scripts->set_game_string(std::move(game_string));
     *started = true;
+    if (!options.script_calls.empty()) {
+        script::start_call_log(options.script_calls);
+    }
     if (!options.script_report.empty()) {
         script::start_report(options.script_report);
     }

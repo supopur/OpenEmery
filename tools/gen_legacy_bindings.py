@@ -833,7 +833,7 @@ def gen_dict(api, fns):
         w(f"int {sname}(OE_STUB_ARGS)")
         w("{")
         w(f"    ++g_call_counts[{fn.id}];")
-        w(f"    oe::script::detail::report_call({fn.id});")
+        w(f"    oe::script::detail::report_call({fn.id}, libp);")
         if fn.is_ctor:
             cls = f"{NS}::{s['name']}"
             w(f"    {cls}* p = nullptr;")

@@ -159,4 +159,7 @@ headers needs the same macros: they are PUBLIC on the target.
 9. **Reading source** (`src/fread.cxx`, `G__fgetc`): `getc_unlocked` /
    `_getc_nolock`; the interpreter runs on one thread at a time.
 
+- `disp.cxx`: added `G__oe_script_stack`, the names of the running script functions, for the
+  call log (`oe-viewer --log-calls`).
+
 OpenEmery may change CINT wherever it helps (maintainer's decision); list the change here.
