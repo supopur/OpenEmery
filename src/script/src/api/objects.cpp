@@ -37,6 +37,14 @@ std::vector<bridge::HandleItem> collect_actors(const char* name_filter, std::opt
             out.push_back({bridge::kArea, static_cast<std::uint32_t>(i + 1)});
         }
     }
+    if (!type_filter || *type_filter == ACTOR_SPAWNPOINT) {
+        for (std::size_t i = 0; i < s->num_spawn_points(); ++i) {
+            if (check_name && !bridge::equal_ci(s->spawn_point_name(i), name)) {
+                continue;
+            }
+            out.push_back({bridge::kSpawn, static_cast<std::uint32_t>(i + 1)});
+        }
+    }
     if (want_objs) {
         for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
             if (want_kind && s->world().kind(slot) != *want_kind) {
@@ -121,16 +129,47 @@ std::vector<bridge::HandleItem> collect_fire_objects(const char* name_filter) {
 
 } // namespace
 
+// --- SpawnPoint ----------------------------------------------------------------
+
+SpawnPoint::SpawnPoint() = default;
+
+SpawnPoint::SpawnPoint(const Actor* other) {
+    if (bridge::valid_ptr(other) && other->oe_kind_ == bridge::kSpawn) {
+        oe_id_ = other->oe_id_;
+        oe_kind_ = other->oe_kind_;
+    }
+}
+
+SpawnPoint::~SpawnPoint() = default;
+
+bool SpawnPoint::IsValid() const {
+    return bridge::as_spawn(*this).has_value();
+}
+
+Vector SpawnPoint::GetPosition() const {
+    return bridge::position_of(*this);
+}
+
+void SpawnPoint::GetPosition(float& x, float& y, float& z) {
+    const Vector p = bridge::position_of(*this);
+    x = p.x;
+    y = p.y;
+    z = p.z;
+}
+
 // --- Actor -------------------------------------------------------------------
 
 bool Actor::IsValid() const {
     return static_cast<bool>(bridge::as_object(*this)) || static_cast<bool>(bridge::as_fire(*this)) ||
-           bridge::as_area(*this).has_value();
+           bridge::as_area(*this).has_value() || bridge::as_spawn(*this).has_value();
 }
 
 int Actor::GetID() const {
     if (bridge::as_area(*this)) { // apart from object ids, so that no script takes it for one
         return static_cast<int>(bridge::kAreaIdBase + oe_id_);
+    }
+    if (bridge::as_spawn(*this)) {
+        return static_cast<int>(bridge::kSpawnIdBase + oe_id_);
     }
     return IsValid() ? static_cast<int>(oe_id_) : 0;
 }
@@ -157,6 +196,9 @@ ActorType Actor::GetType() const {
     }
     if (bridge::as_area(*this)) {
         return ACTOR_VIRTUAL;
+    }
+    if (bridge::as_spawn(*this)) {
+        return ACTOR_SPAWNPOINT;
     }
     return ACTOR_UNKNOWN;
 }

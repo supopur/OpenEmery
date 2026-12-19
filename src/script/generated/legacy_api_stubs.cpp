@@ -331,12 +331,6 @@ ScriptSerializer::ScriptSerializer() {}
 ScriptSerializer::~ScriptSerializer() = default;
 bool ScriptSerializer::IsValid() const { return false; }
 unsigned int ScriptSerializer::GetVersion() const { return 0; }
-SpawnPoint::SpawnPoint() {}
-SpawnPoint::SpawnPoint(const Actor*) {}
-SpawnPoint::~SpawnPoint() = default;
-bool SpawnPoint::IsValid() const { return false; }
-Vector SpawnPoint::GetPosition() const { return {}; }
-void SpawnPoint::GetPosition(float&, float&, float&) {}
 GameObject SpawnPoint::SpawnSingleObject(const char*) { return {}; }
 void SpawnPoint::SetEnabled(bool) {}
 bool Vehicle::IsDecontaminating() const { return false; }

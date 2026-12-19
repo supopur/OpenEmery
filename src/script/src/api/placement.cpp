@@ -129,8 +129,23 @@ void GameObject::PushActionRotateTarget(ActionInsertMode mode, Actor*, float, fl
                                      bridge::insert_mode(mode)});
 }
 
-// Positions and rotations take effect at once here; there is nothing to update.
-void GameObject::UpdatePlacement() {}
+// Positions and rotations take effect at once here. A person is put on the floor under it (the
+// original does this, so a script may place one at any height, e.g. at a spawn point whose z is
+// not the ground); other objects keep their height, SetPlacement handles them.
+void GameObject::UpdatePlacement() {
+    sim::ObjectId id;
+    std::uint32_t slot = 0;
+    const sim::Simulation* s = bound(*this, id, slot);
+    if (!s || s->world().kind(slot) != sim::ObjectKind::Person) {
+        return;
+    }
+    oe::Vec3 at = s->world().position(slot);
+    const float floor = s->ground_height(at.x, at.y);
+    if (std::isfinite(floor) && std::fabs(at.z - floor) > 1.0f) {
+        at.z = floor;
+        bridge::execute(sim::cmd::SetPosition{id, at});
+    }
+}
 
 int GameObject::GetPlayerMP() const {
     sim::ObjectId id;

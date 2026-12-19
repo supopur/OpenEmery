@@ -890,6 +890,10 @@ class Simulation {
     ObjectId nearest_by_road(Vec3 to, QueryFilter filter, int max_candidates);
     // The middle of its polygon's area (**likely** the original's position of it).
     Vec3 virtual_object_position(std::size_t index) const;
+    // The map's spawn points (legacy SpawnPoint actors, script-visible): name and position.
+    std::size_t num_spawn_points() const { return spawn_points_.size(); }
+    std::string_view spawn_point_name(std::size_t index) const; // "" past the end
+    Vec3 spawn_point_position(std::size_t index) const;
     // The object stands in water (as SetInsideWater says, else by its position: a water cell, not on a deck).
     bool inside_water(ObjectId object) const;
     // The legacy vehicle type of the object (0 if not a vehicle with one).
@@ -1070,6 +1074,11 @@ class Simulation {
         std::vector<Vec3> polygon;
     };
     std::vector<VirtualArea> virtual_areas_;
+    struct SpawnPointInfo {
+        std::string name;
+        Vec3 position;
+    };
+    std::vector<SpawnPointInfo> spawn_points_;
     bool is_virtual_object_named(std::size_t index, std::string_view name) const;
     bool touches_area(std::uint32_t slot, std::size_t index) const;
     // Junction traffic lights (traffic_lights.cpp).

@@ -83,6 +83,11 @@ Actor GetActor(int id) {
         out.oe_id_ = raw - bridge::kAreaIdBase;
         return out;
     }
+    if (raw > bridge::kSpawnIdBase && raw - bridge::kSpawnIdBase <= s->num_spawn_points()) {
+        out.oe_kind_ = bridge::kSpawn;
+        out.oe_id_ = raw - bridge::kSpawnIdBase;
+        return out;
+    }
     if (s->world().exists(sim::ObjectId{raw})) {
         out.oe_kind_ = bridge::kObject;
         out.oe_id_ = raw;

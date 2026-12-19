@@ -1548,6 +1548,11 @@ A map's virtual objects are ground polygons with a name. `IsCollidingWithVirtual
 object's ground circle against every polygon of the name (without ASCII case). Hidden
 objects touch nothing.
 
+The map's spawn points are script-visible actors too (`Game::GetActors(ACTOR_SPAWNPOINT)`,
+`SpawnPoint(const Actor*)`, `GetPosition`, `Actor::GetID` = `kSpawnIdBase` + index + 1).
+`Simulation::num_spawn_points`, `spawn_point_name` and `spawn_point_position` hold their name
+and position. `SpawnSingleObject` and `SetEnabled` are still stubs.
+
 ## Free play start
 
 BFERF and KH make their stations' vehicles with their own scripts, which also give them

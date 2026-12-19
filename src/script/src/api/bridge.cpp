@@ -179,6 +179,14 @@ std::optional<std::size_t> as_area(const Actor& a) {
     return a.oe_id_ - 1;
 }
 
+std::optional<std::size_t> as_spawn(const Actor& a) {
+    sim::Simulation* s = simulation();
+    if (!s || a.oe_kind_ != kSpawn || a.oe_id_ == 0 || a.oe_id_ > s->num_spawn_points()) {
+        return std::nullopt;
+    }
+    return a.oe_id_ - 1;
+}
+
 Vector position_of(const Actor& a) {
     sim::Simulation* s = simulation();
     if (!s) {
@@ -195,6 +203,9 @@ Vector position_of(const Actor& a) {
     }
     if (const auto area = as_area(a)) {
         return vec_to_legacy(s->virtual_object_position(*area));
+    }
+    if (const auto sp = as_spawn(a)) {
+        return vec_to_legacy(s->spawn_point_position(*sp));
     }
     return {};
 }
@@ -215,6 +226,9 @@ std::string_view name_of(const Actor& a) {
     }
     if (const auto area = as_area(a)) {
         return s->virtual_object_name(*area);
+    }
+    if (const auto sp = as_spawn(a)) {
+        return s->spawn_point_name(*sp);
     }
     return {};
 }

@@ -248,6 +248,9 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         if (e.kind == model::MapEntityKind::VirtualObject && e.area && e.area->points.size() >= 3) {
             virtual_areas_.push_back({e.name, e.area->points});
         }
+        if (e.kind == model::MapEntityKind::SpawnPoint) {
+            spawn_points_.push_back({e.name, e.points.empty() ? Vec3{} : e.points.front()});
+        }
         if (e.kind == model::MapEntityKind::Trigger && e.area && e.area->points.size() >= 3) {
             triggers_.push_back({e.name, e.area->points, true, e.reference});
         }

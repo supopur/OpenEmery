@@ -77,6 +77,14 @@ bool touches(std::span<const Vec3> poly, Vec3 centre, float radius) {
 
 } // namespace
 
+std::string_view Simulation::spawn_point_name(std::size_t index) const {
+    return index < spawn_points_.size() ? std::string_view(spawn_points_[index].name) : std::string_view{};
+}
+
+Vec3 Simulation::spawn_point_position(std::size_t index) const {
+    return index < spawn_points_.size() ? spawn_points_[index].position : Vec3{};
+}
+
 bool Simulation::has_virtual_object(std::string_view name) const {
     return std::any_of(virtual_areas_.begin(), virtual_areas_.end(),
                        [&](const VirtualArea& a) { return same_name(a.name, name); });

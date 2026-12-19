@@ -1287,3 +1287,9 @@ Game::GetTimeSpeed()
 GameObject::SetPlacement(FloorPlacement)
 GameObject::SetPlacementNone()
 Actor::SetVirtualObjectTerrain(const char*)
+SpawnPoint::SpawnPoint()
+SpawnPoint::SpawnPoint(const Actor*)
+SpawnPoint::~SpawnPoint()
+SpawnPoint::IsValid() const
+SpawnPoint::GetPosition() const
+SpawnPoint::GetPosition(float&,float&,float&)
