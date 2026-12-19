@@ -508,9 +508,13 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     setup.async_planning = true;
     setup.policy = options.policy;
     setup.control = options.control;
-    const auto slash = options.map.find_last_of("/\\:");
+    auto logical_map = options.map;
+    if (lower_ascii(logical_map).ends_with("/map.toml")) {
+        logical_map.replace(logical_map.size() - 9, 9, ".oemap");
+    }
+    const auto slash = logical_map.find_last_of("/\\:");
     const std::string map_file =
-        lower_ascii(slash == std::string::npos ? options.map : options.map.substr(slash + 1));
+        lower_ascii(slash == std::string::npos ? logical_map : logical_map.substr(slash + 1));
     setup.cameras = codec::legacy::map_cameras(*map);
     setup.challenge = options.challenge || map_file.find("challenge") != std::string::npos;
     setup.freeplay =

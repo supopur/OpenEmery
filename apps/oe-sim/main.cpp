@@ -19,7 +19,7 @@
 #include "lod_bench.hpp"
 #include "net_bench.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
-#include "oe/codec/legacy/e4m.hpp"
+#include "oe/server/map_source.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
@@ -154,12 +154,7 @@ std::optional<Loaded> load(const std::vector<std::string>& positional, bool with
         return l;
     }
     const std::string& path = positional.back();
-    auto data = vfs.read(path);
-    if (!data) {
-        std::fprintf(stderr, "%s: %s\n", path.c_str(), data.error().message.c_str());
-        return std::nullopt;
-    }
-    auto map = codec::legacy::read_e4m(*data);
+    auto map = server::read_map(vfs, path);
     if (!map) {
         std::fprintf(stderr, "%s: %s\n", path.c_str(), map.error().message.c_str());
         return std::nullopt;

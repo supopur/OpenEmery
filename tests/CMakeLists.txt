@@ -282,9 +282,10 @@ oe_add_tests(net
 )
 
 oe_add_tests(server
-  LIBS oe::server oe::net
+  LIBS oe::server oe::net oe::codec
   SOURCES
     server/test_server.cpp
+    server/test_map_source.cpp
 )
 
 oe_add_tests(editor

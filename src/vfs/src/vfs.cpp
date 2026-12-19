@@ -135,6 +135,18 @@ Result<std::string> Vfs::resolve_key(std::string_view virtual_path, bool* base_o
     return fold_case(p.path);
 }
 
+const Mount* Vfs::find_mount(std::span<const std::string> keys, bool base_only) const {
+    for (std::size_t n = base_only && !mounts_.empty() ? 1 : mounts_.size(); n > 0; --n) {
+        const auto* mount = mounts_[n - 1].mount.get();
+        for (const auto& key : keys) {
+            if (mount->find(key)) {
+                return mount;
+            }
+        }
+    }
+    return nullptr;
+}
+
 bool Vfs::exists(std::string_view virtual_path) const {
     bool base_only = false;
     auto key = resolve_key(virtual_path, &base_only);

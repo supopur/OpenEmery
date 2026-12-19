@@ -83,6 +83,10 @@ public:
     // Mounts added later take priority (mount the base game first, then mods).
     void add_mount(std::string name, std::unique_ptr<Mount> mount);
 
+    // Highest priority mount holding any candidate, for assets that span a folder.
+    // Candidates are normalized, case-folded keys without devices.
+    const Mount* find_mount(std::span<const std::string> keys, bool base_only) const;
+
     bool exists(std::string_view virtual_path) const;
     // Reads a file and unwraps the compressed container if present.
     Result<Bytes> read(std::string_view virtual_path, ReadInfo* info = nullptr) const;

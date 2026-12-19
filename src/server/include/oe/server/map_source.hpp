@@ -6,6 +6,7 @@
 #include "oe/vfs/vfs.hpp"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <string_view>
 
@@ -15,7 +16,8 @@ namespace oe::server {
 bool is_flat_map(std::string_view path);
 model::Map flat_map();
 // The map at `path` in the mounted files, or the flat one.
-Result<model::Map> read_map(const vfs::Vfs& vfs, const std::string& path);
+Result<model::Map> read_map(const vfs::Vfs& vfs, const std::string& path,
+                            std::optional<model::TerrainTexture>* floor = nullptr);
 // The world rectangle (x0, y0, x1, y1) the game is played in, which the minimap picture
 // shows: the bounding box of the map's outer boundary polygon (likely,
 // docs/formats/ui-xml.md "Minimap"); without one, the whole terrain.

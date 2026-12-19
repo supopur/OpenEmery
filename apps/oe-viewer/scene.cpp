@@ -659,11 +659,12 @@ Result<LightStress> add_light_stress(AssetLoader& loader, GpuAssets& gpu, std::s
 
 Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
                               const std::string& path, const ViewOptions& view, Scene& scene) {
-    auto map = read_map(loader, path);
+    std::optional<model::TerrainTexture> floor;
+    auto map = server::read_map(loader.vfs(), path, &floor);
     if (!map) {
         return map.error();
     }
-    return start(loader, gpu, renderer, *map, path, view, scene);
+    return start(loader, gpu, renderer, *map, path, view, scene, floor ? &*floor : nullptr);
 }
 
 Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,

@@ -21,3 +21,16 @@ The following fields are **confirmed** by the writer and reader in
 The reader checks the directory before inflating and validates the decoded records.
 The current reader loads all blocks and parses TOML at load time. Precomputed
 navigation, flat runtime arrays and on-demand chunk loading remain future work.
+
+## Runtime selection
+
+The viewer, server, ambient audio and `oe-sim` share the map reader. For a logical
+map name the highest mount with a matching map wins. Within that mount prefer
+`Maps/name.oemap`, then `Maps/name/map.toml`, then the original map. A source
+folder supplies all its own chunks. An interrupted save or a broken winning
+file is an error. `base:` restricts the search to the game. The editor opens the
+specific source chosen for editing, even if a conversion exists alongside it.
+
+Mount the bake folder last to use its outputs. The viewer takes the embedded
+floor from the chosen map. Runtime placements fold the separate editor scale
+into the transform columns. Map object ids and script names remain unchanged.

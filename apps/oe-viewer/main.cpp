@@ -1216,11 +1216,16 @@ int main(int argc, char** argv) {
         }
         vfs.add_mount(i == 0 ? "base" : "mod" + std::to_string(i), std::move(*mount));
     }
-    const std::string path = positional.back();
-    const bool is_map = ends_with_ci(path, ".e4m") || oe::viewer::is_flat_map(path);
+    std::string path = positional.back();
+    // Use the logical map name for minimap and freeplay lookups as well as loading.
+    if (ends_with_ci(path, "/map.toml") || ends_with_ci(path, "\\map.toml")) {
+        path.replace(path.size() - 9, 9, ".oemap");
+    }
+    const bool is_map = ends_with_ci(path, ".e4m") || ends_with_ci(path, ".oemap") ||
+                        oe::viewer::is_flat_map(path);
     if (!opt.check_prototypes && !opt.lineup && !is_map && !ends_with_ci(path, ".v3o") &&
         !ends_with_ci(path, ".e4p")) {
-        std::fprintf(stderr, "%s: unsupported file type (expected .v3o, .e4p or .e4m)\n", path.c_str());
+        std::fprintf(stderr, "%s: unsupported file type (expected a model, prototype, .e4m, .oemap or map.toml)\n", path.c_str());
         return 1;
     }
 

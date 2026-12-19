@@ -13,7 +13,7 @@
 #include "oe/audio/fire.hpp"
 #include "oe/audio/library.hpp"
 #include "oe/audio/music.hpp"
-#include "oe/codec/legacy/e4m.hpp"
+#include "oe/server/map_source.hpp"
 #include "oe/codec/legacy/soundtracks.hpp"
 #include "oe/drivers/audio_device.hpp"
 #include "oe/audio/thunder.hpp"
@@ -152,11 +152,7 @@ public:
                 combat_set_ = std::move(combat);
                 combat_ready_ = true;
             }
-            auto bytes = vfs.read(map_path);
-            if (!bytes) {
-                return;
-            }
-            auto map = codec::legacy::read_e4m(*bytes);
+            auto map = server::read_map(vfs, map_path);
             if (!map) {
                 return;
             }

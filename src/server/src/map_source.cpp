@@ -2,6 +2,9 @@
 
 #include "oe/codec/legacy/e4m.hpp"
 
+#include "oe/codec/native/baked.hpp"
+#include "oe/vfs/path.hpp"
+
 #include <algorithm>
 
 namespace oe::server {
@@ -20,15 +23,96 @@ model::Map flat_map() {
     return map;
 }
 
-Result<model::Map> read_map(const vfs::Vfs& vfs, const std::string& path) {
+namespace {
+
+Result<codec::native::NativeMap> read_folder(const vfs::Mount& mount, const std::string& prefix) {
+    if (mount.find(prefix + ".oesave")) {
+        return make_error("unfinished save, recover the map in the editor first");
+    }
+    codec::native::FileSet files;
+    std::string error;
+    mount.for_each([&](const std::string& path) {
+        if (!error.empty() || path.size() <= prefix.size() ||
+            vfs::fold_case(std::string_view(path).substr(0, prefix.size())) != prefix) {
+            return;
+        }
+        const auto name = path.substr(prefix.size());
+        if (!codec::native::is_map_file(name)) {
+            return;
+        }
+        auto bytes = mount.read_raw(vfs::fold_case(path));
+        if (!bytes) {
+            error = path + ": " + bytes.error().message;
+        } else {
+            files.emplace(name, std::move(*bytes));
+        }
+    });
+    if (!error.empty()) {
+        return make_error(error);
+    }
+    return codec::native::read_map(files);
+}
+
+} // namespace
+
+Result<model::Map> read_map(const vfs::Vfs& vfs, const std::string& path,
+                            std::optional<model::TerrainTexture>* floor) {
+    if (floor) {
+        floor->reset();
+    }
     if (is_flat_map(path)) {
         return flat_map();
     }
-    const auto data = vfs.read(path);
-    if (!data) {
+    const auto parsed = vfs::parse(path);
+    if (!parsed.device.empty() && parsed.device != "base" && parsed.device != "mod") {
+        return make_error(path + ": unsupported device");
+    }
+    auto stem = vfs::fold_case(parsed.path);
+    for (const std::string_view suffix : {".oemap", "/map.toml", ".e4m"}) {
+        if (stem.ends_with(suffix)) {
+            stem.resize(stem.size() - suffix.size());
+            break;
+        }
+    }
+    const std::array keys{stem + ".oemap", stem + "/map.toml", stem + ".e4m"};
+    const auto* mount = vfs.find_mount(keys, parsed.device == "base");
+    if (!mount) {
         return make_error(path + ": not found");
     }
-    return codec::legacy::read_e4m(*data);
+    const bool baked = mount->find(keys[0]) != nullptr;
+    if (!baked && !mount->find(keys[1])) {
+        auto data = vfs.read((parsed.device == "base" ? "base:" : "mod:") + keys[2]);
+        if (!data) {
+            return data.error();
+        }
+        return codec::legacy::read_e4m(*data);
+    }
+    auto native = [&]() -> Result<codec::native::NativeMap> {
+        if (!baked) {
+            return read_folder(*mount, stem + "/");
+        }
+        auto data = mount->read_raw(keys[0]);
+        if (!data) {
+            return data.error();
+        }
+        return codec::native::read_baked_map(*data);
+    }();
+    if (!native) {
+        return make_error(keys[baked ? 0 : 1] + ": " + native.error().message);
+    }
+    if (floor) {
+        *floor = std::move(native->floor);
+    }
+    // The editor keeps scale separate for the inspector. Runtime placements are affine.
+    for (std::size_t i = 0; i < native->objects.size(); ++i) {
+        const auto scale = native->objects[i].scale;
+        for (auto& row : native->map.objects[i].rotation.m) {
+            row[0] *= scale.x;
+            row[1] *= scale.y;
+            row[2] *= scale.z;
+        }
+    }
+    return std::move(native->map);
 }
 
 std::array<float, 4> playable_bounds(const model::Map& map) {
