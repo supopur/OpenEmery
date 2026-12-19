@@ -208,6 +208,42 @@ TEST_CASE("simulation: a vehicle without streets drives straight over open groun
     CHECK(distance_xy(position_of(sim, car), {600, 0, 0}) < 50);
 }
 
+TEST_CASE("simulation: a stopped car near the destination does not cancel the street route") {
+    float start = -1700;
+    SUBCASE("distant traffic") {}
+    SUBCASE("traffic inside the lane check") { start = -300; }
+    auto map = test::flat_map();
+    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 150);
+    const ObjectId car{7}, parked{8};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {start, 0, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 8, {1700, -150, 0}));
+    Simulation sim(map, {});
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::MoveTo{car, {1700, 0, 0}});
+    sim.tick();
+    const auto& route = sim.world().mover(car)->route;
+    REQUIRE(route.size() >= 2);
+    CHECK(route.back().position.x > 1600);
+    sim.submit(cmd::SetHidden{parked, true});
+    REQUIRE(run_until_idle(sim, car, 30));
+    CHECK(position_of(sim, car).x > 1600);
+}
+
+TEST_CASE("simulation: a clear target behind a vehicle at a junction uses direct reverse") {
+    auto map = test::cross_map();
+    const ObjectId car{7};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {100, 0, 0}));
+    Simulation sim(map, {});
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::MoveTo{car, {-900, 0, 0}});
+    sim.tick();
+    const Mover* m = sim.world().mover(car);
+    REQUIRE(m->route.size() == 2);
+    CHECK(m->speed < 0);
+    REQUIRE(run_until_idle(sim, car, 20));
+    CHECK(distance_xy(position_of(sim, car), {-900, 0, 0}) < 50);
+}
+
 TEST_CASE("simulation: a vehicle reverses around a new blockage and rejoins its street") {
     auto map = test::flat_map();
     test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 150);

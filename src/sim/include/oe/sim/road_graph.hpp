@@ -99,7 +99,7 @@ class RoadGraph {
     // nodes in between, `to.point`. False if they are not connected. Does not
     // allocate once the scratch buffers and `out` have grown.
     // With a `start_heading` (radians; NaN: none), leaving through the end of the start edge
-    // that lies behind costs a U-turn (kUTurnCost) more.
+    // that lies behind costs half the straight-line distance extra, capped at kUTurnCost.
     bool find_route(const Place& from, const Place& to, RouteScratch& scratch, std::vector<RoutePoint>& out,
                     float start_heading = std::numeric_limits<float>::quiet_NaN(),
                     std::vector<std::uint32_t>* expanded = nullptr, // debug view: the nodes

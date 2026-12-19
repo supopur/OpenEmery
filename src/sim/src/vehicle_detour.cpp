@@ -422,6 +422,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
     constexpr float kBefore = 350; // leaves the lane this far before the obstruction
     constexpr float kAfter = 300;  // and is back this far past it
     constexpr int kMaxStretches = 6;
+    constexpr float kTrafficReach = 2400; // farther queues will change before we reach them
     const MoverClass cls = m.params.mover_class;
     if (!m.id || m.traffic || m.chasing || cls == MoverClass::Boat || cls == MoverClass::Ship ||
         (static_obstacles_.empty() && view.vehicles.empty() && !m.route.front().ground)) {
@@ -458,7 +459,10 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
             // Repair a blocked driveway locally, rejoining the planned street beyond it.
             // A manoeuvre already has its own footprint checks.
             const Waypoint& leg = m.route[s.segment];
-            if (s.segment == 0 && leg.ground && !leg.gear) {
+            if (leg.gear) {
+                return false; // the planner checked the actual heading, including turns in reverse
+            }
+            if (s.segment == 0 && leg.ground) {
                 return !footprint_free(m, s.at, s.heading, view.standing, ignore);
             }
             Obstacle box;
@@ -469,7 +473,8 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
             box.half_width = std::max(m.params.width, 60.0f) * 0.5f;
             box.z_min = s.at.z + 30;
             box.z_max = s.at.z + 150;
-            return static_obstacles_.blocked(box, &ignore) || view.vehicles.blocked(box, &ignore);
+            return static_obstacles_.blocked(box, &ignore) ||
+                   (s.along <= kTrafficReach && view.vehicles.blocked(box, &ignore));
         };
         std::size_t first = 0;
         while (first < line.size() && !obstructed(line[first])) {

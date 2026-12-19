@@ -1077,8 +1077,9 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   an edge along the vehicle's heading wins over a crossing one up to 80 units nearer, so
   a vehicle in a junction starts on the street it drives on) and to the target, A* between
   them over virtual start and goal points on their edges. Leaving through the end of the
-  start edge behind the vehicle costs a U-turn (`RoadGraph::kUTurnCost`, 3,000 units), so a
-  route starts the way the vehicle faces unless turning round saves more. Route points
+  start edge behind the vehicle costs half the straight-line distance extra, capped at
+  3,000 units. Both ends are seeded and the search cannot double back over the start edge.
+  A clear target in reversing range behind a slow vehicle bypasses the graph. Route points
   under 30 units apart (a crossing split into several nodes, a join's stub) are merged.
 - Following: progress along the route by projection (on to a later segment that is
   clearly nearer when a corner is cut; never backwards), then pure pursuit on a
@@ -1276,14 +1277,16 @@ for at most 3 s, then drives on.
 
 ### Vehicles: obstructions on the road
 
-The lane a player's or script's vehicle would drive is tested against the collision shapes of
-buildings, props and stopped vehicles (up to 30 units/s, including NPCs) along the whole route (`Simulation::clear_road`). An obstructed stretch is
-replaced by a way round it (`plan_around`, from 350 units before to 300 past). Where there is
-none, that road edge is closed and another road route is taken (up to 4 times); with none left
-the order fails and the vehicle stays. Traffic following map paths and chases skip this lane check.
-At planning time faster vehicles count only within 900 units plus both half-lengths
-between centres. As the driver approaches traffic, live gap and collision checks handle
-braking and passing. Crossing that threshold alone does not trigger a new route search.
+The lane is checked for buildings and props along the whole route. Stopped vehicles
+(up to 30 units/s) count for the first 2,400 units of road. Faster traffic enters the
+snapshot only within 900 units plus both half-lengths. Driveways and final approaches
+use full footprint checks. Planned manoeuvres already check the vehicle's turning pose.
+
+`Simulation::clear_road` tries a detour from 350 units before an obstruction to 300
+past it. If traffic prevents a complete route, the planner retries against permanent
+obstacles alone. Live collision checks, passing and local recovery handle traffic as
+the vehicle reaches it. Only a remaining obstruction closes the edge for another road
+search (up to four retries). Traffic following map paths and chases skip the lane check.
 
 ### People: vehicles and each other
 
@@ -1329,6 +1332,8 @@ manoeuvre, it takes a fresh obstacle snapshot and searches up to 12,000 poses, i
 reverse. The merge point is at least 1,000 units or three vehicle lengths along the
 remaining route, or the end if closer. The vehicle drives the detour exactly and resumes
 the remaining route. A failed search leaves the previous route and gridlock timers intact.
+A blocked manoeuvre more than 1.5 vehicle lengths (clamped to 400–800 units) from
+the end keeps retrying instead of reporting arrival after 8 s.
 Searches are spaced at least 5 s apart on the same order and use the same worker as initial
 planning. Signal waits, map paths, NPC traffic and chases do not trigger recovery.
 

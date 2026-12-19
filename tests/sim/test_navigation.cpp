@@ -210,6 +210,22 @@ TEST_CASE("road graph: a route starts the way the vehicle faces") {
     CHECK(std::abs(cg.nodes()[e.a].x - cg.nodes()[e.b].x) < 1); // north-south
 }
 
+TEST_CASE("road graph: nearby turn behind the start avoids a loop around a median") {
+    auto map = test::flat_map();
+    test::add_street(map, {{0, 0, 0}, {0, -900, 0}, {300, -900, 0}, {300, 0, 0}, {0, 0, 0},
+                           {-800, 0, 0}}, 50, "median");
+    const auto graph = RoadGraph::build(map);
+    const auto from = graph.nearest({0, -100, 0}, false, 50);
+    const auto to = graph.nearest({-600, 0, 0}, false, 50);
+    REQUIRE(from);
+    REQUIRE(to);
+    RouteScratch scratch;
+    std::vector<RoutePoint> route;
+    REQUIRE(graph.find_route(*from, *to, scratch, route, -1.5707963f));
+    CHECK(passes_near(route, {0, 0, 0}, 5));
+    CHECK_FALSE(passes_near(route, {0, -900, 0}, 5));
+}
+
 TEST_CASE("vehicle planner: drives round a wall, and turns round for what is behind") {
     ObstacleSet walls;
     walls.add({600, 0, 50, 500, 0, 0, 200, ObjectId{1}}); // across the straight line

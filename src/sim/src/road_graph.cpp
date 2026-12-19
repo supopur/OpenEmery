@@ -454,13 +454,15 @@ bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, 
         std::push_heap(s.open.begin(), s.open.end(), heap_less);
     };
     // Leaving through the end behind the vehicle means turning round first.
+    // A turn preference must not buy a trip around the block for a nearby target.
+    const float turn_cost = std::min(kUTurnCost, 0.5f * distance_xy(from.point, to.point));
     auto behind = [&](std::uint32_t node) {
         if (!std::isfinite(start_heading)) {
             return 0.0f;
         }
         const Vec3 d = nodes_[node] - from.point;
         const bool back = d.x * std::cos(start_heading) + d.y * std::sin(start_heading) < 0;
-        return back && distance_xy(nodes_[node], from.point) > 1 ? kUTurnCost : 0.0f;
+        return back && distance_xy(nodes_[node], from.point) > 1 ? turn_cost : 0.0f;
     };
     relax(fe.a, fe.length * from.t + behind(fe.a), kNone);
     relax(fe.b, fe.length * (1 - from.t) + behind(fe.b), kNone);
@@ -489,7 +491,9 @@ bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, 
         }
         for (auto i = first_[node]; i < first_[node + 1]; ++i) {
             const RoadEdge& e = edges_[adjacent_[i]];
-            if (e.water != fe.water ||
+            // Both ends are already seeded. Driving back across the start would
+            // merely evade the turn cost by making a U-turn at the next node.
+            if (adjacent_[i] == from.edge || e.water != fe.water ||
                 (closed && std::find(closed->begin(), closed->end(), adjacent_[i]) != closed->end())) {
                 continue;
             }

@@ -2823,9 +2823,14 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     m.jam_time = 0;
     m.blocked_time = 0;
     m.backing = false;
+    const float distance = distance_xy(from, target);
+    const bool reverse = !water && !m.traffic && !m.chasing && distance < kReverseReach &&
+                         std::abs(m.speed) < 80 &&
+                         std::abs(wrap_angle(heading_to(from, target) - (m.heading + kPi))) < 1.2f;
+    const bool local = distance < kDirectDrive || reverse;
     bool direct_ok = grid_.empty() || grid_.line_passable(cls, from, target); // no grid: open ground
     if (direct_ok && m.id && !water &&
-        (distance_xy(from, target) < kDirectDrive || (!m.traffic && roads_.nodes().empty()))) {
+        (local || (!m.traffic && roads_.nodes().empty()))) {
         gather_standing(m, standing_, true);
         direct_ok = sweep_free(m, from, target, standing_, touching(m, standing_));
     }
@@ -2849,8 +2854,8 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
         note("Target " + std::to_string(static_cast<int>(distance_xy(from, target))) + " units away.");
         note(direct_ok ? "Straight line to it is passable." : "Straight line to it is blocked.");
     }
-    if (distance_xy(from, target) < kDirectDrive && direct_ok) {
-        note("Closer than " + std::to_string(static_cast<int>(kDirectDrive)) + ": drive straight.");
+    if (local && direct_ok) {
+        note(reverse ? "Clear behind: back directly to the target." : "Nearby target: drive straight.");
         return straight();
     }
     if (direct_ok && roads_.nodes().empty()) {
@@ -2955,9 +2960,24 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
         if (m.route.size() < 2) {
             m.route.insert(m.route.begin(), {from, 0, true});
         }
+        // Traffic is a snapshot, not a road closure. If it prevents a complete plan,
+        // retry the original street route against permanent obstacles before closing an edge.
+        std::vector<Waypoint> streets;
+        if (!view.vehicles.empty() && !m.traffic && !m.chasing && !water) {
+            streets = m.route;
+        }
         detour(m, target, plan, view);
-        // Nothing may be driven through: round it, else another way by road, else not at all.
-        const std::optional<Vec3> in_the_way = clear_road(m, plan, view);
+        auto in_the_way = clear_road(m, plan, view);
+        if (in_the_way && !streets.empty()) {
+            note("Retries the street route with live traffic avoidance while driving.");
+            m.route = std::move(streets);
+            m.next = 1;
+            PlanView fixed;
+            fixed.here = view.here;
+            fixed.touched = view.touched;
+            detour(m, target, plan, fixed);
+            in_the_way = clear_road(m, plan, fixed);
+        }
         if (!in_the_way) {
             return true;
         }
@@ -3569,6 +3589,12 @@ bool Simulation::manoeuvre(Mover& m) {
             return false;
         }
         if (m.blocked_time > kBlockedGiveUp) {
+            // A wait partway through a detour is not arrival. Keep the route and
+            // let the next recovery attempt use a fresh snapshot of the queue.
+            const float near_goal = std::clamp(m.params.length * 1.5f, kGiveUpMin, kGiveUpMax);
+            if (is_player_unit(m.id) && distance_xy(pos, m.route.back().position) > near_goal) {
+                return false;
+            }
             m.blocked_time = 0;
             return true;
         }
