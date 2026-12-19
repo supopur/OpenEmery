@@ -37,15 +37,7 @@ void move_to(PropertyNode& node, Vec3 point) {
     node.set("PosZ", point.z);
 }
 
-void rotate_by(PropertyNode& node, std::size_t axis, float degrees) {
-    auto rotation = assets::child_transform(node);
-    const float radians = degrees * std::numbers::pi_v<float> / 180;
-    const auto a = (axis + 1) % 3, b = (axis + 2) % 3;
-    Mat4 turn;
-    turn.m[a][a] = turn.m[b][b] = std::cos(radians);
-    turn.m[a][b] = -std::sin(radians);
-    turn.m[b][a] = std::sin(radians);
-    rotation = turn * rotation;
+void set_rotation(PropertyNode& node, const Mat3& rotation) {
     std::string text;
     for (std::size_t i = 0; i < 3; ++i) {
         for (std::size_t j = 0; j < 3; ++j) {
@@ -56,6 +48,18 @@ void rotate_by(PropertyNode& node, std::size_t axis, float degrees) {
         }
     }
     node.set("Rotation", std::move(text));
+}
+
+void rotate_by(PropertyNode& node, std::size_t axis, float degrees) {
+    const auto turn = editor::rotation_about(editor::object_axis(Mat3{}, static_cast<int>(axis)),
+                                             degrees * std::numbers::pi_v<float> / 180);
+    set_rotation(node, editor::multiply(turn, assets::child_rotation(node)));
+}
+
+void set_scale(PropertyNode& node, Vec3 scale) {
+    node.set("ScaleX", scale.x);
+    node.set("ScaleY", scale.y);
+    node.set("ScaleZ", scale.z);
 }
 
 template <class Fn> void each_part(const PropertyNode& root, Fn fn) {
@@ -73,7 +77,7 @@ template <class Fn> void each_part(const PropertyNode& root, Fn fn) {
 } // namespace
 
 void LightTools::vehicle_mode(bool enabled) {
-    if (modal_) {
+    if (modal() || drag_) {
         return;
     }
     history().seal();
@@ -109,6 +113,7 @@ void LightTools::assemble() {
             preview->parts.push_back({std::move(model), Mat4{}});
         }
     }
+    const auto* selected = selected_part();
     for (const auto& group : root->children) {
         for (const auto& child : group.children) {
             const auto file = child.name == "Child" ? child.get_string("Filename").value_or("") : "";
@@ -116,7 +121,8 @@ void LightTools::assemble() {
                 continue;
             }
             const auto attached = view_.loader().prototype(file);
-            const auto local = assets::child_transform(child);
+            const auto& placed = moving_part_ && &child == selected ? *moving_part_ : child;
+            const auto local = assets::child_transform(placed);
             for (auto part : attached->parts) {
                 part.transform = local * part.transform;
                 preview->parts.push_back(std::move(part));
@@ -181,8 +187,7 @@ void LightTools::vehicle_outliner() {
     if (!root) {
         return;
     }
-    const auto* current = root->child(part_group_);
-    if (!current || part_index_ >= current->children.size() || current->children[part_index_].name != "Child") {
+    if (!selected_part()) {
         part_group_.clear();
         place_part_ = false;
     }
@@ -243,6 +248,73 @@ void LightTools::vehicle_outliner() {
     }
 }
 
+const PropertyNode* LightTools::selected_part() const {
+    const auto* root = document_->definition().tree.root.child("Prototype");
+    const auto* list = root && !part_group_.empty() ? root->child(part_group_) : nullptr;
+    if (!list || part_index_ >= list->children.size()) {
+        return nullptr;
+    }
+    const auto& part = list->children[part_index_];
+    return part.name == "Child" ? &part : nullptr;
+}
+
+editor::Gizmo LightTools::part_gizmo(const editor::PickView& view, Vec3 point) const {
+    editor::Gizmo gizmo{point, {}, editor::gizmo_size(view, point, transform_pixels())};
+    if (vehicle_ && (part_local_ || part_tool_ == editor::Tool::Scale)) {
+        if (const auto* part = moving_part_ ? &*moving_part_ : selected_part()) {
+            gizmo.axes = transform_axes(assets::child_rotation(*part));
+        }
+    }
+    return gizmo;
+}
+
+std::optional<Vec3> LightTools::part_pivot() const {
+    const auto* node = moving_part_ ? &*moving_part_ : selected_part();
+    return node ? std::optional(position_of(*node)) : std::nullopt;
+}
+
+void LightTools::preview_part(const editor::Motion& motion) {
+    const auto* original = selected_part();
+    if (!original) {
+        return;
+    }
+    // Always transform the starting pose, never the previous frame's result.
+    const editor::Placement start{position_of(*original), assets::child_rotation(*original),
+                                  assets::child_scale(*original), {}};
+    const auto next = editor::moved(start, motion, start.position, nullptr);
+    auto part = *original;
+    if (next.position != start.position) {
+        move_to(part, next.position);
+    }
+    if (next.rotation != start.rotation) {
+        set_rotation(part, next.rotation);
+    }
+    if (next.scale != start.scale) {
+        set_scale(part, next.scale);
+    }
+    if (!moving_part_ || *moving_part_ != part) {
+        moving_part_ = std::move(part);
+        shown_tree_.reset();
+        preview_revision_ = ~std::uint64_t{0};
+    }
+}
+
+void LightTools::finish_part(bool keep) {
+    if (!moving_part_) {
+        return;
+    }
+    if (keep) {
+        VehicleEdit edit(*document_);
+        if (auto* part = edit.part(part_group_, part_index_)) {
+            *part = std::move(*moving_part_);
+            edit.commit(*document_, history(), "Transform attachment");
+        }
+    }
+    moving_part_.reset();
+    shown_tree_.reset();
+    preview_revision_ = ~std::uint64_t{0};
+}
+
 bool LightTools::vehicle_action(Action action) {
     if (!can(action)) {
         return false;
@@ -272,14 +344,16 @@ void LightTools::vehicle_draw(ImDrawList& draw, Vec2 from, Vec2 size) {
     const auto view = view_.view(size);
     draw.PushClipRect({from.x, from.y}, {from.x + size.x, from.y + size.y}, true);
     each_part(*root, [&](const char* group, std::size_t i, const PropertyNode& node) {
-        if (const auto p = editor::project(view, position_of(node))) {
-            const bool selected = group == part_group_ && part_index_ == i;
+        const bool selected = group == part_group_ && part_index_ == i;
+        const auto& placed = selected && moving_part_ ? *moving_part_ : node;
+        if (const auto p = editor::project(view, position_of(placed))) {
             const ImVec2 center{from.x + p->x, from.y + p->y};
             draw.AddCircleFilled(center, selected ? 7 : 5, IM_COL32(0, 0, 0, 190));
             draw.AddCircleFilled(center, selected ? 5 : 3,
                                  selected ? IM_COL32(255, 210, 40, 255) : IM_COL32(100, 220, 255, 255));
         }
     });
+    draw_handles(draw, from, view);
     draw.PopClipRect();
 }
 
@@ -469,6 +543,9 @@ void LightTools::vehicle_inspector() {
         place_part_ = !place_part_;
     }
     ui_mark("vehicle.place");
+    if (moving_part_) {
+        *node = *moving_part_;
+    }
     const auto point = position_of(*node);
     constexpr float units = model::kUnitsPerMetre;
     float xyz[]{point.x / units, point.y / units, point.z / units};
@@ -476,6 +553,11 @@ void LightTools::vehicle_inspector() {
         move_to(*node, {xyz[0] * units, xyz[1] * units, xyz[2] * units});
     }
     ui_mark("vehicle.xyz");
+    const auto scale = assets::child_scale(*node);
+    float factors[]{scale.x, scale.y, scale.z};
+    if (ImGui::DragFloat3("Scale", factors, 0.01f, 0.01f, 100, "%.3f", ImGuiSliderFlags_AlwaysClamp)) {
+        set_scale(*node, {factors[0], factors[1], factors[2]});
+    }
     ImGui::DragFloat("Step (deg)", &turn_degrees_, 0.25f, 0.01f, 180);
     for (std::size_t i = 0; i < 3; ++i) {
         const std::string axis(1, "XYZ"[i]);
@@ -516,7 +598,7 @@ void LightTools::vehicle_inspector() {
         }
     }
     const auto* group = document_->definition().tree.root.child("Prototype")->child(part_group_);
-    if (*node != group->children[part_index_]) {
+    if (!moving_part_ && *node != group->children[part_index_]) {
         edit.commit(*document_, history(), "Edit attachment", field_gesture());
     }
 }

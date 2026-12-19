@@ -123,6 +123,15 @@ that value. The rules work on tables, so the tree, lamps and lights share them:
 The editor's inspector marks every property as `own` or `base` (`own_property_paths`) and **Reset**
 gives the base's value back.
 
+## Attachment transforms
+
+A `Child` can carry numeric `ScaleX`, `ScaleY` and `ScaleZ` properties, each
+defaulting to 1 (**confirmed**). These are factors along the attached prototype's
+local axes. The loader applies scale before `Rotation` and the offset
+`PosX`, `PosY`, `PosZ`. The resulting matrix places its geometry, nested parts
+and lamp origins. Editing an offset leaves the original rotation text and any
+omitted scale properties untouched.
+
 ## Vehicle import checks
 
 `tests/editor/test_vehicle_import.cpp` uses each legacy file under

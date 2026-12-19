@@ -116,7 +116,7 @@ Vec3 ModalTransform::grab(const PickView& view, Vec2 pointer, float step) const 
     };
     if (const auto value = typed()) {
         const int a = held < 0 ? 0 : plane ? (held + 1) % 3 : held;
-        return axis_direction(a) * (*value * kUnitsPerMetre);
+        return axis_direction(a) * (*value * units_per_metre_);
     }
     const Ray from = view_ray(view, start_), to = view_ray(view, pointer);
     if (held >= 0 && !plane) {
@@ -213,10 +213,10 @@ std::string ModalTransform::status(const Motion& motion) const {
     case ModalKind::Grab:
         if (axis_ >= 0 && !plane_) {
             std::snprintf(value, sizeof value, ": %.2f m",
-                          dot(motion.move, axis_direction(axis_)) / kUnitsPerMetre);
+                          dot(motion.move, axis_direction(axis_)) / units_per_metre_);
         } else {
-            std::snprintf(value, sizeof value, ": %.2f, %.2f, %.2f m", motion.move.x / kUnitsPerMetre,
-                          motion.move.y / kUnitsPerMetre, motion.move.z / kUnitsPerMetre);
+            std::snprintf(value, sizeof value, ": %.2f, %.2f, %.2f m", motion.move.x / units_per_metre_,
+                          motion.move.y / units_per_metre_, motion.move.z / units_per_metre_);
         }
         break;
     case ModalKind::Rotate:

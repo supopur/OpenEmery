@@ -434,6 +434,9 @@ template <class Points> void move_points(Points& points, int point, Vec3 positio
 } // namespace
 
 std::optional<Vec3> LightTools::pivot() const {
+    if (vehicle_) {
+        return part_pivot();
+    }
     // Several: the middle of the lights and beacons among them.
     if (selection_.size() > 1) {
         Vec3 sum{};
@@ -547,7 +550,17 @@ void LightTools::start_modal(editor::ModalKind kind, bool duplicate) {
         return;
     }
     prune_selection();
-    if (duplicate) {
+    if (vehicle_) {
+        if (!selected_part()) {
+            return;
+        }
+        if (duplicate) {
+            history().seal();
+            history().begin("Duplicate attachment");
+            vehicle_action(Action::Duplicate);
+        }
+        place_part_ = false;
+    } else if (duplicate) {
         editor::LightClip copy;
         copy_selected(copy);
         if (copy.empty()) {
@@ -592,11 +605,22 @@ void LightTools::start_modal(editor::ModalKind kind, bool duplicate) {
     drag_gesture_ = edit_->new_gesture();
     drag_places_.clear();
     const bool hovered = mouse_.x >= 0 && mouse_.y >= 0 && mouse_.x < size_.x && mouse_.y < size_.y;
-    modal_.emplace(kind, *at, Mat3{}, hovered ? mouse_ : Vec2{size_.x / 2, size_.y / 2});
+    Mat3 axes;
+    if (vehicle_ && part_local_) {
+        axes = transform_axes(assets::child_rotation(*selected_part()));
+    }
+    modal_.emplace(kind, *at, axes, vehicle_ || hovered ? mouse_ : Vec2{size_.x / 2, size_.y / 2});
+    if (vehicle_) {
+        modal_->set_units_per_metre(model::kUnitsPerMetre);
+    }
     motion_ = {};
 }
 
 void LightTools::apply_modal(const editor::Motion& m) {
+    if (vehicle_) {
+        preview_part(m);
+        return;
+    }
     constexpr float kPi = 3.14159265f;
     const Vec3 pivot = modal_->pivot();
     const Mat3 turn = editor::rotation_about(m.axis, m.angle);
@@ -685,7 +709,13 @@ void LightTools::end_modal(bool keep) {
     if (!modal_) {
         return;
     }
-    if (duplicating_) {
+    if (vehicle_) {
+        finish_part(keep);
+        if (duplicating_) {
+            history().end();
+            duplicating_ = false;
+        }
+    } else if (duplicating_) {
         if (!keep) {
             apply_modal({}); // the copies back where they were made
         }
@@ -946,12 +976,15 @@ void LightTools::light(render::FrameParams& params, float aspect, std::uint32_t 
 // --- Viewport ----------------------------------------------------------------------------------
 
 std::string LightTools::hint() const {
-    if (vehicle_) {
-        return place_part_ ? "Click the model to place the part. Right-click to cancel."
-                           : "Select a part in the list or click its handle.";
-    }
     if (modal_) {
         return modal_->status(motion_) + " · Enter: confirm · Esc: cancel";
+    }
+    if (vehicle_) {
+        if (place_part_) {
+            return "Click the model to place · G move · R rotate · S scale · Right-click to stop";
+        }
+        return part_group_.empty() ? "Select a part in the list or click its handle."
+                                   : "Drag arrows · G move · R rotate · S scale · Shift+D duplicate";
     }
     if (placing_ == Placing::Light) {
         return "Click: light · Right: stop";
@@ -966,10 +999,6 @@ std::string LightTools::hint() const {
 }
 
 void LightTools::viewport(Vec2 from, Vec2 size) {
-    if (vehicle_) {
-        vehicle_viewport(from, size);
-        return;
-    }
     const ImGuiIO& io = ImGui::GetIO();
     size_ = size;
     mouse_ = {io.MousePos.x - from.x, io.MousePos.y - from.y};
@@ -985,15 +1014,12 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
     }
     const editor::PickView view = view_.view(size);
     prune_selection();
+    const auto snapping = io.KeyCtrl ? editor::Snapping{5, 0.0872665f, 0.1f} : editor::Snapping{};
     if (modal_) {
         const ModalInput input = modal_input(*modal_);
         if (input == ModalInput::Cancel) {
             end_modal(false);
         } else {
-            editor::Snapping snapping;
-            snapping.move = io.KeyCtrl ? 5.0f : 0.0f;
-            snapping.angle = io.KeyCtrl ? 0.0872665f : 0.0f; // 5 degrees
-            snapping.scale = io.KeyCtrl ? 0.1f : 0.0f;
             motion_ = modal_->motion(view, mouse_, snapping);
             apply_modal(motion_);
             if (input == ModalInput::Confirm) {
@@ -1005,21 +1031,34 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
         }
         return;
     }
-    context_menu();
+    if (!vehicle_) {
+        context_menu();
+    }
     if (placing_ == Placing::Polygon && !io.WantTextInput) {
         if (ImGui::IsKeyPressed(ImGuiKey_Enter)) {
             finish_polygon();
         }
     }
     if (drag_) {
+        if (vehicle_ && (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsMouseClicked(1))) {
+            finish_part(false);
+            drag_.reset();
+            return;
+        }
         if (io.MouseDown[ImGuiMouseButton_Left]) {
-            editor::Snapping snapping;
-            snapping.move = io.KeyCtrl ? 5.0f : 0.0f;
             // Not before the pointer has moved: a light tap on a handle must not nudge anything.
             if (io.MouseDragMaxDistanceSqr[ImGuiMouseButton_Left] >= 16) {
-                set_position(drag_start_ + drag_->motion(view, mouse_, snapping).move, drag_gesture_);
+                const auto movement = drag_->motion(view, mouse_, snapping);
+                if (vehicle_) {
+                    preview_part(movement);
+                } else {
+                    set_position(drag_start_ + movement.move, drag_gesture_);
+                }
             }
         } else {
+            if (vehicle_) {
+                finish_part(true);
+            }
             drag_.reset();
             drag_places_.clear();
             history().seal();
@@ -1058,13 +1097,35 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
     hover_ = editor::Handle::None;
     const auto at = pivot();
     editor::Gizmo gizmo;
-    if (at) {
-        gizmo.pivot = *at;
-        gizmo.size = editor::gizmo_size(view, *at, 85 * ImGui::GetFontSize() / 16);
-        if (hovered) {
-            hover_ =
-                editor::pick_handle(view, gizmo, editor::Tool::Move, mouse_, 14 * ImGui::GetFontSize() / 16);
+    if (at && active_tool() != editor::Tool::Select) {
+        gizmo = part_gizmo(view, *at);
+        if (hovered && !place_part_ && (!vehicle_ || handles_)) {
+            hover_ = editor::pick_handle(view, gizmo, active_tool(), mouse_, 14 * ImGui::GetFontSize() / 16);
         }
+    }
+    if (pressed && !io.KeyAlt && hover_ != editor::Handle::None) {
+        owns_left_ = true;
+        drag_.emplace(view, gizmo, active_tool(), hover_, mouse_);
+        drag_start_ = *at;
+        drag_places_.clear();
+        if (selection_.size() > 1) {
+            for (const std::string& id : selected_ids()) {
+                if (const auto i = light_index(id)) {
+                    if (const auto p = light_position(setup().lights[*i])) {
+                        drag_places_.emplace_back(id, *p);
+                    }
+                } else if (const auto b = beacon_index(id)) {
+                    drag_places_.emplace_back(id, setup().beacons[*b].position);
+                }
+            }
+        }
+        history().seal();
+        drag_gesture_ = edit_->new_gesture();
+        return;
+    }
+    if (vehicle_) {
+        vehicle_viewport(from, size);
+        return;
     }
     // Every dot that can be picked, with where it is.
     const auto dots = [&](const auto& each) {
@@ -1122,26 +1183,6 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
             }
             ImGui::OpenPopup("light_menu");
         }
-    }
-    if (pressed && !io.KeyAlt && hover_ != editor::Handle::None) {
-        owns_left_ = true;
-        drag_.emplace(view, gizmo, editor::Tool::Move, hover_, mouse_);
-        drag_start_ = *at;
-        drag_places_.clear();
-        if (selection_.size() > 1) {
-            for (const std::string& id : selected_ids()) {
-                if (const auto i = light_index(id)) {
-                    if (const auto p = light_position(setup().lights[*i])) {
-                        drag_places_.emplace_back(id, *p);
-                    }
-                } else if (const auto b = beacon_index(id)) {
-                    drag_places_.emplace_back(id, setup().beacons[*b].position);
-                }
-            }
-        }
-        history().seal();
-        drag_gesture_ = edit_->new_gesture();
-        return;
     }
     // A drag selects what its box holds; with Alt it turns the camera instead.
     if (pressed && !io.KeyAlt && handles_) {
@@ -1315,56 +1356,28 @@ void LightTools::draw(ImDrawList& draw, Vec2 from, Vec2 size, double time) {
         draw.AddRect(a, b, kSelected);
     }
 
-    // The move gizmo of what is selected.
-    if (const auto at = pivot(); at && placing_ == Placing::None) {
-        editor::Gizmo gizmo;
-        gizmo.pivot = *at;
-        gizmo.size = editor::gizmo_size(view, *at, 85 * ImGui::GetFontSize() / 16);
-        const editor::Handle active = drag_ ? drag_->handle() : hover_;
-        for (const editor::HandleShape& shape : editor::gizmo_shapes(gizmo, editor::Tool::Move)) {
-            ImU32 color = IM_COL32(230, 230, 230, 255);
-            switch (shape.handle) {
-            case editor::Handle::X:
-            case editor::Handle::YZ:
-                color = IM_COL32(235, 70, 70, 255);
-                break;
-            case editor::Handle::Y:
-            case editor::Handle::ZX:
-                color = IM_COL32(80, 210, 90, 255);
-                break;
-            case editor::Handle::Z:
-            case editor::Handle::XY:
-                color = IM_COL32(80, 130, 255, 255);
-                break;
-            default:
-                break;
-            }
-            if (shape.handle == active) {
-                color = kSelected;
-            }
-            editor::screen_segments(view, shape.points, shape.closed, segments);
-            for (const auto& [a, b] : segments) {
-                draw.AddLine(point(a), point(b), color, shape.handle == active ? 4.0f : 2.5f);
-            }
-            if (!shape.closed && !shape.points.empty()) {
-                if (const auto end = editor::project(view, shape.points.back())) {
-                    draw.AddCircleFilled(point(*end), ImGui::GetFontSize() * 0.3f, color);
-                }
-            }
-        }
-    }
+    draw_handles(draw, from, view);
+    draw.PopClipRect();
+}
+
+void LightTools::draw_handles(ImDrawList& draw, Vec2 from, const editor::PickView& view) const {
     if (modal_) {
         draw_modal_axes(draw, from, view, *modal_);
+    } else if (const auto at = pivot(); at && placing_ == Placing::None && !place_part_ &&
+                                        active_tool() != editor::Tool::Select) {
+        draw_transform_gizmo(draw, from, view, part_gizmo(view, *at), active_tool(),
+                             drag_ ? drag_->handle() : hover_);
     }
-    draw.PopClipRect();
 }
 
 // --- Commands ----------------------------------------------------------------------------------
 
 bool LightTools::can(Action action) const {
     if (vehicle_) {
-        return !part_group_.empty() && (action == Action::Delete || action == Action::Duplicate ||
-                                        action == Action::Deselect);
+        return selected_part() && (action == Action::Delete || action == Action::Duplicate ||
+                                   action == Action::Deselect || action == Action::DuplicateGrab ||
+                                   action == Action::ModalGrab || action == Action::ModalRotate ||
+                                   action == Action::ModalScale);
     }
     switch (action) {
     case Action::Delete:
@@ -1390,11 +1403,26 @@ bool LightTools::can(Action action) const {
 }
 
 bool LightTools::run(Action action) {
-    if (vehicle_ && action != Action::Undo && action != Action::Redo) {
-        return vehicle_action(action);
-    }
-    if (modal_) {
+    if (modal()) {
         return true;
+    }
+    if (vehicle_) {
+        if (transform_action(action, part_tool_, part_local_)) {
+            place_part_ = false;
+            return true;
+        }
+        switch (action) {
+        case Action::ModalGrab:
+        case Action::ModalRotate:
+        case Action::ModalScale:
+        case Action::DuplicateGrab:
+        case Action::Undo:
+        case Action::Redo:
+        case Action::FrameSelection:
+            break;
+        default:
+            return vehicle_action(action);
+        }
     }
     prune_selection();
     switch (action) {

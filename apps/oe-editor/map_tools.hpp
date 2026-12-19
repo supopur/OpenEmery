@@ -70,8 +70,6 @@ class MapTools {
 
     // As a click on the element: with its group unless `single`; `toggle` adds or takes it out.
     void select(editor::ElementId id, bool toggle, bool single);
-    // For scripts and tests: where a handle of the gizmo is on the screen.
-    std::optional<Vec2> handle_position(editor::Handle handle) const;
 
   private:
     std::optional<editor::Gizmo> gizmo(const editor::PickView& view) const;

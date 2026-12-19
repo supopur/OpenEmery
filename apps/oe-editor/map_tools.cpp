@@ -24,12 +24,7 @@ using render::operator-;
 using render::operator*;
 
 constexpr float kDegrees = std::numbers::pi_v<float> / 180;
-constexpr float kGizmoPixels = 100; // the length of an arrow, at a font size of 16
 constexpr int kGridLines = 20;      // each way from the middle
-
-float gizmo_pixels() {
-    return kGizmoPixels * ImGui::GetFontSize() / 16;
-}
 
 // "Prototypes/Objects/x.e4p" of any way of writing it, lower case.
 std::string relative_key(std::string_view path) {
@@ -56,14 +51,6 @@ std::string metres(float units) {
     char out[32];
     std::snprintf(out, sizeof out, "%.2f m", units / editor::kUnitsPerMetre);
     return out;
-}
-
-void add_line(ImDrawList& draw, Vec2 from, const editor::PickView& view, const std::vector<Vec3>& points,
-              bool closed, ImU32 color, float width, std::vector<std::pair<Vec2, Vec2>>& segments) {
-    editor::screen_segments(view, points, closed, segments);
-    for (const auto& [a, b] : segments) {
-        draw.AddLine(ImVec2(from.x + a.x, from.y + a.y), ImVec2(from.x + b.x, from.y + b.y), color, width);
-    }
 }
 
 // The actions that start drawing a kind of element. Kinds not listed in kDrawable are not offered
@@ -160,40 +147,11 @@ std::optional<editor::Gizmo> MapTools::gizmo(const editor::PickView& view) const
     if (settings_.local || settings_.tool == Tool::Scale) {
         const editor::MapDocument& d = *view_.document();
         if (const auto p = d.placement(d.selection().primary())) {
-            for (int a = 0; a < 3; ++a) {
-                const Vec3 axis = editor::object_axis(p->rotation, a);
-                const auto c = static_cast<std::size_t>(a);
-                out.axes.m[0][c] = axis.x;
-                out.axes.m[1][c] = axis.y;
-                out.axes.m[2][c] = axis.z;
-            }
+            out.axes = transform_axes(p->rotation);
         }
     }
-    out.size = editor::gizmo_size(view, out.pivot, gizmo_pixels());
+    out.size = editor::gizmo_size(view, out.pivot, transform_pixels());
     return out;
-}
-
-std::optional<Vec2> MapTools::handle_position(Handle handle) const {
-    const editor::PickView view = view_.view(size_);
-    const auto g = gizmo(view);
-    if (!g) {
-        return std::nullopt;
-    }
-    for (const auto& shape : editor::gizmo_shapes(*g, settings_.tool)) {
-        if (shape.handle != handle || shape.points.empty()) {
-            continue;
-        }
-        Vec3 at{};
-        if (shape.closed && shape.points.size() == 4) { // the middle of a plane's square
-            at = (shape.points[0] + shape.points[2]) * 0.5f;
-        } else if (shape.closed) {
-            at = shape.points[shape.points.size() / 8];
-        } else {
-            at = shape.points.back();
-        }
-        return editor::project(view, at);
-    }
-    return std::nullopt;
 }
 
 // --- Selection ---------------------------------------------------------------------------------
@@ -396,13 +354,7 @@ void MapTools::start_modal(editor::ModalKind kind, bool duplicate) {
     Mat3 axes; // the world's
     const editor::MapDocument& d = *view_.document();
     if (const auto p = d.placement(d.selection().primary()); p && settings_.local) {
-        for (int a = 0; a < 3; ++a) {
-            const Vec3 axis = editor::object_axis(p->rotation, a);
-            const auto c = static_cast<std::size_t>(a);
-            axes.m[0][c] = axis.x;
-            axes.m[1][c] = axis.y;
-            axes.m[2][c] = axis.z;
-        }
+        axes = transform_axes(p->rotation);
     }
     modal_.emplace(kind, *pivot, axes, hovered_ ? mouse_ : Vec2{size_.x / 2, size_.y / 2});
     modal_->keep_on_ground(true);
@@ -718,20 +670,7 @@ std::string MapTools::hint() const {
 // --- Toolbar -----------------------------------------------------------------------------------
 
 void MapTools::toolbar() {
-    const auto tool = [&](const char* name, Tool t, const char* key) {
-        if (t != Tool::Select) {
-            same_line_if_fits(checkbox_width(name));
-        }
-        if (ImGui::RadioButton(name, settings_.tool == t)) {
-            settings_.tool = t;
-        }
-        ui_mark(std::string("tool.") + name);
-        tip(key);
-    };
-    tool("Select", Tool::Select, "Q");
-    tool("Move", Tool::Move, "W; G grabs at once");
-    tool("Rotate", Tool::Rotate, "E; R rotates at once");
-    tool("Scale", Tool::Scale, "S scales at once");
+    transform_toolbar(settings_.tool, settings_.local, true);
     // The row wraps in a narrow viewport: every item asks whether it still fits.
     const auto toggle = [&](const char* name, bool& value, const char* about) {
         same_line_if_fits(checkbox_width(name));
@@ -739,7 +678,6 @@ void MapTools::toolbar() {
         ui_mark(std::string("tool.") + name);
         tip(about);
     };
-    toggle("Local", settings_.local, "Comma: along the object's own axes");
     toggle("Snap", settings_.snap, "Shift+Tab: to the grid and steps; Ctrl while moving turns it round");
     const auto steps = [&](const char* id, float& value, const std::initializer_list<float> choices,
                            const char* format, const char* about) {
@@ -834,6 +772,9 @@ bool MapTools::run(Action action) {
             return true;
         }
     }
+    if (transform_action(action, settings_.tool, settings_.local)) {
+        return true;
+    }
     const auto align = [&](int axis, editor::Align how) { edit_.align(axis, how); };
     switch (action) {
     case Action::ModalGrab:
@@ -892,21 +833,6 @@ bool MapTools::run(Action action) {
         break;
     case Action::Deselect:
         d.selection().clear();
-        break;
-    case Action::ToolSelect:
-        settings_.tool = Tool::Select;
-        break;
-    case Action::ToolMove:
-        settings_.tool = Tool::Move;
-        break;
-    case Action::ToolRotate:
-        settings_.tool = Tool::Rotate;
-        break;
-    case Action::ToolScale:
-        settings_.tool = Tool::Scale;
-        break;
-    case Action::LocalSpace:
-        settings_.local = !settings_.local;
         break;
     case Action::SnapGrid:
         settings_.snap = !settings_.snap;
@@ -1140,9 +1066,9 @@ void MapTools::draw_grid(ImDrawList& draw, Vec2 from, const editor::PickView& vi
         for (int i = -kGridLines; i <= kGridLines; ++i) {
             const float at = step * static_cast<float>(i);
             const ImU32 color = IM_COL32(255, 255, 255, i == 0 ? 90 : 45);
-            add_line(draw, from, view, {point(u0 + at, z0 - reach), point(u0 + at, z0 + reach)}, false, color,
+            draw_world_line(draw, from, view, {point(u0 + at, z0 - reach), point(u0 + at, z0 + reach)}, false, color,
                      1, pieces);
-            add_line(draw, from, view, {point(u0 - reach, z0 + at), point(u0 + reach, z0 + at)}, false, color,
+            draw_world_line(draw, from, view, {point(u0 - reach, z0 + at), point(u0 + reach, z0 + at)}, false, color,
                      1, pieces);
         }
         return;
@@ -1158,7 +1084,7 @@ void MapTools::draw_grid(ImDrawList& draw, Vec2 from, const editor::PickView& vi
                 const float y = y0 + step * static_cast<float>(along ? i : j);
                 line.push_back({x, y, height(x, y)});
             }
-            add_line(draw, from, view, line, false, IM_COL32(255, 255, 255, i == 0 ? 90 : 45), 1, segments);
+            draw_world_line(draw, from, view, line, false, IM_COL32(255, 255, 255, i == 0 ? 90 : 45), 1, segments);
         }
     }
 }
@@ -1169,7 +1095,7 @@ void MapTools::draw_ruler(ImDrawList& draw, Vec2 from, const editor::PickView& v
         points.push_back(*cursor_);
     }
     std::vector<std::pair<Vec2, Vec2>> segments;
-    add_line(draw, from, view, points, false, IM_COL32(255, 255, 255, 255), 2, segments);
+    draw_world_line(draw, from, view, points, false, IM_COL32(255, 255, 255, 255), 2, segments);
     float total = 0;
     const auto screen = [&](Vec3 p) -> std::optional<ImVec2> {
         const auto s = editor::project(view, p);
@@ -1201,54 +1127,7 @@ void MapTools::draw_gizmo(ImDrawList& draw, Vec2 from, const editor::PickView& v
         return;
     }
     const Handle active = drag_ ? drag_->handle() : hover_;
-    const auto color = [&](Handle h, int alpha) -> ImU32 {
-        if (h == active) {
-            return IM_COL32(255, 230, 60, alpha);
-        }
-        switch (h) {
-        case Handle::X:
-        case Handle::YZ:
-            return IM_COL32(235, 70, 70, alpha);
-        case Handle::Y:
-        case Handle::ZX:
-            return IM_COL32(80, 210, 90, alpha);
-        case Handle::Z:
-        case Handle::XY:
-            return IM_COL32(80, 130, 255, alpha);
-        default:
-            return IM_COL32(230, 230, 230, alpha);
-        }
-    };
-    const auto point = [&](Vec2 p) { return ImVec2(from.x + p.x, from.y + p.y); };
-    std::vector<std::pair<Vec2, Vec2>> segments;
-    for (const editor::HandleShape& shape : editor::gizmo_shapes(*g, settings_.tool)) {
-        if (shape.closed && shape.points.size() == 4) { // a plane: filled
-            std::array<ImVec2, 4> corners;
-            bool all = true;
-            for (std::size_t i = 0; i < 4; ++i) {
-                const auto p = editor::project(view, shape.points[i]);
-                all = all && p;
-                corners[i] = p ? point(*p) : ImVec2();
-            }
-            if (all) {
-                draw.AddConvexPolyFilled(corners.data(), 4, color(shape.handle, 90));
-            }
-        }
-        add_line(draw, from, view, shape.points, shape.closed, color(shape.handle, 255),
-                 shape.handle == active ? 4.0f : 2.5f, segments);
-        if (!shape.closed) {
-            if (const auto end = editor::project(view, shape.points.back())) {
-                const float r = gizmo_pixels() / 16;
-                if (settings_.tool == Tool::Scale) {
-                    draw.AddRectFilled(ImVec2(point(*end).x - r, point(*end).y - r),
-                                       ImVec2(point(*end).x + r, point(*end).y + r),
-                                       color(shape.handle, 255));
-                } else {
-                    draw.AddCircleFilled(point(*end), r, color(shape.handle, 255));
-                }
-            }
-        }
-    }
+    draw_transform_gizmo(draw, from, view, *g, settings_.tool, active);
     if (drag_) {
         std::string readout;
         char value[96];
@@ -1284,14 +1163,6 @@ void MapTools::draw(ImDrawList& draw, Vec2 from, Vec2 size) {
         draw_modal_axes(draw, from, view, *modal_);
     } else {
         draw_gizmo(draw, from, view);
-    }
-    // Where the handles are, for --ui-script.
-    static constexpr std::pair<Handle, const char*> kMarked[] = {
-        {Handle::X, "gizmo.x"}, {Handle::Y, "gizmo.y"}, {Handle::Z, "gizmo.z"}, {Handle::XY, "gizmo.xy"}};
-    for (const auto& [handle, name] : kMarked) {
-        if (const auto p = handle_position(handle)) {
-            ui_mark_at(name, from.x + p->x, from.y + p->y);
-        }
     }
     area_.draw(draw, from, size);
     if (box_) {

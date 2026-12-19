@@ -417,15 +417,25 @@ def vehicle_parts(editor, root, flows, game):
         "click vehicle.add.Doors", "frames 4", "type nef_door", "frames 5", "click vehicle.result",
         "frames 4", "click vehicle.entrance", "click vehicle.duplicate", "click vehicle.rotate.Z",
         "click viewport 0.5 0.5", "key ctrl+z", "key ctrl+shift+z",
+        "key s", "key y", "key 2", "key enter",
         "click tool.Lights", "wait lights.patterns", "click tool.Vehicle",
     ] + save, game, str(mod), vehicle)
     text = saved.read_text(encoding="utf-8") if saved.exists() else ""
     flows.check("Vehicle commands, attach and duplicate doors, place, undo, switch to lights, save",
-                out is not None and "TestLocker" in text and text.lower().count("nef_door") >= 3)
+                out is not None and "TestLocker" in text and text.lower().count("nef_door") >= 3
+                and "ScaleY = 2" in text)
     out = run(editor, root, "vehicle-native", opening + [
+        "click vehicle.Doors.2", "remember any", "key w", "wait gizmo.x",
+        "drag gizmo.x 55 0", "moved", "key ctrl+z", "unmoved",
+        "key g", "key x", "key 1", "key enter", "offset 65 0 0",
+        "key g", "key y", "key 2", "key escape", "offset 65 0 0",
+        "key ctrl+z", "unmoved", "key ctrl+shift+z", "offset 65 0 0", "key ctrl+z",
+        "key r", "key z", "key 9", "key 0", "key enter", "key ctrl+z",
+        "key s", "key 2", "key enter", "key ctrl+z",
+        "key shift+d", "key z", "key 1", "key enter", "offset 0 0 65", "key ctrl+z",
         "click vehicle.Doors.2", "click vehicle.remove", "key ctrl+z",
     ] + save, game, str(mod), str(saved.relative_to(mod).as_posix()))
-    flows.check("Reopen the native vehicle, remove a door and undo",
+    flows.check("Native vehicle gizmo, G/R/S, duplicate, delete and undo",
                 out is not None and saved.read_text(encoding="utf-8") == text)
 
 

@@ -50,6 +50,17 @@ Mat4 inverse_rigid(const Mat4& m);
 Mat4 translation(Vec3 t);
 // Rotation part from a Mat3, translation from t.
 Mat4 affine(const Mat3& rotation, Vec3 t);
+// Scale along local axes, rotate, then translate.
+inline Mat4 scaled_affine(const Mat3& rotation, Vec3 position, Vec3 factors) {
+    Mat4 out = affine(rotation, position);
+    const float scale[3] = {factors.x, factors.y, factors.z};
+    for (std::size_t r = 0; r < 3; ++r) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            out.m[r][c] *= scale[c];
+        }
+    }
+    return out;
+}
 
 // View matrix of a camera at `eye` looking at `target`; the camera looks along its -Z.
 Mat4 look_at(Vec3 eye, Vec3 target, Vec3 up);

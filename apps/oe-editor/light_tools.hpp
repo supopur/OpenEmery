@@ -77,7 +77,7 @@ class LightTools {
     // The middle of what is selected, for scripts.
     std::optional<Vec3> position() const { return pivot(); }
     // A G, R or S transform is running: the keys and buttons are its own.
-    bool modal() const { return modal_.has_value(); }
+    bool modal() const { return modal_.has_value() || (vehicle_ && drag_); }
     void draw(ImDrawList& draw, Vec2 from, Vec2 size, double time);
     // The previewed lights, into the frame.
     void light(render::FrameParams& params, float aspect, std::uint32_t height, double time, double dt);
@@ -88,6 +88,10 @@ class LightTools {
 
   private:
     bool vehicle_ = false, place_part_ = false;
+    editor::Tool part_tool_ = editor::Tool::Move;
+    bool part_local_ = false;
+    editor::Tool active_tool() const { return vehicle_ ? part_tool_ : editor::Tool::Move; }
+    editor::Gizmo part_gizmo(const editor::PickView& view, Vec3 point) const;
     std::string part_group_;
     std::size_t part_index_ = 0;
     std::array<char, 128> part_search_{}, command_name_{};
@@ -95,7 +99,14 @@ class LightTools {
     std::vector<std::string> candidates_;
     std::optional<model::PropertyDocument> shown_tree_;
     std::shared_ptr<viewer::Prototype> assembled_;
+    // Temporary transform, kept off the undo stack until confirmation.
+    std::optional<model::PropertyNode> moving_part_;
+    const model::PropertyNode* selected_part() const;
+    std::optional<Vec3> part_pivot() const;
+    void preview_part(const editor::Motion& motion);
+    void finish_part(bool keep);
     void assemble();
+    void draw_handles(ImDrawList& draw, Vec2 from, const editor::PickView& view) const;
     void vehicle_outliner();
     void vehicle_root();
     void vehicle_inspector();

@@ -75,10 +75,19 @@ template <typename Fn> bool guarded(AssetLoader& loader, const std::string& what
 
 } // namespace
 
+Mat3 child_rotation(const model::PropertyNode& child) {
+    return parse_rotation(child.get_string("Rotation").value_or("")).value_or(Mat3{});
+}
+
+Vec3 child_scale(const model::PropertyNode& child) {
+    return {child.get_float("ScaleX").value_or(1), child.get_float("ScaleY").value_or(1),
+            child.get_float("ScaleZ").value_or(1)};
+}
+
 Mat4 child_transform(const model::PropertyNode& child) {
     const Vec3 pos{child.get_float("PosX").value_or(0), child.get_float("PosY").value_or(0),
                    child.get_float("PosZ").value_or(0)};
-    return render::affine(parse_rotation(child.get_string("Rotation").value_or("")).value_or(Mat3{}), pos);
+    return render::scaled_affine(child_rotation(child), pos, child_scale(child));
 }
 
 std::string parent_path(const std::string& path) {

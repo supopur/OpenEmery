@@ -295,6 +295,15 @@ or rotation around the vehicle axes. The Inspector also offers door use and entr
 wheel steering metadata and a child's initial map state. Steering animation still uses
 axle positions. **Edit lights** switches panels without closing the vehicle.
 
+For a selected attachment use the [map transform controls](#grab-rotate-scale).
+**G** moves, **R** rotates and **S** scales. Follow with **X**, **Y** or **Z** and
+a number, then Enter. For example **G Z 0.1 Enter** lifts the part by 10 cm.
+Hold Ctrl to snap, or press Escape to cancel. **Shift+D** duplicates and grabs.
+Use **Q** to select, **W** for arrows, **E** for rings or **Scale** for boxes.
+**Comma** switches local axes. Each confirmed gesture is one undo step.
+Vehicle distances use the same metre as the prototype Inspector (65 prototype
+units). Map transforms retain their map scale (50 units per metre).
+
 The preview shows child geometry and lamps. Child-specific flash programs, sirens and
 operable doors still need runtime integration. The picker excludes the vehicle itself.
 It does not check indirect cycles. Open a mod project to save to native format.

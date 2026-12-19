@@ -54,14 +54,7 @@ Vec3 object_axis(const Mat3& r, int axis) {
 }
 
 Mat4 object_matrix(const Placement& p) {
-    Mat4 out = render::affine(p.rotation, p.position);
-    const float scale[3] = {p.scale.x, p.scale.y, p.scale.z};
-    for (std::size_t r = 0; r < 3; ++r) {
-        for (std::size_t c = 0; c < 3; ++c) {
-            out.m[r][c] *= scale[c];
-        }
-    }
-    return out;
+    return render::scaled_affine(p.rotation, p.position, p.scale);
 }
 
 Vec3 euler_degrees(const Mat3& r) {

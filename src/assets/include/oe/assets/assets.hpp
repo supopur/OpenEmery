@@ -39,6 +39,8 @@
 namespace oe::assets {
 
 // Local placement shared by the loader and the editor's unsaved preview.
+Mat3 child_rotation(const model::PropertyNode& child);
+Vec3 child_scale(const model::PropertyNode& child);
 Mat4 child_transform(const model::PropertyNode& child);
 
 struct CpuTexture {

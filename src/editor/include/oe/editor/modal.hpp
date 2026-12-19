@@ -19,6 +19,8 @@ class ModalTransform {
     ModalTransform(ModalKind kind, Vec3 pivot, const Mat3& axes, Vec2 pointer)
         : kind_(kind), pivot_(pivot), axes_(axes), start_(pointer) {}
 
+    // A prototype and a map can use different distances for one metre.
+    void set_units_per_metre(float units) { units_per_metre_ = units > 0 ? units : kUnitsPerMetre; }
     ModalKind kind() const { return kind_; }
     Vec3 pivot() const { return pivot_; }
     int axis() const { return axis_; }    // 0, 1, 2 for X, Y, Z; -1: free
@@ -47,6 +49,7 @@ class ModalTransform {
     Vec3 grab(const PickView& view, Vec2 pointer, float snap_step) const;
     float turn(const PickView& view, Vec2 pointer, Vec3 about) const;
 
+    float units_per_metre_ = kUnitsPerMetre;
     ModalKind kind_;
     Vec3 pivot_;
     Mat3 axes_;

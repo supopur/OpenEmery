@@ -10,6 +10,18 @@
 
 namespace oe::editor_app {
 
+// Shared by maps, vehicle attachments and lights.
+enum class Action;
+bool transform_action(Action action, editor::Tool& tool, bool& local);
+void transform_toolbar(editor::Tool& selected, bool& local, bool first);
+float transform_pixels();
+Mat3 transform_axes(const Mat3& rotation);
+void draw_world_line(ImDrawList& draw, Vec2 from, const editor::PickView& view,
+                     const std::vector<Vec3>& points, bool closed, ImU32 color, float width,
+                     std::vector<std::pair<Vec2, Vec2>>& segments);
+void draw_transform_gizmo(ImDrawList& draw, Vec2 from, const editor::PickView& view,
+                          const editor::Gizmo& gizmo, editor::Tool tool, editor::Handle active);
+
 enum class ModalInput : std::uint8_t { Running, Confirm, Cancel };
 
 // This frame's keys, into the transform.

@@ -1637,6 +1637,9 @@ void LightTools::sequencer(double time) {
 // --- The preview's switches --------------------------------------------------------------------
 
 void LightTools::toolbar() {
+    if (vehicle_) {
+        transform_toolbar(part_tool_, part_local_, false);
+    }
     // They follow the button before them, on as many lines as the viewport needs.
     const auto box = [](const char* label, bool& value, const char* mark, const char* about) {
         same_line_if_fits(checkbox_width(label));
