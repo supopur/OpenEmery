@@ -3,6 +3,7 @@
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/lights.hpp"
 #include "oe/codec/native/lights.hpp"
+#include "oe/codec/native/baked.hpp"
 
 #include <algorithm>
 #include <set>
@@ -219,14 +220,25 @@ Result<OpenedPrototype> open_prototype(const FileReader& read, const std::string
 
 Result<PrototypeSource> read_prototype_source(const FileReader& read, const std::string& path) {
     PrototypeSource out;
-    const std::string native_path = native::native_prototype_path(path);
-    if (is_native_path(path) || read(native_path)) {
-        std::set<std::string> visited;
-        auto loaded = load_complete(read, path, 0, visited);
-        if (!loaded) {
-            return make_error(loaded.error().message);
+    const auto baked = native::baked_prototype_path(path);
+    auto binary = read(baked);
+    if (binary || is_native_path(path) || read(native::native_prototype_path(path))) {
+        auto table = [&]() -> Result<native::Table> {
+            if (binary) {
+                return native::read_baked_prototype(*binary);
+            }
+            std::set<std::string> visited;
+            auto loaded = load_complete(read, path, 0, visited);
+            if (!loaded) {
+                return loaded.error();
+            }
+            out.warnings = std::move(loaded->warnings);
+            return std::move(loaded->table);
+        }();
+        if (!table) {
+            return make_error((binary ? baked : path) + ": " + table.error().message);
         }
-        auto def = native::prototype_from_table(loaded->table, &loaded->warnings);
+        auto def = native::prototype_from_table(*table, &out.warnings);
         if (!def) {
             return make_error(def.error().message);
         }
@@ -234,8 +246,7 @@ Result<PrototypeSource> read_prototype_source(const FileReader& read, const std:
         out.lamps = std::move(def->lamps);
         out.setup = std::move(def->setup);
         out.native = true;
-        out.file = std::move(loaded->file);
-        out.warnings = std::move(loaded->warnings);
+        out.file = binary ? baked : native::native_prototype_path(path);
         return out;
     }
     auto doc = read_legacy(read, path);
@@ -251,15 +262,15 @@ Result<PrototypeSource> read_prototype_source(const FileReader& read, const std:
 }
 
 Result<model::PropertyDocument> read_prototype_tree(const FileReader& read, const std::string& path) {
-    const std::string native_path = native::native_prototype_path(path);
-    if (is_native_path(path) || read(native_path)) {
-        auto source = read_prototype_source(read, path);
-        if (!source) {
-            return make_error(source.error().message);
-        }
-        return std::move(source->tree);
+    if (!is_native_path(path) && !read(native::native_prototype_path(path)) &&
+        !read(native::baked_prototype_path(path))) {
+        return read_legacy(read, path);
     }
-    return read_legacy(read, path);
+    auto source = read_prototype_source(read, path);
+    if (!source) {
+        return source.error();
+    }
+    return std::move(source->tree);
 }
 
 } // namespace oe::codec::legacy

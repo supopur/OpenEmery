@@ -2,6 +2,7 @@
 // the file, a variant is the base plus what differs, and the loader prefers the native file.
 
 #include "oe/codec/legacy/prototype_source.hpp"
+#include "oe/codec/native/baked.hpp"
 #include "oe/codec/native/lights.hpp"
 #include "oe/codec/native/prototype.hpp"
 
@@ -322,4 +323,29 @@ TEST_CASE("legacy conversion: lamps become the prototype's own, the sidecar is a
     CHECK(def.setup.hidden == std::vector<std::uint32_t>{9}); // a lamp of a part stays hidden
     CHECK(def.setup.moves.empty());
     CHECK(def.setup.lights.size() == 1);
+}
+
+TEST_CASE("baked prototype keeps vehicle doors, commands, lamps and setup without its base") {
+    auto vehicle = sample();
+    vehicle.extends = "mod:Prototypes/base.oeproto.toml";
+    auto bytes = native::bake_prototype(vehicle);
+    REQUIRE(bytes.ok());
+    const legacy::FileReader read = [&](const std::string& path) -> std::optional<Bytes> {
+        if (path == "mod:Prototypes/car.oeproto") {
+            return *bytes;
+        }
+        return std::nullopt;
+    };
+    auto loaded = legacy::read_prototype_source(read, "mod:Prototypes/car.e4p");
+    REQUIRE(loaded.ok());
+    CHECK(loaded->native);
+    CHECK(loaded->tree == vehicle.tree);
+    CHECK(loaded->lamps == vehicle.lamps);
+    CHECK(native::write_light_setup(loaded->setup) == native::write_light_setup(vehicle.setup));
+    CHECK(legacy::read_prototype_tree(read, "mod:Prototypes/car.oeproto.toml").ok());
+    for (std::size_t n = 0; n < bytes->size(); ++n) {
+        CHECK_FALSE(native::read_baked_prototype(ByteView(*bytes).first(n)).ok());
+    }
+    bytes->back() ^= 1;
+    CHECK_FALSE(legacy::read_prototype_source(read, "mod:Prototypes/car.e4p").ok());
 }

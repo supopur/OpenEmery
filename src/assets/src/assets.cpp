@@ -11,6 +11,7 @@
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/vmo.hpp"
+#include "oe/codec/native/baked.hpp"
 #include "oe/codec/native/lights.hpp"
 #include "oe/codec/native/map.hpp"
 #include "oe/codec/native/prototype.hpp"
@@ -497,7 +498,8 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
 
 bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int depth, Prototype& out,
                                 std::int64_t child, bool child_instantiated) {
-    if (!vfs_.exists(path) && !vfs_.exists(codec::native::native_prototype_path(path))) {
+    if (!vfs_.exists(path) && !vfs_.exists(codec::native::native_prototype_path(path)) &&
+        !vfs_.exists(codec::native::baked_prototype_path(path))) {
         warn("prototype not found: " + path);
         return false;
     }

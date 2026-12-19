@@ -51,6 +51,7 @@ target_sources(oe_codec PRIVATE
   src/native/lights.cpp
   src/native/prototype.cpp
   src/native/map.cpp
+  src/native/baked.cpp
   src/native/floor_import.cpp
   src/native/mod_config.cpp
   src/legacy/asset_refs.cpp
