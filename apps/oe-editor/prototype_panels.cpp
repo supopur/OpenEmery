@@ -1,0 +1,808 @@
+#include "light_tools.hpp"
+#include "ui_script.hpp"
+
+#include "oe/codec/legacy/asset_refs.hpp"
+#include "oe/codec/legacy/collision.hpp"
+#include "oe/codec/legacy/fire.hpp"
+#include "oe/codec/legacy/terrain_types.hpp"
+#include "oe/render/math.hpp"
+#include "oe/script/legacy_preprocess.hpp"
+#include "oe/vfs/path.hpp"
+
+#include "imgui.h"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace oe::editor_app {
+namespace {
+using editor::PrototypeKind;
+using editor::VehicleEdit;
+using model::PropertyNode;
+
+void toggle(PropertyNode& node, const char* key, const char* label, bool initial = false) {
+    bool value = node.get_int(key).value_or(initial) != 0;
+    if (ImGui::Checkbox(label, &value)) {
+        node.set(key, int(value));
+    }
+}
+
+void option(PropertyNode& node, const char* key, const char* label, const char* items, int first = 0) {
+    int value = node.get_int(key).value_or(first);
+    // Keep unknown values intact until the user picks a known one.
+    const char* current = nullptr;
+    int index = first;
+    for (auto p = items; *p; p += std::char_traits<char>::length(p) + 1, ++index) {
+        if (index == value)
+            current = p;
+    }
+    if (ImGui::BeginCombo(label, current ? current : std::to_string(value).c_str())) {
+        index = first;
+        for (auto p = items; *p; p += std::char_traits<char>::length(p) + 1, ++index) {
+            if (ImGui::Selectable(p, index == value))
+                node.set(key, index);
+        }
+        ImGui::EndCombo();
+    }
+}
+
+void number(PropertyNode& node, const char* key, const char* label, float scale = 1, float minimum = 0,
+            float initial = 0) {
+    float value = node.get_float(key).value_or(initial) / scale;
+    if (ImGui::DragFloat(label, &value, 0.01f, minimum, 1000000, "%.3f", ImGuiSliderFlags_AlwaysClamp)) {
+        node.set(key, value * scale);
+    }
+}
+
+void vector_field(PropertyNode& node, const char* label, const char* x, const char* y, const char* z,
+                  float scale = model::kUnitsPerMetre) {
+    const char* keys[]{x, y, z};
+    float values[3];
+    for (int i = 0; i < 3; ++i)
+        values[i] = node.get_float(keys[i]).value_or(0) / scale;
+    if (ImGui::DragFloat3(label, values, 0.01f)) {
+        for (int i = 0; i < 3; ++i)
+            node.set(keys[i], values[i] * scale);
+    }
+}
+
+void sorted_unique(std::vector<std::string>& items) {
+    std::sort(items.begin(), items.end());
+    items.erase(std::unique(items.begin(), items.end()), items.end());
+}
+} // namespace
+
+void LightTools::choices(Choices source) {
+    candidates_.clear();
+    auto& loader = view_.loader();
+    if (source == Choices::Material) {
+        if (auto bytes = loader.read("mod:Specs/materials.xml")) {
+            if (auto parsed = codec::legacy::read_fire_materials(*bytes)) {
+                for (const auto& m : parsed->materials.materials)
+                    candidates_.push_back(m.name);
+            }
+        }
+    } else if (source == Choices::Terrain) {
+        if (auto bytes = loader.read("mod:Specs/terrain.xml")) {
+            if (auto parsed = codec::legacy::read_terrain_types(*bytes)) {
+                for (const auto& t : parsed->types)
+                    candidates_.push_back(t.name);
+            }
+        }
+    } else if (source == Choices::Clip) {
+        candidates_ = view_.scene().clip_names();
+    } else {
+        for (const auto& file : loader.vfs().list()) {
+            const auto kind = codec::legacy::asset_kind(file);
+            if ((source == Choices::Model && kind == model::AssetKind::Model) ||
+
+                (source == Choices::Prototype && kind == model::AssetKind::Prototype)) {
+                candidates_.push_back("mod:" + file);
+            } else if (kind == model::AssetKind::Texture) {
+                const auto folder = source == Choices::Corona     ? "textures/coronas/"
+                                    : source == Choices::Lightmap ? "textures/lightmaps/"
+                                    : source == Choices::Dirt     ? "textures/dirtspots/"
+                                    : source == Choices::Smut     ? "textures/smut/"
+                                                                  : "";
+                if (*folder && vfs::fold_case(file).starts_with(folder)) {
+                    candidates_.push_back(file.substr(std::char_traits<char>::length(folder)));
+                }
+            } else if (source == Choices::Emitter) {
+                const auto key = vfs::fold_case(file);
+                if (key.starts_with("emitters/") && key.ends_with(".xml")) {
+                    candidates_.push_back(file.substr(9, file.size() - 13));
+                }
+            }
+        }
+    }
+    sorted_unique(candidates_);
+}
+
+bool LightTools::selector(const char* label, std::string& value, Choices source) {
+    bool changed = false;
+    const auto short_name = value.substr(value.find_last_of("/\\:") + 1);
+    ImGui::PushID(label);
+    const bool open =
+        ImGui::BeginCombo(label, value.empty() ? "None" : short_name.c_str(), ImGuiComboFlags_HeightLarge);
+    if (open) {
+        const bool appearing = ImGui::IsWindowAppearing();
+        if (appearing) {
+            choices(source);
+            part_search_.fill(0);
+            ImGui::SetKeyboardFocusHere();
+        }
+        ImGui::SetNextItemWidth(-1);
+        ImGui::InputTextWithHint("##filter", "Search", part_search_.data(), part_search_.size());
+        const auto filter = vfs::fold_case(part_search_.data());
+        if (source != Choices::Clip && filter.empty() && ImGui::Selectable("None", value.empty())) {
+            value.clear();
+            changed = true;
+        }
+        if (appearing || filter != last_filter_) {
+            last_filter_ = filter;
+            filtered_.clear();
+            for (std::size_t i = 0; i < candidates_.size(); ++i) {
+                if (filter.empty() || vfs::fold_case(candidates_[i]).find(filter) != std::string::npos) {
+                    filtered_.push_back(i);
+                }
+            }
+        }
+        ImGuiListClipper rows;
+        rows.Begin(static_cast<int>(filtered_.size()));
+        while (rows.Step()) {
+            for (int i = rows.DisplayStart; i < rows.DisplayEnd; ++i) {
+                const auto& item = candidates_[filtered_[i]];
+                if (i == 0)
+                    ui_mark_at("prototype.result", ImGui::GetCursorScreenPos().x + 20,
+                               ImGui::GetCursorScreenPos().y + 6);
+                if (ImGui::Selectable(item.c_str(), item == value)) {
+                    value = item;
+                    changed = true;
+                }
+                ImGui::SetItemTooltip("%s", item.c_str());
+            }
+        }
+        if (filtered_.empty())
+            ImGui::TextDisabled("No matches");
+        ImGui::EndCombo();
+    } else {
+        ui_mark(std::string("prototype.select.") + label);
+        if (!value.empty())
+            ImGui::SetItemTooltip("%s", value.c_str());
+    }
+    ImGui::PopID();
+    return changed;
+}
+
+void LightTools::load_commands() {
+    if (!commands_loaded_) {
+        commands_loaded_ = true;
+        auto& loader = view_.loader();
+        for (const auto& file : loader.vfs().list()) {
+            const auto path = vfs::fold_case(file);
+            if (!path.starts_with("scripts/game/command/") || !path.ends_with(".script"))
+                continue;
+            const auto data = loader.read(file);
+            if (!data || data->empty())
+                continue;
+            const std::string_view text(reinterpret_cast<const char*>(data->data()), data->size());
+            auto script = script::read_preprocessed_legacy_script(text, file, 0);
+            if (!script)
+                script = script::preprocess_legacy_script(text, file, 0);
+            for (const auto& object : script->objects) {
+                if (object.base == "CommandScript")
+                    command_choices_.push_back(object.name);
+            }
+        }
+        sorted_unique(command_choices_);
+    }
+}
+
+std::string LightTools::choose_command() {
+    std::string chosen;
+    load_commands();
+    if (ImGui::Button("Add command"))
+        ImGui::OpenPopup("commands");
+    ui_mark("vehicle.command");
+    if (ImGui::BeginPopup("commands")) {
+        if (ImGui::IsWindowAppearing()) {
+            command_name_.fill(0);
+            ImGui::SetKeyboardFocusHere();
+        }
+        const bool enter =
+            ImGui::InputTextWithHint("##search", "Search or enter custom command", command_name_.data(),
+                                     command_name_.size(), ImGuiInputTextFlags_EnterReturnsTrue);
+        const auto filter = vfs::fold_case(command_name_.data());
+        if (enter && !filter.empty())
+            chosen = command_name_.data();
+        if (ImGui::BeginChild("choices", {300, 230})) {
+            for (const auto& name : command_choices_) {
+                if (vfs::fold_case(name).find(filter) != std::string::npos && ImGui::Selectable(name.c_str()))
+                    chosen = name;
+            }
+        }
+        ImGui::EndChild();
+        if (!chosen.empty())
+            ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+    }
+    return chosen;
+}
+
+double LightTools::animation_time(double dt) {
+    const double duration = view_.scene().clip_duration();
+    if (duration <= 0)
+        return 0;
+    int mode = 1;
+    float speed = 1;
+    const auto* root = document_->definition().tree.root.child("Prototype");
+    if (const auto* group = root ? root->child("animations") : nullptr) {
+        const auto clip = vfs::fold_case(view_.scene().clip_label());
+        for (const auto& entry : group->children) {
+            if (entry.name == "animation" && vfs::fold_case(entry.get_string("name").value_or("")) == clip) {
+                mode = entry.get_int("mode").value_or(1);
+                speed = entry.get_float("speed").value_or(1);
+                break;
+            }
+        }
+    }
+    if (playing_) {
+        const double step = dt * 1000 * playback_rate_ * (std::isfinite(speed) ? std::max(0.f, speed) : 1.f);
+        if (mode == 2) {
+            const double phase =
+                std::fmod((backwards_ ? 2 * duration - elapsed_ms_ : elapsed_ms_) + step, 2 * duration);
+            backwards_ = phase >= duration;
+            elapsed_ms_ = backwards_ ? 2 * duration - phase : phase;
+        } else {
+            backwards_ = false;
+            elapsed_ms_ += step;
+            if (mode == 0 && elapsed_ms_ >= duration) {
+                playing_ = false;
+            } else {
+                elapsed_ms_ = std::fmod(elapsed_ms_, duration);
+            }
+        }
+    }
+    elapsed_ms_ = std::clamp(elapsed_ms_, 0.0, std::max(0.0, duration - 0.001));
+    return elapsed_ms_;
+}
+
+void LightTools::animation_fields(VehicleEdit& edit) {
+    const bool open = ImGui::CollapsingHeader("Animations");
+    ui_mark("prototype.animations");
+    if (!open)
+        return;
+    auto& scene = view_.scene();
+    auto clip = scene.clip_label();
+    const auto* def = edit.list("defanim");
+    const auto initial = def ? def->get_string("name").value_or("none") : "none";
+    ImGui::TextWrapped("Default clip: %s", initial.c_str());
+    if (ImGui::SmallButton("Clear default"))
+        edit.list("defanim", true)->set("name", std::string("none"));
+    if (!clip.empty()) {
+        if (selector("Preview", clip, Choices::Clip) && !clip.empty()) {
+            const auto names = scene.clip_names();
+            const auto next = std::find(names.begin(), names.end(), clip);
+            const auto current = std::find(names.begin(), names.end(), scene.clip_label());
+            if (next != names.end())
+                scene.next_clip(static_cast<int>(next - current));
+            elapsed_ms_ = 0;
+            backwards_ = false;
+        }
+        clip = scene.clip_label();
+        if (ImGui::Button(playing_ ? "Pause" : "Play")) {
+            if (!playing_ && elapsed_ms_ >= scene.clip_duration() - 0.001)
+                elapsed_ms_ = 0;
+            playing_ = !playing_;
+        }
+        ui_mark("prototype.play");
+        ImGui::SameLine();
+        if (ImGui::Button("Restart")) {
+            elapsed_ms_ = 0;
+            backwards_ = false;
+            playing_ = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Set default"))
+            edit.list("defanim", true)->set("name", clip);
+        ui_mark("prototype.default");
+        const auto seconds = static_cast<float>(scene.clip_duration() / 1000);
+        float at = static_cast<float>(elapsed_ms_ / 1000);
+        if (seconds > 0 && ImGui::SliderFloat("Time", &at, 0, seconds, "%.2f s")) {
+            playing_ = false;
+            elapsed_ms_ = std::min(double(at) * 1000, scene.clip_duration() - 0.001);
+        }
+        ImGui::SliderFloat("Preview speed", &playback_rate_, 0.05f, 3.0f, "%.2fx");
+        if (ImGui::Button("Add clip settings")) {
+            auto& group = *edit.list("animations", true);
+            if (std::none_of(group.children.begin(), group.children.end(), [&](const auto& n) {
+                    return vfs::fold_case(n.get_string("name").value_or("")) == vfs::fold_case(clip);
+                })) {
+                auto& node = VehicleEdit::append(group, "animation");
+                node.set("name", clip);
+                node.set("speed", 1.0f);
+                node.set("mode", 1);
+            }
+        }
+        ui_mark("prototype.add_clip");
+    } else {
+        ImGui::TextDisabled("No compatible clips on this model");
+    }
+    if (auto* group = edit.list("animations")) {
+        for (std::size_t i = 0; i < group->children.size(); ++i) {
+            auto& node = group->children[i];
+            if (node.name != "animation")
+                continue;
+            ImGui::PushID(static_cast<int>(i));
+            const bool remove = ImGui::SmallButton("Remove");
+            ImGui::SameLine();
+            if (ImGui::TreeNode("clip", "%s", node.get_string("name").value_or("(unknown)").c_str())) {
+                number(node, "speed", "Speed", 1, 0, 1);
+                option(node, "mode", "Mode", "Single\0Looped\0Looped ping-pong\0");
+                ImGui::TreePop();
+            }
+            ImGui::PopID();
+            if (remove) {
+                VehicleEdit::erase(*group, i);
+                break;
+            }
+        }
+    }
+}
+
+void LightTools::prototype_fields(VehicleEdit& edit, PrototypeKind kind) {
+    auto& root = *edit.root();
+    const auto pick = [&](PropertyNode& node, const char* key, const char* label, Choices source) {
+        auto value = node.get_string(key).value_or("");
+        if (selector(label, value, source))
+            node.set(key, std::move(value));
+    };
+    if (kind == PrototypeKind::Vehicle && ImGui::CollapsingHeader("Vehicle type")) {
+        constexpr std::pair<int, const char*> types[] = {{0, "Civilian"},
+                                                         {1, "BKF"},
+                                                         {2, "BLF"},
+                                                         {3, "EKW"},
+                                                         {4, "ASF"},
+                                                         {5, "DEKONP"},
+                                                         {6, "DLK"},
+                                                         {7, "RW"},
+                                                         {8, "TLF"},
+                                                         {9, "LF"},
+                                                         {10, "FLB"},
+                                                         {11, "LPF"},
+                                                         {12, "FMB"},
+                                                         {13, "TFMB"},
+                                                         {14, "SW"},
+                                                         {15, "MTW"},
+                                                         {16, "PHC"},
+                                                         {17, "STW"},
+                                                         {18, "WAW"},
+                                                         {19, "Police getaway"},
+                                                         {20, "ITW"},
+                                                         {21, "NEF"},
+                                                         {22, "RHC"},
+                                                         {23, "RHF"},
+                                                         {24, "RTW"},
+                                                         {25, "Taxi"},
+                                                         {26, "Bus"},
+                                                         {27, "Driver car"},
+                                                         {28, "Gangster getaway"},
+                                                         {29, "TV helicopter"},
+                                                         {100, "RL"},
+                                                         {101, "TRL"},
+                                                         {102, "BH"},
+                                                         {200, "GTF"},
+                                                         {300, "GTW"},
+                                                         {400, "Transport evacuation"}};
+        const int current = root.get_int("TaskType").value_or(0);
+        std::string label = std::to_string(current);
+        for (auto [id, name] : types)
+            if (id == current)
+                label = name;
+        if (ImGui::BeginCombo("Task force", label.c_str())) {
+            for (auto [id, name] : types) {
+                if (ImGui::Selectable(name, id == current))
+                    root.set("TaskType", id);
+            }
+            ImGui::EndCombo();
+        }
+    }
+    if (kind == PrototypeKind::Particle) {
+        pick(root, "ModelName", "Emitter", Choices::Emitter);
+        ImGui::TextWrapped("Particle effects have no mesh preview.");
+    } else {
+        pick(root, "ModelName", "Model", Choices::Model);
+        if (kind == PrototypeKind::Person) {
+            if (ImGui::CollapsingHeader("Person traits", ImGuiTreeNodeFlags_DefaultOpen)) {
+                option(root, "Role", "Role", "Unknown\0Civilian\0Squad\0Gangster\0Drowning\0Animal\0");
+                option(root, "SquadType", "Service", "None\0Fire\0Police\0Ambulance\0Technical\0");
+                option(root, "Gender", "Gender", "Male\0Female\0Child\0Animal\0");
+                option(root, "Voice", "Voice",
+                       "None\0"
+                       "0\0"
+                       "1\0"
+                       "2\0",
+                       -1);
+                if (root.get_int("Role") == 5 || root.get_int("AnimalRole").value_or(0) != 0) {
+                    option(root, "AnimalRole", "Animal role",
+                           "None\0Cat\0Sheep\0Cow\0Wolf\0Horse\0Deer\0Crow\0Dove\0Seagull\0Attacking "
+                           "wolf\0Pigeon\0Polar bear\0Rescue dog\0");
+                }
+                float vest = root.get_float("OEVest").value_or(0);
+                if (ImGui::SliderFloat("Vest", &vest, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp))
+                    root.set("OEVest", vest);
+                ui_mark("prototype.vest");
+                if (ImGui::TreeNode("Resistance")) {
+                    constexpr const char* labels[] = {"Unknown",  "Fire",    "Shot",     "Energy",
+                                                      "Drowning", "Nuclear", "Chemical", "Biological"};
+                    for (int i = 0; i < 8; ++i) {
+                        float value = 0;
+                        if (const auto* group = edit.list("Resistance")) {
+                            for (const auto& entry : group->children) {
+                                if (entry.get_int("index") == i)
+                                    value = entry.get_float("value").value_or(0);
+                            }
+                        }
+                        if (ImGui::DragFloat(labels[i], &value, 1, 0, 1000000, "%.1f",
+                                             ImGuiSliderFlags_AlwaysClamp))
+                            edit.resistance(i, value);
+                    }
+                    ImGui::TreePop();
+                }
+            }
+        }
+        if (kind == PrototypeKind::OpenHouse && ImGui::CollapsingHeader("Jump pad target")) {
+            bool used =
+                edit.list("JumppadTarget") && edit.list("JumppadTarget")->get_int("IsUsed").value_or(0);
+            if (ImGui::Checkbox("Use target", &used)) {
+                auto& target = *edit.list("JumppadTarget", true);
+                target.set("IsUsed", int(used));
+                if (!target.find("m00")) {
+                    for (int i = 0; i < 9; ++i)
+                        target.set("m0" + std::to_string(i), i % 4 == 0 ? 1.0f : 0.0f);
+                }
+            }
+            if (used)
+                vector_field(*edit.list("JumppadTarget"), "Target (m)", "PosX", "PosY", "PosZ");
+        }
+        animation_fields(edit);
+        physics_fields(edit);
+        fire_fields(edit);
+        if (ImGui::CollapsingHeader("Appearance")) {
+            option(root, "ShadowCull", "Shadow culling", "Back (0)\0Mode 1\0Mode 2\0");
+            toggle(root, "CastShadow", "Cast shadow", true);
+            toggle(root, "ReceiveShadow", "Receive shadow", true);
+            toggle(root, "FakeShadow", "Fake shadow");
+            toggle(root, "Lit", "Lit");
+            toggle(root, "Ambient", "Ambient");
+            toggle(root, "PureAmbient", "Pure ambient");
+            toggle(root, "Reflection", "Reflection");
+            toggle(root, "AlphaReflection", "Alpha reflection");
+            toggle(root, "DirtSpot", "Dirt spot");
+            if (root.get_int("DirtSpot") == 1)
+                pick(root, "DirtSpotTexture", "Texture", Choices::Dirt);
+        }
+    }
+    if (kind != PrototypeKind::Person && kind != PrototypeKind::Particle &&
+        ImGui::CollapsingHeader("Object traits")) {
+        constexpr const char* labels[] = {
+            "Person enclosed", "Locked",   "Usable",     "Bulldozable",
+            "Transportable",   "Pullable", "Accessible", "Coolable",
+            "Shootable",       "Cuttable", "Megaphone",  "Recoverable",
+            "Flotsam",         "Hidden",   nullptr,      "Carryable by bulldozer"};
+        auto flags = root.get_int("Flags").value_or(0);
+        for (int i = 0; i < 16; ++i) {
+            if (!labels[i])
+                continue;
+            bool on = (flags & (1 << i)) != 0;
+            if (ImGui::Checkbox(labels[i], &on)) {
+                flags ^= 1 << i;
+                root.set("Flags", flags);
+            }
+        }
+    }
+    if (ImGui::CollapsingHeader("Placement and terrain")) {
+        option(root, "Placement", "Placement",
+               "None\0Axis aligned\0Box aligned\0Corners\0Sampled\0Physics\0Custom\0");
+        option(root, "TerrainClass", "Mover",
+               "Anything\0Car\0Truck\0Off-road\0Tracked\0Boat\0Ship\0Diver\0Airplane\0Civilian\0Squad\0Squad "
+               "car\0Helicopter landing\0Animal\0Virtual floor\0Traffic\0");
+        pick(root, "TerrainNameN", "Normal", Choices::Terrain);
+        pick(root, "TerrainNameHB", "Half burned", Choices::Terrain);
+        pick(root, "TerrainNameFB", "Burned", Choices::Terrain);
+    }
+}
+
+void LightTools::physics_fields(VehicleEdit& edit) {
+    const bool open = ImGui::CollapsingHeader("Physics");
+    ui_mark("prototype.physics");
+    if (!open)
+        return;
+    ImGui::Checkbox("Show collision shapes", &show_collision_);
+    ui_mark("physics.show");
+    if (ImGui::Checkbox("Hide children", &hide_children_)) {
+        shown_tree_.reset();
+        preview_revision_ = ~std::uint64_t{0};
+    }
+    if (edit.root()->get_int("Collision") == 0)
+        ImGui::TextDisabled("Collision is switched off.");
+    auto* physics = edit.list("PhysicsObject");
+    if (physics && physics->find("FileRef")) {
+        auto file = physics->get_string("FileRef").value_or("");
+        if (selector("Reference", file, Choices::Prototype))
+            physics->set("FileRef", file);
+        if (!file.empty()) {
+            toggle(*physics, "Enabled", "Physics enabled");
+            toggle(*physics, "UseAlwayPhysicsGeometry", "Always use physics geometry");
+            ImGui::TextWrapped("Bodies belong to the referenced prototype.");
+            return;
+        }
+    }
+    if (ImGui::Button("Add rigid body")) {
+        edit.add_body();
+        physics = edit.list("PhysicsObject");
+        show_collision_ = true;
+    }
+    ui_mark("physics.add");
+    if (!physics)
+        return;
+    toggle(*physics, "Enabled", "Physics enabled");
+    ImGui::SetItemTooltip("Saved in the prototype. Live simulation still activates physics from scripts.");
+    toggle(*physics, "static", "Static");
+    toggle(*physics, "freezed", "Freeze at startup");
+    toggle(*physics, "UseAlwayPhysicsGeometry", "Always use physics geometry");
+    vector_field(*physics, "Offset (m)", "modelTransX", "modelTransY", "modelTransZ");
+    int body_index = -1;
+    for (auto& body : physics->children) {
+        if (body.name != "RigidBody")
+            continue;
+        ++body_index;
+        ImGui::PushID(body_index);
+        const bool expanded =
+            ImGui::TreeNodeEx("body", ImGuiTreeNodeFlags_DefaultOpen, "Body %d", body_index + 1);
+        if (expanded) {
+            vector_field(body, "Position (m)", "x", "y", "z");
+            number(body, "rollfrict", "Rolling friction");
+            if (ImGui::SmallButton("Add shape")) {
+                VehicleEdit::add_shape(body);
+                show_collision_ = true;
+            }
+            ui_mark("physics.shape." + std::to_string(body_index));
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Remove body")) {
+                if (!edit.remove_physics(body_index))
+                    log_.add("Cannot remove bodies connected by joints.");
+                ImGui::TreePop();
+                ImGui::PopID();
+                return;
+            }
+            int shape_index = -1;
+            for (auto& shape : body.children) {
+                if (shape.name != "Geom")
+                    continue;
+                ++shape_index;
+                ImGui::PushID(shape_index);
+                if (ImGui::TreeNodeEx("shape", ImGuiTreeNodeFlags_DefaultOpen, "Shape %d", shape_index + 1)) {
+                    const auto previous = shape.get_int("class").value_or(1);
+                    option(shape, "class", "Shape", "Box\0Sphere\0Cylinder (3)\0Capsule (4)\0", 1);
+                    ImGui::SetItemTooltip(
+                        "Classes 3 and 4 are inferred. Both currently use a cylinder for picking.");
+                    const auto type = shape.get_int("class").value_or(1);
+                    if (type != previous) {
+                        for (const auto* key : {"width", "height", "length", "radius"}) {
+                            if (!shape.find(key))
+                                shape.set(key, model::kUnitsPerMetre *
+                                                   (std::string_view(key) == "radius" ? 0.5f : 1.0f));
+                        }
+                    }
+                    vector_field(shape, "Centre (m)", "x", "y", "z");
+                    vector_field(shape, "XYZ (deg)", "Yaw", "Pitch", "Roll", std::numbers::pi_v<float> / 180);
+                    constexpr float unit = model::kUnitsPerMetre;
+                    if (type == 1) {
+                        number(shape, "width", "X (m)", unit, 0.001f);
+                        number(shape, "height", "Y (m)", unit, 0.001f);
+                    } else {
+                        number(shape, "radius", "Radius (m)", unit, 0.001f);
+                    }
+                    if (type != 2)
+                        number(shape, "length", "Z (m)", unit, 0.001f);
+                    number(shape, "mass", "Mass");
+                    number(shape, "density", "Density");
+                    number(shape, "friction", "Friction");
+                    number(shape, "bounce", "Bounce");
+                    number(shape, "bounceVel", "Bounce velocity");
+                    PropertyNode* route = nullptr;
+                    if (auto* routes = edit.list("RouterCollisions")) {
+                        for (auto& item : routes->children) {
+                            if (item.name == "Collision" && item.get_int("body") == body_index &&
+                                item.get_int("geom") == shape_index)
+                                route = &item;
+                        }
+                    }
+                    bool blocks = route && route->get_int("collision").value_or(0);
+                    if (ImGui::Checkbox("Router collision", &blocks)) {
+                        if (!route) {
+                            route = &VehicleEdit::append(*edit.list("RouterCollisions", true), "Collision");
+                            route->set("body", body_index);
+                            route->set("geom", shape_index);
+                        }
+                        route->set("collision", int(blocks));
+                    }
+                    const bool clone = ImGui::SmallButton("Clone");
+                    ImGui::SameLine();
+                    if (clone || ImGui::SmallButton("Remove shape")) {
+                        if (clone) {
+                            auto copy = shape;
+                            VehicleEdit::append(body, "Geom") = std::move(copy);
+                        } else
+                            edit.remove_physics(body_index, shape_index);
+                        ImGui::TreePop();
+                        ImGui::PopID();
+                        ImGui::TreePop();
+                        ImGui::PopID();
+                        return;
+                    }
+                    ImGui::TreePop();
+                }
+                ImGui::PopID();
+            }
+            ImGui::TreePop();
+        }
+        ImGui::PopID();
+    }
+}
+
+void LightTools::draw_collision(ImDrawList& draw, Vec2 from, const editor::PickView& view) {
+    for (const auto& s : codec::legacy::collision_shapes(document_->definition().tree)) {
+        const auto matrix = render::affine(s.rotation, s.centre);
+        const auto line = [&](Vec3 a, Vec3 b) {
+            const auto p = editor::project(view, render::transform_point(matrix, a));
+            const auto q = editor::project(view, render::transform_point(matrix, b));
+            if (p && q)
+                draw.AddLine({from.x + p->x, from.y + p->y}, {from.x + q->x, from.y + q->y},
+                             IM_COL32(80, 255, 170, 215), 1.5f);
+        };
+        const auto h = s.half;
+        using Type = model::CollisionShape::Type;
+        if (s.type == Type::Box) {
+            for (float a : {-1.f, 1.f})
+                for (float b : {-1.f, 1.f}) {
+                    line({-h.x, a * h.y, b * h.z}, {h.x, a * h.y, b * h.z});
+                    line({a * h.x, -h.y, b * h.z}, {a * h.x, h.y, b * h.z});
+                    line({a * h.x, b * h.y, -h.z}, {a * h.x, b * h.y, h.z});
+                }
+        } else {
+            for (int i = 0; i < 32; ++i) {
+                const auto point = [&](int j) {
+                    const float angle = static_cast<float>(j) * std::numbers::pi_v<float> / 16;
+                    return Vec2{h.x * std::cos(angle), h.y * std::sin(angle)};
+                };
+                const auto a = point(i), b = point(i + 1);
+                if (s.type == Type::Sphere) {
+                    line({a.x, a.y, 0}, {b.x, b.y, 0});
+                    line({a.x, 0, a.y}, {b.x, 0, b.y});
+                    line({0, a.x, a.y}, {0, b.x, b.y});
+                } else {
+                    for (float z : {-h.z, h.z})
+                        line({a.x, a.y, z}, {b.x, b.y, z});
+                    if (i % 8 == 0)
+                        line({a.x, a.y, -h.z}, {a.x, a.y, h.z});
+                }
+            }
+        }
+    }
+}
+
+void LightTools::fire_fields(VehicleEdit& edit) {
+    const bool open = ImGui::CollapsingHeader("Fire and damage");
+    ui_mark("prototype.fire");
+    if (!open)
+        return;
+    auto& root = *edit.root();
+    const auto pick = [&](PropertyNode& node, const char* key, const char* label, Choices source) {
+        auto value = node.get_string(key).value_or("");
+        if (selector(label, value, source))
+            node.set(key, std::move(value));
+    };
+    pick(root, "Material", "Material", Choices::Material);
+    pick(root, "HalfBurnedModelName", "Half burned", Choices::Model);
+    pick(root, "FullBurnedModelName", "Burned", Choices::Model);
+    if (ImGui::Combo("Preview state", &burn_preview_, "Normal\0Half burned\0Burned\0")) {
+        shown_tree_.reset();
+        preview_revision_ = ~std::uint64_t{0};
+    }
+    if (root.find("SmokeLevelDuration"))
+        number(root, "SmokeLevelDuration", "Smoke (s)");
+    if (ImGui::TreeNode("Explosion")) {
+        auto* explosion = edit.list("Explosion");
+        auto emitter = explosion ? explosion->get_string("Emitter").value_or("") : "";
+        if (!emitter.empty()) {
+            emitter = emitter.substr(emitter.find_last_of("/\\:") + 1);
+            emitter = emitter.substr(0, emitter.find_last_of('.'));
+        }
+        if (selector("Emitter", emitter, Choices::Emitter)) {
+            edit.list("Explosion", true)
+                ->set("Emitter", emitter.empty() ? std::string{} : "mod:/Emitter/" + emitter + ".xml");
+        }
+        explosion = edit.list("Explosion");
+        auto wreck = explosion ? explosion->get_string("Wreck").value_or("") : "";
+        if (selector("Wreck", wreck, Choices::Prototype))
+            edit.list("Explosion", true)->set("Wreck", wreck);
+        ImGui::TreePop();
+    }
+    if (ImGui::Button("Add fire source")) {
+        edit.add_fire_source();
+    }
+    ui_mark("fire.add");
+    for (auto* parent : {&root, edit.list("Children")}) {
+        if (!parent)
+            continue;
+        ImGui::PushID(parent == &root ? "root" : "children");
+        for (std::size_t i = 0; i < parent->children.size(); ++i) {
+            auto& fire = parent->children[i];
+            if (fire.name != "FireChild")
+                continue;
+            ImGui::PushID(static_cast<int>(i));
+            if (ImGui::TreeNode("source", "%s #%d", fire.get_string("Name").value_or("Source").c_str(),
+                                fire.get_int("ID").value_or(-1))) {
+                std::string name = fire.get_string("Name").value_or("");
+                if (text_field("Name", name))
+                    fire.set("Name", name);
+                pick(fire, "Material", "Material", Choices::Material);
+                vector_field(fire, "Source (m)", "PosX", "PosY", "PosZ");
+                number(fire, "InnerRadius", "Inner (m)", model::kUnitsPerMetre);
+                number(fire, "OuterRadius", "Outer (m)", model::kUnitsPerMetre);
+                toggle(fire, "Inhouse", "Indoors");
+                toggle(fire, "Unlink", "Unlink");
+                for (auto key : {"SmallFire", "LargeFire", "Smutpatch"}) {
+                    ImGui::PushID(key);
+                    if (ImGui::SmallButton("Add"))
+                        VehicleEdit::append(fire, key);
+                    ImGui::SameLine();
+                    ImGui::TextUnformatted(key);
+                    for (std::size_t j = 0; j < fire.children.size(); ++j) {
+                        auto& effect = fire.children[j];
+                        if (effect.name != key)
+                            continue;
+                        ImGui::PushID(static_cast<int>(j));
+                        if (effect.name == "Smutpatch") {
+                            pick(effect, "smuttex", "Texture", Choices::Smut);
+                            for (auto dimension : {"width", "height"}) {
+                                int size = effect.get_int(dimension).value_or(4);
+                                if (ImGui::InputInt(dimension, &size))
+                                    effect.set(dimension, std::max(1, size));
+                            }
+                            vector_field(effect, "Centre (m)", "centerX", "centerY", "centerZ");
+                            vector_field(effect, "Target (m)", "targetX", "targetY", "targetZ");
+                            number(effect, "rayradius", "Radius (m)", model::kUnitsPerMetre);
+                        } else {
+                            pick(effect, "Effect", "Effect", Choices::Emitter);
+                            vector_field(effect, "Offset (m)", "PosX", "PosY", "PosZ");
+                            vector_field(effect, "Rotation", "RotX", "RotY", "RotZ", 1);
+                        }
+                        const bool remove = ImGui::SmallButton("Remove");
+                        ImGui::PopID();
+                        if (remove) {
+                            VehicleEdit::erase(fire, j);
+                            break;
+                        }
+                    }
+                    ImGui::PopID();
+                }
+                const bool remove = ImGui::Button("Remove source");
+                ImGui::TreePop();
+                if (remove) {
+                    VehicleEdit::erase(*parent, i);
+                    ImGui::PopID();
+                    ImGui::PopID();
+                    return;
+                }
+            }
+            ImGui::PopID();
+        }
+        ImGui::PopID();
+    }
+}
+
+} // namespace oe::editor_app

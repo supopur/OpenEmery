@@ -270,6 +270,30 @@ void Scene::animate(drivers::Renderer& renderer, GpuAssets& gpu, const CpuModel&
     notes.push_back("playing '" + clips_[current_].name + "' (" + std::to_string(clips_.size()) + " clips)");
 }
 
+void Scene::preview_animation(drivers::Renderer& renderer, GpuAssets& gpu, const CpuModel* model,
+                              render::InstanceSet::Id instance) {
+    if (!model || (!model->skinned && model->mesh.morph_animations.empty())) {
+        animated_ = nullptr;
+        clips_.clear();
+    } else if (model != animated_) {
+        animate(renderer, gpu, *model, instance, {});
+    } else if (!clips_.empty()) {
+        if (model->skinned) {
+            instances.set_bone_base(instance, palette_);
+        } else {
+            instances.set_mesh(instance, morph_mesh_);
+        }
+    }
+}
+
+double Scene::clip_duration() const {
+    if (clips_.empty()) {
+        return 0;
+    }
+    const auto& clip = clips_[current_];
+    return clip.skeletal ? render::clip_duration_ms(*clip.skeletal) : render::morph_duration_ms(*clip.morph);
+}
+
 std::vector<std::string> Scene::clip_names() const {
     std::vector<std::string> out;
     for (const auto& c : clips_) {
@@ -446,11 +470,14 @@ Result<void> load_model_view(AssetLoader& loader, GpuAssets& gpu, drivers::Rende
         return make_error("not found");
     }
     auto proto = loader.prototype(path);
-    if (proto->status == Prototype::Status::NoModel) {
+    if (!view.allow_empty_model && proto->status == Prototype::Status::NoModel) {
         return make_error("the prototype has no model to show");
     }
     Aabb bounds = kEmpty;
-    if (proto->status == Prototype::Status::Broken) {
+    if (view.allow_empty_model && proto->status != Prototype::Status::Ok) {
+        bounds = {{-50, -50, 0}, {50, 50, 100}};
+        scene.notes.push_back("No model to preview");
+    } else if (proto->status == Prototype::Status::Broken) {
         const GpuModel box = gpu.placeholder({{-50, -50, 0}, {50, 50, 100}});
         scene.instances.add(box.mesh, box.local, box.bounds);
         bounds = transform_bounds(box.bounds, box.local);

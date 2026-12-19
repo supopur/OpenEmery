@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Clicks through oe-editor without a person: the mod dialogs, recent mods, recovery of unsaved
 changes, the "Save changes?" question and, with a game folder, opening a map, picking and editing on it,
-saving and recovering it, and editing a vehicle's lights.
+saving and recovering it, and editing prototypes and lights.
 
     python3 -I tools/editor_ui_test.py <oe-editor> [<game dir>]
 
@@ -440,6 +440,41 @@ def vehicle_parts(editor, root, flows, game):
                 out is not None and saved.read_text(encoding="utf-8") == text)
 
 
+def prototype_types(editor, root, flows, game):
+    mod = root / "partsmod"  # created by vehicle_parts
+    opening = ["loaded", "settled", "frames 8", "click tool.Vehicle", "frames 5"]
+
+    def choose(label, query):
+        return [f"click prototype.select.{label}", "frames 4", f"type {query}", "frames 4",
+                "click prototype.result", "frames 3"]
+
+    def check(path, actions, expected):
+        name = path.split("/")[-1]
+        saved = mod / "Prototypes" / (path + ".oeproto.toml")
+        out = run(editor, root, name, opening + actions + [
+            "click menu.file", "click action.Save", f"log saved {saved.name}",
+        ], game, str(mod), "Prototypes/" + path + ".e4p")
+        text = saved.read_text(encoding="utf-8").lower() if saved.exists() else ""
+        flows.check(f"Prototype {name}", out is not None and expected(text))
+
+    check("Persons/Police/policeman_m",
+          ["click prototype.vest 0.6 0.5", "click prototype.animations", "frames 3",
+           "click prototype.play"] + choose("Preview", "arrest") +
+          ["click prototype.default", "click prototype.add_clip"],
+          lambda s: "oevest" in s and s.count('name = "arrest"') >= 2)
+    check("Objects/Stones/boulder06",
+          ["click prototype.physics", "click physics.add", "key ctrl+z", "key ctrl+shift+z"],
+          lambda s: s.count('name = "rigidbody"') == 2)
+    check("Houses/Dummy/m14_dummy",
+          ["click prototype.fire", "click fire.add"] + choose("Material", "houselarge"),
+          lambda s: 'name = "firechild"' in s and 'material = "houselarge"' in s)
+    check("OpenHouses/ruin10/ruin10_floor",
+          ["click vehicle.Walls.0", "click vehicle.duplicate", "key escape"],
+          lambda s: s.count("ruin10_wall_floorpiece03.e4p") == 2)
+    check("Objects/Particles/tuthousefire01", choose("Emitter", "smokegrenade"),
+          lambda s: 'modelname = "smokegrenade"' in s)
+
+
 def lights(editor, root, flows, game):
     mod = root / "lightsmod"
     out = run(editor, root, "lights-mod", [
@@ -575,6 +610,7 @@ def main():
             saving(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             renaming(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             vehicle_parts(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
+            prototype_types(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             lights(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
     print(f"{flows.failed} flows failed")
     return 1 if flows.failed else 0

@@ -164,10 +164,18 @@ children. A geom's centre is modelTrans + body + its own `x y z`, in prototype s
 
 | Geom attribute | Meaning | Status |
 |---|---|---|
-| `class` | 1 box, 2 sphere, 3 and 4 cylinder along Z | likely |
+| `class` | 1 box, 2 sphere, 3 cylinder, 4 capsule along Z | likely |
 | `width`, `height`, `length` | box sides along X, Y, Z | confirmed (cars, tree trunks) |
 | `radius`, `length` | sphere, cylinder | likely |
 | `Yaw`, `Pitch`, `Roll` | radians about X, Y, Z: `R = Rz(Roll) Ry(Pitch) Rx(Yaw)` (**Roll is the vertical axis**) | likely; the signs are not checked against the game |
+
+The editor offers four shapes (**confirmed**, maintainer screenshot). The class 3/4
+distinction is **likely** from the base files. The 102 class 3 shapes include barrels and
+round tables. The 14 class 4 shapes include broken branches, a grenade and rounded tanks.
+OpenEmery currently picks both as cylinders. The sibling `RouterCollisions` list contains
+`Collision` rows with `body`, `geom` (zero-based indices, **likely**) and `collision`.
+`Enabled`, `freezed`, `static` and `UseAlwayPhysicsGeometry` are integer switches on
+`PhysicsObject` (**confirmed** spelling). A `FileRef` can name shared person geometry.
 
 Base game: 5,146 of 5,269 geoms are boxes. Many prototypes have none (most doors and wheels,
 persons), and then OpenEmery uses the map's bounds or the models'. `Collision = 0` switches the
@@ -259,6 +267,18 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
 - Objects and houses placed on a map are read for unit data only when they have flags,
   connectors, doors or are hydrants.
 
+### Attachments and clips
+
+- **Confirmed** in the base binary prototypes. `Walls` (250 children) and singular `Ceiling`
+  (52 children) contain `Child` records of Type 0 with the same transform fields as
+  `Children`. Door children have Type 3. `JumppadTarget` carries `IsUsed`, `PosX/Y/Z`
+  and a matrix `m00` through `m08`.
+- **Confirmed** fields. `defanim.name` can name a starting clip independently of the
+  `animations` list, including `none`. Individual `animation` rows store `name`, integer
+  `mode` and float `speed`. **Likely** mode mapping from the original inspector choices,
+  animation info and observed clips is 0 single, 1 loop, 2 ping-pong. The base binary
+  prototypes contain 225, 349 and 1 entries respectively.
+
 ### Person data
 
 Only person prototypes carry these keys (**confirmed**: no vehicle or object prototype
@@ -267,7 +287,7 @@ has them). Read by `codec::legacy::unit_prototype()` into `model::PersonPrototyp
 - `Role` on `<Prototype>`: the legacy `PersonRole` (1 civilian, 2 squad, 3 gangster,
   4 drowning, 5 animal) (**confirmed** on the base squad, civilians and animals).
 - `SquadType`: 1 fire, 2 police, 3 ambulance, 4 technical (**likely**: matches the
-  folders of the base squad prototypes). `Gender` (0 male, 1 female, **likely**) and
+  folders of the base squad prototypes). `Gender` (0 male, 1 female, 2 child, 3 animal per the SDK) and
   `AnimalRole` (13 on the rescue dog, **unknown** otherwise).
 - `<Resistance>` with eight `<Type index="…" value="…">` children: resistance per legacy
   injury reason (**likely**; mostly 0). Survey of the non-zero values (2026-12-17,

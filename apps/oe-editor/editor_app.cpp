@@ -1286,7 +1286,7 @@ void EditorApp::viewport_panel(double time, float dt) {
             environment_popup();
         } else if (can_edit_lights()) {
             const bool vehicle = lights_ && lights_->vehicle();
-            if (ImGui::Button(vehicle ? "Close vehicle" : "Edit vehicle")) {
+            if (ImGui::Button(vehicle ? "Close prototype" : "Edit prototype")) {
                 if (vehicle) {
                     ask_before_map([this] { close_lights_ = true; });
                 } else {
@@ -1360,7 +1360,7 @@ void EditorApp::viewport_panel(double time, float dt) {
 
         const float aspect = static_cast<float>(picture_width) / static_cast<float>(picture_height);
         scene.advance_sun(dt);
-        scene.update(renderer_, time * 1000);
+        scene.update(renderer_, lights_ && lights_->vehicle() ? lights_->animation_time(dt) : time * 1000);
         auto params = view_->frame_params(environment_, aspect, picture_height, time, dt, false);
         if (lights_) {
             lights_->light(params, aspect, picture_height, time, dt);

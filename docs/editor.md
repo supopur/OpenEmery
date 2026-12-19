@@ -11,7 +11,7 @@ full undo, and **phase 2 is built: maps are saved as [native maps](formats/nativ
 autosave and recovery. **Phase 3 has a first bake and runtime reader**. Streets,
 areas, paths, points and map properties are editable (phase 4). **Phase 8a is built: the light editor**
 ([Lights](#lights)), and **phase 5 is built in part: native prototypes** (D-116): opening a legacy prototype converts it whole
-to [`.oeproto.toml`](formats/native-prototype.md), with a property inspector. Phase 6 has [vehicle controls and attachments](#vehicle-editing). Earlier builds ran on
+to [`.oeproto.toml`](formats/native-prototype.md), with a property inspector. Phases 6 and 7 have [prototype inspectors](#prototype-editing), animation preview and attachment tools. Earlier builds ran on
 macOS and Windows. The current bake and surface changes were checked on Linux (Vulkan, GCC).
 [What was checked where](#what-is-checked-and-what-is-not) lists the gaps.
 
@@ -284,11 +284,42 @@ record in place and keep what they do not know. What the original's records hold
 shows (the trigger's flags, the virtual object's tail, the spawn point's unknown bytes) is kept
 and shown under **Record**.
 
+## Prototype editing
+
+Open a prototype from the browser and choose **Edit prototype**. Select the first Outliner row
+to edit the whole prototype. **Edit lights** shares the same document, undo stack, recovery and
+native save. The inspector recognises standard folders and also looks for person, vehicle,
+open-house and particle data in custom folders. The Properties tree retains less common fields.
+
+- **Persons** have role, service, gender, voice, animal role, vest and eight injury resistances.
+  **Animations** lists compatible clips for the model. Search for a clip, pause, scrub, restart
+  or change preview speed. **Set default** changes the starting clip. **Add clip settings** adds
+  an entry for the current clip. Expand an entry to set its saved speed and Single, Looped or
+  Looped ping-pong playback. The preview uses those settings. Removing an entry leaves the
+  model and the separate default selection intact. This edits assignments, not keyframes.
+- **Objects and houses** have use flags, placement, terrain and appearance settings. Equipment
+  can also come from an object. Open houses add **Walls**, **Ceiling**, **Doors** and a jump pad
+  target. Use the same placement and transform controls as for vehicle parts below.
+- **Physics** edits rigid bodies, their shapes, offsets, rotation, dimensions, mass, density,
+  friction, bounce, routing and startup flags. Show collision shapes with viewport handles on.
+  Hide children to see the main model. Shape dimensions and offsets are in prototype metres,
+  angles in degrees. Deleting a shape or body adjusts the remaining routing indices.
+  Jointed bodies are protected against removal. A person can reference a separate physics
+  prototype. Open that file to edit the bodies. The wireframe shows the local picking geometry,
+  including the current cylinder approximation for capsules. Physics settings are saved for
+  authoring. [Live physics](sim.md) still uses script activation and simple boxes.
+- **Fire and damage** selects a material and damaged models, previews burn stages, and edits
+  explosions, wrecks, fire sources, radii, burn marks and small and large effects.
+  **Particles** have an emitter picker. Particle effects have no live preview yet.
+- Choose assets from the mounted game and mods. Type in a picker to narrow the results.
+  Commands come from script declarations. A question mark flags an unrecognised name.
+  All editors save to the active mod. Original files stay intact.
+
 ## Vehicle editing
 
-Open a vehicle prototype and click **Edit vehicle**. Select **Vehicle** for name,
+Open a vehicle prototype and click **Edit prototype**. Select **Vehicle** for name,
 passenger and transport capacity, collision, locker equipment and ordered script
-commands. Type a command name and press Enter to add it. The properties tree below
+commands. Choose **Add command** to search the list or press Enter for a custom name. The properties tree below
 keeps less common fields available. The vehicle catalogue can supply missing capacity.
 
 Use **+** beside Children, Doors, Wheels or Superstructures to search mounted prototypes.
@@ -405,8 +436,8 @@ Y up) do not fit. `oe-tool glb-export` writes a legacy static model as `.glb`, `
 reports what a glTF file gives (counts, attachments, warnings). Skins and animations are not
 imported yet.
 
-Not there yet: **emissive surfaces** of glTF models (phase 8b). The texture of a polygon or quad
-is typed as a file name; there is no picker. Lamps of attached prototypes and fields outside the
+Not there yet: **emissive surfaces** of glTF models (phase 8b). Pick polygon and quad textures
+from Lightmaps and corona textures from Coronas. Lamps of attached prototypes and fields outside the
 lights and the property tree (a `.v3o`) are not editable here.
 
 ## Viewport: navigation, views, transforms
@@ -628,6 +659,7 @@ water, bloom, fog light, wet roads of the viewport); a `--hidden` or `--config-d
 | `apps/oe-editor/map_panels.cpp` | the map's Outliner and Inspector, the Environment popup, the search |
 | `apps/oe-editor/map_tools.{hpp,cpp}` | the tools on a map: selection, gizmos, placing, ruler, grid, what keys do |
 | `apps/oe-editor/map_view.{hpp,cpp}` | what the viewport shows (a model or a map): loading, following the document's changes, pick shapes, layers, lights, the lines and marks over the picture |
+| `apps/oe-editor/prototype_panels.cpp`, `vehicle_panels.cpp`, `src/editor/src/vehicle_edit.cpp` | Prototype forms, pickers, attachment transforms and structural edits |
 | `apps/oe-editor/light_tools.{hpp,cpp}`, `light_panels.cpp` | the prototype and light editor: the document, preview and handles; its lists, fields, property tree, sequencer and switches |
 | `apps/oe-editor/ui_script.{hpp,cpp}` | `--ui-script`; `tools/editor_ui_test.py` uses it |
 | `apps/oe-editor/workspace.{hpp,cpp}` | what is open: file system, project, index, thumbnails |
@@ -694,6 +726,7 @@ blocks and wrote no outputs. These checks cover one map and camera, not all game
 | Editing: undo and redo exact (also with steps on disk), command bytes and damaged ones, snapping, gizmo drags, align and distribute, copy and paste | `tests/editor/test_edit.cpp`, on Windows and macOS (2026-12-16) |
 | Editing in the interface: keyboard only, a gizmo drag, placing, the environment, dropping an edited map | the same UI test, on Windows |
 | Native maps: round trip of every base map and floor, one-chunk changes, bad files, save, journal and recovery, rename | `tests/codec/test_native_map.cpp`, `tests/editor/test_native_map.cpp`, macOS (2026-12-17); also run on Linux (2026-12-19), Windows outstanding |
+| Prototype inspectors and lights | Linux (2026-12-19), `tests/editor/test_vehicle_edit.cpp` and the `vehicle_parts`, `prototype_types` and `lights` flows in `tools/editor_ui_test.py`. The latter open base assets and save in temporary mods, checking person clips, a second rigid body, house fire sources, duplicate walls, emitter selection, vehicle attachments and lamp edits. |
 | Native prototypes: every `.e4p` of the base game, BFERF and KH converts to a native file and reads back the same tree, lamps and fire data; variants, own values, a changed base, bad files; lamps and properties as document commands | `tests/codec/test_native_prototype.cpp`, `tests/codec/test_native_prototype_game_data.cpp` (needs `OE_GAME_DIR`), `tests/editor/test_light_edit.cpp`, macOS (2026-12-17); also run on Linux (2026-12-19), Windows and ASan outstanding |
 | glTF: a mesh written as `.glb` reads back the same, a `.gltf` with an external buffer, node transforms, attachment points, bad and cut off files | `tests/codec/test_gltf.cpp`, macOS (2026-12-17); no libFuzzer run or ASan run yet |
 | Saving, recovery, New mod's map, rename in the interface | the UI test, on macOS (2026-12-17) |

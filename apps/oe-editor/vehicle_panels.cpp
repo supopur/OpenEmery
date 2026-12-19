@@ -19,7 +19,7 @@ namespace {
 using editor::VehicleEdit;
 using model::PropertyNode;
 using render::operator*;
-constexpr const char* kGroups[] = {"Children", "Doors", "Wheels", "Superstructures"};
+constexpr const char* kGroups[] = {"Children", "Doors", "Wheels", "Superstructures", "Walls", "Ceiling"};
 
 std::string prototype_key(std::string path) {
     path.erase(0, path.find(':') + 1);
@@ -85,7 +85,26 @@ void LightTools::vehicle_mode(bool enabled) {
     placing_ = Placing::None;
     owns_left_ = place_part_ = false;
     vehicle_ = enabled;
+    if (!enabled && (hide_children_ || burn_preview_ != 0)) {
+        hide_children_ = false;
+        burn_preview_ = 0;
+        shown_tree_.reset();
+        preview_revision_ = ~std::uint64_t{0};
+    }
     if (enabled && !assembled_) {
+        if (const auto* root = document_->definition().tree.root.child("Prototype")) {
+            if (const auto* def = root->child("defanim")) {
+                auto& scene = view_.scene();
+                const auto initial = vfs::fold_case(def->get_string("name").value_or("none"));
+                const auto clips = scene.clip_names();
+                const auto current = std::find(clips.begin(), clips.end(), scene.clip_label());
+                const auto next = std::find_if(clips.begin(), clips.end(), [&](const auto& clip) {
+                    return vfs::fold_case(clip) == initial;
+                });
+                if (next != clips.end())
+                    scene.next_clip(static_cast<int>(next - current));
+            }
+        }
         preview_revision_ = ~std::uint64_t{0};
     }
 }
@@ -106,7 +125,17 @@ void LightTools::assemble() {
     auto preview = std::make_shared<viewer::Prototype>(*prototype_);
     preview->parts.clear();
     preview->lights.clear();
-    const auto body = root->get_string("ModelName").value_or("");
+    preview->casts_shadow = root->get_int("CastShadow").value_or(1) != 0;
+    const auto* key = burn_preview_ == 1   ? "HalfBurnedModelName"
+                      : burn_preview_ == 2 ? "FullBurnedModelName"
+                                           : "ModelName";
+    auto body = root->get_string(key).value_or("");
+    if (body.empty()) {
+        body = root->get_string("ModelName").value_or("");
+    }
+    if (root->get_int("isparticle").value_or(0)) {
+        body.clear();
+    }
     if (!body.empty()) {
         auto model = view_.loader().model(body, root->get_int("AlphaReflection").value_or(0) != 0);
         if (model) {
@@ -115,6 +144,8 @@ void LightTools::assemble() {
     }
     const auto* selected = selected_part();
     for (const auto& group : root->children) {
+        if (hide_children_)
+            break;
         for (const auto& child : group.children) {
             const auto file = child.name == "Child" ? child.get_string("Filename").value_or("") : "";
             if (file.empty() || prototype_key(file) == prototype_key(target_)) {
@@ -191,12 +222,21 @@ void LightTools::vehicle_outliner() {
         part_group_.clear();
         place_part_ = false;
     }
-    if (ImGui::Selectable("Vehicle", part_group_.empty())) {
+    const auto kind = editor::prototype_kind(*root, target_);
+    if (ImGui::Selectable(editor::prototype_label(kind), part_group_.empty())) {
         part_group_.clear();
         place_part_ = false;
     }
     ui_mark("vehicle.root");
     for (const auto* group : kGroups) {
+        const std::string_view name = group;
+        if (!root->child(group) && name != "Children" &&
+            !(kind == editor::PrototypeKind::Vehicle &&
+              (name == "Doors" || name == "Wheels" || name == "Superstructures")) &&
+            !(kind == editor::PrototypeKind::OpenHouse &&
+              (name == "Walls" || name == "Ceiling" || name == "Doors"))) {
+            continue;
+        }
         ImGui::PushID(group);
         ImGui::Separator();
         if (ImGui::SmallButton("+")) {
@@ -211,6 +251,7 @@ void LightTools::vehicle_outliner() {
             ImGui::EndPopup();
         }
         if (!file.empty()) {
+            hide_children_ = false;
             VehicleEdit edit(*document_);
             if (const auto index = edit.add(group, file)) {
                 part_index_ = *index;
@@ -279,8 +320,8 @@ void LightTools::preview_part(const editor::Motion& motion) {
         return;
     }
     // Always transform the starting pose, never the previous frame's result.
-    const editor::Placement start{position_of(*original), assets::child_rotation(*original),
-                                  assets::child_scale(*original), {}};
+    const editor::Placement start{
+        position_of(*original), assets::child_rotation(*original), assets::child_scale(*original), {}};
     const auto next = editor::moved(start, motion, start.position, nullptr);
     auto part = *original;
     if (next.position != start.position) {
@@ -343,16 +384,20 @@ void LightTools::vehicle_draw(ImDrawList& draw, Vec2 from, Vec2 size) {
     }
     const auto view = view_.view(size);
     draw.PushClipRect({from.x, from.y}, {from.x + size.x, from.y + size.y}, true);
-    each_part(*root, [&](const char* group, std::size_t i, const PropertyNode& node) {
-        const bool selected = group == part_group_ && part_index_ == i;
-        const auto& placed = selected && moving_part_ ? *moving_part_ : node;
-        if (const auto p = editor::project(view, position_of(placed))) {
-            const ImVec2 center{from.x + p->x, from.y + p->y};
-            draw.AddCircleFilled(center, selected ? 7 : 5, IM_COL32(0, 0, 0, 190));
-            draw.AddCircleFilled(center, selected ? 5 : 3,
-                                 selected ? IM_COL32(255, 210, 40, 255) : IM_COL32(100, 220, 255, 255));
-        }
-    });
+    if (!hide_children_)
+        each_part(*root, [&](const char* group, std::size_t i, const PropertyNode& node) {
+            const bool selected = group == part_group_ && part_index_ == i;
+            const auto& placed = selected && moving_part_ ? *moving_part_ : node;
+            if (const auto p = editor::project(view, position_of(placed))) {
+                const ImVec2 center{from.x + p->x, from.y + p->y};
+                draw.AddCircleFilled(center, selected ? 7 : 5, IM_COL32(0, 0, 0, 190));
+                draw.AddCircleFilled(center, selected ? 5 : 3,
+                                     selected ? IM_COL32(255, 210, 40, 255) : IM_COL32(100, 220, 255, 255));
+            }
+        });
+    if (show_collision_) {
+        draw_collision(draw, from, view);
+    }
     draw_handles(draw, from, view);
     draw.PopClipRect();
 }
@@ -385,17 +430,18 @@ void LightTools::vehicle_viewport(Vec2 from, Vec2 size) {
     }
     const auto view = view_.view(size);
     float best = 100;
-    each_part(*root, [&](const char* group, std::size_t i, const PropertyNode& node) {
-        if (const auto p = editor::project(view, position_of(node))) {
-            const float dx = mouse.x - p->x, dy = mouse.y - p->y;
-            if (dx * dx + dy * dy < best) {
-                best = dx * dx + dy * dy;
-                part_group_ = group;
-                part_index_ = i;
-                owns_left_ = true;
+    if (!hide_children_)
+        each_part(*root, [&](const char* group, std::size_t i, const PropertyNode& node) {
+            if (const auto p = editor::project(view, position_of(node))) {
+                const float dx = mouse.x - p->x, dy = mouse.y - p->y;
+                if (dx * dx + dy * dy < best) {
+                    best = dx * dx + dy * dy;
+                    part_group_ = group;
+                    part_index_ = i;
+                    owns_left_ = true;
+                }
             }
-        }
-    });
+        });
 }
 
 void LightTools::vehicle_root() {
@@ -405,25 +451,29 @@ void LightTools::vehicle_root() {
         ImGui::TextDisabled("Missing prototype");
         return;
     }
-    ImGui::SeparatorText("Vehicle");
+    const auto kind = editor::prototype_kind(*root, target_);
+    ImGui::SeparatorText(editor::prototype_label(kind));
     std::string name = root->get_string("Name").value_or("");
     if (text_field("Name", name)) {
         root->set("Name", name);
     }
-    const auto count = [&](const char* label, const char* key) {
-        int n = root->get_int(key).value_or(0);
-        if (ImGui::InputInt(label, &n)) {
-            root->set(key, std::max(n, 0));
-        }
-    };
-    count("Passengers", "NumPassengers");
-    count("Transports", "NumTransports");
-    ImGui::SetItemTooltip("The vehicle catalogue can supply a capacity when this is zero.");
+    if (kind == editor::PrototypeKind::Vehicle) {
+        const auto count = [&](const char* label, const char* key) {
+            int n = root->get_int(key).value_or(0);
+            if (ImGui::InputInt(label, &n)) {
+                root->set(key, std::max(n, 0));
+            }
+        };
+        count("Passengers", "NumPassengers");
+        count("Transports", "NumTransports");
+        ImGui::SetItemTooltip("The vehicle catalogue can supply a capacity when this is zero.");
+    }
     bool collision = root->get_int("Collision").value_or(1) != 0;
     if (ImGui::Checkbox("Collision", &collision)) {
         root->set("Collision", collision ? 1 : 0);
     }
-    if (ImGui::CollapsingHeader("Equipment")) {
+    if ((kind == editor::PrototypeKind::Vehicle || kind == editor::PrototypeKind::Object) &&
+        ImGui::CollapsingHeader("Equipment")) {
         const auto item = [&](const char* label, model::Equipment equipment) {
             const auto mask = codec::legacy::equipment_flag(equipment);
             const auto flags = static_cast<std::uint32_t>(root->get_int("Flags").value_or(0));
@@ -441,6 +491,7 @@ void LightTools::vehicle_root() {
         item("Flash grenade", model::kEquipFlashGrenade);
         item("Fire axe", model::kEquipFireAxe);
     }
+    prototype_fields(edit, kind);
     const bool show_commands = ImGui::CollapsingHeader("Commands");
     ui_mark("vehicle.commands");
     if (show_commands) {
@@ -451,20 +502,14 @@ void LightTools::vehicle_root() {
                 break;
             }
         }
-        ImGui::SetNextItemWidth(-1);
-        const bool add = ImGui::InputTextWithHint("##add", "Add command and press Enter",
-                                                  command_name_.data(), command_name_.size(),
-                                                  ImGuiInputTextFlags_EnterReturnsTrue);
-        ui_mark("vehicle.command");
-        if (add && command_name_[0]) {
+        if (auto added = choose_command(); !added.empty()) {
             auto& commands = *edit.list(group, true);
-            const auto key = vfs::fold_case(command_name_.data());
+            const auto key = vfs::fold_case(added);
             if (std::none_of(commands.children.begin(), commands.children.end(), [&](const auto& command) {
                     return vfs::fold_case(command.get_string("name").value_or("")) == key;
                 })) {
-                VehicleEdit::append(commands, "command").set("name", std::string(command_name_.data()));
+                VehicleEdit::append(commands, "command").set("name", std::move(added));
             }
-            command_name_.fill(0);
         }
         if (auto* commands = edit.list(group)) {
             auto& entries = commands->children;
@@ -476,7 +521,17 @@ void LightTools::vehicle_root() {
                 const bool up = ImGui::SmallButton("Up");
                 ImGui::EndDisabled();
                 ImGui::SameLine();
-                ImGui::TextUnformatted(entries[i].get_string("name").value_or("(unknown)").c_str());
+                const auto command = entries[i].get_string("name").value_or("(unknown)");
+                const auto folded = vfs::fold_case(command);
+                const bool missing =
+                    std::none_of(command_choices_.begin(), command_choices_.end(),
+                                 [&](const auto& candidate) { return vfs::fold_case(candidate) == folded; });
+                ImGui::TextUnformatted(command.c_str());
+                if (missing) {
+                    ImGui::SameLine();
+                    ImGui::TextDisabled("?");
+                    ImGui::SetItemTooltip("No matching command declaration found in the mounted scripts.");
+                }
                 ImGui::PopID();
                 if (remove) {
                     VehicleEdit::erase(*commands, i);
@@ -490,7 +545,7 @@ void LightTools::vehicle_root() {
         }
     }
     if (*root != *document_->definition().tree.root.child("Prototype")) {
-        edit.commit(*document_, history(), "Edit vehicle", field_gesture());
+        edit.commit(*document_, history(), "Edit prototype", field_gesture());
     }
     property_fields();
 }
@@ -522,7 +577,7 @@ void LightTools::vehicle_inspector() {
     ImGui::TextWrapped("%s", file_path.c_str());
     const auto& files = view_.loader().vfs();
     if (prototype_key(file_path) == prototype_key(target_)) {
-        ImGui::TextDisabled("This part references its own vehicle.");
+        ImGui::TextDisabled("This part references its own prototype.");
     } else if (!files.exists(file_path) && !files.exists(editor::prototype_file_path(file_path))) {
         ImGui::TextDisabled("Missing prototype. Choose a replacement.");
     }

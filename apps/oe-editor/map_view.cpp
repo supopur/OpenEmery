@@ -1,5 +1,6 @@
 #include "map_view.hpp"
 
+#include "oe/codec/legacy/asset_refs.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/units.hpp"
@@ -118,6 +119,7 @@ MapView::MapView(drivers::Renderer& renderer, const vfs::Vfs& files, std::filesy
 
 Result<void> MapView::show_model(const std::string& path) {
     viewer::ViewOptions options;
+    options.allow_empty_model = codec::legacy::asset_kind(path) == model::AssetKind::Prototype;
     options.shadows = graphics_.shadows.sun;
     options.water = graphics_.water.quality;
     options.time_of_day = 12 * 3600.0; // loads the game's daylight, so that night can be previewed
@@ -153,11 +155,16 @@ void MapView::preview_model(const viewer::Prototype& model) {
             instances.replace_geometry(id, g.mesh, g.bounds, transform);
             instances.set_bone_base(id, g.bone_base);
             instances.set_visible(id, true);
+            instances.set_casts_shadow(id, model.casts_shadow);
         }
         if (part.model->render.indices.size() >= 3) {
             model_shapes_.add_mesh({1}, part.model->render, part.transform);
         }
         ++i;
+    }
+    if (!model_slots_.empty()) {
+        scene_.preview_animation(renderer_, assets_, model.parts.empty() ? nullptr : model.parts.front().model.get(),
+                                 model_slots_.front());
     }
     for (; i < model_slots_.size(); ++i) {
         instances.set_visible(model_slots_[i], false);

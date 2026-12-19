@@ -4,6 +4,10 @@
 
 namespace oe::editor {
 
+enum class PrototypeKind { Object, House, OpenHouse, Person, Vehicle, Particle };
+PrototypeKind prototype_kind(const model::PropertyNode& root, std::string_view path);
+const char* prototype_label(PrototypeKind kind);
+
 // Work on a private copy until the operation is complete. A cancelled edit has no effect.
 class VehicleEdit {
   public:
@@ -15,6 +19,12 @@ class VehicleEdit {
     std::optional<std::size_t> add(std::string_view group, std::string file,
                                    const model::PropertyNode* copy = nullptr);
     bool remove(std::string_view group, std::size_t index);
+    bool add_fire_source();
+    void resistance(int reason, float value);
+    model::PropertyNode& add_body();
+    static model::PropertyNode& add_shape(model::PropertyNode& body);
+    // Keep routing references aligned. Do not silently detach joints.
+    bool remove_physics(int body, int shape = -1);
     bool commit(const PrototypeDocument& doc, CommandStack& history, std::string label,
                 std::uint64_t gesture = 0);
     static model::PropertyNode& append(model::PropertyNode& parent, std::string name);

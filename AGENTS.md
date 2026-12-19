@@ -323,6 +323,12 @@ over SSH; GitHub Actions (`.github/workflows/ci.yml`) is manual-only for now. De
 from the system when present, otherwise CMake fetches a pinned version
 (`cmake/Dependencies.cmake`). Adding a dependency is a decision: log it in docs/decisions.md.
 
+### Editor UX
+
+- When a selector would be easier to use, always use one instead of a text box. Choose files
+  from the mounted assets and offer search for long lists. Keep text entry for free-form values
+  such as names, and as a filter inside pickers.
+
 ### Code style
 
 - C++20. `.clang-format` defines formatting: 4 spaces, 110 columns.

@@ -35,8 +35,8 @@ ImU32 color_of(const std::optional<model::Color8>& c, int alpha = 255) {
 
 Result<std::unique_ptr<LightTools>> LightTools::open(MapView& view, const Setup& setup, Log& log) {
     const auto prototype = view.prototype(setup.prototype);
-    if (!prototype || prototype->status != assets::Prototype::Status::Ok) {
-        return make_error("the prototype has no model to put lights on");
+    if (!prototype) {
+        return make_error("missing prototype");
     }
     std::unique_ptr<LightTools> t(new LightTools(view, log));
     t->clip_ = setup.clip ? setup.clip : &t->own_clip_;

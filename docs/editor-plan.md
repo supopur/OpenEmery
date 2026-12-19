@@ -616,8 +616,9 @@ New renders fill the terrain extent at a selectable resolution (256 to 2048 pixe
   Repeat the import and export checks over vehicles from the base game, BFERF and KH.
 
 The current asset loader collects child meshes and lamps up to depth four. It takes the
-native sequencer setup and collision shapes from the root. Full child behaviour and the
-dedicated vehicle inspector are still outstanding.
+native sequencer setup and collision shapes from the root. The [prototype inspectors](editor.md#prototype-editing)
+cover vehicles, persons, houses, objects and particles, including clip, physics and fire settings.
+Full child behaviour, placed crew and equipment slots, animated glTF and live physics testing remain open.
 
 | # | Phase | Done when | Needs |
 |---|---|---|---|

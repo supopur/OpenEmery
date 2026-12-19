@@ -12,6 +12,7 @@
 #include "view_lights.hpp"
 
 #include "oe/editor/gizmo.hpp"
+#include "oe/editor/vehicle_edit.hpp"
 #include "oe/editor/light_edit.hpp"
 #include "oe/editor/open_document.hpp"
 #include "oe/editor/project.hpp"
@@ -63,6 +64,7 @@ class LightTools {
 
     bool vehicle() const { return vehicle_; }
     void vehicle_mode(bool enabled);
+    double animation_time(double dt);
     void restore_model();
 
     // The panels, each inside its window.
@@ -95,8 +97,26 @@ class LightTools {
     std::string part_group_;
     std::size_t part_index_ = 0;
     std::array<char, 128> part_search_{}, command_name_{};
+    bool show_collision_ = false, playing_ = true, backwards_ = false, hide_children_ = false;
+    double elapsed_ms_ = 0;
+    float playback_rate_ = 1;
+    int burn_preview_ = 0;
+    std::vector<std::string> command_choices_;
+    bool commands_loaded_ = false;
+    enum class Choices { Model, Prototype, Material, Terrain, Emitter, Dirt, Smut, Corona, Lightmap, Clip };
+    void choices(Choices source);
+    bool selector(const char* label, std::string& value, Choices source);
+    void prototype_fields(editor::VehicleEdit& edit, editor::PrototypeKind kind);
+    void animation_fields(editor::VehicleEdit& edit);
+    void physics_fields(editor::VehicleEdit& edit);
+    void fire_fields(editor::VehicleEdit& edit);
+    void draw_collision(ImDrawList& draw, Vec2 from, const editor::PickView& view);
+    std::string choose_command();
     float turn_degrees_ = 15;
     std::vector<std::string> candidates_;
+    std::vector<std::size_t> filtered_;
+    std::string last_filter_;
+    void load_commands();
     std::optional<model::PropertyDocument> shown_tree_;
     std::shared_ptr<viewer::Prototype> assembled_;
     // Temporary transform, kept off the undo stack until confirmation.

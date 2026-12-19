@@ -3,7 +3,7 @@
 The publisher's *Emergency 4 – Editor Manual* (45 pages, English, for `Em4.exe -editor`)
 describes what the map and prototype settings mean. It is the closest thing we have to a
 specification from the original developers. The PDF is not in the repository (the
-maintainer has a copy); this page records its facts in our own words. "Manual" below means
+maintainer has a copy, and the US install’s `Data/Lang/us/editor.pdf` is a one-page placeholder); this page records its facts in our own words. "Manual" below means
 this document. Facts here are **confirmed by the manual** unless marked otherwise; how the
 engine really uses them can still differ, and observations win over the manual.
 

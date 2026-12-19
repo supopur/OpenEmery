@@ -28,6 +28,7 @@
 namespace oe::viewer {
 
 struct ViewOptions {
+    bool allow_empty_model = false;
     std::string clip;
     double time_ms = 0;
     std::optional<std::vector<float>> camera; // x, y, z, yaw, pitch, distance (degrees)
@@ -102,6 +103,10 @@ class Scene {
     // dynamic copy of its mesh. `clip` selects the first clip by name.
     void animate(drivers::Renderer& renderer, GpuAssets& gpu, const CpuModel& model,
                  render::InstanceSet::Id instance, const std::string& clip);
+    // After an editor rebuild, reuse the dynamic mesh or bone palette when the body is unchanged.
+    void preview_animation(drivers::Renderer& renderer, GpuAssets& gpu, const CpuModel* model,
+                           render::InstanceSet::Id instance);
+    double clip_duration() const;
     std::vector<std::string> clip_names() const;
     std::string clip_label() const;
     void next_clip(int step);

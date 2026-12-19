@@ -974,14 +974,7 @@ void LightTools::lamp_fields() {
 void LightTools::surface_fields(std::size_t i) {
     model::SetupLight l = setup().lights[i];
     const auto texture_field = [&](const char* label, std::string& name) {
-        if (!text_field(label, name)) {
-            return false;
-        }
-        if (name.find_first_of("/\\") != std::string::npos) {
-            log_.add("a texture is a file name in Textures/Lightmaps/, without a folder");
-            return false;
-        }
-        return true;
+        return selector(label, name, Choices::Lightmap);
     };
     const auto color_and_alpha = [](model::Color8& c) {
         bool did = color_field("Colour", c);
@@ -1152,7 +1145,24 @@ void LightTools::property_fields() {
                     } else if (auto* f = std::get_if<float>(&value)) {
                         changed = ImGui::DragFloat(property.key.c_str(), f, 0.01f, 0, 0, "%.4g");
                     } else if (auto* t = std::get_if<std::string>(&value)) {
-                        if (t->size() < 79) {
+                        const auto& key = property.key;
+                        if (key == "ModelName" && child.get_int("isparticle")==1) {
+                            changed = selector(key.c_str(), *t, Choices::Emitter);
+                        } else if (key == "ModelName" || key == "HalfBurnedModelName" || key == "FullBurnedModelName") {
+                            changed = selector(key.c_str(), *t, Choices::Model);
+                        } else if (key == "Filename" || key == "FileRef" || key == "Wreck") {
+                            changed = selector(key.c_str(), *t, Choices::Prototype);
+                        } else if (key == "Material") {
+                            changed = selector(key.c_str(), *t, Choices::Material);
+                        } else if (key.starts_with("TerrainName")) {
+                            changed = selector(key.c_str(), *t, Choices::Terrain);
+                        } else if (key == "Effect") {
+                            changed = selector(key.c_str(), *t, Choices::Emitter);
+                        } else if (key == "smuttex" || key == "DirtSpotTexture") {
+                            changed = selector(key.c_str(), *t, key=="smuttex"?Choices::Smut:Choices::Dirt);
+                        } else if (key == "name" && (child.name=="animation" || child.name=="defanim")) {
+                            changed = selector(key.c_str(), *t, Choices::Clip);
+                        } else if (t->size() < 79) {
                             changed = text_field(property.key.c_str(), *t);
                         } else {
                             ImGui::TextDisabled("%s: %.40s...", property.key.c_str(), t->c_str());
@@ -1253,7 +1263,7 @@ void LightTools::light_fields(std::size_t i) {
                              [this](const char*, model::Corona& c) {
                                  bool did = ImGui::DragFloat("Size", &c.size, 0.5f, 0, 500, "%.0f");
                                  ImGui::Indent();
-                                 did = text_field("Texture", c.texture) || did;
+                                 did = selector("Texture", c.texture, Choices::Corona) || did;
                                  ImGui::Unindent();
                                  return did;
                              }) ||
@@ -1327,7 +1337,7 @@ void LightTools::beacon_fields(std::size_t i) {
                              [this](const char*, model::Corona& c) {
                                  bool did = ImGui::DragFloat("Corona size", &c.size, 0.5f, 0, 500, "%.0f");
                                  ImGui::Indent();
-                                 did = text_field("Texture", c.texture) || did;
+                                 did = selector("Texture", c.texture, Choices::Corona) || did;
                                  ImGui::Unindent();
                                  return did;
                              }) ||
@@ -1445,7 +1455,7 @@ void LightTools::group_fields(std::size_t i) {
 
 void LightTools::sequencer(double time) {
     if (vehicle_) {
-        ImGui::TextWrapped("Choose Edit lights to work on flash patterns. Vehicle and light edits share one history.");
+        ImGui::TextWrapped("Choose Edit lights to work on flash patterns. Prototype and light edits share one history.");
         return;
     }
     end_field();
