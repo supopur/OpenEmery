@@ -1,4 +1,5 @@
 #include "oe/editor/vehicle_edit.hpp"
+#include "oe/codec/legacy/units.hpp"
 
 #include <doctest/doctest.h>
 
@@ -53,6 +54,17 @@ TEST_CASE("vehicle attachments preserve nested settings, groups and ids through 
     editor::PrototypeDocument reopened;
     REQUIRE(reopened.read(doc.write()).ok());
     CHECK(reopened.definition().tree == doc.definition().tree);
+}
+
+TEST_CASE("vehicle locker flags are the inverse of the unit reader") {
+    model::PropertyDocument tree;
+    auto& node = VehicleEdit::append(tree.root, "Prototype");
+    for (const auto item : {model::kEquipFireExtinguisher, model::kEquipShears, model::kEquipChainsaw,
+                            model::kEquipFireHose, model::kEquipJumppad, model::kEquipRoadblock,
+                            model::kEquipFlashGrenade, model::kEquipFireAxe}) {
+        node.set("Flags", static_cast<std::int32_t>(codec::legacy::equipment_flag(item)));
+        CHECK(codec::legacy::unit_prototype(tree).carries == item);
+    }
 }
 
 TEST_CASE("vehicle repeated prefab placement, wheels and superstructures") {

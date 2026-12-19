@@ -61,6 +61,10 @@ class LightTools {
     // the variant has a base to read. Returns the new file's name.
     Result<std::string> create_variant(const std::string& name);
 
+    bool vehicle() const { return vehicle_; }
+    void vehicle_mode(bool enabled);
+    void restore_model();
+
     // The panels, each inside its window.
     void outliner();
     void inspector();
@@ -83,6 +87,23 @@ class LightTools {
     bool can(Action action) const;
 
   private:
+    bool vehicle_ = false, place_part_ = false;
+    std::string part_group_;
+    std::size_t part_index_ = 0;
+    std::array<char, 128> part_search_{}, command_name_{};
+    float turn_degrees_ = 15;
+    std::vector<std::string> candidates_;
+    std::optional<model::PropertyDocument> shown_tree_;
+    std::shared_ptr<viewer::Prototype> assembled_;
+    void assemble();
+    void vehicle_outliner();
+    void vehicle_root();
+    void vehicle_inspector();
+    bool vehicle_action(Action action);
+    void vehicle_viewport(Vec2 from, Vec2 size);
+    void vehicle_draw(ImDrawList& draw, Vec2 from, Vec2 size);
+    std::string choose_prototype();
+
     enum class Kind : std::uint8_t { None, Light, Lamp, Beacon, Pattern, Group, Polygon, Quad };
     // What is selected, by name: places in the lists change with undo.
     struct Pick {

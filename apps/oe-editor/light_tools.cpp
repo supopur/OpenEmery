@@ -886,7 +886,10 @@ void LightTools::refresh_preview() {
     preview_revision_ = document_->revision();
     // What the viewer would read from the saved file.
     auto parsed = codec::native::read_light_setup(codec::native::write_light_setup(setup()));
-    auto copy = std::make_shared<viewer::Prototype>(*prototype_);
+    if ((vehicle_ || assembled_) && (!shown_tree_ || *shown_tree_ != document_->definition().tree)) {
+        assemble();
+    }
+    auto copy = std::make_shared<viewer::Prototype>(assembled_ ? *assembled_ : *prototype_);
     copy->light_setup.reset();
     // The document's lamps are the prototype's own; those of its parts stay as they are.
     bool replaced = false;
@@ -943,6 +946,10 @@ void LightTools::light(render::FrameParams& params, float aspect, std::uint32_t 
 // --- Viewport ----------------------------------------------------------------------------------
 
 std::string LightTools::hint() const {
+    if (vehicle_) {
+        return place_part_ ? "Click the model to place the part. Right-click to cancel."
+                           : "Select a part in the list or click its handle.";
+    }
     if (modal_) {
         return modal_->status(motion_) + " · Enter: confirm · Esc: cancel";
     }
@@ -959,6 +966,10 @@ std::string LightTools::hint() const {
 }
 
 void LightTools::viewport(Vec2 from, Vec2 size) {
+    if (vehicle_) {
+        vehicle_viewport(from, size);
+        return;
+    }
     const ImGuiIO& io = ImGui::GetIO();
     size_ = size;
     mouse_ = {io.MousePos.x - from.x, io.MousePos.y - from.y};
@@ -1172,6 +1183,10 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
 }
 
 void LightTools::draw(ImDrawList& draw, Vec2 from, Vec2 size, double time) {
+    if (vehicle_) {
+        vehicle_draw(draw, from, size);
+        return;
+    }
     size_ = size;
     const editor::PickView view = view_.view(size);
     const float r = ImGui::GetFontSize() * 0.3f;
@@ -1347,6 +1362,10 @@ void LightTools::draw(ImDrawList& draw, Vec2 from, Vec2 size, double time) {
 // --- Commands ----------------------------------------------------------------------------------
 
 bool LightTools::can(Action action) const {
+    if (vehicle_) {
+        return !part_group_.empty() && (action == Action::Delete || action == Action::Duplicate ||
+                                        action == Action::Deselect);
+    }
     switch (action) {
     case Action::Delete:
         return picked_.kind != Kind::None;
@@ -1371,6 +1390,9 @@ bool LightTools::can(Action action) const {
 }
 
 bool LightTools::run(Action action) {
+    if (vehicle_ && action != Action::Undo && action != Action::Redo) {
+        return vehicle_action(action);
+    }
     if (modal_) {
         return true;
     }

@@ -75,6 +75,12 @@ template <typename Fn> bool guarded(AssetLoader& loader, const std::string& what
 
 } // namespace
 
+Mat4 child_transform(const model::PropertyNode& child) {
+    const Vec3 pos{child.get_float("PosX").value_or(0), child.get_float("PosY").value_or(0),
+                   child.get_float("PosZ").value_or(0)};
+    return render::affine(parse_rotation(child.get_string("Rotation").value_or("")).value_or(Mat3{}), pos);
+}
+
 std::string parent_path(const std::string& path) {
     const auto slash = path.find_last_of("/\\");
     if (slash != std::string::npos) {
@@ -564,9 +570,6 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             if (file.empty()) {
                 continue;
             }
-            const Vec3 pos{c.get_float("PosX").value_or(0), c.get_float("PosY").value_or(0),
-                           c.get_float("PosZ").value_or(0)};
-            const Mat3 rot = parse_rotation(c.get_string("Rotation").value_or("")).value_or(Mat3{});
             // The map switches the entries of the prototype's own Children list on and off; what
             // they attach goes with them (docs/formats/e4m.md "Object children").
             std::int64_t id = child;
@@ -576,7 +579,7 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
                 instantiated = c.get_int("Instantiate").value_or(1) != 0;
             }
             const std::size_t first_part = out.parts.size();
-            collect_parts(file, render::operator*(parent, render::affine(rot, pos)), depth + 1, out, id,
+            collect_parts(file, render::operator*(parent, child_transform(c)), depth + 1, out, id,
                           instantiated);
             if (vfs::fold_case(list.name) == "ceiling") {
                 for (std::size_t k = first_part; k < out.parts.size(); ++k) {

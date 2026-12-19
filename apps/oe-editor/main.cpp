@@ -10,6 +10,7 @@
 #include "ui_script.hpp"
 
 #include "oe/codec/image/image.hpp"
+#include "oe/codec/legacy/asset_refs.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/editor/preferences.hpp"
 #include "oe/render/graphics_settings.hpp"
@@ -36,7 +37,7 @@ void usage() {
 
 The game dir is the install folder or its Data folder; mod dirs are mounted over it in order.
 The last mod dir is opened as the mod; without a game dir, the last one given is used.
-A path ending in .v3o, .glb or .e4p (for example mod:Models/...) is shown in the viewport.
+A model or prototype path (including .oeproto.toml) is shown in the viewport.
 
 options:
   --size <w>x<h>         window size (default: as last closed)
@@ -463,8 +464,8 @@ int main(int argc, char** argv) {
     // The model or prototype is the last argument, if it looks like one; the rest are folders.
     std::string model_path;
     if (opt.positional.size() > 1) {
-        const std::string last = vfs::fold_case(opt.positional.back());
-        if (last.ends_with(".v3o") || last.ends_with(".e4p") || last.ends_with(".glb") || last.ends_with(".gltf")) {
+        const auto kind = codec::legacy::asset_kind(opt.positional.back());
+        if (kind == model::AssetKind::Model || kind == model::AssetKind::Prototype) {
             model_path = opt.positional.back();
             opt.positional.pop_back();
         }

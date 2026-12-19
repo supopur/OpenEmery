@@ -27,6 +27,9 @@ namespace oe::codec::legacy {
 // are signs (likely: docs/formats/e4p.md, "Unit data").
 bool is_hydrant_name(std::string_view name);
 
+// The object flag for a single equipment item, or zero if it has no locker flag.
+std::uint32_t equipment_flag(model::Equipment item);
+
 // The unit part of a prototype document (read_e4p): also object flags, carried
 // equipment, hose connectors and whether it is a hydrant. Passengers and transports are -1
 // when the prototype gives 0 (most squad vehicles leave it to the catalogue).

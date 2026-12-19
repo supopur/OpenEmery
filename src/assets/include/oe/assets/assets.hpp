@@ -19,6 +19,7 @@
 #include "oe/model/light_setup.hpp"
 #include "oe/model/map.hpp"
 #include "oe/model/mesh.hpp"
+#include "oe/model/property_tree.hpp"
 #include "oe/model/texture.hpp"
 #include "oe/render/mesh.hpp"
 #include "oe/vfs/vfs.hpp"
@@ -36,6 +37,9 @@
 #include <vector>
 
 namespace oe::assets {
+
+// Local placement shared by the loader and the editor's unsaved preview.
+Mat4 child_transform(const model::PropertyNode& child);
 
 struct CpuTexture {
     std::string path;

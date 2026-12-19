@@ -400,6 +400,35 @@ def renaming(editor, root, flows, game):
                 and "oe_new.e4p" in chunks() and "oe_old.e4p" not in chunks())
 
 
+def vehicle_parts(editor, root, flows, game):
+    mod = root / "partsmod"
+    out = run(editor, root, "parts-project", [
+        "click menu.file", "click menu.new_mod", "wait dialog.folder",
+        "click dialog.folder", f"type {mod}", "click dialog.id", "type partsmod",
+        "click dialog.ok", "project partsmod", "loaded", "settled",
+    ])
+    flows.check("Vehicle project", out is not None)
+    vehicle = "Prototypes/Vehicles/Ambulance/nef.e4p"
+    saved = mod / "Prototypes/Vehicles/Ambulance/nef.oeproto.toml"
+    opening = ["loaded", "settled", "frames 8", "click tool.Vehicle", "frames 5"]
+    save = ["click menu.file", "click action.Save", "log saved nef.oeproto.toml"]
+    out = run(editor, root, "vehicle-parts", opening + [
+        "click vehicle.commands", "click vehicle.command", "type TestLocker", "key enter",
+        "click vehicle.add.Doors", "frames 4", "type nef_door", "frames 5", "click vehicle.result",
+        "frames 4", "click vehicle.entrance", "click vehicle.duplicate", "click vehicle.rotate.Z",
+        "click viewport 0.5 0.5", "key ctrl+z", "key ctrl+shift+z",
+        "click tool.Lights", "wait lights.patterns", "click tool.Vehicle",
+    ] + save, game, str(mod), vehicle)
+    text = saved.read_text(encoding="utf-8") if saved.exists() else ""
+    flows.check("Vehicle commands, attach and duplicate doors, place, undo, switch to lights, save",
+                out is not None and "TestLocker" in text and text.lower().count("nef_door") >= 3)
+    out = run(editor, root, "vehicle-native", opening + [
+        "click vehicle.Doors.2", "click vehicle.remove", "key ctrl+z",
+    ] + save, game, str(mod), str(saved.relative_to(mod).as_posix()))
+    flows.check("Reopen the native vehicle, remove a door and undo",
+                out is not None and saved.read_text(encoding="utf-8") == text)
+
+
 def lights(editor, root, flows, game):
     mod = root / "lightsmod"
     out = run(editor, root, "lights-mod", [
@@ -534,6 +563,7 @@ def main():
             editing(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             saving(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             renaming(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
+            vehicle_parts(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             lights(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
     print(f"{flows.failed} flows failed")
     return 1 if flows.failed else 0

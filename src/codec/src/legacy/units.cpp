@@ -197,6 +197,15 @@ std::string prototype_name(const model::PropertyDocument& doc) {
     return proto ? proto->get_string("Name").value_or("") : std::string{};
 }
 
+std::uint32_t equipment_flag(model::Equipment item) {
+    for (const auto& [flag, equipment] : kCarriedEquipment) {
+        if (equipment == item) {
+            return flag;
+        }
+    }
+    return 0;
+}
+
 model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
     model::UnitPrototype out;
     const model::PropertyNode* proto = doc.root.child("Prototype");

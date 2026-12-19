@@ -11,7 +11,7 @@ full undo, and **phase 2 is built: maps are saved as [native maps](formats/nativ
 autosave and recovery. **Phase 3 has a first bake and runtime reader**. Streets,
 areas, paths, points and map properties are editable (phase 4). **Phase 8a is built: the light editor**
 ([Lights](#lights)), and **phase 5 is built in part: native prototypes** (D-116): opening a legacy prototype converts it whole
-to [`.oeproto.toml`](formats/native-prototype.md), with a property inspector. Dedicated vehicle authoring is next. Earlier builds ran on
+to [`.oeproto.toml`](formats/native-prototype.md), with a property inspector. Phase 6 has [vehicle controls and attachments](#vehicle-editing). Earlier builds ran on
 macOS and Windows. The current bake and surface changes were checked on Linux (Vulkan, GCC).
 [What was checked where](#what-is-checked-and-what-is-not) lists the gaps.
 
@@ -28,7 +28,7 @@ tools/heavy.sh cmake --build --preset dev --target oe-editor
 ```
 
 The arguments are `[<game dir> [mod dir...] [<path in vfs>]]`: the game's install or `Data` folder,
-mod folders mounted over it (the last one is opened as the mod), and a `.v3o` model or `.e4p`
+mod folders mounted over it (the last one is opened as the mod), and a model or a legacy or native (`.oeproto.toml`)
 prototype for the viewport. The game folder is remembered; without arguments the asset browser shows
 that game, or nothing on the first start.
 
@@ -282,6 +282,22 @@ shows (the trigger's flags, the virtual object's tail, the spawn point's unknown
 and shown under **Record**.
 
 ## Vehicle editing
+
+Open a vehicle prototype and click **Edit vehicle**. Select **Vehicle** for name,
+passenger and transport capacity, collision, locker equipment and ordered script
+commands. Type a command name and press Enter to add it. The properties tree below
+keeps less common fields available. The vehicle catalogue can supply missing capacity.
+
+Use **+** beside Children, Doors, Wheels or Superstructures to search mounted prototypes.
+Click a result to attach it. Click on the model to position it or right-click to stop
+placing it. Select a row or blue handle to change its name, prototype, XYZ in metres
+or rotation around the vehicle axes. The Inspector also offers door use and entrance,
+wheel steering metadata and a child's initial map state. Steering animation still uses
+axle positions. **Edit lights** switches panels without closing the vehicle.
+
+The preview shows child geometry and lamps. Child-specific flash programs, sirens and
+operable doors still need runtime integration. The picker excludes the vehicle itself.
+It does not check indirect cycles. Open a mod project to save to native format.
 
 Attachment changes share the prototype undo stack and recovery journal with lights.
 Adding a door, wheel, superstructure or ordinary child creates its list if needed.

@@ -57,6 +57,7 @@ class MapView {
     MapView(drivers::Renderer& renderer, const vfs::Vfs& files, std::filesystem::path spill = {},
             const render::GraphicsSettings& graphics = {});
 
+    void preview_model(const viewer::Prototype& model);
     Result<void> show_model(const std::string& path);
     Result<void> open_map(const std::string& path);
     // A native map in the folder `folder` of the mod. With `options` it is opened as a document
@@ -205,6 +206,7 @@ class MapView {
     editor::CommandStack* history_ = nullptr;
     std::filesystem::path spill_;
     std::string path_;
+    std::vector<render::InstanceSet::Id> model_slots_;
     editor::PickShapes model_shapes_; // of a shown model
     bool complete_ = false;
     std::size_t placed_seen_ = 0; // of stream_->placed_objects()

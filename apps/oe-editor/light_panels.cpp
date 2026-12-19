@@ -291,6 +291,10 @@ void LightTools::outliner() {
         ImGui::TextUnformatted("Read only");
         help(reason_.c_str());
     }
+    if (vehicle_) {
+        vehicle_outliner();
+        return;
+    }
     ImGui::BeginDisabled(lamps().empty());
     if (ImGui::Button("Patterns")) {
         if (edit_->convert(lamps())) {
@@ -508,6 +512,10 @@ void LightTools::list_rows() {
 
 void LightTools::inspector() {
     end_field();
+    if (vehicle_) {
+        vehicle_inspector();
+        return;
+    }
     prune_selection();
     ImGui::PushID(static_cast<int>(picked_.kind));
     ImGui::PushID(picked_.name.c_str());
@@ -1436,6 +1444,10 @@ void LightTools::group_fields(std::size_t i) {
 // --- The step sequencer ------------------------------------------------------------------------
 
 void LightTools::sequencer(double time) {
+    if (vehicle_) {
+        ImGui::TextWrapped("Choose Edit lights to work on flash patterns. Vehicle and light edits share one history.");
+        return;
+    }
     end_field();
     if (setup().patterns.empty()) {
         ImGui::TextDisabled("No pattern");

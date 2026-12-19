@@ -1,0 +1,524 @@
+#include "light_tools.hpp"
+#include "ui_script.hpp"
+
+#include "oe/codec/legacy/asset_refs.hpp"
+#include "oe/codec/legacy/units.hpp"
+#include "oe/editor/vehicle_edit.hpp"
+#include "oe/render/math.hpp"
+#include "oe/vfs/path.hpp"
+
+#include "imgui.h"
+
+#include <algorithm>
+#include <cmath>
+#include <numbers>
+
+namespace oe::editor_app {
+namespace {
+
+using editor::VehicleEdit;
+using model::PropertyNode;
+using render::operator*;
+constexpr const char* kGroups[] = {"Children", "Doors", "Wheels", "Superstructures"};
+
+std::string prototype_key(std::string path) {
+    path.erase(0, path.find(':') + 1);
+    return vfs::fold_case(editor::prototype_file_path(vfs::normalize(path)));
+}
+
+Vec3 position_of(const PropertyNode& child) {
+    return {child.get_float("PosX").value_or(0), child.get_float("PosY").value_or(0),
+            child.get_float("PosZ").value_or(0)};
+}
+
+void move_to(PropertyNode& node, Vec3 point) {
+    node.set("PosX", point.x);
+    node.set("PosY", point.y);
+    node.set("PosZ", point.z);
+}
+
+void rotate_by(PropertyNode& node, std::size_t axis, float degrees) {
+    auto rotation = assets::child_transform(node);
+    const float radians = degrees * std::numbers::pi_v<float> / 180;
+    const auto a = (axis + 1) % 3, b = (axis + 2) % 3;
+    Mat4 turn;
+    turn.m[a][a] = turn.m[b][b] = std::cos(radians);
+    turn.m[a][b] = -std::sin(radians);
+    turn.m[b][a] = std::sin(radians);
+    rotation = turn * rotation;
+    std::string text;
+    for (std::size_t i = 0; i < 3; ++i) {
+        for (std::size_t j = 0; j < 3; ++j) {
+            if (!text.empty()) {
+                text += ' ';
+            }
+            text += model::to_string(rotation.m[i][j]);
+        }
+    }
+    node.set("Rotation", std::move(text));
+}
+
+template <class Fn> void each_part(const PropertyNode& root, Fn fn) {
+    for (const auto* group : kGroups) {
+        if (const auto* list = root.child(group)) {
+            for (std::size_t i = 0; i < list->children.size(); ++i) {
+                if (list->children[i].name == "Child") {
+                    fn(group, i, list->children[i]);
+                }
+            }
+        }
+    }
+}
+
+} // namespace
+
+void LightTools::vehicle_mode(bool enabled) {
+    if (modal_) {
+        return;
+    }
+    history().seal();
+    clear_selection();
+    placing_ = Placing::None;
+    owns_left_ = place_part_ = false;
+    vehicle_ = enabled;
+    if (enabled && !assembled_) {
+        preview_revision_ = ~std::uint64_t{0};
+    }
+}
+
+void LightTools::restore_model() {
+    if (assembled_) {
+        view_.preview_model(*prototype_);
+    }
+}
+
+void LightTools::assemble() {
+    const auto& tree = document_->definition().tree;
+    shown_tree_ = tree;
+    const auto* root = tree.root.child("Prototype");
+    if (!root) {
+        return;
+    }
+    auto preview = std::make_shared<viewer::Prototype>(*prototype_);
+    preview->parts.clear();
+    preview->lights.clear();
+    const auto body = root->get_string("ModelName").value_or("");
+    if (!body.empty()) {
+        auto model = view_.loader().model(body, root->get_int("AlphaReflection").value_or(0) != 0);
+        if (model) {
+            preview->parts.push_back({std::move(model), Mat4{}});
+        }
+    }
+    for (const auto& group : root->children) {
+        for (const auto& child : group.children) {
+            const auto file = child.name == "Child" ? child.get_string("Filename").value_or("") : "";
+            if (file.empty() || prototype_key(file) == prototype_key(target_)) {
+                continue;
+            }
+            const auto attached = view_.loader().prototype(file);
+            const auto local = assets::child_transform(child);
+            for (auto part : attached->parts) {
+                part.transform = local * part.transform;
+                preview->parts.push_back(std::move(part));
+            }
+            for (auto set : attached->lights) {
+                set.transform = local * set.transform;
+                set.own = false;
+                preview->lights.push_back(std::move(set));
+            }
+        }
+    }
+    view_.preview_model(*preview);
+    assembled_ = std::move(preview);
+}
+
+std::string LightTools::choose_prototype() {
+    if (ImGui::IsWindowAppearing()) {
+        candidates_.clear();
+        part_search_.fill(0);
+        const auto self = prototype_key(target_);
+        for (const auto& path : view_.loader().vfs().list()) {
+            if (codec::legacy::asset_kind(path) == model::AssetKind::Prototype &&
+                prototype_key(path) != self) {
+                candidates_.push_back(path);
+            }
+        }
+        std::sort(candidates_.begin(), candidates_.end());
+        ImGui::SetKeyboardFocusHere();
+    }
+    ImGui::SetNextItemWidth(400);
+    ImGui::InputTextWithHint("##find", "Search prototypes", part_search_.data(), part_search_.size());
+    ui_mark("vehicle.search");
+    const auto filter = vfs::fold_case(part_search_.data());
+    std::string chosen;
+    if (ImGui::BeginChild("results", {460, 300})) {
+        bool first = true;
+        for (const auto& file : candidates_) {
+            if (!filter.empty() && vfs::fold_case(file).find(filter) == std::string::npos) {
+                continue;
+            }
+            if (ImGui::Selectable(file.c_str())) {
+                chosen = "mod:" + file;
+            }
+            if (first) {
+                ui_mark("vehicle.result");
+                first = false;
+            }
+        }
+        if (first) {
+            ImGui::TextDisabled("No matching prototypes");
+        }
+    }
+    ImGui::EndChild();
+    if (!chosen.empty()) {
+        ImGui::CloseCurrentPopup();
+    }
+    return chosen;
+}
+
+void LightTools::vehicle_outliner() {
+    const auto* root = document_->definition().tree.root.child("Prototype");
+    if (!root) {
+        return;
+    }
+    const auto* current = root->child(part_group_);
+    if (!current || part_index_ >= current->children.size() || current->children[part_index_].name != "Child") {
+        part_group_.clear();
+        place_part_ = false;
+    }
+    if (ImGui::Selectable("Vehicle", part_group_.empty())) {
+        part_group_.clear();
+        place_part_ = false;
+    }
+    ui_mark("vehicle.root");
+    for (const auto* group : kGroups) {
+        ImGui::PushID(group);
+        ImGui::Separator();
+        if (ImGui::SmallButton("+")) {
+            ImGui::OpenPopup("attach");
+        }
+        ui_mark(std::string("vehicle.add.") + group);
+        ImGui::SameLine();
+        ImGui::TextUnformatted(group);
+        std::string file;
+        if (ImGui::BeginPopup("attach")) {
+            file = choose_prototype();
+            ImGui::EndPopup();
+        }
+        if (!file.empty()) {
+            VehicleEdit edit(*document_);
+            if (const auto index = edit.add(group, file)) {
+                part_index_ = *index;
+                part_group_ = group;
+                place_part_ = true;
+                edit.commit(*document_, history(), "Attach prototype");
+            }
+            ImGui::PopID();
+            return;
+        }
+        if (const auto* list = root->child(group)) {
+            for (std::size_t i = 0; i < list->children.size(); ++i) {
+                const auto& part = list->children[i];
+                if (part.name != "Child") {
+                    continue;
+                }
+                std::string label = part.get_string("Name").value_or("");
+                const auto path = part.get_string("Filename").value_or("");
+                if (label.empty()) {
+                    label = path.substr(path.find_last_of("/\\:") + 1);
+                }
+                ImGui::PushID(static_cast<int>(i));
+                if (ImGui::Selectable(label.empty() ? "(unnamed)" : label.c_str(),
+                                      part_group_ == group && part_index_ == i)) {
+                    part_group_ = group;
+                    part_index_ = i;
+                    place_part_ = false;
+                }
+                ui_mark(std::string("vehicle.") + group + "." + std::to_string(i));
+                ImGui::SetItemTooltip("%s", path.c_str());
+                ImGui::PopID();
+            }
+        }
+        ImGui::PopID();
+    }
+}
+
+bool LightTools::vehicle_action(Action action) {
+    if (!can(action)) {
+        return false;
+    }
+    VehicleEdit edit(*document_);
+    auto* part = edit.part(part_group_, part_index_);
+    if (action == Action::Duplicate && part) {
+        if (const auto next = edit.add(part_group_, {}, part)) {
+            part_index_ = *next;
+            edit.commit(*document_, history(), "Duplicate attachment");
+            place_part_ = true;
+        }
+    } else {
+        if (action == Action::Delete && edit.remove(part_group_, part_index_)) {
+            edit.commit(*document_, history(), "Remove attachment");
+        }
+        part_group_.clear();
+        place_part_ = false;
+    }
+    return true;
+}
+void LightTools::vehicle_draw(ImDrawList& draw, Vec2 from, Vec2 size) {
+    const auto* root = document_->definition().tree.root.child("Prototype");
+    if (!root || !handles_) {
+        return;
+    }
+    const auto view = view_.view(size);
+    draw.PushClipRect({from.x, from.y}, {from.x + size.x, from.y + size.y}, true);
+    each_part(*root, [&](const char* group, std::size_t i, const PropertyNode& node) {
+        if (const auto p = editor::project(view, position_of(node))) {
+            const bool selected = group == part_group_ && part_index_ == i;
+            const ImVec2 center{from.x + p->x, from.y + p->y};
+            draw.AddCircleFilled(center, selected ? 7 : 5, IM_COL32(0, 0, 0, 190));
+            draw.AddCircleFilled(center, selected ? 5 : 3,
+                                 selected ? IM_COL32(255, 210, 40, 255) : IM_COL32(100, 220, 255, 255));
+        }
+    });
+    draw.PopClipRect();
+}
+
+void LightTools::vehicle_viewport(Vec2 from, Vec2 size) {
+    const auto& io = ImGui::GetIO();
+    owns_left_ = false;
+    if (ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Right)) {
+        place_part_ = false;
+    }
+    if (!ImGui::IsItemHovered() || !ImGui::IsMouseClicked(ImGuiMouseButton_Left) || io.KeyAlt) {
+        return;
+    }
+    const Vec2 mouse{io.MousePos.x - from.x, io.MousePos.y - from.y};
+    if (place_part_) {
+        VehicleEdit edit(*document_);
+        if (auto* part = edit.part(part_group_, part_index_)) {
+            if (const auto hit = view_.model_hit(mouse, size)) {
+                move_to(*part, *hit);
+                edit.commit(*document_, history(), "Place attachment");
+                place_part_ = false;
+            }
+        }
+        owns_left_ = true;
+        return;
+    }
+    const auto* root = document_->definition().tree.root.child("Prototype");
+    if (!root || !handles_) {
+        return;
+    }
+    const auto view = view_.view(size);
+    float best = 100;
+    each_part(*root, [&](const char* group, std::size_t i, const PropertyNode& node) {
+        if (const auto p = editor::project(view, position_of(node))) {
+            const float dx = mouse.x - p->x, dy = mouse.y - p->y;
+            if (dx * dx + dy * dy < best) {
+                best = dx * dx + dy * dy;
+                part_group_ = group;
+                part_index_ = i;
+                owns_left_ = true;
+            }
+        }
+    });
+}
+
+void LightTools::vehicle_root() {
+    VehicleEdit edit(*document_);
+    auto* root = edit.root();
+    if (!root) {
+        ImGui::TextDisabled("Missing prototype");
+        return;
+    }
+    ImGui::SeparatorText("Vehicle");
+    std::string name = root->get_string("Name").value_or("");
+    if (text_field("Name", name)) {
+        root->set("Name", name);
+    }
+    const auto count = [&](const char* label, const char* key) {
+        int n = root->get_int(key).value_or(0);
+        if (ImGui::InputInt(label, &n)) {
+            root->set(key, std::max(n, 0));
+        }
+    };
+    count("Passengers", "NumPassengers");
+    count("Transports", "NumTransports");
+    ImGui::SetItemTooltip("The vehicle catalogue can supply a capacity when this is zero.");
+    bool collision = root->get_int("Collision").value_or(1) != 0;
+    if (ImGui::Checkbox("Collision", &collision)) {
+        root->set("Collision", collision ? 1 : 0);
+    }
+    if (ImGui::CollapsingHeader("Equipment")) {
+        const auto item = [&](const char* label, model::Equipment equipment) {
+            const auto mask = codec::legacy::equipment_flag(equipment);
+            const auto flags = static_cast<std::uint32_t>(root->get_int("Flags").value_or(0));
+            bool enabled = (flags & mask) != 0;
+            if (ImGui::Checkbox(label, &enabled)) {
+                root->set("Flags", static_cast<std::int32_t>(enabled ? flags | mask : flags & ~mask));
+            }
+        };
+        item("Fire extinguisher", model::kEquipFireExtinguisher);
+        item("Rescue shears", model::kEquipShears);
+        item("Chainsaw", model::kEquipChainsaw);
+        item("Fire hose", model::kEquipFireHose);
+        item("Jump pad", model::kEquipJumppad);
+        item("Roadblock", model::kEquipRoadblock);
+        item("Flash grenade", model::kEquipFlashGrenade);
+        item("Fire axe", model::kEquipFireAxe);
+    }
+    const bool show_commands = ImGui::CollapsingHeader("Commands");
+    ui_mark("vehicle.commands");
+    if (show_commands) {
+        std::string group = "commands";
+        for (const auto& candidate : root->children) {
+            if (vfs::fold_case(candidate.name) == "commands") {
+                group = candidate.name;
+                break;
+            }
+        }
+        ImGui::SetNextItemWidth(-1);
+        const bool add = ImGui::InputTextWithHint("##add", "Add command and press Enter",
+                                                  command_name_.data(), command_name_.size(),
+                                                  ImGuiInputTextFlags_EnterReturnsTrue);
+        ui_mark("vehicle.command");
+        if (add && command_name_[0]) {
+            auto& commands = *edit.list(group, true);
+            const auto key = vfs::fold_case(command_name_.data());
+            if (std::none_of(commands.children.begin(), commands.children.end(), [&](const auto& command) {
+                    return vfs::fold_case(command.get_string("name").value_or("")) == key;
+                })) {
+                VehicleEdit::append(commands, "command").set("name", std::string(command_name_.data()));
+            }
+            command_name_.fill(0);
+        }
+        if (auto* commands = edit.list(group)) {
+            auto& entries = commands->children;
+            for (std::size_t i = 0; i < entries.size(); ++i) {
+                ImGui::PushID(static_cast<int>(i));
+                const bool remove = ImGui::SmallButton("x");
+                ImGui::SameLine();
+                ImGui::BeginDisabled(i == 0);
+                const bool up = ImGui::SmallButton("Up");
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                ImGui::TextUnformatted(entries[i].get_string("name").value_or("(unknown)").c_str());
+                ImGui::PopID();
+                if (remove) {
+                    VehicleEdit::erase(*commands, i);
+                    break;
+                }
+                if (up && i > 0) {
+                    std::swap(entries[i], entries[i - 1]);
+                    break;
+                }
+            }
+        }
+    }
+    if (*root != *document_->definition().tree.root.child("Prototype")) {
+        edit.commit(*document_, history(), "Edit vehicle", field_gesture());
+    }
+    property_fields();
+}
+
+void LightTools::vehicle_inspector() {
+    if (part_group_.empty()) {
+        vehicle_root();
+        return;
+    }
+    VehicleEdit edit(*document_);
+    auto* node = edit.part(part_group_, part_index_);
+    if (!node) {
+        property_fields();
+        return;
+    }
+    ImGui::SeparatorText(part_group_.c_str());
+    if (ImGui::Button("Duplicate")) {
+        vehicle_action(Action::Duplicate);
+        return;
+    }
+    ui_mark("vehicle.duplicate");
+    ImGui::SameLine();
+    if (ImGui::Button("Remove")) {
+        vehicle_action(Action::Delete);
+        return;
+    }
+    ui_mark("vehicle.remove");
+    const auto file_path = node->get_string("Filename").value_or("");
+    ImGui::TextWrapped("%s", file_path.c_str());
+    const auto& files = view_.loader().vfs();
+    if (prototype_key(file_path) == prototype_key(target_)) {
+        ImGui::TextDisabled("This part references its own vehicle.");
+    } else if (!files.exists(file_path) && !files.exists(editor::prototype_file_path(file_path))) {
+        ImGui::TextDisabled("Missing prototype. Choose a replacement.");
+    }
+    if (ImGui::Button("Replace prototype")) {
+        ImGui::OpenPopup("replace");
+    }
+    if (ImGui::BeginPopup("replace")) {
+        if (auto file = choose_prototype(); !file.empty()) {
+            node->set("Filename", std::move(file));
+        }
+        ImGui::EndPopup();
+    }
+    std::string name = node->get_string("Name").value_or("");
+    if (text_field("Name", name)) {
+        node->set("Name", name);
+    }
+    if (ImGui::Button(place_part_ ? "Cancel placement" : "Place on model")) {
+        place_part_ = !place_part_;
+    }
+    ui_mark("vehicle.place");
+    const auto point = position_of(*node);
+    constexpr float units = model::kUnitsPerMetre;
+    float xyz[]{point.x / units, point.y / units, point.z / units};
+    if (ImGui::DragFloat3("XYZ (m)", xyz, 0.001f)) {
+        move_to(*node, {xyz[0] * units, xyz[1] * units, xyz[2] * units});
+    }
+    ui_mark("vehicle.xyz");
+    ImGui::DragFloat("Step (deg)", &turn_degrees_, 0.25f, 0.01f, 180);
+    for (std::size_t i = 0; i < 3; ++i) {
+        const std::string axis(1, "XYZ"[i]);
+        if (i) {
+            ImGui::SameLine();
+        }
+        if (ImGui::SmallButton(("-" + axis).c_str())) {
+            rotate_by(*node, i, -turn_degrees_);
+        }
+        ImGui::SameLine();
+        if (ImGui::SmallButton(("+" + axis).c_str())) {
+            rotate_by(*node, i, turn_degrees_);
+        }
+        ui_mark("vehicle.rotate." + axis);
+    }
+    if (ImGui::SmallButton("Reset orientation")) {
+        node->set("Rotation", std::string("1 0 0 0 1 0 0 0 1"));
+    }
+    const auto flag = [](PropertyNode& n, const char* key, const char* label, int initial) {
+        bool on = n.get_int(key).value_or(initial) != 0;
+        if (ImGui::Checkbox(label, &on)) {
+            n.set(key, on ? 1 : 0);
+        }
+    };
+    if (part_group_ == "Children") {
+        flag(*node, "Instantiate", "Enabled on map by default", 1);
+    }
+    for (auto& detail : node->children) {
+        if (detail.name == "Door") {
+            int role = detail.get_int("ActionType").value_or(0);
+            if (ImGui::Combo("Door use", &role, "Unspecified\0Equipment\0Passenger\0Special / loading\0")) {
+                detail.set("ActionType", role);
+            }
+            flag(detail, "Entrance", "Entrance", 0);
+            ui_mark("vehicle.entrance");
+        } else if (detail.name == "VehicleWheel") {
+            flag(detail, "Steering", "Steering flag", 0);
+        }
+    }
+    const auto* group = document_->definition().tree.root.child("Prototype")->child(part_group_);
+    if (*node != group->children[part_index_]) {
+        edit.commit(*document_, history(), "Edit attachment", field_gesture());
+    }
+}
+
+} // namespace oe::editor_app

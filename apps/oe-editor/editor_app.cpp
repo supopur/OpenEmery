@@ -185,6 +185,10 @@ void EditorApp::load_view() {
         return;
     }
     const auto fresh = [&] {
+        picture_source_ = {};
+        picture_loaded_.reset();
+        picture_refresh_ = false;
+        picture_message_.clear();
         tools_.reset();
         lights_.reset();
         view_.reset();
@@ -570,6 +574,9 @@ void EditorApp::frame(double time, float dt) {
     rename_pending();
     load_view();
     if (std::exchange(close_lights_, false)) {
+        if (lights_) {
+            lights_->restore_model();
+        }
         lights_.reset();
     }
     in_frame_ = true;
@@ -1278,10 +1285,27 @@ void EditorApp::viewport_panel(double time, float dt) {
             ui_mark("tool.Environment");
             environment_popup();
         } else if (can_edit_lights()) {
-            const bool editing = lights_ != nullptr;
+            const bool vehicle = lights_ && lights_->vehicle();
+            if (ImGui::Button(vehicle ? "Close vehicle" : "Edit vehicle")) {
+                if (vehicle) {
+                    ask_before_map([this] { close_lights_ = true; });
+                } else {
+                    if (!lights_) {
+                        edit_lights();
+                    }
+                    if (lights_) {
+                        lights_->vehicle_mode(true);
+                    }
+                }
+            }
+            ui_mark("tool.Vehicle");
+            ImGui::SameLine();
+            const bool editing = lights_ && !lights_->vehicle();
             if (ImGui::Button(editing ? "Close lights" : "Edit lights")) {
                 if (editing) {
                     ask_before_map([this] { close_lights_ = true; });
+                } else if (lights_) {
+                    lights_->vehicle_mode(false);
                 } else {
                     edit_lights();
                 }

@@ -127,12 +127,41 @@ Result<void> MapView::show_model(const std::string& path) {
     path_ = path;
     model_shapes_.clear();
     const auto shown = loader_.prototype(path);
+    // load_model_view places the parts in order before the ground.
     for (const auto& part : shown->parts) {
+        model_slots_.push_back(static_cast<render::InstanceSet::Id>(model_slots_.size()));
         if (part.model->render.indices.size() >= 3) {
             model_shapes_.add_mesh({1}, part.model->render, part.transform);
         }
     }
     return {};
+}
+
+void MapView::preview_model(const viewer::Prototype& model) {
+    auto& instances = scene_.instances;
+    model_shapes_.clear();
+    std::size_t i = 0;
+    for (const auto& part : model.parts) {
+        const auto& g = assets_.model(*part.model);
+        const auto transform = part.transform * g.local;
+        if (i == model_slots_.size()) {
+            model_slots_.push_back(instances.add(g.mesh, transform, g.bounds, g.bone_base,
+                                                 render::Mobility::Dynamic, model.casts_shadow));
+            instances.set_snow(model_slots_.back(), 0.0f);
+        } else {
+            const auto id = model_slots_[i];
+            instances.replace_geometry(id, g.mesh, g.bounds, transform);
+            instances.set_bone_base(id, g.bone_base);
+            instances.set_visible(id, true);
+        }
+        if (part.model->render.indices.size() >= 3) {
+            model_shapes_.add_mesh({1}, part.model->render, part.transform);
+        }
+        ++i;
+    }
+    for (; i < model_slots_.size(); ++i) {
+        instances.set_visible(model_slots_[i], false);
+    }
 }
 
 std::optional<Vec3> MapView::model_hit(Vec2 at, Vec2 size) const {

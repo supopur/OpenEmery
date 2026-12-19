@@ -580,7 +580,7 @@ log streams into the Console; close the game or press Shift+F5; edit; F5 again.
 ## 5. Phases
 
 Priority update (maintainer, 2026-12-19). Stabilize native saving and area editing, then
-finish native loading, validation and baking. **Vehicle authoring is next**. Play stays
+finish native loading, validation and baking. **Vehicle authoring is in progress**. Play stays
 deferred. Unit, model, map and object creation take priority over launching the game.
 The numbers below are persistent references, not a strict implementation order.
 
