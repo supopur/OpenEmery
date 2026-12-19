@@ -1358,10 +1358,12 @@ model's x extent is the length, y the width), filled in by the apps into
 `SimSetup::vehicle_sizes`; placed vehicles without one fall back to the map bounds.
 
 **Walkers and vehicles** (`Simulation::walk_aim`, `outside_vehicles`): a walker whose way crosses
-a vehicle makes for a corner of its footprint and keeps that corner unless another is clearly
-shorter. The walker is round (18 units): it is pushed out of the footprint and slides past the
-corners. It is let through to a vehicle it is going to, and after 8 seconds of failing to get
-round, so that nobody stays stuck for good.
+a vehicle takes the shortest way over the corners of the footprints nearby and makes for its first
+corner. The boxes have fixed sizes, so walking along that way does not change which way is
+shortest (choosing a corner by where the walker stands made them turn back and forth). The walker
+is round (18 units): it is pushed out of a footprint and slides past its corners. It is let through
+to a vehicle it is going to, and after 20 seconds of failing to get round, so that nobody stays
+stuck for good.
 
 ## Simulation LOD
 

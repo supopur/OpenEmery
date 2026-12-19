@@ -707,3 +707,46 @@ TEST_CASE("simulation: the traced unit's route searches are recorded") {
     sim.trace_path(kNoObject);
     CHECK_FALSE(sim.path_live().exists);
 }
+
+TEST_CASE("simulation: people go round parked vehicles without jittering") {
+    // Two trucks side by side with a gap, and walkers crossing from all round, players' and not.
+    for (const PlayerId owner : {PlayerId{kNoPlayer}, PlayerId{1}}) {
+        int bad = 0;
+        std::string report;
+        for (int angle = 0; angle < 360; angle += 5) {
+            Simulation sim(SimSetup{});
+            sim.submit(cmd::Spawn{ObjectKind::Vehicle, "truck.e4p", "truck", {0, 0, 0}, 0.3f, kNoPlayer});
+            sim.submit(cmd::Spawn{ObjectKind::Vehicle, "truck.e4p", "other", {0, 260, 0}, 0.3f, kNoPlayer});
+            const float a = static_cast<float>(angle) * 3.14159265f / 180.0f;
+            const Vec3 from{700 * std::cos(a), 700 * std::sin(a), 0}, to{-from.x, -from.y + 130, 0};
+            sim.submit(cmd::Spawn{ObjectKind::Person, "man.e4p", "man", from, 0, owner});
+            sim.tick();
+            const ObjectId man = sim.world().find_by_name("MAN");
+            REQUIRE(man);
+            sim.submit(cmd::MoveTo{man, to});
+            Vec3 last = position_of(sim, man), step{};
+            int turns_back = 0, ticks = 0;
+            bool arrived = false;
+            for (; ticks < 1200 && !arrived; ++ticks) {
+                sim.tick();
+                const Vec3 p = position_of(sim, man), d = p - last;
+                if (d.x * step.x + d.y * step.y < -0.5f) {
+                    ++turns_back;
+                }
+                if (std::abs(d.x) + std::abs(d.y) > 0.1f) {
+                    step = d;
+                }
+                last = p;
+                arrived = sim.world().mover(man)->actions.empty();
+            }
+            if (!arrived || turns_back > 2 || distance_xy(last, to) > 100) {
+                ++bad;
+                report += std::to_string(angle) + "(turns " + std::to_string(turns_back) + " ticks " +
+                          std::to_string(ticks) + " left " + std::to_string(static_cast<int>(distance_xy(last, to))) +
+                          ") ";
+            }
+        }
+        INFO("player " << (owner != PlayerId{kNoPlayer}) << ": " << report);
+        CHECK(bad == 0);
+    }
+}

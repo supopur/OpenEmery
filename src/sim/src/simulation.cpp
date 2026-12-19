@@ -4015,56 +4015,47 @@ bool Simulation::drive(Mover& m) {
 }
 
 std::optional<Vec3> Simulation::walk_aim(Mover& m, Vec3 pos) {
-    constexpr float kBody = 25;   // kept between a walker and a vehicle's side
-    constexpr float kGiveUp = 8;  // seconds of going round before going straight through
+    // The box nobody walks a straight way through, and where the way round turns. The first is
+    // inside what outside_vehicles keeps a walker out of, at a corner too, so a walker is never
+    // inside it; the sizes are fixed, so a step along a way does not change which way is shortest.
+    constexpr float kBlock = 12, kCorner = 22, kReached = 8;
+    constexpr float kGiveUp = 20; // seconds of going round before going straight through
+    constexpr std::size_t kMost = 6;
     if (m.house || vehicle_cells_.empty()) {
         return std::nullopt;
     }
     // NPCs look every fourth tick, staggered, and keep their corner in between.
     const bool npc = m.traffic || !is_player_unit(m.id);
     if (npc && (tick_ + m.id.value) % 4 != 0) {
-        if (m.avoiding && distance_xy(pos, m.avoid) > 10) {
-            return m.avoid;
+        if (!m.avoiding) {
+            return std::nullopt;
         }
-        m.avoiding = false;
-        return std::nullopt;
+        if (distance_xy(pos, m.avoid) > kReached) {
+            return m.avoid;
+        } // at the corner: look now
     }
     const float elapsed = dt_ * (npc ? 4.0f : 1.0f);
-    const Vec3 previous = m.avoiding ? m.avoid : Vec3{1e9f, 1e9f, 0};
     m.avoiding = false;
     auto& r = m.route;
-    std::optional<Vec3> aim;
-    float nearest = 1e30f;
-    for_each_vehicle_near(pos, [&](const Mover& o) {
-        const Vec3 op = world_.position(o.slot);
-        if (std::abs(op.z - pos.z) > 300 || distance_xy(pos, op) > o.params.length * 0.5f + 250) {
-            return;
+    struct Box {
+        Vec3 centre;
+        float c, s, hl, hw;
+        Vec3 local(Vec3 q) const {
+            return {(q.x - centre.x) * c + (q.y - centre.y) * s, -(q.x - centre.x) * s + (q.y - centre.y) * c, 0};
         }
-        const float c = std::cos(o.heading), s = std::sin(o.heading);
-        const float hl = o.params.length * 0.5f, hw = o.params.width * 0.5f;
-        const auto local = [&](Vec3 q) {
-            return Vec3{(q.x - op.x) * c + (q.y - op.y) * s, -(q.x - op.x) * s + (q.y - op.y) * c, 0};
-        };
-        const auto outside = [&](Vec3 q) { return std::max(std::abs(q.x) - hl, std::abs(q.y) - hw); };
-        // A route point under the vehicle is passed over; the last one is where it is going.
-        while (m.next + 1 < r.size() && outside(local(r[m.next].position)) < kBody) {
-            ++m.next;
+        float outside(Vec3 q) const {
+            const Vec3 l = local(q);
+            return std::max(std::abs(l.x) - hl, std::abs(l.y) - hw);
         }
-        const Vec3 a = local(pos), b = local(r[m.next].position);
-        // Going to this vehicle (its door, someone in it) or already against it: no going round.
-        const float margin = std::min({kBody, outside(a) - 1, outside(b) - 1});
-        if (margin <= 0) {
-            return;
-        }
-        const float x = hl + margin, y = hw + margin;
-        // Where the straight way from p to q enters the box, 0..1; 2: it does not.
-        const auto entry = [&](Vec3 p, Vec3 q) {
+        // Whether the straight way from p to q goes through the box grown by `margin`.
+        bool blocks(Vec3 p, Vec3 q, float margin) const {
+            const Vec3 a = local(p), b = local(q);
             float t0 = 0, t1 = 1;
-            for (const auto& [from, d, half] : {std::array<float, 3>{p.x, q.x - p.x, x},
-                                                std::array<float, 3>{p.y, q.y - p.y, y}}) {
+            for (const auto& [from, d, half] : {std::array<float, 3>{a.x, b.x - a.x, hl + margin},
+                                                std::array<float, 3>{a.y, b.y - a.y, hw + margin}}) {
                 if (std::abs(d) < 1e-4f) {
                     if (std::abs(from) >= half) {
-                        return 2.0f;
+                        return false;
                     }
                     continue;
                 }
@@ -4075,39 +4066,104 @@ std::optional<Vec3> Simulation::walk_aim(Mover& m, Vec3 pos) {
                 t0 = std::max(t0, u);
                 t1 = std::min(t1, v);
             }
-            return t0 < t1 - 1e-3f ? t0 : 2.0f;
-        };
-        const float t = entry(a, b);
-        const float along = t * distance_xy(a, b);
-        if (t > 1 || along > 200 || along >= nearest) {
+            return t0 < t1 - 1e-3f;
+        }
+    };
+    std::array<Box, kMost> boxes;
+    std::size_t count = 0;
+    for_each_vehicle_near(pos, [&](const Mover& o) {
+        const Vec3 op = world_.position(o.slot);
+        if (count == kMost || std::abs(op.z - pos.z) > 300 ||
+            distance_xy(pos, op) > o.params.length * 0.5f + 350) {
             return;
         }
-        // The corner that gives the shortest way, seen from here.
-        float best = 1e30f;
-        std::optional<Vec3> corner;
-        for (const float sx : {-1.0f, 1.0f}) {
-            for (const float sy : {-1.0f, 1.0f}) {
-                const Vec3 q{sx * (x + 6), sy * (y + 6), 0};
-                if (distance_xy(a, q) < 10 || entry(a, q) <= 1) {
-                    continue;
-                }
-                float cost = distance_xy(a, q) + distance_xy(q, b) + (entry(q, b) <= 1 ? 2 * hw : 0.0f);
-                const Vec3 world{op.x + q.x * c - q.y * s, op.y + q.x * s + q.y * c, pos.z};
-                // The corner already made for stays, or two ways as short take turns every tick.
-                if (distance_xy(world, previous) < 2 * kBody) {
-                    cost -= 4 * kBody;
-                }
-                if (cost < best && (grid_.empty() || grid_.passable(m.params.mover_class, world.x, world.y))) {
-                    best = cost;
-                    corner = world;
+        const Box box{op, std::cos(o.heading), std::sin(o.heading), o.params.length * 0.5f,
+                      o.params.width * 0.5f};
+        // A route point under the vehicle is passed over; the last one is where it is going.
+        while (m.next + 1 < r.size() && box.outside(r[m.next].position) < kCorner) {
+            ++m.next;
+        }
+        boxes[count++] = box;
+    });
+    const Vec3 goal = r[m.next].position;
+    // Going to a vehicle (its door, someone in it) or already in it: that one is no obstacle.
+    std::size_t kept = 0;
+    for (std::size_t k = 0; k < count; ++k) {
+        if (boxes[k].outside(pos) > kBlock && boxes[k].outside(goal) > kBlock + 1) {
+            boxes[kept++] = boxes[k];
+        }
+    }
+    count = kept;
+    const auto clear = [&](Vec3 p, Vec3 q) {
+        for (std::size_t k = 0; k < count; ++k) {
+            if (boxes[k].blocks(p, q, kBlock)) {
+                return false;
+            }
+        }
+        return true;
+    };
+    std::optional<Vec3> aim;
+    if (!clear(pos, goal)) {
+        // The shortest way over the boxes' corners (Dijkstra; at most 4 * kMost + 2 points).
+        std::array<Vec3, 4 * kMost + 2> node{};
+        std::size_t n = 0;
+        node[n++] = pos;
+        node[n++] = goal;
+        for (std::size_t k = 0; k < count; ++k) {
+            const Box& b = boxes[k];
+            for (const float sx : {-1.0f, 1.0f}) {
+                for (const float sy : {-1.0f, 1.0f}) {
+                    const float x = sx * (b.hl + kCorner), y = sy * (b.hw + kCorner);
+                    const Vec3 q{b.centre.x + x * b.c - y * b.s, b.centre.y + x * b.s + y * b.c, pos.z};
+                    bool free = grid_.empty() || grid_.passable(m.params.mover_class, q.x, q.y);
+                    for (std::size_t other = 0; other < count && free; ++other) {
+                        free = boxes[other].outside(q) > kBlock;
+                    }
+                    if (free) {
+                        node[n++] = q;
+                    }
                 }
             }
         }
-        if (corner) {
-            nearest = along;
-            aim = corner;
+        std::array<float, 4 * kMost + 2> cost;
+        std::array<std::size_t, 4 * kMost + 2> from{};
+        std::array<bool, 4 * kMost + 2> done{};
+        cost.fill(1e30f);
+        cost[0] = 0;
+        for (;;) {
+            std::size_t best = n;
+            for (std::size_t k = 0; k < n; ++k) {
+                if (!done[k] && cost[k] < 1e30f && (best == n || cost[k] < cost[best])) {
+                    best = k;
+                }
+            }
+            if (best == n || best == 1) {
+                break;
+            }
+            done[best] = true;
+            for (std::size_t k = 1; k < n; ++k) {
+                const float c = cost[best] + distance_xy(node[best], node[k]);
+                if (!done[k] && c < cost[k] && clear(node[best], node[k])) {
+                    cost[k] = c;
+                    from[k] = best;
+                }
+            }
         }
-    });
+        if (cost[1] < 1e30f) {
+            // The first point of the way that is not where the walker stands.
+            std::array<std::size_t, 4 * kMost + 2> way{};
+            std::size_t length = 0;
+            for (std::size_t k = 1; k != 0; k = from[k]) {
+                way[length++] = k;
+            }
+            while (length > 1 && distance_xy(pos, node[way[length - 1]]) <= kReached) {
+                --length;
+            }
+            if (way[length - 1] != 1) {
+                aim = node[way[length - 1]];
+            }
+        }
+    }
     m.avoid_time = std::max(0.0f, m.avoid_time + (aim ? elapsed : -0.5f * elapsed));
     if (m.avoid_time > kGiveUp) {
         m.avoid_time = std::min(m.avoid_time, kGiveUp * 1.5f); // boxed in: straight on for a while
@@ -4161,7 +4217,7 @@ Vec3 Simulation::past_people(const Mover& m, Vec3 pos, Vec3 next) const {
 Vec3 Simulation::outside_vehicles(const Mover& m, Vec3 from, Vec3 next) const {
     constexpr float kRadius = 18; // a walker is round: it slides round a vehicle's corners
     // In a house, or given up on going round: straight on, so nobody stays stuck for good.
-    if (m.house || m.route.empty() || vehicle_cells_.empty() || m.avoid_time > 8) {
+    if (m.house || m.route.empty() || vehicle_cells_.empty() || m.avoid_time > 20) {
         return next;
     }
     const Vec3 goal = m.route.back().position;
