@@ -1357,6 +1357,12 @@ Vehicle sizes come from the prototypes' models (`codec::legacy::vehicle_sizes`: 
 model's x extent is the length, y the width), filled in by the apps into
 `SimSetup::vehicle_sizes`; placed vehicles without one fall back to the map bounds.
 
+**Walkers and vehicles** (`Simulation::walk_aim`, `outside_vehicles`): a walker whose way crosses
+a vehicle makes for a corner of its footprint and keeps that corner unless another is clearly
+shorter. The walker is round (18 units): it is pushed out of the footprint and slides past the
+corners. It is let through to a vehicle it is going to, and after 8 seconds of failing to get
+round, so that nobody stays stuck for good.
+
 ## Simulation LOD
 
 Level of detail by distance to the players (`lod.hpp`, `simulation_lod.cpp`; D-117). The rule from
