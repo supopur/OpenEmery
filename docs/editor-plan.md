@@ -578,10 +578,34 @@ log streams into the Console; close the game or press Shift+F5; edit; F5 again.
 
 ## 5. Phases
 
-Order (maintainer, 2026-12-16): 0, 1, **8a**, then 2, 3, 4, ... as numbered; 8b follows 5.
+Priority update (maintainer, 2026-12-19). Stabilize native saving and area editing, then
+finish native loading, validation and baking. **Vehicle authoring is next**. Play stays
+deferred. Unit, model, map and object creation take priority over launching the game.
+The numbers below are persistent references, not a strict implementation order.
 
-Each phase is a session-sized step. Dependencies after "needs". The order follows the maintainer's
-list; the Play button could move up right after phase 3 if wanted (it only needs bake).
+### Vehicle authoring acceptance criteria (phase 6)
+
+- Import the entire vehicle from either a legacy or a native prototype. Save to native
+  only. Compare the resolved tree before and after reopening, including unknown properties,
+  ordering, ids, child transforms, commands, wheels, doors, superstructures, lights,
+  sirens, animations, physics, crew and equipment. Keep native variants editable as
+  overrides. Diagnose missing dependencies by path without silently dropping records.
+- A child is a reusable prototype. Place it in local space, preview it on the vehicle,
+  edit its source once and see the change on every referencing vehicle. Allow more
+  than one instance of a child, including nested assemblies. Preserve legacy activation
+  rules. Diagnose cycles and missing children without losing the parent.
+- An active child contributes its own lights, flash patterns, sirens, doors and other
+  equipment to the parent vehicle. Scope local ids by attachment so two identical bars
+  cannot overwrite one another. Keep control on the vehicle through server commands.
+  Detaching or disabling a child must stop its effects and remove its controls.
+- Acceptance scene: attach the same lightbar twice on one vehicle and once on another,
+  plus a compartment with a working door. Exercise lights, sirens and door operation,
+  undo, redo, save, reopen and bake. Verify separate vehicle state and shared edits.
+  Repeat the import and export checks over vehicles from the base game, BFERF and KH.
+
+The current asset loader collects child meshes and lamps up to depth four. It takes the
+native sequencer setup and collision shapes from the root. Full child behaviour and the
+dedicated vehicle inspector are still outstanding.
 
 | # | Phase | Done when | Needs |
 |---|---|---|---|
