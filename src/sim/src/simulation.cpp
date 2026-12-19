@@ -4593,8 +4593,19 @@ void Simulation::update(Mover& m) {
             }
         }
         if (there) {
+            // A load may have caught fire again on the road. Keep the tow vehicle
+            // here until the fire is out instead of deleting a burning load.
+            for (const ObjectId load : m.carried_objects) {
+                if (freeplay_.breakdowns.contains(load) && fire_.is_burning(load)) {
+                    finish_action(m, false);
+                    return;
+                }
+            }
             rescue_transported(m);
             for (const ObjectId load : m.carried_objects) {
+                if (auto it = freeplay_.breakdowns.find(load); it != freeplay_.breakdowns.end()) {
+                    it->second.recovered = true;
+                }
                 if (freeplay_.wrecks.contains(load)) {
                     doomed_.push_back(load);
                 }
@@ -5278,6 +5289,10 @@ void Simulation::retire_traffic() {
     for (std::size_t k = 0; k < traffic_.size();) {
         TrafficObject& t = traffic_[k];
         Mover* m = world_.mover(t.id);
+        if (m && freeplay_.breakdowns.contains(t.id)) {
+            ++k; // stopped for recovery, not at the end of the traffic path
+            continue;
+        }
         bool drop = m == nullptr; // removed by a command
         if (m && m->actions.empty()) {
             drop = true; // the end of its path

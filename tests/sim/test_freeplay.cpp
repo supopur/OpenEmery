@@ -545,3 +545,144 @@ TEST_CASE("sim freeplay: accident respects safety radius and a lost patient fail
     CHECK_FALSE(sim.persons().find(next)->dead);
     CHECK(sim.persons().find(next)->injured);
 }
+
+namespace {
+
+SimSetup breakdown_setup() {
+    auto setup = make_freeplay_setup(731);
+    auto& fp = *setup.freeplay_params;
+    auto& def = fp.events.front();
+    def.name = "EFPEventCivilcarDefect";
+    def.params["AverageTimeTillExplode"] = "4";
+    def.supervisor_start = "ID_SUPERV_EVENT09";
+    fp.event_scores["CivilcarDefect"] = 250;
+    fp.cleanup.wait_min = fp.cleanup.wait_max = 0;
+    fp.cleanup.delete_wreck_radius = 0;
+    return setup;
+}
+
+} // namespace
+
+TEST_CASE("sim freeplay: a breakdown stops traffic and needs extinguishing and a tow even after explosion") {
+    auto setup = breakdown_setup();
+    setup.traffic = true;
+    setup.freeplay_params->initial_event_wait_duration = 1;
+    auto map = test::flat_map();
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "traffic";
+    path.points = {{0, 0, 0}, {4000, 0, 0}};
+    auto& spawn = map.entities.emplace_back();
+    spawn.kind = model::MapEntityKind::SpawnPoint;
+    spawn.reference = "traffic";
+    spawn.points = {{0, 0, 0}};
+    spawn.spawn.kind = 1;
+    spawn.spawn.interval = 1;
+    spawn.spawn.limit = 1;
+    spawn.spawns = {{"crate.e4p", 1}};
+    Simulation sim(map, setup);
+    const auto parked = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "crate.e4p", "parking", {8000, 0, 0}, 0, kNoPlayer});
+    const auto money = sim.money();
+    for (int i = 0; i < 100 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::SetEventFrequency{0});
+    const auto car = sim.freeplay_events().front().target;
+    const auto start = sim.time();
+    REQUIRE(car != parked);
+    REQUIRE(sim.world().mover(car));
+    CHECK(sim.world().mover(car)->traffic);
+    CHECK(sim.world().mover(car)->speed == 0);
+    CHECK(sim.world().mover(car)->actions.empty());
+    const auto at = sim.world().position(sim.world().slot(car));
+    REQUIRE(sim.fire().is_burning(car));
+    CHECK(sim.fire().is_smoking(car));
+    CHECK((sim.object_flags(car) & 16u) == 0);
+    int blasts = 0;
+    for (int i = 0; i < 160; ++i) {
+        sim.tick();
+        if (sim.fire().exploded(car) && blasts == 0) {
+            CHECK(sim.time() - start >= 2);
+            CHECK(sim.time() - start <= 6 + sim.dt());
+        }
+        for (const auto& event : sim.events()) {
+            const auto* blast = std::get_if<sim::event::Exploded>(&event);
+            if (blast && blast->object == car) ++blasts;
+        }
+    }
+    REQUIRE(sim.world().exists(car));
+    CHECK(sim.world().position(sim.world().slot(car)) == at);
+    CHECK(sim.fire().exploded(car));
+    CHECK(blasts == 1);
+    CHECK(sim.fire().energy(car) == 0);
+    CHECK(sim.freeplay_score() == 0);
+
+    const auto tow = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "tow", at + Vec3{200, 0, 0}, 0, kHostPlayer});
+    cmd::PushOrder load;
+    load.kind = OrderKind::LoadUp;
+    load.object = tow;
+    load.target = car;
+    sim.execute(load);
+    for (int i = 0; i < 4; ++i) sim.tick();
+    CHECK_FALSE(sim.world().mover(car)->loaded_on);
+    sim.execute(cmd::StopBurning{car, {}});
+    for (int i = 0; i < 50; ++i) sim.tick();
+    REQUIRE(sim.world().exists(car)); // normal burnt wreck cleanup must leave it here
+    CHECK((sim.object_flags(car) & 16u) != 0);
+    sim.execute(load);
+    for (int i = 0; i < 4; ++i) sim.tick();
+    REQUIRE(sim.world().mover(car)->loaded_on == tow);
+    CHECK(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::Ignite{car, {}, 0});
+    REQUIRE(sim.fire().is_burning(car));
+    sim.execute(cmd::ReturnToBase{tow});
+    sim.tick();
+    CHECK(sim.world().exists(tow));
+    CHECK(sim.world().exists(car));
+    CHECK((sim.object_flags(car) & 16u) == 0);
+    sim.execute(cmd::StopBurning{car, {}});
+    sim.execute(cmd::ReturnToBase{tow});
+    for (int i = 0; i < 4; ++i) sim.tick();
+    CHECK_FALSE(sim.world().exists(car));
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_tasks().front().state == TaskState::Complete);
+    CHECK(sim.freeplay_score() == 120);
+    CHECK(sim.money() == money + 250);
+}
+
+TEST_CASE("sim freeplay: cooling a breakdown disarms its timer and deletion does not pay for towing") {
+    Simulation sim(breakdown_setup());
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "crate.e4p", "", {300, 0, 0}, 0, kNoPlayer});
+    const auto ff = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "crew", {}, 0, kHostPlayer});
+    const auto money = sim.money();
+    for (int i = 0; i < 30 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.fire().is_burning(car));
+    sim.execute(cmd::SetEquipment{ff, model::kEquipFireExtinguisher});
+    sim.execute(cmd::CoolAction{ff, car, Agent::WaterSpray, ExtinguishMode::Hand, 100, ActionInsert::NewList});
+    for (int i = 0; i < 160; ++i) sim.tick();
+    CHECK_FALSE(sim.fire().is_burning(car));
+    CHECK_FALSE(sim.fire().exploded(car));
+    CHECK((sim.object_flags(car) & 16u) != 0);
+    REQUIRE(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::Remove{car});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_tasks().front().state == TaskState::Failed);
+    CHECK(sim.freeplay_score() == 0);
+    CHECK(sim.money() == money);
+}
+
+TEST_CASE("sim freeplay: a breakdown skips hidden, reserved and player vehicles") {
+    Simulation sim(breakdown_setup());
+    const auto hidden = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "crate.e4p", "", {}, 0, kNoPlayer});
+    sim.execute(cmd::SetHidden{hidden, true});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "crate.e4p", "FCM_4_3_1", {}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "crate.e4p", "", {}, 0, kHostPlayer});
+    for (int i = 0; i < 40; ++i) sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.fire().num_burning_objects() == 0);
+}

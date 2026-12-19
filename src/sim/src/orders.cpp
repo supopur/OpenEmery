@@ -451,6 +451,7 @@ void Simulation::order_step(Mover& m, Action& a) {
         const ObjectId load = caller_is_load ? m.id : a.other;
         const std::uint32_t ls = world_.slot(load);
         if (!carrier || ls == World::kNoSlot ||
+            (freeplay_.breakdowns.contains(load) && fire_.is_burning(load)) ||
             (kind == OrderKind::LoadUp && world_.mover(load) && world_.mover(load)->enclosed_person) ||
             distance_xy(world_.position(carrier->slot), world_.position(ls)) > kCraneReach ||
             !attach_load(*carrier, load)) {

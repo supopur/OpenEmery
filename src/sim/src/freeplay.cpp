@@ -27,6 +27,8 @@ bool is_hazmat_event(std::string_view type) {
     return type == "EFPBirdFlu" || type == "EFPRadioactiveCloud";
 }
 
+constexpr std::string_view kBreakdown = "EFPEventCivilcarDefect";
+constexpr std::uint32_t kTransportable = 16u; // OF_TRANSPORTABLE
 constexpr std::string_view kAccident = "EFPEventCarAccident";
 
 bool is_crime_event(std::string_view type) {
@@ -300,6 +302,14 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
             }
             reset_accident(std::move(scene.mapped()));
         }
+        if (it->type == kBreakdown && freeplay_.breakdowns.erase(it->target)) {
+            freeplay_.wrecks.erase(it->target);
+            if (!world_.exists(it->target)) {
+                object_flags_.erase(it->target);
+            }
+        }
+        freeplay_.opened.erase(it->id);
+        freeplay_.burn_seen.erase(it->id);
         freeplay_.active_events.erase(it);
         return true;
     }
@@ -432,9 +442,37 @@ void Simulation::update_freeplay() {
             if (resolved) {
                 npc_.freeplay_crowds.erase(fc);
             }
+        } else if (ev.type == kBreakdown) {
+            const auto car = freeplay_.breakdowns.find(ev.target);
+            if (car == freeplay_.breakdowns.end() || !world_.exists(ev.target)) {
+                resolved = true;
+                // Disappearance alone earns no recovery reward.
+                called_off = car == freeplay_.breakdowns.end() || !car->second.recovered;
+            } else if (fire_.is_burning(ev.target)) {
+                const auto flags = object_flags(ev.target);
+                if (flags & kTransportable) { // a second fire before the tow
+                    apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{ev.target, flags & ~kTransportable}});
+                }
+                auto& deadline = car->second.explode_at;
+                if (deadline && time() >= *deadline) {
+                    deadline.reset();
+                    if (!fire_.exploded(ev.target)) {
+                        apply(CommandMessage{kSystemPlayer, cmd::Explode{ev.target}});
+                    }
+                }
+            } else {
+                car->second.explode_at.reset();
+                if (fire_.is_smoking(ev.target)) {
+                    apply(CommandMessage{kSystemPlayer, cmd::SetFireValue{ev.target, {}, FireValue::Smoking, 0}});
+                }
+                const auto flags = object_flags(ev.target);
+                if (!(flags & kTransportable)) {
+                    apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{ev.target, flags | kTransportable}});
+                }
+            }
         } else if (!world_.exists(ev.target)) {
             resolved = true;
-        } else if (is_fire_event(ev.type) || ev.type == "EFPEventCivilcarDefect") {
+        } else if (is_fire_event(ev.type)) {
             if (fire_.is_burning(ev.target)) {
                 freeplay_.burn_seen.insert(ev.id);
             } else if (freeplay_.burn_seen.contains(ev.id)) {
@@ -455,8 +493,6 @@ void Simulation::update_freeplay() {
             const std::int32_t id = ev.id;
             const std::int32_t worth = called_off ? 0 : ev.worth;
             const std::int32_t money = called_off ? 0 : event_score(params, ev.type);
-            freeplay_.burn_seen.erase(id);
-            freeplay_.opened.erase(id);
             apply(CommandMessage{kSystemPlayer, cmd::FinishFreeplayEvent{id, success, worth}});
             if (money != 0) {
                 apply(CommandMessage{kSystemPlayer, cmd::AddMoney{success ? money : -money}});
@@ -510,6 +546,60 @@ void Simulation::update_freeplay() {
     }
 
     spawn_freeplay_event(*candidates[rng_weighted(freeplay_.rng, weights)], params);
+}
+
+// Prefer ordinary civilian traffic. A named parked vehicle may be a script's
+// equipment or a prepared scene, so only consider anonymous or parking cars there.
+ObjectId Simulation::start_breakdown(const model::FreeplayEventDef& def) {
+    std::vector<ObjectId> moving, parked;
+    for (const Mover& m : world_.movers()) {
+        const auto id = m.id;
+        if (world_.kind(m.slot) != ObjectKind::Vehicle || (world_.flags(m.slot) & (kHidden | kUnplaced)) ||
+            m.loaded_on || m.enclosed_person || m.chasing || m.airborne || !m.passengers.empty() ||
+            !m.transports.empty() || !m.carried_objects.empty() || freeplay_.wrecks.contains(id) ||
+            is_player_unit(id) || !fire_.has_fire(id) || fire_.is_smoking(id) || fire_.energy(id) <= 0 ||
+            fire_.exploded(id)) {
+            continue;
+        }
+        const auto type = vehicle_type(id);
+        if (type != 0 && type != 25 && type != 26 && type != 27) {
+            continue; // ordinary cars, taxis, buses and driver cars
+        }
+        const auto terrain = m.params.mover_class;
+        if (terrain != MoverClass::Car && terrain != MoverClass::Truck && terrain != MoverClass::Offroad &&
+            terrain != MoverClass::Traffic) {
+            continue;
+        }
+        if (m.traffic || (!m.actions.empty() && m.actions.front().type == Action::Type::FollowPath)) {
+            moving.push_back(id);
+        } else if (m.actions.empty()) {
+            const auto& name = world_.name(m.slot);
+            if (name.empty() || same_command_name(name, "Unnamed") || same_command_name(name, "parking")) {
+                parked.push_back(id);
+            }
+        }
+    }
+    for (auto* pool : {&moving, &parked}) {
+        while (!pool->empty()) {
+            const auto pick = rng_index(freeplay_.rng, pool->size());
+            const ObjectId id = (*pool)[pick];
+            (*pool)[pick] = pool->back();
+            pool->pop_back();
+            apply(CommandMessage{kSystemPlayer, cmd::Ignite{id, {}, 0}});
+            if (!fire_.is_burning(id)) {
+                continue; // fireproof or burnt out: leave its traffic order alone
+            }
+            apply(CommandMessage{kSystemPlayer, cmd::StopMovement{id}});
+            apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{id, object_flags(id) & ~kTransportable}});
+            // Mode files give a mean in seconds and specify 50% spread.
+            const float mean = def.param_float("AverageTimeTillExplode", 90);
+            const double delay = (std::isfinite(mean) && mean > 0 ? mean : 90) * (0.5 + rng_unit(freeplay_.rng));
+            freeplay_.breakdowns[id].explode_at = time() + delay;
+            freeplay_.wrecks.insert(id);
+            return id;
+        }
+    }
+    return kNoObject;
 }
 
 // Part of FinishFreeplayEvent. Restore the hidden layout, retaining the static map
@@ -610,7 +700,7 @@ ObjectId Simulation::start_accident(const model::FreeplayEventDef& def) {
         freeplay_.wrecks.insert(w.id);
         apply(CommandMessage{kSystemPlayer, cmd::SetHidden{w.id, false}});
         // Transportable, with OF_PERSON_ENCLOSED set only for a valid link.
-        apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{w.id, (w.flags | 16u) & ~1u}});
+        apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{w.id, (w.flags | kTransportable) & ~1u}});
         if (!w.linked_person.empty()) {
             const auto match = std::find_if(scene.people.begin(), scene.people.end(), [&](ObjectId id) {
                 return same_command_name(world_.name(world_.slot(id)), w.linked_person);
@@ -731,23 +821,10 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
         if (target) {
             pos = world_.position(world_.slot(target));
         }
-    } else if (def.name == "EFPEventCivilcarDefect") {
-        std::vector<ObjectId> vehicles;
-        for (std::uint32_t s = 0; s < world_.size(); ++s) {
-            // One that can burn: a car with no fire data would be a call nobody could end.
-            if (world_.kind(s) == ObjectKind::Vehicle && world_.owner(s) == kNoPlayer &&
-                !(world_.flags(s) & kHidden) && !freeplay_.wrecks.contains(world_.id(s)) &&
-                fire_.has_fire(world_.id(s))) {
-                vehicles.push_back(world_.id(s));
-            }
-        }
-        if (!vehicles.empty()) {
-            target = vehicles[rng_index(freeplay_.rng, vehicles.size())];
+    } else if (def.name == kBreakdown) {
+        target = start_breakdown(def);
+        if (target) {
             pos = world_.position(world_.slot(target));
-            apply(CommandMessage{kSystemPlayer, cmd::Ignite{target, {}, 0.0f}});
-            if (!fire_.is_burning(target)) {
-                target = kNoObject;
-            }
         }
     } else if (spawn_gang_event(def, target, pos)) {
         // A gunman, rowdy, murderer, demonstration, riot mob or brawl (crowds.cpp).
@@ -782,9 +859,11 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
             freeplay_.tasks.back().target = target;
             freeplay_.tasks_view = std::make_shared<const FreeplayTaskList>(freeplay_.tasks);
         }
-        freeplay_.opened[id] = time();
-        if ((is_fire_event(def.name) || def.name == "EFPEventCivilcarDefect") && fire_.is_burning(target)) {
-            freeplay_.burn_seen.insert(id); // burning from the start: out means over
+        if (is_fire_event(def.name)) {
+            freeplay_.opened[id] = time();
+            if (fire_.is_burning(target)) {
+                freeplay_.burn_seen.insert(id); // burning from the start: out means over
+            }
         }
         if (target && (is_medical_event(def.name) || is_hazmat_event(def.name))) {
             freeplay_.casualties[id] = {target};

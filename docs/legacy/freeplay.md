@@ -188,7 +188,7 @@ Common child elements on every `<EFP*>` block (all use `value="..."`):
 | `EFPEventSuicideDrowning` | `ID_SUPERV_EVENT26` | *(common only)* | Person jumps into water (**likely**). Enabled in `kh_mp`, disabled in `bferf_mp`, absent in `base_mp`/`bferf_endless`/`kh_endless`. |
 | `EFPEventSuicideTrack` | `ID_SUPERV_EVENT26` | `ChanceChangeMind` (`50.0`) | Person stands on train track (**likely**). Base SP/deluxe/challenge only. |
 | `EFPEventSuicideWindow` | `ID_SUPERV_EVENT27` | `ChanceChangeMind` (`25`), `WaitingTime` (`180`), `WaitingTimeIncrease` (`30`) | Person threatens to jump from window (**likely**). Disabled in `base_deluxe`, BFERF, KH; absent in `base_mp`. |
-| `EFPEventCivilcarDefect` | `ID_SUPERV_EVENT09` | `AverageTimeTillExplode` (`90`/`75`/`160`) | Civilian car breaks down and catches fire/explodes after `AverageTimeTillExplode` (**likely**). Active in all 8. |
+| `EFPEventCivilcarDefect` | `ID_SUPERV_EVENT09` | `AverageTimeTillExplode` (`90`/`75`/`160`) | Already burning when announced. Extinguish and tow even after an explosion (maintainer). XML specifies seconds and 50% spread. The exact distribution is unknown. Active in all 8. |
 | `EFPGasExplosion` | `ID_SUPERV_EVENT32` | *(common only)* | Gas leak explosion igniting area and injuring nearby persons (**likely**). Active in all 8. |
 | `EFPEventShortCircuit` | `ID_SUPERV_EVENT03` | `InjureInhousePersons` (`50`/`60`/`80`), `BurnHouse` (`50`/`100`/`80`) | Electrical short circuit in building; % chance to injure occupants / burn house (**likely**). Active in all 8. |
 | `EFPRunningAmok` | `ID_SUPERV_EVENT40` | `ReactionRange`, `ShootRange`, `Spread`, `ShootPower`, `ShotDuration`, `SightAngle`, `ResistanceShot` | Armed gunman shoots civilians/police (**likely**). Active in all 8. |

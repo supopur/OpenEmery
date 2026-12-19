@@ -116,6 +116,11 @@ struct AccidentScene {
 struct FreeplayState {
     std::map<std::string, AccidentScene> layouts; // available, by map suffix (including leading zeros)
     std::map<std::int32_t, AccidentScene> accidents; // active, by event id
+    struct Breakdown {
+        std::optional<double> explode_at; // simulation time, disarmed by suppression or explosion
+        bool recovered = false;           // the tow vehicle reached base with this load
+    };
+    std::map<ObjectId, Breakdown> breakdowns;
     std::set<ObjectId> wrecks; // reserved for recovery while a call is open
     std::mt19937 rng{1};
     double last_event_time = 0.0;
@@ -138,7 +143,7 @@ struct FreeplayState {
     std::map<std::int32_t, std::vector<ObjectId>> casualties;
     std::set<ObjectId> rescued;
     std::set<ObjectId> died;
-    // Fires and car defects (by event id): which have been seen burning, and when each opened.
+    // Fires (by event id): which have been seen burning, and when each opened.
     // An event is over when its fire is out, never because it did not burn in the first place
     // (docs/sim.md "Free play calls close only when they are over"). Kept by the server only.
     std::set<std::int32_t> burn_seen;
@@ -162,6 +167,7 @@ struct FreeplayState {
         layouts.clear();
         accidents.clear();
         wrecks.clear();
+        breakdowns.clear();
         casualties.clear();
         rescued.clear();
         died.clear();
