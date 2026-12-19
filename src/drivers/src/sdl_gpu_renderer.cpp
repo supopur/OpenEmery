@@ -47,6 +47,7 @@
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlgpu3.h"
 
+#include "oe/render/texture_streaming.hpp"
 #include "oe/render/fire.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/precipitation.hpp"
@@ -248,6 +249,23 @@ struct GpuMesh {
     std::uint32_t shadow_first = 0, shadow_count = 0; // indices, relative to first_index
     std::vector<render::Submesh> submeshes;
     std::vector<render::Material> materials;
+    // For texture streaming: the mesh's bounding sphere, and per submesh the model units one repeat
+    // of its texture covers (0: unknown, the texture is wanted whole).
+    Vec3 center{};
+    float radius = 0;
+    std::vector<float> texture_size;
+};
+
+// A texture of which only some levels are on the GPU (create_streamed_texture).
+struct StreamedTexture {
+    std::uint32_t handle = 0;
+    std::shared_ptr<const model::Texture> source;
+    SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_INVALID;
+    std::uint32_t resident = 0; // the largest level on the GPU
+    std::uint32_t lowest = 0;   // the level it starts with and goes back to
+    std::uint32_t wanted = 0;   // the largest level a frame asked for, this frame
+    std::uint64_t used = 0;     // the last frame that drew it
+    std::uint64_t bytes = 0;    // of the resident levels
 };
 
 // The answer of a folder dialog, which may come on another thread.
@@ -306,6 +324,7 @@ class SdlGpuRenderer final : public Renderer {
 
     Result<std::uint32_t> create_texture(const model::Texture& texture, bool srgb) override;
     void destroy_texture(std::uint32_t texture) override;
+    Result<std::uint32_t> create_streamed_texture(std::shared_ptr<const model::Texture> texture) override;
     Result<std::uint32_t> create_stream_texture(std::uint32_t width, std::uint32_t height) override;
     void update_stream_texture(std::uint32_t texture, std::span<const std::uint8_t> rgba) override;
     void destroy_mesh(std::uint32_t mesh) override;
@@ -519,6 +538,14 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUTexture* ui_picture_ = nullptr;
     std::uint32_t ui_picture_width_ = 0, ui_picture_height_ = 0;
     std::vector<SDL_GPUTexture*> textures_; // handle = index; 0 is plain white
+    std::vector<StreamedTexture> streamed_;
+    std::vector<std::int32_t> streamed_of_; // handle -> index into streamed_, -1: none
+    std::uint64_t streamed_bytes_ = 0;
+    std::uint64_t streaming_budget_ = 2048ull << 20; // OE_TEXTURE_BUDGET_MB
+    std::uint64_t stream_frame_ = 0;
+    void stream_textures(const render::FrameParams& frame, const render::DrawList& list, std::uint32_t height,
+                         std::uint64_t upload_limit);
+    bool set_resident(StreamedTexture& s, std::uint32_t level);
     std::size_t own_textures_ = 0;          // the renderer's own come first and stay
     // Textures whose pixels change (create_stream_texture): each has a transfer buffer of one picture,
     // filled by update_stream_texture() and copied to the texture at the start of the next frame.
@@ -750,6 +777,9 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
             samples_ = s;
             break;
         }
+    }
+    if (const char* mb = SDL_getenv("OE_TEXTURE_BUDGET_MB")) {
+        streaming_budget_ = static_cast<std::uint64_t>(std::max(64, SDL_atoi(mb))) << 20;
     }
     srgb_images_ = SDL_GPUTextureSupportsFormat(
         device_, SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB, SDL_GPU_TEXTURETYPE_2D,
@@ -1712,6 +1742,184 @@ Result<void> SdlGpuRenderer::flush_uploads() {
     return {};
 }
 
+namespace {
+
+// The levels of `texture` from `first` on, as a texture of their own.
+model::Texture levels_from(const model::Texture& texture, std::uint32_t first) {
+    std::size_t skip = 0, total = 0;
+    for (std::uint32_t l = 0; l < texture.mip_levels; ++l) {
+        const std::size_t n = model::texture_level_size(texture.format, std::max(1u, texture.width >> l),
+                                                        std::max(1u, texture.height >> l));
+        (l < first ? skip : total) += n;
+    }
+    model::Texture out{texture.format, std::max(1u, texture.width >> first),
+                       std::max(1u, texture.height >> first), {}, texture.mip_levels - first};
+    if (skip + total <= texture.data.size()) {
+        const auto begin = texture.data.begin() + static_cast<std::ptrdiff_t>(skip);
+        out.data.assign(begin, begin + static_cast<std::ptrdiff_t>(total));
+    }
+    return out;
+}
+
+// Block-compressed levels must stay whole blocks.
+std::uint32_t usable_level(const model::Texture& texture, std::uint32_t level) {
+    level = std::min(level, texture.mip_levels - 1);
+    if (texture.format != model::PixelFormat::Rgba8) {
+        while (level > 0 && (((texture.width >> level) % 4) != 0 || ((texture.height >> level) % 4) != 0)) {
+            --level;
+        }
+    }
+    return level;
+}
+
+std::uint64_t level_bytes(const model::Texture& texture, std::uint32_t first) {
+    std::uint64_t total = 0;
+    for (std::uint32_t l = first; l < texture.mip_levels; ++l) {
+        total += model::texture_level_size(texture.format, std::max(1u, texture.width >> l),
+                                           std::max(1u, texture.height >> l));
+    }
+    return total;
+}
+
+constexpr std::uint32_t kStreamFrom = 256; // smaller textures stay whole
+constexpr std::uint32_t kStreamStart = 64; // the size a streamed texture starts with
+
+} // namespace
+
+Result<std::uint32_t> SdlGpuRenderer::create_streamed_texture(std::shared_ptr<const model::Texture> texture) {
+    const std::uint32_t size = std::max(texture->width, texture->height);
+    if (size < kStreamFrom || texture->mip_levels < 2 ||
+        level_bytes(*texture, 0) > texture->data.size()) {
+        return create_texture(*texture, true);
+    }
+    std::uint32_t start = 0;
+    while ((size >> start) > kStreamStart) {
+        ++start;
+    }
+    start = usable_level(*texture, start);
+    auto handle = create_texture(levels_from(*texture, start), true);
+    if (!handle) {
+        return handle;
+    }
+    StreamedTexture s;
+    s.handle = *handle;
+    s.format = texture->format == model::PixelFormat::Rgba8  ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB
+               : texture->format == model::PixelFormat::Bc1 ? SDL_GPU_TEXTUREFORMAT_BC1_RGBA_UNORM_SRGB
+               : texture->format == model::PixelFormat::Bc2 ? SDL_GPU_TEXTUREFORMAT_BC2_RGBA_UNORM_SRGB
+                                                            : SDL_GPU_TEXTUREFORMAT_BC3_RGBA_UNORM_SRGB;
+    s.resident = s.lowest = s.wanted = start;
+    s.bytes = level_bytes(*texture, start);
+    s.source = std::move(texture);
+    streamed_bytes_ += s.bytes;
+    if (streamed_of_.size() <= *handle) {
+        streamed_of_.resize(*handle + 1, -1);
+    }
+    streamed_of_[*handle] = static_cast<std::int32_t>(streamed_.size());
+    streamed_.push_back(std::move(s));
+    return handle;
+}
+
+// Replaces the GPU texture of a streamed one by one with the levels from `level` on.
+bool SdlGpuRenderer::set_resident(StreamedTexture& s, std::uint32_t level) {
+    const model::Texture part = levels_from(*s.source, level);
+    auto made = upload_texture(part, s.format, part.mip_levels, SDL_GPU_TEXTUREUSAGE_SAMPLER);
+    if (!made) {
+        return false;
+    }
+    SDL_GPUTexture* fresh = textures_[*made];
+    if (*made == textures_.size() - 1) {
+        textures_.pop_back();
+    } else {
+        textures_[*made] = nullptr;
+    }
+    SDL_ReleaseGPUTexture(device_, textures_[s.handle]); // SDL keeps it while frames use it
+    textures_[s.handle] = fresh;
+    streamed_bytes_ -= s.bytes;
+    s.bytes = level_bytes(*s.source, level);
+    streamed_bytes_ += s.bytes;
+    s.resident = level;
+    return true;
+}
+
+// Asks each texture drawn by `list` for the level its size on the screen needs, and loads it (at most
+// `upload_limit` bytes a frame). Over the budget, what has not been drawn for longest goes back to its
+// smallest levels.
+void SdlGpuRenderer::stream_textures(const render::FrameParams& frame, const render::DrawList& list,
+                                     std::uint32_t height, std::uint64_t upload_limit) {
+    if (streamed_.empty()) {
+        return;
+    }
+    ++stream_frame_;
+    const Mat4& p = frame.projection;
+    const bool perspective = p.m[3][2] != 0;
+    const float focal = std::abs(p.m[1][1]) * static_cast<float>(height) * 0.5f; // pixels per unit at 1
+    for (const render::DrawRange& range : list.ranges) {
+        if (range.mesh >= meshes_.size()) {
+            continue;
+        }
+        const GpuMesh& m = meshes_[range.mesh];
+        // Pixels per model unit of the instance that shows the mesh largest.
+        float best = 0;
+        const std::size_t end = std::min<std::size_t>(std::size_t{range.first} + range.count,
+                                                      list.instances.size());
+        for (std::size_t i = range.first; i < end; ++i) {
+            const auto& r = list.instances[i].rows;
+            const float scale = std::sqrt(r[0][0] * r[0][0] + r[1][0] * r[1][0] + r[2][0] * r[2][0]);
+            float pixels = focal * scale;
+            if (perspective) {
+                const auto at = [&](int row) {
+                    return r[row][0] * m.center.x + r[row][1] * m.center.y + r[row][2] * m.center.z + r[row][3];
+                };
+                const float dx = at(0) - frame.eye.x, dy = at(1) - frame.eye.y, dz = at(2) - frame.eye.z;
+                pixels /= std::max(std::sqrt(dx * dx + dy * dy + dz * dz) - m.radius * scale, 100.0f);
+            }
+            best = std::max(best, pixels);
+        }
+        for (std::size_t k = 0; k < m.submeshes.size(); ++k) {
+            const std::uint32_t mat = m.submeshes[k].material;
+            const std::uint32_t handle = mat < m.materials.size() ? m.materials[mat].texture : 0xffffffffu;
+            if (handle >= streamed_of_.size() || streamed_of_[handle] < 0) {
+                continue;
+            }
+            StreamedTexture& s = streamed_[static_cast<std::size_t>(streamed_of_[handle])];
+            const float repeat = k < m.texture_size.size() ? m.texture_size[k] : 0.0f;
+            // Twice the pixels: surfaces seen at a slant and detail in part of the texture.
+            const std::uint32_t level =
+                repeat > 0 ? render::wanted_texture_level(std::max(s.source->width, s.source->height),
+                                                          repeat * best * 2.0f)
+                           : 0;
+            if (s.used != stream_frame_) {
+                s.used = stream_frame_;
+                s.wanted = s.lowest;
+            }
+            s.wanted = std::min(s.wanted, usable_level(*s.source, level));
+        }
+    }
+    std::uint64_t uploaded = 0;
+    for (StreamedTexture& s : streamed_) {
+        if (s.used != stream_frame_ || s.wanted >= s.resident || uploaded >= upload_limit) {
+            continue;
+        }
+        const std::uint64_t grow = level_bytes(*s.source, s.wanted) - s.bytes;
+        while (streamed_bytes_ + grow > streaming_budget_) {
+            StreamedTexture* oldest = nullptr;
+            for (StreamedTexture& o : streamed_) {
+                const std::uint32_t keep = o.used == stream_frame_ ? o.wanted : o.lowest;
+                if (o.resident < keep && (!oldest || o.used < oldest->used)) {
+                    oldest = &o;
+                }
+            }
+            if (!oldest || !set_resident(*oldest, oldest->used == stream_frame_ ? oldest->wanted
+                                                                                : oldest->lowest)) {
+                break;
+            }
+        }
+        if (streamed_bytes_ + grow <= streaming_budget_ && set_resident(s, s.wanted)) {
+            uploaded += s.bytes;
+        }
+    }
+}
+
 Result<std::uint32_t> SdlGpuRenderer::create_texture(const model::Texture& texture, bool srgb) {
     SDL_GPUTextureFormat format = SDL_GPU_TEXTUREFORMAT_INVALID;
     switch (texture.format) {
@@ -1762,6 +1970,16 @@ void SdlGpuRenderer::destroy_texture(std::uint32_t texture) {
     SDL_ReleaseGPUTexture(device_, textures_[texture]); // SDL keeps it while frames use it
     textures_[texture] = nullptr;
     release_stream_texture(texture);
+    if (texture < streamed_of_.size() && streamed_of_[texture] >= 0) {
+        const auto at = static_cast<std::size_t>(streamed_of_[texture]);
+        streamed_bytes_ -= streamed_[at].bytes;
+        streamed_[at] = std::move(streamed_.back());
+        streamed_.pop_back();
+        if (at < streamed_.size()) {
+            streamed_of_[streamed_[at].handle] = static_cast<std::int32_t>(at);
+        }
+        streamed_of_[texture] = -1;
+    }
 }
 
 void SdlGpuRenderer::release_stream_texture(std::uint32_t handle) {
@@ -1877,6 +2095,9 @@ void SdlGpuRenderer::release_scene() {
         }
     }
     textures_.resize(std::min(own_textures_, textures_.size()));
+    streamed_.clear();
+    streamed_of_.clear();
+    streamed_bytes_ = 0;
     for (const StreamTexture& st : stream_textures_) {
         SDL_ReleaseGPUTransferBuffer(device_, st.transfer);
     }
@@ -2044,6 +2265,17 @@ Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& mesh
     g.vertex_count = static_cast<std::uint32_t>(mesh.vertices.size());
     g.submeshes = mesh.submeshes;
     g.materials = mesh.materials;
+    g.center = {(mesh.bounds.min.x + mesh.bounds.max.x) * 0.5f, (mesh.bounds.min.y + mesh.bounds.max.y) * 0.5f,
+                (mesh.bounds.min.z + mesh.bounds.max.z) * 0.5f};
+    {
+        const float x = mesh.bounds.max.x - g.center.x, y = mesh.bounds.max.y - g.center.y,
+                    z = mesh.bounds.max.z - g.center.z;
+        g.radius = std::sqrt(x * x + y * y + z * z);
+    }
+    g.texture_size.reserve(mesh.submeshes.size());
+    for (const render::Submesh& sm : mesh.submeshes) {
+        g.texture_size.push_back(render::texture_world_size(mesh, sm));
+    }
     if (!g.submeshes.empty()) {
         g.shadow_whole = true;
         g.shadow_first = g.submeshes.front().first_index;
@@ -3630,6 +3862,11 @@ Result<void> SdlGpuRenderer::draw(const render::FrameParams& frame, const render
         return make_error("renderer has no window");
     }
     const auto t0 = std::chrono::steady_clock::now();
+    {
+        std::uint32_t dw = 0, dh = 0;
+        drawable_size(dw, dh);
+        stream_textures(frame, list, dh, 32ull << 20);
+    }
     if (auto r = flush_uploads(); !r) {
         return r;
     }
@@ -3728,6 +3965,7 @@ Result<std::uint64_t> SdlGpuRenderer::draw_to_view(std::uint32_t view, const ren
         return make_error("no such view or an empty one");
     }
     const auto t0 = std::chrono::steady_clock::now();
+    stream_textures(frame, list, height, 32ull << 20);
     if (auto r = flush_uploads(); !r) {
         return r.error();
     }
@@ -3840,6 +4078,7 @@ Result<void> SdlGpuRenderer::draw_and_wait(const render::FrameParams& frame, con
                                            std::uint32_t width, std::uint32_t height,
                                            const render::ShadowFrame* shadows) {
     const auto t0 = std::chrono::steady_clock::now();
+    stream_textures(frame, list, height, 32ull << 20);
     if (auto r = flush_uploads(); !r) {
         return r;
     }
@@ -3869,6 +4108,7 @@ Result<void> SdlGpuRenderer::draw_and_wait(const render::FrameParams& frame, con
 Result<model::Image> SdlGpuRenderer::draw_to_image(const render::FrameParams& frame,
                                                    const render::DrawList& list, std::uint32_t width,
                                                    std::uint32_t height, const render::ShadowFrame* shadows) {
+    stream_textures(frame, list, height, ~0ull); // a picture is saved: everything it needs at once
     if (auto r = flush_uploads(); !r) {
         return r.error();
     }

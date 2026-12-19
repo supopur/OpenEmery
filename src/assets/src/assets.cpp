@@ -4,6 +4,7 @@
 #include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
+#include "oe/render/texture_streaming.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/lights.hpp"
@@ -213,12 +214,12 @@ std::shared_ptr<const CpuTexture> AssetLoader::load_texture(const std::string& p
         }
         if (codec::image::is_dds(*data)) {
             if (auto r = codec::image::read_dds(*data)) {
-                t->texture = std::move(*r);
+                t->texture = std::make_shared<model::Texture>(std::move(*r));
             } else {
                 warn(path + ": " + r.error().message);
             }
         } else if (auto img = codec::image::read_image(*data)) {
-            t->image = std::move(*img);
+            t->texture = std::make_shared<model::Texture>(render::with_mips(*img)); // here, on the worker: the GPU streams its levels
         } else {
             warn(path + ": " + img.error().message);
         }
@@ -444,7 +445,7 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
                 auto t = std::make_shared<CpuTexture>();
                 t->path = path + "#" + imported->images[static_cast<std::size_t>(k)].name;
                 if (auto img = codec::image::read_image(imported->images[static_cast<std::size_t>(k)].data)) {
-                    t->image = std::move(*img);
+                    t->texture = std::make_shared<model::Texture>(render::with_mips(*img));
                     ++stats_.textures;
                 } else {
                     warn(t->path + ": " + img.error().message);
@@ -714,7 +715,8 @@ std::uint32_t GpuAssets::texture(const CpuTexture* t) {
     }
     std::uint32_t handle = checker_;
     if (t->ok()) {
-        auto h = t->texture ? renderer_.create_texture(*t->texture) : renderer_.create_texture(*t->image);
+        auto h = t->texture ? renderer_.create_streamed_texture(t->texture)
+                            : renderer_.create_texture(*t->image);
         if (h) {
             handle = *h;
         } else {

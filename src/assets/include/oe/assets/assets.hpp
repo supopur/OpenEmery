@@ -39,9 +39,9 @@ namespace oe::assets {
 
 struct CpuTexture {
     std::string path;
-    std::optional<model::Texture> texture; // block-compressed or RGBA8 with its own mips
+    std::shared_ptr<const model::Texture> texture; // block-compressed or RGBA8 with its own mips
     std::optional<model::Image> image;     // decoded image; the GPU makes mips
-    bool ok() const { return texture.has_value() || image.has_value(); }
+    bool ok() const { return texture != nullptr || image.has_value(); }
 };
 
 struct CpuModel {

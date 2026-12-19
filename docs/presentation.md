@@ -1636,3 +1636,22 @@ Later:
   per voice and per bus, without changing the voice model.
 - Music by intensity from `soundtracks.xml` (`SetMusicLevel`, crossfades).
 - `PlaySample3D(int, …)` and `PlaySample3DAndReplace`, `AttachSound` with a file name.
+
+## Texture streaming
+
+A texture of a mesh takes graphics memory by how large it is on the screen, not by how large its
+file is: the GPU holds one mip level and the smaller ones. KH-sized mods bring several GB of
+uncompressed PNG, more than an 8 GB card holds with everything else.
+
+- The loader gives every decoded picture its mips (averaged in linear light) on its worker
+  (`render::with_mips`); DDS files bring their own. A texture of 256 px or more with mips starts on
+  the GPU at 64 px (`Renderer::create_streamed_texture`).
+- Each frame the renderer asks every drawn submesh how many pixels one repeat of its texture covers
+  (`render::texture_world_size` of its triangles, the nearest instance, the focal length), takes
+  twice that for slanted surfaces, and loads the levels needed, at most 32 MB a frame (a saved
+  screenshot: all at once).
+- Nothing is taken back until the streamed textures reach the budget (2048 MB,
+  `OE_TEXTURE_BUDGET_MB`); then what has not been drawn for longest goes back first.
+- The CPU keeps every level (that is where they are loaded from). The interface, particles, water
+  maps and other textures not drawn through meshes are not streamed.
+

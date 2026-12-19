@@ -214,6 +214,12 @@ class Renderer {
     // to the GPU as they are; images get mipmaps.
     virtual Result<std::uint32_t> create_texture(const model::Texture& texture, bool srgb = true) = 0;
     virtual Result<std::uint32_t> create_texture(const model::Image& image, bool srgb = true) = 0;
+    // A colour texture for meshes of the scene, with its mips: the GPU holds only the levels the
+    // screen needs, loaded as the camera comes closer (docs/presentation.md "Texture streaming"). The
+    // renderer keeps `texture` for that. Only for textures drawn through meshes of a DrawList.
+    virtual Result<std::uint32_t> create_streamed_texture(std::shared_ptr<const model::Texture> texture) {
+        return create_texture(*texture);
+    }
 
     // Meshes. The materials are copied. A mesh with skinned_vertices is skinned on
     // the GPU from a bone palette (see allocate_bones). A dynamic mesh may change

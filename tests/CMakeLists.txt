@@ -113,6 +113,7 @@ oe_add_tests(render
   SOURCES
     render/test_render_math.cpp
     render/test_camera.cpp
+    render/test_texture_streaming.cpp
     render/test_script_camera.cpp
     render/test_animation.cpp
     render/test_person_pose.cpp
