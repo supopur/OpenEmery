@@ -72,6 +72,10 @@ bool Simulation::apply_sounds(const CommandMessage& msg) {
                         return true; // it ended: scripts keep old handles
                     }
                     if constexpr (std::is_same_v<T, cmd::StopSound>) {
+                        if (it->object && sound_playing(it->id)) {
+                            world_.events().raise({"SoundEnded", it->object, {}, static_cast<int>(it->id),
+                                                   0, 0.0f, {}, 0});
+                        }
                         sounds_.erase(it);
                     } else if constexpr (std::is_same_v<T, cmd::MoveSound>) {
                         it->position = c.position;
@@ -106,8 +110,13 @@ void Simulation::update_sounds() {
                 s.object = kNoObject;
             }
         }
-        return !s.loop && static_cast<double>(tick_ - s.start_tick) * dt_ >=
-                              static_cast<double>(s.length + kScriptSoundLinger);
+        // Notify at the end of playback, before the client replication grace period.
+        const auto ticks = tick_ - s.start_tick;
+        if (s.object && !s.loop && ticks > 0 && static_cast<double>(ticks - 1) * dt_ < s.length &&
+            static_cast<double>(ticks) * dt_ >= s.length) {
+            world_.events().raise({"SoundEnded", s.object, {}, static_cast<int>(s.id), 1, 0.0f, {}, 0});
+        }
+        return !s.loop && static_cast<double>(ticks) * dt_ >= static_cast<double>(s.length + kScriptSoundLinger);
     });
 }
 

@@ -210,7 +210,7 @@ oe_add_tests(script
     script/test_siren_scripts_game_data.cpp
     script/test_freeplay_start_game_data.cpp
     script/test_police_game_data.cpp
-    script/test_callout_bridge.cpp script/test_config_bridge.cpp
+    script/test_callout_bridge.cpp script/test_config_bridge.cpp script/test_core_game_data.cpp
 )
 # The generated legacy API declarations (enum values as the scripts see them).
 target_include_directories(oe_tests_script PRIVATE ${PROJECT_SOURCE_DIR}/src/script/generated)

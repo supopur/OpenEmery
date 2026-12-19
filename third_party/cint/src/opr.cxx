@@ -1968,7 +1968,13 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
                break;
             case G__OPR_MODASSIGN:
                if (!G__no_exec_compile && defined->ref)
+               {
+                  if (!lexpression) {
+                     G__genericerror("Error: operator '%=' divided by zero");
+                     return;
+                  }
                   G__intassignbyref(defined, ldefined % lexpression);
+               }
                break;
             case G__OPR_MULASSIGN:
                if (!G__no_exec_compile && defined->ref)
@@ -1976,7 +1982,13 @@ void G__bstore(int operatortag, G__value expressionin, G__value* defined)
                break;
             case G__OPR_DIVASSIGN:
                if (!G__no_exec_compile && defined->ref)
+               {
+                  if (!lexpression) {
+                     G__genericerror("Error: operator '/=' divided by zero");
+                     return;
+                  }
                   G__intassignbyref(defined, ldefined / lexpression);
+               }
                break;
             case G__OPR_RSFTASSIGN:
                if (!G__no_exec_compile && defined->ref)

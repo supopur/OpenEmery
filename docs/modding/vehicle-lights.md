@@ -203,3 +203,11 @@ oe-viewer --lights stage3,ta_right --fog 0.5 --time-of-day 23:00 "<game>" "<mod>
 original's names. `--beacons off` shows the lamps the beacons replace. With `--sim`, the
 debug HUD (F12, Lights) switches the groups of the selected vehicle, shows each pattern's
 step, and freezes or aims its beacons.
+
+## Driving response
+
+`OELights::SetResponse(vehicle, blue, siren)` runs the simulation's SetResponse
+command. With blue off, driving is normal. Blue alone uses the lights response,
+and both flags together request the lights-and-siren response. The simulation
+controls emergency speed and lane choice. This also sets the blue switch, works
+without a sidecar and leaves playback of the siren sample to the script.

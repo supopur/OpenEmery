@@ -610,3 +610,17 @@ TEST_CASE("a call that matches no overload, or no function, is an error and not 
         MESSAGE(method, ": ", r ? "returned" : "error");
     }
 }
+
+TEST_CASE("script: compound integer division by zero reports an error without killing the host") {
+    oe::vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    for (const std::string op : {"%=", "/="}) {
+        auto id = (*host)->load_source("zero.script", "int Probe(int n) { int x = 7; x " + op + " n; return x; }");
+        REQUIRE(id);
+        const Value zero[] = {std::int64_t{0}};
+        (void)(*host)->call_function(*id, "Probe", zero);
+        CHECK(has_error(**host, *id, "divided by zero"));
+        (*host)->unload(*id);
+    }
+}

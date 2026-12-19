@@ -177,3 +177,7 @@ headers needs the same macros: they are PUBLIC on the target.
     type" and the object was never made (AUBMP's `VehicleOut`: no machinist on its ladder trucks).
 
 OpenEmery may change CINT wherever it helps (maintainer's decision); list the change here.
+
+- In `src/opr.cxx`, integer compound assignments `%=` and `/=` report zero
+  divisors like the ordinary arithmetic operators. The script probe calls
+  Mission10.GetRandomValue with a neutral zero argument.

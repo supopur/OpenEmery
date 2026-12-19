@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <climits>
+#include <cmath>
 #include <cstdint>
 #include <optional>
 #include <tuple>
@@ -56,6 +57,18 @@ sim::ObjectId object_of(const GameObject* object) {
 } // namespace
 
 namespace OEQuery {
+
+Vector NearestRoadPoint(const Vector& position) {
+    if (const auto* sim = bridge::simulation()) {
+        const auto p = bridge::vec_from_legacy(position);
+        if (std::isfinite(p.x) && std::isfinite(p.y) && std::isfinite(p.z)) {
+            if (const auto road = sim->roads().nearest(p, false, 50000.0f)) {
+                return bridge::vec_to_legacy(road->point);
+            }
+        }
+    }
+    return position;
+}
 
 GameObjectList InRadius(const Vector& center, float radius, int kinds, const char* tag, int owner) {
     auto& found = hits();

@@ -39,6 +39,14 @@ void beacon(const GameObject* obj, sim::BeaconOp op, const char* name, float a =
 
 namespace OELights {
 
+void SetResponse(GameObject* obj, bool blue, bool siren) {
+    if (const sim::ObjectId id = object_id(obj)) {
+        const auto mode = !blue ? sim::Response::None
+                                : (siren ? sim::Response::LightsAndSiren : sim::Response::Lights);
+        bridge::execute(sim::cmd::SetResponse{id, mode});
+    }
+}
+
 void SetGroup(GameObject* obj, const char* group, bool on) {
     const std::string name = name_of(group);
     if (const sim::ObjectId id = object_id(obj); id && !name.empty()) {

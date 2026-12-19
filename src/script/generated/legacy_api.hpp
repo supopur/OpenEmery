@@ -1725,6 +1725,12 @@ bool GetBool(const char*, bool = false);
 int GetInt(const char*, int = 0);
 float GetFloat(const char*, float = 0.0f);
 const char* GetString(const char*, const char* = "");
+int RowCount(const char*);
+int FindRow(const char*, const char*);
+int RowInt(const char*, int, const char*, int);
+float RowFloat(const char*, int, const char*, float);
+bool RowBool(const char*, int, const char*, bool);
+const char* RowString(const char*, int, const char*, const char*);
 }
 
 namespace OEData {
@@ -1809,6 +1815,7 @@ OEFire::FireClass GetFireClass(Actor*);
 }
 
 namespace OELights {
+void SetResponse(GameObject*, bool, bool);
 void SetGroup(GameObject*, const char*, bool = true);
 bool IsGroupOn(GameObject*, const char*);
 void AllOff(GameObject*);
@@ -1868,6 +1875,7 @@ void DisperseCrowd(int, const Vector&, float = 0.0f);
 }
 
 namespace OEQuery {
+Vector NearestRoadPoint(const Vector&);
 GameObjectList InRadius(const Vector&, float, int = ALL, const char* = nullptr, int = -1);
 GameObject* Nearest(const Vector&, float, int = ALL, const char* = nullptr, GameObject* = nullptr, int = -1);
 GameObjectList InBox(const Vector&, const Vector&, int = ALL, const char* = nullptr, int = -1);

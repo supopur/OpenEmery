@@ -23,6 +23,37 @@
         {"name": "GetString", "returns": "const char*", "params": [
           {"type": "const char*", "default": null},
           {"type": "const char*", "default": "\"\""}
+        ]},
+        {"name": "RowCount", "returns": "int", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "FindRow", "returns": "int", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "RowInt", "returns": "int", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null}
+        ]},
+        {"name": "RowFloat", "returns": "float", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "float", "default": null}
+        ]},
+        {"name": "RowBool", "returns": "bool", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "bool", "default": null}
+        ]},
+        {"name": "RowString", "returns": "const char*", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "int", "default": null},
+          {"type": "const char*", "default": null},
+          {"type": "const char*", "default": null}
         ]}
       ]
     }

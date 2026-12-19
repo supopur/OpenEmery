@@ -12,6 +12,7 @@
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/units.hpp"
+#include "config_rows.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -82,6 +83,7 @@ bool same_command_name(std::string_view a, std::string_view b) { return sim::sam
 
 struct LegacyScriptHost::Impl {
     const vfs::Vfs& vfs;
+    std::optional<detail::ConfigRows> rows;
     Options options;
     std::function<std::optional<std::string>(std::string_view)> game_string;
     // By path, folded: what scripts asked about game files (sound_length, prototype_name).
@@ -847,6 +849,12 @@ void LegacyScriptHost::set_current_command(std::string_view name) { detail::set_
 // ---------------------------------------------------------------- hooks for the API implementations
 
 namespace detail {
+
+const ConfigRows& config_rows()
+{
+    if (!g_host->rows) g_host->rows.emplace(g_host->vfs);
+    return *g_host->rows;
+}
 
 void script_object_constructed(void* base_object, const char* base, const char* class_name, const char* object_name)
 {

@@ -84,3 +84,28 @@ int Read()
     CHECK(call_int(host, *sid, "Read") == 255);
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: OEConfig typed rows and missing field fallbacks") {
+    vfs::Vfs vfs;
+    auto mount = vfs::DirectoryMount::open(std::filesystem::path(OE_TEST_MODS_DIR) / "oeconfig-example");
+    REQUIRE(mount);
+    vfs.add_mount("mod1", std::move(*mount));
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    auto sid = (*host)->load_source("rows.script", R"(
+int ReadRows() {
+    int r = OEConfig::FindRow("units", "engine");
+    if (r != 0 || OEConfig::RowCount("units") != 1) return 1;
+    if (OEConfig::RowInt("units", r, "crew", 0) != 3) return 2;
+    if (!OEConfig::RowBool("units", r, "blue", false)) return 3;
+    if (OEConfig::RowFloat("units", r, "speed", 0.0f) != 2.5f) return 4;
+    if (strcmp(OEConfig::RowString("units", r, "id", ""), "engine")) return 5;
+    if (OEConfig::FindRow("units", "unknown") != -1) return 6;
+    if (OEConfig::RowInt("units", -1, "crew", 7) != 7) return 7;
+    if (OEConfig::RowInt("units", r, "blue", 8) != 8) return 8;
+    return 0;
+}
+)");
+    REQUIRE(sid);
+    CHECK(call_int(**host, *sid, "ReadRows") == 0);
+}

@@ -340,6 +340,10 @@ void OnEvent(GameObject *Object, int Subscription, int User)
 
 - `ObjectCreated`, `ObjectRemoved` (`GetObject()`)
 - `FireStarted`, `FireExtinguished` (`GetObject()`, `GetInt()` = fire id)
+- `ResponseApproach` fires on automatic downgrade from lights and siren to lights. `GetFloat()` gives distance to destination. Set per-vehicle `OEData::SetFloat(v, "oe.response.approach", distance)` to override the default 2500 world units. Zero disables the approach slowdown and siren cutoff.
+- `ResponseBlocked` fires when a responding vehicle reaches one second of low speed while held by another vehicle outside the approach zone. `GetOther()` identifies the blocker. Set `OEData::SetBool(v, "oe.response.yield", false)` to disable ambient traffic pulling aside for this responder. Yielding defaults to enabled.
+- `ResponseInterrupted` signals a stop, cleared actions, replacement of a responding move by a different action, hiding or switching off the blue light via SetLight.
+- `SoundEnded` reports an attached sample by handle in `GetInt()`. `GetInt2()` is 1 on natural completion or 0 on explicit stop. Handle comparisons protect replacement sounds from delayed notifications.
 - `Arrived` (`GetObject()` finished `Move`, `FollowPath`, or `FlyTo`; `GetInt()` = 1 on success)
 - `EnteredArea`, `LeftArea` (`GetObject()`, `GetText()` = virtual object name)
 - `Damaged` (`GetObject()`, `GetOther()` = attacker if any, `GetFloat()` = amount)
@@ -413,6 +417,7 @@ walking the whole map. A query changes nothing in the game.
 | `LineOfSight(a, b)` | whether no house or large object stands between two points |
 | `DrivingDistance(unit, to)` | how far a move order would take the unit, by the streets; a person walks. Below 0: it cannot get there |
 | `DrivingTime(unit, to)` | the same at the unit's top speed, in seconds |
+| `NearestRoadPoint(position)` | closest land road centre line point within 50,000 world units, or the input position if none is found |
 | `NearestByRoad(to, kinds, tag, maxCandidates, owner)` | the unit with the shortest way to `to`, of the `maxCandidates` (8) nearest in a straight line |
 
 All but `center`, `radius`, `from`, `min`, `max`, `to` and the area have defaults, so
@@ -616,6 +621,29 @@ OEUI::ShowSupervisor("MY_PAGER_CALL");                           // a key: Super
 message (BFERF's `Lang/de/Melder/`). With OpenEmery: one picture per message, or the same video:
 `ShowSupervisor` plays both. Guard the call with `#ifdef OPENEMERY` if the script also runs in the
 original.
+
+## OEConfig data tables
+
+Put read-only rows in `Config/oetables.toml` in a mounted mod. The first table query
+reads each layer once per script host. Layers load from lowest to highest priority.
+A later row with the same case-sensitive string `id` replaces the whole earlier row
+at its original index. New IDs append. Invalid TOML, files over 1 MiB and rows with
+no nonempty string ID produce warnings and are skipped.
+
+```toml
+[[units]]
+id = "engine"
+crew = 3
+speed = 2.5
+blue = true
+```
+
+`OEConfig::RowCount("units")` returns the number of rows. Indices start at zero.
+`OEConfig::FindRow("units", "engine")` returns the index, or -1 on a miss.
+Read a field with `OEConfig::RowInt("units", index, "crew", 0)`. The other readers
+are `RowFloat`, `RowBool` and `RowString`. Missing rows, absent fields and type
+mismatches return the required fourth argument. RowFloat accepts integers too.
+These files never appear in the player's settings.
 
 ## OEConfig: mod settings
 

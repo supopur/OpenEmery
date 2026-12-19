@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1598;
+const std::size_t kFunctionCount = 1606;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1406,6 +1406,12 @@ const FunctionInfo kFunctions[] = {
     {"OEConfig", "GetInt", "int OEConfig::GetInt(const char*, int)", true},
     {"OEConfig", "GetFloat", "float OEConfig::GetFloat(const char*, float)", true},
     {"OEConfig", "GetString", "const char* OEConfig::GetString(const char*, const char*)", true},
+    {"OEConfig", "RowCount", "int OEConfig::RowCount(const char*)", true},
+    {"OEConfig", "FindRow", "int OEConfig::FindRow(const char*, const char*)", true},
+    {"OEConfig", "RowInt", "int OEConfig::RowInt(const char*, int, const char*, int)", true},
+    {"OEConfig", "RowFloat", "float OEConfig::RowFloat(const char*, int, const char*, float)", true},
+    {"OEConfig", "RowBool", "bool OEConfig::RowBool(const char*, int, const char*, bool)", true},
+    {"OEConfig", "RowString", "const char* OEConfig::RowString(const char*, int, const char*, const char*)", true},
     {"OEData", "Has", "bool OEData::Has(GameObject*, const char*)", true},
     {"OEData", "Remove", "void OEData::Remove(GameObject*, const char*)", true},
     {"OEData", "SetInt", "void OEData::SetInt(GameObject*, const char*, int)", true},
@@ -1478,6 +1484,7 @@ const FunctionInfo kFunctions[] = {
     {"OEFire", "CloseGasValve", "void OEFire::CloseGasValve(Actor*)", true},
     {"OEFire", "SetFireClass", "void OEFire::SetFireClass(Actor*, OEFire::FireClass)", true},
     {"OEFire", "GetFireClass", "OEFire::FireClass OEFire::GetFireClass(Actor*)", true},
+    {"OELights", "SetResponse", "void OELights::SetResponse(GameObject*, bool, bool)", true},
     {"OELights", "SetGroup", "void OELights::SetGroup(GameObject*, const char*, bool)", true},
     {"OELights", "IsGroupOn", "bool OELights::IsGroupOn(GameObject*, const char*)", true},
     {"OELights", "AllOff", "void OELights::AllOff(GameObject*)", true},
@@ -1531,6 +1538,7 @@ const FunctionInfo kFunctions[] = {
     {"OEPolice", "RiotCrowd", "void OEPolice::RiotCrowd(int, int)", true},
     {"OEPolice", "CalmCrowd", "void OEPolice::CalmCrowd(int)", true},
     {"OEPolice", "DisperseCrowd", "void OEPolice::DisperseCrowd(int, const Vector&, float)", true},
+    {"OEQuery", "NearestRoadPoint", "Vector OEQuery::NearestRoadPoint(const Vector&)", true},
     {"OEQuery", "InRadius", "GameObjectList OEQuery::InRadius(const Vector&, float, int, const char*, int)", true},
     {"OEQuery", "Nearest", "GameObject* OEQuery::Nearest(const Vector&, float, int, const char*, GameObject*, int)", true},
     {"OEQuery", "InBox", "GameObjectList OEQuery::InBox(const Vector&, const Vector&, int, const char*, int)", true},
@@ -2139,7 +2147,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1598] = {};
+std::uint64_t g_call_counts[1606] = {};
 
 void* neutral_object(std::string_view class_name)
 {

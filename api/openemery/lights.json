@@ -5,6 +5,11 @@
       "kind": "namespace",
       "name": "OELights",
       "functions": [
+        {"name": "SetResponse", "returns": "void", "params": [
+          {"type": "GameObject*", "default": null},
+          {"type": "bool", "default": null},
+          {"type": "bool", "default": null}
+        ]},
         {"name": "SetGroup", "returns": "void", "params": [
           {"type": "GameObject*", "default": null},
           {"type": "const char*", "default": null},

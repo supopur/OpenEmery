@@ -18,6 +18,9 @@
         }
       ],
       "functions": [
+        {"name": "NearestRoadPoint", "returns": "Vector", "params": [
+          {"type": "const Vector&", "default": null}
+        ]},
         {"name": "InRadius", "returns": "GameObjectList", "params": [
           {"type": "const Vector&", "default": null},
           {"type": "float", "default": null},

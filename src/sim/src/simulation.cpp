@@ -788,6 +788,11 @@ void Simulation::push_action(ObjectId id, const Action& action, ActionInsert ins
         q.front().started) {
         queue_action_call(MissionCall::Kind::AbortAction, *m, q.front());
     }
+    if ((insert == ActionInsert::NewList || insert == ActionInsert::ReplaceFirst) &&
+        !q.empty() && q.front().type == Action::Type::Move && action.type != Action::Type::Move &&
+        m->response != Response::None) {
+        world_.events().raise({"ResponseInterrupted", id, {}, 0, 0, 0.0f, {}, 0});
+    }
     switch (insert) {
     case ActionInsert::Append: q.push_back(action); break;
     case ActionInsert::NewList:
@@ -1220,6 +1225,9 @@ void Simulation::apply(const CommandMessage& msg) {
                     if (m->sustained) {
                         end_sustained(*m, false); // Stop ends a kept action too
                     }
+                    if (m->response != Response::None) {
+                        world_.events().raise({"ResponseInterrupted", c.object, {}, 0, 0, 0.0f, {}, 0});
+                    }
                     m->actions.clear();
                     m->route.clear();
                     m->next = 0;
@@ -1373,6 +1381,9 @@ void Simulation::apply(const CommandMessage& msg) {
                     if (m->sustained) {
                         end_sustained(*m, false);
                     }
+                    if (m->response != Response::None) {
+                        world_.events().raise({"ResponseInterrupted", c.object, {}, 0, 0, 0.0f, {}, 0});
+                    }
                     m->actions.clear();
                     m->route.clear();
                     m->next = 0;
@@ -1422,6 +1433,9 @@ void Simulation::apply(const CommandMessage& msg) {
                     world_.set_flags(s, c.hidden ? f | kHidden : f & ~kHidden);
                     set_in_pathfinder(c.object, !c.hidden);
                     if (c.hidden) {
+                        if (world_.lights(c.object).blue) {
+                            world_.events().raise({"ResponseInterrupted", c.object, {}, 0, 0, 0.0f, {}, 0});
+                        }
                         deselect_all(s);
                     }
                 }
@@ -1835,6 +1849,9 @@ void Simulation::apply(const CommandMessage& msg) {
                             if (c.value != 0 && mv->response == Response::None) {
                                 mv->response = Response::Lights;
                             } else if (c.value == 0) {
+                                if (mv->response != Response::None) {
+                                    world_.events().raise({"ResponseInterrupted", c.object, {}, 0, 0, 0.0f, {}, 0});
+                                }
                                 mv->response = Response::None;
                             }
                         }
@@ -3805,10 +3822,14 @@ bool Simulation::drive(Mover& m) {
     }
     const float to_end = distance_xy(pos, end);
     // Responding: close to the destination the siren goes off and it slows down.
-    const bool approaching =
-        !chasing && m.response != Response::None && to_end < kResponseRules.siren_off_distance;
+    float cutoff = kResponseRules.siren_off_distance;
+    if (m.response != Response::None) {
+        world_.data().get_float(DataOwner::of(m.id), "oe.response.approach", cutoff);
+    }
+    const bool approaching = !chasing && m.response != Response::None && to_end < cutoff;
     if (approaching && m.response == Response::LightsAndSiren) {
         m.response = Response::Lights;
+        world_.events().raise({"ResponseApproach", m.id, {}, 0, 0, to_end, {}, 0});
     }
     const float err = wrap_angle(heading_to(pos, aim) - m.heading);
     // Reversing: a point close behind (within 70 degrees of straight back) is driven to
@@ -3848,6 +3869,7 @@ bool Simulation::drive(Mover& m) {
     }
 
     float new_heading = m.heading;
+    ObjectId traffic_blocker{};
     bool at_light = false; // waiting at a red traffic light
     if (m.backing) {
         // Backwards along the route: the rear steers towards a point ahead of it on the route.
@@ -3925,6 +3947,11 @@ bool Simulation::drive(Mover& m) {
             for_each_vehicle_near(pos, [&](const Mover& o) {
                 if (o.id == m.id || std::abs(o.speed) < 50 ||
                     (o.response != Response::LightsAndSiren && !o.chasing)) {
+                    return;
+                }
+                bool yield = true;
+                world_.data().get_bool(DataOwner::of(o.id), "oe.response.yield", yield);
+                if (!yield) {
                     return;
                 }
                 const Vec3 rel = world_.position(o.slot) - pos;
@@ -4025,6 +4052,9 @@ bool Simulation::drive(Mover& m) {
             target = std::min(target, junction);
         }
         m.queued = held || at_light;
+        if (held) {
+            traffic_blocker = gap.id;
+        }
         m.speed = m.speed < target ? std::min(target, m.speed + accel * dt)
                                    : std::max(target, m.speed - decel * dt);
     }
@@ -4100,6 +4130,14 @@ bool Simulation::drive(Mover& m) {
         }
     }
 
+    // A real vehicle must hold up the response. A red light or slow turn alone does not count.
+    const auto traffic_hold = [&](ObjectId blocker) {
+        constexpr float delay = 1.0f;
+        if (!approaching && m.response != Response::None && blocker && m.blocked_time < delay &&
+            m.blocked_time + dt >= delay) {
+            world_.events().raise({"ResponseBlocked", m.id, blocker, 0, 0, to_end, {}, 0});
+        }
+    };
     // Move; a step into another vehicle is not taken.
     Vec3 next = pos;
     next.x += std::cos(new_heading) * m.speed * dt;
@@ -4118,10 +4156,12 @@ bool Simulation::drive(Mover& m) {
         }
         m.queued = true;
         m.speed = 0;
+        traffic_hold(m.blocker);
         m.blocked_time += dt;
         return false;
     }
     if (std::abs(m.speed) < 30 && m.reverse_time <= 0) {
+        traffic_hold(traffic_blocker);
         m.blocked_time += dt;
     } else {
         m.blocked_time = 0;
