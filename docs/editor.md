@@ -105,7 +105,7 @@ to is still looked up in the mod first, as the game does.
 
 `oe-tool map-import` converts a legacy map on the command line. KH `freeplay` (9305 objects, 1463
 other things; Release, M4, 2026-12-17): 1597 files, 103 MB, written in 0.4 s, read in 0.3 s. The
-game does not load native maps yet (phase 3).
+viewer and server can read the source folder and [baked maps](formats/baked.md).
 
 - **Outliner:** everything on the map in groups: Objects, Houses, Open houses, Vehicles, Persons,
   Streets, Paths, Triggers, Virtual objects, Spawn points, Waiting points, Stopping points, Fire
@@ -122,6 +122,32 @@ game does not load native maps yet (phase 3).
   things are picked. Placed objects, decals and detail polygons are on at first; lines and marks of
   the rest are off (they are drawn over the picture, without depth). Decals and detail polygons are
   switched together. Water is always drawn: the Liquids tick is for its outlines.
+
+## Bake a project
+
+Save changes first. **File > Bake saved project** reads the project on a worker and
+opens **View > Problems** with errors, warnings and counts. Use the same operation
+from the command line with the game’s Data folder and any lower mods in mount order.
+
+```sh
+oe-tool bake --base "/path/to/game/Data" --mod "/path/to/lower-mod" "/path/to/project"
+```
+
+The game and lower mods are optional. Only the project's native maps and native
+prototypes are baked. The tool resolves inheritance, checks native child references
+and cycles, looks for missing models and placed or spawned prototypes, and reports
+map settings problems. A missing asset is a warning. A broken source, unresolved
+base or child cycle is an error. This check does not inspect every model's textures
+or traverse legacy-only child trees.
+
+The output folder is `.oe-bake/`. Mount it above the source mod to use the
+`.oemap`, resolved `.oeproto` and minimap `.dds` outputs. It is a cache, not a
+standalone release. Files are replaced atomically one at a time. A failed bake can
+leave a mix of old and new files. Fix the errors and bake again before using it.
+The manifest records input and output fingerprints after success. The baker checks
+the actual blocks against the saved inputs, reuses unchanged compressed blocks and
+skips identical writes. It still validates all sources and rewrites a changed
+container as a whole. It does not prune old outputs after a rename or removal.
 
 ## Editing a map
 

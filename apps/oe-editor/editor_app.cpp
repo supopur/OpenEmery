@@ -640,6 +640,36 @@ void EditorApp::frame(double time, float dt) {
     }
     menu_bar(); // before the dock space, which fills what the bar leaves
     dock_space();
+    if (bake_job_.valid() && bake_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+        bake_report_ = bake_job_.get();
+        show_problems_ = true;
+        log_.add("Bake finished with " + std::to_string(bake_report_.errors.size()) + " errors and " +
+                 std::to_string(bake_report_.warnings.size()) + " warnings");
+    }
+    if (show_problems_) {
+        ImGui::SetNextWindowSize({540, 300}, ImGuiCond_FirstUseEver);
+        if (ImGui::Begin("Problems", &show_problems_)) {
+            const auto root = bake_root_.generic_u8string();
+            ImGui::TextWrapped("%s", std::string(root.begin(), root.end()).c_str());
+            if (bake_job_.valid()) {
+                ImGui::TextUnformatted("Baking saved project files...");
+            } else if (bake_root_.empty()) {
+                ImGui::TextUnformatted("Use File > Bake saved project to check the project.");
+            } else {
+                ImGui::Text("%zu written, %zu unchanged, %zu blocks reused", bake_report_.written,
+                            bake_report_.unchanged, bake_report_.reused_blocks);
+                ImGui::Text("%zu errors, %zu warnings", bake_report_.errors.size(), bake_report_.warnings.size());
+                ImGui::Separator();
+                for (const auto& error : bake_report_.errors) {
+                    ImGui::TextWrapped("Error: %s", error.c_str());
+                }
+                for (const auto& warning : bake_report_.warnings) {
+                    ImGui::TextWrapped("Warning: %s", warning.c_str());
+                }
+            }
+        }
+        ImGui::End();
+    }
     viewport_panel(time, dt);
     outliner_panel();
     inspector_panel();
@@ -1077,6 +1107,19 @@ void EditorApp::menu_bar() {
         ImGui::BeginDisabled(lights_ ? !lights_->file() : !map && !document_);
         menu_item(Action::Save);
         ImGui::EndDisabled();
+        const auto* project = workspace_ ? workspace_->project.get() : nullptr;
+        const bool can_bake = project && !project->read_only() && !bake_job_.valid() &&
+                              !map_edited() && !(lights_ && lights_->dirty()) && !pending_recovery();
+        if (ImGui::MenuItem("Bake saved project", nullptr, false, can_bake)) {
+            auto below = setup_.below;
+            if (!setup_.base.empty()) {
+                below.insert(below.begin(), setup_.base);
+            }
+            bake_root_ = project->folder();
+            show_problems_ = true;
+            bake_job_ = std::async(std::launch::async, bake::project, bake_root_, std::move(below));
+        }
+        ui_mark("menu.bake");
         menu_item(Action::Quit);
         ImGui::EndMenu();
     }
@@ -1087,6 +1130,7 @@ void EditorApp::menu_bar() {
         ImGui::MenuItem(kInspector, nullptr, &preferences_.show_inspector);
         ImGui::MenuItem(kAssets, nullptr, &preferences_.show_assets);
         ImGui::MenuItem(kLog, nullptr, &preferences_.show_log);
+        ImGui::MenuItem("Problems", nullptr, &show_problems_);
         ImGui::MenuItem(kHistory, nullptr, &preferences_.show_history);
         ImGui::MenuItem(kPropertiesWindow, "Shift+F9", &preferences_.show_properties);
         ImGui::Separator();

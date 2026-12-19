@@ -1,0 +1,5 @@
+add_library(oe_bake src/project.cpp)
+add_library(oe::bake ALIAS oe_bake)
+target_include_directories(oe_bake PUBLIC include)
+target_link_libraries(oe_bake PRIVATE oe::editor oe::codec oe::vfs)
+oe_set_warnings(oe_bake)

@@ -289,11 +289,12 @@ oe_add_tests(server
 )
 
 oe_add_tests(editor
-  LIBS oe::editor oe::codec
+  LIBS oe::editor oe::codec oe::bake
   SOURCES
     editor/test_preferences.cpp
     editor/test_document_core.cpp
     editor/test_project.cpp
+    editor/test_bake.cpp
     editor/test_native_map.cpp
     editor/test_assets.cpp
     editor/test_map.cpp

@@ -49,6 +49,14 @@ def mods(editor, root, flows):
                 out is not None and (new / "mod.toml").is_file()
                 and (new / "Maps" / "first" / "map.toml").is_file())
 
+    out = run(editor, root, "bake", [
+        "project none", "click menu.file", "click menu.recent", "click menu.recent.0",
+        "project newmod", "click menu.file", "click menu.bake", "log Bake finished with 0 errors",
+    ])
+    flows.check("Bake saved project writes the first map and manifest",
+                out is not None and (new / ".oe-bake" / "Maps" / "first.oemap").is_file()
+                and (new / ".oe-bake" / "manifest.toml").is_file())
+
     out = run(editor, root, "recent-mods", [
         "project none", "click menu.file", "click menu.recent", "click menu.recent.0",
         "project newmod", "click menu.file", "click menu.close_mod", "project none",

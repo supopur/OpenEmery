@@ -8,6 +8,9 @@
 // prototype are edited by LightTools, which has a document and history of its own.
 
 #include "asset_browser.hpp"
+#include "oe/bake/project.hpp"
+
+#include <future>
 #include "keymap.hpp"
 #include "light_tools.hpp"
 #include "log.hpp"
@@ -187,6 +190,10 @@ class EditorApp {
     drivers::Renderer& renderer_;
     editor::Preferences& preferences_;
     Log& log_;
+    std::future<bake::Report> bake_job_;
+    bake::Report bake_report_;
+    std::filesystem::path bake_root_;
+    bool show_problems_ = false;
     WorkspaceSetup setup_;
     std::unique_ptr<Workspace> workspace_;
     std::unique_ptr<MapView> view_; // reads workspace_'s files: declared after it

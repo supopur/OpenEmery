@@ -150,11 +150,12 @@ Result<NativeMap> read_baked_map(ByteView bytes) {
     return read_map(files);
 }
 
-Result<Bytes> bake_prototype(const model::PrototypeDefinition& resolved) {
+Result<Bytes> bake_prototype(const model::PrototypeDefinition& resolved, ByteView previous,
+                             std::size_t* reused) {
     auto flat = resolved;
     flat.extends.clear();
     const auto text = write_prototype(flat);
-    return pack({{"prototype", Bytes(text.begin(), text.end())}}, kPrototype, {}, nullptr);
+    return pack({{"prototype", Bytes(text.begin(), text.end())}}, kPrototype, previous, reused);
 }
 
 Result<Table> read_baked_prototype(ByteView bytes) {

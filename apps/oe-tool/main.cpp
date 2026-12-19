@@ -2,6 +2,7 @@
 // compatibility testing. See `oe-tool help`.
 
 #include "assets.hpp"
+#include "oe/bake/project.hpp"
 #include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/codec/legacy/e4m.hpp"
@@ -279,6 +280,8 @@ Usage:
   oe-tool lights-convert --base <dir> [--mod <dir>]... <prototype.e4p>
                                                         print a light sidecar made of the prototype's
                                                         blue and special lights (docs/modding/vehicle-lights.md)
+  oe-tool bake [--base <Data dir>] [--mod <lower mod>]... <project>
+                                                        bake saved native maps and prototypes into .oe-bake/
   oe-tool map-import --base <dir> [--mod <dir>]... --out <folder> <map.e4m>
                                                         save a legacy map as a native map folder
                                                         (docs/formats/native-map.md) and check that it
@@ -839,6 +842,33 @@ int main(int argc, char** argv) {
     }
     if (cmd == "lights-convert") {
         return cmd_lights_convert(opt);
+    }
+    if (cmd == "bake") {
+        if (opt.positional.size() != 1 || !opt.out.empty()) {
+            std::fprintf(stderr, "bake needs one project folder and writes to its .oe-bake/ folder\n");
+            return 2;
+        }
+        const auto folder = [](const std::string& path) {
+            return std::filesystem::path(std::u8string(path.begin(), path.end()));
+        };
+        std::vector<std::filesystem::path> below;
+        if (!opt.base.empty()) {
+            below.push_back(folder(opt.base));
+        }
+        for (const auto& mod : opt.mods) {
+            below.push_back(folder(mod));
+        }
+        const auto report = oe::bake::project(folder(opt.positional.front()), below);
+        for (const auto& warning : report.warnings) {
+            std::fprintf(stderr, "warning: %s\n", warning.c_str());
+        }
+        for (const auto& error : report.errors) {
+            std::fprintf(stderr, "error: %s\n", error.c_str());
+        }
+        std::printf("%zu written, %zu unchanged, %zu blocks reused, %zu warnings, %zu errors\n",
+                    report.written, report.unchanged, report.reused_blocks, report.warnings.size(),
+                    report.errors.size());
+        return report.errors.empty() ? 0 : 1;
     }
     if (cmd == "map-import") {
         return cmd_map_import(opt);
