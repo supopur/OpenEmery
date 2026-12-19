@@ -509,7 +509,29 @@ void Simulation::hide_event_layouts(const model::Map& map, const std::vector<Obj
         if (start >= name.size() || end == start) {
             continue;
         }
-        auto& scene = freeplay_.layouts[name.substr(start, end - start)];
+        const auto key = name.substr(start, end - start);
+        auto& scene = freeplay_.layouts[key];
+        scene.key = key;
+        auto& placement = scene.placements.emplace_back();
+        placement.current = id;
+        auto& spec = placement.spec;
+        spec.kind = world_.kind(slot);
+        spec.name = o.name;
+        spec.prototype = o.prototype;
+        spec.position = o.position;
+        spec.rotation = o.rotation;
+        spec.flags = world_.flags(slot);
+        spec.radius = world_.radius(slot);
+        spec.radius_xy = world_.radius_xy(slot);
+        for (const auto& command : world_.commands(slot)) {
+            spec.commands.push_back(command.name);
+        }
+        if (const Mover* mover = world_.mover(id)) {
+            placement.params = mover->params;
+        }
+        if (spec.kind == ObjectKind::Person && setup_.person_traits) {
+            placement.traits = setup_.person_traits(o);
+        }
         if (o.kind == model::MapObjectKind::Person) {
             scene.people.push_back(id);
         } else if (o.kind == model::MapObjectKind::Vehicle &&

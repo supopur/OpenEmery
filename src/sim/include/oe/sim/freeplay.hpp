@@ -2,6 +2,8 @@
 // Script-less freeplay director and active event tracking (docs/sim.md "Freeplay").
 
 #include "oe/model/freeplay.hpp"
+#include "oe/model/person.hpp"
+#include "oe/sim/world.hpp"
 #include "oe/sim/ids.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -10,6 +12,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <random>
 #include <set>
 #include <span>
@@ -94,6 +97,16 @@ struct AccidentScene {
         std::string linked_person;
         std::uint32_t flags;
     };
+    // Keep only the initial placement, never a mover's running orders or a patient's
+    // changing life. The current id changes each time a recovered object is replaced.
+    struct Placement {
+        ObjectId current;
+        World::ObjectSpec spec;
+        MoverParams params;
+        std::optional<model::PersonTraits> traits;
+    };
+    std::string key;
+    std::vector<Placement> placements;
     ObjectId primary;
     std::vector<Wreck> wrecks;
     std::vector<ObjectId> people;
@@ -101,7 +114,7 @@ struct AccidentScene {
 };
 
 struct FreeplayState {
-    std::map<std::string, AccidentScene> layouts; // unused, by map suffix (including leading zeros)
+    std::map<std::string, AccidentScene> layouts; // available, by map suffix (including leading zeros)
     std::map<std::int32_t, AccidentScene> accidents; // active, by event id
     std::set<ObjectId> wrecks; // reserved for recovery while a call is open
     std::mt19937 rng{1};

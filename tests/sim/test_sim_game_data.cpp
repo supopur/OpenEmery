@@ -240,21 +240,33 @@ TEST_CASE("sim freeplay: prepared accident layouts in base, BFERF and KH" *
         accident.enabled = true;
         accident.average_frequency = 100000;
         Simulation sim(data->map, setup);
-        for (std::size_t i = 0; i < scenes + 2; ++i) sim.tick();
-        CHECK(sim.freeplay_events().size() == scenes);
-        std::size_t found = 0;
-        for (const Mover& m : sim.world().movers()) {
-            if (m.enclosed_person) {
-                ++found;
-                CHECK((sim.world().flags(m.slot) & kHidden) == 0);
-                CHECK((sim.world().flags(sim.world().slot(m.enclosed_person)) & kHidden) != 0);
-                CHECK(sim.persons().find(m.enclosed_person)->injured);
+        const auto initial_size = sim.world().size();
+        for (int round = 0; round < 3; ++round) {
+            CAPTURE(round);
+            for (std::size_t i = 0; i < scenes + 2; ++i) sim.tick();
+            CHECK(sim.freeplay_events().size() == scenes);
+            std::size_t found = 0;
+            for (const Mover& m : sim.world().movers()) {
+                if (m.enclosed_person) {
+                    ++found;
+                    CHECK((sim.world().flags(m.slot) & kHidden) == 0);
+                    CHECK((sim.world().flags(sim.world().slot(m.enclosed_person)) & kHidden) != 0);
+                    CHECK(sim.persons().find(m.enclosed_person)->injured);
+                }
+                if (sim.world().name(m.slot).starts_with("FCM_")) {
+                    CHECK((sim.world().flags(m.slot) & kHidden) == 0);
+                }
             }
-            if (sim.world().name(m.slot).starts_with("FCM_")) {
-                CHECK((sim.world().flags(m.slot) & kHidden) == 0);
+            CHECK(found == trapped);
+            CHECK(sim.world().size() == initial_size);
+            // Exercise the same finish command as a script. No old id or casualty
+            // may leak into the next round, regardless of map object order.
+            while (!sim.freeplay_events().empty()) {
+                const auto call = sim.freeplay_events().front();
+                sim.execute(cmd::FinishFreeplayEvent{call.id, false, 0});
+                REQUIRE_FALSE(sim.world().exists(call.target));
             }
         }
-        CHECK(found == trapped);
     };
     check(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data", 12, 20);
     check(mods_dir() / "BFERF v1.0.2", 28, 50);

@@ -288,16 +288,17 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         }
         if (auto scene = freeplay_.accidents.extract(c->id); !scene.empty()) {
             for (const auto& w : scene.mapped().wrecks) {
+                // A script can close a scene before extraction. Detach first, even
+                // if the patient precedes the wreck in the map's object list.
+                if (const Mover* m = world_.mover(w.id); m && m->enclosed_person) {
+                    apply(CommandMessage{kSystemPlayer, cmd::RemoveEnclosedPerson{w.id}});
+                }
                 freeplay_.wrecks.erase(w.id);
             }
             for (const auto person : scene.mapped().people) {
                 freeplay_.rescued.erase(person);
             }
-            for (const auto prop : scene.mapped().props) {
-                if (world_.exists(prop)) {
-                    apply(CommandMessage{kSystemPlayer, cmd::Remove{prop}});
-                }
-            }
+            reset_accident(std::move(scene.mapped()));
         }
         freeplay_.active_events.erase(it);
         return true;
@@ -511,7 +512,65 @@ void Simulation::update_freeplay() {
     spawn_freeplay_event(*candidates[rng_weighted(freeplay_.rng, weights)], params);
 }
 
-// Use each prepared layout once. Wrecks and patients leave the world on recovery.
+// Part of FinishFreeplayEvent. Restore the hidden layout, retaining the static map
+// objects for their collision shapes. Never reissue a removed id: old orders,
+// snapshots and the completed task still refer to the previous incident.
+void Simulation::reset_accident(AccidentScene scene) {
+    scene.people.clear();
+    scene.props.clear();
+    for (auto& placement : scene.placements) {
+        const auto& spec = placement.spec;
+        const ObjectId old = placement.current;
+        const auto slot = world_.slot(old);
+        if (slot != World::kNoSlot && !world_.mover(old)) {
+            apply(CommandMessage{kSystemPlayer, cmd::SetHidden{old, true}});
+            world_.set_position(slot, spec.position);
+            world_.set_rotation(slot, spec.rotation);
+            scene.props.push_back(old);
+            continue;
+        }
+        // A script may close a call early. Never take a patient out of a unit
+        // or delete something a player is carrying.
+        if (slot != World::kNoSlot) {
+            const Mover* m = world_.mover(old);
+            const PersonState* p = persons_.find(old);
+            if (world_.owner(slot) == kNoPlayer && !m->vehicle && !m->loaded_on && !(p && p->carried_by)) {
+                apply(CommandMessage{kSystemPlayer, cmd::Remove{old}});
+            }
+        }
+        if (!world_.exists(old)) {
+            object_flags_.erase(old);
+        }
+        const ObjectId id = world_.create(spec);
+        if (!id) {
+            return;
+        }
+        placement.current = id;
+        if (spec.kind == ObjectKind::Vehicle) {
+            init_unit(world_.ensure_mover(id, placement.params), spec.prototype);
+        } else if (spec.kind == ObjectKind::Person) {
+            world_.ensure_mover(id, placement.params);
+            add_person(id, spec.prototype, placement.traits ? &*placement.traits : nullptr, false);
+        }
+        fire_.add_object(world_, id);
+        created_.push_back(id);
+        if (old == scene.primary) {
+            scene.primary = id;
+        }
+        auto wreck = std::find_if(scene.wrecks.begin(), scene.wrecks.end(),
+                                  [&](const auto& w) { return w.id == old; });
+        if (wreck != scene.wrecks.end()) {
+            wreck->id = id;
+        } else if (spec.kind == ObjectKind::Person) {
+            scene.people.push_back(id);
+        } else {
+            scene.props.push_back(id);
+        }
+    }
+    std::erase_if(created_, [&](ObjectId id) { return !world_.exists(id); });
+    freeplay_.layouts.emplace(scene.key, std::move(scene));
+}
+
 // Match links inside the chosen scene only: a typo must never trap an unrelated person.
 ObjectId Simulation::start_accident(const model::FreeplayEventDef& def) {
     const float safety = def.param_float("SafetyRadius", 0) * kCleanupUnitsPerMetre;
@@ -553,9 +612,11 @@ ObjectId Simulation::start_accident(const model::FreeplayEventDef& def) {
         // Transportable, with OF_PERSON_ENCLOSED set only for a valid link.
         apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{w.id, (w.flags | 16u) & ~1u}});
         if (!w.linked_person.empty()) {
-            const ObjectId person = world_.find_by_name(w.linked_person);
-            if (std::find(scene.people.begin(), scene.people.end(), person) != scene.people.end() &&
-                trapped.insert(person).second) {
+            const auto match = std::find_if(scene.people.begin(), scene.people.end(), [&](ObjectId id) {
+                return same_command_name(world_.name(world_.slot(id)), w.linked_person);
+            });
+            if (match != scene.people.end() && trapped.insert(*match).second) {
+                const ObjectId person = *match;
                 apply(CommandMessage{kSystemPlayer, cmd::SetPosition{person, world_.position(world_.slot(w.id))}});
                 apply(CommandMessage{kSystemPlayer, cmd::SetEnclosedPerson{w.id, person}});
             }

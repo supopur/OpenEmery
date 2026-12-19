@@ -374,7 +374,15 @@ TEST_CASE("sim freeplay: accident needs extraction, patient transport and every 
     };
     const auto wreck = place(model::MapObjectKind::Vehicle, "CCAR_01");
     map.objects.back().linked_object = "ccarp_01_A";
+    map.objects.back().commands = {"CheckWreck"};
+    map.objects.back().prototype = "wreck";
     const auto driver = place(model::MapObjectKind::Person, "ccarp_01_a");
+    setup.person_traits = [](const model::MapObject&) {
+        model::PersonTraits traits;
+        traits.injured = true;
+        traits.life = 980;
+        return traits;
+    };
     const auto second = place(model::MapObjectKind::Vehicle, "ccars_01");
     map.objects.back().object_flags = 16;
     const auto debris = place(model::MapObjectKind::Object, "ccard_01");
@@ -444,13 +452,43 @@ TEST_CASE("sim freeplay: accident needs extraction, patient transport and every 
     CHECK_FALSE(sim.world().exists(driver));
     CHECK(sim.freeplay_events().size() == 1);
     CHECK(sim.world().exists(debris));
+    sim.execute(cmd::SetEventFrequency{0});
     sim.execute(cmd::Remove{second});
     run(40);
-    CHECK_FALSE(sim.world().exists(debris));
+    CHECK(hidden(debris)); // keep the map obstacle, disabled until the next call
     CHECK_FALSE(sim.world().exists(scenery));
     CHECK(sim.freeplay_events().empty());
     REQUIRE(sim.freeplay_tasks().size() == 1);
     CHECK(sim.freeplay_tasks().front().state == TaskState::Complete);
+    CHECK(sim.freeplay_score() == 4);
+
+    const auto next = sim.world().find_by_name("ccar_01");
+    const auto patient = sim.world().find_by_name("ccarp_01_a");
+    REQUIRE(next);
+    REQUIRE(patient);
+    CHECK(next != wreck);
+    CHECK(patient != driver);
+    CHECK(hidden(next));
+    CHECK(hidden(patient));
+    CHECK(sim.persons().find(patient)->life == doctest::Approx(980));
+    CHECK_FALSE(sim.persons().find(patient)->stable);
+    CHECK(sim.world().find_command(sim.world().slot(next), "CheckWreck"));
+    CHECK(sim.world().position(sim.world().slot(next)) == Vec3{});
+    sim.execute(cmd::SetEventFrequency{1});
+    run(30);
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().target == next);
+    CHECK(sim.freeplay_tasks().front().target == wreck);
+    CHECK_FALSE(hidden(next));
+    CHECK_FALSE(hidden(debris));
+    CHECK_FALSE(hidden(sim.world().find_by_name("ccars_01")));
+    CHECK(sim.world().mover(next)->enclosed_person == patient);
+    CHECK(sim.persons().find(patient)->life < 980);
+    Snapshot snapshot;
+    sim.write_snapshot(snapshot);
+    CHECK(std::any_of(snapshot.spawned.begin(), snapshot.spawned.end(), [&](const auto& item) {
+        return item.id == next && item.prototype == "wreck" && item.vehicle;
+    }));
     CHECK(sim.freeplay_score() == 4);
 }
 
@@ -493,4 +531,17 @@ TEST_CASE("sim freeplay: accident respects safety radius and a lost patient fail
     CHECK(sim.freeplay_events().empty());
     REQUIRE(sim.freeplay_tasks().size() == 1);
     CHECK(sim.freeplay_tasks().front().state == TaskState::Failed);
+
+    sim.execute(cmd::SetPosition{unit, {}});
+    for (int i = 0; i < 40; ++i) sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    sim.execute(cmd::SetPosition{unit, {2500, 0, 0}});
+    sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().target != ObjectId{1});
+    const auto next = sim.world().find_by_name("ccard_7");
+    REQUIRE(next != ObjectId{2});
+    REQUIRE(sim.persons().find(next));
+    CHECK_FALSE(sim.persons().find(next)->dead);
+    CHECK(sim.persons().find(next)->injured);
 }

@@ -1952,20 +1952,26 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   draws an unused layout with a primary `ccar_<n>` vehicle. It matches the numeric part exactly,
   including leading zeros and allowing patient suffixes like `_a`. It skips incomplete layouts
   and checks `SafetyRadius` around the primary wreck for player units (**likely** metres).
-  Each layout runs once per session. Without one the director skips this event.
+  A layout is unavailable while its call is open. If none are available the director skips this event.
+  - **Reuse (OpenEmery rule):** on success or failure, `FinishFreeplayEvent` restores the hidden
+    layout. Each replacement wreck and patient gets a fresh ID, the original placement, commands
+    and person traits. Completed tasks keep the old IDs. Surviving static debris is hidden in
+    place so the same map collision shapes can be switched on again. The next selection still
+    respects the configured event interval and safety radius. There is no separate per-scene
+    delay. The original game's reuse timing is **unknown**.
   - Visible casualties need medical care. A wreck's named patient stays inside, hidden but
     losing life (`LifeDrain` in life per second, **likely**), until a firefighter finishes
     `UseEquipment` with shears within reach. The patient appears beside the firefighter.
     A broken link leaves the casualty outside. Unflagged scenery vehicles need no tow.
   - **Confirmed by the maintainer:** transport the patients and remove the wrecks to finish.
     A loaded wreck leaves with its carrier on `ReturnToBase`. The usual automatic wreck
-    cleanup skips active accident wrecks. Remaining debris is removed on closure.
+    cleanup skips active accident wrecks.
     **OpenEmery rule:** as with medical calls, losing more than half the patients fails
     the call. A patient who disappears without rescue counts as lost. The call still waits
     for the remaining living patients and every wreck. The original failure threshold is unknown.
   - Tests in `test_freeplay.cpp` cover timed extraction, treatment, transport, towing,
-    safety distance, a broken link and failure. `test_sim_game_data.cpp` activates the
-    prepared layouts and checks the links on the installed maps.
+    safety distance, a broken link and reuse after success and failure. `test_sim_game_data.cpp`
+    cycles the installed maps three times, checking the trapped patients and object counts.
 - **Free play casualties** (maintainer, 2026-12-17; `FreeplayState::casualties`, `rescued`, `died`):
   a medical or hazmat event (`EFPEventHeartAttack`, ..., `EFPBirdFlu`) keeps the people it must
   get rescued (today one: the event's target). A casualty is **rescued** when a vehicle sent

@@ -1356,6 +1356,7 @@ class Simulation {
     };
     void build_spawners(const model::Map& map);
     void hide_event_layouts(const model::Map& map, const std::vector<ObjectId>& ids);
+    void reset_accident(AccidentScene scene);
     ObjectId start_accident(const model::FreeplayEventDef& def);
     bool accident_finished(const AccidentScene& scene, bool& success);
 
