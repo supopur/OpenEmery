@@ -2352,7 +2352,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         return !inside && hs != World::kNoSlot;
     }
     case Action::Type::LeaveHouse:
-        return !inside;
+        return !m.vehicle && static_cast<bool>(m.house);
     case Action::Type::PutInVehicle: {
         const Mover* v = world_.mover(a.other);
         if (inside || !v || m.vehicle_like()) {
@@ -4262,6 +4262,10 @@ void Simulation::update(Mover& m) {
         break;
     case Action::Type::EnterHouse:
         leave_basket(m);
+        if (const auto inside_door =
+                door_point(a.other, model::DoorUse::None, world_.position(m.slot), true, -60.0f)) {
+            world_.set_position(m.slot, *inside_door);
+        }
         m.house = a.other;
         world_.set_flags(m.slot, world_.flags(m.slot) | kInHouse);
         finish_action(m, true);

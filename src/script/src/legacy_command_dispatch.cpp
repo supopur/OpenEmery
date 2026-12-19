@@ -518,7 +518,12 @@ SceneryClick scenery_click(LegacyScriptHost& host, sim::Simulation& sim, std::st
             continue;
         }
         std::string name = command.empty() ? default_command(host, sim, unit, on, position) : std::string(command);
-        if (name.empty() || (!moving.empty() && same(name, moving))) {
+        // Walking onto an open house keeps the house as the target so CheckMoveConditions knows
+        // whether a person enters it or stays inside it.
+        const std::uint32_t us = unit ? w.slot(unit) : sim::World::kNoSlot;
+        const bool keep_open_house = w.kind(s) == sim::ObjectKind::OpenHouse && us != sim::World::kNoSlot &&
+                                     w.kind(us) == sim::ObjectKind::Person && !name.empty();
+        if (name.empty() || (!keep_open_house && !moving.empty() && same(name, moving))) {
             continue; // nothing takes it, or only walking there: look behind it
         }
         TargetCheck check = check_target(host, sim, name, unit, on, position);

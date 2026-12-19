@@ -259,6 +259,7 @@ class MapStream {
         bool mover = false;   // a vehicle or person
         bool tracked = false; // a mover or a named object
         bool person = false;
+        bool open_house = false;
         std::vector<std::uint32_t> children; // MapObject::children
     };
     void place_spawn(std::uint32_t id, const Prototype& p, Scene& scene);
@@ -268,6 +269,7 @@ class MapStream {
         const Prototype* prototype = nullptr; // kept alive by the loader
         std::uint32_t id = 0;
         std::vector<bool> hidden_parts; // per prototype part: not drawn, not picked; empty: none
+        bool open_house = false; // its physics box covers only the floor: pick its triangles
     };
     std::vector<Scenery> scenery_;
     std::vector<PlacedObject> tracked_;

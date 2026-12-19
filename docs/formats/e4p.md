@@ -173,6 +173,11 @@ Base game: 5,146 of 5,269 geoms are boxes. Many prototypes have none (most doors
 persons), and then OpenEmery uses the map's bounds or the models'. `Collision = 0` switches the
 shapes off. Read by `codec::legacy::collision_shapes`.
 
+An open house's `<PhysicsObject>` geom covers only its floor slab (for example, KH's
+`one_family_house_i_02_floor.e4p` is 102 units tall and `Bahnhof_floor.e4p` is 4 units tall); its
+walls, windows, doors and ceiling are attached child prototypes whose own models are not in that
+geom, so pointer picking in `oe-viewer` tests an open house's drawn triangles instead.
+
 ## Model and attached prototypes
 
 - `ModelName` on the `Prototype` node names the `.v3o` (**confirmed**: the viewer

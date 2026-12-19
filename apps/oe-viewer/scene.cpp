@@ -754,7 +754,8 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
         const bool named = !obj.name.empty() && vfs::fold_case(obj.name) != "unnamed";
         objects_.push_back({obj.rotation, obj.position, obj.bounds, obj.id, mover,
                             mover || named || obj.kind == model::MapObjectKind::OpenHouse,
-                            obj.kind == model::MapObjectKind::Person, obj.children});
+                            obj.kind == model::MapObjectKind::Person,
+                            obj.kind == model::MapObjectKind::OpenHouse, obj.children});
         const std::string key = asset_key(obj.prototype);
         auto& list = waiting_[key];
         if (list.empty()) {
@@ -867,8 +868,9 @@ std::uint32_t MapStream::pick_scenery(Vec3 origin, Vec3 direction, float& distan
             continue;
         }
         float nearest = limit;
-        // The collision shapes where the prototype has them, else its triangles.
-        const bool shaped = !s.prototype->collision.empty();
+        // The collision shapes where the prototype has them, else its triangles. An open house's
+        // physics box only covers its floor, so test its drawn parts (walls, roof, floor) instead.
+        const bool shaped = !s.open_house && !s.prototype->collision.empty();
         if (shaped) {
             const Vec3 position{s.world.m[0][3], s.world.m[1][3], s.world.m[2][3]};
             Mat3 rotation;
@@ -1012,7 +1014,7 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
                 }
                 const Aabb shape = transform_bounds(local, world);
                 if (!obj.mover && shape.max.z - shape.min.z > 40.0f) {
-                    scenery_.push_back({shape, world, &p, obj.id, std::move(hidden)});
+                    scenery_.push_back({shape, world, &p, obj.id, std::move(hidden), obj.open_house});
                 }
                 const float size = render::length(obj.bounds.max - obj.bounds.min);
                 if (size > 1) {
