@@ -168,5 +168,8 @@ headers needs the same macros: they are PUBLIC on the target.
 - **Namespace globals inside a method call** (`src/var.cxx`, `G__searchvariable`): a namespace
   function called from a method still has the object as current, and a variable of its own
   namespace was addressed at object + address: a segfault (AUBMP's `lang.lib`).
+25. **Array elements by declaration** (`src/var.cxx`, `G__letvariable`): `char* s[4];` followed
+    by `const char s[0] = "a";` failed with "s[0] already declared as different type" and the whole
+    script did not load (AUBMP's `FOXGSteuerung.script` and `ROBSound.script`). It sets the element.
 
 OpenEmery may change CINT wherever it helps (maintainer's decision); list the change here.

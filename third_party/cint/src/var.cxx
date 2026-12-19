@@ -1020,6 +1020,20 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
    if (var) {
       // -- We have found a variable.
       member.Set(var,ig15);
+      // OpenEmery: `char* s[4]; const char s[0] = "a";` sets the element, as Emergency 4 mods
+      // write their sound lists (README.md, changes).
+      if (
+         G__decl && !G__funcheader && !G__no_exec_compile && (var->type[ig15] == 'C') &&
+         (var->paran[ig15] == 1) && (G__var_type == 'c') && (paran == 1) && parameter[0][0] &&
+         (result.type == 'C') && result.obj.i
+      ) {
+         const long index = G__int(G__getexpr(parameter[0]));
+         if (index >= 0 && index < (long) var->varlabel[ig15][1]) {
+            G__abortbytecode();
+            ((const char**) (G__struct_offset + var->p[ig15]))[index] = (const char*) result.obj.i;
+            return result;
+         }
+      }
       //
       //  Block duplicate declaration.
       //
