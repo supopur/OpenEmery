@@ -44,8 +44,14 @@ def mods(editor, root, flows):
         "click dialog.folder", f"type {new}", "click dialog.id", "type uitest",
         "click dialog.name", "type UI test", "click dialog.ok", "project newmod", "gone dialog.ok",
         "log map Maps/first/map.toml", "loaded", "edited no",
+        "settled", "key shift+f9", "frames 6", "scroll properties.panel 0 -80",
+        "frames 6", "click properties.picture.render", "frames 6", "scroll properties.panel 0 -80",
+        "frames 5", "click properties.picture.sharpen", "click properties.picture.Brightness 0.1 0.5",
+        "click properties.picture.Contrast 0.3 0.5", "click properties.picture.Colour 0.7 0.5",
+        "click properties.picture.sharpen", "click properties.picture.use", "edited yes",
+        "key ctrl+z", "edited no", "key shift+f9",
     ])
-    flows.check("New mod...: the dialog makes a project with an empty first map and opens it",
+    flows.check("New mod, render and adjust its map picture, apply and undo",
                 out is not None and (new / "mod.toml").is_file()
                 and (new / "Maps" / "first" / "map.toml").is_file())
 

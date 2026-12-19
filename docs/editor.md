@@ -266,6 +266,7 @@ camera cannot be deleted.
 - *Map picture* (the game's 256 × 256 map): **Render** draws the map from straight above, north up,
   at noon without lamps, then follows the manual: scaled to fit 210 × 150, brightness +20, contrast
   +20, colour -60, sharpened, on a black 256 × 256 canvas at the top left. The sliders redo it;
+  Preview changes appear on the next frame so the renderer can finish drawing the previous texture.
   **Use this picture** keeps it. **Import** takes a picture of your own: exactly 256 × 256 is kept as
   it is, any other size is fitted like a render. The picture is saved as `minimap.png` in the map's
   folder, one step of the history; the DXT1 file the game reads (`Maps/<map>.dds`, no mipmaps) is

@@ -56,6 +56,8 @@ void EditorApp::properties_panel() {
         return;
     }
     editor::MapEdit& edit = tools_->edit();
+    const auto origin = ImGui::GetWindowPos();
+    ui_mark_at("properties.panel", origin.x + 40, origin.y + 60);
     const MapSettings settings = document->settings();
 
     // One drag or typing session is one step.
@@ -445,6 +447,12 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
             picture_image_ = 0;
         }
     }
+    // ImGui retains the texture id until submission. Replace the preview before queuing
+    // this frame's image, never from a control below it in the same frame.
+    if (picture_refresh_ && !picture_source_.rgba.empty()) {
+        show(editor::make_picture(picture_source_, picture_look_));
+    }
+    picture_refresh_ = false;
     const float side = ImGui::GetFontSize() * 12;
     if (picture_image_) {
         ImGui::Image(ImTextureRef(static_cast<ImTextureID>(picture_image_)), ImVec2(side, side));
@@ -454,14 +462,10 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
     tip("256 x 256, saved next to the map, north up. The game shows it as the map.");
 
     const bool working = !picture_source_.rgba.empty();
-    const auto preview = [&] {
-        const model::Image made = editor::make_picture(picture_source_, picture_look_);
-        show(made);
-    };
     if (ImGui::Button("Render")) {
         if (auto image = view_->render_overview(1024)) {
             picture_source_ = std::move(*image);
-            preview();
+            picture_refresh_ = true;
             picture_message_.clear();
         } else {
             picture_message_ = image.error().message;
@@ -492,7 +496,7 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
             } else {
                 picture_source_ = std::move(*image);
                 picture_look_ = {0, 0, 0, false};
-                preview();
+                picture_refresh_ = true;
             }
         } else {
             picture_message_ = image.error().message;
@@ -508,14 +512,16 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
         const auto slider = [&](const char* label, const char* what, float& value) {
             ImGui::SetNextItemWidth(ImGui::GetFontSize() * 9);
             again = ImGui::SliderFloat(label, &value, -100, 100, "%.0f") || again;
+            ui_mark(std::string("properties.picture.") + label);
             tip(what);
         };
         slider("Brightness", "Lighter or darker, in percent", picture_look_.brightness);
         slider("Contrast", "Flatter or harder, in percent", picture_look_.contrast);
         slider("Colour", "Greyer or more colourful, in percent", picture_look_.saturation);
         again = ImGui::Checkbox("Sharpen", &picture_look_.sharpen) || again;
+        ui_mark("properties.picture.sharpen");
         if (again) {
-            preview();
+            picture_refresh_ = true;
         }
         if (ImGui::Button("Use this picture")) {
             const model::Image made = editor::make_picture(picture_source_, picture_look_);

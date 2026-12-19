@@ -24,6 +24,7 @@ std::unordered_map<std::string, Rect> g_marks;
 // The key of a name in a script, or none.
 ImGuiKey key_of(const std::string& name) {
     static const std::pair<const char*, ImGuiKey> kKeys[] = {{"enter", ImGuiKey_Enter},
+                                                             {"f9", ImGuiKey_F9},
                                                              {"escape", ImGuiKey_Escape},
                                                              {"backspace", ImGuiKey_Backspace},
                                                              {"delete", ImGuiKey_Delete},

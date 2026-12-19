@@ -241,6 +241,7 @@ class EditorApp {
     float boundary_inset_m_ = 20;
     model::Image picture_source_;      // the render or import being touched up; empty: none
     editor::PictureLook picture_look_;
+    bool picture_refresh_ = false;
     std::uint64_t picture_image_ = 0;  // the interface's picture of what is shown
     std::optional<Bytes> picture_loaded_; // the document's picture the interface shows (none: show it again)
     std::array<char, 512> picture_path_{};
