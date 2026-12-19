@@ -403,25 +403,46 @@ std::vector<model::CollisionShape> SimView::pick_shapes(sim::ObjectId id) const 
             if (placed.map_id != id.value || !placed.prototype || !vehicle) {
                 continue;
             }
-            if (!placed.prototype->collision.empty()) {
+            if (!kPickByModelBounds && !placed.prototype->collision.empty()) {
                 return placed.prototype->collision;
             }
-            Aabb box{{1e9f, 1e9f, 1e9f}, {-1e9f, -1e9f, -1e9f}};
-            for (const auto& part : placed.prototype->parts) {
-                const Aabb& b = part.model->render.bounds;
-                for (int i = 0; i < 8; ++i) {
-                    const Vec3 p = render::transform_point(
-                        part.transform, {(i & 1) ? b.max.x : b.min.x, (i & 2) ? b.max.y : b.min.y,
-                                         (i & 4) ? b.max.z : b.min.z});
-                    box.min = {std::min(box.min.x, p.x), std::min(box.min.y, p.y), std::min(box.min.z, p.z)};
-                    box.max = {std::max(box.max.x, p.x), std::max(box.max.y, p.y), std::max(box.max.z, p.z)};
+            const sim::ChildStates* switched = nullptr;
+            if (const GameLink::View view = link_->view(); view.latest) {
+                for (const sim::ChildStates& c : view.latest->child_states) {
+                    if (c.id == id) {
+                        switched = &c;
+                    }
                 }
             }
-            if (box.min.x <= box.max.x) {
+            // A child of the prototype that is not shown (a basket, a load) is not clickable.
+            const auto shown = [&](std::int64_t child) {
+                if (child < 0) {
+                    return true;
+                }
+                const auto it = std::find_if(placed.parts.begin(), placed.parts.end(),
+                                             [&](const Scene::Part& p) { return p.child == child; });
+                const bool on = it != placed.parts.end() && it->child_on;
+                const auto has = [&](const auto& v) { return std::find(v.begin(), v.end(), child) != v.end(); };
+                return switched ? has(switched->on) || (on && !has(switched->off)) : on;
+            };
+            std::vector<model::CollisionShape> boxes;
+            for (const auto& part : placed.prototype->parts) {
+                if (!shown(part.child)) {
+                    continue;
+                }
+                const Aabb& b = part.model->render.bounds;
                 model::CollisionShape shape;
-                shape.centre = (box.min + box.max) * 0.5f;
-                shape.half = (box.max - box.min) * 0.5f;
-                return {shape};
+                shape.centre = render::transform_point(part.transform, (b.min + b.max) * 0.5f);
+                shape.half = (b.max - b.min) * 0.5f;
+                for (int r = 0; r < 3; ++r) {
+                    for (int c = 0; c < 3; ++c) {
+                        shape.rotation.m[r][c] = part.transform.m[r][c];
+                    }
+                }
+                boxes.push_back(shape);
+            }
+            if (!boxes.empty()) {
+                return boxes;
             }
         }
     }

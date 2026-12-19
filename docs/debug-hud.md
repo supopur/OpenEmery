@@ -134,7 +134,8 @@ while moving. Orders that need no search (inside a building, aircraft, map paths
 ### Picking
 
 Sim/Picking draws what the pointer's ray is tested against (`SimView::aim_at`): a fixed sphere
-the collision shapes of each unit (without any: the box of its models, a person 70 x 70 x 190);
+a box around each drawn model part of each vehicle (`kPickByModelBounds` in
+`apps/oe-viewer/pick_shapes.hpp`; off: the prototype's collision shapes), a person 70 x 70 x 190;
 the box of each piece of scenery, then its collision shapes, or its triangles without them; a
 sphere for each flame. The one that would be hit
 is yellow. "Range" limits what is drawn to the surroundings of the view's middle.
