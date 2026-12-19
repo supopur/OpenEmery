@@ -45,6 +45,9 @@ square size, **with a full mip chain down to 1 × 1 when it comes from `oe-tool 
 tile without mip levels (a converted `.eft`) is decoded by the viewer so that the GPU builds them,
 a tile with its own levels goes to the GPU as it is, still compressed (D-127).
 
+Save and recovery recognize only canonical tile names from `tile_000.dds` through
+`tile_4095.dds`. A custom file sharing the prefix stays outside the save set.
+
 **A floor folder on its own** is the same two kinds of file without the `floor/` prefix:
 `floor.toml` and `tile_NNN.dds` (`write_floor`, `read_floor`). A legacy map uses one without being
 converted: if the folder `<eft path without .eft>.floor/` exists, **the loader uses it instead of

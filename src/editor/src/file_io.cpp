@@ -37,7 +37,8 @@ bool sync_file(std::FILE* file) {
 }
 
 Result<Bytes> read_file(const std::filesystem::path& file, std::size_t limit) {
-    const std::string name = file.filename().string();
+    const auto utf8 = file.filename().u8string();
+    const std::string name(utf8.begin(), utf8.end());
     std::error_code error;
     const auto size = std::filesystem::file_size(file, error);
     if (error || size > limit) {
@@ -57,7 +58,8 @@ Result<Bytes> read_file(const std::filesystem::path& file, std::size_t limit) {
 }
 
 Result<void> write_file_atomic(const std::filesystem::path& file, ByteView data) {
-    const std::string name = file.filename().string();
+    const auto utf8 = file.filename().u8string();
+    const std::string name(utf8.begin(), utf8.end());
     std::filesystem::path temporary = file;
     temporary += ".tmp";
     std::FILE* out = open_file(temporary, "wb");

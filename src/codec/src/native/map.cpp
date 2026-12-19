@@ -1037,7 +1037,13 @@ bool is_map_file(std::string_view path) {
         return true;
     }
     if (path.starts_with("floor/tile_") && path.ends_with(".dds")) {
-        return true;
+        // This predicate also authorizes writes and removals during save recovery.
+        const auto digits = path.substr(11, path.size() - 15);
+        std::size_t index = 0;
+        const auto end = digits.data() + digits.size();
+        const auto parsed = std::from_chars(digits.data(), end, index);
+        return parsed.ec == std::errc{} && parsed.ptr == end && index < kMaxFloorTiles &&
+               tile_path(index) == path;
     }
     if (path.starts_with("meshes/") && path.ends_with(".mesh") && path.size() == 7 + model::kIdLength + 5 &&
         model::parse_id_text(path.substr(7, model::kIdLength))) {

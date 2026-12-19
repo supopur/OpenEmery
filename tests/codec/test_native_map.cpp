@@ -411,3 +411,12 @@ TEST_CASE("native map: every base game map and floor converts and reads back the
     }
     CHECK(maps >= 20);
 }
+
+TEST_CASE("native map recovery accepts only canonical floor tile paths") {
+    using oe::codec::native::is_map_file;
+    CHECK(is_map_file("floor/tile_000.dds"));
+    CHECK(is_map_file("floor/tile_4095.dds"));
+    CHECK_FALSE(is_map_file("floor/tile_4096.dds"));
+    CHECK_FALSE(is_map_file("floor/tile_custom.dds"));
+    CHECK_FALSE(is_map_file("floor/tile_000/other.dds"));
+}
