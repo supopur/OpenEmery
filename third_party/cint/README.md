@@ -172,4 +172,8 @@ headers needs the same macros: they are PUBLIC on the target.
     by `const char s[0] = "a";` failed with "s[0] already declared as different type" and the whole
     script did not load (AUBMP's `FOXGSteuerung.script` and `ROBSound.script`). It sets the element.
 
+26. **A local object named like a global** (`src/var.cxx`, `G__letvariable`): `const int MA` at
+    file scope and `Person MA(x);` in a function failed with "MA already declared as different
+    type" and the object was never made (AUBMP's `VehicleOut`: no machinist on its ladder trucks).
+
 OpenEmery may change CINT wherever it helps (maintainer's decision); list the change here.

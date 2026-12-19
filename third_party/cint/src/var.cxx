@@ -1011,7 +1011,9 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
          }
       }
       else {
-         var = G__searchvariable(varname, varhash, varlocal, varglobal, &G__struct_offset, &store_struct_offset, &ig15, G__decl || G__def_struct_member);
+         // OpenEmery: an object being constructed by a declaration is a new local, also when a
+         // global has its name (README.md, changes). decl.cxx has G__decl cleared then.
+         var = G__searchvariable(varname, varhash, varlocal, varglobal, &G__struct_offset, &store_struct_offset, &ig15, G__decl || G__def_struct_member || G__cppconstruct);
       }
    }
    //
