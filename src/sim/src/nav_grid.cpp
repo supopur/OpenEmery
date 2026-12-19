@@ -126,7 +126,7 @@ NavGrid NavGrid::build(const model::Map& map, const Options& options) {
     g.deck_.assign(g.types_.size(), std::numeric_limits<float>::quiet_NaN());
     g.ground_ = g.types_;
     g.street_.assign(g.types_.size(), false);
-    g.built_.assign(g.types_.size(), false);
+    g.built_.assign(g.types_.size(), 0);
     g.closed_.assign(g.types_.size(), false);
     // 2. Areas with a terrain type that restricts someone (rivers drawn as "Deep Water"...).
     if (types) {
@@ -279,12 +279,22 @@ std::size_t NavGrid::add_obstacle(Vec3 centre, float half_length, float half_wid
     std::size_t marked = 0;
     for_cells_in(centre, half_length, half_width, heading, [&](std::uint32_t cell) {
         if (types_[cell] == kLand) {
-            built_[cell] = true;
             types_[cell] = obstacle_type_;
             ++marked;
+            ++built_[cell];
+        } else if (built_[cell] > 0) {
+            ++built_[cell];
         }
     });
     return marked;
+}
+
+void NavGrid::remove_obstacle(Vec3 centre, float half_length, float half_width, float heading) {
+    for_cells_in(centre, half_length, half_width, heading, [&](std::uint32_t cell) {
+        if (built_[cell] > 0 && --built_[cell] == 0 && types_[cell] == obstacle_type_) {
+            types_[cell] = kLand;
+        }
+    });
 }
 
 bool NavGrid::set_area_terrain(std::span<const Vec3> polygon, std::string_view type) {

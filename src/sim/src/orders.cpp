@@ -406,6 +406,7 @@ void Simulation::order_step(Mover& m, Action& a) {
             t->speed = 0;
         }
         world_.set_flags(ts, world_.flags(ts) | kHidden);
+        set_in_pathfinder(a.other, false);
         m.carried_objects.push_back(a.other);
         finish_action(m, true);
         break;
@@ -418,6 +419,7 @@ void Simulation::order_step(Mover& m, Action& a) {
                 spot.z = ground_height(spot.x, spot.y);
                 world_.set_position(os, spot);
                 world_.set_flags(os, world_.flags(os) & ~kHidden);
+                set_in_pathfinder(id, true);
             }
         }
         m.carried_objects.clear();

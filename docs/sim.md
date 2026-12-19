@@ -1244,7 +1244,7 @@ walking (walls are widened to 80 units so they stay unbroken); without shapes it
   plants, particles, children and vehicle parts, dummies, debris, street, highway,
   bridges, railway, signs, lanterns, traffic lights and equipment (**ours**: the
   prototypes' "router collision" flag of the original is not found yet; `collMode` is 4
-  on nearly all). The grid is built once: a prop a script removes stays an obstacle. A
+  on nearly all). A map object that is hidden (also picked up, or a hidden accident scene) or removed leaves the walk grid and the vehicles' obstacles (`Simulation::set_in_pathfinder`) and comes back when shown. Objects created during the game are not added. A
   person standing on an obstacle starts its walk from the nearest free spot within 300.
 - `MoveGroup` gives each object its own spot on rings around the target (persons
   90 units apart), nearest object to the nearest spot, so a group spreads out

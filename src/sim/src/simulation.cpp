@@ -259,6 +259,8 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         }
     }
     std::vector<std::pair<ObjectId, std::uint32_t>> on_paths;
+    std::vector<ObjectId> map_ids;
+    map_ids.reserve(map.objects.size());
     for (const auto& o : map.objects) {
         World::ObjectSpec spec;
         spec.id = ObjectId{o.id};
@@ -291,6 +293,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             spec.id = kNoObject;
             id = world_.create(spec);
         }
+        map_ids.push_back(id);
         const std::vector<model::CollisionShape>* shapes = nullptr;
         if (const auto it = setup.collision.find(lower_ascii(o.prototype));
             it != setup.collision.end() && !is_mover && !it->second.empty()) {
@@ -339,7 +342,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             }
         }
     }
-    add_obstacles(map);
+    add_obstacles(map, map_ids);
     for (const auto& [id, path] : on_paths) {
         Action a;
         a.type = Action::Type::FollowPath;
@@ -394,18 +397,40 @@ std::array<float, 3> rect_in_bounds(const Aabb& b, float heading) {
 // walkers (vehicles keep the ground as it was). A prop counts when it stands on the ground, is
 // at least knee high, not huge, and mostly off the streets (bridges and road pieces are not
 // obstacles). Thin things (lamp posts) cover no cell centre and stay walk-through.
-void Simulation::add_obstacles(const model::Map& map) {
+void Simulation::add_walk_obstacle(ObjectId object, WalkRect r) {
+    walk_obstacles_[object.value].rects.push_back(r);
+    grid_.add_obstacle({r.x, r.y, 0}, r.half_length, r.half_width, r.heading);
+}
+
+void Simulation::set_in_pathfinder(ObjectId object, bool in) {
+    static_obstacles_.set_enabled(object, in);
+    const auto it = walk_obstacles_.find(object.value);
+    if (it == walk_obstacles_.end() || it->second.in == in) {
+        return;
+    }
+    it->second.in = in;
+    for (const WalkRect& r : it->second.rects) {
+        if (in) {
+            grid_.add_obstacle({r.x, r.y, 0}, r.half_length, r.half_width, r.heading);
+        } else {
+            grid_.remove_obstacle({r.x, r.y, 0}, r.half_length, r.half_width, r.heading);
+        }
+    }
+}
+
+void Simulation::add_obstacles(const model::Map& map, const std::vector<ObjectId>& ids) {
     if (grid_.empty()) {
         return;
     }
     constexpr float kHouseInset = 40; // map bounds are a little generous; doors stay reachable
     for (const Footprint& f : building_footprints_) {
         if (!f.shaped) {
-            grid_.add_obstacle({f.x, f.y, 0}, f.half_length - kHouseInset, f.half_width - kHouseInset, f.heading);
+            add_walk_obstacle(f.id, {f.x, f.y, f.half_length - kHouseInset, f.half_width - kHouseInset, f.heading});
         }
     }
     // With collision shapes, only those stop people: a station's walls, not its hall.
-    const auto block_shapes = [&](const model::MapObject& o, const std::vector<model::CollisionShape>& shapes) {
+    const auto block_shapes = [&](const model::MapObject& o, ObjectId id,
+                                  const std::vector<model::CollisionShape>& shapes) {
         constexpr float kWall = 100;  // a box this long (half) is a wall
         constexpr float kSolid = 40;  // and is widened to this, so its cells make an unbroken line
         const float ground = ground_height(o.position.x, o.position.y);
@@ -419,10 +444,11 @@ void Simulation::add_obstacles(const model::Map& map) {
                 half_l = std::max(half_l, kSolid);
                 half_w = std::max(half_w, kSolid);
             }
-            grid_.add_obstacle({box.x, box.y, 0}, half_l, half_w, box.heading);
+            add_walk_obstacle(id, {box.x, box.y, half_l, half_w, box.heading});
         }
     };
-    for (const auto& o : map.objects) {
+    for (std::size_t i = 0; i < map.objects.size(); ++i) {
+        const auto& o = map.objects[i];
         const ObjectKind kind = kind_of(o.kind);
         const bool building = kind == ObjectKind::House || kind == ObjectKind::OpenHouse;
         if (!building && kind != ObjectKind::Object) {
@@ -432,7 +458,7 @@ void Simulation::add_obstacles(const model::Map& map) {
         const bool shaped = found != setup_.collision.end() && !found->second.empty();
         if (building) {
             if (shaped) {
-                block_shapes(o, found->second);
+                block_shapes(o, ids[i], found->second);
             }
             continue;
         }
@@ -447,7 +473,7 @@ void Simulation::add_obstacles(const model::Map& map) {
             continue;
         }
         if (shaped) {
-            block_shapes(o, found->second);
+            block_shapes(o, ids[i], found->second);
             continue;
         }
         const Vec3 centre{(b.min.x + b.max.x) * 0.5f, (b.min.y + b.max.y) * 0.5f, 0};
@@ -458,7 +484,7 @@ void Simulation::add_obstacles(const model::Map& map) {
         if (half_l > 1500 || half_w > 1500 || grid_.road_share(centre, half_l, half_w, heading) > 0.2f) {
             continue;
         }
-        grid_.add_obstacle(centre, half_l, half_w, heading);
+        add_walk_obstacle(ids[i], {centre.x, centre.y, half_l, half_w, heading});
     }
 }
 
@@ -467,6 +493,7 @@ void Simulation::hide_event_layouts() {
         const std::string& name = world_.name(s);
         if (name.size() >= 4 && equal_ci(name.substr(0, 4), "ccar")) {
             world_.set_flags(s, world_.flags(s) | kHidden);
+            set_in_pathfinder(world_.id(s), false);
         }
     }
 }
@@ -1318,6 +1345,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     const std::uint32_t s = world_.slot(c.object);
                     const std::uint32_t f = world_.flags(s);
                     world_.set_flags(s, c.hidden ? f | kHidden : f & ~kHidden);
+                    set_in_pathfinder(c.object, !c.hidden);
                     if (c.hidden) {
                         deselect_all(s);
                     }
@@ -1593,6 +1621,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::Remove>) {
                 if (system_only() && check(c.object)) {
+                    set_in_pathfinder(c.object, false);
                     world_.remove(c.object);
                     events_.push_back(event::Removed{c.object});
                 }
@@ -4345,6 +4374,7 @@ void Simulation::update(Mover& m) {
     case Action::Type::ShowHide: {
         const std::uint32_t f = world_.flags(m.slot);
         world_.set_flags(m.slot, a.value != 0 ? f | kHidden : f & ~kHidden);
+        set_in_pathfinder(m.id, a.value == 0);
         if (a.value != 0) {
             deselect_all(m.slot);
         }

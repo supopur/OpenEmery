@@ -154,6 +154,7 @@ std::uint64_t ObstacleSet::key(int x, int y) {
 void ObstacleSet::clear() {
     items_.clear();
     cells_.clear();
+    off_.clear();
 }
 
 void ObstacleSet::add(const Obstacle& o) {

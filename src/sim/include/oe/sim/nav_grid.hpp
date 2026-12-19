@@ -84,6 +84,8 @@ class NavGrid {
     // `heading`, half width) as an obstacle for people (Civilian, Squad, Animal); vehicles,
     // roads, water and areas keep their types. Returns how many cells it marked.
     std::size_t add_obstacle(Vec3 centre, float half_length, float half_width, float heading);
+    // Takes back one add_obstacle of the same rectangle; cells no other obstacle covers are land again.
+    void remove_obstacle(Vec3 centre, float half_length, float half_width, float heading);
     // Gives the cells inside the polygon the named terrain type at run time (a mod's gate
     // or station lights). A type that restricts nobody puts back the ground and streets
     // under it. False for an unknown type.
@@ -117,7 +119,8 @@ class NavGrid {
     std::vector<std::uint8_t> types_;         // per cell: index into table_
     std::vector<float> deck_;                 // per cell: street height, NaN off the streets
     std::vector<std::uint8_t> ground_;        // per cell: the area grid's type, under areas and streets
-    std::vector<bool> street_, built_;        // per cell: a street crosses it; an obstacle stands on it
+    std::vector<bool> street_;                // per cell: a street crosses it
+    std::vector<std::uint16_t> built_;        // per cell: how many obstacles stand on it
     std::vector<bool> closed_;                // per cell: a script closed it to road traffic
     std::vector<model::TerrainType> table_;   // terrain types
     std::vector<std::uint16_t> class_mask_;   // per type: bit c set if MoverClass c may enter

@@ -1292,7 +1292,19 @@ class Simulation {
     };
     std::vector<Footprint> building_footprints_; // the map's houses, from their bounds
     void add_building_footprint(ObjectId id, const Aabb& bounds, float heading);
-    void add_obstacles(const model::Map& map);
+    // `ids`: the world id of each of the map's objects.
+    void add_obstacles(const model::Map& map, const std::vector<ObjectId>& ids);
+    // Takes a hidden or removed object's obstacles out of the pathfinder, or puts them back.
+    void set_in_pathfinder(ObjectId object, bool in);
+    struct WalkRect {
+        float x = 0, y = 0, half_length = 0, half_width = 0, heading = 0;
+    };
+    struct WalkObstacle {
+        std::vector<WalkRect> rects; // in the walk grid
+        bool in = true;
+    };
+    void add_walk_obstacle(ObjectId object, WalkRect rect);
+    std::unordered_map<std::uint32_t, WalkObstacle> walk_obstacles_; // by object id
     Footprint footprint_of(const Mover* m, std::uint32_t slot, Vec3 pos, float heading) const;
     struct Gap {
         float distance = 1e30f; // free length ahead to the nearest vehicle in the way

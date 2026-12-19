@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace oe::sim {
@@ -34,6 +35,10 @@ class ObstacleSet {
     void clear();
     void add(const Obstacle& o);
     bool empty() const { return items_.empty(); }
+    // Obstacles of a disabled id are in nobody's way (a hidden or removed object).
+    void set_enabled(ObjectId id, bool enabled) {
+        enabled ? void(off_.erase(id.value)) : void(off_.insert(id.value));
+    }
     const std::vector<Obstacle>& items() const { return items_; }
     // Calls `fn(obstacle)` for those whose area comes near the point; an obstacle may come twice.
     template <typename Fn> void near(float x, float y, float radius, Fn&& fn) const {
@@ -41,7 +46,9 @@ class ObstacleSet {
             for (int cx = cell(x - radius); cx <= cell(x + radius); ++cx) {
                 if (const auto it = cells_.find(key(cx, cy)); it != cells_.end()) {
                     for (const std::uint32_t i : it->second) {
-                        fn(items_[i]);
+                        if (off_.empty() || !off_.contains(items_[i].id.value)) {
+                            fn(items_[i]);
+                        }
                     }
                 }
             }
@@ -55,6 +62,7 @@ class ObstacleSet {
     static std::uint64_t key(int x, int y);
     std::vector<Obstacle> items_;
     std::unordered_map<std::uint64_t, std::vector<std::uint32_t>> cells_;
+    std::unordered_set<std::uint32_t> off_;
 };
 
 struct VehiclePlanRequest {
