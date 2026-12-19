@@ -142,10 +142,11 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         } else {
             instances.set_snow(id, render::kSnowOnScenery); // buildings: snow and wet, no puddles
         }
-        // Without the map's word, a child the prototype does not instantiate starts off, as on
-        // a map that does not list it (model::child_on_at_start).
+        // Without the map's word (something created during the game), a child the prototype does
+        // not instantiate starts off, persons' too: a paramedic's stretcher or a firefighter's
+        // ladder shows once a script switches it on.
         const bool off = hidden ? (index < hidden->size() && (*hidden)[index])
-                                : (part.child >= 0 && !part.child_instantiated && !p.person);
+                                : (part.child >= 0 && !part.child_instantiated);
         if (off) {
             instances.set_visible(id, false); // kept, so the parts stay in step with the prototype's
         }

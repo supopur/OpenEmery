@@ -148,7 +148,9 @@ prototypes (**likely**: it fits the models' bounds transformed by `rot` and `pos
 The `children` list holds the `ID`s of the entries of the prototype's `Children` list
 ([e4p.md](e4p.md#model-and-attached-prototypes)) that are switched on for this object; an entry
 with `Instantiate 1` is there anyway, one with `Instantiate 0` only if listed. `Wheels`, `Doors`
-and `Superstructures` are always there. **Likely**, from these observations (2026-12-17):
+and `Superstructures` are always there. A person placed by the map shows all of them (shoppers'
+trolleys); a person created during the game starts with its `Instantiate 0` children off (crews'
+stretchers and ladders, **likely**). **Likely**, from these observations (2026-12-17):
 
 - base `airplane02` lists none of its engine fires and `airplane03` none of its explosions;
   missions switch them on later;

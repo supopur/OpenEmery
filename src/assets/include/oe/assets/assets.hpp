@@ -96,7 +96,6 @@ struct Prototype {
     // not cached. Taken from the prototype's folder until prototypes are typed.
     bool movable = false;
     bool casts_shadow = true; // the prototype's CastShadow (default 1)
-    bool person = false;      // a person prototype (it has a Role): its children are always there
     bool native = false;      // read from a native file (<name>.oeproto.toml): it holds its light setup
 };
 
