@@ -70,7 +70,7 @@ template <class A> void fields(A& a, cmd::SetOwner& c) {
     a(c.object, c.owner);
 }
 template <class A> void fields(A& a, cmd::Spawn& c) {
-    a(c.kind, c.prototype, c.name, c.position, c.heading, c.owner);
+    a(c.kind, c.prototype, c.name, c.position, c.heading, c.owner, c.unplaced);
 }
 template <class A> void fields(A& a, cmd::Remove& c) {
     a(c.object);

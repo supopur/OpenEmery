@@ -294,7 +294,7 @@ void Simulation::water_air_step(Mover& m, Action& a) {
                 continue;
             }
             pm->vehicle = kNoObject;
-            world_.set_flags(pm->slot, world_.flags(pm->slot) & ~(kHidden | kInVehicle));
+            world_.set_flags(pm->slot, world_.flags(pm->slot) & ~(kHidden | kInVehicle | kUnplaced));
             world_.set_position(pm->slot, pos + Vec3{std::cos(angle) * 200, std::sin(angle) * 200, 0});
             angle += 1.0f;
             events_.push_back(event::LeftVehicle{p, m.id});

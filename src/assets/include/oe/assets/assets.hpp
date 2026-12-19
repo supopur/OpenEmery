@@ -68,6 +68,7 @@ struct PrototypePart {
     // shows it only if it switches the child on (model::child_on_at_start). -1: not such a part.
     std::int64_t child = -1;
     bool child_instantiated = true;
+    bool ceiling = false; // an open house's roof (its Ceiling list): not drawn while kRoofOff
     bool wheel = false; // attached through the prototype's Wheels list: spins (and steers) when drawn
 };
 

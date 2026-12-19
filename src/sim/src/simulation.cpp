@@ -1120,6 +1120,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only() && check(c.object) &&
                     world_.kind(world_.slot(c.object)) == ObjectKind::OpenHouse) {
                     world_.edit_house_state(c.object).ceiling_hidden = !c.show;
+                    ceilings_opened_.push_back(c.object);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetPersonBehaviour>) {
                 if (system_only() && check(c.person) && persons_.find(c.person)) {
@@ -1283,6 +1284,9 @@ void Simulation::apply(const CommandMessage& msg) {
                         m.actions.front().started = false;
                     }
                     world_.set_position(m.slot, c.position);
+                    if (world_.flags(m.slot) & kUnplaced) {
+                        world_.set_flags(m.slot, world_.flags(m.slot) & ~kUnplaced);
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetHeading>) {
                 if (check(c.object)) {
@@ -1450,7 +1454,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     Mover* p = world_.mover(c.person);
                     if (v && p && p->vehicle == c.vehicle && std::erase(v->passengers, c.person) > 0) {
                         p->vehicle = kNoObject;
-                        world_.set_flags(p->slot, world_.flags(p->slot) & ~(kHidden | kInVehicle));
+                        world_.set_flags(p->slot, world_.flags(p->slot) & ~(kHidden | kInVehicle | kUnplaced));
                         events_.push_back(event::LeftVehicle{p->id, c.vehicle});
                     }
                 }
@@ -1477,7 +1481,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     Mover* p = world_.mover(c.person);
                     if (v && p && p->vehicle == c.vehicle && std::erase(v->transports, c.person) > 0) {
                         p->vehicle = kNoObject;
-                        world_.set_flags(p->slot, world_.flags(p->slot) & ~(kHidden | kInVehicle));
+                        world_.set_flags(p->slot, world_.flags(p->slot) & ~(kHidden | kInVehicle | kUnplaced));
                         events_.push_back(event::LeftVehicle{p->id, c.vehicle});
                     }
                 }
@@ -1558,6 +1562,9 @@ void Simulation::apply(const CommandMessage& msg) {
                     spec.rotation = rotation_z(c.heading);
                     spec.owner = c.owner;
                     spec.flags = kUpright;
+                    if (c.unplaced && (c.kind == ObjectKind::Vehicle || c.kind == ObjectKind::Person)) {
+                        spec.flags |= kUnplaced;
+                    }
                     ensure_prototype(c.prototype);
                     spec.commands = prototype_commands(c.prototype);
                     const bool is_mover = c.kind == ObjectKind::Vehicle || c.kind == ObjectKind::Person;
@@ -1884,6 +1891,63 @@ void Simulation::finish_action(Mover& m, bool success) {
     } else if (m.sustained) {
         resume_sustained(m); // the walk is over: what it kept goes on from here
     }
+}
+
+void Simulation::update_roofs() {
+    std::vector<ObjectId> occupied;
+    for (const Mover& m : world_.movers()) {
+        if (m.house && !m.vehicle && is_player_unit(m.id)) {
+            occupied.push_back(m.house);
+        }
+    }
+    const auto set = [&](ObjectId house, bool off) {
+        const std::uint32_t s = world_.slot(house);
+        if (s == World::kNoSlot || world_.kind(s) != ObjectKind::OpenHouse) {
+            return false;
+        }
+        const std::uint32_t f = world_.flags(s);
+        if (((f & kRoofOff) != 0) != off) {
+            world_.set_flags(s, off ? f | kRoofOff : f & ~kRoofOff);
+        }
+        return off;
+    };
+    const auto wanted = [&](ObjectId house) {
+        return std::find(occupied.begin(), occupied.end(), house) != occupied.end() ||
+               (world_.exists(house) && world_.house_state(house).ceiling_hidden);
+    };
+    std::erase_if(roofless_, [&](ObjectId house) { return !set(house, wanted(house)); });
+    const auto add = [&](ObjectId house) {
+        if (std::find(roofless_.begin(), roofless_.end(), house) == roofless_.end() && set(house, true)) {
+            roofless_.push_back(house);
+        }
+    };
+    for (const ObjectId house : occupied) {
+        add(house);
+    }
+    for (const ObjectId house : ceilings_opened_) {
+        if (wanted(house)) {
+            add(house);
+        }
+    }
+    ceilings_opened_.clear();
+}
+
+float Simulation::range_distance_sq(std::uint32_t slot, Vec3 from) const {
+    const ObjectKind kind = world_.kind(slot);
+    if (kind == ObjectKind::House || kind == ObjectKind::OpenHouse) {
+        const ObjectId id = world_.id(slot);
+        for (const Footprint& f : building_footprints_) {
+            if (f.id != id) {
+                continue;
+            }
+            const float dx = from.x - f.x, dy = from.y - f.y;
+            const float c = std::cos(f.heading), s = std::sin(f.heading);
+            const float along = std::max(0.0f, std::abs(dx * c + dy * s) - f.half_length);
+            const float across = std::max(0.0f, std::abs(dy * c - dx * s) - f.half_width);
+            return along * along + across * across;
+        }
+    }
+    return distance_sq_xy(from, world_.position(slot));
 }
 
 void Simulation::place(Mover& m, Vec3 position) {
@@ -2481,7 +2545,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         std::erase(v->transports, m.id);
         m.vehicle = kNoObject;
         world_.set_position(m.slot, door);
-        world_.set_flags(m.slot, world_.flags(m.slot) & ~(kHidden | kInVehicle));
+        world_.set_flags(m.slot, world_.flags(m.slot) & ~(kHidden | kInVehicle | kUnplaced));
         events_.push_back(event::LeftVehicle{m.id, vehicle});
         return true;
     }
@@ -5104,6 +5168,7 @@ void Simulation::tick() {
     stats_.commands = static_cast<std::uint32_t>(applying_.size());
     applying_.clear();
     stats_.commands_ms = ms_since(t0);
+    update_roofs();
     run_ui_inputs(); // clicks on script-made elements, paused or not
     if (game_speed_ <= 0 || menu_pause_) { // paused: commands apply, time stands still
         // Events of commands applied now are still dispatched now, not lost to the next clear.
@@ -5422,6 +5487,9 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.id = m.id;
         s.flags = world_.flags(m.slot) | (m.actions.empty() ? 0u : static_cast<std::uint32_t>(kBusy)) |
                   (is_player_unit(m.id) ? static_cast<std::uint32_t>(kPlayerUnit) : 0u);
+        if (s.flags & kUnplaced) {
+            s.flags |= kHidden;
+        }
         s.position = world_.position(m.slot);
         s.heading = m.heading;
         s.speed = m.speed;

@@ -894,6 +894,9 @@ class Simulation {
     std::size_t num_spawn_points() const { return spawn_points_.size(); }
     std::string_view spawn_point_name(std::size_t index) const; // "" past the end
     Vec3 spawn_point_position(std::size_t index) const;
+    // Squared XY distance from a point for script range searches: to a building's footprint (0
+    // inside it), else to the object's position.
+    float range_distance_sq(std::uint32_t slot, Vec3 from) const;
     // The object stands in water (as SetInsideWater says, else by its position: a water cell, not on a deck).
     bool inside_water(ObjectId object) const;
     // The legacy vehicle type of the object (0 if not a vehicle with one).
@@ -1272,6 +1275,9 @@ class Simulation {
     void write_lights(Snapshot& out) const;
     bool walk(Mover& m, float speed_factor);
     void place(Mover& m, Vec3 position);
+    // Keeps kRoofOff on the open houses with a player's unit inside or a ceiling a script opened.
+    void update_roofs();
+    std::vector<ObjectId> roofless_, ceilings_opened_;
     // MoveToPoint (parking.cpp): glide towards the target's place and rotation.
     void glide_step(Mover& m, Action& a);
     // A rectangle on the ground: what parking keeps clear of (parking.cpp).

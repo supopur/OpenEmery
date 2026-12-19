@@ -217,6 +217,10 @@ void SimView::update_object(sim::ObjectId id) {
     if (hidden ? hidden_objects_.insert(id.value).second : hidden_objects_.erase(id.value) != 0) {
         hidden_changed_.push_back(id.value);
     }
+    const bool roof_off = object && !object->moves && (object->flags & sim::kRoofOff);
+    if (roof_off ? roofless_.insert(id.value).second : roofless_.erase(id.value) != 0) {
+        hidden_changed_.push_back(id.value);
+    }
 }
 
 void SimView::take_in() {
@@ -285,9 +289,18 @@ void SimView::apply_hidden(MapStream& stream, Scene& scene) {
     const auto& placed = stream.placed_objects();
     const auto draw = [&](const MapStream::PlacedObject& o) {
         const bool hidden = hidden_objects_.contains(o.map_id);
-        if (hidden ? hidden_drawn_.insert(o.map_id).second : hidden_drawn_.erase(o.map_id) != 0) {
-            for (const auto& part : o.parts) {
-                scene.instances.set_transform(part.id, hidden ? kHidden : o.world * part.offset);
+        const bool roof_off = roofless_.contains(o.map_id);
+        const bool hidden_changed =
+            hidden ? hidden_drawn_.insert(o.map_id).second : hidden_drawn_.erase(o.map_id) != 0;
+        const bool roof_changed =
+            roof_off ? roofless_drawn_.insert(o.map_id).second : roofless_drawn_.erase(o.map_id) != 0;
+        if (hidden_changed || roof_changed) {
+            for (std::size_t i = 0; i < o.parts.size(); ++i) {
+                const bool ceiling =
+                    o.prototype && i < o.prototype->parts.size() && o.prototype->parts[i].ceiling;
+                scene.instances.set_transform(o.parts[i].id, hidden || (roof_off && ceiling)
+                                                                 ? kHidden
+                                                                 : o.world * o.parts[i].offset);
             }
         }
     };

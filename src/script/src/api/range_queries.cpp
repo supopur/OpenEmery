@@ -164,6 +164,7 @@ GameObject closest_object_in_range(const GameObject& self, float max_range, floa
     const auto type_mask = static_cast<std::uint32_t>(actor_types);
 
     sim::ObjectId best_id = sim::kNoObject;
+    float best_tie = 0;
     float best_dist_sq = std::numeric_limits<float>::infinity();
     for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
         if (slot == caller_slot) {
@@ -173,8 +174,12 @@ GameObject closest_object_in_range(const GameObject& self, float max_range, floa
         if ((type_mask & type_bit) == 0) {
             continue;
         }
-        const float dist_sq = sim::distance_sq_xy(origin, s->world().position(slot));
-        if (dist_sq >= min_sq && dist_sq <= max_sq && dist_sq < best_dist_sq) {
+        const float dist_sq = s->range_distance_sq(slot, origin);
+        // Buildings that both hold the point: the one whose origin is nearer.
+        const float tie = sim::distance_sq_xy(origin, s->world().position(slot));
+        if (dist_sq >= min_sq && dist_sq <= max_sq &&
+            (dist_sq < best_dist_sq || (dist_sq == best_dist_sq && tie < best_tie))) {
+            best_tie = tie;
             best_dist_sq = dist_sq;
             best_id = s->world().id(slot);
         }

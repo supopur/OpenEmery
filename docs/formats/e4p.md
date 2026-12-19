@@ -201,6 +201,11 @@ shapes off. Read by `codec::legacy::collision_shapes`.
 - `<Prototype>` carries `Material` (e.g. `"Car"`, `"Person"`, `"HouseSmall"`; empty when only children burn) and `SmokeLevelDuration` (seconds, on vehicles) (**confirmed** across surveyed base/BFERF/KH `.e4p` files).
 - `<FireChild>` nodes (either directly under `<Prototype>` or inside `<Children>`) define places that catch fire (`Name`, `ID`, `PosX/PosY/PosZ` in prototype space, `InnerRadius`, `OuterRadius`, `Material`, `Inhouse` `0`/`1`, `Unlink` `0`/`1`) (**confirmed**, read in `src/codec/src/legacy/fire.cpp`; zero missing materials across 4,295 base, 3,001 BFERF and 3,118 KH prototypes).
 
+Open houses: the map places only the `*_floor.e4p`; its walls, doors and roof are attached
+`Child` nodes in the lists `Walls`, `Doors` and `Ceiling` (**confirmed** on Montana's
+`boutique01_floor.e4p`). OpenEmery does not draw the `Ceiling` list while a player's unit is
+inside or a script has opened the ceiling.
+
 ### Unit data (vehicles, people, open houses)
 
 Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) into

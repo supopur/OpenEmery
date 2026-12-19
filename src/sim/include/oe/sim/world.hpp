@@ -58,6 +58,12 @@ enum ObjectFlag : std::uint32_t {
     // In snapshots: an injured person whose life ran out, still to be revived by a doctor
     // (PersonState::dying); ObjectState::health then holds the share of that countdown left.
     kDying = 1u << 14,
+    // An open house whose roof is not drawn: a script opened its ceiling, or a player's unit is inside.
+    kRoofOff = 1u << 15,
+    // A unit a script made and has not placed yet (mods keep "virtual" people like KH's and
+    // Montana's dispatchers this way): in snapshots it counts as hidden. Scripts still find and
+    // select it, and IsHidden is false. SetPosition or leaving a vehicle or house clears it.
+    kUnplaced = 1u << 16,
 };
 
 // A command an object offers (a command script's name, legacy GameObject::AssignCommand)

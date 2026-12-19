@@ -576,6 +576,11 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             const std::size_t first_part = out.parts.size();
             collect_parts(file, render::operator*(parent, render::affine(rot, pos)), depth + 1, out, id,
                           instantiated);
+            if (vfs::fold_case(list.name) == "ceiling") {
+                for (std::size_t k = first_part; k < out.parts.size(); ++k) {
+                    out.parts[k].ceiling = true;
+                }
+            }
             if (depth == 0 && vfs::fold_case(list.name) == "wheels") {
                 for (std::size_t k = first_part; k < out.parts.size(); ++k) {
                     out.parts[k].wheel = true;

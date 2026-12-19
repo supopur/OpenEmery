@@ -25,6 +25,7 @@ Handle spawn_object(sim::ObjectKind kind, const char* prototype, const char* nam
         {},
         0.0f,
         sim::kNoPlayer,
+        true, // not shown until the script places it
     });
     if (!s->world().exists(id)) {
         return {};

@@ -425,6 +425,7 @@ class SimView {
     std::vector<std::uint32_t> spawned_now_; // scratch, sorted
     // The map's standing objects the game has hidden or removed, and what is drawn so.
     std::unordered_set<std::uint32_t> hidden_objects_, hidden_drawn_;
+    std::unordered_set<std::uint32_t> roofless_, roofless_drawn_; // open houses drawn without ceiling
     std::unordered_map<std::uint32_t, std::size_t> standing_; // map id -> index in placed_objects()
     std::size_t standing_upto_ = 0;
     std::vector<std::uint32_t> hidden_changed_;

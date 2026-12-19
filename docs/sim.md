@@ -2075,3 +2075,13 @@ cut-scenes and black bars in the viewer, and the callbacks `OnHalt`,
 `OnCheckMoveCollision`, `OnCheckSendToTarget`, `OnRedirectVehicle`, `OnUnitSelected`,
 `OnVehicleBrowserOpened`/`Clicked`, `OnJumpToEntryPoint`, `OnHeliHasReachedFollowTarget`,
 `UpdateCutScene`, `SerializeTo`/`From`.
+
+## Script-made units, building ranges, roofs
+
+- A person or vehicle from `Game::CreatePerson` / `CreateVehicle` is not shown until the script
+  places it (`SetPosition`, or it leaves a vehicle or house): mods keep "virtual" people such as
+  dispatchers this way (**likely** what the original does). Scripts still find and select it.
+- Script closest-object searches measure to a building's footprint (0 inside it), not to its
+  origin (**likely**: Montana searches 20 units for an open house around a point deep inside one).
+- An open house is drawn without its ceiling while a player's unit is inside or after
+  `ShowCeiling(false)`.

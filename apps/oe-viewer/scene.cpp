@@ -752,7 +752,8 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
         const bool mover =
             obj.kind == model::MapObjectKind::Vehicle || obj.kind == model::MapObjectKind::Person;
         const bool named = !obj.name.empty() && vfs::fold_case(obj.name) != "unnamed";
-        objects_.push_back({obj.rotation, obj.position, obj.bounds, obj.id, mover, mover || named,
+        objects_.push_back({obj.rotation, obj.position, obj.bounds, obj.id, mover,
+                            mover || named || obj.kind == model::MapObjectKind::OpenHouse,
                             obj.kind == model::MapObjectKind::Person, obj.children});
         const std::string key = asset_key(obj.prototype);
         auto& list = waiting_[key];
