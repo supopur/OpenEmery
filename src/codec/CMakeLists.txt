@@ -48,6 +48,7 @@ target_sources(oe_codec PRIVATE
 # refers to, for the editor's asset database.
 target_sources(oe_codec PRIVATE
   src/native/toml.cpp
+  src/native/markers.cpp
   src/native/lights.cpp
   src/native/prototype.cpp
   src/native/map.cpp

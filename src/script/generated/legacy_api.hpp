@@ -1827,6 +1827,25 @@ void ResetBeacon(GameObject*, const char* = nullptr);
 void SetSync(GameObject*, bool);
 }
 
+namespace OEMarkers {
+int Count(GameObject*);
+const char* Name(GameObject*, int);
+int Find(GameObject*, const char*);
+int ForItem(GameObject*, const char*);
+Vector Position(GameObject*, int);
+Vector Forward(GameObject*, int);
+const char* Door(GameObject*, int);
+int ItemCount(GameObject*, int);
+const char* Item(GameObject*, int, int);
+int Capacity(GameObject*, int, const char*);
+}
+
+namespace OEAnimation {
+void Play(GameObject*, const char*, bool, float);
+bool IsOpen(GameObject*, const char*);
+bool Moving(GameObject*, const char*);
+}
+
 namespace OEPolice {
 void Escape(GameObject*, float = 30.0f);
 void SetVest(Person*, float);

@@ -1,0 +1,211 @@
+{
+  "note": "Position markers and named attachment animation.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEMarkers",
+      "functions": [
+        {
+          "name": "Count",
+          "returns": "int",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Name",
+          "returns": "const char*",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Find",
+          "returns": "int",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "ForItem",
+          "returns": "int",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Position",
+          "returns": "Vector",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Forward",
+          "returns": "Vector",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Door",
+          "returns": "const char*",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "ItemCount",
+          "returns": "int",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Item",
+          "returns": "const char*",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Capacity",
+          "returns": "int",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            },
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "kind": "namespace",
+      "name": "OEAnimation",
+      "functions": [
+        {
+          "name": "Play",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "const char*",
+              "default": null
+            },
+            {
+              "type": "bool",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "IsOpen",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Moving",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -118,6 +118,7 @@ struct BehaviourRules {
 
 struct SimSetup {
     int tick_rate = 20;
+    std::string map_asset; // mounted path for map-local metadata
     ControlPolicy policy = ControlPolicy::Shared;
     // The control policy of the session, for players' commands (docs/multiplayer.md): why
     // `player` may not command the object in `slot`, or empty if it may. Unset: `policy`.
@@ -328,6 +329,16 @@ struct SearchlightState {
     bool operator==(const SearchlightState&) const = default;
 };
 
+// An empty attachment addresses the object's own open/close morph.
+struct DoorMotion {
+    std::string attachment;
+    float start_pose = 0;
+    bool open = false;
+    double start = 0;
+    float duration = 0;
+    bool operator==(const DoorMotion&) const = default;
+};
+
 // The prototype children a script switched on or off (GameObject::SetChildEnabled), by their
 // ID in the prototype's Children list: BFERF's signs on an ambulance (Snapshot::child_states).
 // Children not listed are as the prototype or the map makes them.
@@ -335,6 +346,7 @@ struct ChildStates {
     ObjectId id;
     std::vector<std::int32_t> on;
     std::vector<std::int32_t> off;
+    std::vector<DoorMotion> doors;
     bool operator==(const ChildStates&) const = default;
 };
 
@@ -614,6 +626,7 @@ class Simulation {
             std::count_if(spawners_.begin(), spawners_.end(), [](const Spawner& s) { return s.enabled; }));
     }
     std::size_t traffic_alive() const { return traffic_.size(); }
+    const std::string& map_asset() const { return setup_.map_asset; }
     double time() const { return static_cast<double>(tick_) * base_dt_; }
     // Time of day in seconds since midnight, in [0, 86400).
     double time_of_day() const { return time_of_day_; }
@@ -1417,6 +1430,7 @@ class Simulation {
     std::vector<MapPath> paths_;
     std::vector<CommandMessage> pending_, applying_;
     std::string rejection_;
+    std::map<std::pair<ObjectId, std::string>, double> moving_doors_;
     std::vector<Event> events_, early_events_; // early: from execute() between ticks
     FireSystem fire_;
     PhysicsSystem physics_;

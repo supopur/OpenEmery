@@ -103,7 +103,7 @@ const char* GetString(const char* key, const char* def) {
 
 namespace oe::script::detail {
 
-ConfigRows::ConfigRows(const vfs::Vfs& vfs) {
+ConfigRows::ConfigRows(const vfs::Vfs& vfs) : files(vfs) {
     for (const auto& layer : vfs.read_layers("Config/oetables.toml")) {
         const auto warn = [&](const std::string& reason) {
             script_output(ScriptMessage::Severity::Warning, layer.folder + "/Config/oetables.toml: " + reason);

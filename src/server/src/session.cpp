@@ -508,6 +508,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     setup.async_planning = true;
     setup.policy = options.policy;
     setup.control = options.control;
+    setup.map_asset = options.map;
     auto logical_map = options.map;
     if (lower_ascii(logical_map).ends_with("/map.toml")) {
         logical_map.replace(logical_map.size() - 9, 9, ".oemap");

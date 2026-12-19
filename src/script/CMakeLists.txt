@@ -57,6 +57,7 @@ add_library(oe_script
   src/api/police.cpp
   src/api/police_npc.cpp
   src/api/query.cpp
+  src/api/markers.cpp
   src/api/towing.cpp
   src/api/physics.cpp
   generated/legacy_api_dict.cpp

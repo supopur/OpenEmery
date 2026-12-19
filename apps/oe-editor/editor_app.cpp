@@ -169,7 +169,9 @@ std::size_t EditorApp::object_count() const {
 }
 
 void EditorApp::ask_before_map(std::function<void()> then) {
-    if (map_edited()) {
+    if (auto* d = marker_draft(true); d && d->list != d->saved) {
+        after_markers_ = std::move(then);
+    } else if (map_edited()) {
         ask_map_ = true;
         after_map_ = std::move(then);
     } else if (lights_ && lights_->dirty() && !pending_recovery()) {
@@ -607,7 +609,7 @@ void EditorApp::frame(double time, float dt) {
     if (!tools_ && view_ && view_->document() && view_->loaded()) {
         tools_ = std::make_unique<MapTools>(*view_, tool_settings_, log_);
     }
-    const bool asking = ask_unsaved_ || ask_map_ || ask_new_map_ || !rename_asset_.empty() || ask_lights_ ||
+    const bool asking = after_markers_ || ask_unsaved_ || ask_map_ || ask_new_map_ || !rename_asset_.empty() || ask_lights_ ||
                         ask_legacy_save_ || palette_open_ || dialog_ != Dialog::None ||
                         pending_recovery() != nullptr;
     const bool typing = ImGui::GetIO().WantTextInput;
@@ -684,6 +686,7 @@ void EditorApp::frame(double time, float dt) {
     asset_panel();
     log_panel();
     properties_panel();
+    marker_panel();
     sequencer_panel();
     if (focus_assets_ > 0 && --focus_assets_ == 0 && preferences_.show_assets) {
         ImGui::SetWindowFocus(kAssets);
@@ -716,6 +719,7 @@ void EditorApp::frame(double time, float dt) {
     about_popup();
     recovery_popup();
     unsaved_popup();
+    marker_popup();
     map_popup();
     map_save_popup();
     rename_popup();
@@ -1140,6 +1144,7 @@ void EditorApp::menu_bar() {
         ImGui::MenuItem("Problems", nullptr, &show_problems_);
         ImGui::MenuItem(kHistory, nullptr, &preferences_.show_history);
         ImGui::MenuItem(kPropertiesWindow, "Shift+F9", &preferences_.show_properties);
+        ImGui::MenuItem("Position markers", nullptr, &show_markers_);
         ImGui::Separator();
         layer_menu();
         ImGui::BeginDisabled(!view_);
@@ -1375,6 +1380,7 @@ void EditorApp::viewport_panel(double time, float dt) {
             log_.add("viewport: " + view_error_);
         }
         view_->draw_overlay(*draw, {from.x, from.y}, {picture_size.x, picture_size.y});
+        draw_markers(*draw, {from.x, from.y}, {picture_size.x, picture_size.y});
         if (tools_) {
             tools_->draw(*draw, {from.x, from.y}, {picture_size.x, picture_size.y});
         }

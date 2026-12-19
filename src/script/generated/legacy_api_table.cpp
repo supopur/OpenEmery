@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1606;
+const std::size_t kFunctionCount = 1619;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1494,6 +1494,19 @@ const FunctionInfo kFunctions[] = {
     {"OELights", "FreezeBeacon", "void OELights::FreezeBeacon(GameObject*, bool, const char*)", true},
     {"OELights", "ResetBeacon", "void OELights::ResetBeacon(GameObject*, const char*)", true},
     {"OELights", "SetSync", "void OELights::SetSync(GameObject*, bool)", true},
+    {"OEMarkers", "Count", "int OEMarkers::Count(GameObject*)", true},
+    {"OEMarkers", "Name", "const char* OEMarkers::Name(GameObject*, int)", true},
+    {"OEMarkers", "Find", "int OEMarkers::Find(GameObject*, const char*)", true},
+    {"OEMarkers", "ForItem", "int OEMarkers::ForItem(GameObject*, const char*)", true},
+    {"OEMarkers", "Position", "Vector OEMarkers::Position(GameObject*, int)", true},
+    {"OEMarkers", "Forward", "Vector OEMarkers::Forward(GameObject*, int)", true},
+    {"OEMarkers", "Door", "const char* OEMarkers::Door(GameObject*, int)", true},
+    {"OEMarkers", "ItemCount", "int OEMarkers::ItemCount(GameObject*, int)", true},
+    {"OEMarkers", "Item", "const char* OEMarkers::Item(GameObject*, int, int)", true},
+    {"OEMarkers", "Capacity", "int OEMarkers::Capacity(GameObject*, int, const char*)", true},
+    {"OEAnimation", "Play", "void OEAnimation::Play(GameObject*, const char*, bool, float)", true},
+    {"OEAnimation", "IsOpen", "bool OEAnimation::IsOpen(GameObject*, const char*)", true},
+    {"OEAnimation", "Moving", "bool OEAnimation::Moving(GameObject*, const char*)", true},
     {"OEPolice", "Escape", "void OEPolice::Escape(GameObject*, float)", true},
     {"OEPolice", "SetVest", "void OEPolice::SetVest(Person*, float)", true},
     {"OEPolice", "GetVest", "float OEPolice::GetVest(Person*)", true},
@@ -1616,7 +1629,7 @@ const FunctionInfo kFunctions[] = {
     {"OEWeather", "GetSnowCover", "float OEWeather::GetSnowCover(float, float)", true},
 };
 
-const std::size_t kScopeCount = 52;
+const std::size_t kScopeCount = 54;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1664,6 +1677,8 @@ const ScopeInfo kScopes[] = {
     {"OEEvent", "namespace", ""},
     {"OEFire", "namespace", ""},
     {"OELights", "namespace", ""},
+    {"OEMarkers", "namespace", ""},
+    {"OEAnimation", "namespace", ""},
     {"OEPolice", "namespace", ""},
     {"OEQuery", "namespace", ""},
     {"OETags", "namespace", ""},
@@ -2147,7 +2162,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1606] = {};
+std::uint64_t g_call_counts[1619] = {};
 
 void* neutral_object(std::string_view class_name)
 {

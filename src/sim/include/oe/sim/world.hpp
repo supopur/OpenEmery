@@ -301,6 +301,7 @@ struct DoorAnimation {
     float duration = 0;
     double started = 0; // Simulation::time() when it began
     ObjectId person;
+    float start_pose = 0; // 0 closed, 1 open
 };
 
 // What scripts did to an object's animation and children. The viewer plays the animation

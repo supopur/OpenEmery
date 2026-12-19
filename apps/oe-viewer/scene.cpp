@@ -156,6 +156,10 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         }
         if (parts) {
             Part placed{id, offset, part.model.get(), part.child, !off};
+            if (!part.model->mesh.morph_animations.empty()) {
+                placed.attachment = part.attachment;
+                placed.morph_assets = &gpu;
+            }
             if (part.wheel) {
                 const Vec3 mid = (g.bounds.min + g.bounds.max) * 0.5f;
                 const Vec3 size = g.bounds.max - g.bounds.min;
@@ -186,6 +190,39 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         }
     }
     return first;
+}
+
+void Scene::door_pose(drivers::Renderer& renderer, const Part& part, float openness, bool opening) {
+    const auto& model = *part.model;
+    constexpr int steps = 30;
+    const int frame = std::clamp(static_cast<int>(std::lround(steps * openness)), 0, steps);
+    const int key = opening ? frame : frame + steps + 1;
+    auto& poses = door_meshes[&model];
+    if (const auto it = poses.find(key); it != poses.end()) {
+        instances.set_mesh(part.id, it->second);
+        return;
+    }
+    const auto clip = [&](std::string_view name) -> const model::MorphAnimation* {
+        for (const auto& anim : model.mesh.morph_animations) {
+            if (vfs::fold_case(anim.name) == name && !anim.keys.empty()) return &anim;
+        }
+        return nullptr;
+    };
+    const auto* still = frame == 0 ? clip("closed") : frame == steps ? clip("opened") : nullptr;
+    const auto* anim = still ? still : clip(opening ? "open" : "close");
+    if (!anim) return;
+    // The usual morph sampler loops from the last key to the first. Stop at the last key.
+    const double duration = render::morph_duration_ms(*anim) - anim->keys.back().duration_ms;
+    const double t = still ? 0 : duration * (opening ? frame : steps - frame) / steps;
+    render::RenderMesh mesh = model.render;
+    render::apply_morph(model.mesh, *anim, t, mesh.vertices);
+    for (std::size_t i = 0; i < mesh.materials.size() && i < model.textures.size(); ++i) {
+        mesh.materials[i].texture = part.morph_assets->texture(model.textures[i].get());
+    }
+    if (auto result = renderer.create_mesh(mesh, false)) {
+        poses.emplace(key, *result);
+        instances.set_mesh(part.id, *result);
+    }
 }
 
 void Scene::animate(drivers::Renderer& renderer, GpuAssets& gpu, const CpuModel& model,
@@ -1107,6 +1144,10 @@ void MapStream::place_spawn(std::uint32_t id, const Prototype& p, Scene& scene) 
     auto& pool = spawn_pool_[key->second];
     if (!pool.empty()) {
         o.parts = std::move(pool.back());
+        // A pooled instance can still be showing the last owner's deployed pose.
+        for (const auto& part : o.parts) {
+            if (part.morph_assets) scene.instances.set_mesh(part.id, gpu_->model(*part.model).mesh);
+        }
         pool.pop_back();
     } else if (p.status == Prototype::Status::Ok) {
         scene.place(*gpu_, p, Mat4{}, true, &o.parts);

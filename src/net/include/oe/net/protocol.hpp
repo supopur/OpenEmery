@@ -26,7 +26,8 @@ namespace oe::net {
 //     sim::MessageKind::Supervisor (a clip for the supervisor window) in TextMessage.
 // 27: FreeplayTask position and target (a task's row moves the camera there).
 // 28: RequestPathDebug and PathDebug (the pathfinding debug view).
-inline constexpr std::uint32_t kProtocolVersion = 28;
+// 30: ChildStates includes timed door and object morphs.
+inline constexpr std::uint32_t kProtocolVersion = 30;
 
 // --- Client to server ------------------------------------------------------------
 

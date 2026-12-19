@@ -8,6 +8,7 @@
 // prototype are edited by LightTools, which has a document and history of its own.
 
 #include "asset_browser.hpp"
+#include "oe/codec/native/markers.hpp"
 #include "oe/bake/project.hpp"
 
 #include <future>
@@ -130,6 +131,21 @@ class EditorApp {
     void header_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
     // The panel of the map's properties (properties_panel.cpp) and its map picture.
     void properties_panel();
+    struct MarkerDraft {
+        codec::native::Markers list, saved, previous;
+        std::vector<codec::native::Markers> undo, redo;
+        int selected = -1;
+        char item[128]{};
+        std::string error;
+    };
+    std::unordered_map<std::string, MarkerDraft> marker_drafts_;
+    bool show_markers_ = false;
+    std::function<void()> after_markers_;
+    MarkerDraft* marker_draft(bool include_closed = false);
+    bool save_markers(MarkerDraft& draft);
+    void marker_popup();
+    void marker_panel();
+    void draw_markers(ImDrawList& draw, Vec2 from, Vec2 size);
     void picture_section(editor::MapDocument& document, editor::MapEdit& edit);
     void apply_text();             // what has been typed into an inspector field
     void control_camera(float dt); // of the viewport item just submitted

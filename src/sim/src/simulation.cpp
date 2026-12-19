@@ -1974,20 +1974,38 @@ void Simulation::apply(const CommandMessage& msg) {
                     }
                 }
             } else if constexpr (std::is_same_v<T, cmd::PlayDoorAnimation>) {
-                const model::UnitPrototype* u = check(c.object) ? unit(c.object) : nullptr;
+                if (!check(c.object)) return;
+                const model::UnitPrototype* u = unit(c.object);
                 const std::string key = lower_ascii(c.door);
-                bool known = false;
+                bool known = key.empty();
                 if (u && key.rfind("type:", 0) == 0) {
                     const int use = std::atoi(key.c_str() + 5);
                     known = std::any_of(u->doors.begin(), u->doors.end(),
                                         [&](const model::UnitDoor& d) { return static_cast<int>(d.use) == use; });
-                } else if (u) {
+                } else if (u && !key.empty()) {
                     known = std::any_of(u->children.begin(), u->children.end(),
                                         [&](const model::UnitChild& ch) { return lower_ascii(ch.name) == key; });
                 }
                 if (known && std::isfinite(c.duration)) {
-                    world_.edit_anim_state(c.object).doors[key] =
-                        DoorAnimation{c.open, std::max(0.0f, c.duration), time(), c.person};
+                    auto& doors = world_.edit_anim_state(c.object).doors;
+                    const auto motion = std::make_pair(c.object, key);
+                    float pose = c.open ? 0.0f : 1.0f;
+                    if (const auto it = doors.find(key); it != doors.end()) {
+                        const auto& old = it->second;
+                        const float t = old.duration > 0
+                            ? std::clamp(static_cast<float>(time() - old.started) / old.duration, 0.0f, 1.0f)
+                            : 1.0f;
+                        pose = std::lerp(old.start_pose, old.open ? 1.0f : 0.0f, t);
+                        if (moving_doors_.contains(motion)) {
+                            if (old.open == c.open) return;
+                            world_.events().raise({"AnimationInterrupted", c.object, old.person,
+                                                   old.open ? 1 : 0, 0, pose, key, 0});
+                        }
+                    }
+                    const float remaining = c.open ? 1.0f - pose : pose;
+                    const float duration = std::max(0.0f, c.duration) * remaining;
+                    doors[key] = DoorAnimation{c.open, duration, time(), c.person, pose};
+                    moving_doors_[motion] = time() + duration;
                 }
             } else if constexpr (std::is_same_v<T, cmd::PlaceInRightHand>) {
                 if (check(c.person) && world_.kind(world_.slot(c.person)) == ObjectKind::Person) {
@@ -5722,6 +5740,21 @@ void Simulation::tick() {
     // **likely**: advances at 1 game second per sim second until time speed is modelled.
     time_of_day_ = wrap_time_of_day(time_of_day_ + dt_ * day_speed_);
     ++tick_;
+    // Only unfinished animations need a tick. Finished poses remain in the snapshot.
+    std::erase_if(moving_doors_, [&](const auto& entry) {
+        const auto& [id, name] = entry.first;
+        if (!world_.exists(id)) return true;
+        if (time() < entry.second) return false;
+        const auto state = world_.anim_states().find(id);
+        if (state == world_.anim_states().end()) return true;
+        const auto& doors = state->second.doors;
+        if (const auto it = doors.find(name); it != doors.end()) {
+            const auto& d = it->second;
+            const char* event = name.empty() ? "AnimationFinished" : (d.open ? "DoorOpened" : "DoorClosed");
+            world_.events().raise({event, id, d.person, d.open ? 1 : 0, 0, d.duration, name, 0});
+        }
+        return true;
+    });
     update_sounds(); // after everything moved
     update_area_events();
     update_script_camera(); // before the mission, which hears of a move that ended
@@ -5991,17 +6024,18 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.child_states.clear();
     for (const auto& [id, anim] : world_.anim_states()) {
         const model::UnitPrototype* u = anim.children.empty() ? nullptr : unit(id);
-        if (!u) {
-            continue;
+        if (!u && anim.doors.empty()) continue;
+        ChildStates states{id, {}, {}, {}};
+        for (const auto& [key, d] : anim.doors) {
+            states.doors.push_back({key, d.start_pose, d.open, d.started, d.duration});
         }
-        ChildStates states{id, {}, {}};
-        for (const model::UnitChild& c : u->children) {
+        if (u) for (const model::UnitChild& c : u->children) {
             const auto it = anim.children.find(lower_ascii(c.name));
             if (it != anim.children.end()) {
                 (it->second ? states.on : states.off).push_back(c.id);
             }
         }
-        if (!states.on.empty() || !states.off.empty()) {
+        if (!states.on.empty() || !states.off.empty() || !states.doors.empty()) {
             out.child_states.push_back(std::move(states));
         }
     }

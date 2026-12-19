@@ -1311,6 +1311,17 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 }
                 scene.instances.set_visible(part.id, shown);
             }
+            if (children && part.morph_assets) {
+                for (const auto& motion : children->doors) {
+                    if (part.attachment != motion.attachment) continue;
+                    const float t = motion.duration > 0
+                        ? std::clamp(static_cast<float>(light_time_ - motion.start) / motion.duration, 0.0f, 1.0f)
+                        : 1.0f;
+                    scene.door_pose(renderer, part, std::lerp(motion.start_pose, motion.open ? 1.f : 0.f, t),
+                                    motion.open);
+                    break;
+                }
+            }
             scene.instances.set_transform(part.id, part.wheel && wheel_state
                                                        ? world * wheel_turn(part, steer_angle(part, wheel_state->base, wheel_state->bend),
                                                                             wheel_state->rolled) *

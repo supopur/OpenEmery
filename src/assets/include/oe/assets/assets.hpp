@@ -75,6 +75,7 @@ struct PrototypePart {
     std::int64_t child = -1;
     bool child_instantiated = true;
     bool ceiling = false; // an open house's roof (its Ceiling list): not drawn while kRoofOff
+    std::string attachment{}; // folded root child name, empty for the main mesh
     bool wheel = false; // attached through the prototype's Wheels list: spins (and steers) when drawn
 };
 

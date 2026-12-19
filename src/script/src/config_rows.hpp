@@ -1,5 +1,6 @@
 #pragma once
 
+#include "oe/codec/native/markers.hpp"
 #include "oe/codec/native/toml.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -11,6 +12,12 @@ namespace oe::script::detail {
 
 // Immutable after first use, scoped to one mounted game.
 struct ConfigRows {
+    struct MarkerIndex {
+        codec::native::Markers list;
+        std::map<std::string, int, std::less<>> by_name, by_item;
+    };
+    const vfs::Vfs& files;
+    mutable std::map<std::string, MarkerIndex, std::less<>> markers;
     struct Rows {
         std::vector<codec::native::Table> data;
         std::map<std::string, int, std::less<>> index;

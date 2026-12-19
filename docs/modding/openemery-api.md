@@ -622,6 +622,69 @@ message (BFERF's `Lang/de/Melder/`). With OpenEmery: one picture per message, or
 `ShowSupervisor` plays both. Guard the call with `#ifdef OPENEMERY` if the script also runs in the
 original.
 
+## Position markers and animated attachments
+
+Open a map or prototype in a mod project and enable **Position markers** in the editor's
+**View** menu. Pan to the desired point, choose **Add at center**, then edit its name, XYZ
+and yaw. **Focus** centers the view on the selected marker. **Move here** moves it to the
+camera pivot. **Face center** points it at that pivot. The short line shows forward.
+Use **Snap Z to terrain** on sloping maps. Use **Save markers** to write the companion file in the mod.
+
+Markers have no rendered model, collision, actor ID or selection footprint in game.
+Maps use world coordinates. Vehicle, building and other prototype markers use local
+coordinates. Yaw is in degrees from +X towards +Y. A map named `Maps/freeplay.e4m`
+uses `Maps/freeplay.oemarkers.toml`. A native `Maps/town/map.toml` uses
+`Maps/town.oemarkers.toml`. A prototype named `engine.e4p` uses
+`engine.oemarkers.toml`. A native `engine.oeproto.toml` uses
+`engine.oeproto.oemarkers.toml`. Reload the session after editing.
+
+```toml
+schema = 1
+
+[[marker]]
+name = "G5"
+x = -158.26
+y = 84.14
+z = -9.5
+yaw = -90
+door = "G_5"
+[marker.equipment]
+extinguisher = 2
+firehose = 2
+```
+
+Only `name`, `x`, `y`, `z` and `yaw` are required. Names and equipment keys are
+case-sensitive and unique per file. One marker can have several items. Give each
+item a capacity of 1–65535 and an ID up to 72 bytes. The file limit is 1 MiB.
+
+Pass a game object as the first argument of each `OEMarkers` call, or `NULL` for the
+active map. Lists are zero-based. The first lookup caches the definitions and indexes
+for the session. Position and direction are transformed on each read.
+
+| Call | Result |
+|---|---|
+| `Count(obj)`, `Name(obj, i)` | Number of markers and marker name in file order |
+| `Find(obj, name)`, `ForItem(obj, key)` | Marker index, or -1 if missing |
+| `Position(obj, i)`, `Forward(obj, i)` | World point and world direction vector |
+| `Door(obj, i)` | Optional named attachment |
+| `ItemCount(obj, i)`, `Item(obj, i, j)` | Equipment key count and key at index j |
+| `Capacity(obj, i, key)` | Authored count. Keep remaining stock per vehicle in OEData. |
+
+Missing entries yield empty text, zero counts or zero vectors. Check the index before
+using a point. To turn a person towards the authored facing, add a multiple of
+`Forward` to `Position` and use the result as the turn target.
+
+`OEAnimation::Play(obj, name, open, seconds)` drives a named attachment. An empty
+name addresses the object's own open/close morph. The simulation owns timing.
+`IsOpen(obj, name)` reports the requested endpoint and `Moving(obj, name)` reports
+unfinished motion. Reversing uses the current pose and scales duration to remaining
+travel. Viewers receive the start pose, timestamp and duration with child states.
+Models need matching open/close morphs for visible motion.
+
+Subscribe on the animated object for `DoorOpened`, `DoorClosed`, `AnimationFinished`
+(whole object) and `AnimationInterrupted` (superseded motion). `OEEvent::GetText()`
+gives the lower-case attachment name and `GetInt()` is 1 for opening, 0 for closing.
+
 ## OEConfig data tables
 
 Put read-only rows in `Config/oetables.toml` in a mounted mod. The first table query

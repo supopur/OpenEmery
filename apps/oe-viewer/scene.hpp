@@ -76,7 +76,13 @@ class Scene {
         bool wheel = false, steers = false;
         Vec3 hub{};
         float radius = 0;
+        std::string attachment{};
+        GpuAssets* morph_assets = nullptr;
     };
+
+    // Poses are shared across vehicles of the same model.
+    void door_pose(drivers::Renderer& renderer, const Part& part, float openness, bool opening);
+    std::unordered_map<const CpuModel*, std::unordered_map<int, std::uint32_t>> door_meshes;
 
     // Water and overlays (map_surfaces.hpp); time animates the water.
     render::WaterQuality water = render::WaterQuality::High;
