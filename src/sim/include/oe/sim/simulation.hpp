@@ -80,7 +80,7 @@ struct HoseRules {
     float cool_seconds = 0;
     // A person holding equipment may get into a vehicle and keeps it (true), or cannot
     // get in at all (false; the maintainer, 2026-12-15). A connected hose comes off.
-    bool enter_vehicle_with_equipment = false;
+    bool enter_vehicle_with_equipment = true;
     // A vehicle with hoses on its connectors can drive (the hoses come off when it is
     // farther than hose_pull_off hose lengths) (true), or cannot move (false; the
     // maintainer, 2026-12-15).
