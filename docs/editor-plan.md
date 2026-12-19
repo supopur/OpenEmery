@@ -593,7 +593,7 @@ paths wherever possible. Use named controls and reusable references in the edito
 For example, the native minimap should have an adjustable resolution and fill its
 image with the selected map extent at its original aspect ratio. Use the same extent
 for markers and click navigation. Keep padded 256 × 256 pictures readable for old maps.
-The current picture generator still produces the original padded layout.
+New renders fill the terrain extent at a selectable resolution (256 to 2048 pixels).
 
 ### Vehicle authoring acceptance criteria (phase 6)
 

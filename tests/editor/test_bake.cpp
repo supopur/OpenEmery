@@ -23,7 +23,9 @@ struct BakeFolder {
 TEST_CASE("project bake validates maps, reuses unchanged chunks and exports the minimap") {
     BakeFolder dir;
     auto map = editor::flat_native_map();
-    auto picture = editor::picture_png(editor::make_picture({}));
+    // A native image with partial BC1 blocks along both edges.
+    model::Image image{513, 255, std::vector<std::uint8_t>(513 * 255 * 4, 255)};
+    auto picture = editor::picture_png(image);
     REQUIRE(picture.ok());
     map.picture = *picture;
     map.map.objects.emplace_back().name = "engine";
@@ -44,7 +46,10 @@ TEST_CASE("project bake validates maps, reuses unchanged chunks and exports the 
     CHECK(back->picture == map.picture);
     auto dds = editor::read_file(dir.root / ".oe-bake/Maps/test.dds");
     REQUIRE(dds.ok());
-    CHECK(codec::image::read_dds(*dds).ok());
+    const auto texture = codec::image::read_dds(*dds);
+    REQUIRE(texture.ok());
+    CHECK(texture->width == image.width);
+    CHECK(texture->height == image.height);
     const auto again = bake::project(dir.root);
     CHECK(again.unchanged == 2);
     CHECK(again.written == 0);

@@ -1,5 +1,5 @@
 #pragma once
-// The map picture, the in-game map's 256 x 256 image (editor manual, "Making the radar picture";
+// Native minimaps fill the frame. The compatibility layout is the original 256 x 256 image (editor manual, "Making the radar picture";
 // docs/editor-plan.md phase 4). The original's maker did it by hand in an image program: scale the
 // top-down view to fit 210 x 150, sharpen, put it on a black canvas, extend that to 256 x 256
 // anchored top-left, save as DXT1 without mipmaps next to the map. This module does those steps
@@ -29,11 +29,14 @@ void picture_fit(std::uint32_t source_width, std::uint32_t source_height, std::u
 // placed at the top left of a black 256 x 256 canvas. An invalid or empty source gives a black one.
 model::Image make_picture(const model::Image& source, const PictureLook& look = {});
 
-// Whether the pixels of an imported picture can be used as they are: 256 x 256.
+// Adjust a native render or import at its own resolution without changing its extent.
+model::Image native_picture(const model::Image& source, const PictureLook& look = {});
+
+// Accepted dimensions for native PNG and DDS output, including old padded pictures.
 bool is_picture(const model::Image& image);
 
 // The picture as a PNG (what the map folder keeps), and as the DXT1 file the game reads: no alpha,
-// no mipmaps, 256 x 256.
+// no mipmaps, same dimensions as the input.
 Result<Bytes> picture_png(const model::Image& picture);
 Result<Bytes> picture_dds(const model::Image& picture);
 

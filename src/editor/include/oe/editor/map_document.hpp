@@ -159,7 +159,7 @@ class MapDocument final : public Document {
     // The floor tiles, for a map that carries its own (an imported one, once set).
     const std::optional<model::TerrainTexture>& floor() const { return floor_; }
     void set_floor(std::optional<model::TerrainTexture> floor) { floor_ = std::move(floor); }
-    // The map picture, a PNG of 256 x 256, or empty.
+    // The map picture, a PNG at its saved resolution, or empty.
     const Bytes& picture() const { return picture_; }
     void set_picture(Bytes png) {
         picture_ = std::move(png);

@@ -295,8 +295,14 @@ TEST_CASE("map picture: the manual's touch-up and the saved files") {
     const auto dds = editor::picture_dds(lighter);
     REQUIRE(dds.ok());
     CHECK(dds->size() == 128 + 256 * 256 / 2); // header and 8 bytes for each 4 x 4 block, no mipmaps
-    CHECK_FALSE(editor::picture_png(grey).ok());
-    CHECK_FALSE(editor::picture_dds(grey).ok());
+    const auto full = editor::native_picture(grey, none);
+    CHECK(full == grey);
+    CHECK(editor::native_picture(grey).rgba.back() == 255);
+    CHECK(editor::native_picture(grey).rgba[grey.rgba.size() - 2] > 128);
+    CHECK(editor::picture_png(full).ok());
+    CHECK(editor::picture_dds(full).ok());
+    CHECK_FALSE(editor::picture_png({}).ok());
+    CHECK_FALSE(editor::picture_dds({}).ok());
 }
 
 TEST_CASE("map picture: a step of the history, the journal and the native folder") {

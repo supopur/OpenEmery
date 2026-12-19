@@ -263,14 +263,14 @@ camera cannot be deleted.
   `>`, `>=`), a value, and whether it is shown as an objective with its text. The counter names are
   ours ([formats/native-map.md](formats/native-map.md)); the later node editor of missions reads
   them as they are.
-- *Map picture* (the game's 256 × 256 map): **Render** draws the map from straight above, north up,
-  at noon without lamps, then follows the manual: scaled to fit 210 × 150, brightness +20, contrast
-  +20, colour -60, sharpened, on a black 256 × 256 canvas at the top left. The sliders redo it;
-  Preview changes appear on the next frame so the renderer can finish drawing the previous texture.
-  **Use this picture** keeps it. **Import** takes a picture of your own: exactly 256 × 256 is kept as
-  it is, any other size is fitted like a render. The picture is saved as `minimap.png` in the map's
-  folder, one step of the history; the DXT1 file the game reads (`Maps/<map>.dds`, no mipmaps) is
-  written by the bake (phase 3), the encoder is `editor::picture_dds`. The render fills the picture with the terrain, edge to edge.
+- *Map picture* — Choose 256, 512, 1024 (default) or 2048 pixels for the longest edge.
+  **Render** draws north up at noon without lamps, filling the image with the terrain at
+  its original aspect ratio. **Import** keeps the dimensions of your own image up to
+  4096 pixels per side. Adjust brightness, contrast, colour and sharpening. The preview
+  updates on the next frame so the renderer can finish drawing the previous texture.
+  **Use this picture** keeps it as one undo step. Saving writes `minimap.png` in the map
+  folder. Baking writes `Maps/<map>.dds` at the same resolution (BC1, no mipmaps).
+  Existing padded images keep their layout until you replace them.
 
 The viewport rebuilds an edited liquid, decal or detail polygon immediately, including
 on undo and redo. An incomplete surface can appear as an outline. The editor keeps each

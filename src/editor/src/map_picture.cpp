@@ -216,33 +216,54 @@ model::Image make_picture(const model::Image& source, const PictureLook& look) {
 }
 
 bool is_picture(const model::Image& image) {
-    return image.valid() && image.width == kPictureSize && image.height == kPictureSize;
+    return image.valid() && image.width > 0 && image.height > 0 && image.width <= 16384 &&
+           image.height <= 16384;
+}
+
+model::Image native_picture(const model::Image& source, const PictureLook& look) {
+    if (!is_picture(source)) {
+        return {};
+    }
+    auto pixels = read(source);
+    touch_up(pixels, look);
+    model::Image out{source.width, source.height, std::vector<std::uint8_t>(source.rgba.size(), 255)};
+    for (std::size_t i = 0; i < pixels.rgb.size(); ++i) {
+        for (std::size_t c = 0; c < 3; ++c) {
+            out.rgba[i * 4 + c] = static_cast<std::uint8_t>(std::lround(pixels.rgb[i][c]));
+        }
+    }
+    return out;
 }
 
 Result<Bytes> picture_png(const model::Image& picture) {
     if (!is_picture(picture)) {
-        return make_error("the map picture must be 256 x 256");
+        return make_error("invalid map picture (each side must be 1 to 16384 pixels)");
     }
     return codec::image::write_png(picture);
 }
 
 Result<Bytes> picture_dds(const model::Image& picture) {
     if (!is_picture(picture)) {
-        return make_error("the map picture must be 256 x 256");
+        return make_error("invalid map picture (each side must be 1 to 16384 pixels)");
     }
     model::Texture t;
     t.format = model::PixelFormat::Bc1;
-    t.width = t.height = kPictureSize;
+    t.width = picture.width;
+    t.height = picture.height;
+    const auto columns = (picture.width + 3) / 4, rows = (picture.height + 3) / 4;
     t.mip_levels = 1;
-    t.data.assign(std::size_t{kPictureSize / 4} * (kPictureSize / 4) * 8, 0);
-    for (std::uint32_t by = 0; by < kPictureSize / 4; ++by) {
-        for (std::uint32_t bx = 0; bx < kPictureSize / 4; ++bx) {
+    t.data.assign(std::size_t{columns} * rows * 8, 0);
+    for (std::uint32_t by = 0; by < rows; ++by) {
+        for (std::uint32_t bx = 0; bx < columns; ++bx) {
             std::array<std::array<std::uint8_t, 3>, 16> block{};
             for (std::uint32_t k = 0; k < 16; ++k) {
-                const std::size_t at = ((std::size_t{by} * 4 + k / 4) * kPictureSize + bx * 4 + k % 4) * 4;
+                // Complete partial BC1 blocks by extending their last row or column.
+                const auto y = std::min(picture.height - 1, by * 4 + k / 4);
+                const auto x = std::min(picture.width - 1, bx * 4 + k % 4);
+                const std::size_t at = (std::size_t{y} * picture.width + x) * 4;
                 block[k] = {picture.rgba[at], picture.rgba[at + 1], picture.rgba[at + 2]};
             }
-            encode_block(block, &t.data[(std::size_t{by} * (kPictureSize / 4) + bx) * 8]);
+            encode_block(block, &t.data[(std::size_t{by} * columns + bx) * 8]);
         }
     }
     return codec::image::write_dds_bc1(t);

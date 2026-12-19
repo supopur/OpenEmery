@@ -433,6 +433,7 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
         }
         if (auto ui = renderer_.create_ui_image(image)) {
             picture_image_ = *ui;
+            picture_aspect_ = static_cast<float>(image.width) / static_cast<float>(image.height);
         }
     };
     // What the document has, once per change.
@@ -450,20 +451,24 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
     // ImGui retains the texture id until submission. Replace the preview before queuing
     // this frame's image, never from a control below it in the same frame.
     if (picture_refresh_ && !picture_source_.rgba.empty()) {
-        show(editor::make_picture(picture_source_, picture_look_));
+        show(editor::native_picture(picture_source_, picture_look_));
     }
     picture_refresh_ = false;
     const float side = ImGui::GetFontSize() * 12;
     if (picture_image_) {
-        ImGui::Image(ImTextureRef(static_cast<ImTextureID>(picture_image_)), ImVec2(side, side));
+        ImGui::Image(ImTextureRef(static_cast<ImTextureID>(picture_image_)), ImVec2(side * std::min(1.0f, picture_aspect_),
+                     side / std::max(1.0f, picture_aspect_)));
     } else {
         ImGui::TextDisabled("No picture yet");
     }
-    tip("256 x 256, saved next to the map, north up. The game shows it as the map.");
+    tip("North up, saved with the map.");
 
     const bool working = !picture_source_.rgba.empty();
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
+    ImGui::Combo("Render size", &picture_resolution_, "256\0" "512\0" "1024\0" "2048\0");
+    tip("Longest edge in pixels. Render again to change resolution.");
     if (ImGui::Button("Render")) {
-        if (auto image = view_->render_overview(1024)) {
+        if (auto image = view_->render_overview(256u << picture_resolution_)) {
             picture_source_ = std::move(*image);
             picture_refresh_ = true;
             picture_message_.clear();
@@ -472,7 +477,7 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
         }
     }
     ui_mark("properties.picture.render");
-    tip("Draw the map from above as the original's maker wants it: noon, no lamps, then fitted to 210 x 150");
+    tip("Draw the terrain edge to edge at noon without lamps.");
     ImGui::SameLine();
     ImGui::SetNextItemWidth(ImGui::GetFontSize() * 10);
     ImGui::InputText("##picture_path", picture_path_.data(), picture_path_.size());
@@ -485,25 +490,20 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
         auto image = data.empty() ? Result<model::Image>(make_error("cannot read that file"))
                                   : codec::image::read_image(data);
         if (image) {
-            // One of exactly 256 x 256 is the picture as it is; any other is fitted like a render.
-            picture_message_.clear();
-            if (editor::is_picture(*image)) {
-                picture_source_ = {};
-                if (auto png = editor::picture_png(*image)) {
-                    edit.set_picture(std::move(*png), "Import map picture");
-                }
-                picture_loaded_.reset();
-            } else {
+            if (editor::is_picture(*image) && image->width <= 4096 && image->height <= 4096) {
                 picture_source_ = std::move(*image);
                 picture_look_ = {0, 0, 0, false};
                 picture_refresh_ = true;
+                picture_message_.clear();
+            } else {
+                picture_message_ = "Choose an image up to 4096 pixels per side.";
             }
         } else {
             picture_message_ = image.error().message;
         }
     }
     ui_mark("properties.picture.import");
-    tip("Use a picture of your own: exactly 256 x 256 as it is, any other size fitted to 210 x 150");
+    tip("Keep the original image size, up to 4096 pixels per side.");
     if (!picture_message_.empty()) {
         ImGui::TextColored(ImVec4(1.0f, 0.75f, 0.3f, 1.0f), "%s", picture_message_.c_str());
     }
@@ -524,7 +524,7 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
             picture_refresh_ = true;
         }
         if (ImGui::Button("Use this picture")) {
-            const model::Image made = editor::make_picture(picture_source_, picture_look_);
+            const model::Image made = editor::native_picture(picture_source_, picture_look_);
             if (auto png = editor::picture_png(made)) {
                 edit.set_picture(std::move(*png), "Map picture");
                 picture_source_ = {};
@@ -546,8 +546,7 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
         }
         tip("The map has none then");
     }
-    help("Render it again after you change the map. The game wants a 256 x 256 DXT1 file named like the map; "
-         "the bake writes it.");
+    help("Render again after changing the map. Bake writes a DDS at the saved resolution.");
 }
 
 } // namespace oe::editor_app
