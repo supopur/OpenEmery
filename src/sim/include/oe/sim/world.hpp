@@ -213,6 +213,7 @@ struct Mover {
     float lane_target = 0;   // where lane_offset is going
     float lane_hold = 0;     // seconds to keep lane_target
     float jam_time = 0;      // vehicles: how long it has hardly moved (backing up included)
+    float recovery_delay = 0; // seconds before another local vehicle search
     float ghost_time = 0;    // vehicles: seconds left passing through `blocker`
     float ghost_total = 0;   // vehicles: seconds of the current passing through
     float idle_time = 0;     // seconds without getting 300 units from idle_anchor (stuck traffic is removed)

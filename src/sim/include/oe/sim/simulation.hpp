@@ -1219,7 +1219,7 @@ class Simulation {
     // beside them: the nearest free spot around the point. None when the point is free or there
     // is no room near it (docs/sim.md, "People: the nav grid").
     std::optional<Vec3> free_stand_spot(const Mover& m, Vec3 target);
-    bool plan_vehicle(Mover& m, Vec3 from, Vec3 target, std::vector<std::uint32_t> closed = {});
+    bool plan_vehicle(Mover& m, Vec3 from, Vec3 target);
     bool plan_walk(Mover& m, Vec3 from, Vec3 target);
     // Leaving the road for what the roads do not reach (vehicle_detour.cpp).
     // What a route search reads of the moving world, taken on the tick's thread. With this the
@@ -1228,13 +1228,13 @@ class Simulation {
         Vec3 here;
         ObstacleSet standing;
         std::vector<ObjectId> touched;        // what the vehicle already touches
-        std::vector<ObjectId> touched_static; // the same, buildings and props only
+        ObstacleSet vehicles; // lane checks exclude pedestrians
     };
     PlanView plan_view(const Mover& m) const;
     void detour(Mover& m, Vec3 target, PathPlan* plan, const PlanView& view) const;
     // Where m.route (its first point the vehicle's place) joins the road: moved on to a point
     // ahead that it can drive to. True if it was moved.
-    bool join_ahead(Mover& m);
+    bool join_ahead(Mover& m, const PlanView& view) const;
     // Takes m.route round what stands on the road. Where it cannot, the place that is in the way.
     std::optional<Vec3> clear_road(Mover& m, PathPlan* plan, const PlanView& view) const;
 
@@ -1242,24 +1242,37 @@ class Simulation {
     struct PlanResult {
         std::vector<Waypoint> route;
         std::uint32_t next = 1;
-        std::optional<Vec3> in_the_way;
+        bool ok = false;
         PathPlan log; // for the debug view
     };
     struct PlanJob {
         ObjectId id;
         std::uint32_t serial = 0;
         std::uint64_t due = 0; // the tick it is applied in, waiting for it if need be
-        Vec3 target;
-        std::vector<std::uint32_t> closed; // road edges given up on
-        std::vector<Vec3> input;           // the route it started from
-        std::uint32_t traced = 0;          // PathPlan::serial, 0: not traced
-        bool road = true;                  // false: there was no road route at all
+        std::vector<Vec3> input;
+        std::uint32_t traced = 0;
+        bool recovery = false;
         std::future<PlanResult> result;
     };
     bool plans_in_background(const Mover& m) const;
-    void submit_plan(Mover& m, Vec3 target, std::vector<std::uint32_t> closed, bool road, const PathPlan* plan);
+    struct RoadSearch {
+        RouteScratch scratch;
+        std::vector<RoutePoint> points;
+        std::vector<std::uint32_t> expanded;
+    };
+    struct RouteWorker;
+    bool search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok, PathPlan* plan,
+                        const PlanView& view, RoadSearch& search) const;
+    bool search_manoeuvre(const VehiclePlanRequest& request, VehiclePlanResult& result, PathPlan* plan) const;
+    bool recover_vehicle(Mover& m);
+    bool search_recovery(Mover& m, PathPlan* plan, const PlanView& view) const;
+    static void reset_after_recovery(Mover& m);
+    void submit_plan(Mover& m, Vec3 target, bool direct_ok, const PathPlan* plan, bool recovery = false);
+    void wait_for_routes() const;
     void apply_plans();
-    void gather_standing(const Mover& self, ObstacleSet& out) const;
+    static constexpr float kVehicleLookAhead = 900;
+    void gather_standing(const Mover& self, ObstacleSet& out, bool planning,
+                         ObstacleSet* vehicles = nullptr) const;
     std::vector<ObjectId> touching(const Mover& m, const ObstacleSet& standing) const;
     bool footprint_free(const Mover& m, Vec3 position, float heading, const ObstacleSet& standing,
                         const std::vector<ObjectId>& ignore) const;
@@ -1269,7 +1282,7 @@ class Simulation {
     // The record of this search, or null when the mover is not the traced one (path_trace.cpp).
     PathPlan* begin_plan(const Mover& m, PathPlanner planner, Vec3 from, Vec3 target);
     void end_plan(PathPlan* plan, const Mover& m, bool ok, double milliseconds);
-    void sample_explored(PathPlan& plan, const std::vector<std::uint32_t>& expanded, bool cells);
+    void sample_explored(PathPlan& plan, const std::vector<std::uint32_t>& expanded, bool cells) const;
     // Moves along the route; true when the end is reached.
     bool drive(Mover& m);
     // A leg of a route with a gear (three-point turns): the planned line, exactly.
@@ -1525,9 +1538,8 @@ class Simulation {
     std::vector<std::uint32_t> expanded_; // scratch: what a traced search expanded
     mutable bool fire_params_requested_ = false;
 
-    RouteScratch route_scratch_;
+    RoadSearch road_search_;
     GridSearchScratch grid_scratch_;
-    std::vector<RoutePoint> route_points_;
     std::vector<Vec3> walk_points_;
     std::vector<Vec3> stand_spots_; // free_stand_spot: where people near the target stand or go
 
@@ -1618,6 +1630,7 @@ class Simulation {
     // Last: their threads read the members above, and are waited for before those go.
     std::uint32_t plan_job_serial_ = 0;
     std::vector<PlanJob> plan_jobs_;
+    std::shared_ptr<RouteWorker> route_worker_;
 };
 
 } // namespace oe::sim

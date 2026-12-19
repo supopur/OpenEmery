@@ -14,7 +14,7 @@ What the original game does, as far as known: [legacy/engine.md](legacy/engine.m
 | World | `world.hpp` | Every object in flat arrays by slot (id, kind, position, rotation, flags, owner, name, prototype); a hash map from the stable `ObjectId` to the slot. Vehicles and people (and anything a command moved) also have a `Mover`: speed, heading, action queue, route. Movers are sorted by id. |
 | Commands | `commands.hpp` | The only way to change the world: `MoveTo`, `FollowPath`, `Wait`, `TurnTo`, `EnterVehicle`, `LeaveVehicle`, `ClearActions`, `SetPosition`, `SetHeading`, `SetMaxSpeed`, `SetHidden`, `SetCommandable`, `SetOwner`, `Spawn`, `Remove`, `SetResponse`, `Flee`, `MoveGroup`, then the unit actions (see "Unit actions") `FlyTo`, `EnterHouse`, `LeaveHouse`, `PutInVehicle`, `ReturnToBase`, `DeleteOwner`, `SwitchAnim`, the interface commands `SetGameSpeed`, `SetMoney`, `AddMoney`, `SetGroup`, the casualty commands (see "Casualties") `HurtPerson`, `InjurePerson`, `KillPerson`, `SetPersonValue`, `Contaminate`, `Heal`, `Lift`, `UnloadPerson`, then the equipment and hose commands (see "Equipment and hoses"). Binary encoding for replays and the network; new commands are only appended. |
 | Simulation | `simulation.hpp` | Builds the world and the navigation data from a `model::Map`; `tick()` applies the queued commands, then moves every mover one step; events (`ActionFinished`, `CommandRejected`, `Spawned`, `Removed`, `EnteredVehicle`, `LeftVehicle`, `PersonInjured`, `PersonDied`, `PersonTreated`); snapshots for the renderer. |
-| Server | `src/server` | Runs a `Simulation` on its own thread at the tick rate and sends clients what changed ([multiplayer.md](multiplayer.md), D-093). `sim::Simulation` itself has no thread. |
+| Server | `src/server` | Runs a `Simulation` on its own thread at the tick rate and sends clients what changed ([multiplayer.md](multiplayer.md), D-093). `sim::Simulation` can start a route worker. |
 | Road graph | `road_graph.hpp` | The street network for vehicles, with A*. |
 | Persons | `persons.hpp` | Health, injuries, life, treatment and carrying of every person (`PersonSystem`; see "Casualties"). |
 | Nav grid | `nav_grid.hpp` | What ground each 64-unit cell is, and A* for people. |
@@ -1157,7 +1157,9 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   back-and-forth reset the count, and vehicles shunted in junctions until traffic was
   removed after 30 s) passes through the one driving vehicle in its way until clear of
   it (3–10 s); never through a parked one.
-- Player vehicles always recover: one owned by a player that has hardly moved for 6 s
+- A stalled player vehicle tries a local hybrid A* detour after 2 s, before passing
+  through traffic (see "Vehicles: leaving the road"). A player-owned vehicle still
+  barely moving after 6 s
   (pinned against a parked car, wedged off the road) drives through every vehicle
   (`Mover::phasing_time`) until it overlaps none and is back within max(150, the road's
   half width) of its route, at most 30 s. A new route ends it. NPC traffic does not do
@@ -1275,11 +1277,13 @@ for at most 3 s, then drives on.
 ### Vehicles: obstructions on the road
 
 The lane a player's or script's vehicle would drive is tested against the collision shapes of
-buildings and props along the whole route (`Simulation::clear_road`). An obstructed stretch is
+buildings, props and stopped vehicles (up to 30 units/s, including NPCs) along the whole route (`Simulation::clear_road`). An obstructed stretch is
 replaced by a way round it (`plan_around`, from 350 units before to 300 past). Where there is
 none, that road edge is closed and another road route is taken (up to 4 times); with none left
-the order fails and the vehicle stays. Traffic and chases are not tested; vehicles standing on
-the road are passed by the driving itself.
+the order fails and the vehicle stays. Traffic following map paths and chases skip this lane check.
+At planning time faster vehicles count only within 900 units plus both half-lengths
+between centres. As the driver approaches traffic, live gap and collision checks handle
+braking and passing. Crossing that threshold alone does not trigger a new route search.
 
 ### People: vehicles and each other
 
@@ -1293,28 +1297,40 @@ do not sidestep people, and NPC traffic gets no detour planning.
 
 ### Vehicles: searching on other threads
 
-With `SimSetup::async_planning` (the server sets it) the road route of a player's vehicle is
-found on the tick, and `detour` and `clear_road` run on their own thread. The vehicle waits,
-and the result is applied 6 ticks later; a tick that gets there first waits for the search, so
-the outcome does not depend on timing. The search gets a copy of what moves (`PlanView`) and
-otherwise reads only the grid, the static obstacles and the terrain: **a command that changes
-those must wait for the searches first**, as `SetAreaTerrain` does. Chases, traffic, walkers
-and road A* still run on the tick.
+The server enables `SimSetup::async_planning`. After the short direct-drive check, a player's
+land vehicle queues its search on one dedicated FIFO worker per simulation. The worker starts
+on demand and reuses its own A* scratch space. It finds the road endpoints, searches the road
+graph, joins the route, plans detours and retries blocked roads against the same snapshot.
+Chases, traffic, boats and walkers still plan on the tick.
+
+Hidden movers are omitted from the standing obstacles copied into each job. Hidden buildings
+and props are disabled in the static obstacle set and removed from the walk grid. Only the server applies
+results, in submission order six ticks later, discarding replaced orders. A late search can
+still stall that tick. Changes to pathfinder obstacles or area terrain wait for the queue
+before writing shared navigation data. Shutdown joins the active search and drops queued work.
 
 ### Vehicles: leaving the road
 
 A vehicle's route follows the streets (A* on the road graph). When that route ends more than
-150 units from the target, or a leg off the road runs into something, `Simulation::detour`
+150 units from the target, or the final leg off the road is blocked, `Simulation::detour`
 plans the rest with `plan_around` (`oe/sim/obstacles.hpp`): a hybrid A* over position and 16
 headings, arcs forwards and in reverse (three-point turns; reverse costs double, changing
 direction 200) no tighter than the turning circle, steered by the way round obstacles on a
 coarse grid. A planned way is driven exactly (`Waypoint::gear`, `manoeuvre`), slower in turns and in reverse; the vehicle's whole footprint
 tested against the walk grid (water, outside), the collision shapes of buildings and props,
 and the vehicles and people standing still. Off the road costs 3 per unit and leaving the road
-2500 once. Targets within 6000 units are planned from the vehicle; farther ones from a point of
-the road route. At most 60,000 poses; if the target is not reached the vehicle drives as near
-as was found. Boats and ships do not do this. Obstacles that appear while it drives do not
-make it plan again.
+2500 once. The final manoeuvre starts 600 units back along the street route, interpolating
+within a long edge. Shorter routes and trips without a road start the manoeuvre at the vehicle.
+This retains the road around a block even when the destination is close across the block.
+A blocked approach to the first street is repaired locally by `clear_road`, rejoining the
+route beyond the obstruction. At most 60,000 poses for the final manoeuvre; if the target is not reached the vehicle drives as near
+as was found. Boats and ships do not do this. When a player vehicle stalls while steering or driving a
+manoeuvre, it takes a fresh obstacle snapshot and searches up to 12,000 poses, including
+reverse. The merge point is at least 1,000 units or three vehicle lengths along the
+remaining route, or the end if closer. The vehicle drives the detour exactly and resumes
+the remaining route. A failed search leaves the previous route and gridlock timers intact.
+Searches are spaced at least 5 s apart on the same order and use the same worker as initial
+planning. Signal waits, map paths, NPC traffic and chases do not trigger recovery.
 
 ### Map paths
 

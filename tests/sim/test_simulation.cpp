@@ -89,6 +89,114 @@ TEST_CASE("simulation: a vehicle drives along the streets to a clicked point") {
     CHECK(distance_xy(position_of(sim, car), {800, 900, 0}) < 150);
 }
 
+TEST_CASE("simulation: a blocked final approach preserves the street around a block") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-1600, -800, 0}, {1500, -800, 0}, {1500, 800, 0}, {-1600, 800, 0}}, 150);
+    const ObjectId car{7};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1200, -800, 0}));
+    // The final turn off the upper street is blocked. Open ground across the block
+    // would be shorter, but the road around the east side should still be used.
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 8, {-1200, 475, 0}));
+    Simulation sim(map, {});
+    sim.submit(cmd::MoveTo{car, {-1200, 150, 0}});
+    sim.tick();
+    const auto& route = sim.world().mover(car)->route;
+    REQUIRE(route.size() >= 4);
+    CHECK(std::any_of(route.begin(), route.end(), [](const Waypoint& point) {
+        return point.position.x > 1400 && point.position.y > 700 && point.half_width > 0;
+    }));
+    CHECK(std::any_of(route.begin(), route.end(), [](const Waypoint& point) {
+        return point.position.x < 0 && point.position.y > 700 && point.gear != 0;
+    }));
+}
+
+TEST_CASE("simulation: road plans avoid stopped NPCs and only nearby moving traffic") {
+    float x = 0;
+    bool moving = false;
+    SUBCASE("stopped beyond lookahead") {}
+    SUBCASE("moving beyond lookahead") { moving = true; }
+    SUBCASE("moving nearby") {
+        x = -900;
+        moving = true;
+    }
+    auto map = test::flat_map();
+    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 150);
+    const ObjectId car{7}, npc{8};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1700, 0, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 8, {x, -75, 0}));
+    Simulation sim(map, {});
+    if (moving) {
+        sim.submit(cmd::MoveTo{npc, {1900, 0, 0}});
+        for (int i = 0; i < 20 && sim.world().mover(npc)->speed <= 30; ++i) {
+            sim.tick();
+        }
+        REQUIRE(sim.world().mover(npc)->speed > 30);
+    }
+    sim.submit(cmd::MoveTo{car, {1700, 0, 0}});
+    sim.tick();
+    const auto& route = sim.world().mover(car)->route;
+    REQUIRE(route.size() >= 2);
+    const bool detoured = std::any_of(route.begin(), route.end(), [](const auto& point) {
+        return point.gear != 0;
+    });
+    CHECK(detoured == (!moving || x < 0));
+}
+
+TEST_CASE("simulation: hidden buildings and parked vehicles leave the driving path clear") {
+    model::Map map;
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {0, 0, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::House, 8, {350, 0, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 9, {550, 0, 0}));
+    SimSetup setup;
+    setup.async_planning = true;
+    Simulation sim(map, setup);
+    const ObjectId car{7};
+    sim.trace_path(car);
+    REQUIRE_FALSE(sim.path_live().obstacles.empty());
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::SetHidden{ObjectId{8}, true});
+    sim.submit(cmd::SetHidden{ObjectId{9}, true});
+    sim.submit(cmd::MoveTo{car, {700, 0, 0}});
+    sim.tick();
+    CHECK(sim.path_live().obstacles.empty());
+    CHECK(sim.world().mover(car)->planning == 0);
+    REQUIRE(run_until_idle(sim, car, 15));
+    CHECK(distance_xy(position_of(sim, car), {700, 0, 0}) < 150);
+    sim.execute(cmd::SetHidden{ObjectId{8}, false});
+    CHECK_FALSE(sim.path_live().obstacles.empty());
+}
+
+TEST_CASE("simulation: a replacement road order wins on its own planning tick") {
+    auto map = test::cross_map();
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1400, -60, 0}));
+    SimSetup setup;
+    setup.async_planning = true;
+    Simulation sim(map, setup);
+    const ObjectId car{7};
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.trace_path(car);
+    sim.submit(cmd::MoveTo{car, {800, 900, 0}});
+    sim.tick();
+    const auto first = sim.world().mover(car)->planning;
+    REQUIRE(first != 0);
+
+    const Vec3 target{800, -900, 0};
+    sim.submit(cmd::MoveTo{car, target});
+    sim.tick();
+    const auto second = sim.world().mover(car)->planning;
+    REQUIRE(second != 0);
+    REQUIRE(second != first);
+    for (int i = 0; i < 5; ++i) {
+        sim.tick();
+        CHECK(sim.world().mover(car)->planning == second);
+    }
+    sim.tick();
+    CHECK(sim.world().mover(car)->planning == 0);
+    CHECK(sim.world().mover(car)->route.size() >= 3);
+    REQUIRE(run_until_idle(sim, car, 60));
+    CHECK(distance_xy(position_of(sim, car), target) < 150);
+}
+
 TEST_CASE("simulation: a vehicle without streets drives straight over open ground") {
     Simulation sim(SimSetup{});
     sim.submit(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "car", {0, 0, 0}, 0, kNoPlayer});
@@ -98,6 +206,47 @@ TEST_CASE("simulation: a vehicle without streets drives straight over open groun
     sim.submit(cmd::MoveTo{car, {600, 0, 0}});
     CHECK(run_until_idle(sim, car, 20));
     CHECK(distance_xy(position_of(sim, car), {600, 0, 0}) < 50);
+}
+
+TEST_CASE("simulation: a vehicle reverses around a new blockage and rejoins its street") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 150);
+    const ObjectId car{7}, parked{8};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1200, -75, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 8, {-945, -75, 0}));
+    SimSetup setup;
+    SUBCASE("inline") {}
+    SUBCASE("route worker") { setup.async_planning = true; }
+    Simulation sim(map, setup);
+    sim.trace_path(car);
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::SetHidden{parked, true});
+    const Vec3 goal{1700, 0, 0};
+    sim.submit(cmd::MoveTo{car, goal});
+    sim.tick();
+    const Mover* m = sim.world().mover(car);
+    for (int i = 0; i < 10 && m->planning; ++i) {
+        sim.tick();
+    }
+    REQUIRE(m->planning == 0);
+    sim.submit(cmd::SetHidden{parked, false});
+    bool reversed = false, rejoined = false;
+    for (int i = 0; i < 600 && !m->actions.empty(); ++i) {
+        sim.tick();
+        REQUIRE(m->phasing_time < 0);
+        REQUIRE(m->ghost_time <= 0);
+        reversed |= m->speed < 0 && position_of(sim, car).x < -1230;
+        if (reversed && m->next > 0 && m->next < m->route.size()) {
+            rejoined |= m->route[m->next - 1].half_width > 0 && position_of(sim, car).x > 0;
+        }
+    }
+    CHECK(reversed);
+    CHECK(rejoined);
+    REQUIRE(sim.traced_plans().size() >= 2);
+    CHECK(sim.traced_plans().back().explored_total > 0);
+    CHECK(m->actions.empty());
+    // A click on the street centre ends in the right lane (half the road half-width).
+    CHECK(distance_xy(position_of(sim, car), {goal.x, -150, 0}) < 40);
 }
 
 TEST_CASE("simulation: a vehicle stuck just short of its goal gives up there") {

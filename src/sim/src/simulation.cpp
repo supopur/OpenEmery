@@ -400,6 +400,12 @@ void Simulation::add_walk_obstacle(ObjectId object, WalkRect r) {
 
 void Simulation::set_in_pathfinder(ObjectId object, bool in) {
     in = in && !unrouted_.contains(object.value); // showing it does not put it back
+    const auto slot = world_.slot(object);
+    if (slot != World::kNoSlot &&
+        (world_.kind(slot) == ObjectKind::Vehicle || world_.kind(slot) == ObjectKind::Person)) {
+        return; // Only the standing snapshot contains movers. It filters hidden ones.
+    }
+    wait_for_routes();
     static_obstacles_.set_enabled(object, in);
     const auto it = walk_obstacles_.find(object.value);
     if (it == walk_obstacles_.end() || it->second.in == in) {
@@ -1173,9 +1179,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     world_.mover(c.object)->params.mover_class = static_cast<MoverClass>(c.mover_class);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetAreaTerrain>) {
-                for (const PlanJob& job : plan_jobs_) {
-                    job.result.wait(); // route searches read the grid
-                }
+                wait_for_routes();
                 if (system_only() && (c.area >= virtual_areas_.size() ||
                                       !grid_.set_area_terrain(virtual_areas_[c.area].polygon, c.terrain))) {
                     reject("no such area or terrain type '" + c.terrain + "'");
@@ -2806,7 +2810,7 @@ std::optional<Vec3> Simulation::free_stand_spot(const Mover& m, Vec3 target) {
     return std::nullopt;
 }
 
-bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target, std::vector<std::uint32_t> closed) {
+bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     const auto t0 = Clock::now();
     ++stats_.routes_planned;
     const MoverClass cls = m.params.mover_class;
@@ -2815,10 +2819,14 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target, std::vector<std:
     m.route.clear();
     m.next = 1;
     m.phasing_time = -1;
+    m.recovery_delay = 0;
+    m.jam_time = 0;
+    m.blocked_time = 0;
     m.backing = false;
     bool direct_ok = grid_.empty() || grid_.line_passable(cls, from, target); // no grid: open ground
-    if (direct_ok && m.id && !water && distance_xy(from, target) < kDirectDrive) {
-        gather_standing(m, standing_);
+    if (direct_ok && m.id && !water &&
+        (distance_xy(from, target) < kDirectDrive || (!m.traffic && roads_.nodes().empty()))) {
+        gather_standing(m, standing_, true);
         direct_ok = sweep_free(m, from, target, standing_, touching(m, standing_));
     }
     PathPlan* plan = begin_plan(m, PathPlanner::Vehicle, from, target);
@@ -2845,14 +2853,37 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target, std::vector<std:
         note("Closer than " + std::to_string(static_cast<int>(kDirectDrive)) + ": drive straight.");
         return straight();
     }
+    if (direct_ok && roads_.nodes().empty()) {
+        note("No road network: drive straight.");
+        return straight();
+    }
+    if (plans_in_background(m)) {
+        // Keep the action alive while drive() waits for the real route.
+        m.route = {{from, 0, true}, {from, 0, true}};
+        submit_plan(m, target, direct_ok, plan);
+        return done(true);
+    }
+    return done(search_vehicle(m, from, target, direct_ok, plan, plan_view(m), road_search_));
+}
+
+bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok, PathPlan* plan,
+                                const PlanView& view, RoadSearch& search) const {
+    const MoverClass cls = m.params.mover_class;
+    const bool water = cls == MoverClass::Boat || cls == MoverClass::Ship;
+    std::vector<std::uint32_t> closed;
+    auto note = [&](std::string text) {
+        if (plan) {
+            plan->log.push_back(std::move(text));
+        }
+    };
     // From the street the vehicle faces along, and preferably on in the way it faces (no U-turn
     // first, no start along a crossing street in the middle of a junction).
     const auto start = roads_.nearest(from, water, kRoadReach, m.heading);
     const auto goal = roads_.nearest(target, water, 1e9f);
-    expanded_.clear();
+    search.expanded.clear();
     const bool routed = start && goal &&
-                        roads_.find_route(*start, *goal, route_scratch_, route_points_, m.heading,
-                                          plan ? &expanded_ : nullptr, &closed);
+                        roads_.find_route(*start, *goal, search.scratch, search.points, m.heading,
+                                          plan ? &search.expanded : nullptr, &closed);
     if (plan) {
         if (!start) {
             note("No " + std::string(water ? "waterway" : "road") + " within " +
@@ -2864,91 +2895,84 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target, std::vector<std:
             note("The network's nearest point to the target is " +
                  std::to_string(static_cast<int>(goal->distance)) + " units from it.");
         }
-        sample_explored(*plan, expanded_, false);
+        sample_explored(*plan, search.expanded, false);
         note("Road search expanded " + std::to_string(plan->explored_total) + " nodes.");
     }
     if (!routed) {
-        if (!direct_ok) {
+        if (!direct_ok || (m.id && !water && !m.traffic &&
+                           !sweep_free(m, from, target, view.standing, view.touched))) {
             m.route = {{from, 0, true}, {from, 0, true}};
-            if (plans_in_background(m)) {
-                submit_plan(m, target, {}, false, plan);
-                return done(true);
-            }
-            detour(m, target, plan, plan_view(m));
+            detour(m, target, plan, view);
             const bool moved = distance_xy(m.route.back().position, from) > 1;
             if (!moved) {
                 m.route.clear();
                 note("No road route and no way round: the order fails.");
             }
-            return done(moved);
+            return moved;
         }
         note("No road route: drive straight.");
-        return straight();
+        m.route = {{from, 0, true}, {target, 0, true}};
+        return true;
     }
     if (plan) {
-        for (const auto& point : route_points_) {
+        for (const auto& point : search.points) {
             plan->raw.push_back(point.position);
         }
     }
     constexpr int kRoadTries = 4;
     for (int attempt = 0;; ++attempt) {
-    // Onto the road (if not on it), along it, then off-road to the target if it is
-    // close enough to the road and the ground allows; otherwise park at the road's
-    // nearest point (docs/legacy/engine.md, "Movement and navigation"). A vehicle beside the
-    // road joins it ahead (join_ahead).
-    const bool beside = start->distance > 30;
-    if (beside) {
-        m.route.push_back({from, 0, true});
-    }
-    for (std::size_t i = 0; i < route_points_.size(); ++i) {
-        const auto& p = route_points_[i];
-        // Nodes a few units apart (a crossing split into several, a join's stub) only make the
-        // route zigzag in the junction: keep one.
-        if (!m.route.empty() && i + 1 < route_points_.size() && distance_xy(m.route.back().position, p.position) < 30) {
-            continue;
+        // Onto the road (if not on it), along it, then off-road to the target if it is
+        // close enough to the road and the ground allows; otherwise park at the road's
+        // nearest point (docs/legacy/engine.md, "Movement and navigation"). A vehicle beside the
+        // road joins it ahead (join_ahead).
+        const bool beside = start->distance > 30;
+        if (beside) {
+            m.route.push_back({from, 0, true});
         }
-        m.route.push_back({p.position, p.half_width, false});
-    }
-    if (beside && join_ahead(m)) {
-        note("The road's nearest point is beside or behind: joins it further ahead.");
-    }
-    if (goal->distance > 30 && goal->distance <= kMaxOffroad && grid_.line_passable(cls, goal->point, target)) {
-        m.route.back().ground = true;
-        m.route.back().half_width = 0;
-        m.route.push_back({target, 0, true});
-        note("Leaves the road for the last stretch to the target.");
-    } else if (goal->distance > kMaxOffroad) {
-        note("The target is more than " + std::to_string(static_cast<int>(kMaxOffroad)) +
-             " off the road: parks at the road's nearest point.");
-    } else if (goal->distance > 30) {
-        note("The ground to the target is blocked: parks at the road's nearest point.");
-    }
-    if (m.route.size() < 2) {
-        m.route.insert(m.route.begin(), {from, 0, true});
-    }
-    if (plans_in_background(m)) {
-        submit_plan(m, target, std::move(closed), true, plan);
-        return done(true);
-    }
-    const PlanView view = plan_view(m);
-    detour(m, target, plan, view);
-    // Nothing may be driven through: round it, else another way by road, else not at all.
-    const std::optional<Vec3> in_the_way = clear_road(m, plan, view);
-    if (!in_the_way) {
-        return done(true);
-    }
-    const auto edge = roads_.nearest(*in_the_way, water, kRoadReach);
-    if (attempt < kRoadTries && edge && edge->edge != start->edge && edge->edge != goal->edge) {
-        closed.push_back(edge->edge);
-        if (roads_.find_route(*start, *goal, route_scratch_, route_points_, m.heading, nullptr, &closed)) {
-            note("No way round there: tries another road.");
-            m.route.clear();
-            continue;
+        for (std::size_t i = 0; i < search.points.size(); ++i) {
+            const auto& p = search.points[i];
+            // Nodes a few units apart (a crossing split into several, a join's stub) only make the
+            // route zigzag in the junction: keep one.
+            if (!m.route.empty() && i + 1 < search.points.size() && distance_xy(m.route.back().position, p.position) < 30) {
+                continue;
+            }
+            m.route.push_back({p.position, p.half_width, false});
         }
-    }
-    note("The way is obstructed and there is no other: does not go.");
-    m.route.clear();
-    return done(false);
+        if (beside && join_ahead(m, view)) {
+            note("The road's nearest point is beside or behind: joins it further ahead.");
+        }
+        if (goal->distance > 30 && goal->distance <= kMaxOffroad && grid_.line_passable(cls, goal->point, target)) {
+            m.route.back().ground = true;
+            m.route.back().half_width = 0;
+            m.route.push_back({target, 0, true});
+            note("Leaves the road for the last stretch to the target.");
+        } else if (goal->distance > kMaxOffroad) {
+            note("The target is more than " + std::to_string(static_cast<int>(kMaxOffroad)) +
+                 " off the road: parks at the road's nearest point.");
+        } else if (goal->distance > 30) {
+            note("The ground to the target is blocked: parks at the road's nearest point.");
+        }
+        if (m.route.size() < 2) {
+            m.route.insert(m.route.begin(), {from, 0, true});
+        }
+        detour(m, target, plan, view);
+        // Nothing may be driven through: round it, else another way by road, else not at all.
+        const std::optional<Vec3> in_the_way = clear_road(m, plan, view);
+        if (!in_the_way) {
+            return true;
+        }
+        const auto edge = roads_.nearest(*in_the_way, water, kRoadReach);
+        if (attempt < kRoadTries && edge && edge->edge != start->edge && edge->edge != goal->edge) {
+            closed.push_back(edge->edge);
+            if (roads_.find_route(*start, *goal, search.scratch, search.points, m.heading, nullptr, &closed)) {
+                note("No way round there: tries another road.");
+                m.route.clear();
+                continue;
+            }
+        }
+        note("The way is obstructed and there is no other: does not go.");
+        m.route.clear();
+        return false;
     }
 }
 
@@ -3318,10 +3342,9 @@ std::pair<Vec3, Vec3> spine(Vec3 centre, float heading, const MoverParams& p) {
 Simulation::Gap Simulation::gap_ahead(const Mover& m) const {
     // The path ahead as a segment from the vehicle's centre; a vehicle whose
     // footprint comes within the clearance of it is in the way.
-    constexpr float kLookAhead = 900;
     const Vec3 p = world_.position(m.slot);
     const Vec3 fwd{std::cos(m.heading), std::sin(m.heading), 0};
-    const Vec3 probe_end = p + fwd * (m.params.length * 0.5f + kLookAhead);
+    const Vec3 probe_end = p + fwd * (m.params.length * 0.5f + kVehicleLookAhead);
     Gap gap;
     if (m.phasing_time >= 0) {
         return gap; // getting unstuck: nothing is in the way
@@ -3469,6 +3492,34 @@ void Simulation::set_on_ground(Mover& m, Vec3 pos, float heading, float road_z, 
     world_.set_flags(m.slot, world_.flags(m.slot) & ~kUpright);
 }
 
+bool Simulation::recover_vehicle(Mover& m) {
+    const auto cls = m.params.mover_class;
+    if (m.recovery_delay > 0 || m.traffic || m.chasing || m.phasing_time >= 0 || m.ghost_time > 0 ||
+        cls == MoverClass::Boat || cls == MoverClass::Ship || !is_player_unit(m.id) ||
+        (!m.actions.empty() && m.actions.front().type == Action::Type::FollowPath)) {
+        return false;
+    }
+    const auto start = Clock::now();
+    ++stats_.routes_planned;
+    m.recovery_delay = 5;
+    const Vec3 target = m.route.back().position;
+    PathPlan* plan = begin_plan(m, PathPlanner::Vehicle, world_.position(m.slot), target);
+    if (plans_in_background(m)) {
+        submit_plan(m, target, false, plan, true);
+        m.speed = 0;
+        stats_.planning_ms += ms_since(start);
+        return true;
+    }
+    const bool found = search_recovery(m, plan, plan_view(m));
+    if (found) {
+        reset_after_recovery(m);
+    }
+    const double ms = ms_since(start);
+    stats_.planning_ms += ms;
+    end_plan(plan, m, found, ms);
+    return found;
+}
+
 bool Simulation::manoeuvre(Mover& m) {
     constexpr float kReverse = 150, kTurning = 250;
     constexpr float kBlockedGiveUp = 8; // seconds
@@ -3507,13 +3558,16 @@ bool Simulation::manoeuvre(Mover& m) {
     // What it already touches does not hold it: the plan leads out.
     bool blocked = collides(m, pos, next, heading, gear, &m.blocker);
     if (blocked) {
-        gather_standing(m, standing_);
+        gather_standing(m, standing_, false);
         const std::vector<ObjectId> touched = touching(m, standing_);
         blocked = std::find(touched.begin(), touched.end(), m.blocker) == touched.end();
     }
     if (blocked) {
         m.speed = 0;
         m.blocked_time += dt;
+        if (m.blocked_time >= 2 && recover_vehicle(m)) {
+            return false;
+        }
         if (m.blocked_time > kBlockedGiveUp) {
             m.blocked_time = 0;
             return true;
@@ -3547,6 +3601,7 @@ bool Simulation::drive(Mover& m) {
         m.speed = 0;
         return true;
     }
+    m.recovery_delay = std::max(0.0f, m.recovery_delay - dt_);
     if (m.next > 0 && r[m.next - 1].gear != 0) {
         return manoeuvre(m);
     }
@@ -3959,6 +4014,10 @@ bool Simulation::drive(Mover& m) {
     // Waiting at a light, or behind who waits there, is no jam to drive through.
     if (at_light || (m.queued && world_.owner(m.slot) == kNoPlayer && signal_wait_at(pos) > 0)) {
         m.jam_time = 0;
+    }
+    // Braking can stop us before a collision ever triggers the back-off below.
+    if (m.jam_time >= 2 && std::abs(m.speed) < 100 && m.reverse_time <= 0 && recover_vehicle(m)) {
+        return false;
     }
     // A player's vehicle stuck for long (pinned against a parked car, wedged off the road)
     // drives through every vehicle until it is clear of them all and back on its route, at

@@ -44,7 +44,7 @@ void Simulation::end_plan(PathPlan* plan, const Mover& m, bool ok, double millis
 }
 
 // Keeps every n-th of the expanded places, so a long search stays a small message.
-void Simulation::sample_explored(PathPlan& plan, const std::vector<std::uint32_t>& expanded, bool cells) {
+void Simulation::sample_explored(PathPlan& plan, const std::vector<std::uint32_t>& expanded, bool cells) const {
     plan.explored_total = static_cast<std::uint32_t>(expanded.size());
     const std::size_t stride = expanded.size() / kMaxExplored + 1;
     for (std::size_t i = 0; i < expanded.size(); i += stride) {
