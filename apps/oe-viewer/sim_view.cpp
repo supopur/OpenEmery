@@ -400,7 +400,8 @@ std::vector<model::CollisionShape> SimView::pick_shapes(sim::ObjectId id) const 
     const bool vehicle = is_vehicle(id);
     if (pick_stream_) {
         for (const auto& placed : pick_stream_->placed_objects()) {
-            if (placed.map_id != id.value || !placed.prototype || !vehicle) {
+            const bool person = !vehicle && placed.mover && kPickByModelBounds;
+            if (placed.map_id != id.value || !placed.prototype || !(vehicle || person)) {
                 continue;
             }
             if (!kPickByModelBounds && !placed.prototype->collision.empty()) {
@@ -434,6 +435,10 @@ std::vector<model::CollisionShape> SimView::pick_shapes(sim::ObjectId id) const 
                 model::CollisionShape shape;
                 shape.centre = render::transform_point(part.transform, (b.min + b.max) * 0.5f);
                 shape.half = (b.max - b.min) * 0.5f;
+                if (person) { // the models are posed with their arms out: keep to the body
+                    shape.half.x = std::min(shape.half.x, kPersonHalfWidth);
+                    shape.half.y = std::min(shape.half.y, kPersonHalfWidth);
+                }
                 for (int r = 0; r < 3; ++r) {
                     for (int c = 0; c < 3; ++c) {
                         shape.rotation.m[r][c] = part.transform.m[r][c];
