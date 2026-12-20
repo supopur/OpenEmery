@@ -78,6 +78,33 @@ These are what SDL3 needs when it is built from source; see SDL's
 [Linux notes](https://wiki.libsdl.org/SDL3/README-linux) for other distributions. The viewer
 renders through Vulkan, so you also need a working Vulkan driver.
 
+## Tagged builds
+
+[Tagged builds](https://github.com/supopur/OpenEmery/actions/workflows/ci.yml)
+runs on the creation of a matching Git tag. Branch pushes, pull requests, tag
+deletions and unrelated tags do not start builds. macOS runners are deferred.
+
+| Tag | Use |
+|---|---|
+| `DevPreview` | First developer preview |
+| `DevPreview-2`, `DevPreview-3`, … | Subsequent previews, with a new number for each build |
+| `v1.2.3`, `v1.2.3-alpha.1` | Versioned builds and prereleases |
+
+Tag the commit to distribute and push that tag explicitly. For example, for
+the second preview, run `git tag DevPreview-2 <commit>` followed by
+`git push origin refs/tags/DevPreview-2`. Keep existing tags in place.
+The tag selects the source. The Windows version comes from the packaging
+files in that commit.
+
+Open the run's **Artifacts** section for the unsigned x64 Windows NSIS
+installer and the Linux x86-64 `.tar.gz` archive. Each job builds the game,
+`oe-tool` and the test suite in Release mode with the `check` preset and
+runs CTest without game data. Windows also checks silent installation, the
+Start menu shortcut and uninstall. On Linux, extract the archive and run
+`./OpenEmery/oe-game` on Ubuntu 24.04 or a compatible system with Vulkan.
+The workflow has read-only repository access. Publishing a GitHub Release
+and distributing the matching source are separate steps.
+
 ## Compile
 
 ```bash
