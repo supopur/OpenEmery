@@ -179,6 +179,40 @@ TEST_CASE("LAN game: content check includes shadowed layers and ignores install 
     CHECK(make("c", "one") != make("d", "two"));
 }
 
+TEST_CASE("LAN game: local window layout and blank script lines do not prevent joining") {
+    Temp temp;
+    const auto base = temp.path / "Data";
+    const auto mod = temp.path / "Mod";
+    std::filesystem::create_directories(base / "UI");
+    std::filesystem::create_directories(mod / "Scripts" / "Game");
+    const auto script = mod / "Scripts" / "Game" / "Mission.script";
+    const auto check = [&](const std::string& code) {
+        std::ofstream(script, std::ios::binary) << code;
+        vfs::Vfs vfs;
+        auto data = vfs::DirectoryMount::open(base);
+        auto overlay = vfs::DirectoryMount::open(mod);
+        REQUIRE(data);
+        REQUIRE(overlay);
+        vfs.add_mount("base", std::move(*data));
+        vfs.add_mount("mod", std::move(*overlay));
+        auto game = net::lan_game(vfs, "Maps/Test");
+        REQUIRE(game);
+        return game->content;
+    };
+    const std::string original = "void run() {\n  log(\"two words\");\n}";
+    const auto expected = check(original);
+    std::ofstream(base / "UI" / "Desktop.xml") << "personal window positions";
+    CHECK(check("void run() {\r\n\r\n  log(\"two words\");\r\n \t\r\n}") == expected);
+    CHECK(check("void run() {\n  log(\"twowords\");\n}") != expected);
+    CHECK(check("void run() {\n  stop();\n}") != expected);
+    CHECK(check("\n__LINE__") != check("__LINE__"));
+    CHECK(check("a\\\n\nb") != check("a\\\nb"));
+    CHECK(check(std::string("a\0\nb", 4)) != check(std::string("a\0\n\nb", 5)));
+    std::filesystem::create_directories(mod / "UI");
+    std::ofstream(mod / "UI" / "Desktop.xml") << "mod asset";
+    CHECK(check(original) != expected);
+}
+
 TEST_CASE("LAN game: the guest remembers the host fingerprint across launches") {
     Temp temp;
     const net::LanGame game{"flat", "same files"};

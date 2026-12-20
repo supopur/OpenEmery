@@ -34,7 +34,8 @@ namespace oe::net {
 // 35: OrderDone can arm a command on a self-click.
 // 36: pre-game lobby, ready, chat, kick and start.
 // 37: freeze the roster before map load, including the recipient seat.
-inline constexpr std::uint32_t kProtocolVersion = 37;
+// 38: content fingerprints exclude local window layout and normalize script lines.
+inline constexpr std::uint32_t kProtocolVersion = 38;
 
 enum class LobbyAction : std::uint8_t { Ready, Wait, Chat, Kick, Start };
 struct LobbyRequest {

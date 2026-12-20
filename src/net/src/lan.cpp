@@ -320,8 +320,23 @@ struct Peer : std::enable_shared_from_this<Peer> {
         co_await socket.async_write(asio::buffer(hello), use_awaitable);
         auto input = asio::dynamic_buffer(incoming, 4096);
         co_await socket.async_read(input, use_awaitable);
-        if (!socket.got_binary() || hello != incoming) {
-            co_return make_error("LAN game mismatch: check protocol, map and mounted game/mod files");
+        if (!socket.got_binary())
+            co_return make_error("Invalid multiplayer handshake");
+        if (hello != incoming) {
+            ByteReader bytes(incoming);
+            wire::Reader reader(bytes);
+            std::string marker, map, content;
+            std::uint32_t version = 0;
+            reader(marker, version, map, content);
+            if (!reader.ok() || bytes.remaining() || marker != "OpenEmery/1")
+                co_return make_error("Invalid multiplayer handshake");
+            if (version != kProtocolVersion)
+                co_return make_error("Different OpenEmery versions. Use the same build on both computers.");
+            if (map != game.map)
+                co_return make_error("Different maps. Select the host's map.");
+            if (content != game.content)
+                co_return make_error("Game files differ. Check the base game and active mods on both PCs.");
+            co_return make_error("Invalid multiplayer handshake");
         }
         if (!bridge.key.empty()) {
             // Fixed-size credentials and a one-byte result, never echoed by the host.

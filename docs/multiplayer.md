@@ -124,7 +124,11 @@ works through an existing TCP tunnel. Hostnames and bracketed IPv6 addresses wor
 - A content mismatch requires matching installations. The startup check reads raw files
   in every mount, including files covered by later mods. It hashes sorted normalized names,
   file sizes and contents with SHA-256, with boundaries between mounts. It skips `.git/`,
-  `Save/`, and in the base root only, `UpdateNotify` and numbered TGA captures. Local
+  `Save/`, and in the base game only, `UpdateNotify`, numbered root TGA captures and
+  `UI/desktop.xml` (local window layout). Plain text under `Scripts/` with the `.script`
+  extension ignores blank lines and CRLF versus LF. Binary scripts, line continuations
+  and sources using `__LINE__` stay byte-exact. The VFS resolves [legacy archive
+  names](compatibility.md#multiplayer-file-comparisons) before comparison. Local
   folder names do not matter. Even a changed texture can cause a mismatch. This catches
   installation mistakes and provides no guarantee against a modified client.
 
@@ -222,6 +226,9 @@ with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses un
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
+Version 38 changes content fingerprints. Both players must update and restart before
+hosting or joining, including when using the internet helper.
+
 Version 37 unifies the earlier version 36 variants. It adds a lobby flag to `Hello`,
 `LobbyRequest` actions and the `LobbyRoster` reply with each guest's seat. After content
 matching, guests request lobby admission. The host sends names in seat order on

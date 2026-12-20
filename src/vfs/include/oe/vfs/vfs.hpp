@@ -56,6 +56,8 @@ private:
 
     std::filesystem::path root_;
     std::map<std::string, std::string, std::less<>> files_; // folded key -> original relative path
+    // Only names repaired when indexing have a different physical path.
+    std::map<std::string, std::filesystem::path, std::less<>> disk_paths_;
     IndexStats stats_;
 };
 

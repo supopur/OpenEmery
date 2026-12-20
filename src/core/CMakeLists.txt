@@ -1,4 +1,5 @@
 add_library(oe_core
+  src/archive_names.cpp
   src/text.cpp
 )
 add_library(oe::core ALIAS oe_core)

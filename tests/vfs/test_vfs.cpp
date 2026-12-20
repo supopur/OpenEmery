@@ -100,6 +100,25 @@ TEST_CASE("case-insensitive lookup, mod overlay and container unwrap") {
     CHECK(vfs.list().size() == 5);
 }
 
+TEST_CASE("archive names: the VFS lists and reads the repaired paths without renaming files") {
+    TempDir temp;
+    temp.write("Models/BA\u0328r/MA\u0304ller", "vehicle");
+    temp.write("Models/StraS\u030ce/HE\u0304he", "road");
+    auto mount = DirectoryMount::open(temp.path);
+    REQUIRE(mount);
+    Vfs vfs;
+    vfs.add_mount("mod", std::move(*mount));
+    const std::vector<std::string> names{"Models/Bär/Müller", "Models/Straße/Höhe"};
+    CHECK(vfs.list() == names);
+    auto vehicle = vfs.read_raw("models/bär/müller");
+    auto road = vfs.read_raw("Models/Straße/Höhe");
+    REQUIRE(vehicle);
+    REQUIRE(road);
+    CHECK(str(*vehicle) == "vehicle");
+    CHECK(str(*road) == "road");
+    CHECK_FALSE(fs::exists(temp.path / "Models" / u8"Bär"));
+}
+
 TEST_CASE("opening a missing directory fails") {
     CHECK_FALSE(DirectoryMount::open("/nonexistent/openemery/dir").ok());
 }

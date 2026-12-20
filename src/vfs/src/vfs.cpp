@@ -1,7 +1,9 @@
 #include "oe/vfs/vfs.hpp"
 
+#include "oe/core/archive_names.hpp"
 #include "oe/vfs/path.hpp"
 
+#include <algorithm>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -64,6 +66,7 @@ Result<std::unique_ptr<DirectoryMount>> DirectoryMount::open(const std::filesyst
 
 void DirectoryMount::index() {
     std::error_code ec;
+    std::vector<std::string_view> archive_names;
     for (auto it = std::filesystem::recursive_directory_iterator(
              root_, std::filesystem::directory_options::skip_permission_denied, ec);
          it != std::filesystem::recursive_directory_iterator(); it.increment(ec)) {
@@ -83,9 +86,27 @@ void DirectoryMount::index() {
         auto [pos, inserted] = files_.emplace(fold_case(normalize(rel)), rel);
         if (inserted) {
             ++stats_.files;
+            if (pos->first.starts_with("models/") &&
+                std::any_of(rel.begin(), rel.end(), [](unsigned char c) { return c >= 0x80; }))
+                archive_names.push_back(pos->second);
         } else {
             ++stats_.case_collisions;
         }
+    }
+    const auto decoded = text::decode_german_archive_names(archive_names);
+    std::set<std::string> keys;
+    for (const auto& name : decoded) {
+        const auto key = fold_case(normalize(name));
+        if (files_.contains(key) || !keys.insert(key).second)
+            return; // Never merge distinct files, even if they have identical contents.
+    }
+    for (std::size_t i = 0; i < decoded.size(); ++i) {
+        const auto original = archive_names[i];
+        const auto key = fold_case(normalize(decoded[i]));
+        disk_paths_.emplace(key, std::u8string(reinterpret_cast<const char8_t*>(original.data()),
+                                              original.size()));
+        files_.erase(fold_case(normalize(original)));
+        files_.emplace(key, decoded[i]);
     }
 }
 
@@ -95,6 +116,8 @@ const std::string* DirectoryMount::find(std::string_view key) const {
 }
 
 Result<Bytes> DirectoryMount::read_raw(std::string_view key) const {
+    if (auto it = disk_paths_.find(key); it != disk_paths_.end())
+        return read_file(root_ / it->second);
     const std::string* rel = find(key);
     if (!rel) {
         return make_error("not found: " + std::string(key));

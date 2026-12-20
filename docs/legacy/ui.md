@@ -23,6 +23,10 @@ Related: [behaviour.md](behaviour.md) (HUD panels and what scripts drive),
 
 ## Installed menu resources
 
+**Confirmed** in two installations on 2026-12-20, `Data/UI/desktop.xml` lists
+named windows with positions and dimensions (`x`, `y`, `w`, `h`). Their order,
+count and geometry can differ between installations.
+
 **Confirmed** in the US installation and the captures in `reference/ui/` (main menu
 `090612`, loading `090658`, Esc `090747`), with paths relative to `Data/UI/Game/`.
 

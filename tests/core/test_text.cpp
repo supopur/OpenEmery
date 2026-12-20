@@ -1,3 +1,4 @@
+#include "oe/core/archive_names.hpp"
 #include "oe/core/text.hpp"
 #include "oe/core/uri.hpp"
 
@@ -29,6 +30,22 @@ TEST_CASE("UTF-16 broken input becomes U+FFFD") {
 
 TEST_CASE("Windows-1252 decoding") {
     CHECK(windows1252_to_utf8("Stra\xDF" "e \x80 \x9A") == "Straße € š");
+}
+
+TEST_CASE("archive names: raw DOS and Mac Central European extractions match unambiguously") {
+    const std::string_view dos[] = {"M\x81ller", "B\x84r", "H\x94he", "Stra\xe1" "e"};
+    const std::string_view mac[] = {"MĀller", "BĄr", "HĒhe", "StraŠe"};
+    const std::string_view decomposed[] = {"MA\u0304ller", "BA\u0328r", "HE\u0304he", "StraS\u030ce"};
+    const std::vector<std::string> expected = {"Müller", "Bär", "Höhe", "Straße"};
+    CHECK(decode_german_archive_names(dos) == expected);
+    CHECK(decode_german_archive_names(mac) == expected);
+    CHECK(decode_german_archive_names(decomposed) == expected);
+    const std::string_view ordinary[] = {"Škoda", "číslo"};
+    const std::string_view partial[] = {"MĀller", "BĄr", "StraŠe"};
+    const std::string_view mixed[] = {"MĀller", "BĄr", "HĒhe", "StraŠe", "Straße"};
+    CHECK(decode_german_archive_names(ordinary).empty());
+    CHECK(decode_german_archive_names(partial).empty());
+    CHECK(decode_german_archive_names(mixed).empty());
 }
 
 TEST_CASE("Encoding detection") {

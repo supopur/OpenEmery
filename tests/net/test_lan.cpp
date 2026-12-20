@@ -78,8 +78,12 @@ TEST_CASE("LAN: setup rejects a wrong host, map or content before admission") {
     REQUIRE(port);
     const auto endpoint = "localhost:" + std::to_string(*port);
     CHECK_FALSE(session()->join(endpoint, std::string(64, '0')));
-    CHECK_FALSE(session("other")->join(endpoint));
-    CHECK_FALSE(session("flat", "other")->join(endpoint));
+    auto other_map = session("other")->join(endpoint);
+    REQUIRE_FALSE(other_map);
+    CHECK(other_map.error().message.starts_with("Different maps"));
+    auto other_files = session("flat", "other")->join(endpoint);
+    REQUIRE_FALSE(other_files);
+    CHECK(other_files.error().message.starts_with("Game files differ"));
     CHECK_FALSE(session()->join("[::1"));
     CHECK_FALSE(session()->join("host:65536"));
     CHECK_FALSE(session()->join("host:0"));

@@ -47,6 +47,23 @@ indexing, because players on macOS will have them too. Do not skip every name
 starting with `._`: Králové Hradiště contains a real prototype named
 `Prototypes/Vehicles/__ TechOrg/._1.e4pe4p`. Check the magic.
 
+### Multiplayer file comparisons
+
+The Mac and Linux installations compared on 2026-12-20 had different base window
+layouts. Montana 2.5 had one extra empty line in the Linux mission script. Both
+are covered by the [multiplayer content check](multiplayer.md#lan-play).
+
+AUBMP had 32 identical model and texture files under differently decoded paths.
+The VFS recognizes the four German DOS bytes for ü, ä, ö and ß or their Mac
+Central European readings Ā, Ą, Ē and Š, including decomposed forms. It requires
+all four in a consistently encoded model tree and refuses ambiguous collisions.
+Only the index changes. Files are read under their original names.
+
+The two BFERF 1.0.2 installations had real differences in
+`Prototypes/Vehicles/__ Polizei/BSW_02_1_orange.e4p` (physics and routing collision)
+and `Scripts/Game/Command/VCmdChange.script` (a line using `Target`).
+Use matching copies before joining.
+
 ### Things mods depend on beyond file formats
 
 - **`logfile.txt` output.** BFERF ships `1_FMS_TOOL/EmLogSyncer.exe`, an
