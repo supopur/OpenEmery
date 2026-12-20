@@ -24,10 +24,14 @@ jobs:
         include:
           - name: Windows x64 (NSIS)
             runner: windows-2022
+            options: -DOE_WINDOWS_PREVIEW=ON
             target: oe-windows-installer
             artifact: build/check/OpenEmery-*-win64-setup.exe
           - name: Linux x86_64
             runner: ubuntu-24.04
+            # Use Release warning severity. GCC 13 loses the decoder's frame size
+            # bounds when it inlines vector::assign at -O3 (stringop-overflow).
+            options: -DOE_WARNINGS_AS_ERRORS=OFF
             target: oe-game
             artifact: OpenEmery-*-linux-x86_64.tar.gz
     steps:
@@ -56,13 +60,13 @@ jobs:
       - name: Configure optimized game and tests
         run: >-
           cmake --preset check -DCMAKE_BUILD_TYPE=Release -DOE_BUILD_EDITOR=OFF
-          -DOE_WINDOWS_PREVIEW=${{ runner.os == 'Windows' && 'ON' || 'OFF' }}
+          ${{ matrix.options }}
 
       - name: Build ${{ matrix.target }}, oe-tool and tests
         shell: bash
         run: |
           set -o pipefail
-          cmake --build --preset check --target ${{ matrix.target }} oe-tool oe_tests 2>&1 | tee build.log
+          cmake --build --preset check --target ${{ matrix.target }} oe-tool oe_tests -- -k 0 2>&1 | tee build.log
 
       - name: Annotate compiler errors
         if: failure()

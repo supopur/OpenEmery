@@ -108,7 +108,9 @@ files in that commit.
 Open the run's **Artifacts** section for the unsigned x64 Windows NSIS
 installer and the Linux x86-64 `.tar.gz` archive. Each job builds the game,
 `oe-tool` and the test suite in Release mode with the `check` preset and
-runs CTest without game data. Windows also checks silent installation, the
+runs CTest without game data. The Linux package keeps the normal Release
+warning severity because GCC 13 reports a spurious overflow in the optimized
+MPEG frame allocation. Windows also checks silent installation, the
 Start menu shortcut and uninstall. On Linux, extract the archive and run
 `./OpenEmery/oe-game` on Ubuntu 24.04 or a compatible system with Vulkan.
 The workflow has read-only repository access. Publishing a GitHub Release
