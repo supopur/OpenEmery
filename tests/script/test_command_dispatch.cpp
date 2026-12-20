@@ -529,3 +529,48 @@ TEST_CASE("command dispatch: a pressed button runs on its own unit when its Chec
         CHECK(default_command(host, sim, desk, sim::kNoObject, ground) == "Drive");
     }
 }
+
+TEST_CASE("command dispatch: SetRestrictions filters targets before CheckTarget") {
+    sim::SimSetup setup;
+    model::UnitPrototype man, crate, cart;
+    man.commands = {"Drag", "Arrest", "Plain"};
+    cart.object_flags = 32; // OF_PULLABLE
+    setup.units.emplace("man.e4p", man);
+    setup.units.emplace("crate.e4p", crate);
+    setup.units.emplace("cart.e4p", cart);
+    sim::Simulation sim(setup);
+    const auto spawn = [&](sim::ObjectKind kind, const char* prototype, const char* name) {
+        const sim::ObjectId id = sim.world().next_id();
+        sim.execute(sim::cmd::Spawn{kind, prototype, name, {0, 0, 0}, 0, sim::PlayerId{1}});
+        return id;
+    };
+    const sim::ObjectId doc = spawn(sim::ObjectKind::Person, "man.e4p", "doc");
+    const sim::ObjectId other = spawn(sim::ObjectKind::Person, "man.e4p", "other");
+    const sim::ObjectId box = spawn(sim::ObjectKind::Object, "crate.e4p", "crate");
+    const sim::ObjectId wagon = spawn(sim::ObjectKind::Object, "cart.e4p", "cart");
+
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+    std::string text;
+    for (const auto& [name, restriction] :
+         {std::pair{"Drag", "RESTRICT_PULLABLE"}, {"Arrest", "RESTRICT_NOTARRESTED | RESTRICT_NOTINJURED"},
+          {"Plain", "RESTRICT_NOTBURNING"}}) {
+        text += std::string("object ") + name + " : CommandScript {\n  " + name + "() { SetRestrictions(" +
+                restriction + "); }\n  bool CheckTarget(GameObject *c, Actor *t, int i) { return true; }\n" +
+                "  void PushActions(GameObject *c, Actor *t, int i) {}\n};\n";
+    }
+    REQUIRE(host.load_source("mod:Scripts/Game/Command/restrict.script", text));
+    const auto takes = [&](const char* command, sim::ObjectId target) {
+        return check_target(host, sim, command, doc, target, {}).valid;
+    };
+    CHECK(takes("Drag", wagon));
+    CHECK_FALSE(takes("Drag", box));
+    CHECK(takes("Drag", sim::kNoObject)); // the bare ground is left to CheckTarget
+    CHECK(takes("Plain", box));
+    CHECK(takes("Arrest", other));
+    sim.execute(sim::cmd::InjurePerson{other});
+    CHECK_FALSE(takes("Arrest", other));
+}

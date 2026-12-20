@@ -146,12 +146,65 @@ bool target_allowed(const sim::World& w, const CommandInfo& c, sim::ObjectId uni
     return !valid || *valid == 0 || type == 0 || (*valid & type) != 0;
 }
 
-// SetRestrictions(RESTRICT_PULLABLE): only what has OF_PULLABLE is a target (the base game's and
-// mods' Pull does not ask itself; without this a machinist drags the ladder truck's seat away).
+// SetRestrictions: what a target must be before CheckTarget is asked, every bit of them
+// (scripts write GetShears as HASSHEARS | NOTBURNING | NOTDESTROYED and leave it at that). The bare
+// ground and flames are not asked. SetRestrictions2 is left to the scripts: the base game marks
+// AttachFireHose ISHYDRANT and attaches to a pump vehicle too.
 bool restriction_allows(const sim::Simulation& sim, const CommandInfo& c, sim::ObjectId target) {
-    constexpr std::uint32_t kRestrictPullable = 2097152, kFlagPullable = 32;
-    return !target || (c.settings.restrictions.value_or(0) & kRestrictPullable) == 0 ||
-           (sim.object_flags(target) & kFlagPullable) != 0;
+    const std::uint32_t want = c.settings.restrictions.value_or(0);
+    if (!target || (want & ~kRestrictSelfExecute) == 0) {
+        return true;
+    }
+    // RESTRICT_* to the OF_* flag the target needs (values from Em4.exe's dictionary).
+    constexpr std::pair<std::uint32_t, std::uint32_t> kNeedsFlag[] = {
+        {4, 8},                 // BULLDOZABLE
+        {8, 16},                // TRANSPORTABLE
+        {16, 64},               // ACCESSIBLE
+        {32, 128},              // COOLABLE
+        {64, 256},              // SHOOTABLE
+        {128, 512},             // CUTABLE
+        {256, 1024},            // MEGAPHONE: OF_USABLE_WITH_MEGAPHONE
+        {512, 2048},            // RECOVERABLE
+        {1024, 4096},           // FLOTSAM
+        {4096, 32768},          // CARRYABLE_BD
+        {8192, 1u << 16},       // HASFIREEXT
+        {16384, 1u << 17},      // HASSHEARS
+        {32768, 1u << 18},      // HASCHAINSAW
+        {65536, 1u << 20},      // HASJUMPPAD
+        {131072, 1u << 21},     // HASROADBLOCK
+        {262144, 1u << 22},     // HASFLASHGRENADE
+        {524288, 1u << 23},     // HASFIREAXE
+        {1048576, 1u << 19},    // HASFIREHOSE
+        {2097152, 32},          // PULLABLE
+    };
+    const std::uint32_t flags = sim.object_flags(target);
+    for (const auto& [restriction, flag] : kNeedsFlag) {
+        if ((want & restriction) != 0 && (flags & flag) == 0) {
+            return false;
+        }
+    }
+    constexpr std::uint32_t kBurning = 4194304, kNotBurning = 8388608, kNotDestroyed = 2048,
+                            kLinked = 16777216, kNotLinked = 33554432, kInjured = 67108864,
+                            kNotInjured = 134217728, kArrested = 268435456, kNotArrested = 536870912,
+                            kIdle = 1073741824;
+    const bool burning = sim.fire().is_burning(target);
+    if (((want & kBurning) && !burning) || ((want & kNotBurning) && burning)) {
+        return false;
+    }
+    if ((want & kNotDestroyed) && sim.fire().max_energy(target) > 0.0f && sim.fire().energy(target) <= 0.0f) {
+        return false;
+    }
+    // Only a person is injured, arrested or linked.
+    const sim::PersonState* p = sim.persons().find(target);
+    const auto holds = [&](std::uint32_t is, std::uint32_t is_not, bool value) {
+        return !((want & is) && !value) && !((want & is_not) && value);
+    };
+    if (!holds(kInjured, kNotInjured, p && p->injured) || !holds(kArrested, kNotArrested, p && p->arrested) ||
+        !holds(kLinked, kNotLinked, p && p->leading)) {
+        return false;
+    }
+    const sim::Mover* m = sim.world().mover(target);
+    return !(want & kIdle) || !m || m->actions.empty();
 }
 
 // One unit's buttons, by group number (ungrouped commands are CGROUP_DEFAULT, 0), and in list
