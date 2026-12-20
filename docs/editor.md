@@ -216,7 +216,15 @@ hidden in preview and light editing.
 Click a dot or an Outliner row to edit it in the Inspector. Ctrl-click to toggle
 more markers, or drag a selection box. A multi-selection transforms together.
 The Inspector fields edit the primary marker. Double-click a row to center it.
-The group checkbox hides the markers. Use the Move, Rotate and Scale handles,
+The map Outliner uses the same layer visibility, per-row visibility and lock
+checkboxes as Objects. In Edit prototype the marker group uses the same layout
+as Children and Doors. Select a row to change **Visible** or **Locked** in the
+Inspector. In either editor, L toggles locking, H hides the selection and Alt+H
+unhides all. Locked markers remain selectable in the Outliner but cannot be
+picked in the viewport, moved, edited or deleted. Visibility and lock flags
+are saved with the marker and do not affect gameplay.
+
+Use the Move, Rotate and Scale handles,
 local axes, snapping or G/R/S with optional axis keys and numeric input.
 Yaw controls the gameplay heading. Optional roll, tilt and scale adjust the
 editor's marker axes. On prototypes the Inspector also offers a door selector.

@@ -1070,7 +1070,8 @@ void EditorApp::edit_menu() {
         ImGui::EndDisabled();
         for (auto action : {Action::ModalGrab, Action::ModalRotate, Action::ModalScale, Action::Cut,
                             Action::Copy, Action::Paste, Action::Duplicate, Action::DuplicateGrab,
-                            Action::Delete, Action::SelectAll, Action::Deselect}) menu_item(action);
+                            Action::Delete, Action::SelectAll, Action::Deselect, Action::Hide,
+                            Action::UnhideAll, Action::Lock}) menu_item(action);
         ImGui::EndMenu();
         return;
     }

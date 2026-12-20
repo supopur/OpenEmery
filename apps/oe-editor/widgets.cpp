@@ -1,6 +1,7 @@
 #include "widgets.hpp"
 
 #include "keymap.hpp"
+#include "ui_script.hpp"
 
 #include "imgui.h"
 #include "imgui_internal.h" // RenderTextEllipsis
@@ -8,6 +9,60 @@
 #include <algorithm>
 
 namespace oe::editor_app {
+
+bool map_layer_header(const char* label, std::size_t count, bool open, bool& shown, const char* tooltip) {
+    const bool toggle = ImGui::ArrowButton("open", open ? ImGuiDir_Down : ImGuiDir_Right);
+    ui_mark(std::string("outliner.layer.") + label);
+    ImGui::SameLine();
+    ImGui::Checkbox("##shown", &shown);
+    ui_mark(std::string("outliner.shown.") + label);
+    ImGui::SetItemTooltip("%s", tooltip);
+    ImGui::SameLine();
+    ImGui::AlignTextToFramePadding();
+    ImGui::Text("%s (%zu)", label, count);
+    return toggle;
+}
+
+bool object_flags(bool& shown, bool& locked, bool primary) {
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(1, 1));
+    const bool visibility = ImGui::Checkbox("##visible", &shown);
+    ImGui::SetItemTooltip("Visible");
+    if (primary) ui_mark("outliner.visible");
+    ImGui::SameLine(0, 2);
+    const bool lock = ImGui::Checkbox("##locked", &locked);
+    ImGui::SetItemTooltip("Locked");
+    if (primary) ui_mark("outliner.locked");
+    ImGui::PopStyleVar();
+    ImGui::SameLine();
+    return visibility || lock;
+}
+
+bool map_row(const char* label, bool selected, bool hidden) {
+    if (hidden) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    const auto at = ImGui::GetCursorScreenPos();
+    const float right = at.x + ImGui::GetContentRegionAvail().x;
+    const float height = ImGui::GetFrameHeight();
+    const bool clicked = ImGui::Selectable("##row", selected, ImGuiSelectableFlags_AllowDoubleClick, {0, height});
+    ellipsis_text(at.x, at.y + (height - ImGui::GetTextLineHeight()) / 2, right, label);
+    if (hidden) ImGui::PopStyleColor();
+    return clicked;
+}
+
+bool prototype_group(const char* label, const char* mark) {
+    ImGui::Separator();
+    const bool add = ImGui::SmallButton("+");
+    ui_mark(mark);
+    ImGui::SameLine();
+    ImGui::TextUnformatted(label);
+    return add;
+}
+
+bool prototype_row(const char* label, bool selected, bool hidden) {
+    if (hidden) ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
+    const bool clicked = ImGui::Selectable(*label ? label : "(unnamed)", selected);
+    if (hidden) ImGui::PopStyleColor();
+    return clicked;
+}
 
 void ellipsis_text(float left, float top, float right, const char* text) {
     ImGui::RenderTextEllipsis(ImGui::GetWindowDrawList(), {left, top},

@@ -123,9 +123,16 @@ void EditorApp::map_outliner(editor::MapDocument& document) {
         }
     }
 
-    ImGui::TextDisabled("%zu of %zu", outliner_found_.size(), document.live_count());
+    const auto* markers = marker_draft();
+    const auto query = vfs::fold_case(outliner_query_.data());
+    const auto total = markers ? markers->list.size() : 0;
+    const auto matches = !markers || query.empty() ? total : static_cast<std::size_t>(
+        std::count_if(markers->list.begin(), markers->list.end(), [&](const auto& m) {
+            return vfs::fold_case(m.name).find(query) != std::string::npos;
+        }));
+    ImGui::TextDisabled("%zu of %zu", outliner_found_.size() + matches, document.live_count() + total);
     ImGui::BeginChild("rows");
-    marker_outliner();
+    if (matches || (markers && !markers->error.empty())) marker_outliner();
     int target = -1;
     if (selected) {
         const auto slot = static_cast<std::int32_t>(*document.slot(primary));
@@ -149,25 +156,18 @@ void EditorApp::map_outliner(editor::MapDocument& document) {
             ImGui::PushID(row);
             if (r.element < 0) {
                 const bool open = searching || outliner_open_[l];
-                if (ImGui::ArrowButton("open", open ? ImGuiDir_Down : ImGuiDir_Right) && !searching) {
-                    outliner_open_[l] = !outliner_open_[l];
-                    rows_change = true;
-                }
-                ui_mark(std::string("outliner.layer.") + editor::layer_name(r.layer));
-                ImGui::SameLine();
                 bool shown = view_->shown(r.layer);
-                if (ImGui::Checkbox("##shown", &shown)) {
-                    view_->set_shown(r.layer, shown);
-                }
-                ui_mark(std::string("outliner.shown.") + editor::layer_name(r.layer));
-                ImGui::SetItemTooltip(
+                const char* tooltip =
                     r.layer == editor::MapLayer::Liquids ? "Outlines and picking; water is always drawn"
                     : r.layer == editor::MapLayer::Decals || r.layer == editor::MapLayer::DetailPolygons
                         ? "Decals and detail polygons are shown together"
-                        : "Show in the viewport");
-                ImGui::SameLine();
-                ImGui::AlignTextToFramePadding();
-                ImGui::Text("%s (%zu)", editor::layer_name(r.layer), document.count(r.layer));
+                        : "Show in the viewport";
+                if (map_layer_header(editor::layer_name(r.layer), document.count(r.layer), open, shown, tooltip)
+                    && !searching) {
+                    outliner_open_[l] = !open;
+                    rows_change = true;
+                }
+                if (shown != view_->shown(r.layer)) view_->set_shown(r.layer, shown);
                 if (!editor::is_object_layer(r.layer) && r.layer != editor::MapLayer::Regions) {
                     ImGui::SameLine();
                     if (ImGui::SmallButton("Select")) { // the whole section, to move, delete or change at once
@@ -186,33 +186,13 @@ void EditorApp::map_outliner(editor::MapDocument& document) {
                 const editor::MapElement& e = document.elements()[static_cast<std::size_t>(r.element)];
                 const bool object = editor::is_object_layer(e.layer);
                 ImGui::Indent();
-                if (object) { // its own visibility and lock
-                    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(1, 1));
+                if (object) {
                     bool shown = !e.hidden, locked = e.locked;
                     ImGui::BeginDisabled(!tools_);
-                    if (ImGui::Checkbox("##visible", &shown)) {
-                        tools_->edit().set_flag(e.id, !shown, locked);
-                    }
-                    ImGui::SetItemTooltip("Visible");
-                    ImGui::SameLine(0, 2);
-                    if (ImGui::Checkbox("##locked", &locked)) {
-                        tools_->edit().set_flag(e.id, !shown, locked);
-                    }
-                    ImGui::SetItemTooltip("Locked");
-                    if (e.id == primary) {
-                        ui_mark("outliner.locked");
-                    }
+                    if (object_flags(shown, locked, e.id == primary)) tools_->edit().set_flag(e.id, !shown, locked);
                     ImGui::EndDisabled();
-                    ImGui::PopStyleVar();
-                    ImGui::SameLine();
                 }
-                if (e.hidden) {
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
-                }
-                const ImVec2 at = ImGui::GetCursorScreenPos();
-                const float right = at.x + ImGui::GetContentRegionAvail().x;
-                if (ImGui::Selectable("##row", document.selection().contains(e.id),
-                                      ImGuiSelectableFlags_AllowDoubleClick, ImVec2(0, height))) {
+                if (map_row(e.label.c_str(), document.selection().contains(e.id), e.hidden)) {
                     select(e.id, ImGui::GetIO().KeyCtrl);
                     outliner_shows_ = document.selection().primary(); // already in view
                     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
@@ -224,10 +204,6 @@ void EditorApp::map_outliner(editor::MapDocument& document) {
                     ui_mark("outliner.selected");
                 }
                 ImGui::SetItemTooltip("%s\n%s\n#%u", e.label.c_str(), e.source.c_str(), e.legacy_id);
-                ellipsis_text(at.x, at.y + (height - ImGui::GetTextLineHeight()) / 2, right, e.label.c_str());
-                if (e.hidden) {
-                    ImGui::PopStyleColor();
-                }
                 ImGui::Unindent();
             }
             if (row == target) {

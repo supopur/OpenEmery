@@ -2,7 +2,15 @@
 // Small pieces every panel uses. The editor's rule (docs/editor-plan.md 4): labels of one to
 // three words, explanations in tooltips, nothing cut off in a narrow panel.
 
+#include <cstddef>
+
 namespace oe::editor_app {
+
+bool map_layer_header(const char* label, std::size_t count, bool open, bool& shown, const char* tooltip);
+bool object_flags(bool& shown, bool& locked, bool primary);
+bool map_row(const char* label, bool selected, bool hidden);
+bool prototype_group(const char* label, const char* mark);
+bool prototype_row(const char* label, bool selected, bool hidden = false);
 
 // `text` on one line from `left` to `right` at height `top`, ending in "..." where it does not fit.
 void ellipsis_text(float left, float top, float right, const char* text);

@@ -49,6 +49,15 @@ Result<Markers> read_markers(std::string_view text) {
             !optional("scale_x", m.scale.x) || !optional("scale_y", m.scale.y) ||
             !optional("scale_z", m.scale.z) || m.scale.x <= 0 || m.scale.y <= 0 || m.scale.z <= 0)
             return make_error("Invalid rotation or scale on " + m.name);
+        const auto flag = [&](const char* key, bool& value) {
+            const auto* field = row->find(key);
+            if (!field) return true;
+            const auto* boolean = std::get_if<bool>(&field->data);
+            if (boolean) value = *boolean;
+            return boolean != nullptr;
+        };
+        if (!flag("hidden", m.hidden) || !flag("locked", m.locked))
+            return make_error("Invalid editor flags on " + m.name);
         if (const auto* contents = row->find("equipment")) {
             const auto* items = std::get_if<Table>(&contents->data);
             if (!items) return make_error("Expected an equipment table on " + m.name);
@@ -82,6 +91,8 @@ std::string write_markers(const Markers& markers) {
         if (m.scale.x != 1) row.set("scale_x", double(m.scale.x));
         if (m.scale.y != 1) row.set("scale_y", double(m.scale.y));
         if (m.scale.z != 1) row.set("scale_z", double(m.scale.z));
+        if (m.hidden) row.set("hidden", true);
+        if (m.locked) row.set("locked", true);
         if (!m.door.empty()) row.set("door", m.door);
         Table items;
         for (const auto& [key, count] : m.equipment) items.set(key, count);

@@ -19,6 +19,7 @@ struct PositionMarker {
     Vec3 scale{1, 1, 1}; // marker display axes, independent of the owning object's scale
     std::string door;
     std::map<std::string, int, std::less<>> equipment;
+    bool hidden = false, locked = false; // editor flags only
     bool operator==(const PositionMarker&) const = default;
 };
 

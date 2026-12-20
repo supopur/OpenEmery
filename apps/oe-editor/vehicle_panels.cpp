@@ -1,5 +1,6 @@
 #include "light_tools.hpp"
 #include "ui_script.hpp"
+#include "widgets.hpp"
 
 #include "oe/codec/legacy/asset_refs.hpp"
 #include "oe/editor/vehicle_edit.hpp"
@@ -241,13 +242,7 @@ void LightTools::vehicle_outliner(const std::function<void()>& marker_group) {
             continue;
         }
         ImGui::PushID(group);
-        ImGui::Separator();
-        if (ImGui::SmallButton("+")) {
-            ImGui::OpenPopup("attach");
-        }
-        ui_mark(std::string("vehicle.add.") + group);
-        ImGui::SameLine();
-        ImGui::TextUnformatted(group);
+        if (prototype_group(group, (std::string("vehicle.add.") + group).c_str())) ImGui::OpenPopup("attach");
         std::string file;
         if (ImGui::BeginPopup("attach")) {
             file = choose_prototype();
@@ -277,8 +272,7 @@ void LightTools::vehicle_outliner(const std::function<void()>& marker_group) {
                     label = path.substr(path.find_last_of("/\\:") + 1);
                 }
                 ImGui::PushID(static_cast<int>(i));
-                if (ImGui::Selectable(label.empty() ? "(unnamed)" : label.c_str(),
-                                      part_group_ == group && part_index_ == i)) {
+                if (prototype_row(label.c_str(), part_group_ == group && part_index_ == i)) {
                     marker_selected_ = false;
                     part_group_ = group;
                     part_index_ = i;

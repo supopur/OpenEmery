@@ -142,12 +142,14 @@ class EditorApp {
         std::optional<editor::GizmoDrag> drag;
         std::optional<editor::ModalTransform> modal;
         editor::Handle hover = editor::Handle::None;
+        bool expanded = false;
         bool active = false, placing = false, visible = true, reveal = false, pressed = false;
         std::optional<Vec2> box;
         char item[128]{};
         std::string error;
         void begin();
         void finish(bool keep = true);
+        bool movable() const;
         Vec3 pivot() const;
         editor::Gizmo gizmo(const editor::PickView& view, const ToolSettings& settings) const;
         void transform(const editor::Motion& motion, Vec3 origin);

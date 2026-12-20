@@ -1,5 +1,6 @@
 #include "editor_app.hpp"
 #include "ui_script.hpp"
+#include "widgets.hpp"
 #include "oe/render/math.hpp"
 #include "oe/editor/file_io.hpp"
 #include "imgui.h"
@@ -136,10 +137,22 @@ void EditorApp::MarkerDraft::finish(bool keep) {
     modal.reset();
 }
 
+bool EditorApp::MarkerDraft::movable() const {
+    return std::any_of(selected.begin(), selected.end(), [&](auto i) {
+        return !list[i].locked && !list[i].hidden;
+    });
+}
+
 Vec3 EditorApp::MarkerDraft::pivot() const {
     Vec3 center{};
-    for (auto i : selected) center = center + list[i].position;
-    return selected.empty() ? center : center * (1.f / static_cast<float>(selected.size()));
+    std::size_t count = 0;
+    for (auto i : selected) {
+        if (list[i].locked || list[i].hidden) continue;
+        center = center + list[i].position;
+        ++count;
+    }
+    if (count) return center * (1.f / static_cast<float>(count));
+    return selected.empty() ? center : list[selected.back()].position;
 }
 
 editor::Gizmo EditorApp::MarkerDraft::gizmo(const editor::PickView& view, const ToolSettings& settings) const {
@@ -153,6 +166,7 @@ editor::Gizmo EditorApp::MarkerDraft::gizmo(const editor::PickView& view, const 
 void EditorApp::MarkerDraft::transform(const editor::Motion& motion, Vec3 origin) {
     for (auto i : selected) {
         const auto& original = before->list[i];
+        if (original.locked || original.hidden) continue;
         editor::Placement place{original.position, orientation(original), original.scale, {}};
         const auto next = editor::moved(place, motion, origin, nullptr);
         auto& m = list[i];
@@ -198,36 +212,50 @@ void EditorApp::marker_outliner() {
         ImGui::TextWrapped("Position markers: %s", d.error.c_str());
         return;
     }
+    constexpr auto label = "Position markers";
     ImGui::PushID("position_markers");
-    if (!view_is_map_) {
-        ImGui::Separator();
-        if (ImGui::SmallButton("+")) create_marker(d, view_->scene().camera.pivot);
-        ui_mark("markers.add");
-        ImGui::SameLine();
-    }
-    if (ImGui::Checkbox("##visible", &d.visible) && !d.visible) {
-        marker_action(Action::Deselect);
-    }
-    ImGui::SameLine();
     const auto query = view_is_map_ ? vfs::fold_case(outliner_query_.data()) : std::string();
-    if (d.reveal || !query.empty()) ImGui::SetNextItemOpen(true);
-    if (ImGui::TreeNodeEx("group", ImGuiTreeNodeFlags_DefaultOpen, "Position markers (%zu)%s",
-                          d.list.size(), d.list != d.saved ? " *" : "")) {
+    if (view_is_map_) {
+        if (d.reveal) d.expanded = true;
+        if (map_layer_header(label, d.list.size(), d.expanded || !query.empty(), d.visible,
+                             "Show in the viewport") && query.empty()) d.expanded = !d.expanded;
+        if (!d.visible && d.active) marker_action(Action::Deselect);
+    } else if (prototype_group(label, "markers.add")) {
+        create_marker(d, view_->scene().camera.pivot);
+    }
+    if (!view_is_map_ || d.expanded || !query.empty()) {
         for (std::size_t i = 0; i < d.list.size(); ++i) {
-            const auto& name = d.list[i].name;
-            if (!query.empty() && vfs::fold_case(name).find(query) == std::string::npos) continue;
+            auto& m = d.list[i];
+            if (!query.empty() && vfs::fold_case(m.name).find(query) == std::string::npos) continue;
             ImGui::PushID(static_cast<int>(i));
-            bool chosen = std::find(d.selected.begin(), d.selected.end(), i) != d.selected.end();
-            if (ImGui::Selectable(name.empty() ? "(unnamed)" : name.c_str(), chosen,
-                                  ImGuiSelectableFlags_AllowDoubleClick)) {
+            const bool chosen = std::find(d.selected.begin(), d.selected.end(), i) != d.selected.end();
+            const bool primary = chosen && i == d.selected.back();
+            if (view_is_map_) {
+                ImGui::Indent();
+                bool shown = !m.hidden, locked = m.locked;
+                ImGui::BeginDisabled(d.drag.has_value() || d.modal.has_value());
+                if (object_flags(shown, locked, primary)) {
+                    d.begin();
+                    m.hidden = !shown;
+                    m.locked = locked;
+                    d.finish();
+                    if (!d.active) select_marker(d, i, false);
+                }
+                ImGui::EndDisabled();
+            }
+            const auto* name = m.name.empty() ? "(unnamed)" : m.name.c_str();
+            const bool clicked = view_is_map_ ? map_row(name, chosen, m.hidden)
+                                              : prototype_row(name, chosen, m.hidden);
+            if (clicked) {
                 select_marker(d, i, ImGui::GetIO().KeyCtrl);
-                if (ImGui::IsMouseDoubleClicked(0)) view_->scene().camera.pivot = d.list[i].position;
+                if (ImGui::IsMouseDoubleClicked(0)) view_->scene().camera.pivot = m.position;
             }
             ui_mark("markers.row." + std::to_string(i));
-            if (d.reveal && chosen && i == d.selected.back()) ImGui::SetScrollHereY();
+            ImGui::SetItemTooltip("%s", name);
+            if (d.reveal && primary) ImGui::SetScrollHereY();
+            if (view_is_map_) ImGui::Unindent();
             ImGui::PopID();
         }
-        ImGui::TreePop();
     }
     d.reveal = false;
     ImGui::PopID();
@@ -242,9 +270,29 @@ void EditorApp::marker_inspector(MarkerDraft& d) {
     if (d.selected.size() > 1) {
         ImGui::TextDisabled("%zu selected. Fields edit the primary marker.", d.selected.size());
     }
+    if (!view_is_map_) {
+        bool shown = !m.hidden, locked = m.locked;
+        ImGui::BeginDisabled(d.drag.has_value() || d.modal.has_value());
+        const bool changed = ImGui::Checkbox("Visible", &shown);
+        ui_mark("outliner.visible");
+        ImGui::SameLine();
+        if (ImGui::Checkbox("Locked", &locked) || changed) {
+            d.begin();
+            m.hidden = !shown;
+            m.locked = locked;
+            d.finish();
+        }
+        ui_mark("outliner.locked");
+        ImGui::EndDisabled();
+    }
+    if (m.locked) {
+        ImGui::TextDisabled("Locked");
+        help("L unlocks it.");
+        ui_mark("markers.locked");
+    }
     // Only copy the edited row until the first change in this gesture.
     Marker old = m;
-    ImGui::BeginDisabled(d.modal.has_value() || d.drag.has_value());
+    ImGui::BeginDisabled(m.locked || d.modal.has_value() || d.drag.has_value());
     ImGui::PushID(static_cast<int>(index));
     auto field = [](const char* label, std::string& value) {
         std::vector<char> buf(value.begin(), value.end());
@@ -321,7 +369,14 @@ void EditorApp::marker_inspector(MarkerDraft& d) {
 
 bool EditorApp::marker_action(Action action) {
     auto* draft = marker_draft(true);
-    if (!draft || !draft->active) return false;
+    if (!draft) return false;
+    if (action == Action::UnhideAll) {
+        draft->begin();
+        for (auto& m : draft->list) m.hidden = false;
+        draft->finish();
+        return false; // also unhide map objects
+    }
+    if (!draft->active) return false;
     auto& d = *draft;
     if (d.drag || d.modal) return true;
     if (action == Action::Deselect || action == Action::Measure || action == Action::Place) {
@@ -352,6 +407,7 @@ bool EditorApp::marker_action(Action action) {
         d.begin();
         d.selected.clear();
         for (auto m : marker_clip_) {
+            m.hidden = m.locked = false;
             unique_name(d.list, m);
             std::erase_if(m.equipment, [&](const auto& item) {
                 return std::any_of(d.list.begin(), d.list.end(), [&](const Marker& other) {
@@ -379,9 +435,24 @@ bool EditorApp::marker_action(Action action) {
                          d.list.size(), false);
         d.reveal = true;
         return true;
+    case Action::Lock: {
+        const bool lock = std::any_of(d.selected.begin(), d.selected.end(), [&](auto i) {
+            return !d.list[i].locked;
+        });
+        d.begin();
+        for (auto i : d.selected) d.list[i].locked = lock;
+        d.finish();
+        return true;
+    }
+    case Action::Hide:
+        d.begin();
+        for (auto i : d.selected) d.list[i].hidden = true;
+        d.finish();
+        return true;
     case Action::DropToSurface:
         d.begin();
         for (auto i : d.selected) {
+            if (d.list[i].locked) continue;
             auto& p = d.list[i].position;
             if (const auto z = view_->terrain_height(p.x, p.y)) p.z = *z;
         }
@@ -392,7 +463,8 @@ bool EditorApp::marker_action(Action action) {
     case Action::Copy:
     case Action::Cut:
         marker_clip_.clear();
-        for (auto i : d.selected) marker_clip_.push_back(d.list[i]);
+        for (auto i : d.selected)
+            if (action != Action::Cut || !d.list[i].locked) marker_clip_.push_back(d.list[i]);
         if (action == Action::Copy) return true;
         if (action != Action::Cut) {
             marker_action(Action::Paste);
@@ -400,16 +472,23 @@ bool EditorApp::marker_action(Action action) {
             return true;
         }
         [[fallthrough]];
-    case Action::Delete:
+    case Action::Delete: {
         d.begin();
-        std::sort(d.selected.rbegin(), d.selected.rend());
-        for (auto i : d.selected) d.list.erase(d.list.begin() + i);
-        d.selected.clear();
+        auto remove = d.selected;
+        std::sort(remove.rbegin(), remove.rend());
+        for (auto i : remove) {
+            if (d.list[i].locked) continue;
+            d.list.erase(d.list.begin() + i);
+            std::erase(d.selected, i);
+            for (auto& j : d.selected) if (j > i) --j;
+        }
         d.finish();
         return true;
+    }
     case Action::ModalGrab:
     case Action::ModalRotate:
     case Action::ModalScale: {
+        if (!d.movable()) return true;
         d.begin();
         const auto kind = action == Action::ModalGrab ? editor::ModalKind::Grab :
                           action == Action::ModalRotate ? editor::ModalKind::Rotate : editor::ModalKind::Scale;
@@ -483,6 +562,7 @@ bool EditorApp::marker_viewport(Vec2 from, Vec2 size) {
             d.transform(motion, d.modal ? d.modal->pivot() : d.drag->gizmo().pivot);
             if (view_is_map_ && settings.follow && motion.move.z == 0 && motion.move != Vec3{}) {
                 for (auto i : d.selected) {
+                    if (d.list[i].locked || d.list[i].hidden) continue;
                     const auto old = d.before->list[i].position;
                     auto& p = d.list[i].position;
                     const auto a = view_->terrain_height(old.x, old.y);
@@ -499,7 +579,7 @@ bool EditorApp::marker_viewport(Vec2 from, Vec2 size) {
     }
     d.hover = editor::Handle::None;
     if (!d.visible || d.list.empty()) return false;
-    if (hover && !d.selected.empty() && settings.tool != editor::Tool::Select) {
+    if (hover && d.movable() && settings.tool != editor::Tool::Select) {
         const auto g = d.gizmo(view, settings);
         d.hover = editor::pick_handle(view, g, settings.tool, mouse, 14 * ImGui::GetFontSize() / 16);
         if (pressed && d.hover != editor::Handle::None) {
@@ -512,6 +592,7 @@ bool EditorApp::marker_viewport(Vec2 from, Vec2 size) {
         float closest = 100;
         std::optional<std::size_t> hit;
         for (std::size_t i = 0; i < d.list.size(); ++i) {
+            if (d.list[i].hidden || d.list[i].locked) continue;
             const auto p = editor::project(view, d.list[i].position);
             if (!p) continue;
             const float dx = p->x - mouse.x, dy = p->y - mouse.y;
@@ -537,6 +618,7 @@ bool EditorApp::marker_viewport(Vec2 from, Vec2 size) {
         if (io.MouseDragMaxDistanceSqr[0] >= 16) {
             bool add = io.KeyCtrl;
             for (std::size_t i = 0; i < d.list.size(); ++i) {
+                if (d.list[i].hidden || d.list[i].locked) continue;
                 auto p = editor::project(view, d.list[i].position);
                 if (p && p->x >= std::min(a.x, mouse.x) && p->x <= std::max(a.x, mouse.x) &&
                     p->y >= std::min(a.y, mouse.y) && p->y <= std::max(a.y, mouse.y)) {
@@ -561,6 +643,7 @@ void EditorApp::draw_markers(ImDrawList& draw, Vec2 from, Vec2 size) {
     draw.PushClipRect({from.x, from.y}, {from.x+size.x, from.y+size.y}, true);
     for (std::size_t i = 0; i < d->list.size(); ++i) {
         const auto& m = d->list[i];
+        if (m.hidden) continue;
         const auto p = editor::project(view, m.position);
         if (!p) continue;
         const bool selected = std::find(d->selected.begin(), d->selected.end(), i) != d->selected.end();
@@ -586,7 +669,7 @@ void EditorApp::draw_markers(ImDrawList& draw, Vec2 from, Vec2 size) {
         draw.AddText({from.x+10, from.y+34}, IM_COL32_WHITE, "Click terrain to place marker  |  Esc to cancel");
     } else if (d->modal) {
         draw_modal_axes(draw, from, view, *d->modal);
-    } else if (!d->selected.empty() && settings.tool != editor::Tool::Select) {
+    } else if (d->movable() && settings.tool != editor::Tool::Select) {
         draw_transform_gizmo(draw, from, view, d->gizmo(view, settings), settings.tool,
                              d->drag ? d->drag->handle() : d->hover);
     }
