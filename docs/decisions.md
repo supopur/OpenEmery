@@ -3,6 +3,24 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-138 — 2026-12-20 — Direct LAN play in the viewer
+
+The [first multiplayer phase](multiplayer.md#lan-play) keeps the authoritative integrated
+server and the existing ordered byte protocol. Use binary WebSockets over TLS on one TCP
+port so manual IP connections can traverse TCP-only tunnels. A worker handles socket I/O.
+Client-consumption acknowledgements let the server resynchronize a slow guest without
+delaying other players. Player identity comes from mutual TLS, with local first-use host
+pins or an explicit fingerprint. Display names alone cannot protect returning players' data.
+
+- Boost.Beast and Asio (Boost Software License, fetched Boost 1.90.0) provide bounded
+  WebSocket messages, TLS integration, asynchronous sockets and timeouts. Avoid hand-written
+  framing and platform socket loops. Defer the larger WebRTC stack to internet play.
+- Use system OpenSSL 3 or fetched LibreSSL 4.4.1 for TLS, local certificates and SHA-256.
+  No shared installation secret or central certificate service is needed.
+- Mattias Jansson's public-domain mdns.h handles DNS-SD packets and multicast sockets.
+  This keeps discovery independent of an installed Bonjour or Avahi daemon. Multicast
+  can be disabled or blocked, so direct entry works independently.
+
 ## D-137 — 2026-12-18 — Videos: pl_mpeg for the stream and the pictures, minimp3 for the sound; the supervisor window on the client
 Every `.mpg` of the base game and the target mods is an MPEG-1 system stream ([formats/mpeg.md](formats/mpeg.md)).
 - **Dependencies.** pl_mpeg (MIT, one C header, D-002) demultiplexes and decodes the video. Its sound decoder

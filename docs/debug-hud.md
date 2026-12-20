@@ -97,7 +97,7 @@ one line in `main.cpp`).
 | View | Graphics: the tier buttons and "Custom" (with a reset), every field of `render::GraphicsSettings` (drawn from `visit_graphics_fields`, so new stages appear by themselves), a note when MSAA needs a restart, Save and Load saved (`graphics.toml`, presentation.md "Graphics settings") | gfx-0a | written, not built |
 | View | LOD & Mipmaps: mesh levels, tint, thresholds, shadow LOD, mip sampling, native resolution, MSAA and VSync status | hud-render | done |
 | View | Camera: position, target, distance, Focus ground on maps, copy as `--camera` | hud-render | done |
-| Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | done |
+| Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats, LAN identity and host IP bans | hud-sim | done |
 | Sim | Selection: inspector for the selected objects (prototype, state, actions, script data by key prefix, commands) | hud-select | done |
 | Sim | Selection, command bar: with a command picked, the number of its targets the server named and the target highlight's draws (D-131); the Frame panel's draw line counts them as `targets` | target-highlight | written, not built |
 | Sim | Script data: the global values and each player's (`OEData`; server-only keys do not show) | E2 | written, not built |

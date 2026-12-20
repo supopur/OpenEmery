@@ -1,0 +1,515 @@
+#include "oe/net/lan.hpp"
+#include "lan_identity.hpp"
+#include "oe/net/protocol.hpp"
+#include "oe/net/wire.hpp"
+
+#include <boost/asio.hpp>
+#include <boost/asio/ssl.hpp>
+#include <boost/beast/websocket.hpp>
+#include <boost/beast/websocket/ssl.hpp>
+
+#include <charconv>
+#include <deque>
+#include <future>
+#include <mutex>
+#include <set>
+#include <thread>
+
+namespace oe::net {
+namespace {
+namespace asio = boost::asio;
+namespace ws = boost::beast::websocket;
+using tcp = asio::ip::tcp;
+using Clock = std::chrono::steady_clock;
+using namespace std::chrono_literals;
+using asio::use_awaitable;
+
+constexpr std::size_t kMaxState = 16 << 20;
+constexpr std::size_t kMaxRequest = 64 << 10;
+constexpr std::size_t kMaxQueue = 32 << 20;
+constexpr std::size_t kMaxMessages = 1024;
+constexpr std::size_t kMaxConnections = 12; // includes handshakes
+
+std::string address_of(asio::ip::address ip) {
+    if (ip.is_v6() && ip.to_v6().is_v4_mapped()) {
+        return asio::ip::make_address_v4(asio::ip::v4_mapped, ip.to_v6()).to_string();
+    }
+    return ip.to_string();
+}
+
+struct Endpoint {
+    std::string host;
+    std::uint16_t port = kLanPort;
+    std::string name() const {
+        const auto address = host.find(':') == host.npos ? host : "[" + host + "]";
+        return address + ":" + std::to_string(port);
+    }
+};
+
+Result<Endpoint> parse_endpoint(std::string_view input) {
+    Endpoint out;
+    if (input.empty() || input.size() > 300 || input.find_first_of(" \t\r\n/") != input.npos) {
+        return make_error("invalid LAN address");
+    }
+    if (input.front() == '[') {
+        const auto close = input.find(']');
+        if (close == input.npos) {
+            return make_error("expected [IPv6]:port");
+        }
+        out.host = input.substr(1, close - 1);
+        input.remove_prefix(close + 1);
+    } else {
+        const auto colon = input.find(':');
+        out.host = input.substr(0, colon);
+        input.remove_prefix(out.host.size());
+    }
+    if (out.host.empty()) {
+        return make_error("missing host");
+    }
+    if (!input.empty()) {
+        const char* end = input.data() + input.size();
+        const auto r = std::from_chars(input.data() + 1, end, out.port);
+        if (input.front() != ':' || r.ec != std::errc{} || r.ptr != end || !out.port) {
+            return make_error("expected host:port or [IPv6]:port");
+        }
+    }
+    return out;
+}
+
+// The I/O thread owns every socket. Only these bounded queues cross threads.
+// An empty binary frame acknowledges one message consumed by the application.
+struct Mailbox {
+    struct Pending {
+        std::size_t size;
+        Clock::time_point sent;
+    };
+    std::mutex mutex;
+    std::deque<Delivery> incoming;
+    std::deque<Bytes> outgoing;
+    std::deque<Pending> pending;
+    std::size_t in_bytes = 0, out_bytes = 0, acks = 0;
+    bool open = true;
+    std::function<void()> notify;
+    std::string identity;
+    std::string address;
+
+    void close() {
+        std::lock_guard lock(mutex);
+        if (std::exchange(open, false) && notify) {
+            notify();
+        }
+    }
+};
+
+class Remote final : public Connection {
+  public:
+    explicit Remote(std::shared_ptr<Mailbox> box) : box_(std::move(box)) {}
+    ~Remote() override { close(); }
+    void close() override { box_->close(); }
+    bool open() const override {
+        std::lock_guard lock(box_->mutex);
+        return box_->open;
+    }
+    std::string peer_id() const override { return box_->identity; }
+    std::size_t unread() const override {
+        std::lock_guard lock(box_->mutex);
+        return box_->pending.size();
+    }
+    bool backlogged() const override {
+        std::lock_guard lock(box_->mutex);
+        return box_->pending.size() >= 64 || box_->out_bytes >= (4 << 20) ||
+               (!box_->pending.empty() && Clock::now() - box_->pending.front().sent > 1s);
+    }
+    bool send(Bytes message) override {
+        std::lock_guard lock(box_->mutex);
+        if (!box_->open) {
+            return false;
+        }
+        if (message.empty() || message.size() > kMaxState || box_->pending.size() >= kMaxMessages ||
+            message.size() > kMaxQueue - box_->out_bytes) {
+            box_->open = false;
+            box_->notify();
+            return false;
+        }
+        box_->out_bytes += message.size();
+        box_->pending.push_back({message.size(), Clock::now()});
+        box_->outgoing.push_back(std::move(message));
+        if (box_->outgoing.size() == 1) {
+            box_->notify();
+        }
+        return true;
+    }
+    std::optional<Delivery> receive() override {
+        std::lock_guard lock(box_->mutex);
+        if (box_->incoming.empty()) {
+            return {};
+        }
+        auto item = std::move(box_->incoming.front());
+        box_->incoming.pop_front();
+        box_->in_bytes -= item.data.size();
+        if (++box_->acks == 1 && box_->open) {
+            box_->notify();
+        }
+        return item;
+    }
+
+  private:
+    std::shared_ptr<Mailbox> box_;
+};
+
+struct Peer : std::enable_shared_from_this<Peer> {
+    ws::stream<asio::ssl::stream<tcp::socket>> socket;
+    asio::steady_timer timer;
+    std::shared_ptr<Mailbox> box = std::make_shared<Mailbox>();
+    std::size_t unacked = 0; // messages handed to the socket, including any write in progress
+
+    Peer(tcp::socket stream, asio::ssl::context& tls)
+        : socket(std::move(stream), tls), timer(socket.get_executor()) {}
+    ~Peer() { box->close(); }
+
+    void stop() {
+        box->close();
+        boost::system::error_code ec;
+        socket.next_layer().next_layer().close(ec);
+        timer.cancel();
+    }
+
+    asio::awaitable<void> write() {
+        for (;;) {
+            Bytes data;
+            bool wait = false;
+            {
+                std::lock_guard lock(box->mutex);
+                if (!box->pending.empty() && Clock::now() - box->pending.front().sent > 20s) {
+                    co_return;
+                }
+                if (box->acks) {
+                    --box->acks;
+                } else if (!box->outgoing.empty()) {
+                    data = std::move(box->outgoing.front());
+                    box->outgoing.pop_front();
+                    ++unacked;
+                } else if (!box->open) {
+                    co_return;
+                } else {
+                    wait = true;
+                }
+            }
+            if (wait) {
+                timer.expires_after(1s);
+                boost::system::error_code ec;
+                co_await timer.async_wait(asio::redirect_error(use_awaitable, ec));
+            } else {
+                co_await socket.async_write(asio::buffer(data), use_awaitable);
+            }
+        }
+    }
+
+    asio::awaitable<void> read(bool server) {
+        const auto limit = server ? kMaxRequest : kMaxState;
+        socket.read_message_max(limit);
+        for (;;) {
+            Bytes data;
+            auto buffer = asio::dynamic_buffer(data, limit);
+            co_await socket.async_read(buffer, use_awaitable);
+            std::lock_guard lock(box->mutex);
+            if (!socket.got_binary()) {
+                co_return;
+            }
+            if (data.empty()) {
+                if (!unacked || box->pending.empty()) {
+                    co_return;
+                }
+                --unacked;
+                box->out_bytes -= box->pending.front().size;
+                box->pending.pop_front();
+            } else {
+                if (box->incoming.size() >= kMaxMessages || data.size() > kMaxQueue - box->in_bytes) {
+                    co_return;
+                }
+                box->in_bytes += data.size();
+                box->incoming.push_back({std::move(data), Clock::now()});
+            }
+        }
+    }
+
+    std::unique_ptr<Connection> start(const std::shared_ptr<asio::io_context>& io, bool server) {
+        box->notify = [context = std::weak_ptr(io), peer = weak_from_this()] {
+            if (auto loop = context.lock()) {
+                asio::post(*loop, [peer] {
+                    if (auto p = peer.lock()) {
+                        p->timer.cancel();
+                    }
+                });
+            }
+        };
+        auto done = [self = shared_from_this()](std::exception_ptr) { self->stop(); };
+        asio::co_spawn(*io, read(server), done);
+        asio::co_spawn(*io, write(), done);
+        return std::make_unique<Remote>(box);
+    }
+
+    asio::awaitable<Result<void>> handshake(const LanGame& game, std::string endpoint,
+                                            const std::filesystem::path& profile, std::string pin) {
+        const bool server = endpoint.empty();
+        auto& stream = socket.next_layer();
+        stream.next_layer().set_option(tcp::no_delay(true));
+        timer.expires_after(10s);
+        timer.async_wait([weak = weak_from_this()](boost::system::error_code ec) {
+            if (auto p = weak.lock(); p && !ec) {
+                p->stop();
+            }
+        });
+        co_await stream.async_handshake(
+            server ? asio::ssl::stream_base::server : asio::ssl::stream_base::client, use_awaitable);
+        std::unique_ptr<X509, decltype(&X509_free)> cert(SSL_get_peer_certificate(stream.native_handle()),
+                                                         X509_free);
+        box->identity = lan::fingerprint(cert.get());
+        if (box->identity.empty()) {
+            co_return make_error("missing LAN identity");
+        }
+        socket.binary(true);
+        socket.read_message_max(4096);
+        socket.set_option(ws::stream_base::timeout{10s, 20s, true});
+        if (server) {
+            co_await socket.async_accept(use_awaitable);
+        } else {
+            auto checked = lan::check_pin(profile, endpoint, box->identity, pin);
+            if (!checked) {
+                co_return checked.error();
+            }
+            co_await socket.async_handshake(endpoint, "/openemery/lan/1", use_awaitable);
+        }
+
+        // Catch mismatched installations before admission. This is a compatibility check.
+        Bytes hello, incoming;
+        wire::Writer writer(hello);
+        writer(std::string("OpenEmery/1"), kProtocolVersion, game.map, game.content);
+        co_await socket.async_write(asio::buffer(hello), use_awaitable);
+        auto input = asio::dynamic_buffer(incoming, 4096);
+        co_await socket.async_read(input, use_awaitable);
+        timer.cancel();
+        if (!socket.got_binary() || hello != incoming) {
+            co_return make_error("LAN game mismatch: check protocol, map and mounted game/mod files");
+        }
+        co_return Result<void>{};
+    }
+};
+} // namespace
+
+struct Lan::Impl {
+    std::filesystem::path profile;
+    LanGame game;
+    std::string id;
+    asio::ssl::context tls{asio::ssl::context::tls};
+    std::shared_ptr<asio::io_context> io = std::make_shared<asio::io_context>();
+    tcp::acceptor listener{*io};
+    asio::executor_work_guard<asio::io_context::executor_type> work = asio::make_work_guard(*io);
+    std::future<std::unique_ptr<Connection>> retry;
+    Endpoint endpoint;
+    std::string host_id;
+    std::uint16_t port = 0;
+    std::unique_ptr<lan::Advertisement> advert;
+    std::jthread worker;
+    std::mutex mutex;
+    std::vector<std::weak_ptr<Mailbox>> guests;
+    std::set<std::string> bans;
+    std::size_t handshakes = 0;
+
+    ~Impl() {
+        io->stop();
+        if (worker.joinable()) {
+            worker.join();
+        }
+    }
+
+    asio::awaitable<void> serve(Accept accept) {
+        for (;;) {
+            boost::system::error_code ec;
+            auto socket = co_await listener.async_accept(asio::redirect_error(use_awaitable, ec));
+            if (ec) {
+                // A failed accept (e.g. resource exhaustion) must not kill the listener or spin.
+                asio::steady_timer backoff(*io, 250ms);
+                co_await backoff.async_wait(use_awaitable);
+                continue;
+            }
+            const auto ip = address_of(socket.remote_endpoint(ec).address());
+            if (ec) {
+                continue;
+            }
+            {
+                std::lock_guard lock(mutex);
+                std::erase_if(guests, [](const auto& guest) { return guest.expired(); });
+                if (bans.contains(ip) || guests.size() + handshakes >= kMaxConnections) {
+                    continue;
+                }
+            }
+            auto peer = std::make_shared<Peer>(std::move(socket), tls);
+            peer->box->address = ip;
+            ++handshakes;
+            asio::co_spawn(*io, peer->handshake(game, {}, profile, {}),
+                           [this, accept, peer](std::exception_ptr error, Result<void> result) {
+                               --handshakes;
+                               if (error || !result) {
+                                   return;
+                               }
+                               auto connection = peer->start(io, true);
+                               {
+                                   std::lock_guard lock(mutex);
+                                   if (bans.contains(peer->box->address)) {
+                                       return;
+                                   }
+                                   guests.push_back(peer->box);
+                               }
+                               accept(std::move(connection));
+                           });
+        }
+    }
+
+    asio::awaitable<std::unique_ptr<Connection>> dial(Endpoint target, std::string pin) {
+        tcp::resolver resolver(*io);
+        auto endpoints =
+            co_await resolver.async_resolve(target.host, std::to_string(target.port), use_awaitable);
+        auto peer = std::make_shared<Peer>(tcp::socket(*io), tls);
+        auto& tcp_socket = peer->socket.next_layer().next_layer();
+        co_await asio::async_connect(tcp_socket, endpoints, use_awaitable);
+        auto checked = co_await peer->handshake(game, target.name(), profile, pin);
+        if (!checked) {
+            throw std::runtime_error(checked.error().message);
+        }
+        co_return peer->start(io, false);
+    }
+};
+
+Lan::Lan(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
+Lan::~Lan() = default;
+const std::string& Lan::fingerprint() const {
+    return impl_->id;
+}
+
+Result<std::unique_ptr<Lan>> Lan::create(std::filesystem::path profile, LanGame game) {
+    try {
+        auto impl = std::make_unique<Impl>();
+        impl->game = std::move(game);
+        impl->profile = std::move(profile);
+        auto id = lan::identity(impl->tls.native_handle(), impl->profile);
+        if (!id) {
+            return id.error();
+        }
+        impl->id = *id;
+        return std::unique_ptr<Lan>(new Lan(std::move(impl)));
+    } catch (const std::exception& e) {
+        return make_error(e.what());
+    }
+}
+
+Result<std::uint16_t> Lan::listen(std::uint16_t port, Accept accept) {
+    if (!accept || impl_->worker.joinable()) {
+        return make_error("invalid or already running LAN listener");
+    }
+    try {
+        auto& listener = impl_->listener;
+        boost::system::error_code ec;
+        listener.open(tcp::v6(), ec);
+        if (!ec) {
+            listener.set_option(asio::ip::v6_only(false), ec);
+        }
+        if (ec) {
+            listener.close();
+            listener.open(tcp::v4());
+        }
+        listener.bind({ec ? tcp::v4() : tcp::v6(), port});
+        listener.listen();
+        impl_->port = listener.local_endpoint().port();
+        asio::co_spawn(*impl_->io, impl_->serve(std::move(accept)), asio::detached);
+        impl_->worker = std::jthread([this] { impl_->io->run(); });
+        return impl_->port;
+    } catch (const std::exception& e) {
+        return make_error(e.what());
+    }
+}
+
+Result<void> Lan::advertise() {
+    if (!impl_->port || impl_->advert) {
+        return make_error("no listener or already advertising");
+    }
+    auto advert = lan::advertise(impl_->port, impl_->game.map);
+    if (!advert) {
+        return advert.error();
+    }
+    impl_->advert = std::move(*advert);
+    return {};
+}
+
+Result<std::unique_ptr<Connection>> Lan::join(std::string endpoint, std::string expected_fingerprint) {
+    auto parsed = parse_endpoint(endpoint);
+    if (!parsed || impl_->worker.joinable()) {
+        return make_error(parsed ? "LAN session already started" : parsed.error().message);
+    }
+    try {
+        auto done = asio::co_spawn(*impl_->io, impl_->dial(*parsed, std::move(expected_fingerprint)),
+                                   asio::use_future);
+        impl_->worker = std::jthread([this] { impl_->io->run(); });
+        if (done.wait_for(15s) != std::future_status::ready) {
+            impl_->io->stop();
+            return make_error("LAN connection timed out");
+        }
+        auto connection = done.get();
+        impl_->endpoint = *parsed;
+        impl_->host_id = connection->peer_id();
+        return connection;
+    } catch (const std::exception& e) {
+        return make_error(e.what());
+    }
+}
+
+Result<std::unique_ptr<Connection>> Lan::poll_reconnect() {
+    if (impl_->host_id.empty()) {
+        return make_error("no previous LAN game");
+    }
+    try {
+        auto& pending = impl_->retry;
+        if (!pending.valid()) {
+            pending =
+                asio::co_spawn(*impl_->io, impl_->dial(impl_->endpoint, impl_->host_id), asio::use_future);
+        }
+        if (pending.wait_for(0s) != std::future_status::ready) {
+            return std::unique_ptr<Connection>{};
+        }
+        return pending.get();
+    } catch (const std::exception& e) {
+        return make_error(e.what());
+    }
+}
+
+Result<void> Lan::ban(std::string address) {
+    boost::system::error_code ec;
+    const auto ip = asio::ip::make_address(address, ec);
+    if (ec) {
+        return make_error("expected a numeric IP address");
+    }
+    const auto key = address_of(ip);
+    std::lock_guard lock(impl_->mutex);
+    impl_->bans.insert(key);
+    for (auto& weak : impl_->guests) {
+        if (auto guest = weak.lock(); guest && guest->address == key) {
+            guest->close();
+        }
+    }
+    return {};
+}
+
+std::vector<std::string> Lan::guests() const {
+    std::lock_guard lock(impl_->mutex);
+    std::vector<std::string> result;
+    for (auto& weak : impl_->guests) {
+        if (auto guest = weak.lock()) {
+            std::lock_guard guard(guest->mutex);
+            if (guest->open) {
+                result.push_back(guest->address);
+            }
+        }
+    }
+    return result;
+}
+} // namespace oe::net

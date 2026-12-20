@@ -3,7 +3,9 @@
 **Proposal.** One player hosts the authoritative game. Each guest connects to that player,
 preferably directly. Start with **four players including the host**, then qualify 16.
 No account, Steam client, router setup or VPN should be required for ordinary internet play.
-[Multiplayer](multiplayer.md) describes the code that exists today. This plan adds no dependencies.
+[Phase 1](multiplayer.md#lan-play) is available in `oe-viewer` through the command line.
+It uses Boost.Beast for LAN play (D-138). The graphical browser, interface selection
+and internet services below remain proposals.
 
 ## What players see
 
@@ -67,8 +69,8 @@ through the directory only for the joining pair. Use a reliable ordered
 3. On path loss, stop transfers, reconnect that guest, recheck admission and send a fresh
    full state. A lost guest link alone must never trigger a change of host.
 
-Evaluate [libdatachannel](https://github.com/paullouisageneau/libdatachannel) for both
-adapters and [coturn](https://github.com/coturn/coturn) for STUN/TURN. Before choosing,
+Evaluate [libdatachannel](https://github.com/paullouisageneau/libdatachannel) for the internet
+adapter and [coturn](https://github.com/coturn/coturn) for STUN/TURN. Before choosing,
 check Windows, Linux and macOS builds, certificate pinning, selected route reporting,
 message limits and the ICE backend's TURN transports. With no independent peer identity,
 online players trust the signaling service to deliver the correct fingerprints

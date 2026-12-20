@@ -1,8 +1,7 @@
 # Multiplayer: server, clients and the protocol
 
 Single-player is a server on the player's own PC, and the game is a client of it (D-093).
-There is one code path: no mode bypasses the server. What exists is the split, the protocol and
-an in-process connection. Sockets, lobbies and remote players come later.
+The host uses that same server in [LAN play](#lan-play). Guests run a client only (D-138).
 The [M7 design](multiplayer-plan.md) covers discovery, internet connections, hosting,
 content matching and migration.
 
@@ -11,6 +10,60 @@ oe::server  GameServer: Simulation, scripts, physics, the 20 Hz tick (own thread
 oe::net     messages, encoding, replication, Connection (transport), GameClient
 oe-viewer   a client: GameLink (GameClient + its own copy of the map's ground), view, HUD, audio, input
 ```
+
+## LAN play
+
+Run the same build with the same game, mod folders in the same order and the same map.
+No account, central service or internet access is needed. The host plays as one of up to
+four people. Use a trusted network. The listener accepts connections on all interfaces
+and there is no password yet. Limit inbound TCP to the intended peers in your firewall.
+
+In the build's `apps/oe-viewer` directory, start the host first.
+
+```bash
+./oe-viewer --lan-host --player Alex "/path/to/911 - First Responders" Maps/freeplay.e4m
+```
+
+On each guest PC, list nearby games or automatically join the sole match for this map
+and game protocol. The list needs no mounted files or graphics device.
+
+```bash
+./oe-viewer --lan-list
+./oe-viewer --join auto --player Kim "/path/to/911 - First Responders" Maps/freeplay.e4m
+```
+
+If several games match, or multicast is blocked, give the address directly. This also
+works through an existing TCP tunnel. Hostnames and bracketed IPv6 addresses work too.
+
+```bash
+./oe-viewer --join 192.168.1.20:42140 --player Kim "/path/to/911 - First Responders" Maps/freeplay.e4m
+```
+
+- Hosting and joining imply `--sim`. Use `--port N` on the host to change TCP 42140.
+  `--no-discovery` skips the advertisement. Discovery uses IPv4 mDNS on the default
+  multicast interface (UDP 5353). A failed advertisement leaves direct join available.
+- The host prints its certificate fingerprint and shows it under **F12 → Sim → Sim → LAN**.
+  Compare it over a trusted channel and pass `--pin <64 hex digits>` on first join to
+  verify the host. Otherwise the first connection trusts the network. Future joins to
+  that address and port require the stored fingerprint. If it changes, check with the
+  host before removing the indicated `.pin` file from the OpenEmery `lan` preferences
+  folder. Keep `identity.pem` private. Each guest needs a different profile.
+- The host can use **Ban IP for session** in that same panel or pass `--ban-ip <address>`
+  repeatedly at startup. This closes and blocks connections sharing the observed IP,
+  which can include everyone behind a forwarding tunnel.
+- After a lost connection the guest retries the same endpoint for up to a minute.
+  The old picture stays visible until a new full state arrives. No orders are replayed.
+  Restarting with the same profile also works. Another player may fill an open slot.
+- A content mismatch requires matching installations. The startup check reads raw files
+  in every mount, including files covered by later mods. It hashes sorted normalized names,
+  file sizes and contents with SHA-256, with boundaries between mounts. It skips `.git/`,
+  `Save/`, and in the base root only, `UpdateNotify` and numbered TGA captures. Local
+  folder names do not matter. Even a changed texture can cause a mismatch. This catches
+  installation mistakes and provides no guarantee against a modified client.
+
+For a quick check, replace the map on both machines with `flat` and add `--squad` on the
+host. Automated loopback tests use ephemeral TCP ports. Set `OE_TEST_MDNS=1` to include
+the multicast scan when running `ctest --preset check -R "^LAN"`.
 
 ## Writing multiplayer-ready code
 
@@ -41,7 +94,24 @@ oe-viewer   a client: GameLink (GameClient + its own copy of the map's ground), 
 
 `net::Connection` carries whole messages (byte strings) in order: `send`, `receive`, `unread`,
 `close`. `make_local_connection()` is the in-process pair. It passes encoded bytes only, never
-pointers, so nothing can go around the protocol. A socket transport implements the same interface.
+pointers, so nothing can go around the protocol. The LAN adapter implements the same interface.
+
+`net::Lan` owns the listener, TLS context and one Asio I/O thread. The optional mDNS
+responder has its own worker. Each side presents a self-signed certificate. Before
+`GameServer::connect`, peers exchange a binary WebSocket message containing the session
+marker `OpenEmery/1`, game protocol, map key and content digest in `net::wire` encoding.
+Only matching peers proceed. Socket handshakes and active connections together have
+a limit of 12. The server requires `Hello` within 10 seconds of transport admission.
+
+Each subsequent binary message carries one encoded game message. An empty binary message
+acknowledges consumption of one message by the game. The socket worker timestamps received
+messages. Incoming requests are limited to 64 KiB, replies to 16 MiB. Each direction has
+a 32 MiB / 1024 message queue limit. At 64 outstanding messages, 4 MiB outstanding or one
+second without consuming the oldest message the server skips new deltas for that client.
+After draining it sends a full state. A peer stalled for 20 seconds is disconnected.
+The tick thread consumes up to 32 messages per remote peer per pass. LAN guests can submit
+selection, group, camera report, UI, buy, sell and light commands. They use `Order` for
+scripted orders. Debug logs and local setup notes stay on the host.
 
 ## Messages
 
@@ -197,7 +267,7 @@ Each frame can carry the following updates.
   player's own panels and everybody's, by element. A click comes back as `cmd::UiInput`.
 
 The client keeps the last few states and plays them out on the server's **tick timeline**, a
-little behind the newest ([Smooth movement](#smooth-movement), D-125). A client with more than 600
+little behind the newest ([Smooth movement](#smooth-movement), D-125). A local client with more than 600
 unread messages stops getting deltas and gets a full state when it catches up. Numbers are exact
 (no quantization yet). Interest management is not built: it would filter the state per client,
 with that client's own baseline.
@@ -258,8 +328,7 @@ for the measurements below to name; 1 and 2 are fixed whatever it is):
   changes only in `update()`, so a frame sees one view.
 - **Why by tick and not by time of arrival:** the server's send time (the transport stamps it,
   `Delivery::arrived`) tells how regular the ticks were; the tick number tells which state is
-  next whatever the arrival. A remote client later will use its receive times and the same code;
-  its delay will be bigger.
+  next whatever the arrival. A LAN guest uses its receive times with the same playout code.
 
 **Measuring** (needs `--sim`):
 
@@ -285,11 +354,14 @@ cover what the camera shows. Not done: smoothing a coarse object's steps on the 
 
 - The host is `PlayerId` 1 (`kHostPlayer`); 0 is "no player", further clients get 2, 3, …
   (up to 63). A leaving player's selection and groups are dropped and the number is reused.
-- A player's script data (`OEData` player scope) is kept when they leave, until the session
-  ends. While a number holds values, it is kept for the name that left it: that name gets the
-  number back on rejoin, and others get another one. Only when every free number is kept is
-  the lowest of them given away, and its data dropped. The name is what the client sends in
-  `Hello`; it is not checked, so it identifies nobody until there are accounts or a lobby.
+- A LAN guest's seat is associated with its TLS certificate fingerprint. A second live
+  connection with that identity is refused. Hold its player number for 60 seconds after
+  disconnect and longer when it owns script data. On local pipes, only the name in
+  `Hello` identifies returning players with script data. When all unused numbers are
+  held, the lowest is reassigned and its script data cleared. The four-player limit counts
+  current players independently of these player numbers.
+- `Game::IsMultiplayer()` reports the server's session mode even when the host is alone.
+  See [Free play start](sim.md#free-play-start) for the multiplayer mission scripts.
 - Each player has its own selection, control groups and camera. Money is shared.
 - A message about an object goes to its owner, to everybody if it has none. Hint windows and
   the navigator state are not yet per player.
@@ -300,15 +372,9 @@ cover what the camera shows. Not done: smoothing a coarse object's steps on the 
 
 ## Not done yet
 
-- Remote transports and lobby. A late join needs a full client state and matching content.
-  Host migration additionally needs a restorable server checkpoint. A dedicated `oe-server`
-  program is optional.
-- `Game::IsMultiplayer()` still says false. Scripts have per-player values
-  (`OEData::GetLocalPlayer()`, `SetPlayerInt`, …) and selection, but no list of the players who
-  are in the game.
-- `GameLink` joins as `"player"`; names must differ for a rejoin to find the right data.
-- The client builds terrain, roads and drawing from its own copy of the game and mod files;
-  nothing checks that they match the server's.
+- A graphical lobby, internet directory, NAT traversal, relay, mod downloads and host
+  migration. Losing the host ends the game. A dedicated server remains optional.
+- A script API to list the players currently in the game.
 - Questions about the original's multiplayer that are open: how players are numbered, who may
   command units that scripts create without an owner, and what other players see (messages,
   hints, selection).

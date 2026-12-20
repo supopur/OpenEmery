@@ -33,6 +33,7 @@ struct ServerOptions {
     bool campaign = true;    // run the mission of Specs/campaign.xml on its map (needs scripts)
     // Free play as a challenge: its own parameter file, and too much chaos ends it.
     bool challenge = false;
+    bool multiplayer = false; // explicit session mode for scripts
     std::uint32_t max_players = 32;
     // What the players start with; unset: the mod's free play budget.
     std::optional<std::int32_t> money;

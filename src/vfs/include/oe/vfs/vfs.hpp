@@ -97,6 +97,10 @@ public:
     // files of which every mod has its own, not the top one.
     std::vector<LayerFile> read_layers(std::string_view path) const;
 
+    // Content checks need every layer in mount order, including shadowed files.
+    std::size_t mount_count() const { return mounts_.size(); }
+    const Mount& mount(std::size_t index) const { return *mounts_.at(index).mount; }
+
     // Every visible file (top-most mount wins), as original-case relative paths.
     std::vector<std::string> list() const;
 

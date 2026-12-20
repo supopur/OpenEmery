@@ -34,6 +34,7 @@
 #include <atomic>
 #include <cctype>
 #include <chrono>
+#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -196,6 +197,14 @@ options:
   --fire-test-event <kind> with --fire-test: trigger an event (explosion, flareup, arc)
   --options                the options menu with the mods' settings (oeconfig.toml) first;
                            OK saves them for this user, then loading goes on
+  --lan-host               host a four-player LAN game (implies --sim)
+  --port <1..65535>        host TCP port (default 42140)
+  --no-discovery           host for direct IP only, skip LAN advertisement
+  --ban-ip <address>       block an IP on the host (repeatable)
+  --lan-list               discover nearby games and exit, no game files needed
+  --join <host[:port]>     join a LAN game, [IPv6]:port or auto for the only matching map
+  --pin <fingerprint>      require this host certificate on join
+  --player <name>          display name for LAN play
   --sim                    maps: run the simulation; click to select and order units
                            (F1 blue lights, F2 headlights, F3 blinkers of the selection)
   --traffic                with --sim: the map's spawn points make traffic (vehicles and
@@ -709,6 +718,8 @@ struct Options {
     float benchmark_sun_speed = 2;
     bool audio = false;
     bool sim = false;            // run the map's simulation
+    oe::viewer::LanOptions lan;
+    bool lan_list = false;
     bool sim_traffic = false;    // send every vehicle and person somewhere at the start
     bool hud = true;             // with --sim: the game's interface
     bool debug_hud = false;      // --debug-hud: start with the developer debug overlay visible
@@ -1113,6 +1124,37 @@ int main(int argc, char** argv) {
             opt.view.shadow_debug = true;
         } else if (a == "--options") {
             opt.options = true;
+        } else if (a == "--lan-list") {
+            opt.lan_list = true;
+        } else if (a == "--lan-host") {
+            opt.sim = opt.lan.host = true;
+        } else if (a == "--no-discovery") {
+            opt.lan.advertise = false;
+        } else if (a == "--port") {
+            const auto arg = next();
+            const auto end = arg.data() + arg.size();
+            const auto r = std::from_chars(arg.data(), end, opt.lan.port);
+            if (r.ec != std::errc{} || r.ptr != end || !opt.lan.port) {
+                std::fprintf(stderr, "--port needs a number from 1 to 65535\n");
+                return 2;
+            }
+        } else if (a == "--ban-ip") {
+            opt.lan.bans.push_back(next());
+        } else if (a == "--join") {
+            opt.sim = true;
+            opt.lan.endpoint = next();
+            if (opt.lan.endpoint.empty()) {
+                std::fprintf(stderr, "--join needs a host or auto\n");
+                return 2;
+            }
+        } else if (a == "--player") {
+            opt.lan.player = next();
+        } else if (a == "--pin") {
+            opt.lan.pin = next();
+            if (opt.lan.pin.size() != 64) {
+                std::fprintf(stderr, "--pin needs the host's 64-character fingerprint\n");
+                return 2;
+            }
         } else if (a == "--sim") {
             opt.sim = true;
         } else if (a == "--traffic") {
@@ -1200,6 +1242,30 @@ int main(int argc, char** argv) {
             positional.push_back(a);
         }
     }
+    if (opt.lan_list) {
+        auto games = oe::net::discover_lan();
+        if (!games) {
+            std::fprintf(stderr, "%s\n", games.error().message.c_str());
+            return 1;
+        }
+        for (const auto& game : *games) {
+            std::printf("%s  %s  protocol %u%s\n", game.endpoint.c_str(), game.map.c_str(), game.protocol,
+                        game.protocol == oe::net::kProtocolVersion ? "" : " (incompatible)");
+        }
+        if (games->empty()) {
+            std::printf("No LAN games found. You can still use --join host:port.\n");
+        }
+        return 0;
+    }
+    const bool joining = !opt.lan.endpoint.empty();
+    if ((joining && opt.lan.host) || (!joining && !opt.lan.pin.empty()) ||
+        (!opt.lan.host &&
+         (!opt.lan.bans.empty() || !opt.lan.advertise || opt.lan.port != oe::net::kLanPort))) {
+        std::fprintf(
+            stderr,
+            "use --lan-host [--port N] [--ban-ip address] or --join host[:port] [--pin fingerprint]\n");
+        return 2;
+    }
     if (positional.size() < (opt.check_prototypes ? 1u : 2u)) {
         usage();
         return 2;
@@ -1229,6 +1295,10 @@ int main(int argc, char** argv) {
     }
     const bool is_map = ends_with_ci(path, ".e4m") || ends_with_ci(path, ".oemap") ||
                         oe::viewer::is_flat_map(path);
+    if ((joining || opt.lan.host) && (!is_map || opt.lineup || opt.check_prototypes)) {
+        std::fprintf(stderr, "LAN play needs a map or flat\n");
+        return 2;
+    }
     if (!opt.check_prototypes && !opt.lineup && !is_map && !ends_with_ci(path, ".v3o") &&
         !ends_with_ci(path, ".e4p")) {
         std::fprintf(stderr, "%s: unsupported file type (expected a model, prototype, .e4m, .oemap or map.toml)\n", path.c_str());
@@ -1349,7 +1419,8 @@ int main(int argc, char** argv) {
         if (opt.log_orders) {
             sim_view.log_orders();
         }
-        if (auto started = sim_view.start(loader, gpu, path, scene, opt.sim_traffic, stream); !started) {
+        if (auto started = sim_view.start(loader, gpu, path, scene, opt.sim_traffic, stream, opt.lan);
+            !started) {
             std::fprintf(stderr, "simulation: %s\n", started.error().message.c_str());
             return 1;
         }

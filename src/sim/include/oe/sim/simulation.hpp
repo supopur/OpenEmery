@@ -121,6 +121,7 @@ struct BehaviourRules {
 };
 
 struct SimSetup {
+    bool multiplayer = false; // session mode, even while the host is alone
     int tick_rate = 20;
     std::string map_asset; // mounted path for map-local metadata
     ControlPolicy policy = ControlPolicy::Shared;
@@ -687,6 +688,7 @@ class Simulation {
     float day_speed() const { return day_speed_; }
     // False until a map loader has sent its day cycle (cmd::SetDayCycle).
     bool night() const { return day_cycle_ && day_cycle_->is_night(time_of_day_); }
+    bool is_multiplayer() const { return setup_.multiplayer; }
     bool is_freeplay() const { return setup_.freeplay; }
     float event_frequency_factor() const { return freeplay_.event_frequency_factor; }
     std::int32_t freeplay_score() const { return freeplay_.score; }

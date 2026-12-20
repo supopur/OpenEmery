@@ -39,8 +39,19 @@ GameClient::GameClient(std::unique_ptr<Connection> connection, std::string name)
     send(Hello{kProtocolVersion, std::move(name)});
 }
 
+void GameClient::reconnect(std::unique_ptr<Connection> connection, std::string name) {
+    connection_ = std::move(connection);
+    failed_.clear();
+    welcomed_ = joined_ = false;
+    reconnecting_ = true;
+    orders_.clear();
+    connection_->send(encode(ClientMessage{Hello{kProtocolVersion, std::move(name)}}));
+}
+
 void GameClient::send(const ClientMessage& message) {
-    connection_->send(encode(message));
+    if (!reconnecting_ && failed_.empty()) {
+        connection_->send(encode(message));
+    }
 }
 
 Result<void> GameClient::update(Time now) {
@@ -113,6 +124,7 @@ Result<void> GameClient::handle(Delivery& delivery) {
         time_scale_ = state->time_scale;
         stats_ = state->stats;
         joined_ = true;
+        reconnecting_ = false;
         if (!delta || snapshot->tick < history_.back().snapshot->tick) {
             history_.clear(); // a join, or the server started over: a new timeline
             clock_valid_ = false;

@@ -15,8 +15,8 @@ class GameLink {
   public:
     using View = net::GameClient::View;
 
-    GameLink(std::unique_ptr<net::Connection> connection, sim::MapGeometry geometry)
-        : client_(std::move(connection), "player"), geometry_(std::move(geometry)) {}
+    GameLink(std::unique_ptr<net::Connection> connection, sim::MapGeometry geometry, std::string name)
+        : client_(std::move(connection), std::move(name)), geometry_(std::move(geometry)) {}
 
     net::GameClient& client() { return client_; }
     const net::GameClient& client() const { return client_; }

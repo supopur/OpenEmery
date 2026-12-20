@@ -1,0 +1,129 @@
+#include "oe/net/lan.hpp"
+#include "oe/net/protocol.hpp"
+
+#include <doctest/doctest.h>
+
+#include <algorithm>
+#include <cstdlib>
+#include <future>
+#include <thread>
+
+using namespace oe;
+using namespace oe::net;
+using namespace std::chrono_literals;
+
+namespace {
+template <class F> bool wait_until(F ready) {
+    const auto deadline = std::chrono::steady_clock::now() + 4s;
+    while (!ready()) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return false;
+        }
+        std::this_thread::sleep_for(2ms);
+    }
+    return true;
+}
+
+std::unique_ptr<Lan> session(std::string map = "flat", std::string files = "game") {
+    auto result = Lan::create({}, {std::move(map), std::move(files)});
+    REQUIRE_MESSAGE(result, (result ? "" : result.error().message));
+    return std::move(*result);
+}
+} // namespace
+
+TEST_CASE("LAN: real TLS messages are ordered, bounded and acknowledged on consumption") {
+    std::promise<std::unique_ptr<Connection>> accepted;
+    auto incoming = accepted.get_future();
+    auto host = session();
+    auto port = host->listen(0, [&](auto connection) { accepted.set_value(std::move(connection)); });
+    REQUIRE(port);
+    const auto endpoint = "127.0.0.1:" + std::to_string(*port);
+    auto guest = session();
+    auto joined = guest->join(endpoint, host->fingerprint());
+    REQUIRE_MESSAGE(joined, (joined ? "" : joined.error().message));
+    REQUIRE(incoming.wait_for(2s) == std::future_status::ready);
+    auto server = incoming.get();
+    CHECK(server->peer_id() == guest->fingerprint());
+    CHECK((*joined)->peer_id() == host->fingerprint());
+    CHECK(host->guests() == std::vector<std::string>{"127.0.0.1"});
+
+    Bytes full(2 << 20, 42);
+    REQUIRE(server->send(full));
+    for (std::uint8_t i = 0; i < 80; ++i) {
+        REQUIRE(server->send({i}));
+    }
+    CHECK(server->backlogged());
+    CHECK(server->unread() == 81);
+    std::optional<Delivery> packet;
+    REQUIRE(wait_until([&] { return (packet = (*joined)->receive()).has_value(); }));
+    CHECK(packet->data == full);
+    for (std::uint8_t i = 0; i < 80; ++i) {
+        REQUIRE(wait_until([&] { return (packet = (*joined)->receive()).has_value(); }));
+        REQUIRE(packet->data == Bytes{i});
+    }
+    REQUIRE(wait_until([&] { return server->unread() == 0; }));
+    CHECK_FALSE(server->backlogged());
+    CHECK_FALSE(host->ban("not an ip"));
+    REQUIRE(host->ban("127.0.0.1"));
+    CHECK_FALSE(server->open());
+    REQUIRE(wait_until([&] { return !(*joined)->open(); }));
+    CHECK_FALSE(session()->join(endpoint));
+}
+
+TEST_CASE("LAN: setup rejects a wrong host, map or content before admission") {
+    std::atomic<int> accepted = 0;
+    auto host = session();
+    auto port = host->listen(0, [&](auto) { ++accepted; });
+    REQUIRE(port);
+    const auto endpoint = "localhost:" + std::to_string(*port);
+    CHECK_FALSE(session()->join(endpoint, std::string(64, '0')));
+    CHECK_FALSE(session("other")->join(endpoint));
+    CHECK_FALSE(session("flat", "other")->join(endpoint));
+    CHECK_FALSE(session()->join("[::1"));
+    CHECK_FALSE(session()->join("host:65536"));
+    CHECK_FALSE(session()->join("host:0"));
+    CHECK(accepted.load() == 0);
+}
+
+TEST_CASE("LAN: a bounded mDNS scan finds the listener on a multicast network") {
+    if (!std::getenv("OE_TEST_MDNS")) {
+        return; // Multicast is not available in every build sandbox.
+    }
+    auto host = session();
+    auto port = host->listen(0, [](auto) {});
+    REQUIRE(port);
+    REQUIRE(host->advertise());
+    auto games = discover_lan(1200ms);
+    REQUIRE(games);
+    CHECK(std::count_if(games->begin(), games->end(), [&](const LanListing& g) {
+              return g.endpoint.ends_with(":" + std::to_string(*port)) && g.map == "flat" &&
+                     g.protocol == kProtocolVersion;
+          }) == 1);
+}
+
+TEST_CASE("LAN: a replacement socket keeps both identities after an interrupted link") {
+    std::promise<std::unique_ptr<Connection>> first, second;
+    auto previous = first.get_future();
+    auto replacement = second.get_future();
+    auto host = session();
+    bool initial = true;
+    auto port = host->listen(0, [&](auto connection) {
+        (std::exchange(initial, false) ? first : second).set_value(std::move(connection));
+    });
+    REQUIRE(port);
+    auto guest = session();
+    auto link = guest->join("127.0.0.1:" + std::to_string(*port));
+    REQUIRE(link);
+    REQUIRE(previous.wait_for(2s) == std::future_status::ready);
+    previous.get()->close();
+    REQUIRE(wait_until([&] { return !(*link)->open(); }));
+    REQUIRE(wait_until([&] {
+        link = guest->poll_reconnect();
+        REQUIRE(link);
+        return static_cast<bool>(*link);
+    }));
+    REQUIRE(replacement.wait_for(2s) == std::future_status::ready);
+    auto restored = replacement.get();
+    CHECK(restored->peer_id() == guest->fingerprint());
+    CHECK((*link)->peer_id() == host->fingerprint());
+}

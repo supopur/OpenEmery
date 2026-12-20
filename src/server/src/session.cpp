@@ -320,16 +320,24 @@ std::vector<net::Callout> read_callouts(const vfs::Vfs& vfs, const script::Legac
     return out;
 }
 
-// What the original does when a free play game starts (docs/legacy/scripts.md, "Missions"):
-// it runs the mod's fp_freeplay.script and calls OnLoad. The base game ships none. KH's
-// hides its callout assets and starts the script that spawns every station's vehicles.
-void start_free_play(const vfs::Vfs& vfs, Session& session) {
-    static constexpr const char* kScript = "Scripts/Game/Mission/fp_freeplay.script";
-    if (!vfs.read(kScript)) {
+// Prefer the mod's multiplayer entry point. Mods with just the regular free play
+// script can still populate stations and check Game::IsMultiplayer in OnLoad.
+void start_free_play(const vfs::Vfs& vfs, Session& session, bool challenge) {
+    const char* path = "Scripts/Game/Mission/fp_freeplay.script";
+    if (session.simulation->is_multiplayer()) {
+        constexpr auto kChallenge = "Scripts/Game/Mission/mp_challenge.script";
+        constexpr auto kMultiplayer = "Scripts/Game/Mission/mp_freeplay.script";
+        if (challenge && vfs.exists(kChallenge)) {
+            path = kChallenge;
+        } else if (vfs.exists(kMultiplayer)) {
+            path = kMultiplayer;
+        }
+    }
+    if (!vfs.exists(path)) {
         return;
     }
     const auto t0 = std::chrono::steady_clock::now();
-    if (const auto started = session.scripts->start_mission(kScript); !started) {
+    if (const auto started = session.scripts->start_mission(path); !started) {
         session.notes.push_back("free play script: " + started.error().message);
         return;
     }
@@ -504,6 +512,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     sim::SimSetup setup;
     setup.terrain_types = session->terrain_types ? &*session->terrain_types : nullptr;
+    setup.multiplayer = options.multiplayer;
     setup.traffic = options.traffic;
     setup.async_planning = true;
     setup.policy = options.policy;
@@ -644,8 +653,9 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     if (session->scripts) {
         session->scripts->set_simulation(&sim);
-        if (map_file.starts_with("freeplay")) {
-            start_free_play(vfs, *session);
+        if (map_file.starts_with("freeplay") ||
+            (options.multiplayer && map_file.starts_with("mp_freeplay"))) {
+            start_free_play(vfs, *session, setup.challenge);
         }
         if (mission) {
             if (const auto started = session->scripts->start_campaign_mission(mission->script); !started) {

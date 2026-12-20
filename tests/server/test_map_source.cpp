@@ -1,5 +1,6 @@
 #include "oe/codec/native/baked.hpp"
 #include "oe/server/map_source.hpp"
+#include "oe/server/server.hpp"
 
 #include <doctest/doctest.h>
 
@@ -69,5 +70,43 @@ TEST_CASE("server reads the highest map layer as a unit and preserves native pla
     CHECK(server::read_map(vfs, "Maps/freeplay/map.toml").ok());
     mounted->files["maps/freeplay.oemap"].resize(8);
     CHECK_FALSE(server::read_map(vfs, "Maps/freeplay.oemap").ok());
+}
+
+TEST_CASE("LAN game: free play selects the multiplayer startup script before any guest arrives") {
+    native::NativeMap map;
+    map.map.terrain = {3, 3, 64, {}, std::vector<float>(9, 0)};
+    auto files = native::write_map(map);
+    REQUIRE(files);
+    auto baked = native::bake_map(*files);
+    REQUIRE(baked);
+    auto base = std::make_unique<MapMount>();
+    base->files["maps/mp_freeplay.oemap"] = *baked;
+    const auto script = [&](std::string name, int money) {
+        const std::string source = "bool OnLoad() { if (Game::IsMultiplayer()) Mission::SetMoney(" +
+                                   std::to_string(money) + "); return true; }";
+        base->files["scripts/game/mission/" + name + ".script"] = Bytes(source.begin(), source.end());
+    };
+    server::ServerOptions options;
+    options.map = "Maps/mp_freeplay.oemap";
+    options.money = 1;
+    options.multiplayer = true;
+    script("fp_freeplay", 100);
+    int expected = 100;
+    SUBCASE("regular fallback") {}
+    SUBCASE("multiplayer") {
+        script("mp_freeplay", 200);
+        expected = 200;
+    }
+    SUBCASE("challenge") {
+        options.challenge = true;
+        script("mp_freeplay", 200);
+        script("mp_challenge", 300);
+        expected = 300;
+    }
+    vfs::Vfs mounted;
+    mounted.add_mount("base", std::move(base));
+    auto game = server::GameServer::create(mounted, options);
+    REQUIRE(game);
+    CHECK((*game)->simulation().money() == expected);
 }
 } // namespace

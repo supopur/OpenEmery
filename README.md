@@ -81,6 +81,8 @@ Then start a map, with the path to your game folder:
 ./build/release/apps/oe-viewer/oe-viewer --sim --audio "/path/to/911 - First Responders" Maps/freeplay.e4m
 ```
 
+For [four-player LAN play](docs/multiplayer.md#lan-play), replace `--sim` with `--lan-host` on one PC and `--join auto` on the others.
+
 **[Building and development setup](docs/building.md)** has the per-system install steps,
 controls, mods, tests and fixes for common problems.
 

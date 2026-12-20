@@ -37,6 +37,7 @@
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/ui.hpp"
 #include "oe/net/click_selection.hpp"
+#include "oe/net/lan.hpp"
 #include "oe/net/target_requests.hpp"
 #include "oe/render/person_pose.hpp"
 #include "oe/render/script_camera.hpp"
@@ -60,6 +61,14 @@ namespace oe::viewer {
 // Where this user's mod settings are saved (OEConfig); empty if there is no such folder.
 std::filesystem::path mod_settings_folder();
 
+struct LanOptions {
+    bool host = false, advertise = true;
+    std::uint16_t port = net::kLanPort;
+    std::string player = "player";
+    std::string endpoint, pin;
+    std::vector<std::string> bans;
+};
+
 class SimView {
   public:
     SimView() = default;
@@ -71,7 +80,9 @@ class SimView {
     // view's own picking. `traffic`: the map's spawn points make NPC vehicles and persons.
     // `stream` keeps the instances of objects that can burn (for char).
     Result<void> start(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
-                       Scene& scene, bool traffic, MapStream& stream);
+                       Scene& scene, bool traffic, MapStream& stream, const LanOptions& lan);
+    net::Lan* lan() const { return lan_.get(); }
+    bool disconnected() const { return lost_; }
     // --squad: a test squad of the player's on the roads nearest to the camera: a fire
     // engine (TLF), an ambulance (RTW), a rescue helicopter (RHC), two firefighters and
     // two paramedics.
@@ -421,6 +432,7 @@ class SimView {
 
     // Declared before the link: the client leaves first, then the server stops.
     std::unique_ptr<server::GameServer> server_;
+    std::unique_ptr<net::Lan> lan_;
     std::unique_ptr<GameLink> link_;
     bool squad_pending_ = false; // asked for at the first frame, where the camera is
     bool log_orders_ = false;
@@ -486,7 +498,9 @@ class SimView {
     std::uint8_t keys_ = 0;        // net::kLeftShift and the rest, held now
     sim::NavigatorState reported_; // what the server was last told of the navigator
     bool reported_any_ = false;
-    bool lost_ = false; // the connection failed (said once)
+    bool lost_ = false;
+    std::string lan_player_;
+    std::chrono::steady_clock::time_point retry_at_{}, retry_until_{};
 
     bool overlay_ = false;
     bool route_overlay_ = true;

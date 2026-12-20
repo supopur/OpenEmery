@@ -23,7 +23,8 @@ bool IsFreeplay() {
 }
 
 bool IsMultiplayer() {
-    return false;
+    const auto* s = bridge::simulation();
+    return s && s->is_multiplayer();
 }
 
 float GetTime() {

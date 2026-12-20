@@ -3,6 +3,7 @@
 #include "order_log.hpp"
 #include "session.hpp"
 
+#include "oe/core/text.hpp"
 #include "oe/net/protocol.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_dispatch.hpp"
@@ -43,9 +44,6 @@ using sim::operator*;
 // The server thread runs the mods' scripts, and CINT recurses deeply: a KH dispatch
 // overflowed the 512 KB macOS gives a secondary thread. std::thread cannot choose the size.
 constexpr std::size_t kStackBytes = 16 * 1024 * 1024;
-// A client this many messages behind gets nothing more until it has caught up, then the
-// whole state.
-constexpr std::size_t kBacklog = 600;
 // Messages taken from one client between two ticks; the rest wait.
 constexpr std::size_t kMessagesPerTick = 1024;
 
@@ -56,6 +54,8 @@ struct Client {
     bool needs_full = true;
     sim::PlayerId player = sim::kNoPlayer;
     std::string name;
+    std::string identity;
+    Clock::time_point deadline = Clock::now() + std::chrono::seconds(10);
     std::string current_command;
     sim::ObjectId watched;
     bool wants_fire_params = false;
@@ -224,7 +224,8 @@ struct GameServer::Impl {
     std::unique_ptr<OrderLog> order_log;
 
     std::vector<std::unique_ptr<Client>> clients;
-    // The name that last held each player number, to give it back its script data.
+    // A remote seat belongs to the TLS identity, never to the supplied display name.
+    std::map<std::uint32_t, Clock::time_point> reserved;
     std::map<std::uint32_t, std::string> seats;
     std::mutex arriving_mutex;
     std::vector<std::unique_ptr<Client>> arriving;
@@ -262,7 +263,13 @@ struct GameServer::Impl {
             arriving.clear();
         }
         for (auto& c : clients) {
-            for (std::size_t n = 0; n < kMessagesPerTick; ++n) {
+            const bool remote = !c->identity.empty();
+            if (remote && (!c->connection->open() || (!c->joined && Clock::now() > c->deadline))) {
+                c->connection->close();
+                continue;
+            }
+            const auto budget = remote ? 32u : kMessagesPerTick;
+            for (std::size_t n = 0; n < budget; ++n) {
                 auto delivery = c->connection->receive();
                 if (!delivery) {
                     break;
@@ -275,6 +282,9 @@ struct GameServer::Impl {
                     break;
                 }
                 handle(*c, *message);
+                if (!c->connection->open()) {
+                    break;
+                }
             }
         }
         std::erase_if(clients, [this](const std::unique_ptr<Client>& c) {
@@ -283,6 +293,9 @@ struct GameServer::Impl {
             }
             if (c->joined) {
                 sim().remove_player(c->player);
+                if (!c->identity.empty()) {
+                    reserved[c->player.value] = Clock::now() + std::chrono::seconds(60);
+                }
             }
             return true;
         });
@@ -298,12 +311,16 @@ struct GameServer::Impl {
                            [player](const auto& c) { return c->joined && c->player == player; });
     }
 
-    // The number of a joining guest: the one this name left script data behind on, else the
+    // The number of a joining guest: its reserved seat or one with its script data, else the
     // lowest free one that keeps nobody else's data, else (all are kept) the lowest free one,
     // whose data goes. 0: none is free.
     sim::PlayerId guest_number(const std::string& name) {
         const sim::DataStore& data = sim().world().data();
-        const auto kept = [&](sim::PlayerId id) { return data.size(sim::DataOwner::player(id)) > 0; };
+        const auto now = Clock::now();
+        const auto kept = [&](sim::PlayerId id) {
+            const auto it = reserved.find(id.value);
+            return (it != reserved.end() && it->second > now) || data.size(sim::DataOwner::player(id)) > 0;
+        };
         const auto name_of = [&](sim::PlayerId id) {
             const auto it = seats.find(id.value);
             return it == seats.end() ? std::string_view{} : std::string_view{it->second};
@@ -346,9 +363,23 @@ struct GameServer::Impl {
             refuse(c, "the game is full");
             return;
         }
-        // The host is player 1.
         const std::string name = hello.name.substr(0, 64);
-        const sim::PlayerId id = c.host ? sim::kHostPlayer : guest_number(name);
+        if (!c.identity.empty()) {
+            if (hello.name.size() > 64 || name.empty() || !text::is_valid_utf8(name) ||
+                std::any_of(name.begin(), name.end(),
+                            [](unsigned char ch) { return ch < 32 || ch == 127; })) {
+                refuse(c, "invalid player name");
+                return;
+            }
+            if (std::any_of(clients.begin(), clients.end(), [&](const auto& other) {
+                    return other->joined && other->identity == c.identity;
+                })) {
+                refuse(c, "this player is already connected");
+                return;
+            }
+        }
+        const auto owner = c.identity.empty() ? "local:" + name : "tls:" + c.identity;
+        const sim::PlayerId id = c.host ? sim::kHostPlayer : guest_number(owner);
         if (id == sim::kNoPlayer || taken(id)) {
             refuse(c, "the game is full");
             return;
@@ -357,13 +388,16 @@ struct GameServer::Impl {
         c.needs_full = true;
         c.player = id;
         c.name = name;
-        seats[id.value] = name;
+        reserved.erase(id.value);
+        seats[id.value] = owner;
         net::Welcome welcome;
         welcome.player = id;
         welcome.host = c.host;
         welcome.tick_rate = static_cast<std::uint32_t>(std::lround(1.0f / sim().dt()));
         welcome.map = options.map;
-        welcome.notes = session->notes;
+        if (c.identity.empty()) {
+            welcome.notes = session->notes; // local diagnostics can include paths
+        }
         welcome.callouts = session->callouts;
         welcome.burnables = burnables(sim());
         c.connection->send(net::encode(welcome));
@@ -462,6 +496,12 @@ struct GameServer::Impl {
 
     void command(const Client& c, net::SendCommand& m) {
         sim::CommandMessage& message = m.message;
+        using Guest =
+            sim::CommandSet<sim::cmd::SetSelected, sim::cmd::SetGroup, sim::cmd::ReportCamera,
+                            sim::cmd::UiInput, sim::cmd::BuyUnit, sim::cmd::SellUnit, sim::cmd::SetLight>;
+        if (!c.identity.empty() && !Guest::holds(message.command)) {
+            return;
+        }
         if (m.as_game) {
             if (!c.host) {
                 log("server: " + c.name + " may not send game commands");
@@ -946,7 +986,9 @@ struct GameServer::Impl {
             if (!c->joined) {
                 continue;
             }
-            if (c->connection->unread() > kBacklog) {
+            // Once behind, drain the queue before adding a potentially large full baseline.
+            if (c->connection->backlogged() ||
+                (c->needs_full && !c->identity.empty() && c->connection->unread() > 2)) {
                 c->needs_full = true;
                 continue;
             }
@@ -971,7 +1013,8 @@ struct GameServer::Impl {
             c->navigator = navigator;
             c->needs_full = false;
             // The scripts' newest log line, when it changed (the debug overlay).
-            if (const ScriptLogLine& line = *session->script_log; line.seq != c->script_log_seq) {
+            if (const ScriptLogLine& line = *session->script_log;
+                c->identity.empty() && line.seq != c->script_log_seq) {
                 c->script_log_seq = line.seq;
                 c->connection->send(net::encode(net::ServerMessage{net::ScriptLog{line.text}}));
             }
@@ -1180,7 +1223,8 @@ Result<std::unique_ptr<GameServer>> GameServer::create(const vfs::Vfs& vfs, Serv
 void GameServer::connect(std::unique_ptr<net::Connection> connection, bool host) {
     auto client = std::make_unique<Client>();
     client->connection = std::move(connection);
-    client->host = host;
+    client->identity = client->connection->peer_id();
+    client->host = host && client->identity.empty();
     std::lock_guard lock(impl_->arriving_mutex);
     impl_->arriving.push_back(std::move(client));
 }

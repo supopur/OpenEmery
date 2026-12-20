@@ -278,6 +278,7 @@ oe_add_tests(net
   LIBS oe::net
   SOURCES
     net/test_net.cpp
+    net/test_lan.cpp
     net/test_click_selection.cpp
 )
 
@@ -285,6 +286,7 @@ oe_add_tests(server
   LIBS oe::server oe::net oe::codec
   SOURCES
     server/test_server.cpp
+    server/test_lan_game.cpp
     server/test_map_source.cpp
 )
 

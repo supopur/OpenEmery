@@ -30,6 +30,10 @@ No decompiled code here: describe behavior in our own words.
 - Paths are Windows paths: case-insensitive, mixed case in practice
   (`m14_dummy.V3O` referenced as `.V3O`, files on disk vary).
 
+- **Observed on one installation.** The root of `Data/` held 2,597 numbered TGA files
+  (about 31 GB). These are likely local captures. The LAN content check ignores numeric
+  TGA names only at that root. Images in the game's asset folders and in mods still count.
+
 ## Executables
 
 - `Em4.exe` — game; `Em4.exe -editor` starts the editor (string in exe).

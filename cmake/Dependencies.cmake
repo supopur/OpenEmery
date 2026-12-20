@@ -203,3 +203,37 @@ else()
   target_include_directories(oe_minimp3 SYSTEM INTERFACE "${minimp3_SOURCE_DIR}")
 endif()
 add_library(oe::minimp3 ALIAS oe_minimp3)
+
+# LAN multiplayer (D-138). Only the transport includes Beast or the TLS headers.
+find_package(Boost 1.86 CONFIG QUIET COMPONENTS beast)
+if(NOT TARGET Boost::beast)
+  set(BOOST_INCLUDE_LIBRARIES beast)
+  set(BOOST_BEAST_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+  FetchContent_Declare(boost SYSTEM
+    URL https://github.com/boostorg/boost/releases/download/boost-1.90.0/boost-1.90.0-cmake.tar.xz
+    URL_HASH SHA256=aca59f889f0f32028ad88ba6764582b63c916ce5f77b31289ad19421a96c555f)
+  FetchContent_MakeAvailable(boost)
+endif()
+
+find_package(OpenSSL 3 QUIET)
+if(NOT OpenSSL_FOUND AND NOT OPENSSL_FOUND)
+  set(LIBRESSL_APPS OFF CACHE BOOL "" FORCE)
+  set(LIBRESSL_TESTS OFF CACHE BOOL "" FORCE)
+  set(LIBRESSL_SKIP_INSTALL ON CACHE BOOL "" FORCE)
+  FetchContent_Declare(libressl SYSTEM
+    URL https://cdn.openbsd.org/pub/OpenBSD/LibreSSL/libressl-4.4.1.tar.gz
+    URL_HASH SHA256=290cdf1b53c086255dc302f118b98602a444e9ae6d11e9bfdd8c9b1b60aa3a22)
+  FetchContent_MakeAvailable(libressl)
+  add_library(OpenSSL::SSL ALIAS ssl)
+endif()
+
+# mjansson/mdns is a single public-domain header. Do not build its example program.
+find_path(OE_MDNS_INCLUDE_DIR mdns.h)
+if(NOT OE_MDNS_INCLUDE_DIR)
+  FetchContent_Declare(mdns
+    URL https://codeload.github.com/mjansson/mdns/tar.gz/a569c4759bd47e0f2a7bfc4d4c19620445782806
+    URL_HASH SHA256=8a82a92bb025f3abcfb18e666c388aabc4730da3ba116b412d5c0ead466d33be
+    SOURCE_SUBDIR header-only)
+  FetchContent_MakeAvailable(mdns)
+  set(OE_MDNS_INCLUDE_DIR "${mdns_SOURCE_DIR}")
+endif()

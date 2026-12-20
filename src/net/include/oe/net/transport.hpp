@@ -1,8 +1,7 @@
 #pragma once
 // A connection between a client and a server: whole messages, delivered in order and
 // reliably, as bytes (docs/multiplayer.md "Transport"). The in-process one is a pair of
-// queues; a socket one (ENet or GameNetworkingSockets, not decided) comes with remote
-// play. Nothing but bytes crosses it, so nothing can get round the protocol.
+// queues. LAN uses binary WebSockets over TLS (lan.hpp). Only encoded messages cross either.
 
 #include "oe/core/bytes.hpp"
 
@@ -10,6 +9,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 
 namespace oe::net {
@@ -29,6 +29,10 @@ class Connection {
     virtual std::optional<Delivery> receive() = 0;
     // Messages sent from this end that the other end has not received yet.
     virtual std::size_t unread() const = 0;
+    // Remote queues also have byte and age limits. The next state after a gap must be full.
+    virtual bool backlogged() const { return unread() > 600; }
+    // TLS peer fingerprint. Empty on a local pipe, never taken from a Hello message.
+    virtual std::string peer_id() const { return {}; }
     // False once either end has closed.
     virtual bool open() const = 0;
     virtual void close() = 0;

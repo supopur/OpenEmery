@@ -5,6 +5,7 @@
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
+#include "oe/core/text.hpp"
 #include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/person_pose.hpp"
@@ -20,6 +21,7 @@
 #include <numbers>
 #include <span>
 #include <utility>
+#include <thread>
 
 namespace oe::viewer {
 namespace {
@@ -109,12 +111,13 @@ std::filesystem::path mod_settings_folder() {
 SimView::~SimView() {
     link_.reset(); // leave before the server stops
     if (server_) {
-        server_->stop();
+        server_->stop(); // stop producing outbound frames before stopping I/O
     }
+    lan_.reset(); // finish accept callbacks while the server is alive
 }
 
 Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
-                            Scene& scene, bool traffic, MapStream& stream) {
+                            Scene& scene, bool traffic, MapStream& stream, const LanOptions& lan) {
     loader_ = &loader;
     hose_view_.start(loader, renderer, scene);
     // Which person clips play once (a script's SwitchAnim to one of them ends after one play).
@@ -149,36 +152,114 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     minimap_bounds_ = server::playable_bounds(*map);
     sim::MapGeometry geometry = sim::MapGeometry::build(*map, terrain_types ? &*terrain_types : nullptr);
 
-    // The integrated server: the same one a dedicated server would run, with this process's
-    // player as its host.
-    server::ServerOptions options;
-    options.map = map_path;
-    options.traffic = traffic;
-    options.hide_named = traffic; // STOPGAP: see docs/sim.md, "Temporary stopgaps"
-    options.log_orders = log_orders_;
-    options.script_report = script_report_;
-    options.script_calls = script_calls_;
-    options.script_calls_all = script_calls_all_;
-    options.challenge = challenge_;
-    options.time_of_day = static_cast<float>(scene.day_seconds);
-    if (scene.time_gradient) {
-        options.day_cycle = scene.day_cycle;
+    std::string endpoint = lan.endpoint;
+    if (lan.host || !endpoint.empty()) {
+        if (lan.player.empty() || lan.player.size() > 64 || !text::is_valid_utf8(lan.player) ||
+            std::any_of(lan.player.begin(), lan.player.end(),
+                        [](unsigned char ch) { return ch < 32 || ch == 127; })) {
+            return make_error("player names need 1 to 64 UTF-8 bytes without control characters");
+        }
+        auto folder = drivers::preferences_folder("lan");
+        if (!folder) {
+            return folder.error();
+        }
+        std::fprintf(stderr, "LAN: checking mounted content...\n");
+        auto game = net::lan_game(loader.vfs(), map_path);
+        if (!game) {
+            return game.error();
+        }
+        if (endpoint == "auto") {
+            auto games = net::discover_lan();
+            if (!games) {
+                return games.error();
+            }
+            std::erase_if(*games, [&](const auto& g) {
+                return g.map != game->map || g.protocol != net::kProtocolVersion;
+            });
+            if (games->size() != 1) {
+                return make_error("expected one matching LAN game, found " + std::to_string(games->size()) +
+                                  ". Use --lan-list and --join host:port");
+            }
+            endpoint = games->front().endpoint;
+        }
+        const auto* path = reinterpret_cast<const char8_t*>(folder->data());
+        auto session = net::Lan::create(std::u8string(path, folder->size()), std::move(*game));
+        if (!session) {
+            return session.error();
+        }
+        lan_ = std::move(*session);
     }
-    options.config_dir = mod_settings_folder();
-    auto server = server::GameServer::create(loader.vfs(), std::move(options));
-    if (!server) {
-        return server.error();
+    if (!endpoint.empty()) {
+        lan_player_ = lan.player;
+        auto connection = lan_->join(endpoint, lan.pin);
+        if (!connection) {
+            return connection.error();
+        }
+        link_ = std::make_unique<GameLink>(std::move(*connection), std::move(geometry), lan.player);
+    } else {
+        // The integrated server: the same one a dedicated server would run, with this process's
+        // player as its host.
+        server::ServerOptions options;
+        options.map = map_path;
+        if (lan.host) {
+            options.max_players = 4;
+            options.multiplayer = true;
+        }
+        options.traffic = traffic;
+        options.hide_named = traffic; // STOPGAP: see docs/sim.md, "Temporary stopgaps"
+        options.log_orders = log_orders_;
+        options.script_report = script_report_;
+        options.script_calls = script_calls_;
+        options.script_calls_all = script_calls_all_;
+        options.challenge = challenge_;
+        options.time_of_day = static_cast<float>(scene.day_seconds);
+        if (scene.time_gradient) {
+            options.day_cycle = scene.day_cycle;
+        }
+        options.config_dir = mod_settings_folder();
+        auto server = server::GameServer::create(loader.vfs(), std::move(options));
+        if (!server) {
+            return server.error();
+        }
+        server_ = std::move(*server);
+        auto [client_end, server_end] = net::make_local_connection();
+        server_->connect(std::move(server_end), true);
+        link_ = std::make_unique<GameLink>(std::move(client_end), std::move(geometry), lan.player);
+        server_->poll();
     }
-    server_ = std::move(*server);
-    auto [client_end, server_end] = net::make_local_connection();
-    server_->connect(std::move(server_end), true);
-    link_ = std::make_unique<GameLink>(std::move(client_end), std::move(geometry));
-    server_->poll(); // takes the Hello, sends the welcome and the state
-    if (auto joined = link_->client().update(); !joined) {
-        return joined.error();
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (!link_->client().joined()) {
+        if (auto joined = link_->client().update(); !joined) {
+            return joined.error();
+        }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return make_error("timed out waiting for the first game state");
+        }
+        if (!link_->client().joined()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
     }
-    if (!link_->client().joined()) {
-        return make_error("the server did not answer");
+    if (lan.host) {
+        for (const auto& ip : lan.bans) {
+            if (auto banned = lan_->ban(ip); !banned) {
+                return banned.error();
+            }
+        }
+        auto port = lan_->listen(lan.port, [this](auto guest) { server_->connect(std::move(guest)); });
+        if (!port) {
+            return port.error();
+        }
+        std::fprintf(stderr, "LAN: hosting on TCP %u, fingerprint %s\n", unsigned(*port),
+                     lan_->fingerprint().c_str());
+        if (lan.advertise) {
+            if (auto advertised = lan_->advertise(); !advertised) {
+                std::fprintf(stderr, "LAN: %s. Direct join still works.\n",
+                             advertised.error().message.c_str());
+            }
+        }
+    } else if (lan_) {
+        std::fprintf(stderr, "LAN: joined %s as player %u\n", endpoint.c_str(),
+                     link_->client().player().value);
     }
     for (const std::string& note : link_->client().welcome().notes) {
         scene.notes.push_back(note);
@@ -187,7 +268,9 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     stream.track(fire_.init(link_->client().welcome().burnables));
     take_in();
     build_road_overlay(renderer, scene);
-    server_->start();
+    if (server_) {
+        server_->start();
+    }
     return {};
 }
 
@@ -240,8 +323,34 @@ void SimView::scenery_visibility(std::uint32_t id, bool hidden, bool roof_off) {
 
 void SimView::take_in() {
     net::GameClient& client = link_->client();
-    if (const auto updated = client.update(); !updated && !std::exchange(lost_, true)) {
-        std::fprintf(stderr, "connection: %s\n", updated.error().message.c_str());
+    if (const auto updated = client.update(); !updated) {
+        const auto now = std::chrono::steady_clock::now();
+        if (!std::exchange(lost_, true)) {
+            std::fprintf(stderr, "connection: %s\n", updated.error().message.c_str());
+            retry_at_ = now + std::chrono::seconds(1);
+            retry_until_ = now + std::chrono::seconds(60);
+        }
+        if (!lan_player_.empty() && now >= retry_at_ && now < retry_until_) {
+            auto result = lan_->poll_reconnect();
+            if (!result) {
+                retry_at_ = now + std::chrono::seconds(3);
+            } else if (*result) {
+                client.reconnect(std::move(*result), lan_player_);
+                retry_at_ = now + std::chrono::seconds(3);
+            }
+        }
+        return;
+    }
+    if (lost_) {
+        if (!client.joined()) {
+            return;
+        }
+        lost_ = false;
+        bar_pending_ = pointer_pending_ = false;
+        bar_requested_ = -1;
+        pending_call_.reset();
+        drop_current_command();
+        std::fprintf(stderr, "LAN: reconnected as player %u\n", client.player().value);
     }
     for (const sim::ObjectId id : client.take_changed_objects()) {
         update_object(id);

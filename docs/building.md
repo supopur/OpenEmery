@@ -18,7 +18,8 @@ Optional: [ccache](https://ccache.dev/) (used automatically, much faster rebuild
 if you change shaders).
 
 The libraries (zlib, pugixml, toml++, SDL3, Dear ImGui, Jolt Physics, stb, cgltf, pl_mpeg,
-minimp3, doctest) need no manual install. CINT, the script interpreter, is in `third_party/`.
+minimp3, doctest, Boost.Beast, mdns.h and OpenSSL 3 or the LibreSSL fallback) need no
+manual install. CINT, the script interpreter, is in `third_party/`.
 Compiled shaders are committed.
 
 ## Set up your system
@@ -86,7 +87,7 @@ and SDL3, or `-DOE_BUILD_EDITOR=OFF` to skip only the editor.
 
 | Program | What it is |
 |---|---|
-| `oe-viewer` | Shows models and maps, and runs the game with `--sim` |
+| `oe-viewer` | Shows models and maps, runs the game with `--sim` and supports [LAN play](multiplayer.md#lan-play) |
 | `oe-editor` | The editor ([editor.md](editor.md)) |
 | `oe-tool` | Inspect and check game files |
 | `oe-sim` | Simulation benchmarks without a window |

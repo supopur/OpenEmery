@@ -217,8 +217,11 @@ TEST_CASE("script: Game queries read simulation state, time of day, game strings
     call_float(host, sid, "CheckEventFreq", std::span(&default_freq, 1));
 
     // Non-freeplay simulation reports IsFreeplay() == false.
-    Simulation mission_sim(SimSetup{});
+    SimSetup online;
+    online.multiplayer = true;
+    Simulation mission_sim(online);
     host.set_simulation(&mission_sim);
+    CHECK(call_int(host, sid, "CheckMultiplayer") == 1);
     CHECK(call_int(host, sid, "CheckFreeplay") == 0);
 
     host.set_simulation(nullptr);

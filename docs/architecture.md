@@ -64,10 +64,10 @@ model, many representations at the edges.
 | `assets` | Asset IDs → VFS → codec → model; caching, hot reload, dependency tracking. Built so far (`src/assets`): loading models, prototypes and textures on worker threads and uploading them; the upload makes it use `render` and `drivers` |
 | `sim` | Game world (flat arrays, stable ids), commands, navigation, fixed-tick update; runs headless ([sim.md](sim.md)) |
 | `script` | Script hosts: `legacy` (CINT + EM4 API) and later `modern` |
-| `net` | Client/server transport, replication, sessions |
+| `net` | Client/server transport including LAN sockets, discovery, replication, sessions |
 | `render`, `audio`, `ui` | Presentation; read sim state, never write it. `audio` needs no device either: the mixer (voices, priorities, positional sound, streaming) renders into a buffer; `drivers` plays it. `render` itself needs no GPU (meshes for drawing, the instance set and frustum culling, animation, terrain, cameras, frame and light parameters); GPU code is in `drivers`. `ui` (D-078) lays out the original's dialogs into a `render::UiDrawList` and reports clicks as events; the app turns them into sim commands |
 | `editor` | Editor tools; edits go through editor operations with undo/redo |
-| `drivers` | Backends: SDL3 window/input, GPU (`oe::drivers::Renderer` on SDL_GPU: instanced draws from a culled `DrawList`, GPU skinning, linear HDR with tone mapping, D-014, and Dear ImGui backends for the developer debug HUD, D-086), audio out (`oe::drivers::AudioDevice`, calls `audio::Engine::render` on the device thread, D-020), sockets |
+| `drivers` | Backends: SDL3 window/input, GPU (`oe::drivers::Renderer` on SDL_GPU: instanced draws from a culled `DrawList`, GPU skinning, linear HDR with tone mapping, D-014, and Dear ImGui backends for the developer debug HUD, D-086), audio out (`oe::drivers::AudioDevice`, calls `audio::Engine::render` on the device thread, D-020) |
 | apps | `openemery` (game + editor), `oe-server` (headless), `oe-tool` (CLI), `oe-viewer` (models and maps), `oe-sound` (play, check and benchmark sounds) |
 
 ## VFS rules that matter for compatibility
@@ -138,8 +138,9 @@ Rendering and audio design: [presentation.md](presentation.md).
   with one client over an in-process connection; `oe-viewer` is only a client. **Every new
   feature must work this way:** change the game through commands or messages, and replicate
   what the client shows ([rules](multiplayer.md#writing-multiplayer-ready-code)).
-- [M7 plan](multiplayer-plan.md) for a player-hosted server, LAN discovery, manual IP,
-  direct internet play with relay fallback and host migration. A dedicated `oe-server`
+- [LAN play](multiplayer.md#lan-play) supports a player-hosted server, automatic discovery
+  and manual IP (D-138). The [M7 plan](multiplayer-plan.md) covers direct internet play
+  with relay fallback and host migration. A dedicated `oe-server`
   is optional if it can reuse this path in under 1,000 lines of dedicated-only code.
 - Player count is a setting, not a constant. The original allows 4 (its config
   has exactly four chat colors); our target is 16+.

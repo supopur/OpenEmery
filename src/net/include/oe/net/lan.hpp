@@ -1,0 +1,63 @@
+#pragma once
+// Direct multiplayer. The listener and its worker belong to the session, not the tick thread.
+#include "oe/core/result.hpp"
+#include "oe/net/transport.hpp"
+
+#include <chrono>
+#include <filesystem>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace oe::vfs {
+class Vfs;
+}
+
+namespace oe::net {
+
+inline constexpr std::uint16_t kLanPort = 42140;
+struct LanGame {
+    std::string map;
+    std::string content;
+};
+
+// Fingerprint every layer in mount order once at startup. No game bytes go over the wire.
+Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map);
+
+struct LanListing {
+    std::string endpoint;
+    std::string map;
+    std::uint32_t protocol = 0;
+};
+
+// One bounded scan. Addresses come from the sender, never from text in the advertisement.
+Result<std::vector<LanListing>> discover_lan(std::chrono::milliseconds duration = std::chrono::seconds(2));
+
+class Lan {
+  public:
+    // The profile stores a private identity and pinned hosts. Empty means ephemeral (tests).
+    static Result<std::unique_ptr<Lan>> create(std::filesystem::path profile, LanGame game);
+    ~Lan();
+    const std::string& fingerprint() const;
+
+    // Accept runs on the I/O thread. Destroy Lan before destroying the callback's target.
+    using Accept = std::function<void(std::unique_ptr<Connection>)>;
+    Result<std::uint16_t> listen(std::uint16_t port, Accept accept);
+    Result<void> advertise();
+    // Blocks the caller during setup only. Subsequent I/O is asynchronous.
+    Result<std::unique_ptr<Connection>> join(std::string endpoint, std::string expected_fingerprint = {});
+    // After losing a link, call each frame. Null means the dial is still in progress.
+    // Always use the same endpoint, content and host certificate as the original join.
+    Result<std::unique_ptr<Connection>> poll_reconnect();
+    // Ban the observed address for this session and close any open connections from it.
+    Result<void> ban(std::string address);
+    std::vector<std::string> guests() const;
+
+  private:
+    struct Impl;
+    explicit Lan(std::unique_ptr<Impl> impl);
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace oe::net

@@ -25,6 +25,9 @@ class GameClient {
     GameClient(const GameClient&) = delete;
     GameClient& operator=(const GameClient&) = delete;
 
+    // Attach a replacement link after a failure. Keep the last picture until a new full state arrives.
+    void reconnect(std::unique_ptr<Connection> connection, std::string name);
+
     // --- To the server ---
     void send(const ClientMessage& message);
     void command(sim::Command command) { send(SendCommand{false, {sim::kNoPlayer, std::move(command)}}); }
@@ -125,7 +128,7 @@ class GameClient {
 
     std::unique_ptr<Connection> connection_;
     Welcome welcome_;
-    bool welcomed_ = false, joined_ = false;
+    bool welcomed_ = false, joined_ = false, reconnecting_ = false;
     std::string failed_;
 
     SharedState state_; // its snapshot is unused: see history_

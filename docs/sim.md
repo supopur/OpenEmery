@@ -1673,7 +1673,10 @@ their commands. What the engine does for that (D-090):
   `Scripts/Game/Mission/fp_freeplay.script` and calls `OnLoad()` before the simulation
   thread starts, as the original does ([legacy/scripts.md](legacy/scripts.md), "Missions";
   `LegacyScriptHost::start_mission`, with its own two-minute time limit).
-  `mp_freeplay.script` is not run yet. The base game ships neither.
+  On a LAN host, `freeplay*` and `mp_freeplay*` maps prefer `mp_challenge.script` for
+  challenge mode, then `mp_freeplay.script`, then the regular `fp_freeplay.script` if
+  the multiplayer entry point is absent. This fallback is an OpenEmery choice. Guests
+  receive the result through replication. The base game ships no free play startup script.
 - **KH** starts by itself: `OnLoad` runs `SpawnAll` on the map object `SpawnObject`, which
   creates the fleet at the virtual object `FZspwn` and hidden desk vehicles with the
   dispatch commands (`__Leitstand/*_DISPO`, the overview desks `FOXAZ`).
