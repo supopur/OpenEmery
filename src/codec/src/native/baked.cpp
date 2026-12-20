@@ -1,13 +1,18 @@
 #include "oe/codec/native/baked.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <zlib.h>
 
 namespace oe::codec::native {
 namespace {
 
-constexpr std::string_view kMap = "OEMAP001", kPrototype = "OEPRO001";
+constexpr std::string_view kMap = "OEMAP001", kPrototype = "OEPRO001", kMesh = "OEMSH001";
 constexpr std::size_t kMaxFile = 256u << 20, kMaxTotal = 1u << 30, kMaxCount = 100000;
+constexpr std::size_t kMaxMeshVertices = 8u << 20, kMaxMeshTriangles = 8u << 20;
+constexpr std::size_t kMaxMeshMaterials = 65536, kMaxMeshBones = 1024, kMaxMeshImages = 4096;
+constexpr std::size_t kMaxMeshClips = 1024, kMaxMeshKeys = 16384, kMaxMeshString = 65536;
 
 void put(Bytes& out, std::size_t n) {
     for (unsigned i = 0; i < 4; ++i) {
@@ -44,8 +49,10 @@ Result<Index> index_of(ByteView bytes, std::string_view magic) {
             return make_error("bad bake entry bounds");
         }
         const std::string path(name->begin(), name->end());
-        if ((magic == kMap ? !is_map_file(path) : path != "prototype") ||
-            (!index.empty() && index.rbegin()->first >= path)) {
+        const bool valid_path = magic == kMap         ? is_map_file(path)
+                                : magic == kPrototype ? (path == "prototype")
+                                                      : (path == "animations" || path == "images" || path == "mesh");
+        if (!valid_path || (!index.empty() && index.rbegin()->first >= path)) {
             return make_error("bad bake entry path or order");
         }
         index.emplace(path, Entry{*size, bytes.subspan(*offset, *stored)});
@@ -181,6 +188,482 @@ std::string baked_prototype_path(std::string_view path) {
     auto file = native_prototype_path(path);
     file.resize(file.size() - 5);
     return file;
+}
+
+namespace {
+
+void put_u8(Bytes& out, std::uint8_t v) { out.push_back(v); }
+void put_u32(Bytes& out, std::uint32_t v) { put(out, v); }
+void put_i32(Bytes& out, std::int32_t v) { put(out, static_cast<std::uint32_t>(v)); }
+void put_f32(Bytes& out, float v) {
+    std::uint32_t u = 0;
+    std::memcpy(&u, &v, 4);
+    put_u32(out, u);
+}
+void put_vec2(Bytes& out, Vec2 v) {
+    put_f32(out, v.x);
+    put_f32(out, v.y);
+}
+void put_vec3(Bytes& out, Vec3 v) {
+    put_f32(out, v.x);
+    put_f32(out, v.y);
+    put_f32(out, v.z);
+}
+void put_aabb(Bytes& out, const Aabb& b) {
+    put_vec3(out, b.min);
+    put_vec3(out, b.max);
+}
+void put_mat4(Bytes& out, const Mat4& m) {
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            put_f32(out, m.m[r][c]);
+        }
+    }
+}
+void put_str(Bytes& out, const std::string& s) {
+    put_u32(out, static_cast<std::uint32_t>(s.size()));
+    out.insert(out.end(), s.begin(), s.end());
+}
+void put_props(Bytes& out, const model::PropertyNode& node) {
+    put_u32(out, static_cast<std::uint32_t>(node.properties.size()));
+    for (const auto& [k, v] : node.properties) {
+        put_str(out, k);
+        if (const auto* iv = std::get_if<std::int32_t>(&v)) {
+            put_u8(out, 1);
+            put_i32(out, *iv);
+        } else if (const auto* fv = std::get_if<float>(&v)) {
+            put_u8(out, 2);
+            put_f32(out, *fv);
+        } else if (const auto* sv = std::get_if<std::string>(&v)) {
+            put_u8(out, 3);
+            put_str(out, *sv);
+        } else {
+            put_u8(out, 0);
+        }
+    }
+}
+
+bool read_f32(ByteReader& in, float& v) {
+    const auto f = in.f32();
+    if (!f || !std::isfinite(*f)) {
+        return false;
+    }
+    v = *f;
+    return true;
+}
+bool read_vec2(ByteReader& in, Vec2& v) { return read_f32(in, v.x) && read_f32(in, v.y); }
+bool read_vec3(ByteReader& in, Vec3& v) { return read_f32(in, v.x) && read_f32(in, v.y) && read_f32(in, v.z); }
+bool read_aabb(ByteReader& in, Aabb& b) { return read_vec3(in, b.min) && read_vec3(in, b.max); }
+bool read_mat4(ByteReader& in, Mat4& m) {
+    for (int r = 0; r < 4; ++r) {
+        for (int c = 0; c < 4; ++c) {
+            if (!read_f32(in, m.m[r][c])) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+bool read_str(ByteReader& in, std::string& s) {
+    const auto n = in.u32();
+    if (!n || *n > kMaxMeshString) {
+        return false;
+    }
+    const auto b = in.bytes(*n);
+    if (!b) {
+        return false;
+    }
+    s.assign(reinterpret_cast<const char*>(b->data()), b->size());
+    return true;
+}
+bool read_props(ByteReader& in, model::PropertyNode& node) {
+    const auto n = in.u32();
+    if (!n || *n > 1024) {
+        return false;
+    }
+    for (std::uint32_t i = 0; i < *n; ++i) {
+        std::string k;
+        if (!read_str(in, k)) {
+            return false;
+        }
+        const auto kind = in.u8();
+        if (!kind) {
+            return false;
+        }
+        if (*kind == 1) {
+            const auto iv = in.i32();
+            if (!iv) {
+                return false;
+            }
+            node.set(k, *iv);
+        } else if (*kind == 2) {
+            float fv = 0;
+            if (!read_f32(in, fv)) {
+                return false;
+            }
+            node.set(k, fv);
+        } else if (*kind == 3) {
+            std::string sv;
+            if (!read_str(in, sv)) {
+                return false;
+            }
+            node.set(k, std::move(sv));
+        } else {
+            return false;
+        }
+    }
+    return true;
+}
+
+Bytes serialize_mesh(const model::Mesh& mesh) {
+    Bytes out;
+    put_u32(out, 1); // mesh binary schema 1
+    put_u32(out, static_cast<std::uint32_t>(mesh.materials.size()));
+    for (const auto& m : mesh.materials) {
+        put_str(out, m.name);
+        put_str(out, m.texture);
+        put_props(out, m.extra);
+    }
+    put_u32(out, static_cast<std::uint32_t>(mesh.vertices.size()));
+    for (const auto& v : mesh.vertices) {
+        put_vec3(out, v.position);
+        put_vec3(out, v.normal);
+        put_vec2(out, v.uv);
+    }
+    put_u32(out, static_cast<std::uint32_t>(mesh.triangles.size()));
+    for (const auto& t : mesh.triangles) {
+        put_u32(out, t.vertices[0]);
+        put_u32(out, t.vertices[1]);
+        put_u32(out, t.vertices[2]);
+        put_u32(out, t.material);
+    }
+    put_u32(out, static_cast<std::uint32_t>(mesh.bones.size()));
+    for (const auto& b : mesh.bones) {
+        put_str(out, b.name);
+        put_i32(out, b.parent);
+        put_aabb(out, b.local_bounds);
+        put_mat4(out, b.transform);
+    }
+    put_u32(out, static_cast<std::uint32_t>(mesh.skin.size()));
+    for (const auto& list : mesh.skin) {
+        put_u32(out, static_cast<std::uint32_t>(list.size()));
+        for (const auto& inf : list) {
+            put_u32(out, inf.bone);
+            put_f32(out, inf.weight);
+            put_vec3(out, inf.local_position);
+            put_vec3(out, inf.local_normal);
+        }
+    }
+    put_u32(out, static_cast<std::uint32_t>(mesh.vertex_colors.size()));
+    for (const auto c : mesh.vertex_colors) {
+        put_u32(out, c);
+    }
+    put_aabb(out, mesh.bounds);
+    put_vec3(out, mesh.sphere_center);
+    put_f32(out, mesh.sphere_radius);
+    put_props(out, mesh.metadata);
+    return out;
+}
+
+Result<model::Mesh> deserialize_mesh(ByteView bytes) {
+    ByteReader in(bytes);
+    const auto ver = in.u32();
+    if (!ver || *ver != 1) {
+        return make_error("unsupported baked mesh schema");
+    }
+    model::Mesh mesh;
+    const auto nmat = in.u32();
+    if (!nmat || *nmat > kMaxMeshMaterials) {
+        return make_error("bad baked mesh material count");
+    }
+    mesh.materials.resize(*nmat);
+    for (auto& m : mesh.materials) {
+        if (!read_str(in, m.name) || !read_str(in, m.texture) || !read_props(in, m.extra)) {
+            return make_error("corrupt baked mesh material");
+        }
+    }
+    const auto nv = in.u32();
+    if (!nv || *nv > kMaxMeshVertices) {
+        return make_error("bad baked mesh vertex count");
+    }
+    mesh.vertices.resize(*nv);
+    for (auto& v : mesh.vertices) {
+        if (!read_vec3(in, v.position) || !read_vec3(in, v.normal) || !read_vec2(in, v.uv)) {
+            return make_error("corrupt baked mesh vertex");
+        }
+    }
+    const auto nt = in.u32();
+    if (!nt || *nt > kMaxMeshTriangles) {
+        return make_error("bad baked mesh triangle count");
+    }
+    mesh.triangles.resize(*nt);
+    for (auto& t : mesh.triangles) {
+        const auto a = in.u32(), b = in.u32(), c = in.u32(), mat = in.u32();
+        if (!a || !b || !c || !mat || *a >= *nv || *b >= *nv || *c >= *nv) {
+            return make_error("corrupt baked mesh triangle");
+        }
+        t.vertices = {*a, *b, *c};
+        t.material = *mat;
+    }
+    const auto nb = in.u32();
+    if (!nb || *nb > kMaxMeshBones) {
+        return make_error("bad baked mesh bone count");
+    }
+    mesh.bones.resize(*nb);
+    for (auto& b : mesh.bones) {
+        if (!read_str(in, b.name)) {
+            return make_error("corrupt baked mesh bone");
+        }
+        const auto p = in.i32();
+        if (!p || !read_aabb(in, b.local_bounds) || !read_mat4(in, b.transform)) {
+            return make_error("corrupt baked mesh bone");
+        }
+        b.parent = *p;
+    }
+    const auto nskin = in.u32();
+    if (!nskin || (*nskin != 0 && *nskin != *nv)) {
+        return make_error("bad baked mesh skin count");
+    }
+    mesh.skin.resize(*nskin);
+    for (auto& list : mesh.skin) {
+        const auto k = in.u32();
+        if (!k || *k > 16) {
+            return make_error("bad baked mesh influence count");
+        }
+        list.resize(*k);
+        for (auto& inf : list) {
+            const auto bi = in.u32();
+            if (!bi || *bi >= *nb || !read_f32(in, inf.weight) || !read_vec3(in, inf.local_position) ||
+                !read_vec3(in, inf.local_normal)) {
+                return make_error("corrupt baked mesh skin influence");
+            }
+            inf.bone = *bi;
+        }
+    }
+    const auto nc = in.u32();
+    if (!nc || (*nc != 0 && *nc != *nv)) {
+        return make_error("bad baked mesh color count");
+    }
+    mesh.vertex_colors.resize(*nc);
+    for (auto& c : mesh.vertex_colors) {
+        const auto v = in.u32();
+        if (!v) {
+            return make_error("corrupt baked mesh color");
+        }
+        c = *v;
+    }
+    if (!read_aabb(in, mesh.bounds) || !read_vec3(in, mesh.sphere_center) || !read_f32(in, mesh.sphere_radius) ||
+        !read_props(in, mesh.metadata) || !in.at_end()) {
+        return make_error("corrupt baked mesh trailer");
+    }
+    return mesh;
+}
+
+Bytes serialize_animations(const model::SkeletalAnimationSet& anims) {
+    Bytes out;
+    put_u32(out, 1);
+    put_u32(out, static_cast<std::uint32_t>(anims.clips.size()));
+    for (const auto& clip : anims.clips) {
+        put_str(out, clip.name);
+        put_u32(out, static_cast<std::uint32_t>(clip.key_times_ms.size()));
+        for (const auto t : clip.key_times_ms) {
+            put_u32(out, t);
+        }
+        for (const auto& b : clip.key_bounds) {
+            put_aabb(out, b);
+        }
+        put_u32(out, static_cast<std::uint32_t>(clip.tracks.size()));
+        for (const auto& tr : clip.tracks) {
+            put_str(out, tr.bone);
+            for (const auto& m : tr.local_transforms) {
+                put_mat4(out, m);
+            }
+        }
+    }
+    return out;
+}
+
+Result<model::SkeletalAnimationSet> deserialize_animations(ByteView bytes) {
+    ByteReader in(bytes);
+    const auto ver = in.u32();
+    const auto nc = in.u32();
+    if (!ver || *ver != 1 || !nc || *nc > kMaxMeshClips) {
+        return make_error("bad baked animation header");
+    }
+    model::SkeletalAnimationSet out;
+    out.clips.resize(*nc);
+    for (auto& clip : out.clips) {
+        if (!read_str(in, clip.name)) {
+            return make_error("corrupt baked animation clip name");
+        }
+        const auto nk = in.u32();
+        if (!nk || *nk > kMaxMeshKeys) {
+            return make_error("bad baked animation key count");
+        }
+        clip.key_times_ms.resize(*nk);
+        for (auto& t : clip.key_times_ms) {
+            const auto v = in.u32();
+            if (!v) {
+                return make_error("corrupt baked animation key time");
+            }
+            t = *v;
+        }
+        clip.key_bounds.resize(*nk);
+        for (auto& b : clip.key_bounds) {
+            if (!read_aabb(in, b)) {
+                return make_error("corrupt baked animation bounds");
+            }
+        }
+        const auto nt = in.u32();
+        if (!nt || *nt > kMaxMeshBones) {
+            return make_error("bad baked animation track count");
+        }
+        clip.tracks.resize(*nt);
+        for (auto& tr : clip.tracks) {
+            if (!read_str(in, tr.bone)) {
+                return make_error("corrupt baked animation track bone");
+            }
+            tr.local_transforms.resize(*nk);
+            for (auto& m : tr.local_transforms) {
+                if (!read_mat4(in, m)) {
+                    return make_error("corrupt baked animation transform");
+                }
+            }
+        }
+    }
+    if (!in.at_end()) {
+        return make_error("corrupt baked animation trailer");
+    }
+    return out;
+}
+
+Bytes serialize_images(const std::vector<BakedMeshImage>& images, const std::vector<std::int32_t>& material_image) {
+    Bytes out;
+    put_u32(out, 1);
+    put_u32(out, static_cast<std::uint32_t>(images.size()));
+    for (const auto& img : images) {
+        put_str(out, img.name);
+        put_str(out, img.uri);
+        put_u32(out, static_cast<std::uint32_t>(img.data.size()));
+        out.insert(out.end(), img.data.begin(), img.data.end());
+    }
+    put_u32(out, static_cast<std::uint32_t>(material_image.size()));
+    for (const auto idx : material_image) {
+        put_i32(out, idx);
+    }
+    return out;
+}
+
+Result<void> deserialize_images(ByteView bytes, std::vector<BakedMeshImage>& images,
+                                std::vector<std::int32_t>& material_image) {
+    ByteReader in(bytes);
+    const auto ver = in.u32();
+    const auto ni = in.u32();
+    if (!ver || *ver != 1 || !ni || *ni > kMaxMeshImages) {
+        return make_error("bad baked mesh image header");
+    }
+    images.resize(*ni);
+    for (auto& img : images) {
+        if (!read_str(in, img.name) || !read_str(in, img.uri)) {
+            return make_error("corrupt baked mesh image metadata");
+        }
+        const auto sz = in.u32();
+        if (!sz || *sz > kMaxFile) {
+            return make_error("bad baked mesh image size");
+        }
+        const auto b = in.bytes(*sz);
+        if (!b) {
+            return make_error("truncated baked mesh image");
+        }
+        img.data.assign(b->begin(), b->end());
+    }
+    const auto nm = in.u32();
+    if (!nm || *nm > kMaxMeshMaterials) {
+        return make_error("bad baked mesh material image map");
+    }
+    material_image.resize(*nm);
+    for (auto& idx : material_image) {
+        const auto v = in.i32();
+        if (!v) {
+            return make_error("corrupt baked mesh material image index");
+        }
+        idx = *v;
+    }
+    if (!in.at_end()) {
+        return make_error("corrupt baked mesh images trailer");
+    }
+    return {};
+}
+
+} // namespace
+
+Result<Bytes> bake_mesh(const BakedMesh& mesh, ByteView previous, std::size_t* reused) {
+    if (mesh.mesh.triangles.empty() || mesh.mesh.vertices.empty()) {
+        return make_error("cannot bake empty mesh");
+    }
+    FileSet files;
+    files.emplace("mesh", serialize_mesh(mesh.mesh));
+    if (!mesh.animations.clips.empty()) {
+        files.emplace("animations", serialize_animations(mesh.animations));
+    }
+    if (!mesh.images.empty() || !mesh.material_image.empty()) {
+        files.emplace("images", serialize_images(mesh.images, mesh.material_image));
+    }
+    return pack(files, kMesh, previous, reused);
+}
+
+Result<BakedMesh> read_baked_mesh(ByteView bytes) {
+    auto index = index_of(bytes, kMesh);
+    if (!index) {
+        return index.error();
+    }
+    const auto mit = index->find("mesh");
+    if (mit == index->end()) {
+        return make_error("baked mesh missing mesh entry");
+    }
+    auto mesh_bytes = expand(mit->second);
+    if (!mesh_bytes) {
+        return mesh_bytes.error();
+    }
+    auto mesh = deserialize_mesh(*mesh_bytes);
+    if (!mesh) {
+        return mesh.error();
+    }
+    BakedMesh out;
+    out.mesh = std::move(*mesh);
+    if (const auto ait = index->find("animations"); ait != index->end()) {
+        auto anim_bytes = expand(ait->second);
+        if (!anim_bytes) {
+            return anim_bytes.error();
+        }
+        auto anims = deserialize_animations(*anim_bytes);
+        if (!anims) {
+            return anims.error();
+        }
+        out.animations = std::move(*anims);
+    }
+    if (const auto iit = index->find("images"); iit != index->end()) {
+        auto img_bytes = expand(iit->second);
+        if (!img_bytes) {
+            return img_bytes.error();
+        }
+        if (auto ok = deserialize_images(*img_bytes, out.images, out.material_image); !ok) {
+            return ok.error();
+        }
+    }
+    return out;
+}
+
+std::string baked_mesh_path(std::string_view path) {
+    if (path.ends_with(".oemesh")) {
+        return std::string(path);
+    }
+    const std::size_t slash = path.find_last_of("/\\");
+    const std::size_t dot = path.find_last_of('.');
+    if (dot != std::string_view::npos && (slash == std::string_view::npos || dot > slash)) {
+        return std::string(path.substr(0, dot)) + ".oemesh";
+    }
+    return std::string(path) + ".oemesh";
 }
 
 } // namespace oe::codec::native

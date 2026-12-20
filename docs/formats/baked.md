@@ -9,11 +9,12 @@ references. Editing and rebaking a variant still uses its source and base.
 The following fields are **confirmed** by the writer and reader in
 `src/codec/src/native/baked.cpp`. Integers are unsigned little-endian 32-bit.
 
-- Eight ASCII bytes `OEMAP001` or `OEPRO001`, then the number of entries.
+- Eight ASCII bytes `OEMAP001`, `OEPRO001` or `OEMSH001`, then the number of entries.
 - Each directory entry holds the byte length of its UTF-8 name, the name, the
   uncompressed length, the absolute offset and the compressed length.
 - Entries are sorted by name and unique. Map names are relative native map file
-  names. A prototype has one entry named `prototype`.
+  names. A prototype has one entry named `prototype`. A mesh (`.oemesh`) has
+  `mesh`, plus optional `animations` and `images`.
 - Independent zlib streams follow in directory order without gaps or trailing
   bytes. Limits are 100,000 entries, 1,024 bytes per name, 256 MiB per file and
   1 GiB each for the container and the expanded total.

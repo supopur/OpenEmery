@@ -1,5 +1,6 @@
 #include "oe/bake/project.hpp"
 
+#include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/native/baked.hpp"
@@ -176,7 +177,8 @@ struct Job {
         if (!node) {
             return error(name, "missing Prototype node");
         }
-        if (const auto model = node->get_string("ModelName"); model && !model->empty() && !files.exists(*model)) {
+        if (const auto model = node->get_string("ModelName");
+            model && !model->empty() && !files.exists(*model) && !files.exists(native::baked_mesh_path(*model))) {
             report.warnings.push_back(name + ": missing model " + *model);
         }
         auto& edges = children[vfs::fold_case(name)];
@@ -202,6 +204,65 @@ struct Job {
             return error(name, baked.error().message);
         }
         prototypes.emplace(target, std::move(*baked));
+    }
+
+    void mesh(const std::string& name) {
+        auto data = files.read(name);
+        if (!data) {
+            return error(name, "cannot read model");
+        }
+        Fingerprint key;
+        key.add(name, *data);
+        codec::gltf::ImportSettings settings;
+        const std::size_t dot = name.find_last_of('.');
+        const std::size_t slash = name.find_last_of("/\\");
+        const std::string stem = (dot != std::string::npos && (slash == std::string::npos || dot > slash))
+                                     ? name.substr(0, dot)
+                                     : name;
+        const std::string settings_path = stem + ".import.toml";
+        if (files.exists(settings_path)) {
+            if (auto text = files.read(settings_path)) {
+                key.add(settings_path, *text);
+                if (auto parsed = codec::gltf::parse_import_settings(
+                        std::string_view(reinterpret_cast<const char*>(text->data()), text->size()))) {
+                    settings = *parsed;
+                } else {
+                    report.warnings.push_back(settings_path + ": " + parsed.error().message);
+                }
+            }
+        }
+        const std::string dir = slash == std::string::npos ? "" : name.substr(0, slash);
+        auto imported = codec::gltf::read_gltf(*data, settings, [&](const std::string& rel) -> std::optional<Bytes> {
+            const std::string full = dir.empty() ? rel : dir + "/" + rel;
+            auto ext = files.read(full);
+            if (!ext) {
+                return std::nullopt;
+            }
+            key.add(full, *ext);
+            return std::move(*ext);
+        });
+        if (!imported) {
+            return error(name, imported.error().message);
+        }
+        for (const auto& warning : imported->warnings) {
+            report.warnings.push_back(name + ": " + warning);
+        }
+        native::BakedMesh bm;
+        bm.mesh = std::move(imported->mesh);
+        bm.animations = std::move(imported->animations);
+        bm.material_image = std::move(imported->material_image);
+        bm.images.reserve(imported->images.size());
+        for (auto& img : imported->images) {
+            bm.images.push_back({std::move(img.name), std::move(img.uri), std::move(img.data)});
+        }
+        const auto target = native::baked_mesh_path(name);
+        inputs.set(target, key.text());
+        auto old = editor::read_file(root / ".oe-bake" / utf8(target));
+        auto baked = native::bake_mesh(bm, old ? ByteView(*old) : ByteView{}, &report.reused_blocks);
+        if (!baked) {
+            return error(name, baked.error().message);
+        }
+        publish(target, *baked);
     }
 
     void check_children() {
@@ -251,7 +312,7 @@ Report project(const fs::path& root, const std::vector<fs::path>& below) {
             (*mount)->for_each([&](const std::string& path) {
                 const auto key = vfs::fold_case(path);
                 if ((key.starts_with("maps/") && key.ends_with("/map.toml")) ||
-                    key.ends_with(native::kPrototypeExtension)) {
+                    key.ends_with(native::kPrototypeExtension) || key.ends_with(".glb") || key.ends_with(".gltf")) {
                     if (!key.starts_with(".") && safe_target(root, utf8(path))) {
                         inputs.insert(path);
                     }
@@ -266,7 +327,7 @@ Report project(const fs::path& root, const std::vector<fs::path>& below) {
         return job.report;
     }
     if (inputs.empty()) {
-        job.error("project", "no native maps or prototypes to bake");
+        job.error("project", "no native maps, prototypes or models to bake");
         return job.report;
     }
     std::error_code ec;
@@ -277,8 +338,11 @@ Report project(const fs::path& root, const std::vector<fs::path>& below) {
         return job.report;
     }
     for (const auto& path : inputs) {
-        if (vfs::fold_case(path).ends_with("/map.toml")) {
+        const auto key = vfs::fold_case(path);
+        if (key.ends_with("/map.toml")) {
             job.map(path.substr(0, path.size() - 9));
+        } else if (key.ends_with(".glb") || key.ends_with(".gltf")) {
+            job.mesh(path);
         } else {
             job.prototype(path);
         }

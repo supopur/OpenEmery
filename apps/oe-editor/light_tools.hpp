@@ -53,6 +53,7 @@ class LightTools {
     editor::CommandStack& history() { return file_ ? file_->history() : *loose_history_; }
     // With a file behind it: saving, recovery and autosave. Null if it cannot be saved.
     editor::OpenDocument* file() { return file_.get(); }
+    const editor::PrototypeDocument& doc() const { return *document_; }
     bool dirty() const { return file_ ? file_->dirty() : loose_history_->dirty(); }
     std::string name() const { return name_; } // of the prototype file
     // Why it cannot be saved; "" if it can.

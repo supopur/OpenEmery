@@ -3,6 +3,7 @@
 // (cut off, bit flips, nonsense) gives an error and never a crash.
 
 #include "oe/codec/gltf/gltf.hpp"
+#include "oe/codec/native/baked.hpp"
 
 #include <doctest/doctest.h>
 
@@ -219,13 +220,108 @@ TEST_CASE("gltf: bad input is an error, never a crash") {
     gltf::ImportSettings bad;
     bad.scale = -1;
     CHECK_FALSE(gltf::read_gltf(bytes_of("{}"), bad).ok());
-    model::Mesh skinned = sample_mesh();
-    skinned.bones.resize(1);
-    CHECK_FALSE(gltf::write_glb(skinned).ok());
+    model::Mesh too_many_bones = sample_mesh();
+    too_many_bones.bones.resize(300);
+    too_many_bones.skin.resize(too_many_bones.vertices.size());
+    CHECK_FALSE(gltf::write_glb(too_many_bones).ok());
     CHECK_FALSE(gltf::write_glb(model::Mesh{}).ok());
     model::Mesh broken = sample_mesh();
     broken.triangles[0].vertices[0] = 99;
     CHECK_FALSE(gltf::write_glb(broken).ok());
+}
+
+TEST_CASE("gltf: skinned mesh and skeletal animations round-trip through GLB and .oemesh") {
+    model::Mesh mesh = sample_mesh();
+    model::MeshBone root;
+    root.name = "pelvis";
+    root.parent = -1;
+    root.transform = Mat4::identity();
+    root.transform.m[2][3] = 25.0f;
+    model::MeshBone child;
+    child.name = "spine";
+    child.parent = 0;
+    child.transform = Mat4::identity();
+    child.transform.m[2][3] = 25.0f;
+    mesh.bones = {root, child};
+    mesh.skin.resize(mesh.vertices.size());
+    for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+        const std::uint32_t b = i < 2 ? 0u : 1u;
+        const float z_off = b == 0 ? 25.0f : 50.0f;
+        const Vec3 lp{mesh.vertices[i].position.x, mesh.vertices[i].position.y, mesh.vertices[i].position.z - z_off};
+        mesh.skin[i].push_back({b, 1.0f, lp, mesh.vertices[i].normal});
+    }
+
+    model::SkeletalAnimationSet anims;
+    model::AnimationClip clip;
+    clip.name = "wave";
+    clip.key_times_ms = {0, 500};
+    clip.key_bounds = {mesh.bounds, mesh.bounds};
+    model::BoneTrack t0, t1;
+    t0.bone = "pelvis";
+    t0.local_transforms = {root.transform, root.transform};
+    t1.bone = "spine";
+    Mat4 lifted = child.transform;
+    lifted.m[2][3] = 35.0f;
+    t1.local_transforms = {child.transform, lifted};
+    clip.tracks = {t0, t1};
+    anims.clips.push_back(clip);
+
+    const auto glb = gltf::write_glb(mesh, {}, &anims);
+    REQUIRE(glb.ok());
+    const auto in = gltf::read_gltf(*glb);
+    REQUIRE(in.ok());
+    CHECK(in->warnings.empty());
+    REQUIRE(in->mesh.bones.size() == 2);
+    CHECK(in->mesh.bones[0].name == "pelvis");
+    CHECK(in->mesh.bones[0].parent == -1);
+    CHECK(in->mesh.bones[1].name == "spine");
+    CHECK(in->mesh.bones[1].parent == 0);
+    REQUIRE(in->mesh.skin.size() == mesh.vertices.size());
+    for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+        REQUIRE(in->mesh.skin[i].size() == 1);
+        CHECK(in->mesh.skin[i][0].bone == (i < 2 ? 0u : 1u));
+        CHECK(in->mesh.skin[i][0].weight == doctest::Approx(1.0f));
+        CHECK(in->mesh.vertices[i].position.x == doctest::Approx(mesh.vertices[i].position.x).epsilon(1e-3f));
+        CHECK(in->mesh.vertices[i].position.y == doctest::Approx(mesh.vertices[i].position.y).epsilon(1e-3f));
+        CHECK(in->mesh.vertices[i].position.z == doctest::Approx(mesh.vertices[i].position.z).epsilon(1e-3f));
+    }
+    REQUIRE(in->animations.clips.size() == 1);
+    CHECK(in->animations.clips[0].name == "wave");
+    REQUIRE(in->animations.clips[0].key_times_ms.size() == 2);
+    CHECK(in->animations.clips[0].key_times_ms[1] == 500);
+    REQUIRE(in->animations.clips[0].tracks.size() == 2);
+    CHECK(in->animations.clips[0].tracks[1].local_transforms[1].m[2][3] == doctest::Approx(35.0f).epsilon(1e-2f));
+
+    // Bake to .oemesh and verify round-trip + block reuse + corruption resistance.
+    codec::native::BakedMesh bm;
+    bm.mesh = in->mesh;
+    bm.animations = in->animations;
+    bm.images.push_back({"tex.png", "", {0x89, 0x50, 0x4E, 0x47}});
+    bm.material_image = {0, -1};
+    const auto baked = codec::native::bake_mesh(bm);
+    REQUIRE(baked.ok());
+    std::size_t reused = 0;
+    const auto rebaked = codec::native::bake_mesh(bm, *baked, &reused);
+    REQUIRE(rebaked.ok());
+    CHECK(reused == 3);
+    const auto decoded = codec::native::read_baked_mesh(*baked);
+    REQUIRE(decoded.ok());
+    CHECK(*decoded == bm);
+    CHECK_FALSE(codec::native::read_baked_mesh(ByteView(baked->data(), baked->size() / 2)).ok());
+    CHECK(codec::native::baked_mesh_path("Models/a.glb") == "Models/a.oemesh");
+
+    // Fuzz the skinned GLB with truncations and byte flips.
+    std::mt19937 rng(123);
+    for (std::size_t n = 0; n < glb->size(); n += 19) {
+        CHECK_FALSE(gltf::read_gltf(ByteView(glb->data(), n)).ok());
+    }
+    for (int i = 0; i < 1000; ++i) {
+        Bytes damaged = *glb;
+        for (int k = 0; k < 3; ++k) {
+            damaged[rng() % damaged.size()] = static_cast<std::uint8_t>(rng());
+        }
+        (void)gltf::read_gltf(damaged);
+    }
 }
 
 TEST_CASE("gltf: a cut off or damaged file is refused or imported, never a crash") {

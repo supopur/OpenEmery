@@ -132,6 +132,73 @@ void EditorApp::switch_workspace() {
     load_view();
 }
 
+void EditorApp::reimport_model(const std::string& path) {
+    if (!workspace_) {
+        return;
+    }
+    if (!view_path_.empty() && !view_is_map_) {
+        view_.reset();
+        workspace_->remount(renderer_);
+        load_view();
+    } else if (!view_) {
+        workspace_->remount(renderer_);
+    }
+    log_.add("Reimported " + path);
+}
+
+void EditorApp::poll_gltf_reimport(double time) {
+    if (time - gltf_poll_time_ < 0.5 || !workspace_ || !workspace_->project || view_path_.empty() || view_is_map_) {
+        return;
+    }
+    gltf_poll_time_ = time;
+    std::string model_path;
+    const std::string folded_view = vfs::fold_case(view_path_);
+    if (folded_view.ends_with(".glb") || folded_view.ends_with(".gltf")) {
+        model_path = view_path_;
+    } else if (lights_) {
+        if (const auto* node = lights_->doc().definition().tree.root.child("Prototype")) {
+            if (const auto m = node->get_string("ModelName"); m && !m->empty()) {
+                const std::string fm = vfs::fold_case(*m);
+                if (fm.ends_with(".glb") || fm.ends_with(".gltf")) {
+                    model_path = *m;
+                }
+            }
+        }
+    }
+    if (model_path.empty()) {
+        gltf_watched_path_.clear();
+        return;
+    }
+    const vfs::ParsedPath parsed = vfs::parse(model_path);
+    if (parsed.device == "base") {
+        gltf_watched_path_.clear();
+        return;
+    }
+    const auto disk = workspace_->project->folder() /
+                      std::filesystem::path(std::u8string(parsed.path.begin(), parsed.path.end()));
+    std::error_code ec;
+    const auto mtime = std::filesystem::last_write_time(disk, ec);
+    if (ec) {
+        return;
+    }
+    std::filesystem::path settings_disk = disk;
+    settings_disk.replace_extension(".import.toml");
+    std::error_code sec;
+    const auto smtime = std::filesystem::last_write_time(settings_disk, sec);
+    const auto effective_smtime = sec ? std::filesystem::file_time_type{} : smtime;
+    if (gltf_watched_path_ != model_path) {
+        gltf_watched_path_ = model_path;
+        gltf_watched_mtime_ = mtime;
+        gltf_settings_mtime_ = effective_smtime;
+        return;
+    }
+    if (mtime != gltf_watched_mtime_ || effective_smtime != gltf_settings_mtime_) {
+        gltf_watched_mtime_ = mtime;
+        gltf_settings_mtime_ = effective_smtime;
+        reimport_model(model_path);
+    }
+}
+
 void EditorApp::show(const std::string& path, bool map) {
     ask_before_map([this, path, map] {
         view_path_ = path;
@@ -737,6 +804,10 @@ void EditorApp::frame(double time, float dt) {
     if (!edited.empty()) {
         show_model(edited);
     }
+    if (const std::string path = browser_.take_reimport(); !path.empty()) {
+        reimport_model(path);
+    }
+    poll_gltf_reimport(time);
     about_popup();
     recovery_popup();
     unsaved_popup();

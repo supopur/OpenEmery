@@ -4,6 +4,7 @@
 
 #include "workspace.hpp"
 
+#include "oe/codec/gltf/gltf.hpp"
 #include "oe/editor/asset_index.hpp"
 
 #include <array>
@@ -27,8 +28,10 @@ class AssetBrowser {
     std::string selected_prototype(const Workspace& workspace) const;
     // The prototype asked to be placed since the last call ("Place"), as above; else "".
     std::string take_place() { return std::exchange(place_, {}); }
-    // A prototype to open on its own, for editing.
+    // A prototype or model to open on its own, for editing or preview.
     std::string take_edit() { return std::exchange(edit_, {}); }
+    // A glTF model whose import settings were saved and should be reloaded live.
+    std::string take_reimport() { return std::exchange(reimport_, {}); }
     // A file of the mod that "Rename" was asked for, as its path in the mod; else "".
     std::string take_rename() { return std::exchange(rename_, {}); }
     // Another workspace: the results are of the old one.
@@ -49,7 +52,11 @@ class AssetBrowser {
     std::string open_map_;
     std::string place_;
     std::string edit_;
+    std::string reimport_;
     std::string rename_;
+    std::string import_loaded_;
+    codec::gltf::ImportSettings import_settings_;
+    std::string import_status_;
     bool dirty_ = true;
     bool scroll_to_selected_ = false;
     double search_ms_ = 0;

@@ -4,13 +4,15 @@
 // index checked, nothing trusted. Not a legacy format.
 //
 // What is imported: the meshes of the scene's nodes (triangles, strips and fans) with positions,
-// normals, the first UV set and vertex colours, placed by their node transforms; materials (base
-// colour texture, alpha mode, double sided); named empty nodes as attachment points (wheel
-// centres, door hinges, light positions). **Not yet:** skins, morph targets and animations (a
-// warning says so), tangents, other materials' maps, cameras and lights.
+// normals, the first UV set and vertex colours, placed by their node transforms; skins (joints,
+// inverse bind matrices, per-vertex influences) and skeletal animations; materials (base colour
+// texture, alpha mode, double sided); named empty nodes as attachment points (wheel centres, door
+// hinges, light positions). **Not yet:** morph targets (a warning says so), tangents, other
+// materials' maps, cameras and lights.
 
 #include "oe/core/bytes.hpp"
 #include "oe/core/result.hpp"
+#include "oe/model/animation.hpp"
 #include "oe/model/mesh.hpp"
 
 #include <functional>
@@ -46,6 +48,7 @@ struct Attachment {
 
 struct Import {
     model::Mesh mesh;
+    model::SkeletalAnimationSet animations;
     std::vector<Image> images;
     // Per mesh material: which of `images` is its base colour texture, or -1.
     std::vector<std::int32_t> material_image;
@@ -59,8 +62,9 @@ using ExternalReader = std::function<std::optional<Bytes>(const std::string&)>;
 Result<Import> read_gltf(ByteView data, const ImportSettings& settings = {},
                          const ExternalReader& read_external = {});
 
-// A binary glTF of a mesh without skinning (positions, normals, UVs, materials with their texture
-// file names as image uris, vertex colours). Fails on a skinned mesh.
-Result<Bytes> write_glb(const model::Mesh& mesh, const ImportSettings& settings = {});
+// A binary glTF of a mesh (static or skinned: positions, normals, UVs, joints/weights, materials
+// with their texture file names as image uris, vertex colours, and optional skeletal animations).
+Result<Bytes> write_glb(const model::Mesh& mesh, const ImportSettings& settings = {},
+                        const model::SkeletalAnimationSet* animations = nullptr);
 
 } // namespace oe::codec::gltf

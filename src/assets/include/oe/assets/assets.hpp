@@ -63,7 +63,8 @@ struct CpuModel {
     bool skinned = false;        // skinned on the GPU (render.skinned_vertices)
     std::vector<Mat4> bind_pose; // model-space bone transforms; empty if none was found
     std::vector<std::uint32_t> bone_order;
-    std::vector<const model::SkeletalAnimationSet*> animation_sets; // most specific first
+    std::shared_ptr<const model::SkeletalAnimationSet> own_animations; // embedded in glTF / .oemesh
+    std::vector<const model::SkeletalAnimationSet*> animation_sets;    // most specific first
 };
 
 // A model placed relative to the prototype's origin.
@@ -139,6 +140,9 @@ class AssetLoader {
     std::shared_ptr<const CpuModel> model(const std::string& path, bool reflective = false);
     std::shared_ptr<const CpuTexture> texture(const std::string& path);
     const model::SkeletalAnimationSet* animations(const std::string& path);
+    // Drops cached entries so a live reimport in oe-editor reloads from disk.
+    void invalidate_model(const std::string& path);
+    void invalidate_prototype(const std::string& path);
 
     std::optional<Bytes> read(const std::string& path) const;
     // The floor of a legacy map, by the path of its `.eft`: the native floor folder beside it
@@ -161,6 +165,7 @@ class AssetLoader {
     template <typename T> class Cache {
       public:
         std::shared_ptr<Slot<T>> slot(const std::string& key);
+        void erase(const std::string& key);
 
       private:
         std::mutex mutex_;

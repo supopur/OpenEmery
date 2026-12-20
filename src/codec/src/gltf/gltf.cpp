@@ -25,6 +25,9 @@ constexpr std::size_t kMaxVertices = 8u << 20;
 constexpr std::size_t kMaxTriangles = 8u << 20;
 constexpr std::size_t kMaxNodes = 200000;
 constexpr std::size_t kMaxImages = 4096;
+constexpr std::size_t kMaxBones = 256;
+constexpr std::size_t kMaxAnimations = 256;
+constexpr std::size_t kMaxAnimKeys = 4096;
 constexpr std::size_t kMaxWarnings = 100;
 constexpr int kMaxDepth = 64;
 
@@ -133,7 +136,235 @@ struct Axes {
         return y_up ? Vec3{v.x * scale, -v.z * scale, v.y * scale} : Vec3{v.x * scale, v.y * scale, v.z * scale};
     }
     Vec3 direction(Vec3 v) const { return y_up ? Vec3{v.x, -v.z, v.y} : v; }
+
+    Mat4 to_engine_basis() const {
+        Mat4 a{};
+        a.m = {{{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 1}}};
+        if (y_up) {
+            a.m[0][0] = scale;
+            a.m[1][2] = -scale;
+            a.m[2][1] = scale;
+        } else {
+            a.m[0][0] = scale;
+            a.m[1][1] = scale;
+            a.m[2][2] = scale;
+        }
+        return a;
+    }
+
+    Mat4 from_engine_basis() const {
+        const float inv = 1.0f / scale;
+        Mat4 a{};
+        a.m = {{{0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 0}, {0, 0, 0, 1}}};
+        if (y_up) {
+            a.m[0][0] = inv;
+            a.m[1][2] = inv;
+            a.m[2][1] = -inv;
+        } else {
+            a.m[0][0] = inv;
+            a.m[1][1] = inv;
+            a.m[2][2] = inv;
+        }
+        return a;
+    }
 };
+
+Mat4 mat4_mul(const Mat4& a, const Mat4& b) {
+    Mat4 r{};
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            float s = 0;
+            for (int k = 0; k < 4; ++k) {
+                s += a.m[i][k] * b.m[k][j];
+            }
+            r.m[i][j] = s;
+        }
+    }
+    return r;
+}
+
+Mat4 from_column_major(const std::array<float, 16>& c) {
+    Mat4 r{};
+    for (int row = 0; row < 4; ++row) {
+        for (int col = 0; col < 4; ++col) {
+            r.m[row][col] = c[static_cast<std::size_t>(col * 4 + row)];
+        }
+    }
+    return r;
+}
+
+std::array<float, 16> to_column_major(const Mat4& m) {
+    std::array<float, 16> c{};
+    for (int col = 0; col < 4; ++col) {
+        for (int row = 0; row < 4; ++row) {
+            c[static_cast<std::size_t>(col * 4 + row)] = m.m[row][col];
+        }
+    }
+    return c;
+}
+
+Mat4 mat4_inverse(const Mat4& src) {
+    double a[4][8]{};
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            a[i][j] = static_cast<double>(src.m[i][j]);
+            a[i][j + 4] = (i == j) ? 1.0 : 0.0;
+        }
+    }
+    for (int col = 0; col < 4; ++col) {
+        int pivot = col;
+        double best = std::abs(a[col][col]);
+        for (int row = col + 1; row < 4; ++row) {
+            if (const double v = std::abs(a[row][col]); v > best) {
+                best = v;
+                pivot = row;
+            }
+        }
+        if (!(best > 1e-12) || !std::isfinite(best)) {
+            return Mat4::identity();
+        }
+        if (pivot != col) {
+            for (int j = 0; j < 8; ++j) {
+                std::swap(a[col][j], a[pivot][j]);
+            }
+        }
+        const double inv = 1.0 / a[col][col];
+        for (int j = 0; j < 8; ++j) {
+            a[col][j] *= inv;
+        }
+        for (int row = 0; row < 4; ++row) {
+            if (row == col) {
+                continue;
+            }
+            const double f = a[row][col];
+            for (int j = 0; j < 8; ++j) {
+                a[row][j] -= f * a[col][j];
+            }
+        }
+    }
+    Mat4 out{};
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            const float v = static_cast<float>(a[i][j + 4]);
+            if (!std::isfinite(v)) {
+                return Mat4::identity();
+            }
+            out.m[i][j] = v;
+        }
+    }
+    return out;
+}
+
+Vec3 mat4_point(const Mat4& m, Vec3 p) {
+    return {m.m[0][0] * p.x + m.m[0][1] * p.y + m.m[0][2] * p.z + m.m[0][3],
+            m.m[1][0] * p.x + m.m[1][1] * p.y + m.m[1][2] * p.z + m.m[1][3],
+            m.m[2][0] * p.x + m.m[2][1] * p.y + m.m[2][2] * p.z + m.m[2][3]};
+}
+
+Vec3 mat4_dir(const Mat4& m, Vec3 d) {
+    return {m.m[0][0] * d.x + m.m[0][1] * d.y + m.m[0][2] * d.z,
+            m.m[1][0] * d.x + m.m[1][1] * d.y + m.m[1][2] * d.z,
+            m.m[2][0] * d.x + m.m[2][1] * d.y + m.m[2][2] * d.z};
+}
+
+Vec4 quat_normalize(Vec4 q) {
+    const float len = std::sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w);
+    if (!(len > 1e-12f) || !std::isfinite(len)) {
+        return {0, 0, 0, 1};
+    }
+    return {q.x / len, q.y / len, q.z / len, q.w / len};
+}
+
+Vec4 quat_slerp(Vec4 a, Vec4 b, float t) {
+    a = quat_normalize(a);
+    b = quat_normalize(b);
+    float dot = a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w;
+    if (dot < 0) {
+        dot = -dot;
+        b = {-b.x, -b.y, -b.z, -b.w};
+    }
+    if (dot > 0.9995f) {
+        return quat_normalize({a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t,
+                               a.w + (b.w - a.w) * t});
+    }
+    const float theta = std::acos(std::clamp(dot, -1.0f, 1.0f));
+    const float s = std::sin(theta);
+    const float wa = std::sin((1.0f - t) * theta) / s;
+    const float wb = std::sin(t * theta) / s;
+    return quat_normalize({a.x * wa + b.x * wb, a.y * wa + b.y * wb, a.z * wa + b.z * wb, a.w * wa + b.w * wb});
+}
+
+Mat4 mat4_from_trs(Vec3 t, Vec4 q, Vec3 s) {
+    q = quat_normalize(q);
+    const float xx = q.x * q.x, yy = q.y * q.y, zz = q.z * q.z;
+    const float xy = q.x * q.y, xz = q.x * q.z, yz = q.y * q.z;
+    const float wx = q.w * q.x, wy = q.w * q.y, wz = q.w * q.z;
+    Mat4 m{};
+    m.m[0][0] = (1 - 2 * (yy + zz)) * s.x;
+    m.m[0][1] = 2 * (xy - wz) * s.y;
+    m.m[0][2] = 2 * (xz + wy) * s.z;
+    m.m[0][3] = t.x;
+    m.m[1][0] = 2 * (xy + wz) * s.x;
+    m.m[1][1] = (1 - 2 * (xx + zz)) * s.y;
+    m.m[1][2] = 2 * (yz - wx) * s.z;
+    m.m[1][3] = t.y;
+    m.m[2][0] = 2 * (xz - wy) * s.x;
+    m.m[2][1] = 2 * (yz + wx) * s.y;
+    m.m[2][2] = (1 - 2 * (xx + yy)) * s.z;
+    m.m[2][3] = t.z;
+    m.m[3][0] = m.m[3][1] = m.m[3][2] = 0;
+    m.m[3][3] = 1;
+    return m;
+}
+
+void mat4_to_trs(const Mat4& m, Vec3& t, Vec4& q, Vec3& s) {
+    t = {m.m[0][3], m.m[1][3], m.m[2][3]};
+    auto col_len = [&](int c) {
+        return std::sqrt(m.m[0][c] * m.m[0][c] + m.m[1][c] * m.m[1][c] + m.m[2][c] * m.m[2][c]);
+    };
+    s = {col_len(0), col_len(1), col_len(2)};
+    const float det = m.m[0][0] * (m.m[1][1] * m.m[2][2] - m.m[1][2] * m.m[2][1]) -
+                      m.m[0][1] * (m.m[1][0] * m.m[2][2] - m.m[1][2] * m.m[2][0]) +
+                      m.m[0][2] * (m.m[1][0] * m.m[2][1] - m.m[1][1] * m.m[2][0]);
+    if (det < 0) {
+        s.x = -s.x;
+    }
+    float r[3][3]{};
+    for (int c = 0; c < 3; ++c) {
+        const float sc = c == 0 ? s.x : (c == 1 ? s.y : s.z);
+        const float inv = std::abs(sc) > 1e-12f ? 1.0f / sc : 0.0f;
+        for (int row = 0; row < 3; ++row) {
+            r[row][c] = m.m[row][c] * inv;
+        }
+    }
+    const float trace = r[0][0] + r[1][1] + r[2][2];
+    if (trace > 0) {
+        const float k = std::sqrt(trace + 1.0f) * 2.0f;
+        q = {(r[2][1] - r[1][2]) / k, (r[0][2] - r[2][0]) / k, (r[1][0] - r[0][1]) / k, 0.25f * k};
+    } else if (r[0][0] > r[1][1] && r[0][0] > r[2][2]) {
+        const float k = std::sqrt(std::max(1e-12f, 1.0f + r[0][0] - r[1][1] - r[2][2])) * 2.0f;
+        q = {0.25f * k, (r[0][1] + r[1][0]) / k, (r[0][2] + r[2][0]) / k, (r[2][1] - r[1][2]) / k};
+    } else if (r[1][1] > r[2][2]) {
+        const float k = std::sqrt(std::max(1e-12f, 1.0f + r[1][1] - r[0][0] - r[2][2])) * 2.0f;
+        q = {(r[0][1] + r[1][0]) / k, 0.25f * k, (r[1][2] + r[2][1]) / k, (r[0][2] - r[2][0]) / k};
+    } else {
+        const float k = std::sqrt(std::max(1e-12f, 1.0f + r[2][2] - r[0][0] - r[1][1])) * 2.0f;
+        q = {(r[0][2] + r[2][0]) / k, (r[1][2] + r[2][1]) / k, 0.25f * k, (r[1][0] - r[0][1]) / k};
+    }
+    q = quat_normalize(q);
+}
+
+void node_rest_trs(const cgltf_node& n, Vec3& t, Vec4& q, Vec3& s) {
+    if (n.has_matrix) {
+        std::array<float, 16> raw{};
+        std::copy(n.matrix, n.matrix + 16, raw.begin());
+        mat4_to_trs(from_column_major(raw), t, q, s);
+        return;
+    }
+    t = n.has_translation ? Vec3{n.translation[0], n.translation[1], n.translation[2]} : Vec3{0, 0, 0};
+    q = n.has_rotation ? Vec4{n.rotation[0], n.rotation[1], n.rotation[2], n.rotation[3]} : Vec4{0, 0, 0, 1};
+    s = n.has_scale ? Vec3{n.scale[0], n.scale[1], n.scale[2]} : Vec3{1, 1, 1};
+}
 
 std::string decoded_uri(const char* uri) {
     std::string out(uri ? uri : "");
@@ -261,10 +492,335 @@ struct Importer {
     // Primitives of one mesh that share their attributes (what write_glb writes: one set of vertices,
     // an index list per material) share the vertices here too.
     using SharedKey = std::tuple<const cgltf_accessor*, const cgltf_accessor*, const cgltf_accessor*,
-                                 const cgltf_accessor*, std::array<float, 16>>;
+                                 const cgltf_accessor*, const cgltf_accessor*, const cgltf_accessor*,
+                                 const cgltf_skin*, std::array<float, 16>>;
     std::map<SharedKey, std::uint32_t> shared;
 
-    void primitive(const cgltf_primitive& p, const Matrix& world) {
+    std::map<const cgltf_node*, std::uint32_t> bone_index;
+    std::vector<const cgltf_node*> bone_nodes;
+    std::vector<Mat4> rest_world_eng;
+    Mat4 basis_to_eng = Mat4::identity();
+    Mat4 basis_from_eng = Mat4::identity();
+    bool has_skinning = false;
+
+    Mat4 to_engine_mat(const Mat4& gltf_m) const {
+        return mat4_mul(basis_to_eng, mat4_mul(gltf_m, basis_from_eng));
+    }
+
+    void collect_skins() {
+        basis_to_eng = axes.to_engine_basis();
+        basis_from_eng = axes.from_engine_basis();
+        if (data.skins_count == 0) {
+            return;
+        }
+        std::set<std::string> used_names;
+        for (std::size_t s = 0; s < data.skins_count; ++s) {
+            const cgltf_skin& sk = data.skins[s];
+            for (std::size_t j = 0; j < sk.joints_count; ++j) {
+                const cgltf_node* jn = sk.joints[j];
+                if (!jn) {
+                    continue;
+                }
+                joints.insert(jn);
+                if (bone_index.contains(jn)) {
+                    continue;
+                }
+                if (bone_nodes.size() >= kMaxBones) {
+                    warn("more than " + std::to_string(kMaxBones) + " bones: the rest are ignored");
+                    continue;
+                }
+                const auto idx = static_cast<std::uint32_t>(bone_nodes.size());
+                bone_index[jn] = idx;
+                bone_nodes.push_back(jn);
+                std::string name = jn->name && *jn->name ? jn->name : "bone" + std::to_string(idx);
+                if (!used_names.insert(name).second) {
+                    name += "_" + std::to_string(idx);
+                    used_names.insert(name);
+                }
+                model::MeshBone bone;
+                bone.name = std::move(name);
+                out.mesh.bones.push_back(std::move(bone));
+            }
+        }
+        if (bone_nodes.empty()) {
+            return;
+        }
+        std::vector<Mat4> rest_world_gltf(bone_nodes.size(), Mat4::identity());
+        rest_world_eng.resize(bone_nodes.size(), Mat4::identity());
+        for (std::size_t b = 0; b < bone_nodes.size(); ++b) {
+            const cgltf_node* p = bone_nodes[b]->parent;
+            while (p) {
+                if (const auto it = bone_index.find(p); it != bone_index.end()) {
+                    out.mesh.bones[b].parent = static_cast<std::int32_t>(it->second);
+                    break;
+                }
+                p = p->parent;
+            }
+            Matrix w{};
+            cgltf_node_transform_world(bone_nodes[b], w.m.data());
+            bool ok = true;
+            for (const float v : w.m) {
+                if (!std::isfinite(v)) {
+                    ok = false;
+                    break;
+                }
+            }
+            rest_world_gltf[b] = ok ? from_column_major(w.m) : Mat4::identity();
+            rest_world_eng[b] = to_engine_mat(rest_world_gltf[b]);
+        }
+        for (std::size_t b = 0; b < bone_nodes.size(); ++b) {
+            const std::int32_t p = out.mesh.bones[b].parent;
+            const Mat4 local_gltf =
+                p >= 0 ? mat4_mul(mat4_inverse(rest_world_gltf[static_cast<std::size_t>(p)]), rest_world_gltf[b])
+                       : rest_world_gltf[b];
+            out.mesh.bones[b].transform = to_engine_mat(local_gltf);
+        }
+    }
+
+    static bool sample_channel_vec(const cgltf_animation_sampler& sampler, float t, std::size_t comps, float* out_v) {
+        const cgltf_accessor* in = sampler.input;
+        const cgltf_accessor* out_acc = sampler.output;
+        if (!in || !out_acc || in->count == 0 || out_acc->count == 0) {
+            return false;
+        }
+        const bool cubic = sampler.interpolation == cgltf_interpolation_type_cubic_spline;
+        const std::size_t stride = cubic ? 3 : 1;
+        if (out_acc->count < in->count * stride) {
+            return false;
+        }
+        auto read_time = [&](std::size_t k) {
+            float v = 0;
+            cgltf_accessor_read_float(in, k, &v, 1);
+            return std::isfinite(v) ? v : 0.0f;
+        };
+        auto read_val = [&](std::size_t k, std::size_t offset, float* dst) {
+            cgltf_accessor_read_float(out_acc, k * stride + offset, dst, comps);
+            for (std::size_t c = 0; c < comps; ++c) {
+                if (!std::isfinite(dst[c])) {
+                    dst[c] = 0;
+                }
+            }
+        };
+        const std::size_t n = in->count;
+        const float t_first = read_time(0);
+        if (n == 1 || t <= t_first) {
+            read_val(0, cubic ? 1 : 0, out_v);
+            return true;
+        }
+        const float t_last = read_time(n - 1);
+        if (t >= t_last) {
+            read_val(n - 1, cubic ? 1 : 0, out_v);
+            return true;
+        }
+        std::size_t lo = 0, hi = n - 1;
+        while (lo + 1 < hi) {
+            const std::size_t mid = lo + (hi - lo) / 2;
+            if (read_time(mid) <= t) {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        const float ta = read_time(lo);
+        const float tb = read_time(hi);
+        const float dt = tb - ta;
+        const float u = dt > 1e-9f ? std::clamp((t - ta) / dt, 0.0f, 1.0f) : 0.0f;
+        if (sampler.interpolation == cgltf_interpolation_type_step || u <= 0.0f) {
+            read_val(lo, cubic ? 1 : 0, out_v);
+            return true;
+        }
+        float a[4]{}, b[4]{};
+        read_val(lo, cubic ? 1 : 0, a);
+        read_val(hi, cubic ? 1 : 0, b);
+        if (cubic) {
+            float tan_a[4]{}, tan_b[4]{};
+            read_val(lo, 2, tan_a);
+            read_val(hi, 0, tan_b);
+            const float u2 = u * u, u3 = u2 * u;
+            const float h00 = 2 * u3 - 3 * u2 + 1;
+            const float h10 = u3 - 2 * u2 + u;
+            const float h01 = -2 * u3 + 3 * u2;
+            const float h11 = u3 - u2;
+            for (std::size_t c = 0; c < comps; ++c) {
+                out_v[c] = h00 * a[c] + h10 * dt * tan_a[c] + h01 * b[c] + h11 * dt * tan_b[c];
+            }
+            if (comps == 4) {
+                const Vec4 q = quat_normalize({out_v[0], out_v[1], out_v[2], out_v[3]});
+                out_v[0] = q.x;
+                out_v[1] = q.y;
+                out_v[2] = q.z;
+                out_v[3] = q.w;
+            }
+            return true;
+        }
+        if (comps == 4) {
+            const Vec4 q = quat_slerp({a[0], a[1], a[2], a[3]}, {b[0], b[1], b[2], b[3]}, u);
+            out_v[0] = q.x;
+            out_v[1] = q.y;
+            out_v[2] = q.z;
+            out_v[3] = q.w;
+        } else {
+            for (std::size_t c = 0; c < comps; ++c) {
+                out_v[c] = a[c] + (b[c] - a[c]) * u;
+            }
+        }
+        return true;
+    }
+
+    void import_animations() {
+        if (data.animations_count == 0) {
+            return;
+        }
+        if (bone_nodes.empty()) {
+            warn("animations without a skin are not imported");
+            return;
+        }
+        // Collect all nodes on the ancestor paths of bones so animated ancestors work too.
+        std::set<const cgltf_node*> relevant;
+        for (const cgltf_node* bn : bone_nodes) {
+            for (const cgltf_node* p = bn; p; p = p->parent) {
+                if (!relevant.insert(p).second) {
+                    break;
+                }
+            }
+        }
+        // Topological order of relevant nodes (parents before children).
+        std::vector<const cgltf_node*> ordered;
+        ordered.reserve(relevant.size());
+        std::set<const cgltf_node*> placed;
+        auto place = [&](auto&& self, const cgltf_node* n, int depth) -> void {
+            if (!n || depth > kMaxDepth || placed.contains(n)) {
+                return;
+            }
+            if (n->parent && relevant.contains(n->parent)) {
+                self(self, n->parent, depth + 1);
+            }
+            placed.insert(n);
+            ordered.push_back(n);
+        };
+        for (const cgltf_node* n : relevant) {
+            place(place, n, 0);
+        }
+        std::map<const cgltf_node*, std::size_t> rel_idx;
+        for (std::size_t i = 0; i < ordered.size(); ++i) {
+            rel_idx[ordered[i]] = i;
+        }
+        struct RestTrs {
+            Vec3 t;
+            Vec4 q;
+            Vec3 s;
+        };
+        std::vector<RestTrs> rest_trs(ordered.size());
+        for (std::size_t i = 0; i < ordered.size(); ++i) {
+            node_rest_trs(*ordered[i], rest_trs[i].t, rest_trs[i].q, rest_trs[i].s);
+        }
+
+        const std::size_t anim_count = std::min<std::size_t>(data.animations_count, kMaxAnimations);
+        if (data.animations_count > kMaxAnimations) {
+            warn("more than " + std::to_string(kMaxAnimations) + " animations: the rest are ignored");
+        }
+        for (std::size_t ai = 0; ai < anim_count; ++ai) {
+            const cgltf_animation& anim = data.animations[ai];
+            std::vector<const cgltf_animation_channel*> chans;
+            std::vector<float> times;
+            for (std::size_t ci = 0; ci < anim.channels_count; ++ci) {
+                const cgltf_animation_channel& ch = anim.channels[ci];
+                if (!ch.target_node || !ch.sampler || !ch.sampler->input || !relevant.contains(ch.target_node)) {
+                    continue;
+                }
+                if (ch.target_path != cgltf_animation_path_type_translation &&
+                    ch.target_path != cgltf_animation_path_type_rotation &&
+                    ch.target_path != cgltf_animation_path_type_scale) {
+                    continue;
+                }
+                chans.push_back(&ch);
+                const cgltf_accessor* in = ch.sampler->input;
+                for (std::size_t k = 0; k < in->count; ++k) {
+                    float t = 0;
+                    if (cgltf_accessor_read_float(in, k, &t, 1) && std::isfinite(t) && t >= 0.0f) {
+                        times.push_back(t);
+                    }
+                }
+            }
+            if (chans.empty() || times.empty()) {
+                continue;
+            }
+            std::sort(times.begin(), times.end());
+            std::vector<float> unique_times;
+            unique_times.reserve(std::min<std::size_t>(times.size(), kMaxAnimKeys));
+            if (times.front() > 0.0005f) {
+                unique_times.push_back(0.0f);
+            }
+            for (const float t : times) {
+                if (unique_times.empty() || t - unique_times.back() >= 0.0005f) {
+                    unique_times.push_back(t);
+                }
+            }
+            if (unique_times.size() > kMaxAnimKeys) {
+                warn("animation has more than " + std::to_string(kMaxAnimKeys) + " keys: resampled");
+                const float duration = unique_times.back();
+                unique_times.resize(kMaxAnimKeys);
+                for (std::size_t k = 0; k < kMaxAnimKeys; ++k) {
+                    unique_times[k] = duration * static_cast<float>(k) / static_cast<float>(kMaxAnimKeys - 1);
+                }
+            }
+
+            model::AnimationClip clip;
+            clip.name = anim.name && *anim.name ? anim.name : "clip" + std::to_string(ai);
+            clip.key_times_ms.reserve(unique_times.size());
+            clip.key_bounds.assign(unique_times.size(), out.mesh.bounds);
+            clip.tracks.resize(bone_nodes.size());
+            for (std::size_t b = 0; b < bone_nodes.size(); ++b) {
+                clip.tracks[b].bone = out.mesh.bones[b].name;
+                clip.tracks[b].local_transforms.reserve(unique_times.size());
+            }
+
+            std::vector<RestTrs> cur_trs(ordered.size());
+            std::vector<Mat4> world_gltf(ordered.size());
+            for (const float t : unique_times) {
+                const double ms = std::clamp(static_cast<double>(t) * 1000.0, 0.0,
+                                             static_cast<double>(std::numeric_limits<std::uint32_t>::max()));
+                const auto ms_u32 = static_cast<std::uint32_t>(ms + 0.5);
+                clip.key_times_ms.push_back(clip.key_times_ms.empty() ? 0u
+                                                                      : std::max(clip.key_times_ms.back(), ms_u32));
+                cur_trs = rest_trs;
+                for (const cgltf_animation_channel* ch : chans) {
+                    const std::size_t idx = rel_idx[ch->target_node];
+                    float v[4]{};
+                    if (ch->target_path == cgltf_animation_path_type_translation &&
+                        sample_channel_vec(*ch->sampler, t, 3, v)) {
+                        cur_trs[idx].t = {v[0], v[1], v[2]};
+                    } else if (ch->target_path == cgltf_animation_path_type_rotation &&
+                               sample_channel_vec(*ch->sampler, t, 4, v)) {
+                        cur_trs[idx].q = {v[0], v[1], v[2], v[3]};
+                    } else if (ch->target_path == cgltf_animation_path_type_scale &&
+                               sample_channel_vec(*ch->sampler, t, 3, v)) {
+                        cur_trs[idx].s = {v[0], v[1], v[2]};
+                    }
+                }
+                for (std::size_t i = 0; i < ordered.size(); ++i) {
+                    const Mat4 local = mat4_from_trs(cur_trs[i].t, cur_trs[i].q, cur_trs[i].s);
+                    const cgltf_node* parent = ordered[i]->parent;
+                    if (parent && rel_idx.contains(parent)) {
+                        world_gltf[i] = mat4_mul(world_gltf[rel_idx[parent]], local);
+                    } else {
+                        world_gltf[i] = local;
+                    }
+                }
+                for (std::size_t b = 0; b < bone_nodes.size(); ++b) {
+                    const Mat4& wb = world_gltf[rel_idx[bone_nodes[b]]];
+                    const std::int32_t p = out.mesh.bones[b].parent;
+                    const Mat4 local_gltf =
+                        p >= 0 ? mat4_mul(mat4_inverse(world_gltf[rel_idx[bone_nodes[static_cast<std::size_t>(p)]]]), wb)
+                               : wb;
+                    clip.tracks[b].local_transforms.push_back(to_engine_mat(local_gltf));
+                }
+            }
+            out.animations.clips.push_back(std::move(clip));
+        }
+    }
+
+    void primitive(const cgltf_primitive& p, const Matrix& world, const cgltf_skin* skin) {
         if (p.type != cgltf_primitive_type_triangles && p.type != cgltf_primitive_type_triangle_strip &&
             p.type != cgltf_primitive_type_triangle_fan) {
             warn("a primitive that is not made of triangles is ignored");
@@ -285,6 +841,8 @@ struct Importer {
         const cgltf_accessor* normal = attribute(p, cgltf_attribute_type_normal, 0);
         const cgltf_accessor* uv = attribute(p, cgltf_attribute_type_texcoord, 0);
         const cgltf_accessor* color = attribute(p, cgltf_attribute_type_color, 0);
+        const cgltf_accessor* joints_attr = skin ? attribute(p, cgltf_attribute_type_joints, 0) : nullptr;
+        const cgltf_accessor* weights_attr = skin ? attribute(p, cgltf_attribute_type_weights, 0) : nullptr;
         if (normal && (normal->type != cgltf_type_vec3 || normal->count != position->count)) {
             normal = nullptr;
         }
@@ -295,10 +853,20 @@ struct Importer {
                       color->count != position->count)) {
             color = nullptr;
         }
+        if (joints_attr && (joints_attr->type != cgltf_type_vec4 || joints_attr->count != position->count)) {
+            joints_attr = nullptr;
+        }
+        if (weights_attr && (weights_attr->type != cgltf_type_vec4 || weights_attr->count != position->count)) {
+            weights_attr = nullptr;
+        }
+        const bool skinned_prim = skin && joints_attr && weights_attr && !bone_nodes.empty();
 
         std::array<float, 16> world_key{};
-        std::copy(world.m.begin(), world.m.begin() + 16, world_key.begin());
-        const SharedKey key{position, normal, uv, color, world_key};
+        if (!skinned_prim) {
+            std::copy(world.m.begin(), world.m.begin() + 16, world_key.begin());
+        }
+        const SharedKey key{position, normal, uv, color, joints_attr, weights_attr,
+                            skinned_prim ? skin : nullptr, world_key};
         const auto known = shared.find(key);
         if (known == shared.end() && out.mesh.vertices.size() + position->count > kMaxVertices) {
             warn("the model has more than " + std::to_string(kMaxVertices) + " vertices: the rest is left out");
@@ -343,31 +911,130 @@ struct Importer {
 
         float determinant = 1;
         const auto cofactors = normal_matrix(world, determinant);
-        const bool mirrored = determinant < 0;
+        const bool mirrored = !skinned_prim && determinant < 0;
         const bool fresh = known == shared.end();
         const std::uint32_t base = fresh ? static_cast<std::uint32_t>(out.mesh.vertices.size()) : known->second;
         if (fresh) {
             shared.emplace(key, base);
         }
+
+        // Prepare inverse bind matrices for this skin if skinned.
+        std::vector<Matrix> ibms;
+        std::vector<std::array<float, 9>> ibm_cof;
+        std::vector<bool> ibm_mirrored;
+        if (fresh && skinned_prim) {
+            has_skinning = true;
+            ibms.resize(skin->joints_count);
+            ibm_cof.resize(skin->joints_count);
+            ibm_mirrored.resize(skin->joints_count, false);
+            for (std::size_t j = 0; j < skin->joints_count; ++j) {
+                Matrix m{};
+                m.m = {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
+                if (skin->inverse_bind_matrices && j < skin->inverse_bind_matrices->count) {
+                    float raw[16]{};
+                    if (cgltf_accessor_read_float(skin->inverse_bind_matrices, j, raw, 16)) {
+                        bool ok = true;
+                        for (const float v : raw) {
+                            if (!std::isfinite(v)) {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        if (ok) {
+                            std::copy(raw, raw + 16, m.m.begin());
+                        }
+                    }
+                }
+                ibms[j] = m;
+                float det = 1;
+                ibm_cof[j] = normal_matrix(m, det);
+                ibm_mirrored[j] = det < 0;
+            }
+        }
+
         for (std::size_t v = 0; fresh && v < position->count; ++v) {
             float f[4] = {0, 0, 0, 0};
-            model::MeshVertex vertex;
-            if (cgltf_accessor_read_float(position, v, f, 3)) {
-                if (!std::isfinite(f[0]) || !std::isfinite(f[1]) || !std::isfinite(f[2])) {
-                    f[0] = f[1] = f[2] = 0;
-                }
-                const Vec3 w = transform_point(world, f[0], f[1], f[2]);
-                vertex.position = axes.position(w);
+            Vec3 p_mesh{};
+            if (cgltf_accessor_read_float(position, v, f, 3) && std::isfinite(f[0]) && std::isfinite(f[1]) &&
+                std::isfinite(f[2])) {
+                p_mesh = {f[0], f[1], f[2]};
             }
+            Vec3 n_mesh{};
+            bool has_n = false;
             if (normal && cgltf_accessor_read_float(normal, v, f, 3) && std::isfinite(f[0]) &&
                 std::isfinite(f[1]) && std::isfinite(f[2])) {
-                Vec3 n = {cofactors[0] * f[0] + cofactors[1] * f[1] + cofactors[2] * f[2],
-                          cofactors[3] * f[0] + cofactors[4] * f[1] + cofactors[5] * f[2],
-                          cofactors[6] * f[0] + cofactors[7] * f[1] + cofactors[8] * f[2]};
-                if (mirrored) {
-                    n = {-n.x, -n.y, -n.z}; // the cofactors of a mirror point inwards
+                n_mesh = {f[0], f[1], f[2]};
+                has_n = true;
+            }
+            model::MeshVertex vertex;
+            if (skinned_prim) {
+                cgltf_uint ju[4] = {0, 0, 0, 0};
+                float wf[4] = {0, 0, 0, 0};
+                cgltf_accessor_read_uint(joints_attr, v, ju, 4);
+                cgltf_accessor_read_float(weights_attr, v, wf, 4);
+                std::vector<model::SkinInfluence> infs;
+                float total_w = 0;
+                for (int k = 0; k < 4; ++k) {
+                    if (!std::isfinite(wf[k]) || wf[k] <= 0 || ju[k] >= skin->joints_count) {
+                        continue;
+                    }
+                    const auto bit = bone_index.find(skin->joints[ju[k]]);
+                    if (bit == bone_index.end()) {
+                        continue;
+                    }
+                    const Vec3 lp = axes.position(transform_point(ibms[ju[k]], p_mesh.x, p_mesh.y, p_mesh.z));
+                    Vec3 ln{};
+                    if (has_n) {
+                        const auto& cof = ibm_cof[ju[k]];
+                        Vec3 n = {cof[0] * n_mesh.x + cof[1] * n_mesh.y + cof[2] * n_mesh.z,
+                                  cof[3] * n_mesh.x + cof[4] * n_mesh.y + cof[5] * n_mesh.z,
+                                  cof[6] * n_mesh.x + cof[7] * n_mesh.y + cof[8] * n_mesh.z};
+                        if (ibm_mirrored[ju[k]]) {
+                            n = {-n.x, -n.y, -n.z};
+                        }
+                        ln = normalized(axes.direction(n));
+                    }
+                    infs.push_back({bit->second, wf[k], lp, ln});
+                    total_w += wf[k];
                 }
-                vertex.normal = normalized(axes.direction(n));
+                if (total_w > 0) {
+                    std::stable_sort(infs.begin(), infs.end(),
+                                     [](const auto& a, const auto& b) { return a.weight > b.weight; });
+                    Vec3 posed_p{}, posed_n{};
+                    for (auto& inf : infs) {
+                        inf.weight /= total_w;
+                        const Vec3 wp = mat4_point(rest_world_eng[inf.bone], inf.local_position);
+                        const Vec3 wn = mat4_dir(rest_world_eng[inf.bone], inf.local_normal);
+                        posed_p = {posed_p.x + inf.weight * wp.x, posed_p.y + inf.weight * wp.y,
+                                   posed_p.z + inf.weight * wp.z};
+                        posed_n = {posed_n.x + inf.weight * wn.x, posed_n.y + inf.weight * wn.y,
+                                   posed_n.z + inf.weight * wn.z};
+                    }
+                    vertex.position = posed_p;
+                    vertex.normal = normalized(posed_n);
+                } else {
+                    vertex.position = axes.position(p_mesh);
+                    vertex.normal = normalized(axes.direction(n_mesh));
+                }
+                if (out.mesh.skin.size() < out.mesh.vertices.size()) {
+                    out.mesh.skin.resize(out.mesh.vertices.size());
+                }
+                out.mesh.skin.push_back(std::move(infs));
+            } else {
+                const Vec3 w = transform_point(world, p_mesh.x, p_mesh.y, p_mesh.z);
+                vertex.position = axes.position(w);
+                if (has_n) {
+                    Vec3 n = {cofactors[0] * n_mesh.x + cofactors[1] * n_mesh.y + cofactors[2] * n_mesh.z,
+                              cofactors[3] * n_mesh.x + cofactors[4] * n_mesh.y + cofactors[5] * n_mesh.z,
+                              cofactors[6] * n_mesh.x + cofactors[7] * n_mesh.y + cofactors[8] * n_mesh.z};
+                    if (mirrored) {
+                        n = {-n.x, -n.y, -n.z}; // the cofactors of a mirror point inwards
+                    }
+                    vertex.normal = normalized(axes.direction(n));
+                }
+                if (has_skinning) {
+                    out.mesh.skin.emplace_back();
+                }
             }
             if (uv && cgltf_accessor_read_float(uv, v, f, 2) && std::isfinite(f[0]) && std::isfinite(f[1])) {
                 vertex.uv = {f[0], f[1]};
@@ -421,7 +1088,7 @@ struct Importer {
         }
         if (n.mesh) {
             for (std::size_t i = 0; i < n.mesh->primitives_count; ++i) {
-                primitive(n.mesh->primitives[i], world);
+                primitive(n.mesh->primitives[i], world, n.skin);
             }
         } else if (n.name && *n.name && !n.camera && !n.light && !n.skin && !joints.count(&n)) {
             out.attachments.push_back({n.name, axes.position({world.m[12], world.m[13], world.m[14]})});
@@ -434,17 +1101,7 @@ struct Importer {
     void run() {
         images();
         materials();
-        if (data.skins_count > 0) {
-            warn("skins are not imported yet: the model is shown in its rest pose");
-            for (std::size_t s = 0; s < data.skins_count; ++s) {
-                for (std::size_t j = 0; j < data.skins[s].joints_count; ++j) {
-                    joints.insert(data.skins[s].joints[j]);
-                }
-            }
-        }
-        if (data.animations_count > 0) {
-            warn("animations are not imported yet");
-        }
+        collect_skins();
         if (data.nodes_count > kMaxNodes) {
             warn("more than " + std::to_string(kMaxNodes) + " nodes: the file is not imported");
             return;
@@ -459,6 +1116,12 @@ struct Importer {
                     node(data.nodes[i], 0);
                 }
             }
+        }
+        if (has_skinning) {
+            out.mesh.skin.resize(out.mesh.vertices.size());
+        } else {
+            out.mesh.bones.clear();
+            out.mesh.skin.clear();
         }
         if (colors_any && colors_all && colors.size() == out.mesh.vertices.size()) {
             out.mesh.vertex_colors = std::move(colors);
@@ -480,6 +1143,7 @@ struct Importer {
             }
             mesh.sphere_radius = std::sqrt(r2);
         }
+        import_animations();
         mesh.metadata.set("source", std::string("glTF"));
     }
 };
@@ -579,12 +1243,28 @@ std::string number(float v) {
     return buf;
 }
 
+void put_u16(Bytes& b, std::uint16_t v) {
+    b.push_back(static_cast<std::uint8_t>(v & 0xffu));
+    b.push_back(static_cast<std::uint8_t>((v >> 8) & 0xffu));
+}
+
+bool equal_ascii_ci(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) {
+        return false;
+    }
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        auto lo = [](unsigned char c) { return c >= 'A' && c <= 'Z' ? static_cast<unsigned char>(c + 32) : c; };
+        if (lo(static_cast<unsigned char>(a[i])) != lo(static_cast<unsigned char>(b[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
 } // namespace
 
-Result<Bytes> write_glb(const model::Mesh& mesh, const ImportSettings& settings) {
-    if (!mesh.skin.empty() || !mesh.bones.empty()) {
-        return make_error("a skinned model cannot be exported yet");
-    }
+Result<Bytes> write_glb(const model::Mesh& mesh, const ImportSettings& settings,
+                        const model::SkeletalAnimationSet* animations) {
     if (mesh.triangles.empty() || mesh.vertices.empty()) {
         return make_error("the model has no triangles");
     }
@@ -598,47 +1278,181 @@ Result<Bytes> write_glb(const model::Mesh& mesh, const ImportSettings& settings)
             }
         }
     }
+    const bool skinned = !mesh.bones.empty() && !mesh.skin.empty();
+    if (skinned && mesh.bones.size() > kMaxBones) {
+        return make_error("too many bones to export");
+    }
+    const Axes axes{settings.scale, settings.y_up};
+    const Mat4 basis_to_eng = axes.to_engine_basis();
+    const Mat4 basis_from_eng = axes.from_engine_basis();
+    const auto to_gltf_mat = [&](const Mat4& eng) { return mat4_mul(basis_from_eng, mat4_mul(eng, basis_to_eng)); };
     const float s = settings.scale;
     const auto to_gltf = [&](Vec3 v) {
         return settings.y_up ? Vec3{v.x / s, v.z / s, -v.y / s} : Vec3{v.x / s, v.y / s, v.z / s};
     };
     const auto direction = [&](Vec3 v) { return settings.y_up ? Vec3{v.x, v.z, -v.y} : v; };
 
+    // Compute bind-pose bone transforms if skinned.
+    std::vector<Mat4> bind_local_eng, bind_world_eng, bind_local_gltf, bind_ibm_gltf;
+    if (skinned) {
+        const std::size_t nb = mesh.bones.size();
+        bind_local_eng.resize(nb, Mat4::identity());
+        for (std::size_t b = 0; b < nb; ++b) {
+            bind_local_eng[b] = mesh.bones[b].transform;
+        }
+        if (animations && !animations->clips.empty()) {
+            const auto& clip = animations->clips.front();
+            for (std::size_t b = 0; b < nb; ++b) {
+                for (const auto& tr : clip.tracks) {
+                    if (equal_ascii_ci(tr.bone, mesh.bones[b].name) && !tr.local_transforms.empty()) {
+                        bind_local_eng[b] = tr.local_transforms.front();
+                        break;
+                    }
+                }
+            }
+        }
+        bind_world_eng.resize(nb, Mat4::identity());
+        std::vector<std::uint8_t> done(nb, 0);
+        auto resolve = [&](auto&& self, std::size_t b, int depth) -> void {
+            if (done[b] || depth > kMaxDepth) {
+                return;
+            }
+            done[b] = 1;
+            const std::int32_t p = mesh.bones[b].parent;
+            if (p >= 0 && static_cast<std::size_t>(p) < nb && static_cast<std::size_t>(p) != b) {
+                self(self, static_cast<std::size_t>(p), depth + 1);
+                bind_world_eng[b] = mat4_mul(bind_world_eng[static_cast<std::size_t>(p)], bind_local_eng[b]);
+            } else {
+                bind_world_eng[b] = bind_local_eng[b];
+            }
+        };
+        for (std::size_t b = 0; b < nb; ++b) {
+            resolve(resolve, b, 0);
+        }
+        bind_local_gltf.resize(nb);
+        bind_ibm_gltf.resize(nb);
+        for (std::size_t b = 0; b < nb; ++b) {
+            const Mat4 wg = to_gltf_mat(bind_world_eng[b]);
+            bind_ibm_gltf[b] = mat4_inverse(wg);
+            const std::int32_t p = mesh.bones[b].parent;
+            if (p >= 0 && static_cast<std::size_t>(p) < nb && static_cast<std::size_t>(p) != b) {
+                bind_local_gltf[b] = mat4_mul(mat4_inverse(to_gltf_mat(bind_world_eng[static_cast<std::size_t>(p)])), wg);
+            } else {
+                bind_local_gltf[b] = wg;
+            }
+        }
+    }
+
+    // Prepare posed positions/normals and per-vertex joint/weight arrays for skinned export.
+    std::vector<Vec3> out_pos(mesh.vertices.size());
+    std::vector<Vec3> out_norm(mesh.vertices.size());
+    std::vector<std::array<std::uint16_t, 4>> out_joints;
+    std::vector<std::array<float, 4>> out_weights;
+    if (skinned) {
+        out_joints.resize(mesh.vertices.size(), {0, 0, 0, 0});
+        out_weights.resize(mesh.vertices.size(), {0, 0, 0, 0});
+        for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+            std::vector<const model::SkinInfluence*> infs;
+            if (i < mesh.skin.size()) {
+                for (const auto& inf : mesh.skin[i]) {
+                    if (inf.bone < mesh.bones.size() && inf.weight > 0 && std::isfinite(inf.weight)) {
+                        infs.push_back(&inf);
+                    }
+                }
+            }
+            std::stable_sort(infs.begin(), infs.end(),
+                             [](const auto* a, const auto* b) { return a->weight > b->weight; });
+            if (infs.size() > 4) {
+                infs.resize(4);
+            }
+            float total = 0;
+            for (const auto* inf : infs) {
+                total += inf->weight;
+            }
+            if (infs.empty() || total <= 0) {
+                out_pos[i] = to_gltf(mesh.vertices[i].position);
+                out_norm[i] = direction(mesh.vertices[i].normal);
+                out_weights[i][0] = 1.0f;
+                continue;
+            }
+            Vec3 p_eng{}, n_eng{};
+            for (std::size_t k = 0; k < infs.size(); ++k) {
+                const float w = infs[k]->weight / total;
+                out_joints[i][k] = static_cast<std::uint16_t>(infs[k]->bone);
+                out_weights[i][k] = w;
+                const Vec3 wp = mat4_point(bind_world_eng[infs[k]->bone], infs[k]->local_position);
+                const Vec3 wn = mat4_dir(bind_world_eng[infs[k]->bone], infs[k]->local_normal);
+                p_eng = {p_eng.x + w * wp.x, p_eng.y + w * wp.y, p_eng.z + w * wp.z};
+                n_eng = {n_eng.x + w * wn.x, n_eng.y + w * wn.y, n_eng.z + w * wn.z};
+            }
+            out_pos[i] = to_gltf(p_eng);
+            out_norm[i] = direction(normalized(n_eng));
+        }
+    } else {
+        for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
+            out_pos[i] = to_gltf(mesh.vertices[i].position);
+            out_norm[i] = direction(mesh.vertices[i].normal);
+        }
+    }
+
     Bytes bin;
     struct View {
         std::size_t offset, length;
-        int target;
+        int target; // 0 = omit target
     };
     std::vector<View> views;
-    const auto begin_view = [&] { pad4(bin, 0); return bin.size(); };
+    struct Accessor {
+        std::size_t view;
+        int component_type;
+        std::size_t count;
+        std::string type;
+        bool normalized = false;
+        std::string min_max; // optional ,"min":[...],"max":[...]
+    };
+    std::vector<Accessor> accessors;
+    const auto begin_view = [&] {
+        pad4(bin, 0);
+        return bin.size();
+    };
+    const auto add_view = [&](std::size_t at, int target) {
+        views.push_back({at, bin.size() - at, target});
+        return views.size() - 1;
+    };
+    const auto add_accessor = [&](std::size_t view, int ct, std::size_t cnt, std::string type, bool norm = false,
+                                  std::string min_max = {}) {
+        accessors.push_back({view, ct, cnt, std::move(type), norm, std::move(min_max)});
+        return accessors.size() - 1;
+    };
 
-    // Positions, normals, UVs, colours.
-    Vec3 lo = to_gltf(mesh.vertices[0].position), hi = lo;
+    // Positions, normals, UVs, colours, joints, weights.
+    Vec3 lo = out_pos[0], hi = lo;
     std::size_t at = begin_view();
-    for (const model::MeshVertex& v : mesh.vertices) {
-        const Vec3 p = to_gltf(v.position);
+    for (const Vec3& p : out_pos) {
         lo = {std::min(lo.x, p.x), std::min(lo.y, p.y), std::min(lo.z, p.z)};
         hi = {std::max(hi.x, p.x), std::max(hi.y, p.y), std::max(hi.z, p.z)};
         put_f32(bin, p.x);
         put_f32(bin, p.y);
         put_f32(bin, p.z);
     }
-    views.push_back({at, bin.size() - at, 34962});
+    const std::size_t acc_pos =
+        add_accessor(add_view(at, 34962), 5126, mesh.vertices.size(), "VEC3", false,
+                     ",\"min\":[" + number(lo.x) + "," + number(lo.y) + "," + number(lo.z) + "],\"max\":[" +
+                         number(hi.x) + "," + number(hi.y) + "," + number(hi.z) + "]");
     at = begin_view();
-    for (const model::MeshVertex& v : mesh.vertices) {
-        const Vec3 n = direction(v.normal);
+    for (const Vec3& n : out_norm) {
         put_f32(bin, n.x);
         put_f32(bin, n.y);
         put_f32(bin, n.z);
     }
-    views.push_back({at, bin.size() - at, 34962});
+    const std::size_t acc_norm = add_accessor(add_view(at, 34962), 5126, mesh.vertices.size(), "VEC3");
     at = begin_view();
     for (const model::MeshVertex& v : mesh.vertices) {
         put_f32(bin, v.uv.x);
         put_f32(bin, v.uv.y);
     }
-    views.push_back({at, bin.size() - at, 34962});
+    const std::size_t acc_uv = add_accessor(add_view(at, 34962), 5126, mesh.vertices.size(), "VEC2");
     const bool colors = mesh.vertex_colors.size() == mesh.vertices.size();
+    std::size_t acc_color = 0;
     if (colors) {
         at = begin_view();
         for (const std::uint32_t c : mesh.vertex_colors) {
@@ -647,8 +1461,33 @@ Result<Bytes> write_glb(const model::Mesh& mesh, const ImportSettings& settings)
             bin.push_back(static_cast<std::uint8_t>(c));
             bin.push_back(static_cast<std::uint8_t>(c >> 24));
         }
-        views.push_back({at, bin.size() - at, 34962});
+        acc_color = add_accessor(add_view(at, 34962), 5121, mesh.vertices.size(), "VEC4", true);
     }
+    std::size_t acc_joints = 0, acc_weights = 0, acc_ibm = 0;
+    if (skinned) {
+        at = begin_view();
+        for (const auto& j : out_joints) {
+            for (const std::uint16_t idx : j) {
+                put_u16(bin, idx);
+            }
+        }
+        acc_joints = add_accessor(add_view(at, 34962), 5123, mesh.vertices.size(), "VEC4");
+        at = begin_view();
+        for (const auto& w : out_weights) {
+            for (const float f : w) {
+                put_f32(bin, f);
+            }
+        }
+        acc_weights = add_accessor(add_view(at, 34962), 5126, mesh.vertices.size(), "VEC4");
+        at = begin_view();
+        for (const Mat4& ibm : bind_ibm_gltf) {
+            for (const float f : to_column_major(ibm)) {
+                put_f32(bin, f);
+            }
+        }
+        acc_ibm = add_accessor(add_view(at, 0), 5126, mesh.bones.size(), "MAT4");
+    }
+
     // One index list per material.
     const std::size_t material_count = std::max<std::size_t>(mesh.materials.size(), 1);
     std::vector<std::vector<std::uint32_t>> lists(material_count);
@@ -657,7 +1496,7 @@ Result<Bytes> write_glb(const model::Mesh& mesh, const ImportSettings& settings)
         list.insert(list.end(), t.vertices.begin(), t.vertices.end());
     }
     struct Primitive {
-        std::size_t view, count, material;
+        std::size_t acc, material;
     };
     std::vector<Primitive> primitives;
     for (std::size_t m = 0; m < lists.size(); ++m) {
@@ -668,44 +1507,188 @@ Result<Bytes> write_glb(const model::Mesh& mesh, const ImportSettings& settings)
         for (const std::uint32_t i : lists[m]) {
             put_u32(bin, i);
         }
-        views.push_back({at, bin.size() - at, 34963});
-        primitives.push_back({views.size() - 1, lists[m].size(), m});
+        const std::size_t acc = add_accessor(add_view(at, 34963), 5125, lists[m].size(), "SCALAR");
+        primitives.push_back({acc, m});
+    }
+
+    // Optional skeletal animations.
+    struct AnimSamplerJson {
+        std::size_t input, output;
+    };
+    struct AnimChannelJson {
+        std::size_t sampler, node;
+        std::string path;
+    };
+    struct AnimJson {
+        std::string name;
+        std::vector<AnimSamplerJson> samplers;
+        std::vector<AnimChannelJson> channels;
+    };
+    std::vector<AnimJson> anims_json;
+    if (skinned && animations) {
+        for (const auto& clip : animations->clips) {
+            if (clip.key_times_ms.empty()) {
+                continue;
+            }
+            const std::size_t nk = clip.key_times_ms.size();
+            at = begin_view();
+            float t_min = static_cast<float>(clip.key_times_ms.front()) * 0.001f;
+            float t_max = t_min;
+            for (const std::uint32_t ms : clip.key_times_ms) {
+                const float sec = static_cast<float>(ms) * 0.001f;
+                t_min = std::min(t_min, sec);
+                t_max = std::max(t_max, sec);
+                put_f32(bin, sec);
+            }
+            const std::size_t acc_time = add_accessor(add_view(at, 0), 5126, nk, "SCALAR", false,
+                                                      ",\"min\":[" + number(t_min) + "],\"max\":[" + number(t_max) + "]");
+            AnimJson aj;
+            aj.name = clip.name;
+            for (std::size_t b = 0; b < mesh.bones.size(); ++b) {
+                const model::BoneTrack* track = nullptr;
+                for (const auto& tr : clip.tracks) {
+                    if (equal_ascii_ci(tr.bone, mesh.bones[b].name) && tr.local_transforms.size() == nk) {
+                        track = &tr;
+                        break;
+                    }
+                }
+                if (!track) {
+                    continue;
+                }
+                std::vector<Vec3> ts(nk), ss(nk);
+                std::vector<Vec4> qs(nk);
+                for (std::size_t k = 0; k < nk; ++k) {
+                    mat4_to_trs(to_gltf_mat(track->local_transforms[k]), ts[k], qs[k], ss[k]);
+                }
+                at = begin_view();
+                for (const Vec3& v : ts) {
+                    put_f32(bin, v.x);
+                    put_f32(bin, v.y);
+                    put_f32(bin, v.z);
+                }
+                const std::size_t acc_t = add_accessor(add_view(at, 0), 5126, nk, "VEC3");
+                at = begin_view();
+                for (const Vec4& q : qs) {
+                    put_f32(bin, q.x);
+                    put_f32(bin, q.y);
+                    put_f32(bin, q.z);
+                    put_f32(bin, q.w);
+                }
+                const std::size_t acc_r = add_accessor(add_view(at, 0), 5126, nk, "VEC4");
+                at = begin_view();
+                for (const Vec3& sc : ss) {
+                    put_f32(bin, sc.x);
+                    put_f32(bin, sc.y);
+                    put_f32(bin, sc.z);
+                }
+                const std::size_t acc_s = add_accessor(add_view(at, 0), 5126, nk, "VEC3");
+                const std::size_t node_id = 1 + b;
+                aj.samplers.push_back({acc_time, acc_t});
+                aj.channels.push_back({aj.samplers.size() - 1, node_id, "translation"});
+                aj.samplers.push_back({acc_time, acc_r});
+                aj.channels.push_back({aj.samplers.size() - 1, node_id, "rotation"});
+                aj.samplers.push_back({acc_time, acc_s});
+                aj.channels.push_back({aj.samplers.size() - 1, node_id, "scale"});
+            }
+            if (!aj.channels.empty()) {
+                anims_json.push_back(std::move(aj));
+            }
+        }
     }
     pad4(bin, 0);
 
+    // Build JSON.
+    std::string scene_nodes = "0";
+    std::vector<std::vector<std::size_t>> bone_children(skinned ? mesh.bones.size() : 0);
+    if (skinned) {
+        for (std::size_t b = 0; b < mesh.bones.size(); ++b) {
+            const std::int32_t p = mesh.bones[b].parent;
+            if (p >= 0 && static_cast<std::size_t>(p) < mesh.bones.size() && static_cast<std::size_t>(p) != b) {
+                bone_children[static_cast<std::size_t>(p)].push_back(1 + b);
+            } else {
+                scene_nodes += "," + std::to_string(1 + b);
+            }
+        }
+    }
     std::string json = "{\"asset\":{\"version\":\"2.0\",\"generator\":\"OpenEmery\"},\"scene\":0,"
-                       "\"scenes\":[{\"nodes\":[0]}],\"nodes\":[{\"name\":\"model\",\"mesh\":0}],";
-    json += "\"buffers\":[{\"byteLength\":" + std::to_string(bin.size()) + "}],\"bufferViews\":[";
+                       "\"scenes\":[{\"nodes\":[" +
+                       scene_nodes + "]}],\"nodes\":[{\"name\":\"model\",\"mesh\":0" + (skinned ? ",\"skin\":0" : "") + "}";
+    if (skinned) {
+        for (std::size_t b = 0; b < mesh.bones.size(); ++b) {
+            Vec3 t{}, sc{1, 1, 1};
+            Vec4 q{0, 0, 0, 1};
+            mat4_to_trs(bind_local_gltf[b], t, q, sc);
+            json += ",{\"name\":" + json_string(mesh.bones[b].name) + ",\"translation\":[" + number(t.x) + "," +
+                    number(t.y) + "," + number(t.z) + "],\"rotation\":[" + number(q.x) + "," + number(q.y) + "," +
+                    number(q.z) + "," + number(q.w) + "],\"scale\":[" + number(sc.x) + "," + number(sc.y) + "," +
+                    number(sc.z) + "]";
+            if (!bone_children[b].empty()) {
+                json += ",\"children\":[";
+                for (std::size_t k = 0; k < bone_children[b].size(); ++k) {
+                    json += (k ? "," : "") + std::to_string(bone_children[b][k]);
+                }
+                json += "]";
+            }
+            json += "}";
+        }
+    }
+    json += "],\"buffers\":[{\"byteLength\":" + std::to_string(bin.size()) + "}],\"bufferViews\":[";
     for (std::size_t i = 0; i < views.size(); ++i) {
         json += std::string(i ? "," : "") + "{\"buffer\":0,\"byteOffset\":" + std::to_string(views[i].offset) +
-                ",\"byteLength\":" + std::to_string(views[i].length) + ",\"target\":" + std::to_string(views[i].target) + "}";
+                ",\"byteLength\":" + std::to_string(views[i].length);
+        if (views[i].target != 0) {
+            json += ",\"target\":" + std::to_string(views[i].target);
+        }
+        json += "}";
     }
     json += "],\"accessors\":[";
-    const std::string count = std::to_string(mesh.vertices.size());
-    json += "{\"bufferView\":0,\"componentType\":5126,\"count\":" + count + ",\"type\":\"VEC3\",\"min\":[" +
-            number(lo.x) + "," + number(lo.y) + "," + number(lo.z) + "],\"max\":[" + number(hi.x) + "," +
-            number(hi.y) + "," + number(hi.z) + "]}";
-    json += ",{\"bufferView\":1,\"componentType\":5126,\"count\":" + count + ",\"type\":\"VEC3\"}";
-    json += ",{\"bufferView\":2,\"componentType\":5126,\"count\":" + count + ",\"type\":\"VEC2\"}";
-    std::size_t first_index_accessor = 3;
-    if (colors) {
-        json += ",{\"bufferView\":3,\"componentType\":5121,\"normalized\":true,\"count\":" + count + ",\"type\":\"VEC4\"}";
-        first_index_accessor = 4;
-    }
-    for (std::size_t i = 0; i < primitives.size(); ++i) {
-        json += ",{\"bufferView\":" + std::to_string(primitives[i].view) + ",\"componentType\":5125,\"count\":" +
-                std::to_string(primitives[i].count) + ",\"type\":\"SCALAR\"}";
+    for (std::size_t i = 0; i < accessors.size(); ++i) {
+        const auto& a = accessors[i];
+        json += std::string(i ? "," : "") + "{\"bufferView\":" + std::to_string(a.view) +
+                ",\"componentType\":" + std::to_string(a.component_type) +
+                (a.normalized ? ",\"normalized\":true" : "") + ",\"count\":" + std::to_string(a.count) +
+                ",\"type\":\"" + a.type + "\"" + a.min_max + "}";
     }
     json += "],\"meshes\":[{\"name\":\"model\",\"primitives\":[";
     for (std::size_t i = 0; i < primitives.size(); ++i) {
-        json += std::string(i ? "," : "") + "{\"attributes\":{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2" +
-                (colors ? ",\"COLOR_0\":3" : "") + "},\"indices\":" + std::to_string(first_index_accessor + i);
+        json += std::string(i ? "," : "") + "{\"attributes\":{\"POSITION\":" + std::to_string(acc_pos) +
+                ",\"NORMAL\":" + std::to_string(acc_norm) + ",\"TEXCOORD_0\":" + std::to_string(acc_uv) +
+                (colors ? ",\"COLOR_0\":" + std::to_string(acc_color) : "") +
+                (skinned ? ",\"JOINTS_0\":" + std::to_string(acc_joints) + ",\"WEIGHTS_0\":" + std::to_string(acc_weights)
+                         : "") +
+                "},\"indices\":" + std::to_string(primitives[i].acc);
         if (!mesh.materials.empty()) {
             json += ",\"material\":" + std::to_string(primitives[i].material);
         }
         json += "}";
     }
     json += "]}]";
+    if (skinned) {
+        json += ",\"skins\":[{\"inverseBindMatrices\":" + std::to_string(acc_ibm) + ",\"joints\":[";
+        for (std::size_t b = 0; b < mesh.bones.size(); ++b) {
+            json += (b ? "," : "") + std::to_string(1 + b);
+        }
+        json += "]}]";
+    }
+    if (!anims_json.empty()) {
+        json += ",\"animations\":[";
+        for (std::size_t i = 0; i < anims_json.size(); ++i) {
+            const auto& aj = anims_json[i];
+            json += std::string(i ? "," : "") + "{\"name\":" + json_string(aj.name) + ",\"samplers\":[";
+            for (std::size_t k = 0; k < aj.samplers.size(); ++k) {
+                json += std::string(k ? "," : "") + "{\"input\":" + std::to_string(aj.samplers[k].input) +
+                        ",\"output\":" + std::to_string(aj.samplers[k].output) + ",\"interpolation\":\"LINEAR\"}";
+            }
+            json += "],\"channels\":[";
+            for (std::size_t k = 0; k < aj.channels.size(); ++k) {
+                json += std::string(k ? "," : "") + "{\"sampler\":" + std::to_string(aj.channels[k].sampler) +
+                        ",\"target\":{\"node\":" + std::to_string(aj.channels[k].node) + ",\"path\":\"" +
+                        aj.channels[k].path + "\"}}";
+            }
+            json += "]}";
+        }
+        json += "]";
+    }
     if (!mesh.materials.empty()) {
         std::string images, textures, materials;
         std::size_t image_count = 0;

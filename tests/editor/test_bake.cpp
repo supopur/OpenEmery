@@ -1,4 +1,5 @@
 #include "oe/bake/project.hpp"
+#include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/native/baked.hpp"
 #include "oe/editor/file_io.hpp"
@@ -116,5 +117,37 @@ TEST_CASE("project bake resolves native variants and reports broken bases") {
     REQUIRE_FALSE(cycle.errors.empty());
     CHECK(cycle.errors.front().find("child cycle") != std::string::npos);
     CHECK(cycle.written == 0);
+}
+
+TEST_CASE("project bake bakes glTF models to .oemesh with import settings and block reuse") {
+    BakeFolder dir;
+    const auto models = dir.root / "Models";
+    fs::create_directories(models);
+    model::Mesh mesh;
+    mesh.materials.push_back({"paint", "paint.png", {}});
+    mesh.vertices = {{{0, 0, 0}, {0, 0, 1}, {0, 0}},
+                     {{50, 0, 0}, {0, 0, 1}, {1, 0}},
+                     {{0, 50, 0}, {0, 0, 1}, {0, 1}}};
+    mesh.triangles = {{{0, 1, 2}, 0}};
+    const auto glb = codec::gltf::write_glb(mesh);
+    REQUIRE(glb.ok());
+    REQUIRE(editor::write_file_atomic(models / "crate.glb", *glb).ok());
+    const std::string settings = codec::gltf::write_import_settings({100.0f, true});
+    REQUIRE(editor::write_file_atomic(models / "crate.import.toml", Bytes(settings.begin(), settings.end())).ok());
+
+    const auto first = bake::project(dir.root);
+    REQUIRE(first.errors.empty());
+    CHECK(first.written == 1);
+    const auto baked = editor::read_file(dir.root / ".oe-bake/Models/crate.oemesh");
+    REQUIRE(baked.ok());
+    const auto decoded = native::read_baked_mesh(*baked);
+    REQUIRE(decoded.ok());
+    REQUIRE(decoded->mesh.vertices.size() == 3);
+    CHECK(decoded->mesh.vertices[1].position.x == doctest::Approx(100.0f));
+
+    const auto again = bake::project(dir.root);
+    REQUIRE(again.errors.empty());
+    CHECK(again.unchanged == 1);
+    CHECK(again.reused_blocks >= 1);
 }
 } // namespace

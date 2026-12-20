@@ -46,7 +46,8 @@ struct Builder {
 // Matrix of bone `bone` at key `key`: a rotation-free transform with a translation
 // that identifies the bone and key, so a mix-up in the order shows.
 void matrix(Builder& w, int bone, int key) {
-    const float t[3] = {static_cast<float>(bone) + 0.25f, static_cast<float>(key) - 0.5f, 10.0f * bone + key};
+    const float t[3] = {static_cast<float>(bone) + 0.25f, static_cast<float>(key) - 0.5f,
+                        10.0f * static_cast<float>(bone) + static_cast<float>(key)};
     for (int r = 0; r < 4; ++r) {
         for (int c = 0; c < 4; ++c) {
             w.f32(c == 3 && r < 3 ? t[r] : (r == c ? 1.0f : 0.0f));

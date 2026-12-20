@@ -4,11 +4,15 @@
 #include "ui_script.hpp"
 #include "widgets.hpp"
 
+#include "oe/editor/file_io.hpp"
+#include "oe/vfs/path.hpp"
+
 #include "imgui.h"
 
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
+#include <filesystem>
 
 namespace oe::editor_app {
 namespace {
@@ -147,7 +151,7 @@ void AssetBrowser::grid(Workspace& workspace, float width) {
                     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
                         if (a.kind == model::AssetKind::Map) {
                             open_map_ = editor::asset_vfs_path(a);
-                        } else if (a.kind == model::AssetKind::Prototype) {
+                        } else if (a.kind == model::AssetKind::Prototype || a.kind == model::AssetKind::Model) {
                             edit_ = editor::asset_vfs_path(a);
                         }
                     }
@@ -242,6 +246,51 @@ void AssetBrowser::details(Workspace& workspace) {
             open_map_ = editor::asset_vfs_path(a);
         }
         ui_mark("assets.open_map");
+    }
+    if (a.kind == model::AssetKind::Model) {
+        if (ImGui::Button("Preview")) {
+            edit_ = editor::asset_vfs_path(a);
+        }
+        ui_mark("assets.preview");
+        const std::string folded = vfs::fold_case(a.path);
+        if (folded.ends_with(".glb") || folded.ends_with(".gltf")) {
+            const std::string stem = a.path.substr(0, a.path.find_last_of('.'));
+            const std::string toml_rel = stem + ".import.toml";
+            if (import_loaded_ != a.path) {
+                import_loaded_ = a.path;
+                import_settings_ = {};
+                import_status_.clear();
+                if (auto bytes = workspace.files.read(a.mod ? "mod:" + toml_rel : "base:" + toml_rel)) {
+                    const std::string_view sv(reinterpret_cast<const char*>(bytes->data()), bytes->size());
+                    if (auto parsed = codec::gltf::parse_import_settings(sv)) {
+                        import_settings_ = *parsed;
+                    } else {
+                        import_status_ = parsed.error().message;
+                    }
+                }
+            }
+            ImGui::SeparatorText("glTF import");
+            const bool writable = a.mod && workspace.project && !workspace.project->read_only();
+            ImGui::BeginDisabled(!writable);
+            ImGui::DragFloat("Scale", &import_settings_.scale, 0.5f, 0.01f, 1000.0f, "%.2f");
+            ImGui::Checkbox("Y up (glTF standard)", &import_settings_.y_up);
+            if (ImGui::Button("Apply & Reimport")) {
+                const std::string text = codec::gltf::write_import_settings(import_settings_);
+                const auto disk = workspace.project->folder() / std::filesystem::path(std::u8string(toml_rel.begin(), toml_rel.end()));
+                if (auto saved = editor::write_file_atomic(
+                        disk, ByteView(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()))) {
+                    import_status_ = "Saved";
+                    reimport_ = editor::asset_vfs_path(a);
+                } else {
+                    import_status_ = saved.error().message;
+                }
+            }
+            ui_mark("assets.reimport");
+            ImGui::EndDisabled();
+            if (!import_status_.empty()) {
+                ImGui::TextDisabled("%s", import_status_.c_str());
+            }
+        }
     }
     if (a.kind == model::AssetKind::Prototype) {
         if (ImGui::Button("Edit")) {

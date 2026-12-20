@@ -794,7 +794,24 @@ int cmd_glb_export(const Options& opt) {
         std::fprintf(stderr, "%s: %s\n", opt.positional[0].c_str(), mesh.error().message.c_str());
         return 1;
     }
-    const auto glb = oe::codec::gltf::write_glb(*mesh);
+    std::optional<oe::model::SkeletalAnimationSet> anims;
+    if (!mesh->bones.empty() && !mesh->skin.empty()) {
+        std::string vmo = opt.positional[0];
+        if (const std::size_t dot = vmo.find_last_of('.'); dot != std::string::npos) {
+            vmo.resize(dot);
+        }
+        vmo += ".vmo";
+        auto vmo_data = vfs.read(vmo);
+        if (!vmo_data && mesh->bones.size() == 20) {
+            vmo_data = vfs.read("mod:Models/Persons/adult_anim.vmo");
+        }
+        if (vmo_data) {
+            if (auto parsed = oe::codec::legacy::read_vmo(*vmo_data)) {
+                anims = std::move(*parsed);
+            }
+        }
+    }
+    const auto glb = oe::codec::gltf::write_glb(*mesh, {}, anims ? &*anims : nullptr);
     if (!glb) {
         std::fprintf(stderr, "%s: %s\n", opt.positional[0].c_str(), glb.error().message.c_str());
         return 1;

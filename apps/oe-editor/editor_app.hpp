@@ -114,6 +114,8 @@ class EditorApp {
     void viewport_panel(double time, float dt);
     void show(const std::string& path, bool map);
     void load_view();
+    void reimport_model(const std::string& path);
+    void poll_gltf_reimport(double time);
     void select(editor::ElementId id, bool toggle);
     void ask_before_map(std::function<void()> then);
     void map_popup();
@@ -331,6 +333,10 @@ class EditorApp {
     editor::ScrollSource scroll_source_;
     float pinch_ = 1;
     Vec2 motion_;
+    double gltf_poll_time_ = 0;
+    std::string gltf_watched_path_;
+    std::filesystem::file_time_type gltf_watched_mtime_{};
+    std::filesystem::file_time_type gltf_settings_mtime_{};
 };
 
 } // namespace oe::editor_app

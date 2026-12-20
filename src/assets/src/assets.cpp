@@ -139,6 +139,22 @@ std::shared_ptr<AssetLoader::Slot<T>> AssetLoader::Cache<T>::slot(const std::str
     return s;
 }
 
+template <typename T> void AssetLoader::Cache<T>::erase(const std::string& key) {
+    std::lock_guard lock(mutex_);
+    slots_.erase(key);
+}
+
+void AssetLoader::invalidate_model(const std::string& path) {
+    const std::string key = asset_key(path);
+    models_.erase(key);
+    models_.erase(key + "|reflective");
+    prototypes_.erase(key);
+}
+
+void AssetLoader::invalidate_prototype(const std::string& path) {
+    prototypes_.erase(asset_key(path));
+}
+
 AssetLoader::AssetLoader(const vfs::Vfs& vfs, unsigned threads) : vfs_(vfs) {
     for (unsigned i = 0; i < std::max(1u, threads); ++i) {
         threads_.emplace_back([this] { worker(); });
@@ -339,8 +355,11 @@ const model::SkeletalAnimationSet* AssetLoader::animations(const std::string& pa
 }
 
 void AssetLoader::pose_bind(CpuModel& m) {
-    // Animation sets that fit: the .vmo next to the model, then the shared person
-    // animations for 20-bone people (docs/formats/vmo.md).
+    // Embedded animations (glTF / .oemesh) come first, then a .vmo beside the model, then the
+    // shared person animations for 20-bone people (docs/formats/vmo.md).
+    if (m.own_animations && !m.own_animations->clips.empty()) {
+        m.animation_sets.push_back(m.own_animations.get());
+    }
     for (const char* ext : {".vmo", ".VMO"}) {
         const std::string own = without_extension(m.path) + ext;
         if (vfs_.exists(own)) {
@@ -367,6 +386,19 @@ void AssetLoader::pose_bind(CpuModel& m) {
         }
         std::vector<Mat4> local(m.mesh.bones.size());
         render::sample_clip(clip, tracks, 0, local);
+        m.bind_pose.resize(m.mesh.bones.size());
+        std::vector<std::uint8_t> scratch;
+        render::pose_bones(m.mesh.bones, m.bone_order, local, m.bind_pose, scratch);
+        render::skin(m.mesh, m.bind_pose, m.render.vertices);
+        m.render.bounds = render::compute_bounds(m.render.vertices);
+        return;
+    }
+    // A glTF skinned model without animation clips carries its rest local transforms on the bones.
+    if (m.mesh.metadata.get_string("source").value_or("") == "glTF" && !m.mesh.bones.empty()) {
+        std::vector<Mat4> local(m.mesh.bones.size());
+        for (std::size_t i = 0; i < m.mesh.bones.size(); ++i) {
+            local[i] = m.mesh.bones[i].transform;
+        }
         m.bind_pose.resize(m.mesh.bones.size());
         std::vector<std::uint8_t> scratch;
         render::pose_bones(m.mesh.bones, m.bone_order, local, m.bind_pose, scratch);
@@ -439,71 +471,115 @@ std::shared_ptr<const CpuModel> AssetLoader::model(const std::string& path, bool
 std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path, bool reflective) {
     std::shared_ptr<CpuModel> m;
     guarded(*this, path, [&] {
-        auto data = read(path);
-        if (!data) {
-            warn("model not found: " + path);
-            return;
-        }
         const std::string folded_path = vfs::fold_case(path);
         const bool is_gltf = folded_path.ends_with(".glb") || folded_path.ends_with(".gltf");
+        const bool is_baked = folded_path.ends_with(".oemesh");
+        const std::string baked_path = is_gltf ? codec::native::baked_mesh_path(path) : (is_baked ? path : "");
         std::vector<std::string> codec_warnings;
         model::Mesh loaded;
-        // A glTF model's own images (a .glb carries them), per material.
+        std::shared_ptr<const model::SkeletalAnimationSet> own_anims;
+        // A glTF / .oemesh model's own images (a .glb carries them), per material.
         std::vector<std::shared_ptr<const CpuTexture>> embedded;
-        if (is_gltf) {
-            codec::gltf::ImportSettings settings;
-            const std::string settings_path = without_extension(path) + ".import.toml";
-            if (vfs_.exists(settings_path)) {
-                if (const auto text = read(settings_path)) {
-                    if (auto parsed = codec::gltf::parse_import_settings(
-                            std::string_view(reinterpret_cast<const char*>(text->data()), text->size()))) {
-                        settings = *parsed;
-                    } else {
-                        warn(settings_path + ": " + parsed.error().message);
+        bool loaded_from_baked = false;
+        if (!baked_path.empty() && vfs_.exists(baked_path)) {
+            if (auto bdata = read(baked_path)) {
+                if (auto bm = codec::native::read_baked_mesh(*bdata)) {
+                    embedded.resize(bm->mesh.materials.size());
+                    for (std::size_t i = 0; i < embedded.size() && i < bm->material_image.size(); ++i) {
+                        const std::int32_t k = bm->material_image[i];
+                        if (k < 0 || static_cast<std::size_t>(k) >= bm->images.size() ||
+                            bm->images[static_cast<std::size_t>(k)].data.empty()) {
+                            continue;
+                        }
+                        auto t = std::make_shared<CpuTexture>();
+                        t->path = baked_path + "#" + bm->images[static_cast<std::size_t>(k)].name;
+                        if (auto img = codec::image::read_image(bm->images[static_cast<std::size_t>(k)].data)) {
+                            t->texture = std::make_shared<model::Texture>(render::with_mips(*img));
+                            ++stats_.textures;
+                        } else {
+                            warn(t->path + ": " + img.error().message);
+                            ++stats_.textures_failed;
+                        }
+                        embedded[i] = std::move(t);
+                    }
+                    if (!bm->animations.clips.empty()) {
+                        own_anims = std::make_shared<model::SkeletalAnimationSet>(std::move(bm->animations));
+                    }
+                    loaded = std::move(bm->mesh);
+                    loaded_from_baked = true;
+                } else {
+                    warn(baked_path + ": " + bm.error().message);
+                    if (is_baked) {
+                        return;
                     }
                 }
             }
-            const std::string dir = parent_path(path);
-            auto imported = codec::gltf::read_gltf(*data, settings, [&](const std::string& name) {
-                return read(join(dir, name));
-            });
-            if (!imported) {
-                warn(path + ": " + imported.error().message);
+        }
+        if (!loaded_from_baked) {
+            auto data = read(path);
+            if (!data) {
+                warn("model not found: " + path);
                 return;
             }
-            for (const std::string& w : imported->warnings) {
-                warn(path + ": " + w);
-            }
-            embedded.resize(imported->mesh.materials.size());
-            for (std::size_t i = 0; i < embedded.size() && i < imported->material_image.size(); ++i) {
-                const std::int32_t k = imported->material_image[i];
-                if (k < 0 || static_cast<std::size_t>(k) >= imported->images.size() ||
-                    imported->images[static_cast<std::size_t>(k)].data.empty()) {
-                    continue;
+            if (is_gltf) {
+                codec::gltf::ImportSettings settings;
+                const std::string settings_path = without_extension(path) + ".import.toml";
+                if (vfs_.exists(settings_path)) {
+                    if (const auto text = read(settings_path)) {
+                        if (auto parsed = codec::gltf::parse_import_settings(
+                                std::string_view(reinterpret_cast<const char*>(text->data()), text->size()))) {
+                            settings = *parsed;
+                        } else {
+                            warn(settings_path + ": " + parsed.error().message);
+                        }
+                    }
                 }
-                auto t = std::make_shared<CpuTexture>();
-                t->path = path + "#" + imported->images[static_cast<std::size_t>(k)].name;
-                if (auto img = codec::image::read_image(imported->images[static_cast<std::size_t>(k)].data)) {
-                    t->texture = std::make_shared<model::Texture>(render::with_mips(*img));
-                    ++stats_.textures;
-                } else {
-                    warn(t->path + ": " + img.error().message);
-                    ++stats_.textures_failed;
+                const std::string dir = parent_path(path);
+                auto imported = codec::gltf::read_gltf(*data, settings, [&](const std::string& name) {
+                    return read(join(dir, name));
+                });
+                if (!imported) {
+                    warn(path + ": " + imported.error().message);
+                    return;
                 }
-                embedded[i] = std::move(t);
+                for (const std::string& w : imported->warnings) {
+                    warn(path + ": " + w);
+                }
+                embedded.resize(imported->mesh.materials.size());
+                for (std::size_t i = 0; i < embedded.size() && i < imported->material_image.size(); ++i) {
+                    const std::int32_t k = imported->material_image[i];
+                    if (k < 0 || static_cast<std::size_t>(k) >= imported->images.size() ||
+                        imported->images[static_cast<std::size_t>(k)].data.empty()) {
+                        continue;
+                    }
+                    auto t = std::make_shared<CpuTexture>();
+                    t->path = path + "#" + imported->images[static_cast<std::size_t>(k)].name;
+                    if (auto img = codec::image::read_image(imported->images[static_cast<std::size_t>(k)].data)) {
+                        t->texture = std::make_shared<model::Texture>(render::with_mips(*img));
+                        ++stats_.textures;
+                    } else {
+                        warn(t->path + ": " + img.error().message);
+                        ++stats_.textures_failed;
+                    }
+                    embedded[i] = std::move(t);
+                }
+                if (!imported->animations.clips.empty()) {
+                    own_anims = std::make_shared<model::SkeletalAnimationSet>(std::move(imported->animations));
+                }
+                loaded = std::move(imported->mesh);
+            } else {
+                auto mesh = codec::legacy::read_v3o(*data, &codec_warnings);
+                if (!mesh) {
+                    warn(path + ": " + mesh.error().message);
+                    return;
+                }
+                loaded = std::move(*mesh);
             }
-            loaded = std::move(imported->mesh);
-        } else {
-            auto mesh = codec::legacy::read_v3o(*data, &codec_warnings);
-            if (!mesh) {
-                warn(path + ": " + mesh.error().message);
-                return;
-            }
-            loaded = std::move(*mesh);
         }
         auto out = std::make_shared<CpuModel>();
         out->path = path;
         out->mesh = std::move(loaded);
+        out->own_animations = std::move(own_anims);
         out->render = render::build_render_mesh(out->mesh);
         out->textures.resize(out->render.materials.size());
         for (std::size_t i = 0; i < out->mesh.materials.size() && i < out->render.materials.size(); ++i) {
