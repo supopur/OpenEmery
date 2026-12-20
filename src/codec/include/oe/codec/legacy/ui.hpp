@@ -15,6 +15,9 @@
 
 namespace oe::codec::legacy {
 
+// The main menu's scrolling credits, with its inline heading markers removed.
+std::string read_credits(ByteView data);
+
 // Reads a file by its path as the original writes it ("base:UI/Game/x.xml",
 // "mod:Specs/y.xml"); nullopt if it does not exist.
 using FileReader = std::function<std::optional<Bytes>(const std::string& path)>;

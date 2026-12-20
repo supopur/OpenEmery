@@ -80,20 +80,24 @@ The programs end up in `build/release/apps/<name>/`.
 | `asan` | Hunting memory bugs (Clang and GCC only) |
 
 A full debug build takes several GB of disk. To build less, name one target
-(`--target oe-viewer`), or configure with `-DOE_BUILD_VIEWER=OFF` to skip the viewer, editor
+(`--target oe-game`), or configure with `-DOE_BUILD_VIEWER=OFF` to skip the game, viewer, editor
 and SDL3, or `-DOE_BUILD_EDITOR=OFF` to skip only the editor.
 
 ## Run
 
 | Program | What it is |
 |---|---|
+| `oe-game` | [Main menu, settings, mods, missions, free play and multiplayer lobbies](game.md) |
 | `oe-viewer` | Shows models and maps, runs the game with `--sim` and supports [LAN play](multiplayer.md#lan-play) |
 | `oe-editor` | The editor ([editor.md](editor.md)) |
 | `oe-tool` | Inspect and check game files |
 | `oe-sim` | Simulation benchmarks without a window |
 | `oe-sound` | Play and check sounds |
 
-The viewer takes your game folder, then any mod folders, then the thing to open:
+Run `./build/release/apps/oe-game/oe-game` and choose the installed game directory.
+It also accepts `OE_GAME_DIR` or a path followed by optional mod folders.
+
+For development, the standalone viewer takes the game folder, any mods and the asset to open.
 
 ```bash
 ./build/release/apps/oe-viewer/oe-viewer --sim --audio "/path/to/911 - First Responders" Maps/freeplay.e4m

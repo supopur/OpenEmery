@@ -62,7 +62,7 @@ namespace oe::viewer {
 std::filesystem::path mod_settings_folder();
 
 struct LanOptions {
-    bool host = false, advertise = true;
+    bool host = false, advertise = true, lobby = false;
     std::uint16_t port = net::kLanPort;
     std::string player = "player";
     std::string endpoint, pin;

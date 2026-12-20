@@ -6,6 +6,19 @@ namespace oe::net {
 
 namespace wire {
 
+template <class A> LobbyAction enum_max(A&, LobbyAction) {
+    return LobbyAction::Start;
+}
+template <class A> void fields(A& a, LobbyRequest& m) {
+    a(m.action, m.target, m.text);
+}
+template <class A> void fields(A& a, LobbyPlayer& m) {
+    a(m.id, m.name, m.ready);
+}
+template <class A> void fields(A& a, Lobby& m) {
+    a(m.active, m.challenge, m.players, m.chat);
+}
+
 template <class A> void fields(A& a, Hello& m) {
     a(m.protocol, m.name);
 }

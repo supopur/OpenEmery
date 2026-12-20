@@ -1,9 +1,10 @@
 # Architecture
 
-Status: **partly implemented**: `core`, `vfs`, `model`, `codec`, `render` (its GPU-independent
-part), `audio` (mixer and positional sound, D-020), `ui` (the in-game HUD, D-078) and `drivers` (an SDL3 / SDL_GPU renderer,
-D-014, and SDL3 audio out) exist; the rest is proposed.
-Update this file when reality differs.
+[`oe-game`](game.md) owns the window and player-facing menus (D-139). The shared
+`oe_gameplay` library runs one session at a time for either `oe-game` or the standalone
+`oe-viewer` CLI. The session is a [client of the server](multiplayer.md) even in
+single-player. The server owns simulation and scripts. The client owns the scene, audio,
+HUD and input. Only the drivers touch SDL3 and SDL_GPU.
 
 ## The core idea: model, codecs, drivers
 

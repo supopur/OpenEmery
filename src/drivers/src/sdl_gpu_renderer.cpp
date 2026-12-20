@@ -71,6 +71,39 @@
 #include <vector>
 
 namespace oe::drivers {
+
+class Window {
+  public:
+    SDL_Window* handle = nullptr;
+    ~Window() {
+        if (handle) {
+            SDL_DestroyWindow(handle);
+        }
+        SDL_Quit();
+    }
+};
+
+Result<std::shared_ptr<Window>> create_window(const std::string& title, int width, int height) {
+    auto owner = std::make_shared<Window>();
+    if (!SDL_Init(SDL_INIT_VIDEO)) {
+        return make_error(std::string("cannot start video: ") + SDL_GetError());
+    }
+    owner->handle = SDL_CreateWindow(title.c_str(), width, height,
+                                     SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY);
+    if (!owner->handle) {
+        return make_error(std::string("cannot create game window: ") + SDL_GetError());
+    }
+    SDL_SetWindowMinimumSize(owner->handle, 800, 600);
+    return owner;
+}
+
+void configure_window(Window& window, bool fullscreen, int width, int height) {
+    SDL_SetWindowFullscreen(window.handle, fullscreen);
+    if (!fullscreen && width > 0 && height > 0) {
+        SDL_SetWindowSize(window.handle, width, height);
+    }
+}
+
 namespace {
 
 // Uniform blocks, laid out as in the shaders (std140). SDL_GPU's Vulkan backend binds only the
@@ -347,6 +380,9 @@ class SdlGpuRenderer final : public Renderer {
     Result<std::uint32_t> create_texture(const model::Texture& texture, bool srgb) override;
     void destroy_texture(std::uint32_t texture) override;
     Result<std::uint32_t> create_streamed_texture(std::shared_ptr<const model::Texture> texture) override;
+    std::uint64_t stream_ui_image(std::uint32_t handle) const override {
+        return handle < textures_.size() ? reinterpret_cast<std::uintptr_t>(textures_[handle]) : 0;
+    }
     Result<std::uint32_t> create_stream_texture(std::uint32_t width, std::uint32_t height) override;
     void update_stream_texture(std::uint32_t texture, std::span<const std::uint8_t> rgba) override;
     void destroy_mesh(std::uint32_t mesh) override;
@@ -462,6 +498,7 @@ class SdlGpuRenderer final : public Renderer {
     void record_particles(SDL_GPUCommandBuffer* cmd, const Target& target, const render::FrameParams& frame,
                           const render::ParticleFrame& particles);
 
+    std::shared_ptr<Window> shared_window_;
     SDL_Window* window_ = nullptr;
     struct Press {
         float x = 0, y = 0; // window coordinates where the button went down
@@ -750,10 +787,15 @@ SdlGpuRenderer::~SdlGpuRenderer() {
         }
         SDL_DestroyGPUDevice(device_);
     }
-    if (window_) {
-        SDL_DestroyWindow(window_);
+    if (!shared_window_) {
+        if (window_) {
+            SDL_DestroyWindow(window_);
+        }
+        SDL_Quit();
+    } else if (window_) {
+        capture_mouse(false);
+        SDL_ShowCursor();
     }
-    SDL_Quit();
 }
 
 Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
@@ -761,7 +803,8 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     depth_prepass_ = config.depth_prepass;
     // Two fingers on a Mac's touchpad keep a list rolling, as in other programs.
     SDL_SetHint(SDL_HINT_MAC_SCROLL_MOMENTUM, "1");
-    if (!SDL_Init(SDL_INIT_VIDEO)) {
+    shared_window_ = config.shared_window;
+    if (!shared_window_ && !SDL_Init(SDL_INIT_VIDEO)) {
         return make_error(sdl_error("SDL_Init"));
     }
     const bool debug = SDL_getenv("OE_GPU_DEBUG") != nullptr;
@@ -770,7 +813,8 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
         return make_error(sdl_error("SDL_CreateGPUDevice"));
     }
     if (config.window) {
-        window_ = SDL_CreateWindow(config.title.c_str(), static_cast<int>(config.width),
+        window_ = shared_window_ ? shared_window_->handle :
+                  SDL_CreateWindow(config.title.c_str(), static_cast<int>(config.width),
                                    static_cast<int>(config.height),
                                    SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY |
                                        (config.hidden_window ? SDL_WINDOW_HIDDEN : 0));
@@ -779,6 +823,9 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
         }
         if (!SDL_ClaimWindowForGPUDevice(device_, window_)) {
             return make_error(sdl_error("SDL_ClaimWindowForGPUDevice"));
+        }
+        if (shared_window_) {
+            set_title(config.title.c_str());
         }
         if (!config.vsync) {
             set_vsync(false);
@@ -965,6 +1012,7 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
         debug_ui_ini_path_ = config.ui_settings_file;
         io.IniFilename = debug_ui_ini_path_.empty() ? nullptr : debug_ui_ini_path_.c_str();
         ImGui::StyleColorsDark();
+        if (shared_window_) { io.Fonts->AddFontDefaultVector(); }
         if (config.editor_ui) {
             io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
             io.Fonts->AddFontDefaultVector(); // scales cleanly, unlike the pixel font
@@ -4171,6 +4219,7 @@ Result<void> SdlGpuRenderer::draw_ui() {
     }
     ImDrawData* draw_data = end_ui_frame();
     if (draw_data && swapchain && sw > 0 && sh > 0) {
+        upload_stream_textures(cmd);
         record_imgui(cmd, draw_data, swapchain, SDL_GPU_LOADOP_CLEAR);
     }
     if (!SDL_SubmitGPUCommandBuffer(cmd)) {

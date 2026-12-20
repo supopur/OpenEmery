@@ -1,0 +1,274 @@
+#include "game.hpp"
+#include "oe/codec/legacy/asset_refs.hpp"
+#include "oe/codec/legacy/campaign.hpp"
+#include "oe/codec/legacy/ui.hpp"
+#include "oe/codec/native/toml.hpp"
+#include "oe/server/mod_config.hpp"
+#include "oe/vfs/path.hpp"
+#include "sim_view.hpp"
+
+#include <algorithm>
+#include <cstdlib>
+#include <fstream>
+
+namespace oe::game {
+namespace {
+Bytes small_file(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary | std::ios::ate);
+    if (!in || in.tellg() <= 0 || in.tellg() > 4 * 1024 * 1024)
+        return {};
+    Bytes data(static_cast<std::size_t>(in.tellg()));
+    in.seekg(0);
+    if (!in.read(reinterpret_cast<char*>(data.data()), static_cast<std::streamsize>(data.size())))
+        return {};
+    return data;
+}
+
+fs::path game_data(fs::path root) {
+    std::error_code ec;
+    if (fs::is_directory(root / "Data", ec))
+        root /= "Data";
+    return root;
+}
+} // namespace
+
+std::size_t Game::add_mod(const fs::path& folder) {
+    std::error_code ec;
+    auto absolute = fs::weakly_canonical(folder, ec);
+    if (ec || !fs::is_directory(absolute, ec) || absolute == base)
+        return active;
+    for (std::size_t i = 0; i < mods.size(); ++i)
+        if (mods[i].path == absolute)
+            return i;
+    Mod mod;
+    mod.path = absolute;
+    for (fs::directory_iterator it(absolute, ec), end; !ec && it != end; it.increment(ec)) {
+        const auto key = vfs::fold_case(utf8(it->path().filename()));
+        if (key == codec::legacy::kLegacyModInfoFile) {
+            if (auto info = codec::legacy::read_legacy_mod_info(small_file(it->path())))
+                mod.info = std::move(*info);
+        } else if (key == "e4mod.dds")
+            mod.icon = small_file(it->path());
+    }
+    if (mod.info.name.empty())
+        mod.info.name = utf8(absolute.filename());
+    mods.push_back(std::move(mod));
+    return mods.size() - 1;
+}
+
+void Game::discover(const fs::path& root) {
+    std::error_code ec;
+    base = fs::absolute(game_data(root), ec).lexically_normal();
+    if (ec || base.empty()) {
+        message = "Choose the installation or its Data folder.";
+        return;
+    }
+    mods.clear();
+    mods.emplace_back().info.name = "Original game";
+    if (!mount(0))
+        return;
+    const auto install = base.parent_path();
+    std::vector<fs::path> roots{install / "Mods", install / "mods"};
+    if (install.parent_path().filename() == "game")
+        roots.push_back(install.parent_path().parent_path() / "mods");
+    for (auto& dir : roots) {
+        ec.clear();
+        for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
+            add_mod(it->path());
+    }
+    std::sort(mods.begin() + 1, mods.end(), [](auto& a, auto& b) { return a.info.name < b.info.name; });
+}
+
+bool Game::mount(std::size_t index) {
+    vfs::Vfs next;
+    for (const auto& path : {base, mods[index].path}) {
+        if (path.empty())
+            continue;
+        auto folder = vfs::DirectoryMount::open(path);
+        if (!folder) {
+            message = folder.error().message;
+            return false;
+        }
+        next.add_mount(next.mount_count() ? "mod1" : "base", std::move(*folder));
+    }
+    const codec::legacy::FileReader read = [&](const std::string& path) -> std::optional<Bytes> {
+        auto bytes = next.read(path);
+        if (bytes)
+            return std::move(*bytes);
+        return std::nullopt;
+    };
+    auto xml = next.read("base:UI/Game/MainMenu/mainmenu.xml");
+    if (!xml) {
+        message = "Main menu missing. Choose the installed game or its Data folder.";
+        return false;
+    }
+    auto dialog = codec::legacy::read_ui_dialog(*xml, read);
+    if (!dialog) {
+        message = dialog.error().message;
+        return false;
+    }
+    home = std::move(*dialog);
+    strings = codec::legacy::load_string_tables(read, "us");
+    credits.clear();
+    if (auto bytes = next.read("Lang/us/credits.txt"))
+        credits = codec::legacy::read_credits(*bytes);
+    missions.clear();
+    if (auto bytes = next.read("Specs/campaign.xml")) {
+        if (auto campaign = codec::legacy::read_campaign(*bytes)) {
+            for (auto& m : campaign->missions) {
+                if (next.exists(m.map) && next.exists(m.script))
+                    missions.push_back(std::move(m));
+            }
+        }
+    }
+    std::stable_sort(missions.begin(), missions.end(), [](auto& a, auto& b) { return a.order < b.order; });
+    maps.clear();
+    assets.clear();
+    freeplay.clear();
+    for (auto& name : next.list()) {
+        auto key = vfs::fold_case(name);
+        // Advertise the same logical name as the session, even for an unpacked native map.
+        if (key.ends_with("/map.toml")) {
+            name.replace(name.size() - 9, 9, ".oemap");
+            key = vfs::fold_case(name);
+        }
+        const auto kind = codec::legacy::asset_kind(name);
+        if (kind == model::AssetKind::Map || key.ends_with(".oemap")) {
+            if (key.ends_with(".oemap") && std::any_of(maps.begin(), maps.end(), [&](const auto& map) {
+                    return vfs::fold_case(map) == key;
+                }))
+                continue;
+            maps.push_back(name);
+            if (key.starts_with("maps/freeplay"))
+                freeplay.push_back(name);
+        } else if (kind != model::AssetKind::Model && kind != model::AssetKind::Prototype)
+            continue;
+        assets.push_back(name);
+    }
+    maps.emplace_back("flat");
+    assets.emplace_back("flat");
+    prefs.mod = server::load_mod_config(next, viewer::mod_settings_folder(),
+                                        [](const auto& s) { std::fprintf(stderr, "%s\n", s.c_str()); });
+    files = std::move(next);
+    active = index;
+    page = Page::Home;
+    message.clear();
+    return true;
+}
+
+void Game::play(std::string target, std::vector<std::string> extra, bool advanced) {
+    if (target.starts_with("--") || target == "-h") {
+        message = "Choose an asset path.";
+        return;
+    }
+    loading_map = target;
+    launch = {"--graphics", "saved", "--ui-scale", std::to_string(prefs.scale)};
+    if (!advanced || prefs.simulate) {
+        launch.push_back("--sim");
+        if (prefs.traffic)
+            launch.push_back("--traffic");
+    }
+    if (prefs.audio)
+        launch.push_back("--audio");
+    if (!prefs.hud)
+        launch.push_back("--no-hud");
+    if (!prefs.vsync)
+        launch.push_back("--no-vsync");
+    launch.insert(launch.end(), extra.begin(), extra.end());
+    if (advanced) {
+        for (auto& [key, value] : prefs.overrides) {
+            if (key == "ban-ip" || key == "hud-open") {
+                std::size_t start = 0;
+                for (;;) {
+                    auto end = value.find(',', start);
+                    launch.insert(launch.end(), {"--" + key, value.substr(start, end - start)});
+                    if (end == std::string::npos)
+                        break;
+                    start = end + 1;
+                }
+            } else {
+                launch.push_back("--" + key);
+                if (!value.empty())
+                    launch.push_back(value);
+            }
+        }
+    }
+    launch.push_back(utf8(base));
+    if (active)
+        launch.push_back(utf8(mods[active].path));
+    if (!advanced || !prefs.overrides.contains("check-prototypes"))
+        launch.push_back(std::move(target));
+}
+
+int start(int argc, char** argv) {
+    if (argc > 1 && (std::string_view(argv[1]) == "--help" || std::string_view(argv[1]) == "-h")) {
+        std::puts("oe-game [game directory [additional mod folders...]]");
+        return 0;
+    }
+    Game game;
+    game.load_preferences();
+    if (argc > 1)
+        game.base = path_of(argv[1]);
+    else if (const char* dir = std::getenv("OE_GAME_DIR"))
+        game.base = path_of(dir);
+    if (!game.base.empty()) {
+        game.discover(game.base);
+        if (game.page == Page::Home) {
+            for (int i = 2; i < argc; ++i)
+                game.add_mod(path_of(argv[i]));
+            if (argc > 1)
+                game.save_preferences();
+        }
+    }
+    auto window = drivers::create_window("OpenEmery", game.prefs.width, game.prefs.height);
+    if (!window) {
+        std::fprintf(stderr, "%s\n", window.error().message.c_str());
+        return 1;
+    }
+    game.window = *window;
+    if (game.prefs.fullscreen)
+        drivers::configure_window(**window, true, 0, 0);
+    while (!game.quit) {
+        {
+            drivers::RendererConfig config;
+            config.shared_window = game.window;
+            config.debug_ui = true;
+            config.msaa_samples = 1;
+            auto gpu = drivers::Renderer::create(config);
+            if (!gpu) {
+                std::fprintf(stderr, "%s\n", gpu.error().message.c_str());
+                return 1;
+            }
+            Menu menu(game, **gpu);
+            menu.run();
+        }
+        if (game.quit || game.launch.empty())
+            continue;
+        viewer::Session session;
+        session.window = game.window;
+        session.master = game.prefs.master;
+        session.volume = game.prefs.volume;
+        session.doppler = game.prefs.doppler;
+        session.lobby = [&game](auto& renderer, auto& client, auto& lan) {
+            return lobby(game, renderer, client, lan);
+        };
+        game.message.clear();
+        if (viewer::run(game.launch, session) != 0) {
+            game.message = session.error.empty() ? "Could not start. Check the launch options and console."
+                                                 : session.error;
+        }
+        game.quit = game.quit || session.quit;
+        if (std::find(game.launch.begin(), game.launch.end(), "--size") != game.launch.end())
+            drivers::configure_window(*game.window, game.prefs.fullscreen, game.prefs.width,
+                                      game.prefs.height);
+        game.launch.clear();
+        game.page = Page::Home;
+        game.prefs.graphics = render::load_graphics_settings(game.graphics_file).settings;
+    }
+    return 0;
+}
+} // namespace oe::game
+
+int main(int argc, char** argv) {
+    return oe::game::start(argc, argv);
+}

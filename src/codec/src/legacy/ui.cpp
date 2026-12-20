@@ -1,6 +1,7 @@
 #include "oe/codec/legacy/ui.hpp"
 
 #include "oe/codec/legacy/xml.hpp"
+#include "oe/core/text.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -806,6 +807,20 @@ model::UnitCatalog load_unit_catalog(const std::vector<std::string>& files, cons
         }
     }
     return catalog;
+}
+
+std::string read_credits(ByteView data) {
+    const std::string source = text::decode_legacy_text(data);
+    std::string out;
+    for (std::size_t i = 0; i < source.size(); ++i) {
+        if (source.compare(i, 3, "\xc2\xa7(") == 0 && i + 4 < source.size() && source[i + 4] == ')' &&
+            source[i + 3] >= '0' && source[i + 3] <= '9') {
+            i += 4;
+        } else if (source[i] != '\r') {
+            out.push_back(source[i]);
+        }
+    }
+    return out;
 }
 
 } // namespace oe::codec::legacy

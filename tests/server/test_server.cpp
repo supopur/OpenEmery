@@ -741,3 +741,55 @@ TEST_CASE("server: a mod's siren command reaches every client as a looping sound
     CHECK_FALSE(guest.state().lights.empty());
     check_replicated(server, guest);
 }
+
+TEST_CASE("server: lobby holds the clock and only the host can start a ready group") {
+    const vfs::Vfs vfs;
+    server::ServerOptions options;
+    options.map = "flat";
+    options.scripts = false;
+    options.multiplayer = options.lobby = options.challenge = true;
+    auto created = server::GameServer::create(vfs, options);
+    REQUIRE(created);
+    auto& server = **created;
+    Player host(server, "Station", true), guest(server, "Engine", false);
+    step(server, {&host, &guest});
+    const auto& room = guest.client->lobby();
+    REQUIRE(room.active);
+    REQUIRE(room.players.size() == 2);
+    CHECK(room.challenge);
+    CHECK(room.players[0].ready);
+    CHECK_FALSE(room.players[1].ready);
+    using Action = net::LobbyAction;
+    auto request = [](Player& player, Action action, std::string text = {}) {
+        player.client->send(net::LobbyRequest{action, sim::kHostPlayer, std::move(text)});
+    };
+    request(host, Action::Start);
+    request(guest, Action::Chat, "Hello");
+    request(guest, Action::Ready);
+    request(guest, Action::Kick);
+    request(guest, Action::Start);
+    host.client->control(net::ControlKind::Resume);
+    step(server, {&host, &guest});
+    CHECK(host.client->paused());
+    CHECK(host.state().tick == 0);
+    REQUIRE(room.active);
+    REQUIRE(room.players.size() == 2);
+    CHECK(room.players[1].ready);
+    REQUIRE(host.client->lobby().chat.size() == 1);
+    CHECK(host.client->lobby().chat.front() == "Engine: Hello");
+    SUBCASE("the host removes a guest before starting") {
+        host.client->send(net::LobbyRequest{Action::Kick, guest.client->player(), {}});
+        server.poll();
+        CHECK_FALSE(guest.client->update());
+        REQUIRE(host.client->update());
+        REQUIRE(host.client->lobby().players.size() == 1);
+        CHECK(host.client->lobby().active);
+        return;
+    }
+    SUBCASE("the host starts the game") {}
+    request(host, Action::Start);
+    step(server, {&host, &guest});
+    CHECK_FALSE(room.active);
+    CHECK_FALSE(guest.client->paused());
+    CHECK(guest.state().tick == 1);
+}

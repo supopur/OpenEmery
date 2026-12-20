@@ -350,6 +350,50 @@ void HudView::set_frame_stats(double frame_ms, std::uint64_t triangles) {
     }
 }
 
+bool HudView::load_exit_panel(AssetLoader& loader) {
+    if (!hud_) {
+        return false;
+    }
+    auto bytes = loader.read("base:UI/Game/Freeplay/FreeplayQuit.xml");
+    if (!bytes) {
+        return false;
+    }
+    auto dialog = codec::legacy::read_ui_dialog(*bytes, [&loader](const std::string& p) {
+        return loader.read(p);
+    });
+    if (!dialog) {
+        return false;
+    }
+    exit_panel_ = ui::Panel(std::move(*dialog), *resources_);
+    auto& panel = exit_panel_;
+    for (const char* id : {"btnFinishMPServer", "btnFinishMPClient", "bmpModalDialogBG"}) {
+        panel.set_visible(panel.find(id), false);
+    }
+    panel.set_text(panel.find("btnFinish"), "Quit to Desktop");
+    panel.set_text(panel.find("btnContinue"), "Continue");
+    panel.set_text(panel.find("btnMainMenu"), "Main Menu");
+    return panel.find("btnContinue") >= 0 && panel.find("btnMainMenu") >= 0;
+}
+
+HudView::Exit HudView::exit_panel(const drivers::InputFrame& input, float width, float height, double time) {
+    const auto at = ui::OptionsMenu::placement(width, height);
+    auto& panel = exit_panel_;
+    const auto hit = panel.pick(input.mouse_x, input.mouse_y, at);
+    panel.set_hover(hit);
+    panel.set_held(input.left_button ? hit : ui::Panel::Hit{});
+    const render::UiRect screen{0, 0, width, height};
+    list_.quad(screen, {}, 0, 0x80000000u, screen);
+    panel.draw(list_, at, screen, time);
+    renderer_->show_cursor(true);
+    if (input.left_clicked && hit) {
+        const auto& id = panel.id(hit.node);
+        if (id == "btnFinish") return Exit::Desktop;
+        if (id == "btnMainMenu") return Exit::Menu;
+        if (id == "btnContinue") return Exit::Continue;
+    }
+    return Exit::Open;
+}
+
 void HudView::set_audio(audio::Engine* engine) {
     audio_ = engine;
     if (supervisor_) {
@@ -843,8 +887,9 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
             options_shown_ = config ? config : std::make_shared<const model::ConfigList>();
             options_->set_settings(options_shown_->settings, true);
         }
-        if (options_->update(in, static_cast<float>(width), static_cast<float>(height)) !=
-            ui::OptionsMenu::Result::None) {
+        if (input.was_pressed(drivers::Key::Escape) ||
+            options_->update(in, static_cast<float>(width), static_cast<float>(height)) !=
+                ui::OptionsMenu::Result::None) {
             options_open_ = false;
         }
         leave_mouse();

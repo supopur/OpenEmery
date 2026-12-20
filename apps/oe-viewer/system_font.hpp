@@ -8,8 +8,12 @@
 
 #include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace oe::viewer {
+
+// First available system sans face for the menus, or null if none is installed.
+const std::vector<std::uint8_t>* menu_font();
 
 // Atlas pixels per interface pixel, so text stays sharp when the HUD is scaled up.
 inline constexpr std::uint32_t kSystemFontDensity = 2;

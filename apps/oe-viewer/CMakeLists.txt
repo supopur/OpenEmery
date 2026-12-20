@@ -6,28 +6,32 @@ target_include_directories(oe_view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(oe_view PUBLIC oe::assets oe::server Threads::Threads)
 oe_set_warnings(oe_view)
 
-add_executable(oe-viewer main.cpp fire_debug.cpp sim_view.cpp sim_fire.cpp hud_view.cpp
+add_library(oe_gameplay STATIC main.cpp fire_debug.cpp sim_view.cpp sim_fire.cpp hud_view.cpp
   system_font.cpp input_script.cpp hose_view.cpp supervisor_view.cpp)
-target_link_libraries(oe-viewer PRIVATE oe_view oe::sim oe::net oe::ui)
-oe_set_warnings(oe-viewer)
+target_link_libraries(oe_gameplay PUBLIC oe_view oe::sim oe::net oe::ui)
+oe_set_warnings(oe_gameplay)
 
 # --audio (D-020).
-target_sources(oe-viewer PRIVATE audio.cpp)
-target_link_libraries(oe-viewer PRIVATE oe::audio)
+target_sources(oe_gameplay PRIVATE audio.cpp)
+target_link_libraries(oe_gameplay PUBLIC oe::audio)
 
 # Thunderstorm: lightning schedule, storm sky and flash, thunder (graphics plan stage 3).
-target_sources(oe-viewer PRIVATE storm_view.cpp)
+target_sources(oe_gameplay PRIVATE storm_view.cpp)
 # The engine's own data folder (D-123): sounds the base game lacks. OE_ENGINE_DATA overrides it at run time.
-target_compile_definitions(oe-viewer PRIVATE OE_ENGINE_DATA_DIR="${PROJECT_SOURCE_DIR}/data/engine")
+target_compile_definitions(oe_gameplay PRIVATE OE_ENGINE_DATA_DIR="${PROJECT_SOURCE_DIR}/data/engine")
 
 # Fire effects driven by hand (--fire, --fire-demo; D-070).
-target_sources(oe-viewer PRIVATE fire_demo.cpp)
+target_sources(oe_gameplay PRIVATE fire_demo.cpp)
 
 # Combat with --sim: blood, hit effects, muzzle flashes, their sounds (docs/presentation.md "Combat").
-target_sources(oe-viewer PRIVATE combat_view.cpp)
+target_sources(oe_gameplay PRIVATE combat_view.cpp)
 
 # Developer debug HUD (Dear ImGui, D-086).
 file(GLOB OE_DEBUG_PANELS CONFIGURE_DEPENDS "debug_panels/*.cpp")
-target_sources(oe-viewer PRIVATE debug_hud.cpp ${OE_DEBUG_PANELS})
-target_include_directories(oe-viewer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(oe-viewer PRIVATE oe_imgui)
+target_sources(oe_gameplay PRIVATE debug_hud.cpp ${OE_DEBUG_PANELS})
+target_include_directories(oe_gameplay PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(oe_gameplay PUBLIC oe_imgui)
+
+add_executable(oe-viewer cli.cpp)
+target_link_libraries(oe-viewer PRIVATE oe_gameplay)
+oe_set_warnings(oe-viewer)

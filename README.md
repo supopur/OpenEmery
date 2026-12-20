@@ -75,13 +75,14 @@ cmake --preset release
 cmake --build --preset release
 ```
 
-Then start a map, with the path to your game folder:
+Launch OpenEmery with the path to your game folder, or omit the path to choose it in the menu.
 
 ```bash
-./build/release/apps/oe-viewer/oe-viewer --sim --audio "/path/to/911 - First Responders" Maps/freeplay.e4m
+./build/release/apps/oe-game/oe-game "/path/to/911 - First Responders"
 ```
 
-For [four-player LAN play](docs/multiplayer.md#lan-play), replace `--sim` with `--lan-host` on one PC and `--join auto` on the others.
+In the [main menu](docs/game.md), choose **Modifications** to load a mod, then **Free Play**,
+**Campaign** or **Multiplayer** for [four-player LAN play](docs/multiplayer.md#lan-play).
 
 **[Building and development setup](docs/building.md)** has the per-system install steps,
 controls, mods, tests and fixes for common problems.

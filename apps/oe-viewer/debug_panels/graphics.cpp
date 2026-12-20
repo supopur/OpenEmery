@@ -126,13 +126,9 @@ std::string utf8(const std::filesystem::path& path) {
     return std::string(text.begin(), text.end());
 }
 
-void draw_graphics_panel(DebugContext& ctx) {
-    if (!ctx.graphics) {
-        ImGui::TextDisabled("No graphics settings in this program");
-        return;
-    }
-    render::GraphicsSettings& g = *ctx.graphics;
+} // namespace
 
+void graphics_controls(render::GraphicsSettings& g) {
     // The tier sets every field; any single field can be changed after it ("Custom").
     ImGui::TextUnformatted("Tier");
     for (const render::GraphicsTier tier : render::kGraphicsTiers) {
@@ -157,15 +153,26 @@ void draw_graphics_panel(DebugContext& ctx) {
             g = render::GraphicsSettings::for_tier(g.tier);
         }
     }
-    if (ctx.config && g.anti_aliasing.msaa_samples != ctx.config->msaa_samples) {
-        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.4f, 1), "MSAA x%u needs a restart (this run: x%u)",
-                           g.anti_aliasing.msaa_samples, ctx.config->msaa_samples);
-    }
-
     PanelVisitor visitor;
     render::visit_graphics_fields(g, visitor);
     if (visitor.changed) {
         g.sanitize();
+    }
+}
+
+namespace {
+
+void draw_graphics_panel(DebugContext& ctx) {
+    if (!ctx.graphics) {
+        ImGui::TextDisabled("No graphics settings in this program");
+        return;
+    }
+    render::GraphicsSettings& g = *ctx.graphics;
+
+    graphics_controls(g);
+    if (ctx.config && g.anti_aliasing.msaa_samples != ctx.config->msaa_samples) {
+        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.4f, 1), "MSAA x%u needs a restart (this run: x%u)",
+                           g.anti_aliasing.msaa_samples, ctx.config->msaa_samples);
     }
 
     ImGui::Separator();

@@ -1,7 +1,7 @@
 #pragma once
 // The settings mods declare, with the values saved for this user (docs/sim.md "Mod settings").
 // The server loads them when it creates a game, and they stay as they are while it runs; an
-// options page (oe-viewer's, later the main menu) loads them, changes values and saves them
+// options page (oe-game or oe-viewer --options) loads them, changes values and saves them
 // before a game starts.
 
 #include "oe/model/mod_config.hpp"

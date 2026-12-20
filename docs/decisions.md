@@ -3,6 +3,21 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-139 — 2026-12-20 — One window for menus, lobby and play
+
+[`oe-game`](game.md) owns the player-facing flow and lends its native window to the
+gameplay session. Both it and the standalone developer CLI `oe-viewer` link `oe_gameplay`.
+A second process would need a handoff for input, window state and errors. A permanent
+renderer would couple the menus to session resources and graphics choices such as MSAA.
+The menu and game therefore create successive renderers on the same window. No game
+assets are bundled. Menu resources come from the installed base game at run time.
+
+This moves D-138's LAN controls out of the debug HUD. The front end draws a lobby through
+a session callback after connection and content checks. The integrated server owns the
+roster and gates the first tick on readiness and host approval. A local pause on each
+client would let their start times diverge and allow premature orders. Direct CLI hosts
+retain immediate start for development.
+
 ## D-138 — 2026-12-20 — Direct LAN play in the viewer
 
 The [first multiplayer phase](multiplayer.md#lan-play) keeps the authoritative integrated

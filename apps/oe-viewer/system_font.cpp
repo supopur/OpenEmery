@@ -52,10 +52,20 @@ std::vector<std::vector<std::uint8_t>> load_faces() {
     return faces;
 }
 
+const auto& system_faces() {
+    static const auto faces = load_faces();
+    return faces;
+}
+
 } // namespace
 
+const std::vector<std::uint8_t>* menu_font() {
+    const auto& faces = system_faces();
+    return faces.empty() ? nullptr : &faces.front();
+}
+
 std::optional<model::BitmapFont> system_font(const model::BitmapFont& legacy, const model::Image& atlas) {
-    static const std::vector<std::vector<std::uint8_t>> faces = load_faces();
+    const auto& faces = system_faces();
     std::uint32_t line_height = 0;
     for (const model::Glyph& g : legacy.glyphs) {
         line_height = std::max(line_height, static_cast<std::uint32_t>(std::max(0, g.y_offset)) + g.height);

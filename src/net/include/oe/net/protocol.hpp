@@ -32,7 +32,26 @@ namespace oe::net {
 // 33: RotateTarget, path options, virtual actor targets and area metadata.
 // 34: Wait kind, Release unfasten flag and DeleteOwner delay.
 // 35: OrderDone can arm a command on a self-click.
-inline constexpr std::uint32_t kProtocolVersion = 35;
+// 36: pre-game lobby, ready, chat, kick and start.
+inline constexpr std::uint32_t kProtocolVersion = 36;
+
+enum class LobbyAction : std::uint8_t { Ready, Wait, Chat, Kick, Start };
+struct LobbyRequest {
+    LobbyAction action = LobbyAction::Wait;
+    sim::PlayerId target = sim::kNoPlayer;
+    std::string text;
+};
+struct LobbyPlayer {
+    sim::PlayerId id;
+    std::string name;
+    bool ready = false;
+};
+struct Lobby {
+    bool active = false;
+    bool challenge = false;
+    std::vector<LobbyPlayer> players;
+    std::vector<std::string> chat;
+};
 
 // --- Client to server ------------------------------------------------------------
 
@@ -163,7 +182,7 @@ struct RequestTargets {
 using ClientMessage =
     std::variant<Hello, SendCommand, Order, RequestCommandBar, RequestPointer, PickCommand, CallUnit, Control,
                  Watch, RequestFireParams, SpawnSquad, StartCallout, RequestDetails, NavigatorReport,
-                 RequestTargets, RequestPathDebug>;
+                 RequestTargets, RequestPathDebug, LobbyRequest>;
 
 // --- Server to client ------------------------------------------------------------
 
@@ -305,7 +324,7 @@ struct ScriptLog {
 };
 
 using ServerMessage = std::variant<Welcome, Refused, State, CommandBar, Pointer, OrderDone, SquadSpawned,
-                                   Details, Targets, ScriptLog, PathDebug>;
+                                   Details, Targets, ScriptLog, PathDebug, Lobby>;
 
 // One message as bytes: a u8 type, then its fields.
 Bytes encode(const ClientMessage& message);

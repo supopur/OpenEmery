@@ -55,7 +55,7 @@
 <circle cx="36" cy="386" r="5" fill="#b7791f"/>
 <text x="52" y="391" font-size="12" fill="#8b949e">M7</text>
 <text x="92" y="391" font-size="14" font-weight="600" fill="#e6edf3">Multiplayer</text>
-<text x="272" y="391" font-size="13" fill="#8b949e">Four-player LAN, discovery and direct IP</text>
+<text x="272" y="391" font-size="13" fill="#8b949e">Four-player LAN lobby, discovery and direct IP</text>
 <rect x="658" y="375" width="114" height="22" rx="11" fill="#b7791f"/>
 <text x="715" y="390" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">In progress</text>
 <line x1="28" y1="406" x2="772" y2="406" stroke="#21262d"/>

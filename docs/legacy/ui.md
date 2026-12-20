@@ -21,6 +21,28 @@ Related: [behaviour.md](behaviour.md) (HUD panels and what scripts drive),
 [../formats/ui-xml.md](../formats/ui-xml.md) (dialog files), [../presentation.md](../presentation.md)
 "In-game interface" (what OpenEmery has built).
 
+## Installed menu resources
+
+**Confirmed** in the US installation and the captures in `reference/ui/` (main menu
+`090612`, loading `090658`, Esc `090747`), with paths relative to `Data/UI/Game/`.
+
+- `MainMenu/mainmenu.xml` gives the main buttons' positions. The `mm_btn_*` textures
+  supply their separate states. The full-screen art uses a 1024 × 768 area in a
+  1024 × 1024 texture. `MainMenu/mainmenu_video.xml` and `MainMenu/bg_video.dds`
+  separate the logo and dimming overlay from the 512 × 512 background movie at
+  `Data/Video/video_background.mpg`.
+- `Loading/loading.xml` uses a handheld console over a map-specific `bg_*` texture.
+  Keep the console and cutout on the same scale. `Freeplay/FreeplayQuit.xml` contains
+  separate single-player and network controls.
+- `Multiplayer/matchmaking.xml`, `createserver.xml` and `lobby.xml` describe the
+  browser, hosting and waiting room. The lobby has four player slots with red and
+  green ready indicators, kick controls and chat.
+- The US credits in `Data/Lang/us/credits.txt` use UTF-16 and embedded markers such
+  as `§(3)`. The legacy reader strips the single-digit markers for plain text.
+
+[OpenEmery's menu](../game.md) scales the controls uniformly and extends the movie
+to cover the window. The original game's scaling is described below.
+
 ## Screen layout
 
 **The original stretches the 1024 × 768 layout over the whole screen** (**confirmed** from the

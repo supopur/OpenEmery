@@ -51,6 +51,8 @@ struct Client {
     std::unique_ptr<net::Connection> connection;
     bool host = false;
     bool joined = false;
+    bool ready = false;
+    Clock::time_point next_chat{};
     bool needs_full = true;
     sim::PlayerId player = sim::kNoPlayer;
     std::string name;
@@ -233,6 +235,8 @@ struct GameServer::Impl {
     net::ObjectTable objects;
     net::SharedState sent, scratch; // the last state sent and the one being made
 
+    net::Lobby lobby;
+    bool lobby_changed = false;
     bool paused = false;
     double time_scale = 1;
     std::uint32_t steps = 0;
@@ -293,12 +297,31 @@ struct GameServer::Impl {
             }
             if (c->joined) {
                 sim().remove_player(c->player);
-                if (!c->identity.empty()) {
+                if (lobby.active) {
+                    lobby_changed = true;
+                    seats.erase(c->player.value);
+                } else if (!c->identity.empty()) {
                     reserved[c->player.value] = Clock::now() + std::chrono::seconds(60);
                 }
             }
             return true;
         });
+        // Send one roster per poll, including the final release before the first tick.
+        if (lobby_changed) {
+            lobby_changed = false;
+            lobby.players.clear();
+            for (const auto& c : clients) {
+                if (c->joined) {
+                    lobby.players.push_back({c->player, c->name, c->ready});
+                }
+            }
+            const auto update = net::encode(lobby);
+            for (const auto& c : clients) {
+                if (c->joined) {
+                    c->connection->send(update);
+                }
+            }
+        }
     }
 
     void refuse(Client& c, std::string reason) {
@@ -385,6 +408,10 @@ struct GameServer::Impl {
             return;
         }
         c.joined = true;
+        c.ready = c.host;
+        if (lobby.active) {
+            lobby_changed = true;
+        }
         c.needs_full = true;
         c.player = id;
         c.name = name;
@@ -407,12 +434,63 @@ struct GameServer::Impl {
 
     // --- Messages ------------------------------------------------------------------
 
+    void lobby_request(Client& c, const net::LobbyRequest& request) {
+        using Action = net::LobbyAction;
+        switch (request.action) {
+        case Action::Ready:
+        case Action::Wait: {
+            const bool ready = c.host || request.action == Action::Ready;
+            if (c.ready != ready) {
+                c.ready = ready;
+                lobby_changed = true;
+            }
+            break;
+        }
+        case Action::Chat: {
+            const auto& line = request.text;
+            if (Clock::now() >= c.next_chat && !line.empty() && line.size() <= 256 &&
+                text::is_valid_utf8(line) && std::none_of(line.begin(), line.end(),
+                    [](unsigned char ch) { return ch < 32 || ch == 127; })) {
+                c.next_chat = Clock::now() + std::chrono::milliseconds(400);
+                if (lobby.chat.size() == 24) {
+                    lobby.chat.erase(lobby.chat.begin());
+                }
+                lobby.chat.push_back(c.name + ": " + line);
+                lobby_changed = true;
+            }
+            break;
+        }
+        case Action::Kick:
+            if (c.host) {
+                for (auto& other : clients) {
+                    if (other->joined && !other->host && other->player == request.target) {
+                        refuse(*other, "removed from the lobby by the host");
+                    }
+                }
+            }
+            break;
+        case Action::Start:
+            if (c.host && std::all_of(clients.begin(), clients.end(),
+                                      [](const auto& other) { return !other->joined || other->ready; })) {
+                lobby.active = paused = false;
+                lobby_changed = control_changed = true;
+            }
+            break;
+        }
+    }
+
     void handle(Client& c, net::ClientMessage& message) {
         if (const auto* hello = std::get_if<net::Hello>(&message)) {
             join(c, *hello);
             return;
         }
         if (!c.joined) {
+            return;
+        }
+        if (lobby.active) {
+            if (const auto* request = std::get_if<net::LobbyRequest>(&message)) {
+                lobby_request(c, *request);
+            }
             return;
         }
         if (auto* m = std::get_if<net::SendCommand>(&message)) {
@@ -1209,6 +1287,8 @@ Result<std::unique_ptr<GameServer>> GameServer::create(const vfs::Vfs& vfs, Serv
         return session.error();
     }
     auto impl = std::make_unique<Impl>();
+    impl->paused = impl->lobby.active = options.multiplayer && options.lobby;
+    impl->lobby.challenge = options.challenge;
     impl->options = std::move(options);
     impl->session = std::move(*session);
     if (impl->options.log_orders) {
@@ -1284,7 +1364,11 @@ void GameServer::poll() {
 
 void GameServer::step() {
     impl_->receive();
-    impl_->tick();
+    if (!impl_->lobby.active) {
+        impl_->tick();
+    } else {
+        impl_->send_state(false);
+    }
 }
 
 const std::vector<std::string>& GameServer::notes() const {

@@ -1,7 +1,14 @@
 #pragma once
 // Declarations for each debug panel area (apps/oe-viewer/debug_panels/<area>.cpp).
 
+namespace oe::render {
+struct GraphicsSettings;
+}
+
 namespace oe::viewer {
+
+// Shared between the debug HUD and the front end.
+void graphics_controls(render::GraphicsSettings& settings);
 
 class DebugHud;
 struct DebugContext;

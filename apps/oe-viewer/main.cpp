@@ -16,6 +16,7 @@
 #include "light_tuning.hpp"
 #include "night_windows.hpp"
 #include "scene.hpp"
+#include "session.hpp"
 #include "flat_map.hpp"
 #include "sim_view.hpp"
 #include "storm_view.hpp"
@@ -773,10 +774,12 @@ struct Options {
 
 } // namespace
 
-int main(int argc, char** argv) {
+int oe::viewer::run(std::span<const std::string> argv, Session& session) {
+    const auto argc = argv.size();
     Options opt;
+    bool explicit_size = false;
     std::vector<std::string> positional;
-    for (int i = 1; i < argc; ++i) {
+    for (std::size_t i = 0; i < argc; ++i) {
         const std::string a = argv[i];
         auto next = [&]() -> std::string { return i + 1 < argc ? argv[++i] : std::string(); };
         if (a == "--screenshot") {
@@ -784,6 +787,7 @@ int main(int argc, char** argv) {
         } else if (a == "--show") {
             opt.show = true;
         } else if (a == "--size") {
+            explicit_size = true;
             const std::string s = next();
             if (std::sscanf(s.c_str(), "%ux%u", &opt.width, &opt.height) != 2 || opt.width == 0 ||
                 opt.height == 0) {
@@ -1306,11 +1310,16 @@ int main(int argc, char** argv) {
     }
 
     oe::drivers::RendererConfig config;
+    config.shared_window = session.window;
     config.window =
         (opt.screenshot.empty() || opt.show) && !opt.list_clips && !opt.check_prototypes && !opt.offscreen;
     if (opt.offscreen && opt.benchmark_s <= 0) {
         std::fprintf(stderr, "--offscreen needs --benchmark\n");
         return 2;
+    }
+    if (session.window && explicit_size && config.window) {
+        oe::drivers::configure_window(*session.window, false, static_cast<int>(opt.width),
+                                      static_cast<int>(opt.height));
     }
     config.width = opt.width;
     config.height = opt.height;
@@ -1349,7 +1358,8 @@ int main(int argc, char** argv) {
     config.msaa_samples = graphics.anti_aliasing.msaa_samples;
     opt.view.shadows = graphics.shadows.sun; // what the scene is loaded with
     opt.view.water = graphics.water.quality;
-    config.title = "oe-viewer - " + path;
+    config.title = session.window ? "OpenEmery" : "oe-viewer - " + path;
+    opt.lan.lobby = config.debug_ui && static_cast<bool>(session.lobby);
     if (config.debug_ui) {
         if (auto folder = oe::drivers::preferences_folder("oe-viewer")) {
             config.ui_settings_file = *folder + "imgui.ini";
@@ -1421,8 +1431,32 @@ int main(int argc, char** argv) {
         }
         if (auto started = sim_view.start(loader, gpu, path, scene, opt.sim_traffic, stream, opt.lan);
             !started) {
+            session.error = started.error().message;
             std::fprintf(stderr, "simulation: %s\n", started.error().message.c_str());
             return 1;
+        }
+        if (sim_view.lan() && sim_view.game()->client().lobby().active) {
+            auto& client = sim_view.game()->client();
+            if (opt.lan.lobby) {
+                gpu.set_debug_ui_visible(true);
+                if (!session.lobby(gpu, client, *sim_view.lan())) {
+                    return 0;
+                }
+                gpu.set_debug_ui_visible(opt.debug_hud);
+            } else {
+                // A command-line guest has no menu to click Ready in.
+                client.send(net::LobbyRequest{net::LobbyAction::Ready, sim::kNoPlayer, {}});
+                while (client.lobby().active) {
+                    oe::drivers::InputFrame input;
+                    if (config.window) {
+                        gpu.poll_input(input);
+                    }
+                    if (input.quit || input.was_pressed(oe::drivers::Key::Escape) || !client.update()) {
+                        return 0;
+                    }
+                    std::this_thread::sleep_for(std::chrono::milliseconds(16));
+                }
+            }
         }
         sim_view.show_roads(scene, opt.roads);
         sim_view.hoses().set_style(opt.hose_style);
@@ -1937,6 +1971,13 @@ int main(int argc, char** argv) {
     // The supervisor window's clips speak through the voice bus. The HUD lives longer than the audio: this
     // guard, made after it, lets go of the engine before it closes.
     if (audio) {
+        if (session.window) {
+            audio->set_master_volume(session.master);
+            for (std::size_t i = 0; i < session.volume.size(); ++i) {
+                audio->set_bus_volume(static_cast<oe::audio::Bus>(i), session.volume[i]);
+            }
+            audio->set_doppler_scale(session.doppler);
+        }
         hud.set_audio(&audio->engine());
     }
     struct HudAudioGuard {
@@ -2011,6 +2052,19 @@ int main(int argc, char** argv) {
             std::fprintf(stderr, "--debug-panel: no panel %s\n", opt.debug_panel.c_str());
         }
     }
+    const bool has_exit_panel = session.window && config.debug_ui && hud.load_exit_panel(loader);
+    bool exit_open = false, resume_on_continue = false;
+    auto toggle_exit = [&] {
+        exit_open = !exit_open;
+        if (auto* game = sim_view.game(); game && !sim_view.lan()) {
+            if (exit_open) {
+                resume_on_continue = !game->paused();
+            }
+            if (resume_on_continue) {
+                game->set_paused(exit_open);
+            }
+        }
+    };
     for (;;) {
         if (load_reported && graphics_probe_wait >= 0 && graphics_probe_wait-- == 0) {
             graphics_probe.start(opt.measure_graphics);
@@ -2094,10 +2148,24 @@ int main(int argc, char** argv) {
                 pending_command.clear();
             }
         }
-        // Escape quits, unless it drops a picked command or a "send to target" waiting for its click.
-        if (in.quit || (in.was_pressed(oe::drivers::Key::Escape) && sim_view.current_command().empty() &&
-                       !sim_view.picking_call_target() && !hud.fullscreen_open())) {
+        if (in.quit) {
+            session.quit = true;
             break;
+        }
+        // Escape first cancels a picked command or a full-screen script menu.
+        if (in.was_pressed(oe::drivers::Key::Escape) &&
+            (exit_open || (sim_view.current_command().empty() && !sim_view.picking_call_target() &&
+                           !hud.fullscreen_open()))) {
+            if (!has_exit_panel || !game_hud) {
+                break;
+            }
+            toggle_exit();
+            in = {};
+        }
+        const auto menu_input = in;
+        if (exit_open) {
+            in = {};
+            in.mouse_x = in.mouse_y = -1;
         }
         if (in.was_pressed(oe::drivers::Key::F4)) { // the lights' look
             model_lights.enhanced = !model_lights.enhanced;
@@ -2117,8 +2185,20 @@ int main(int argc, char** argv) {
                 gpu.drawable_size(hw, hh);
             }
             hud.set_frame_stats(frame_time, gpu.stats().triangles); // the last frame's, for --debug-overlay
-            in = hud.frame(in, sim_view, scene, hw, hh,
-                           std::chrono::duration<double>(now - start_time).count());
+            const double seconds = std::chrono::duration<double>(now - start_time).count();
+            in = hud.frame(in, sim_view, scene, hw, hh, seconds);
+            if (exit_open) {
+                using Exit = oe::viewer::HudView::Exit;
+                const auto action = hud.exit_panel(menu_input, static_cast<float>(hw),
+                                                   static_cast<float>(hh), seconds);
+                sim_view.set_pointer_over_world(false);
+                if (action == Exit::Continue) {
+                    toggle_exit();
+                } else if (action == Exit::Desktop || action == Exit::Menu) {
+                    session.quit = action == Exit::Desktop;
+                    break;
+                }
+            }
         }
         if (in.debug_ui_mouse) {
             gpu.show_cursor(true);
@@ -2388,7 +2468,9 @@ int main(int argc, char** argv) {
                 std::snprintf(title + len, sizeof title - len, " %zu/%zu", stream.objects_placed(),
                               stream.objects());
             }
-            gpu.set_title(title);
+            if (!session.window) {
+                gpu.set_title(title);
+            }
             title_time = now;
             title_frames = 0;
             title_ms = title_cpu = 0;

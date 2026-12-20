@@ -46,6 +46,7 @@ class GameClient {
     bool joined() const { return joined_; }
     const Welcome& welcome() const { return welcome_; }
     sim::PlayerId player() const { return welcome_.player; }
+    const Lobby& lobby() const { return lobby_; }
     bool host() const { return welcome_.host; }
 
     // What to draw: the two snapshots the playout clock lies between, and where. The clock runs
@@ -164,6 +165,7 @@ class GameClient {
     std::vector<OrderDone> orders_;
     SquadSpawned squad_;
     Details details_;
+    Lobby lobby_;
     PathDebug path_debug_;
     std::uint64_t path_debug_serial_ = 0;
     Targets targets_;

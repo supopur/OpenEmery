@@ -93,6 +93,12 @@ TEST_CASE("LAN game: free play selects the multiplayer startup script before any
     script("fp_freeplay", 100);
     int expected = 100;
     SUBCASE("regular fallback") {}
+    SUBCASE("retail multiplayer map name") {
+        base->files["maps/multiplayer.oemap"] = *baked;
+        options.map = "Maps/multiplayer.oemap";
+        script("mp_freeplay", 200);
+        expected = 200;
+    }
     SUBCASE("multiplayer") {
         script("mp_freeplay", 200);
         expected = 200;

@@ -8,7 +8,8 @@ content matching and migration.
 ```
 oe::server  GameServer: Simulation, scripts, physics, the 20 Hz tick (own thread). Owns all state.
 oe::net     messages, encoding, replication, Connection (transport), GameClient
-oe-viewer   a client: GameLink (GameClient + its own copy of the map's ground), view, HUD, audio, input
+oe-game     menus, LAN discovery, host and join screens, lobby and settings
+oe_gameplay shared client for oe-game and oe-viewer: GameLink (GameClient + its own copy of the map's ground), view, HUD, audio, input
 ```
 
 ## LAN play
@@ -18,7 +19,20 @@ No account, central service or internet access is needed. The host plays as one 
 four people. Use a trusted network. The listener accepts connections on all interfaces
 and there is no password yet. Limit inbound TCP to the intended peers in your firewall.
 
-In the build's `apps/oe-viewer` directory, start the host first.
+Open **Multiplayer** in [oe-game](game.md). Choose **Host Game** to select a map,
+port, challenge mode and whether to advertise. Guests select a discovered game or choose
+**Direct IP** and enter the same map and the host address. Everyone can chat in the lobby.
+Each guest clicks **Ready**, then the host clicks **Start**. The host can kick a guest
+or open **Host details** to copy the certificate fingerprint and ban an IP for this session.
+
+Protocol 36 adds `LobbyRequest` and `Lobby`. The host server waits at tick zero, ignores
+gameplay messages and broadcasts the roster, readiness and up to 24 chat lines.
+It accepts one UTF-8 message of up to 256 bytes per client every 400 ms. Only the host
+can kick or start, and all joined players must be ready. Leaving the lobby frees a seat.
+The normal reconnect rules apply after play starts.
+
+For direct developer runs, a command-line host starts immediately. A command-line guest
+joining a menu host automatically signals ready. Start the host first in `apps/oe-viewer`.
 
 ```bash
 ./oe-viewer --lan-host --player Alex "/path/to/911 - First Responders" Maps/freeplay.e4m
@@ -42,8 +56,8 @@ works through an existing TCP tunnel. Hostnames and bracketed IPv6 addresses wor
 - Hosting and joining imply `--sim`. Use `--port N` on the host to change TCP 42140.
   `--no-discovery` skips the advertisement. Discovery uses IPv4 mDNS on the default
   multicast interface (UDP 5353). A failed advertisement leaves direct join available.
-- The host prints its certificate fingerprint and shows it under **F12 → Sim → Sim → LAN**.
-  Compare it over a trusted channel and pass `--pin <64 hex digits>` on first join to
+- The host prints its certificate fingerprint. In the lobby, see **Host details**.
+  Compare it over a trusted channel and enter it under **Fingerprint** or pass `--pin <64 hex digits>` to
   verify the host. Otherwise the first connection trusts the network. Future joins to
   that address and port require the stored fingerprint. If it changes, check with the
   host before removing the indicated `.pin` file from the OpenEmery `lan` preferences
@@ -376,7 +390,7 @@ cover what the camera shows. Not done: smoothing a coarse object's steps on the 
 
 ## Not done yet
 
-- A graphical lobby, internet directory, NAT traversal, relay, mod downloads and host
+- Internet directory, NAT traversal, relay, mod downloads and host
   migration. Losing the host ends the game. A dedicated server remains optional.
 - A script API to list the players currently in the game.
 - Questions about the original's multiplayer that are open: how players are numbered, who may

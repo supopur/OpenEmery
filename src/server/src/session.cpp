@@ -525,10 +525,13 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     const auto slash = logical_map.find_last_of("/\\:");
     const std::string map_file =
         lower_ascii(slash == std::string::npos ? logical_map : logical_map.substr(slash + 1));
+    // The retail US install and mods also call the LAN free play map "multiplayer".
+    const bool multiplayer_map = options.multiplayer && map_file.starts_with("multiplayer.");
+    const std::string_view mode = multiplayer_map ? std::string_view{"mp_freeplay"} : map_file;
     setup.cameras = codec::legacy::map_cameras(*map);
     setup.challenge = options.challenge || map_file.find("challenge") != std::string::npos;
     setup.freeplay =
-        setup.challenge || map_file.starts_with("freeplay") || map_file.starts_with("mp_freeplay");
+        setup.challenge || map_file.starts_with("freeplay") || mode.starts_with("mp_freeplay");
     setup.vehicle_sizes = codec::legacy::vehicle_sizes(read, *map);
     for (const auto& object : map->objects) {
         std::string key = lower_ascii(object.prototype);
@@ -565,7 +568,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         session->unit_roles.emplace(path, std::pair{unit.mover_class, unit.type});
     }
     session->squad = choose_squad(vfs, setup, session->catalog, crew);
-    setup.freeplay_params = load_freeplay_params(vfs, map_file, setup.challenge, session->notes);
+    setup.freeplay_params = load_freeplay_params(vfs, mode, setup.challenge, session->notes);
     const std::optional<model::CampaignMission> mission =
         options.campaign && options.scripts ? campaign_mission(vfs, options.map, session->notes)
                                             : std::nullopt;
@@ -630,7 +633,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     // Free play's fleet (docs/sim.md "Purchase"): what the players own at the start, the base's
     // room and the prices, before any script runs.
     if (setup.freeplay && !mission && setup.freeplay_params) {
-        if (const auto base = load_freeplay_base(vfs, map_file, session->notes)) {
+        if (const auto base = load_freeplay_base(vfs, mode, session->notes)) {
             sim::cmd::SetFleet fleet{sim::make_fleet(session->catalog, *setup.freeplay_params, *base)};
             session->notes.push_back("free play: " + std::to_string(fleet.fleet.owned_total()) + " vehicles owned, " +
                                      std::to_string(fleet.fleet.parking) + " parking spaces");
@@ -654,7 +657,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     if (session->scripts) {
         session->scripts->set_simulation(&sim);
         if (map_file.starts_with("freeplay") ||
-            (options.multiplayer && map_file.starts_with("mp_freeplay"))) {
+            (options.multiplayer && mode.starts_with("mp_freeplay"))) {
             start_free_play(vfs, *session, setup.challenge);
         }
         if (mission) {

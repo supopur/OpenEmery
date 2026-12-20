@@ -204,6 +204,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         if (lan.host) {
             options.max_players = 4;
             options.multiplayer = true;
+            options.lobby = lan.lobby;
         }
         options.traffic = traffic;
         options.hide_named = traffic; // STOPGAP: see docs/sim.md, "Temporary stopgaps"
