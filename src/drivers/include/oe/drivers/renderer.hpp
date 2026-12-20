@@ -127,7 +127,15 @@ struct InputFrame {
     bool debug_ui_keyboard = false; // ImGui wants the keyboard this frame
 };
 
+// Shared across successive renderers on the main thread. The window outlives scene
+// resources and GPU pipelines (including a change in MSAA between sessions).
+class Window;
+Result<std::shared_ptr<Window>> create_window(const std::string& title, int width, int height);
+void show_error(const std::string& title, const std::string& message);
+void configure_window(Window& window, bool fullscreen, int width, int height);
+
 struct RendererConfig {
+    std::shared_ptr<Window> shared_window;
     bool window = true;
     std::string title = "OpenEmery";
     std::uint32_t width = 1280;
@@ -263,6 +271,8 @@ class Renderer {
         (void)height;
         return make_error("stream textures are not supported");
     }
+    // A stream texture as an ImTextureID for draw_ui(), borrowed until destroy_texture.
+    virtual std::uint64_t stream_ui_image(std::uint32_t) const { return 0; }
     virtual void update_stream_texture(std::uint32_t texture, std::span<const std::uint8_t> rgba) {
         (void)texture;
         (void)rgba;

@@ -61,29 +61,6 @@ void draw_sim_panel(DebugContext& ctx) {
     }
     const sim::Snapshot& snap = *view.latest;
 
-    if (auto* lan = ctx.sim.lan(); lan && ImGui::CollapsingHeader("LAN", ImGuiTreeNodeFlags_DefaultOpen)) {
-        ImGui::Text("Player %u (%s)", game->client().player().value,
-                    game->client().host() ? "host" : "guest");
-        if (ctx.sim.disconnected()) {
-            ImGui::TextUnformatted("Connection lost. Retrying for up to one minute.");
-        }
-        if (game->client().host()) {
-            ImGui::TextWrapped("Host fingerprint %s", lan->fingerprint().c_str());
-            ImGui::TextDisabled(ctx.sim.online() ? "Guest IPs observed by the directory"
-                                                : "Guest IPs observed by this host");
-            int row = 0;
-            for (const auto& address : lan->guests()) {
-                ImGui::PushID(row++);
-                ImGui::TextUnformatted(address.c_str());
-                ImGui::SameLine();
-                if (ImGui::SmallButton("Ban IP for session")) {
-                    (void)lan->ban(address);
-                }
-                ImGui::PopID();
-            }
-        }
-    }
-
     // --- Execution & Speed ---
     if (ImGui::CollapsingHeader("Execution & Speed", ImGuiTreeNodeFlags_DefaultOpen)) {
         const bool paused = game->paused();

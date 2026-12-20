@@ -6,8 +6,8 @@
 
 namespace oe::net {
 namespace {
-bool valid_name(const std::string& name) {
-    return !name.empty() && name.size() <= 64 && text::is_valid_utf8(name) &&
+bool valid_text(const std::string& name, std::size_t max = 64) {
+    return !name.empty() && name.size() <= max && text::is_valid_utf8(name) &&
            std::none_of(name.begin(), name.end(), [](unsigned char ch) { return ch < 32 || ch == 127; });
 }
 void refuse(Connection& link, const std::string& reason) {
@@ -16,7 +16,12 @@ void refuse(Connection& link, const std::string& reason) {
 }
 } // namespace
 
-Lobby::Lobby(std::string host) : names_{std::move(host)} {}
+Lobby::Lobby(std::string host, bool challenge, bool require_ready) : require_ready_(require_ready) {
+    room_.names.push_back(std::move(host));
+    room_.ready.push_back(1);
+    room_.challenge = challenge;
+    next_chat_.emplace_back();
+}
 Lobby::Lobby(Link host, const std::string& name) : host_(std::move(host)) {
     host_->send(encode(ClientMessage{Hello{kProtocolVersion, name, true}}));
 }
@@ -32,16 +37,65 @@ void Lobby::accept(Link guest) {
     }
 }
 void Lobby::broadcast() {
-    const auto bytes = encode(LobbyRoster{names_, started_});
-    for (auto& guest : guests_)
-        guest->send(bytes);
+    for (std::size_t i = 0; i < guests_.size(); ++i) {
+        room_.seat = static_cast<std::uint8_t>(i + 2);
+        guests_[i]->send(encode(room_));
+    }
+    room_.seat = 1;
+}
+void Lobby::remove(std::size_t index) {
+    guests_.erase(guests_.begin() + static_cast<std::ptrdiff_t>(index - 1));
+    const auto n = static_cast<std::ptrdiff_t>(index);
+    room_.names.erase(room_.names.begin() + n);
+    room_.ready.erase(room_.ready.begin() + n);
+    next_chat_.erase(next_chat_.begin() + n);
+}
+bool Lobby::apply(std::size_t index, const LobbyRequest& request) {
+    switch (request.action) {
+    case LobbyAction::Wait:
+    case LobbyAction::Ready: {
+        const bool ready = index == 0 || request.action == LobbyAction::Ready;
+        if (room_.ready[index] == ready)
+            return false;
+        room_.ready[index] = ready;
+        return true;
+    }
+    case LobbyAction::Chat: {
+        const auto now = std::chrono::steady_clock::now();
+        if (now < next_chat_[index] || !valid_text(request.text, 256))
+            return false;
+        next_chat_[index] = now + std::chrono::milliseconds(400);
+        if (room_.chat.size() == 24)
+            room_.chat.erase(room_.chat.begin());
+        room_.chat.push_back(room_.names[index] + ": " + request.text);
+        return true;
+    }
+    case LobbyAction::Kick:
+        if (!index && request.target.value >= 2 && request.target.value <= room_.names.size()) {
+            refuse(*guests_[request.target.value - 2], "removed from the lobby by the host");
+            remove(request.target.value - 1);
+            return true;
+        }
+        break;
+    case LobbyAction::Start:
+        break; // Start is a local host operation only.
+    }
+    return false;
+}
+void Lobby::request(LobbyRequest request) {
+    if (started_)
+        return;
+    if (host_)
+        host_->send(encode(std::move(request)));
+    else if (apply(0, request))
+        broadcast();
 }
 Result<void> Lobby::poll() {
     if (started_)
         return {};
     if (host_) {
         while (auto d = host_->receive()) {
-            if (d->data.size() > 512)
+            if (d->data.size() > 8192)
                 return make_error("invalid lobby message");
             auto message = decode_server(d->data);
             if (!message)
@@ -51,10 +105,15 @@ Result<void> Lobby::poll() {
             auto* roster = std::get_if<LobbyRoster>(&*message);
             if (!roster || roster->names.size() > 4 ||
                 (roster->names.size() < 2 && !(roster->start && roster->names.empty())) ||
-                !std::all_of(roster->names.begin(), roster->names.end(), valid_name))
+                roster->ready.size() != roster->names.size() || roster->chat.size() > 24 ||
+                (!roster->names.empty() && (roster->seat < 2 || roster->seat > roster->names.size())) ||
+                !std::all_of(roster->names.begin(), roster->names.end(),
+                             [](const auto& n) { return valid_text(n); }) ||
+                !std::all_of(roster->chat.begin(), roster->chat.end(),
+                             [](const auto& line) { return valid_text(line, 322); }))
                 return make_error("invalid lobby roster");
-            names_ = std::move(roster->names);
-            if (roster->start) {
+            room_ = std::move(*roster);
+            if (room_.start) {
                 started_ = true;
                 break;
             }
@@ -66,9 +125,21 @@ Result<void> Lobby::poll() {
     std::lock_guard lock(mutex_);
     bool changed = false;
     for (std::size_t i = guests_.size(); i-- > 0;) {
-        if (!guests_[i]->open() || guests_[i]->receive()) {
-            guests_.erase(guests_.begin() + static_cast<std::ptrdiff_t>(i));
-            names_.erase(names_.begin() + static_cast<std::ptrdiff_t>(i + 1));
+        auto& guest = guests_[i];
+        for (unsigned n = 0; n < 8 && guest->open(); ++n) {
+            auto d = guest->receive();
+            if (!d)
+                break;
+            auto msg = decode_client(d->data);
+            auto* action = msg ? std::get_if<LobbyRequest>(&*msg) : nullptr;
+            if (!action) {
+                guest->close();
+                break;
+            }
+            changed |= apply(i + 1, *action);
+        }
+        if (!guest->open()) {
+            remove(i + 1);
             changed = true;
         }
     }
@@ -83,7 +154,7 @@ Result<void> Lobby::poll() {
             return true;
         const auto m = decode_client(d->data);
         const auto* hello = m ? std::get_if<Hello>(&*m) : nullptr;
-        if (!hello || !hello->lobby || hello->protocol != kProtocolVersion || !valid_name(hello->name) ||
+        if (!hello || !hello->lobby || hello->protocol != kProtocolVersion || !valid_text(hello->name) ||
             link->peer_id().empty()) {
             refuse(*link, "invalid lobby hello");
         } else if (guests_.size() >= 3) {
@@ -92,7 +163,9 @@ Result<void> Lobby::poll() {
                                [&](const auto& guest) { return guest->peer_id() == link->peer_id(); })) {
             refuse(*link, "this player is already connected");
         } else {
-            names_.push_back(hello->name);
+            room_.names.push_back(hello->name);
+            room_.ready.push_back(0);
+            next_chat_.emplace_back();
             guests_.push_back(std::move(link));
             changed = true;
         }
@@ -109,7 +182,9 @@ Result<void> Lobby::start() {
     if (std::any_of(guests_.begin(), guests_.end(), [](const auto& guest) { return !guest->open(); })) {
         return make_error("a player left before launch");
     }
-    started_ = true;
+    if (require_ready_ && std::find(room_.ready.begin(), room_.ready.end(), 0) != room_.ready.end())
+        return make_error("waiting for all players to be ready");
+    room_.start = started_ = true;
     waiting_.clear();
     broadcast();
     return {};

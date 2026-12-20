@@ -1,4 +1,5 @@
 #include "oe/core/text.hpp"
+#include "session.hpp"
 #include "sim_view.hpp"
 
 #include <imgui.h>
@@ -77,7 +78,8 @@ Choice draw_lobby(const net::Lobby& lobby, const std::string& map, bool online, 
 } // namespace
 
 Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& renderer,
-                                    const std::string& map_path, const LanOptions& lan, bool window) {
+                                    const std::string& map_path, const LanOptions& lan, bool window,
+                                    Session& frontend) {
     online_ = lan.online;
     std::string online_map;
     std::string endpoint = lan.endpoint;
@@ -114,7 +116,10 @@ Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& rend
         }
         const auto* path = reinterpret_cast<const char8_t*>(folder->data());
         net::OnlineBridge bridge;
-        if (lan.online) {
+        if (lan.online && !frontend.bridge.key.empty()) {
+            bridge = frontend.bridge;
+            online_map = game->map;
+        } else if (lan.online) {
             const auto* key = std::getenv("OE_BRIDGE_KEY");
             if (!key || !*key) {
                 return make_error("missing internet launcher");
@@ -141,7 +146,7 @@ Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& rend
         lobby_ = std::make_unique<net::Lobby>(std::move(*connection), lan.player);
     }
     if (lan.host) {
-        lobby_ = std::make_unique<net::Lobby>(lan.player);
+        lobby_ = std::make_unique<net::Lobby>(lan.player, lan.challenge, window && bool(frontend.lobby));
         for (const auto& ip : lan.bans) {
             if (auto banned = lan_->ban(ip); !banned) {
                 return banned.error();
@@ -154,7 +159,11 @@ Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& rend
         std::fprintf(stderr, "%s: hosting on TCP %u, fingerprint %s\n",
                      lan.online ? "Online (loopback only)" : "LAN", unsigned(*port),
                      lan_->fingerprint().c_str());
-        if (lan.online) {
+        if (lan.online && frontend.publish) {
+            auto published = frontend.publish(*port, lan_->fingerprint(), online_map);
+            if (!published)
+                return published.error();
+        } else if (lan.online) {
             // Read locally by oe-online. No keys or passwords on the command line.
             std::printf("OE-READY %u %s %u %s\n", unsigned(*port), lan_->fingerprint().c_str(),
                         unsigned(net::kProtocolVersion), online_map.c_str());
@@ -171,9 +180,15 @@ Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& rend
     std::fprintf(stderr, "Lobby: waiting for %s\n", lan.host ? "players" : "the host");
     if (window)
         renderer.set_debug_ui_visible(true);
+    if (window && frontend.lobby) {
+        if (!frontend.lobby(renderer, *lobby_, *lan_))
+            return false;
+    } else if (!lan.host) {
+        lobby_->request({net::LobbyAction::Ready, sim::kNoPlayer, {}});
+    }
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(180);
     const int automatic = lan.lobby_players ? lan.lobby_players : (window ? 0 : 1);
-    for (;;) {
+    while (!lobby_->started()) {
         if (auto result = lobby_->poll(); !result)
             return result.error();
         if (lan.host && automatic && !lobby_->started() &&

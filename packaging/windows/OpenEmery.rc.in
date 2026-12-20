@@ -1,0 +1,27 @@
+#include <winver.h>
+
+1 VERSIONINFO
+ FILEVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,1
+ PRODUCTVERSION @PROJECT_VERSION_MAJOR@,@PROJECT_VERSION_MINOR@,@PROJECT_VERSION_PATCH@,1
+ FILEFLAGS VS_FF_PRERELEASE
+ FILEOS VOS_NT_WINDOWS32
+ FILETYPE VFT_APP
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "040904b0"
+        BEGIN
+            VALUE "CompanyName", "OpenEmery contributors"
+            VALUE "FileDescription", "OpenEmery"
+            VALUE "FileVersion", "@preview@"
+            VALUE "InternalName", "oe-game"
+            VALUE "OriginalFilename", "oe-game.exe"
+            VALUE "ProductName", "OpenEmery"
+            VALUE "ProductVersion", "@preview@"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x409, 1200
+    END
+END

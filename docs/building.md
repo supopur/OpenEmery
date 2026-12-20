@@ -40,6 +40,32 @@ Install **Visual Studio 2022** (or its Build Tools) with the *Desktop developmen
 workload, which includes CMake and Ninja, and [Git](https://git-scm.com/download/win).
 Run all build commands in the **x64 Native Tools Command Prompt for VS 2022**.
 
+#### Windows developer preview
+
+For distribution, use a fresh build directory and [NSIS 3](https://nsis.sourceforge.io/)
+(tested with 3.13). Put `makensis.exe` on PATH or add
+`-DOE_MAKENSIS="C:\path\to\makensis.exe"` to the configure command.
+Keep the `check` preset's warning checks and override the build type for the
+optimized, statically linked installer. Use a separate checkout from a debug build.
+
+```bat
+cmake --preset check -DCMAKE_BUILD_TYPE=Release -DOE_WINDOWS_PREVIEW=ON -DOE_BUILD_EDITOR=OFF
+cmake --build --preset check --target oe-windows-installer oe_tests_net oe_tests_server
+set "OE_TEST_MDNS=1"
+set "OE_GAME_DIR=C:\path\to\911 - First Responders"
+ctest --preset check -L "^(net|server)$"
+```
+
+The installer lands in `build/check/OpenEmery-0.0.1-alpha.1-win64-setup.exe`.
+Distribute the matching source alongside it. The installer is unsigned. See
+[Playing OpenEmery](game.md#windows-developer-preview) for the player instructions.
+Use a clean Windows profile for an install test. Confirm the detected path, try an
+invalid path and choose a valid installation. Check the sole Start menu shortcut,
+open Multiplayer, then uninstall through Settings. For unattended testing,
+`/S` uses auto-detection and `/S /GAME="C:\path\to\game"` selects a specific
+installation. A missing or invalid selection returns exit code 2 in silent mode.
+The installed `Uninstall.exe /S` removes the preview.
+
 ### Linux
 
 Linux is a target but gets the least testing. On Ubuntu or Debian, start with:
@@ -80,7 +106,7 @@ The programs end up in `build/release/apps/<name>/`.
 | `asan` | Hunting memory bugs (Clang and GCC only) |
 
 A full debug build takes several GB of disk. To build less, name one target
-(`--target oe-viewer`), or configure with `-DOE_BUILD_VIEWER=OFF` to skip the viewer, editor
+(`--target oe-game`), or configure with `-DOE_BUILD_VIEWER=OFF` to skip the game, viewer, editor
 and SDL3, or `-DOE_BUILD_EDITOR=OFF` to skip only the editor.
 
 ## Run
@@ -88,13 +114,17 @@ and SDL3, or `-DOE_BUILD_EDITOR=OFF` to skip only the editor.
 | Program | What it is |
 |---|---|
 | `oe-online` | Optional [internet launcher](../online/README.md). With Go on PATH at configure time, run `cmake --build --preset check --target oe-online` to build it and its viewer together |
+| `oe-game` | [Main menu, settings, mods, missions, free play and multiplayer lobbies](game.md) |
 | `oe-viewer` | Shows models and maps, runs the game with `--sim` and supports [LAN play](multiplayer.md#lan-play) |
 | `oe-editor` | The editor ([editor.md](editor.md)) |
 | `oe-tool` | Inspect and check game files |
 | `oe-sim` | Simulation benchmarks without a window |
 | `oe-sound` | Play and check sounds |
 
-The viewer takes your game folder, then any mod folders, then the thing to open:
+Run `./build/release/apps/oe-game/oe-game` and choose the installed game directory.
+It also accepts `OE_GAME_DIR` or a path followed by optional mod folders.
+
+For development, the standalone viewer takes the game folder, any mods and the asset to open.
 
 ```bash
 ./build/release/apps/oe-viewer/oe-viewer --sim --audio "/path/to/911 - First Responders" Maps/freeplay.e4m

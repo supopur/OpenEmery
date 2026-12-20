@@ -1,0 +1,38 @@
+OpenEmery | Developer preview, alpha 1
+======================================
+
+Start OpenEmery from the Start menu. Setup asks where you installed
+Emergency 4 or 911: First Responders. If you move the game later, choose
+its new location or its Data folder the next time OpenEmery starts.
+You need a Vulkan graphics driver. Game files and mods are supplied by you.
+This is an early build. Mission scripts and mods may be incomplete.
+Saving and campaign progression are unavailable.
+
+Playing together on a trusted network (up to four players)
+
+1. Use the same OpenEmery version and identical game data. For a first
+   test, leave Original game selected on both PCs. Use different names.
+2. On the host, open Multiplayer, select Host Game and click Create.
+   Wait for the lobby. Checking game files can take a while.
+3. On the other PC, open Multiplayer and click Refresh. Select the host
+   and click Join. If the room is missing, switch LAN to Direct IP using
+   the arrows. Enter the host's address and port (e.g. 192.168.1.20:42140)
+   and select the same map. For host verification, copy the fingerprint
+   from Host details on the host and enter it in Pin before joining.
+4. Guests click Ready. The host clicks Start. Esc opens the in-game menu.
+   Leaving as host ends the session for everyone.
+
+The host listens on TCP 42140 by default. LAN discovery uses UDP 5353.
+Allow OpenEmery on your trusted private network if Windows asks. There is
+no password. Anyone who can reach the game port can try to join. Keep it
+off the public internet. The original game's multiplayer is incompatible.
+
+If you hit a problem, note the map, mod, steps and what happened. Before
+relaunching, review %APPDATA%\OpenEmery\oe-game\OpenEmery.log for details.
+Keep %APPDATA%\OpenEmery\lan\identity.pem private.
+
+Uninstall OpenEmery through Windows Settings > Apps. Your game, mods,
+preferences and LAN identity stay in place.
+
+OpenEmery is released under GPL-3.0-or-later. See LICENSE.txt and
+ThirdParty.txt. Project: https://github.com/supopur/OpenEmery

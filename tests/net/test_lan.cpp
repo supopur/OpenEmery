@@ -151,7 +151,7 @@ TEST_CASE("Online bridge: internet rooms require the launcher and cannot adverti
 }
 
 TEST_CASE("LAN: lobby tracks departures and lets only the host start") {
-    Lobby lobby("host");
+    Lobby lobby("host", true, true);
     auto host = session();
     auto port = host->listen(0, [&](auto link) { lobby.accept(std::move(link)); });
     REQUIRE(port);
@@ -166,7 +166,21 @@ TEST_CASE("LAN: lobby tracks departures and lets only the host start") {
         return waiting.names().size() == 2;
     }));
     CHECK(waiting.names() == std::vector<std::string>{"host", "guest"});
+    CHECK(waiting.room().seat == 2);
+    CHECK(waiting.room().challenge);
     CHECK_FALSE(waiting.start());
+    CHECK_FALSE(lobby.start());
+    waiting.request({LobbyAction::Start, {}, {}});
+    waiting.request({LobbyAction::Kick, sim::kHostPlayer, {}});
+    waiting.request({LobbyAction::Chat, {}, "hello"});
+    waiting.request({LobbyAction::Chat, {}, "too fast"});
+    waiting.request({LobbyAction::Ready, {}, {}});
+    REQUIRE(wait_until([&] {
+        REQUIRE(lobby.poll());
+        REQUIRE(waiting.poll());
+        return waiting.room().ready[1] != 0;
+    }));
+    CHECK(waiting.room().chat == std::vector<std::string>{"guest: hello"});
     CHECK_FALSE(lobby.started());
     CHECK(lobby.identities() == std::vector<std::string>{guest->fingerprint()});
     auto second = session();
@@ -179,6 +193,9 @@ TEST_CASE("LAN: lobby tracks departures and lets only the host start") {
             REQUIRE(waiting.poll());
             return waiting.names().size() == 3;
         }));
+        CHECK_FALSE(lobby.start());
+        lobby.request({LobbyAction::Kick, sim::PlayerId{3}, {}});
+        REQUIRE(wait_until([&] { return !other.poll(); }));
     }
     REQUIRE(wait_until([&] {
         REQUIRE(lobby.poll());

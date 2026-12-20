@@ -3,7 +3,7 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
-## D-140 — 2026-12-20 — Freeze multiplayer seats before map loading
+## D-142 — 2026-12-20 — Freeze multiplayer seats before map loading
 
 LAN and internet viewers use the same [lobby](multiplayer.md#lan-play). The host
 confirms the roster before anybody loads the map. Carry the original connections
@@ -16,7 +16,7 @@ purchase panel and scripted vehicle commands to allocate stations. Keep this
 logic in the mod. A separate engine station picker would bypass mod restrictions
 and miss the hidden dispatch vehicles and their control groups.
 
-## D-139 — 2026-12-20 — Internet launcher and paired relay
+## D-141 — 2026-12-20 — Internet launcher and paired relay
 
 [Internet play](../online/README.md) uses an optional Go launcher and service. Pion
 WebRTC v4 (MIT) provides reliable ordered data channels and ICE. Its STUN package
@@ -34,6 +34,34 @@ UDP fails. Prefer this over a TURN allocation service for the pilot because the 
 can only connect two accepted sockets, has one TCP port and needs no target address
 or public relay port range. TCP head-of-line blocking, relay limits and reliance on
 the directory for new introductions are trade-offs. Revisit TURN if measurements warrant it.
+## D-140 — 2026-12-20 — Per-user Windows developer preview
+
+Use [NSIS 3](https://nsis.sourceforge.io/) as an optional build tool for the
+[Windows installer](building.md#windows-developer-preview). Its custom page can
+check an existing game installation before writing files. The installer stores
+that selection per user. A single **OpenEmery** Start menu shortcut opens
+`oe-game.exe` directly. The integrated server in the same process supports LAN
+play. A separate launcher and a Windows service would duplicate those roles.
+
+The x64 Release build links the pinned libraries and MSVC runtime statically.
+The installer lists individual payload files so a development tool, personal
+log, mod or original game file cannot slip in from a build directory. It leaves
+firewall decisions to the player. There is no custom game icon in this preview.
+
+## D-139 — 2026-12-20 — One window for menus, lobby and play
+
+[`oe-game`](game.md) owns the player-facing flow and lends its native window to the
+gameplay session. Both it and the standalone developer CLI `oe-viewer` link `oe_gameplay`.
+A second process would need a handoff for input, window state and errors. A permanent
+renderer would couple the menus to session resources and graphics choices such as MSAA.
+The menu and game therefore create successive renderers on the same window. No game
+assets are bundled. Menu resources come from the installed base game at run time.
+
+This moves D-138's LAN controls out of the debug HUD. The front end draws a lobby through
+a session callback after connection and content checks. The integrated server owns the
+roster and gates the first tick on readiness and host approval. A local pause on each
+client would let their start times diverge and allow premature orders. Direct CLI hosts
+retain immediate start for development.
 
 ## D-138 — 2026-12-20 — Direct LAN play in the viewer
 

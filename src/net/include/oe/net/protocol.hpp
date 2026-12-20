@@ -32,9 +32,16 @@ namespace oe::net {
 // 33: RotateTarget, path options, virtual actor targets and area metadata.
 // 34: Wait kind, Release unfasten flag and DeleteOwner delay.
 // 35: OrderDone can arm a command on a self-click.
-// 36: a roster and host start message precede game loading on remote connections.
-inline constexpr std::uint32_t kProtocolVersion = 36;
+// 36: pre-game lobby, ready, chat, kick and start.
+// 37: freeze the roster before map load, including the recipient seat.
+inline constexpr std::uint32_t kProtocolVersion = 37;
 
+enum class LobbyAction : std::uint8_t { Ready, Wait, Chat, Kick, Start };
+struct LobbyRequest {
+    LobbyAction action = LobbyAction::Wait;
+    sim::PlayerId target = sim::kNoPlayer;
+    std::string text;
+};
 // --- Client to server ------------------------------------------------------------
 
 // Asks to join. The server answers with Welcome and the whole state, or with Refused.
@@ -165,7 +172,7 @@ struct RequestTargets {
 using ClientMessage =
     std::variant<Hello, SendCommand, Order, RequestCommandBar, RequestPointer, PickCommand, CallUnit, Control,
                  Watch, RequestFireParams, SpawnSquad, StartCallout, RequestDetails, NavigatorReport,
-                 RequestTargets, RequestPathDebug>;
+                 RequestTargets, RequestPathDebug, LobbyRequest>;
 
 // --- Server to client ------------------------------------------------------------
 
@@ -204,6 +211,10 @@ struct Welcome {
 struct LobbyRoster {
     std::vector<std::string> names;
     bool start = false;
+    bool challenge = false;
+    std::uint8_t seat = 1;
+    std::vector<std::uint8_t> ready;
+    std::vector<std::string> chat;
 };
 struct Refused {
     std::string reason;

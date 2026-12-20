@@ -60,7 +60,12 @@ class HudView {
     // The engine the supervisor window's clips play their sound through (null: silent).
     void set_audio(audio::Engine* engine);
     // A full-screen menu a script made is open: Escape closes it.
-    bool fullscreen_open() const { return script_ui_ && script_ui_->fullscreen_open(); }
+    bool fullscreen_open() const { return options_open_ || (script_ui_ && script_ui_->fullscreen_open()); }
+    // The front end's Escape menu, over the live HUD.
+    enum class Exit { Open, Continue, Menu, Desktop };
+    bool load_exit_panel(AssetLoader& loader);
+    Exit exit_panel(const drivers::InputFrame& input, float width, float height, double time);
+
     // Opens part of the interface by name: "fire", "police", "ambulance", "technical"
     // (vehicle lists) or "messages"; false for an unknown name.
     bool open(const std::string& what);
@@ -103,6 +108,7 @@ class HudView {
     std::vector<ui::ScriptUiEvent> script_ui_events_;
     // The options menu over the game (F10): locked while a map is loaded.
     std::unique_ptr<ui::OptionsMenu> options_;
+    ui::Panel exit_panel_;
     bool options_open_ = false;
     std::shared_ptr<const model::ConfigList> options_shown_;
     std::unique_ptr<model::UnitCatalog> catalog_;

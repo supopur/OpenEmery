@@ -8,13 +8,14 @@ content matching and migration.
 ```
 oe::server  GameServer: Simulation, scripts, physics, the 20 Hz tick (own thread). Owns all state.
 oe::net     messages, encoding, replication, Connection (transport), GameClient
-oe-viewer   a client: GameLink (GameClient + its own copy of the map's ground), view, HUD, audio, input
+oe-game     menus, LAN discovery, host and join screens, lobby and settings
+oe_gameplay shared client for oe-game and oe-viewer: GameLink (GameClient + its own copy of the map's ground), view, HUD, audio, input
 ```
 
 ## Internet play
 
 See the [launcher and service guide](../online/README.md) for build and play commands,
-the directory protocol, trust assumptions, quotas and self-hosting (D-139). Use
+the directory protocol, trust assumptions, quotas and self-hosting (D-141). Use
 `oe-online host`, `oe-online list` and `oe-online join` for the four-player pilot.
 The launcher starts the viewer. LAN play and single-player have no dependency on it.
 
@@ -36,7 +37,19 @@ No account, central service or internet access is needed. The host plays as one 
 four people. Use a trusted network. The listener accepts connections on all interfaces
 and there is no password yet. Limit inbound TCP to the intended peers in your firewall.
 
-In the build's `apps/oe-viewer` directory, start the host first.
+Open **Multiplayer** in [oe-game](game.md). Choose **Host Game** to select a map,
+port, challenge mode and whether to advertise. Guests select a discovered game or choose
+**Direct IP** and enter the same map and the host address. Everyone can chat in the lobby.
+Each guest clicks **Ready**, then the host clicks **Start**. The host can kick a guest
+or open **Host details** to copy the certificate fingerprint and ban an IP for this session.
+
+The pre-load lobby broadcasts the roster, readiness and up to 24 chat lines.
+It accepts one UTF-8 message of up to 256 bytes per client every 400 ms. Only the host
+can kick or start, and all joined players must be ready. Leaving the lobby frees a seat.
+The normal reconnect rules apply after play starts.
+
+For direct developer runs, the viewer host has a Start button. A command-line guest
+joining a menu host automatically signals ready. Start the host first in `apps/oe-viewer`.
 
 ```bash
 ./oe-viewer --lan-host --player Alex "/path/to/911 - First Responders" Maps/freeplay.e4m
@@ -71,8 +84,8 @@ works through an existing TCP tunnel. Hostnames and bracketed IPv6 addresses wor
 - Hosting and joining imply `--sim`. Use `--port N` on the host to change TCP 42140.
   `--no-discovery` skips the advertisement. Discovery uses IPv4 mDNS on the default
   multicast interface (UDP 5353). A failed advertisement leaves direct join available.
-- The host prints its certificate fingerprint and shows it under **F12 → Sim → Sim → LAN**.
-  Compare it over a trusted channel and pass `--pin <64 hex digits>` on first join to
+- The host prints its certificate fingerprint. In the lobby, see **Host details**.
+  Compare it over a trusted channel and enter it under **Pin** or pass `--pin <64 hex digits>` to
   verify the host. Otherwise the first connection trusts the network. Future joins to
   that address and port require the stored fingerprint. If it changes, check with the
   host before removing the indicated `.pin` file from the OpenEmery `lan` preferences
@@ -181,7 +194,8 @@ with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses un
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
-Version 36 adds a lobby flag to `Hello` and the `LobbyRoster` reply. After content
+Version 37 unifies the earlier version 36 variants. It adds a lobby flag to `Hello`,
+`LobbyRequest` actions and the `LobbyRoster` reply with each guest's seat. After content
 matching, guests request lobby admission. The host sends names in seat order on
 each change and the final roster with the start flag when confirmed. An empty
 final roster signals a returning guest. Each loaded client sends a regular

@@ -3,7 +3,7 @@
 // player's game) with a "Mods" section for the mods' settings (`namespace OEConfig`), built
 // from the menu's own pieces: its selector tab, its "Tooltips" row (name, value, left and
 // right arrows), its background, its OK and Cancel. The original tabs are hidden until
-// OpenEmery has what they set. oe-viewer shows it; the main menu will reuse it.
+// OpenEmery has what they set. oe-viewer --options shows it. oe-game has its own Mods tab.
 
 #include "oe/model/mod_config.hpp"
 #include "oe/model/ui.hpp"

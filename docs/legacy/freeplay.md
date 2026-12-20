@@ -16,7 +16,11 @@ Confidence markers used throughout:
 
 ### Base game (script-less)
 - **confirmed:** `911 - First Responders/Data/Scripts/Game/Mission/` has **no** `fp_freeplay.script`, `fp_challenge.script`, or `mp_freeplay.script`.
-- **confirmed:** Base freeplay and challenge maps (`freeplay.e4m`, `freeplay_d.e4m`, `mp_freeplay.e4m`) are driven entirely by the C++ engine using `Specs/fp_params_<mode>.xml` and map objects/triggers/virtual objects.
+- **confirmed:** Base freeplay and challenge maps (`freeplay.e4m`, `freeplay_d.e4m`, `multiplayer.e4m`) are driven entirely by the C++ engine using `Specs/fp_params_<mode>.xml` and map objects/triggers/virtual objects.
+
+The US multiplayer **map** is `Maps/multiplayer.e4m`. In a LAN session OpenEmery maps
+that name to the multiplayer free play mode for parameter and script lookup. Mods can
+supply `Scripts/Game/Mission/mp_freeplay.script`.
 
 ### BFERF v1.0.2
 - **confirmed:** `Scripts/Game/Mission/fp_freeplay.script` and `mp_freeplay.script` define `OnLoad()` -> `start()` -> `Process::Kill(); return true;` (no `MissionScript` class).

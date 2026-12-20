@@ -4,8 +4,8 @@
 preferably directly. Start with **four players including the host**, then qualify 16.
 No account, Steam client, router setup or VPN should be required for ordinary internet play.
 [Phase 1](multiplayer.md#lan-play) is available in `oe-viewer` through the command line.
-[Phase 2](../online/README.md) adds an internet pilot through `oe-online` (D-139).
-Both paths use the same pre-game lobby (D-140).
+[Phase 2](../online/README.md) adds an internet pilot through `oe-online` (D-141).
+Both paths use the same pre-game lobby (D-142).
 The command-line browser, direct channels and paired relay work today. The graphical
 browser, interface selection, sharing, migration and larger games remain proposals.
 
@@ -65,7 +65,7 @@ through the directory only for the joining pair. Use a reliable ordered
    STUN helps peers learn their public endpoints. ICE checks which paths actually work,
    including IPv6 and UDP hole punching. UPnP can be off at both ends.
 2. If checks fail, keep that pair's two outbound TLS sockets for forwarding. A host or
-   guest can also force this route. The pilot uses a paired stream relay (D-139).
+   guest can also force this route. The pilot uses a paired stream relay (D-141).
    [TURN](https://www.rfc-editor.org/rfc/rfc8656.html) remains an alternative for later.
 3. On path loss, stop transfers, reconnect that guest, recheck admission and send a fresh
    full state. A lost guest link alone must never trigger a change of host.

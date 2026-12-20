@@ -144,3 +144,7 @@ TEST_CASE("ui xml: the unit catalogue from the Units folders and portraits") {
     CHECK(c.portrait_image("doc.e4p") == "mod:Units/Personnel/Ambulance/01Doc/big_male.dds");
     CHECK(c.portrait_image("nothing.e4p").empty());
 }
+
+TEST_CASE("ui: credits decode headings and retain incomplete markup") {
+    CHECK(read_credits(bytes_of("\xc2\xa7(3)Studio\r\n\xc2\xa7(")) == "Studio\n\xc2\xa7(");
+}

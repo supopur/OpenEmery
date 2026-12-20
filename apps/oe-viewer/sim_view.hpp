@@ -62,8 +62,10 @@ namespace oe::viewer {
 // Where this user's mod settings are saved (OEConfig); empty if there is no such folder.
 std::filesystem::path mod_settings_folder();
 
+struct Session;
 struct LanOptions {
     bool host = false, advertise = true, online = false;
+    bool challenge=false;
     int lobby_players = 0;
     std::uint16_t port = net::kLanPort;
     std::string player = "player";
@@ -80,7 +82,7 @@ class SimView {
 
     // Reserve multiplayer seats before any map or simulation loading. False on cancel.
     Result<bool> prepare_lobby(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
-                               const LanOptions& lan, bool window);
+                               const LanOptions& lan, bool window, Session& session);
 
     // Starts the integrated server for the map, connects to it and reads the map for the
     // view's own picking. `traffic`: the map's spawn points make NPC vehicles and persons.

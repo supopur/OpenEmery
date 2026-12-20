@@ -1,6 +1,7 @@
 #pragma once
 
 #include "oe/core/result.hpp"
+#include "oe/net/protocol.hpp"
 #include "oe/net/transport.hpp"
 
 #include <chrono>
@@ -16,13 +17,15 @@ namespace oe::net {
 class Lobby {
   public:
     using Link = std::unique_ptr<Connection>;
-    explicit Lobby(std::string host);
+    explicit Lobby(std::string host, bool challenge = false, bool require_ready = false);
     explicit Lobby(Link host, const std::string& name);
     void accept(Link guest);
     Result<void> poll();
     bool hosting() const { return !host_; }
     bool started() const { return started_; }
-    const std::vector<std::string>& names() const { return names_; }
+    const std::vector<std::string>& names() const { return room_.names; }
+    const LobbyRoster& room() const { return room_; }
+    void request(LobbyRequest request);
     // The host freezes the order. The server binds these identities to seats 2, 3, ...
     Result<void> start();
     std::vector<std::string> identities() const;
@@ -42,7 +45,11 @@ class Lobby {
     std::vector<Pending> waiting_;
     std::vector<Link> guests_;
     Link host_;
-    std::vector<std::string> names_;
+    bool apply(std::size_t index, const LobbyRequest& request);
+    void remove(std::size_t index);
+    LobbyRoster room_;
+    std::vector<std::chrono::steady_clock::time_point> next_chat_;
+    bool require_ready_ = false;
     bool started_ = false;
 };
 } // namespace oe::net

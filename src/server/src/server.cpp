@@ -424,7 +424,9 @@ struct GameServer::Impl {
                 return;
             }
             c.deadline = Clock::now() + std::chrono::seconds(180);
-            c.connection->send(net::encode(net::LobbyRoster{{}, true}));
+            net::LobbyRoster resume;
+            resume.start = true;
+            c.connection->send(net::encode(resume));
             return;
         }
         c.joined = true;

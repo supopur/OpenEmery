@@ -1,9 +1,10 @@
 # Architecture
 
-Status: **partly implemented**: `core`, `vfs`, `model`, `codec`, `render` (its GPU-independent
-part), `audio` (mixer and positional sound, D-020), `ui` (the in-game HUD, D-078) and `drivers` (an SDL3 / SDL_GPU renderer,
-D-014, and SDL3 audio out) exist; the rest is proposed.
-Update this file when reality differs.
+[`oe-game`](game.md) owns the window and player-facing menus (D-139). The shared
+`oe_gameplay` library runs one session at a time for either `oe-game` or the standalone
+`oe-viewer` CLI. The session is a [client of the server](multiplayer.md) even in
+single-player. The server owns simulation and scripts. The client owns the scene, audio,
+HUD and input. Only the drivers touch SDL3 and SDL_GPU.
 
 ## The core idea: model, codecs, drivers
 
@@ -140,7 +141,7 @@ Rendering and audio design: [presentation.md](presentation.md).
   what the client shows ([rules](multiplayer.md#writing-multiplayer-ready-code)).
 - [LAN play](multiplayer.md#lan-play) supports a player-hosted server, automatic discovery
   and manual IP (D-138). [Internet play](../online/README.md) runs that same protocol
-  over WebRTC or a paired TLS relay (D-139). The [M7 plan](multiplayer-plan.md) also
+  over WebRTC or a paired TLS relay (D-141). The [M7 plan](multiplayer-plan.md) also
   covers migration and larger games. A dedicated `oe-server`
   is optional if it can reuse this path in under 1,000 lines of dedicated-only code.
 - Player count is a setting, not a constant. The original allows 4 (its config
