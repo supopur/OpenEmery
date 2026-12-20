@@ -75,6 +75,9 @@ Messages are handled at the start of a tick (and while paused). A client keeps o
 and one pointer question outstanding, and asks again only when the selection or the target
 changes, or after 0.3 s (bar) and 0.15 s (pointer). The bar is also asked again after each order
 and when Shift or Ctrl changes, and both questions carry the keys held, since scripts read them.
+Protocol 29 carries the selection in `RequestPointer` and the accepted object in `Pointer`.
+The viewer submits up to 32 ordered ray hits for contextual orders and hover. The
+server checks them against the selection and falls back to the ground when appropriate.
 The server remembers the last bar it sent each client; a new one that differs is evaluated twice
 and the second answer sent (`script::settled_command_bar`, [legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)).
 

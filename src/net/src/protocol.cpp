@@ -33,7 +33,7 @@ template <class A> void fields(A& a, RequestCommandBar& m) {
     a(m.units, m.keys);
 }
 template <class A> void fields(A& a, RequestPointer& m) {
-    a(m.unit, m.command, m.click, m.keys);
+    a(m.units, m.command, m.click, m.keys);
 }
 template <class A> void fields(A& a, PickCommand& m) {
     a(m.name);
@@ -112,7 +112,7 @@ template <class A> void fields(A& a, CommandBar& m) {
     a(m.units, m.buttons);
 }
 template <class A> void fields(A& a, Pointer& m) {
-    a(m.cursor, m.valid, m.label);
+    a(m.target, m.cursor, m.valid, m.label);
 }
 template <class A> void fields(A& a, OrderDone& m) {
     a(m.deselect, m.drop_current);

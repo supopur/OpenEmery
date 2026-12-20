@@ -163,7 +163,10 @@ takes damage.
   `burnt_out_fuel_fraction` (`2%`) the fire finishes cleanly (`BurntOut`) and object `BurnStatus`
   advances through `OBS_HALFBURNED` (`50%`) to `OBS_FULLBURNED` (`98%`, emitting `Collapsed` on
   houses). Vehicles lose energy proportional to fuel burnt, smoke below `vehicle_smoke_below`
-  (`50%`), and reach `Destroyed` without auto-exploding.
+  (`50%`), and reach `Destroyed` without auto-exploding. Scripted and damage-induced smoke
+  keep the vehicle's own fire point in the emitter list even at zero heat. The viewer shows
+  smoke alone in that state, without cabin flames or burn marks. Clearing the smoke flag
+  releases the point once its ordinary heat and combustion products have dissipated.
 - **Radiation & spread:** Every `spread_interval` (`0.25 s`), spatial hash cells (`grid_cell = 2048`)
   accumulate flux `q = radiated_fraction * Q_kW / (4 * pi * r²)` with `r = max(inner_m, d_eff_m)`,
   direct flame contact `60 * (Q / peak)` when flames touch (`d <= inner_s` externally or

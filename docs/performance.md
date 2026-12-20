@@ -415,6 +415,30 @@ set (no allocation for a repeating one) and copies its callback's name. When one
 shown timers runs, the view for the debug HUD is rebuilt. The script call itself is extra and
 likely the larger part: 1,000 timers of 1 s are 50 calls a tick.
 
+## AUBMP map overview
+
+Linux, GTX 1070, Vulkan, Release, native 3440 × 1372, windowed, VSync off.
+The viewer holds an explicit `--camera` during ordinary benchmarks. Omit it for
+the usual flight. This run used High with SMAA High and MSAA off, automatic
+[mesh LOD](presentation.md#mesh-detail-and-map-overview) and automatic mip selection.
+
+```sh
+build/release/apps/oe-viewer/oe-viewer --sim --benchmark 6 --size 3440x1372 \
+  --graphics high --msaa 1 --smaa high --camera 0,0,0,0,85,34000 \
+  "reference/game/911 - First Responders" reference/mods/AUBMP mod:Maps/freeplay.e4m
+```
+
+| Pass | Average FPS | 1% low FPS | Visible instances | Scene triangles | Shadow draws |
+|---|---:|---:|---:|---:|---:|
+| First | 77.4 | 50.0 | 17,205 | 6.88 M | 560 |
+| Second | 74.3 | 50.5 | 18,666 | 7.20 M | 876 |
+| Turning sun | 64.3 | 54.9 | 19,513 | 7.40 M | 1,068 |
+
+The mod spawns units over time. Shorter exploratory runs before opaque shadow batching
+averaged 51.8 FPS with 4× MSAA in the second pass (3 seconds). At
+`--camera 0,0,0,0,42,3220` the second pass averaged 55.4 FPS with 4× MSAA
+(3 seconds) and 98.6 FPS with SMAA alone (4 seconds). High still defaults to 4× MSAA.
+
 ## Why the scenes are heavy
 
 Counted with `tools/e4m_survey.py` (**confirmed**):

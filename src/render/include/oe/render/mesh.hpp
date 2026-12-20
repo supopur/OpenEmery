@@ -88,6 +88,7 @@ struct RenderMesh {
     std::vector<Submesh> submeshes;
     std::vector<Material> materials;
     Aabb bounds;
+    bool allow_lod = false; // only self-contained models, never terrain chunks with shared edges
 };
 
 // Copies the geometry of a mesh and groups its triangles by material. Materials

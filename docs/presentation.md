@@ -89,6 +89,38 @@ in the header, which saving, "Custom", clamping and the debug HUD's panel all re
 - **Not yet drawn.** `smaa` and `night_windows` are stored and shown, but nothing draws them until
   stages 1 and 2 land.
 
+## Viewer camera on maps
+
+For map views, `--camera x,y,0,yaw,pitch,distance` targets the terrain at X/Y.
+A nonzero Z sets an explicit world height. Panning, minimap jumps and task or callout
+jumps sample the terrain again. F12 → View → Camera → Focus ground recentres the
+pivot vertically without changing X/Y. Map zoom goes down to one world unit,
+subject to the debug zoom limits and any scripted camera height restrictions.
+At AUBMP freeplay (−4220.4, −9232.1) the ground is at Z −782. Orbiting Z 0 there
+would leave the camera far above the road even at the smallest distance.
+
+## Mesh detail and map overview
+
+The renderer builds two optional index lists per rigid model at upload. Vertex clustering
+on 32- and 12-cell grids reuses the original vertex buffer. Each material keeps its original
+range if simplification removes every triangle or saves less than a quarter. Skinned models,
+rewritten vertex buffers, terrain chunks, water and blended overlays keep their geometry.
+
+Each frame the largest visible instance of a model sets the detail for the whole batch.
+The bounding sphere's projected diameter in scene pixels selects coarse up to 24 px,
+medium up to 48 px and original geometry above that. Depth, shading, target tint and
+dynamic shadows share the choice. Cached static sun shadows stay independent of the camera.
+Thin parts and texture seams can change at the transitions. Picking still uses the original model.
+
+Scene targets match the output dimensions at every zoom. The depth prepass follows
+the Render panel setting. The HDR scene uses R11G11B10 floating-point RGB where the
+device supports it at the requested sample count, with RGBA16F as fallback. This halves
+the bytes per colour sample with lower channel precision. Later passes only read RGB.
+When SSR is off or reconstructing from depth, the driver skips resolving the unused
+reflection data. Opaque LODs pack unchanged ranges after simplified ranges to keep
+each opaque caster in one shadow draw.
+See [performance](performance.md#aubmp-map-overview) for the fixed-camera measurement.
+
 ## Wheels
 
 Wheels are the parts a vehicle prototype attaches through its `Wheels` list
@@ -1252,7 +1284,8 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 - **Minimap** (top right): the map's minimap picture with symbols for units by service,
   casualties, people and fires, four layer switches, the camera's view frame, click or
   drag to move the camera, three saved camera positions (click saves, then restores,
-  right click deletes).
+  right click deletes). The visible texel bounds of the map image fill the radar rectangle.
+  Symbols, the camera marker and drag input all use that rectangle and the playable bounds.
 - **Messages panel** (top): starts collapsed (to its tab; to its message line while a message
   runs). Its first tab, **Tasks**, lists free play's tasks ("07:31 Vehicle on fire!", the
   points once over, STILL OPEN in yellow, COMPLETE in green, FAILED in red), then the calls;

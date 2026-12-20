@@ -61,10 +61,10 @@ SsrParams ssr_params(SsrQuality quality, std::uint32_t surfaces) {
 
 SsrParams ssr_params(const ReflectionSettings& s) {
     std::uint32_t surfaces = 0;
-    surfaces |= s.wet_ground ? kSsrWetGround : 0;
-    surfaces |= s.water ? kSsrWater : 0;
-    surfaces |= s.glass ? kSsrGlass : 0;
-    surfaces |= s.car_paint ? kSsrCarPaint : 0;
+    surfaces |= s.wet_ground ? kSsrWetGround : 0u;
+    surfaces |= s.water ? kSsrWater : 0u;
+    surfaces |= s.glass ? kSsrGlass : 0u;
+    surfaces |= s.car_paint ? kSsrCarPaint : 0u;
     return ssr_params(s.quality, surfaces);
 }
 

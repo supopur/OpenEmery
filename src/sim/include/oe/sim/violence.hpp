@@ -196,6 +196,7 @@ struct CombatState {
     std::int32_t burst_left = 0;       // rounds still to fire in this burst (0: a new one next)
     std::int32_t rounds_fired = 0;     // since the last reload
     bool shoot_at_psychologist = false;
+    bool auto_fire_target = true; // idle hose and extinguisher users
     bool auto_target = false;          // armed units pick targets by themselves (EnableAutoTarget)
     bool auto_shoot = false;           // a getaway car with a rifle fires by itself (SetAutoShoot)
     bool has_rifle = false;            // vehicles

@@ -1,3 +1,4 @@
+#include "oe/render/mesh_lod.hpp"
 #include "oe/render/camera.hpp"
 #include "oe/render/culling.hpp"
 #include "oe/render/instances.hpp"
@@ -51,4 +52,48 @@ TEST_CASE("culling groups visible instances by mesh") {
     CHECK(list.ranges[0].count == 1);
     CHECK(set.size() == 5);
     CHECK(set.bounds().min.y == doctest::Approx(-900 - 1.7320508f));
+}
+
+TEST_CASE("mesh LOD sizes the largest instance including scale and depth") {
+    render::GpuInstance batch[2];
+    batch[0].rows[2][3] = -101;
+    batch[1].rows[2][3] = -52;
+    batch[1].rows[1][1] = 2;
+    CHECK(render::projected_diameter({}, 1, Mat4{}, 100, batch) == doctest::Approx(8));
+    batch[0].rows[2][3] = 0;
+    CHECK(render::projected_diameter({}, 1, Mat4{}, 100, batch) > 10000);
+}
+
+TEST_CASE("mesh LOD appends reduced indices and leaves blended surfaces intact") {
+    render::RenderMesh mesh;
+    mesh.bounds = {{0, 0, 0}, {1, 1, 0}};
+    mesh.materials.resize(2);
+    mesh.materials[1].alpha = render::AlphaMode::Blend;
+    for (unsigned y = 0; y <= 16; ++y) {
+        for (unsigned x = 0; x <= 16; ++x) {
+            render::Vertex v;
+            v.position = {static_cast<float>(x) / 16, static_cast<float>(y) / 16, 0};
+            mesh.vertices.push_back(v);
+            const auto i = y * 17 + x;
+            if (x && y) {
+                mesh.indices.insert(mesh.indices.end(), {i - 18, i - 17, i, i, i - 1, i - 18});
+            }
+        }
+    }
+    mesh.submeshes = {{0, 768, 0}, {768, 768, 1}};
+    std::vector<std::uint32_t> extra;
+    for (unsigned cells : {8u, 4u}) {
+        const auto first = mesh.indices.size() + extra.size();
+        const auto lod = render::build_mesh_lod(mesh, cells, extra);
+        REQUIRE(lod.size() == 2);
+        CHECK(lod[0].first_index == first);
+        CHECK(lod[0].index_count < 768);
+        CHECK(lod[0].index_count > 0);
+        CHECK(lod[1].first_index == 768);
+        CHECK(lod[1].index_count == 768);
+        CHECK(lod[1].material == 1);
+    }
+    for (auto i : extra) {
+        CHECK(i < mesh.vertices.size());
+    }
 }

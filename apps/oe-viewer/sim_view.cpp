@@ -398,179 +398,129 @@ std::optional<Vec3> SimView::ground_hit(const Ray& ray) const {
 
 namespace {
 
-// An object, not a vehicle or a person: by where its prototype lies.
-bool prop_prototype(const Prototype& p) {
-    std::string folded = vfs::fold_case(p.path);
-    std::replace(folded.begin(), folded.end(), '\\', '/');
-    return folded.find("prototypes/objects/") != std::string::npos;
+constexpr Aabb kEmptyPickBounds{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
+
+void include_pick_point(Aabb& bounds, Vec3 point) {
+    bounds.min = {std::min(bounds.min.x, point.x), std::min(bounds.min.y, point.y),
+                  std::min(bounds.min.z, point.z)};
+    bounds.max = {std::max(bounds.max.x, point.x), std::max(bounds.max.y, point.y),
+                  std::max(bounds.max.z, point.z)};
+}
+
+void include_pick_box(Aabb& bounds, const Aabb& part, const Mat4& local) {
+    for (int i = 0; i < 8; ++i) {
+        const Vec3 corner{(i & 1) ? part.max.x : part.min.x, (i & 2) ? part.max.y : part.min.y,
+                          (i & 4) ? part.max.z : part.min.z};
+        include_pick_point(bounds, render::transform_point(local, corner));
+    }
+}
+
+// Use the same positions and four weights as the GPU's skinned vertex shader.
+void include_posed_vertices(Aabb& bounds, const render::RenderMesh& mesh, std::span<const Mat4> bones,
+                            const Mat4& local) {
+    for (const auto& vertex : mesh.skinned_vertices) {
+        const auto& first = vertex.influence[0];
+        Vec3 point{first.x, first.y, first.z};
+        if (first.w > 0) {
+            point = {};
+            for (std::size_t i = 0; i < render::kMaxSkinInfluences; ++i) {
+                const auto& weight = vertex.influence[i];
+                if (weight.w > 0 && vertex.bones[i] < bones.size()) {
+                    point = point + render::transform_point(bones[vertex.bones[i]], {weight.x, weight.y, weight.z}) *
+                                        weight.w;
+                }
+            }
+        }
+        include_pick_point(bounds, render::transform_point(local, point));
+    }
 }
 
 } // namespace
 
-bool SimView::is_prop(sim::ObjectId id) const {
-    if (pick_stream_) {
-        for (const auto& placed : pick_stream_->placed_objects()) {
-            if (placed.map_id == id.value && placed.prototype) {
-                return prop_prototype(*placed.prototype);
-            }
-        }
-    }
-    return false;
+const SimView::PickBox* SimView::pick_box(sim::ObjectId id) const {
+    const auto it = pick_boxes_.find(id.value);
+    return it != pick_boxes_.end() ? &it->second : nullptr;
 }
 
-std::vector<model::CollisionShape> SimView::pick_shapes(sim::ObjectId id) const {
-    const bool vehicle = is_vehicle(id);
-    if (pick_stream_) {
-        for (const auto& placed : pick_stream_->placed_objects()) {
-            const bool prop = !vehicle && kPickByModelBounds && placed.prototype && prop_prototype(*placed.prototype);
-            const bool person = !vehicle && !prop && placed.mover && kPickByModelBounds;
-            if (placed.map_id != id.value || !placed.prototype || !(vehicle || person || prop)) {
-                continue;
-            }
-            if (!kPickByModelBounds && !placed.prototype->collision.empty()) {
-                return placed.prototype->collision;
-            }
-            const sim::ChildStates* switched = nullptr;
-            if (const GameLink::View view = link_->view(); view.latest) {
-                for (const sim::ChildStates& c : view.latest->child_states) {
-                    if (c.id == id) {
-                        switched = &c;
-                    }
-                }
-            }
-            // A child of the prototype that is not shown (a basket, a load) is not clickable.
-            const auto shown = [&](std::int64_t child) {
-                if (child < 0) {
-                    return true;
-                }
-                const auto it = std::find_if(placed.parts.begin(), placed.parts.end(),
-                                             [&](const Scene::Part& p) { return p.child == child; });
-                const bool on = it != placed.parts.end() && it->child_on;
-                const auto has = [&](const auto& v) { return std::find(v.begin(), v.end(), child) != v.end(); };
-                return switched ? has(switched->on) || (on && !has(switched->off)) : on;
-            };
-            std::vector<model::CollisionShape> boxes;
-            for (const auto& part : placed.prototype->parts) {
-                if (!shown(part.child)) {
-                    continue;
-                }
-                const Aabb& b = part.model->render.bounds;
-                model::CollisionShape shape;
-                shape.centre = render::transform_point(part.transform, (b.min + b.max) * 0.5f);
-                shape.half = (b.max - b.min) * 0.5f;
-                if (person) { // the models are posed with their arms out: keep to the body
-                    shape.half.x = std::min(shape.half.x, kPersonHalfWidth);
-                    shape.half.y = std::min(shape.half.y, kPersonHalfWidth);
-                }
-                for (int r = 0; r < 3; ++r) {
-                    for (int c = 0; c < 3; ++c) {
-                        shape.rotation.m[r][c] = part.transform.m[r][c];
-                    }
-                }
-                boxes.push_back(shape);
-            }
-            if (!boxes.empty()) {
-                return boxes;
-            }
+void SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, bool selection_only, PickHits& hits) const {
+    for (const auto& o : snapshot.objects) {
+        if ((o.flags & (sim::kHidden | sim::kInVehicle)) || (o.pose.bits & sim::kPoseStretcher) ||
+            (selection_only && !selectable(o.id, snapshot))) {
+            continue;
+        }
+        const PickBox* box = pick_box(o.id);
+        if (!box) {
+            continue;
+        }
+        const float t = ray_shapes(ray.origin, ray.direction, std::span{&box->shape, 1},
+                                   box->position, box->rotation, 1e9f);
+        if (t < 1e9f) {
+            hits.emplace_back(t, o.id.value);
         }
     }
-    model::CollisionShape shape; // a person, or a vehicle whose model is not there yet
-    shape.centre = {0, 0, 95};
-    shape.half = vehicle ? Vec3{150, 70, 95} : Vec3{35, 35, 95};
-    return {shape};
 }
 
 sim::ObjectId SimView::object_at(const Ray& ray, const sim::Snapshot& snapshot) const {
-    // The unit whose shapes the ray enters first.
-    sim::ObjectId best;
-    float nearest = 1e9f;
-    std::vector<std::pair<float, sim::ObjectId>> props;
-    for (const auto& o : snapshot.objects) {
-        // Not drawn: hidden, inside a vehicle, or lying on a paramedic team's stretcher.
-        if ((o.flags & (sim::kHidden | sim::kInVehicle)) || (o.pose.bits & sim::kPoseStretcher)) {
-            continue;
-        }
-        // Far from the ray: not worth looking at its shapes.
-        const Vec3 rel = o.position - ray.origin;
-        const float along = dot(rel, ray.direction);
-        if (along <= 0 || length(rel - ray.direction * along) > 1000) {
-            continue;
-        }
-        const std::vector<model::CollisionShape> shapes = pick_shapes(o.id);
-        const bool prop = is_prop(o.id);
-        const float t = ray_shapes(ray.origin, ray.direction, shapes, o.position, o.rotation,
-                                   prop ? 1e9f : nearest);
-        if (prop && t < 1e9f) {
-            props.emplace_back(t, o.id);
-        }
-        if (t < nearest) {
-            nearest = t;
-            best = o.id;
-        }
-    }
-    // A thing on or in a vehicle (a basket, a seat) lies inside the vehicle's boxes: just behind
-    // the vehicle's side it still is what is pointed at, the smallest such thing first.
-    if (best && (is_vehicle(best) || is_prop(best))) {
-        constexpr float kBehind = 150;
-        float smallest = 1e30f;
-        for (const auto& [t, id] : props) {
-            if (t > nearest + kBehind) {
-                continue;
-            }
-            float volume = 0;
-            for (const model::CollisionShape& s : pick_shapes(id)) {
-                volume += s.half.x * s.half.y * s.half.z;
-            }
-            if (volume < smallest) {
-                smallest = volume;
-                best = id;
-            }
-        }
-    }
-    return best;
+    PickHits hits;
+    unit_hits(ray, snapshot, true, hits);
+    return hits.empty() ? sim::kNoObject : sim::ObjectId{std::min_element(hits.begin(), hits.end())->second};
 }
 
 SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, const MapStream& stream) const {
     Aim aim;
-    const std::optional<Vec3> ground = ground_hit(ray);
-    aim.floor = ground.value_or(Vec3{});
+    aim.floor = ground_hit(ray).value_or(Vec3{});
     aim.point = aim.floor;
-    if (const sim::ObjectId unit = object_at(ray, snapshot)) {
-        const sim::ObjectState* state = snapshot.find(unit);
-        aim.id = unit;
-        aim.point = state ? state->position : aim.point;
+    if (selected_.empty()) {
         return aim;
     }
-    float distance = 1e9f;
-    std::vector<std::uint32_t> behind;
-    const sim::ObjectId hit{stream.pick_scenery(ray.origin, ray.direction, distance, &behind)};
-    // Flames stand higher than what burns: aiming at them aims at it.
-    float best = 1;
+    PickHits hits;
+    unit_hits(ray, snapshot, false, hits);
+    stream.pick_scenery(ray.origin, ray.direction, hits);
     for (const sim::FireEmitter& e : snapshot.fire_emitters) {
         const sim::ObjectState* burning = e.object ? snapshot.find(e.object) : nullptr;
         if (!e.object || e.inside || hidden_objects_.contains(e.object.value) ||
-            (burning && (burning->flags & sim::kHidden))) {
+            (burning && (burning->flags & (sim::kHidden | sim::kInVehicle)))) {
             continue;
         }
         const float radius = std::max(e.size, 60.0f);
         const Vec3 centre = e.position + Vec3{0, 0, radius};
         const Vec3 rel = centre - ray.origin;
         const float along = dot(rel, ray.direction);
-        const float score = length(rel - ray.direction * along) / radius;
-        if (along > 0 && along < distance + 2 * radius && score < best) {
-            best = score;
-            aim = {e.object, true, e.position, aim.floor, {}};
+        const Vec3 across = rel - ray.direction * along;
+        const float depth = radius * radius - dot(across, across);
+        if (along > 0 && depth > 0) {
+            hits.emplace_back(std::max(0.0f, along - std::sqrt(depth)), e.object.value);
         }
     }
-    if (!aim.id && hit) {
-        aim.id = hit;
-        aim.scenery = true;
-        aim.point = ray.origin + ray.direction * distance;
-        for (const std::uint32_t id : behind) {
-            aim.behind.push_back(sim::ObjectId{id});
+    std::sort(hits.begin(), hits.end());
+    for (const auto& [distance, raw_id] : hits) {
+        const sim::ObjectId id{raw_id};
+        if (!aim.id) {
+            aim.id = id;
+            aim.scenery = true; // resolve a contextual target, with ground as a fallback
+            const auto* state = snapshot.find(id);
+            aim.point = state ? state->position : ray.origin + ray.direction * distance;
+        } else if (id != aim.id && std::find(aim.behind.begin(), aim.behind.end(), id) == aim.behind.end()) {
+            aim.behind.push_back(id);
+            if (aim.behind.size() == net::kMaxClickBehind) {
+                break;
+            }
         }
     }
     return aim;
+}
+
+bool SimView::pointer_matches(const Aim& aim) const {
+    return pointer_request_.click.target == aim.id && pointer_request_.click.behind == aim.behind &&
+           pointer_request_.units == selected_ && pointer_request_.command == current_ &&
+           pointer_request_.keys == keys_;
+}
+
+sim::ObjectId SimView::effective_hover(const Aim& aim, sim::ObjectId selection_hit) const {
+    if (!pointer_pending_ && pointer_matches(aim) && link_->client().pointer().target) {
+        return link_->client().pointer().target;
+    }
+    return selection_hit;
 }
 
 SimView::Hovered SimView::hovered(const Scene& scene, const MapStream& stream, float x, float y,
@@ -579,25 +529,22 @@ SimView::Hovered SimView::hovered(const Scene& scene, const MapStream& stream, f
     if (!view.latest) {
         return {};
     }
-    const Aim aim = aim_at(ray_at(scene, x, y, width, height), *view.latest, stream);
-    return {aim.id, aim.scenery};
+    const Ray ray = ray_at(scene, x, y, width, height);
+    const auto id = effective_hover(aim_at(ray, *view.latest, stream), object_at(ray, *view.latest));
+    return {id, id && !view.latest->find(id)};
 }
 
 bool SimView::selectable(sim::ObjectId id, const sim::Snapshot& snapshot) const {
-    // Only the players' units (the server decides, sim::kPlayerUnit), and downed persons to
-    // see their health: not parked cars, standpipes or civilians (maintainer, 2026-12-17).
     const sim::ObjectState* o = id ? snapshot.find(id) : nullptr;
     if (!o || (o->flags & (sim::kHidden | sim::kNotSelectable)) != 0 || (o->pose.bits & sim::kPoseStretcher)) {
         return false; // a casualty on a stretcher is part of the team (the original: not selectable)
     }
-    return (o->flags & sim::kPlayerUnit) != 0 ||
-           (!is_vehicle(id) && (o->flags & (sim::kInjured | sim::kDead)) != 0);
+    return (o->flags & sim::kPlayerUnit) != 0;
 }
 
-void SimView::pick(const Ray& ray, const sim::Snapshot& snapshot, net::SelectClick mode, const Scene& scene,
+void SimView::pick(sim::ObjectId hit, const sim::Snapshot& snapshot, net::SelectClick mode, const Scene& scene,
                    std::uint32_t width, std::uint32_t height) {
-    // Every unit that may be selected, its type (the prototype; none for a downed person who is
-    // not a player unit) and whether it is in the picture.
+    // Every selectable unit, its prototype and whether it is in the picture.
     const auto& cam = scene.camera;
     const Vec3 eye = cam.eye(), forward = cam.forward(), right = cam.right(), up = cam.up();
     const float tan_half = std::tan(cam.lens_fov() * 0.5f);
@@ -607,13 +554,13 @@ void SimView::pick(const Ray& ray, const sim::Snapshot& snapshot, net::SelectCli
         if (!selectable(o.id, snapshot)) {
             continue;
         }
-        const UnitInfo* info = (o.flags & sim::kPlayerUnit) != 0 ? unit(o.id) : nullptr;
+        const UnitInfo* info = unit(o.id);
         const Vec3 centre = o.position + Vec3{0, 0, is_vehicle(o.id) ? 90.0f : 80.0f};
         const bool shown = (o.flags & sim::kInVehicle) == 0 &&
                            net::in_view(eye, forward, right, up, tan_half, aspect, centre);
         units.push_back({o.id, info ? std::string_view{info->prototype} : std::string_view{}, shown});
     }
-    selected_ = net::click_selection(selected_, object_at(ray, snapshot), mode, units);
+    selected_ = net::click_selection(selected_, hit, mode, units);
     link_->watch(selected_.empty() ? sim::kNoObject : selected_.front());
 }
 
@@ -818,15 +765,14 @@ void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now, c
     if (pointer_pending_) {
         return;
     }
-    if (target == pointer_target_ && current_ == pointer_command_ && now - pointer_requested_ < 0.15) {
+    Aim aim{target, floor != nullptr, position, floor ? *floor : position, behind};
+    if (pointer_matches(aim) && now - pointer_requested_ < 0.15) {
         return;
     }
-    pointer_target_ = target;
-    pointer_command_ = current_;
     pointer_requested_ = now;
     pointer_pending_ = true;
-    net::RequestPointer request;
-    request.unit = selected_.front();
+    auto& request = pointer_request_;
+    request.units = selected_;
     request.command = current_;
     request.click = {target, position, floor != nullptr, floor ? *floor : position,
                      floor ? behind : std::vector<sim::ObjectId>{}};
@@ -1030,15 +976,15 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     const Ray ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
     const Aim aim = aim_at(ray, latest, stream);
     const sim::ObjectId hovered = aim.id;
-    const sim::ObjectId unit_hovered = aim.scenery ? sim::ObjectId{} : hovered;
+    const sim::ObjectId unit_hovered = object_at(ray, latest);
     const Vec3* floor = aim.scenery ? &aim.floor : nullptr;
-    hovered_ = pointer_over_world_ ? hovered : sim::ObjectId{};
+    hovered_ = pointer_over_world_ ? effective_hover(aim, unit_hovered) : sim::ObjectId{};
     const std::optional<Vec3> ground = ground_hit(ray);
     const Vec3 point = aim.point;
     if (pending_call_ && (in.left_clicked || in.right_clicked || in.was_pressed(drivers::Key::Escape))) {
         // The purchase panel's "send to target": this click is where the units go.
-        if (in.left_clicked && (hovered || ground)) {
-            const Vec3 target = ground && !hovered ? *ground : point;
+        if (in.left_clicked && ground) {
+            const Vec3 target = *ground;
             last_called_ = pending_call_->id;
             for (int n = 0; n < pending_call_->count; ++n) { // the server checks the money of each
                 net::CallUnit call;
@@ -1056,8 +1002,8 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         pending_call_.reset();
     } else if (in.left_double_clicked && unit_hovered && selectable(unit_hovered, latest)) {
         // Like a left click and then a right click on the unit: its default action on itself.
-        selected_ = {hovered};
-        order(selected_, "", hovered, point, true);
+        selected_ = {unit_hovered};
+        order(selected_, "", unit_hovered, latest.find(unit_hovered)->position, true);
     } else if (in.left_clicked) {
         if (!current_.empty() && current_left_click_ && (hovered || ground)) {
             order(selected_, current_, hovered, point, false, floor, aim.behind);
@@ -1067,7 +1013,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 in.is_held(drivers::Key::Ctrl) || in.is_held(drivers::Key::Cmd) ? net::SelectClick::Toggle
                 : in.is_held(drivers::Key::Shift)                                ? net::SelectClick::SameType
                                                                                  : net::SelectClick::Plain;
-            pick(ray, latest, mode, scene, width, height);
+            pick(unit_hovered, latest, mode, scene, width, height);
         }
     }
     if (in.right_clicked && !selected_.empty() && (hovered || ground)) {
@@ -1129,7 +1075,10 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     const double anim_dt_ms =
         last_frame_s_ < 0 ? 0 : std::min(0.25, now_s - last_frame_s_) * 1000.0 * latest.game_speed;
     last_frame_s_ = now_s;
-    pick_stream_ = &stream;
+    const std::uint64_t pick_interval = latest.tick / 4;
+    std::erase_if(pick_boxes_, [&](const auto& entry) {
+        return !latest.find(sim::ObjectId{entry.first});
+    });
     const auto& placed = stream.placed_objects();
     apply_hidden(stream, scene);
     // Slush follows the weather grids' rectangle; made again when the map (and so the grid) changes.
@@ -1194,6 +1143,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 scene.instances.set_transform(part.id, kHidden);
             }
             wheels_.erase(id.value);
+            pick_boxes_.erase(id.value);
             continue;
         }
         const sim::ObjectState* a = previous.find(id);
@@ -1300,9 +1250,19 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             [](const sim::ChildStates& c, sim::ObjectId v) { return c.id.value < v.value; });
         const sim::ChildStates* children =
             switched != latest.child_states.end() && switched->id == id ? &*switched : nullptr;
+        auto [pick, new_box] = pick_boxes_.try_emplace(id.value);
+        PickBox& box = pick->second;
+        const bool update_box = new_box || box.interval != pick_interval;
+        Aabb bounds = kEmptyPickBounds;
+        box.position = {world.m[0][3], world.m[1][3], world.m[2][3]};
+        for (std::size_t row = 0; row < 3; ++row) {
+            for (std::size_t col = 0; col < 3; ++col) {
+                box.rotation.m[row][col] = world.m[row][col];
+            }
+        }
         for (const auto& part : placed[i].parts) {
+            bool shown = part.child < 0 || part.child_on;
             if (part.child >= 0) {
-                bool shown = part.child_on;
                 if (children) {
                     const auto has = [&](const std::vector<std::int32_t>& v) {
                         return std::find(v.begin(), v.end(), part.child) != v.end();
@@ -1322,14 +1282,15 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                     break;
                 }
             }
-            scene.instances.set_transform(part.id, part.wheel && wheel_state
-                                                       ? world * wheel_turn(part, steer_angle(part, wheel_state->base, wheel_state->bend),
-                                                                            wheel_state->rolled) *
-                                                             part.offset
-                                                       : world * part.offset);
+            const Mat4 local = part.wheel && wheel_state
+                                   ? wheel_turn(part, steer_angle(part, wheel_state->base, wheel_state->bend),
+                                                wheel_state->rolled) * part.offset
+                                   : part.offset;
+            scene.instances.set_transform(part.id, world * local);
+            Aabb* part_bounds = update_box && shown && part.model ? &bounds : nullptr;
             if (part.model && part.model->skinned) {
                 const std::optional<Mat4> hand =
-                    animate_part(renderer, scene, part, *b, latest, anim_dt_ms, person);
+                    animate_part(renderer, scene, part, *b, latest, anim_dt_ms, person, local, part_bounds);
                 // A model a script put in the hand wins over the equipment's own.
                 const auto& names = latest.animation_names;
                 if (hand && b->equipment != 0) {
@@ -1345,7 +1306,20 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                     hold(stream, scene, id, render::equipment_prototype(b->equipment, connected),
                          world * part.offset * *hand);
                 }
+            } else if (part_bounds) {
+                include_pick_box(*part_bounds, part.model->render.bounds, local);
             }
+        }
+        if (update_box) {
+            if (bounds.min.x > bounds.max.x) {
+                // A placeholder for a unit whose model could not be loaded.
+                const Vec3 half = is_vehicle(id) ? Vec3{150, 70, 95} : Vec3{35, 35, 95};
+                const Vec3 centre{0, 0, 95};
+                bounds = {centre - half, centre + half};
+            }
+            box.shape.centre = (bounds.min + bounds.max) * 0.5f;
+            box.shape.half = (bounds.max - bounds.min) * 0.5f;
+            box.interval = pick_interval;
         }
     }
     if (!slush_.empty()) {
@@ -1526,11 +1500,18 @@ render::PersonActivity person_activity(const sim::ObjectState& state) {
 
 std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& scene, const Scene::Part& part,
                                           const sim::ObjectState& state, const sim::Snapshot& snapshot,
-                                          double dt_ms, const PersonContext& context) {
+                                          double dt_ms, const PersonContext& context,
+                                          const Mat4& local, Aabb* pick_bounds) {
     const CpuModel& model = *part.model;
     const std::size_t bones = model.mesh.bones.size();
-    if (bones == 0 || model.animation_sets.empty() || model.bone_order.size() != bones) {
+    const auto unposed = [&]() -> std::optional<Mat4> {
+        if (pick_bounds) {
+            include_pick_box(*pick_bounds, model.render.bounds, local);
+        }
         return std::nullopt;
+    };
+    if (bones == 0 || model.animation_sets.empty() || model.bone_order.size() != bones) {
+        return unposed();
     }
     // The clips that fit the skeleton, once per model.
     auto [mc_it, new_model] = model_clips_.try_emplace(&model);
@@ -1557,7 +1538,7 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
         }
     }
     if (mc.by_name.empty()) {
-        return std::nullopt;
+        return unposed();
     }
     auto [pa_it, new_part] = part_anims_.try_emplace(part.id);
     PartAnim& pa = pa_it->second;
@@ -1565,7 +1546,7 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
         auto palette = renderer.allocate_bones(static_cast<std::uint32_t>(bones));
         if (!palette) {
             part_anims_.erase(pa_it);
-            return std::nullopt;
+            return unposed();
         }
         pa.palette = *palette;
         scene.instances.set_bone_base(part.id, pa.palette);
@@ -1611,7 +1592,7 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
         in, render::PoseCounters{pose.shots, pose.blows, pose.hits, pose.throws}, dt_ms, lookup);
     const ClipRef* body = lookup.find(f.body.name);
     if (!body) {
-        return std::nullopt;
+        return unposed();
     }
     // The body clip, faded in over the last one; the upper body layered over it, turned to the target.
     anim_local_ = mc.bind_local;
@@ -1632,6 +1613,9 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     }
     render::pose_bones(model.mesh.bones, model.bone_order, anim_local_, anim_world_, anim_scratch_);
     renderer.update_bones(pa.palette, anim_world_);
+    if (pick_bounds) {
+        include_posed_vertices(*pick_bounds, model.render, anim_world_, local);
+    }
     if (mc.hand_r < 0) {
         return std::nullopt;
     }

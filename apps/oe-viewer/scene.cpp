@@ -368,7 +368,16 @@ void Scene::update(drivers::Renderer& renderer, double time_ms) {
     }
 }
 
+void Scene::focus_ground(float x, float y) {
+    camera.pivot.x = x;
+    camera.pivot.y = y;
+    if (terrain && std::isfinite(x) && std::isfinite(y)) {
+        camera.pivot.z = render::terrain_height(*terrain, x, y).value_or(camera.pivot.z);
+    }
+}
+
 void Scene::control(const drivers::InputFrame& in, float dt) {
+    const Vec3 previous = camera.pivot;
     using drivers::Key;
     // The viewer is a game view: upright, short of straight down and up, panning over the ground.
     const auto turn = [this](float yaw, float pitch) {
@@ -387,6 +396,9 @@ void Scene::control(const drivers::InputFrame& in, float dt) {
             speed,
         ((in.is_held(Key::W) || in.is_held(Key::Up)) - (in.is_held(Key::S) || in.is_held(Key::Down))) *
             speed);
+    if (camera.pivot.x != previous.x || camera.pivot.y != previous.y) {
+        focus_ground(camera.pivot.x, camera.pivot.y);
+    }
     if (const int turning = in.is_held(Key::E) - in.is_held(Key::Q); turning != 0) {
         turn(static_cast<float>(turning) * 1.5f * dt, 0);
     }
@@ -497,6 +509,9 @@ void Scene::apply_camera_option(const ViewOptions& view) {
     }
     const auto& v = *view.camera;
     camera.pivot = {v[0], v[1], v[2]};
+    if (v[2] == 0) {
+        focus_ground(v[0], v[1]);
+    }
     camera.look_along(v[3] * kDegrees, v[4] * kDegrees);
     camera.distance = v[5];
 }
@@ -804,7 +819,7 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     scene.camera.pivot = {cx, cy, render::terrain_height(t, cx, cy).value_or(0)};
     scene.camera.look_along(0, 50 * kDegrees);
     scene.camera.distance = 6000;
-    scene.zoom_min = 50;
+    scene.zoom_min = 1;
     scene.zoom_max = 60000;
     scene.lighting.fog_start = 30000;
     scene.lighting.fog_end = 80000;
@@ -922,20 +937,10 @@ float ray_triangle(Vec3 origin, Vec3 direction, Vec3 a, Vec3 b, Vec3 c, float li
 
 } // namespace
 
-std::uint32_t MapStream::pick_scenery(Vec3 origin, Vec3 direction, float& distance,
-                                      std::vector<std::uint32_t>* behind) const {
-    constexpr float kFar = 1e9f;
-    constexpr std::size_t kBehind = 3; // objects kept behind the first one
-    // The nearest hit of each object, the nearest objects first; only as many as are kept.
-    struct Hit {
-        float t;
-        std::uint32_t id;
-    };
-    Hit hits[kBehind + 1]{};
-    std::size_t count = 0;
-    const std::size_t keep = behind ? kBehind + 1 : 1;
+void MapStream::pick_scenery(Vec3 origin, Vec3 direction,
+                             std::vector<std::pair<float, std::uint32_t>>& hits) const {
+    constexpr float limit = 1e9f;
     for (const Scenery& s : scenery_) {
-        const float limit = count == keep ? hits[count - 1].t : kFar; // farther ones are not kept
         if (hidden_.contains(s.id) || !ray_box(origin, direction, s.box, limit)) {
             continue;
         }
@@ -973,25 +978,10 @@ std::uint32_t MapStream::pick_scenery(Vec3 origin, Vec3 direction, float& distan
                                                          mesh.vertices[mesh.indices[i + 2]].position, nearest));
             }
         }
-        if (nearest >= limit) {
-            continue;
-        }
-        // Into the sorted list; the farthest drops out when it is full.
-        std::size_t at = count < keep ? count++ : keep - 1;
-        while (at > 0 && hits[at - 1].t > nearest) {
-            hits[at] = hits[at - 1];
-            --at;
-        }
-        hits[at] = {nearest, s.id};
-    }
-    if (behind) {
-        behind->clear();
-        for (std::size_t i = 1; i < count; ++i) {
-            behind->push_back(hits[i].id);
+        if (nearest < limit) {
+            hits.emplace_back(nearest, s.id);
         }
     }
-    distance = count > 0 ? hits[0].t : kFar;
-    return count > 0 ? hits[0].id : 0;
 }
 
 std::vector<std::pair<std::uint32_t, Aabb>> MapStream::pick_boxes() const {

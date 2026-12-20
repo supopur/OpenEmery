@@ -446,7 +446,8 @@ void Panel::draw_node(render::UiDrawList& list, int i, const UiPlacement& at, co
             if (l.image_width || l.image_height) {
                 const float iw = static_cast<float>(l.image_width.value_or(img->width));
                 const float ih = static_cast<float>(l.image_height.value_or(img->height));
-                uv = {0, 0, iw / tw, ih / th};
+                const float x = static_cast<float>(n.image_x), y = static_cast<float>(n.image_y);
+                uv = {x / tw, y / th, (x + iw) / tw, (y + ih) / th};
                 repeat = iw > tw || ih > th;
             } else {
                 uv = {0, 0, layout.width() / tw, layout.height() / th};
@@ -638,7 +639,7 @@ void Panel::pick_node(int i, float lx, float ly, float dx, float dy, const UiLis
             ty = static_cast<int>((ly - r.y0) / std::max(r.height(), 1.0f) *
                                   static_cast<float>(l.image_height.value_or(img->height)));
         }
-        if (img->opaque_at(tx, ty)) {
+        if (img->opaque_at(tx + n.image_x, ty + n.image_y)) {
             out.node = i;
         }
         return;

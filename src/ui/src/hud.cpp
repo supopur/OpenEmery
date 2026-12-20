@@ -766,8 +766,13 @@ void Hud::show(const HudData& data) {
             if (!n.image || *n.image != data.minimap_image) {
                 if (const UiImage* img = resources_->image(data.minimap_image)) {
                     n.image = data.minimap_image;
-                    n.image_width = img->width; // the whole picture over the map area
-                    n.image_height = img->height;
+                    // Map images can have transparent margins on any side. The visible
+                    // picture spans the same radar rectangle as symbols and drag input.
+                    const bool crop = img->opaque_x1 > img->opaque_x0 && img->opaque_y1 > img->opaque_y0;
+                    n.image_x = crop ? img->opaque_x0 : 0;
+                    n.image_y = crop ? img->opaque_y0 : 0;
+                    n.image_width = crop ? img->opaque_x1 - img->opaque_x0 : img->width;
+                    n.image_height = crop ? img->opaque_y1 - img->opaque_y0 : img->height;
                 }
             }
         }

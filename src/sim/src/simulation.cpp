@@ -777,6 +777,9 @@ void Simulation::push_action(ObjectId id, const Action& action, ActionInsert ins
         end_sustained(*m, false); // another order than walking: the kept action ends
     }
     auto& q = m->actions;
+    if (!q.empty() && q.front().auto_extinguish) {
+        insert = ActionInsert::ReplaceFirst;
+    }
     auto reset_front = [&] {
         m->route.clear();
         m->next = 0;
@@ -4891,6 +4894,18 @@ void Simulation::update(Mover& m) {
 }
 
 void Simulation::extinguish_step(Mover& m, Action& a) {
+    if (a.auto_extinguish) {
+        const auto fire = fire_.fire(a.fire);
+        const Vec3 at = world_.position(m.slot);
+        if (!can_auto_extinguish(m) || !fire || !fire->burning || !world_.exists(a.other) ||
+            (world_.flags(world_.slot(a.other)) & kHidden) ||
+            distance_xy(at, fire->position) > fire_.params().hand_range ||
+            !line_of_sight(world_, at, fire->position)) {
+            finish_action(m, true);
+            return;
+        }
+        a.target = fire->position;
+    }
     // Still on the way into reach.
     if (m.next < m.route.size()) {
         const bool there = m.vehicle_like() ? drive(m) : walk(m, 1);
@@ -5609,7 +5624,11 @@ void Simulation::tick() {
     update_pursuits();
     take(stats_.combat_ms);
     auto& movers = world_.movers();
+    const bool scan_fires = tick_ % scan_ticks() == 0;
     for (auto& m : movers) {
+        if (scan_fires && m.actions.empty() && m.speed == 0 && !m.sustained) {
+            auto_extinguish(m);
+        }
         if (!m.actions.empty() || m.speed != 0 || m.sustained) {
             ++stats_.moving;
             step_mover(m);

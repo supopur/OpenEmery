@@ -40,7 +40,7 @@ void edit(std::mt19937& random, TestDocument& d, CommandStack& history, bool nes
         break;
     case 3: {
         const ElementId id = pick();
-        for (std::uint32_t i = 0, n = 1 + random() % 5; i < n; ++i) {
+        for (std::uint32_t i = 0, n = 1 + static_cast<std::uint32_t>(random() % 5); i < n; ++i) {
             history.push(move_marker(d, id, static_cast<float>(random() % 100), static_cast<float>(i)));
         }
         break;

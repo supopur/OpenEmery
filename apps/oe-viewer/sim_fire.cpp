@@ -312,6 +312,16 @@ void SimFire::anchor(const sim::Snapshot& latest, const MapStream& stream, float
         const float share = std::sqrt(std::clamp(smooth, 0.0f, 1.0f));
         const Vec3 at = render::transform_point(render::inverse_rigid(world), e.position);
         const bool vehicle = latest.find(e.object) && object->mover && e.size >= 60;
+        // A smoking engine has no flame front. Do not light the cabin, mark
+        // bodywork burnt or wait for window geometry before showing the smoke.
+        if (vehicle && e.intensity == 0 && e.smoke > 0) {
+            auto smoke = base;
+            smoke.position = render::transform_point(world, {0, 0, 80});
+            smoke.radius = 55;
+            smoke.type = model::FireType::Plastic;
+            anchored_.push_back(smoke);
+            continue;
+        }
         Openings& op = openings_of(*object);
         if (!op.ready) {
             continue;

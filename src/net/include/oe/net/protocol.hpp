@@ -42,13 +42,14 @@ struct SendCommand {
     bool as_game = false;
     sim::CommandMessage message;
 };
+inline constexpr std::size_t kMaxClickBehind = 31;
 // What the pointer was on.
 struct Click {
     sim::ObjectId target; // none: the ground at `position`
     Vec3 position;
-    bool scenery = false; // a map object that counts as the ground where no command takes it
+    bool scenery = false; // resolve candidates and fall back to the ground
     Vec3 floor;           // scenery: the ground behind it
-    // Scenery: the further map objects the pointer's ray meets, nearest first (a hydrant under
+    // Contextual targeting: the further objects the pointer's ray meets, nearest first (a hydrant under
     // the bush that is `target`); the server takes the first a command takes
     // (script::scenery_click).
     std::vector<sim::ObjectId> behind;
@@ -71,7 +72,7 @@ struct RequestCommandBar {
     std::uint8_t keys = 0;
 };
 struct RequestPointer {
-    sim::ObjectId unit;
+    std::vector<sim::ObjectId> units;
     std::string command; // the picked command; empty: the unit's default action
     Click click;
     std::uint8_t keys = 0;
@@ -207,6 +208,7 @@ struct CommandBar {
     std::vector<sim::CommandButton> buttons;
 };
 struct Pointer {
+    sim::ObjectId target; // first object accepted by a selected unit, or ground
     std::string cursor; // "" for the normal pointer
     bool valid = false;
     std::string label;  // the command's text key for the status line (SetCommandName, else its name)

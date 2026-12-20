@@ -1027,8 +1027,7 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         }
         const Vec3 at =
             over.position.value_or(Vec3{c.light.position[0], c.light.position[1], c.light.position[2]});
-        const bool moved = over.position.has_value();
-        if (s.synthetic || moved) {
+        if (s.synthetic || over.position.has_value()) {
             c.light.position[0] = at.x;
             c.light.position[1] = at.y;
             c.light.position[2] = at.z;

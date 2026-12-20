@@ -83,6 +83,7 @@ class Panel {
         std::optional<std::string> text;
         std::optional<std::string> image;
         std::optional<model::UiColor> image_color, text_color;
+        int image_x = 0, image_y = 0; // source offset in texels for a stretched picture
         std::optional<int> image_width, image_height; // part of the picture stretched over the element
 
         // Lists.

@@ -1,5 +1,6 @@
 // Equipment and hoses: what people hold, what vehicles carry, hoses from hydrants and
 // vehicle connectors to the people holding them (docs/sim.md, "Equipment and hoses").
+#include "oe/sim/queries.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -149,6 +150,54 @@ std::optional<Vec3> Simulation::hose_start(const Hose& hose) const {
     }
     const std::uint32_t s = world_.slot(hose.source);
     return s == World::kNoSlot ? std::nullopt : std::optional<Vec3>(world_.position(s));
+}
+
+bool Simulation::can_auto_extinguish(const Mover& m) const {
+    if (!(m.equipment & (model::kEquipFireHose | model::kEquipFireExtinguisher)) ||
+        m.vehicle_like() || m.vehicle || m.house || (world_.flags(m.slot) & kHidden) ||
+        !world_.combat(m.id).auto_fire_target) {
+        return false;
+    }
+    const auto* p = persons_.find(m.id);
+    if (!p || p->dead || p->injured || p->carried_by || p->carrying || p->arrested || p->led_by) {
+        return false;
+    }
+    if (m.equipment & model::kEquipFireHose) {
+        return hose_of(m.id) != nullptr;
+    }
+    return setup_.hoses.extinguisher_seconds <= 0 || m.equipment_used < setup_.hoses.extinguisher_seconds;
+}
+
+void Simulation::auto_extinguish(Mover& m) {
+    if (!can_auto_extinguish(m)) {
+        return;
+    }
+    const Vec3 at = world_.position(m.slot);
+    const auto& params = fire_.params();
+    float best = params.hand_range;
+    cmd::ExtinguishAction spray;
+    spray.object = m.id;
+    fire_.for_each_burning([&](FireId id, ObjectId owner, Vec3 point) {
+        const float distance = distance_xy(at, point);
+        if (distance > best || (distance == best && spray.fire && id >= spray.fire) || owner == m.id ||
+            !world_.exists(owner) || (world_.flags(world_.slot(owner)) & kHidden) ||
+            !line_of_sight(world_, at, point)) {
+            return;
+        }
+        best = distance;
+        spray.target = owner;
+        spray.fire = id;
+        spray.point = point;
+    });
+    if (!spray.fire) {
+        return;
+    }
+    const float agent = std::round(params.hand_agent);
+    spray.agent = agent >= 0 && agent < kAgentCount ? static_cast<Agent>(static_cast<int>(agent)) : Agent::WaterSpray;
+    apply({kSystemPlayer, spray});
+    if (!m.actions.empty()) {
+        m.actions.front().auto_extinguish = true;
+    }
 }
 
 bool Simulation::draw_water(Mover& m) {

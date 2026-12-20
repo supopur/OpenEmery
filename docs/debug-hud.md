@@ -34,7 +34,11 @@ docking on.
 - `Renderer::debug_ui_begin()`: starts an ImGui frame (backend `NewFrame`s, `ImGui::NewFrame`).
   Call it once per frame, after `poll_input` and before building windows. A frame without it
   draws no ImGui.
-- `poll_input` passes every SDL event to `ImGui_ImplSDL3_ProcessEvent` and, when ImGui wants
+- The viewer calls `set_debug_ui_visible` at startup and on each toggle. Hiding clears queued
+  events, held keys, drag state and text focus. While hidden, gameplay events bypass ImGui
+  entirely. The editor keeps input enabled. To check, hide with F12, click and scroll where a
+  checkbox and slider were, then reopen. Neither control should change.
+- With the HUD visible, `poll_input` forwards SDL events to `ImGui_ImplSDL3_ProcessEvent` and, when ImGui wants
   the mouse (`WantCaptureMouse`) or keyboard (`WantCaptureKeyboard`), leaves those inputs out of
   the `InputFrame` it returns (the debug toggle key is always reported). `InputFrame` gains
   `debug_ui_mouse` and `debug_ui_keyboard` (true when ImGui took them) for callers that care.
@@ -91,7 +95,8 @@ one line in `main.cpp`).
 | View | Frame: frame time graph, `FrameStats`, sim tick cost | hud-core | done |
 | View | Render: VSync, wait for GPU, game interface, animation pause and clip, shadows, water, overlays, depth pre-pass, sun, time of day, fire quality | hud-render | done |
 | View | Graphics: the tier buttons and "Custom" (with a reset), every field of `render::GraphicsSettings` (drawn from `visit_graphics_fields`, so new stages appear by themselves), a note when MSAA needs a restart, Save and Load saved (`graphics.toml`, presentation.md "Graphics settings") | gfx-0a | written, not built |
-| View | Camera: position, target, distance, copy as `--camera` | hud-render | done |
+| View | LOD & Mipmaps: mesh levels, tint, thresholds, shadow LOD, mip sampling, native resolution, MSAA and VSync status | hud-render | done |
+| View | Camera: position, target, distance, Focus ground on maps, copy as `--camera` | hud-render | done |
 | Sim | Sim: pause, speed, traffic, squad, roads overlay, tick stats | hud-sim | done |
 | Sim | Selection: inspector for the selected objects (prototype, state, actions, script data by key prefix, commands) | hud-select | done |
 | Sim | Selection, command bar: with a command picked, the number of its targets the server named and the target highlight's draws (D-131); the Frame panel's draw line counts them as `targets` | target-highlight | written, not built |
@@ -133,17 +138,13 @@ while moving. Orders that need no search (inside a building, aircraft, map paths
 
 ### Picking
 
-Sim/Picking draws what the pointer's ray is tested against (`SimView::aim_at`): a fixed sphere
-a box around each drawn model part of each vehicle (`kPickByModelBounds` in
-`apps/oe-viewer/pick_shapes.hpp`; off: the prototype's collision shapes), for a person the model's height and at most 40 x 40
-(off: 70 x 70 x 190);
-the box of each piece of scenery, then its collision shapes, or its triangles without them; a
-sphere for each flame. The one that would be hit
-is yellow. "Range" limits what is drawn to the surroundings of the view's middle.
-
-Objects a script made (under `Prototypes/Objects`) are picked by their model boxes too. One lying
-at most 150 units behind a vehicle's box is what the pointer hits, the smallest first: a ladder
-truck's basket and seat lie within the truck's boxes.
+Sim/Picking draws the model box used by the click ray for each vehicle, person, and moving
+prop. A single box encloses the visible parts in the object's local space. For skinned models,
+it uses the current posed vertices, so a person lying down has a low box. Bounds refresh
+every four simulation ticks, and the box follows the rendered position and rotation each frame.
+The panel also draws the scenery bounds and collision shapes and a sphere for each flame.
+The current selectable unit or accepted contextual target is yellow. Range limits the overlay
+to the surroundings of the view's middle.
 
 ### Lights: what the numbers mean
 
@@ -163,3 +164,17 @@ truck's basket and seat lie within the truck's boxes.
   `--threads`, `--light-stress`, `--no-hud` (the game interface is then not loaded).
 - `Sim/Sim`: 3D walk grid (`NavGrid`) and navmesh debug overlays (no 3D overlay exists in `oe-viewer` yet; read-only `NavGrid` dimensions are shown).
 - `Fire/Fire`: `mod_ratio_*`, `fireproof_*`, `*_inner_radius`, `*_outer_radius`, `vehicle_max_energy`, and `person_max_life` in `FireParams` are read at `build()`/`add_object()` time; changing them via `SetFireParam` only affects newly loaded/spawned objects.
+
+
+## LOD & Mipmaps
+
+Open **View → LOD & Mipmaps** with F12 or start with `--debug-panel "LOD & Mipmaps"`.
+These are live session overrides. Closing the panel keeps them active. Reset detail settings
+restores automatic selection and default filtering. The [mesh detail rules](presentation.md#mesh-detail-and-map-overview)
+describe which geometry can simplify. Tint identifies actual full (green), medium (amber)
+and coarse (magenta) batches. The scene stays at native resolution at every zoom.
+
+Force mip level clamps the scene material sampler relative to each texture's resident
+chain. Level zero is its sharpest loaded image. Automatic sampling exposes a bias (SDL
+ignores bias on Metal). Anisotropy and blending between levels affect material sampling.
+These controls leave streaming residency, shadow alpha tests and HUD textures alone.

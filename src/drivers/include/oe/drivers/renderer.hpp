@@ -158,8 +158,27 @@ struct ClusterStats {
     std::uint32_t capacity = 0; // of a cluster's list
 };
 
+// Session-only inspection controls. Mip indices are relative to the resident texture.
+struct DetailDebug {
+    int mesh = 0; // automatic, full, medium, coarse
+    float coarse_px = 24, medium_px = 48;
+    bool tint = false;
+    bool shadow_lod = true;
+    struct Sampling {
+        int mip = -1; // automatic
+        float bias = 0;
+        int anisotropy = 8;
+        bool linear_mips = true;
+        bool operator==(const Sampling&) const = default;
+    } sampling;
+};
+
 // What the last frame cost.
 struct FrameStats {
+    std::uint32_t lod_instances[3] = {};
+    std::uint32_t scene_width = 0, scene_height = 0;
+    bool sampler_failed = false;
+    std::uint64_t streamed_bytes = 0;
     std::uint32_t draws = 0; // draw calls of the scene pass (pre-pass, overlays and water included)
     std::uint32_t prepass_draws = 0;
     std::uint32_t overlay_draws = 0;
@@ -200,6 +219,8 @@ class Renderer {
     virtual void poll_input(InputFrame& input) = 0;
     // Starts a Dear ImGui frame (only when RendererConfig::debug_ui was true).
     virtual void debug_ui_begin() = 0;
+    virtual void set_debug_ui_visible(bool) {}
+    DetailDebug detail_debug;
     virtual void set_title(const char* title) = 0;
     // Hides the pointer and holds it: InputFrame::mouse_dx/dy go on without edges, also over the
     // debug interface.

@@ -963,8 +963,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     if (ev.show_callout && calls) { // a call's row: look at the call
         for (const sim::CalloutInfo& c : *calls) {
             if (c.id == *ev.show_callout) {
-                scene.camera.pivot.x = c.place.x;
-                scene.camera.pivot.y = c.place.y;
+                scene.focus_ground(c.place.x, c.place.y);
             }
         }
     }
@@ -975,12 +974,10 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         const sim::FreeplayTask& t = (*tasks_shown_)[static_cast<std::size_t>(*ev.show_task)];
         const sim::ObjectState* o = view.latest && t.target ? view.latest->find(t.target) : nullptr;
         const Vec3 place = o ? o->position : t.position;
-        scene.camera.pivot.x = place.x;
-        scene.camera.pivot.y = place.y;
+        scene.focus_ground(place.x, place.y);
     }
     if (ev.minimap_jump) {
-        scene.camera.pivot.x = ev.minimap_jump->first;
-        scene.camera.pivot.y = ev.minimap_jump->second;
+        scene.focus_ground(ev.minimap_jump->first, ev.minimap_jump->second);
     }
     if (ev.command >= 0 && static_cast<std::size_t>(ev.command) < command_buttons_.size()) {
         sim.press_command(command_buttons_[static_cast<std::size_t>(ev.command)]);

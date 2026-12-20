@@ -97,6 +97,8 @@ TEST_CASE("net: client messages survive encoding") {
               false,
               kLeftCtrl},
         RequestCommandBar{{sim::ObjectId{4}, sim::ObjectId{9}}, kLeftCtrl | kRightShift},
+        RequestPointer{{sim::ObjectId{4}, sim::ObjectId{9}}, "Heal",
+                       {sim::ObjectId{7}, {1, 2, 3}, true, {4, 5, 6}, {sim::ObjectId{8}}}, kLeftCtrl},
         CallUnit{"RTW", 2, true, false, {}, false, {}},
         CallUnit{"BFE_ALL", 0, false, true, {-700, -7200, 10}, true, {"DOCTOR", "PARAMEDICS"}},
         Control{ControlKind::TimeScale, 4.0},

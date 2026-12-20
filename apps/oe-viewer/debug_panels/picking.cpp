@@ -32,7 +32,7 @@ void box(const Painter& paint, const Aabb& b, ImU32 color, float width) {
     }
 }
 
-void shapes(const Painter& paint, const std::vector<model::CollisionShape>& list, Vec3 position,
+void shapes(const Painter& paint, std::span<const model::CollisionShape> list, Vec3 position,
             const Mat3& rotation, ImU32 color, float width) {
     for (const model::CollisionShape& s : list) {
         const auto corner = [&](int i) {
@@ -132,8 +132,10 @@ void draw_panel(State& s, DebugContext& ctx) {
                 continue;
             }
             const bool is_hit = !hit.scenery && hit.id == o.id;
-            shapes(paint, ctx.sim.pick_shapes(o.id), o.position, o.rotation,
-                   is_hit ? marked : IM_COL32(60, 255, 90, 170), is_hit ? 3.0f : 1.0f);
+            if (const auto* pick = ctx.sim.pick_box(o.id)) {
+                shapes(paint, std::span{&pick->shape, 1}, pick->position, pick->rotation,
+                       is_hit ? marked : IM_COL32(60, 255, 90, 170), is_hit ? 3.0f : 1.0f);
+            }
         }
     }
     if (s.flames) {

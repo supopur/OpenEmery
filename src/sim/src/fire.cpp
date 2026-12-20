@@ -1248,6 +1248,10 @@ bool FireSystem::set_value(const World& world, ObjectId object_id, FireId fire, 
     case FireValue::Smoking:
         if (o) {
             o->smoking = value >= 0.5f;
+            // Smoke does not generate heat, so it never goes through start_burning().
+            if (o->smoking && o->kind == ObjectKind::Vehicle) {
+                if (const auto i = index_of(o->own); i != kNone) list(i);
+            }
             touch(*o);
             return true;
         }
@@ -1983,7 +1987,9 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
                                                 gas_cloud_[i] > 1e-4f || wetted_[i] > 1e-4f ||
                                                 foam_blanket_[i] > 1e-4f || received_[i] > 0.0f ||
                                                 (i < fb_fire_flux.size() && fb_fire_flux[i] > 0.0f));
-        if (needed) {
+        // Keep a smoking engine visible until repaired, even without combustion.
+        const auto* owner = !needed && i < ids_.size() && (flags_[i] & kOwnFire) ? object(owners_[i]) : nullptr;
+        if (needed || (owner && owner->kind == ObjectKind::Vehicle && owner->smoking)) {
             ++k;
             continue;
         }
@@ -2111,6 +2117,7 @@ void FireSystem::update_objects(const World& world, float dt, std::vector<FireEv
             if (o->damaged && o->energy > 0.0f && o->energy < o->max_energy * params_.vehicle_smoke_below &&
                 !o->smoking) {
                 o->smoking = true;
+                if (const auto i = index_of(o->own); i != kNone) list(i);
             }
             o->damaged = false;
         }

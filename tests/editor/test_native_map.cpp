@@ -215,7 +215,8 @@ TEST_CASE("editor native map: ids of new things come after all there are, and ar
     const ElementId a = d.new_element_id(), b = d.new_element_id();
     CHECK(a > d.object(5)->id);
     CHECK(b > a);
-    CHECK(editor::make_element_id() < editor::make_element_id());
+    const auto first = editor::make_element_id();
+    CHECK(first < editor::make_element_id());
 }
 
 TEST_CASE("editor native map in the asset index") {

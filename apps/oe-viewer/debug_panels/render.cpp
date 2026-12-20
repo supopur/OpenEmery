@@ -74,6 +74,75 @@ void draw_display_section(DebugContext& ctx) {
     }
 }
 
+void draw_detail_panel(DebugContext& ctx) {
+    auto& d = ctx.gpu.detail_debug;
+    const auto& stats = ctx.gpu.stats();
+    ImGui::Text("%.1f FPS   %.2f ms   %u draws", ImGui::GetIO().Framerate, ctx.frame_ms, stats.draws);
+    ImGui::Text("%.2f M triangles   %.2f M shadow", static_cast<double>(stats.triangles) / 1e6,
+                static_cast<double>(stats.shadow_triangles) / 1e6);
+    if (ctx.config) {
+        ImGui::Text("MSAA %ux   VSync %s", ctx.config->msaa_samples, ctx.config->vsync ? "on" : "off");
+        help_marker("1x means MSAA is off. Change MSAA in View / Graphics and restart. "
+                    "VSync can limit the frame rate to the display refresh rate.");
+    }
+    ImGui::PushItemWidth(180);
+    ImGui::SeparatorText("Mesh detail");
+    ImGui::Combo("Mesh LOD", &d.mesh, "Automatic\0Full (0)\0Medium (1)\0Coarse (2)\0");
+    help_marker("Forces all eligible models. Missing levels fall back to finer geometry. "
+                "Terrain, animated vertex buffers and skinned people stay full.");
+    ImGui::BeginDisabled(d.mesh != 0);
+    if (ImGui::SliderFloat("Coarse up to", &d.coarse_px, 0, 256, "%.0f px", ImGuiSliderFlags_AlwaysClamp)) {
+        d.medium_px = std::max(d.medium_px, d.coarse_px);
+    }
+    help_marker("Diameter of the largest visible instance in native scene pixels.");
+    if (ImGui::SliderFloat("Medium up to", &d.medium_px, 0, 512, "%.0f px", ImGuiSliderFlags_AlwaysClamp)) {
+        d.coarse_px = std::min(d.coarse_px, d.medium_px);
+    }
+    help_marker("Larger models use full detail. Set both limits to zero to compare.");
+    ImGui::EndDisabled();
+    ImGui::Checkbox("Tint by mesh LOD", &d.tint);
+    ImGui::TextColored({0.4f, 1, 0.4f, 1}, "Full %u", stats.lod_instances[0]);
+    ImGui::SameLine();
+    ImGui::TextColored({1, 0.75f, 0.2f, 1}, "Medium %u", stats.lod_instances[1]);
+    ImGui::SameLine();
+    ImGui::TextColored({1, 0.4f, 1, 1}, "Coarse %u", stats.lod_instances[2]);
+    help_marker("Visible instance counts by actual mesh level. The tint keeps textures and cutouts.");
+    ImGui::Checkbox("Use LOD for dynamic shadows", &d.shadow_lod);
+    help_marker("Off draws full geometry for moving shadows. Cached static shadows always use full detail.");
+
+    ImGui::SeparatorText("Material mipmaps");
+    auto& s = d.sampling;
+    bool fixed = s.mip >= 0;
+    if (ImGui::Checkbox("Force mip level", &fixed)) {
+        s.mip = fixed ? 0 : -1;
+    }
+    help_marker("0 is the sharpest resident mip. Larger numbers are blurrier. Each texture clamps "
+                "to its available levels. Sampling only, no change to streaming or the HUD.");
+    if (fixed) {
+        ImGui::SliderInt("Level", &s.mip, 0, 14, "%d", ImGuiSliderFlags_AlwaysClamp);
+    } else {
+        ImGui::SliderFloat("Mip bias", &s.bias, -4, 4, "%+.2f", ImGuiSliderFlags_AlwaysClamp);
+        help_marker("Negative sharpens and can shimmer. Positive blurs. SDL ignores bias on Metal.");
+    }
+    ImGui::SliderInt("Anisotropy", &s.anisotropy, 1, 16, "%dx", ImGuiSliderFlags_AlwaysClamp);
+    help_marker("Sharpens oblique surfaces such as roads. 1x disables anisotropic filtering.");
+    ImGui::Checkbox("Blend between mip levels", &s.linear_mips);
+    ImGui::Text("Streamed textures: %.1f MiB", static_cast<double>(stats.streamed_bytes) / 1048576);
+    if (stats.sampler_failed) {
+        ImGui::TextColored({1, 0.5f, 0.3f, 1}, "Sampler unavailable. Using defaults.");
+    }
+
+    ImGui::Text("%u x %u native   %.0f distance", stats.scene_width, stats.scene_height,
+                ctx.scene.camera.distance);
+    ImGui::PopItemWidth();
+    ImGui::Separator();
+    if (ImGui::Button("Reset detail settings")) {
+        d = {};
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("This session only");
+}
+
 void draw_render_panel(DebugContext& ctx) {
     Scene& scene = ctx.scene;
     draw_display_section(ctx);
@@ -220,6 +289,9 @@ void draw_camera_panel(DebugContext& ctx) {
 
     ImGui::DragFloat3("Target", &cam.pivot.x, 10.0f, -1e6f, 1e6f, "%.1f");
 
+    if (scene.terrain && ImGui::Button("Focus ground")) {
+        scene.focus_ground(cam.pivot.x, cam.pivot.y);
+    }
     const Vec3 eye = cam.eye();
     ImGui::Text("Eye: (%.1f, %.1f, %.1f)", eye.x, eye.y, eye.z);
 
@@ -260,6 +332,7 @@ void draw_camera_panel(DebugContext& ctx) {
 
 void add_render_panels(DebugHud& hud) {
     hud.add_panel("View/Render", draw_render_panel);
+    hud.add_panel("View/LOD & Mipmaps", draw_detail_panel);
     hud.add_panel("View/Camera", draw_camera_panel);
 }
 

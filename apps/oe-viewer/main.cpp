@@ -150,9 +150,9 @@ options:
                            right, hazard, green, yellow, red (comma separated); in a model or
                            prototype view, or on every vehicle with --sim
   --camera <x,y,z,yaw,pitch,distance>
-                           orbit camera: target point, angles in degrees
+                           orbit camera: target point (map z=0 follows terrain), angles in degrees
   --list-clips             print the clips that fit the model and exit
-  --benchmark <seconds>    load everything, then fly a fixed camera path (this
+  --benchmark <seconds>    load everything, then use --camera or fly a path (this
                            long, twice) without vsync and print frame times and counts
   --no-vsync               present as fast as possible
   --vsync                  keep vsync on (also with --benchmark)
@@ -1285,6 +1285,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     oe::drivers::Renderer& gpu = **renderer;
+    gpu.set_debug_ui_visible(opt.debug_hud);
     const unsigned threads =
         opt.threads ? opt.threads : std::clamp(std::thread::hardware_concurrency(), 2u, 9u) - 1;
     oe::viewer::AssetLoader loader(vfs, threads);
@@ -1939,6 +1940,7 @@ int main(int argc, char** argv) {
         if (config.debug_ui &&
             (in.was_pressed(oe::drivers::Key::F12) || in.was_pressed(oe::drivers::Key::Grave))) {
             debug_hud.set_visible(!debug_hud.visible());
+            gpu.set_debug_ui_visible(debug_hud.visible());
         }
         if (select_pending && sim_view.select_by_name(opt.select)) {
             select_pending = false;
@@ -2068,7 +2070,7 @@ int main(int argc, char** argv) {
                 current.allocations_before = t_allocations;
                 if (opt.light_stress > 0) {
                     stress_camera(scene, start_camera, stress, t - std::floor(t));
-                } else {
+                } else if (!opt.view.camera) {
                     benchmark_camera(scene, start_camera, is_map, t - std::floor(t));
                 }
                 scene.sun_speed = t >= 2 ? opt.benchmark_sun_speed : 0;
@@ -2318,7 +2320,7 @@ int main(int argc, char** argv) {
         }
         std::printf("benchmark: %s [%s] %ux%u%s, MSAA %u, vsync %s, %zu instances in the scene (%zu "
                     "dynamic), shadows "
-                    "%s, water %s, decals %s, depth pre-pass %s, camera path of %.0f s flown %d times\n",
+                    "%s, water %s, decals %s, depth pre-pass %s, %s, %.1f s x %d\n",
                     path.c_str(), gpu.backend().c_str(), w, h,
                     opt.offscreen  ? " offscreen, each frame waited for"
                     : opt.gpu_wait ? ", each frame waited for"
@@ -2327,7 +2329,9 @@ int main(int argc, char** argv) {
                     scene.instances.size(), scene.instances.dynamic_count(),
                     oe::render::to_string(graphics.shadows.sun), oe::render::to_string(graphics.water.quality),
                     opt.view.overlays ? "on" : "off",
-                    opt.depth_prepass ? "on" : "off", opt.benchmark_s, passes);
+                    opt.depth_prepass ? "on" : "off",
+                    opt.view.camera && !opt.light_stress ? "fixed camera" : "camera path",
+                    opt.benchmark_s, passes);
         std::printf("graphics: %s%s, SMAA %s, fire %s, light shadows %s\n", oe::render::to_string(graphics.tier),
                     graphics.is_custom() ? " (custom)" : "",
                     graphics.anti_aliasing.smaa == oe::render::AntiAliasingSettings::Smaa::Off    ? "off"
@@ -2335,7 +2339,7 @@ int main(int argc, char** argv) {
                                                                                                   : "high",
                     oe::render::to_string(graphics.fire.quality), graphics.shadows.light_shadows ? "on" : "off");
         std::printf("lights on the GPU: %.2f MB\n", gpu.stats().light_bytes / 1e6);
-        print_pass("first pass (every view new to the GPU)", records, 0, opt.light_stress > 0);
+        print_pass("first pass", records, 0, opt.light_stress > 0);
         print_pass("second pass (steady state)", records, 1, opt.light_stress > 0);
         if (opt.hose_stress > 0) {
             std::fprintf(stderr, "%s\n", sim_view.hoses().summary().c_str());

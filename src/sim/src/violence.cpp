@@ -328,7 +328,9 @@ bool Simulation::apply_violence(const CommandMessage& msg) {
                         case CombatValue::Accuracy: s.accuracy = v < 0 ? -1.0f : std::min(v, 1.0f); break;
                         case CombatValue::StoneLife: s.stone_life = std::max(0.0f, v); break;
                         case CombatValue::ShootAtPsychologist: s.shoot_at_psychologist = v != 0; break;
-                        case CombatValue::AutoTarget: s.auto_target = v != 0; break;
+                        case CombatValue::AutoTarget:
+                            s.auto_target = s.auto_fire_target = v != 0;
+                            break;
                         case CombatValue::AutoShoot: s.auto_shoot = v != 0; break;
                         case CombatValue::Rifle: s.has_rifle = v != 0; break;
                         case CombatValue::PrimaryTarget: s.primary_target = c.target; break;

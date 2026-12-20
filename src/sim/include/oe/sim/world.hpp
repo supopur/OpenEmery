@@ -146,6 +146,7 @@ struct Action {
     std::uint32_t path = 0; // FollowPath: index into the simulation's paths; SwitchAnim: animation index;
                             // GetEquipment: the equipment (model::Equipment); Cool: ticks sprayed
     bool land = false;    // Fly: land at the target
+    bool auto_extinguish = false; // yields to any new order
     bool started = false; // the route is planned
     std::uint8_t tries = 0;
     std::string command;       // ExecuteCommand: script command name

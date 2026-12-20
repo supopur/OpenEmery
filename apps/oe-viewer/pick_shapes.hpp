@@ -11,12 +11,6 @@
 
 namespace oe::viewer {
 
-// What a click on a vehicle is tested against: true, a box around each model part that is drawn;
-// false, the prototype's collision shapes (much larger in some mods), as the original data gives.
-inline constexpr bool kPickByModelBounds = true;
-// With kPickByModelBounds: the widest a person's box gets from its middle, in world units.
-inline constexpr float kPersonHalfWidth = 20;
-
 inline Vec3 turned(const Mat3& m, Vec3 v) {
     return {m.m[0][0] * v.x + m.m[0][1] * v.y + m.m[0][2] * v.z,
             m.m[1][0] * v.x + m.m[1][1] * v.y + m.m[1][2] * v.z,

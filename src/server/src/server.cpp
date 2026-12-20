@@ -206,8 +206,17 @@ void set_keys(std::uint8_t keys) {
 
 } // namespace
 
-// Map objects behind the first under the pointer that a click may name (the viewer sends 3).
-constexpr std::ptrdiff_t kBehindMax = 3;
+namespace {
+
+std::vector<sim::ObjectId> click_candidates(const net::Click& click) {
+    std::vector<sim::ObjectId> candidates{click.target};
+    const auto count = std::min(click.behind.size(), net::kMaxClickBehind);
+    candidates.insert(candidates.end(), click.behind.begin(),
+                      click.behind.begin() + static_cast<std::ptrdiff_t>(count));
+    return candidates;
+}
+
+} // namespace
 
 struct GameServer::Impl {
     ServerOptions options;
@@ -507,29 +516,24 @@ struct GameServer::Impl {
         }
         // On the ground several units spread out; each command script gets its own point.
         const std::vector<Vec3> spots =
-            !target && !on_self ? spread(position, units.size()) : std::vector<Vec3>(units.size(), position);
+            !on_self && (!target || scenery) ? spread(below, units.size()) : std::vector<Vec3>(units.size(), position);
         bool drop = false, ran_any = false;
         for (std::size_t i = 0; i < units.size(); ++i) {
             const sim::ObjectId unit = units[i];
             if (!s.world().exists(unit)) {
                 continue;
             }
-            Vec3 at = spots[i];
+            Vec3 at = scenery ? position : spots[i];
             at.z = s.ground_height(at.x, at.y);
             sim::ObjectId on = on_self ? unit : target;
             std::string name;
             if (scenery && on) {
-                // Map objects: the first under the pointer that a command takes (a hydrant under
-                // a bush's leaves); a house or thing none takes (or a hidden one) is just ground.
-                std::vector<sim::ObjectId> candidates{on};
-                candidates.insert(candidates.end(), m.click.behind.begin(),
-                                  m.click.behind.begin() + std::min<std::ptrdiff_t>(
-                                                               std::ssize(m.click.behind), kBehindMax));
+                const auto candidates = click_candidates(m.click);
                 script::SceneryClick hit = script::scenery_click(host, s, command, unit, candidates, at);
                 on = hit.target;
                 name = std::move(hit.command);
                 if (!on) {
-                    at = below;
+                    at = spots[i];
                     at.z = s.ground_height(at.x, at.y);
                     name = command.empty() ? script::default_command(host, s, unit, on, at) : command;
                 }
@@ -613,40 +617,44 @@ struct GameServer::Impl {
     void pointer_at(const Client& c, const net::RequestPointer& m) {
         net::Pointer out;
         sim::Simulation& s = sim();
-        if (session->scripts && s.may_command(c.player, m.unit)) {
+        if (session->scripts) {
             script::LegacyScriptHost& host = *session->scripts;
             answer_for(c, m.keys);
             Vec3 at = m.click.position;
             at.z = s.ground_height(at.x, at.y);
-            const auto check = [&](sim::ObjectId on, Vec3 where) {
-                const std::string name =
-                    m.command.empty() ? script::default_command(host, s, m.unit, on, where) : m.command;
-                if (!name.empty()) {
-                    const script::TargetCheck t = script::check_target(host, s, name, m.unit, on, where);
-                    out.valid = t.valid;
-                    out.cursor = t.cursor;
-                    out.label = t.label;
+            const auto candidates = m.click.scenery && m.click.target
+                                        ? click_candidates(m.click) : std::vector<sim::ObjectId>{};
+            auto best = candidates.end();
+            for (const sim::ObjectId unit : m.units) {
+                if (!s.may_command(c.player, unit)) {
+                    continue;
                 }
-            };
-            if (m.click.scenery && m.click.target) { // as the order does: the first one taken
-                std::vector<sim::ObjectId> candidates{m.click.target};
-                candidates.insert(candidates.end(), m.click.behind.begin(),
-                                  m.click.behind.begin() + std::min<std::ptrdiff_t>(
-                                                               std::ssize(m.click.behind), kBehindMax));
-                const script::SceneryClick hit = script::scenery_click(host, s, m.command, m.unit, candidates, at);
-                if (hit.target) {
-                    out.valid = hit.check.valid;
-                    out.cursor = hit.check.cursor;
-                    out.label = hit.check.label;
+                if (!candidates.empty()) {
+                    const auto count = static_cast<std::size_t>(best - candidates.begin());
+                    const auto hit = script::scenery_click(host, s, m.command, unit,
+                                                          std::span{candidates}.first(count), at);
+                    if (hit.target) {
+                        best = std::find(candidates.begin(), best, hit.target);
+                        out = {hit.target, hit.check.cursor, hit.check.valid, hit.check.label};
+                        if (best == candidates.begin()) {
+                            break;
+                        }
+                    }
+                    if (out.target) {
+                        continue;
+                    }
                 }
-            } else {
-                check(m.click.target, at);
-            }
-            if (m.click.scenery && !out.valid) { // as the order does: then it is the ground
-                Vec3 ground = m.click.floor;
-                ground.z = s.ground_height(ground.x, ground.y);
-                out = {};
-                check({}, ground);
+                if (!out.valid) {
+                    const sim::ObjectId target = candidates.empty() ? m.click.target : sim::kNoObject;
+                    Vec3 point = candidates.empty() ? at : m.click.floor;
+                    point.z = s.ground_height(point.x, point.y);
+                    const std::string name =
+                        m.command.empty() ? script::default_command(host, s, unit, target, point) : m.command;
+                    if (!name.empty()) {
+                        const auto t = script::check_target(host, s, name, unit, target, point);
+                        out = {t.valid ? target : sim::kNoObject, t.cursor, t.valid, t.label};
+                    }
+                }
             }
             done_answering();
         }

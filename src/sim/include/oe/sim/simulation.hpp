@@ -1522,6 +1522,8 @@ class Simulation {
     void bail_out(Mover& m);
     std::unordered_map<std::uint32_t, std::vector<Vec3>> trails_; // by quarry id
     std::vector<ObjectId> hunters_;                               // the vehicles pursuing this tick
+    bool can_auto_extinguish(const Mover& m) const;
+    void auto_extinguish(Mover& m);
     void extinguish_step(Mover& m, Action& a);
     std::uint64_t tick_ = 0;
     double time_of_day_ = 0; // seconds since midnight [0, 86400)

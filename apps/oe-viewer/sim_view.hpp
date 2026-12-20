@@ -266,8 +266,13 @@ class SimView {
     // hovering (units are spheres, scenery is its box and then its triangles).
     // The shapes a unit is picked by: its prototype's collision shapes, else one box (a
     // vehicle's models', a person's size).
-    std::vector<model::CollisionShape> pick_shapes(sim::ObjectId id) const;
-    bool is_prop(sim::ObjectId id) const;
+    struct PickBox {
+        model::CollisionShape shape;
+        Vec3 position;
+        Mat3 rotation;
+        std::uint64_t interval = 0;
+    };
+    const PickBox* pick_box(sim::ObjectId id) const;
     struct Hovered {
         sim::ObjectId id;
         bool scenery = false;
@@ -285,19 +290,20 @@ class SimView {
     std::optional<Vec3> ground_hit(const Ray& ray) const;
     // A left click that selects (net::click_selection); the scene and picture size tell which
     // units are on screen for a Shift click.
-    void pick(const Ray& ray, const sim::Snapshot& snapshot, net::SelectClick mode, const Scene& scene,
+    void pick(sim::ObjectId hit, const sim::Snapshot& snapshot, net::SelectClick mode, const Scene& scene,
               std::uint32_t width, std::uint32_t height);
     // The vehicle or person nearest to the ray, or kNoObject.
-    sim::ObjectId object_at(const Ray& ray, const sim::Snapshot& snapshot) const; // a unit
-    // What an order or the pointer aims at: a unit, else flames, else a map object
-    // (`scenery`: one that counts as the ground where no command accepts it).
+    using PickHits = std::vector<std::pair<float, std::uint32_t>>;
+    void unit_hits(const Ray& ray, const sim::Snapshot& snapshot, bool selection_only, PickHits& hits) const;
+    sim::ObjectId object_at(const Ray& ray, const sim::Snapshot& snapshot) const;
+    // Contextual candidates ranked by ray depth, with the ground as the fallback.
     struct Aim {
         sim::ObjectId id;
         bool scenery = false;
         Vec3 point, floor; // the point aimed at, and the ground behind it
-        std::vector<sim::ObjectId> behind; // scenery: further map objects under the pointer
+        std::vector<sim::ObjectId> behind; // further objects under the pointer
     };
-    const MapStream* pick_stream_ = nullptr; // the drawn objects and their prototypes
+    std::unordered_map<std::uint32_t, PickBox> pick_boxes_;
     Aim aim_at(const Ray& ray, const sim::Snapshot& snapshot, const MapStream& stream) const;
     // Sends the order: `command` (empty: each unit's default action) for `units` on
     // `target` (kNoObject: the ground at `position`); `on_self`: every unit is its own
@@ -347,7 +353,8 @@ class SimView {
     };
     std::optional<Mat4> animate_part(drivers::Renderer& renderer, Scene& scene, const Scene::Part& part,
                                      const sim::ObjectState& state, const sim::Snapshot& snapshot,
-                                     double dt_ms, const PersonContext& context);
+                                     double dt_ms, const PersonContext& context,
+                                     const Mat4& local, Aabb* pick_bounds);
     // A held (arrested or linked) person is drawn straight ahead of its officer, from the officer's
     // drawn place, and moves there over render::kLeadBlendSeconds when taken hold of (D-135).
     // Returns the transform to draw it with; `speed` becomes the officer's while held.
@@ -461,8 +468,9 @@ class SimView {
     bool directory_loaded_ = false;
     std::vector<sim::ObjectId> details_selection_;
     double details_requested_ = -1;
-    sim::ObjectId pointer_target_;
-    std::string pointer_command_;
+    net::RequestPointer pointer_request_;
+    bool pointer_matches(const Aim& aim) const;
+    sim::ObjectId effective_hover(const Aim& aim, sim::ObjectId selection_hit) const;
     std::string current_;             // the picked command ("" for none)
     bool current_left_click_ = false; // it runs on a left click (SetActivationByLeftClick)
     bool pointer_over_world_ = true;

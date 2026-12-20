@@ -6,6 +6,7 @@ namespace oe::render {
 
 RenderMesh build_render_mesh(const model::Mesh& mesh) {
     RenderMesh out;
+    out.allow_lod = true;
     out.vertices.resize(mesh.vertices.size());
     for (std::size_t i = 0; i < mesh.vertices.size(); ++i) {
         const auto& v = mesh.vertices[i];

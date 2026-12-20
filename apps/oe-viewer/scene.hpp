@@ -120,6 +120,7 @@ class Scene {
     // Poses the animated model at `time_ms` (looping). Does not allocate.
     void update(drivers::Renderer& renderer, double time_ms);
     // Camera control from input.
+    void focus_ground(float x, float y);
     void control(const drivers::InputFrame& input, float dt);
     // Sun and shadow keys: J L azimuth, I K elevation, T time of day, O quality, V debug view;
     // H water quality, B decals on / off.
@@ -227,13 +228,8 @@ class MapStream {
     // Shows one of placed_objects() with the models fire left of it (0, 1 or 2 as above). Called
     // with 0 while it only burns, this reads the burnt ones ahead on a loader thread.
     void show_burnt(const PlacedObject& object, std::uint8_t stage, Scene& scene);
-    // The placed map object (not a vehicle or person) whose shape the ray hits first: its
-    // MapObject::id, and in `distance` how far along the ray; 0 if none. Flat things
-    // (roads, pavements) are left to the ground. `direction` has length 1. `behind`, if
-    // given, gets the next few objects the ray meets after that one, nearest first: a
-    // hydrant under the leaves of a bush (the server takes the first a command takes).
-    std::uint32_t pick_scenery(Vec3 origin, Vec3 direction, float& distance,
-                               std::vector<std::uint32_t>* behind = nullptr) const;
+    // Append (ray distance, map object ID) for every visible scenery hit.
+    void pick_scenery(Vec3 origin, Vec3 direction, std::vector<std::pair<float, std::uint32_t>>& hits) const;
     // The boxes pick_scenery tests first (MapObject::id, world space), for the debug view.
     std::vector<std::pair<std::uint32_t, Aabb>> pick_boxes() const;
     // Placed map objects with lights that are not in placed_objects(): lamps, windows, signs.

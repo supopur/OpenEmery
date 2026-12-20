@@ -526,6 +526,14 @@ class FireSystem {
     FireId fire_child(ObjectId object, std::string_view name) const;
     FireId own_fire(ObjectId object) const; // the object's own fire (its prototype's Material), if any
     std::optional<FireInfo> fire(FireId id) const;
+    // Visit individual burning points without building snapshots or scanning cold objects.
+    template <class Fn> void for_each_burning(Fn&& visit) const {
+        for (const auto i : active_) {
+            if ((flags_[i] & (kBurning | kDisabled | kBurntOut)) == kBurning) {
+                visit(ids_[i], owners_[i], pos_[i]);
+            }
+        }
+    }
     FireId map_fire(std::string_view name) const; // a map FireObject by name (ASCII case ignored)
     std::vector<FireId> map_fires() const;
     std::size_t num_burning_objects() const;

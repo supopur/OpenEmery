@@ -103,6 +103,14 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
 `src/script/src/api/equipment.cpp`). Placeholders are marked; the maintainer's answers go to
 [legacy/behaviour.md](legacy/behaviour.md#equipment-and-hoses).
 
+- **Automatic firefighting.** Idle people with a connected hose or a usable extinguisher
+  scan every 0.25 s by default (the same scan interval as combat). They spray the nearest
+  visible burning point within hand range from where they stand, using the configured hand
+  agent and flow. They stop when the flames go out, the target leaves reach or sight, or
+  the supply runs out. The next scan can pick another fire. Any new order takes precedence,
+  including an appended order. Manual extinguishing still includes cooling after knockdown.
+  Fire targeting starts enabled. The script call `Person::EnableAutoTarget` switches both
+  fire and weapon targeting. AUBMP and FUBMP use this switch in their hose attachment scripts.
 - **What a person holds:** `Mover::equipment`, one legacy `EQUIP_*` value
   (`model::Equipment`; 0 = nothing). `Simulation::equipment()`.
 - **What an object carries:** `UnitPrototype::carries`, from the prototype's `OF_HAS_*`
@@ -845,8 +853,7 @@ walks (a kept action), carries, is carried, led, arrested or injured never runs.
 as danger.
 
 **Not yet:** houses and objects do not break from shots, flash grenade effect, the stone as an
-object (`SetStoneThrowLifeDuration` is stored only), `EnableAutoTarget` for fires (it only
-switches the shooting auto target), `ShootOutOfGetawayCar`, drive-by animation; combat
+object (`SetStoneThrowLifeDuration` is stored only), `ShootOutOfGetawayCar`, drive-by animation; combat
 stats and the vest are not read from prototype files other than `OEVest`.
 
 ## Arrests and fights
@@ -1799,20 +1806,19 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   standpipe on a right-clicked hydrant, [scripts.md](legacy/scripts.md#default-actions)). On the ground several units spread out around
   the point, each with its own command position. A double click on a unit runs its
   own default (a vehicle with people inside lets them out).
-- Hover runs `CheckTarget` (every 0.15 s or when the target changes) for the cursor.
-- The pointer aims at a unit first, then at flames (their object), then at the nearest
-  map object whose triangles the ray hits (`MapStream::pick_scenery`; things flatter than
-  40 units, such as roads, are left to the ground). A map object is only a target, never
-  a selectable unit. The viewer sends the nearest object the ray hits and up to three behind
-  it (`Click::behind`, protocol 17); the server takes the first one that the picked command (or
-  the default action for that object) accepts (`script::scenery_click`). Walking there, the
-  unit's first command, does not count, so with none accepting (or all hidden) the order and
-  the cursor treat the click as the ground: a right click on a house front still moves there.
-  Looking behind the first hit is for see-through leaves: the rays meet triangles, not
-  pixels, so a bush's alpha-tested crown hanging over a hydrant took the click and KH's
-  `FOXUseStandrohr` was refused (the ground) although the hydrant showed through the leaves
-  (2026-12-17). Parts of map objects that are not drawn (children the map leaves off, below)
-  are not picked.
+- Left-click selection checks only visible, selectable player units and picks the nearest
+  hit along the camera ray. Passive objects, including scenery and civilians, cannot
+  intercept selection. Casualties remain contextual targets for treatment and rescue.
+  Vehicles and people use one box fitted to their visible model, including animated poses.
+  The viewer refreshes the model bounds every four simulation ticks and uses the rendered
+  position and rotation each frame.
+- For orders, the viewer sends hits on units, scenery and visible flames together in
+  ray-depth order. The server skips objects that the selected unit's picked command
+  or default action will not take (`script::scenery_click`). A move-only hit counts as
+  ground, except for open houses that a person can enter. With no accepted object,
+  the order uses the ground point. Hover checks the selected group and reports the
+  nearest object accepted by any of its units. Parts switched off by the map or
+  scripts are skipped.
 - Prototype children the map leaves off are not drawn: an entry of a prototype's `Children`
   list with `Instantiate 0` is there only if the map object lists its ID
   (`model::child_on_at_start`, [e4m.md](formats/e4m.md#object-children)). KH's closed
