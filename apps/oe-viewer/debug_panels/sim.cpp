@@ -69,6 +69,8 @@ void draw_sim_panel(DebugContext& ctx) {
         }
         if (game->client().host()) {
             ImGui::TextWrapped("Host fingerprint %s", lan->fingerprint().c_str());
+            ImGui::TextDisabled(ctx.sim.online() ? "Guest IPs observed by the directory"
+                                                : "Guest IPs observed by this host");
             int row = 0;
             for (const auto& address : lan->guests()) {
                 ImGui::PushID(row++);

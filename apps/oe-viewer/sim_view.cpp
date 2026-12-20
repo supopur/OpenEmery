@@ -152,6 +152,8 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     minimap_bounds_ = server::playable_bounds(*map);
     sim::MapGeometry geometry = sim::MapGeometry::build(*map, terrain_types ? &*terrain_types : nullptr);
 
+    online_ = lan.online;
+    std::string online_map;
     std::string endpoint = lan.endpoint;
     if (lan.host || !endpoint.empty()) {
         if (lan.player.empty() || lan.player.size() > 64 || !text::is_valid_utf8(lan.player) ||
@@ -183,7 +185,20 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
             endpoint = games->front().endpoint;
         }
         const auto* path = reinterpret_cast<const char8_t*>(folder->data());
-        auto session = net::Lan::create(std::u8string(path, folder->size()), std::move(*game));
+        net::OnlineBridge bridge;
+        if (lan.online) {
+            const auto* key = std::getenv("OE_BRIDGE_KEY");
+            if (!key || !*key) {
+                return make_error("missing internet launcher");
+            }
+            bridge.key = key;
+            if (const auto* password = std::getenv("OE_ROOM_PASSWORD")) {
+                bridge.password = password;
+            }
+            online_map = game->map;
+        }
+        auto session =
+            net::Lan::create(std::u8string(path, folder->size()), std::move(*game), std::move(bridge));
         if (!session) {
             return session.error();
         }
@@ -249,8 +264,15 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         if (!port) {
             return port.error();
         }
-        std::fprintf(stderr, "LAN: hosting on TCP %u, fingerprint %s\n", unsigned(*port),
+        std::fprintf(stderr, "%s: hosting on TCP %u, fingerprint %s\n",
+                     lan.online ? "Online (loopback only)" : "LAN", unsigned(*port),
                      lan_->fingerprint().c_str());
+        if (lan.online) {
+            // Read locally by oe-online. No keys or passwords on the command line.
+            std::printf("OE-READY %u %s %u %s\n", unsigned(*port), lan_->fingerprint().c_str(),
+                        unsigned(net::kProtocolVersion), online_map.c_str());
+            std::fflush(stdout);
+        }
         if (lan.advertise) {
             if (auto advertised = lan_->advertise(); !advertised) {
                 std::fprintf(stderr, "LAN: %s. Direct join still works.\n",
@@ -258,7 +280,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
             }
         }
     } else if (lan_) {
-        std::fprintf(stderr, "LAN: joined %s as player %u\n", endpoint.c_str(),
+        std::fprintf(stderr, "%s: joined %s as player %u\n", lan.online ? "Online" : "LAN", endpoint.c_str(),
                      link_->client().player().value);
     }
     for (const std::string& note : link_->client().welcome().notes) {
@@ -350,7 +372,7 @@ void SimView::take_in() {
         bar_requested_ = -1;
         pending_call_.reset();
         drop_current_command();
-        std::fprintf(stderr, "LAN: reconnected as player %u\n", client.player().value);
+        std::fprintf(stderr, "Reconnected as player %u\n", client.player().value);
     }
     for (const sim::ObjectId id : client.take_changed_objects()) {
         update_object(id);

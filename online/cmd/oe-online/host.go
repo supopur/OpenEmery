@@ -1,0 +1,135 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"fmt"
+	"net"
+	"os"
+	"time"
+
+	"openemery.org/online/internal/link"
+	"openemery.org/online/internal/wire"
+)
+
+type host struct {
+	l      *launcher
+	local  string
+	slots  chan struct{}
+	rotate chan struct{}
+}
+
+func (h *host) commands() {
+	scan := bufio.NewScanner(os.Stdin)
+	for scan.Scan() {
+		if scan.Text() == "rotate" {
+			select {
+			case h.rotate <- struct{}{}:
+			default:
+			}
+		}
+	}
+}
+
+func (h *host) publish(ctx context.Context, owner string) {
+	for ctx.Err() == nil {
+		info := h.l.room
+		info.ID = wire.ID(owner)
+		info.Players = 1 + len(h.slots)
+		err := h.register(ctx, owner, info)
+		if err == nil {
+			owner = wire.Token()
+			continue
+		}
+		fmt.Fprintln(os.Stderr, "Directory disconnected, retrying in 5s:", err)
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(5 * time.Second):
+		}
+	}
+}
+func (h *host) register(ctx context.Context, owner string, info wire.Room) error {
+	c, err := h.l.endpoint.Dial(wire.Message{Op: "host", Owner: owner, Room: &info})
+	if err != nil {
+		return err
+	}
+	defer c.Close()
+	m, err := wire.Read(c)
+	if err != nil {
+		return err
+	}
+	if m.Op != "registered" {
+		return fmt.Errorf("registration refused")
+	}
+	if info.Private {
+		fmt.Println("Private join code:", info.ID, "(type rotate to replace)")
+	} else {
+		fmt.Println("Public room:", info.ID)
+	}
+	c.SetDeadline(time.Time{})
+	done := make(chan error, 1)
+	go func() {
+		for {
+			c.SetReadDeadline(time.Now().Add(40 * time.Second))
+			invite, err := wire.Read(c)
+			if err != nil {
+				done <- err
+				return
+			}
+			if invite.Op != "invite" || !wire.Hex(invite.Ticket, 48) || net.ParseIP(invite.IP) == nil {
+				continue
+			}
+			select {
+			case h.slots <- struct{}{}:
+				go h.accept(invite)
+			default:
+			}
+		}
+	}()
+	ticker := time.NewTicker(2 * time.Second)
+	defer ticker.Stop()
+	last := time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-h.rotate:
+			return nil
+		case err := <-done:
+			return err
+		case <-ticker.C:
+			players := 1 + len(h.slots)
+			if info.Players == players && time.Since(last) < 14*time.Second {
+				continue
+			}
+			info.Players = players
+			last = time.Now()
+			c.SetWriteDeadline(last.Add(5 * time.Second))
+			if err := wire.Write(c, wire.Message{Op: "alive", Players: players}); err != nil {
+				return err
+			}
+		}
+	}
+}
+func (h *host) accept(invite wire.Message) {
+	defer func() { <-h.slots }()
+	route, err := h.l.pair(wire.Message{Op: "accept", Ticket: invite.Ticket}, false)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Introduction failed:", err)
+		return
+	}
+	local, err := net.DialTimeout("tcp4", h.local, 2*time.Second)
+	if err != nil {
+		route.Close()
+		return
+	}
+	ip := net.ParseIP(invite.IP).String()
+	if _, err = fmt.Fprintf(local, "%s%-45s", h.l.key, ip); err != nil {
+		route.Close()
+		local.Close()
+		return
+	}
+	fmt.Printf("Guest %s via %s\n", ip, route)
+	link.Bridge(local, route)
+}

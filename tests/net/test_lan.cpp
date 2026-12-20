@@ -127,3 +127,24 @@ TEST_CASE("LAN: a replacement socket keeps both identities after an interrupted 
     CHECK(restored->peer_id() == guest->fingerprint());
     CHECK((*link)->peer_id() == host->fingerprint());
 }
+
+TEST_CASE("Online bridge: internet rooms require the launcher and cannot advertise on LAN") {
+    const LanGame game{"flat", "game"};
+    CHECK_FALSE(Lan::create({}, game, {"", "password"}));
+    CHECK_FALSE(Lan::create({}, game, {"short", ""}));
+    const OnlineBridge bridge{std::string(48, 'a'), "password"};
+    CHECK_FALSE(Lan::create({}, game, {bridge.key, std::string(129, 'b')}));
+    auto host = Lan::create({}, game, bridge);
+    REQUIRE(host);
+    auto port = (*host)->listen(0, [](auto) {});
+    REQUIRE(port);
+    CHECK_FALSE((*host)->advertise());
+
+    // A normal LAN client cannot use even a known loopback port to skip room admission.
+    const std::string address = "127.0.0.1:" + std::to_string(*port);
+    CHECK_FALSE(session()->join(address, (*host)->fingerprint()));
+    auto guest = Lan::create({}, game, bridge);
+    REQUIRE(guest);
+    CHECK_FALSE((*guest)->join(address));
+    CHECK_FALSE((*guest)->join("192.0.2.1:42140", (*host)->fingerprint()));
+}

@@ -11,6 +11,24 @@ oe::net     messages, encoding, replication, Connection (transport), GameClient
 oe-viewer   a client: GameLink (GameClient + its own copy of the map's ground), view, HUD, audio, input
 ```
 
+## Internet play
+
+See the [launcher and service guide](../online/README.md) for build and play commands,
+the directory protocol, trust assumptions, quotas and self-hosting (D-139). Use
+`oe-online host`, `oe-online list` and `oe-online join` for the four-player pilot.
+The launcher starts the viewer. LAN play and single-player have no dependency on it.
+
+The viewer's internal `--online-bridge` mode listens only on loopback with an ephemeral
+port and disables discovery. The local launcher passes a 48-byte per-process random
+hex key through the child environment. The guest viewer writes that key to the guest
+launcher. The host launcher writes its own key followed by the guest's observed IP
+as 45 space-padded ASCII bytes to the host viewer. Neither preface joins the peer
+stream. Only after this step does the usual game TLS handshake start. The guest
+requires the room host's fingerprint, independent of the ephemeral port. After the
+usual game compatibility message the guest sends a length byte and 128 password
+bytes padded with zeroes. The host answers 1 for acceptance or 0 for refusal. These
+extra fields exist only on the internet path. The game protocol is unchanged.
+
 ## LAN play
 
 Run the same build with the same game, mod folders in the same order and the same map.
@@ -376,7 +394,7 @@ cover what the camera shows. Not done: smoothing a coarse object's steps on the 
 
 ## Not done yet
 
-- A graphical lobby, internet directory, NAT traversal, relay, mod downloads and host
+- A graphical lobby, mod downloads and host
   migration. Losing the host ends the game. A dedicated server remains optional.
 - A script API to list the players currently in the game.
 - Questions about the original's multiplayer that are open: how players are numbered, who may

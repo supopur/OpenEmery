@@ -82,6 +82,8 @@ Then start a map, with the path to your game folder:
 ```
 
 For [four-player LAN play](docs/multiplayer.md#lan-play), replace `--sim` with `--lan-host` on one PC and `--join auto` on the others.
+For [internet play](online/README.md), build the optional `oe-online` launcher. It lists
+public games, accepts private invitations and tries a direct connection before relaying.
 
 **[Building and development setup](docs/building.md)** has the per-system install steps,
 controls, mods, tests and fixes for common problems.

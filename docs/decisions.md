@@ -3,6 +3,25 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-139 — 2026-12-20 — Internet launcher and paired relay
+
+[Internet play](../online/README.md) uses an optional Go launcher and service. Pion
+WebRTC v4 (MIT) provides reliable ordered data channels and ICE. Its STUN package
+handles address discovery. Go's standard TLS library protects the directory connection.
+Use x/time/rate for forwarding limits and x/term for hidden password and invite input.
+The Go module and checksums pin the dependencies. Go is needed only for internet builds.
+The launcher starts the same viewer on Windows, macOS and Linux by design. Only the Linux
+viewer has been exercised with it so far.
+
+Keep WebRTC outside the game process to reuse the existing game TLS authentication,
+replication, reconnect and backpressure. This avoids adding an ICE, DTLS and SCTP stack
+to every C++ build. The cost is a child process and a loopback copy. A protected pair
+of outbound directory connections can carry the encrypted game stream on TCP when
+UDP fails. Prefer this over a TURN allocation service for the pilot because the relay
+can only connect two accepted sockets, has one TCP port and needs no target address
+or public relay port range. TCP head-of-line blocking, relay limits and reliance on
+the directory for new introductions are trade-offs. Revisit TURN if measurements warrant it.
+
 ## D-138 — 2026-12-20 — Direct LAN play in the viewer
 
 The [first multiplayer phase](multiplayer.md#lan-play) keeps the authoritative integrated
