@@ -99,7 +99,7 @@ void GameObject::PushActionUnfastenPerson(ActionInsertMode mode) {
     const sim::ObjectId self = bridge::as_object(*this);
     sim::Simulation* s = bridge::simulation();
     if (self && s && s->persons().find(self)) {
-        bridge::execute(sim::cmd::Release{self, bridge::insert_mode(mode)});
+        bridge::execute(sim::cmd::Release{self, bridge::insert_mode(mode), true});
     }
 }
 

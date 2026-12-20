@@ -63,9 +63,8 @@ std::string_view action_class_name(const Action& action) {
             "EActionHalt",   "EActionRedirect",     "EActionRedirectCar", "EActionNegotiate",
             "EActionAskPerson", "EActionSendPeople", "EActionEvacuate",   "EActionEvacuatePerson",
             "EActionTag",    "EActionPickUp",       "EActionDrop",
-            // likely names; no script tests them
             "EActionPull",   "EActionStopPulling",  "EActionLoadUp",      "EActionUnload",
-            "EActionLiftWithCrane", "EActionDropWithCrane", "EActionPutInBase", "EActionFollow",
+            "EActionLiftWithCrane", "EActionDropWithCrane", "EActionPutInBase", "EActionFindPath",
             "EActionUse"};
         return action.mode < kOrderKindCount ? kNames[action.mode] : "";
     }
@@ -78,7 +77,14 @@ std::string_view action_class_name(const Action& action) {
     }
     case T::Move: return "EActionMove";
     case T::FollowPath: return "EActionUsePath";
-    case T::Wait: return "EActionWait";
+    case T::Wait:
+        switch (static_cast<cmd::WaitKind>(action.mode)) {
+        case cmd::WaitKind::Wait: return "EActionWait";
+        case cmd::WaitKind::Nop: return "EActionNOP";
+        case cmd::WaitKind::DogDig: return "EActionDogDig";
+        case cmd::WaitKind::Scout: return "EActionScout";
+        }
+        return "";
     case T::RotateTarget: return "EActionRotateTarget";
     case T::TurnTo: return "EActionTurnTo";
     case T::OperatePump: return "EActionOperatePump";
@@ -88,16 +94,22 @@ std::string_view action_class_name(const Action& action) {
     case T::EnterVehicle: return "EActionEnterCar";
     case T::LeaveVehicle: return "EActionLeaveCar";
     case T::Flee: return "EActionFlee";
-    case T::Pursue: return "EActionMove";
+    case T::Pursue: return "EActionFindPath"; // vehicle PushActionMoveFollow
     case T::Evade: return "EActionUsePath";
-    case T::Extinguish: return "EActionExtinguish";
+    case T::Extinguish:
+        switch (static_cast<ExtinguishMode>(action.mode)) {
+        case ExtinguishMode::Hand: return "EActionExtinguish";
+        case ExtinguishMode::Cannon: return "EActionCannonExtinguish";
+        case ExtinguishMode::Air: return "EActionAirExtinguish";
+        }
+        return "";
     case T::Fly: return "EActionFlyTo";
     case T::EnterHouse: return "EActionEnterHouse";
     case T::LeaveHouse: return "EActionLeaveHouse";
     case T::PutInVehicle: return "EActionPutInCar";
     case T::ReturnToBase: return "EActionReturnToBase";
-    case T::DeleteOwner: return "EActionDeleteOwner";
-    case T::SwitchAnim: return "EActionSwitchAnim";
+    case T::DeleteOwner: return action.mode == 1 ? "EActionDisappear" : "EActionDeleteOwner";
+    case T::SwitchAnim: return action.mode != 0 ? "EActionInterruptAnim" : "EActionSwitchAnim";
     case T::GetEquipment: return "EActionGetEquipment";
     case T::RemoveEquipment: return "EActionRemoveEquipment";
     case T::UseEquipment: return "EActionUseEquipment";
@@ -106,22 +118,28 @@ std::string_view action_class_name(const Action& action) {
     case T::Cool: return "EActionCool";
     case T::TurnBase: return "EActionTurnBase";
     case T::Heal: return "EActionTreatPerson"; // as BFERF and KH test it
-    case T::Lift: return "EActionLiftPerson";  // likely; no script tests it
+    case T::Lift: return "EActionLiftPerson";
     case T::UnloadPerson: return "EActionUnloadPerson";
     case T::ExecuteCommand: return "EActionExecuteCommand";
-    case T::Arrest: return "EActionArrestPerson";
-    case T::Release: return "EActionRelease"; // likely
-    case T::CallDog: return "EActionCallDog"; // likely names; no script tests them
+    case T::Arrest: return action.mode == 1 ? "EActionLinkPerson" : "EActionArrestPerson";
+    case T::Release: return action.mode == 1 ? "EActionUnfastenPerson" : "EActionUnlinkPerson";
+    case T::CallDog: return "EActionCallDog";
     case T::DogSearch: return "EActionDogSearch";
-    case T::EquipWeapon: return "EActionEquipWeapon"; // likely; no script tests it
+    case T::EquipWeapon: return "EActionEquipWeapon";
     case T::Shoot: return "EActionShoot";             // as Aim.script tests it
-    case T::FistFight: return "EActionFistFight";     // likely
-    case T::Throw: return "EActionThrow";             // likely
-    case T::PrepareAim: return "EActionPrepareAim";   // likely
-    case T::AimEnd: return "EActionAimEnd";           // likely
-    case T::LightOn: return "EActionLightOn";         // likely
-    case T::ShowHide: return "EActionShowHide";       // likely; no script tests it
-    case T::WaterAir: { // likely names; no script tests them
+    case T::FistFight: return "EActionFistFight";
+    case T::Throw:
+        switch (static_cast<ThrowKind>(action.mode)) {
+        case ThrowKind::Grenade: return "EActionThrow";
+        case ThrowKind::Stone: return "EActionThrowStone";
+        case ThrowKind::Molotov: return "EActionThrowMolotov";
+        }
+        return "";
+    case T::PrepareAim: return "EActionPrepareAim";
+    case T::AimEnd: return "EActionAimEnd";
+    case T::LightOn: return "EActionLightOn";
+    case T::ShowHide: return "EActionShowHide";
+    case T::WaterAir: {
         static constexpr const char* kWater[kWaterAirKindCount] = {
             "EActionDive", "EActionEmptyBoat", "EActionLiftWithRope", "EActionLetDownEngineer",
             "EActionHeliFollow"};
@@ -536,16 +554,17 @@ void Simulation::queue_mission_call(MissionCall call) {
     }
 }
 
-void Simulation::queue_action_call(MissionCall::Kind kind, const Mover& m, const Action& a) {
-    if (!mission_running()) {
-        return;
-    }
+MissionCall Simulation::action_call(MissionCall::Kind kind, const Mover& m, const Action& a) const {
     MissionCall call;
     call.kind = kind;
     call.name = std::string(action_class_name(a));
     call.object = m.id;
     fill_params(call, a, m);
-    mission_calls_.push_back(std::move(call));
+    return call;
+}
+
+void Simulation::queue_action_call(MissionCall::Kind kind, const Mover& m, const Action& a) {
+    if (mission_running()) mission_calls_.push_back(action_call(kind, m, a));
 }
 
 int Simulation::call_mission(const MissionCall& call) {
@@ -579,41 +598,33 @@ void Simulation::resolve_explosions() {
     });
 }
 
-// OnPreAction for every action about to start; answering "skip" removes it. Outside the
-// movement loop, so the script may change anything.
+// One decision per turn at the front. Reacquire the mover after script execution and
+// apply the answer only to the same entry, even when the script pushed another identical wait.
 void Simulation::mission_pre_actions() {
-    if (!mission_running()) {
-        return;
-    }
+    if (!mission_running()) return;
+    const auto needs_pre = [](const Mover& m) {
+        return !m.actions.empty() && !m.actions.front().started && !m.actions.front().pre_checked;
+    };
     std::vector<ObjectId> starting;
     for (const Mover& m : world_.movers()) {
-        if (!m.actions.empty() && !m.actions.front().started) {
-            starting.push_back(m.id);
-        }
+        if (needs_pre(m)) starting.push_back(m.id);
     }
     for (const ObjectId id : starting) {
-        const Mover* m = world_.mover(id);
-        if (!m || m->actions.empty() || m->actions.front().started || !mission_running()) {
-            continue;
-        }
-        const Action& a = m->actions.front();
-        MissionCall call;
-        call.kind = MissionCall::Kind::PreAction;
-        call.name = std::string(action_class_name(a));
-        call.object = id;
-        fill_params(call, a, *m);
-        const Action::Type type = a.type;
-        const std::uint8_t mode = a.mode;
-        if (call_mission(call) != 1) {
-            continue;
-        }
-        Mover* again = world_.mover(id);
-        if (again && !again->actions.empty() && !again->actions.front().started &&
-            again->actions.front().type == type && again->actions.front().mode == mode) {
-            again->actions.erase(again->actions.begin());
-            again->route.clear();
-            again->next = 0;
-            again->speed = 0;
+        Mover* m = world_.mover(id);
+        if (!m || !needs_pre(*m) || !mission_running()) continue;
+        const auto serial = m->actions.front().serial;
+        const int result = call_mission(action_call(MissionCall::Kind::PreAction, *m, m->actions.front()));
+        m = world_.mover(id);
+        if (!m || m->actions.empty() || m->actions.front().serial != serial) continue;
+        if (result == 2) {
+            apply(CommandMessage{kSystemPlayer, cmd::ClearActions{id}});
+        } else if (result == 1) {
+            m->actions.erase(m->actions.begin());
+            m->route.clear();
+            m->next = 0;
+            m->speed = 0;
+        } else {
+            m->actions.front().pre_checked = true;
         }
     }
 }

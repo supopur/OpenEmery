@@ -120,6 +120,8 @@ with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses un
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
+Version 34 distinguishes wait, no-op, digging and scouting, preserves unfastening
+versus releasing and carries the disappearance delay in a single command.
 Version 33 adds relative target rotation, path ID, direction and speed on path commands,
 virtual areas and spawn points as command targets, and the area owner for script data.
 Clients and servers must use the same version. Earlier additions include articulated

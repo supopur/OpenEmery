@@ -9,6 +9,7 @@
 #include <limits>
 #include <numbers>
 #include <string_view>
+#include <utility>
 
 namespace oe::sim {
 namespace {
@@ -763,62 +764,109 @@ bool Simulation::allowed(PlayerId issuer, ObjectId object, std::string& reason) 
     return may_command(issuer, object, &reason);
 }
 
-void Simulation::push_action(ObjectId id, const Action& action, ActionInsert insert) {
-    Mover* m = world_.mover(id);
-    if (!m) {
-        return;
+namespace {
+
+// Only the front can refuse replacement. An explicit ClearActions bypasses this check.
+bool protected_action(const Action& a) {
+    using T = Action::Type;
+    switch (a.type) {
+    case T::AimEnd:
+    case T::EnterVehicle:
+    case T::LeaveVehicle:
+    case T::EnterHouse:
+    case T::LeaveHouse:
+    case T::GetEquipment:
+    case T::Lift:
+    case T::LightOn:
+    case T::UnloadPerson: return true;
+    case T::Arrest: return a.mode == 1; // LinkPerson
+    case T::WaterAir: return static_cast<WaterAirKind>(a.mode) == WaterAirKind::Dive;
+    case T::Order: {
+        const auto order = static_cast<OrderKind>(a.mode);
+        return order == OrderKind::LiftWithCrane || order == OrderKind::LoadUp ||
+               order == OrderKind::Pull || order == OrderKind::Unload;
     }
+    case T::Ladder: {
+        const auto op = static_cast<LadderOp>(a.mode);
+        return op == LadderOp::BasketDown || op == LadderOp::BasketUp || op == LadderOp::Install ||
+               op == LadderOp::Deinstall;
+    }
+    default: return false;
+    }
+}
+
+void reset_route(Mover& m) {
+    m.route.clear();
+    m.next = 0;
+    m.planning = 0;
+}
+
+} // namespace
+
+void Simulation::abort_actions(const Mover& m) {
+    if (!mission_running()) return;
+    for (const auto& a : m.actions) {
+        if (a.has_run) queue_action_call(MissionCall::Kind::AbortAction, m, a);
+    }
+}
+
+void Simulation::push_action(ObjectId id, Action action, ActionInsert insert) {
+    Mover* m = world_.mover(id);
+    if (!m || insert > ActionInsert::ReplaceFirst) return;
+    auto& q = m->actions;
+    if (q.empty() && insert == ActionInsert::InsertBeforeLast) return;
+    if (!q.empty() && q.front().auto_extinguish) insert = ActionInsert::ReplaceFirst;
+    const bool replacing = insert == ActionInsert::NewList || insert == ActionInsert::ReplaceFirst;
+    if (replacing && !q.empty() && protected_action(q.front())) return;
+
     if (m->sustained && !walking_action(action.type)) {
         end_sustained(*m, false); // another order than walking: the kept action ends
     }
-    auto& q = m->actions;
-    if (!q.empty() && q.front().auto_extinguish) {
-        insert = ActionInsert::ReplaceFirst;
-    }
-    auto reset_front = [&] {
-        m->route.clear();
-        m->next = 0;
-        if (!q.empty()) {
-            q.front().started = false;
-        }
-    };
-    if ((insert == ActionInsert::NewList || insert == ActionInsert::ReplaceFirst) && !q.empty() &&
-        q.front().started) {
-        queue_action_call(MissionCall::Kind::AbortAction, *m, q.front());
-    }
-    if ((insert == ActionInsert::NewList || insert == ActionInsert::ReplaceFirst) &&
-        !q.empty() && q.front().type == Action::Type::Move && action.type != Action::Type::Move &&
+    if (replacing && !q.empty() && q.front().type == Action::Type::Move && action.type != Action::Type::Move &&
         m->response != Response::None) {
         world_.events().raise({"ResponseInterrupted", id, {}, 0, 0, 0.0f, {}, 0});
     }
-    if (insert == ActionInsert::NewList && water_jobs_.contains(id)) clear_water_job(id);
-    switch (insert) {
-    case ActionInsert::Append: q.push_back(action); break;
-    case ActionInsert::NewList:
+    action.serial = ++action_serial_;
+    if (insert == ActionInsert::NewList) {
+        if (water_jobs_.contains(id)) clear_water_job(id);
+        abort_actions(*m);
+        if (executing_command_ == id) {
+            // The command can still inspect the old list. Further inserts may go before this
+            // boundary and will then disappear with the old prefix when the command returns.
+            deferred_list_ = action.serial;
+            q.push_back(std::move(action));
+            return;
+        }
         q.clear();
-        q.push_back(action);
-        reset_front();
-        break;
-    case ActionInsert::Insert:
-        q.insert(q.begin(), action);
-        if (q.size() > 1) {
-            q[1].started = false; // resumes, planned anew, after the inserted action
-        }
-        reset_front();
-        break;
-    case ActionInsert::InsertAfterFirst: q.insert(q.begin() + (q.empty() ? 0 : 1), action); break;
-    case ActionInsert::InsertBeforeLast: q.insert(q.empty() ? q.begin() : q.end() - 1, action); break;
-    case ActionInsert::ReplaceFirst:
-        if (q.empty()) {
-            q.push_back(action);
-        } else {
-            q.front() = action;
-        }
-        reset_front();
-        break;
     }
-    if (q.size() == 1) {
-        reset_front();
+    if (q.empty()) {
+        reset_route(*m);
+        q.push_back(std::move(action));
+        return;
+    }
+    switch (insert) {
+    case ActionInsert::Append: q.push_back(std::move(action)); break;
+    case ActionInsert::InsertAfterFirst: q.insert(q.begin() + 1, std::move(action)); break;
+    case ActionInsert::InsertBeforeLast:
+        if (q.size() > 1) {
+            q.insert(q.end() - 1, std::move(action));
+            break;
+        }
+        [[fallthrough]];
+    case ActionInsert::Insert:
+        // Replan on resume, but remember that the displaced action may need an abort.
+        q.front().started = false;
+        q.front().pre_checked = false;
+        q.insert(q.begin(), std::move(action));
+        reset_route(*m);
+        break;
+    case ActionInsert::ReplaceFirst:
+        queue_action_call(MissionCall::Kind::PostAction, *m, q.front());
+        action.pre_checked = q.front().started;
+        q.front() = std::move(action);
+        reset_route(*m);
+        break;
+    case ActionInsert::NewList: break; // handled above
     }
 }
 
@@ -1054,7 +1102,9 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::Release>) {
                 if (check_mover(c.object)) {
-                    push_action(c.object, action(Action::Type::Release), c.insert);
+                    Action a = action(Action::Type::Release);
+                    a.mode = c.unfasten ? 1 : 0;
+                    push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::UnloadPerson>) {
                 if (check_mover(c.object)) {
@@ -1339,7 +1389,8 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (check(c.object)) {
                     world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
                     Action a = action(Action::Type::Wait);
-                    a.value = std::max(0.0f, c.seconds);
+                    a.mode = static_cast<std::uint8_t>(c.kind);
+                    a.value = c.kind == cmd::WaitKind::Nop ? 0.0f : std::max(0.0f, c.seconds);
                     push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {
@@ -1415,9 +1466,10 @@ void Simulation::apply(const CommandMessage& msg) {
                     if (m->response != Response::None) {
                         world_.events().raise({"ResponseInterrupted", c.object, {}, 0, 0, 0.0f, {}, 0});
                     }
+                    abort_actions(*m);
                     m->actions.clear();
-                    m->route.clear();
-                    m->next = 0;
+                    reset_route(*m);
+                    if (executing_command_ == c.object) deferred_list_ = 0;
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetPosition>) {
                 if (check(c.object)) {
@@ -1867,7 +1919,12 @@ void Simulation::apply(const CommandMessage& msg) {
                 // Any object has an action list in the original (doors, barriers, props).
                 if (check(c.object)) {
                     world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
-                    push_action(c.object, action(Action::Type::DeleteOwner), c.insert);
+                    Action a = action(Action::Type::DeleteOwner);
+                    if (std::isfinite(c.delay) && c.delay >= 0) {
+                        a.mode = 1;
+                        a.value = c.delay;
+                    }
+                    push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetLight>) {
                 if (system_only() && check(c.object)) {
@@ -1966,8 +2023,8 @@ void Simulation::apply(const CommandMessage& msg) {
                     world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
                     Action a = action(Action::Type::SwitchAnim);
                     a.path = animation_index(c.animation);
-                    if (std::isfinite(c.duration) && c.duration > 0) { // InterruptAnim with a time
-                        a.mode = 1;
+                    if (std::isfinite(c.duration) && c.duration >= 0) {
+                        a.mode = c.duration > 0 ? 1 : 2; // timed or one-shot InterruptAnim
                         a.value = c.duration;
                     }
                     push_action(c.object, a, c.insert);
@@ -2051,30 +2108,111 @@ void Simulation::apply(const CommandMessage& msg) {
 // --- Actions --------------------------------------------------------------------
 
 void Simulation::finish_action(Mover& m, bool success) {
-    if (m.actions.empty()) {
+    if (m.actions.empty()) return;
+    const Action& a = m.actions.front();
+    // Mission scripts can keep a successful action, and a queued command can edit its own list.
+    // Wait until it is safe for those scripts to spawn or remove movers.
+    if (success && (mission_running() || (a.type == Action::Type::ExecuteCommand && command_handler_))) {
+        action_completions_.emplace_back(m.id, a.serial);
         return;
     }
-    m.planning = 0;
-    const Action& done = m.actions.front();
-    queue_action_call(success ? MissionCall::Kind::PostAction : MissionCall::Kind::AbortAction, m, done);
-    if (success && done.type == Action::Type::FollowPath && done.path < paths_.size() && mission_running()) {
-        MissionCall call;
-        call.kind = MissionCall::Kind::PathFinished;
-        call.name = paths_[done.path].name;
-        call.object = m.id;
-        queue_mission_call(std::move(call));
+    if (!success) queue_action_call(MissionCall::Kind::AbortAction, m, a);
+    remove_finished_action(m, 0, success);
+}
+
+void Simulation::remove_finished_action(Mover& m, std::size_t index, bool success) {
+    const Action& done = m.actions[index];
+    // Only commit departures once post-action callbacks have accepted completion.
+    if (success && done.type == Action::Type::DeleteOwner) {
+        doomed_.push_back(m.id);
+    } else if (success && done.type == Action::Type::ReturnToBase) {
+        rescue_transported(m);
+        for (const ObjectId load : m.carried_objects) {
+            if (auto it = freeplay_.breakdowns.find(load); it != freeplay_.breakdowns.end()) {
+                it->second.recovered = true;
+            }
+            if (freeplay_.wrecks.contains(load)) {
+                doomed_.push_back(load);
+            }
+        }
+        doomed_.push_back(m.id);
+    } else if (success && done.type == Action::Type::FollowPath && done.path < paths_.size()) {
+        const auto& path = paths_[done.path];
+        if (path.on_finish_delete_object) doomed_.push_back(m.id);
+        if (mission_running()) {
+            MissionCall call;
+            call.kind = MissionCall::Kind::PathFinished;
+            call.name = path.name;
+            call.object = m.id;
+            queue_mission_call(std::move(call));
+        }
     }
     events_.push_back(event::ActionFinished{
         m.id, done.type, success,
         static_cast<std::uint8_t>(done.type == Action::Type::Order ? done.mode + 1 : 0)});
-    m.actions.erase(m.actions.begin());
-    m.route.clear();
-    m.next = 0;
+    m.actions.erase(m.actions.begin() + static_cast<std::ptrdiff_t>(index));
+    if (index != 0) return; // the script inserted a different front
+    reset_route(m);
     if (!m.actions.empty()) {
         m.actions.front().started = false;
+        m.actions.front().pre_checked = false;
     } else if (m.sustained) {
         resume_sustained(m); // the walk is over: what it kept goes on from here
     }
+}
+
+void Simulation::dispatch_action_completions() {
+    // Every script boundary invalidates references. Even a replacement with an identical
+    // action must not inherit the decision for its predecessor.
+    for (std::size_t i = 0; i < action_completions_.size(); ++i) {
+        const auto [id, serial] = action_completions_[i];
+        Mover* m = world_.mover(id);
+        if (!m) continue;
+        const auto find = [&] { return std::ranges::find(m->actions, serial, &Action::serial); };
+        const auto current = find();
+        if (current == m->actions.end()) continue;
+        if (current->type == Action::Type::ExecuteCommand && command_handler_) {
+            const Action& a = *current;
+            const ScriptCommandCall call{id, a.command, a.other, a.fire, a.target, a.has_pos, a.child_id,
+                                         a.check_target, {static_cast<cmd::MapTarget::Kind>(a.mode), a.path}};
+            executing_command_ = id;
+            command_handler_(call);
+            executing_command_ = kNoObject;
+            world_.events().raise({"CommandExecuted", id, call.target, call.child_id, 0, 0.0f,
+                                   call.command, 0});
+            dispatch_mission_calls(); // aborts from a nested NewList precede the command's post
+        }
+        const auto boundary = std::exchange(deferred_list_, 0);
+        m = world_.mover(id);
+        if (!m) continue;
+        bool keep = false;
+        if (mission_running()) {
+            const auto it = find();
+            if (it != m->actions.end()) {
+                keep = call_mission(action_call(MissionCall::Kind::PostAction, *m, *it)) == 1;
+                m = world_.mover(id);
+                if (!m) continue;
+            }
+        }
+        const auto done = find();
+        if (done != m->actions.end()) {
+            if (keep && !boundary) {
+                done->started = false;
+                done->pre_checked = false;
+                if (done == m->actions.begin()) reset_route(*m);
+            } else {
+                remove_finished_action(*m, static_cast<std::size_t>(done - m->actions.begin()), true);
+            }
+        }
+        if (boundary) {
+            const auto first = std::ranges::find(m->actions, boundary, &Action::serial);
+            if (first != m->actions.end()) {
+                m->actions.erase(m->actions.begin(), first);
+                reset_route(*m);
+            }
+        }
+    }
+    action_completions_.clear();
 }
 
 void Simulation::update_roofs() {
@@ -4637,12 +4775,14 @@ void Simulation::update(Mover& m) {
         sustained_step(m); // beside the walk (the queue holds only walking while one is kept)
     }
     if (!a.started) {
+        if (mission_running() && !a.pre_checked) return; // a new front since mission_pre_actions()
         a.started = true;
         if (!start_action(m, a)) {
             finish_action(m, false);
             return;
         }
     }
+    a.has_run = true;
     switch (a.type) {
     case Action::Type::GetEquipment:
     case Action::Type::RemoveEquipment:
@@ -4735,22 +4875,15 @@ void Simulation::update(Mover& m) {
                     return;
                 }
             }
-            rescue_transported(m);
-            for (const ObjectId load : m.carried_objects) {
-                if (auto it = freeplay_.breakdowns.find(load); it != freeplay_.breakdowns.end()) {
-                    it->second.recovered = true;
-                }
-                if (freeplay_.wrecks.contains(load)) {
-                    doomed_.push_back(load);
-                }
-            }
-            doomed_.push_back(m.id);
             finish_action(m, true);
         }
         break;
     }
     case Action::Type::DeleteOwner:
-        doomed_.push_back(m.id);
+        if (a.mode == 1) {
+            a.value -= dt_;
+            if (a.value > 0) break;
+        }
         finish_action(m, true);
         break;
     case Action::Type::SwitchAnim:
@@ -4810,9 +4943,6 @@ void Simulation::update(Mover& m) {
             }
             plan_path(m, path); // round again, or back
         } else {
-            if (path.on_finish_delete_object) {
-                doomed_.push_back(m.id); // erasing now would invalidate the mover loop
-            }
             finish_action(m, true);
         }
         break;
@@ -4968,9 +5098,6 @@ void Simulation::update(Mover& m) {
         glide_step(m, a);
         break;
     case Action::Type::ExecuteCommand:
-        pending_script_commands_.push_back(
-            ScriptCommandCall{m.id, a.command, a.other, a.fire, a.target, a.has_pos, a.child_id, a.check_target,
-                              {static_cast<cmd::MapTarget::Kind>(a.mode), a.path}});
         finish_action(m, true);
         break;
     }
@@ -5709,6 +5836,7 @@ void Simulation::tick() {
     run_timers();
     take(stats_.timers_ms);
     update_signals();
+    dispatch_mission_calls(); // deliver replacement and abort notifications before the next pre
     mission_pre_actions();
     take(stats_.mission_ms);
     update_lod();
@@ -5782,6 +5910,7 @@ void Simulation::tick() {
         }
     }
     follow_tow();
+    dispatch_action_completions();
     // OnMissionLeft while what leaves (and who is in it) can still be asked about.
     if (mission_running()) {
         for (const ObjectId id : doomed_) {
@@ -5817,19 +5946,6 @@ void Simulation::tick() {
     }
     retire_traffic();
     take(stats_.traffic_ms);
-    if (!pending_script_commands_.empty()) {
-        auto calls = std::move(pending_script_commands_);
-        pending_script_commands_.clear();
-        if (command_handler_) {
-            for (const auto& call : calls) {
-                if (world_.exists(call.caller)) {
-                    command_handler_(call);
-                    world_.events().raise({"CommandExecuted", call.caller, call.target, call.child_id, 0, 0.0f,
-                                           call.command, 0});
-                }
-            }
-        }
-    }
     stats_.movement_ms = ms_since(t1);
     update_weather(); // this tick's jets are known, the fire model reads the weather next
     const auto t2 = Clock::now();

@@ -438,7 +438,10 @@ int action_call(const Target& t, const char* method, const sim::MissionCall& cal
             data.Parameters[i].iValue = call.params[i];
         }
         const Value args[] = {name, ObjectRef{"ActionCallback", &data}};
-        if (static_cast<int>(returned_number(t.call(method, args))) == api::ACTION_SKIP) {
+        const int answer = static_cast<int>(returned_number(t.call(method, args)));
+        if (answer == api::ACTION_CLEAR && call.kind == sim::MissionCall::Kind::PreAction) {
+            result = api::ACTION_CLEAR;
+        } else if (answer == api::ACTION_SKIP && result == api::ACTION_CONTINUE) {
             result = api::ACTION_SKIP;
         }
     };
@@ -542,7 +545,7 @@ int run_on(const Target& t, const sim::MissionCall& call) {
         }
         break;
     case Kind::PreAction: return action_call(t, "OnPreAction", call);
-    case Kind::PostAction: (void)action_call(t, "OnPostAction", call); break;
+    case Kind::PostAction: return action_call(t, "OnPostAction", call);
     case Kind::AbortAction: (void)action_call(t, "OnAbortAction", call); break;
     case Kind::PathFinished:
         if (t.has("OnPathFinished")) {
@@ -564,7 +567,6 @@ bool run_mission_command_hook(const char* method, std::string_view command, sim:
     bool allowed = true;
     for (const auto& [sid, object] : mission_objects()) {
         if (!has_method(sid, object, method)) continue;
-        const api::bridge::CallLists lists(true);
         const Value args[] = {std::string(command), ObjectRef{"GameObject", game_object(caller)},
                               ObjectRef{"Actor", api::bridge::borrow_actor(api::bridge::kObject,
                                                                            target.value)}};
@@ -577,7 +579,6 @@ bool run_mission_command_hook(const char* method, std::string_view command, sim:
 int run_mission_call(const sim::MissionCall& call) {
     int result = 0;
     for (const auto& [sid, object] : mission_objects()) {
-        const api::bridge::CallLists lists(true);
         result = std::max(result, run_on(Target{sid, object}, call));
     }
     return result;

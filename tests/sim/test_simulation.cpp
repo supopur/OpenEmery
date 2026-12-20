@@ -1008,3 +1008,96 @@ TEST_CASE("simulation: buildings without bounds still load and leave the ground 
     CHECK(sim.world().exists(ObjectId{1}));
     CHECK(sim.place_free(ObjectId{2}, {}, 0));
 }
+
+TEST_CASE("simulation: action insertion at queue boundaries and on repeated requests") {
+    Simulation sim(SimSetup{});
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "p", {}, 0, kNoPlayer});
+    const auto queue = [&] {
+        std::string result;
+        for (const auto& a : sim.world().mover(id)->actions) result += static_cast<char>(a.value);
+        return result;
+    };
+    const auto wait = [&](char name, ActionInsert mode = ActionInsert::Append) {
+        sim.execute(cmd::Wait{id, static_cast<float>(name), mode});
+    };
+    struct Case {
+        ActionInsert mode;
+        const char* empty;
+        const char* one;
+        const char* repeated;
+    };
+    const Case cases[] = {
+        {ActionInsert::Append, "X", "AX", "ABCXY"},
+        {ActionInsert::Insert, "X", "XA", "YXABC"},
+        {ActionInsert::InsertAfterFirst, "X", "AX", "AYXBC"},
+        {ActionInsert::InsertBeforeLast, "", "XA", "ABXYC"},
+        {ActionInsert::NewList, "X", "X", "Y"},
+        {ActionInsert::ReplaceFirst, "X", "X", "YBC"}, // safe fallback on empty
+        {static_cast<ActionInsert>(6), "", "A", "ABC"},
+    };
+    for (const Case& c : cases) {
+        sim.execute(cmd::ClearActions{id});
+        wait('X', c.mode);
+        CHECK(queue() == c.empty);
+        wait('A', ActionInsert::NewList);
+        wait('X', c.mode);
+        CHECK(queue() == c.one);
+        wait('A', ActionInsert::NewList);
+        wait('B');
+        wait('C');
+        wait('X', c.mode);
+        wait('Y', c.mode);
+        CHECK(queue() == c.repeated);
+    }
+}
+
+TEST_CASE("simulation: protected vehicle exit refuses replacement but accepts inserts and explicit clear") {
+    Simulation sim(SimSetup{});
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "p", {}, 0, kNoPlayer});
+    sim.execute(cmd::LeaveVehicle{id});
+    sim.execute(cmd::Wait{id, 1});
+    sim.execute(cmd::MoveTo{id, {100, 0, 0}, ActionInsert::NewList});
+    sim.execute(cmd::Wait{id, 2, ActionInsert::ReplaceFirst});
+    sim.execute(cmd::Wait{id, 3, ActionInsert::InsertAfterFirst});
+    const auto& q = sim.world().mover(id)->actions;
+    REQUIRE(q.size() == 3);
+    CHECK(q.front().type == Action::Type::LeaveVehicle);
+    CHECK(q[1].value == 3);
+    CHECK(q[2].value == 1);
+    sim.execute(cmd::ClearActions{id});
+    CHECK(q.empty());
+}
+
+TEST_CASE("simulation: a queued command defers clearing its own list to the last new list boundary") {
+    Simulation sim(SimSetup{});
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "p", {}, 0, kNoPlayer});
+    const auto queue = [&] {
+        std::vector<float> result;
+        for (const auto& a : sim.world().mover(id)->actions) result.push_back(a.value);
+        return result;
+    };
+    const auto run = [&](ActionInsert insert) {
+        cmd::ExecuteCommand queued;
+        queued.object = id;
+        queued.command = "test";
+        sim.execute(queued);
+        sim.execute(cmd::Wait{id, 1});
+        sim.execute(cmd::Wait{id, 2});
+        sim.set_command_handler([&, insert](const Simulation::ScriptCommandCall&) {
+            sim.execute(cmd::Wait{id, 3, ActionInsert::NewList});
+            sim.execute(cmd::Wait{id, 4});
+            CHECK(queue() == std::vector<float>{0, 1, 2, 3, 4});
+            sim.execute(cmd::Wait{id, 5, insert});
+        });
+        sim.tick();
+        return queue();
+    };
+    CHECK(run(ActionInsert::Append) == std::vector<float>{3, 4, 5});
+    CHECK(run(ActionInsert::Insert) == std::vector<float>{3, 4});
+    CHECK(run(ActionInsert::InsertAfterFirst) == std::vector<float>{3, 4});
+    CHECK(run(ActionInsert::InsertBeforeLast) == std::vector<float>{3, 5, 4});
+    CHECK(run(ActionInsert::NewList) == std::vector<float>{5});
+}

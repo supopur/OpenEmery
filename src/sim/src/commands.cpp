@@ -19,7 +19,7 @@ template <class A> void fields(A& a, cmd::FollowPath& c) {
     a(c.object, c.path, c.insert, c.options.speed, c.options.direction, c.options.id);
 }
 template <class A> void fields(A& a, cmd::Wait& c) {
-    a(c.object, c.seconds, c.insert);
+    a(c.object, c.seconds, c.insert, c.kind);
 }
 template <class A> void fields(A& a, cmd::TurnTo& c) {
     a(c.object, c.target, c.insert);
@@ -147,7 +147,7 @@ template <class A> void fields(A& a, cmd::ReturnToBase& c) {
     a(c.object, c.insert);
 }
 template <class A> void fields(A& a, cmd::DeleteOwner& c) {
-    a(c.object, c.insert);
+    a(c.object, c.insert, c.delay);
 }
 template <class A> void fields(A& a, cmd::ShowHide& c) {
     a(c.object, c.hidden, c.insert);
@@ -271,7 +271,7 @@ template <class A> void fields(A& a, cmd::SetArrestValue& c) {
     a(c.person, c.what, c.value);
 }
 template <class A> void fields(A& a, cmd::Release& c) {
-    a(c.object, c.insert);
+    a(c.object, c.insert, c.unfasten);
 }
 template <class A> void fields(A& a, cmd::ShowCeiling& c) {
     a(c.object, c.show);
@@ -700,6 +700,9 @@ constexpr std::uint8_t max_enum(ExtinguishMode) {
 constexpr std::uint8_t max_enum(FireValue) {
     return static_cast<std::uint8_t>(FireValue::ClearReceivedEnergies);
 }
+constexpr std::uint8_t max_enum(cmd::WaitKind) {
+    return static_cast<std::uint8_t>(cmd::WaitKind::Scout);
+}
 constexpr std::uint8_t max_enum(ActionInsert) {
     return static_cast<std::uint8_t>(ActionInsert::ReplaceFirst);
 }
@@ -1103,7 +1106,14 @@ std::string describe(const Command& command) {
             return "FollowPath " + id_text(c.object) + " '" + c.path + "'";
         }
         std::string operator()(const cmd::Wait& c) const {
-            return "Wait " + id_text(c.object) + " " + std::to_string(c.seconds) + " s";
+            const char* name = "Wait ";
+            switch (c.kind) {
+            case cmd::WaitKind::Wait: break;
+            case cmd::WaitKind::Nop: name = "NOP "; break;
+            case cmd::WaitKind::DogDig: name = "DogDig "; break;
+            case cmd::WaitKind::Scout: name = "Scout "; break;
+            }
+            return name + id_text(c.object) + " " + std::to_string(c.seconds) + " s";
         }
         std::string operator()(const cmd::SetCrowd& c) const {
             return "SetCrowd " + std::to_string(c.crowd) + " op " + std::to_string(static_cast<int>(c.op)) + " " +
@@ -1210,7 +1220,10 @@ std::string describe(const Command& command) {
                    id_text(c.vehicle);
         }
         std::string operator()(const cmd::ReturnToBase& c) const { return "ReturnToBase " + id_text(c.object); }
-        std::string operator()(const cmd::DeleteOwner& c) const { return "DeleteOwner " + id_text(c.object); }
+        std::string operator()(const cmd::DeleteOwner& c) const {
+            if (c.delay >= 0) return "Disappear " + id_text(c.object) + " " + std::to_string(c.delay) + " s";
+            return "DeleteOwner " + id_text(c.object);
+        }
         std::string operator()(const cmd::ShowHide& c) const {
             return std::string(c.hidden ? "Hide " : "Show ") + id_text(c.object) + " (queued)";
         }
@@ -1326,7 +1339,9 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::Arrest& c) const {
             return std::string(c.link_only ? "Link " : "Arrest ") + id_text(c.object) + " holds " + id_text(c.target);
         }
-        std::string operator()(const cmd::Release& c) const { return "Release " + id_text(c.object); }
+        std::string operator()(const cmd::Release& c) const {
+            return (c.unfasten ? "Unfasten " : "Release ") + id_text(c.object);
+        }
         std::string operator()(const cmd::SetFleet& c) const {
             return std::string("SetFleet ") + (c.fleet.active ? "on" : "off") + " parking " +
                    std::to_string(c.fleet.parking) + ", " + std::to_string(c.fleet.units.size()) + " units";

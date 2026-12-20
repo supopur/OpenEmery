@@ -1275,7 +1275,15 @@ class Simulation {
     PlayerId script_player_ = kNoPlayer;
     PlayerView default_view_;
     std::map<std::uint32_t, PlayerView> views_;
-    void push_action(ObjectId object, const Action& action, ActionInsert insert);
+    void push_action(ObjectId object, Action action, ActionInsert insert);
+    void abort_actions(const Mover& m);
+    void remove_finished_action(Mover& m, std::size_t index, bool success);
+    void dispatch_action_completions();
+    std::uint64_t action_serial_ = 0;
+    // Scripts can alter any queue or remove its owner. Retain identifiers, never references.
+    std::vector<std::pair<ObjectId, std::uint64_t>> action_completions_;
+    ObjectId executing_command_;
+    std::uint64_t deferred_list_ = 0;
     void move_group(const cmd::MoveGroup& c);
 
     void update(Mover& m);
@@ -1660,7 +1668,6 @@ class Simulation {
     std::vector<Junction> junctions_;
     std::vector<std::pair<std::uint32_t, std::uint32_t>> junction_cells_; // (cell, junction)
     CommandHandler command_handler_;
-    std::vector<ScriptCommandCall> pending_script_commands_;
     TimerHandler timer_handler_;
     std::vector<std::uint32_t> due_timers_; // scratch of run_timers()
     EventHandler event_handler_;
@@ -1721,6 +1728,7 @@ class Simulation {
     void end_cutscene_cameras(); // the mission's cut-scene is over for every player
     bool mission_running() const;
     void queue_mission_call(MissionCall call);
+    MissionCall action_call(MissionCall::Kind kind, const Mover& m, const Action& a) const;
     void queue_action_call(MissionCall::Kind kind, const Mover& m, const Action& a);
     void dispatch_mission_calls();
     void resolve_explosions();

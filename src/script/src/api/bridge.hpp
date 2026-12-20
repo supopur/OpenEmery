@@ -49,24 +49,8 @@ struct HandleItem {
 sim::Simulation* simulation();
 
 // Sends a command to the simulation as the system player. The command is boxed and handed over
-// by its index in sim::CommandTypes, so that only command_box.cpp has to know every alternative
-// (it also queues a second ACTION_NEWLIST for a unit within one call). Before D-115 this also
-// kept the huge std::variant out of the 25 API files; sim::Command is cheap now.
+// by its index in sim::CommandTypes, so that only command_box.cpp has to know every alternative.
 void execute_boxed(std::size_t index, void* owned);
-
-// One script call from the engine. With `queue` (a command's PushActions), a unit that the
-// call has already given a new action list gets further ACTION_NEWLIST actions appended.
-class CallLists {
-public:
-    explicit CallLists(bool queue);
-    ~CallLists();
-    CallLists(const CallLists&) = delete;
-    CallLists& operator=(const CallLists&) = delete;
-
-private:
-    std::vector<std::uint32_t> units_;
-    std::vector<std::uint32_t>* outer_;
-};
 
 template <class C> constexpr std::size_t command_index() {
     return sim::Command::index_of<C>();

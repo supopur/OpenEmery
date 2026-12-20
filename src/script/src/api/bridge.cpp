@@ -114,7 +114,8 @@ sim::ActionInsert insert_mode(ActionInsertMode m) {
     case ACTION_INSERTBEFORELAST: return sim::ActionInsert::InsertBeforeLast;
     case ACTION_NEWLIST: return sim::ActionInsert::NewList;
     case ACTION_REPLACEFIRST: return sim::ActionInsert::ReplaceFirst;
-    default: return sim::ActionInsert::Append;
+    case ACTION_APPEND: return sim::ActionInsert::Append;
+    default: return static_cast<sim::ActionInsert>(0xff); // unrecognised modes never enqueue
     }
 }
 

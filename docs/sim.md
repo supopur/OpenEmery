@@ -40,6 +40,26 @@ interrupted (an `Insert` before it) is planned again when it resumes. `Flee` is
 inserted before the current action by default, so what the object was doing (e.g.
 following its path) carries on afterwards.
 
+Every accepted `NewList` replaces the queue, even within the same `PushActions`.
+A protected front such as `LeaveVehicle` refuses both `NewList` and `ReplaceFirst`.
+`ClearActions` bypasses protection. On an empty queue, `InsertBeforeLast` does
+nothing and `ReplaceFirst` safely enqueues one action.
+
+`Simulation::push_action` keeps separate state for route planning (`started`),
+whether the current turn passed `OnPreAction` (`pre_checked`) and whether an
+action has ever run (`has_run`). An interruption resets the first two. Clearing
+or replacing the list queues abort notifications in queue order for **all**
+actions that ran, including interrupted ones. `ReplaceFirst` sends a post even
+for an unstarted head. Replacing an active head reuses its pre decision.
+
+Queued commands run after mover iteration. A command can still see itself
+in the list and push more actions. A `NewList` on its own unit appends a boundary
+entry and queues aborts. At completion the last such entry and everything after
+it survive. Commands targeting other units replace immediately. The simulation
+uses action serials to find each entry again after callbacks, which can remove
+actors or change the list. Abort notifications from the queued command are
+delivered after the command returns and before its post.
+
 Any object, not only vehicles and people, can queue `Wait` and `ExecuteCommand`
 (**confirmed** that mods need it): BFERF and KH run their siren loop on a hidden helper
 object.
@@ -676,8 +696,11 @@ All numbers are **likely**; the original's are unknown.
   places takes civilians aboard (`put_in_transport`); squad members and animals stay.
 - **Follow** (`PushActionMoveFollow` on a person): walks after the target until within the distance (at least
   150), running up to 1.6x when far behind.
-- `PushActionScoutHouse` waits 5 s (what the original reveals is **unknown**); `PushActionDisappear` waits and
-  removes; `Vehicle::SetVehicleRole` sets the type the unit reports (`cmd::SetVehicleRole`).
+- `PushActionScoutHouse` waits 5 s (what the original reveals is **unknown**).
+  It shares a countdown with waiting, NOP and DogDig. Scripts can distinguish
+  these actions by name with `IsCurrentAction`.
+- `PushActionDisappear` schedules a single delayed removal. The fade and final flag are unmodelled.
+- `Vehicle::SetVehicleRole` sets the type the unit reports (`cmd::SetVehicleRole`).
 - **Tag**: `event::ActionTag{object, tag}`; a campaign mission hears it as `OnActionTag` ("Missions and triggers").
 - **PickUp** (within 600) / **Drop**: `Mover::carried_objects`; objects are hidden and ride at the carrier's
   position; a drop puts them 80 units in front. Persons carried stay `PersonState::carrying`.
@@ -2190,8 +2213,9 @@ running:
 | `OnTrigger(name, actor)` | a person or vehicle enters an active trigger, also one that is inside at the start | **likely** |
 | `OnStartBurning`, `OnStopBurning`, `OnObjectFullburned`, `OnCollision`, `OnPhysicsEvent`, `OnHit`, `OnActionTag`, `OnPersonInjured`, `OnPersonKilled` | from the tick's events | |
 | `OnExplode(object)` | before a blast from an object, also in freeplay. Any explicit false answer suppresses the engine blast while keeping scripted effects. | |
-| `OnPreAction(name, data)` | before an action starts; `ACTION_SKIP` drops it | |
-| `OnPostAction` / `OnAbortAction` | the action succeeded / failed or was replaced by a new list | **likely** |
+| `OnPreAction(name, data)` | Before an action starts or resumes. `ACTION_SKIP` drops it and `ACTION_CLEAR` empties its list. | |
+| `OnPostAction` | On ordinary completion, `ACTION_SKIP` retains the entry for another pre callback. Replacement ignores the return value. | |
+| `OnAbortAction` | On failure and for each previously running action when its list is cleared or replaced. | |
 | `OnPathFinished(path, object)` | a followed path ends; `PATH_DELETE` removes the object | |
 | `OnSquadArrived(person)`, `OnSquadVehicleArrived(vehicle)` | a unit bought through the server, with its crew (`cmd::AnnounceSquadArrival`) | **likely**: once per crew member too |
 | `OnMissionLeft(object)` | a unit leaves the map (before it is removed) | |

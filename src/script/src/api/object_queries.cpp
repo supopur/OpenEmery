@@ -129,22 +129,24 @@ void GameObject::SetSpeed(float speed) {
     }
 }
 
-// **likely**: valid object with no queued actions and zero speed.
+// A unit can still be moving after its queue empties.
 bool GameObject::IsIdle() const {
     if (!IsValid()) {
         return false;
     }
     const sim::Mover* m = mover_of(*this);
-    return !m || (m->actions.empty() && m->speed == 0.0f);
+    return !m || m->actions.empty();
 }
 
-// **likely**: current (front) action is EActionWait.
+// The wait test compares the front action class, even before its first update.
 bool GameObject::IsWaiting() const {
     const sim::Mover* m = mover_of(*this);
-    return m && !m->actions.empty() && m->actions.front().type == sim::Action::Type::Wait;
+    return m && !m->actions.empty() && m->actions.front().type == sim::Action::Type::Wait &&
+           m->actions.front().mode == static_cast<std::uint8_t>(sim::cmd::WaitKind::Wait);
 }
 
-// **likely**: final waypoint of the active route, or front Move/Fly/MoveWithHose target.
+// For script compatibility, return false even when all three outputs are filled.
+// The choice of route endpoint or queued target is still an approximation.
 bool GameObject::GetDestination(float& x, float& y, float& z) const {
     const sim::Mover* m = mover_of(*this);
     if (!m) {
@@ -155,16 +157,13 @@ bool GameObject::GetDestination(float& x, float& y, float& z) const {
         x = dest.x;
         y = dest.y;
         z = dest.z;
-        return true;
-    }
-    if (!m->actions.empty()) {
+    } else if (!m->actions.empty()) {
         const sim::Action& a = m->actions.front();
         if (a.type == sim::Action::Type::Move || a.type == sim::Action::Type::Fly ||
             a.type == sim::Action::Type::MoveWithHose) {
             x = a.target.x;
             y = a.target.y;
             z = a.target.z;
-            return true;
         }
     }
     return false;

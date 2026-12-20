@@ -372,3 +372,39 @@ object TestVeto : MissionScript
     sim.tick();
     CHECK(sim.mission_calls_made(MissionCall::Kind::Explode) == 2);
 }
+
+TEST_CASE("script: mission pre clear drops the list and post skip keeps the completed action") {
+    Simulation sim(SimSetup{});
+    const ObjectId unit = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "p", {}, 0, kHostPlayer});
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+    sim.execute(cmd::SetMissionActive{true});
+    const auto sid = host.load_source("action_results.script", R"(
+int g_pre = 0;
+object ActionMission : MissionScript
+{
+    ActionCallbackResult OnPreAction(const char *Action, ActionCallback *Data)
+    {
+        g_pre++;
+        if (g_pre == 2) return ACTION_CLEAR;
+        return ACTION_CONTINUE;
+    }
+    ActionCallbackResult OnPostAction(const char *Action, ActionCallback *Data)
+    {
+        return ACTION_SKIP;
+    }
+};
+)");
+    REQUIRE(sid);
+    sim.execute(cmd::Wait{unit, 0});
+    sim.execute(cmd::Wait{unit, 10});
+    sim.tick();
+    CHECK(sim.world().mover(unit)->actions.size() == 2);
+    sim.tick();
+    CHECK(sim.world().mover(unit)->actions.empty());
+    host.set_simulation(nullptr);
+}

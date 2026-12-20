@@ -153,7 +153,6 @@ bool run_dialog_click(const sim::WidgetInput& input) {
         s->set_script_player(input.player);
         for (const auto& [sid, object] : mission_objects()) {
             if (script_has_method(sid, object, "OnClickedElement")) {
-                const oe::legacy_api::bridge::CallLists lists(true);
                 const Value args[] = {dialog, element};
                 (void)call_method(sid, object, "OnClickedElement", args);
             }

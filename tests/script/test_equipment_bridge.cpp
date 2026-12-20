@@ -200,15 +200,15 @@ object TCool : CommandScript
     }
 };
 
-// BFERF's quick attack starts a second new list in the same call; both lists run.
+// A wait permits replacement, even within the same PushActions callback.
 object TTwoLists : CommandScript
 {
     TTwoLists() {}
     void PushActions(GameObject *Caller, Actor *Target, int childID)
     {
         Caller->PushActionWait(ACTION_NEWLIST, 1.0f);
-        Caller->PushActionWait(ACTION_APPEND, 1.0f);
-        Caller->PushActionWait(ACTION_NEWLIST, 1.0f);
+        Caller->PushActionWait(ACTION_APPEND, 2.0f);
+        Caller->PushActionWait(ACTION_NEWLIST, 3.0f);
     }
 };
 
@@ -382,7 +382,7 @@ TEST_CASE("script: a hose from a vehicle to a hydrant puts a fire out") {
     host.set_simulation(nullptr);
 }
 
-TEST_CASE("script: a second new action list in one PushActions queues, a new one replaces") {
+TEST_CASE("script: a second new action list in one PushActions replaces the first wait") {
     Simulation sim(setup());
     const ObjectId ff = spawn(sim, ObjectKind::Person, "", "ff", {0, 0, 0});
     vfs::Vfs empty_vfs;
@@ -393,11 +393,12 @@ TEST_CASE("script: a second new action list in one PushActions queues, a new one
     auto sid = host.load_source("Scripts/Game/Command/equipment_test.script", kScript);
     REQUIRE(sid);
 
-    order(host, *sid, "TTwoLists", ff, ff);
-    REQUIRE(sim.world().mover(ff));
-    CHECK(sim.world().mover(ff)->actions.size() == 3);
-    order(host, *sid, "TTwoLists", ff, ff);
-    CHECK(sim.world().mover(ff)->actions.size() == 3);
+    for (int i = 0; i < 2; ++i) {
+        order(host, *sid, "TTwoLists", ff, ff);
+        REQUIRE(sim.world().mover(ff));
+        REQUIRE(sim.world().mover(ff)->actions.size() == 1);
+        CHECK(sim.world().mover(ff)->actions.front().value == 3.0f);
+    }
 
     sim.execute(cmd::SetEquipment{ff, model::kEquipFireHose});
     order(host, *sid, "TEmptyHands", ff, ff);

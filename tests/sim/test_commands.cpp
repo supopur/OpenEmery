@@ -26,6 +26,11 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::MoveTo{ObjectId{7}, {1.5f, -2, 3}, ActionInsert::Append, true},
         cmd::FollowPath{ObjectId{8}, "traffic_car04", ActionInsert::NewList},
         cmd::Wait{ObjectId{9}, 2.5f, ActionInsert::InsertAfterFirst},
+        cmd::Wait{ObjectId{9}, 0, ActionInsert::Append, cmd::WaitKind::Nop},
+        cmd::Wait{ObjectId{9}, 2, ActionInsert::Append, cmd::WaitKind::DogDig},
+        cmd::Wait{ObjectId{9}, 5, ActionInsert::Append, cmd::WaitKind::Scout},
+        cmd::DeleteOwner{ObjectId{9}, ActionInsert::Append, 2.5f},
+        cmd::Release{ObjectId{10}, ActionInsert::Insert, true},
         cmd::RotateTarget{ObjectId{10}, ObjectId{12}, {0, 0, -1.92f}, 1, ActionInsert::Append},
         cmd::TurnTo{ObjectId{10}, {4, 5, 6}, ActionInsert::Insert},
         cmd::EnterVehicle{ObjectId{11}, ObjectId{12}, ActionInsert::ReplaceFirst},
@@ -287,6 +292,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         const CommandMessage back = round_trip(m);
         CHECK(back.issuer == m.issuer);
         CHECK(back.command.index() == c.index());
+        CHECK(describe(back.command) == describe(c));
         // Encoding the decoded message gives the same bytes.
         oe::Bytes a, b;
         encode(m, a);

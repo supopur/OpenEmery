@@ -5,6 +5,7 @@
 
 #include "legacy_api.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace oe::legacy_api {
@@ -182,7 +183,8 @@ void GameObject::PushActionDogSearch(ActionInsertMode mode) {
 // **likely**: digging is the dog standing still for `seconds` (no animation yet).
 void GameObject::PushActionDogDig(ActionInsertMode mode, float seconds) {
     if (const sim::ObjectId self = bridge::as_object(*this); self && std::isfinite(seconds)) {
-        bridge::execute(sim::cmd::Wait{self, seconds > 0 ? seconds : 0.0f, bridge::insert_mode(mode)});
+        bridge::execute(sim::cmd::Wait{self, std::max(0.0f, seconds), bridge::insert_mode(mode),
+                                      sim::cmd::WaitKind::DogDig});
     }
 }
 

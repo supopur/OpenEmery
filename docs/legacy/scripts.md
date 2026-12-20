@@ -455,12 +455,10 @@ unknown, this is our reading of the data; each such point is in the
 
 #### Actions
 
-`PushAction…` calls append to (`ACTION_APPEND`), replace (`ACTION_NEWLIST`) or go in front of
-(`ACTION_INSERT`) the unit's action list. Within one `PushActions` a second `ACTION_NEWLIST`
-for the same unit queues after what the call already gave it instead of dropping it (**likely**:
-BFERF's quick attack, `Schnellangriff`, starts "leave the engine, fetch the hose" and then a
-second new list "walk to the outlet and connect", which only works that way; KH's
-`FOXEinsatzAbbruch` queues three new lists in a row).
+OpenEmery passes each insertion mode to the [simulation](../sim.md).
+Within a single `PushActions` call, each accepted `ACTION_NEWLIST`
+replaces the unit's queue. If the current action blocks replacement,
+the script can still append another action or call `ClearActions`.
 
 Water in the two mods, checked end to end by `tests/script/test_freeplay_start_game_data.cpp`:
 KH connects the engine to a hydrant (`attachfirehose_wv`), a second firefighter connects a hose
@@ -490,7 +488,7 @@ use from the 23 base mission scripts. Helper methods with other names (`ShowHint
 | `GetFailReason()`, `GetFailComment()`, `GetSuccessComment(Mission::MissionScoring*)`, `GetRating()` | key strings, float | result screen; keys in `fail.xml` and the supervisor XML; the rating is a score factor |
 | `OnTimer(const char *Name, float Time)` | void | a `Mission::StartSingleTimer` / `StartIntervalTimer` timer fired |
 | `OnTrigger(const char *Name, Actor*)` | void | an actor entered a map trigger ([editor-manual.md](editor-manual.md#map-areas)) |
-| `OnPreAction`, `OnPostAction`, `OnAbortAction(const char*, ActionCallback*)` | `ActionCallbackResult` | around every unit action; `ACTION_SKIP` suppresses it |
+| `OnPreAction`, `OnPostAction`, `OnAbortAction(const char*, ActionCallback*)` | `ActionCallbackResult` | See [mission callbacks in OpenEmery](../sim.md#missions-and-triggers). |
 | `OnActionTag(const char*)` | void | an action list reached a `PushActionTag` |
 | `OnCheckCommand`, `OnPreCommand`, `OnPostCommand(const char*, GameObject*, Actor*)` | bool or void | around player commands (above) |
 | `OnCheckSendToTarget(Vector*)` | bool | may veto where a called vehicle goes (tutorial) |
@@ -712,8 +710,9 @@ Choices where the original's meaning is not known:
 (`sim::cmd::SetMaxSpeed`), `IsIdle`, `IsWaiting`, `GetDestination`,
 `RelativeToWorldPosition`, and `GetLookatDir` are real. `GetPrototypeName` returns the
 filename stem of the prototype path (**likely**), `GetSpeed` returns the set top speed, also
-standing ([sim.md](../sim.md#script-speeds), **likely**), and `IsIdle` / `IsWaiting` / `GetDestination` inspect the mover's
-action queue and route (**likely**). `HasArrived`, `HasChild`, and `GetChildPosition` remain
+standing ([sim.md](../sim.md#script-speeds), **likely**), and OpenEmery uses the action queue
+for `IsIdle` and `IsWaiting`. `GetDestination` can write coordinates even when
+it returns false. `HasArrived`, `HasChild`, and `GetChildPosition` remain
 stubs (pending `Simulation` path lookup and object child storage).
 
 **Gliding and free places** (`units.cpp`, `range_queries.cpp`): `PushActionMoveToPoint`

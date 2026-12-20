@@ -153,13 +153,13 @@ bool GameObject::IsCurrentAnimation(const char* name) {
 // true) is ignored: its meaning is unknown, maybe "loop".
 void GameObject::PushActionInterruptAnim(ActionInsertMode mode, const char* name) {
     if (const Bound b = bind(*this); b && name) {
-        bridge::execute(sim::cmd::SwitchAnim{b.id, name, bridge::insert_mode(mode)});
+        bridge::execute(sim::cmd::SwitchAnim{b.id, name, bridge::insert_mode(mode), 0.0f});
     }
 }
 
 void GameObject::PushActionInterruptAnim(ActionInsertMode mode, const char* name, float time, bool) {
     if (const Bound b = bind(*this); b && name) {
-        const float duration = std::isfinite(time) && time > 0 ? time : -1.0f;
+        const float duration = std::isfinite(time) && time > 0 ? time : 0.0f;
         bridge::execute(sim::cmd::SwitchAnim{b.id, name, bridge::insert_mode(mode), duration});
     }
 }

@@ -152,7 +152,10 @@ struct Action {
     bool land = false;    // Fly: land at the target
     bool auto_extinguish = false; // yields to any new order
     bool started = false; // the route is planned
+    bool has_run = false; // remains true while interrupted, for OnAbortAction
+    bool pre_checked = false; // the current turn at the front has passed OnPreAction
     std::uint8_t tries = 0;
+    std::uint64_t serial = 0; // stable across insertions and script calls
     std::string command;       // ExecuteCommand: script command name
     std::int32_t child_id = 0; // ExecuteCommand: childID argument
     bool has_pos = false;      // ExecuteCommand: target_pos is set (Vector overload)

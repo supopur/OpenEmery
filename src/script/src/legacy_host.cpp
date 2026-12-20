@@ -560,7 +560,6 @@ Result<Value> LegacyScriptHost::Impl::invoke(ScriptId id, G__ClassInfo& scope, G
     // Like G__calc: remember the dictionary, and after an error undo what the failed
     // call half-defined and reset the interpreter's error state.
     G__storerewindposition();
-    const legacy_api::bridge::CallLists lists(function == "PushActions");
     G__value result = call.Execute(reinterpret_cast<void*>(address));
     deadline_active = false;
     const bool cint_error = G__oe_error_state() != 0;
@@ -762,7 +761,6 @@ Result<void> LegacyScriptHost::start_campaign_mission(std::string_view path)
     Result<void> result;
     for (const std::string& object : missions) {
         if (!has_method(*id, object, "Start")) continue;
-        const oe::legacy_api::bridge::CallLists lists(true);
         const Result<Value> run = call_method(*id, object, "Start");
         if (!run) result = run.error();
     }

@@ -179,10 +179,13 @@ struct SetPathOnFinishDeleteObject {
     std::uint32_t path_index = 0;
     bool delete_on_finish = false;
 };
+// These actions share a countdown but are distinct in script queries and callbacks.
+enum class WaitKind : std::uint8_t { Wait, Nop, DogDig, Scout };
 struct Wait {
     ObjectId object;
     float seconds = 0;
     ActionInsert insert = ActionInsert::Append;
+    WaitKind kind = WaitKind::Wait;
 };
 // Turn on the spot (people) or in place (vehicles, for now) to face `target`.
 struct TurnTo {
@@ -416,6 +419,7 @@ struct ReturnToBase {
 struct DeleteOwner {
     ObjectId object;
     ActionInsert insert = ActionInsert::Append;
+    float delay = -1; // nonnegative for Disappear
 };
 // How low and how high a view's camera may go (legacy Camera::SetMinCamZ / SetMaxCamZ),
 // in world units above the ground. Kept by the simulation so scripts can read it back.
@@ -722,6 +726,7 @@ struct SetArrestValue {
 struct Release {
     ObjectId object;
     ActionInsert insert = ActionInsert::NewList;
+    bool unfasten = false;
 };
 // Seats a person in a vehicle at once, as if it had got in (legacy Vehicle::AddPassenger;
 // a called-in vehicle's crew; game only). Nothing if the vehicle is full or the person

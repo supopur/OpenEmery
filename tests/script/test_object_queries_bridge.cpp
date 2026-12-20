@@ -113,9 +113,11 @@ int CheckStateAndSpeed()
         return -2;
     if (p->IsWaiting())
         return -3;
-    float gx = 0.0f, gy = 0.0f, gz = 0.0f;
+    float gx = 1.0f, gy = 2.0f, gz = 3.0f;
     if (p->GetDestination(gx, gy, gz))
         return -4;
+    if (!Near(gx, 1.0f) || !Near(gy, 2.0f) || !Near(gz, 3.0f))
+        return -11;
     // Standing, it still has its top speed (what SetSpeed sets).
     if (p->GetSpeed() < 0.5f)
         return -5;
@@ -132,7 +134,8 @@ int CheckStateAndSpeed()
     p->PushActionMove(ACTION_NEWLIST, dest);
     if (p->IsIdle() || p->IsWaiting())
         return -8;
-    if (!p->GetDestination(gx, gy, gz))
+    // Check the return value and the output coordinates independently.
+    if (p->GetDestination(gx, gy, gz))
         return -9;
     if (!Near(gx, 250.0f) || !Near(gy, 0.0f) || !Near(gz, 0.0f))
         return -10;

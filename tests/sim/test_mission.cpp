@@ -347,3 +347,128 @@ TEST_CASE("sim camera: a script's camera call moves only the player it targets")
     sim.write_player(kHostPlayer, kNoObject, host);
     CHECK(host.script_camera.eye.z == doctest::Approx(300.0f));
 }
+
+TEST_CASE("sim mission: list replacement and explicit clear abort started actions in queue order") {
+    Simulation sim(test::flat_map(), SimSetup{});
+    Calls calls;
+    calls.attach(sim);
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "p", {}, 0, kHostPlayer});
+    sim.execute(cmd::MoveTo{id, {800, 0, 0}});
+    sim.execute(cmd::Wait{id, 9});
+    sim.tick();
+    sim.execute(cmd::Wait{id, 10, ActionInsert::Insert});
+    sim.tick();
+    REQUIRE(calls.of(MissionCall::Kind::AbortAction).empty());
+    SUBCASE("replacement") { sim.execute(cmd::Wait{id, 8, ActionInsert::NewList}); }
+    SUBCASE("clear") { sim.execute(cmd::ClearActions{id}); }
+    sim.tick();
+    const auto aborted = calls.of(MissionCall::Kind::AbortAction);
+    REQUIRE(aborted.size() == 2);
+    CHECK(aborted[0].name == "EActionWait");
+    CHECK(aborted[1].name == "EActionMove");
+}
+
+TEST_CASE("sim mission: replace first posts even before startup and reuses an active turn") {
+    Simulation sim(test::flat_map(), SimSetup{});
+    Calls calls;
+    calls.attach(sim);
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "p", {}, 0, kHostPlayer});
+    sim.execute(cmd::Wait{id, 20});
+    sim.execute(cmd::Wait{id, 10, ActionInsert::ReplaceFirst});
+    sim.tick();
+    CHECK(calls.of(MissionCall::Kind::PostAction).size() == 1);
+    CHECK(calls.of(MissionCall::Kind::PreAction).size() == 1);
+    sim.execute(cmd::Wait{id, 5, ActionInsert::ReplaceFirst});
+    sim.tick();
+    CHECK(calls.of(MissionCall::Kind::PostAction).size() == 2);
+    CHECK(calls.of(MissionCall::Kind::PreAction).size() == 1);
+    CHECK(calls.of(MissionCall::Kind::AbortAction).empty());
+    REQUIRE(sim.world().mover(id)->actions.size() == 1);
+    CHECK(sim.world().mover(id)->actions.front().value < 5);
+}
+
+TEST_CASE("sim mission: action callback responses never discard a replacement from the callback") {
+    Simulation sim(SimSetup{});
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "p", {}, 0, kHostPlayer});
+    sim.execute(cmd::SetMissionActive{true});
+    MissionCall::Kind when = MissionCall::Kind::PreAction;
+    SUBCASE("pre") { when = MissionCall::Kind::PreAction; }
+    SUBCASE("post") { when = MissionCall::Kind::PostAction; }
+    sim.set_mission_handler([&](const MissionCall& call) {
+        if (call.kind != when) return 0;
+        sim.execute(cmd::Wait{id, 12, ActionInsert::NewList});
+        return 1;
+    });
+    sim.execute(cmd::Wait{id, 0});
+    sim.tick();
+    REQUIRE(sim.world().mover(id)->actions.size() == 1);
+    CHECK(sim.world().mover(id)->actions.front().value == 12);
+}
+
+TEST_CASE("sim mission: post skip keeps a departing owner until completion is accepted") {
+    Simulation sim(SimSetup{});
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "p", {}, 0, kHostPlayer});
+    int posts = 0;
+    sim.set_mission_handler([&](const MissionCall& call) {
+        return call.kind == MissionCall::Kind::PostAction && ++posts == 1 ? 1 : 0;
+    });
+    sim.execute(cmd::SetMissionActive{true});
+    SUBCASE("delete owner") { sim.execute(cmd::DeleteOwner{id}); }
+    SUBCASE("return to base") { sim.execute(cmd::ReturnToBase{id}); }
+    sim.tick();
+    REQUIRE(sim.world().exists(id));
+    CHECK(posts == 1);
+    sim.tick();
+    CHECK(posts == 2);
+    CHECK_FALSE(sim.world().exists(id));
+}
+
+TEST_CASE("sim mission: a disappearance has one pre and one post around its delay") {
+    Simulation sim(SimSetup{});
+    Calls calls;
+    calls.attach(sim);
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "p", {}, 0, kHostPlayer});
+    sim.execute(cmd::DeleteOwner{id, ActionInsert::NewList, 1.5f * sim.dt()});
+    sim.tick();
+    REQUIRE(sim.world().exists(id));
+    const auto pre = calls.of(MissionCall::Kind::PreAction);
+    REQUIRE(pre.size() == 1);
+    CHECK(pre.front().name == "EActionDisappear");
+    CHECK(calls.of(MissionCall::Kind::PostAction).empty());
+    sim.tick();
+    CHECK_FALSE(sim.world().exists(id));
+    CHECK(calls.of(MissionCall::Kind::PreAction).size() == 1);
+    const auto post = calls.of(MissionCall::Kind::PostAction);
+    REQUIRE(post.size() == 1);
+    CHECK(post.front().name == "EActionDisappear");
+}
+
+TEST_CASE("sim mission: action names distinguish variants with shared simulation logic") {
+    using T = Action::Type;
+    const auto name = [](T type, auto mode) {
+        Action a{};
+        a.type = type;
+        a.mode = static_cast<std::uint8_t>(mode);
+        return action_class_name(a);
+    };
+    CHECK(name(T::Wait, cmd::WaitKind::Scout) == "EActionScout");
+    CHECK(name(T::Extinguish, ExtinguishMode::Hand) == "EActionExtinguish");
+    CHECK(name(T::Extinguish, ExtinguishMode::Cannon) == "EActionCannonExtinguish");
+    CHECK(name(T::Extinguish, ExtinguishMode::Air) == "EActionAirExtinguish");
+    CHECK(name(T::Arrest, 0) == "EActionArrestPerson");
+    CHECK(name(T::Arrest, 1) == "EActionLinkPerson");
+    CHECK(name(T::Release, 0) == "EActionUnlinkPerson");
+    CHECK(name(T::Release, 1) == "EActionUnfastenPerson");
+    CHECK(name(T::Throw, ThrowKind::Grenade) == "EActionThrow");
+    CHECK(name(T::Throw, ThrowKind::Stone) == "EActionThrowStone");
+    CHECK(name(T::Throw, ThrowKind::Molotov) == "EActionThrowMolotov");
+    CHECK(name(T::Order, OrderKind::Follow) == "EActionFindPath");
+    CHECK(name(T::SwitchAnim, 0) == "EActionSwitchAnim");
+    CHECK(name(T::SwitchAnim, 1) == "EActionInterruptAnim");
+    CHECK(name(T::SwitchAnim, 2) == "EActionInterruptAnim");
+}

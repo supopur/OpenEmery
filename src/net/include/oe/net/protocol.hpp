@@ -30,7 +30,8 @@ namespace oe::net {
 // 31: Native water tanks and ports, hose profiles, nozzle cones and water actions.
 // 32: Independent articulated joints and outrigger lift.
 // 33: RotateTarget, path options, virtual actor targets and area metadata.
-inline constexpr std::uint32_t kProtocolVersion = 33;
+// 34: Wait kind, Release unfasten flag and DeleteOwner delay.
+inline constexpr std::uint32_t kProtocolVersion = 34;
 
 // --- Client to server ------------------------------------------------------------
 

@@ -130,6 +130,33 @@ GameObject *Find(const char *name)
     return l.GetObject(0);
 }
 
+int CheckQueueQueries()
+{
+    GameObject *p = Find("medic");
+    p->PushActionMove(ACTION_NEWLIST, Vector(900.f, 100.f, 0.f));
+    if (p->IsMoving() || p->IsIdle()) return -1;
+    p->PushActionWait(ACTION_NEWLIST, 0.f);
+    if (!p->IsWaiting() || !p->IsCurrentAction("eAcTiOnWaIt")) return -2;
+    p->PushActionNOP(ACTION_INSERT);
+    if (p->IsWaiting() || !p->IsCurrentAction("EActionNOP") || p->GetNumActions() != 2) return -3;
+    p->PushActionDogDig(ACTION_NEWLIST, 1.f);
+    if (p->IsWaiting() || !p->IsCurrentAction("EActionDogDig")) return -4;
+    p->PushActionInterruptAnim(ACTION_NEWLIST, "kneeldown");
+    if (!p->IsCurrentAction("EActionInterruptAnim")) return -5;
+    p->PushActionDisappear(ACTION_NEWLIST, 1.f, 0.f, false);
+    if (p->GetNumActions() != 1 || !p->IsCurrentAction("EActionDisappear")) return -6;
+    p->PushActionDisappear(ACTION_REPLACEFIRST, 1.f, 0.f, false);
+    if (p->GetNumActions() != 1 || !p->IsCurrentAction("EActionDisappear")) return -7;
+    p->PushActionMoveWithHose(ACTION_NEWLIST, Vector(900.f, 100.f, 0.f));
+    if (!p->IsCurrentAction("EActionMoveWithHose") || p->IsCurrentAction("EActionFindPath")) return -8;
+    GameObject *v = Find("van");
+    v->PushActionMoveFollow(ACTION_NEWLIST, p, 100.f, 200.f);
+    if (!v->IsCurrentAction("EActionFindPath") || v->IsCurrentAction("EActionMove")) return -9;
+    v->ClearActions();
+    p->ClearActions();
+    return 1;
+}
+
 int QueueOrder()
 {
     GameObject *p = Find("medic");
@@ -206,6 +233,21 @@ int Priority()
 )";
 
 } // namespace
+
+TEST_CASE("script: queue queries distinguish waiting, movement and single-entry actions") {
+    Simulation sim(unit_setup());
+    const ObjectId medic = spawn(sim, ObjectKind::Person, "", "medic", {600, -700, 0});
+    spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "van", {});
+    vfs::Vfs empty_vfs;
+    auto host = LegacyScriptHost::create(empty_vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("Scripts/Game/Command/unit_test.script", kScript);
+    REQUIRE(sid);
+    CHECK(call_int(**host, *sid, "CheckQueueQueries") == 1);
+    CHECK(sim.world().mover(medic)->actions.empty());
+    (*host)->set_simulation(nullptr);
+}
 
 TEST_CASE("script: unit actions move units in the simulation") {
     Simulation sim(unit_setup());

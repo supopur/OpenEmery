@@ -326,27 +326,19 @@ void GameObject::PushActionDeleteOwner(ActionInsertMode mode) {
     }
 }
 
-// **likely**: the flags after the first time (fade, how) are not used.
+// One queued action. The fade and final flag are still unmodelled.
 void GameObject::PushActionDisappear(ActionInsertMode mode, float seconds, float, bool) {
     const sim::ObjectId id = bridge::as_object(*this);
     if (!id || !std::isfinite(seconds)) {
         return;
     }
-    const sim::cmd::Wait wait{id, std::max(0.0f, seconds), bridge::insert_mode(mode)};
-    // Insert modes put the newest action first, so there the wait goes in last.
-    if (mode == ACTION_APPEND || mode == ACTION_NEWLIST) {
-        push(wait);
-        push(sim::cmd::DeleteOwner{id, bridge::insert_mode(ACTION_APPEND)});
-    } else {
-        push(sim::cmd::DeleteOwner{id, bridge::insert_mode(mode)});
-        push(wait);
-    }
+    push(sim::cmd::DeleteOwner{id, bridge::insert_mode(mode), std::max(0.0f, seconds)});
 }
 
 // An action that does nothing: with ACTION_NEWLIST it stops what the object was doing.
 void GameObject::PushActionNOP(ActionInsertMode mode) {
     if (const sim::ObjectId id = bridge::as_object(*this)) {
-        push(sim::cmd::Wait{id, 0.0f, bridge::insert_mode(mode)});
+        push(sim::cmd::Wait{id, 0.0f, bridge::insert_mode(mode), sim::cmd::WaitKind::Nop});
     }
 }
 
@@ -367,9 +359,8 @@ void GameObject::ClearActions() {
 
 bool GameObject::IsMoving() const {
     const sim::Mover* m = mover_of(*this);
-    return m && (m->speed != 0 || (!m->actions.empty() && (m->actions.front().type == sim::Action::Type::Move ||
-                                                            m->actions.front().type == sim::Action::Type::Fly ||
-                                                            m->actions.front().type == sim::Action::Type::FollowPath)));
+    // A queued destination alone does not count. OpenEmery signs reverse speed.
+    return m && std::abs(m->speed) > 0.0f;
 }
 
 // **likely**: a vehicle parks while it stands, unless a script said otherwise.
@@ -406,8 +397,8 @@ bool GameObject::IsCurrentAction(const char* name) const {
     const sim::Action& a = m->actions.front();
     // EActionFindPath (**likely**): walking or driving to a point, which scripts also test
     // as EActionMove.
-    const bool moving = a.type == sim::Action::Type::Move || a.type == sim::Action::Type::MoveWithHose;
-    return bridge::equal_ci(sim::action_class_name(a), name) || (moving && bridge::equal_ci(name, "EActionFindPath"));
+    return bridge::equal_ci(sim::action_class_name(a), name) ||
+           (a.type == sim::Action::Type::Move && bridge::equal_ci(name, "EActionFindPath"));
 }
 
 // --- Person ------------------------------------------------------------------
