@@ -7,7 +7,6 @@
 namespace oe::game {
 namespace {
 constexpr auto kBlue = IM_COL32(185, 234, 255, 255);
-constexpr auto kDim = IM_COL32(140, 170, 190, 255);
 } // namespace
 
 void Menu::refresh() {

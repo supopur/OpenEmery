@@ -22,6 +22,9 @@ The four seats include the host. No Steam account, port forwarding or VPN is req
 1. In **Host Game** select **Public internet** or **Private join code**. Set a name,
    map and optional password. Click **Create** and wait for the file check and registration.
 2. In **Join Game** select **Internet** for public games. Click **Refresh** if needed.
+   The host's **Copy code** button confirms registration. **No public games found**
+   means the directory returned an empty list. If the lookup failed, check that
+   `oe-online` is next to `oe-game` and retry with **Refresh**.
    Locked rooms remain visible. Select a row to see the mod label and enter the password
    if required. Full rooms, missing maps and incompatible protocols disable selection.
    The game selects the host's map from local files and checks actual content on connection.

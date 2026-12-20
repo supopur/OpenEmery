@@ -54,7 +54,7 @@ bool Lobby::apply(std::size_t index, const LobbyRequest& request) {
     switch (request.action) {
     case LobbyAction::Wait:
     case LobbyAction::Ready: {
-        const bool ready = index == 0 || request.action == LobbyAction::Ready;
+        const std::uint8_t ready = (index == 0 || request.action == LobbyAction::Ready) ? 1 : 0;
         if (room_.ready[index] == ready)
             return false;
         room_.ready[index] = ready;

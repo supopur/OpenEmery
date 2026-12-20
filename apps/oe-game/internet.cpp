@@ -53,6 +53,7 @@ void Menu::request_online(drivers::OnlineProcess::Fields request) {
     game.message.clear();
     listing = request.front() == "list";
     if (listing) {
+        listed = false;
         rooms.clear();
         selected_room.clear();
     }
@@ -77,6 +78,7 @@ Result<void> Menu::read_online() {
         if (listing && f[0] == "room" && f.size() == 9 && rooms.size() < 128) {
             rooms.push_back({f[1], f[2], f[3], f[4], f[8], number(f[5]), number(f[6]), f[7] == "true"});
         } else if (listing && f[0] == "done") {
+            listed = true;
             pending.reset();
         } else if (!listing && f[0] == "host" && f.size() == 2 && game.page == Page::Host) {
             game.internet.helper = std::move(pending);
@@ -132,7 +134,10 @@ void Menu::browser() {
     label("Map", 470, 284, 185, 17, 11.f);
     label("Players", 659, 284, 104, 17, 11.f);
     if (rooms.empty()) {
-        label(pending ? "Contacting directory..." : "No public games found", 260, 305, 505, 24, 12.f);
+        const char* status = pending  ? "Contacting directory..."
+                             : listed ? "No public games found"
+                                      : "Could not load public games. Click Refresh to retry.";
+        label(status, 260, 305, 505, 24, 12.f);
     } else {
         at(254, 304);
         ImGui::BeginChild("internet_rooms", {516 * scale, 98 * scale});

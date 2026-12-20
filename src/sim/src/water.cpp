@@ -23,7 +23,7 @@ Vec3 rotate_z(float heading, Vec3 v) {
     return {v.x * c - v.y * s, v.x * s + v.y * c, v.z};
 }
 bool fit(const PersonState* p) {
-    return p && !p->dead && !p->injured && !p->dying && !p->carried_by && !p->carrying && !p->arrested &&
+    return p && !p->dead && !p->injured && p->dying == 0 && !p->carried_by && !p->carrying && !p->arrested &&
            !p->led_by;
 }
 Vec3 port_position(const World& world, ObjectId id, Vec3 local) {
@@ -190,7 +190,7 @@ void Simulation::check_water_jobs() {
         auto* v = world_.mover(c.vehicle);
         auto* t = water_tank(c.vehicle);
         bool valid = m && v && t && !(fire_.max_energy(c.vehicle) > 0 && fire_.energy(c.vehicle) <= 0) &&
-                     fit(persons_.find(c.person)) && !m->vehicle && !m->house && !v->speed &&
+                     fit(persons_.find(c.person)) && !m->vehicle && !m->house && v->speed == 0 &&
                      !((world_.flags(m->slot) | world_.flags(v->slot)) & kHidden) &&
                      may_command(c.player, c.person) && may_command(c.player, c.vehicle);
         if (valid) {

@@ -274,6 +274,13 @@ oe_add_tests(ui
     ui/test_supervisor.cpp
 )
 
+if(TARGET oe-game-online)
+  oe_add_tests(drivers LIBS oe::drivers SOURCES drivers/test_online_process.cpp)
+  # Use the same adjacent helper that ships with the game.
+  set_target_properties(oe_tests_drivers PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:oe-game>")
+  add_dependencies(oe_tests_drivers oe-game-online)
+endif()
+
 oe_add_tests(net
   LIBS oe::net
   SOURCES

@@ -18,7 +18,7 @@ Optional: [ccache](https://ccache.dev/) (used automatically, much faster rebuild
 if you change shaders).
 
 The libraries (zlib, pugixml, toml++, SDL3, Dear ImGui, Jolt Physics, stb, cgltf, pl_mpeg,
-minimp3, doctest, Boost.Beast, mdns.h and OpenSSL 3 or the LibreSSL fallback) need no
+minimp3, doctest, Boost.Beast, mdns.h and OpenSSL 3 or 4 with a LibreSSL fallback) need no
 manual install. CINT, the script interpreter, is in `third_party/`.
 Compiled shaders are committed.
 
@@ -169,6 +169,12 @@ and SDL3, or `-DOE_BUILD_EDITOR=OFF` to skip only the editor.
 
 Run `./build/release/apps/oe-game/oe-game` and choose the installed game directory.
 It also accepts `OE_GAME_DIR` or a path followed by optional mod folders.
+On macOS or Linux, this example uses the original game under `reference/game/`
+from the repository root.
+
+```bash
+./build/release/apps/oe-game/oe-game "$PWD/reference/game/911 - First Responders"
+```
 
 For development, the standalone viewer takes the game folder, any mods and the asset to open.
 

@@ -405,7 +405,7 @@ void Simulation::update_hoses() {
         bool off = !p || !start || p->vehicle || (p->equipment & model::kEquipFireHose) == 0;
         if (h.size != HoseSize::None) {
             const auto* state = persons_.find(h.holder);
-            off = off || !state || state->injured || state->dead || state->dying;
+            off = off || !state || state->injured || state->dead || state->dying != 0;
         }
         if (!off) {
             const Vec3 at = world_.position(p->slot);

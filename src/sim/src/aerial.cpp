@@ -221,8 +221,8 @@ namespace {
 bool at_controls(const Simulation& sim, ObjectId id, ObjectId person, PlayerId player) {
     const auto* m = sim.world().mover(person);
     const auto* p = sim.persons().find(person);
-    return m && p && !m->vehicle && !m->house && !m->equipment && !p->injured && !p->dead && !p->dying &&
-           !p->carried_by && !p->arrested && !p->carrying && !m->speed &&
+    return m && p && !m->vehicle && !m->house && !m->equipment && !p->injured && !p->dead && p->dying == 0 &&
+           !p->carried_by && !p->arrested && !p->carrying && m->speed == 0 &&
            !(sim.world().flags(m->slot) & kHidden) && sim.world().has_tag(person, "aerial.operator") &&
            sim.may_command(player, person) && sim.may_command(player, id) &&
            distance_xy(sim.world().position(m->slot), sim.aerial_station(id, false)) < 90;
@@ -233,7 +233,7 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
     const auto id = c.vehicle;
     auto* v = world_.mover(id);
     const auto* u = unit(id);
-    if (!v || !v->vehicle_like() || !may_command(c.player, id) || !u || !u->aerial || v->speed ||
+    if (!v || !v->vehicle_like() || !may_command(c.player, id) || !u || !u->aerial || v->speed != 0 ||
         (world_.flags(v->slot) & kHidden) || (fire_.max_energy(id) > 0 && fire_.energy(id) <= 0))
         return;
     auto& s = aerials_[id];
@@ -350,7 +350,7 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
     if (op == "feed") {
         const auto* h = hose_of(c.target);
         const auto* m = world_.mover(c.target);
-        if (!m || !h || h->size != HoseSize::B || !water_tank(h->source) || !r.monitor_flow ||
+        if (!m || !h || h->size != HoseSize::B || !water_tank(h->source) || r.monitor_flow == 0 ||
             !may_command(c.player, c.target) || !may_command(c.player, h->source) || hose_of(id))
             return;
         const auto inlet = base + turn({r.inlet, -65, 40 + s.lift}, v->heading);
@@ -434,7 +434,7 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
         axis(s.manual.elevation, op == "raise" ? 1.f : -1.f);
     else if (op == "out" || op == "in")
         axis(s.manual.extension, op == "out" ? 1.f : -1.f);
-    else if (r.jib_limit && (op == "up" || op == "down"))
+    else if (r.jib_limit != 0 && (op == "up" || op == "down"))
         axis(s.manual.jib, op == "up" ? 1.f : -1.f);
     else
         return;

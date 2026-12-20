@@ -45,6 +45,17 @@ jobs:
           go-version-file: online/go.mod
           cache-dependency-path: online/go.sum
 
+      - name: Download Go dependencies
+        working-directory: online
+        shell: bash
+        run: |
+          # Retry transient proxy timeouts before starting the long native build.
+          for delay in 2 5 10; do
+            go mod download && exit 0
+            sleep "$delay"
+          done
+          go mod download
+
       - name: Test internet multiplayer
         working-directory: online
         env:

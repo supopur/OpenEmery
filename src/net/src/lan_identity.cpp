@@ -58,15 +58,16 @@ bool generate(SSL_CTX* context, const std::filesystem::path& file) {
     }
     Handle<EVP_PKEY, EVP_PKEY_free> key(raw, EVP_PKEY_free);
     Handle<X509, X509_free> cert(X509_new(), X509_free);
+    Handle<X509_NAME, X509_NAME_free> name(X509_NAME_new(), X509_NAME_free);
     X509* x = cert.get();
-    if (!x || !ASN1_INTEGER_set(X509_get_serialNumber(x), 1) ||
+    if (!x || !name || !ASN1_INTEGER_set(X509_get_serialNumber(x), 1) ||
         !X509_gmtime_adj(X509_getm_notBefore(x), -86400) ||
         !X509_gmtime_adj(X509_getm_notAfter(x), 10L * 365 * 86400) ||
-        !X509_NAME_add_entry_by_txt(X509_get_subject_name(x), "CN", MBSTRING_ASC,
+        !X509_NAME_add_entry_by_txt(name.get(), "CN", MBSTRING_ASC,
                                     reinterpret_cast<const unsigned char*>("OpenEmery"), -1, -1, 0) ||
-        !X509_set_issuer_name(x, X509_get_subject_name(x)) || !X509_set_pubkey(x, key.get()) ||
-        !X509_sign(x, key.get(), EVP_sha256()) || !SSL_CTX_use_certificate(context, x) ||
-        !SSL_CTX_use_PrivateKey(context, key.get())) {
+        !X509_set_subject_name(x, name.get()) || !X509_set_issuer_name(x, name.get()) ||
+        !X509_set_pubkey(x, key.get()) || !X509_sign(x, key.get(), EVP_sha256()) ||
+        !SSL_CTX_use_certificate(context, x) || !SSL_CTX_use_PrivateKey(context, key.get())) {
         return false;
     }
     if (file.empty()) {

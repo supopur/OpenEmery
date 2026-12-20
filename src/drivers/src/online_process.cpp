@@ -39,8 +39,9 @@ Result<void> OnlineProcess::send(const Fields& request) {
     }
     line += '\n';
     auto* input = SDL_GetProcessInput(process_);
-    if (!input || line.size() > 2048 || SDL_WriteIO(input, line.data(), line.size()) != line.size() ||
-        !SDL_FlushIO(input))
+    // SDL writes straight to the process pipe. Flushing it as a file fails on macOS
+    // even after the helper has received the complete request.
+    if (!input || line.size() > 2048 || SDL_WriteIO(input, line.data(), line.size()) != line.size())
         return make_error("Could not contact oe-online");
     return {};
 }

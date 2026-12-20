@@ -177,7 +177,8 @@ Mac has little disk and 16 GB of memory.
   ```
   Each folder `tests/<module>/` is a program `oe_tests_<module>` and a CTest label `<module>`:
   `core`, `vfs`, `model`, `codec`, `image`, `render`, `audio`, `script`, `sim`, `ui`, `net`,
-  `server`, `editor`. Several at once: `--target oe_tests_sim oe_tests_script` and
+  `server`, `editor`, and `drivers` when building the internet helper. Several at once:
+  `--target oe_tests_sim oe_tests_script` and
   `-L "sim|script"`. One test: `ctest --preset check -R "<test name>"`.
   - **What to run:** the module of the changed `src/<module>/`. `src/codec` is tested by
     `codec` and `image`, `src/codec/audio` by `audio` too. If you changed a public header or
@@ -187,7 +188,7 @@ Mac has little disk and 16 GB of memory.
     set it when the change needs those tests.
   - **Build before you run:** `ctest` runs what was last built. A module that was never built
     fails as `oe_tests_<module>_NOT_BUILT`.
-  - **No tests for it** (`apps/`, `src/drivers`, `src/assets`): build the program alone,
+  - **No tests for it** (`apps/`, `src/drivers` except the online helper, `src/assets`): build the program alone,
     for example `--target oe-viewer`. To only see that a library compiles: `--target oe_sim`.
 - **Full suite:** once at the end of a phase or before a merge into `main`, never after each fix.
 - **Where:** on the Windows machine over SSH; the Mac builds only when the maintainer allows it

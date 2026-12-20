@@ -155,7 +155,7 @@ struct Menu : Screen {
     std::string server_name, password, code, selected_room;
     std::vector<Room> rooms;
     std::unique_ptr<drivers::OnlineProcess> pending;
-    bool listing = false;
+    bool listing = false, listed = false;
     std::chrono::steady_clock::time_point deadline{};
     void request_online(drivers::OnlineProcess::Fields request);
     Result<void> read_online();
