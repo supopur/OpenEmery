@@ -28,7 +28,7 @@ if(OE_WINDOWS_PREVIEW)
      NOT CMAKE_BUILD_TYPE STREQUAL "Release" OR NOT OE_BUILD_VIEWER)
     message(FATAL_ERROR "The Windows preview needs x64 MSVC, Release and OE_BUILD_VIEWER=ON")
   endif()
-  # A single game binary, with the same pinned libraries and notices on every build PC.
+  # A statically linked game binary, with the same pinned libraries and notices on every build PC.
   set(CMAKE_MSVC_RUNTIME_LIBRARY MultiThreaded)
   set(BUILD_SHARED_LIBS OFF)
   foreach(package ZLIB pugixml tomlplusplus SDL3 Jolt Boost OpenSSL)

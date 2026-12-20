@@ -129,11 +129,12 @@ void style() {
     s.Colors[ImGuiCol_TextDisabled] = {0.58f, 0.74f, 0.86f, 1.0f};
 }
 
-bool input(const char* label, std::string& text, const char* hint, std::size_t max) {
+bool input(const char* label, std::string& text, const char* hint, std::size_t max, bool secret) {
     std::array<char, 1025> buf{};
     max = std::min(max, buf.size() - 1);
     text.copy(buf.data(), max);
-    if (!ImGui::InputTextWithHint(label, hint, buf.data(), max + 1))
+    if (!ImGui::InputTextWithHint(label, hint, buf.data(), max + 1,
+                                  secret ? ImGuiInputTextFlags_Password : 0))
         return false;
     text = buf.data();
     return true;
@@ -555,6 +556,11 @@ bool Screen::option_text(const char* id, const char* title, std::string& text, c
 }
 
 void Menu::previous() {
+    if (pending) {
+        pending.reset();
+        if (!listing)
+            return;
+    }
     if (!game.message.empty()) {
         game.message.clear();
         return;
@@ -565,6 +571,8 @@ void Menu::previous() {
         break;
     case Page::Host:
     case Page::Direct:
+        join_mode = Joining::Lan;
+        password.clear();
         address.clear();
         pin.clear();
         game.page = Page::Network;
@@ -594,7 +602,7 @@ void Menu::main_page() {
          "Free Play: Watch over your city! Face a wide variety of events in Endless Game and the Challenge!",
          Page::Freeplay},
         {"multiplayer", "multiplayer", "Multiplayer",
-         "Host a game or join other players on your local network.", Page::Network},
+         "Play on the LAN or internet, browse public games or use a join code.", Page::Network},
         {"mods", "modifications", "Modifications", "Choose which installed modification to play.",
          Page::Mods},
         {"options", "options", "Options", "Adjust game, graphics, sound and modification settings.",
@@ -618,6 +626,10 @@ void Menu::main_page() {
                 tab = 0;
             }
             if (item.page == Page::Network) {
+                join_mode = Joining::Lan;
+                hosting_mode = Hosting::Lan;
+                password.clear();
+                code.clear();
                 pin.clear();
                 for (std::size_t i = 0; i < game.maps.size(); ++i) {
                     auto k = vfs::fold_case(game.maps[i]);
@@ -663,6 +675,8 @@ void Menu::run() {
         if (k.starts_with("maps/freeplay."))
             network_map = i;
     }
+    if (game.page == Page::Direct)
+        join_mode = Joining::Direct;
     int shot_frame = 0;
     while (!game.quit && game.launch.empty()) {
         drivers::InputFrame frame;

@@ -82,7 +82,8 @@ Launch OpenEmery with the path to your game folder, or omit the path to choose i
 ```
 
 In the [main menu](docs/game.md), choose **Modifications** to load a mod, then **Free Play**,
-**Campaign** or **Multiplayer** for [four-player LAN play](docs/multiplayer.md#lan-play).
+**Campaign** or **Multiplayer** for four-player [LAN](docs/multiplayer.md#lan-play) and
+[internet play](docs/multiplayer.md#internet-play) (requires the optional `oe-online` helper).
 
 **[Building and development setup](docs/building.md)** has the per-system install steps,
 controls, mods, tests and fixes for common problems.

@@ -10,7 +10,8 @@ Setup checks for the main menu file. It leaves the original installation untouch
 
 Launch **OpenEmery** from Start. That single shortcut runs
 `%LOCALAPPDATA%\Programs\OpenEmery\oe-game.exe`. No additional launcher is needed.
-The [multiplayer lobby](multiplayer.md#lan-play) works over a trusted network.
+The multiplayer lobby supports [LAN](multiplayer.md#lan-play) and, when the installer
+includes `oe-online.exe`, [internet play](multiplayer.md#internet-play).
 Allow the game on the private network if Windows asks. Setup adds no firewall rules.
 If something goes wrong, review `%APPDATA%\OpenEmery\oe-game\OpenEmery.log`
 before the next launch replaces it. Uninstall through Windows Settings → Apps.
@@ -35,14 +36,15 @@ outside the installation.
 
 - **Modifications** lists the installation's `Mods` or `mods` directory. In the repository
   layout it also searches `reference/mods`. Extra paths on the command line and **Add folder**
-  add entries for this run. Select one and press **Load**. Loading **Original game** clears
+  add entries for this run. Select one and press **OK**. Loading **Original game** clears
   the active mod. Each launch of the program starts with the original game.
 - **Free Play** offers Endless Game and Challenge on installed free play maps.
 - **Campaign** lists missions with both a map and a script in campaign order. Each starts
   independently. Mission scripting is incomplete, progression is unavailable and **Saved Games**
   is disabled.
-- **Multiplayer** opens the [LAN browser and lobby](multiplayer.md#lan-play). Load the same
-  mod on all machines before joining.
+- **Multiplayer** opens the [LAN browser](multiplayer.md#lan-play). Use the arrows for
+  direct IP, [public internet games and private codes](multiplayer.md#internet-play).
+  Load the same mod on all machines before joining.
 - Press **Esc** during play for **Continue**, **Main Menu** or **Quit to Desktop**.
   The menu pauses single-player. Other players keep playing in a network session.
   Returning to the menu ends your session and keeps the selected mod. A host leaving ends

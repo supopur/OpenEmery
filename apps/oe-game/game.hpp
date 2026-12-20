@@ -1,6 +1,7 @@
 #pragma once
 
 #include "imgui.h"
+#include "oe/drivers/online_process.hpp"
 #include "oe/model/asset.hpp"
 #include "oe/model/campaign.hpp"
 #include "oe/model/mod_config.hpp"
@@ -10,6 +11,7 @@
 #include "session.hpp"
 
 #include <array>
+#include <chrono>
 #include <filesystem>
 #include <future>
 #include <map>
@@ -45,7 +47,20 @@ struct Preferences {
 
 enum class Page { Setup, Home, Mods, Campaign, Freeplay, Credits, Settings, Network, Host, Direct, Quit };
 
+struct Room {
+    std::string id, name, map, mods, pin;
+    int protocol = 0, players = 0;
+    bool locked = false;
+};
+struct Internet {
+    std::unique_ptr<drivers::OnlineProcess> helper;
+    net::OnlineBridge bridge;
+    std::string code, route;
+    bool published = false, offline = false;
+    Result<void> update();
+};
 struct Game {
+    Internet internet;
     fs::path file, graphics_file, base;
     std::shared_ptr<drivers::Window> window;
     vfs::Vfs files;
@@ -73,7 +88,8 @@ struct Game {
     void play(std::string target, std::vector<std::string> extra = {});
 };
 
-bool input(const char* label, std::string& text, const char* hint = "", std::size_t max = 512);
+bool input(const char* label, std::string& text, const char* hint = "", std::size_t max = 512,
+           bool secret = false);
 void style();
 
 // All coordinates are in the PDA artwork's 1024 x 768 space, with one uniform scale.
@@ -131,7 +147,21 @@ struct Menu : Screen {
     Preferences draft;
     int tab = 0;
     std::string folder_path, address, pin, port = "42140", bans;
-    bool challenge = false, advertise = true;
+    enum class Hosting { Lan, Direct, Public, Private };
+    enum class Joining { Lan, Direct, Public, Code };
+    Hosting hosting_mode = Hosting::Lan;
+    Joining join_mode = Joining::Lan;
+    bool challenge = false, relay = false;
+    std::string server_name, password, code, selected_room;
+    std::vector<Room> rooms;
+    std::unique_ptr<drivers::OnlineProcess> pending;
+    bool listing = false;
+    std::chrono::steady_clock::time_point deadline{};
+    void request_online(drivers::OnlineProcess::Fields request);
+    Result<void> read_online();
+    void launch_network(std::string endpoint = {}, std::string fingerprint = {});
+    void browser();
+    std::size_t find_map(const std::string& key) const;
     std::size_t chosen = 0, map = 0, mission = 0, network_map = 0;
     std::future<Result<std::vector<net::LanListing>>> scan;
     std::vector<net::LanListing> hosts;

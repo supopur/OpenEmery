@@ -148,6 +148,10 @@ Section "OpenEmery"
   SetRegView 64
   SetOutPath "$INSTDIR"
   File "/oname=oe-game.exe" "${GAME}"
+!ifdef ONLINE
+  File "/oname=oe-online.exe" "${ONLINE}"
+  File "/oname=OnlineNotices.txt" "${ONLINE_NOTICES}"
+!endif
   File "/oname=LICENSE.txt" "..\..\LICENSE"
   File "/oname=ThirdParty.txt" "${NOTICES}"
   File "ReadMe.txt"
@@ -172,6 +176,8 @@ Section "Uninstall"
     MessageBox MB_OK|MB_ICONSTOP "Close OpenEmery and run the uninstaller again." /SD IDOK
     Abort
   Delete "$SMPROGRAMS\OpenEmery.lnk"
+  Delete "$INSTDIR\oe-online.exe"
+  Delete "$INSTDIR\OnlineNotices.txt"
   Delete "$INSTDIR\ReadMe.txt"
   Delete "$INSTDIR\LICENSE.txt"
   Delete "$INSTDIR\ThirdParty.txt"

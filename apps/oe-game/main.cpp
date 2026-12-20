@@ -315,11 +315,19 @@ int start(int argc, char** argv) {
         session.lobby = [&game](auto& renderer, auto& client, auto& lan) {
             return lobby(game, renderer, client, lan);
         };
+        if (game.internet.helper) {
+            session.bridge = game.internet.bridge;
+            session.publish = [&game](std::uint16_t port, const std::string& pin, const std::string& map) {
+                return game.internet.helper->send(
+                    {"publish", std::to_string(port), pin, std::to_string(net::kProtocolVersion), map});
+            };
+        }
         game.message.clear();
         if (viewer::run(game.launch, session) != 0) {
             game.message = session.error.empty() ? "Could not start. Check the game folder and settings."
                                                  : session.error;
         }
+        game.internet = {};
         game.quit = game.quit || session.quit;
         if (std::find(game.launch.begin(), game.launch.end(), "--size") != game.launch.end())
             drivers::configure_window(*game.window, game.prefs.fullscreen, game.prefs.width,

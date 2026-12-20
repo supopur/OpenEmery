@@ -1,13 +1,13 @@
 # Internet multiplayer
 
-The optional `oe-online` launcher starts the adjacent `oe-viewer`. One player runs the
+The [game menu](../docs/multiplayer.md#internet-play) starts the adjacent `oe-online`
+helper automatically. The command-line launcher can also start `oe-viewer`. One player runs the
 game server and up to three guests join it. Players need the same engine protocol,
 map and mounted game/mod files as in [LAN play](../docs/multiplayer.md#lan-play).
 No player needs a Steam account, router configuration or a separate VPN.
-The browser and room setup use the command line. In the viewer, wait for the other
-players' names in the lobby and click **Start game** as host. All viewers now load
-the map. Only the original seats can reconnect. The directory can still show a room
-during play, but its viewer will refuse newcomers. Mod downloads are future work.
+Host and join through **Multiplayer** or use the commands below. Starting the game
+unlists a public room under the same ID. Only the original seats can reconnect.
+Mod downloads are future work.
 
 ## Build and play
 
@@ -17,12 +17,18 @@ build still works without Go.
 
 ```sh
 cmake --preset check
-cmake --build --preset check --target oe-online
+cmake --build --preset check --target oe-game oe-online
 online=./build/check/apps/oe-viewer/oe-online
 game="reference/game/911 - First Responders"
 ```
 
-All examples assume the variables above are set in that terminal. Use the actual path
+Run `./build/check/apps/oe-game/oe-game "$game"` for the graphical browser.
+For a community directory set `OE_DIRECTORY=host:port`, optionally `OE_DIRECTORY_CA`
+to a PEM file and `OE_STUN=host:port` before starting the game. The menu runs the
+helper in `menu` mode over private pipes. Only the lock flag goes to the helper.
+Closing the game closes the pipes and releases the registration and routes.
+
+The following command-line examples assume the variables above are set in that terminal. Use the actual path
 to your installed game. The options after `--` go to the viewer.
 
 **Host a public game** with an optional room password. Remove `--locked` for open play.
@@ -166,7 +172,8 @@ then remove the old certificate after the rollout. Never distribute the private 
 Run `go test -race ./...` and `go vet ./...` in `online/`. The tests use an independent
 TLS service, exercise private visibility, owner and ticket checks, quota persistence,
 ordered large transfers, forced relay and automatic fallback with all ICE candidates
-removed. The direct test needs a usable network interface. Build and run the C++
+removed. A subprocess test covers menu registration, listing, pin mismatch, relay,
+unlisting on Start and reconnect lookup. The direct test needs a usable network interface. Build and run the C++
 network and server tests as described in [building.md](../docs/building.md).
 For an end-to-end check use a locked public room and a hidden room, reject a wrong
 password, then join two guests normally and one with `--relay`. Confirm the three
