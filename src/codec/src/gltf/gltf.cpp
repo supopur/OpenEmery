@@ -1157,6 +1157,32 @@ Result<Import> read_gltf(ByteView bytes, const ImportSettings& settings, const E
     if (!(settings.scale > 0) || !std::isfinite(settings.scale)) {
         return make_error("the import scale must be above 0");
     }
+    // Validate GLB chunk alignment before cgltf_parse so corrupted chunk lengths never cause
+    // unaligned 32-bit loads inside cgltf_parse_glb.
+    if (bytes.size() >= 12 && bytes[0] == 'g' && bytes[1] == 'l' && bytes[2] == 'T' && bytes[3] == 'F') {
+        auto u32 = [&](std::size_t off) {
+            return static_cast<std::uint32_t>(bytes[off]) | (static_cast<std::uint32_t>(bytes[off + 1]) << 8) |
+                   (static_cast<std::uint32_t>(bytes[off + 2]) << 16) | (static_cast<std::uint32_t>(bytes[off + 3]) << 24);
+        };
+        if (bytes.size() < 20) {
+            return make_error("the file is too short or cut off");
+        }
+        const std::uint32_t total = u32(8);
+        if (total < 20 || total > bytes.size() || total % 4 != 0) {
+            return make_error("not valid glTF (misaligned or truncated GLB)");
+        }
+        std::size_t off = 12;
+        while (off < bytes.size()) {
+            if (off + 8 > bytes.size()) {
+                return make_error("the file is too short or cut off");
+            }
+            const std::uint32_t len = u32(off);
+            if (len % 4 != 0 || len > bytes.size() - (off + 8)) {
+                return make_error("not valid glTF (misaligned or truncated GLB chunk)");
+            }
+            off += 8 + len;
+        }
+    }
     ReadContext context;
     context.read = &read_external;
     cgltf_options options{};
@@ -1170,6 +1196,20 @@ Result<Import> read_gltf(ByteView bytes, const ImportSettings& settings, const E
     DataPtr data(raw);
     if (const cgltf_result r = cgltf_load_buffers(&options, data.get(), ""); r != cgltf_result_success) {
         return make_error(describe(r));
+    }
+    // Enforce glTF 2.0 §3.6.2.4 component alignment BEFORE cgltf_validate so neither cgltf_validate
+    // nor cgltf_accessor_read_* ever does misaligned loads on damaged files.
+    for (std::size_t i = 0; i < data->accessors_count; ++i) {
+        const cgltf_accessor& a = data->accessors[i];
+        const std::size_t align = cgltf_component_size(a.component_type);
+        if (align > 1 && a.buffer_view) {
+            const std::size_t off = a.buffer_view->offset + a.offset;
+            const std::size_t stride = a.buffer_view->stride ? a.buffer_view->stride : a.stride;
+            const auto base = reinterpret_cast<std::uintptr_t>(a.buffer_view->buffer ? a.buffer_view->buffer->data : nullptr);
+            if ((base + off) % align != 0 || stride % align != 0) {
+                return make_error("not valid glTF (misaligned accessor)");
+            }
+        }
     }
     if (const cgltf_result r = cgltf_validate(data.get()); r != cgltf_result_success) {
         return make_error(std::string("not valid glTF (") + describe(r) + ")");
