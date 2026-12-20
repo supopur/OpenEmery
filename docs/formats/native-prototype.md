@@ -20,6 +20,19 @@ project** resolve variants into complete definitions. The generated prototype
 retains the child references, so a lightbar shared by two vehicles remains one
 asset. Its own prototype must be available to the loader.
 
+## Convert a vehicle
+
+Run `oe-tool prototype-convert --base Data --mod MyMod mod:Prototypes/Truck.e4p`
+to print a complete native definition with resolved lights. Redirect the output
+to a new `.oeproto.toml` file. Normal mount and override lookup applies, so
+redirecting onto an input can truncate it before the tool reads it.
+
+Use `--name Truck2 --path mod:Prototypes/Truck2.oeproto.toml` to change the
+internal name and path. `--strip-commands` clears the command list.
+Repeat `--remove-child NAME` to omit named attachments in the Children group.
+Doors, wheels and superstructures stay in their own groups. Supply any replacement
+position markers separately in the new prototype's marker file.
+
 ## File
 
 ```toml

@@ -10,6 +10,7 @@
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fonts.hpp"
 #include "oe/codec/legacy/lights.hpp"
+#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/smu.hpp"
 #include "oe/codec/legacy/tex.hpp"
 #include "oe/codec/legacy/v3o.hpp"
@@ -19,6 +20,7 @@
 #include "oe/codec/native/lights.hpp"
 #include "oe/codec/native/floor_import.hpp"
 #include "oe/codec/native/map.hpp"
+#include "oe/codec/native/prototype.hpp"
 #include "oe/editor/map_document.hpp"
 #include "oe/editor/map_files.hpp"
 #include "oe/model/light_convert.hpp"
@@ -277,6 +279,9 @@ constexpr const char* kUsage = R"(oe-tool - OpenEmery development tool
 Usage:
   oe-tool ls     --base <dir> [--mod <dir>]...          list visible files (mods override base)
   oe-tool cat    --base <dir> [--mod <dir>]... <path>   write a file to stdout, container unwrapped
+  oe-tool prototype-convert --base <dir> [--mod <dir>]... <prototype.e4p>
+                                                        print the complete native prototype including lights
+            [--name <name>] [--path <new-path>] [--strip-commands] [--remove-child <name>]...
   oe-tool lights-convert --base <dir> [--mod <dir>]... <prototype.e4p>
                                                         print a light sidecar made of the prototype's
                                                         blue and special lights (docs/modding/vehicle-lights.md)
@@ -314,6 +319,10 @@ struct Options {
     std::vector<std::string> mods;
     std::vector<std::string> positional;
     std::string out;
+    std::string prototype_name;
+    std::string prototype_path;
+    std::vector<std::string> remove_children;
+    bool strip_commands = false;
     std::string mip_filter;  // floor-import: "linear" (default) or "srgb"
     bool no_mips = false;    // floor-import
     bool fast = false;       // floor-import: one refinement step a block
@@ -323,10 +332,19 @@ struct Options {
 };
 
 bool parse_options(int argc, char** argv, int first, Options& opt) {
+    const bool convert = std::string_view(argv[1]) == "prototype-convert";
     for (int i = first; i < argc; ++i) {
         const std::string_view a = argv[i];
         if ((a == "--base" || a == "--mod") && i + 1 < argc) {
             (a == "--base" ? opt.base : opt.mods.emplace_back()) = argv[++i];
+        } else if (convert && a == "--strip-commands") {
+            opt.strip_commands = true;
+        } else if (convert && a == "--remove-child" && i + 1 < argc) {
+            opt.remove_children.emplace_back(argv[++i]);
+        } else if (convert && a == "--name" && i + 1 < argc) {
+            opt.prototype_name = argv[++i];
+        } else if (convert && a == "--path" && i + 1 < argc) {
+            opt.prototype_path = argv[++i];
         } else if (a == "--out" && i + 1 < argc) {
             opt.out = argv[++i];
         } else if (a == "--mip-filter" && i + 1 < argc) {
@@ -440,6 +458,47 @@ bool gather_lights(oe::vfs::Vfs& vfs, const std::string& path, int depth,
         }
     }
     return true;
+}
+
+int cmd_prototype_convert(const Options& opt) {
+    if (opt.positional.size() != 1) {
+        std::fprintf(stderr, "prototype-convert needs exactly one prototype\n");
+        return 2;
+    }
+    oe::vfs::Vfs vfs;
+    if (!build_vfs(opt, vfs)) return 2;
+    const auto read = [&](const std::string& path) -> std::optional<oe::Bytes> {
+        auto bytes = vfs.read(path);
+        if (!bytes) return std::nullopt;
+        return std::move(*bytes);
+    };
+    auto source = oe::codec::legacy::open_prototype(read, opt.positional.front());
+    if (!source) {
+        std::fprintf(stderr, "%s\n", source.error().message.c_str());
+        return 1;
+    }
+    for (const auto& warning : source->warnings) std::fprintf(stderr, "%s\n", warning.c_str());
+    source->definition.extends.clear();
+    auto& tree = source->definition.tree;
+    if (!opt.prototype_path.empty()) tree.path = opt.prototype_path;
+    for (auto& prototype : tree.root.children) {
+        if (prototype.name != "Prototype") continue;
+        if (!opt.prototype_name.empty()) prototype.set("Name", opt.prototype_name);
+        for (auto& group : prototype.children) {
+            if (group.name == "commands" && opt.strip_commands) {
+                group.children.clear();
+                group.child_groups.clear();
+            }
+            if (group.name != "Children" || opt.remove_children.empty()) continue;
+            const auto removed = std::erase_if(group.children, [&](const auto& child) {
+                const auto name = child.get_string("Name");
+                return name && std::ranges::find(opt.remove_children, *name) != opt.remove_children.end();
+            });
+            if (removed) group.child_groups.clear();
+        }
+    }
+    const auto text = oe::codec::native::write_prototype(source->definition);
+    return std::fwrite(text.data(), 1, text.size(), stdout) == text.size() ? 0 : 1;
 }
 
 int cmd_lights_convert(const Options& opt) {
@@ -840,6 +899,7 @@ int main(int argc, char** argv) {
     if (cmd == "cat") {
         return cmd_cat(opt);
     }
+    if (cmd == "prototype-convert") return cmd_prototype_convert(opt);
     if (cmd == "lights-convert") {
         return cmd_lights_convert(opt);
     }
