@@ -95,15 +95,15 @@ struct LightState {
     std::uint16_t groups() const {
         using model::LightGroup;
         std::uint16_t g = 0;
-        g |= blue ? light_bit(LightGroup::Blue) : 0;
-        g |= head || auto_head ? light_bit(LightGroup::Head) : 0;
-        g |= brake || auto_brake ? light_bit(LightGroup::Brake) : 0;
-        g |= special ? light_bit(LightGroup::Special) : 0;
-        g |= traffic == 1 ? light_bit(LightGroup::TrafficGreen) : 0;
-        g |= traffic == 2 ? light_bit(LightGroup::TrafficYellow) : 0;
-        g |= traffic == 3 ? light_bit(LightGroup::TrafficRed) : 0;
-        g |= blinking() & 1 ? light_bit(LightGroup::BlinkerLeft) : 0;
-        g |= blinking() & 2 ? light_bit(LightGroup::BlinkerRight) : 0;
+        if (blue) g |= light_bit(LightGroup::Blue);
+        if (head || auto_head) g |= light_bit(LightGroup::Head);
+        if (brake || auto_brake) g |= light_bit(LightGroup::Brake);
+        if (special) g |= light_bit(LightGroup::Special);
+        if (traffic == 1) g |= light_bit(LightGroup::TrafficGreen);
+        if (traffic == 2) g |= light_bit(LightGroup::TrafficYellow);
+        if (traffic == 3) g |= light_bit(LightGroup::TrafficRed);
+        if (blinking() & 1) g |= light_bit(LightGroup::BlinkerLeft);
+        if (blinking() & 2) g |= light_bit(LightGroup::BlinkerRight);
         return g;
     }
 

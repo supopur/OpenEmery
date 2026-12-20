@@ -457,29 +457,29 @@ std::optional<Entry> Session::entry_for(const std::string& prototype) const {
         return best ? std::optional<Entry>(*best) : std::nullopt;
     };
     if (target_type > 0) {
-        if (auto e = pick([&](const Entry& e) {
+        if (auto match = pick([&](const Entry& e) {
                 return e.medium == target_medium &&
                        e.vehicle_type == static_cast<std::uint32_t>(target_type);
             })) {
-            return e;
+            return match;
         }
     }
-    if (auto e = pick([&](const Entry& e) {
+    if (auto match = pick([&](const Entry& e) {
             return e.medium == target_medium && (e.vehicle_type == 500 || e.vehicle_type == 0);
         })) {
-        return e;
+        return match;
     }
-    if (auto e = pick([&](const Entry& e) { return e.medium == target_medium; })) {
-        return e;
+    if (auto match = pick([&](const Entry& e) { return e.medium == target_medium; })) {
+        return match;
     }
     if (target_medium == 0) {
-        if (auto e = pick([](const Entry& e) {
+        if (auto match = pick([](const Entry& e) {
                 return e.medium != 1 && (e.vehicle_type == 500 || e.vehicle_type == 0);
             })) {
-            return e;
+            return match;
         }
-        if (auto e = pick([](const Entry& e) { return e.medium != 1; })) {
-            return e;
+        if (auto match = pick([](const Entry& e) { return e.medium != 1; })) {
+            return match;
         }
     }
     return entry;

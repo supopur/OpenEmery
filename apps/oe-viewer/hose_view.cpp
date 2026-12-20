@@ -205,8 +205,9 @@ void HoseView::add_stress(Vec3 centre) {
         line.id = 1000000 + i;
         line.holder = sim::kNoObject;
         line.connector = 0;
-        const Vec3 origin = centre + Vec3{(static_cast<float>(i % side) - side * 0.5f) * 260,
-                                          (static_cast<float>(i / side) - side * 0.5f) * 260, 0};
+        const float half = static_cast<float>(side) * 0.5f;
+        const Vec3 origin = centre + Vec3{(static_cast<float>(i % side) - half) * 260,
+                                          (static_cast<float>(i / side) - half) * 260, 0};
         const auto grounded = [&](Vec3 q) {
             if (ground_) {
                 q.z = ground_(q.x, q.y);
@@ -222,8 +223,8 @@ void HoseView::add_stress(Vec3 centre) {
             at = grounded(at + Vec3{std::cos(heading), std::sin(heading), 0} * 120);
             line.path.push_back(at);
         }
-        line.to = grounded(at + Vec3{80 + std::sin(static_cast<float>(frames_) * 0.05f + i) * 30,
-                                     std::cos(static_cast<float>(frames_) * 0.05f + i) * 30, 0});
+        const float phase = static_cast<float>(frames_) * 0.05f + static_cast<float>(i);
+        line.to = grounded(at + Vec3{80 + std::sin(phase) * 30, std::cos(phase) * 30, 0});
     }
 }
 

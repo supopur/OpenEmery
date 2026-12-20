@@ -696,7 +696,7 @@ int oe_stub_47(OE_STUB_ARGS)
     oe::script::detail::report_call(47, libp);
     switch (libp->paran) {
     case 2: {
-        static_cast<void (*)(const char*, const float)>(&::oe::legacy_api::Camera::Move)((const char*) G__int(libp->para[0]), (const float) G__double(libp->para[1]));
+        static_cast<void (*)(const char*, const float)>(&::oe::legacy_api::Camera::Move)((const char*) G__int(libp->para[0]), (float) G__double(libp->para[1]));
         G__setnull(result7);
         break;
     }
@@ -787,7 +787,7 @@ int oe_stub_53(OE_STUB_ARGS)
 {
     ++g_call_counts[53];
     oe::script::detail::report_call(53, libp);
-    ::oe::legacy_api::Camera::SetCameraRotationTo((const float) G__double(libp->para[0]), (const float) G__double(libp->para[1]), (const float) G__double(libp->para[2]));
+    ::oe::legacy_api::Camera::SetCameraRotationTo((float) G__double(libp->para[0]), (float) G__double(libp->para[1]), (float) G__double(libp->para[2]));
     G__setnull(result7);
     return 1;
 }
@@ -796,7 +796,7 @@ int oe_stub_54(OE_STUB_ARGS)
 {
     ++g_call_counts[54];
     oe::script::detail::report_call(54, libp);
-    ::oe::legacy_api::Camera::ZoomIn((const float) G__double(libp->para[0]));
+    ::oe::legacy_api::Camera::ZoomIn((float) G__double(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
@@ -805,7 +805,7 @@ int oe_stub_55(OE_STUB_ARGS)
 {
     ++g_call_counts[55];
     oe::script::detail::report_call(55, libp);
-    ::oe::legacy_api::Camera::ZoomOut((const float) G__double(libp->para[0]));
+    ::oe::legacy_api::Camera::ZoomOut((float) G__double(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
@@ -814,7 +814,7 @@ int oe_stub_56(OE_STUB_ARGS)
 {
     ++g_call_counts[56];
     oe::script::detail::report_call(56, libp);
-    ::oe::legacy_api::Camera::ZoomInTo((const float) G__double(libp->para[0]));
+    ::oe::legacy_api::Camera::ZoomInTo((float) G__double(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
@@ -823,7 +823,7 @@ int oe_stub_57(OE_STUB_ARGS)
 {
     ++g_call_counts[57];
     oe::script::detail::report_call(57, libp);
-    ::oe::legacy_api::Camera::ZoomOutTo((const float) G__double(libp->para[0]));
+    ::oe::legacy_api::Camera::ZoomOutTo((float) G__double(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
@@ -834,7 +834,7 @@ int oe_stub_58(OE_STUB_ARGS)
     oe::script::detail::report_call(58, libp);
     switch (libp->paran) {
     case 1: {
-        ::oe::legacy_api::Camera::Restrict((const float) G__double(libp->para[0]));
+        ::oe::legacy_api::Camera::Restrict((float) G__double(libp->para[0]));
         G__setnull(result7);
         break;
     }
@@ -4281,7 +4281,7 @@ int oe_stub_383(OE_STUB_ARGS)
     oe::script::detail::report_call(383, libp);
     ::oe::legacy_api::GameObject* self = (::oe::legacy_api::GameObject*) G__getstructoffset();
     if (no_object(self)) return null_object_error(result7, "GameObject::SetParticleEffectStrength");
-    self->SetParticleEffectStrength((const float) G__double(libp->para[0]));
+    self->SetParticleEffectStrength((float) G__double(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
@@ -4292,7 +4292,7 @@ int oe_stub_384(OE_STUB_ARGS)
     oe::script::detail::report_call(384, libp);
     ::oe::legacy_api::GameObject* self = (::oe::legacy_api::GameObject*) G__getstructoffset();
     if (no_object(self)) return null_object_error(result7, "GameObject::SetParticleEffectDirection");
-    self->SetParticleEffectDirection((const float) G__double(libp->para[0]), (const float) G__double(libp->para[1]), (const float) G__double(libp->para[2]));
+    self->SetParticleEffectDirection((float) G__double(libp->para[0]), (float) G__double(libp->para[1]), (float) G__double(libp->para[2]));
     G__setnull(result7);
     return 1;
 }
@@ -4303,7 +4303,7 @@ int oe_stub_385(OE_STUB_ARGS)
     oe::script::detail::report_call(385, libp);
     ::oe::legacy_api::GameObject* self = (::oe::legacy_api::GameObject*) G__getstructoffset();
     if (no_object(self)) return null_object_error(result7, "GameObject::SetParticleEffectSpeed");
-    self->SetParticleEffectSpeed((const float) G__double(libp->para[0]));
+    self->SetParticleEffectSpeed((float) G__double(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
@@ -4314,7 +4314,7 @@ int oe_stub_386(OE_STUB_ARGS)
     oe::script::detail::report_call(386, libp);
     ::oe::legacy_api::GameObject* self = (::oe::legacy_api::GameObject*) G__getstructoffset();
     if (no_object(self)) return null_object_error(result7, "GameObject::SetParticleEffectSize");
-    self->SetParticleEffectSize((const float) G__double(libp->para[0]));
+    self->SetParticleEffectSize((float) G__double(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
@@ -4542,7 +4542,7 @@ int oe_stub_403(OE_STUB_ARGS)
     if (no_object(self)) return null_object_error(result7, "GameObject::HasArrived");
     switch (libp->paran) {
     case 2: {
-        G__letint(result7, 103, (G__long) (self->HasArrived((const char*) G__int(libp->para[0]), (const float) G__double(libp->para[1]))));
+        G__letint(result7, 103, (G__long) (self->HasArrived((const char*) G__int(libp->para[0]), (float) G__double(libp->para[1]))));
         break;
     }
     case 1: {

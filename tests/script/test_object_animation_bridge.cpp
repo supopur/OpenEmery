@@ -66,7 +66,10 @@ int Children()
 {
     GameObject *o = Find("plane");
     if (!o->HasChild("smoke") || o->HasChild("nothing")) return -1;
-    if (o->IsChildEnabled("Smoke") || !o->IsChildEnabled("Light")) return -2;
+    // A script-created vehicle starts with every child, including non-instantiated ones.
+    if (!o->IsChildEnabled("Smoke") || !o->IsChildEnabled("Light")) return -2;
+    o->SetChildEnabled("Smoke", false);
+    if (o->IsChildEnabled(0)) return -7;
     o->SetChildEnabled("SMOKE", true);
     if (!o->IsChildEnabled("Smoke") || !o->IsChildEnabled(0)) return -3;
     o->SetChildEnabled("Light", false);

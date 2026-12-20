@@ -606,7 +606,7 @@ void PhysicsSystem::update(World& world, const model::Heightfield& terrain, floa
 
     // 4. Contacts, then timers.
     for (const auto& [a, b] : im.contacts.pairs) {
-        for (const auto [x, y] : {std::pair{a, b}, std::pair{b, a}}) {
+        for (const auto& [x, y] : {std::pair{a, b}, std::pair{b, a}}) {
             if (x == 0) {
                 continue;
             }

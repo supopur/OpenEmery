@@ -692,7 +692,7 @@ def arg_expr(api, p, i):
     if k == "class":
         return f"*(({api.cxx_base(t, True)}*) G__int({a}))"
     if t.base in ("float", "double"):
-        return f"({cx}) G__double({a})"
+        return f"({t.base}) G__double({a})"
     if t.base == "bool":
         return f"(G__int({a}) != 0)"
     return f"({cx}) G__int({a})"

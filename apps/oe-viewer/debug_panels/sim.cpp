@@ -83,7 +83,7 @@ void draw_sim_panel(DebugContext& ctx) {
         help_marker("Viewer-side tick rate multiplier (--sim-speed). Does not affect sim game_speed.");
         for (const float preset : {0.5f, 1.0f, 2.0f, 4.0f}) {
             ImGui::SameLine();
-            char label[16];
+            char label[32];
             std::snprintf(label, sizeof(label), "%gx##ts", preset);
             if (ImGui::SmallButton(label)) {
                 game->set_time_scale(preset);
@@ -97,7 +97,7 @@ void draw_sim_panel(DebugContext& ctx) {
         help_marker("Simulation game speed (0 = in-game pause, commands still apply; 1 = normal; max 8).");
         for (const float preset : {0.0f, 1.0f, 2.0f, 4.0f}) {
             ImGui::SameLine();
-            char label[16];
+            char label[32];
             std::snprintf(label, sizeof(label), "%g##gs", preset);
             if (ImGui::SmallButton(label)) {
                 game->submit(sim::cmd::SetGameSpeed{preset});

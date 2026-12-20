@@ -217,7 +217,8 @@ are bugs in any engine; mod authors may want them:
 - **KH `FOXGSteuerung.script`** (did not load): declares `char * SoundOpen[MaxSounds];`
   and then "assigns" the elements with `const char SoundOpen[0] = "...";`, a
   redeclaration that CINT 5.18 rejects. Whether the original's CINT accepted it is
-  **unknown**. Fixed with an initializer list.
+  **unknown**. Fixed with an initializer list. OpenEmery now accepts the element
+  declaration too (CINT patch 25). A conflicting scalar declaration still fails.
 - **KH `FOXCMUtils.script`** (23 calls): the helper declares
   `void Adjust(int num; int call)` (`;` instead of `,`), so every
   `FOXCMOBJHelper::Adjust(n, call)` finds no function.

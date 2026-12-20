@@ -280,10 +280,10 @@ const char* Text() { return gText; }
 
     SUBCASE("a script that fails to load does not break the next one")
     {
-        // KH FOXGSteuerung.script: an error in the middle of the file's namespace left
-        // CINT declaring the next file's globals in the failed file's scope.
+        // A conflicting declaration inside a namespace must not leak its scope to the next load.
+        // Array element declarations are valid in this dialect (CINT patch 25).
         const char* bad = "const int MaxSounds = 4;\nchar * SoundOpen[MaxSounds];\n"
-                          "const char SoundOpen[0] = \"a.wav\";\nint after = 1;\n";
+                          "float SoundOpen;\nint after = 1;\n";
         CHECK_FALSE(host.load_source("broken.script", bad));
         const char* good = "const int Personal = 8;\nconst int FM = 5;\nconst int RH = 32;\n"
                            "object Uses : CommandScript\n{\n\tint Get(bool t) { return (t ? FM : RH) + Personal; }\n};\n";
