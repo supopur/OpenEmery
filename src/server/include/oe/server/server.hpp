@@ -34,8 +34,9 @@ struct ServerOptions {
     // Free play as a challenge: its own parameter file, and too much chaos ends it.
     bool challenge = false;
     bool multiplayer = false; // explicit session mode for scripts
-    bool lobby = false; // hold tick zero until the host starts a ready multiplayer group
     std::uint32_t max_players = 32;
+    // Present for a closed lobby. TLS identities in seat order, excluding the host.
+    std::optional<std::vector<std::string>> lobby;
     // What the players start with; unset: the mod's free play budget.
     std::optional<std::int32_t> money;
     // The clock and when it is night (the caller reads them from the map's time gradient).

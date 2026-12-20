@@ -8,6 +8,7 @@
 #include <boost/beast/websocket.hpp>
 #include <boost/beast/websocket/ssl.hpp>
 
+#include <array>
 #include <charconv>
 #include <deque>
 #include <future>
@@ -89,6 +90,7 @@ struct Mailbox {
     std::deque<Pending> pending;
     std::size_t in_bytes = 0, out_bytes = 0, acks = 0;
     bool open = true;
+    bool loading = false;
     std::function<void()> notify;
     std::string identity;
     std::string address;
@@ -106,6 +108,10 @@ class Remote final : public Connection {
     explicit Remote(std::shared_ptr<Mailbox> box) : box_(std::move(box)) {}
     ~Remote() override { close(); }
     void close() override { box_->close(); }
+    void loading() override {
+        std::lock_guard lock(box_->mutex);
+        box_->loading = true;
+    }
     bool open() const override {
         std::lock_guard lock(box_->mutex);
         return box_->open;
@@ -144,6 +150,7 @@ class Remote final : public Connection {
         if (box_->incoming.empty()) {
             return {};
         }
+        box_->loading = false;
         auto item = std::move(box_->incoming.front());
         box_->incoming.pop_front();
         box_->in_bytes -= item.data.size();
@@ -180,7 +187,8 @@ struct Peer : std::enable_shared_from_this<Peer> {
             bool wait = false;
             {
                 std::lock_guard lock(box->mutex);
-                if (!box->pending.empty() && Clock::now() - box->pending.front().sent > 20s) {
+                if (!box->pending.empty() &&
+                    Clock::now() - box->pending.front().sent > (box->loading ? 180s : 20s)) {
                     co_return;
                 }
                 if (box->acks) {
@@ -250,7 +258,8 @@ struct Peer : std::enable_shared_from_this<Peer> {
     }
 
     asio::awaitable<Result<void>> handshake(const LanGame& game, std::string endpoint,
-                                            const std::filesystem::path& profile, std::string pin) {
+                                            const std::filesystem::path& profile, std::string pin,
+                                            const OnlineBridge& bridge) {
         const bool server = endpoint.empty();
         auto& stream = socket.next_layer();
         stream.next_layer().set_option(tcp::no_delay(true));
@@ -260,6 +269,27 @@ struct Peer : std::enable_shared_from_this<Peer> {
                 p->stop();
             }
         });
+        if (!bridge.key.empty()) {
+            // The preface never leaves loopback. The launcher obtains the remote
+            // address from the directory, even if the data path uses a relay.
+            if (server) {
+                std::array<char, 93> header{};
+                co_await asio::async_read(stream.next_layer(), asio::buffer(header), use_awaitable);
+                if (CRYPTO_memcmp(header.data(), bridge.key.data(), 48) != 0) {
+                    co_return make_error("invalid local bridge");
+                }
+                std::string address(header.data() + 48, 45);
+                address.resize(address.find_last_not_of(' ') + 1);
+                boost::system::error_code ec;
+                const auto ip = asio::ip::make_address(address, ec);
+                if (ec) {
+                    co_return make_error("invalid directory address");
+                }
+                box->address = address_of(ip);
+            } else {
+                co_await asio::async_write(stream.next_layer(), asio::buffer(bridge.key), use_awaitable);
+            }
+        }
         co_await stream.async_handshake(
             server ? asio::ssl::stream_base::server : asio::ssl::stream_base::client, use_awaitable);
         std::unique_ptr<X509, decltype(&X509_free)> cert(SSL_get_peer_certificate(stream.native_handle()),
@@ -274,7 +304,9 @@ struct Peer : std::enable_shared_from_this<Peer> {
         if (server) {
             co_await socket.async_accept(use_awaitable);
         } else {
-            auto checked = lan::check_pin(profile, endpoint, box->identity, pin);
+            // Local bridge ports are ephemeral. The directory supplies a required room pin.
+            auto checked = lan::check_pin(bridge.key.empty() ? profile : std::filesystem::path{}, endpoint,
+                                          box->identity, pin);
             if (!checked) {
                 co_return checked.error();
             }
@@ -288,10 +320,32 @@ struct Peer : std::enable_shared_from_this<Peer> {
         co_await socket.async_write(asio::buffer(hello), use_awaitable);
         auto input = asio::dynamic_buffer(incoming, 4096);
         co_await socket.async_read(input, use_awaitable);
-        timer.cancel();
         if (!socket.got_binary() || hello != incoming) {
             co_return make_error("LAN game mismatch: check protocol, map and mounted game/mod files");
         }
+        if (!bridge.key.empty()) {
+            // Fixed-size credentials and a one-byte result, never echoed by the host.
+            std::array<unsigned char, 129> credential{};
+            credential[0] = static_cast<unsigned char>(bridge.password.size());
+            std::copy(bridge.password.begin(), bridge.password.end(), credential.begin() + 1);
+            unsigned char accepted = 0;
+            incoming.clear();
+            auto buffer = asio::dynamic_buffer(incoming, credential.size());
+            if (server) {
+                co_await socket.async_read(buffer, use_awaitable);
+                accepted = socket.got_binary() && incoming.size() == credential.size() &&
+                           CRYPTO_memcmp(incoming.data(), credential.data(), credential.size()) == 0;
+                co_await socket.async_write(asio::buffer(&accepted, 1), use_awaitable);
+            } else {
+                co_await socket.async_write(asio::buffer(credential), use_awaitable);
+                co_await socket.async_read(buffer, use_awaitable);
+                accepted = socket.got_binary() && incoming.size() == 1 && incoming.front() == 1;
+            }
+            if (!accepted) {
+                co_return make_error("incorrect room password");
+            }
+        }
+        timer.cancel();
         co_return Result<void>{};
     }
 };
@@ -300,6 +354,7 @@ struct Peer : std::enable_shared_from_this<Peer> {
 struct Lan::Impl {
     std::filesystem::path profile;
     LanGame game;
+    OnlineBridge bridge;
     std::string id;
     asio::ssl::context tls{asio::ssl::context::tls};
     std::shared_ptr<asio::io_context> io = std::make_shared<asio::io_context>();
@@ -340,14 +395,15 @@ struct Lan::Impl {
             {
                 std::lock_guard lock(mutex);
                 std::erase_if(guests, [](const auto& guest) { return guest.expired(); });
-                if (bans.contains(ip) || guests.size() + handshakes >= kMaxConnections) {
+                if ((bridge.key.empty() && bans.contains(ip)) ||
+                    guests.size() + handshakes >= kMaxConnections) {
                     continue;
                 }
             }
             auto peer = std::make_shared<Peer>(std::move(socket), tls);
             peer->box->address = ip;
             ++handshakes;
-            asio::co_spawn(*io, peer->handshake(game, {}, profile, {}),
+            asio::co_spawn(*io, peer->handshake(game, {}, profile, {}, bridge),
                            [this, accept, peer](std::exception_ptr error, Result<void> result) {
                                --handshakes;
                                if (error || !result) {
@@ -373,7 +429,7 @@ struct Lan::Impl {
         auto peer = std::make_shared<Peer>(tcp::socket(*io), tls);
         auto& tcp_socket = peer->socket.next_layer().next_layer();
         co_await asio::async_connect(tcp_socket, endpoints, use_awaitable);
-        auto checked = co_await peer->handshake(game, target.name(), profile, pin);
+        auto checked = co_await peer->handshake(game, target.name(), profile, pin, bridge);
         if (!checked) {
             throw std::runtime_error(checked.error().message);
         }
@@ -387,10 +443,15 @@ const std::string& Lan::fingerprint() const {
     return impl_->id;
 }
 
-Result<std::unique_ptr<Lan>> Lan::create(std::filesystem::path profile, LanGame game) {
+Result<std::unique_ptr<Lan>> Lan::create(std::filesystem::path profile, LanGame game, OnlineBridge bridge) {
+    if ((!bridge.key.empty() && bridge.key.size() != 48) || bridge.password.size() > 128 ||
+        (bridge.key.empty() && !bridge.password.empty())) {
+        return make_error("invalid online bridge settings");
+    }
     try {
         auto impl = std::make_unique<Impl>();
         impl->game = std::move(game);
+        impl->bridge = std::move(bridge);
         impl->profile = std::move(profile);
         auto id = lan::identity(impl->tls.native_handle(), impl->profile);
         if (!id) {
@@ -410,15 +471,20 @@ Result<std::uint16_t> Lan::listen(std::uint16_t port, Accept accept) {
     try {
         auto& listener = impl_->listener;
         boost::system::error_code ec;
-        listener.open(tcp::v6(), ec);
-        if (!ec) {
-            listener.set_option(asio::ip::v6_only(false), ec);
-        }
-        if (ec) {
-            listener.close();
+        if (!impl_->bridge.key.empty()) {
             listener.open(tcp::v4());
+            listener.bind({asio::ip::address_v4::loopback(), 0});
+        } else {
+            listener.open(tcp::v6(), ec);
+            if (!ec) {
+                listener.set_option(asio::ip::v6_only(false), ec);
+            }
+            if (ec) {
+                listener.close();
+                listener.open(tcp::v4());
+            }
+            listener.bind({ec ? tcp::v4() : tcp::v6(), port});
         }
-        listener.bind({ec ? tcp::v4() : tcp::v6(), port});
         listener.listen();
         impl_->port = listener.local_endpoint().port();
         asio::co_spawn(*impl_->io, impl_->serve(std::move(accept)), asio::detached);
@@ -429,8 +495,12 @@ Result<std::uint16_t> Lan::listen(std::uint16_t port, Accept accept) {
     }
 }
 
+void Lan::stop_advertising() {
+    impl_->advert.reset();
+}
+
 Result<void> Lan::advertise() {
-    if (!impl_->port || impl_->advert) {
+    if (!impl_->port || impl_->advert || !impl_->bridge.key.empty()) {
         return make_error("no listener or already advertising");
     }
     auto advert = lan::advertise(impl_->port, impl_->game.map);
@@ -443,6 +513,10 @@ Result<void> Lan::advertise() {
 
 Result<std::unique_ptr<Connection>> Lan::join(std::string endpoint, std::string expected_fingerprint) {
     auto parsed = parse_endpoint(endpoint);
+    if (!impl_->bridge.key.empty() &&
+        (!parsed || parsed->host != "127.0.0.1" || expected_fingerprint.size() != 64)) {
+        return make_error("internet connections require a local launcher and a host fingerprint");
+    }
     if (!parsed || impl_->worker.joinable()) {
         return make_error(parsed ? "LAN session already started" : parsed.error().message);
     }

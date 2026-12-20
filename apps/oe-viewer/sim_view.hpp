@@ -38,6 +38,7 @@
 #include "oe/model/ui.hpp"
 #include "oe/net/click_selection.hpp"
 #include "oe/net/lan.hpp"
+#include "oe/net/lobby.hpp"
 #include "oe/net/target_requests.hpp"
 #include "oe/render/person_pose.hpp"
 #include "oe/render/script_camera.hpp"
@@ -61,8 +62,11 @@ namespace oe::viewer {
 // Where this user's mod settings are saved (OEConfig); empty if there is no such folder.
 std::filesystem::path mod_settings_folder();
 
+struct Session;
 struct LanOptions {
-    bool host = false, advertise = true, lobby = false;
+    bool host = false, advertise = true, online = false;
+    bool challenge=false;
+    int lobby_players = 0;
     std::uint16_t port = net::kLanPort;
     std::string player = "player";
     std::string endpoint, pin;
@@ -76,6 +80,10 @@ class SimView {
     SimView(const SimView&) = delete;
     SimView& operator=(const SimView&) = delete;
 
+    // Reserve multiplayer seats before any map or simulation loading. False on cancel.
+    Result<bool> prepare_lobby(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
+                               const LanOptions& lan, bool window, Session& session);
+
     // Starts the integrated server for the map, connects to it and reads the map for the
     // view's own picking. `traffic`: the map's spawn points make NPC vehicles and persons.
     // `stream` keeps the instances of objects that can burn (for char).
@@ -83,6 +91,7 @@ class SimView {
                        Scene& scene, bool traffic, MapStream& stream, const LanOptions& lan);
     net::Lan* lan() const { return lan_.get(); }
     bool disconnected() const { return lost_; }
+    bool online() const { return online_; }
     // --squad: a test squad of the player's on the roads nearest to the camera: a fire
     // engine (TLF), an ambulance (RTW), a rescue helicopter (RHC), two firefighters and
     // two paramedics.
@@ -185,7 +194,7 @@ class SimView {
     // Prototype and name of a vehicle or person the map placed or traffic spawned.
     const UnitInfo* unit(sim::ObjectId id) const;
     // Whether a left click may select the object: a player unit or a downed person.
-    bool selectable(sim::ObjectId id, const sim::Snapshot& snapshot) const;
+    bool selectable(const sim::ObjectState* object) const;
     // Selects the first vehicle or person with this name (ASCII case ignored).
     bool select_by_name(const std::string& name);
     // The first vehicle or person with this name (ASCII case ignored), or none.
@@ -432,6 +441,7 @@ class SimView {
 
     // Declared before the link: the client leaves first, then the server stops.
     std::unique_ptr<server::GameServer> server_;
+    std::unique_ptr<net::Lobby> lobby_;
     std::unique_ptr<net::Lan> lan_;
     std::unique_ptr<GameLink> link_;
     bool squad_pending_ = false; // asked for at the first frame, where the camera is
@@ -498,7 +508,7 @@ class SimView {
     std::uint8_t keys_ = 0;        // net::kLeftShift and the rest, held now
     sim::NavigatorState reported_; // what the server was last told of the navigator
     bool reported_any_ = false;
-    bool lost_ = false;
+    bool lost_ = false, online_ = false;
     std::string lan_player_;
     std::chrono::steady_clock::time_point retry_at_{}, retry_until_{};
 

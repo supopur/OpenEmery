@@ -199,8 +199,7 @@ void Menu::network() {
     game.play(game.maps[network_map], args);
 }
 
-bool lobby(Game& game, drivers::Renderer& gpu, net::GameClient& client, net::Lan& lan) {
-    // The session has already joined. The server holds tick zero until it accepts Start.
+bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan) {
     Screen ui(game, gpu);
     auto saved_style = ImGui::GetStyle();
     auto flags = ImGui::GetIO().ConfigFlags;
@@ -209,17 +208,17 @@ bool lobby(Game& game, drivers::Renderer& gpu, net::GameClient& client, net::Lan
     bool leave = false, focus_chat = false;
     using Action = net::LobbyAction;
     auto send = [&](Action action, sim::PlayerId target = sim::kNoPlayer, std::string text = {}) {
-        client.send(net::LobbyRequest{action, target, std::move(text)});
+        client.request(net::LobbyRequest{action, target, std::move(text)});
     };
     std::string last;
     while (!game.quit && !leave) {
-        if (auto result = client.update(); !result) {
+        if (auto result = client.poll(); !result) {
             game.message = result.error().message;
             leave = true;
             break;
         }
-        auto& room = client.lobby();
-        if (!room.active)
+        const auto& room = client.room();
+        if (client.started())
             break;
         drivers::InputFrame frame;
         gpu.poll_input(frame);
@@ -230,31 +229,33 @@ bool lobby(Game& game, drivers::Renderer& gpu, net::GameClient& client, net::Lan
         ui.begin();
         ui.panel("Multiplayer/lobby_bg", "Multiplayer");
         ui.label(room.challenge ? "Challenge" : "Endless Game", 398, 187, 364, 30, 13.5f);
-        ui.label(client.welcome().map, 398, 220, 364, 18, 11.5f, kBlue);
+        ui.label(game.loading_map, 398, 220, 364, 18, 11.5f, kBlue);
         ui.label("Player name", 253, 259, 300, 17, 11.5f, IM_COL32_WHITE, -1);
         ui.label("Ready", 555, 259, 80, 17, 11.5f);
-        if (client.host())
+        if (client.hosting())
             ui.label("Kick", 640, 259, 150, 17, 11.5f);
         bool ready = false, all = true;
         float y = 282;
-        for (const auto& player : room.players) {
-            bool me = player.id == client.player();
-            if (me)
-                ready = player.ready;
-            all = all && player.ready;
-            auto suffix = player.id == sim::kHostPlayer ? " (host)" : me ? " (you)" : "";
-            ui.label(player.name + suffix, 253, y, 300, 20, 12.f, IM_COL32_WHITE, -1);
-            ui.image(player.ready ? "Multiplayer/lobby_ready_green" : "Multiplayer/lobby_ready_red", 587,
+        sim::PlayerId kick{};
+        for (std::size_t i=0;i<room.names.size();++i) {
+            const sim::PlayerId id{static_cast<std::uint32_t>(i+1)};
+            bool me = id.value==room.seat;
+            if(me) ready=room.ready[i]!=0;
+            all=all && room.ready[i];
+            auto suffix = id == sim::kHostPlayer ? " (host)" : me ? " (you)" : "";
+            ui.label(room.names[i] + suffix, 253, y, 300, 20, 12.f, IM_COL32_WHITE, -1);
+            ui.image(room.ready[i] ? "Multiplayer/lobby_ready_green" : "Multiplayer/lobby_ready_red", 587,
                      y + 2, 16, 16);
-            if (client.host() && !me) {
-                std::string kid = "##kick" + std::to_string(player.id.value);
+            if (client.hosting() && !me) {
+                std::string kid = "##kick" + std::to_string(id.value);
                 if (ui.sprite_button(kid.c_str(), "Multiplayer/mp_kick", 665, y + 3, 102, 14, true, false,
                                      "_off", "_ov", "_cl", "_off"))
-                    send(Action::Kick, player.id);
+                    kick=id;
                 ui.label("Kick", 665, y + 1, 102, 18, 11.f);
             }
-            y += 21;
+            y+=21;
         }
+        if(kick!=sim::kNoPlayer)send(Action::Kick,kick);
         ui.at(251, 373);
         ImGui::BeginChild("chat", {526 * ui.scale, 80 * ui.scale});
         for (auto& line : room.chat)
@@ -276,9 +277,13 @@ bool lobby(Game& game, drivers::Renderer& gpu, net::GameClient& client, net::Lan
             chat[0] = 0;
             focus_chat = true;
         }
-        if (client.host()) {
-            if (ui.ok("Start", all))
-                send(Action::Start);
+        if (client.hosting()) {
+            if (ui.ok("Start", all)) {
+                if(auto start=client.start();!start){
+                    game.message=start.error().message;
+                    leave=true;
+                }
+            }
             if (ui.pda_button("Host details", 456, 507, 112, 22))
                 ImGui::OpenPopup("Host details");
             if (ImGui::BeginPopup("Host details")) {
@@ -292,7 +297,7 @@ bool lobby(Game& game, drivers::Renderer& gpu, net::GameClient& client, net::Lan
                 }
                 ImGui::EndPopup();
             }
-        } else if (ui.ok(ready ? "Not ready" : "Ready"))
+        } else if (ui.ok(ready ? "Not ready" : "Ready", !room.names.empty()))
             send(ready ? Action::Wait : Action::Ready);
         leave = ui.back("Leave") || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
         ui.end();

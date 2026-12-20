@@ -150,14 +150,24 @@ int GameObject::GetPlayerMP() const {
     sim::ObjectId id;
     std::uint32_t slot = 0;
     const sim::Simulation* s = bound(*this, id, slot);
-    return s ? static_cast<int>(s->world().owner(slot).value) : 0;
+    if (!s) {
+        return 0;
+    }
+    // Legacy multiplayer scripts index player arrays from zero. Engine seat 0
+    // means unowned, and the host is seat 1.
+    const auto owner = s->world().owner(slot).value;
+    return static_cast<int>(s->is_multiplayer() && owner ? owner - 1 : owner);
 }
 
 void GameObject::SetPlayerMP(int player) {
     sim::ObjectId id;
     std::uint32_t slot = 0;
-    if (player >= 0 && bound(*this, id, slot)) {
-        bridge::execute(sim::cmd::SetOwner{id, sim::PlayerId{static_cast<std::uint32_t>(player)}});
+    const auto* s = bound(*this, id, slot);
+    if (s && player >= 0) {
+        const auto seat = static_cast<std::uint32_t>(player) + (s->is_multiplayer() ? 1u : 0u);
+        if (seat <= sim::kMaxPlayerId) {
+            bridge::execute(sim::cmd::SetOwner{id, sim::PlayerId{seat}});
+        }
     }
 }
 

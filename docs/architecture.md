@@ -140,8 +140,9 @@ Rendering and audio design: [presentation.md](presentation.md).
   feature must work this way:** change the game through commands or messages, and replicate
   what the client shows ([rules](multiplayer.md#writing-multiplayer-ready-code)).
 - [LAN play](multiplayer.md#lan-play) supports a player-hosted server, automatic discovery
-  and manual IP (D-138). The [M7 plan](multiplayer-plan.md) covers direct internet play
-  with relay fallback and host migration. A dedicated `oe-server`
+  and manual IP (D-138). [Internet play](../online/README.md) runs that same protocol
+  over WebRTC or a paired TLS relay (D-141). The [M7 plan](multiplayer-plan.md) also
+  covers migration and larger games. A dedicated `oe-server`
   is optional if it can reuse this path in under 1,000 lines of dedicated-only code.
 - Player count is a setting, not a constant. The original allows 4 (its config
   has exactly four chat colors); our target is 16+.

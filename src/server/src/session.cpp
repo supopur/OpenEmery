@@ -525,13 +525,15 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     const auto slash = logical_map.find_last_of("/\\:");
     const std::string map_file =
         lower_ascii(slash == std::string::npos ? logical_map : logical_map.substr(slash + 1));
-    // The retail US install and mods also call the LAN free play map "multiplayer".
-    const bool multiplayer_map = options.multiplayer && map_file.starts_with("multiplayer.");
-    const std::string_view mode = multiplayer_map ? std::string_view{"mp_freeplay"} : map_file;
     setup.cameras = codec::legacy::map_cameras(*map);
+    // Mods such as FUBMP ship multiplayer.e4m as the multiplayer free play entry.
+    // Keep its actual path for loading, minimap, scripts and compatibility checks.
+    const bool multiplayer_map =
+        options.multiplayer && (map_file == "multiplayer.e4m" || map_file == "multiplayer.oemap");
+    const std::string_view mode =
+        multiplayer_map ? std::string_view{"mp_freeplay"} : std::string_view{map_file};
     setup.challenge = options.challenge || map_file.find("challenge") != std::string::npos;
-    setup.freeplay =
-        setup.challenge || map_file.starts_with("freeplay") || mode.starts_with("mp_freeplay");
+    setup.freeplay = setup.challenge || mode.starts_with("freeplay") || mode.starts_with("mp_freeplay");
     setup.vehicle_sizes = codec::legacy::vehicle_sizes(read, *map);
     for (const auto& object : map->objects) {
         std::string key = lower_ascii(object.prototype);
@@ -656,8 +658,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     if (session->scripts) {
         session->scripts->set_simulation(&sim);
-        if (map_file.starts_with("freeplay") ||
-            (options.multiplayer && mode.starts_with("mp_freeplay"))) {
+        if (mode.starts_with("freeplay") || (options.multiplayer && mode.starts_with("mp_freeplay"))) {
             start_free_play(vfs, *session, setup.challenge);
         }
         if (mission) {

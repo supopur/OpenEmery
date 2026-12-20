@@ -2,8 +2,8 @@
 
 #include "oe/audio/engine.hpp"
 #include "oe/drivers/renderer.hpp"
-#include "oe/net/client.hpp"
 #include "oe/net/lan.hpp"
+#include "oe/net/lobby.hpp"
 
 #include <array>
 #include <functional>
@@ -17,7 +17,9 @@ namespace oe::viewer {
 // The server, client, renderer, script host and workers all die before run returns.
 struct Session {
     std::shared_ptr<drivers::Window> window;
-    std::function<bool(drivers::Renderer&, net::GameClient&, net::Lan&)> lobby;
+    std::function<bool(drivers::Renderer&, net::Lobby&, net::Lan&)> lobby;
+    net::OnlineBridge bridge;
+    std::function<Result<void>(std::uint16_t, const std::string&, const std::string&)> publish;
     bool quit = false;
     std::string error;
     float master = 1;

@@ -51,8 +51,6 @@ struct Client {
     std::unique_ptr<net::Connection> connection;
     bool host = false;
     bool joined = false;
-    bool ready = false;
-    Clock::time_point next_chat{};
     bool needs_full = true;
     sim::PlayerId player = sim::kNoPlayer;
     std::string name;
@@ -235,8 +233,7 @@ struct GameServer::Impl {
     net::ObjectTable objects;
     net::SharedState sent, scratch; // the last state sent and the one being made
 
-    net::Lobby lobby;
-    bool lobby_changed = false;
+    bool waiting_for_players = false;
     bool paused = false;
     double time_scale = 1;
     std::uint32_t steps = 0;
@@ -258,7 +255,7 @@ struct GameServer::Impl {
 
     // --- Clients -------------------------------------------------------------------
 
-    void receive() {
+    bool receive() {
         {
             std::lock_guard lock(arriving_mutex);
             for (auto& c : arriving) {
@@ -291,37 +288,38 @@ struct GameServer::Impl {
                 }
             }
         }
-        std::erase_if(clients, [this](const std::unique_ptr<Client>& c) {
+        bool left = false;
+        std::erase_if(clients, [this, &left](const std::unique_ptr<Client>& c) {
             if (c->connection->open()) {
                 return false;
             }
+            if (waiting_for_players && (c->joined || std::find(options.lobby->begin(), options.lobby->end(),
+                                                               c->identity) != options.lobby->end())) {
+                left = true;
+            }
             if (c->joined) {
-                sim().remove_player(c->player);
-                if (lobby.active) {
-                    lobby_changed = true;
-                    seats.erase(c->player.value);
-                } else if (!c->identity.empty()) {
+                sim().remove_player(c->player, options.lobby.has_value());
+                if (!c->identity.empty()) {
                     reserved[c->player.value] = Clock::now() + std::chrono::seconds(60);
                 }
             }
             return true;
         });
-        // Send one roster per poll, including the final release before the first tick.
-        if (lobby_changed) {
-            lobby_changed = false;
-            lobby.players.clear();
-            for (const auto& c : clients) {
-                if (c->joined) {
-                    lobby.players.push_back({c->player, c->name, c->ready});
+        if (waiting_for_players) {
+            if (left) {
+                for (auto& c : clients) {
+                    refuse(*c, "a lobby player left during loading");
                 }
+                return false;
             }
-            const auto update = net::encode(lobby);
-            for (const auto& c : clients) {
-                if (c->joined) {
-                    c->connection->send(update);
-                }
+            const auto loaded =
+                std::count_if(clients.begin(), clients.end(), [](const auto& c) { return c->joined; });
+            if (static_cast<std::size_t>(loaded) != options.lobby->size() + 1) {
+                return false;
             }
+            waiting_for_players = false;
         }
+        return true;
     }
 
     void refuse(Client& c, std::string reason) {
@@ -402,16 +400,36 @@ struct GameServer::Impl {
             }
         }
         const auto owner = c.identity.empty() ? "local:" + name : "tls:" + c.identity;
-        const sim::PlayerId id = c.host ? sim::kHostPlayer : guest_number(owner);
+        sim::PlayerId id = sim::kHostPlayer;
+        if (!c.host && options.lobby) {
+            const auto& roster = *options.lobby;
+            const auto seat = std::find(roster.begin(), roster.end(), c.identity);
+            if (c.identity.empty() || seat == roster.end()) {
+                refuse(c, "the game has already started");
+                return;
+            }
+            id = sim::PlayerId{2 + static_cast<std::uint32_t>(seat - roster.begin())};
+        } else if (!c.host) {
+            id = guest_number(owner);
+        }
         if (id == sim::kNoPlayer || taken(id)) {
             refuse(c, "the game is full");
             return;
         }
-        c.joined = true;
-        c.ready = c.host;
-        if (lobby.active) {
-            lobby_changed = true;
+        if (hello.lobby) {
+            // A restarted viewer still has to load the map. A live client's
+            // automatic reconnect can go straight to the game Hello instead.
+            if (!options.lobby || waiting_for_players || c.host) {
+                refuse(c, "the game is starting");
+                return;
+            }
+            c.deadline = Clock::now() + std::chrono::seconds(180);
+            net::LobbyRoster resume;
+            resume.start = true;
+            c.connection->send(net::encode(resume));
+            return;
         }
+        c.joined = true;
         c.needs_full = true;
         c.player = id;
         c.name = name;
@@ -434,63 +452,12 @@ struct GameServer::Impl {
 
     // --- Messages ------------------------------------------------------------------
 
-    void lobby_request(Client& c, const net::LobbyRequest& request) {
-        using Action = net::LobbyAction;
-        switch (request.action) {
-        case Action::Ready:
-        case Action::Wait: {
-            const bool ready = c.host || request.action == Action::Ready;
-            if (c.ready != ready) {
-                c.ready = ready;
-                lobby_changed = true;
-            }
-            break;
-        }
-        case Action::Chat: {
-            const auto& line = request.text;
-            if (Clock::now() >= c.next_chat && !line.empty() && line.size() <= 256 &&
-                text::is_valid_utf8(line) && std::none_of(line.begin(), line.end(),
-                    [](unsigned char ch) { return ch < 32 || ch == 127; })) {
-                c.next_chat = Clock::now() + std::chrono::milliseconds(400);
-                if (lobby.chat.size() == 24) {
-                    lobby.chat.erase(lobby.chat.begin());
-                }
-                lobby.chat.push_back(c.name + ": " + line);
-                lobby_changed = true;
-            }
-            break;
-        }
-        case Action::Kick:
-            if (c.host) {
-                for (auto& other : clients) {
-                    if (other->joined && !other->host && other->player == request.target) {
-                        refuse(*other, "removed from the lobby by the host");
-                    }
-                }
-            }
-            break;
-        case Action::Start:
-            if (c.host && std::all_of(clients.begin(), clients.end(),
-                                      [](const auto& other) { return !other->joined || other->ready; })) {
-                lobby.active = paused = false;
-                lobby_changed = control_changed = true;
-            }
-            break;
-        }
-    }
-
     void handle(Client& c, net::ClientMessage& message) {
         if (const auto* hello = std::get_if<net::Hello>(&message)) {
             join(c, *hello);
             return;
         }
-        if (!c.joined) {
-            return;
-        }
-        if (lobby.active) {
-            if (const auto* request = std::get_if<net::LobbyRequest>(&message)) {
-                lobby_request(c, *request);
-            }
+        if (!c.joined || waiting_for_players) {
             return;
         }
         if (auto* m = std::get_if<net::SendCommand>(&message)) {
@@ -885,6 +852,15 @@ struct GameServer::Impl {
         for (const sim::ObjectId unit : arrived) {
             s.execute(sim::cmd::AnnounceSquadArrival{unit});
         }
+        if (options.multiplayer && !m.to_target && !free && s.selectable_by(c.player, id)) {
+            // A dispatched vehicle can itself be the player's command panel.
+            // Show its buttons without having to find it at the map entry.
+            std::vector<sim::ObjectId> previous;
+            s.world().for_each_selected(c.player, [&](auto unit) { previous.push_back(unit); });
+            for (auto unit : previous)
+                s.execute({c.player, sim::cmd::SetSelected{unit, false}});
+            s.execute({c.player, sim::cmd::SetSelected{id, true}});
+        }
         if (m.to_target) { // the purchase panel's "send to target": to the clicked point
             Vec3 goal = m.target;
             goal.z = s.ground_height(goal.x, goal.y);
@@ -1229,7 +1205,11 @@ struct GameServer::Impl {
                 }
             }
             const auto start = Clock::now();
-            receive();
+            if (!receive()) {
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+                next = Clock::now();
+                continue;
+            }
             const auto received = Clock::now();
             tick();
             const auto now = Clock::now();
@@ -1287,8 +1267,7 @@ Result<std::unique_ptr<GameServer>> GameServer::create(const vfs::Vfs& vfs, Serv
         return session.error();
     }
     auto impl = std::make_unique<Impl>();
-    impl->paused = impl->lobby.active = options.multiplayer && options.lobby;
-    impl->lobby.challenge = options.challenge;
+    impl->waiting_for_players = options.lobby.has_value();
     impl->options = std::move(options);
     impl->session = std::move(*session);
     if (impl->options.log_orders) {
@@ -1301,6 +1280,9 @@ void GameServer::connect(std::unique_ptr<net::Connection> connection, bool host)
     auto client = std::make_unique<Client>();
     client->connection = std::move(connection);
     client->identity = client->connection->peer_id();
+    if (impl_->options.lobby && !impl_->running.load()) {
+        client->deadline = Clock::now() + std::chrono::seconds(180);
+    }
     client->host = host && client->identity.empty();
     std::lock_guard lock(impl_->arriving_mutex);
     impl_->arriving.push_back(std::move(client));
@@ -1358,17 +1340,13 @@ bool GameServer::running() const {
 }
 
 void GameServer::poll() {
-    impl_->receive();
-    impl_->send_state(false);
+    if (impl_->receive())
+        impl_->send_state(false);
 }
 
 void GameServer::step() {
-    impl_->receive();
-    if (!impl_->lobby.active) {
+    if (impl_->receive())
         impl_->tick();
-    } else {
-        impl_->send_state(false);
-    }
 }
 
 const std::vector<std::string>& GameServer::notes() const {

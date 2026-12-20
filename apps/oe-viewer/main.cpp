@@ -203,6 +203,7 @@ options:
   --no-discovery           host for direct IP only, skip LAN advertisement
   --ban-ip <address>       block an IP on the host (repeatable)
   --lan-list               discover nearby games and exit, no game files needed
+  --lobby-players <1..4>    host starts automatically at this player count (including host)
   --join <host[:port]>     join a LAN game, [IPv6]:port or auto for the only matching map
   --pin <fingerprint>      require this host certificate on join
   --player <name>          display name for LAN play
@@ -1128,12 +1129,26 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
             opt.view.shadow_debug = true;
         } else if (a == "--options") {
             opt.options = true;
+        } else if (a == "--protocol-version") {
+            std::printf("%u\n", unsigned(oe::net::kProtocolVersion));
+            return 0;
         } else if (a == "--lan-list") {
             opt.lan_list = true;
+        } else if (a == "--online-bridge") {
+            opt.lan.online = true; // internal interface used by oe-online
         } else if (a == "--lan-host") {
             opt.sim = opt.lan.host = true;
         } else if (a == "--no-discovery") {
             opt.lan.advertise = false;
+        } else if (a == "--lobby-players") {
+            const auto arg = next();
+            const auto end = arg.data() + arg.size();
+            const auto r = std::from_chars(arg.data(), end, opt.lan.lobby_players);
+            if (r.ec != std::errc{} || r.ptr != end || opt.lan.lobby_players < 1 ||
+                opt.lan.lobby_players > 4) {
+                std::fprintf(stderr, "--lobby-players needs a number from 1 to 4\n");
+                return 2;
+            }
         } else if (a == "--port") {
             const auto arg = next();
             const auto end = arg.data() + arg.size();
@@ -1262,9 +1277,13 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
         return 0;
     }
     const bool joining = !opt.lan.endpoint.empty();
+    if (opt.lan.online && ((!joining && !opt.lan.host) || (opt.lan.host && opt.lan.advertise))) {
+        std::fprintf(stderr, "use oe-online for internet play\n");
+        return 2;
+    }
     if ((joining && opt.lan.host) || (!joining && !opt.lan.pin.empty()) ||
-        (!opt.lan.host &&
-         (!opt.lan.bans.empty() || !opt.lan.advertise || opt.lan.port != oe::net::kLanPort))) {
+        (!opt.lan.host && (opt.lan.lobby_players || !opt.lan.bans.empty() || !opt.lan.advertise ||
+                           opt.lan.port != oe::net::kLanPort))) {
         std::fprintf(
             stderr,
             "use --lan-host [--port N] [--ban-ip address] or --join host[:port] [--pin fingerprint]\n");
@@ -1359,7 +1378,6 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
     opt.view.shadows = graphics.shadows.sun; // what the scene is loaded with
     opt.view.water = graphics.water.quality;
     config.title = session.window ? "OpenEmery" : "oe-viewer - " + path;
-    opt.lan.lobby = config.debug_ui && static_cast<bool>(session.lobby);
     if (config.debug_ui) {
         if (auto folder = oe::drivers::preferences_folder("oe-viewer")) {
             config.ui_settings_file = *folder + "imgui.ini";
@@ -1390,6 +1408,19 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
         return 0;
     }
 
+    oe::viewer::SimView sim_view;
+    if (opt.lan.host || joining) {
+        opt.lan.challenge = opt.challenge;
+        auto ready = sim_view.prepare_lobby(loader, gpu, path, opt.lan, config.debug_ui,session);
+        if (!ready) {
+            session.error=ready.error().message;
+            std::fprintf(stderr, "Lobby: %s\n", ready.error().message.c_str());
+            return 1;
+        }
+        if (!*ready)
+            return 0;
+        gpu.set_debug_ui_visible(opt.debug_hud);
+    }
     const auto load_start = Clock::now();
     oe::viewer::Scene scene;
     oe::viewer::MapStream stream;
@@ -1409,7 +1440,6 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
         std::fprintf(stderr, "%s: %s\n", path.c_str(), loaded.error().message.c_str());
         return 1;
     }
-    oe::viewer::SimView sim_view;
     oe::viewer::HudView hud;
     if (opt.sim && is_map && opt.hud) {
         hud.load(loader, gpu, path, scene); // before the simulation: it sets the clock
@@ -1434,29 +1464,6 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
             session.error = started.error().message;
             std::fprintf(stderr, "simulation: %s\n", started.error().message.c_str());
             return 1;
-        }
-        if (sim_view.lan() && sim_view.game()->client().lobby().active) {
-            auto& client = sim_view.game()->client();
-            if (opt.lan.lobby) {
-                gpu.set_debug_ui_visible(true);
-                if (!session.lobby(gpu, client, *sim_view.lan())) {
-                    return 0;
-                }
-                gpu.set_debug_ui_visible(opt.debug_hud);
-            } else {
-                // A command-line guest has no menu to click Ready in.
-                client.send(net::LobbyRequest{net::LobbyAction::Ready, sim::kNoPlayer, {}});
-                while (client.lobby().active) {
-                    oe::drivers::InputFrame input;
-                    if (config.window) {
-                        gpu.poll_input(input);
-                    }
-                    if (input.quit || input.was_pressed(oe::drivers::Key::Escape) || !client.update()) {
-                        return 0;
-                    }
-                    std::this_thread::sleep_for(std::chrono::milliseconds(16));
-                }
-            }
         }
         sim_view.show_roads(scene, opt.roads);
         sim_view.hoses().set_style(opt.hose_style);

@@ -1,11 +1,13 @@
 # M7 multiplayer design
 
-**Proposal.** One player hosts the authoritative game. Each guest connects to that player,
+**Design and rollout.** One player hosts the authoritative game. Each guest connects to that player,
 preferably directly. Start with **four players including the host**, then qualify 16.
 No account, Steam client, router setup or VPN should be required for ordinary internet play.
 [Phase 1](multiplayer.md#lan-play) is available in `oe-viewer` through the command line.
-It uses Boost.Beast for LAN play (D-138). The graphical browser, interface selection
-and internet services below remain proposals.
+[Phase 2](../online/README.md) adds an internet pilot through `oe-online` (D-141).
+Both paths use the same pre-game lobby (D-142).
+The command-line browser, direct channels and paired relay work today. The graphical
+browser, interface selection, sharing, migration and larger games remain proposals.
 
 ## What players see
 
@@ -29,9 +31,9 @@ guest's actual route (direct or relayed) and ping in the lobby.
  local GameClient ── in-process ── GameServer
                                      ├── direct ─── Alice
                                      ├── direct ─── Bob
-                                     └── TURN ───── Carol
+                                     └── relay ──── Carol
 
- Host and internet guests ── HTTPS/WSS ── directory and signaling
+ Host and internet guests ── TLS ──────── directory and signaling
 ```
 
 Only Carol's traffic uses the relay. The host still sends one copy per guest. The directory
@@ -49,8 +51,8 @@ the network. A manual internet join needs a reachable address and port.
 **Internet directory.** Run a small standalone service with an in-memory room registry.
 The host opens an outbound authenticated TLS connection, registers the room and renews its
 listing periodically. For example, heartbeat every 15 seconds and expire after 45 seconds.
-Authenticate updates with a per-room owner credential. Keep the stable room ID separate
-from that credential and the invitation. Serve paginated public listings and exact private
+Authenticate updates with a per-room owner credential. In the pilot the private ID
+is the invitation. Rotating it creates a fresh listing for the same running game. Serve paginated public listings and exact private
 code lookups. Generate codes with a secure random source, throttle guesses, rotate on demand
 and keep codes out of logs. Scope codes to the selected directory. A shareable invite can
 include its address. Confirm unfamiliar services before contacting them.
@@ -62,17 +64,13 @@ through the directory only for the joining pair. Use a reliable ordered
 1. Try [ICE](https://datatracker.ietf.org/doc/html/rfc8445) with direct candidates first.
    STUN helps peers learn their public endpoints. ICE checks which paths actually work,
    including IPv6 and UDP hole punching. UPnP can be off at both ends.
-2. If checks fail or exceed a short connection budget, automatically retry that pair with
-   [TURN](https://www.rfc-editor.org/rfc/rfc8656.html) available. Test TURN over TLS/TCP
-   for networks blocking UDP before promising support. If all paths fail, explain whether
-   the service was unavailable, at capacity or unable to establish a route.
+2. If checks fail, keep that pair's two outbound TLS sockets for forwarding. A host or
+   guest can also force this route. The pilot uses a paired stream relay (D-141).
+   [TURN](https://www.rfc-editor.org/rfc/rfc8656.html) remains an alternative for later.
 3. On path loss, stop transfers, reconnect that guest, recheck admission and send a fresh
    full state. A lost guest link alone must never trigger a change of host.
 
-Evaluate [libdatachannel](https://github.com/paullouisageneau/libdatachannel) for the internet
-adapter and [coturn](https://github.com/coturn/coturn) for STUN/TURN. Before choosing,
-check Windows, Linux and macOS builds, certificate pinning, selected route reporting,
-message limits and the ICE backend's TURN transports. With no independent peer identity,
+The pilot uses [Pion WebRTC](https://github.com/pion/webrtc). By default
 online players trust the signaling service to deliver the correct fingerprints
 ([WebRTC security model](https://www.rfc-editor.org/rfc/rfc8827.html#section-4.3)).
 Explain that a direct connection reveals network addresses to the other endpoint.
@@ -81,13 +79,13 @@ Explain that a direct connection reveals network addresses to the other endpoint
 
 LAN and manual IP must start with **zero requests to official services**, even on a fresh
 install. No central login, certificate issuer specific to OpenEmery or online version check.
-Publish the directory source, versioned protocol, sample deployment with coturn and endpoint
+Publish the directory source, versioned protocol, sample deployment and endpoint
 settings together. A community can run the entire stack on its own domain without rebuilding
 the game. Keep relay secrets on that deployment.
 
 An established direct game continues if the directory disappears. Hosts re-register after
 a restart. Listings, code resolution and new introductions need a working directory.
-Relayed paths depend on the relay and credential renewal. If it disappears, retry direct
+Relayed paths depend on the relay remaining available. If it disappears, retry direct
 where possible. Two unreachable peers still need a working intermediary. Test a replacement
 deployment with all official domains blocked.
 
@@ -96,7 +94,7 @@ deployment with all official domains blocked.
 - Give each installation a locally generated key pair. Prove possession on each fresh
   connection using an established authentication library. Bind admission to this room,
   host generation and transport. Reserve a disconnected seat briefly for that key. Display
-  names are editable labels. Today `guest_number` can return script data by name alone.
+  names are editable labels. Only in-process players still recover seats by name.
 - The host validates the invitation, password if set, bans, capacity, protocol and content
   before admitting a player. Check the room password only over the protected peer channel,
   [throttle failures](https://cheatsheetseries.owasp.org/cheatsheets/Authentication_Cheat_Sheet.html#login-throttling)
@@ -105,15 +103,13 @@ deployment with all official domains blocked.
 - Let hosts kick and ban by IP and optionally by installation key. For direct sockets use
   the observed peer address. For internet joins also check the source address observed by
   the directory over its authenticated signaling connection, bound to that join attempt.
-  Use this address for relayed joins. Never ban a shared TURN endpoint or trust an address
+  Use this address for relayed joins. Never ban a shared relay endpoint or trust an address
   supplied by a guest. Clearly label what was observed. VPNs, shared addresses and changing
   keys make bans imperfect. Keep personal ban lists local and session bans out of public metadata.
-- The directory checks for an active room and host acceptance of the signaling request
-  before issuing time-limited relay credentials. This can happen automatically, before the
-  encrypted game connection exists to check a password. Limit issuance by IP and room, block relay
-  access to private and infrastructure addresses, cap allocations and bandwidth, and alert
-  on total egress. [coturn settings](https://github.com/coturn/coturn/blob/master/examples/etc/turnserver.conf)
-  cover credential expiry and quotas. Test renewal during long games.
+- The directory issues a single-use ticket for a live room and requires host acceptance
+  before pairing. The pilot limits pending introductions and forwarding by IP, room,
+  concurrent pairs and byte budgets. This happens before the game checks its password.
+  The relay never dials a peer-specified destination.
 
 ### Matching content and optional downloads
 
@@ -124,9 +120,9 @@ paths, base game files, local settings or logs.
 
 **Off by default.** The current host must enable sharing and the guest must accept the
 package and size. Require an active direct game connection and a separate, rate-limited
-direct transfer connection bound to the same peers. Exclude TURN on both ends of that
+direct transfer connection bound to the same peers. Exclude relays on both ends of that
 transfer, reject relay candidates and refuse unknown routes. Cancel on route loss, relay
-fallback or host change. Never queue mod bytes on a channel that can switch to TURN.
+fallback or host change. Never queue mod bytes on a channel that can switch to a relay.
 Relayed guests can install the required version themselves and retry.
 
 Stage files in a [bounded isolated cache](https://cheatsheetseries.owasp.org/cheatsheets/File_Upload_Cheat_Sheet.html).
@@ -203,7 +199,7 @@ trust or connectivity requirements fail, explain why recovery is unavailable in 
 averaged 5.5 KB per tick per guest at 20 Hz. Using decimal units, that is 0.88 Mbit/s
 and 0.396 GB per guest-hour. These are planning estimates for downstream game payload only.
 
-| Total players | Host upload | Relay egress if all guests use TURN | Egress per such hour |
+| Total players | Host upload | Relay egress if all guests use the relay | Egress per such hour |
 |---|---:|---:|---:|
 | 4 | 2.64 Mbit/s | 2.64 Mbit/s | 1.19 GB |
 | 16 | 13.2 Mbit/s | 13.2 Mbit/s | 5.94 GB |
@@ -217,7 +213,7 @@ Track relayed guest-hours, bytes, connection failures, join time and queue age b
 |---|---|
 | 1. Direct play | Four players on LAN with internet unplugged. Discover, join through a TCP tunnel, reject mismatches, ban, reconnect and resync a slow guest |
 | 2. Internet | Public, locked and private rooms. Two direct guests plus one forced relay with UPnP off. Repeat against a community deployment |
-| 3. Sharing | Transfer a permitted mod directly. Force failover mid-transfer and verify zero mod payload reaches TURN |
+| 3. Sharing | Transfer a permitted mod directly. Force failover mid-transfer and verify zero mod payload reaches the relay |
 | 4. Migration | Start checkpoint experiments alongside step 1. Prove graceful handoff, crash rollback, partition safety and unsupported-mod behavior |
 | 5. Scale | Qualify 16 players under loss, concurrent joins, heavy script load and backup transfers |
 

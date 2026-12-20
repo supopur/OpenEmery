@@ -103,10 +103,7 @@ Result<void> GameClient::handle(Delivery& delivery) {
             return make_error("the server speaks protocol " + std::to_string(welcome->protocol));
         }
         welcome_ = std::move(*welcome);
-        lobby_ = {};
         welcomed_ = true;
-    } else if (auto* lobby = std::get_if<Lobby>(&*message)) {
-        lobby_ = std::move(*lobby);
     } else if (auto* refused = std::get_if<Refused>(&*message)) {
         return make_error("refused: " + refused->reason);
     } else if (auto* state = std::get_if<State>(&*message)) {

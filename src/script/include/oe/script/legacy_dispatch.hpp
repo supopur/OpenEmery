@@ -25,7 +25,7 @@ void set_left_ctrl(bool pressed);
 void set_right_ctrl(bool pressed);
 
 // A GameObject* for a world object, to pass to call_method. It stays valid for the
-// next 1024 objects handed out this way or returned to scripts.
+// next 1024 arguments handed out this way, independently of script list lookups.
 ObjectRef game_object_ref(sim::ObjectId id);
 // The Target a command gets for a click on bare ground: invalid (IsValid false, GetID 0), and of
 // type ACTOR_FLOOR, as scripts test it (BFERF's VCmdAlarm and station buttons:

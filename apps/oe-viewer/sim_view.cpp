@@ -152,50 +152,8 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     minimap_bounds_ = server::playable_bounds(*map);
     sim::MapGeometry geometry = sim::MapGeometry::build(*map, terrain_types ? &*terrain_types : nullptr);
 
-    std::string endpoint = lan.endpoint;
-    if (lan.host || !endpoint.empty()) {
-        if (lan.player.empty() || lan.player.size() > 64 || !text::is_valid_utf8(lan.player) ||
-            std::any_of(lan.player.begin(), lan.player.end(),
-                        [](unsigned char ch) { return ch < 32 || ch == 127; })) {
-            return make_error("player names need 1 to 64 UTF-8 bytes without control characters");
-        }
-        auto folder = drivers::preferences_folder("lan");
-        if (!folder) {
-            return folder.error();
-        }
-        std::fprintf(stderr, "LAN: checking mounted content...\n");
-        auto game = net::lan_game(loader.vfs(), map_path);
-        if (!game) {
-            return game.error();
-        }
-        if (endpoint == "auto") {
-            auto games = net::discover_lan();
-            if (!games) {
-                return games.error();
-            }
-            std::erase_if(*games, [&](const auto& g) {
-                return g.map != game->map || g.protocol != net::kProtocolVersion;
-            });
-            if (games->size() != 1) {
-                return make_error("expected one matching LAN game, found " + std::to_string(games->size()) +
-                                  ". Use --lan-list and --join host:port");
-            }
-            endpoint = games->front().endpoint;
-        }
-        const auto* path = reinterpret_cast<const char8_t*>(folder->data());
-        auto session = net::Lan::create(std::u8string(path, folder->size()), std::move(*game));
-        if (!session) {
-            return session.error();
-        }
-        lan_ = std::move(*session);
-    }
-    if (!endpoint.empty()) {
-        lan_player_ = lan.player;
-        auto connection = lan_->join(endpoint, lan.pin);
-        if (!connection) {
-            return connection.error();
-        }
-        link_ = std::make_unique<GameLink>(std::move(*connection), std::move(geometry), lan.player);
+    if (!lan.endpoint.empty()) {
+        link_ = std::make_unique<GameLink>(lobby_->take_host(), std::move(geometry), lan.player);
     } else {
         // The integrated server: the same one a dedicated server would run, with this process's
         // player as its host.
@@ -204,7 +162,8 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         if (lan.host) {
             options.max_players = 4;
             options.multiplayer = true;
-            options.lobby = lan.lobby;
+            options.policy = sim::ControlPolicy::Owner;
+            options.lobby = lobby_->identities();
         }
         options.traffic = traffic;
         options.hide_named = traffic; // STOPGAP: see docs/sim.md, "Temporary stopgaps"
@@ -226,10 +185,14 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         auto [client_end, server_end] = net::make_local_connection();
         server_->connect(std::move(server_end), true);
         link_ = std::make_unique<GameLink>(std::move(client_end), std::move(geometry), lan.player);
-        server_->poll();
+        if (lobby_) {
+            lobby_->handoff([this](auto guest) { server_->connect(std::move(guest)); });
+        }
     }
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(lobby_ ? 180 : 20);
     while (!link_->client().joined()) {
+        if (server_)
+            server_->poll();
         if (auto joined = link_->client().update(); !joined) {
             return joined.error();
         }
@@ -240,26 +203,8 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         }
     }
-    if (lan.host) {
-        for (const auto& ip : lan.bans) {
-            if (auto banned = lan_->ban(ip); !banned) {
-                return banned.error();
-            }
-        }
-        auto port = lan_->listen(lan.port, [this](auto guest) { server_->connect(std::move(guest)); });
-        if (!port) {
-            return port.error();
-        }
-        std::fprintf(stderr, "LAN: hosting on TCP %u, fingerprint %s\n", unsigned(*port),
-                     lan_->fingerprint().c_str());
-        if (lan.advertise) {
-            if (auto advertised = lan_->advertise(); !advertised) {
-                std::fprintf(stderr, "LAN: %s. Direct join still works.\n",
-                             advertised.error().message.c_str());
-            }
-        }
-    } else if (lan_) {
-        std::fprintf(stderr, "LAN: joined %s as player %u\n", endpoint.c_str(),
+    if (lan_) {
+        std::fprintf(stderr, "%s: joined as player %u\n", lan.online ? "Online" : "LAN",
                      link_->client().player().value);
     }
     for (const std::string& note : link_->client().welcome().notes) {
@@ -351,7 +296,7 @@ void SimView::take_in() {
         bar_requested_ = -1;
         pending_call_.reset();
         drop_current_command();
-        std::fprintf(stderr, "LAN: reconnected as player %u\n", client.player().value);
+        std::fprintf(stderr, "Reconnected as player %u\n", client.player().value);
     }
     for (const sim::ObjectId id : client.take_changed_objects()) {
         update_object(id);
@@ -570,7 +515,7 @@ sim::ObjectId SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, 
     float nearest = 1e9f;
     sim::ObjectId unit;
     for (const auto& o : snapshot.objects) {
-        const bool can_select = (o.flags & (sim::kPlayerUnit | sim::kNotSelectable)) == sim::kPlayerUnit;
+        const bool can_select = selectable(&o);
         if ((o.flags & (sim::kHidden | sim::kInVehicle)) || (o.pose.bits & sim::kPoseStretcher) ||
             (selected_.empty() && !can_select)) {
             continue;
@@ -663,12 +608,16 @@ SimView::Hovered SimView::hovered(const Scene& scene, const MapStream& stream, f
     return {id, id && !view.latest->find(id)};
 }
 
-bool SimView::selectable(sim::ObjectId id, const sim::Snapshot& snapshot) const {
-    const sim::ObjectState* o = id ? snapshot.find(id) : nullptr;
+bool SimView::selectable(const sim::ObjectState* o) const {
     if (!o || (o->flags & (sim::kHidden | sim::kNotSelectable)) != 0 || (o->pose.bits & sim::kPoseStretcher)) {
         return false; // a casualty on a stretcher is part of the team (the original: not selectable)
     }
-    return (o->flags & sim::kPlayerUnit) != 0;
+    if (!(o->flags & sim::kPlayerUnit))
+        return false;
+    if (!lan_ || (o->flags & (sim::kInjured | sim::kDead)))
+        return true;
+    const auto* unit = link_->client().object(o->id);
+    return unit && unit->owner == link_->client().player();
 }
 
 void SimView::pick(sim::ObjectId hit, const sim::Snapshot& snapshot, net::SelectClick mode, const Scene& scene,
@@ -680,7 +629,7 @@ void SimView::pick(sim::ObjectId hit, const sim::Snapshot& snapshot, net::Select
     const float aspect = static_cast<float>(width) / static_cast<float>(std::max(height, 1u));
     std::vector<net::SelectableUnit> units;
     for (const auto& o : snapshot.objects) {
-        if (!selectable(o.id, snapshot)) {
+        if (!selectable(&o)) {
             continue;
         }
         const UnitInfo* info = unit(o.id);
@@ -1141,7 +1090,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             }
         }
         pending_call_.reset();
-    } else if (in.left_double_clicked && unit_hovered && selectable(unit_hovered, latest)) {
+    } else if (in.left_double_clicked && unit_hovered && selectable(latest.find(unit_hovered))) {
         // A double-click uses the first eligible double-clickable command.
         selected_ = {unit_hovered};
         order(selected_, "", unit_hovered, latest.find(unit_hovered)->position, true);

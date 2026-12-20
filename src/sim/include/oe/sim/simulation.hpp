@@ -771,9 +771,9 @@ class Simulation {
     PlayerId script_player() const { return script_player_; }
     // Selected by `player`; by anybody with kNoPlayer. kSelected means the latter.
     bool is_selected(ObjectId object, PlayerId player) const;
-    // Forgets a player who left: its selection, groups and view. Its script data stays, for
-    // a rejoin (docs/multiplayer.md "Players").
-    void remove_player(PlayerId player);
+    // Closed lobbies keep groups for a returning player, including the
+    // script-created dispatch panels that cannot be picked on the map.
+    void remove_player(PlayerId player, bool keep_groups = false);
     // Drops a player's script data: its number is given to somebody else.
     void clear_player_data(PlayerId player) {
         world_.data().erase(DataOwner::player(player));

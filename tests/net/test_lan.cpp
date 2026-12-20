@@ -1,4 +1,5 @@
 #include "oe/net/lan.hpp"
+#include "oe/net/lobby.hpp"
 #include "oe/net/protocol.hpp"
 
 #include <doctest/doctest.h>
@@ -126,4 +127,86 @@ TEST_CASE("LAN: a replacement socket keeps both identities after an interrupted 
     auto restored = replacement.get();
     CHECK(restored->peer_id() == guest->fingerprint());
     CHECK((*link)->peer_id() == host->fingerprint());
+}
+
+TEST_CASE("Online bridge: internet rooms require the launcher and cannot advertise on LAN") {
+    const LanGame game{"flat", "game"};
+    CHECK_FALSE(Lan::create({}, game, {"", "password"}));
+    CHECK_FALSE(Lan::create({}, game, {"short", ""}));
+    const OnlineBridge bridge{std::string(48, 'a'), "password"};
+    CHECK_FALSE(Lan::create({}, game, {bridge.key, std::string(129, 'b')}));
+    auto host = Lan::create({}, game, bridge);
+    REQUIRE(host);
+    auto port = (*host)->listen(0, [](auto) {});
+    REQUIRE(port);
+    CHECK_FALSE((*host)->advertise());
+
+    // A normal LAN client cannot use even a known loopback port to skip room admission.
+    const std::string address = "127.0.0.1:" + std::to_string(*port);
+    CHECK_FALSE(session()->join(address, (*host)->fingerprint()));
+    auto guest = Lan::create({}, game, bridge);
+    REQUIRE(guest);
+    CHECK_FALSE((*guest)->join(address));
+    CHECK_FALSE((*guest)->join("192.0.2.1:42140", (*host)->fingerprint()));
+}
+
+TEST_CASE("LAN: lobby tracks departures and lets only the host start") {
+    Lobby lobby("host", true, true);
+    auto host = session();
+    auto port = host->listen(0, [&](auto link) { lobby.accept(std::move(link)); });
+    REQUIRE(port);
+    const auto address = "127.0.0.1:" + std::to_string(*port);
+    auto guest = session();
+    auto connection = guest->join(address);
+    REQUIRE(connection);
+    Lobby waiting(std::move(*connection), "guest");
+    REQUIRE(wait_until([&] {
+        REQUIRE(lobby.poll());
+        REQUIRE(waiting.poll());
+        return waiting.names().size() == 2;
+    }));
+    CHECK(waiting.names() == std::vector<std::string>{"host", "guest"});
+    CHECK(waiting.room().seat == 2);
+    CHECK(waiting.room().challenge);
+    CHECK_FALSE(waiting.start());
+    CHECK_FALSE(lobby.start());
+    waiting.request({LobbyAction::Start, {}, {}});
+    waiting.request({LobbyAction::Kick, sim::kHostPlayer, {}});
+    waiting.request({LobbyAction::Chat, {}, "hello"});
+    waiting.request({LobbyAction::Chat, {}, "too fast"});
+    waiting.request({LobbyAction::Ready, {}, {}});
+    REQUIRE(wait_until([&] {
+        REQUIRE(lobby.poll());
+        REQUIRE(waiting.poll());
+        return waiting.room().ready[1] != 0;
+    }));
+    CHECK(waiting.room().chat == std::vector<std::string>{"guest: hello"});
+    CHECK_FALSE(lobby.started());
+    CHECK(lobby.identities() == std::vector<std::string>{guest->fingerprint()});
+    auto second = session();
+    {
+        auto join = second->join(address);
+        REQUIRE(join);
+        Lobby other(std::move(*join), "other");
+        REQUIRE(wait_until([&] {
+            REQUIRE(lobby.poll());
+            REQUIRE(waiting.poll());
+            return waiting.names().size() == 3;
+        }));
+        CHECK_FALSE(lobby.start());
+        lobby.request({LobbyAction::Kick, sim::PlayerId{3}, {}});
+        REQUIRE(wait_until([&] { return !other.poll(); }));
+    }
+    REQUIRE(wait_until([&] {
+        REQUIRE(lobby.poll());
+        REQUIRE(waiting.poll());
+        return waiting.names().size() == 2;
+    }));
+    REQUIRE(lobby.start());
+    CHECK_FALSE(lobby.start());
+    REQUIRE(wait_until([&] {
+        REQUIRE(waiting.poll());
+        return waiting.started();
+    }));
+    CHECK(lobby.names() == waiting.names());
 }

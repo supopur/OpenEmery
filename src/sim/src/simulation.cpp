@@ -650,14 +650,15 @@ void Simulation::deselect_all(std::uint32_t slot) {
     world_.set_selection_mask(slot, 0);
 }
 
-void Simulation::remove_player(PlayerId player) {
+void Simulation::remove_player(PlayerId player, bool keep_groups) {
     // Removing the last player from a mask erases its entry.
     std::vector<ObjectId> selection;
     world_.for_each_selected(player, [&](ObjectId id) { selection.push_back(id); });
     for (const ObjectId id : selection) {
         set_selected(world_.slot(id), player, false);
     }
-    groups_.erase(player.value);
+    if (!keep_groups)
+        groups_.erase(player.value);
     views_.erase(player.value);
 }
 
@@ -733,8 +734,22 @@ bool Simulation::is_player_unit(ObjectId object) const {
 
 bool Simulation::selectable_by(PlayerId player, ObjectId object) const {
     const std::uint32_t s = world_.slot(object);
-    if (s == World::kNoSlot || (world_.flags(s) & (kHidden | kNotSelectable)) != 0) {
+    if (s == World::kNoSlot || (world_.flags(s) & kNotSelectable)) {
         return false;
+    }
+    if (world_.flags(s) & kHidden) {
+        // Mods hide command vehicles that serve as dispatch panels. A script
+        // selects the panel and stores it in the player's recall group.
+        if (world_.kind(s) != ObjectKind::Vehicle || !(world_.flags(s) & kCommandable)) {
+            return false;
+        }
+        if (player == kSystemPlayer)
+            return true;
+        const auto groups = groups_.find(player.value);
+        return may_command(player, object) && groups != groups_.end() &&
+               std::any_of(groups->second.begin(), groups->second.end(), [&](const auto& group) {
+                   return std::find(group.begin(), group.end(), object) != group.end();
+               });
     }
     if (player == kSystemPlayer) {
         return true; // scripts select what they like
@@ -1313,12 +1328,15 @@ void Simulation::apply(const CommandMessage& msg) {
                     reject("no group " + std::to_string(c.group));
                 } else {
                     auto& g = groups_[player_of(msg.issuer).value][static_cast<std::size_t>(c.group - 1)];
-                    g.clear();
+                    std::vector<ObjectId> members;
                     for (const ObjectId id : c.objects) {
-                        if (world_.exists(id) && std::find(g.begin(), g.end(), id) == g.end()) {
-                            g.push_back(id);
+                        if (world_.exists(id) &&
+                            (msg.issuer == kSystemPlayer || selectable_by(msg.issuer, id)) &&
+                            std::find(members.begin(), members.end(), id) == members.end()) {
+                            members.push_back(id);
                         }
                     }
+                    g = std::move(members);
                 }
             } else if constexpr (std::is_same_v<T, cmd::MoveGroup>) {
                 cmd::MoveGroup allowed_group = c;
@@ -1755,7 +1773,17 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetOwner>) {
                 if (system_only() && check(c.object)) {
-                    world_.set_owner(world_.slot(c.object), c.owner);
+                    const auto slot = world_.slot(c.object);
+                    const auto previous = world_.owner(slot);
+                    world_.set_owner(slot, c.owner);
+                    if (setup_.policy == ControlPolicy::Owner && !setup_.control && previous != c.owner &&
+                        previous != kNoPlayer) {
+                        set_selected(slot, previous, false);
+                        if (auto it = groups_.find(previous.value); it != groups_.end()) {
+                            for (auto& group : it->second)
+                                std::erase(group, c.object);
+                        }
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetResponse>) {
                 if (check_mover(c.object)) {

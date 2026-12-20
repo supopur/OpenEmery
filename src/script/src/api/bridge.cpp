@@ -33,6 +33,10 @@ struct BridgeState {
     std::size_t actor_cursor = 0;
     std::array<GameObject, kBorrowRingSize> game_objects{};
     std::size_t game_cursor = 0;
+    // A single CheckPossible can walk thousands of GetObject results.
+    // These must never overwrite that call's Caller and Target.
+    std::array<GameObject, kBorrowRingSize> arguments{};
+    std::size_t argument_cursor = 0;
     std::array<FireObject, kBorrowRingSize> fire_objects{};
     std::size_t fire_cursor = 0;
     std::array<Person, kBorrowRingSize> persons{};
@@ -434,11 +438,18 @@ void set_right_ctrl(bool pressed) {
 }
 
 ObjectRef game_object_ref(sim::ObjectId id) {
-    return ObjectRef{"GameObject", legacy_api::bridge::borrow_game_object(id)};
+    auto& st = legacy_api::bridge::state();
+    auto& slot = st.arguments[st.argument_cursor++ % st.arguments.size()];
+    slot = legacy_api::GameObject{};
+    if (id) {
+        slot.oe_kind_ = legacy_api::bridge::kObject;
+        slot.oe_id_ = id.value;
+    }
+    return ObjectRef{"GameObject", &slot};
 }
 
 ObjectRef ground_ref() {
-    auto* ground = legacy_api::bridge::borrow_game_object(sim::kNoObject);
+    auto* ground = static_cast<legacy_api::GameObject*>(game_object_ref(sim::kNoObject).address);
     ground->oe_kind_ = legacy_api::bridge::kGround;
     return ObjectRef{"GameObject", ground};
 }

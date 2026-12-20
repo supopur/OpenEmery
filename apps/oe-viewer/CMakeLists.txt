@@ -6,7 +6,7 @@ target_include_directories(oe_view PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(oe_view PUBLIC oe::assets oe::server Threads::Threads)
 oe_set_warnings(oe_view)
 
-add_library(oe_gameplay STATIC main.cpp fire_debug.cpp sim_view.cpp sim_fire.cpp hud_view.cpp
+add_library(oe_gameplay STATIC main.cpp fire_debug.cpp sim_view.cpp lobby.cpp sim_fire.cpp hud_view.cpp
   system_font.cpp input_script.cpp hose_view.cpp supervisor_view.cpp)
 target_link_libraries(oe_gameplay PUBLIC oe_view oe::sim oe::net oe::ui)
 oe_set_warnings(oe_gameplay)
@@ -37,3 +37,13 @@ target_link_libraries(oe_gameplay PUBLIC oe_imgui)
 add_executable(oe-viewer cli.cpp)
 target_link_libraries(oe-viewer PRIVATE oe_gameplay)
 oe_set_warnings(oe-viewer)
+# Optional internet launcher. Building the viewer alone stays completely independent of Go.
+find_program(OE_GO go)
+if(OE_GO)
+  add_custom_target(oe-online
+    COMMAND "${CMAKE_COMMAND}" -E env CGO_ENABLED=0 "${OE_GO}" build -mod=readonly -trimpath
+            -o "$<TARGET_FILE_DIR:oe-viewer>/oe-online${CMAKE_EXECUTABLE_SUFFIX}" ./cmd/oe-online
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/online"
+    DEPENDS oe-viewer
+    VERBATIM)
+endif()

@@ -12,15 +12,8 @@ template <class A> LobbyAction enum_max(A&, LobbyAction) {
 template <class A> void fields(A& a, LobbyRequest& m) {
     a(m.action, m.target, m.text);
 }
-template <class A> void fields(A& a, LobbyPlayer& m) {
-    a(m.id, m.name, m.ready);
-}
-template <class A> void fields(A& a, Lobby& m) {
-    a(m.active, m.challenge, m.players, m.chat);
-}
-
 template <class A> void fields(A& a, Hello& m) {
-    a(m.protocol, m.name);
+    a(m.protocol, m.name, m.lobby);
 }
 // The command in the simulation's own encoding.
 inline void fields(Writer& w, SendCommand& m) {
@@ -114,6 +107,9 @@ template <class A> void fields(A& a, Burnable& b) {
 }
 template <class A> void fields(A& a, Welcome& m) {
     a(m.protocol, m.player, m.host, m.tick_rate, m.map, m.notes, m.callouts, m.burnables);
+}
+template <class A> void fields(A& a, LobbyRoster& m) {
+    a(m.names, m.start, m.challenge, m.seat, m.ready, m.chat);
 }
 template <class A> void fields(A& a, Refused& m) {
     a(m.reason);

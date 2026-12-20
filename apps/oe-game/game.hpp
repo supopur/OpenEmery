@@ -143,5 +143,5 @@ struct Menu : Screen {
     void previous();
 };
 
-bool lobby(Game& game, drivers::Renderer& gpu, net::GameClient& client, net::Lan& lan);
+bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan);
 } // namespace oe::game

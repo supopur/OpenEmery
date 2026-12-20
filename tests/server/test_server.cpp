@@ -589,6 +589,18 @@ TEST_CASE("server: with the owner policy a player commands only its own units") 
     CHECK(host.state().find(a)->position.x == doctest::Approx(0));
     CHECK_FALSE(server->simulation().may_command(sim::PlayerId{2}, a));
     CHECK(server->simulation().may_command(sim::kHostPlayer, a));
+    host.client->command(sim::cmd::SetSelected{a, true});
+    host.client->command(sim::cmd::SetGroup{1, {a}});
+    guest.client->command(sim::cmd::SetGroup{1, {a}});
+    step(*server, {&host, &guest});
+    CHECK(selected(host, a));
+    CHECK(host.state().groups[0] == std::vector{a});
+    CHECK(guest.state().groups[0].empty());
+    host.client->game_command(sim::cmd::SetOwner{a, guest.client->player()});
+    step(*server, {&host, &guest});
+    CHECK_FALSE(selected(host, a));
+    CHECK(host.state().groups[0].empty());
+    CHECK(server->simulation().may_command(guest.client->player(), a));
 }
 
 TEST_CASE("server: the host pauses and steps the server's clock") {
@@ -742,54 +754,116 @@ TEST_CASE("server: a mod's siren command reaches every client as a looping sound
     check_replicated(server, guest);
 }
 
-TEST_CASE("server: lobby holds the clock and only the host can start a ready group") {
-    const vfs::Vfs vfs;
+TEST_CASE("server: FUBMP dispatch station belongs to the player calling the antenna" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_FUBMP_DIR"))) {
+    std::filesystem::path game = std::getenv("OE_GAME_DIR");
+    if (std::filesystem::is_directory(game / "Data"))
+        game /= "Data";
+    vfs::Vfs vfs;
+    auto base = vfs::DirectoryMount::open(game);
+    auto mod = vfs::DirectoryMount::open(std::getenv("OE_FUBMP_DIR"));
+    REQUIRE(base);
+    REQUIRE(mod);
+    vfs.add_mount("base", std::move(*base));
+    vfs.add_mount("mod", std::move(*mod));
     server::ServerOptions options;
-    options.map = "flat";
-    options.scripts = false;
-    options.multiplayer = options.lobby = options.challenge = true;
-    auto created = server::GameServer::create(vfs, options);
+    options.map = "Maps/multiplayer.e4m";
+    options.multiplayer = true;
+    options.policy = sim::ControlPolicy::Owner;
+    options.log = [](const std::string&) {};
+    auto created = server::GameServer::create(vfs, std::move(options));
     REQUIRE(created);
     auto& server = **created;
-    Player host(server, "Station", true), guest(server, "Engine", false);
+    auto& s = server.simulation();
+    const auto& world = s.world();
+    REQUIRE(s.is_freeplay());
+    REQUIRE(s.fleet().active);
+    REQUIRE(s.fleet().find("Leitstelle_FW"));
+    CHECK(s.fleet().find("Leitstelle_FW")->owned == 2);
+    CHECK(s.fleet().owned_total() == 6);
+    Player host(server, "host", true), guest(server, "guest", false);
     step(server, {&host, &guest});
-    const auto& room = guest.client->lobby();
-    REQUIRE(room.active);
-    REQUIRE(room.players.size() == 2);
-    CHECK(room.challenge);
-    CHECK(room.players[0].ready);
-    CHECK_FALSE(room.players[1].ready);
-    using Action = net::LobbyAction;
-    auto request = [](Player& player, Action action, std::string text = {}) {
-        player.client->send(net::LobbyRequest{action, sim::kHostPlayer, std::move(text)});
-    };
-    request(host, Action::Start);
-    request(guest, Action::Chat, "Hello");
-    request(guest, Action::Ready);
-    request(guest, Action::Kick);
-    request(guest, Action::Start);
-    host.client->control(net::ControlKind::Resume);
+    const auto antenna = world.next_id();
+    net::CallUnit call;
+    call.unit = "Leitstelle_FW";
+    guest.client->send(call);
     step(server, {&host, &guest});
-    CHECK(host.client->paused());
-    CHECK(host.state().tick == 0);
-    REQUIRE(room.active);
-    REQUIRE(room.players.size() == 2);
-    CHECK(room.players[1].ready);
-    REQUIRE(host.client->lobby().chat.size() == 1);
-    CHECK(host.client->lobby().chat.front() == "Engine: Hello");
-    SUBCASE("the host removes a guest before starting") {
-        host.client->send(net::LobbyRequest{Action::Kick, guest.client->player(), {}});
-        server.poll();
-        CHECK_FALSE(guest.client->update());
-        REQUIRE(host.client->update());
-        REQUIRE(host.client->lobby().players.size() == 1);
-        CHECK(host.client->lobby().active);
-        return;
+    REQUIRE(world.exists(antenna));
+    const auto slot = world.slot(antenna);
+    CHECK(world.owner(slot) == guest.client->player());
+    CHECK(selected(guest, antenna));
+    CHECK_FALSE(selected(host, antenna));
+    REQUIRE(world.find_command(slot, "FOXA_101"));
+    guest.client->send(net::RequestCommandBar{{antenna}, 0});
+    const net::Order select{{antenna}, "FOXA_101", {}, true, 0};
+    host.client->send(select);
+    step(server, {&host, &guest});
+    CHECK_FALSE(world.find_command(slot, "FOXA_101_alarm"));
+    const auto& buttons = guest.client->command_bar().buttons;
+    for (const char* name : {"FOXA_101", "VcmdConfirm"}) {
+        CHECK(std::any_of(buttons.begin(), buttons.end(),
+                          [&](const auto& b) { return b.enabled && b.name == name; }));
     }
-    SUBCASE("the host starts the game") {}
-    request(host, Action::Start);
+    guest.client->send(select);
     step(server, {&host, &guest});
-    CHECK_FALSE(room.active);
-    CHECK_FALSE(guest.client->paused());
-    CHECK(guest.state().tick == 1);
+    REQUIRE(world.find_command(slot, "FOXA_101_alarm"));
+    // The mod unlocks confirmation after its scripted vehicle spawns.
+    // Advance the server without encoding 40 seconds of intermediate frames.
+    for (int i = 0; i < 820; ++i)
+        s.tick();
+    const auto desk = world.next_id();
+    guest.client->send(net::Order{{antenna}, "VcmdConfirm", {}, true, 0});
+    step(server, {&host, &guest});
+    REQUIRE(world.exists(desk));
+    CHECK(world.name(world.slot(desk)) == "FOXAZ");
+    CHECK(world.owner(world.slot(desk)) == guest.client->player());
+    const auto engine = world.find_by_name("01_46_01");
+    REQUIRE(world.exists(engine));
+    CHECK(s.may_command(guest.client->player(), engine));
+    CHECK_FALSE(s.may_command(host.client->player(), engine));
+    guest.client->send(net::RequestCommandBar{{antenna}, 0});
+    step(server, {&host, &guest});
+    CHECK(selected(guest, desk));
+    CHECK_FALSE(selected(host, desk));
+    CHECK(guest.state().groups[0] == std::vector{desk});
+    CHECK(host.state().groups[0].empty());
+    step(server, {&host, &guest}, 25);
+    CHECK_FALSE(world.exists(antenna));
+    guest.client->command(sim::cmd::SetSelected{desk, false});
+    step(server, {&host, &guest});
+    CHECK_FALSE(selected(guest, desk));
+    guest.client->command(sim::cmd::SetSelected{desk, true});
+    guest.client->send(net::RequestCommandBar{{desk}, 0});
+    step(server, {&host, &guest});
+    CHECK(selected(guest, desk));
+    CHECK_FALSE(guest.client->command_bar().buttons.empty());
+    const net::Order toggle{{desk}, "FOXA_01_46_01", {}, true, 0};
+    host.client->send(toggle);
+    step(server, {&host, &guest});
+    CHECK_FALSE(world.find_command(world.slot(desk), "FOXA_01_46_01_alarm"));
+    guest.client->send(toggle);
+    step(server, {&host, &guest});
+    CHECK(world.find_command(world.slot(desk), "FOXA_01_46_01_alarm"));
+
+    // A second player takes another station without disturbing the guest.
+    const auto second = world.next_id();
+    host.client->send(call);
+    step(server, {&host, &guest});
+    REQUIRE(selected(host, second));
+    host.client->send(net::Order{{second}, "FOXA_102", {}, true, 0});
+    step(server, {&host, &guest});
+    const auto second_desk = world.next_id();
+    host.client->send(net::Order{{second}, "VcmdConfirm", {}, true, 0});
+    step(server, {&host, &guest});
+    REQUIRE(world.exists(second_desk));
+    host.client->send(net::RequestCommandBar{{second}, 0});
+    step(server, {&host, &guest});
+    CHECK(selected(host, second_desk));
+    CHECK(selected(guest, desk));
+    CHECK(guest.state().groups[0] == std::vector{desk});
+    const auto second_engine = world.find_by_name("02_44_01");
+    REQUIRE(world.exists(second_engine));
+    CHECK(s.may_command(host.client->player(), second_engine));
+    CHECK_FALSE(s.may_command(guest.client->player(), second_engine));
+    CHECK_FALSE(s.may_command(host.client->player(), engine));
 }

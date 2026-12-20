@@ -34,10 +34,18 @@ struct LanListing {
 // One bounded scan. Addresses come from the sender, never from text in the advertisement.
 Result<std::vector<LanListing>> discover_lan(std::chrono::milliseconds duration = std::chrono::seconds(2));
 
+// Set only by the internet launcher. The key authenticates a local loopback pipe.
+// The password travels inside the game TLS stream after the host pin is checked.
+struct OnlineBridge {
+    std::string key;
+    std::string password;
+};
+
 class Lan {
   public:
     // The profile stores a private identity and pinned hosts. Empty means ephemeral (tests).
-    static Result<std::unique_ptr<Lan>> create(std::filesystem::path profile, LanGame game);
+    static Result<std::unique_ptr<Lan>> create(std::filesystem::path profile, LanGame game,
+                                               OnlineBridge bridge = {});
     ~Lan();
     const std::string& fingerprint() const;
 
@@ -45,6 +53,7 @@ class Lan {
     using Accept = std::function<void(std::unique_ptr<Connection>)>;
     Result<std::uint16_t> listen(std::uint16_t port, Accept accept);
     Result<void> advertise();
+    void stop_advertising();
     // Blocks the caller during setup only. Subsequent I/O is asynchronous.
     Result<std::unique_ptr<Connection>> join(std::string endpoint, std::string expected_fingerprint = {});
     // After losing a link, call each frame. Null means the dial is still in progress.

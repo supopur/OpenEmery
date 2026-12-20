@@ -33,7 +33,8 @@ namespace oe::net {
 // 34: Wait kind, Release unfasten flag and DeleteOwner delay.
 // 35: OrderDone can arm a command on a self-click.
 // 36: pre-game lobby, ready, chat, kick and start.
-inline constexpr std::uint32_t kProtocolVersion = 36;
+// 37: freeze the roster before map load, including the recipient seat.
+inline constexpr std::uint32_t kProtocolVersion = 37;
 
 enum class LobbyAction : std::uint8_t { Ready, Wait, Chat, Kick, Start };
 struct LobbyRequest {
@@ -41,24 +42,13 @@ struct LobbyRequest {
     sim::PlayerId target = sim::kNoPlayer;
     std::string text;
 };
-struct LobbyPlayer {
-    sim::PlayerId id;
-    std::string name;
-    bool ready = false;
-};
-struct Lobby {
-    bool active = false;
-    bool challenge = false;
-    std::vector<LobbyPlayer> players;
-    std::vector<std::string> chat;
-};
-
 // --- Client to server ------------------------------------------------------------
 
 // Asks to join. The server answers with Welcome and the whole state, or with Refused.
 struct Hello {
     std::uint32_t protocol = kProtocolVersion;
     std::string name;
+    bool lobby = false; // request admission before loading the map
 };
 // A command. The server sets the issuer from the connection, whatever the message says.
 // `as_game`: as the game itself (cheats and debug tools); only the host may.
@@ -216,6 +206,16 @@ struct Welcome {
     std::vector<Callout> callouts;
     std::vector<Burnable> burnables;
 };
+// The last roster releases everyone to load. An empty final roster is
+// a returning member loading a game that has already started.
+struct LobbyRoster {
+    std::vector<std::string> names;
+    bool start = false;
+    bool challenge = false;
+    std::uint8_t seat = 1;
+    std::vector<std::uint8_t> ready;
+    std::vector<std::string> chat;
+};
 struct Refused {
     std::string reason;
 };
@@ -324,7 +324,7 @@ struct ScriptLog {
 };
 
 using ServerMessage = std::variant<Welcome, Refused, State, CommandBar, Pointer, OrderDone, SquadSpawned,
-                                   Details, Targets, ScriptLog, PathDebug, Lobby>;
+                                   Details, Targets, ScriptLog, PathDebug, LobbyRoster>;
 
 // One message as bytes: a u8 type, then its fields.
 Bytes encode(const ClientMessage& message);

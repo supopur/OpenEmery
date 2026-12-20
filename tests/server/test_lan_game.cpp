@@ -1,5 +1,6 @@
 #include "oe/net/client.hpp"
 #include "oe/net/lan.hpp"
+#include "oe/net/lobby.hpp"
 #include "oe/server/server.hpp"
 
 #include <doctest/doctest.h>
@@ -205,4 +206,114 @@ TEST_CASE("LAN game: the guest remembers the host fingerprint across launches") 
     auto changed = (*guest)->join(address);
     REQUIRE_FALSE(changed);
     CHECK(changed.error().message.find("identity changed") != std::string::npos);
+}
+
+TEST_CASE("LAN game: frozen seats wait for the slowest map and reject late players") {
+    vfs::Vfs vfs;
+    std::unique_ptr<server::GameServer> server;
+    net::Lobby lobby("host");
+    const net::LanGame game{"flat", "content"};
+    auto host = net::Lan::create({}, game);
+    Temp profile;
+    auto first = net::Lan::create(profile.path, game);
+    auto last = net::Lan::create({}, game);
+    REQUIRE(host);
+    REQUIRE(first);
+    REQUIRE(last);
+    auto port = (*host)->listen(0, [&](auto link) { lobby.accept(std::move(link)); });
+    REQUIRE(port);
+    const auto endpoint = "127.0.0.1:" + std::to_string(*port);
+    auto join = [&](net::Lan& session, const char* name) {
+        auto link = session.join(endpoint);
+        REQUIRE(link);
+        return std::make_unique<net::Lobby>(std::move(*link), name);
+    };
+    auto slow = join(**first, "slow");
+    REQUIRE(wait_until([&] {
+        REQUIRE(lobby.poll());
+        return lobby.names().size() == 2;
+    }));
+    auto fast = join(**last, "fast");
+    REQUIRE(wait_until([&] {
+        REQUIRE(lobby.poll());
+        return lobby.names().size() == 3;
+    }));
+    REQUIRE(lobby.start());
+    REQUIRE(wait_until([&] {
+        REQUIRE(slow->poll());
+        REQUIRE(fast->poll());
+        return slow->started() && fast->started();
+    }));
+    server::ServerOptions options;
+    options.map = "flat";
+    options.scripts = false;
+    options.multiplayer = true;
+    options.max_players = 4;
+    options.lobby = lobby.identities();
+    auto created = server::GameServer::create(vfs, options);
+    REQUIRE(created);
+    server = std::move(*created);
+    auto [mine, theirs] = net::make_local_connection();
+    net::GameClient local(std::move(mine), "host");
+    server->connect(std::move(theirs), true);
+    lobby.handoff([&](auto link) { server->connect(std::move(link)); });
+    net::GameClient quick(fast->take_host(), "fast");
+    const auto start = server->simulation().tick_count();
+    REQUIRE(wait_until([&] {
+        server->step();
+        REQUIRE(quick.update());
+        REQUIRE(local.update());
+        return quick.player() == sim::PlayerId{3};
+    }));
+    CHECK_FALSE(quick.joined());
+    CHECK_FALSE(local.joined());
+    CHECK(server->simulation().tick_count() == start);
+    SUBCASE("disconnect before load aborts the game") {
+        slow.reset();
+        REQUIRE(wait_until([&] {
+            server->poll();
+            return !local.update();
+        }));
+        CHECK(server->simulation().tick_count() == start);
+    }
+    SUBCASE("finish loading and reconnect with the same identity") {
+        auto player = std::make_unique<net::GameClient>(slow->take_host(), "slow");
+        REQUIRE(wait_until([&] {
+            server->poll();
+            REQUIRE(local.update());
+            REQUIRE(player->update());
+            REQUIRE(quick.update());
+            return local.joined() && player->joined() && quick.joined();
+        }));
+        CHECK(player->player() == sim::PlayerId{2});
+        server->step();
+        CHECK(server->simulation().tick_count() == start + 1);
+        auto stranger = net::Lan::create({}, game);
+        REQUIRE(stranger);
+        auto late = join(**stranger, "slow");
+        REQUIRE(wait_until([&] {
+            server->poll();
+            return !late->poll();
+        }));
+        player.reset();
+        REQUIRE(wait_until([&] {
+            server->poll();
+            return (*host)->guests().size() == 1;
+        }));
+        auto returning = net::Lan::create(profile.path, game);
+        REQUIRE(returning);
+        auto back = join(**returning, "renamed");
+        REQUIRE(wait_until([&] {
+            server->poll();
+            REQUIRE(back->poll());
+            return back->started();
+        }));
+        net::GameClient rejoined(back->take_host(), "renamed");
+        REQUIRE(wait_until([&] {
+            server->poll();
+            REQUIRE(rejoined.update());
+            return rejoined.joined();
+        }));
+        CHECK(rejoined.player() == sim::PlayerId{2});
+    }
 }
