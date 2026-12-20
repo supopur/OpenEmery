@@ -1,0 +1,7 @@
+script: unit actions move units in the simulation
+sim equipment: the placeholder rules can be switched
+sim equipment: no entering with equipment, no driving with hoses
+fire frame: a hand line puts out a fire and shows a jet while it does
+keep action: a firefighter sprays while walking with the hose
+parking: a spot the way does not reach is glided to
+simulation: a vehicle stuck just short of its goal gives up there

@@ -118,6 +118,12 @@ Start menu shortcut and uninstall. On Linux, extract the archive and run
 The workflow has read-only repository access. Publishing a GitHub Release
 and distributing the matching source are separate steps.
 
+Version tags require every test to pass or skip. Developer previews also run
+the whole suite. The [seven existing gameplay failures](../.github/preview-failures.txt)
+observed on both Windows and Linux appear in the run summary as warnings for
+preview tags only. Remove each entry when fixed. Any other failure, including
+the multiplayer or installer checks, blocks that platform's upload.
+
 ## Compile
 
 ```bash

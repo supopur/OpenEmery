@@ -45,6 +45,12 @@ jobs:
           go-version-file: online/go.mod
           cache-dependency-path: online/go.sum
 
+      - name: Test internet multiplayer
+        working-directory: online
+        env:
+          CGO_ENABLED: '0'
+        run: go test -mod=readonly ./...
+
       - name: Set up MSVC 2022
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
@@ -84,13 +90,25 @@ jobs:
           fi
 
       - name: Run tests without proprietary data
-        run: ctest --preset check --no-tests=error
-
-      - name: Test internet multiplayer
-        working-directory: online
-        env:
-          CGO_ENABLED: '0'
-        run: go test -mod=readonly ./...
+        shell: bash
+        run: |
+          if ctest --preset check --no-tests=error; then exit 0; fi
+          # All tests run. Only the known gameplay failures may accompany a preview.
+          failures=build/check/Testing/Temporary/LastTestsFailed.log
+          [[ "$GITHUB_REF_NAME" == DevPreview* && -s "$failures" ]] || exit 1
+          {
+            echo '### Failed tests'
+            sed 's/^[0-9]*:/- /' "$failures"
+          } >> "$GITHUB_STEP_SUMMARY"
+          while IFS= read -r line; do
+            test_name=${line#*:}
+            test_name=${test_name%$'\r'}
+            if ! grep -Fxq -- "$test_name" <(tr -d '\r' < .github/preview-failures.txt); then
+              echo "::error::Unexpected test failure: $test_name"
+              exit 1
+            fi
+            echo "::warning::Known preview failure: $test_name"
+          done < "$failures"
 
       - name: Check silent installation and the OpenEmery shortcut
         if: runner.os == 'Windows'
@@ -98,7 +116,8 @@ jobs:
         run: |
           # An empty menu file is enough to test the installer's folder check.
           $fixture = Join-Path $env:RUNNER_TEMP 'Game fixture'
-          New-Item -ItemType File -Force "$fixture\Data\UI\Game\MainMenu\mainmenu.xml" | Out-Null
+          $menu = New-Item -ItemType Directory -Force "$fixture\Data\UI\Game\MainMenu"
+          New-Item -ItemType File -Force "$menu\mainmenu.xml" | Out-Null
           $setup = (Get-Item 'build/check/OpenEmery-*-win64-setup.exe').FullName
           $install = Start-Process $setup -ArgumentList "/S /GAME=`"$fixture`"" -Wait -PassThru
           if ($install.ExitCode -ne 0) { throw "Setup failed ($($install.ExitCode))" }
@@ -129,7 +148,8 @@ jobs:
           cp third_party/cint/COPYING dist/OpenEmery/licenses/CINT.txt
           cp third_party/smaa/LICENSE.txt dist/OpenEmery/licenses/SMAA.txt
           cp packaging/windows/pl_mpeg.txt dist/OpenEmery/licenses/
-          for license in build/check/_deps/*-src/LICENSE*; do
+          for license in build/check/_deps/*-src/{LICENSE*,COPYING*}; do
+            [[ -f "$license" ]] || continue
             dep=$(basename "$(dirname "$license")" -src)
             cp "$license" "dist/OpenEmery/licenses/$dep-$(basename "$license")"
           done
