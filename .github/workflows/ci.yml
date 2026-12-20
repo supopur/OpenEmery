@@ -39,6 +39,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up Go for internet multiplayer
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: online/go.mod
+          cache-dependency-path: online/go.sum
+
       - name: Set up MSVC 2022
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
@@ -80,6 +86,12 @@ jobs:
       - name: Run tests without proprietary data
         run: ctest --preset check --no-tests=error
 
+      - name: Test internet multiplayer
+        working-directory: online
+        env:
+          CGO_ENABLED: '0'
+        run: go test -mod=readonly ./...
+
       - name: Check silent installation and the OpenEmery shortcut
         if: runner.os == 'Windows'
         shell: pwsh
@@ -96,11 +108,13 @@ jobs:
           if ($shortcut.TargetPath -ne "$folder\oe-game.exe" -or $shortcut.Arguments) {
             throw 'Unexpected Start menu shortcut'
           }
-          if ((Get-FileHash $shortcut.TargetPath).Hash -ne (Get-FileHash build/check/apps/oe-game/oe-game.exe).Hash) {
-            throw 'The installed game differs from the build'
+          foreach ($file in 'oe-game.exe', 'oe-online.exe') {
+            if ((Get-FileHash "$folder\$file").Hash -ne (Get-FileHash "build/check/apps/oe-game/$file").Hash) {
+              throw "Installed $file differs from the build"
+            }
           }
           $remove = Start-Process "$folder\Uninstall.exe" -ArgumentList '/S' -Wait -PassThru
-          if ($remove.ExitCode -ne 0 -or (Test-Path $link) -or (Test-Path $shortcut.TargetPath)) {
+          if ($remove.ExitCode -ne 0 -or (Test-Path $link) -or (Test-Path "$folder\oe-*.exe")) {
             throw 'Uninstall failed'
           }
 
@@ -109,7 +123,9 @@ jobs:
         run: |
           build/check/apps/oe-game/oe-game --help
           mkdir -p dist/OpenEmery/licenses
-          cp build/check/apps/oe-game/oe-game LICENSE dist/OpenEmery/
+          cp build/check/apps/oe-game/{oe-game,oe-online} LICENSE dist/OpenEmery/
+          (cd online && cmake -DGO="$(command -v go)" -DOUTPUT="$GITHUB_WORKSPACE/dist/OpenEmery/OnlineNotices.txt" \
+            -P ../packaging/windows/OnlineNotices.cmake)
           cp third_party/cint/COPYING dist/OpenEmery/licenses/CINT.txt
           cp third_party/smaa/LICENSE.txt dist/OpenEmery/licenses/SMAA.txt
           cp packaging/windows/pl_mpeg.txt dist/OpenEmery/licenses/

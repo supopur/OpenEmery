@@ -89,7 +89,7 @@ renders through Vulkan, so you also need a working Vulkan driver.
 
 ## Tagged builds
 
-[Tagged builds](https://github.com/supopur/OpenEmery/actions/workflows/ci.yml)
+The [Tagged builds workflow](https://github.com/supopur/OpenEmery/actions/workflows/ci.yml)
 runs on the creation of a matching Git tag. Branch pushes, pull requests, tag
 deletions and unrelated tags do not start builds. macOS runners are deferred.
 
@@ -108,7 +108,9 @@ files in that commit.
 Open the run's **Artifacts** section for the unsigned x64 Windows NSIS
 installer and the Linux x86-64 `.tar.gz` archive. Each job builds the game,
 `oe-tool` and the test suite in Release mode with the `check` preset and
-runs CTest without game data. The Linux package keeps the normal Release
+runs CTest without game data. Both packages include `oe-online` and its notices.
+The workflow selects Go from `online/go.mod` and runs the multiplayer helper tests.
+The Linux package keeps the normal Release
 warning severity because GCC 13 reports a spurious overflow in the optimized
 MPEG frame allocation. Windows also checks silent installation, the
 Start menu shortcut and uninstall. On Linux, extract the archive and run
