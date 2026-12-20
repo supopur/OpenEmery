@@ -207,15 +207,16 @@ bool restriction_allows(const sim::Simulation& sim, const CommandInfo& c, sim::O
     return !(want & kIdle) || !m || m->actions.empty();
 }
 
-// One unit's buttons, by group number (ungrouped commands are CGROUP_DEFAULT, 0), and in list
-// order within a group.
-std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim, sim::ObjectId unit) {
-    const sim::World& w = sim.world();
+// The first unit supplies the order. Group visibility is evaluated across the
+// selection before picking a representative, not independently for each caller.
+std::vector<CommandButton> selection_bar(LegacyScriptHost& host, sim::Simulation& sim,
+                                         std::span<const sim::ObjectId> units, bool evaluate_possible) {
     std::vector<CommandButton> out;
-    const std::uint32_t s = w.slot(unit);
-    if (s == sim::World::kNoSlot) {
+    const sim::World& w = sim.world();
+    if (units.empty() || !w.exists(units.front())) {
         return out;
     }
+    const auto s = w.slot(units.front());
     struct Shown {
         const CommandInfo* info;
         bool enabled;
@@ -228,12 +229,24 @@ std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim
     for (const sim::ObjectCommand& oc : w.commands(s)) {
         names.emplace_back(oc.name, oc.enabled);
     }
-    for (const auto& [name, enabled] : names) {
+    for (const auto& [name, first_enabled] : names) {
         const CommandInfo* c = host.find_command(name);
-        if (!c || !caller_allowed(w, *c, unit)) {
-            continue; // a flag, or not for this unit
+        if (!c) {
+            continue;
         }
-        list.push_back({c, enabled, c->settings.group_id.value_or(0), c->settings.group_leader.value_or(false)});
+        bool enabled = first_enabled;
+        bool shared = true;
+        for (const auto unit : units) {
+            const auto* entry = w.exists(unit) ? w.find_command(w.slot(unit), name) : nullptr;
+            if (!entry || !caller_allowed(w, *c, unit)) {
+                shared = false;
+                break;
+            }
+            enabled = enabled && entry->enabled;
+        }
+        if (shared) {
+            list.push_back({c, enabled, c->settings.group_id.value_or(0), c->settings.group_leader.value_or(false)});
+        }
     }
     std::vector<std::int32_t> groups_done;
     std::vector<std::int32_t> out_groups; // the group of each button in `out`
@@ -261,7 +274,9 @@ std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim
                     continue;
                 }
                 if (!host.has_method(m.info->script, m.info->name, "CheckGroupVisibility") ||
-                    truthy(call(host, *m.info, "CheckGroupVisibility", unit))) {
+                    std::all_of(units.begin(), units.end(), [&](sim::ObjectId unit) {
+                        return truthy(call(host, *m.info, "CheckGroupVisibility", unit));
+                    })) {
                     pick = &m;
                 }
             }
@@ -271,7 +286,10 @@ std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim
             continue;
         }
         const CommandInfo* chosen = shown->info;
-        const bool ok = !shown->enabled || check_possible(host, *chosen, unit);
+        const bool ok = !evaluate_possible || !shown->enabled ||
+                        std::any_of(units.begin(), units.end(), [&](sim::ObjectId unit) {
+                            return check_possible(host, *chosen, unit);
+                        });
         const CommandSettings& st = chosen->settings;
         CommandButton b;
         b.name = chosen->name;
@@ -305,58 +323,15 @@ std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim
 
 bool same(std::string_view a, std::string_view b) { return same_command_name(a, b); }
 
-// The unit's way of moving: its first enabled command that a script declares, as
-// default_command reads it ("" if none).
-std::string moving_command(LegacyScriptHost& host, const sim::World& w, sim::ObjectId unit) {
-    const std::uint32_t s = w.slot(unit);
-    if (s == sim::World::kNoSlot) {
-        return {};
-    }
-    std::string_view fallback;
-    for (const sim::ObjectCommand& oc : w.commands(s)) {
-        const CommandInfo* c = oc.enabled ? host.find_command(oc.name) : nullptr;
-        if (!c || (c->settings.restrictions.value_or(0) & kRestrictSelfExecute) != 0) {
-            continue;
-        }
-        if (same(oc.name, "MoveTo") || same(oc.name, "FlyTo")) {
-            return oc.name;
-        }
-        if (fallback.empty()) {
-            fallback = oc.name;
-        }
-    }
-    // Some mods use a custom movement command. Keep the existing fallback for those units.
-    return std::string(fallback);
+bool movement(std::string_view name) {
+    return same(name, "MoveTo") || same(name, "FlyTo");
 }
 
 } // namespace
 
 std::vector<CommandButton> command_bar(LegacyScriptHost& host, sim::Simulation& sim,
                                        std::span<const sim::ObjectId> units) {
-    std::vector<CommandButton> bar;
-    bool first = true;
-    for (const sim::ObjectId unit : units) {
-        if (!sim.world().exists(unit)) {
-            continue;
-        }
-        std::vector<CommandButton> mine = unit_bar(host, sim, unit);
-        if (first) {
-            bar = std::move(mine);
-            first = false;
-            continue;
-        }
-        // Only what every unit shows; a button is enabled only if it is for all.
-        std::erase_if(bar, [&](CommandButton& b) {
-            const auto it = std::find_if(mine.begin(), mine.end(), [&](const CommandButton& m) { return same(m.name, b.name); });
-            if (it == mine.end()) {
-                return true;
-            }
-            b.enabled = b.enabled && it->enabled;
-            b.possible = b.possible && it->possible;
-            return false;
-        });
-    }
-    return bar;
+    return selection_bar(host, sim, units, true);
 }
 
 std::vector<CommandButton> settled_command_bar(LegacyScriptHost& host, sim::Simulation& sim,
@@ -369,25 +344,30 @@ std::vector<CommandButton> settled_command_bar(LegacyScriptHost& host, sim::Simu
     return bar;
 }
 
-TargetCheck check_target(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
-                         sim::ObjectId unit, sim::ObjectId target, Vec3 position, int child) {
+static TargetCheck describe_target(const CommandInfo& command, bool valid) {
+    const auto& st = command.settings;
     TargetCheck out;
-    const sim::World& w = sim.world();
-    const CommandInfo* c = usable(host, w, unit, command);
-    if (!c || !target_allowed(w, *c, unit, target) || !restriction_allows(sim, *c, target)) {
-        return out;
-    }
-    set_command_position(position);
-    // A campaign mission may forbid the command for this pair.
-    out.valid = detail::run_mission_command_hook("OnCheckCommand", c->name, unit, target) &&
-                (!host.has_method(c->script, c->name, "CheckTarget") ||
-                 truthy(call(host, *c, "CheckTarget", unit, target, child)));
-    const CommandSettings& st = c->settings; // read after the call: scripts change them there
-    out.cursor = lower(st.cursor && !st.cursor->empty() ? *st.cursor : c->name);
-    out.label = st.command_name && !st.command_name->empty() ? *st.command_name : c->name;
+    out.valid = valid;
+    out.cursor = lower(st.cursor && !st.cursor->empty() ? *st.cursor : command.name);
+    out.label = st.command_name && !st.command_name->empty() ? *st.command_name : command.name;
     out.priority = st.priority.value_or(0);
     out.highlight = st.highlighting_enabled.value_or(true);
     return out;
+}
+
+TargetCheck check_target(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
+                         sim::ObjectId unit, sim::ObjectId target, Vec3 position, int child) {
+    const sim::World& w = sim.world();
+    const CommandInfo* c = usable(host, w, unit, command);
+    if (!c || !target_allowed(w, *c, unit, target) || !restriction_allows(sim, *c, target)) {
+        return {};
+    }
+    set_command_position(position);
+    // A campaign mission may forbid the command for this pair.
+    const bool valid = detail::run_mission_command_hook("OnCheckCommand", c->name, unit, target) &&
+                       (!host.has_method(c->script, c->name, "CheckTarget") ||
+                        truthy(call(host, *c, "CheckTarget", unit, target, child)));
+    return describe_target(*c, valid); // scripts can change the priority and cursor in CheckTarget
 }
 
 std::vector<sim::ObjectId> valid_targets(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
@@ -497,105 +477,101 @@ CommandRun press_command(LegacyScriptHost& host, sim::Simulation& sim, std::stri
     return out;
 }
 
-std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::ObjectId unit, sim::ObjectId target,
-                            Vec3 position) {
-    const sim::World& w = sim.world();
-    const std::uint32_t s = w.slot(unit);
-    if (s == sim::World::kNoSlot) {
+CommandChoice choose_command(LegacyScriptHost& host, sim::Simulation& sim,
+                              std::span<const sim::ObjectId> units, sim::ObjectId target, Vec3 position,
+                              bool double_click, std::string_view picked) {
+    const bool own = target && std::find(units.begin(), units.end(), target) != units.end();
+    if (units.empty() || (double_click && (!own || units.size() != 1))) {
         return {};
     }
-    const bool on_self = target == unit;
-    std::vector<std::string> names;
-    for (const sim::ObjectCommand& oc : w.commands(s)) {
-        if (oc.enabled) {
-            names.push_back(oc.name);
+    if (!picked.empty()) {
+        CommandChoice active{target, std::string(picked), {}};
+        for (const auto unit : units) {
+            active.check = check_target(host, sim, picked, unit, own ? unit : target, position);
+            if (active.check.valid) {
+                return active;
+            }
+        }
+        // Only a rejected movement command falls through to context selection.
+        if (!movement(picked)) {
+            return active;
         }
     }
-    // As the scripts rank them: of everything the unit could do with this click, the highest
-    // priority (MoveTo 200, EnterCar 200, AttachFireHose 220, AskPerson -600). On itself only
-    // the double-clickable ones. Equal priorities keep the first candidate in each tier.
-    // On an object, a command that takes it comes before walking there
-    // unless its priority is below zero (KH's AskPerson -600 lets a click on a person
-    // walk): KH's FOXUseStandrohr, a blank button with no priority, is how a standpipe goes on
-    // a hydrant, although KH's MoveTo has 200 (likely; the maintainer, 2026-12-17).
-    const bool on_object = target && !on_self;
-    std::string best;
-    std::int32_t best_tier = 0;
-    std::int32_t best_priority = 0;
-    std::size_t candidates = 0;
-    const std::string movement = moving_command(host, w, unit);
-    for (const std::string& name : names) {
-        const CommandInfo* c = host.find_command(name);
-        if (!c) {
+    auto bar = selection_bar(host, sim, units, false);
+    // The equipment row is evaluated after the main buttons.
+    std::stable_partition(bar.begin(), bar.end(), [](const auto& button) { return !button.equipment; });
+    const auto moves = std::count_if(bar.begin(), bar.end(), [](const auto& button) {
+        return button.enabled && movement(button.name);
+    });
+    CommandChoice best;
+    std::size_t count = 0;
+    for (const auto& button : bar) {
+        const CommandInfo* c = host.find_command(button.name);
+        if (!button.enabled || !c || same(button.name, picked) ||
+            !host.has_method(c->script, c->name, "PushActions") ||
+            (button.self_execute && !own) || (double_click && !c->settings.double_clickable.value_or(false))) {
             continue;
         }
-        const CommandSettings& st = c->settings;
-        const bool self_click = st.self_click_activation.value_or(false);
-        const bool self_execute = (st.restrictions.value_or(0) & kRestrictSelfExecute) != 0;
-        const bool moving = same(name, movement);
-        if (on_self) {
-            if (!st.double_clickable.value_or(false)) {
+        for (const auto unit : units) {
+            if (!usable(host, sim.world(), unit, button.name) || !hose_allows(sim, *c, unit) ||
+                !possible(host, sim.world(), *c, unit)) {
                 continue;
             }
-        } else if (self_execute) {
-            continue;
-        }
-        if (!host.has_method(c->script, c->name, "PushActions")) {
-            continue; // flag and helper commands: nothing to carry out
-        }
-        if (!hose_allows(sim, *c, unit) || !possible(host, w, *c, unit) ||
-            (host.has_method(c->script, c->name, "CheckGroupVisibility") &&
-             !truthy(call(host, *c, "CheckGroupVisibility", unit)))) {
-            continue;
-        }
-        const TargetCheck t = check_target(host, sim, c->name, unit, target, position);
-        if (!t.valid) {
-            continue;
-        }
-        // Saying nothing about clicks (no priority, targets or self-click) is no candidate,
-        // except on an object it needs: one it takes while it refuses the bare ground (an
-        // equipment button that takes anything would otherwise take every click).
-        if (!on_self && !moving && !self_click && !st.valid_targets && t.priority == 0 &&
-            (!on_object || check_target(host, sim, c->name, unit, sim::kNoObject, position).valid)) {
-            continue;
-        }
-        const std::int32_t tier = on_object && !moving && t.priority >= 0 ? 1 : 0;
-        ++candidates;
-        if (best.empty() || tier > best_tier || (tier == best_tier && t.priority > best_priority)) {
-            best = c->name;
-            best_tier = tier;
-            best_priority = t.priority;
+            const auto& st = c->settings;
+            const bool activate = own && st.self_click_activation.value_or(false);
+            TargetCheck check;
+            if (activate) {
+                // Pick the tool. Its target check belongs to the subsequent click.
+                check = describe_target(*c, true);
+            } else {
+                check = check_target(host, sim, c->name, unit, own ? unit : target, position);
+            }
+            if (!check.valid) {
+                continue;
+            }
+            CommandChoice choice{target, c->name, std::move(check), activate, button.left_click};
+            // A sole movement mode is automatically current while it accepts the target.
+            // A double-click instead takes the first double-clickable candidate.
+            if (double_click || (moves == 1 && movement(button.name))) {
+                return choice;
+            }
+            ++count;
+            if (best.command.empty() || choice.check.priority > best.check.priority) {
+                best = std::move(choice);
+            }
+            break;
         }
     }
-    // A single candidate runs directly. Only the comparison between competing commands
-    // starts with a lower bound, which the winning priority must strictly exceed.
-    if (candidates > 1 && best_priority <= -100000) {
+    if (count > 1 && best.check.priority <= -100000) {
         return {};
     }
     return best;
 }
 
-SceneryClick scenery_click(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
-                           sim::ObjectId unit, std::span<const sim::ObjectId> candidates, Vec3 position) {
+std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::ObjectId unit, sim::ObjectId target,
+                            Vec3 position) {
+    return choose_command(host, sim, std::span{&unit, 1}, target, position).command;
+}
+
+CommandChoice scenery_click(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
+                            std::span<const sim::ObjectId> units, std::span<const sim::ObjectId> candidates,
+                            Vec3 position) {
     const sim::World& w = sim.world();
-    const std::string moving = moving_command(host, w, unit);
     for (const sim::ObjectId on : candidates) {
         const std::uint32_t s = on ? w.slot(on) : sim::World::kNoSlot;
         if (s == sim::World::kNoSlot || (w.flags(s) & sim::kHidden) != 0) {
             continue;
         }
-        std::string name = command.empty() ? default_command(host, sim, unit, on, position) : std::string(command);
-        // Walking onto an open house keeps the house as the target so CheckMoveConditions knows
-        // whether a person enters it or stays inside it.
-        const std::uint32_t us = unit ? w.slot(unit) : sim::World::kNoSlot;
-        const bool keep_open_house = w.kind(s) == sim::ObjectKind::OpenHouse && us != sim::World::kNoSlot &&
-                                     w.kind(us) == sim::ObjectKind::Person && !name.empty();
-        if (name.empty() || (!keep_open_house && !moving.empty() && same(name, moving))) {
-            continue; // nothing takes it, or only walking there: look behind it
+        auto choice = choose_command(host, sim, units, on, position, false, command);
+        if (!choice.check.valid) {
+            continue;
         }
-        TargetCheck check = check_target(host, sim, name, unit, on, position);
-        if (check.valid) {
-            return {on, std::move(name), std::move(check)};
+        const bool entering = w.kind(s) == sim::ObjectKind::OpenHouse &&
+                              std::any_of(units.begin(), units.end(), [&](sim::ObjectId unit) {
+                                  return w.exists(unit) && w.kind(w.slot(unit)) == sim::ObjectKind::Person;
+                              });
+        if (entering || !movement(choice.command)) {
+            return choice;
         }
     }
     return {};

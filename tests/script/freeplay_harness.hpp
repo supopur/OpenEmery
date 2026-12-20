@@ -9,6 +9,7 @@
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/freeplay.hpp"
+#include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
@@ -50,6 +51,7 @@ struct FreePlay {
     codec::legacy::FileReader read;
     model::Map map;
     std::optional<model::FireMaterials> materials, base_materials;
+    std::optional<model::TerrainTypes> terrain_types;
     std::unique_ptr<Simulation> sim;
     std::unique_ptr<LegacyScriptHost> host;
     model::StringTable strings;
@@ -104,6 +106,13 @@ struct FreePlay {
         // Use the server's wall shapes for tests that walk into a station. The fallback
         // footprint treats the entire building as solid, including the garage bays.
         if (load_collision) {
+            // An object's surface can block movement even when the point below it is walkable.
+            if (const auto xml = vfs.read("Specs/terrain.xml")) {
+                auto types = codec::legacy::read_terrain_types(*xml);
+                REQUIRE(types);
+                terrain_types = std::move(*types);
+                setup.terrain_types = &*terrain_types;
+            }
             for (const auto& object : map.objects) {
                 const auto key = folded(object.prototype);
                 if (key.empty() || setup.collision.contains(key)) continue;

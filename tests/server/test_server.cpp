@@ -464,10 +464,10 @@ TEST_CASE("server: the target highlight names exactly the objects the command's 
     fs::create_directories(mod / "Scripts" / "Game" / "Command");
     {
         std::ofstream out(mod / "Scripts" / "Game" / "Command" / "treat.script", std::ios::binary);
-        out << "object Treat : CommandScript\n{\n\tTreat() { SetValidTargets(ACTOR_PERSON); }\n"
+        out << "object Treat : CommandScript\n{\n\tTreat() { SetValidTargets(ACTOR_PERSON); SetSelfClickActivation(true); }\n"
                "\tbool CheckTarget(GameObject *Caller, Actor *Target, int childID)\n\t{\n"
                "\t\tGameObject obj(Target);\n\t\treturn obj.HasCommand(\"Hurt\");\n\t}\n"
-               "\tvoid PushActions(GameObject *Caller, Actor *Target, int childID) { }\n};\n";
+               "\tvoid PushActions(GameObject *Caller, Actor *Target, int childID) { Caller->AssignCommand(\"Treated\"); }\n};\n";
     }
     vfs::Vfs vfs;
     auto mount = vfs::DirectoryMount::open(mod);
@@ -529,6 +529,40 @@ TEST_CASE("server: the target highlight names exactly the objects the command's 
     CHECK(host.client->targets_serial() == 4);
     CHECK(host.client->targets().serial == 8);
     CHECK(host.client->targets().objects.empty());
+    // Only the medic has Treat. Neither the pointer nor an order should select it
+    // for a mixed selection. After assignment both clients of the resolver agree.
+    host.client->game_command(sim::cmd::SetCommandable{fine, true});
+    step(server, {&host});
+    const std::vector<sim::ObjectId> pair{medic, fine};
+    const net::Click patient{hurt, {500, 0, 0}, false, {}, {}};
+    host.client->send(net::RequestPointer{pair, "", patient, 0});
+    host.client->send(net::Order{pair, "", patient, false, 0});
+    step(server, {&host});
+    CHECK_FALSE(host.client->pointer().valid);
+    const auto treated = [&](sim::ObjectId id) {
+        const auto& w = server.simulation().world();
+        return w.find_command(w.slot(id), "Treated") != nullptr;
+    };
+    CHECK_FALSE(treated(medic));
+    (void)host.client->take_order_results();
+    host.client->game_command(sim::cmd::AssignCommand{fine, "Treat"});
+    step(server, {&host});
+    const net::Click self{fine, {300, 0, 0}, false, {}, {}};
+    host.client->send(net::RequestPointer{pair, "", self, 0});
+    host.client->send(net::Order{pair, "", self, false, 0});
+    step(server, {&host});
+    CHECK(host.client->pointer().valid);
+    CHECK(host.client->pointer().label == "Treat");
+    const auto results = host.client->take_order_results();
+    REQUIRE(results.size() == 1);
+    CHECK(results.front().activate == "Treat");
+    CHECK(results.front().selection == pair);
+    CHECK_FALSE(treated(medic));
+    CHECK_FALSE(treated(fine));
+    host.client->send(net::Order{pair, "Treat", patient, false, 0});
+    step(server, {&host});
+    CHECK(treated(medic));
+    CHECK(treated(fine));
     fs::remove_all(temp);
 }
 

@@ -115,7 +115,7 @@ template <class A> void fields(A& a, Pointer& m) {
     a(m.target, m.cursor, m.valid, m.label);
 }
 template <class A> void fields(A& a, OrderDone& m) {
-    a(m.deselect, m.drop_current);
+    a(m.deselect, m.drop_current, m.activate, m.left_click, m.selection);
 }
 template <class A> void fields(A& a, SquadSpawned& m) {
     a(m.labels);

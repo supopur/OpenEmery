@@ -72,10 +72,10 @@ rules below (default actions, the active command, right-click on the map), is in
   `SetSelected` from a player; snapshots mark player units with `kPlayerUnit` so a click on
   anything else counts as a click on the ground. Scripts may still select anything not made
   unselectable.
-- **Right click on a selected unit** runs its default action, defined in its script (e.g.
-  everyone out of a vehicle, draw or holster a weapon).
-- **Double click on a unit** runs its default action, like a left click followed by a
-  right click.
+- **Right click on a selected unit** offers each selected unit itself as the target.
+  It can run a shared action or pick a command for the next click.
+- **Double click on a unit** selects it and uses the first eligible double-clickable
+  command (see [default actions](scripts.md#default-actions)).
 - **Right click on the map** with units selected sets their new goal by running the active
   command (normally move).
 - **Right click with a command active** (picked in the command bar) runs that command on the

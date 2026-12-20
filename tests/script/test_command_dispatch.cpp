@@ -128,6 +128,52 @@ TEST_CASE("command dispatch: bar, default actions, running commands") {
         CHECK(default_command(host, sim, doc, sim::kNoObject, {100, 100, 0}).empty());
     }
 
+    SUBCASE("self-click picks the tool while a double-click uses the first double-clickable command") {
+        const sim::ObjectId doctors[] = {doc, doc2};
+        const auto choice = choose_command(host, sim, doctors, doc2, {});
+        CHECK(choice.activate);
+        CHECK(choice.command == "Heal");
+        CHECK_FALSE(has(doc, "RanHeal"));
+        // EnterCar refuses a person as a target but can still be armed on self.
+        sim.execute(sim::cmd::EnableCommand{doc, "Heal", false});
+        const auto tool = choose_command(host, sim, doctors, doc, {});
+        CHECK(tool.activate);
+        CHECK(tool.command == "EnterCar");
+        CHECK_FALSE(check_target(host, sim, "EnterCar", doc, doc, {}).valid);
+        CHECK(choose_command(host, sim, doctors, doc, {}, true).command.empty());
+        const sim::ObjectId truck_only[] = {car};
+        sim.execute(sim::cmd::AssignCommand{car, "Loaded"});
+        CHECK(choose_command(host, sim, truck_only, car, {}).command == "GoHome");
+        CHECK(choose_command(host, sim, truck_only, car, {}, true).command == "EmptyCar");
+    }
+
+    SUBCASE("one command for the selection, with a representative visible to every caller") {
+        const sim::ObjectId mixed[] = {doc, car};
+        CHECK(choose_command(host, sim, mixed, doc2, {}).command.empty());
+        CHECK(choose_command(host, sim, mixed, sim::kNoObject, {}).command == "MoveTo");
+        const sim::ObjectId doctors[] = {doc, doc2};
+        for (auto unit : doctors) {
+            for (const char* command : {"LightOn", "LightOff", "GroupAlternative"}) {
+                sim.execute(sim::cmd::AssignCommand{unit, command});
+            }
+        }
+        sim.execute(sim::cmd::AssignCommand{doc, "LightIsOn"});
+        sim.execute(sim::cmd::AssignCommand{doc, "Unavailable"});
+        const auto bar = command_bar(host, sim, doctors);
+        const auto group = std::find_if(bar.begin(), bar.end(), [](const auto& button) {
+            return button.name == "GroupAlternative";
+        });
+        REQUIRE(group != bar.end());
+        CHECK(group->possible);
+        CHECK(choose_command(host, sim, doctors, doc, {}).command == "Heal");
+        for (auto unit : doctors) {
+            for (const char* command : {"Heal", "EnterCar", "PersonOnly"}) {
+                sim.execute(sim::cmd::EnableCommand{unit, command, false});
+            }
+        }
+        CHECK(choose_command(host, sim, doctors, doc, {}).command == "GroupAlternative");
+    }
+
     SUBCASE("running a command") {
         CommandRun r = run_command(host, sim, "entercar", doc, car, {0, 0, 0});
         CHECK(r.ran);
@@ -158,14 +204,18 @@ TEST_CASE("command dispatch: a click on map objects goes to the first one a comm
     sim::SimSetup setup;
     model::UnitPrototype firefighter, kh_firefighter, bush, hydrant;
     firefighter.commands = {"MoveTo", "UseStandpipe", "EnterCar"};
-    // KH: walking at 200, an equipment button that takes anything, a command below zero.
+    // A custom order at 200, an equipment button and a command below zero.
     kh_firefighter.commands = {"WalkTo", "GetAxe", "AskThing", "UseStandpipe"};
     hydrant.hydrant = true;
+    hydrant.surface_terrain = "Barricade";
+    model::TerrainTypes terrain;
+    terrain.types.push_back({"Barricade", {}});
+    setup.terrain_types = &terrain;
     setup.units.emplace("ffm.e4p", firefighter);
     setup.units.emplace("khffm.e4p", kh_firefighter);
     setup.units.emplace("bush.e4p", bush);
     setup.units.emplace("hydrant.e4p", hydrant);
-    sim::Simulation sim(setup);
+    sim::Simulation sim(model::Map{}, setup);
     const auto spawn = [&](sim::ObjectKind kind, const char* prototype, Vec3 at) {
         const sim::ObjectId id = sim.world().next_id();
         sim.execute(sim::cmd::Spawn{kind, prototype, prototype, at, 0, sim::PlayerId{1}});
@@ -201,9 +251,9 @@ TEST_CASE("command dispatch: a click on map objects goes to the first one a comm
     sim.execute(sim::cmd::SetHidden{water, true});
     CHECK_FALSE(scenery_click(host, sim, "UseStandpipe", ff, under_bush, at).target);
     sim.execute(sim::cmd::SetHidden{water, false});
-    // The default action: on an object, a command that takes it comes before walking there.
-    // UseStandpipe declares nothing, but needs an object (it refuses the ground), as KH's
-    // FOXUseStandrohr, whose button is blank: a right click on the hydrant sets the standpipe.
+    // A solid surface rejects walking. The same movement command accepts the leaves.
+    CHECK_FALSE(check_target(host, sim, "MoveTo", ff, water, at).valid);
+    CHECK(check_target(host, sim, "MoveTo", ff, leaves, at).valid);
     CHECK(default_command(host, sim, ff, water, at) == "UseStandpipe");
     CHECK(default_command(host, sim, ff, sim::kNoObject, at) == "MoveTo");
     CHECK(default_command(host, sim, ff, leaves, at) == "MoveTo");
@@ -217,18 +267,22 @@ TEST_CASE("command dispatch: a click on map objects goes to the first one a comm
     sim.execute(sim::cmd::AssignCommand{ff, "MoveTo"});
     CHECK(default_command(host, sim, ff, water, at) == "UseStandpipe");
     CHECK(scenery_click(host, sim, "", ff, under_bush, at).target == water);
-    // Picking MoveTo itself: the ground.
-    CHECK_FALSE(scenery_click(host, sim, "MoveTo", ff, under_bush, at).target);
+    // Even a picked MoveTo falls through to context when the hydrant blocks it.
+    CHECK(scenery_click(host, sim, "MoveTo", ff, under_bush, at).command == "UseStandpipe");
+    CHECK_FALSE(scenery_click(host, sim, "EnterCar", ff, under_bush, at).target);
 
-    // KH's walking has priority 200, yet the standpipe still wins on the hydrant. The
-    // equipment button that takes anything (ground too) is no default anywhere, and a command
-    // below zero (KH's AskPerson -600) does not beat walking.
-    CHECK(default_command(host, sim, kh, water, at) == "UseStandpipe");
+    // The automatic MoveTo accepts a walkable point even when WalkTo ranks higher.
+    sim.execute(sim::cmd::AssignCommand{ff, "WalkTo"});
+    CHECK(default_command(host, sim, ff, leaves, at) == "MoveTo");
+    CHECK(default_command(host, sim, ff, water, at) == "WalkTo");
+    // A custom name does not get the automatic movement slot. Ordinary priority
+    // puts WalkTo (200) ahead of the valid object command (0).
+    CHECK(default_command(host, sim, kh, water, at) == "WalkTo");
     CHECK(default_command(host, sim, kh, leaves, at) == "WalkTo");
     CHECK(default_command(host, sim, kh, sim::kNoObject, at) == "WalkTo");
     sim.execute(sim::cmd::AssignCommand{water, "Stand"}); // in use: nothing but walking takes it
     sim.execute(sim::cmd::SetHidden{leaves, true});
-    CHECK_FALSE(scenery_click(host, sim, "", kh, under_bush, at).target);
+    CHECK(scenery_click(host, sim, "", kh, under_bush, at).command == "WalkTo");
 }
 
 TEST_CASE("command dispatch: the bar keeps its buttons in place while a KH-style equipment tab opens") {

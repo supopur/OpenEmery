@@ -110,12 +110,20 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
 CommandRun press_command(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
                          sim::ObjectId unit);
 
-// The command a right click with no picked command runs for `unit` on `target`
-// (kNoObject: the ground at `position`); "" if none. On the unit itself: among its
-// commands that are double-clickable (SetDoubleClickable), the one of highest
-// priority whose CheckTarget passes. Elsewhere, object-specific actions with nonnegative
-// priority currently take precedence over moving. Within a tier, use priority after
-// CheckTarget, keeping the earlier candidate on a tie.
+// One choice for the whole selection. Self-click activation picks a command
+// for a later target. A double-click uses the first double-clickable command.
+struct CommandChoice {
+    sim::ObjectId target{};
+    std::string command;
+    TargetCheck check;
+    bool activate = false;
+    bool left_click = false;
+};
+CommandChoice choose_command(LegacyScriptHost& host, sim::Simulation& sim,
+                             std::span<const sim::ObjectId> units, sim::ObjectId target, Vec3 position,
+                             bool double_click = false, std::string_view picked = {});
+
+// The default right-click command for one unit.
 std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::ObjectId unit,
                             sim::ObjectId target, Vec3 position);
 
@@ -126,12 +134,13 @@ std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::O
 // object) takes, where the unit's own way of moving (usually MoveTo or FlyTo) does not
 // count, since moving to a map object is moving to the ground there. A missing or hidden object
 // takes nothing. `target` kNoObject (and no command): none takes it, the click is the ground.
-struct SceneryClick {
-    sim::ObjectId target;
-    std::string command;
-    TargetCheck check; // the command's answer for `target`
-};
-SceneryClick scenery_click(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
-                           sim::ObjectId unit, std::span<const sim::ObjectId> candidates, Vec3 position);
+using SceneryClick = CommandChoice;
+CommandChoice scenery_click(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
+                            std::span<const sim::ObjectId> units, std::span<const sim::ObjectId> candidates,
+                            Vec3 position);
+inline CommandChoice scenery_click(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
+                                   sim::ObjectId unit, std::span<const sim::ObjectId> candidates, Vec3 position) {
+    return scenery_click(host, sim, command, std::span{&unit, 1}, candidates, position);
+}
 
 } // namespace oe::script

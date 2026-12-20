@@ -623,6 +623,21 @@ MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int)
     }
     const oe::Vec3 here = world_pos(*s, cid);
     const sim::ObjectId tid = bridge::valid_ptr(target) ? bridge::as_object(*target) : sim::kNoObject;
+    // A solid surface can reject a walk while still accepting an interaction.
+    // Unknown surfaces keep the existing ground fallback.
+    if (!m->house && tid && is_kind(*s, tid, sim::ObjectKind::Object)) {
+        const auto* object = s->unit(tid);
+        if (object && !object->surface_terrain.empty()) {
+            for (const auto& terrain : s->grid().types()) {
+                if (sim::same_command_name(terrain.name, object->surface_terrain)) {
+                    if (terrain.speed_of(m->params.mover_class) <= 0) {
+                        mr.Mode = MOVE_ABORT;
+                    }
+                    break;
+                }
+            }
+        }
+    }
     sim::ObjectId into = tid && is_kind(*s, tid, sim::ObjectKind::OpenHouse) ? tid : sim::kNoObject;
     std::optional<oe::Vec3> into_door;
     if (into) {

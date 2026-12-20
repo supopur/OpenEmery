@@ -31,7 +31,8 @@ namespace oe::net {
 // 32: Independent articulated joints and outrigger lift.
 // 33: RotateTarget, path options, virtual actor targets and area metadata.
 // 34: Wait kind, Release unfasten flag and DeleteOwner delay.
-inline constexpr std::uint32_t kProtocolVersion = 34;
+// 35: OrderDone can arm a command on a self-click.
+inline constexpr std::uint32_t kProtocolVersion = 35;
 
 // --- Client to server ------------------------------------------------------------
 
@@ -60,7 +61,7 @@ struct Click {
 };
 // Keys that command scripts read while they answer.
 inline constexpr std::uint8_t kLeftShift = 1, kRightShift = 2, kLeftCtrl = 4, kRightCtrl = 8;
-// Runs `command` (empty: each unit's default action) with `units` on what was clicked;
+// Runs `command` (empty: the selection's default action) with `units` on what was clicked;
 // on the ground several units spread out. `on_self`: every unit is its own target.
 struct Order {
     std::vector<sim::ObjectId> units;
@@ -220,6 +221,9 @@ struct Pointer {
 struct OrderDone {
     std::vector<sim::ObjectId> deselect; // units the commands deselected
     bool drop_current = false;           // the picked command is used up
+    std::string activate;                // self-click picked a command instead of running it
+    bool left_click = false;
+    std::vector<sim::ObjectId> selection; // ignore stale activation after selection changes
 };
 struct SquadSpawned {
     std::vector<std::pair<std::string, sim::ObjectId>> labels; // "squad_ff1" and so on

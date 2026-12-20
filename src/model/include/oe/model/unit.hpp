@@ -117,6 +117,8 @@ struct UnitPrototype {
     std::uint32_t carries = 0;
     // A hydrant: a hose can be connected to it.
     bool hydrant = false;
+    // Terrain type for walking onto this object's normal surface.
+    std::string surface_terrain;
     // The prototype's `Collision` attribute: false for things that only mark a place (KH's
     // parking marker `pos_maker.e4p`), which nothing parks clear of.
     bool collision = true;

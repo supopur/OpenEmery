@@ -245,6 +245,14 @@ TEST_CASE("hydrants are recognised by prototype name") {
     CHECK_FALSE(is_hydrant_name(""));
 }
 
+TEST_CASE("object prototypes retain their normal surface terrain") {
+    PropertyDocument doc;
+    doc.root.children.push_back(named("Prototype"));
+    CHECK(unit_prototype(doc).surface_terrain.empty());
+    doc.root.children.front().set("TerrainNameN", std::string("Barricade"));
+    CHECK(unit_prototype(doc).surface_terrain == "Barricade");
+}
+
 TEST_CASE("person prototypes: Shot resistance and the OpenEmery vest") {
     PropertyDocument doc;
     PropertyNode proto = named("Prototype");

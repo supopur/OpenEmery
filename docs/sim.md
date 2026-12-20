@@ -1899,14 +1899,11 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   KH's dispatch desks mark one vehicle after another and then send them with a right click
   on the street); a self-executing one (`RESTRICT_SELFEXECUTE`: GoHome,
   EmptyCar, LightOn…) runs on the unit at once. **Esc** drops the picked command.
-- A right click runs the picked command on the target for each selected unit
-  (`CheckTarget`, then `PushActions` at once); with none picked, each unit's default
-  (`script::default_command`: the highest priority among the commands whose
-  `CheckTarget` accepts the target; on an object, one that takes it comes before walking
-  there unless its priority is below zero, so KH's buttonless `FOXUseStandrohr` sets a
-  standpipe on a right-clicked hydrant, [scripts.md](legacy/scripts.md#default-actions)). On the ground several units spread out around
-  the point, each with its own command position. A double click on a unit runs its
-  own default (a vehicle with people inside lets them out).
+- A right click runs the picked command or resolves one shared default for the selection.
+  Each unit checks the target before running the command. Ground orders spread out around
+  the point. Right-clicking a selected unit targets each caller itself and may pick a
+  command for the next click. A double-click uses the first eligible double-clickable
+  command on that unit. See [default actions](legacy/scripts.md#default-actions).
 - Left-click selection checks only visible, selectable player units and picks the nearest
   hit along the camera ray. Passive objects, including scenery and civilians, cannot
   intercept selection. Casualties remain contextual targets for treatment and rescue.

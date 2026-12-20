@@ -7,11 +7,13 @@ object MoveTo : CommandScript
 	MoveTo()
 	{
 		SetIcon("moveto");
+		SetValidTargets(ACTOR_FLOOR | ACTOR_OBJECT);
 		SetDeselectCaller(false);
 	}
 	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
 	{
-		return !Caller->HasCommand("CannotMove");
+		MoveResult mr = Commands::CheckMoveConditions(Caller, Target, childID);
+		return mr.Mode != MOVE_ABORT && !Caller->HasCommand("CannotMove");
 	}
 	void PushActions(GameObject *Caller, Actor *Target, int childID)
 	{
@@ -140,6 +142,7 @@ object PersonOnly : CommandScript
 	PersonOnly()
 	{
 		SetPossibleCallers(ACTOR_PERSON);
+		SetValidTargets(ACTOR_PERSON);
 	}
 	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
 	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
@@ -150,6 +153,7 @@ object GetAxe : CommandScript
 	GetAxe()
 	{
 		SetGroupID(CGROUP_GETEQUIPMENT);
+		SetValidTargets(ACTOR_VEHICLE);
 		SetCommandName("FetchAxe");
 	}
 	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
@@ -161,6 +165,7 @@ object GetShears : CommandScript
 	GetShears()
 	{
 		SetGroupID(CGROUP_GETEQUIPMENT);
+		SetValidTargets(ACTOR_VEHICLE);
 	}
 	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
 	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
@@ -186,7 +191,7 @@ object UseStandpipe : CommandScript
 	}
 };
 
-// KH's MoveTo: walking has priority 200 and takes objects too.
+// A custom command with no special movement handling.
 object WalkTo : CommandScript
 {
 	WalkTo()
@@ -207,4 +212,13 @@ object AskThing : CommandScript
 	}
 	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return Target->GetType() == ACTOR_OBJECT; }
 	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+};
+
+object GroupAlternative : CommandScript
+{
+    GroupAlternative() { SetGroupID(CGROUP_LIGHT); }
+    bool CheckGroupVisibility(GameObject *Caller) { return true; }
+    bool CheckPossible(GameObject *Caller) { return !Caller->HasCommand("Unavailable"); }
+    bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return Caller->GetID() == Target->GetID(); }
+    void PushActions(GameObject *Caller, Actor *Target, int childID) {}
 };

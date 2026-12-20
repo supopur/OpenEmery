@@ -87,6 +87,21 @@ SharedState sample() {
 
 } // namespace
 
+TEST_CASE("self-click activation reaches the selected units") {
+    OrderDone done;
+    done.activate = "Heal";
+    done.left_click = true;
+    done.selection = {sim::ObjectId{7}, sim::ObjectId{8}};
+    const auto decoded = decode_server(encode(ServerMessage{done}));
+    REQUIRE(decoded);
+    const auto* result = std::get_if<OrderDone>(&*decoded);
+    REQUIRE(result);
+    CHECK(result->activate == done.activate);
+    CHECK(result->left_click);
+    CHECK(result->selection == done.selection);
+    CHECK_FALSE(result->drop_current);
+}
+
 TEST_CASE("net: client messages survive encoding") {
     const ClientMessage messages[] = {
         Hello{kProtocolVersion, "Anna"},

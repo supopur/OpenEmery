@@ -1091,6 +1091,16 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         for (const sim::ObjectId id : done.deselect) {
             std::erase(selected_, id);
         }
+        if (!done.activate.empty() && done.selection == selected_ &&
+            (current_.empty() || sim::same_command_name(current_, "MoveTo") ||
+             sim::same_command_name(current_, "FlyTo"))) {
+            current_ = done.activate;
+            current_left_click_ = done.left_click;
+            clear_targets();
+            target_since_ = clock_seconds();
+            link_->client().send(net::PickCommand{current_});
+            drop = false;
+        }
         drop = drop || done.drop_current;
         // The order may change the bar (equipment taken, lights on): ask again. Never back
         // to an earlier number: the HUD would take the next new bar for the one it has.
@@ -1131,7 +1141,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
         pending_call_.reset();
     } else if (in.left_double_clicked && unit_hovered && selectable(unit_hovered, latest)) {
-        // Like a left click and then a right click on the unit: its default action on itself.
+        // A double-click uses the first eligible double-clickable command.
         selected_ = {unit_hovered};
         order(selected_, "", unit_hovered, latest.find(unit_hovered)->position, true);
     } else if (in.left_clicked) {
@@ -1147,12 +1157,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
     }
     if (in.right_clicked && !selected_.empty() && (hovered || ground)) {
-        const bool on_selected = std::find(selected_.begin(), selected_.end(), hovered) != selected_.end();
-        if (current_.empty() && on_selected) {
-            order({hovered}, "", hovered, point, true); // a unit's default action on itself
-        } else {
-            order(selected_, current_, hovered, point, false, floor, aim.behind);
-        }
+        order(selected_, current_, hovered, point, false, floor, aim.behind);
     }
     if (in.was_pressed(drivers::Key::Escape)) {
         drop_current_command();

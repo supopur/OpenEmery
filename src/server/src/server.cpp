@@ -529,6 +529,32 @@ struct GameServer::Impl {
     }
     void done_answering() { sim().set_script_player(sim::kNoPlayer); }
 
+    // Hover and execution resolve one command and one ray hit for the selection.
+    script::CommandChoice resolve_click(std::span<const sim::ObjectId> units, const net::Click& click,
+                                        const std::string& command, bool double_click = false) {
+        if (units.empty()) {
+            return {};
+        }
+        auto& host = *session->scripts;
+        auto& s = sim();
+        Vec3 at = click.position;
+        if (!click.scenery || !s.aerial(units.front()) || !std::isfinite(at.z)) {
+            at.z = s.ground_height(at.x, at.y);
+        }
+        auto target = click.target;
+        if (click.scenery && target) {
+            const auto candidates = click_candidates(click);
+            auto hit = script::scenery_click(host, s, command, units, candidates, at);
+            if (hit.target) {
+                return hit;
+            }
+            target = sim::kNoObject;
+            at = click.floor;
+            at.z = s.ground_height(at.x, at.y);
+        }
+        return script::choose_command(host, s, units, target, at, double_click, command);
+    }
+
     void order(Client& c, const net::Order& m) {
         net::OrderDone done;
         if (!session->scripts) {
@@ -537,7 +563,6 @@ struct GameServer::Impl {
         script::LegacyScriptHost& host = *session->scripts;
         sim::Simulation& s = sim();
         answer_for(c, m.keys);
-        const sim::ObjectId target = m.click.target;
         const bool on_self = m.on_self, scenery = m.click.scenery;
         const Vec3 position = m.click.position;
         const Vec3 below = scenery ? m.click.floor : position;
@@ -554,35 +579,37 @@ struct GameServer::Impl {
                 log("order refused for unit " + std::to_string(unit.value) + ": " + reason);
             }
         }
-        // On the ground several units spread out; each command script gets its own point.
-        const std::vector<Vec3> spots =
-            !on_self && (!target || scenery) ? spread(below, units.size()) : std::vector<Vec3>(units.size(), position);
+        script::CommandChoice choice;
+        const bool picked_move = sim::same_command_name(command, "MoveTo") || sim::same_command_name(command, "FlyTo");
+        if (press || (!command.empty() && !scenery && !picked_move)) {
+            choice.command = command;
+            choice.target = m.click.target;
+        } else {
+            choice = resolve_click(units, m.click, command, on_self);
+        }
+        if (choice.activate) {
+            done.activate = choice.command;
+            done.left_click = choice.left_click;
+            done.selection = units;
+            done_answering();
+            c.connection->send(net::encode(done));
+            return;
+        }
+        const auto& name = choice.command;
+        const auto target = choice.target;
+        const bool own = on_self || (target && std::find(units.begin(), units.end(), target) != units.end());
+        const auto spots = !own && !target ? spread(below, units.size()) : std::vector<Vec3>(units.size(), position);
         bool drop = false, ran_any = false;
         for (std::size_t i = 0; i < units.size(); ++i) {
             const sim::ObjectId unit = units[i];
             if (!s.world().exists(unit)) {
                 continue;
             }
-            Vec3 at = scenery ? position : spots[i];
-            // Aerials use the height of the actual ray hit. Ground orders
-            // and the scenery fallback still resolve against server terrain.
-            if (!scenery || !s.aerial(unit) || !std::isfinite(at.z))
+            Vec3 at = spots[i];
+            if (!scenery || !target || !s.aerial(unit) || !std::isfinite(at.z)) {
                 at.z = s.ground_height(at.x, at.y);
-            sim::ObjectId on = on_self ? unit : target;
-            std::string name;
-            if (scenery && on) {
-                const auto candidates = click_candidates(m.click);
-                script::SceneryClick hit = script::scenery_click(host, s, command, unit, candidates, at);
-                on = hit.target;
-                name = std::move(hit.command);
-                if (!on) {
-                    at = spots[i];
-                    at.z = s.ground_height(at.x, at.y);
-                    name = command.empty() ? script::default_command(host, s, unit, on, at) : command;
-                }
-            } else {
-                name = command.empty() ? script::default_command(host, s, unit, on, at) : command;
             }
+            const auto on = own ? unit : target;
             if (name.empty()) {
                 if (order_log) {
                     order_log->order(s, name, false, unit, on, at, {});
@@ -623,7 +650,7 @@ struct GameServer::Impl {
             }
             // A button that acts on the unit itself keeps it selected (likely): the mods'
             // dispatch desks mark one vehicle after another and then send them.
-            if (r.deselect && !on_self) {
+            if (r.deselect && !own) {
                 done.deselect.push_back(unit);
             }
             drop = drop || (!command.empty() && !r.keep_current);
@@ -661,46 +688,16 @@ struct GameServer::Impl {
         net::Pointer out;
         sim::Simulation& s = sim();
         if (session->scripts) {
-            script::LegacyScriptHost& host = *session->scripts;
             answer_for(c, m.keys);
-            Vec3 at = m.click.position;
-            at.z = s.ground_height(at.x, at.y);
-            const auto candidates = m.click.scenery && m.click.target
-                                        ? click_candidates(m.click) : std::vector<sim::ObjectId>{};
-            auto best = candidates.end();
-            for (const sim::ObjectId unit : m.units) {
-                if (!s.may_command(c.player, unit)) {
-                    continue;
-                }
-                if (!candidates.empty()) {
-                    const auto count = static_cast<std::size_t>(best - candidates.begin());
-                    const auto hit_point = s.aerial(unit) && std::isfinite(m.click.position.z)
-                                               ? m.click.position : at;
-                    const auto hit = script::scenery_click(host, s, m.command, unit,
-                                                          std::span{candidates}.first(count), hit_point);
-                    if (hit.target) {
-                        best = std::find(candidates.begin(), best, hit.target);
-                        out = {hit.target, hit.check.cursor, hit.check.valid, hit.check.label};
-                        if (best == candidates.begin()) {
-                            break;
-                        }
-                    }
-                    if (out.target) {
-                        continue;
-                    }
-                }
-                if (!out.valid) {
-                    const sim::ObjectId target = candidates.empty() ? m.click.target : sim::kNoObject;
-                    Vec3 point = candidates.empty() ? at : m.click.floor;
-                    point.z = s.ground_height(point.x, point.y);
-                    const std::string name =
-                        m.command.empty() ? script::default_command(host, s, unit, target, point) : m.command;
-                    if (!name.empty()) {
-                        const auto t = script::check_target(host, s, name, unit, target, point);
-                        out = {t.valid ? target : sim::kNoObject, t.cursor, t.valid, t.label};
-                    }
+            std::vector<sim::ObjectId> units;
+            for (const auto unit : m.units) {
+                if (s.may_command(c.player, unit)) {
+                    units.push_back(unit);
                 }
             }
+            const auto choice = resolve_click(units, m.click, m.command);
+            out = {choice.check.valid ? choice.target : sim::kNoObject, choice.check.cursor,
+                   choice.check.valid, choice.check.label};
             done_answering();
         }
         c.connection->send(net::encode(out));

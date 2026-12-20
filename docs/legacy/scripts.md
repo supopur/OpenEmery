@@ -116,7 +116,7 @@ The setters describe the command to the engine; the host records them
 | `SetGroupID(id)`, `SetGroupLeader(bool)` | a group shares one button slot; the leader owns it. Built-in `CGROUP_*` and mod numbers (BFERF uses 20, 22, 23, 29 to hide flag commands) | 40 / 243, 16 / 45 |
 | `SetPriority(int)` | ranks commands that accept the same click (default actions, below) | 44 / 97 |
 | `SetDoubleClickable(true)` | candidate for the default action on the unit itself | 20 / 6 |
-| `SetSelfClickActivation(true)` | candidate for a plain right-click on another target | 10 / 6 |
+| `SetSelfClickActivation(true)` | pick this command when clicking the selected caller | 10 / 6 |
 | `SetActivationByLeftClick(true)` | **unknown** (commented out in base; one BFERF `zoom` command) | 0 / 1 |
 | `SetKeepAsCurrentCommand(true)` | stays the active command after use (Extinguish, Cool, AimedShot) | 3 / 4 |
 | `SetDeselectCaller(false)` | the unit stays selected after the order (so the default **likely** deselects) | 25 / 9 |
@@ -241,38 +241,29 @@ pointer shows "Debug Leitstelle - Objekt anzünden".
 
 #### Default actions
 
-OpenEmery separates eligibility from priority. A single candidate runs directly. When
-several commands compete at the same level, the highest signed priority wins, with the
-first candidate keeping a tie. The comparison starts at −100,000, so if all competing
-commands are at or below that value there is no winner. `SetSelfClickActivation` can
-affect eligibility but gives no priority bonus. The exact candidate list for every
-target is still [open](#questions-for-the-maintainer).
+The server uses `choose_command` for hover and for a default order. It chooses one
+command for the whole selection. Each caller still gets its own target check before
+`PushActions`. A caller that cannot take the target skips the order.
 
-- **Right-click on the unit itself, and double-click on it.** Among the unit's commands whose
-  `CheckTarget(Caller, Caller, 0)` passes, the highest priority wins; `SetDoubleClickable(true)`
-  marks the double-click candidates. From the data: EmptyCar (100, double-clickable) is a
-  vehicle's default, but GoHome raises itself to 105 when an ambulance carries a patient, so
-  right-clicking a loaded ambulance sends it to hospital. DrawWeapon and HolsterWeapon (700)
-  are a policeman's default.
-- **Right-click on anything else, the ground included.** Every command the unit could give
-  with that click competes by priority, read after its `CheckTarget`: MoveTo 200 (KH),
-  EnterCar 200, AttachFireHose 220, PickUp 250, Heal 300, Lift 400, AskPerson 600 (base; KH
-  lowers it to −600), Repair 600, Throw 600, ScoutHouse 600, Negotiate 700, Use 700. OpenEmery
-  considers commands without self-click activation too. A hose holder can use
-  AttachFireHose (220) on a splitter without that flag (maintainer, 2026-12-16). Out of the running: a
-  command whose preconditions, `CheckPossible`, `CheckGroupVisibility` or connected-hose need
-  fail, self-executing ones, ones without `PushActions`, and ones that declare no priority,
-  target types or self-click, unless it is the movement command (such as
-  `FlyTo`) or the click is on an object that it needs (it takes the object and refuses the bare
-  ground). **On an object, a command that takes it comes before walking there** whatever their
-  priorities, unless its priority is below zero (**likely**, the maintainer's reading,
-  2026-12-17): KH's `FOXUseStandrohr` has a blank button, no priority and no target types, so
-  a right click on the hydrant is the only way to use it, against KH's MoveTo at 200; KH's
-  AskPerson at −600 still lets a click on a person walk. OpenEmery recognizes
-  `MoveTo` and `FlyTo` by name even when assigned later. For custom movement scripts, it
-  still assumes the first enabled command without self-execution handles movement. Scripts step aside on purpose: FlyTo returns false over an injured person so that
-  LiftWithRope wins; EnterHouse returns false for a locked house when the unit holds an axe so
-  that UseAxe wins; the priority key (`Input::PriorityKeyPressed`) lifts EnterCar to 2000.
+- **Movement.** With just one enabled movement mode (`MoveTo` or `FlyTo`), OpenEmery
+  treats it as current while it accepts the target. A picked command gets the first
+  target check. If a picked movement command refuses, context selection continues.
+  A refused non-movement command does not fall back to another action. With both movement modes present, neither gets automatic preference.
+  A custom command competes by priority regardless of its position in the list.
+- **Other candidates.** Ordinary groups supply their representative. Ungrouped commands
+  and equipment commands compete individually, with equipment evaluated last. At least
+  one caller must pass the availability and target checks. Read priority after the
+  script has checked the target. A single candidate runs directly. With multiple
+  candidates, the highest signed priority above −100,000 wins and ties keep the first
+  candidate. For example, AttachFireHose (220) beats EnterCar (200) when both qualify.
+- **Right-click on a selected unit.** The server uses each caller as its own target.
+  `SetSelfClickActivation(true)` lets a possible command enter the comparison without
+  testing its own caller as a destination. If it wins, the command becomes current
+  and waits for a target. Other commands can run immediately. A loaded ambulance can
+  raise GoHome to 105 in `CheckTarget`, ahead of EmptyCar at 100.
+- **Double-click.** The viewer selects just the clicked unit and uses the first eligible
+  command with `SetDoubleClickable(true)`. No priority comparison is needed.
+
 - **Right-click on the map.** The active command runs, by default `MoveTo` (base: no priority
   set, **likely** 0, the fallback; BFERF's `move.script` sets 200). MoveTo accepts floor, objects, virtual objects, houses and open
   houses and hands the decision to `Commands::CheckMoveConditions`, whose `MoveResult` says
@@ -394,9 +385,8 @@ unknown, this is our reading of the data; each such point is in the
 - **Running.** `CheckTarget` and `PushActions` back to back with the same arguments, unit after
   unit. Afterwards the unit is deselected unless `SetDeselectCaller(false)`, and the current
   command is dropped unless `SetKeepAsCurrentCommand(true)`.
-- **Default.** With no current command: on the unit itself, the `SetDoubleClickable`
-  commands; elsewhere, everything the unit could give with that click, ranked by priority as
-  in [default actions](#default-actions). Checked
+- **Default.** With no command picked, use the selection's shared commands as in
+  [default actions](#default-actions). Checked
   against the base game's own scripts: a doctor's right click on the ground walks (MoveTo), on
   an RTW gets in (EnterCar, 200), a double click on an RTW with someone inside lets them out
   (EmptyCar). `paramedic_single` does not get into an RTW: EnterCar wants `Heal` or a
@@ -856,9 +846,7 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
 
 ## Questions for the maintainer
 
-- Right-click on another unit or object without a picked command: does the original choose
-  among the `SetSelfClickActivation` commands by priority (enter a vehicle, treat, lift, ask)?
-  And on a burning object, does a firefighter holding a hose extinguish or walk there?
+- On a burning object, does a firefighter holding a hose extinguish or walk there?
 - Is a unit deselected after an order unless the command says otherwise?
 - What do `PushActionMove(…, true)` and `PushActionReturnToBase` do in the original?
 - Where does a unit sent home (`GoHome`, `PushActionReturnToBase`) drive to before it
@@ -929,11 +917,10 @@ in the open in KH free play: the order ran and the person's equipment was used u
 
 "The standpipe cannot be connected" had two causes. `FOXUseStandrohr`'s button picture is KH's
 blank `sendto`, so it has no button (like every `FOXUse*` command of KH): the player sets the
-standpipe with a plain right click on the hydrant. It declares no priority, and KH's MoveTo has
-200, so OpenEmery walked there (or the maintainer used the hydrant-and-hose button, a hose
-command that refuses `hydrant02`). Fixed 2026-12-17 in the default action (above: on an object,
-what takes it comes before walking). A test that picks `FOXUseStandrohr` by name, as the first
-check did, cannot see this. Second, where a bush's leaves hang over the hydrant the ray met the
+standpipe with a plain right click on the hydrant. The hydrant's normal surface is
+`Barricade`, impassable for a firefighter. `CheckMoveConditions` rejects walking onto
+that surface, so `FOXUseStandrohr` can win even at zero priority. A test that picks
+`FOXUseStandrohr` by name cannot see this. Second, where a bush's leaves hang over the hydrant the ray met the
 bush first, `FOXUseStandrohr` refused the bush and the server made the click the ground. The
 server now also tries the objects behind the first hit ([sim.md](../sim.md) "Viewer"). After
 the standpipe was set the firefighter kept bending over the hydrant: the script's last

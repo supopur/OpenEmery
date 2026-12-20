@@ -304,6 +304,7 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
         }
     }
     out.hydrant = is_hydrant_name(proto->get_string("Name").value_or(""));
+    out.surface_terrain = proto->get_string("TerrainNameN").value_or("");
     out.collision = proto->get_int("Collision").value_or(1) != 0;
     // Hose connectors: attached children named connector0, connector1, … (the GTF's
     // superstructures), in any child list.
@@ -479,7 +480,7 @@ unit_prototypes(const FileReader& read, const model::Map& map,
         }
         model::UnitPrototype u = unit_prototype(*doc);
         if (only_if_relevant && u.object_flags == 0 && !u.hydrant && u.connectors.empty() && u.doors.empty() &&
-            u.animations.empty()) {
+            u.animations.empty() && u.surface_terrain.empty()) {
             return; // plain scenery: nothing a unit uses
         }
         apply_seats(u, seats, key);
