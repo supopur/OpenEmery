@@ -1,6 +1,7 @@
 #include "game.hpp"
 #include "oe/codec/audio/sound.hpp"
 #include "oe/codec/image/dds.hpp"
+#include "oe/codec/image/image.hpp"
 #include "oe/codec/video/mpeg_player.hpp"
 #include "oe/drivers/audio_device.hpp"
 #include "oe/vfs/path.hpp"
@@ -8,12 +9,17 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
+#include <fstream>
 
 namespace oe::game {
 namespace {
-constexpr auto kBlue = IM_COL32(178, 235, 255, 255);
+constexpr auto kCyan = IM_COL32(107, 251, 255, 255);
+constexpr auto kBlue = IM_COL32(185, 234, 255, 255);
 constexpr auto kGold = IM_COL32(255, 230, 124, 255);
+constexpr auto kDim = IM_COL32(140, 170, 190, 255);
+constexpr auto kShadow = IM_COL32(0, 12, 38, 220);
 constexpr auto kWindow = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground |
                          ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus;
@@ -96,15 +102,31 @@ void style() {
     auto& io = ImGui::GetIO();
     io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
     auto& s = ImGui::GetStyle();
-    s.FrameRounding = 3;
-    s.GrabRounding = 3;
-    s.WindowRounding = 5;
-    s.Colors[ImGuiCol_FrameBg] = {0.08f, 0.28f, 0.45f, 0.94f};
-    s.Colors[ImGuiCol_Button] = {0.04f, 0.33f, 0.54f, 1};
-    s.Colors[ImGuiCol_CheckMark] = {0.53f, 0.93f, 1, 1};
-    s.Colors[ImGuiCol_SliderGrab] = {0.4f, 0.84f, 1, 1};
-    s.Colors[ImGuiCol_Header] = {0.04f, 0.46f, 0.73f, 0.94f};
-    s.Colors[ImGuiCol_TextDisabled] = {0.60f, 0.76f, 0.87f, 1};
+    s.FrameRounding = 2;
+    s.GrabRounding = 2;
+    s.WindowRounding = 3;
+    s.ScrollbarRounding = 2;
+    s.ScrollbarSize = 11;
+    s.FrameBorderSize = 1;
+    s.Colors[ImGuiCol_Border] = {0.26f, 0.62f, 0.86f, 0.72f};
+    s.Colors[ImGuiCol_FrameBg] = {0.03f, 0.22f, 0.42f, 0.88f};
+    s.Colors[ImGuiCol_FrameBgHovered] = {0.06f, 0.30f, 0.54f, 0.94f};
+    s.Colors[ImGuiCol_FrameBgActive] = {0.08f, 0.36f, 0.62f, 1.0f};
+    s.Colors[ImGuiCol_Button] = {0.04f, 0.31f, 0.54f, 0.95f};
+    s.Colors[ImGuiCol_ButtonHovered] = {0.08f, 0.44f, 0.72f, 1.0f};
+    s.Colors[ImGuiCol_ButtonActive] = {0.10f, 0.52f, 0.82f, 1.0f};
+    s.Colors[ImGuiCol_CheckMark] = {0.42f, 0.94f, 1.0f, 1.0f};
+    s.Colors[ImGuiCol_SliderGrab] = {0.36f, 0.82f, 1.0f, 1.0f};
+    s.Colors[ImGuiCol_SliderGrabActive] = {0.60f, 0.95f, 1.0f, 1.0f};
+    s.Colors[ImGuiCol_Header] = {0.04f, 0.45f, 0.74f, 0.78f};
+    s.Colors[ImGuiCol_HeaderHovered] = {0.06f, 0.50f, 0.80f, 0.85f};
+    s.Colors[ImGuiCol_HeaderActive] = {0.08f, 0.56f, 0.88f, 0.95f};
+    s.Colors[ImGuiCol_ScrollbarBg] = {0.02f, 0.14f, 0.30f, 0.45f};
+    s.Colors[ImGuiCol_ScrollbarGrab] = {0.10f, 0.48f, 0.78f, 0.92f};
+    s.Colors[ImGuiCol_ScrollbarGrabHovered] = {0.20f, 0.62f, 0.90f, 1.0f};
+    s.Colors[ImGuiCol_ScrollbarGrabActive] = {0.32f, 0.76f, 1.0f, 1.0f};
+    s.Colors[ImGuiCol_PopupBg] = {0.03f, 0.18f, 0.34f, 0.96f};
+    s.Colors[ImGuiCol_TextDisabled] = {0.58f, 0.74f, 0.86f, 1.0f};
 }
 
 bool input(const char* label, std::string& text, const char* hint, std::size_t max) {
@@ -130,7 +152,7 @@ void Screen::begin() {
             // ImGui owns this copy for the lifetime of the renderer.
             void* data = ImGui::MemAlloc(bytes->size());
             std::memcpy(data, bytes->data(), bytes->size());
-            font = atlas->AddFontFromMemoryTTF(data, static_cast<int>(bytes->size()), 16);
+            font = atlas->AddFontFromMemoryTTF(data, static_cast<int>(bytes->size()), 14);
         }
         if (!font)
             font = atlas->Fonts.front();
@@ -144,9 +166,9 @@ void Screen::begin() {
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
     ImGui::Begin("##menu", nullptr, kWindow);
     ImGui::PopStyleVar();
-    ImGui::PushFont(font, std::max(12.f, 17 * scale));
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {5 * scale, 3 * scale});
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {6 * scale, 3 * scale});
+    ImGui::PushFont(font, std::max(10.f, 12.5f * scale));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {4 * scale, 2 * scale});
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {5 * scale, 3 * scale});
     ImGui::GetBackgroundDrawList()->AddRectFilledMultiColor({}, size, IM_COL32(7, 28, 49, 255),
                                                             IM_COL32(6, 23, 48, 255), IM_COL32(2, 7, 18, 255),
                                                             IM_COL32(2, 9, 21, 255));
@@ -162,25 +184,30 @@ void Screen::loading(const std::string& title) {
     else
         image("Loading/bg_freeplay");
     image("Loading/background");
-    label("Loading...", 246, 255, 140, 38, 19);
-    label(title, 254, 332, 516, 60, 21);
-    label(game.mods[game.active].info.name, 254, 396, 516, 42, 16, kBlue);
+    label("Loading ...", 230, 260, 138, 28, 14.f, kCyan, 1);
+    image("Loading/progressbar", 374, 272, 390, 7);
+    label("Loading: " + title, 252, 360, 517, 30, 13.5f);
+    if (game.active != 0)
+        label(game.mods[game.active].info.name, 252, 394, 517, 22, 12.f, kBlue);
     end();
 }
 
 void Screen::end() {
     if (!game.message.empty()) {
         auto* draw = ImGui::GetForegroundDrawList();
-        draw->AddRectFilled(point(140, 602), point(884, 667), IM_COL32(40, 11, 15, 245), 5);
-        auto p = point(156, 612);
-        draw->AddText(ImGui::GetFont(), 16 * scale, p, kGold, game.message.c_str(), nullptr, 710 * scale);
-        at(140, 602);
-        if (ImGui::InvisibleButton("dismiss", {744 * scale, 65 * scale}))
+        draw->AddRectFilled(point(240, 598), point(784, 650), IM_COL32(36, 12, 16, 245), 4 * scale);
+        draw->AddRect(point(240, 598), point(784, 650), IM_COL32(220, 120, 90, 220), 4 * scale);
+        auto p = point(252, 606);
+        draw->AddText(font, 12.5f * scale, p, kGold, game.message.c_str(), nullptr, 520 * scale);
+        at(240, 598);
+        if (ImGui::InvisibleButton("dismiss", {544 * scale, 52 * scale}))
             game.message.clear();
     }
     ImGui::PopStyleVar(2);
     ImGui::PopFont();
     ImGui::End();
+    if (!game.screenshot.empty())
+        return;
     if (auto result = gpu.draw_ui(); !result) {
         std::fprintf(stderr, "%s\n", result.error().message.c_str());
         game.quit = true;
@@ -243,71 +270,288 @@ void Screen::image(const std::string& file, float x, float y, float w, float h, 
 }
 
 void Screen::label(const std::string& text, float x, float y, float w, float h, float size, ImU32 color,
-                   bool left) const {
-
+                   int align) const {
     float px = size * scale;
     auto extent = font->CalcTextSizeA(px, FLT_MAX, 0, text.c_str());
-    if (extent.x > w * scale) {
-        px = std::max(px * 0.78f, px * w * scale / extent.x);
+    if (extent.x > w * scale && w > 0) {
+        px = std::max(px * 0.72f, px * w * scale / extent.x);
         extent = font->CalcTextSizeA(px, FLT_MAX, 0, text.c_str());
     }
     auto pos = point(x, y);
     auto* draw = ImGui::GetWindowDrawList();
     draw->PushClipRect(pos, point(x + w, y + h), true);
-    if (!left)
+    if (align == 0)
         pos.x += std::max(0.f, (w * scale - extent.x) * 0.5f);
+    else if (align > 0)
+        pos.x += std::max(0.f, w * scale - extent.x);
     pos.y += (h * scale - extent.y) * 0.5f;
-    draw->AddText(font, px, {pos.x + 1, pos.y + 1}, IM_COL32(0, 14, 48, 210), text.c_str());
+    draw->AddText(font, px, {pos.x + 1, pos.y + 1}, kShadow, text.c_str());
     draw->AddText(font, px, pos, color, text.c_str());
     draw->PopClipRect();
 }
 
-bool Screen::button(const std::string& art, const std::string& title, float x, float y, float w, float h,
-                    bool enabled, int align) {
+bool Screen::sprite_button(const char* id, const std::string& art, float x, float y, float w, float h,
+                           bool enabled, bool selected, const char* on, const char* ov, const char* cl,
+                           const char* dis) {
     at(x, y);
     ImGui::BeginDisabled(!enabled);
-    bool clicked = ImGui::InvisibleButton(art.c_str(), {w * scale, h * scale}, ImGuiButtonFlags_EnableNav);
-    bool over = ImGui::IsItemHovered() || ImGui::IsItemFocused();
-    auto state = !enabled ? "_dis" : ImGui::IsItemActive() ? "_cl" : over ? "_ov" : "_on";
-    image(art + state, x, y, w, h);
-    label(title, x + (align < 0 ? 35 : 4), y + 1, w - (align ? 40 : 8), h, 16,
-          !enabled ? IM_COL32(133, 167, 186, 255)
-          : over   ? kGold
-                   : IM_COL32_WHITE);
+    bool clicked = ImGui::InvisibleButton(id, {w * scale, h * scale}, ImGuiButtonFlags_EnableNav);
+    bool over = ImGui::IsItemHovered() || (ImGui::GetIO().NavVisible && ImGui::IsItemFocused());
+    const char* suffix = !enabled ? dis : (selected || ImGui::IsItemActive()) ? cl : over ? ov : on;
+    image(art + suffix, x, y, w, h);
     ImGui::EndDisabled();
     return clicked;
 }
-bool Screen::ok(const std::string& title, bool enabled) {
-    return button("MainMenu/ok", title, 234, 502, 145, 35, enabled, 1);
-}
-bool Screen::back(const std::string& title) {
-    return button("MainMenu/cancel", title, 649, 502, 145, 35, true, -1);
-}
-void Screen::panel(const std::string& background, const std::string& title) {
-    image(background);
-    label(title, 266, 190, 103, 34, 15);
+
+bool Screen::main_button(const std::string& art, const std::string& title, float x, float y, bool enabled,
+                         bool right_side) {
+    at(x, y);
+    ImGui::BeginDisabled(!enabled);
+    bool clicked = ImGui::InvisibleButton(art.c_str(), {156 * scale, 43 * scale}, ImGuiButtonFlags_EnableNav);
+    bool over = ImGui::IsItemHovered() || (ImGui::GetIO().NavVisible && ImGui::IsItemFocused());
+    const char* state = !enabled ? "_dis" : ImGui::IsItemActive() ? "_cl" : over ? "_ov" : "_on";
+    image(art + state, x, y, 156, 43);
+    // Matches mainmenu_templates.xml: left column right-aligned before the crosshair,
+    // right column left-aligned after the crosshair, both in the upper text bar.
+    ImU32 color = !enabled ? kDim : over ? IM_COL32_WHITE : IM_COL32(235, 244, 255, 235);
+    if (right_side)
+        label(title, x + 37, y + 11, 83, 18, 12.f, color, -1);
+    else
+        label(title, x + 36, y + 11, 84, 18, 12.f, color, 1);
+    ImGui::EndDisabled();
+    return clicked;
 }
 
-bool Screen::list(const char* id, const std::vector<std::string>& items, std::size_t& selected, float y,
-                  float height, float row) {
-    bool open = false;
-    at(247, y);
-    ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32(3, 43, 82, 168));
-    ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, {0.03f, 0.5f});
-    ImGui::BeginChild(id, {534 * scale, height * scale});
-    for (std::size_t i = 0; i < items.size(); ++i) {
-        ImGui::PushID(static_cast<int>(i));
-        if (ImGui::Selectable(items[i].c_str(), i == selected, ImGuiSelectableFlags_AllowDoubleClick,
-                              {0, row * scale})) {
-            selected = i;
-            open = ImGui::IsMouseDoubleClicked(0);
-        }
-        ImGui::PopID();
+bool Screen::ok(const std::string& title, bool enabled) {
+    bool clicked = sprite_button("##ok", "MainMenu/ok", 234, 502, 145, 35, enabled);
+    bool over = ImGui::IsItemHovered() || (ImGui::GetIO().NavVisible && ImGui::IsItemFocused());
+    ImU32 color = !enabled ? kDim : over ? kGold : IM_COL32_WHITE;
+    label(title, 242, 502, 100, 21, 13.5f, color, 1);
+    return clicked;
+}
+
+bool Screen::back(const std::string& title) {
+    bool clicked = sprite_button("##back", "MainMenu/cancel", 649, 502, 145, 35, true);
+    bool over = ImGui::IsItemHovered() || (ImGui::GetIO().NavVisible && ImGui::IsItemFocused());
+    label(title, 683, 502, 100, 21, 13.5f, over ? kGold : IM_COL32_WHITE, -1);
+    return clicked;
+}
+
+void Screen::panel(const std::string& background, const std::string& title) {
+    image(background);
+    if (!title.empty())
+        label(title, 266, 194, 90, 20, 11.5f, IM_COL32_WHITE, 0);
+}
+
+bool Screen::pda_button(const char* title, float x, float y, float w, float h, bool enabled) const {
+    at(x, y);
+    ImGui::BeginDisabled(!enabled);
+    bool clicked = ImGui::InvisibleButton(title, {w * scale, h * scale}, ImGuiButtonFlags_EnableNav);
+    bool over = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+    bool active = ImGui::IsItemActive();
+    auto* draw = ImGui::GetWindowDrawList();
+    ImVec2 p0 = point(x, y);
+    ImVec2 p1 = point(x + w, y + h);
+    ImU32 top = !enabled ? IM_COL32(14, 42, 68, 170)
+                : active ? IM_COL32(28, 126, 196, 245)
+                : over   ? IM_COL32(20, 108, 175, 235)
+                         : IM_COL32(8, 62, 112, 225);
+    ImU32 bot = !enabled ? IM_COL32(8, 28, 48, 170)
+                : active ? IM_COL32(12, 78, 138, 245)
+                : over   ? IM_COL32(8, 66, 120, 235)
+                         : IM_COL32(3, 34, 68, 225);
+    draw->AddRectFilledMultiColor(p0, p1, top, top, bot, bot);
+    draw->AddRect(p0, p1, over ? IM_COL32(120, 220, 255, 235) : IM_COL32(72, 165, 220, 185), 2 * scale);
+    label(title, x + 4, y, w - 8, h, 11.5f, !enabled ? kDim : over ? kGold : IM_COL32_WHITE, 0);
+    ImGui::EndDisabled();
+    return clicked;
+}
+
+void Screen::option_row_label(const char* title, float x, float y, float w, float h,
+                              const char* tooltip) const {
+    auto* draw = ImGui::GetWindowDrawList();
+    ImVec2 p0{x, y};
+    ImVec2 p1{x + w, y + h};
+    draw->AddRectFilledMultiColor(p0, p1, IM_COL32(6, 52, 98, 235), IM_COL32(6, 52, 98, 235),
+                                  IM_COL32(2, 26, 56, 245), IM_COL32(2, 26, 56, 245));
+    draw->AddLine({p0.x, p0.y}, {p1.x, p0.y}, IM_COL32(70, 172, 230, 170));
+    draw->AddLine({p0.x, p1.y - 1}, {p1.x, p1.y - 1}, IM_COL32(2, 14, 34, 210));
+    float px = 11.5f * scale;
+    auto extent = font->CalcTextSizeA(px, FLT_MAX, 0, title);
+    if (extent.x > w - 10 * scale) {
+        px = std::max(px * 0.72f, px * (w - 10 * scale) / extent.x);
+        extent = font->CalcTextSizeA(px, FLT_MAX, 0, title);
     }
-    ImGui::EndChild();
-    ImGui::PopStyleVar();
-    ImGui::PopStyleColor();
-    return open;
+    ImVec2 tp{p0.x + std::max(5 * scale, (w - extent.x) * 0.5f), p0.y + (h - extent.y) * 0.5f};
+    draw->PushClipRect(p0, p1, true);
+    draw->AddText(font, px, {tp.x + 1, tp.y + 1}, kShadow, title);
+    draw->AddText(font, px, tp, IM_COL32_WHITE, title);
+    draw->PopClipRect();
+    if (tooltip && *tooltip && ImGui::IsMouseHoveringRect(p0, p1)) {
+        ImGui::BeginTooltip();
+        ImGui::PushTextWrapPos(ImGui::GetFontSize() * 28.f);
+        ImGui::TextUnformatted(tooltip);
+        ImGui::PopTextWrapPos();
+        ImGui::EndTooltip();
+    }
+}
+
+void Screen::option_section(const char* title) const {
+    const float h = 18 * scale;
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    const float w = ImGui::GetContentRegionAvail().x;
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->AddText(font, 11.f * scale, {p.x + 4 * scale, p.y + 2 * scale}, kCyan, title);
+    float line_y = p.y + h - 2 * scale;
+    draw->AddLine({p.x, line_y}, {p.x + w, line_y}, IM_COL32(72, 180, 232, 140));
+    ImGui::Dummy({w, h + 2 * scale});
+}
+
+int Screen::option_stepper(const char* id, const char* title, const std::string& value, bool enabled,
+                           const char* tooltip) {
+    const float row_h = 24 * scale;
+    const float label_w = 200 * scale;
+    const float gap = 22 * scale;
+    const float btn_w = 60 * scale;
+    const float btn_h = 20 * scale;
+    const float val_w = 136 * scale;
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    const float total_w = ImGui::GetContentRegionAvail().x;
+
+    // Subtle row bar behind the right side, matching the original Options rows.
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled({p.x + label_w + 6 * scale, p.y}, {p.x + total_w, p.y + row_h},
+                        IM_COL32(8, 68, 120, 90));
+    option_row_label(title, p.x, p.y, label_w, row_h, tooltip);
+
+    ImGui::PushID(id);
+    ImGui::BeginDisabled(!enabled);
+    int delta = 0;
+    const float left_x = p.x + label_w + gap;
+    const float btn_y = p.y + (row_h - btn_h) * 0.5f;
+    const float right_x = left_x + btn_w + val_w;
+
+    auto draw_arrow = [&](const char* bid, const char* art, float bx) {
+        ImGui::SetCursorScreenPos({bx, btn_y});
+        bool hit = ImGui::InvisibleButton(bid, {btn_w, btn_h}, ImGuiButtonFlags_EnableNav);
+        bool over = ImGui::IsItemHovered() || ImGui::IsItemFocused();
+        const char* suf = !enabled ? "_on" : ImGui::IsItemActive() ? "_cl" : over ? "_ov" : "_on";
+        // Map screen coords back to 1024x768 layout coords for Screen::image.
+        float lx = (bx - origin.x) / scale;
+        float ly = (btn_y - origin.y) / scale;
+        image(std::string(art) + suf, lx, ly, btn_w / scale, btn_h / scale);
+        return hit;
+    };
+    if (draw_arrow("##L", "MainMenu/Options/btn_left", left_x))
+        delta = -1;
+    if (draw_arrow("##R", "MainMenu/Options/btn_right", right_x))
+        delta = 1;
+
+    // Value text centered between the two arrow buttons.
+    float px = 11.5f * scale;
+    auto extent = font->CalcTextSizeA(px, FLT_MAX, 0, value.c_str());
+    if (extent.x > val_w - 6 * scale) {
+        px = std::max(px * 0.72f, px * (val_w - 6 * scale) / extent.x);
+        extent = font->CalcTextSizeA(px, FLT_MAX, 0, value.c_str());
+    }
+    ImVec2 vp{left_x + btn_w + (val_w - extent.x) * 0.5f, p.y + (row_h - extent.y) * 0.5f};
+    draw->AddText(font, px, {vp.x + 1, vp.y + 1}, kShadow, value.c_str());
+    draw->AddText(font, px, vp, enabled ? IM_COL32_WHITE : kDim, value.c_str());
+
+    ImGui::EndDisabled();
+    ImGui::PopID();
+    ImGui::SetCursorScreenPos({p.x, p.y + row_h + 3 * scale});
+    ImGui::Dummy({0, 0});
+    return delta;
+}
+
+bool Screen::option_slider(const char* id, const char* title, float& value, float lo, float hi,
+                           const char* fmt, bool enabled, const char* tooltip) {
+    const float row_h = 24 * scale;
+    const float label_w = 200 * scale;
+    const float gap = 22 * scale;
+    const float slider_w = 206 * scale;
+    const float val_w = 46 * scale;
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    const float total_w = ImGui::GetContentRegionAvail().x;
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled({p.x + label_w + 6 * scale, p.y}, {p.x + total_w, p.y + row_h},
+                        IM_COL32(8, 68, 120, 90));
+    option_row_label(title, p.x, p.y, label_w, row_h, tooltip);
+
+    ImGui::PushID(id);
+    ImGui::BeginDisabled(!enabled);
+    ImGui::SetCursorScreenPos({p.x + label_w + gap, p.y + 3 * scale});
+    ImGui::SetNextItemWidth(slider_w);
+    bool changed = ImGui::SliderFloat("##s", &value, lo, hi, "", ImGuiSliderFlags_AlwaysClamp);
+    char buf[32]{};
+    std::snprintf(buf, sizeof buf, fmt, value);
+    float px = 11.f * scale;
+    auto ext = font->CalcTextSizeA(px, FLT_MAX, 0, buf);
+    ImVec2 vp{p.x + label_w + gap + slider_w + val_w - ext.x, p.y + (row_h - ext.y) * 0.5f};
+    draw->AddText(font, px, {vp.x + 1, vp.y + 1}, kShadow, buf);
+    draw->AddText(font, px, vp, enabled ? IM_COL32_WHITE : kDim, buf);
+    ImGui::EndDisabled();
+    ImGui::PopID();
+    ImGui::SetCursorScreenPos({p.x, p.y + row_h + 3 * scale});
+    ImGui::Dummy({0, 0});
+    return changed;
+}
+
+bool Screen::option_int_slider(const char* id, const char* title, int& value, int lo, int hi, bool enabled,
+                               const char* tooltip) {
+    const float row_h = 24 * scale;
+    const float label_w = 200 * scale;
+    const float gap = 22 * scale;
+    const float slider_w = 206 * scale;
+    const float val_w = 46 * scale;
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    const float total_w = ImGui::GetContentRegionAvail().x;
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled({p.x + label_w + 6 * scale, p.y}, {p.x + total_w, p.y + row_h},
+                        IM_COL32(8, 68, 120, 90));
+    option_row_label(title, p.x, p.y, label_w, row_h, tooltip);
+
+    ImGui::PushID(id);
+    ImGui::BeginDisabled(!enabled);
+    ImGui::SetCursorScreenPos({p.x + label_w + gap, p.y + 3 * scale});
+    ImGui::SetNextItemWidth(slider_w);
+    bool changed = ImGui::SliderInt("##si", &value, lo, hi, "", ImGuiSliderFlags_AlwaysClamp);
+    auto txt = std::to_string(value);
+    float px = 11.f * scale;
+    auto ext = font->CalcTextSizeA(px, FLT_MAX, 0, txt.c_str());
+    ImVec2 vp{p.x + label_w + gap + slider_w + val_w - ext.x, p.y + (row_h - ext.y) * 0.5f};
+    draw->AddText(font, px, {vp.x + 1, vp.y + 1}, kShadow, txt.c_str());
+    draw->AddText(font, px, vp, enabled ? IM_COL32_WHITE : kDim, txt.c_str());
+    ImGui::EndDisabled();
+    ImGui::PopID();
+    ImGui::SetCursorScreenPos({p.x, p.y + row_h + 3 * scale});
+    ImGui::Dummy({0, 0});
+    return changed;
+}
+
+bool Screen::option_text(const char* id, const char* title, std::string& text, const char* hint,
+                         std::size_t max, bool enabled, const char* tooltip) {
+    const float row_h = 24 * scale;
+    const float label_w = 200 * scale;
+    const float gap = 22 * scale;
+    const float field_w = 256 * scale;
+    ImVec2 p = ImGui::GetCursorScreenPos();
+    const float total_w = ImGui::GetContentRegionAvail().x;
+    ImGui::GetWindowDrawList()->AddRectFilled({p.x + label_w + 6 * scale, p.y}, {p.x + total_w, p.y + row_h},
+                                              IM_COL32(8, 68, 120, 90));
+    option_row_label(title, p.x, p.y, label_w, row_h, tooltip);
+
+    ImGui::PushID(id);
+    ImGui::BeginDisabled(!enabled);
+    ImGui::SetCursorScreenPos({p.x + label_w + gap, p.y + 2 * scale});
+    ImGui::SetNextItemWidth(field_w);
+    bool changed = input("##t", text, hint, max);
+    ImGui::EndDisabled();
+    ImGui::PopID();
+    ImGui::SetCursorScreenPos({p.x, p.y + row_h + 3 * scale});
+    ImGui::Dummy({0, 0});
+    return changed;
 }
 
 void Menu::previous() {
@@ -335,7 +579,7 @@ void Menu::previous() {
 
 void Menu::main_page() {
     image("MainMenu/mm_background");
-    label("M A I N   M E N U", 234, 189, 557, 34, 18);
+    label("Main Menu", 192, 190, 640, 30, 16.f, kCyan, 0);
     struct Choice {
         const char* id;
         const char* art;
@@ -346,25 +590,27 @@ void Menu::main_page() {
     static constexpr Choice choices[] = {
         {"startgame", "campaign", "Campaign", "Choose a mission and take command of the rescue operation.",
          Page::Campaign},
-        {"freeplay", "freeplay", "Free Play", "Play an endless game or take on a challenge.", Page::Freeplay},
+        {"freeplay", "freeplay", "Free Play",
+         "Free Play: Watch over your city! Face a wide variety of events in Endless Game and the Challenge!",
+         Page::Freeplay},
         {"multiplayer", "multiplayer", "Multiplayer",
          "Host a game or join other players on your local network.", Page::Network},
         {"mods", "modifications", "Modifications", "Choose which installed modification to play.",
          Page::Mods},
-        {"options", "options", "Settings", "Adjust graphics, sound, game controls and developer options.",
+        {"options", "options", "Options", "Adjust game, graphics, sound and modification settings.",
          Page::Settings},
-        {"savegames", "loadsave", "Saved Games", "Loading saved games is unavailable.", Page::Home},
-        {"credits", "credits", "Credits", "View the original game's credits.", Page::Credits},
+        {"savegames", "loadsave", "Saved Games", "Loading saved games is not available yet.", Page::Home},
+        {"credits", "credits", "Credits", "View the credits.", Page::Credits},
         {"quit", "exitgame", "Quit", "Close OpenEmery and return to the desktop.", Page::Quit}};
-    std::string help = "Choose a mode to begin.";
+    std::string help;
     for (const auto& item : choices) {
         auto* e = game.home.root.child(item.id);
         if (!e)
             continue;
         auto x = static_cast<float>(e->x.value_or(0));
         auto y = static_cast<float>(e->y.value_or(0));
-        if (button(std::string("MainMenu/mm_btn_") + item.art, item.title, x, y, 156, 43,
-                   item.page != Page::Home, x < 512 ? -1 : 1)) {
+        if (main_button(std::string("MainMenu/mm_btn_") + item.art, item.title, x, y,
+                        item.page != Page::Home, x >= 512)) {
             game.page = item.page;
             game.message.clear();
             if (item.page == Page::Settings) {
@@ -374,7 +620,12 @@ void Menu::main_page() {
             if (item.page == Page::Network) {
                 pin.clear();
                 for (std::size_t i = 0; i < game.maps.size(); ++i) {
-                    if (vfs::fold_case(game.maps[i]).starts_with("maps/multiplayer."))
+                    auto k = vfs::fold_case(game.maps[i]);
+                    if (k.starts_with("maps/multiplayer.")) {
+                        network_map = i;
+                        break;
+                    }
+                    if (k.starts_with("maps/freeplay."))
                         network_map = i;
                 }
                 refresh();
@@ -382,22 +633,37 @@ void Menu::main_page() {
             if (item.page == Page::Mods)
                 chosen = game.active;
         }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) || ImGui::IsItemFocused())
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled) ||
+            (ImGui::GetIO().NavVisible && ImGui::IsItemFocused()))
             help = item.help;
     }
-    auto* draw = ImGui::GetWindowDrawList();
-    draw->AddText(ImGui::GetFont(), 16 * scale, point(435, 269), kBlue, help.c_str(), nullptr, 148 * scale);
-    label("Playing", 432, 391, 152, 20, 14, kBlue);
-    draw->PushClipRect(point(430, 415), point(586, 469), true);
-    draw->AddText(ImGui::GetFont(), 15 * scale, point(435, 419), kGold,
-                  game.mods[game.active].info.name.c_str(), nullptr, 150 * scale);
-    draw->PopClipRect();
-    label("OpenEmery", 234, 501, 557, 32, 15, kBlue);
+    if (!help.empty()) {
+        auto* draw = ImGui::GetWindowDrawList();
+        draw->PushClipRect(point(430, 260), point(584, 464), true);
+        draw->AddText(font, 12.f * scale, point(434, 266), IM_COL32(235, 245, 255, 235), help.c_str(),
+                      nullptr, 146 * scale);
+        draw->PopClipRect();
+    }
+    std::string footer = "OpenEmery";
+    if (game.active != 0)
+        footer += "  -  " + game.mods[game.active].info.name;
+    label(footer, 234, 502, 557, 30, 12.f, kBlue, 0);
 }
 
 void Menu::run() {
     style();
     Background background(*this);
+    // Pick a sensible default multiplayer map even when jumping straight to Host/Direct via --page.
+    for (std::size_t i = 0; i < game.maps.size(); ++i) {
+        auto k = vfs::fold_case(game.maps[i]);
+        if (k.starts_with("maps/multiplayer.")) {
+            network_map = i;
+            break;
+        }
+        if (k.starts_with("maps/freeplay."))
+            network_map = i;
+    }
+    int shot_frame = 0;
     while (!game.quit && game.launch.empty()) {
         drivers::InputFrame frame;
         gpu.poll_input(frame);
@@ -414,57 +680,101 @@ void Menu::run() {
                 chosen = game.add_mod(path_of(*folder));
             }
         }
+        if (game.show_loading) {
+            loading("Endless Game");
+            auto pic = gpu.ui_to_image();
+            if (pic && shot_frame >= 1) {
+                if (auto png = codec::image::write_png(*pic)) {
+                    std::ofstream out(path_of(game.screenshot), std::ios::binary);
+                    out.write(reinterpret_cast<const char*>(png->data()),
+                              static_cast<std::streamsize>(png->size()));
+                }
+                game.quit = true;
+                break;
+            }
+            ++shot_frame;
+            continue;
+        }
         begin();
-        background.update();
+        if (game.screenshot.empty())
+            background.update();
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive())
             previous();
         switch (game.page) {
         case Page::Setup:
-            label("OpenEmery", 200, 238, 624, 64, 42);
-            label("Select your Emergency 4 or 911: First Responders installation.", 150, 310, 724, 46, 19,
+            label("OpenEmery", 200, 238, 624, 64, 38);
+            label("Select your Emergency 4 or 911: First Responders installation.", 150, 310, 724, 46, 16,
                   kBlue);
             at(233, 374, 558);
             input("##folder", folder_path, "Installation path");
-            at(233, 428);
-            if (ImGui::Button("Choose game folder", {263 * scale, 44 * scale}))
+            if (pda_button("Choose game folder", 233, 428, 263, 38))
                 gpu.choose_folder(folder_path);
-            at(528, 428);
-            ImGui::BeginDisabled(folder_path.empty());
-            if (ImGui::Button("Open", {263 * scale, 44 * scale})) {
+            if (pda_button("Open", 528, 428, 263, 38, !folder_path.empty())) {
                 game.discover(path_of(folder_path));
                 if (game.page == Page::Home)
                     game.save_preferences();
             }
-            ImGui::EndDisabled();
             break;
         case Page::Home:
             main_page();
             break;
         case Page::Mods: {
             panel("MainMenu/Mods/background", "Modifications");
-            at(620, 191);
-            if (ImGui::Button("Add folder...", {147 * scale, 28 * scale}))
+            if (pda_button("Add folder...", 662, 193, 114, 22))
                 gpu.choose_folder(utf8(game.base.parent_path()));
-            std::vector<std::string> names;
-            for (const auto& m : game.mods)
-                names.push_back(m.info.name);
-            bool activate = list("mods", names, chosen, 277, 125, 27);
+            bool activate = false;
+            at(246, 282);
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+            ImGui::BeginChild("mods", {536 * scale, 114 * scale});
+            for (std::size_t i = 0; i < game.mods.size(); ++i) {
+                const auto& entry = game.mods[i];
+                ImGui::PushID(static_cast<int>(i));
+                const float row_h = 54 * scale;
+                ImVec2 p = ImGui::GetCursorScreenPos();
+                const float avail_w = ImGui::GetContentRegionAvail().x;
+                bool sel = (i == chosen);
+                bool clicked = ImGui::InvisibleButton("##modrow", {avail_w, row_h});
+                bool over = ImGui::IsItemHovered();
+                if (clicked) {
+                    chosen = i;
+                    activate = ImGui::IsMouseDoubleClicked(0);
+                }
+                auto* draw = ImGui::GetWindowDrawList();
+                if (sel)
+                    draw->AddRectFilled(p, {p.x + avail_w, p.y + row_h - 2 * scale},
+                                        IM_COL32(11, 115, 190, 200));
+                else if (over)
+                    draw->AddRectFilled(p, {p.x + avail_w, p.y + row_h - 2 * scale},
+                                        IM_COL32(7, 68, 115, 150));
+                // Draw mod icon inside the list row (matches modsmenu.xml).
+                float icon_lx = (p.x + 26 * scale - origin.x) / scale;
+                float icon_ly = (p.y + 4 * scale - origin.y) / scale;
+                if (entry.icon.empty())
+                    image(i ? "MainMenu/mm_icon_moddefault" : "MainMenu/mm_icon_modoriginal", icon_lx,
+                          icon_ly, 46, 46);
+                else
+                    image(utf8(entry.path), icon_lx, icon_ly, 46, 46, &entry.icon);
+                float px = 12.f * scale;
+                auto extent = font->CalcTextSizeA(px, FLT_MAX, 0, entry.info.name.c_str());
+                ImVec2 tp{p.x + 84 * scale, p.y + (row_h - extent.y) * 0.5f};
+                draw->AddText(font, px, {tp.x + 1, tp.y + 1}, kShadow, entry.info.name.c_str());
+                draw->AddText(font, px, tp, IM_COL32_WHITE, entry.info.name.c_str());
+                ImGui::PopID();
+            }
+            ImGui::EndChild();
+            ImGui::PopStyleVar();
             const auto& m = game.mods[chosen];
-            if (m.icon.empty())
-                image(chosen ? "MainMenu/mm_icon_moddefault" : "MainMenu/mm_icon_modoriginal", 248, 420, 46,
-                      46);
-            else
-                image(utf8(m.path), 248, 420, 46, 46, &m.icon);
-            label(m.info.author.empty() ? m.info.name : m.info.author, 304, 415, 456, 22, 16, kGold, true);
-            at(304, 438);
-            ImGui::BeginChild("description", {463 * scale, 41 * scale});
+            std::string author = m.info.author.empty() ? m.info.name : ("Author: " + m.info.author);
+            label(author, 248, 404, 526, 20, 12.f, IM_COL32_WHITE, -1);
+            at(248, 424);
+            ImGui::BeginChild("description", {526 * scale, 52 * scale});
             ImGui::TextWrapped("%s", m.info.info.c_str());
             ImGui::EndChild();
-            if (ok("Load") || activate) {
+            if (ok("OK") || activate) {
                 // Finish drawing before replacing the mounted files used by the video worker.
                 end();
                 game.loading_map.clear();
-                loading("Loading " + m.info.name);
+                loading(m.info.name);
                 background.stop_video();
                 if (game.mount(chosen))
                     return;
@@ -476,56 +786,100 @@ void Menu::run() {
         }
         case Page::Campaign: {
             panel("MainMenu/Campaign/background", "Campaign");
-            std::vector<std::string> names;
-            for (auto& m : game.missions)
-                names.push_back(std::to_string(m.index) + "   " + game.strings.text(m.name));
-            bool start = list("missions", names, mission, 262, 177, 24);
-            if (names.empty())
-                label("No installed missions found", 250, 300, 520, 50);
-            else
-                label("Starting budget   " + std::to_string(game.missions[mission].budget), 245, 450, 535, 28,
-                      16, kGold);
-            if (ok("Start", !names.empty()) || start)
+            label("Nr.", 235, 286, 145, 22, 12.f, IM_COL32_WHITE, 0);
+            label("Description", 395, 286, 240, 22, 12.f, IM_COL32_WHITE, 0);
+            label("Budget", 645, 286, 130, 22, 12.f, IM_COL32_WHITE, 0);
+            bool start = false;
+            if (game.missions.empty()) {
+                label("No installed missions found", 250, 340, 520, 40, 13.f);
+            } else {
+                at(248, 315);
+                ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {0, 0});
+                ImGui::BeginChild("missions", {530 * scale, 128 * scale});
+                for (std::size_t i = 0; i < game.missions.size(); ++i) {
+                    const auto& m = game.missions[i];
+                    ImGui::PushID(static_cast<int>(i));
+                    const float row_h = 25 * scale;
+                    ImVec2 p = ImGui::GetCursorScreenPos();
+                    const float avail_w = ImGui::GetContentRegionAvail().x;
+                    bool sel = (i == mission);
+                    bool clicked = ImGui::InvisibleButton("##mrow", {avail_w, row_h});
+                    bool over = ImGui::IsItemHovered();
+                    if (clicked) {
+                        mission = i;
+                        start = ImGui::IsMouseDoubleClicked(0);
+                    }
+                    auto* draw = ImGui::GetWindowDrawList();
+                    if (sel)
+                        draw->AddRectFilled(p, {p.x + avail_w, p.y + row_h - 2 * scale},
+                                            IM_COL32(7, 68, 115, 210));
+                    else if (over)
+                        draw->AddRectFilled(p, {p.x + avail_w, p.y + row_h - 2 * scale},
+                                            IM_COL32(7, 68, 115, 110));
+                    auto draw_col = [&](const std::string& txt, float cx, float cw, int al) {
+                        float px = 11.5f * scale;
+                        auto ext = font->CalcTextSizeA(px, FLT_MAX, 0, txt.c_str());
+                        if (ext.x > cw - 4 * scale) {
+                            px = std::max(px * 0.72f, px * (cw - 4 * scale) / ext.x);
+                            ext = font->CalcTextSizeA(px, FLT_MAX, 0, txt.c_str());
+                        }
+                        ImVec2 tp{cx + (al == 0 ? std::max(0.f, (cw - ext.x) * 0.5f) : 4 * scale),
+                                  p.y + (row_h - ext.y) * 0.5f};
+                        draw->PushClipRect({cx, p.y}, {cx + cw, p.y + row_h}, true);
+                        draw->AddText(font, px, {tp.x + 1, tp.y + 1}, kShadow, txt.c_str());
+                        draw->AddText(font, px, tp, IM_COL32_WHITE, txt.c_str());
+                        draw->PopClipRect();
+                    };
+                    draw_col(std::to_string(m.index), p.x, 130 * scale, 0);
+                    draw_col(game.strings.text(m.name), p.x + 140 * scale, 250 * scale, -1);
+                    draw_col(std::to_string(m.budget), p.x + 395 * scale, 120 * scale, 0);
+                    ImGui::PopID();
+                }
+                ImGui::EndChild();
+                ImGui::PopStyleVar();
+            }
+            if (ok("OK", !game.missions.empty()) || start)
                 game.play(game.missions[mission].map);
             if (back())
                 previous();
             break;
         }
         case Page::Freeplay: {
-            panel("MainMenu/Freeplay/background", "Free Play");
+            image("MainMenu/Freeplay/background");
             for (int i = 0; i < 2; ++i) {
-                float x = i ? 513 : 385;
-                at(x, 186);
-                if (ImGui::InvisibleButton(i ? "Challenge" : "Endless", {128 * scale, 45 * scale},
-                                           ImGuiButtonFlags_EnableNav))
-                    challenge = i != 0;
+                float x = i ? 513.f : 385.f;
                 bool selected = challenge == (i != 0);
-                image(std::string("MainMenu/Freeplay/selector_") + (i ? "challenge" : "neverending") +
-                          (selected                 ? "_cl"
-                           : ImGui::IsItemHovered() ? "_ov"
-                                                    : "_on"),
-                      x, 186, 132, 45);
-                label(i ? "Challenge" : "Endless Game", x, 186, 132, 45, 16,
-                      selected ? kGold : IM_COL32_WHITE);
+                if (sprite_button(i ? "##fp_chal" : "##fp_endless",
+                                  std::string("MainMenu/Freeplay/selector_") +
+                                      (i ? "challenge" : "neverending"),
+                                  x, 186, 132, 45, true, selected))
+                    challenge = i != 0;
+                bool over = ImGui::IsItemHovered();
+                label(i ? "Challenge" : "Endless Game", x, 189, 132, 20, 12.f,
+                      (selected || over) ? IM_COL32_WHITE : IM_COL32(220, 236, 250, 215), 0);
             }
-            at(250, 300);
-            ImGui::BeginChild("rules", {523 * scale, 99 * scale});
+            at(252, 300);
+            ImGui::BeginChild("rules", {520 * scale, 118 * scale});
             ImGui::TextWrapped(
                 "%s",
                 game.strings.text(challenge ? "ID_FREEPLAY_CHALLENGE_DESC" : "ID_FREEPLAY_NEVERENDING_DESC")
                     .c_str());
             ImGui::EndChild();
             if (!game.freeplay.empty()) {
-                at(301, 432, 356);
-                if (ImGui::BeginCombo("Map", game.freeplay[map].c_str())) {
-                    for (std::size_t i = 0; i < game.freeplay.size(); ++i)
-                        if (ImGui::Selectable(game.freeplay[i].c_str(), i == map))
-                            map = i;
-                    ImGui::EndCombo();
+                label("Map", 252, 434, 62, 20, 12.f, kBlue, 1);
+                if (game.freeplay.size() > 1) {
+                    if (sprite_button("##fp_map_l", "MainMenu/Options/btn_left", 326, 434, 65, 20))
+                        map = (map + game.freeplay.size() - 1) % game.freeplay.size();
+                    label(game.freeplay[map], 396, 434, 300, 20, 12.f, IM_COL32_WHITE, 0);
+                    if (sprite_button("##fp_map_r", "MainMenu/Options/btn_right", 701, 434, 65, 20))
+                        map = (map + 1) % game.freeplay.size();
+                } else {
+                    label(game.freeplay[map], 326, 434, 440, 20, 12.f, IM_COL32_WHITE, -1);
                 }
-            } else
-                label("No free play maps found", 250, 425, 520, 32);
-            if (ok("Start", !game.freeplay.empty())) {
+            } else {
+                label("No free play maps found", 250, 434, 520, 24, 12.5f);
+            }
+            if (ok("OK", !game.freeplay.empty())) {
                 std::vector<std::string> extra;
                 if (challenge)
                     extra.push_back("--challenge");
@@ -537,18 +891,19 @@ void Menu::run() {
         }
         case Page::Credits:
             panel("MainMenu/Credits/background", "Credits");
-            at(255, 252);
-            ImGui::BeginChild("names", {510 * scale, 228 * scale});
+            at(248, 304);
+            ImGui::BeginChild("names", {530 * scale, 174 * scale});
             ImGui::TextUnformatted("OpenEmery contributors");
+            ImGui::Spacing();
             ImGui::TextUnformatted(game.credits.c_str());
             ImGui::EndChild();
             if (back())
                 previous();
             break;
         case Page::Quit:
-            panel("MainMenu/Freeplay/background", "Quit");
-            label("Quit OpenEmery?", 240, 295, 542, 86, 24);
-            if (ok("Quit"))
+            image("MainMenu/background_notice");
+            label("Do you really want to quit?", 244, 304, 534, 174, 14.f);
+            if (ok("OK"))
                 game.quit = true;
             if (back("Cancel"))
                 previous();
@@ -560,6 +915,23 @@ void Menu::run() {
             network();
         }
         end();
+        if (!game.screenshot.empty()) {
+            auto pic = gpu.ui_to_image();
+            if (!pic) {
+                std::fprintf(stderr, "%s\n", pic.error().message.c_str());
+                return;
+            }
+            if (++shot_frame >= 2) {
+                if (auto png = codec::image::write_png(*pic)) {
+                    std::ofstream out(path_of(game.screenshot), std::ios::binary);
+                    out.write(reinterpret_cast<const char*>(png->data()),
+                              static_cast<std::streamsize>(png->size()));
+                }
+                game.quit = true;
+                break;
+            }
+            continue;
+        }
         if (!game.launch.empty()) {
             std::string title = game.loading_map;
             if (game.page == Page::Campaign)

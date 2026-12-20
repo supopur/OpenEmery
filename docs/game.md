@@ -29,26 +29,23 @@ outside the installation.
   Returning to the menu ends your session and keeps the selected mod. A host leaving ends
   the game for everyone. Without a HUD, Esc returns directly to the menu.
 
-## Settings
+## Options
 
-**Apply** saves changes and **Cancel** discards the draft. **Reset page** resets the
-selected tab in the draft. File names below are relative to OpenEmery's preferences folder.
+The Options screen uses the original PDA artwork and tabs. **OK** saves changes and
+**Cancel** discards the draft. **Reset** resets the selected tab in the draft. File names
+below are relative to OpenEmery's preferences folder.
 
 | Tab | Controls |
 |---|---|
-| Game | Window size, fullscreen, vertical sync, HUD visibility and scale, civilian traffic and multiplayer name |
+| Game | Fullscreen, window size, vertical sync, game interface visibility and scale, civilian traffic and player name |
 | Graphics | Quality presets and individual renderer settings, shared with the F12 Graphics panel through `graphics/graphics.toml` |
-| Audio | Enable audio, master volume, effects, ambience, music, voice, interface and Doppler scale |
+| Sound | Enable audio, master volume, effects, ambience, music, voice, interface and Doppler scale |
 | Mods | Settings declared by the active mod through [OEConfig](sim.md#mod-settings), loaded by the server at game start |
-| Advanced | Search by name or viewer flag, pick a mounted asset or type a target, choose whether to run the simulation and use **Apply and run** |
 
-Game and Audio preferences live in `oe-game/game.toml`. Advanced overrides stay in memory
-until cleared or the program exits. Only **Apply and run** uses them. In particular,
-starting a campaign, free play or LAN game never repeats a screenshot, benchmark or input
-script. **Clear overrides** keeps the selected target. Hover a control to see its CLI flag.
-For example, enter `flat`, keep **Run simulation** checked, search for `squad`, enable
-**Spawn test squad** and click **Apply and run**. Use **F12** for the [live debug HUD](debug-hud.md).
-Logs and diagnostic output use the same files and console as `oe-viewer`.
+Game and Sound preferences live in `oe-game/game.toml`. Developer flags, benchmarks and
+offscreen captures remain on the standalone `oe-viewer` CLI. Use **F12** in play for the
+[live debug HUD](debug-hud.md). Logs and diagnostic output use the same files and console
+as `oe-viewer`.
 
 ## Session lifetime
 

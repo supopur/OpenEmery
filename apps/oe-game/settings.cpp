@@ -1,20 +1,23 @@
-#include "debug_panels/panels.hpp"
 #include "game.hpp"
 #include "oe/codec/native/toml.hpp"
 #include "oe/server/mod_config.hpp"
-#include "oe/vfs/path.hpp"
 #include "sim_view.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
+#include <cstring>
 #include <fstream>
-#include <sstream>
+#include <span>
+#include <string>
+#include <string_view>
 
 namespace oe::game {
 namespace {
 constexpr const char* kBuses[]{"Effects", "Ambience", "Music", "Voice", "Interface"};
 static_assert(std::size(kBuses) == audio::kBusCount);
+
+constexpr int kSizes[][2] = {{800, 600},   {1024, 768},  {1280, 720},  {1280, 800},  {1440, 900},
+                             {1600, 900},  {1920, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}};
 
 // One description for both directions of the game preferences file. Graphics and mod
 // settings already have their own files which the editor and server also read.
@@ -56,249 +59,134 @@ void preferences(codec::native::Table& table, Preferences& p, bool load) {
     }
 }
 
-void mod_settings(Preferences& p) {
-    if (p.mod.empty())
-        ImGui::TextWrapped("The current game has no mod settings. Load a modification that declares settings "
-                           "to see them here.");
+const char* group_title(const char* group) {
+    const std::string_view g = group;
+    if (g == "anti_aliasing") return "Edges";
+    if (g == "shadows") return "Shadows";
+    if (g == "lights") return "Lights";
+    if (g == "water") return "Water";
+    if (g == "fire") return "Fire";
+    if (g == "night_windows") return "Night Windows";
+    return group;
+}
+
+struct PdaGraphicsVisitor {
+    Screen& ui;
+    bool changed = false;
+    const char* last_group = nullptr;
+
+    void section(const render::GraphicsField& f) {
+        if (!last_group || std::strcmp(last_group, f.group) != 0) {
+            last_group = f.group;
+            ui.option_section(group_title(f.group));
+        }
+    }
+
+    template <class T> void flag(const render::GraphicsField& f, T& value) {
+        section(f);
+        std::string id = std::string(f.group) + "_" + f.key;
+        if (ui.option_stepper(id.c_str(), f.label, value ? "On" : "Off", true, f.help) != 0) {
+            value = !value;
+            changed = true;
+        }
+    }
+
+    template <class T> void real(const render::GraphicsField& f, T& value, float lo, float hi) {
+        section(f);
+        std::string id = std::string(f.group) + "_" + f.key;
+        float x = value;
+        if (ui.option_slider(id.c_str(), f.label, x, lo, hi, "%.2f", true, f.help)) {
+            value = x;
+            changed = true;
+        }
+    }
+
+    template <class T> void whole(const render::GraphicsField& f, T& value, unsigned lo, unsigned hi) {
+        section(f);
+        std::string id = std::string(f.group) + "_" + f.key;
+        int x = static_cast<int>(value);
+        if (ui.option_int_slider(id.c_str(), f.label, x, static_cast<int>(lo), static_cast<int>(hi), true,
+                                 f.help)) {
+            value = static_cast<T>(x);
+            changed = true;
+        }
+    }
+
+    template <class T>
+    void one_of(const render::GraphicsField& f, T& value, std::span<const std::uint32_t> allowed) {
+        section(f);
+        std::string id = std::string(f.group) + "_" + f.key;
+        std::size_t idx = 0;
+        for (std::size_t i = 0; i < allowed.size(); ++i)
+            if (allowed[i] == value)
+                idx = i;
+        int d = ui.option_stepper(id.c_str(), f.label, std::to_string(value), true, f.help);
+        if (d != 0 && !allowed.empty()) {
+            idx = (idx + allowed.size() + static_cast<std::size_t>(d > 0 ? 1 : -1)) % allowed.size();
+            value = static_cast<T>(allowed[idx]);
+            changed = true;
+        }
+    }
+
+    template <class E>
+    void choice(const render::GraphicsField& f, E& value, std::span<const char* const> names) {
+        section(f);
+        std::string id = std::string(f.group) + "_" + f.key;
+        std::size_t idx = static_cast<std::size_t>(value);
+        const char* cur = idx < names.size() ? names[idx] : "";
+        int d = ui.option_stepper(id.c_str(), f.label, cur, true, f.help);
+        if (d != 0 && !names.empty()) {
+            idx = (idx + names.size() + static_cast<std::size_t>(d > 0 ? 1 : -1)) % names.size();
+            value = static_cast<E>(idx);
+            changed = true;
+        }
+    }
+};
+
+void mod_settings(Screen& ui, Preferences& p) {
+    if (p.mod.empty()) {
+        ImGui::Spacing();
+        ImGui::TextWrapped("The current game has no mod settings. Load a modification that declares "
+                           "settings to configure it here.");
+        return;
+    }
     std::string mod;
-    for (auto& s : p.mod) {
+    for (std::size_t i = 0; i < p.mod.size(); ++i) {
+        auto& s = p.mod[i];
         if (s.mod != mod) {
-            ImGui::SeparatorText(s.title.c_str());
+            ui.option_section(s.title.c_str());
             mod = s.mod;
         }
-        ImGui::PushID(&s);
+        std::string id = "mod_" + std::to_string(i);
         auto& v = s.value;
-        const auto* label = s.label.c_str();
+        const char* tip = s.tooltip.empty() ? nullptr : s.tooltip.c_str();
         switch (s.type) {
-        case model::ConfigType::Bool: {
-            bool on = v.integer != 0;
-            if (ImGui::Checkbox(label, &on))
-                v.integer = on;
+        case model::ConfigType::Bool:
+            if (ui.option_stepper(id.c_str(), s.label.c_str(), v.integer ? "On" : "Off", true, tip) != 0)
+                v.integer = v.integer ? 0 : 1;
             break;
-        }
         case model::ConfigType::Choice:
-            if (ImGui::BeginCombo(label, s.choices[v.integer].c_str())) {
-                for (std::size_t i = 0; i < s.choices.size(); ++i)
-                    if (ImGui::Selectable(s.choices[i].c_str(), i == static_cast<std::size_t>(v.integer)))
-                        v.integer = static_cast<int>(i);
-                ImGui::EndCombo();
+            if (!s.choices.empty()) {
+                std::size_t idx = std::clamp<std::size_t>(static_cast<std::size_t>(v.integer), 0,
+                                                          s.choices.size() - 1);
+                int d = ui.option_stepper(id.c_str(), s.label.c_str(), s.choices[idx], true, tip);
+                if (d != 0)
+                    v.integer = static_cast<int>(
+                        (idx + s.choices.size() + static_cast<std::size_t>(d > 0 ? 1 : -1)) %
+                        s.choices.size());
             }
             break;
         case model::ConfigType::Int:
-            ImGui::DragInt(label, &v.integer, static_cast<float>(s.step_int), s.min_int, s.max_int, "%d",
-                           ImGuiSliderFlags_AlwaysClamp);
+            ui.option_int_slider(id.c_str(), s.label.c_str(), v.integer, s.min_int, s.max_int, true, tip);
             break;
         case model::ConfigType::Float:
-            ImGui::DragFloat(label, &v.number, s.step_float, s.min_float, s.max_float, "%.3f",
-                             ImGuiSliderFlags_AlwaysClamp);
+            ui.option_slider(id.c_str(), s.label.c_str(), v.number, s.min_float, s.max_float, "%.3f", true,
+                             tip);
             break;
         case model::ConfigType::String:
-            input(label, v.text, "", model::kMaxConfigText);
+            ui.option_text(id.c_str(), s.label.c_str(), v.text, "", model::kMaxConfigText, true, tip);
             break;
         }
-        if (!s.tooltip.empty() && ImGui::IsItemHovered())
-            ImGui::SetTooltip("%s", s.tooltip.c_str());
-        ImGui::PopID();
-    }
-}
-
-struct Option {
-    const char* key;
-    const char* name;
-    const char* hint = nullptr; // absent: switch, leading |: choices, otherwise an argument
-};
-constexpr Option kAdvanced[] = {
-    {"", "Simulation and HUD"},
-    {"debug-hud", "Start with debug HUD (F12)"},
-    {"debug-overlay", "Frame rate and script log"},
-    {"debug-panel", "Open panel",
-     "|Frame|Graphics|Render|LOD & Mipmaps|Camera|Lights|Light "
-     "features|Sim|Net|Picking|Pathfinding|Selection|Script data|Audio|Weather|Fire|Callouts"},
-    {"challenge", "Challenge mode"},
-    {"roads", "Show roads"},
-    {"squad", "Spawn test squad"},
-    {"sim-speed", "Simulation speed", "Multiplier"},
-    {"select", "Initial selection", "Unit name"},
-    {"hud-open", "Open HUD panels", "fire, police, messages, callouts"},
-    {"options", "Show legacy mod options first"},
-    {"", "Camera and weather"},
-    {"camera", "Orbit camera", "x,y,z,yaw,pitch,distance"},
-    {"time-of-day", "Clock", "HH:MM or off"},
-    {"sun", "Sun angles", "azimuth,elevation"},
-    {"sun-speed", "Sun speed", "degrees / second"},
-    {"wet", "Wetness", "0 to 1"},
-    {"fog", "Fog", "Intensity"},
-    {"snow-cover", "Snow cover", "0 to 1"},
-    {"rain", "Rain", "0 to 1"},
-    {"snow", "Snow", "0 to 1"},
-    {"wind", "Wind", "m/s,degrees"},
-    {"storm", "Storm without simulation", "0 to 1"},
-    {"storm-flash", "Hold lightning flash"},
-    {"", "Graphics overrides"},
-    {"graphics", "Quality preset", "|low|medium|high|ultra|saved"},
-    {"msaa", "MSAA samples", "|1|2|4|8"},
-    {"smaa", "SMAA", "|off|low|high"},
-    {"ssr", "Screen-space reflections", "|off|low|medium|high"},
-    {"shadows", "Sun shadows", "|off|low|high"},
-    {"water", "Water", "|off|low|high"},
-    {"fire", "Fire and smoke", "|off|low|high"},
-    {"bloom", "Bloom", "Amount, 0 disables"},
-    {"beacons", "Rotating beacons", "|on|off"},
-    {"light-shadows", "Local light shadows", "|on|off"},
-    {"emergency-shadows", "Emergency light shadows", "|off|sidecar|all"},
-    {"night-windows", "Lit windows", "|on|off"},
-    {"window-light", "Light from windows", "|on|off"},
-    {"window-density", "Lit window density", "0 to 1"},
-    {"window-brightness", "Window brightness", "0 to 2"},
-    {"splashes", "Rain splashes", "|on|off"},
-    {"far-layers", "Distant precipitation layers", "|0|1|2|3|4|5|6|7|8"},
-    {"", "Scene and lighting"},
-    {"decals", "Decals", "|on|off"},
-    {"depth-prepass", "Depth prepass", "|on|off"},
-    {"shadow-debug", "Show shadow cache"},
-    {"ssr-depth-only", "Reflections from depth only"},
-    {"lights", "Forced lights", "blue,head,hazard,legacy,group:..."},
-    {"light-parts", "Light components", "coronas,polygons,radiation"},
-    {"lineup", "Line up a prototype folder"},
-    {"clip", "Animation clip", "Name"},
-    {"list-clips", "List clips and exit"},
-    {"", "Fire, hoses and combat"},
-    {"hose", "Hose geometry", "|auto|tube|flat"},
-    {"hose-demo", "Hose demo with squad"},
-    {"fire-demo", "Ignite objects", "Count"},
-    {"fire-test", "Test fire", "|solid|plastic|liquid|gas|electrical|vegetation|metal|all"},
-    {"fire-test-agent", "Extinguishing agent", "|jet|spray|foam|powder|co2"},
-    {"fire-test-event", "Fire event", "|explosion|flareup|arc"},
-    {"fight-demo", "Police fight demo"},
-    {"fight-cop", "Police prototype", "Asset path"},
-    {"combat-demo", "Combat effects demo"},
-    {"", "Logs and automation"},
-    {"log-orders", "Log orders"},
-    {"log-stubs", "Report script stubs"},
-    {"log-calls", "Log unusual script calls"},
-    {"log-all-calls", "Log every script call"},
-    {"input", "Input script", "File path"},
-    {"screenshot", "Save screenshot", "Output PNG path"},
-    {"show", "Show screenshot preparation"},
-    {"size", "Output size", "1280x720"},
-    {"time", "Animation time", "Milliseconds"},
-    {"sim-time", "Simulate before capture", "Seconds"},
-    {"command", "Press selected command", "Name"},
-    {"pointer", "Pointer position", "x,y"},
-    {"", "Performance and stress tests"},
-    {"threads", "Loader threads", "Worker count"},
-    {"benchmark", "Benchmark", "Seconds"},
-    {"vsync", "Force VSync during benchmarks"},
-    {"gpu-wait", "Wait for GPU"},
-    {"offscreen", "Offscreen benchmark"},
-    {"light-stress", "Flash test vehicles", "Count"},
-    {"light-worst", "Use the five-corona vehicle"},
-    {"light-compare", "Compare light passes"},
-    {"hose-stress", "Moving test hoses", "Count"},
-    {"measure-lights", "Measure lighting"},
-    {"measure-graphics", "Measure graphics effects", "Frames per variant"},
-    {"check-prototypes", "Check every prototype and exit"},
-    {"", "LAN and direct connections"},
-    {"lan-list", "List LAN games and exit"},
-    {"lan-host", "Host LAN game"},
-    {"port", "Host port", "42140"},
-    {"no-discovery", "Disable LAN advertisement"},
-    {"ban-ip", "Blocked IPs", "Comma-separated addresses"},
-    {"join", "Join game", "host:port or auto"},
-    {"pin", "Host fingerprint", "64 hex digits"},
-    {"player", "Player name", "Name"}};
-
-bool positive(std::string_view text, unsigned limit) {
-    unsigned n = 0;
-    auto end = text.data() + text.size();
-    auto result = std::from_chars(text.data(), end, n);
-    return result.ec == std::errc{} && result.ptr == end && n > 0 && n <= limit;
-}
-
-// Catch accidental large allocations before starting a session or closing the settings page.
-std::string validate(const Preferences& p) {
-    if (p.target.empty() && !p.overrides.contains("check-prototypes") && !p.overrides.contains("lan-list"))
-        return "Select a target first.";
-    for (const auto& [key, value] : p.overrides) {
-        if (key == "threads" && !positive(value, 256))
-            return "Choose between 1 and 256 loader threads.";
-        if (key == "measure-graphics" && !positive(value, 1000000))
-            return "Enter 1 to 1000000 frames per variant.";
-        if ((key == "light-stress" || key == "hose-stress" || key == "fire-demo") && !positive(value, 10000))
-            return "Enter a count of 1 to 10000 for --" + key + ".";
-        if (key == "size") {
-            std::string_view size = value;
-            auto x = size.find('x');
-            if (x == size.npos || !positive(size.substr(0, x), 8192) || !positive(size.substr(x + 1), 8192))
-                return "Use width x height without spaces, up to 8192 per side.";
-        }
-    }
-    return {};
-}
-
-void advanced(Menu& menu) {
-    auto& p = menu.draft;
-    ImGui::TextWrapped("Run starts a session with these overrides. They stay here until you clear them or "
-                       "quit. Results and logs go to the console or the selected file.");
-    ImGui::Spacing();
-    input("Target", p.target, "Map, model, prototype, folder or flat");
-    if (ImGui::BeginCombo("Browse assets", "Choose from mounted files")) {
-        static std::string search;
-        input("Filter", search);
-        const auto key = vfs::fold_case(search);
-        for (auto& name : menu.game.assets) {
-            if (!key.empty() && vfs::fold_case(name).find(key) == std::string::npos)
-                continue;
-            if (ImGui::Selectable(name.c_str(), p.target == name))
-                p.target = name;
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::Checkbox("Run simulation", &p.simulate);
-    ImGui::SameLine();
-    if (ImGui::SmallButton("Clear overrides"))
-        p.overrides.clear();
-    input("Find option", menu.filter, "Search by name or flag");
-    auto query = vfs::fold_case(menu.filter);
-    bool show = false;
-    for (auto& option : kAdvanced) {
-        const std::string key = option.key;
-        if (key.empty()) {
-            show = !query.empty() || ImGui::CollapsingHeader(option.name);
-            continue;
-        }
-        if (!show || vfs::fold_case(std::string(option.name) + " --" + key).find(query) == std::string::npos)
-            continue;
-        ImGui::PushID(option.key);
-        // An empty argument means a switch is on. Absent keys inherit the normal launch.
-        if (!option.hint) {
-            bool on = p.overrides.contains(key);
-            if (ImGui::Checkbox(option.name, &on)) {
-                if (on)
-                    p.overrides.try_emplace(key);
-                else
-                    p.overrides.erase(key);
-            }
-        } else {
-            auto& value = p.overrides[key];
-            if (*option.hint == '|') {
-                if (ImGui::BeginCombo(option.name, value.empty() ? "Default" : value.c_str())) {
-                    if (ImGui::Selectable("Default", value.empty()))
-                        value.clear();
-                    std::istringstream names(option.hint + 1);
-                    for (std::string choice; std::getline(names, choice, '|');)
-                        if (ImGui::Selectable(choice.c_str(), choice == value))
-                            value = choice;
-                    ImGui::EndCombo();
-                }
-            } else
-                input(option.name, value, option.hint);
-            if (value.empty())
-                p.overrides.erase(key);
-        }
-        if (ImGui::IsItemHovered())
-            ImGui::SetTooltip("--%s", option.key);
-        ImGui::PopID();
     }
 }
 } // namespace
@@ -345,121 +233,123 @@ bool Game::save_preferences() {
 }
 
 void Menu::settings() {
-    constexpr const char* tabs[] = {"Game", "Graphics", "Audio", "Mods", "Advanced"};
-    auto* draw = ImGui::GetWindowDrawList();
-    draw->AddRectFilled(point(101, 107), point(923, 647), IM_COL32(6, 23, 41, 253), 10 * scale);
-    draw->AddRectFilled(point(101, 107), point(923, 165), IM_COL32(12, 65, 101, 255), 10 * scale,
-                        ImDrawFlags_RoundCornersTop);
-    draw->AddRect(point(101, 107), point(923, 647), IM_COL32(69, 163, 203, 255), 10 * scale);
-    label("Settings", 127, 111, 200, 50, 25, IM_COL32_WHITE, true);
-    label(game.mods[game.active].info.name, 343, 111, 550, 50, 16, IM_COL32(172, 221, 248, 255));
-    for (int i = 0; i < 5; ++i) {
-        at(117, 185 + static_cast<float>(i) * 44);
-        if (ImGui::Selectable(tabs[i], tab == i, 0, {147 * scale, 38 * scale}))
+    constexpr const char* tabs[] = {"Game", "Graphics", "Sound", "Mods"};
+    if (tab < 0 || tab >= 4)
+        tab = 0;
+
+    // Original Options PDA artwork with the purple gears badge and chrome frame.
+    panel("MainMenu/Options/multiplayer_background", "Options");
+
+    // Clean PDA-blue viewport over the single baked row so scrollable option rows never clash.
+    ImGui::GetWindowDrawList()->AddRectFilledMultiColor(
+        point(236, 252), point(788, 486), IM_COL32(28, 128, 186, 255), IM_COL32(24, 118, 178, 255),
+        IM_COL32(20, 108, 168, 255), IM_COL32(16, 98, 158, 255));
+
+    // Four top tabs matching optionsmenu.xml (x = 385, 485, 585, 685; y = 189; 100 x 45).
+    for (int i = 0; i < 4; ++i) {
+        float x = 385.f + static_cast<float>(i) * 100.f;
+        bool selected = (tab == i);
+        std::string tid = "##opt_tab_" + std::to_string(i);
+        if (sprite_button(tid.c_str(), "MainMenu/Options/selector", x, 189, 100, 45, true, selected))
             tab = i;
+        bool over = ImGui::IsItemHovered();
+        label(tabs[i], x, 191, 100, 20, 11.5f,
+              (selected || over) ? IM_COL32_WHITE : IM_COL32(215, 236, 250, 215), 0);
     }
-    at(290, 182);
-    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, {9 * scale, 9 * scale});
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, {8 * scale, 5 * scale});
-    ImGui::BeginChild(tabs[tab], {611 * scale, 385 * scale});
-    ImGui::PushItemWidth(289 * scale);
+
+    at(242, 255);
+    ImGui::BeginChild(tabs[tab], {542 * scale, 229 * scale});
     auto& p = draft;
     switch (tab) {
-    case 0:
-        ImGui::SeparatorText("Display");
-        ImGui::Checkbox("Fullscreen", &p.fullscreen);
-        ImGui::BeginDisabled(p.fullscreen);
-        if (ImGui::BeginCombo("Window size",
-                              (std::to_string(p.width) + " x " + std::to_string(p.height)).c_str())) {
-            constexpr int sizes[][2] = {{800, 600},  {1024, 768},  {1280, 720},  {1280, 800},  {1440, 900},
-                                        {1600, 900}, {1920, 1080}, {2560, 1440}, {3440, 1440}, {3840, 2160}};
-            for (auto& s : sizes)
-                if (ImGui::Selectable((std::to_string(s[0]) + " x " + std::to_string(s[1])).c_str(),
-                                      s[0] == p.width && s[1] == p.height)) {
-                    p.width = s[0];
-                    p.height = s[1];
-                }
-            ImGui::EndCombo();
+    case 0: {
+        if (option_stepper("fullscreen", "Fullscreen", p.fullscreen ? "On" : "Off") != 0)
+            p.fullscreen = !p.fullscreen;
+        std::size_t size_idx = 2; // 1280 x 720
+        for (std::size_t i = 0; i < std::size(kSizes); ++i)
+            if (kSizes[i][0] == p.width && kSizes[i][1] == p.height)
+                size_idx = i;
+        int sd = option_stepper("res", "Screen Resolution",
+                                std::to_string(p.width) + " x " + std::to_string(p.height), !p.fullscreen);
+        if (sd != 0) {
+            size_idx = (size_idx + std::size(kSizes) + static_cast<std::size_t>(sd > 0 ? 1 : -1)) %
+                       std::size(kSizes);
+            p.width = kSizes[size_idx][0];
+            p.height = kSizes[size_idx][1];
         }
-        ImGui::EndDisabled();
-        ImGui::Checkbox("Vertical sync", &p.vsync);
-        ImGui::SeparatorText("Gameplay");
-        ImGui::Checkbox("Show game interface", &p.hud);
-        ImGui::SliderFloat("Interface scale", &p.scale, 0.5f, 2, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
-        ImGui::Checkbox("Civilian traffic and pedestrians", &p.traffic);
-        input("Multiplayer name", p.player, "Your name", 64);
+        if (option_stepper("vsync", "Vertical Sync", p.vsync ? "On" : "Off") != 0)
+            p.vsync = !p.vsync;
+        if (option_stepper("hud", "Game Interface", p.hud ? "On" : "Off") != 0)
+            p.hud = !p.hud;
+        option_slider("hud_scale", "Interface Scale", p.scale, 0.5f, 2.0f, "%.2fx");
+        if (option_stepper("traffic", "Civilian Traffic", p.traffic ? "On" : "Off") != 0)
+            p.traffic = !p.traffic;
+        option_text("player", "Player Name", p.player, "Your name", 64);
         break;
-    case 1:
-        viewer::graphics_controls(p.graphics);
+    }
+    case 1: {
+        static constexpr const char* kTierNames[] = {"Low", "Medium", "High", "Ultra"};
+        std::string tier_label = kTierNames[static_cast<std::size_t>(p.graphics.tier)];
+        if (p.graphics.is_custom())
+            tier_label += " (Custom)";
+        int td = option_stepper("tier", "Quality Preset", tier_label, true,
+                                "Sets all graphics options to a preset tier.");
+        if (td != 0) {
+            std::size_t idx = static_cast<std::size_t>(p.graphics.tier);
+            idx = (idx + render::kGraphicsTiers.size() + static_cast<std::size_t>(td > 0 ? 1 : -1)) %
+                  render::kGraphicsTiers.size();
+            p.graphics = render::GraphicsSettings::for_tier(render::kGraphicsTiers[idx]);
+        }
+        PdaGraphicsVisitor visitor{*this};
+        render::visit_graphics_fields(p.graphics, visitor);
+        if (visitor.changed)
+            p.graphics.sanitize();
         break;
+    }
     case 2:
-        ImGui::Checkbox("Enable audio", &p.audio);
-        ImGui::BeginDisabled(!p.audio);
-        ImGui::SliderFloat("Master volume", &p.master, 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SeparatorText("Mixer");
+        if (option_stepper("audio_on", "Enable Audio", p.audio ? "On" : "Off") != 0)
+            p.audio = !p.audio;
+        option_slider("master", "Master Volume", p.master, 0.0f, 1.0f, "%.2f", p.audio);
         for (std::size_t i = 0; i < p.volume.size(); ++i)
-            ImGui::SliderFloat(kBuses[i], &p.volume[i], 0, 1, "%.2f", ImGuiSliderFlags_AlwaysClamp);
-        ImGui::SliderFloat("Doppler scale", &p.doppler, 0, 2, "%.2fx", ImGuiSliderFlags_AlwaysClamp);
-        ImGui::EndDisabled();
+            option_slider(kBuses[i], kBuses[i], p.volume[i], 0.0f, 1.0f, "%.2f", p.audio);
+        option_slider("doppler", "Doppler Scale", p.doppler, 0.0f, 2.0f, "%.2fx", p.audio);
         break;
     case 3:
-        mod_settings(p);
-        break;
-    case 4:
-        advanced(*this);
+        mod_settings(*this, p);
         break;
     }
-    ImGui::PopItemWidth();
     ImGui::EndChild();
-    ImGui::PopStyleVar(2);
-    at(123, 591);
-    if (ImGui::Button("Reset page", {137 * scale, 36 * scale})) {
+
+    if (pda_button("Reset", 462, 507, 100, 22)) {
         Preferences fresh;
         if (tab == 0) {
-            fresh.graphics = p.graphics;
-            fresh.volume = p.volume;
-            fresh.master = p.master;
-            fresh.audio = p.audio;
-            fresh.doppler = p.doppler;
-            fresh.mod = p.mod;
-            fresh.overrides = p.overrides;
-            fresh.target = p.target;
-            fresh.simulate = p.simulate;
-            p = std::move(fresh);
-        } else if (tab == 1)
+            p.fullscreen = fresh.fullscreen;
+            p.width = fresh.width;
+            p.height = fresh.height;
+            p.vsync = fresh.vsync;
+            p.hud = fresh.hud;
+            p.scale = fresh.scale;
+            p.traffic = fresh.traffic;
+            p.player = fresh.player;
+        } else if (tab == 1) {
             p.graphics = fresh.graphics;
-        else if (tab == 2) {
+        } else if (tab == 2) {
+            p.audio = fresh.audio;
+            p.master = fresh.master;
             p.volume = fresh.volume;
-            p.master = 1;
-            p.audio = true;
-            p.doppler = 1;
-        } else if (tab == 3) {
+            p.doppler = fresh.doppler;
+        } else {
             for (auto& s : p.mod)
                 s.value = s.def;
-        } else {
-            p.overrides.clear();
-            p.target.clear();
-            p.simulate = true;
-            filter.clear();
         }
     }
-    at(607, 591);
-    if (ImGui::Button("Cancel", {133 * scale, 36 * scale}))
+
+    if (back("Cancel")) {
         previous();
-    at(751, 591);
-    bool apply = ImGui::Button("Apply", {145 * scale, 36 * scale});
-    bool run = false;
-    if (tab == 4) {
-        at(440, 591);
-        run = ImGui::Button("Apply and run", {156 * scale, 36 * scale});
-    }
-    if (!apply && !run)
         return;
-    if (run) {
-        game.message = validate(p);
-        if (!game.message.empty())
-            return;
     }
+    if (!ok("OK"))
+        return;
+
     if (auto saved = render::save_graphics_settings(game.graphics_file, p.graphics); !saved) {
         game.message = saved.error().message;
         return;
@@ -476,9 +366,6 @@ void Menu::settings() {
         return;
     if (resize)
         drivers::configure_window(*game.window, p.fullscreen, p.width, p.height);
-    if (run)
-        game.play(p.target, {}, true);
-    else
-        previous();
+    previous();
 }
 } // namespace oe::game

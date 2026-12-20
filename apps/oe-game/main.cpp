@@ -1,4 +1,5 @@
 #include "game.hpp"
+#include "oe/codec/image/image.hpp"
 #include "oe/codec/legacy/asset_refs.hpp"
 #include "oe/codec/legacy/campaign.hpp"
 #include "oe/codec/legacy/ui.hpp"
@@ -156,18 +157,15 @@ bool Game::mount(std::size_t index) {
     return true;
 }
 
-void Game::play(std::string target, std::vector<std::string> extra, bool advanced) {
+void Game::play(std::string target, std::vector<std::string> extra) {
     if (target.starts_with("--") || target == "-h") {
         message = "Choose an asset path.";
         return;
     }
     loading_map = target;
-    launch = {"--graphics", "saved", "--ui-scale", std::to_string(prefs.scale)};
-    if (!advanced || prefs.simulate) {
-        launch.push_back("--sim");
-        if (prefs.traffic)
-            launch.push_back("--traffic");
-    }
+    launch = {"--graphics", "saved", "--ui-scale", std::to_string(prefs.scale), "--sim"};
+    if (prefs.traffic)
+        launch.push_back("--traffic");
     if (prefs.audio)
         launch.push_back("--audio");
     if (!prefs.hud)
@@ -175,50 +173,78 @@ void Game::play(std::string target, std::vector<std::string> extra, bool advance
     if (!prefs.vsync)
         launch.push_back("--no-vsync");
     launch.insert(launch.end(), extra.begin(), extra.end());
-    if (advanced) {
-        for (auto& [key, value] : prefs.overrides) {
-            if (key == "ban-ip" || key == "hud-open") {
-                std::size_t start = 0;
-                for (;;) {
-                    auto end = value.find(',', start);
-                    launch.insert(launch.end(), {"--" + key, value.substr(start, end - start)});
-                    if (end == std::string::npos)
-                        break;
-                    start = end + 1;
-                }
-            } else {
-                launch.push_back("--" + key);
-                if (!value.empty())
-                    launch.push_back(value);
-            }
-        }
-    }
     launch.push_back(utf8(base));
     if (active)
         launch.push_back(utf8(mods[active].path));
-    if (!advanced || !prefs.overrides.contains("check-prototypes"))
-        launch.push_back(std::move(target));
+    launch.push_back(std::move(target));
 }
 
 int start(int argc, char** argv) {
-    if (argc > 1 && (std::string_view(argv[1]) == "--help" || std::string_view(argv[1]) == "-h")) {
-        std::puts("oe-game [game directory [additional mod folders...]]");
-        return 0;
-    }
     Game game;
     game.load_preferences();
-    if (argc > 1)
-        game.base = path_of(argv[1]);
+    std::string page_arg;
+    std::vector<std::string> positional;
+    for (int i = 1; i < argc; ++i) {
+        std::string_view a = argv[i];
+        if (a == "--help" || a == "-h") {
+            std::puts("oe-game [--screenshot <file.png>] [--page <name>] [game directory [mod folders...]]");
+            return 0;
+        }
+        if (a == "--screenshot" && i + 1 < argc) {
+            game.screenshot = argv[++i];
+        } else if (a == "--page" && i + 1 < argc) {
+            page_arg = argv[++i];
+        } else {
+            positional.emplace_back(a);
+        }
+    }
+    if (!positional.empty())
+        game.base = path_of(positional[0]);
     else if (const char* dir = std::getenv("OE_GAME_DIR"))
         game.base = path_of(dir);
     if (!game.base.empty()) {
         game.discover(game.base);
         if (game.page == Page::Home) {
-            for (int i = 2; i < argc; ++i)
-                game.add_mod(path_of(argv[i]));
-            if (argc > 1)
+            for (std::size_t i = 1; i < positional.size(); ++i)
+                game.add_mod(path_of(positional[i]));
+            if (!positional.empty() && game.screenshot.empty())
                 game.save_preferences();
         }
+    }
+    if (!page_arg.empty() && game.page == Page::Home) {
+        if (page_arg == "home") game.page = Page::Home;
+        else if (page_arg == "mods") game.page = Page::Mods;
+        else if (page_arg == "campaign") game.page = Page::Campaign;
+        else if (page_arg == "freeplay") game.page = Page::Freeplay;
+        else if (page_arg == "credits") game.page = Page::Credits;
+        else if (page_arg == "quit") game.page = Page::Quit;
+        else if (page_arg == "network") game.page = Page::Network;
+        else if (page_arg == "host") game.page = Page::Host;
+        else if (page_arg == "direct") game.page = Page::Direct;
+        else if (page_arg == "loading") game.show_loading = true;
+        else if (page_arg == "settings" || page_arg == "settings:game") { game.page = Page::Settings; game.initial_tab = 0; }
+        else if (page_arg == "settings:graphics") { game.page = Page::Settings; game.initial_tab = 1; }
+        else if (page_arg == "settings:audio" || page_arg == "settings:sound") { game.page = Page::Settings; game.initial_tab = 2; }
+        else if (page_arg == "settings:mods") { game.page = Page::Settings; game.initial_tab = 3; }
+    }
+    if (!game.screenshot.empty()) {
+        drivers::RendererConfig config;
+        config.window = true;
+        config.hidden_window = true;
+        config.debug_ui = true;
+        config.msaa_samples = 1;
+        config.width = static_cast<std::uint32_t>(game.prefs.width);
+        config.height = static_cast<std::uint32_t>(game.prefs.height);
+        auto gpu = drivers::Renderer::create(config);
+        if (!gpu) {
+            std::fprintf(stderr, "%s\n", gpu.error().message.c_str());
+            return 1;
+        }
+        Menu menu(game, **gpu);
+        menu.draft = game.prefs;
+        menu.tab = game.initial_tab;
+        menu.run();
+        return game.quit ? 0 : 1;
     }
     auto window = drivers::create_window("OpenEmery", game.prefs.width, game.prefs.height);
     if (!window) {

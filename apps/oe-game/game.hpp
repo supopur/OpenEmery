@@ -41,11 +41,6 @@ struct Preferences {
     std::string player = "Player";
     render::GraphicsSettings graphics;
     std::vector<model::ConfigSetting> mod;
-    // Explicit overrides last only for this process. Never replay a benchmark or overwrite
-    // a screenshot because of a setting left in a file by a previous run.
-    std::map<std::string, std::string> overrides;
-    std::string target;
-    bool simulate = true;
 };
 
 enum class Page { Setup, Home, Mods, Campaign, Freeplay, Credits, Settings, Network, Host, Direct, Quit };
@@ -66,13 +61,16 @@ struct Game {
     Page page = Page::Setup;
     bool quit = false;
     std::vector<std::string> launch;
+    std::string screenshot;
+    int initial_tab = 0;
+    bool show_loading = false;
 
     void discover(const fs::path& root);
     std::size_t add_mod(const fs::path& folder);
     bool mount(std::size_t index);
     void load_preferences();
     bool save_preferences();
-    void play(std::string target, std::vector<std::string> extra = {}, bool advanced = false);
+    void play(std::string target, std::vector<std::string> extra = {});
 };
 
 bool input(const char* label, std::string& text, const char* hint = "", std::size_t max = 512);
@@ -95,15 +93,30 @@ class Screen {
     void at(float x, float y, float width = 0) const;
     void image(const std::string& file, float x = 0, float y = 0, float w = 1024, float h = 768,
                const Bytes* bytes = nullptr);
-    void label(const std::string& text, float x, float y, float w, float h, float size = 16,
-               ImU32 color = IM_COL32_WHITE, bool left = false) const;
-    bool button(const std::string& art, const std::string& title, float x, float y, float w, float h,
-                bool enabled = true, int alignment = 0);
+    // align: -1 left, 0 center, +1 right.
+    void label(const std::string& text, float x, float y, float w, float h, float size = 12.5f,
+               ImU32 color = IM_COL32_WHITE, int align = 0) const;
+    bool main_button(const std::string& art, const std::string& title, float x, float y, bool enabled,
+                     bool right_side);
+    bool sprite_button(const char* id, const std::string& art, float x, float y, float w, float h,
+                       bool enabled = true, bool selected = false, const char* on = "_on",
+                       const char* ov = "_ov", const char* cl = "_cl", const char* dis = "_dis");
     bool ok(const std::string& title, bool enabled = true);
     bool back(const std::string& title = "Back");
-    void panel(const std::string& background, const std::string& title);
-    bool list(const char* id, const std::vector<std::string>& items, std::size_t& selected, float y,
-              float height, float row = 30);
+    void panel(const std::string& background, const std::string& title = {});
+    bool pda_button(const char* title, float x, float y, float w, float h, bool enabled = true) const;
+    // Draws a row inside a scrollable PDA area (using current ImGui cursor Y).
+    void option_row_label(const char* title, float x, float y, float w, float h,
+                          const char* tooltip = nullptr) const;
+    int option_stepper(const char* id, const char* title, const std::string& value, bool enabled = true,
+                       const char* tooltip = nullptr);
+    bool option_slider(const char* id, const char* title, float& value, float lo, float hi,
+                       const char* fmt, bool enabled = true, const char* tooltip = nullptr);
+    bool option_int_slider(const char* id, const char* title, int& value, int lo, int hi,
+                           bool enabled = true, const char* tooltip = nullptr);
+    bool option_text(const char* id, const char* title, std::string& text, const char* hint = "",
+                     std::size_t max = 64, bool enabled = true, const char* tooltip = nullptr);
+    void option_section(const char* title) const;
 
   private:
     struct Picture {
@@ -117,7 +130,7 @@ struct Menu : Screen {
     using Screen::Screen;
     Preferences draft;
     int tab = 0;
-    std::string folder_path, filter, address, pin, port = "42140", bans;
+    std::string folder_path, address, pin, port = "42140", bans;
     bool challenge = false, advertise = true;
     std::size_t chosen = 0, map = 0, mission = 0, network_map = 0;
     std::future<Result<std::vector<net::LanListing>>> scan;
