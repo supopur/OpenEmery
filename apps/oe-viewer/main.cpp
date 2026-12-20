@@ -1124,8 +1124,13 @@ int main(int argc, char** argv) {
             opt.view.shadow_debug = true;
         } else if (a == "--options") {
             opt.options = true;
+        } else if (a == "--protocol-version") {
+            std::printf("%u\n", unsigned(oe::net::kProtocolVersion));
+            return 0;
         } else if (a == "--lan-list") {
             opt.lan_list = true;
+        } else if (a == "--online-bridge") {
+            opt.lan.online = true; // internal interface used by oe-online
         } else if (a == "--lan-host") {
             opt.sim = opt.lan.host = true;
         } else if (a == "--no-discovery") {
@@ -1258,6 +1263,10 @@ int main(int argc, char** argv) {
         return 0;
     }
     const bool joining = !opt.lan.endpoint.empty();
+    if (opt.lan.online && ((!joining && !opt.lan.host) || (opt.lan.host && opt.lan.advertise))) {
+        std::fprintf(stderr, "use oe-online for internet play\n");
+        return 2;
+    }
     if ((joining && opt.lan.host) || (!joining && !opt.lan.pin.empty()) ||
         (!opt.lan.host &&
          (!opt.lan.bans.empty() || !opt.lan.advertise || opt.lan.port != oe::net::kLanPort))) {

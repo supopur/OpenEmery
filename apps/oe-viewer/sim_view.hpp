@@ -62,7 +62,7 @@ namespace oe::viewer {
 std::filesystem::path mod_settings_folder();
 
 struct LanOptions {
-    bool host = false, advertise = true;
+    bool host = false, advertise = true, online = false;
     std::uint16_t port = net::kLanPort;
     std::string player = "player";
     std::string endpoint, pin;
@@ -83,6 +83,7 @@ class SimView {
                        Scene& scene, bool traffic, MapStream& stream, const LanOptions& lan);
     net::Lan* lan() const { return lan_.get(); }
     bool disconnected() const { return lost_; }
+    bool online() const { return online_; }
     // --squad: a test squad of the player's on the roads nearest to the camera: a fire
     // engine (TLF), an ambulance (RTW), a rescue helicopter (RHC), two firefighters and
     // two paramedics.
@@ -498,7 +499,7 @@ class SimView {
     std::uint8_t keys_ = 0;        // net::kLeftShift and the rest, held now
     sim::NavigatorState reported_; // what the server was last told of the navigator
     bool reported_any_ = false;
-    bool lost_ = false;
+    bool lost_ = false, online_ = false;
     std::string lan_player_;
     std::chrono::steady_clock::time_point retry_at_{}, retry_until_{};
 

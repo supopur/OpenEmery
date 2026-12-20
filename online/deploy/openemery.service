@@ -1,0 +1,34 @@
+[Unit]
+Description=OpenEmery multiplayer directory and relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=openemery
+Group=openemery
+StateDirectory=openemery
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/openemery
+ExecStart=/usr/local/bin/oe-directory -cert /etc/openemery/cert.pem -key /etc/openemery/key.pem
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+ProtectKernelModules=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictSUIDSGID=yes
+LockPersonality=yes
+CapabilityBoundingSet=
+UMask=0077
+MemoryMax=256M
+CPUQuota=75%
+TasksMax=64
+LimitNOFILE=768
+
+[Install]
+WantedBy=multi-user.target

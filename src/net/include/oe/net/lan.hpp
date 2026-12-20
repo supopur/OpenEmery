@@ -34,10 +34,18 @@ struct LanListing {
 // One bounded scan. Addresses come from the sender, never from text in the advertisement.
 Result<std::vector<LanListing>> discover_lan(std::chrono::milliseconds duration = std::chrono::seconds(2));
 
+// Set only by the internet launcher. The key authenticates a local loopback pipe.
+// The password travels inside the game TLS stream after the host pin is checked.
+struct OnlineBridge {
+    std::string key;
+    std::string password;
+};
+
 class Lan {
   public:
     // The profile stores a private identity and pinned hosts. Empty means ephemeral (tests).
-    static Result<std::unique_ptr<Lan>> create(std::filesystem::path profile, LanGame game);
+    static Result<std::unique_ptr<Lan>> create(std::filesystem::path profile, LanGame game,
+                                               OnlineBridge bridge = {});
     ~Lan();
     const std::string& fingerprint() const;
 

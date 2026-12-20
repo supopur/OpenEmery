@@ -87,6 +87,7 @@ and SDL3, or `-DOE_BUILD_EDITOR=OFF` to skip only the editor.
 
 | Program | What it is |
 |---|---|
+| `oe-online` | Optional [internet launcher](../online/README.md). With Go on PATH at configure time, run `cmake --build --preset check --target oe-online` to build it and its viewer together |
 | `oe-viewer` | Shows models and maps, runs the game with `--sim` and supports [LAN play](multiplayer.md#lan-play) |
 | `oe-editor` | The editor ([editor.md](editor.md)) |
 | `oe-tool` | Inspect and check game files |

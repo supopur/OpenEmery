@@ -31,3 +31,14 @@ file(GLOB OE_DEBUG_PANELS CONFIGURE_DEPENDS "debug_panels/*.cpp")
 target_sources(oe-viewer PRIVATE debug_hud.cpp ${OE_DEBUG_PANELS})
 target_include_directories(oe-viewer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(oe-viewer PRIVATE oe_imgui)
+
+# Optional internet launcher. Building the viewer alone stays completely independent of Go.
+find_program(OE_GO go)
+if(OE_GO)
+  add_custom_target(oe-online
+    COMMAND "${CMAKE_COMMAND}" -E env CGO_ENABLED=0 "${OE_GO}" build -mod=readonly -trimpath
+            -o "$<TARGET_FILE_DIR:oe-viewer>/oe-online${CMAKE_EXECUTABLE_SUFFIX}" ./cmd/oe-online
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/online"
+    DEPENDS oe-viewer
+    VERBATIM)
+endif()
