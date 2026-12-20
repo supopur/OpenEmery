@@ -439,6 +439,31 @@ averaged 51.8 FPS with 4× MSAA in the second pass (3 seconds). At
 `--camera 0,0,0,0,42,3220` the second pass averaged 55.4 FPS with 4× MSAA
 (3 seconds) and 98.6 FPS with SMAA alone (4 seconds). High still defaults to 4× MSAA.
 
+### Backface culling on AUBMP
+
+On the same GPU, resolution and map, culling opaque back faces gained less than 1% FPS
+in both views. A temporary Release viewer used counterclockwise front faces in the opaque
+depth and shading passes. Alpha-tested surfaces, shadows and overlays stayed two-sided.
+The depth prepass already limits opaque shading to the nearest depth. Culling still
+requires the same draw calls and vertex processing.
+
+| Fixed view | MSAA | Two-sided | Back faces culled | FPS change | Frames per mode |
+|---|---|---:|---:|---:|---:|
+| Courtyard, 42°, distance 3220 | Off | 10.87 ms | 10.83 ms | +0.38% | 320 |
+| Overview, 85°, distance 34000 | Off | 14.24 ms | 14.17 ms | +0.45% | 240 |
+| Courtyard | 4× | 15.99 ms | 15.85 ms | +0.93% | 220 |
+| Overview | 4× | 20.84 ms | 20.75 ms | +0.42% | 160 |
+
+These are mean frame times with High, SMAA High and `--offscreen --benchmark 3.5`,
+without `--sim`. After 60 warm-up frames, each block ran five frames off, ten on and
+five off. Only complete blocks from the two fixed-sun passes count. In three of the four
+tests the saving was smaller than twice the standard error of the paired
+block differences. Separate runs also varied more than the gains.
+
+Two courtyard screenshots with culling disabled at 960 × 540 with MSAA off were identical.
+Culling changed 1,465 of 518,400 pixels, including parts of the railings.
+Legacy winding varies, so the renderer keeps two-sided drawing by default.
+
 ## Why the scenes are heavy
 
 Counted with `tools/e4m_survey.py` (**confirmed**):
