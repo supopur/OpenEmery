@@ -163,7 +163,7 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
 | Put equipment away | `RemoveEquipment` | Takes the hose off what it is on, holds nothing. |
 | Use equipment | `UseEquipment` | Waits `seconds`, then: with a hose on a hydrant or a vehicle with connectors, connects it (nearest free connector) or, if it is connected there, takes it off (`keep_hose_after_disconnect`). Shears release a trapped person from a wreck within reach. |
 | Check connector | `CheckFreeConnector` | Fails, and clears the rest of the queue, when the vehicle has no free connector. |
-| Walk with the hose | `MoveWithHose` | `Move` by another name; the hose limit below applies to every walk. |
+| Walk with the hose | `MoveWithHose` | All three `PushActionMove` overloads queue this action when a person holds a connected hose. Carrying an unconnected hose still queues `Move`. The hose limit below applies to every walk. |
 | Cool | `CoolAction` | Walks into reach and sprays: wets non-burning fire places of the target (`FireSystem::cool`) and puts out burning ones. Ends after `cool_seconds`, or (default) on another order, when the target is gone or the water stops. |
 | Turn the base | `TurnBase` | Records the heading of a vehicle's turntable (`Mover::base_heading`); not drawn yet. |
 | | `SetEquipment`, `ConnectHose`, `DisconnectHose`, `SetObjectFlags` | Game only: set directly. |

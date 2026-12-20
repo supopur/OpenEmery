@@ -227,6 +227,17 @@ GameObject *Find(const char *name)
     return l.GetObject(0);
 }
 
+int HoseMoves()
+{
+    GameObject *ff = Find("ff");
+    GameObject *crate = Find("crate");
+    ff->PushActionMove(ACTION_NEWLIST, Vector(100.f, 200.f, 0.f), true);
+    if (!ff->IsCurrentAction("EActionMoveWithHose")) return -1;
+    ff->PushActionMove(ACTION_APPEND, crate, TARGET_EXTINGUISH_PERSON);
+    ff->PushActionMove(ACTION_INSERT, crate->GetID(), TARGET_EXTINGUISH_PERSON, true);
+    return ff->GetNumActions();
+}
+
 int Queries()
 {
     GameObject *ff = Find("ff");
@@ -326,10 +337,22 @@ TEST_CASE("script: a hose from a vehicle to a hydrant puts a fire out") {
     // Connect it to the hydrant.
     REQUIRE(check(host, sid, "TConnect", ff, hydrant));
     order(host, sid, "TConnect", ff, hydrant);
+    REQUIRE_FALSE(sim.world().mover(ff)->actions.empty());
+    CHECK(sim.world().mover(ff)->actions.front().type == Action::Type::Move);
     REQUIRE(run_until_idle(sim, ff, 30));
     REQUIRE(sim.hose_of(ff));
     CHECK(sim.hydrant_in_use(hydrant));
     CHECK(call_int(host, sid, "Queries") == 1);
+    REQUIRE(call_int(host, sid, "HoseMoves") == 3);
+    {
+        const auto& moves = sim.world().mover(ff)->actions;
+        REQUIRE(moves.size() == 3);
+        for (const auto& action : moves) CHECK(action.type == Action::Type::MoveWithHose);
+        CHECK(moves[1].target.x == 100);
+        CHECK(moves[1].target.y == 200);
+        CHECK(distance_xy(moves[0].target, moves[2].target) < 1);
+    }
+    sim.execute(cmd::ClearActions{ff});
 
     // A second firefighter cannot use the same hydrant, but a connector of the tender.
     sim.execute(cmd::SetEquipment{ff2, model::kEquipFireHose});
