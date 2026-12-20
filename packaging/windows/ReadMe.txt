@@ -8,6 +8,13 @@ You need a Vulkan graphics driver. Game files and mods are supplied by you.
 This is an early build. Mission scripts and mods may be incomplete.
 Saving and campaign progression are unavailable.
 
+OpenEmery Editor (when included in setup)
+
+Setup selects the editor by default. Choose OpenEmery Editor from the
+Start menu to browse assets from the game you selected during setup. Run
+setup again to add or remove the editor. Your mods and preferences stay
+in place.
+
 Internet play (when oe-online.exe is included)
 
 Load the same game and mod on each PC. Open Multiplayer, then Host Game.

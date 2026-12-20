@@ -61,8 +61,10 @@ the directory for new introductions are trade-offs. Revisit TURN if measurements
 Use [NSIS 3](https://nsis.sourceforge.io/) as an optional build tool for the
 [Windows installer](building.md#windows-developer-preview). Its custom page can
 check an existing game installation before writing files. The installer stores
-that selection per user. A single **OpenEmery** Start menu shortcut opens
-`oe-game.exe` directly. The integrated server in the same process supports LAN
+that selection per user. The **OpenEmery** Start menu shortcut opens
+`oe-game.exe` directly. The optional **OpenEmery Editor** is selected by default,
+has its own shortcut to `oe-editor.exe` and reads the same game folder.
+The integrated server in the game process supports LAN
 play. A separate launcher and a Windows service would duplicate those roles.
 
 The x64 Release build links the pinned libraries and MSVC runtime statically.

@@ -28,7 +28,12 @@
 #include <memory>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
+
+#ifdef OE_WINDOWS_PREVIEW
+#include "installed_game.hpp"
+#endif
 
 namespace {
 
@@ -528,6 +533,11 @@ int main(int argc, char** argv) {
     auto renderer = drivers::Renderer::create(renderer_config);
     if (!renderer) {
         std::fprintf(stderr, "cannot start the renderer: %s\n", renderer.error().message.c_str());
+#ifdef OE_WINDOWS_PREVIEW
+        if (!opt.hidden) {
+            drivers::show_error("OpenEmery Editor could not start", renderer.error().message);
+        }
+#endif
         return 1;
     }
     drivers::Renderer& gpu = **renderer;
@@ -554,6 +564,10 @@ int main(int argc, char** argv) {
     editor::Preferences saved = preferences;
     if (!opt.positional.empty()) {
         setup.base = to_path(opt.positional.front());
+#ifdef OE_WINDOWS_PREVIEW
+    } else if (auto folder = windows::installed_game(); !opt.hidden && !folder.empty()) {
+        setup.base = std::move(folder);
+#endif
     } else if (!preferences.game_dir.empty()) {
         setup.base = to_path(preferences.game_dir);
     }

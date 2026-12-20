@@ -8,11 +8,15 @@ registered game locations, Steam and common installation folders. Use **Browse**
 to choose your copy of Emergency 4 or 911: First Responders, or its `Data` folder.
 Setup checks for the main menu file. It leaves the original installation untouched.
 
-Launch **OpenEmery** from Start. That single shortcut runs
-`%LOCALAPPDATA%\Programs\OpenEmery\oe-game.exe`. No additional launcher is needed.
+Leave **Install OpenEmery Editor** checked to include the [editor](editor.md).
+You can run setup again to add or remove it. From the Windows Start menu,
+choose **OpenEmery** to play or **OpenEmery Editor** to edit maps and mods.
+Both programs run from `%LOCALAPPDATA%\Programs\OpenEmery` and use the game
+folder you chose during setup.
+
 The multiplayer lobby supports [LAN](multiplayer.md#lan-play) and, when the installer
 includes `oe-online.exe`, [internet play](multiplayer.md#internet-play).
-Both game executables use the Windows GUI subsystem. The file check before
+All installed executables use the Windows GUI subsystem. The file check before
 hosting or joining shows progress and can be cancelled with Escape.
 Allow the game on the private network if Windows asks. Setup adds no firewall rules.
 If something goes wrong, review `%APPDATA%\OpenEmery\oe-game\OpenEmery.log`

@@ -490,8 +490,8 @@ void LightTools::vehicle_draw(ImDrawList& draw, Vec2 from, Vec2 size) {
                 overlay_label(draw, from, view, point, name.empty() ? group : name, color);
             } else if (const auto p = editor::project(view, point)) {
                 const ImVec2 center{from.x + p->x, from.y + p->y};
-                draw.AddCircleFilled(center, selected ? 7 : 5, IM_COL32(0, 0, 0, 190));
-                draw.AddCircleFilled(center, selected ? 5 : 3, color);
+                draw.AddCircleFilled(center, selected ? 7.0f : 5.0f, IM_COL32(0, 0, 0, 190));
+                draw.AddCircleFilled(center, selected ? 5.0f : 3.0f, color);
             }
         });
     }

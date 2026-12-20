@@ -12,10 +12,10 @@ BEGIN
         BLOCK "040904b0"
         BEGIN
             VALUE "CompanyName", "OpenEmery contributors"
-            VALUE "FileDescription", "OpenEmery"
+            VALUE "FileDescription", "@description@"
             VALUE "FileVersion", "@preview@"
-            VALUE "InternalName", "oe-game"
-            VALUE "OriginalFilename", "oe-game.exe"
+            VALUE "InternalName", "@target@"
+            VALUE "OriginalFilename", "@target@.exe"
             VALUE "ProductName", "OpenEmery"
             VALUE "ProductVersion", "@preview@"
         END

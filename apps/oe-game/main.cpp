@@ -14,9 +14,7 @@
 #include <fstream>
 
 #ifdef OE_WINDOWS_PREVIEW
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
+#include "installed_game.hpp"
 #endif
 
 namespace oe::game {
@@ -44,22 +42,6 @@ fs::path game_data(fs::path root) {
         root /= "Data";
     return root;
 }
-
-#ifdef OE_WINDOWS_PREVIEW
-// The installer remembers the selection for shortcut and direct launches alike.
-// Ignore an old location if the player moved the game and used the in-game picker.
-fs::path installed_game() {
-    constexpr auto key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OpenEmery";
-    wchar_t folder[1024]{};
-    DWORD size = sizeof(folder);
-    if (RegGetValueW(HKEY_CURRENT_USER, key, L"GameDirectory", RRF_RT_REG_SZ, nullptr, folder, &size) !=
-        ERROR_SUCCESS)
-        return {};
-    std::error_code ec;
-    const auto data = game_data(folder);
-    return fs::is_regular_file(data / "UI/Game/MainMenu/mainmenu.xml", ec) ? data : fs::path{};
-}
-#endif
 } // namespace
 
 std::size_t Game::add_mod(const fs::path& folder) {
@@ -240,7 +222,7 @@ int start(int argc, char** argv) {
     else if (const char* dir = std::getenv("OE_GAME_DIR"))
         game.base = path_of(dir);
 #ifdef OE_WINDOWS_PREVIEW
-    else if (auto folder = installed_game(); !folder.empty())
+    else if (auto folder = windows::installed_game(); !folder.empty())
         game.base = std::move(folder);
 #endif
     if (!game.base.empty()) {

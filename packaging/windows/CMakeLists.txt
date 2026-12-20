@@ -2,9 +2,21 @@ find_program(OE_MAKENSIS makensis HINTS "C:/Program Files (x86)/NSIS" REQUIRED)
 set(preview "${PROJECT_VERSION}-alpha.1")
 set(installer "${CMAKE_BINARY_DIR}/OpenEmery-${preview}-win64-setup.exe")
 
-target_compile_definitions(oe-game PRIVATE OE_WINDOWS_PREVIEW)
-configure_file(OpenEmery.rc.in OpenEmery.rc @ONLY)
-target_sources(oe-game PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/OpenEmery.rc")
+function(preview_app target description)
+  target_compile_definitions(${target} PRIVATE OE_WINDOWS_PREVIEW)
+  target_include_directories(${target} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+  configure_file(OpenEmery.rc.in "${target}.rc" @ONLY)
+  target_sources(${target} PRIVATE installed_game.cpp "${CMAKE_CURRENT_BINARY_DIR}/${target}.rc")
+endfunction()
+
+preview_app(oe-game "OpenEmery")
+if(TARGET oe-editor)
+  preview_app(oe-editor "OpenEmery Editor")
+  # Keep the console for developer builds of the editor only.
+  set_target_properties(oe-editor PROPERTIES WIN32_EXECUTABLE ON)
+  target_link_options(oe-editor PRIVATE /ENTRY:mainCRTStartup)
+  set(editor_args "/DEDITOR=$<SHELL_PATH:$<TARGET_FILE:oe-editor>>")
+endif()
 
 set(notices "${CMAKE_CURRENT_BINARY_DIR}/ThirdParty.txt")
 file(WRITE "${notices}" "OpenEmery ${preview} - third-party notices\n")
@@ -45,12 +57,15 @@ endif()
 add_custom_target(oe-windows-installer
   COMMAND "${OE_MAKENSIS}" /V2 /WX "/DOUTPUT=$<SHELL_PATH:${installer}>"
           "/DGAME=$<SHELL_PATH:$<TARGET_FILE:oe-game>>" "/DNOTICES=$<SHELL_PATH:${notices}>"
-          ${online_args}
+          ${editor_args} ${online_args}
           "/DVERSION=${preview}" "/DNUMERIC_VERSION=${PROJECT_VERSION}.1"
           "${CMAKE_CURRENT_SOURCE_DIR}/OpenEmery.nsi"
   DEPENDS oe-game OpenEmery.nsi ReadMe.txt "${notices}" "${PROJECT_SOURCE_DIR}/LICENSE"
   BYPRODUCTS "${installer}"
   VERBATIM)
+if(TARGET oe-editor)
+  add_dependencies(oe-windows-installer oe-editor)
+endif()
 if(TARGET oe-windows-online)
   add_dependencies(oe-windows-installer oe-windows-online)
 endif()

@@ -17,6 +17,9 @@ macOS and Windows. The current bake and surface changes were checked on Linux (V
 
 ## Build and run
 
+The [Windows installer](game.md#windows-developer-preview) includes the editor by
+default. Choose **OpenEmery Editor** from Start to browse the game selected in setup.
+
 It is built with the viewer (`OE_BUILD_VIEWER`, needs SDL3); `-DOE_BUILD_EDITOR=OFF` skips it.
 
 ```bash
@@ -29,8 +32,9 @@ tools/heavy.sh cmake --build --preset dev --target oe-editor
 
 The arguments are `[<game dir> [mod dir...] [<path in vfs>]]`: the game's install or `Data` folder,
 mod folders mounted over it (the last one is opened as the mod), and a model or a legacy or native (`.oeproto.toml`)
-prototype for the viewport. The game folder is remembered; without arguments the asset browser shows
-that game, or nothing on the first start.
+prototype for the viewport. The command-line game folder takes precedence. Without one,
+the installed Windows editor uses setup's game folder if it is still valid. Otherwise
+the asset browser shows the last remembered game, or nothing on the first start.
 
 | Option | Effect |
 |---|---|

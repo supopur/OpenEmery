@@ -58,7 +58,7 @@ Keep the `check` preset's warning checks and override the build type for the
 optimized, statically linked installer. Use a separate checkout from a debug build.
 
 ```bat
-cmake --preset check -DCMAKE_BUILD_TYPE=Release -DOE_WINDOWS_PREVIEW=ON -DOE_BUILD_EDITOR=OFF
+cmake --preset check -DCMAKE_BUILD_TYPE=Release -DOE_WINDOWS_PREVIEW=ON -DOE_BUILD_EDITOR=ON
 cmake --build --preset check --target oe-windows-installer oe_tests_net oe_tests_server
 set "OE_TEST_MDNS=1"
 set "OE_GAME_DIR=C:\path\to\911 - First Responders"
@@ -66,13 +66,18 @@ ctest --preset check -L "^(net|server)$"
 ```
 
 The installer lands in `build/check/OpenEmery-0.0.1-alpha.1-win64-setup.exe`.
+It offers OpenEmery Editor by default. Building with `-DOE_BUILD_EDITOR=OFF`
+omits the editor and its checkbox entirely.
 Distribute the matching source alongside it. The installer is unsigned. See
 [Playing OpenEmery](game.md#windows-developer-preview) for the player instructions.
 Use a clean Windows profile for an install test. Confirm the detected path, try an
-invalid path and choose a valid installation. Check the sole Start menu shortcut,
-open Multiplayer, then uninstall through Settings. For unattended testing,
+invalid path and choose a valid installation. Launch **OpenEmery** and
+**OpenEmery Editor** from Start. Check Multiplayer in the game and the asset
+browser in the editor. Close both and rerun setup with the editor unchecked.
+Only the game shortcut should remain. Uninstall through Settings. For unattended testing,
 `/S` uses auto-detection and `/S /GAME="C:\path\to\game"` selects a specific
-installation. A missing or invalid selection returns exit code 2 in silent mode.
+installation. Add `/NOEDITOR` to skip or remove the editor.
+A missing or invalid selection returns exit code 2 in silent mode.
 The installed `Uninstall.exe /S` removes the preview.
 
 ### Linux
@@ -112,9 +117,9 @@ runs CTest without game data. Both packages include `oe-online` and its notices.
 The workflow selects Go from `online/go.mod` and runs the multiplayer helper tests.
 The Linux package keeps the normal Release
 warning severity because GCC 13 reports a spurious overflow in the optimized
-MPEG frame allocation. Windows also checks silent installation, the
-Start menu shortcut, the GUI subsystem of both installed executables and
-uninstall. The separate viewer's command-line helper keeps its console.
+MPEG frame allocation. Windows also checks silent installation with and without
+the editor, both Start menu shortcuts, the GUI subsystem of all three installed
+executables and uninstall. The separate viewer's command-line helper keeps its console.
 On Linux, extract the archive and run
 `./OpenEmery/oe-game` on Ubuntu 24.04 or a compatible system with Vulkan.
 The workflow has read-only repository access. Publishing a GitHub Release

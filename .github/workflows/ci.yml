@@ -24,14 +24,14 @@ jobs:
         include:
           - name: Windows x64 (NSIS)
             runner: windows-2022
-            options: -DOE_WINDOWS_PREVIEW=ON
+            options: -DOE_WINDOWS_PREVIEW=ON -DOE_BUILD_EDITOR=ON
             target: oe-windows-installer
             artifact: build/check/OpenEmery-*-win64-setup.exe
           - name: Linux x86_64
             runner: ubuntu-24.04
             # Use Release warning severity. GCC 13 loses the decoder's frame size
             # bounds when it inlines vector::assign at -O3 (stringop-overflow).
-            options: -DOE_WARNINGS_AS_ERRORS=OFF
+            options: -DOE_WARNINGS_AS_ERRORS=OFF -DOE_BUILD_EDITOR=OFF
             target: oe-game
             artifact: OpenEmery-*-linux-x86_64.tar.gz
     steps:
@@ -82,7 +82,7 @@ jobs:
       # Both images provide CMake and Ninja. Windows also includes NSIS.
       - name: Configure optimized game and tests
         run: >-
-          cmake --preset check -DCMAKE_BUILD_TYPE=Release -DOE_BUILD_EDITOR=OFF
+          cmake --preset check -DCMAKE_BUILD_TYPE=Release
           ${{ matrix.options }}
 
       - name: Build ${{ matrix.target }}, oe-tool and tests
@@ -121,7 +121,7 @@ jobs:
             echo "::warning::Known preview failure: $test_name"
           done < "$failures"
 
-      - name: Check silent installation and the OpenEmery shortcut
+      - name: Check silent installation with and without OpenEmery Editor
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
@@ -130,16 +130,35 @@ jobs:
           $menu = New-Item -ItemType Directory -Force "$fixture\Data\UI\Game\MainMenu"
           New-Item -ItemType File -Force "$menu\mainmenu.xml" | Out-Null
           $setup = (Get-Item 'build/check/OpenEmery-*-win64-setup.exe').FullName
-          $install = Start-Process $setup -ArgumentList "/S /GAME=`"$fixture`"" -Wait -PassThru
-          if ($install.ExitCode -ne 0) { throw "Setup failed ($($install.ExitCode))" }
           $folder = Join-Path $env:LOCALAPPDATA 'Programs\OpenEmery'
-          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'OpenEmery.lnk'
-          $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
-          if ($shortcut.TargetPath -ne "$folder\oe-game.exe" -or $shortcut.Arguments) {
-            throw 'Unexpected Start menu shortcut'
+          $programs = [Environment]::GetFolderPath('Programs')
+          $gameLink = Join-Path $programs 'OpenEmery.lnk'
+          $editorLink = Join-Path $programs 'OpenEmery Editor.lnk'
+          $shell = New-Object -ComObject WScript.Shell
+          function Test-Shortcut($link, $target) {
+            $shortcut = $shell.CreateShortcut($link)
+            if ($shortcut.TargetPath -ne $target -or $shortcut.Arguments) {
+              throw "Unexpected Start menu shortcut: $link"
+            }
           }
-          foreach ($file in 'oe-game.exe', 'oe-online.exe') {
-            if ((Get-FileHash "$folder\$file").Hash -ne (Get-FileHash "build/check/apps/oe-game/$file").Hash) {
+          function Install-Preview([switch]$NoEditor) {
+            $options = "/S /GAME=`"$fixture`""
+            if ($NoEditor) { $options += ' /NOEDITOR' }
+            $install = Start-Process $setup -ArgumentList $options -Wait -PassThru
+            if ($install.ExitCode -ne 0) { throw "Setup failed ($($install.ExitCode))" }
+            Test-Shortcut $gameLink "$folder\oe-game.exe"
+            if ($NoEditor) {
+              if ((Test-Path $editorLink) -or (Test-Path "$folder\oe-editor.exe")) {
+                throw 'Editor present after opting out'
+              }
+            } else {
+              Test-Shortcut $editorLink "$folder\oe-editor.exe"
+            }
+          }
+          Install-Preview
+          foreach ($file in 'oe-game.exe', 'oe-online.exe', 'oe-editor.exe') {
+            $app = if ($file -eq 'oe-editor.exe') { 'oe-editor' } else { 'oe-game' }
+            if ((Get-FileHash "$folder\$file").Hash -ne (Get-FileHash "build/check/apps/$app/$file").Hash) {
               throw "Installed $file differs from the build"
             }
             # PE optional header, Subsystem = IMAGE_SUBSYSTEM_WINDOWS_GUI.
@@ -149,8 +168,12 @@ jobs:
               throw "$file would open a console window"
             }
           }
+          # A change of selection on reinstall must remove or restore both the editor and its link.
+          Install-Preview -NoEditor
+          Install-Preview
           $remove = Start-Process "$folder\Uninstall.exe" -ArgumentList '/S' -Wait -PassThru
-          if ($remove.ExitCode -ne 0 -or (Test-Path $link) -or (Test-Path "$folder\oe-*.exe")) {
+          if ($remove.ExitCode -ne 0 -or (Test-Path $gameLink) -or (Test-Path $editorLink) -or
+              (Test-Path "$folder\oe-*.exe")) {
             throw 'Uninstall failed'
           }
 

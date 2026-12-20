@@ -16,6 +16,10 @@ InstallDir "$LOCALAPPDATA\Programs\OpenEmery"
 !define MENU "UI\Game\MainMenu\mainmenu.xml"
 Var GameDir
 Var GameField
+!ifdef EDITOR
+Var EditorCheckbox
+Var InstallEditor
+!endif
 VIProductVersion "${NUMERIC_VERSION}"
 VIAddVersionKey "CompanyName" "OpenEmery contributors"
 VIAddVersionKey "FileDescription" "OpenEmery Setup"
@@ -92,6 +96,13 @@ Function .onInit
   ${EndIf}
   SetRegView 64
   ${GetParameters} $0
+!ifdef EDITOR
+  StrCpy $InstallEditor ${BST_CHECKED}
+  ${GetOptions} $0 "/NOEDITOR" $1
+  ${IfNot} ${Errors}
+    StrCpy $InstallEditor ${BST_UNCHECKED}
+  ${EndIf}
+!endif
   ${GetOptions} $0 "/GAME=" $GameDir
   ${If} ${Errors}
     Call DetectGame
@@ -122,6 +133,11 @@ Function GamePage
   ${NSD_OnClick} $0 BrowseGame
   ${NSD_CreateLabel} 0 65u 100% 28u "Setup leaves the original game and mods in place. OpenEmery will be installed separately in $INSTDIR."
   Pop $0
+!ifdef EDITOR
+  ${NSD_CreateCheckBox} 0 100u 100% 18u "Install OpenEmery Editor and add it to the Start menu"
+  Pop $EditorCheckbox
+  ${NSD_SetState} $EditorCheckbox $InstallEditor
+!endif
   nsDialogs::Show
 FunctionEnd
 
@@ -137,6 +153,9 @@ FunctionEnd
 
 Function ConfirmGame
   ${NSD_GetText} $GameField $GameDir
+!ifdef EDITOR
+  ${NSD_GetState} $EditorCheckbox $InstallEditor
+!endif
   Call CheckGame
   ${If} $GameDir == ""
     MessageBox MB_OK|MB_ICONEXCLAMATION "Could not find the game's main menu. Choose the folder containing Data or the Data folder itself."
@@ -144,10 +163,29 @@ Function ConfirmGame
   ${EndIf}
 FunctionEnd
 
+!macro RemoveEditor
+  ClearErrors
+  Delete "$INSTDIR\oe-editor.exe"
+  ${If} ${Errors}
+    MessageBox MB_OK|MB_ICONSTOP "Close OpenEmery Editor and try again." /SD IDOK
+    Abort
+  ${EndIf}
+  Delete "$SMPROGRAMS\OpenEmery Editor.lnk"
+!macroend
+
 Section "OpenEmery"
   SetRegView 64
   SetOutPath "$INSTDIR"
   File "/oname=oe-game.exe" "${GAME}"
+!ifdef EDITOR
+  ${If} $InstallEditor == ${BST_CHECKED}
+    File "/oname=oe-editor.exe" "${EDITOR}"
+    CreateShortcut "$SMPROGRAMS\OpenEmery Editor.lnk" "$INSTDIR\oe-editor.exe"
+  ${Else}
+    ; Re-running setup with the box cleared removes the previous editor.
+    !insertmacro RemoveEditor
+  ${EndIf}
+!endif
 !ifdef ONLINE
   File "/oname=oe-online.exe" "${ONLINE}"
   File "/oname=OnlineNotices.txt" "${ONLINE_NOTICES}"
@@ -171,6 +209,8 @@ SectionEnd
 
 Section "Uninstall"
   SetRegView 64
+  !insertmacro RemoveEditor
+  ClearErrors
   Delete "$INSTDIR\oe-game.exe"
   IfErrors 0 +3
     MessageBox MB_OK|MB_ICONSTOP "Close OpenEmery and run the uninstaller again." /SD IDOK
