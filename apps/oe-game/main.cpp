@@ -316,6 +316,12 @@ int start(int argc, char** argv) {
         session.lobby = [&game](auto& renderer, auto& client, auto& lan) {
             return lobby(game, renderer, client, lan);
         };
+        session.wait_setup = [&game](auto& renderer, const auto& poll) {
+            return wait_setup(game, renderer, poll);
+        };
+        session.confirm_mismatch = [&game](auto& renderer, const std::string& reason) {
+            return confirm_mismatch(game, renderer, reason);
+        };
         if (game.internet.helper) {
             session.bridge = game.internet.bridge;
             session.publish = [&game](std::uint16_t port, const std::string& pin, const std::string& map) {

@@ -35,7 +35,8 @@ namespace oe::net {
 // 36: pre-game lobby, ready, chat, kick and start.
 // 37: freeze the roster before map load, including the recipient seat.
 // 38: content fingerprints exclude local window layout and normalize script lines.
-inline constexpr std::uint32_t kProtocolVersion = 38;
+// 39: gameplay-only cross-platform content fingerprint and opt-in mismatch override.
+inline constexpr std::uint32_t kProtocolVersion = 39;
 
 enum class LobbyAction : std::uint8_t { Ready, Wait, Chat, Kick, Start };
 struct LobbyRequest {

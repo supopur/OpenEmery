@@ -1174,6 +1174,8 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
                 std::fprintf(stderr, "--pin needs the host's 64-character fingerprint\n");
                 return 2;
             }
+        } else if (a == "--allow-mismatch") {
+            opt.lan.allow_mismatch = true;
         } else if (a == "--sim") {
             opt.sim = true;
         } else if (a == "--traffic") {

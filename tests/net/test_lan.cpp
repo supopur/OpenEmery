@@ -88,11 +88,20 @@ TEST_CASE("LAN: setup rejects a wrong host, map or content before admission") {
     CHECK(other_map.error().message.starts_with("Different maps"));
     auto other_files = session("flat", "other")->join(endpoint);
     REQUIRE_FALSE(other_files);
-    CHECK(other_files.error().message.starts_with("Game files differ"));
+    CHECK(is_content_mismatch(other_files.error().message));
     CHECK_FALSE(session()->join("[::1"));
     CHECK_FALSE(session()->join("host:65536"));
     CHECK_FALSE(session()->join("host:0"));
     CHECK(accepted.load() == 0);
+
+    // Accepting the risk on the same guest session lets it connect and reconnect.
+    auto risking = session("flat", "other");
+    auto denied = risking->join(endpoint);
+    REQUIRE_FALSE(denied);
+    CHECK(is_content_mismatch(denied.error().message));
+    auto allowed = risking->join(endpoint, {}, {}, /*allow_mismatch=*/true);
+    REQUIRE_MESSAGE(allowed, (allowed ? "" : allowed.error().message));
+    REQUIRE(wait_until([&] { return accepted.load() == 1; }));
 }
 
 TEST_CASE("LAN: a bounded mDNS scan finds the listener on a multicast network") {

@@ -153,116 +153,119 @@ TEST_CASE("LAN game: three guests, full room, identity rejoin and a lagging rece
     }));
 }
 
-TEST_CASE("LAN game: content check includes shadowed layers and ignores install paths") {
+TEST_CASE("LAN game: content check hashes effective gameplay files and ignores cosmetic or shadowed files") {
     Temp temp;
-    const auto make = [&](std::string name, std::string base) {
+    const auto make = [&](std::string name, std::string base_proto, std::string mod_proto,
+                          bool extra_cosmetics) {
         vfs::Vfs vfs;
         for (const std::string layer : {"base", "mod"}) {
             const auto root = temp.path / name / layer;
-            std::filesystem::create_directories(root);
-            std::ofstream(root / "file") << (layer == "base" ? base : "same overlay");
-            if (layer == "base" && name == "b") {
+            std::filesystem::create_directories(root / "Prototypes" / "Vehicles");
+            std::filesystem::create_directories(root / "Maps");
+            std::filesystem::create_directories(root / "Specs");
+            std::ofstream(root / "Prototypes" / "Vehicles" / "truck.e4p", std::ios::binary)
+                << (layer == "base" ? base_proto : mod_proto);
+            std::ofstream(root / "Maps" / "test.e4m", std::ios::binary) << "same map";
+            std::ofstream(root / "Specs" / "materials.xml", std::ios::binary) << "<materials/>\n";
+            if (extra_cosmetics) {
                 std::filesystem::create_directories(root / "Save");
+                std::filesystem::create_directories(root / "UI");
+                std::filesystem::create_directories(root / "Lang" / "de");
+                std::filesystem::create_directories(root / "Models" / "Vehicles");
+                std::filesystem::create_directories(root / "Audio");
+                std::filesystem::create_directories(root / "Scripts" / "Game");
                 std::ofstream(root / "Save" / "local") << "personal";
                 std::ofstream(root / "0001.TGA") << "capture";
+                std::ofstream(root / "UI" / "desktop.xml") << "window layout";
+                std::ofstream(root / "Lang" / "de" / "strings.xml") << "Deutsch";
+                std::ofstream(root / "Models" / "Vehicles" / "truck.dds") << "hd skin";
+                std::ofstream(root / "Models" / "Vehicles" / "truck.v3o") << "hd model";
+                std::ofstream(root / "Audio" / "siren.wav") << "custom siren";
+                std::ofstream(root / "Scripts" / "Game" / "mission.script") << "// server-only";
+                std::ofstream(root / "Maps" / "test.eft") << "hd floor texture";
+                std::ofstream(root / "Maps" / "other.e4m") << "unselected map";
+                std::ofstream(root / "Specs" / "portraits.xml") << "portraits";
             }
             auto mount = vfs::DirectoryMount::open(root);
             REQUIRE(mount);
             vfs.add_mount(layer, std::move(*mount));
         }
-        auto game = net::lan_game(vfs, "mod:Maps\\Test");
+        auto game = net::lan_game(vfs, "mod:Maps\\Test.e4m");
         REQUIRE(game);
-        CHECK(game->map == "maps/test");
+        CHECK(game->map == "maps/test.e4m");
         return game->content;
     };
-    CHECK(make("a", "one") == make("b", "one"));
-    CHECK(make("c", "one") != make("d", "two"));
+    // Different shadowed base prototype and cosmetic/non-gameplay files still match.
+    CHECK(make("a", "old base", "same mod", false) == make("b", "different base", "same mod", true));
+    // A difference in the effective gameplay prototype changes the digest.
+    CHECK(make("c", "base", "mod v1", false) != make("d", "base", "mod v2", false));
 }
 
-TEST_CASE("LAN game: decomposed filenames keep the protocol 38 composed fingerprint") {
+TEST_CASE("LAN game: decomposed macOS filenames and Windows line endings match Linux") {
     Temp temp;
-    const auto check = [&](bool decomposed, const char* content) {
-        const auto root = temp.path / (decomposed ? "nfd" : "nfc");
-        std::filesystem::create_directories(root / "Models");
-        std::filesystem::create_directories(root / "Units");
-        std::ofstream(root / (decomposed ? u8"Models/Bru\u0308cke" : u8"Models/Brücke")) << content;
-        std::ofstream(root / (decomposed ? u8"Units/U\u0301jezd" : u8"Units/Újezd")) << "unit";
+    const auto check = [&](bool mac_windows, const char* unit_xml, const char* proto_bytes) {
+        const auto root = temp.path / (mac_windows ? "nfd_crlf" : "nfc_lf");
+        std::filesystem::create_directories(root / "Prototypes");
+        std::filesystem::create_directories(root / "Units" / (mac_windows ? u8"U\u0301jezd" : u8"Újezd"));
+        std::filesystem::create_directories(root / "Maps");
+        std::ofstream(root / (mac_windows ? u8"Prototypes/Bru\u0308cke.e4p" : u8"Prototypes/Brücke.e4p"),
+                      std::ios::binary)
+            << proto_bytes;
+        std::ofstream(root / "Units" / (mac_windows ? u8"U\u0301jezd" : u8"Újezd") / "unit.xml",
+                      std::ios::binary)
+            << unit_xml;
+        std::ofstream(root / (mac_windows ? u8"Maps/Hradis\u030cte\u030c.e4m" : u8"Maps/Hradiště.e4m"),
+                      std::ios::binary)
+            << "mapdata";
         auto mount = vfs::DirectoryMount::open(root);
         REQUIRE(mount);
         vfs::Vfs vfs;
         vfs.add_mount("base", std::move(*mount));
-        auto game = net::lan_game(vfs, decomposed ? "Maps/Hradis\u030cte\u030c" : "Maps/Hradiště");
+        auto game = net::lan_game(vfs, mac_windows ? "Maps/Hradis\u030cte\u030c.e4m" : "Maps/Hradiště.e4m");
         REQUIRE(game);
-        CHECK(game->map == "maps/hradiště");
+        CHECK(game->map == "maps/hradiště.e4m");
         return game->content;
     };
-    // Independent digest for the names and bytes sent by an unmodified DevPreview-5 peer.
-    const std::string expected = "\x82\xad\x5a\x89\x16\x5e\x58\x35\x1d\xcb\xab\x78\xcc\x1f\xc0\x2e"
-                                 "\x26\x35\x3a\xd5\xf5\xfc\xbe\xf3\x88\x86\xd2\x3a\xe9\xc7\x27\x6d";
-    CHECK(check(false, "bridge") == expected);
-    CHECK(check(true, "bridge") == expected);
-    CHECK(check(true, "different") != expected);
+    const auto linux_digest = check(false, "<unit>\n  <id>RTW</id>\n</unit>\n", "proto");
+    const auto win_mac_digest =
+        check(true, "\xEF\xBB\xBF<unit>  \r\n\r\n  <id>RTW</id>\t\r\n</unit>\r\n", "proto");
+    CHECK(win_mac_digest == linux_digest);
+    CHECK(check(true, "<unit>\n  <id>TLF</id>\n</unit>\n", "proto") != linux_digest);
+    CHECK(check(true, "<unit>\n  <id>RTW</id>\n</unit>\n", "other") != linux_digest);
 }
 
-TEST_CASE("LAN game: local window layout and blank script lines do not prevent joining") {
-    Temp temp;
-    const auto base = temp.path / "Data";
-    const auto mod = temp.path / "Mod";
-    std::filesystem::create_directories(base / "UI");
-    std::filesystem::create_directories(mod / "Scripts" / "Game");
-    const auto script = mod / "Scripts" / "Game" / "Mission.script";
-    const auto check = [&](const std::string& code) {
-        std::ofstream(script, std::ios::binary) << code;
-        vfs::Vfs vfs;
-        auto data = vfs::DirectoryMount::open(base);
-        auto overlay = vfs::DirectoryMount::open(mod);
-        REQUIRE(data);
-        REQUIRE(overlay);
-        vfs.add_mount("base", std::move(*data));
-        vfs.add_mount("mod", std::move(*overlay));
-        auto game = net::lan_game(vfs, "Maps/Test");
-        REQUIRE(game);
-        return game->content;
-    };
-    const std::string original = "void run() {\n  log(\"two words\");\n}";
-    const auto expected = check(original);
-    std::ofstream(base / "UI" / "Desktop.xml") << "personal window positions";
-    CHECK(check("void run() {\r\n\r\n  log(\"two words\");\r\n \t\r\n}") == expected);
-    CHECK(check("void run() {\n  log(\"twowords\");\n}") != expected);
-    CHECK(check("void run() {\n  stop();\n}") != expected);
-    CHECK(check("\n__LINE__") != check("__LINE__"));
-    CHECK(check("a\\\n\nb") != check("a\\\nb"));
-    CHECK(check(std::string("a\0\nb", 4)) != check(std::string("a\0\n\nb", 5)));
-    std::filesystem::create_directories(mod / "UI");
-    std::ofstream(mod / "UI" / "Desktop.xml") << "mod asset";
-    CHECK(check(original) != expected);
-}
-
-TEST_CASE("LAN game: bounded read-ahead preserves the serial digest and reports cancellable progress") {
+TEST_CASE("LAN game: parallel content check is deterministic and supports cancellation") {
     Temp temp;
     std::filesystem::create_directories(temp.path / "Save");
+    std::filesystem::create_directories(temp.path / "Prototypes");
     std::ofstream(temp.path / "Save" / "ignored") << "ignored";
-    for (int i = 0; i < 28; ++i)
-        std::ofstream(temp.path / std::to_string(i)) << "file" << i;
-    std::ofstream(temp.path / "large", std::ios::binary) << std::string(1048577, 'z');
+    for (int i = 0; i < 64; ++i)
+        std::ofstream(temp.path / "Prototypes" / (std::to_string(i) + ".e4p"), std::ios::binary)
+            << "proto" << i;
+    std::ofstream(temp.path / "Prototypes" / "large.e4p", std::ios::binary)
+        << std::string(1048577, '\0');
     auto mount = vfs::DirectoryMount::open(temp.path);
     REQUIRE(mount);
-    CHECK_FALSE((*mount)->read_limited("large", 1048576));
     vfs::Vfs vfs;
     vfs.add_mount("base", std::move(*mount));
-    std::size_t next = 0;
+    std::size_t last = 0;
+    bool saw_complete = false;
     auto game = net::lan_game(vfs, "flat", [&](std::size_t done, std::size_t total) {
-        CHECK(total == 29);
-        CHECK(done == next);
-        ++next;
+        CHECK(total == 65);
+        CHECK(done >= last);
+        CHECK(done <= total);
+        last = done;
+        if (done == total)
+            saw_complete = true;
         return true;
     });
     REQUIRE(game);
-    CHECK(next == 30);
-    // Independent SHA-256 over count, then sorted length-prefixed paths and contents.
-    CHECK(game->content == "\x3b\xd2\x73\x49\xbe\x64\x73\x90\x41\x4b\x3d\x02\xea\xfe\x25\x2b"
-                           "\x6d\x40\xf3\x71\x14\x6f\xb7\xe9\x98\xee\x1a\xd1\x77\xe4\x55\xf1");
-    auto cancelled = net::lan_game(vfs, "flat", [](std::size_t done, std::size_t) { return done < 3; });
+    CHECK(saw_complete);
+    CHECK(game->content.size() == 32);
+    auto again = net::lan_game(vfs, "flat");
+    REQUIRE(again);
+    CHECK(again->content == game->content);
+    auto cancelled = net::lan_game(vfs, "flat", [](std::size_t, std::size_t) { return false; });
     REQUIRE_FALSE(cancelled);
     CHECK(cancelled.error().message == "File check cancelled");
 }

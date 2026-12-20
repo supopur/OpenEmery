@@ -174,4 +174,7 @@ struct Menu : Screen {
 };
 
 bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan);
+bool wait_setup(Game& game, drivers::Renderer& gpu,
+                const std::function<bool(viewer::SetupProgress&)>& poll);
+bool confirm_mismatch(Game& game, drivers::Renderer& gpu, const std::string& reason);
 } // namespace oe::game

@@ -23,10 +23,14 @@ struct LanGame {
     std::string content;
 };
 
-// Fingerprint every layer in mount order once at startup. No game bytes go over the wire.
+// Fingerprint effective gameplay files (selected map, prototypes, units and gameplay specs)
+// once at startup, normalized across platforms. No game bytes go over the wire.
 // Return false from progress(checked, total) to cancel before the next file.
 Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map,
                          const std::function<bool(std::size_t, std::size_t)>& progress = {});
+
+// True when a Lan::join error is a gameplay content mismatch that the player may choose to override.
+bool is_content_mismatch(std::string_view error);
 
 struct LanListing {
     std::string endpoint;
@@ -58,8 +62,9 @@ class Lan {
     Result<void> advertise();
     void stop_advertising();
     // Blocks the caller during setup only. Subsequent I/O is asynchronous.
+    // Set allow_mismatch to proceed even when gameplay content fingerprints differ.
     Result<std::unique_ptr<Connection>> join(std::string endpoint, std::string expected_fingerprint = {},
-                                             std::stop_token stop = {});
+                                             std::stop_token stop = {}, bool allow_mismatch = false);
     // After losing a link, call each frame. Null means the dial is still in progress.
     // Always use the same endpoint, content and host certificate as the original join.
     Result<std::unique_ptr<Connection>> poll_reconnect();

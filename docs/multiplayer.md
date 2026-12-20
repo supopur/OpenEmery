@@ -19,13 +19,14 @@ Use matching builds and game files. In [oe-game](game.md), load the same mod on 
 and open **Multiplayer**. Use the arrows in the first row to switch connection modes.
 The four seats include the host. No Steam account, port forwarding or VPN is required.
 
-Before entering a lobby, **Checking game and mod files** shows completed files and
-the total. This uses the menu's existing mount index and reads the files on a worker.
-Reload a mod after installing or removing files. Four readers fetch up to twelve
-small files ahead (1 MiB per file). Larger files are read individually. The digest
-still consumes files in sorted order. The directory lookup has a 20-second limit
-and the subsequent connection attempt a separate 15-second limit. Disk checks
-have no fixed timeout. **Cancel** or Escape returns to the menu.
+Before entering a lobby, the native loading screen shows **Checking gameplay files...**
+using the game's `Loading/progressbar.dds` texture and completed file count. This uses
+the menu's existing mount index and hashes effective gameplay files in parallel across
+all CPU cores (parallel disk reads, container unwrapping, text normalization and
+per-file SHA-256 combined in sorted order). Reload a mod after installing or removing
+files. The directory lookup has a 20-second limit and the subsequent connection attempt
+a separate 15-second limit. Disk checks have no fixed timeout. **Cancel** or Escape
+returns to the menu.
 
 1. In **Host Game** select **Public internet** or **Private join code**. Set a name,
    map and optional password. Click **Create** and wait for the file check and registration.
@@ -129,19 +130,18 @@ works through an existing TCP tunnel. Hostnames and bracketed IPv6 addresses wor
 - After a lost connection the guest retries the same endpoint for up to a minute.
   The old picture stays visible until a new full state arrives. No orders are replayed.
   Restarting with the same profile and the direct address also works. The seat stays reserved.
-- A content mismatch requires matching installations. The startup check reads raw files
-  in every mount, including files covered by later mods. It hashes sorted normalized names,
-  file sizes and contents with SHA-256, with boundaries between mounts. It skips `.git/`,
-  `Save/`, and in the base game only, `UpdateNotify`, numbered root TGA captures and
-  `UI/desktop.xml` (local window layout). Plain text under `Scripts/` with the `.script`
-  extension ignores blank lines and CRLF versus LF. Binary scripts, line continuations
-  and sources using `__LINE__` stay byte-exact. The VFS resolves [legacy archive
-  names](compatibility.md#multiplayer-file-comparisons) before comparison. It
-  composes Unicode paths to NFC before folding ASCII case. A protocol 38 peer
-  that already uses composed paths can keep its existing build. A peer with
-  decomposed paths needs the fix or a copy with composed names. Local folder
-  names do not matter. Even a changed texture can cause a mismatch. This catches
-  installation mistakes and provides no guarantee against a modified client.
+- A content mismatch only checks effective **gameplay** files: the selected map (`.e4m`,
+  `.oemap`, or native map `.toml`/`cells.png`/`height.png` without floor textures),
+  `Prototypes/**/*.e4p`, `Units/**/unit.xml`, gameplay `Specs/*.xml` (`materials.xml`,
+  `terrain.xml`, `campaign.xml`, `vehicles.xml`, `freeplay*.xml`, `fp_params_*.xml`) and
+  `Strings/Command_childs.xml`. Top-most mount wins, so shadowed base files are ignored.
+  Textures, models, audio, video, UI layouts, localization (`Lang/`), server-only
+  `Scripts/`, saves, tools and OS metadata never cause a mismatch. Compressed containers
+  are unwrapped so packed and unpacked installs match; text/XML/TOML files normalize
+  UTF-8 BOM, CRLF/CR/LF, trailing spaces and blank lines; paths are NFC-normalized and
+  ASCII case-folded so Windows, macOS and Linux match. If gameplay files still differ,
+  the guest sees a native notice dialog with an **Accept risk** button to accept the risk
+  and proceed anyway (or `--allow-mismatch` on the CLI).
 
 For a quick check, replace the map on both machines with `flat` and add `--squad` on the
 host. Automated loopback tests use ephemeral TCP ports. Set `OE_TEST_MDNS=1` to include
@@ -237,7 +237,10 @@ with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses un
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
-Version 38 changes content fingerprints. Both players must update and restart before
+Version 39 hashes only effective gameplay files (selected map, prototypes, unit XMLs and
+gameplay specs), unwraps legacy containers, normalizes text/XML line endings across
+Windows/macOS/Linux, and adds an opt-in **Accept risk** override in the handshake.
+Version 38 changed content fingerprints. Both players must update and restart before
 hosting or joining, including when using the internet helper.
 
 Version 37 unifies the earlier version 36 variants. It adds a lobby flag to `Hello`,

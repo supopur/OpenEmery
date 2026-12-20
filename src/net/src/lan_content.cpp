@@ -1,140 +1,253 @@
 #include "oe/net/lan.hpp"
 
+#include "oe/vfs/container.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
-#include <boost/asio/post.hpp>
-#include <boost/asio/thread_pool.hpp>
 #include <openssl/evp.h>
 
 #include <algorithm>
 #include <array>
-#include <future>
+#include <atomic>
+#include <chrono>
+#include <map>
+#include <mutex>
+#include <thread>
+#include <utility>
 
 namespace oe::net {
 namespace {
-// Work on the temporary buffer only. A script editor can change line endings
-// or insert blank lines without changing what the server runs. Keep other
-// bytes (including spaces in strings) and line-sensitive sources intact.
-void normalize_script(Bytes& bytes) {
+
+constexpr std::size_t kSha256Bytes = 32;
+
+bool hash_u64(EVP_MD_CTX* ctx, std::uint64_t n) {
+    std::array<unsigned char, 8> bytes{};
+    for (auto& b : bytes) {
+        b = static_cast<unsigned char>(n);
+        n >>= 8;
+    }
+    return EVP_DigestUpdate(ctx, bytes.data(), bytes.size()) == 1;
+}
+
+// Normalize plain text (XML, TOML, XML prototypes) so Windows, macOS and Linux
+// produce the same digest regardless of BOM, CRLF/CR/LF or blank-line differences.
+// Binary files (including binary .e4p and UTF-16) contain NUL bytes and stay untouched.
+void normalize_text(Bytes& bytes) {
     if (bytes.empty())
         return;
-    const std::string_view source(reinterpret_cast<const char*>(bytes.data()), bytes.size());
-    if (source.find('\0') != source.npos || source.find("__LINE__") != source.npos ||
-        source.find("\\\n") != source.npos || source.find("\\\r") != source.npos ||
-        source.find("R\"(") != source.npos)
+    std::size_t start = 0;
+    if (bytes.size() >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF)
+        start = 3;
+    const std::string_view text(reinterpret_cast<const char*>(bytes.data() + start), bytes.size() - start);
+    if (text.find('\0') != text.npos)
         return;
 
     std::size_t written = 0;
-    for (std::size_t start = 0; start < source.size();) {
-        const auto end = source.find('\n', start);
-        auto line = source.substr(start, end - start);
-        if (line.ends_with('\r'))
+    for (std::size_t i = 0; i < text.size();) {
+        const auto end = text.find_first_of("\r\n", i);
+        auto line = text.substr(i, end == text.npos ? text.npos : end - i);
+        while (!line.empty() && (line.back() == ' ' || line.back() == '\t'))
             line.remove_suffix(1);
         if (line.find_first_not_of(" \t") != line.npos) {
             for (const char c : line)
                 bytes[written++] = static_cast<std::uint8_t>(c);
-            if (end != source.npos)
-                bytes[written++] = '\n';
+            bytes[written++] = '\n';
         }
-        if (end == source.npos)
+        if (end == text.npos)
             break;
-        start = end + 1;
+        i = end + 1;
+        if (text[end] == '\r' && i < text.size() && text[i] == '\n')
+            ++i;
     }
     bytes.resize(written);
 }
+
+// Only files that actually affect gameplay alignment between host and guest:
+// prototypes, unit definitions, gameplay specs and crew tables.
+// Textures, audio, video, models, UI, localization (Lang/), scripts (server-only),
+// saves, tools and OS junk are intentionally excluded.
+bool is_gameplay_file(std::string_view key) {
+    if (key.starts_with("prototypes/") && key.ends_with(".e4p"))
+        return true;
+    if (key.starts_with("units/") && (key == "units/unit.xml" || key.ends_with("/unit.xml")))
+        return true;
+    if (key == "strings/command_childs.xml")
+        return true;
+    if (key.starts_with("specs/") && key.ends_with(".xml")) {
+        const auto name = key.substr(6);
+        if (name.find('/') != name.npos)
+            return false;
+        return name == "materials.xml" || name == "terrain.xml" || name == "campaign.xml" ||
+               name == "vehicles.xml" || name.starts_with("freeplay") || name.starts_with("fp_params_");
+    }
+    return false;
+}
+
+bool is_native_map_gameplay_file(std::string_view rel) {
+    if (rel == "minimap.png" || rel.starts_with("floor/"))
+        return false;
+    return rel == "cells.png" || rel.ends_with(".toml") || rel.ends_with("/height.png");
+}
+
+void add_selected_map(const vfs::Vfs& vfs, const vfs::ParsedPath& parsed,
+                      std::map<std::string, const vfs::Mount*>& effective) {
+    auto stem = vfs::fold_case(parsed.path);
+    if (stem.empty() || stem == "flat" || vfs.mount_count() == 0)
+        return;
+    for (const std::string_view suffix : {".oemap", "/map.toml", ".e4m"}) {
+        if (stem.ends_with(suffix)) {
+            stem.resize(stem.size() - suffix.size());
+            break;
+        }
+    }
+    const std::array<std::string, 3> candidates{stem + ".oemap", stem + "/map.toml", stem + ".e4m"};
+    const auto* mount = vfs.find_mount(candidates, parsed.device == "base");
+    if (!mount)
+        return;
+    if (mount->find(candidates[0])) {
+        effective[candidates[0]] = mount;
+        return;
+    }
+    if (mount->find(candidates[1])) {
+        const std::string prefix = stem + "/";
+        mount->for_each([&](const std::string& path) {
+            auto key = vfs::fold_case(vfs::normalize(path));
+            if (key.size() <= prefix.size() || !key.starts_with(prefix))
+                return;
+            if (is_native_map_gameplay_file(std::string_view(key).substr(prefix.size())))
+                effective[std::move(key)] = mount;
+        });
+        return;
+    }
+    if (mount->find(candidates[2])) {
+        effective[candidates[2]] = mount;
+    }
+}
+
 } // namespace
 
 Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map,
                          const std::function<bool(std::size_t, std::size_t)>& progress) {
-    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> hash(EVP_MD_CTX_new(), EVP_MD_CTX_free);
-    if (!hash || !EVP_DigestInit_ex(hash.get(), EVP_sha256(), nullptr)) {
-        return make_error("could not initialize content check");
-    }
-    const auto number = [&](std::uint64_t n) {
-        std::array<unsigned char, 8> bytes{};
-        for (auto& b : bytes) {
-            b = static_cast<unsigned char>(n);
-            n >>= 8;
-        }
-        return EVP_DigestUpdate(hash.get(), bytes.data(), bytes.size());
-    };
-    std::vector<std::vector<std::string>> layers(vfs.mount_count());
-    std::size_t total = 0, checked = 0;
+    // Collect effective (top-most mount wins) gameplay files only.
+    std::map<std::string, const vfs::Mount*> effective;
     for (std::size_t i = 0; i < vfs.mount_count(); ++i) {
         const auto& mount = vfs.mount(i);
-        auto& paths = layers[i];
         mount.for_each([&](const std::string& path) {
             auto key = vfs::fold_case(vfs::normalize(path));
-            // An install can have many GB of personal captures at the root of Data.
-            // Keep numbered textures in subfolders and every asset supplied by a mod.
-            const bool capture = key.size() > 4 && key.ends_with(".tga") &&
-                                 key.find_first_not_of("0123456789") == key.size() - 4;
-            if (key.starts_with(".git/") || key.starts_with("save/") ||
-                (i == 0 && (capture || key == "updatenotify" || key == "ui/desktop.xml"))) {
-                return;
-            }
-            paths.push_back(std::move(key));
+            if (is_gameplay_file(key))
+                effective[std::move(key)] = &mount;
         });
-        std::sort(paths.begin(), paths.end());
-        total += paths.size();
     }
+    const auto parsed = vfs::parse(map);
+    add_selected_map(vfs, parsed, effective);
 
-    // Overlap small file opens and reads, but always feed the digest in the same
-    // order. Bound queued payloads to 12 MiB. The pool joins before layers die.
-    std::optional<boost::asio::thread_pool> readers;
-    for (std::size_t i = 0; i < layers.size(); ++i) {
-        const auto& mount = vfs.mount(i);
-        const auto& paths = layers[i];
-        if (!number(paths.size())) {
-            return make_error("could not check mount");
-        }
-        const auto* dir = dynamic_cast<const vfs::DirectoryMount*>(&mount);
-        std::array<std::future<Result<Bytes>>, 12> ahead;
-        const auto queue = [&](std::size_t index) {
-            const auto& key = paths[index];
-            std::packaged_task<Result<Bytes>()> read([dir, &key] { return dir->read_limited(key, 1 << 20); });
-            ahead[index % ahead.size()] = read.get_future();
-            boost::asio::post(*readers, [task = std::move(read)]() mutable { task(); });
-        };
-        if (dir && paths.size() >= ahead.size()) {
-            if (!readers)
-                readers.emplace(4);
-            for (std::size_t j = 0; j < ahead.size(); ++j)
-                queue(j);
-        }
-        for (std::size_t j = 0; j < paths.size(); ++j) {
-            if (progress && !progress(checked, total))
-                return make_error("File check cancelled");
-            const auto& key = paths[j];
-            auto& pending = ahead[j % ahead.size()];
-            auto bytes = pending.valid() ? pending.get() : mount.read_raw(key);
-            if (dir && j + ahead.size() < paths.size())
-                queue(j + ahead.size());
-            if (!bytes && dir && paths.size() >= ahead.size())
-                bytes = mount.read_raw(key); // large file or a real read error
-            if (!bytes) {
-                return bytes.error();
-            }
-            if (key.starts_with("scripts/") && key.ends_with(".script"))
-                normalize_script(*bytes);
-            if (!number(key.size()) || !EVP_DigestUpdate(hash.get(), key.data(), key.size()) ||
-                !number(bytes->size()) || !EVP_DigestUpdate(hash.get(), bytes->data(), bytes->size())) {
-                return make_error("could not check " + key);
-            }
-            ++checked;
-        }
-    }
-    if (progress && !progress(checked, total))
+    std::vector<std::pair<std::string, const vfs::Mount*>> entries;
+    entries.reserve(effective.size());
+    for (auto& [key, mount] : effective)
+        entries.emplace_back(std::move(key), mount);
+
+    const std::size_t total = entries.size();
+    if (progress && !progress(0, total))
         return make_error("File check cancelled");
-    std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
-    unsigned int length = 0;
-    if (!EVP_DigestFinal_ex(hash.get(), digest.data(), &length)) {
+
+    // Hash every file in parallel across all CPU cores (parallel I/O, container
+    // decompression, text normalization and SHA-256), then combine the sorted
+    // per-file digests deterministically.
+    std::vector<std::array<unsigned char, kSha256Bytes>> digests(total);
+    std::atomic<std::size_t> next{0};
+    std::atomic<std::size_t> done{0};
+    std::atomic<bool> stop{false};
+    std::mutex error_mutex;
+    std::string error_message;
+
+    const auto set_error = [&](std::string msg) {
+        std::lock_guard lock(error_mutex);
+        if (error_message.empty())
+            error_message = std::move(msg);
+        stop.store(true, std::memory_order_relaxed);
+    };
+
+    const std::size_t hw = std::max<std::size_t>(4, std::thread::hardware_concurrency());
+    const std::size_t worker_count = total == 0 ? 0 : std::min<std::size_t>(total, hw);
+    std::atomic<std::size_t> active{worker_count};
+
+    auto worker_fn = [&] {
+        std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> ctx(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+        if (!ctx) {
+            set_error("could not initialize content check");
+            active.fetch_sub(1, std::memory_order_release);
+            return;
+        }
+        const EVP_MD* sha256 = EVP_sha256();
+        for (;;) {
+            if (stop.load(std::memory_order_relaxed))
+                break;
+            const std::size_t idx = next.fetch_add(1, std::memory_order_relaxed);
+            if (idx >= total)
+                break;
+            const auto& [key, mount] = entries[idx];
+            auto bytes = mount->read_raw(key);
+            if (!bytes) {
+                set_error(bytes.error().message);
+                break;
+            }
+            if (vfs::is_container(*bytes)) {
+                if (auto unwrapped = vfs::unwrap_container(*bytes))
+                    *bytes = std::move(*unwrapped);
+            }
+            if (key.ends_with(".xml") || key.ends_with(".toml") || key.ends_with(".e4p"))
+                normalize_text(*bytes);
+
+            unsigned int len = 0;
+            if (!EVP_DigestInit_ex(ctx.get(), sha256, nullptr) || !hash_u64(ctx.get(), key.size()) ||
+                !EVP_DigestUpdate(ctx.get(), key.data(), key.size()) ||
+                !hash_u64(ctx.get(), bytes->size()) ||
+                !EVP_DigestUpdate(ctx.get(), bytes->data(), bytes->size()) ||
+                !EVP_DigestFinal_ex(ctx.get(), digests[idx].data(), &len) || len != kSha256Bytes) {
+                set_error("could not check " + key);
+                break;
+            }
+            done.fetch_add(1, std::memory_order_relaxed);
+        }
+        active.fetch_sub(1, std::memory_order_release);
+    };
+
+    std::vector<std::jthread> pool;
+    pool.reserve(worker_count);
+    for (std::size_t w = 0; w < worker_count; ++w)
+        pool.emplace_back(worker_fn);
+
+    while (active.load(std::memory_order_acquire) > 0) {
+        if (progress && !progress(done.load(std::memory_order_relaxed), total)) {
+            stop.store(true, std::memory_order_relaxed);
+            break;
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(4));
+    }
+    pool.clear(); // join all workers before reading error_message / digests
+
+    if (!error_message.empty())
+        return make_error(error_message);
+    if (stop.load(std::memory_order_relaxed))
+        return make_error("File check cancelled");
+    if (progress && !progress(total, total))
+        return make_error("File check cancelled");
+
+    std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> root(EVP_MD_CTX_new(), EVP_MD_CTX_free);
+    if (!root || !EVP_DigestInit_ex(root.get(), EVP_sha256(), nullptr) || !hash_u64(root.get(), total)) {
         return make_error("could not finish content check");
     }
-    const auto path = vfs::parse(map);
-    const auto key = (path.device == "base" ? "base:" : "") + vfs::fold_case(path.path);
-    return LanGame{key, std::string(reinterpret_cast<const char*>(digest.data()), length)};
+    for (const auto& d : digests) {
+        if (!EVP_DigestUpdate(root.get(), d.data(), d.size()))
+            return make_error("could not finish content check");
+    }
+    std::array<unsigned char, EVP_MAX_MD_SIZE> final_digest{};
+    unsigned int length = 0;
+    if (!EVP_DigestFinal_ex(root.get(), final_digest.data(), &length)) {
+        return make_error("could not finish content check");
+    }
+    const auto key = (parsed.device == "base" ? "base:" : "") + vfs::fold_case(parsed.path);
+    return LanGame{key, std::string(reinterpret_cast<const char*>(final_digest.data()), length)};
 }
 
 } // namespace oe::net

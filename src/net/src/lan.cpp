@@ -30,6 +30,9 @@ constexpr std::size_t kMaxRequest = 64 << 10;
 constexpr std::size_t kMaxQueue = 32 << 20;
 constexpr std::size_t kMaxMessages = 1024;
 constexpr std::size_t kMaxConnections = 12; // includes handshakes
+constexpr std::uint8_t kFlagAllowMismatch = 1;
+constexpr std::string_view kContentMismatchPrefix =
+    "Gameplay files differ between your PC and the host.";
 
 std::string address_of(asio::ip::address ip) {
     if (ip.is_v6() && ip.to_v6().is_v4_mapped()) {
@@ -259,7 +262,7 @@ struct Peer : std::enable_shared_from_this<Peer> {
 
     asio::awaitable<Result<void>> handshake(const LanGame& game, std::string endpoint,
                                             const std::filesystem::path& profile, std::string pin,
-                                            const OnlineBridge& bridge) {
+                                            const OnlineBridge& bridge, bool allow_mismatch) {
         const bool server = endpoint.empty();
         auto& stream = socket.next_layer();
         stream.next_layer().set_option(tcp::no_delay(true));
@@ -313,10 +316,11 @@ struct Peer : std::enable_shared_from_this<Peer> {
             co_await socket.async_handshake(endpoint, "/openemery/lan/1", use_awaitable);
         }
 
-        // Catch mismatched installations before admission. This is a compatibility check.
+        // Catch mismatched gameplay installations before admission.
         Bytes hello, incoming;
         wire::Writer writer(hello);
-        writer(std::string("OpenEmery/1"), kProtocolVersion, game.map, game.content);
+        const std::uint8_t flags = allow_mismatch ? kFlagAllowMismatch : 0;
+        writer(std::string("OpenEmery/1"), kProtocolVersion, game.map, game.content, flags);
         co_await socket.async_write(asio::buffer(hello), use_awaitable);
         auto input = asio::dynamic_buffer(incoming, 4096);
         co_await socket.async_read(input, use_awaitable);
@@ -327,16 +331,22 @@ struct Peer : std::enable_shared_from_this<Peer> {
             wire::Reader reader(bytes);
             std::string marker, map, content;
             std::uint32_t version = 0;
-            reader(marker, version, map, content);
+            std::uint8_t peer_flags = 0;
+            reader(marker, version, map, content, peer_flags);
             if (!reader.ok() || bytes.remaining() || marker != "OpenEmery/1")
                 co_return make_error("Invalid multiplayer handshake");
             if (version != kProtocolVersion)
                 co_return make_error("Different OpenEmery versions. Use the same build on both computers.");
             if (map != game.map)
                 co_return make_error("Different maps. Select the host's map.");
-            if (content != game.content)
-                co_return make_error("Game files differ. Check the base game and active mods on both PCs.");
-            co_return make_error("Invalid multiplayer handshake");
+            if (content != game.content) {
+                const bool accepted = server ? ((peer_flags & kFlagAllowMismatch) != 0) : allow_mismatch;
+                if (!accepted) {
+                    co_return make_error(
+                        std::string(kContentMismatchPrefix) +
+                        " Some objects, units or map geometry may not match.");
+                }
+            }
         }
         if (!bridge.key.empty()) {
             // Fixed-size credentials and a one-byte result, never echoed by the host.
@@ -378,6 +388,7 @@ struct Lan::Impl {
     std::future<std::unique_ptr<Connection>> retry;
     Endpoint endpoint;
     std::string host_id;
+    bool allow_mismatch = false;
     std::uint16_t port = 0;
     std::unique_ptr<lan::Advertisement> advert;
     std::jthread worker;
@@ -418,7 +429,7 @@ struct Lan::Impl {
             auto peer = std::make_shared<Peer>(std::move(socket), tls);
             peer->box->address = ip;
             ++handshakes;
-            asio::co_spawn(*io, peer->handshake(game, {}, profile, {}, bridge),
+            asio::co_spawn(*io, peer->handshake(game, {}, profile, {}, bridge, false),
                            [this, accept, peer](std::exception_ptr error, Result<void> result) {
                                --handshakes;
                                if (error || !result) {
@@ -437,20 +448,26 @@ struct Lan::Impl {
         }
     }
 
-    asio::awaitable<std::unique_ptr<Connection>> dial(Endpoint target, std::string pin) {
+    asio::awaitable<std::unique_ptr<Connection>> dial(Endpoint target, std::string pin,
+                                                      bool allow_mismatch_flag) {
         tcp::resolver resolver(*io);
         auto endpoints =
             co_await resolver.async_resolve(target.host, std::to_string(target.port), use_awaitable);
         auto peer = std::make_shared<Peer>(tcp::socket(*io), tls);
         auto& tcp_socket = peer->socket.next_layer().next_layer();
         co_await asio::async_connect(tcp_socket, endpoints, use_awaitable);
-        auto checked = co_await peer->handshake(game, target.name(), profile, pin, bridge);
+        auto checked = co_await peer->handshake(game, target.name(), profile, pin, bridge,
+                                                allow_mismatch_flag);
         if (!checked) {
             throw std::runtime_error(checked.error().message);
         }
         co_return peer->start(io, false);
     }
 };
+
+bool is_content_mismatch(std::string_view error) {
+    return error.starts_with(kContentMismatchPrefix);
+}
 
 Lan::Lan(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 Lan::~Lan() = default;
@@ -527,7 +544,7 @@ Result<void> Lan::advertise() {
 }
 
 Result<std::unique_ptr<Connection>> Lan::join(std::string endpoint, std::string expected_fingerprint,
-                                              std::stop_token stop) {
+                                              std::stop_token stop, bool allow_mismatch) {
     if (stop.stop_requested())
         return make_error("Connection cancelled");
     auto parsed = parse_endpoint(endpoint);
@@ -538,14 +555,22 @@ Result<std::unique_ptr<Connection>> Lan::join(std::string endpoint, std::string 
     if (!parsed || impl_->worker.joinable()) {
         return make_error(parsed ? "LAN session already started" : parsed.error().message);
     }
+    const auto reset_io = [&] {
+        impl_->io->stop();
+        if (impl_->worker.joinable()) {
+            impl_->worker.join();
+        }
+        impl_->io->restart();
+    };
     try {
-        auto done = asio::co_spawn(*impl_->io, impl_->dial(*parsed, std::move(expected_fingerprint)),
-                                   asio::use_future);
+        auto done = asio::co_spawn(
+            *impl_->io, impl_->dial(*parsed, std::move(expected_fingerprint), allow_mismatch),
+            asio::use_future);
         impl_->worker = std::jthread([this] { impl_->io->run(); });
         const auto deadline = Clock::now() + 15s;
         while (done.wait_for(50ms) != std::future_status::ready) {
             if (stop.stop_requested() || Clock::now() >= deadline) {
-                impl_->io->stop();
+                reset_io();
                 return make_error(stop.stop_requested() ? "Connection cancelled"
                                                         : "LAN connection timed out");
             }
@@ -553,8 +578,10 @@ Result<std::unique_ptr<Connection>> Lan::join(std::string endpoint, std::string 
         auto connection = done.get();
         impl_->endpoint = *parsed;
         impl_->host_id = connection->peer_id();
+        impl_->allow_mismatch = allow_mismatch;
         return connection;
     } catch (const std::exception& e) {
+        reset_io();
         return make_error(e.what());
     }
 }
@@ -566,8 +593,9 @@ Result<std::unique_ptr<Connection>> Lan::poll_reconnect() {
     try {
         auto& pending = impl_->retry;
         if (!pending.valid()) {
-            pending =
-                asio::co_spawn(*impl_->io, impl_->dial(impl_->endpoint, impl_->host_id), asio::use_future);
+            pending = asio::co_spawn(
+                *impl_->io, impl_->dial(impl_->endpoint, impl_->host_id, impl_->allow_mismatch),
+                asio::use_future);
         }
         if (pending.wait_for(0s) != std::future_status::ready) {
             return std::unique_ptr<Connection>{};

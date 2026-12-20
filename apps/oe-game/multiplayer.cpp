@@ -2,11 +2,15 @@
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <thread>
 
 namespace oe::game {
 namespace {
+constexpr auto kCyan = IM_COL32(107, 251, 255, 255);
 constexpr auto kBlue = IM_COL32(185, 234, 255, 255);
+constexpr auto kGold = IM_COL32(255, 230, 124, 255);
 } // namespace
 
 void Menu::refresh() {
@@ -414,5 +418,89 @@ bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan
     ImGui::GetStyle() = saved_style;
     ImGui::GetIO().ConfigFlags = flags;
     return !game.quit && !leave;
+}
+
+bool wait_setup(Game& game, drivers::Renderer& gpu,
+                const std::function<bool(viewer::SetupProgress&)>& poll) {
+    Screen ui(game, gpu);
+    auto saved_style = ImGui::GetStyle();
+    auto flags = ImGui::GetIO().ConfigFlags;
+    style();
+    bool cancelled = false;
+    while (!game.quit && !cancelled) {
+        viewer::SetupProgress progress;
+        if (!poll(progress))
+            break;
+        drivers::InputFrame frame;
+        gpu.poll_input(frame);
+        if (frame.quit) {
+            game.quit = true;
+            break;
+        }
+        ui.begin();
+        if (game.files.exists("base:UI/Game/Loading/bg_multiplayer.dds"))
+            ui.image("Loading/bg_multiplayer");
+        else
+            ui.image("Loading/bg_freeplay");
+        ui.image("Loading/background");
+        ui.label("Loading ...", 230, 260, 138, 28, 14.f, kCyan, 1);
+        const float frac = progress.fraction >= 0.f
+                               ? std::clamp(progress.fraction, 0.f, 1.f)
+                               : (0.25f + 0.75f * (0.5f + 0.5f * std::sin(static_cast<float>(ImGui::GetTime()) * 3.f)));
+        if (frac > 0.f)
+            ui.image("Loading/progressbar", 374, 272, 390.f * frac, 7);
+        ui.label(progress.status, 252, 345, 517, 28, 13.5f);
+        if (!progress.detail.empty())
+            ui.label(progress.detail, 252, 382, 517, 24, 12.f, kBlue);
+        if (game.active != 0)
+            ui.label(game.mods[game.active].info.name, 252, 414, 517, 22, 11.5f, kBlue);
+        if (ui.back("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            cancelled = true;
+        ui.end();
+    }
+    ImGui::GetStyle() = saved_style;
+    ImGui::GetIO().ConfigFlags = flags;
+    return !game.quit && !cancelled;
+}
+
+bool confirm_mismatch(Game& game, drivers::Renderer& gpu, const std::string& reason) {
+    Screen ui(game, gpu);
+    auto saved_style = ImGui::GetStyle();
+    auto flags = ImGui::GetIO().ConfigFlags;
+    style();
+    bool decided = false;
+    bool accept = false;
+    while (!game.quit && !decided) {
+        drivers::InputFrame frame;
+        gpu.poll_input(frame);
+        if (frame.quit) {
+            game.quit = true;
+            break;
+        }
+        ui.begin();
+        ui.image("MainMenu/background_notice");
+        ui.label("Gameplay files differ", 244, 310, 534, 28, 15.f, kGold, 0);
+        auto* draw = ImGui::GetWindowDrawList();
+        const auto pos = ui.point(268, 352);
+        draw->AddText(ui.font, 12.5f * ui.scale, {pos.x + 1, pos.y + 1}, IM_COL32(0, 12, 38, 220),
+                      reason.c_str(), nullptr, 488.f * ui.scale);
+        draw->AddText(ui.font, 12.5f * ui.scale, pos, IM_COL32_WHITE, reason.c_str(), nullptr,
+                      488.f * ui.scale);
+        ui.label("Accept the risk and proceed anyway?", 244, 428, 534, 24, 13.f, kBlue, 0);
+        if (ui.ok("Accept risk")) {
+            accept = true;
+            decided = true;
+        }
+        if (ui.back("Cancel") || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            accept = false;
+            decided = true;
+        }
+        ui.end();
+        if (!decided)
+            std::this_thread::sleep_for(std::chrono::milliseconds(16));
+    }
+    ImGui::GetStyle() = saved_style;
+    ImGui::GetIO().ConfigFlags = flags;
+    return !game.quit && accept;
 }
 } // namespace oe::game

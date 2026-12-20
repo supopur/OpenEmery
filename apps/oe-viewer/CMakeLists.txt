@@ -40,8 +40,12 @@ oe_set_warnings(oe-viewer)
 # Optional internet launcher. Building the viewer alone stays completely independent of Go.
 find_program(OE_GO go)
 if(OE_GO)
+  if(WIN32)
+    set(viewer_online_link_options -ldflags=-H=windowsgui)
+  endif()
   add_custom_target(oe-online
     COMMAND "${CMAKE_COMMAND}" -E env CGO_ENABLED=0 "${OE_GO}" build -mod=readonly -trimpath
+            ${viewer_online_link_options}
             -o "$<TARGET_FILE_DIR:oe-viewer>/oe-online${CMAKE_EXECUTABLE_SUFFIX}" ./cmd/oe-online
     WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/online"
     DEPENDS oe-viewer

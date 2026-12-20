@@ -13,12 +13,23 @@
 
 namespace oe::viewer {
 
+struct SetupProgress {
+    std::string status;
+    std::string detail;
+    float fraction = -1.f; // 0..1 progress, negative for indeterminate
+};
+
 // A standalone run owns its window. A front end can lend one for a single session.
 // The server, client, renderer, script host and workers all die before run returns.
 struct Session {
     std::shared_ptr<drivers::Window> window;
     const vfs::Vfs* mounts = nullptr; // menu's read-only index, alive until run returns
     std::function<bool(drivers::Renderer&, net::Lobby&, net::Lan&)> lobby;
+    // Runs a native loading screen while poll(progress) returns true. Returns false on cancel/quit.
+    std::function<bool(drivers::Renderer&, const std::function<bool(SetupProgress&)>&)> wait_setup;
+    // Shows a native confirmation dialog when gameplay files differ from the host.
+    // Returns true if the player accepts the risk and wants to proceed anyway.
+    std::function<bool(drivers::Renderer&, const std::string&)> confirm_mismatch;
     net::OnlineBridge bridge;
     std::function<Result<void>(std::uint16_t, const std::string&, const std::string&)> publish;
     bool quit = false;

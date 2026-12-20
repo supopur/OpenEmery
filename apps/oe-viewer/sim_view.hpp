@@ -65,7 +65,8 @@ std::filesystem::path mod_settings_folder();
 struct Session;
 struct LanOptions {
     bool host = false, advertise = true, online = false;
-    bool challenge=false;
+    bool challenge = false;
+    bool allow_mismatch = false;
     int lobby_players = 0;
     std::uint16_t port = net::kLanPort;
     std::string player = "player";

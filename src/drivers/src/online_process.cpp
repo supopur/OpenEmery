@@ -13,7 +13,20 @@ Result<std::unique_ptr<OnlineProcess>> OnlineProcess::start(const Fields& reques
     path += ".exe";
 #endif
     const char* args[] = {path.c_str(), "menu", nullptr};
-    auto* process = SDL_CreateProcess(args, true);
+    auto props = SDL_CreateProperties();
+    if (!props)
+        return make_error(SDL_GetError());
+    SDL_SetPointerProperty(props, SDL_PROP_PROCESS_CREATE_ARGS_POINTER, const_cast<char**>(args));
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDIN_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDOUT_NUMBER, SDL_PROCESS_STDIO_APP);
+    SDL_SetNumberProperty(props, SDL_PROP_PROCESS_CREATE_STDERR_NUMBER, SDL_PROCESS_STDIO_NULL);
+#ifdef _WIN32
+    // Passes CREATE_NO_WINDOW on Windows so browsing or joining never flashes a console.
+    // Do not set on POSIX where background mode detaches the child PID.
+    SDL_SetBooleanProperty(props, SDL_PROP_PROCESS_CREATE_BACKGROUND_BOOLEAN, true);
+#endif
+    auto* process = SDL_CreateProcessWithProperties(props);
+    SDL_DestroyProperties(props);
     if (!process)
         return make_error("Could not start oe-online. Install it next to oe-game for internet play.");
     auto helper = std::unique_ptr<OnlineProcess>(new OnlineProcess(process));
@@ -22,10 +35,15 @@ Result<std::unique_ptr<OnlineProcess>> OnlineProcess::start(const Fields& reques
     return helper;
 }
 OnlineProcess::~OnlineProcess() {
+#ifdef _WIN32
+    SDL_KillProcess(process_, true);
+    SDL_WaitProcess(process_, true, nullptr);
+#else
     if (!SDL_WaitProcess(process_, false, nullptr)) {
         SDL_KillProcess(process_, true);
         SDL_WaitProcess(process_, true, nullptr);
     }
+#endif
     SDL_DestroyProcess(process_);
 }
 Result<void> OnlineProcess::send(const Fields& request) {
