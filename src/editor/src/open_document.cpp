@@ -120,9 +120,11 @@ Result<std::unique_ptr<OpenDocument>> OpenDocument::open(std::unique_ptr<Documen
     history.spill_file += ".steps";
     d->history_ = std::make_unique<CommandStack>(*d->document_, std::move(history));
 
+    bool usable_journal = false;
     if (std::filesystem::exists(d->recovery(kJournal), error)) {
         auto journal = read_journal(d->recovery(kJournal));
         if (journal && journal->kind == d->document_->kind()) {
+            usable_journal = !journal->torn || !journal->records.empty() || journal->unsaved;
             if (!journal->records.empty() || journal->unsaved) {
                 d->pending_ = std::move(*journal);
             }
@@ -131,7 +133,12 @@ Result<std::unique_ptr<OpenDocument>> OpenDocument::open(std::unique_ptr<Documen
             d->problems_.push_back("an unreadable journal was kept as journal.broken");
         }
     }
-    if (!d->pending_) {
+    // A missing header or a torn first record can leave the autosave as the only copy.
+    // A clean empty journal, on the other hand, supersedes any snapshot left behind by save().
+    if (!usable_journal && std::filesystem::exists(d->recovery(kAutosave), error)) {
+        d->autosave_pending_ = true;
+    }
+    if (!d->recovery_available()) {
         d->start_journal();
     }
     d->listen();
@@ -140,7 +147,7 @@ Result<std::unique_ptr<OpenDocument>> OpenDocument::open(std::unique_ptr<Documen
 
 OpenDocument::~OpenDocument() {
     finish_autosave();
-    if (history_ && !pending_ && !history_->dirty()) {
+    if (history_ && !recovery_available() && !history_->dirty()) {
         discard_changes();
     }
     history_.reset();
@@ -175,6 +182,20 @@ std::size_t OpenDocument::recovery_changes() const {
 }
 
 std::string OpenDocument::recover() {
+    if (autosave_pending_) {
+        const auto snapshot = read_file(recovery(kAutosave));
+        if (!snapshot) {
+            return "cannot open the autosave: " + snapshot.error().message;
+        }
+        if (auto r = document_->read(*snapshot); !r) {
+            return "cannot recover the autosave: " + r.error().message;
+        }
+        autosave_pending_ = false;
+        history_->mark_unsaved();
+        // A second crash must recover this state even before the next edit.
+        report(journal_.create(recovery(kJournal), document_->kind(), *snapshot, true));
+        return "recovered the last autosave without undo history";
+    }
     if (!pending_) {
         return "nothing to recover";
     }
@@ -229,9 +250,10 @@ std::string OpenDocument::recover() {
 }
 
 void OpenDocument::discard_recovery() {
-    if (!pending_) {
+    if (!recovery_available()) {
         return;
     }
+    autosave_pending_ = false;
     pending_.reset();
     std::error_code ignored;
     std::filesystem::rename(recovery(kJournal), recovery("journal.discarded"), ignored);
@@ -239,7 +261,7 @@ void OpenDocument::discard_recovery() {
 }
 
 Result<void> OpenDocument::save() {
-    if (pending_) {
+    if (recovery_available()) {
         return make_error("recover or discard the unsaved changes first");
     }
     Bytes data = document_->write();
@@ -256,6 +278,7 @@ void OpenDocument::discard_changes() {
     finish_autosave();
     journal_.close();
     pending_.reset();
+    autosave_pending_ = false;
     std::error_code ignored;
     std::filesystem::remove(recovery(kJournal), ignored);
     std::filesystem::remove(recovery(kAutosave), ignored);
@@ -265,7 +288,7 @@ void OpenDocument::tick(double now) {
     if (autosaving_.valid() && autosaving_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
         finish_autosave();
     }
-    if (pending_ || history().in_transaction() || !changed_since_autosave_ || autosaving_.valid() ||
+    if (recovery_available() || history().in_transaction() || !changed_since_autosave_ || autosaving_.valid() ||
         now - last_autosave_ < options_.autosave_seconds) {
         return;
     }

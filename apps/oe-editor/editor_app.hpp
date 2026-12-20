@@ -266,6 +266,7 @@ class EditorApp {
     Environment environment_;
     std::function<void()> after_map_;
     bool ask_map_ = false;
+    std::string recovery_error_;
     bool ask_new_map_ = false; // saving would make a folder in a legacy mod
     std::string rename_asset_; // the path of the asset being renamed; "" none
     std::array<char, 101> rename_edit_{};

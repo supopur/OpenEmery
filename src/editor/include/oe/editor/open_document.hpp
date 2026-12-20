@@ -57,12 +57,13 @@ class OpenDocument {
 
     // Changes of an earlier run that were never saved nor given up. Until recover() or
     // discard_recovery(), do not edit: the document is the file's.
-    bool recovery_available() const { return pending_.has_value(); }
+    bool recovery_available() const { return pending_.has_value() || autosave_pending_; }
+    bool recovery_is_autosave() const { return autosave_pending_; }
     /// Changes waiting in the journal; the steps of one merged edit (a drag) count once.
     std::size_t recovery_changes() const;
     // Replays them. The text says what came back, and what did not.
     std::string recover();
-    void discard_recovery(); // kept as journal.discarded until the next discard
+    void discard_recovery(); // a discarded journal is kept as journal.discarded
 
     Result<void> save();
     void discard_changes(); // "don't save": the recovery data goes, the file stays as it is
@@ -88,6 +89,7 @@ class OpenDocument {
     JournalWriter journal_;
     Bytes base_; // the file's content as read or last saved
     std::optional<Journal> pending_;
+    bool autosave_pending_ = false; // snapshot only, no usable journal
     std::vector<std::string> problems_;
     bool changed_since_autosave_ = false;
     std::future<Result<void>> autosaving_;

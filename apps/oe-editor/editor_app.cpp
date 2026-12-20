@@ -1940,28 +1940,41 @@ void EditorApp::recovery_popup() {
         ImGui::OpenPopup(kTitle);
     }
     if (ImGui::BeginPopupModal(kTitle, nullptr, ImGuiWindowFlags_AlwaysAutoResize)) {
-        const std::size_t changes = document->recovery_changes();
         const std::filesystem::path shown = document->file().filename() == "map.toml"
                                                 ? document->file().parent_path().filename()
                                                 : document->file().filename();
-        ImGui::Text("%s: %zu unsaved", to_utf8(shown).c_str(), changes);
-        help("Changes of an earlier run that were never saved");
+        const bool autosave = document->recovery_is_autosave();
+        if (autosave) {
+            ImGui::TextUnformatted(to_utf8(shown).c_str());
+            ImGui::TextUnformatted("No usable journal. Recover the last autosave without undo history?");
+        } else {
+            ImGui::Text("%s: %zu unsaved", to_utf8(shown).c_str(), document->recovery_changes());
+            help("Changes of an earlier run that were never saved");
+        }
+        if (!recovery_error_.empty()) {
+            ImGui::TextUnformatted(recovery_error_.c_str());
+        }
         ImGui::Spacing();
         const bool recover = ImGui::Button("Recover");
         ui_mark("recovery.recover");
         if (recover) {
-            log_.add(document->recover());
-            ImGui::CloseCurrentPopup();
+            recovery_error_ = document->recover();
+            log_.add(recovery_error_);
         }
         ImGui::SameLine();
         const bool discard = ImGui::Button("Discard");
         ui_mark("recovery.discard");
         if (discard) {
             document->discard_recovery();
-            log_.add("unsaved changes discarded (kept as journal.discarded)");
+            log_.add(autosave ? "autosave discarded"
+                              : "unsaved changes discarded (kept as journal.discarded)");
+        }
+        const bool resolved = (recover || discard) && !document->recovery_available();
+        if (resolved) {
+            recovery_error_.clear();
             ImGui::CloseCurrentPopup();
         }
-        if ((recover || discard) && view_ && view_->file() == document) {
+        if (resolved && view_ && view_->file() == document) {
             if (auto r = view_->resume(); !r) {
                 log_.add(view_path_ + ": " + r.error().message);
                 view_path_.clear();

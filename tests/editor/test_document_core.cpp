@@ -257,6 +257,76 @@ TEST_CASE("editor recovery replays the journal to the same state") {
     CHECK(markers(*d).write() == left);
 }
 
+TEST_CASE("editor recovery offers the autosave when the journal is missing or unreadable") {
+    TempDir dir;
+    const auto file = dir.path / "markers.oetest";
+    const auto recovery = dir.path / ".oe-editor" / "recovery" / file.filename();
+    const auto journal = recovery / "journal.bin";
+    const auto autosave = recovery / "autosave.bin";
+    Bytes saved, edited;
+    {
+        auto d = open(file);
+        d->history().push(add_marker({make_element_id(), "saved", 1, 2}));
+        REQUIRE(d->save());
+        saved = markers(*d).write();
+        d->history().push(add_marker({make_element_id(), "edited", 3, 4}));
+        edited = markers(*d).write();
+        d->tick(31);
+    }
+    REQUIRE(std::filesystem::exists(autosave));
+    SUBCASE("missing journal") {
+        REQUIRE(std::filesystem::remove(journal));
+    }
+    SUBCASE("damaged header") {
+        REQUIRE(write_file_atomic(journal, Bytes{1, 2, 3}));
+    }
+    SUBCASE("torn first change") {
+        std::filesystem::resize_file(journal, std::filesystem::file_size(journal) - 1);
+    }
+    {
+        auto d = open(file);
+        REQUIRE(d->recovery_available());
+        CHECK(d->recovery_is_autosave());
+        CHECK(markers(*d).write() == saved);
+        CHECK_FALSE(d->save());
+    } // closing without an answer must leave the snapshot for the next run
+    {
+        auto d = open(file);
+        REQUIRE(d->recovery_is_autosave());
+        d->recover();
+        CHECK_FALSE(d->recovery_available());
+        CHECK(markers(*d).write() == edited);
+        CHECK(d->dirty());
+        CHECK_FALSE(d->history().can_undo());
+    }
+    auto d = open(file); // another crash before saving or making any further edits
+    REQUIRE(d->recovery_available());
+    CHECK_FALSE(d->recovery_is_autosave());
+    d->recover();
+    CHECK(markers(*d).write() == edited);
+    REQUIRE(d->save());
+    CHECK_FALSE(std::filesystem::exists(autosave));
+}
+
+TEST_CASE("editor recovery keeps an unreadable autosave until explicitly discarded") {
+    TempDir dir;
+    const auto file = dir.path / "markers.oetest";
+    const auto recovery = dir.path / ".oe-editor" / "recovery" / file.filename();
+    std::filesystem::create_directories(recovery);
+    REQUIRE(write_file_atomic(recovery / "autosave.bin", Bytes{1, 2, 3}));
+    auto d = open(file);
+    REQUIRE(d->recovery_is_autosave());
+    const Bytes original = markers(*d).write();
+    d->recover();
+    CHECK(d->recovery_available());
+    CHECK(std::filesystem::exists(recovery / "autosave.bin"));
+    CHECK(markers(*d).write() == original);
+    d->discard_recovery();
+    CHECK_FALSE(d->recovery_available());
+    CHECK_FALSE(std::filesystem::exists(recovery / "autosave.bin"));
+    CHECK_FALSE(d->dirty());
+}
+
 TEST_CASE("editor recovery: a file changed since, giving changes up, and a damaged journal") {
     TempDir dir;
     const auto file = dir.path / "markers.oetest";

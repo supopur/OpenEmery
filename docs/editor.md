@@ -667,8 +667,13 @@ project's `.oe-editor`, and `<name>` is the document's path in the mod; a lone d
 | `journal.broken`, `journal.discarded`, `file-before-recovery` | copies kept when a journal was unreadable or given up, or the file had changed since the journal was written |
 
 After a crash (or a kill) the next start asks to **Recover** (replay the journal, which also brings
-back undo and redo) or **Discard**. Saving is atomic (temporary file, sync, rename) and starts a new
-journal. A clean document leaves no journal. A `--hidden` run keeps the journal of unsaved changes.
+back undo and redo) or **Discard**. When the journal is missing, its header is damaged or its first
+change was interrupted, the editor offers the last autosave if one exists. Recovering a snapshot
+restores the document without undo history and starts a new journal. A failed recovery leaves the
+prompt open and keeps the autosave until you explicitly discard it.
+
+Saving is atomic (temporary file, sync, rename) and starts a new journal. A clean document leaves
+no journal. A `--hidden` run keeps the journal of unsaved changes.
 
 ## What is remembered
 
