@@ -8,20 +8,42 @@ content matching and migration.
 ```
 oe::server  GameServer: Simulation, scripts, physics, the 20 Hz tick (own thread). Owns all state.
 oe::net     messages, encoding, replication, Connection (transport), GameClient
-oe-game     menus, LAN discovery, host and join screens, lobby and settings
+oe-game     menus, LAN discovery, public browser, host and join screens, lobby and settings
+oe-online   optional helper for internet discovery, direct channels and relay
 oe_gameplay shared client for oe-game and oe-viewer: GameLink (GameClient + its own copy of the map's ground), view, HUD, audio, input
 ```
 
 ## Internet play
 
-See the [launcher and service guide](../online/README.md) for build and play commands,
-the directory protocol, trust assumptions, quotas and self-hosting (D-141). Use
-`oe-online host`, `oe-online list` and `oe-online join` for the four-player pilot.
-The launcher starts the viewer. LAN play and single-player have no dependency on it.
+Use matching builds and game files. In [oe-game](game.md), load the same mod on each PC
+and open **Multiplayer**. Use the arrows in the first row to switch connection modes.
+The four seats include the host. No Steam account, port forwarding or VPN is required.
+
+1. In **Host Game** select **Public internet** or **Private join code**. Set a name,
+   map and optional password. Click **Create** and wait for the file check and registration.
+2. In **Join Game** select **Internet** for public games. Click **Refresh** if needed.
+   Locked rooms remain visible. Select a row to see the mod label and enter the password
+   if required. Full rooms, missing maps and incompatible protocols disable selection.
+   The game selects the host's map from local files and checks actual content on connection.
+3. For an unlisted game, the host clicks **Copy code** in the lobby. Guests select
+   **Join code** and paste the 32-character invitation. Share a password separately.
+4. Guests click **Join**, then **Ready**. The host can chat, kick, ban through **Host details**
+   or press **Start** to lock the roster and load the map. Starting unlists the room.
+   Keep the code for reconnecting with the same installation. Leaving as host ends play.
+
+Direct connections share addresses with peers. By default ICE tries UDP with STUN and falls
+back to the paired TCP relay. Either player can select **Relay only** before connecting.
+Hosts receive the guest IP for bans on either path. Guests see their route in the lobby.
+**Host details** shows the last connection. For a second client on Linux, run the same
+command with a separate profile, e.g. prefix it with `XDG_DATA_HOME="$PWD/build/guest2"`.
+
+The [helper and service guide](../online/README.md) covers building, the command-line
+viewer, trust assumptions, quotas and self-hosting (D-141, D-143). LAN play and
+single-player work without the helper or internet access.
 
 The viewer's internal `--online-bridge` mode listens only on loopback with an ephemeral
-port and disables discovery. The local launcher passes a 48-byte per-process random
-hex key through the child environment. The guest viewer writes that key to the guest
+port and disables discovery. The helper passes a 48-byte random hex key to the game
+through a private pipe in menu mode or the child environment in viewer mode. The guest viewer writes that key to the guest
 launcher. The host launcher writes its own key followed by the guest's observed IP
 as 45 space-padded ASCII bytes to the host viewer. Neither preface joins the peer
 stream. Only after this step does the usual game TLS handshake start. The guest
@@ -109,7 +131,10 @@ the multicast scan when running `ctest --preset check -R "^LAN"`.
 
 ### FUBMP
 
-Run these from the project root in two terminals or on separate machines with
+In the game menu load **Fuchsburg Modifikation** on each PC. Select the multiplayer map
+in **Host Game** and use the LAN or internet steps above. Choose stations after Start.
+
+For a command-line LAN test run these in two terminals or on separate machines with
 matching builds and data. Wait for the host lobby before starting the guest.
 The example opens the guest's fire dispatch purchase panel automatically.
 

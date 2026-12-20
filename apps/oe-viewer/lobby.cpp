@@ -95,7 +95,7 @@ Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& rend
         if (!folder) {
             return folder.error();
         }
-        std::fprintf(stderr, "LAN: checking mounted content...\n");
+        std::fprintf(stderr, "%s: checking mounted content...\n", lan.online ? "Online" : "LAN");
         auto game = net::lan_game(loader.vfs(), map_path);
         if (!game) {
             return game.error();
@@ -219,8 +219,13 @@ Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& rend
             break;
         std::this_thread::sleep_for(std::chrono::milliseconds(12));
     }
-    if (lan.host)
+    if (lan.host) {
         lan_->stop_advertising();
+        if (lan.online && !frontend.publish) {
+            std::puts("OE-STARTED");
+            std::fflush(stdout);
+        }
+    }
     if (lobby_->names().empty())
         std::fprintf(stderr, "Lobby: rejoining game\n");
     else

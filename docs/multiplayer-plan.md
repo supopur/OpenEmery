@@ -3,11 +3,11 @@
 **Design and rollout.** One player hosts the authoritative game. Each guest connects to that player,
 preferably directly. Start with **four players including the host**, then qualify 16.
 No account, Steam client, router setup or VPN should be required for ordinary internet play.
-[Phase 1](multiplayer.md#lan-play) is available in `oe-viewer` through the command line.
-[Phase 2](../online/README.md) adds an internet pilot through `oe-online` (D-141).
-Both paths use the same pre-game lobby (D-142).
-The command-line browser, direct channels and paired relay work today. The graphical
-browser, interface selection, sharing, migration and larger games remain proposals.
+[Phase 1](multiplayer.md#lan-play) and the [Phase 2 internet pilot](multiplayer.md#internet-play)
+are available in `oe-game` and through the command line. Both paths use the same
+pre-game lobby (D-142). The internet browser, direct channels and paired relay use
+[`oe-online`](../online/README.md) (D-141, D-143). Interface selection, flexible
+sharing, migration and larger games remain proposals.
 
 ## What players see
 

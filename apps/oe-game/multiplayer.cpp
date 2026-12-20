@@ -2,7 +2,7 @@
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
-#include <sstream>
+#include <cstdio>
 
 namespace oe::game {
 namespace {
@@ -20,10 +20,23 @@ void Menu::refresh() {
 
 void Menu::network() {
     const bool hosting = game.page == Page::Host;
-    const bool direct = game.page == Page::Direct;
-    panel(hosting  ? "Multiplayer/createserver_bg"
-          : direct ? "Multiplayer/matchmaking_directip_bg"
-                   : "Multiplayer/matchmaking_bg",
+    const bool direct = join_mode == Joining::Direct;
+    const bool code_mode = join_mode == Joining::Code;
+    const bool internet = hosting ? (hosting_mode == Hosting::Public || hosting_mode == Hosting::Private)
+                                  : (join_mode == Joining::Public || code_mode);
+    if (pending) {
+        if (auto status = read_online(); !status) {
+            game.message = status.error().message;
+            pending.reset();
+        }
+        if (!game.launch.empty())
+            return;
+    }
+    const bool busy = pending && !listing;
+    ImGui::BeginDisabled(busy);
+    panel(hosting                 ? "Multiplayer/createserver_bg"
+          : (direct || code_mode) ? "Multiplayer/matchmaking_directip_bg"
+                                  : "Multiplayer/matchmaking_bg",
           "Multiplayer");
 
     if (scan.valid() && scan.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -36,14 +49,22 @@ void Menu::network() {
 
     // Top tabs: Join Game (385, 186, 135x37) and Host Game (520, 186, 135x37).
     if (sprite_button("##mp_tab_join", "Multiplayer/mp_client", 385, 186, 135, 37, true, !hosting, "_off",
-                      "_ov", "_cl", "_off"))
-        game.page = Page::Network;
+                      "_ov", "_cl", "_off")) {
+        game.page = direct ? Page::Direct : Page::Network;
+        pending.reset();
+        password.clear();
+        if (join_mode == Joining::Public)
+            request_online({"list"});
+    }
     label("Join Game", 385, 187, 135, 18, 11.5f,
           !hosting ? IM_COL32_WHITE : IM_COL32(215, 236, 250, 220), 0);
 
     if (sprite_button("##mp_tab_host", "Multiplayer/mp_server", 520, 186, 135, 37, true, hosting, "_off",
-                      "_ov", "_cl", "_off"))
+                      "_ov", "_cl", "_off")) {
         game.page = Page::Host;
+        pending.reset();
+        password.clear();
+    }
     label("Host Game", 520, 187, 135, 18, 11.5f,
           hosting ? IM_COL32_WHITE : IM_COL32(215, 236, 250, 220), 0);
 
@@ -55,28 +76,35 @@ void Menu::network() {
     ImGui::PushStyleColor(ImGuiCol_FrameBg, IM_COL32(8, 56, 104, 245));
 
     if (hosting) {
-        // Visibility row (y = 260)
+        auto cycle_host = [&](int direction) {
+            hosting_mode = static_cast<Hosting>((static_cast<int>(hosting_mode) + direction + 4) % 4);
+            password.clear();
+            game.message.clear();
+        };
         if (sprite_button("##vis_l", "Multiplayer/matchmaking_mode_left", 350, 260, 66, 20, true, false,
                           "_off", "_ov", "_cl", "_off"))
-            advertise = !advertise;
-        label(advertise ? "LAN server" : "Private server", 420, 260, 186, 20, 11.5f, IM_COL32_WHITE, 0);
+            cycle_host(-1);
+        constexpr const char* modes[] = {"LAN server", "Direct IP only", "Public internet",
+                                         "Private join code"};
+        label(modes[static_cast<int>(hosting_mode)], 420, 260, 186, 20, 11.5f);
         if (sprite_button("##vis_r", "Multiplayer/matchmaking_mode_right", 610, 260, 66, 20, true, false,
                           "_off", "_ov", "_cl", "_off"))
-            advertise = !advertise;
-
-        // Three baked-in input rows: Name (286), Port (312), Blocked IPs (338).
-        label("Name:", 200, 285, 200, 20, 11.5f, IM_COL32_WHITE, 1);
+            cycle_host(1);
+        label("Player name", 200, 285, 200, 20, 11.5f, IM_COL32_WHITE, 1);
         at(413, 286, 195);
         input("##host_name", game.prefs.player, "Your name", 64);
-
-        label("Port:", 200, 311, 200, 20, 11.5f, IM_COL32_WHITE, 1);
+        label(internet ? "Server name" : "Port", 200, 311, 200, 20, 11.5f, IM_COL32_WHITE, 1);
         at(413, 312, 195);
-        input("##host_port", port, "42140", 5);
-
-        label("Blocked IPs:", 200, 337, 200, 20, 11.5f, IM_COL32_WHITE, 1);
+        if (internet)
+            input("##server_name", server_name, "Use player name", 80);
+        else
+            input("##host_port", port, "42140", 5);
+        label(internet ? "Password" : "Blocked IPs", 200, 337, 200, 20, 11.5f, IM_COL32_WHITE, 1);
         at(413, 338, 195);
-        input("##host_bans", bans, "Optional, comma-separated");
-
+        if (internet)
+            input("##host_password", password, "Optional", 128, true);
+        else
+            input("##host_bans", bans, "Optional, comma-separated");
         // Mode row (y = 365)
         if (sprite_button("##mode_l", "Multiplayer/matchmaking_mode_left", 350, 365, 66, 20, true, false,
                           "_off", "_ov", "_cl", "_off"))
@@ -96,19 +124,43 @@ void Menu::network() {
                           game.maps.size() > 1, false, "_off", "_ov", "_cl", "_off"))
             network_map = (network_map + 1) % game.maps.size();
 
-        label("Up to 4 players. Anyone who can reach the port can join.", 253, 425, 510, 20, 11.5f, kBlue,
-              -1);
+        if (internet) {
+            label("Blocked IPs", 200, 417, 200, 20, 11.5f, IM_COL32_WHITE, 1);
+            at(413, 418, 195);
+            input("##internet_bans", bans, "Optional, comma-separated");
+        } else
+            label("Up to 4 players. Anyone who can reach the port can join.", 253, 425, 510, 20, 11.5f, kBlue,
+                  -1);
     } else {
-        // Join mode switcher: LAN <-> Direct IP (y = 260).
-        if (sprite_button("##jmode_l", "Multiplayer/matchmaking_mode_left", 400, 260, 66, 20, true, false,
+        const auto cycle_join = [&](int direction) {
+            pending.reset();
+            address.clear();
+            password.clear();
+            pin.clear();
+            game.message.clear();
+            join_mode = static_cast<Joining>((static_cast<int>(join_mode) + direction + 4) % 4);
+            game.page = join_mode == Joining::Direct ? Page::Direct : Page::Network;
+            if (join_mode == Joining::Public)
+                request_online({"list"});
+            else if (join_mode == Joining::Lan)
+                refresh();
+        };
+        if (sprite_button("##jmode_l", "Multiplayer/matchmaking_mode_left", 355, 260, 66, 20, true, false,
                           "_off", "_ov", "_cl", "_off"))
-            game.page = direct ? Page::Network : Page::Direct;
-        label(direct ? "Direct IP" : "LAN", 470, 260, 86, 20, 11.5f, IM_COL32_WHITE, 0);
-        if (sprite_button("##jmode_r", "Multiplayer/matchmaking_mode_right", 560, 260, 66, 20, true, false,
+            cycle_join(-1);
+        constexpr const char* modes[] = {"LAN", "Direct IP", "Internet", "Join code"};
+        label(modes[static_cast<int>(join_mode)], 423, 260, 138, 20, 11.5f);
+        if (sprite_button("##jmode_r", "Multiplayer/matchmaking_mode_right", 564, 260, 66, 20, true, false,
                           "_off", "_ov", "_cl", "_off"))
-            game.page = direct ? Page::Network : Page::Direct;
-
-        if (direct) {
+            cycle_join(1);
+        if (code_mode) {
+            label("Private join code", 202, 285, 205, 18, 11.5f, IM_COL32_WHITE, 1);
+            at(412, 285, 305);
+            input("##invite", code, "Paste the host's code", 32, true);
+            label("The host's map will be selected automatically.", 254, 344, 515, 24, 11.5f, kBlue);
+        } else if (internet) {
+            browser();
+        } else if (direct) {
             label("IP address of the server", 200, 285, 207, 18, 11.5f, IM_COL32_WHITE, 1);
             at(412, 285, 210);
             input("##direct_ip", address, "host:42140");
@@ -165,38 +217,67 @@ void Menu::network() {
         at(348, 462, 152);
         input("##join_name", game.prefs.player, "Your name", 64);
 
-        label("Pin:", 510, 462, 115, 18, 11.5f, IM_COL32_WHITE, 1);
+        label(internet ? "Password" : "Pin:", 510, 462, 115, 18, 11.5f, IM_COL32_WHITE, 1);
         at(628, 462, 156);
-        input("##join_pin", pin, "Optional host pin", 64);
+        if (internet)
+            input("##guest_password", password, "If required", 128, true);
+        else
+            input("##join_pin", pin, "Optional host pin", 64);
     }
 
+    if (internet) {
+        const float y = hosting ? 448.f : 427.f;
+        at(262, y);
+        ImGui::Checkbox("Relay only", &relay);
+        label(relay ? "Host still sees guest IPs for bans." : "Direct first (shares IPs), then relay.", 400,
+              y, 373, 19, 11.5f, kBlue, -1);
+    }
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
-
-    if (back()) {
-        previous();
-        return;
-    }
-    if (!ok(hosting ? "Create" : "Join", !game.prefs.player.empty() && (hosting || !address.empty())))
-        return;
-    std::vector<std::string> args{"--player", game.prefs.player};
-    if (hosting) {
-        args.insert(args.end(), {"--lan-host", "--port", port});
-        if (!advertise)
-            args.push_back("--no-discovery");
-        if (challenge)
-            args.push_back("--challenge");
-        std::istringstream addresses(bans);
-        for (std::string ip; std::getline(addresses, ip, ',');) {
-            if (!ip.empty())
-                args.insert(args.end(), {"--ban-ip", ip});
+    ImGui::EndDisabled();
+    if (back(busy ? "Cancel" : "Back")) {
+        pending.reset();
+        if (!busy) {
+            password.clear();
+            previous();
+            if (game.page == Page::Network)
+                join_mode = Joining::Lan;
         }
-    } else {
-        args.insert(args.end(), {"--join", address});
-        if (!pin.empty())
-            args.insert(args.end(), {"--pin", pin});
+        return;
     }
-    game.play(game.maps[network_map], args);
+    const bool chosen_room =
+        internet ? (code_mode ? code.size() == 32 : !selected_room.empty()) : !address.empty();
+    if (!ok(busy      ? "Connecting"
+            : hosting ? "Create"
+                      : "Join",
+            !pending && !game.prefs.player.empty() && !game.maps.empty() && (hosting || chosen_room)))
+        return;
+    if (!internet) {
+        launch_network(address, pin);
+        return;
+    }
+    const std::string mode = relay ? "relay" : "auto";
+    if (hosting) {
+        std::string mods = "Base game";
+        if (game.active) {
+            const auto& info = game.mods[game.active].info;
+            mods = info.name + " " + info.version;
+        }
+        request_online({"host", mode, hosting_mode == Hosting::Private ? "private" : "public",
+                        password.empty() ? "open" : "locked",
+                        server_name.empty() ? game.prefs.player : server_name, mods});
+    } else if (code_mode) {
+        request_online({"join", code, "", mode});
+    } else {
+        for (const auto& room : rooms)
+            if (room.id == selected_room) {
+                if (room.locked && password.empty())
+                    game.message = "Enter the room password.";
+                else
+                    request_online({"join", room.id, room.pin, mode});
+                break;
+            }
+    }
 }
 
 bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan) {
@@ -206,6 +287,7 @@ bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan
     style();
     char chat[257]{};
     bool leave = false, focus_chat = false;
+    double copied_until = 0;
     using Action = net::LobbyAction;
     auto send = [&](Action action, sim::PlayerId target = sim::kNoPlayer, std::string text = {}) {
         client.request(net::LobbyRequest{action, target, std::move(text)});
@@ -226,10 +308,30 @@ bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan
             game.quit = true;
             break;
         }
+        auto& internet = game.internet;
+        if (auto status = internet.update(); !status) {
+            game.message = status.error().message;
+            leave = true;
+            break;
+        }
         ui.begin();
-        ui.panel("Multiplayer/lobby_bg", "Multiplayer");
+        ui.panel("Multiplayer/lobby_bg", internet.helper ? "Internet" : "Multiplayer");
         ui.label(room.challenge ? "Challenge" : "Endless Game", 398, 187, 364, 30, 13.5f);
         ui.label(game.loading_map, 398, 220, 364, 18, 11.5f, kBlue);
+        if (internet.helper) {
+            if (client.hosting() && internet.published) {
+                if (ui.pda_button(ImGui::GetTime() < copied_until ? "Copied" : "Copy code", 252, 227, 113,
+                                  21)) {
+                    ImGui::SetClipboardText(internet.code.c_str());
+                    copied_until = ImGui::GetTime() + 2;
+                }
+            } else if (client.hosting()) {
+                ui.label(internet.offline ? "Offline, retrying..." : "Registering...", 244, 227, 143, 21,
+                         10.5f, kBlue);
+            } else {
+                ui.label(internet.route, 410, 507, 204, 22, 11.5f, kBlue);
+            }
+        }
         ui.label("Player name", 253, 259, 300, 17, 11.5f, IM_COL32_WHITE, -1);
         ui.label("Ready", 555, 259, 80, 17, 11.5f);
         if (client.hosting())
@@ -278,15 +380,23 @@ bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan
             focus_chat = true;
         }
         if (client.hosting()) {
-            if (ui.ok("Start", all)) {
+            if (ui.ok("Start", all && (!internet.helper || internet.published))) {
                 if(auto start=client.start();!start){
                     game.message=start.error().message;
                     leave=true;
+                } else if (internet.helper) {
+                    if (auto sent = internet.helper->send({"started"}); !sent)
+                        std::fprintf(stderr, "Directory: %s\n", sent.error().message.c_str());
                 }
             }
             if (ui.pda_button("Host details", 456, 507, 112, 22))
                 ImGui::OpenPopup("Host details");
             if (ImGui::BeginPopup("Host details")) {
+                if (internet.published) {
+                    ImGui::Text("Join code: %s", internet.code.c_str());
+                    if (!internet.route.empty())
+                        ImGui::Text("Last connection: %s", internet.route.c_str());
+                }
                 ImGui::TextUnformatted("Certificate fingerprint");
                 ImGui::TextUnformatted(lan.fingerprint().c_str());
                 if (ImGui::Button("Copy fingerprint"))

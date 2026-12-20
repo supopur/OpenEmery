@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -13,11 +14,18 @@ import (
 )
 
 type host struct {
-	l      *launcher
-	local  string
-	slots  chan struct{}
-	rotate chan struct{}
+	l       *launcher
+	local   string
+	slots   chan struct{}
+	rotate  chan struct{}
+	started chan struct{}
 }
+
+func newHost(l *launcher, local string) *host {
+	return &host{l: l, local: local, slots: make(chan struct{}, 3), rotate: make(chan struct{}, 1), started: make(chan struct{}, 1)}
+}
+
+var errStarted = errors.New("lobby started")
 
 func (h *host) commands() {
 	scan := bufio.NewScanner(os.Stdin)
@@ -32,16 +40,26 @@ func (h *host) commands() {
 }
 
 func (h *host) publish(ctx context.Context, owner string) {
+	info := h.l.room
 	for ctx.Err() == nil {
-		info := h.l.room
 		info.ID = wire.ID(owner)
 		info.Players = 1 + len(h.slots)
 		err := h.register(ctx, owner, info)
+		if errors.Is(err, errStarted) {
+			// Re-register the same capability unlisted. Established links are
+			// independent of registration, and returning players keep their code.
+			info.Private = true
+			continue
+		}
 		if err == nil {
 			owner = wire.Token()
 			continue
 		}
-		fmt.Fprintln(os.Stderr, "Directory disconnected, retrying in 5s:", err)
+		if h.l.menu {
+			fmt.Println("offline")
+		} else {
+			fmt.Fprintln(os.Stderr, "Directory disconnected, retrying in 5s:", err)
+		}
 		select {
 		case <-ctx.Done():
 			return
@@ -62,7 +80,11 @@ func (h *host) register(ctx context.Context, owner string, info wire.Room) error
 	if m.Op != "registered" {
 		return fmt.Errorf("registration refused")
 	}
-	if info.Private {
+	if h.l.menu {
+		fmt.Println("registered\t" + info.ID)
+	} else if info.Private && !h.l.room.Private {
+		fmt.Println("Game started. Public listing closed, room ID retained for reconnects.")
+	} else if info.Private {
 		fmt.Println("Private join code:", info.ID, "(type rotate to replace)")
 	} else {
 		fmt.Println("Public room:", info.ID)
@@ -94,6 +116,10 @@ func (h *host) register(ctx context.Context, owner string, info wire.Room) error
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
+		case <-h.started:
+			if !info.Private {
+				return errStarted
+			}
 		case <-h.rotate:
 			return nil
 		case err := <-done:
@@ -130,6 +156,10 @@ func (h *host) accept(invite wire.Message) {
 		local.Close()
 		return
 	}
-	fmt.Printf("Guest %s via %s\n", ip, route)
+	if h.l.menu {
+		fmt.Println("route\t" + route.String())
+	} else {
+		fmt.Printf("Guest %s via %s\n", ip, route)
+	}
 	link.Bridge(local, route)
 }

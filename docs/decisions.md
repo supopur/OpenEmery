@@ -3,6 +3,16 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-143 — 2026-12-20 — Internet sessions from the game menu
+
+Let `oe-game` run the adjacent `oe-online` as a child for a directory query or the
+lifetime of an internet session. SDL pipes carry bounded tab-separated UTF-8 fields,
+including the ephemeral local bridge key. The game keeps the password, window,
+data checks, chat and pre-load roster. Launching the standalone viewer from the
+menu would lose the shared window and duplicate session setup. A started public
+game registers as unlisted under its existing ID so reconnects can find the host
+without offering closed seats to new players. No directory upgrade is required.
+
 ## D-142 — 2026-12-20 — Freeze multiplayer seats before map loading
 
 LAN and internet viewers use the same [lobby](multiplayer.md#lan-play). The host
@@ -34,6 +44,7 @@ UDP fails. Prefer this over a TURN allocation service for the pilot because the 
 can only connect two accepted sockets, has one TCP port and needs no target address
 or public relay port range. TCP head-of-line blocking, relay limits and reliance on
 the directory for new introductions are trade-offs. Revisit TURN if measurements warrant it.
+
 ## D-140 — 2026-12-20 — Per-user Windows developer preview
 
 Use [NSIS 3](https://nsis.sourceforge.io/) as an optional build tool for the

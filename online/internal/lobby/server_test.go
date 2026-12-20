@@ -1,46 +1,16 @@
 package lobby
 
 import (
-	"crypto/ecdsa"
-	"crypto/elliptic"
-	"crypto/rand"
-	"crypto/tls"
-	"crypto/x509"
-	"encoding/pem"
 	"io"
-	"math/big"
 	"net"
-	"os"
 	"strings"
 	"testing"
 	"time"
 
+	"openemery.org/online/internal/testdir"
 	"openemery.org/online/internal/wire"
 )
 
-func directory(t *testing.T) wire.Endpoint {
-	t.Helper()
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cert := &x509.Certificate{SerialNumber: big.NewInt(1), IPAddresses: []net.IP{net.IPv4(127, 0, 0, 1)}, NotBefore: time.Now().Add(-time.Minute), NotAfter: time.Now().Add(time.Hour)}
-	der, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	path := t.TempDir() + "/test.pem"
-	if err = os.WriteFile(path, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), 0600); err != nil {
-		t.Fatal(err)
-	}
-	listener, err := tls.Listen("tcp4", "127.0.0.1:0", &tls.Config{Certificates: []tls.Certificate{{Certificate: [][]byte{der}, PrivateKey: key}}, NextProtos: []string{wire.Version}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { listener.Close() })
-	go New("", 1<<24).Serve(listener)
-	return wire.Endpoint{Address: listener.Addr().String(), CA: path}
-}
 func register(t *testing.T, e wire.Endpoint, private bool) (wire.Room, net.Conn) {
 	t.Helper()
 	token := wire.Token()
@@ -56,7 +26,8 @@ func register(t *testing.T, e wire.Endpoint, private bool) (wire.Room, net.Conn)
 	return info, c
 }
 func TestDirectory(t *testing.T) {
-	e := directory(t)
+	listener, e := testdir.Listen(t)
+	go New("", 1<<24).Serve(listener)
 	pub, ctrl := register(t, e, false)
 	private, _ := register(t, e, true)
 	list, err := e.Request(wire.Message{Op: "list"})

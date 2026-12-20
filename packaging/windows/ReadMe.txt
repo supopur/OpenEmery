@@ -8,6 +8,16 @@ You need a Vulkan graphics driver. Game files and mods are supplied by you.
 This is an early build. Mission scripts and mods may be incomplete.
 Saving and campaign progression are unavailable.
 
+Internet play (when oe-online.exe is included)
+
+Load the same game and mod on each PC. Open Multiplayer, then Host Game.
+Choose Public internet or Private join code with the arrows. Set an optional
+password. Click Create. Guests choose Internet to browse public games or
+Join code to enter a code from the host's Copy code button. Guests click
+Ready before the host clicks Start. Direct connections expose network
+addresses to peers. Choose Relay only to skip direct negotiation. Hosts can
+see guest IPs for bans on either route. Use a fresh password for each room.
+
 Playing together on a trusted network (up to four players)
 
 1. Use the same OpenEmery version and identical game data. For a first

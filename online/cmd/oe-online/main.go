@@ -30,9 +30,21 @@ type launcher struct {
 	key, password string
 	force         bool
 	args          []string
+	menu          bool
 }
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "menu" {
+		if err := menu(); err != nil {
+			message := err.Error()
+			if !wire.Text(message, 512) {
+				message = "Internet connection failed"
+			}
+			fmt.Println("error\t" + message)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "oe-online:", err)
 		os.Exit(1)
@@ -109,21 +121,10 @@ func run() error {
 		return errors.New("expected host, list or join")
 	}
 	opts.Parse(os.Args[2:])
-	host, _, err := net.SplitHostPort(l.endpoint.Address)
-	if err != nil {
+	if err := l.configure(); err != nil {
 		return err
 	}
-	// Negative DNS cache entries can outlive a new record. Only the built-in
-	// deployment has a known alternate address and a dedicated trust anchor.
-	if l.endpoint.Address == wire.Default && l.endpoint.Connect == "" && l.endpoint.CA == "" {
-		if _, err := net.LookupHost(host); err != nil {
-			l.endpoint.Connect = wire.Address
-			host, _, _ = net.SplitHostPort(wire.Address)
-		}
-	}
-	if l.endpoint.STUN == "auto" {
-		l.endpoint.STUN = net.JoinHostPort(host, "3478")
-	}
+	var err error
 	if mode == "list" {
 		protocol, err := localProtocol()
 		if err != nil {
@@ -151,26 +152,15 @@ func run() error {
 		if !wire.Hex(id, 32) {
 			return errors.New("invalid room ID or join code")
 		}
-		reply, err := l.endpoint.Request(wire.Message{Op: "lookup", ID: id})
-		if err != nil {
+		if err := l.lookup(id, pin); err != nil {
 			return err
 		}
-		if reply.Room == nil || !reply.Room.Valid() || reply.Room.ID != id {
-			return errors.New("invalid room")
-		}
-		l.room = *reply.Room
 		protocol, err := localProtocol()
 		if err != nil {
 			return err
 		}
 		if l.room.Protocol != protocol {
 			return fmt.Errorf("incompatible game protocol %d, viewer uses %d", l.room.Protocol, protocol)
-		}
-		if pin != "" && l.room.Pin != pin {
-			return errors.New("host fingerprint mismatch")
-		}
-		if l.room.Players >= 4 {
-			return errors.New("room full")
 		}
 		fmt.Printf("Joining %s on %s, host fingerprint %s\n", l.room.Name, l.room.Map, l.room.Pin)
 	} else if l.room.Name == "" || !wire.Text(l.room.Name, 80) || !wire.Text(l.room.Mods, 160) {
@@ -195,6 +185,21 @@ func run() error {
 }
 
 func list(e wire.Endpoint, protocol int) error {
+	return browse(e, func(r wire.Room) {
+		status := "open"
+		if r.Locked {
+			status = "locked"
+		}
+		if r.Protocol != protocol {
+			status += " incompatible"
+		}
+		if r.Players == 4 {
+			status += " full"
+		}
+		fmt.Printf("%s  %d/4  %s  %s  %s  %s  protocol %d\n", r.ID, r.Players, status, r.Name, r.Map, r.Mods, r.Protocol)
+	}, func() { fmt.Println("No public games.") })
+}
+func browse(e wire.Endpoint, show func(wire.Room), empty func()) error {
 	cursor := ""
 	for page := 0; page < 8; page++ {
 		m, err := e.Request(wire.Message{Op: "list", ID: cursor})
@@ -208,20 +213,10 @@ func list(e wire.Endpoint, protocol int) error {
 			if !r.Valid() || r.Private {
 				return errors.New("invalid public listing")
 			}
-			status := "open"
-			if r.Locked {
-				status = "locked"
-			}
-			if r.Protocol != protocol {
-				status += " incompatible"
-			}
-			if r.Players == 4 {
-				status += " full"
-			}
-			fmt.Printf("%s  %d/4  %s  %s  %s  %s  protocol %d\n", r.ID, r.Players, status, r.Name, r.Map, r.Mods, r.Protocol)
+			show(r)
 		}
 		if page == 0 && len(m.Rooms) == 0 {
-			fmt.Println("No public games.")
+			empty()
 		}
 		if m.ID == "" {
 			break
@@ -256,31 +251,7 @@ func (l *launcher) join() error {
 		return err
 	}
 	cmd.Stdout = os.Stdout
-	go func() {
-		for {
-			c, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			c.SetReadDeadline(time.Now().Add(2 * time.Second))
-			key := make([]byte, len(l.key))
-			if _, err = io.ReadFull(c, key); err != nil || subtle.ConstantTimeCompare(key, []byte(l.key)) != 1 {
-				c.Close()
-				continue
-			}
-			c.SetReadDeadline(time.Time{})
-			go func() {
-				defer c.Close()
-				route, err := l.pair(wire.Message{Op: "join", ID: l.room.ID}, true)
-				if err != nil {
-					fmt.Fprintln(os.Stderr, "Join failed:", err)
-					return
-				}
-				fmt.Println("Guest route:", route)
-				link.Bridge(c, route)
-			}()
-		}
-	}()
+	l.serveGuest(ln)
 	return cmd.Run()
 }
 
@@ -345,15 +316,95 @@ func (l *launcher) host() error {
 		if !l.room.Valid() {
 			break
 		}
-		h := host{l: l, local: "127.0.0.1:" + parts[1], slots: make(chan struct{}, 3), rotate: make(chan struct{}, 1)}
+		h := newHost(l, "127.0.0.1:"+parts[1])
 		if l.room.Private {
 			go h.commands()
 		}
 		go h.publish(ctx, owner)
-		io.Copy(os.Stdout, reader)
+		for {
+			line, err := reader.ReadString('\n')
+			if strings.TrimRight(line, "\r\n") == "OE-STARTED" {
+				h.started <- struct{}{}
+				io.Copy(os.Stdout, reader)
+				break
+			}
+			fmt.Print(line)
+			if err != nil {
+				break
+			}
+		}
 		return cmd.Wait()
 	}
 	cancel()
 	cmd.Wait()
 	return errors.New("invalid viewer startup metadata")
+}
+
+func (l *launcher) configure() error {
+	host, _, err := net.SplitHostPort(l.endpoint.Address)
+	if err != nil {
+		return err
+	}
+	// Negative DNS cache entries can outlive a new record. Only the built-in
+	// deployment has a known alternate address and a dedicated trust anchor.
+	if l.endpoint.Address == wire.Default && l.endpoint.Connect == "" && l.endpoint.CA == "" {
+		if _, err := net.LookupHost(host); err != nil {
+			l.endpoint.Connect = wire.Address
+			host, _, _ = net.SplitHostPort(wire.Address)
+		}
+	}
+	if l.endpoint.STUN == "auto" {
+		l.endpoint.STUN = net.JoinHostPort(host, "3478")
+	}
+	return nil
+}
+
+func (l *launcher) lookup(id, pin string) error {
+	reply, err := l.endpoint.Request(wire.Message{Op: "lookup", ID: id})
+	if err != nil {
+		return err
+	}
+	if reply.Room == nil || !reply.Room.Valid() || reply.Room.ID != id {
+		return errors.New("invalid room")
+	}
+	l.room = *reply.Room
+	if pin != "" && l.room.Pin != pin {
+		return errors.New("host fingerprint mismatch")
+	}
+	if l.room.Players >= 4 {
+		return errors.New("room full")
+	}
+	return nil
+}
+
+func (l *launcher) serveGuest(ln net.Listener) {
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.SetReadDeadline(time.Now().Add(2 * time.Second))
+			key := make([]byte, len(l.key))
+			if _, err = io.ReadFull(c, key); err != nil || subtle.ConstantTimeCompare(key, []byte(l.key)) != 1 {
+				c.Close()
+				continue
+			}
+			c.SetReadDeadline(time.Time{})
+			go func() {
+				defer c.Close()
+				route, err := l.pair(wire.Message{Op: "join", ID: l.room.ID}, true)
+				if err != nil {
+					fmt.Fprintln(os.Stderr, "Join failed:", err)
+					return
+				}
+				if l.menu {
+					fmt.Println("route\t" + route.String())
+				} else {
+					fmt.Println("Guest route:", route)
+				}
+				link.Bridge(c, route)
+			}()
+		}
+	}()
 }

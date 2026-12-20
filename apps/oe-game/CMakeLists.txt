@@ -1,3 +1,14 @@
-add_executable(oe-game main.cpp menu.cpp settings.cpp multiplayer.cpp)
+add_executable(oe-game main.cpp menu.cpp settings.cpp multiplayer.cpp internet.cpp)
 target_link_libraries(oe-game PRIVATE oe_gameplay)
 oe_set_warnings(oe-game)
+
+# Internet play is optional. No helper is needed for LAN or single player.
+option(OE_BUILD_ONLINE "Build the internet helper alongside oe-game when Go is available" ON)
+if(OE_BUILD_ONLINE AND OE_GO)
+  add_custom_target(oe-game-online
+    COMMAND "${CMAKE_COMMAND}" -E env CGO_ENABLED=0 "${OE_GO}" build -mod=readonly -trimpath
+            -o "$<TARGET_FILE_DIR:oe-game>/oe-online${CMAKE_EXECUTABLE_SUFFIX}" ./cmd/oe-online
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/online"
+    VERBATIM)
+  add_dependencies(oe-game oe-game-online)
+endif()

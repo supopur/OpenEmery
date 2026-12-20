@@ -32,11 +32,27 @@ notice("Boost" "${boost_SOURCE_DIR}/LICENSE_1_0.txt")
 notice("LibreSSL" "${libressl_SOURCE_DIR}/COPYING")
 notice("mdns.h" "${mdns_SOURCE_DIR}/LICENSE")
 
-add_custom_command(OUTPUT "${installer}"
+if(TARGET oe-game-online)
+  set(online_notices "${CMAKE_CURRENT_BINARY_DIR}/OnlineNotices.txt")
+  add_custom_target(oe-windows-online
+    COMMAND "${CMAKE_COMMAND}" "-DGO=${OE_GO}" "-DOUTPUT=${online_notices}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/OnlineNotices.cmake"
+    WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}/online"
+    DEPENDS oe-game-online
+    VERBATIM)
+  set(online_args "/DONLINE=$<SHELL_PATH:$<TARGET_FILE_DIR:oe-game>/oe-online.exe>"
+                  "/DONLINE_NOTICES=$<SHELL_PATH:${online_notices}>")
+endif()
+
+add_custom_target(oe-windows-installer
   COMMAND "${OE_MAKENSIS}" /V2 /WX "/DOUTPUT=$<SHELL_PATH:${installer}>"
           "/DGAME=$<SHELL_PATH:$<TARGET_FILE:oe-game>>" "/DNOTICES=$<SHELL_PATH:${notices}>"
+          ${online_args}
           "/DVERSION=${preview}" "/DNUMERIC_VERSION=${PROJECT_VERSION}.1"
           "${CMAKE_CURRENT_SOURCE_DIR}/OpenEmery.nsi"
   DEPENDS oe-game OpenEmery.nsi ReadMe.txt "${notices}" "${PROJECT_SOURCE_DIR}/LICENSE"
+  BYPRODUCTS "${installer}"
   VERBATIM)
-add_custom_target(oe-windows-installer DEPENDS "${installer}")
+if(TARGET oe-windows-online)
+  add_dependencies(oe-windows-installer oe-windows-online)
+endif()

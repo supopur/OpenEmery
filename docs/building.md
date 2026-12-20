@@ -40,6 +40,15 @@ Install **Visual Studio 2022** (or its Build Tools) with the *Desktop developmen
 workload, which includes CMake and Ninja, and [Git](https://git-scm.com/download/win).
 Run all build commands in the **x64 Native Tools Command Prompt for VS 2022**.
 
+#### Internet multiplayer
+
+With Go on PATH at configure time, the `oe-game` target also builds the adjacent
+`oe-online` helper. The Windows preview bundles it and its notices in that case.
+Enable Go toolchain auto-selection for the version pinned in `online/go.mod`.
+Use `-DOE_BUILD_ONLINE=OFF` for a game build without this step. Players need the
+two executables together for [internet play](multiplayer.md#internet-play).
+The separate `oe-online` target builds the viewer and command-line launcher.
+
 #### Windows developer preview
 
 For distribution, use a fresh build directory and [NSIS 3](https://nsis.sourceforge.io/)
