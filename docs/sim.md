@@ -44,6 +44,13 @@ Any object, not only vehicles and people, can queue `Wait` and `ExecuteCommand`
 (**confirmed** that mods need it): BFERF and KH run their siren loop on a hidden helper
 object.
 
+`PushActionRotateTarget` queues a relative rotation on the caller. A placed door gains a
+mover so clients receive its changing transform. Five rejected turns in KH free play
+matched five placed doors. KH opens and closes doors with opposite 110-degree turns in
+the second angle. Interpreting that angle as relative yaw is **likely**. The first and
+third angles are treated as pitch and roll, and the last argument as duration in seconds.
+These three meanings remain **unconfirmed**. A nonpositive duration finishes on the first step.
+
 ### Unit actions
 
 What the legacy `GameObject::PushAction…` calls of command scripts become
@@ -220,7 +227,9 @@ it owns. Refused commands become `CommandRejected` events. `Spawn`, `Remove`,
 Selection (`SetSelected`), control groups (`SetGroup`) and the camera (`SetCamera`,
 `ReportCamera`) are kept per `PlayerId`; `write_player` fills those parts of a snapshot.
 Scripts that ask about "the selection" get that of `script_player()`, which the server sets
-around each call. `may_command(player, object)` is the control policy alone (orders through
+around each call. The world indexes only selected objects, with a bit per player, and
+drops entries on last deselection or removal. Script lists retain world slot order and
+snapshots use object ID order. `may_command(player, object)` is the control policy alone (orders through
 command scripts); a raw command of a player also needs `kCommandable`.
 
 ### Commands of an object
@@ -232,7 +241,9 @@ similar). The legacy `GameObject::AssignCommand`, `RemoveCommand`, `EnableComman
 `DisableAllCommands` become the commands `AssignCommand`, `RemoveCommand`,
 `EnableCommand` and `DisableAllCommands` (game only); `HasCommand` and
 `IsCommandEnabled` read the list. `Actor::SetUserData` / `GetUserData` store a free
-integer per object through `SetUserData` (game only, default 0). Every object also has a
+integer per object through `SetUserData` (game only, default 0). Virtual objects keep
+the same integer in the native data store under an area owner. It lasts for the game
+and survives creating new script handles for the area. Every world object also has a
 bounding radius and a ground (XY) radius (`World::radius`, `radius_xy`): from its map
 bounds, else a vehicle's length and width, 20 for a person, 0 otherwise
 (`Actor::GetBoundingRadius*`). Names compare without ASCII case, like every command
@@ -254,6 +265,7 @@ owner (`DataOwner`):
 | `Global` | 0 | one set for the whole game | the game ends |
 | `Player` | `PlayerId` 1..63 | one set per player | the game ends, or the number goes to somebody else |
 | `Profile` | — | reserved for data kept between games, which needs saves | every write is refused |
+| `Area` | 1-based virtual object index | the area's `Actor::SetUserData` integer under `oe.user_data` | the game ends or the script sets it to 0 |
 
 Scripts write with `SetData`, `RemoveData`, `AddData` and `SetDataPrivate` (the game only,
 applied at once) and read the store directly. Keys compare byte by byte (case counts). The
@@ -626,7 +638,9 @@ person stops fleeing). Code: `src/sim/src/behaviour.cpp`.
   0..6, squad 0..4, gangster 0..9, animal 0..12). Hostage (civilian 2) stays when civilians flee.
 - **Fleeing** (`SetFleeing(true, x)`): the person flees from the nearest person that makes
   civilians flee or is a gangster, else the nearest squad member, else from the spot behind it
-  (**likely**); a gangster flees from the nearest squad member, and one with CIVILUNARMED prefers
+  (**likely**). Inside the 3000-unit search radius a threat takes priority even over a
+  closer squad member. Ties within a priority go by distance then object ID.
+  A gangster flees from the nearest squad member, and one with CIVILUNARMED prefers
   safe spots with civilians around (it hides among them), until it is `BehaviourRules::flee_range` (1500) plus `safe_margin` (150) away.
   A flight is a `Flee` action (inserted before what it was doing). Persons with
   `SetCivilsFleeing(true)` make every civilian within their `civils_flee_range` (default
@@ -1089,10 +1103,11 @@ not objects: a query takes one as its area and never returns one.
 ordered by distance then id; a filter may ask for a tag ("Tags"), tested on each candidate
 of the walk. `Simulation` adds those that need more: virtual areas (the same
 test as `IsCollidingWithVirtualObject`), `driving_distance` / `driving_time` and
-`nearest_by_road`. A route query plans what a move order would (`plan_move` on a stand-in
-mover: roads for vehicles, the walk grid for people, straight for aircraft) and keeps the
-answer until the next tick, keyed by start, destination and movement class; the sim's state
-does not change. Scripts: `namespace OEQuery` ([modding/openemery-api.md](modding/openemery-api.md)).
+`nearest_by_road`. Route queries use `plan_move` on a stand-in mover. Vehicle estimates
+follow streets and account for heading and reversing. They skip live obstacle collection,
+lane checks and detours. People use the walk grid and aircraft fly straight. The cache keeps
+answers for one tick, keyed by start, destination, movement class, indoor status, heading,
+speed, traffic status and pursuit status. See `namespace OEQuery` ([modding/openemery-api.md](modding/openemery-api.md)).
 
 Line of sight is coarse: a house, or an object at least 1.6 m across, is a circle of 0.7 of
 the circle around its bounds, as high as the bounds, looked at from 1.6 m. Terrain is not
@@ -1244,7 +1259,15 @@ which are real here, so its `move.script` runs unchanged:
   own waggons, vehicles that collide with nothing, people (they step aside), and map
   objects other than houses (their shapes are not known yet: "Plan: a navigation mesh").
   The search keeps the heading and tries rings 25 units apart, points about 25 apart on
-  each, nearest first. A person still uses the older circle search.
+  each, nearest first. The circle search for other objects and `FindAvailablePosition`
+  collects possible blockers once from the spatial index, including their ground radii.
+  A person checks only other people and walkable terrain. The KH splitter and
+  standpipe tests load the station's collision shapes as the server does. With only
+  the building footprint the grid would block the whole garage.
+  Every ring tests 12 directions, including a final
+  ring at the requested radius if it falls between steps. Placement rings stop at
+  3200 units (128 vehicle rings) to bound work for extreme script radii. Houses without
+  usable bounds supply no fallback rectangle. Explicit collision shapes still apply.
 - **`GetSpeed`** is the top speed (see "Script speeds"): KH keeps it in a childID while
   it glides slowly and restores it after.
 
@@ -1387,6 +1410,16 @@ segment that lies on a street's centre line (within 0.3 of its half width, rough
 parallel) gets the street's width, from which the lane offset follows; a path drawn
 off the centre is driven as drawn. Junction claims apply to path routes as well.
 
+`SetObjectPath` remembers the assignment. `HasObjectPath(NULL)` checks for any assigned,
+active or queued path (KH and Montana use this before cancelling patrols). A name
+restricts the check, ignoring ASCII case. `GetObjectPath` prefers the assignment, then
+the first path in the action queue. Passing a `Path*` preserves its index even when
+two paths share a name. `PushActionUsePath` applies a positive top speed only when
+the action starts. The direction argument is interpreted as true for forward,
+false for backward (**likely**, from patrol and redirection scripts). A native
+`FollowPath` without a direction uses the map mode. The last optional flag of
+the `Path*` overload is still **unknown**.
+
 ### Traffic
 
 NPC traffic comes from the map's spawn points (`SimSetup::traffic`; the viewer's
@@ -1395,7 +1428,9 @@ never start driving (the maintainer). Each active spawn point whose path exists
 spawns, every `interval` seconds while fewer than `limit` of its objects are alive,
 a weighted random choice of its prototypes at the path's start (its end for a
 backward path), vehicles in the right-hand lane and only when no vehicle is within
-500 units. Spawned objects carry `kTraffic`, follow the path and are removed (event
+500 units. A path set to delete its owner queues removal until all movers have stepped.
+Spawn clearance uses the live spatial index after these removals, including vehicles
+spawned earlier in the same tick. Spawned objects carry `kTraffic`, follow the path and are removed (event
 `Removed`) at its end. The snapshot lists the traffic alive with its prototype, so
 views create and drop what they draw.
 
@@ -1611,6 +1646,13 @@ The base game's missions never name a player, so in single-player everything is 
 (**confirmed** by the maintainer, 2026-12-17). The original shows no statistics screen (maintainer, 2026-12-17).
 
 ## Virtual objects
+
+`Actor::GetID` and `Game::GetActor` use separate script ID ranges for virtual objects,
+spawn points and fires (bases 0x40000000, 0x50000000 and 0x60000000 respectively).
+An object and a fire can have the same internal number. Both `Game::ExecuteCommand`
+and `PushActionExecuteCommand` preserve virtual object and spawn point targets. The
+queued form carries the map kind and index. Montana's stop signs use a virtual
+object's user data and pass that area to a later command.
 
 A map's virtual objects are ground polygons with a name. `IsCollidingWithVirtualObject` and
 `Game::CollectObstaclesOnVirtualObject` test a vehicle's footprint (length by width) or an

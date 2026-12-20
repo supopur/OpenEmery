@@ -935,3 +935,76 @@ TEST_CASE("simulation: people go round parked vehicles without jittering") {
         CHECK(bad == 0);
     }
 }
+
+TEST_CASE("simulation: traffic spawns see removals and earlier spawns in the same tick") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.name = "road";
+    path.kind = model::MapEntityKind::Path;
+    path.points = {{0, 0, 0}, {1800, 0, 0}};
+    map.entities.push_back(path);
+    model::MapEntity spawn;
+    spawn.name = "cars";
+    spawn.kind = model::MapEntityKind::SpawnPoint;
+    spawn.reference = path.name;
+    spawn.spawn.active = false;
+    spawn.spawn.kind = 1;
+    spawn.spawns = {{"car", 1}};
+    map.entities.push_back(spawn);
+    map.entities.push_back(spawn);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 1, {1000, 0, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 2, {100, 0, 0}));
+    SimSetup setup;
+    setup.traffic = true;
+    Simulation sim(map, setup);
+    REQUIRE(sim.spawners() == 0);
+    sim.execute(cmd::SetSpawnPointEnabled{"cars", true});
+    REQUIRE(sim.spawners() == 2);
+    sim.execute(cmd::DeleteOwner{ObjectId{1}});
+    sim.tick();
+    CHECK_FALSE(sim.world().exists(ObjectId{1}));
+    CHECK(sim.traffic_alive() == 0); // car 2 still blocks both spawners after the erase
+    sim.execute(cmd::Remove{ObjectId{2}});
+    for (int i = 0; i < 25 && sim.traffic_alive() == 0; ++i) {
+        sim.tick();
+    }
+    CHECK(sim.traffic_alive() == 1); // only one vehicle fits here
+}
+
+TEST_CASE("simulation: path deletion waits until every mover has taken its turn") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.name = "exit";
+    path.kind = model::MapEntityKind::Path;
+    path.points = {{0, 0, 0}, {150, 0, 0}};
+    path.path_mode = 0;
+    map.entities.push_back(path);
+    map.objects.push_back(placed(model::MapObjectKind::Person, 1, {}));
+    map.objects.push_back(placed(model::MapObjectKind::Person, 2, {0, 1000, 0}));
+    Simulation sim(map, {});
+    sim.execute(cmd::SetPathOnFinishDeleteObject{0, true});
+    sim.execute(cmd::FollowPath{ObjectId{1}, "exit"});
+    sim.execute(cmd::Wait{ObjectId{2}, 60});
+    float previous = 60;
+    for (int i = 0; i < 200 && sim.world().exists(ObjectId{1}); ++i) {
+        sim.tick();
+        const auto* other = sim.world().mover(ObjectId{2});
+        REQUIRE(other);
+        REQUIRE_FALSE(other->actions.empty());
+        CHECK(other->actions.front().value < previous);
+        previous = other->actions.front().value;
+    }
+    CHECK_FALSE(sim.world().exists(ObjectId{1}));
+    CHECK(count_events<event::Removed>(sim) == 1);
+}
+
+TEST_CASE("simulation: buildings without bounds still load and leave the ground clear") {
+    auto map = test::flat_map();
+    auto house = placed(model::MapObjectKind::House, 1, {});
+    house.bounds = {};
+    map.objects.push_back(house);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 2, {1000, 0, 0}));
+    Simulation sim(map, {});
+    CHECK(sim.world().exists(ObjectId{1}));
+    CHECK(sim.place_free(ObjectId{2}, {}, 0));
+}

@@ -49,6 +49,9 @@
 
 namespace oe::sim {
 
+// Placement searches stop after 128 rings of 25 units even for extreme script inputs.
+inline constexpr float kMaxPlacementRadius = 3200;
+
 // Who may command which object (docs/architecture.md, "Multiplayer").
 enum class ControlPolicy : std::uint8_t {
     Shared, // any player may command any commandable object
@@ -366,9 +369,45 @@ struct BloodState {
     bool operator==(const BloodState&) const = default;
 };
 
-// What the renderer (and later the network) reads: the movers' states, sorted by
-// id, and the tick's events.
-struct Snapshot {
+// These lists hold nested strings and vectors. A client keeps several ticks alive,
+// sharing unchanged lists. Writers request mutable storage only when replacing a list
+// or applying changes. A passed-out write reference lasts only until publication.
+template <class T> class SnapshotList {
+  public:
+    const std::vector<T>& read() const {
+        static const std::vector<T> empty;
+        return items_ ? *items_ : empty;
+    }
+    auto begin() const { return read().begin(); }
+    auto end() const { return read().end(); }
+    std::size_t size() const { return read().size(); }
+    bool empty() const { return read().empty(); }
+    const T& operator[](std::size_t i) const { return read()[i]; }
+    const T& front() const { return read().front(); }
+    bool operator==(const SnapshotList& other) const {
+        return items_ == other.items_ || read() == other.read();
+    }
+    std::vector<T>& write() {
+        if (!items_) {
+            items_ = std::make_shared<std::vector<T>>();
+        } else if (items_.use_count() > 1) {
+            items_ = std::make_shared<std::vector<T>>(*items_);
+        }
+        return *items_;
+    }
+    // A producer refilling every entry can reuse uniquely owned capacity without copying.
+    std::vector<T>& refill() {
+        if (items_.use_count() != 1) items_ = std::make_shared<std::vector<T>>();
+        return *items_;
+    }
+
+  private:
+    std::shared_ptr<std::vector<T>> items_;
+};
+
+// Fields inherited by the next delta. Movers are merged separately and events
+// are replaced wholesale, so neither needs a preliminary copy.
+struct SnapshotBase {
     std::uint64_t tick = 0;
     double time = 0; // simulated seconds
     double time_of_day = 0; // seconds after midnight
@@ -384,9 +423,7 @@ struct Snapshot {
     std::array<std::uint32_t, 5> kind_counts{};
     // Members of the unit groups 1..kGroupCount (index 0 is group 1).
     std::array<std::vector<ObjectId>, kGroupCount> groups;
-    std::vector<ObjectState> objects;
     std::vector<ObjectId> selected; // by the player the snapshot is for, sorted
-    std::vector<Event> events;
     // Route of the watched object (see Simulation::watch), for debug drawing.
     ObjectId watched;
     std::vector<Vec3> watched_route;
@@ -400,9 +437,9 @@ struct Snapshot {
         bool vehicle = false;
         bool operator==(const Spawned&) const = default;
     };
-    std::vector<Spawned> spawned;
+    SnapshotList<Spawned> spawned;
     // Objects with lights switched on (vehicles, traffic lights), sorted by id.
-    std::vector<ObjectLights> lights;
+    SnapshotList<ObjectLights> lights;
     // Searchlights that are on, sorted by id.
     std::vector<SearchlightState> searchlights;
     // Names of ObjectState::animation (index 0 is ""); shared, replaced when one is added.
@@ -427,7 +464,7 @@ struct Snapshot {
     std::vector<NumberedEvent> recent_combat_events;
     // Persons with bleeding > 0 or a blood puddle, sorted by id: pools and trails of blood.
     std::vector<BloodState> blood;
-    std::vector<ChildStates> child_states; // sorted by id
+    SnapshotList<ChildStates> child_states; // sorted by id
     // Agent coming out of hoses, extinguishers and cannons in this tick, for drawing and sound.
     std::vector<AgentJet> agent_jets;
     // Connected hoses, from the hydrant or connector to the holder, sorted by id.
@@ -444,7 +481,7 @@ struct Snapshot {
         std::uint32_t color = 0;
         bool operator==(const HoseLine&) const = default;
     };
-    std::vector<HoseLine> hoses;
+    SnapshotList<HoseLine> hoses;
     std::vector<WaterTank> water_tanks;
     FireStats fire_stats;
     // What scripts keep on objects (data.hpp), without server-only keys. The same pointer
@@ -498,6 +535,11 @@ struct Snapshot {
     MissionCountdown mission_countdown;
     MissionStatus mission;
 
+};
+
+struct Snapshot : SnapshotBase {
+    std::vector<ObjectState> objects; // sorted by id
+    std::vector<Event> events; // only the last tick
     const ObjectState* find(ObjectId id) const; // binary search
 };
 
@@ -564,6 +606,7 @@ class Simulation {
         bool has_pos = false;
         std::int32_t child_id = 0;
         bool check_target = true;
+        cmd::MapTarget map_target{};
     };
     using CommandHandler = std::function<void(const ScriptCommandCall&)>;
     void set_command_handler(CommandHandler handler) { command_handler_ = std::move(handler); }
@@ -1160,6 +1203,8 @@ class Simulation {
         float from_x = 0, from_y = 0, to_x = 0, to_y = 0;
         MoverClass mover_class = MoverClass::Civilian;
         bool inside = false;
+        float heading = 0, speed = 0;
+        bool traffic = false, chasing = false;
         bool operator==(const RouteKey&) const = default;
     };
     struct RouteAnswer {
@@ -1225,7 +1270,6 @@ class Simulation {
     PlayerView& edit_view(PlayerId player);
     void set_selected(std::uint32_t slot, PlayerId player, bool selected);
     void deselect_all(std::uint32_t slot);
-    std::unordered_map<ObjectId, std::uint64_t> selected_by_; // bit per player
     PlayerId script_player_ = kNoPlayer;
     PlayerView default_view_;
     std::map<std::uint32_t, PlayerView> views_;
@@ -1534,7 +1578,7 @@ class Simulation {
     NpcState npc_;
     Vec3 flee_danger(const PersonState& p, Vec3 pos, float heading) const;
     std::optional<Vec3> safe_spot(const Mover& m, Vec3 pos, Vec3 danger, float range) const;
-    std::optional<std::uint32_t> find_path_index(const std::string& name) const;
+    std::optional<std::uint32_t> find_path_index(const std::string& name, std::uint32_t id = 0) const;
     void heal_step(Mover& m, Action& a);
     void lift_step(Mover& m, Action& a);
     void call_dog_step(Mover& m, Action& a);

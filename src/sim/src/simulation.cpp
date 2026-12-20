@@ -316,7 +316,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             if (shapes && building_footprints_.size() > before) {
                 building_footprints_.back().shaped = true; // walkers go by its walls
             }
-            if (!shapes) {
+            if (!shapes && building_footprints_.size() > before) {
                 const Footprint& f = building_footprints_.back();
                 aerial_obstacles_.add({f.x, f.y, f.half_length, f.half_width, f.heading,
                                        o.bounds.min.z, o.bounds.max.z, id});
@@ -633,37 +633,28 @@ Simulation::PlayerView& Simulation::edit_view(PlayerId player) {
 }
 
 bool Simulation::is_selected(ObjectId object, PlayerId player) const {
-    const auto it = selected_by_.find(object);
-    if (it == selected_by_.end()) {
-        return false;
-    }
-    if (player == kNoPlayer) {
-        return it->second != 0;
-    }
-    return player.value <= kMaxPlayerId && (it->second & (std::uint64_t{1} << player.value)) != 0;
+    return (world_.selection_mask(object) & World::player_mask(player)) != 0;
 }
 
 void Simulation::set_selected(std::uint32_t slot, PlayerId player, bool selected) {
     if (player == kNoPlayer || player.value > kMaxPlayerId) {
         return;
     }
-    std::uint64_t& mask = selected_by_[world_.id(slot)];
-    const std::uint64_t bit = std::uint64_t{1} << player.value;
-    mask = selected ? mask | bit : mask & ~bit;
-    const std::uint32_t f = world_.flags(slot);
-    world_.set_flags(slot, mask != 0 ? f | kSelected : f & ~kSelected);
+    const auto mask = world_.selection_mask(world_.id(slot));
+    const auto bit = World::player_mask(player);
+    world_.set_selection_mask(slot, selected ? mask | bit : mask & ~bit);
 }
 
 void Simulation::deselect_all(std::uint32_t slot) {
-    selected_by_.erase(world_.id(slot));
-    world_.set_flags(slot, world_.flags(slot) & ~kSelected);
+    world_.set_selection_mask(slot, 0);
 }
 
 void Simulation::remove_player(PlayerId player) {
-    for (const auto& [id, mask] : selected_by_) {
-        if (const std::uint32_t s = world_.slot(id); s != World::kNoSlot && is_selected(id, player)) {
-            set_selected(s, player, false);
-        }
+    // Removing the last player from a mask erases its entry.
+    std::vector<ObjectId> selection;
+    world_.for_each_selected(player, [&](ObjectId id) { selection.push_back(id); });
+    for (const ObjectId id : selection) {
+        set_selected(world_.slot(id), player, false);
     }
     groups_.erase(player.value);
     views_.erase(player.value);
@@ -1169,7 +1160,14 @@ void Simulation::apply(const CommandMessage& msg) {
                     }
                 }
             } else if constexpr (std::is_same_v<T, cmd::ExecuteCommand>) {
-                if (check(c.object)) {
+                using MapKind = cmd::MapTarget::Kind;
+                const auto map = c.map_target;
+                if (map.kind != MapKind::None &&
+                    (c.target || c.fire || c.has_pos ||
+                     (map.kind == MapKind::Area ? map.index >= num_virtual_objects()
+                                                : map.kind != MapKind::Spawn || map.index >= num_spawn_points()))) {
+                    reject("invalid map target");
+                } else if (check(c.object)) {
                     world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
                     Action a = action(Action::Type::ExecuteCommand);
                     a.command = c.command;
@@ -1179,6 +1177,8 @@ void Simulation::apply(const CommandMessage& msg) {
                     a.has_pos = c.has_pos;
                     a.child_id = c.child_id;
                     a.check_target = c.check_target;
+                    a.mode = static_cast<std::uint8_t>(map.kind);
+                    a.path = map.index;
                     push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetGameSpeed>) {
@@ -1276,13 +1276,14 @@ void Simulation::apply(const CommandMessage& msg) {
                 move_group(allowed_group);
             } else if constexpr (std::is_same_v<T, cmd::FollowPath>) {
                 if (check_mover(c.object)) {
-                    const auto it = std::find_if(paths_.begin(), paths_.end(),
-                                                 [&](const MapPath& p) { return equal_ci(p.name, c.path); });
-                    if (it == paths_.end()) {
+                    const auto path = find_path_index(c.path, c.options.id);
+                    if (!path) {
                         reject("no path named '" + c.path + "'");
                     } else {
                         Action a = action(Action::Type::FollowPath);
-                        a.path = static_cast<std::uint32_t>(it - paths_.begin());
+                        a.path = *path;
+                        a.mode = static_cast<std::uint8_t>(c.options.direction);
+                        a.value = c.options.speed;
                         push_action(c.object, a, c.insert);
                     }
                 }
@@ -1302,9 +1303,13 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetObjectPath>) {
                 if (system_only() && check(c.object)) {
                     const std::uint32_t s = world_.slot(c.object);
-                    const auto path = find_path_index(c.path);
-                    world_.ensure_mover(c.object, default_params(world_.kind(s))).object_path =
-                        path ? static_cast<std::int32_t>(*path) : -1;
+                    const auto path = find_path_index(c.path, c.options.id);
+                    Mover& m = world_.ensure_mover(c.object, default_params(world_.kind(s)));
+                    m.object_path = path ? static_cast<std::int32_t>(*path) : -1;
+                    m.object_path_speed = path && std::isfinite(c.options.speed) ? std::max(0.0f, c.options.speed) : 0;
+                    m.object_path_forward = c.options.direction == cmd::PathDirection::Map
+                                                ? !path || paths_[*path].mode != 1
+                                                : c.options.direction == cmd::PathDirection::Forward;
                 }
             } else if constexpr (std::is_same_v<T, cmd::RemoveFromRouter>) {
                 if (system_only() && check(c.object)) {
@@ -1340,6 +1345,19 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {
                 if (system_only() && check(c.person)) {
                     fire_.receive_person_energy(c.person, c.is_water, c.amount, fire_events_);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::RotateTarget>) {
+                if (system_only() && check(c.object) && check(c.target) && std::isfinite(c.seconds) &&
+                    std::isfinite(c.radians.x) && std::isfinite(c.radians.y) && std::isfinite(c.radians.z)) {
+                    // A placed door is ordinary scenery until a script animates it.
+                    for (const ObjectId id : {c.object, c.target}) {
+                        world_.ensure_mover(id, default_params(world_.kind(world_.slot(id))));
+                    }
+                    Action a = action(Action::Type::RotateTarget);
+                    a.other = c.target;
+                    a.target = c.radians;
+                    a.value = c.seconds;
+                    push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::TurnTo>) {
                 if (check_mover(c.object)) {
@@ -2646,6 +2664,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
             return false;
         }
         if (a.mode == 1 && a.path < paths_.size() && paths_[a.path].points.size() >= 2) {
+            m.path_direction = paths_[a.path].mode == 1 ? -1 : 1;
             plan_path(m, paths_[a.path]); // legacy: along the escape path
             return true;
         }
@@ -2654,12 +2673,20 @@ bool Simulation::start_action(Mover& m, Action& a) {
                                              : safe_spot(m, pos, a.target, a.value);
         return spot && plan_walk(m, pos, *spot);
     }
-    case Action::Type::FollowPath:
+    case Action::Type::FollowPath: {
         if (inside || a.path >= paths_.size()) {
             return false;
         }
+        const auto direction = static_cast<cmd::PathDirection>(a.mode);
+        const bool backwards = direction == cmd::PathDirection::Map ? paths_[a.path].mode == 1
+                                                                    : direction == cmd::PathDirection::Backward;
+        m.path_direction = backwards ? -1 : 1;
+        if (a.value > 0 && std::isfinite(a.value)) {
+            m.params.max_speed = a.value;
+        }
         plan_path(m, paths_[a.path]);
         return true;
+    }
     case Action::Type::EnterVehicle: {
         const std::uint32_t vs = world_.slot(a.other);
         const Mover* v = world_.mover(a.other);
@@ -2727,6 +2754,8 @@ bool Simulation::start_action(Mover& m, Action& a) {
     case Action::Type::Wait:
     case Action::Type::TurnTo:
         return true;
+    case Action::Type::RotateTarget:
+        return world_.exists(a.other);
     case Action::Type::MoveToPoint: // to a place that is there, not its own
         return a.other != m.id && world_.slot(a.other) != World::kNoSlot;
     case Action::Type::OperatePump:
@@ -2924,7 +2953,9 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
         submit_plan(m, target, direct_ok, plan);
         return done(true);
     }
-    return done(search_vehicle(m, from, target, direct_ok, plan, plan_view(m), road_search_));
+    // Distance probes skip detours, lane checks and joining ahead. No live obstacles needed.
+    const PlanView view = m.id ? plan_view(m) : PlanView{};
+    return done(search_vehicle(m, from, target, direct_ok, plan, view, road_search_));
 }
 
 bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok, PathPlan* plan,
@@ -3148,14 +3179,12 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
             nearest = i;
         }
     }
-    if (path.mode == 1 && m.path_direction > 0) {
-        m.path_direction = -1;
-    }
     m.route.clear();
     m.route.push_back({pos, 0, false});
     if (path.mode == 2) { // a loop: once around from the nearest point
         for (std::size_t k = 1; k <= n; ++k) {
-            m.route.push_back({path.points[(nearest + k) % n], 0, false});
+            const auto offset = m.path_direction > 0 ? k : n - k;
+            m.route.push_back({path.points[(nearest + offset) % n], 0, false});
         }
     } else if (m.path_direction > 0) {
         for (std::size_t i = nearest; i < n; ++i) {
@@ -4776,16 +4805,15 @@ void Simulation::update(Mover& m) {
         if (path.mode == 2 || path.mode == 3) {
             if (path.mode == 3) {
                 m.path_direction = static_cast<std::int8_t>(-m.path_direction);
+                a.mode = static_cast<std::uint8_t>(m.path_direction > 0 ? cmd::PathDirection::Forward
+                                                                      : cmd::PathDirection::Backward);
             }
             plan_path(m, path); // round again, or back
         } else {
-            const bool delete_on_finish = path.on_finish_delete_object;
-            const ObjectId id = m.id;
-            finish_action(m, true);
-            if (delete_on_finish && world_.slot(id) != World::kNoSlot) {
-                world_.remove(id);
-                events_.push_back(event::Removed{id});
+            if (path.on_finish_delete_object) {
+                doomed_.push_back(m.id); // erasing now would invalidate the mover loop
             }
+            finish_action(m, true);
         }
         break;
     }
@@ -4795,6 +4823,37 @@ void Simulation::update(Mover& m) {
             finish_action(m, true);
         }
         break;
+    case Action::Type::RotateTarget: {
+        Mover* target = world_.mover(a.other);
+        if (!target) {
+            finish_action(m, false);
+            break;
+        }
+        // Keep the remaining turn on the action so an interrupted turn can resume.
+        const bool done = a.value <= dt_;
+        const Vec3 delta = done ? a.target : a.target * (dt_ / a.value);
+        Mat3 r = world_.rotation(target->slot);
+        const auto turn = [&](int i, int j, float angle) {
+            if (angle == 0) return;
+            const float c = std::cos(angle), s = std::sin(angle);
+            for (int k = 0; k < 3; ++k) {
+                const float x = r.m[i][k], y = r.m[j][k];
+                r.m[i][k] = c * x - s * y;
+                r.m[j][k] = s * x + c * y;
+            }
+        };
+        turn(1, 2, delta.x);
+        turn(2, 0, delta.y);
+        turn(0, 1, delta.z);
+        target->heading = heading_of(r);
+        world_.set_rotation(target->slot, r);
+        const auto flags = world_.flags(target->slot);
+        world_.set_flags(target->slot, r.m[2][2] > 0.999f ? flags | kUpright : flags & ~kUpright);
+        a.target = a.target - delta;
+        a.value -= dt_;
+        if (done) finish_action(m, true);
+        break;
+    }
     case Action::Type::TurnTo: {
         const float err = wrap_angle(heading_to(world_.position(m.slot), a.target) - m.heading);
         const float rate = m.vehicle_like() ? 1.5f : m.params.turn_rate;
@@ -4910,7 +4969,8 @@ void Simulation::update(Mover& m) {
         break;
     case Action::Type::ExecuteCommand:
         pending_script_commands_.push_back(
-            ScriptCommandCall{m.id, a.command, a.other, a.fire, a.target, a.has_pos, a.child_id, a.check_target});
+            ScriptCommandCall{m.id, a.command, a.other, a.fire, a.target, a.has_pos, a.child_id, a.check_target,
+                              {static_cast<cmd::MapTarget::Kind>(a.mode), a.path}});
         finish_action(m, true);
         break;
     }
@@ -5340,9 +5400,21 @@ void Simulation::run_spawners() {
         }
         if (sp.vehicles) {
             bool clear = true;
-            for_each_vehicle_near(start, [&](const Mover& o) {
-                clear = clear && distance_xy(world_.position(o.slot), start) >= kSpawnClear;
-            });
+            // The driving index holds offsets from before remove_doomed(). The live spatial
+            // index also sees vehicles added by earlier spawners in this tick.
+            const auto check_vehicle = [&](const SpatialIndex::Entry& e) {
+                const auto mi = world_.mover_index(e.slot);
+                if (!clear || mi == World::kNoSlot || (world_.flags(e.slot) & (kHidden | kInVehicle))) {
+                    return;
+                }
+                const Mover& o = world_.movers()[mi];
+                if (o.vehicle_like() && o.collides && !o.loaded_on && !o.vehicle &&
+                    distance_sq_xy(world_.position(e.slot), start) < kSpawnClear * kSpawnClear) {
+                    clear = false;
+                }
+            };
+            world_.spatial().for_box(SpatialGroup::Vehicle, start.x - kSpawnClear, start.y - kSpawnClear,
+                                     start.x + kSpawnClear, start.y + kSpawnClear, check_vehicle);
             if (!clear) {
                 sp.timer = 1; // try again in a second
                 continue;
@@ -5739,8 +5811,7 @@ void Simulation::tick() {
     update_ladders();
     update_hoses();
     take(stats_.equipment_ms);
-    // Traffic: new vehicles and persons first (the vehicle index is this tick's),
-    // then those done or stuck leave.
+    // Traffic: new vehicles and persons first, then those done or stuck leave.
     if (setup_.traffic) {
         run_spawners();
     }
@@ -5892,6 +5963,7 @@ std::uint8_t Simulation::upcoming_turn(const Mover& m) const {
 }
 
 void Simulation::write_lights(Snapshot& out) const {
+    auto& lights = out.lights.refill();
     out.searchlights.clear();
     for (const auto& [id, l] : world_.light_states()) {
         if (l.searchlight && world_.exists(id)) {
@@ -5906,10 +5978,10 @@ void Simulation::write_lights(Snapshot& out) const {
         if ((groups == 0 && l.disabled.empty() && !l.extended()) || !world_.exists(id)) {
             continue;
         }
-        if (n == out.lights.size()) {
-            out.lights.emplace_back();
+        if (n == lights.size()) {
+            lights.emplace_back();
         }
-        ObjectLights& o = out.lights[n++];
+        ObjectLights& o = lights[n++];
         o.id = id;
         o.groups = groups;
         for (std::uint32_t g = 0; g < model::kLightGroupCount; ++g) {
@@ -5920,8 +5992,8 @@ void Simulation::write_lights(Snapshot& out) const {
         o.beacons.assign(l.beacons.begin(), l.beacons.end());
         o.sync = l.sync;
     }
-    out.lights.resize(n);
-    std::sort(out.lights.begin(), out.lights.end(),
+    lights.resize(n);
+    std::sort(lights.begin(), lights.end(),
               [](const ObjectLights& a, const ObjectLights& b) { return a.id < b.id; });
 }
 
@@ -6031,17 +6103,18 @@ void Simulation::write_snapshot(Snapshot& out) const {
         }
     }
     out.events.assign(events_.begin(), events_.end());
-    out.spawned.clear();
+    auto& spawned = out.spawned.refill();
+    spawned.clear();
     for (const auto& t : traffic_) {
-        out.spawned.push_back({t.id, t.prototype, {}, world_.mover(t.id) && world_.mover(t.id)->vehicle_like()});
+        spawned.push_back({t.id, t.prototype, {}, world_.mover(t.id) && world_.mover(t.id)->vehicle_like()});
     }
     for (const ObjectId id : created_) {
         const std::uint32_t s = world_.slot(id);
         if (s != World::kNoSlot) {
-            out.spawned.push_back({id, world_.prototype(s), world_.name(s), world_.kind(s) == ObjectKind::Vehicle});
+            spawned.push_back({id, world_.prototype(s), world_.name(s), world_.kind(s) == ObjectKind::Vehicle});
         }
     }
-    std::sort(out.spawned.begin(), out.spawned.end(),
+    std::sort(spawned.begin(), spawned.end(),
               [](const Snapshot::Spawned& a, const Snapshot::Spawned& b) { return a.id < b.id; });
     fire_.write_emitters(out.fire_emitters);
     // Nothing is to be seen of what a callout has not revealed yet.
@@ -6057,7 +6130,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.script_events = world_.events().view();
     out.config = world_.config().view();
     out.callouts = callouts_.view();
-    write_hoses(out.hoses);
+    write_hoses(out.hoses.refill());
     out.water_tanks.clear();
     for (const auto& [id, tank] : water_tanks_) out.water_tanks.push_back(tank);
     std::ranges::sort(out.water_tanks, {}, &WaterTank::vehicle);
@@ -6073,7 +6146,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
     std::sort(out.blood.begin(), out.blood.end(),
               [](const BloodState& a, const BloodState& b) { return a.id < b.id; });
     // Children scripts switched (in id order: anims_ is a map).
-    out.child_states.clear();
+    auto& children = out.child_states.refill();
+    children.clear();
     for (const auto& [id, anim] : world_.anim_states()) {
         const model::UnitPrototype* u = anim.children.empty() ? nullptr : unit(id);
         const auto* rig = aerial(id);
@@ -6093,7 +6167,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
             }
         }
         if (!states.on.empty() || !states.off.empty() || !states.doors.empty() || !states.joints.empty()) {
-            out.child_states.push_back(std::move(states));
+            children.push_back(std::move(states));
         }
     }
     write_player(kHostPlayer, watched_, out);
@@ -6120,11 +6194,7 @@ void Simulation::write_player(PlayerId player, ObjectId watched, Snapshot& out) 
         }
     }
     out.selected.clear();
-    for (const auto& [id, mask] : selected_by_) {
-        if (world_.exists(id) && is_selected(id, player)) {
-            out.selected.push_back(id);
-        }
-    }
+    world_.for_each_selected(player, [&](ObjectId id) { out.selected.push_back(id); });
     std::sort(out.selected.begin(), out.selected.end());
     // A message about an object is for its owner (everybody, if it has none).
     out.messages.clear();

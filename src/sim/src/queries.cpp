@@ -269,8 +269,9 @@ float Simulation::driving_distance(ObjectId unit, Vec3 to) {
         route_cache_.clear();
         route_cache_tick_ = tick_;
     }
-    const RouteKey key{
-        from.x, from.y, to.x, to.y, mover->params.mover_class, static_cast<bool>(mover->house)};
+    const RouteKey key{from.x, from.y, to.x, to.y, mover->params.mover_class,
+                       static_cast<bool>(mover->house), mover->heading, mover->speed,
+                       mover->traffic, mover->chasing};
     for (const RouteAnswer& known : route_cache_) {
         if (known.key == key) {
             return known.distance;
@@ -280,6 +281,10 @@ float Simulation::driving_distance(ObjectId unit, Vec3 to) {
     route_probe_.slot = s;
     route_probe_.params = mover->params;
     route_probe_.house = mover->house;
+    route_probe_.heading = mover->heading;
+    route_probe_.speed = mover->speed;
+    route_probe_.traffic = mover->traffic;
+    route_probe_.chasing = mover->chasing;
     route_probe_.route.clear();
     float distance = -1;
     if (plan_move(route_probe_, to) && !route_probe_.route.empty()) {

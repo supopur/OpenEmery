@@ -29,7 +29,8 @@ namespace oe::net {
 // 30: ChildStates includes timed door and object morphs.
 // 31: Native water tanks and ports, hose profiles, nozzle cones and water actions.
 // 32: Independent articulated joints and outrigger lift.
-inline constexpr std::uint32_t kProtocolVersion = 32;
+// 33: RotateTarget, path options, virtual actor targets and area metadata.
+inline constexpr std::uint32_t kProtocolVersion = 33;
 
 // --- Client to server ------------------------------------------------------------
 

@@ -16,13 +16,16 @@ template <class A> void fields(A& a, cmd::MoveTo& c) {
     a(c.object, c.target, c.insert, c.keep_action);
 }
 template <class A> void fields(A& a, cmd::FollowPath& c) {
-    a(c.object, c.path, c.insert);
+    a(c.object, c.path, c.insert, c.options.speed, c.options.direction, c.options.id);
 }
 template <class A> void fields(A& a, cmd::Wait& c) {
     a(c.object, c.seconds, c.insert);
 }
 template <class A> void fields(A& a, cmd::TurnTo& c) {
     a(c.object, c.target, c.insert);
+}
+template <class A> void fields(A& a, cmd::RotateTarget& c) {
+    a(c.object, c.target, c.radians, c.seconds, c.insert);
 }
 template <class A> void fields(A& a, cmd::MoveToPoint& c) {
     a(c.object, c.target, c.speed, c.insert);
@@ -340,7 +343,7 @@ template <class A> void fields(A& a, cmd::Escape& c) {
     a(c.object, c.seconds, c.insert);
 }
 template <class A> void fields(A& a, cmd::SetObjectPath& c) {
-    a(c.object, c.path);
+    a(c.object, c.path, c.options.speed, c.options.direction, c.options.id);
 }
 template <class A> void fields(A& a, cmd::RemoveFromRouter& c) {
     a(c.object);
@@ -560,7 +563,8 @@ template <class A> void fields(A& a, cmd::PushOrder& c) {
     a(c.object, c.kind, c.target, c.point, c.value, c.halt_type, c.flag_a, c.flag_b, c.text, c.insert);
 }
 template <class A> void fields(A& a, cmd::ExecuteCommand& c) {
-    a(c.object, c.command, c.target, c.fire, c.target_pos, c.has_pos, c.child_id, c.check_target, c.insert);
+    a(c.object, c.command, c.target, c.fire, c.target_pos, c.has_pos, c.child_id, c.check_target, c.insert,
+      c.map_target.kind, c.map_target.index);
 }
 template <class A> void fields(A& a, cmd::SetPersonResistance& c) {
     a(c.person, c.reason, c.value);
@@ -668,6 +672,12 @@ constexpr std::uint8_t max_enum(ObjectiveKind) {
 }
 constexpr std::uint8_t max_enum(model::UiInputKind) {
     return model::kUiInputKindCount - 1;
+}
+constexpr std::uint8_t max_enum(cmd::PathDirection) {
+    return static_cast<std::uint8_t>(cmd::PathDirection::Backward);
+}
+constexpr std::uint8_t max_enum(cmd::MapTarget::Kind) {
+    return static_cast<std::uint8_t>(cmd::MapTarget::Kind::Spawn);
 }
 constexpr std::uint8_t max_enum(DataScope) {
     return kDataScopeCount - 1;
@@ -1101,6 +1111,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::MoveToPoint& c) const {
             return "MoveToPoint " + id_text(c.object) + " to " + id_text(c.target) + " at " + std::to_string(c.speed);
+        }
+        std::string operator()(const cmd::RotateTarget& c) const {
+            return "RotateTarget " + id_text(c.object) + " " + id_text(c.target) + " " + vec_text(c.radians);
         }
         std::string operator()(const cmd::TurnTo& c) const {
             return "TurnTo " + id_text(c.object) + " " + vec_text(c.target);

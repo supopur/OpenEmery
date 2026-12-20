@@ -4,7 +4,9 @@
 
 #include "oe/script/legacy_api_table.hpp"
 
+#include "oe/codec/legacy/collision.hpp"
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/freeplay.hpp"
 #include "oe/codec/legacy/ui.hpp"
@@ -52,6 +54,7 @@ struct FreePlay {
     std::unique_ptr<LegacyScriptHost> host;
     model::StringTable strings;
     std::vector<std::string> errors;
+    bool load_collision = false;
 
     // False if the mod is not there. With `director`, the mod's Specs/fp_params_endless.xml is loaded
     // as the server does, so the engine's own event director runs (off by default: the tests that
@@ -97,6 +100,18 @@ struct FreePlay {
             CAPTURE(params ? std::string() : params.error().message);
             REQUIRE(params);
             setup.freeplay_params = std::move(*params);
+        }
+        // Use the server's wall shapes for tests that walk into a station. The fallback
+        // footprint treats the entire building as solid, including the garage bays.
+        if (load_collision) {
+            for (const auto& object : map.objects) {
+                const auto key = folded(object.prototype);
+                if (key.empty() || setup.collision.contains(key)) continue;
+                auto& shapes = setup.collision[key];
+                if (const auto doc = codec::legacy::read_prototype_tree(read, object.prototype)) {
+                    shapes = codec::legacy::collision_shapes(*doc);
+                }
+            }
         }
         setup.units = codec::legacy::unit_prototypes(read, map, *seats);
         setup.load_prototype = [this, seats = *seats](const std::string& path) {

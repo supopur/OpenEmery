@@ -872,13 +872,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
             }
             Vec3 at{w.at_x, w.at_y, w.at_z};
             if (w.target != 0) {
-                const sim::ObjectState* o = nullptr;
-                for (const sim::ObjectState& s : latest->objects) {
-                    if (s.id.value == w.target) {
-                        o = &s;
-                        break;
-                    }
-                }
+                const auto* o = latest->find(sim::ObjectId{w.target});
                 if (!o || (o->flags & (sim::kHidden | sim::kInVehicle))) {
                     return false;
                 }

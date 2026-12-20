@@ -25,6 +25,15 @@ GameObject *Find(const char *name)
     return l.GetObject(0);
 }
 
+int OpenDoor()
+{
+    GameObject *door = Find("door");
+    if (!door->IsValid()) return -1;
+    door->PushActionRotateTarget(ACTION_NEWLIST, door, 0.f, -110.f, 0.f, 1.f);
+    door->PushActionRotateTarget(ACTION_APPEND, door, 0.f, 110.f, 0.f, 1.f);
+    return 1;
+}
+
 int Speeds()
 {
     GameObject *car = Find("car");
@@ -133,4 +142,36 @@ TEST_CASE("script: parking glides to the marker, takes its rotation and leaves t
     CHECK(distance_xy(parked, spot) < 300);
 
     host.set_simulation(nullptr);
+}
+
+TEST_CASE("script: a stationary door swings relative to its placed pose and closes again") {
+    model::Map map;
+    model::MapObject door;
+    door.id = 42;
+    door.name = "door";
+    door.kind = model::MapObjectKind::Object;
+    door.rotation = rotation_z(0.7f);
+    map.objects.push_back(door);
+    Simulation sim(map, SimSetup{});
+    const ObjectId id{door.id};
+    REQUIRE_FALSE(sim.world().mover(id));
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("Scripts/Game/Command/door_test.script", kScript);
+    REQUIRE(sid);
+    REQUIRE(call_int(**host, *sid, "OpenDoor") == 1);
+    REQUIRE(sim.world().mover(id));
+    REQUIRE(sim.world().mover(id)->actions.size() == 2);
+    Snapshot frame;
+    for (int i = 0; i < 10; ++i) sim.tick();
+    sim.write_snapshot(frame);
+    REQUIRE(frame.find(id));
+    CHECK(frame.find(id)->heading == doctest::Approx(0.7f - 55.f * kPi / 180.f).epsilon(0.001));
+    for (int i = 0; i < 40; ++i) sim.tick();
+    sim.write_snapshot(frame);
+    CHECK(heading_of(frame.find(id)->rotation) == doctest::Approx(0.7f).epsilon(0.001));
+    CHECK(sim.world().mover(id)->actions.empty());
+    (*host)->set_simulation(nullptr);
 }

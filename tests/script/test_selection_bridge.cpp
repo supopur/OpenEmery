@@ -28,13 +28,13 @@ const char* kScript = R"(
 int TestSelection(GameObject *A, GameObject *B)
 {
     int mask = 0;
-    A->Select();
     B->Select();
+    A->Select();
     if (A->IsSelected()) mask |= 1;
     if (B->IsSelected()) mask |= 2;
     if (Game::GetNumSelectedGameObjects() == 2) mask |= 4;
     GameObjectList sel = Game::GetSelectedGameObjects();
-    if (sel.GetNumObjects() == 2) mask |= 8;
+    if (sel.GetNumObjects() == 2 && sel.GetObject(0)->GetID() == A->GetID()) mask |= 8;
 
     B->Deselect();
     if (!B->IsSelected() && Game::GetNumSelectedGameObjects() == 1) mask |= 16;
@@ -148,7 +148,10 @@ TEST_CASE("script: selection, visibility, commandable, SetPosition and squad lis
         pol_v.type = 17; // VT_POLICE_STW
         setup.units.emplace("pol_v.e4p", pol_v);
     }
-    setup.fire.map_fires.push_back(model::MapFireObject{.name = "map_fire", .position = {1, 2, 3}});
+    model::MapFireObject fire;
+    fire.name = "map_fire";
+    fire.position = {1, 2, 3};
+    setup.fire.map_fires.push_back(fire);
 
     Simulation sim(setup);
     const ObjectId ff = spawn(sim, ObjectKind::Person, "ff.e4p", "ff", {0, 0, 0});

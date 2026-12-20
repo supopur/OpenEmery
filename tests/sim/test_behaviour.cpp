@@ -175,3 +175,20 @@ TEST_CASE("behaviour: stopping movement ends the flight; SetFleeing false drops 
     CHECK(sim.world().mover(a)->actions.empty());
     CHECK(sim.world().mover(b)->actions.empty());
 }
+
+TEST_CASE("behaviour: a civilian flees from a threat before a nearer officer in either order") {
+    for (const bool officer_first : {true, false}) {
+        Simulation sim(path_map(), behaviour_setup());
+        const ObjectId civ = spawn(sim, "civil.e4p", {});
+        if (officer_first) {
+            spawn(sim, "cop.e4p", {100, 0, 0});
+        }
+        const ObjectId thug = spawn(sim, "civil.e4p", {-500, 0, 0});
+        set(sim, thug, cmd::BehaviourSetting::CivilsFleeing, 0, true);
+        if (!officer_first) {
+            spawn(sim, "cop.e4p", {100, 0, 0});
+        }
+        set(sim, civ, cmd::BehaviourSetting::Fleeing, 0, true);
+        CHECK(sim.persons().find(civ)->flee_from == pos(sim, thug));
+    }
+}

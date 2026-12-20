@@ -83,64 +83,69 @@ bool is_air_class(sim::MoverClass c) {
 // A person asking for room is only in the way of other people: they walk and stand inside the
 // round footprint of a vehicle or object (walls are the grid's business), and a firefighter
 // beside an engine must find room to put something down.
-bool has_overlap_xy(const sim::Simulation& s, sim::ObjectId ignore_id, Vec3 pos, float radius_xy) {
-    const bool person = s.world().exists(ignore_id) &&
-                        s.world().kind(s.world().slot(ignore_id)) == sim::ObjectKind::Person;
-    for (std::uint32_t slot = 0; slot < s.world().size(); ++slot) {
-        if (s.world().id(slot) == ignore_id || (person && s.world().kind(slot) != sim::ObjectKind::Person)) {
-            continue;
-        }
-        const std::uint32_t flags = s.world().flags(slot);
-        if ((flags & (sim::kHidden | sim::kInVehicle | sim::kInHouse)) != 0) {
-            continue;
-        }
-        const float other_r = s.world().radius_xy(slot);
-        const float min_dist = radius_xy + other_r;
-        if (min_dist <= 0.0f) {
-            continue;
-        }
-        if (sim::distance_sq_xy(pos, s.world().position(slot)) < min_dist * min_dist) {
-            return true;
-        }
+struct Blocker {
+    Vec3 center;
+    float clearance_sq;
+};
+
+// Collect once for the whole search, including objects whose centres lie beyond its boundary.
+std::vector<Blocker> blockers_in(const sim::World& world, sim::ObjectId ignore, Vec3 center,
+                                 float radius, float obj_radius, bool check_collision) {
+    std::vector<Blocker> blockers;
+    if (!check_collision) {
+        return blockers;
     }
-    return false;
+    const bool person = world.exists(ignore) && world.kind(world.slot(ignore)) == sim::ObjectKind::Person;
+    const auto& index = world.spatial();
+    for (const auto group : {sim::SpatialGroup::Person, sim::SpatialGroup::Vehicle,
+                             sim::SpatialGroup::House, sim::SpatialGroup::Object}) {
+        if (person && group != sim::SpatialGroup::Person) {
+            continue;
+        }
+        const float reach = radius + obj_radius + index.max_reach(group);
+        index.for_box(group, center.x - reach, center.y - reach, center.x + reach, center.y + reach,
+                      [&](const sim::SpatialIndex::Entry& entry) {
+            const auto slot = entry.slot;
+            if (world.id(slot) == ignore ||
+                (world.flags(slot) & (sim::kHidden | sim::kInVehicle | sim::kInHouse)) != 0) {
+                return;
+            }
+            const float clearance = obj_radius + world.radius_xy(slot);
+            const float limit = radius + clearance;
+            if (clearance > 0 && sim::distance_sq_xy(center, world.position(slot)) <= limit * limit) {
+                blockers.push_back({world.position(slot), clearance * clearance});
+            }
+        });
+    }
+    return blockers;
 }
 
-bool position_is_free(const sim::Simulation& s, sim::ObjectId ignore_id, sim::MoverClass mc, Vec3 pos,
-                      float obj_radius, bool check_collision) {
-    if (!s.grid().empty() && !s.grid().passable(mc, pos.x, pos.y)) {
-        return false;
-    }
-    if (check_collision && has_overlap_xy(s, ignore_id, pos, obj_radius)) {
-        return false;
-    }
-    return true;
+bool has_overlap_xy(const std::vector<Blocker>& blockers, Vec3 pos) {
+    return std::any_of(blockers.begin(), blockers.end(), [&](const Blocker& b) {
+        return sim::distance_sq_xy(pos, b.center) < b.clearance_sq;
+    });
 }
 
-std::optional<Vec3> search_free_ring(const sim::Simulation& s, sim::ObjectId ignore_id, sim::MoverClass mc,
-                                     Vec3 center, float max_radius, float obj_radius,
-                                     bool check_collision) {
-    if (position_is_free(s, ignore_id, mc, center, obj_radius, check_collision)) {
+std::optional<Vec3> search_free_ring(const sim::NavGrid& grid, sim::MoverClass mc, Vec3 center,
+                                     float radius, float obj_radius, const std::vector<Blocker>& blockers) {
+    const auto free_at = [&](Vec3 pos) {
+        return (grid.empty() || grid.passable(mc, pos.x, pos.y)) && !has_overlap_xy(blockers, pos);
+    };
+    if (free_at(center)) {
         return center;
     }
-    if (!(max_radius > 0.0f)) {
-        return std::nullopt;
-    }
-    const float step = std::max(16.0f, std::min(max_radius, std::max(obj_radius, 32.0f)));
+    const float step = std::max(32.0f, obj_radius);
+    const int rings = static_cast<int>(std::ceil(radius / step));
     constexpr int kDirections = 12;
     constexpr float kTwoPi = 6.28318530717958647692f;
-    for (float r = step; r <= max_radius + 0.5f * step; r += step) {
-        const float clamped_r = std::min(r, max_radius);
+    for (int ring = 1; ring <= rings; ++ring) {
+        const float r = std::min(static_cast<float>(ring) * step, radius);
         for (int i = 0; i < kDirections; ++i) {
             const float angle = (kTwoPi * static_cast<float>(i)) / static_cast<float>(kDirections);
-            const Vec3 candidate{center.x + clamped_r * std::cos(angle),
-                                 center.y + clamped_r * std::sin(angle), center.z};
-            if (position_is_free(s, ignore_id, mc, candidate, obj_radius, check_collision)) {
+            const Vec3 candidate{center.x + r * std::cos(angle), center.y + r * std::sin(angle), center.z};
+            if (free_at(candidate)) {
                 return candidate;
             }
-        }
-        if (clamped_r >= max_radius) {
-            break;
         }
     }
     return std::nullopt;
@@ -393,6 +398,7 @@ bool FindFreePosition(GameObject* obj, Vector& pos, float radius) {
         !std::isfinite(radius)) {
         return false;
     }
+    radius = std::min(radius, sim::kMaxPlacementRadius);
     sim::ObjectId obj_id;
     sim::MoverClass mc;
     float obj_r;
@@ -405,7 +411,8 @@ bool FindFreePosition(GameObject* obj, Vector& pos, float radius) {
         }
         return found.has_value();
     }
-    const auto found = search_free_ring(*s, obj_id, mc, center, radius, obj_r, true);
+    const auto blockers = blockers_in(s->world(), obj_id, center, radius, obj_r, true);
+    const auto found = search_free_ring(s->grid(), mc, center, radius, obj_r, blockers);
     if (!found) {
         return false;
     }
@@ -424,11 +431,13 @@ bool FindAvailablePosition(GameObject* obj, Vector& pos, float radius, bool chec
         !std::isfinite(radius)) {
         return false;
     }
+    radius = std::min(radius, sim::kMaxPlacementRadius);
     sim::ObjectId obj_id;
     sim::MoverClass mc;
     float obj_r;
     extract_object_info(*s, obj, obj_id, mc, obj_r);
     const Vec3 center = bridge::vec_from_legacy(pos);
+    const auto blockers = blockers_in(s->world(), obj_id, center, radius, obj_r, check_collision);
 
     auto finish = [&](Vec3 p) {
         if (!s->grid().empty()) {
@@ -441,18 +450,23 @@ bool FindAvailablePosition(GameObject* obj, Vector& pos, float radius, bool chec
     const bool water = is_water_class(mc);
     if ((water || is_road_vehicle_class(mc)) && !s->roads().edges().empty()) {
         if (const auto road_pt = s->roads().nearest(center, water, radius)) {
-            if (!check_collision || !has_overlap_xy(*s, obj_id, road_pt->point, obj_r)) {
+            if (!has_overlap_xy(blockers, road_pt->point)) {
                 return finish(road_pt->point);
             }
         }
     }
 
-    if (const auto found = search_free_ring(*s, obj_id, mc, center, radius, obj_r, check_collision)) {
+    if (const auto found = search_free_ring(s->grid(), mc, center, radius, obj_r, blockers)) {
         return finish(*found);
     }
-    if (!s->grid().empty()) {
-        if (const auto nearest = s->grid().nearest_passable(mc, center, radius)) {
-            if (!check_collision || !has_overlap_xy(*s, obj_id, *nearest, obj_r)) {
+    // Keep arbitrarily distant script coordinates out of the grid's integer cell conversion.
+    const auto& grid = s->grid();
+    const auto origin = grid.origin();
+    if (!grid.empty() && center.x >= origin.x - radius && center.y >= origin.y - radius &&
+        center.x <= origin.x + static_cast<float>(grid.width()) * grid.cell_size() + radius &&
+        center.y <= origin.y + static_cast<float>(grid.height()) * grid.cell_size() + radius) {
+        if (const auto nearest = grid.nearest_passable(mc, center, radius)) {
+            if (!has_overlap_xy(blockers, *nearest)) {
                 return finish(*nearest);
             }
         }

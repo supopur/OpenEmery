@@ -23,7 +23,10 @@ bool free_to_run(const Mover& m) {
 
 } // namespace
 
-std::optional<std::uint32_t> Simulation::find_path_index(const std::string& name) const {
+std::optional<std::uint32_t> Simulation::find_path_index(const std::string& name, std::uint32_t id) const {
+    if (id != 0) {
+        return id <= paths_.size() ? std::optional{id - 1} : std::nullopt;
+    }
     if (name.empty()) {
         return std::nullopt;
     }
@@ -155,39 +158,34 @@ void Simulation::scare_civilians(Vec3 at, float range, ObjectId source) {
 }
 
 // What a person runs from when a script just says "flee": the nearest person that makes
-// civilians flee or is a gangster, else the nearest squad member, else the spot ahead
+// civilians flee or is a gangster, else the nearest squad member, else a spot behind
 // (**likely**: the original's choice is not known).
 Vec3 Simulation::flee_danger(const PersonState& p, Vec3 pos, float heading) const {
-    const PersonState* best = nullptr;
-    float best_d = kDangerSearch;
-    int best_rank = 0;
-    for (const PersonState& o : persons_.all()) {
-        if (o.id == p.id || o.dead || o.injured) {
+    static thread_local std::vector<QueryHit> nearby;
+    QueryFilter filter;
+    filter.kinds = kQueryPersons | kQueryHidden;
+    filter.exclude = p.id;
+    query_radius(world_, pos, kDangerSearch, filter, nearby);
+    // Sorted by distance then id. A gangster runs from the nearest squad member.
+    // Everybody else remembers the nearest squad member only as a fallback.
+    ObjectId squad;
+    for (const QueryHit& hit : nearby) {
+        const PersonState* other = persons_.find(hit.id);
+        if (!other || other->dead || other->injured || hit.distance_sq >= kDangerSearch * kDangerSearch) {
             continue;
         }
-        // A gangster runs from the police (mission 10's owner, mission 18's guards); everybody
-        // else from those that make civilians flee, gangsters, then the police.
-        const int rank = p.role == PersonRole::Gangster
-                             ? (o.role == PersonRole::Squad ? 2 : 0)
-                             : (o.civils_fleeing || o.role == PersonRole::Gangster) ? 2
-                             : o.role == PersonRole::Squad                         ? 1
-                                                                                   : 0;
-        if (rank == 0) {
-            continue;
+        const bool danger = p.role == PersonRole::Gangster
+                                ? other->role == PersonRole::Squad
+                                : other->civils_fleeing || other->role == PersonRole::Gangster;
+        if (danger) {
+            return world_.position(world_.slot(hit.id));
         }
-        const std::uint32_t s = world_.slot(o.id);
-        if (s == World::kNoSlot) {
-            continue;
-        }
-        const float d = distance_xy(pos, world_.position(s));
-        if (d < best_d && rank >= best_rank) {
-            best = &o;
-            best_d = d;
-            best_rank = rank;
+        if (!squad && other->role == PersonRole::Squad) {
+            squad = hit.id;
         }
     }
-    if (best) {
-        return world_.position(world_.slot(best->id));
+    if (squad) {
+        return world_.position(world_.slot(squad));
     }
     return pos - Vec3{std::cos(heading), std::sin(heading), 0} * 100.0f;
 }

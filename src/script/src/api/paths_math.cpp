@@ -398,34 +398,50 @@ int ScriptSerializer::Read(Vector&) { return 1; }
 
 namespace {
 
-void set_object_path(const GameObject& object, const char* name) {
+sim::cmd::PathOptions path_options(float speed, bool forward, std::uint32_t id = 0) {
+    const float units = speed * bridge::kUnitsPerScriptSpeed;
+    return {std::isfinite(units) && units > 0 ? units : 0.0f,
+            forward ? sim::cmd::PathDirection::Forward : sim::cmd::PathDirection::Backward, id};
+}
+
+void set_object_path(const GameObject& object, const char* name, sim::cmd::PathOptions options = {}) {
     if (const sim::ObjectId id = bridge::as_object(object)) {
-        bridge::execute(sim::cmd::SetObjectPath{id, name ? name : ""});
+        bridge::execute(sim::cmd::SetObjectPath{id, name ? name : "", options});
     }
 }
 
-// Drives the named path; a speed above zero becomes the object's top speed.
-void use_path(const GameObject& object, ActionInsertMode mode, const char* name, float speed) {
+void use_path(const GameObject& object, ActionInsertMode mode, const char* name,
+              sim::cmd::PathOptions options) {
     const sim::ObjectId id = bridge::as_object(object);
     if (!id || !name) {
         return;
     }
-    if (std::isfinite(speed) && speed > 0) {
-        bridge::execute(sim::cmd::SetMaxSpeed{id, speed * bridge::kUnitsPerScriptSpeed});
+    bridge::execute(sim::cmd::FollowPath{id, name, bridge::insert_mode(mode), options});
+}
+
+const sim::Mover* path_mover(const GameObject& object) {
+    const auto id = bridge::as_object(object);
+    return id ? bridge::simulation()->world().mover(id) : nullptr;
+}
+
+const sim::Action* first_path(const sim::Mover& mover) {
+    for (const auto& action : mover.actions) {
+        if (action.type == sim::Action::Type::FollowPath) {
+            return &action;
+        }
     }
-    bridge::execute(sim::cmd::FollowPath{id, name, bridge::insert_mode(mode)});
+    return nullptr;
 }
 
 } // namespace
 
-// likely: the speed and direction arguments are not kept; PushActionUsePath takes its own.
-void GameObject::SetObjectPath(const char* name, float, bool) {
-    set_object_path(*this, name);
+void GameObject::SetObjectPath(const char* name, float speed, bool forward) {
+    set_object_path(*this, name, path_options(speed, forward));
 }
 
-void GameObject::SetObjectPath(Path* path, float, bool) {
-    const auto* p = path ? resolve_path(*path) : nullptr;
-    set_object_path(*this, p ? p->name.c_str() : "");
+void GameObject::SetObjectPath(Path* path, float speed, bool forward) {
+    const auto* p = bridge::valid_ptr(path) ? resolve_path(*path) : nullptr;
+    set_object_path(*this, p ? p->name.c_str() : "", path_options(speed, forward, p ? path->oe_id_ : 0));
 }
 
 void GameObject::RemoveObjectPath() {
@@ -453,35 +469,45 @@ void GameObject::RemoveRouterObject() {
 
 // **likely** as GameObject::PushActionUsePath takes it: metres per second; 0 off a path.
 float GameObject::GetCurrentPathSpeed() const {
-    const sim::Simulation* s = bridge::simulation();
-    const sim::ObjectId id = bridge::as_object(*this);
-    const sim::Mover* m = s && id ? s->world().mover(id) : nullptr;
-    const bool following = m && !m->actions.empty() && m->actions.front().type == sim::Action::Type::FollowPath;
-    return following ? m->params.max_speed / bridge::kUnitsPerScriptSpeed : 0.0f;
+    if (const auto* m = path_mover(*this)) {
+        if (!m->actions.empty() && m->actions.front().started &&
+            m->actions.front().type == sim::Action::Type::FollowPath) {
+            return m->params.max_speed / bridge::kUnitsPerScriptSpeed;
+        }
+        return m->object_path_speed / bridge::kUnitsPerScriptSpeed;
+    }
+    return 0.0f;
 }
 
 bool GameObject::IsForwardOnPath() const {
-    const sim::Simulation* s = bridge::simulation();
-    const sim::ObjectId id = bridge::as_object(*this);
-    const sim::Mover* m = s && id ? s->world().mover(id) : nullptr;
-    return !m || m->path_direction > 0;
+    const auto* m = path_mover(*this);
+    if (m && !m->actions.empty() && m->actions.front().started &&
+        m->actions.front().type == sim::Action::Type::FollowPath) {
+        return m->path_direction > 0;
+    }
+    return !m || m->object_path_forward;
 }
 
 Path GameObject::GetObjectPath() const {
-    const sim::Simulation* s = bridge::simulation();
-    const sim::ObjectId id = bridge::as_object(*this);
-    const sim::Mover* m = s && id ? s->world().mover(id) : nullptr;
-    return *borrow_path(m && m->object_path >= 0 ? static_cast<std::uint32_t>(m->object_path) + 1 : 0);
+    if (const auto* m = path_mover(*this)) {
+        if (m->object_path >= 0) {
+            return *borrow_path(static_cast<std::uint32_t>(m->object_path) + 1);
+        }
+        if (const auto* action = first_path(*m)) {
+            return *borrow_path(action->path + 1);
+        }
+    }
+    return {};
 }
 
-void GameObject::PushActionUsePath(ActionInsertMode mode, Path* path, bool, float speed, bool) {
-    if (const auto* p = path ? resolve_path(*path) : nullptr) {
-        use_path(*this, mode, p->name.c_str(), speed);
+void GameObject::PushActionUsePath(ActionInsertMode mode, Path* path, bool forward, float speed, bool) {
+    if (const auto* p = bridge::valid_ptr(path) ? resolve_path(*path) : nullptr) {
+        use_path(*this, mode, p->name.c_str(), path_options(speed, forward, path->oe_id_));
     }
 }
 
-void GameObject::PushActionUsePath(ActionInsertMode mode, const char* name, float speed, bool) {
-    use_path(*this, mode, name, speed);
+void GameObject::PushActionUsePath(ActionInsertMode mode, const char* name, float speed, bool forward) {
+    use_path(*this, mode, name, path_options(speed, forward));
 }
 
 } // namespace oe::legacy_api

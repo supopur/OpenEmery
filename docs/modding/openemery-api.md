@@ -415,7 +415,7 @@ walking the whole map. A query changes nothing in the game.
 | `InBox(min, max, kinds, tag, owner)` | the objects inside a rectangle, listed from its middle |
 | `InVirtualObject(name or area, kinds, tag, owner)` | the objects touching a virtual object of the map: all of that name, or the one `Actor` |
 | `LineOfSight(a, b)` | whether no house or large object stands between two points |
-| `DrivingDistance(unit, to)` | how far a move order would take the unit, by the streets; a person walks. Below 0: it cannot get there |
+| `DrivingDistance(unit, to)` | estimated route length by street, without live traffic or detours. A person walks. A negative value means no route was found |
 | `DrivingTime(unit, to)` | the same at the unit's top speed, in seconds |
 | `NearestRoadPoint(position)` | closest land road centre line point within 50,000 world units, or the input position if none is found |
 | `NearestByRoad(to, kinds, tag, maxCandidates, owner)` | the unit with the shortest way to `to`, of the `maxCandidates` (8) nearest in a straight line |

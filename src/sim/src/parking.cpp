@@ -230,7 +230,7 @@ std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float
     if (slot == World::kNoSlot || !std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(heading)) {
         return std::nullopt;
     }
-    max_radius = std::isfinite(max_radius) ? std::max(0.0f, max_radius) : 0.0f;
+    max_radius = std::isfinite(max_radius) ? std::clamp(max_radius, 0.0f, kMaxPlacementRadius) : 0.0f;
     const Mover* me = world_.mover(who);
     const Footprint mine = footprint_of(me, slot, pos, heading);
     const float my_reach = reach_of(mine);

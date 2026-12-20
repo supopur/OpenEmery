@@ -113,20 +113,19 @@ void GameObject::SetLookatDir(Vector& direction) {
     SetLookatDir(direction.x, direction.y, direction.z);
 }
 
-// **likely**: the second angle is the heading in degrees, 0 along +X (Montana's station starts
-// turn their cars to -90 where the police ones use SetLookatDir(0, -1, 0)). The object turns
-// itself; the actor argument and the speed are not used.
-void GameObject::PushActionRotateTarget(ActionInsertMode mode, Actor*, float, float heading, float, float) {
-    sim::ObjectId id;
-    std::uint32_t slot = 0;
-    const sim::Simulation* s = bound(*this, id, slot);
-    if (!s || !std::isfinite(heading)) {
+// KH opens and closes doors by opposite angles from their placed orientation. Only
+// heading (second argument) is seen in the surveyed scripts. See docs/sim.md.
+void GameObject::PushActionRotateTarget(ActionInsertMode mode, Actor* target, float pitch, float heading,
+                                        float roll, float seconds) {
+    const auto id = bridge::as_object(*this);
+    const auto other = bridge::valid_ptr(target) ? bridge::as_object(*target) : sim::kNoObject;
+    if (!id || !other || !std::isfinite(pitch) || !std::isfinite(heading) || !std::isfinite(roll) ||
+        !std::isfinite(seconds)) {
         return;
     }
-    const float rad = heading * (std::numbers::pi_v<float> / 180.0f);
-    const oe::Vec3 at = s->world().position(slot);
-    bridge::execute(sim::cmd::TurnTo{id, {at.x + 100.0f * std::cos(rad), at.y + 100.0f * std::sin(rad), at.z},
-                                     bridge::insert_mode(mode)});
+    constexpr float rad = std::numbers::pi_v<float> / 180.0f;
+    bridge::execute(sim::cmd::RotateTarget{id, other, {roll * rad, pitch * rad, heading * rad}, seconds,
+                                            bridge::insert_mode(mode)});
 }
 
 // Positions and rotations take effect at once here. A person is put on the floor under it (the
@@ -162,18 +161,23 @@ void GameObject::SetPlayerMP(int player) {
     }
 }
 
-// **likely**: the object follows, or has queued, the map path of this name.
+// KH and Montana pass NULL to ask about any path, e.g. before cancelling a patrol.
 bool GameObject::HasObjectPath(const char* name) {
     sim::ObjectId id;
     std::uint32_t slot = 0;
     const sim::Simulation* s = bound(*this, id, slot);
     const sim::Mover* m = s ? s->world().mover(id) : nullptr;
-    if (!m || !name) {
+    if (!m) {
         return false;
     }
+    const auto matches = [&](std::uint32_t index) {
+        return index < s->paths().size() && (!name || bridge::equal_ci(s->paths()[index].name, name));
+    };
+    if (m->object_path >= 0 && matches(static_cast<std::uint32_t>(m->object_path))) {
+        return true;
+    }
     for (const sim::Action& a : m->actions) {
-        if (a.type == sim::Action::Type::FollowPath && a.path < s->paths().size() &&
-            bridge::equal_ci(s->paths()[a.path].name, name)) {
+        if (a.type == sim::Action::Type::FollowPath && matches(a.path)) {
             return true;
         }
     }

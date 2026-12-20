@@ -26,6 +26,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::MoveTo{ObjectId{7}, {1.5f, -2, 3}, ActionInsert::Append, true},
         cmd::FollowPath{ObjectId{8}, "traffic_car04", ActionInsert::NewList},
         cmd::Wait{ObjectId{9}, 2.5f, ActionInsert::InsertAfterFirst},
+        cmd::RotateTarget{ObjectId{10}, ObjectId{12}, {0, 0, -1.92f}, 1, ActionInsert::Append},
         cmd::TurnTo{ObjectId{10}, {4, 5, 6}, ActionInsert::Insert},
         cmd::EnterVehicle{ObjectId{11}, ObjectId{12}, ActionInsert::ReplaceFirst},
         cmd::LeaveVehicle{ObjectId{11}, ActionInsert::InsertBeforeLast},
@@ -359,6 +360,26 @@ TEST_CASE("sim commands: SetTrafficEnabled round-trips and describes") {
     CHECK(describe(b->command) == "SetTrafficEnabled on");
 }
 
+TEST_CASE("sim commands: path options and map targets round trip") {
+    const cmd::PathOptions options{125, cmd::PathDirection::Backward, 2};
+    const auto follow = round_trip({kSystemPlayer, cmd::FollowPath{ObjectId{8}, "a", ActionInsert::Append, options}});
+    const auto set = round_trip({kSystemPlayer, cmd::SetObjectPath{ObjectId{8}, "a", options}});
+    for (const auto& saved : {follow.command.get<cmd::FollowPath>().options,
+                              set.command.get<cmd::SetObjectPath>().options}) {
+        CHECK(saved.id == 2);
+        CHECK(saved.speed == 125);
+        CHECK(saved.direction == cmd::PathDirection::Backward);
+    }
+    cmd::ExecuteCommand command;
+    command.object = ObjectId{8};
+    command.command = "test";
+    command.map_target = {cmd::MapTarget::Kind::Spawn, 6};
+    const auto back = round_trip({kSystemPlayer, command});
+    const auto target = back.command.get<cmd::ExecuteCommand>().map_target;
+    CHECK(target.kind == cmd::MapTarget::Kind::Spawn);
+    CHECK(target.index == 6);
+}
+
 TEST_CASE("sim commands: every type of a data value survives encode and decode") {
     const DataValue values[] = {data_int(-7),         data_float(1.25f),
                                 data_bool(true),      data_bool(false),
@@ -374,7 +395,7 @@ TEST_CASE("sim commands: every type of a data value survives encode and decode")
         CHECK(set.value == v);
     }
     // Every scope of an owner.
-    for (const DataOwner owner : {DataOwner::global(), DataOwner::player(PlayerId{63})}) {
+    for (const DataOwner owner : {DataOwner::global(), DataOwner::player(PlayerId{63}), DataOwner::area(1)}) {
         const CommandMessage back = round_trip({kSystemPlayer, cmd::AddData{owner, "a.b", 5}});
         CHECK(back.command.get<cmd::AddData>().owner == owner);
     }

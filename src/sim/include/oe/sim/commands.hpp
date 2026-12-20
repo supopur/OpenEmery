@@ -128,11 +128,18 @@ struct MoveTo {
     // docs/sim.md "Move keeps the action").
     bool keep_action = false;
 };
-// Follow the map path named `path` from its first point to its last.
+enum class PathDirection : std::uint8_t { Map, Forward, Backward };
+struct PathOptions {
+    float speed = 0; // world units/s, zero keeps the mover's speed
+    PathDirection direction = PathDirection::Map;
+    std::uint32_t id = 0; // 1-based map index for a specific path, zero looks up by name
+};
+// Follow a map path, starting at its nearest point.
 struct FollowPath {
     ObjectId object;
     std::string path;
     ActionInsert insert = ActionInsert::NewList;
+    PathOptions options{};
 };
 // A vehicle chases a moving vehicle or person until that stands and it is close (pursuit.cpp).
 struct Pursue {
@@ -151,6 +158,7 @@ struct Escape {
 struct SetObjectPath {
     ObjectId object;
     std::string path;
+    PathOptions options{};
 };
 // Takes a map object's obstacles out of route planning for good (Actor::RemoveFromRouter).
 struct RemoveFromRouter {
@@ -180,6 +188,13 @@ struct Wait {
 struct TurnTo {
     ObjectId object;
     Vec3 target;
+    ActionInsert insert = ActionInsert::NewList;
+};
+// Rotate the target relative to its current pose over seconds. Script orders only.
+struct RotateTarget {
+    ObjectId object, target;
+    Vec3 radians; // about world X, Y, Z
+    float seconds = 0;
     ActionInsert insert = ActionInsert::NewList;
 };
 // Glide in a straight line to the place and rotation of `target`, through anything in the
@@ -838,6 +853,12 @@ struct StopMovement {
     ObjectId object;
 };
 
+// Map actors live outside the world object table. The index is zero-based.
+struct MapTarget {
+    enum class Kind : std::uint8_t { None, Area, Spawn };
+    Kind kind = Kind::None;
+    std::uint32_t index = 0;
+};
 // Queues a command script on `object` (legacy GameObject::PushActionExecuteCommand).
 struct ExecuteCommand {
     ObjectId object;
@@ -849,6 +870,7 @@ struct ExecuteCommand {
     std::int32_t child_id = 0;
     bool check_target = true;
     ActionInsert insert = ActionInsert::NewList;
+    MapTarget map_target{};
 };
 
 // --- Persons and dogs (legacy Person::SetResistance, SetObjectToEquipmentLocation,
@@ -1549,7 +1571,7 @@ using CommandTypes = detail::TypeList<
     cmd::SetArrestValue, cmd::SetCrowd, cmd::SetFleet, cmd::BuyUnit, cmd::SellUnit, cmd::DeployUnit,
     cmd::SetDaySpeed, cmd::SetMoverClass, cmd::SetAreaTerrain, cmd::SetPathOnFinishDeleteObject,
     cmd::RemoveFromRouter, cmd::SetPathPaused,
-    cmd::SetSpawnPointEnabled, cmd::WaterOrder, cmd::AerialOrder>;
+    cmd::SetSpawnPointEnabled, cmd::WaterOrder, cmd::AerialOrder, cmd::RotateTarget>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

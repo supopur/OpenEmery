@@ -101,12 +101,10 @@ Result<void> GameClient::handle(Delivery& delivery) {
         }
         auto snapshot = free_snapshot();
         const bool delta = !history_.empty() && !state->full;
-        if (delta) {
-            *snapshot = *history_.back().snapshot;
-        }
+        const auto* base = delta ? history_.back().snapshot.get() : nullptr;
         // The shared state's snapshot is the one being made.
         std::swap(state_.snapshot, *snapshot);
-        auto applied = read_state(state->payload, state->full, state_, navigator_, &changed_);
+        auto applied = read_state(state->payload, state->full, state_, navigator_, &changed_, base);
         std::swap(state_.snapshot, *snapshot);
         if (!applied) {
             return applied.error();

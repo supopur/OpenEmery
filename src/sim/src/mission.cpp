@@ -79,6 +79,7 @@ std::string_view action_class_name(const Action& action) {
     case T::Move: return "EActionMove";
     case T::FollowPath: return "EActionUsePath";
     case T::Wait: return "EActionWait";
+    case T::RotateTarget: return "EActionRotateTarget";
     case T::TurnTo: return "EActionTurnTo";
     case T::OperatePump: return "EActionOperatePump";
     case T::CoupleHose: return "EActionCoupleHose";

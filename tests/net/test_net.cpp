@@ -63,10 +63,10 @@ SharedState sample() {
     snap.events = {sim::event::Spawned{sim::ObjectId{3}},
                    sim::event::CommandRejected{sim::PlayerId{2}, 4, "not yours"},
                    sim::event::ActionTag{sim::ObjectId{9}, "tag"}};
-    snap.spawned = {{sim::ObjectId{9}, "mod:a.e4p", "a", true}};
-    snap.lights = {{sim::ObjectId{3}, 5, {}, {1, 2}}};
+    snap.spawned.write() = {{sim::ObjectId{9}, "mod:a.e4p", "a", true}};
+    snap.lights.write() = {{sim::ObjectId{3}, 5, {}, {1, 2}}};
     snap.fire_emitters.push_back({sim::FireId{4}, sim::ObjectId{12}, {1, 1, 1}, 200, 0.5f, 0.2f, 1.5f});
-    snap.hoses.push_back({1, sim::ObjectId{9}, sim::ObjectId{3}, 0, {}, {1, 2, 3}, {{4, 5, 6}}, true});
+    snap.hoses.write().push_back({1, sim::ObjectId{9}, sim::ObjectId{3}, 0, {}, {1, 2, 3}, {{4, 5, 6}}, true});
     snap.sounds.push_back({2, "mod:Audio/a.wav", {1, 2, 3}, {}, true, true, 0.5f, 2, 3});
     snap.recent_fire_events = {{1, sim::event::Exploded{{}, {1, 2, 3}, 100, 50}}};
     snap.animation_names =
@@ -324,11 +324,11 @@ TEST_CASE("net: a state arrives whole and then as its changes") {
     second.snapshot.objects.erase(second.snapshot.objects.begin() + 1); // gone
     second.snapshot.objects.push_back(mover(1001, 40));                 // new
     second.snapshot.events.clear();
-    second.snapshot.spawned.clear();
-    second.snapshot.lights = {{sim::ObjectId{3}, 1, {}, {}}, {sim::ObjectId{8}, 2, {}, {}}};
-    second.snapshot.lights[1].on_groups = {"stage2", "ta_left"};
-    second.snapshot.lights[1].beacons = {{"roof", false, 0, true, -30, 30, true, 90, true, 12.5}};
-    second.snapshot.lights[1].sync = 2;
+    second.snapshot.spawned.write().clear();
+    second.snapshot.lights.write() = {{sim::ObjectId{3}, 1, {}, {}}, {sim::ObjectId{8}, 2, {}, {}}};
+    second.snapshot.lights.write()[1].on_groups = {"stage2", "ta_left"};
+    second.snapshot.lights.write()[1].beacons = {{"roof", false, 0, true, -30, 30, true, 90, true, 12.5}};
+    second.snapshot.lights.write()[1].sync = 2;
     second.snapshot.recent_fire_events.push_back({2, sim::event::Collapsed{sim::ObjectId{12}}});
     ObjectList objects = *first.objects;
     objects[1].flags = sim::kHidden; // the house
@@ -445,6 +445,7 @@ TEST_CASE("net: global and player data reach every client, private keys none") {
 
     SharedState second = first;
     store.add(game, "kh.calls", 1);
+    store.set(sim::DataOwner::area(1), "oe.user_data", sim::data_int(7));
     store.erase(two);
     second.snapshot.data = store.view();
     REQUIRE(read_state(payload(&first, second, nullptr, {}, {}), false, client, navigator));
@@ -759,7 +760,7 @@ TEST_CASE("net: snow on vehicle roofs arrives whole, then only what changed") {
 TEST_CASE("net: children a script switched reach the client, then only what changed") {
     const auto state = [](std::vector<sim::ChildStates> children) {
         SharedState s = sample();
-        s.snapshot.child_states = std::move(children);
+        s.snapshot.child_states.write() = std::move(children);
         return s;
     };
     const SharedState first = state({{sim::ObjectId{4}, {28614}, {}, {}, 8, {{"boom", .45f}, {"slide", .2f}}}});
@@ -1041,4 +1042,103 @@ TEST_CASE("net: a paused game shows its newest state as it is") {
     CHECK(view.latest->tick == 5);
     CHECK(view.alpha == doctest::Approx(1.0f));
     CHECK(client.paused());
+}
+
+TEST_CASE("net: incremental object tables stay sorted and preserve earlier snapshots") {
+    sim::World world;
+    ObjectTable table;
+    sim::World::ObjectSpec spec;
+    spec.name = "first";
+    spec.id = sim::ObjectId{8};
+    const auto a = world.create(spec);
+    spec.id = sim::ObjectId{2};
+    spec.name = "second";
+    const auto b = world.create(spec);
+    const auto slot = world.slot(a);
+    const auto revision = world.static_revision();
+    world.set_position(slot, {});
+    world.set_rotation(slot, {});
+    world.set_flags(slot, 0);
+    world.set_owner(slot, sim::kNoPlayer);
+    world.set_prototype(slot, {});
+    world.set_model(slot, {});
+    CHECK(world.static_revision() == revision);
+    auto original = table.update(world);
+    REQUIRE(original->size() == 2);
+    CHECK(original->front().id == b);
+    world.set_model(slot, "new");
+    auto next = table.update(world);
+    CHECK(next->back().model == "new");
+    world.set_model(slot, "newer");
+    world.set_owner(slot, sim::PlayerId{3});
+    world.ensure_mover(b, {});
+    auto latest = table.update(world);
+    CHECK(original->back().model.empty());
+    CHECK(next->back().model == "new");
+    CHECK(latest->back().model == "newer");
+    CHECK(latest->front().moves);
+    original.reset();
+    next.reset();
+
+    world.set_flags(slot, sim::kHidden);
+    world.set_flags(slot, 0);
+    CHECK(table.update(world) == latest);
+    REQUIRE(world.remove(a));
+    spec.id = sim::ObjectId{1};
+    const auto c = world.create(spec);
+    const auto transient = world.create({});
+    REQUIRE(world.remove(transient));
+    const auto sorted = table.update(world);
+    REQUIRE(sorted->size() == 2);
+    CHECK(sorted->front().id == c);
+    CHECK(sorted->back().id == b);
+    CHECK(latest->back().id == a);
+
+    // Wrap the bounded journal between reads. No stale entries may survive.
+    latest.reset();
+    for (int i = 0; i < 600; ++i) {
+        world.set_position(world.slot(c), {static_cast<float>(i), 0, 0});
+    }
+    REQUIRE(world.remove(b));
+    const auto rebuilt = table.update(world);
+    REQUIRE(rebuilt->size() == 1);
+    CHECK(rebuilt->front().id == c);
+    CHECK(rebuilt->front().position.x == 599);
+}
+
+TEST_CASE("net: pooled deltas share unchanged lists and preserve previous frames") {
+    const auto first = sample();
+    auto second = first;
+    ++second.snapshot.tick;
+    second.snapshot.objects[0] = mover(3, 70);
+    second.snapshot.events = {
+        sim::event::ActionFinished{sim::ObjectId{3}, sim::Action::Type::RotateTarget, true}};
+    auto third = second;
+    ++third.snapshot.tick;
+    third.snapshot.spawned.write().front().name = "new";
+    third.snapshot.hoses.write().clear();
+
+    sim::NavigatorState nav;
+    SharedState state;
+    REQUIRE(read_state(payload(nullptr, first, nullptr, first.snapshot, nav), true, state, nav));
+    auto previous = std::move(state.snapshot);
+    state.snapshot.objects.reserve(32);
+    const auto* pool = state.snapshot.objects.data();
+    REQUIRE(read_state(payload(&first, second, &first.snapshot, second.snapshot, nav), false, state, nav,
+                       nullptr, &previous));
+    CHECK(state.snapshot.objects.data() == pool);
+    CHECK(previous.objects[0].position.x == 10);
+    CHECK(state.snapshot.objects[0].position.x == 70);
+    REQUIRE(state.snapshot.events.size() == 1);
+    CHECK(whole(state) == whole(second));
+    CHECK(&previous.spawned.front() == &state.snapshot.spawned.front());
+    CHECK(&previous.hoses.front() == &state.snapshot.hoses.front());
+    auto middle = std::move(state.snapshot);
+    REQUIRE(read_state(payload(&second, third, &second.snapshot, third.snapshot, nav), false, state, nav,
+                       nullptr, &middle));
+    CHECK(state.snapshot.spawned.front().name == "new");
+    CHECK(middle.spawned.front().name == "a");
+    CHECK(previous.hoses.size() == 1);
+    CHECK(state.snapshot.hoses.empty());
+    CHECK(whole(state) == whole(third));
 }

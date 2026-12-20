@@ -50,7 +50,10 @@ with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses un
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
-Recent additions include articulated joints and outrigger lift (32), water and hose fields
+Version 33 adds relative target rotation, path ID, direction and speed on path commands,
+virtual areas and spawn points as command targets, and the area owner for script data.
+Clients and servers must use the same version. Earlier additions include articulated
+joints and outrigger lift (32), water and hose fields
 (31), timed morphs (30), pointer selection and accepted target (29) and path debugging (28).
 
 Earlier protocol changes
@@ -138,9 +141,17 @@ are safe, since an order runs both back to back on the same thread.
 ## Replication
 
 `State` carries a shared part, encoded once per tick for everyone, and a part for this player.
-A joining client gets everything (`full`); after that, only changes:
+A joining client gets everything (`full`). For a delta the client merges movers directly
+from the previous frame into a recycled buffer and replaces events. Unchanged lists of
+spawned units, lights, hoses and child states share storage between frames. A writer
+detaches before editing, so interpolation can still read the older frame.
 
-- the object table (every object's fixed data; rebuilt when `World::static_revision()` changes),
+Each frame can carry the following updates.
+
+- the object table (every object's fixed data). The server updates two sorted tables in
+  turn from the last 512 edits recorded by `World`. Unchanged writes leave the revision
+  alone. If a reader still holds the older table or the journal no longer covers it, the
+  server builds a fresh table. The object table encoding is unchanged.
 - moving objects field by field (position, heading, flags, health, …); a person's pose for animation
   (`ObjectState::pose`, protocol 20: the other person, pose bits, counters of shots, blows, hits,
   throws and animation switches, [legacy/animations.md](legacy/animations.md)) is one field,

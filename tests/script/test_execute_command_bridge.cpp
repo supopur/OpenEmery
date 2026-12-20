@@ -1,4 +1,5 @@
 // Game::ExecuteCommand and GameObject::PushActionExecuteCommand against scripts/execute_command.script.
+#include "oe/model/map.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
@@ -36,7 +37,18 @@ int user_data(const sim::Simulation& sim, sim::ObjectId id) {
 
 TEST_CASE("execute command: Game::ExecuteCommand and GameObject::PushActionExecuteCommand") {
     sim::SimSetup setup;
-    sim::Simulation sim(setup);
+    model::Map map;
+    model::MapEntity area;
+    area.kind = model::MapEntityKind::VirtualObject;
+    area.name = "stop";
+    area.area = model::MapPolygon{{{0, 0, 0}, {100, 0, 0}, {100, 100, 0}}, {}, {}};
+    map.entities.push_back(area);
+    model::MapEntity spawn;
+    spawn.kind = model::MapEntityKind::SpawnPoint;
+    spawn.name = "traffic";
+    spawn.points = {{0, 0, 0}};
+    map.entities.push_back(spawn);
+    sim::Simulation sim(map, setup);
 
     const sim::ObjectId unit = sim.world().next_id();
     sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "unit.e4p", "unit", {0, 0, 0}, 0, sim::PlayerId{1}});
@@ -59,6 +71,24 @@ TEST_CASE("execute command: Game::ExecuteCommand and GameObject::PushActionExecu
         const Value args[] = {game_object_ref(caller), game_object_ref(tgt), std::int64_t{child}};
         REQUIRE(host.call_method(c->script, c->name, "PushActions", args));
     };
+
+    SUBCASE("map targets and their user data survive nested calls and queued commands") {
+        sim.execute(sim::cmd::SetData{sim::DataOwner::global(), "oe.user_data", sim::data_int(7)});
+        run("MapDriver", unit, sim::kNoObject, 0);
+        CHECK(user_data(sim, unit) == 0);
+        std::int32_t saved = 0;
+        REQUIRE(sim.world().data().get_int(sim::DataOwner::area(1), "oe.user_data", saved));
+        CHECK(saved == 32);
+        for (int i = 0; i < 8; ++i) sim.tick();
+        CHECK(user_data(sim, unit) == 11);
+        CHECK_FALSE(sim.world().data().has(sim::DataOwner::area(1), "oe.user_data"));
+        REQUIRE(sim.world().data().get_int(sim::DataOwner::global(), "oe.user_data", saved));
+        CHECK(saved == 7);
+        for (const auto invalid : {0u, 2u}) {
+            sim.execute(sim::cmd::SetData{sim::DataOwner::area(invalid), "test", sim::data_int(8)});
+            CHECK_FALSE(sim.world().data().has(sim::DataOwner::area(invalid), "test"));
+        }
+    }
 
     SUBCASE("Game::ExecuteCommand runs immediately, case-insensitively, and handles unknown names") {
         run("ImmediateDriver", unit, sim::kNoObject, 1);

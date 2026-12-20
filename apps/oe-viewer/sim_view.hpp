@@ -47,7 +47,6 @@
 #include <array>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <memory>
 #include <optional>
 #include <filesystem>
@@ -294,14 +293,15 @@ class SimView {
               std::uint32_t width, std::uint32_t height);
     // The vehicle or person nearest to the ray, or kNoObject.
     using PickHits = std::vector<std::pair<float, std::uint32_t>>;
-    void unit_hits(const Ray& ray, const sim::Snapshot& snapshot, bool selection_only, PickHits& hits) const;
-    sim::ObjectId object_at(const Ray& ray, const sim::Snapshot& snapshot) const;
+    sim::ObjectId unit_hits(const Ray& ray, const sim::Snapshot& snapshot, PickHits& hits) const;
     // Contextual candidates ranked by ray depth, with the ground as the fallback.
     struct Aim {
         sim::ObjectId id;
         bool scenery = false;
         Vec3 point, floor; // the point aimed at, and the ground behind it
         std::vector<sim::ObjectId> behind; // further objects under the pointer
+        sim::ObjectId unit{}; // nearest selectable unit
+        bool has_ground = false;
     };
     std::unordered_map<std::uint32_t, PickBox> pick_boxes_;
     Aim aim_at(const Ray& ray, const sim::Snapshot& snapshot, const MapStream& stream) const;
@@ -429,12 +429,13 @@ class SimView {
     bool script_calls_all_ = false;
     bool challenge_ = false;
     // Units made while the game runs that the stream has, by id, with their prototype.
-    std::map<std::uint32_t, std::string> shown_spawned_;
-    std::vector<std::uint32_t> spawned_now_; // scratch, sorted
+    sim::SnapshotList<sim::Snapshot::Spawned> shown_spawned_;
     // The map's standing objects the game has hidden or removed, and what is drawn so.
     std::unordered_set<std::uint32_t> hidden_objects_, hidden_drawn_;
     std::unordered_set<std::uint32_t> roofless_, roofless_drawn_; // open houses drawn without ceiling
-    std::unordered_map<std::uint32_t, std::size_t> standing_; // map id -> index in placed_objects()
+    std::unordered_set<std::uint32_t> static_ids_, animated_scenery_;
+    bool lamps_dirty_ = false;
+    void scenery_visibility(std::uint32_t id, bool hidden, bool roof_off);
     std::size_t standing_upto_ = 0;
     std::vector<std::uint32_t> hidden_changed_;
     std::vector<sim::ObjectId> selected_;

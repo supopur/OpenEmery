@@ -116,7 +116,11 @@ TEST_CASE("sim events: overflow defers excess events to next tick") {
 
 TEST_CASE("sim events: subscriptions bound to an object die with it") {
     World world;
-    const ObjectId obj = world.create(World::ObjectSpec{.kind = ObjectKind::Vehicle, .name = "V1", .prototype = "v"});
+    World::ObjectSpec spec;
+    spec.kind = ObjectKind::Vehicle;
+    spec.name = "V1";
+    spec.prototype = "v";
+    const ObjectId obj = world.create(spec);
     const std::uint32_t bound = world.events().subscribe({0, 1, "FireStarted", "OnFire", obj, {}});
     const std::uint32_t global = world.events().subscribe({0, 1, "FireStarted", "OnAnyFire", {}, {}});
     CHECK(world.events().subscription_count(obj) == 1);
@@ -293,4 +297,30 @@ TEST_CASE("sim selection: a player selects only player units and downed persons"
     CHECK_FALSE(flagged("civilian"));
     CHECK_FALSE(flagged("parked"));
     CHECK(sim.selectable_by(kSystemPlayer, named("parked"))); // the game's scripts may
+}
+
+TEST_CASE("sim selection: player departure and object removal clear only their own selections") {
+    Simulation sim(SimSetup{});
+    const auto a = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "one", {}, 0, kHostPlayer});
+    const auto b = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "two", {}, 0, kHostPlayer});
+    const PlayerId guest{63};
+    sim.execute(cmd::SetSelected{a, true});
+    sim.execute(cmd::SetSelected{b, true});
+    sim.set_script_player(guest);
+    sim.execute(cmd::SetSelected{b, true});
+    sim.set_script_player(kNoPlayer);
+    sim.remove_player(kHostPlayer);
+    CHECK_FALSE(sim.is_selected(a, kNoPlayer));
+    CHECK_FALSE(sim.is_selected(b, kHostPlayer));
+    CHECK(sim.is_selected(b, guest));
+    Snapshot snap;
+    sim.write_player(guest, {}, snap);
+    REQUIRE(snap.selected.size() == 1);
+    CHECK(snap.selected.front() == b);
+    sim.execute(cmd::Remove{b});
+    CHECK_FALSE(sim.is_selected(b, guest));
+    sim.write_player(guest, {}, snap);
+    CHECK(snap.selected.empty());
 }

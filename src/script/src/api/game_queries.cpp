@@ -76,6 +76,14 @@ Actor GetActor(int id) {
         return out;
     }
     const auto raw = static_cast<std::uint32_t>(id);
+    if (raw > bridge::kFireIdBase) {
+        const sim::FireId fire{raw - bridge::kFireIdBase};
+        if (s->fire().fire(fire)) {
+            out.oe_kind_ = bridge::kFire;
+            out.oe_id_ = fire.value;
+            return out;
+        }
+    }
     // Virtual objects have their own range of ids (Actor::GetID): scripts keep one in a plain
     // int and look the place up again later.
     if (raw > bridge::kAreaIdBase && raw - bridge::kAreaIdBase <= s->num_virtual_objects()) {
@@ -90,11 +98,6 @@ Actor GetActor(int id) {
     }
     if (s->world().exists(sim::ObjectId{raw})) {
         out.oe_kind_ = bridge::kObject;
-        out.oe_id_ = raw;
-        return out;
-    }
-    if (s->fire().fire(sim::FireId{raw}).has_value()) {
-        out.oe_kind_ = bridge::kFire;
         out.oe_id_ = raw;
         return out;
     }

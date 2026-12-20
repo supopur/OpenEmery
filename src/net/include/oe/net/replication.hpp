@@ -34,16 +34,19 @@ struct WorldObject {
 // Sorted by id; never changed once shared.
 using ObjectList = std::vector<WorldObject>;
 
-// The server's list of the world's objects, rebuilt when the world says something that
-// does not move has changed.
+// The server keeps two sorted tables for one world, replaying missed changes on
+// the older table. A reader holding onto a snapshot keeps its list immutable.
 class ObjectTable {
   public:
-    // The list for the world now: the same pointer while nothing changed.
-    const std::shared_ptr<const ObjectList>& update(const sim::World& world);
+    std::shared_ptr<const ObjectList> update(const sim::World& world);
 
   private:
-    std::shared_ptr<const ObjectList> list_ = std::make_shared<const ObjectList>();
-    std::uint64_t revision_ = 0;
+    struct Buffer {
+        std::shared_ptr<ObjectList> list;
+        std::uint64_t revision = 0;
+    };
+    Buffer current_, spare_;
+    std::vector<sim::ObjectId> changes_;
 };
 
 // What every player sees: the snapshot without its player parts, and the objects.
@@ -60,9 +63,10 @@ void write_player(const sim::Snapshot* base, const sim::NavigatorState* base_nav
                   const sim::Snapshot& next, const sim::NavigatorState& navigator, Bytes& out);
 
 // Applies a payload (write_shared, then write_player) to the client's state. `state`
-// and `navigator` must hold what the payload was made against (`full`: anything).
+// and navigator hold the base. If supplied, base replaces state.snapshot as the delta
+// source so the decoder can merge directly into pooled storage. A full update ignores both.
 // `changed` gets the ids of the objects that are new, different or gone.
 Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::NavigatorState& navigator,
-                        std::vector<sim::ObjectId>* changed = nullptr);
+                        std::vector<sim::ObjectId>* changed = nullptr, const sim::Snapshot* base = nullptr);
 
 } // namespace oe::net

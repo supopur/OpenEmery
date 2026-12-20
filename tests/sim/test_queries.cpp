@@ -356,3 +356,15 @@ TEST_CASE("sim queries: the nearest by road may not be the nearest in a straight
     f.kinds = kQueryPersons;
     CHECK(sim.nearest_by_road(to, f, 8) == kNoObject);
 }
+
+TEST_CASE("sim queries: turning a car can put a nearby target within reversing reach") {
+    Simulation sim(test::cross_map(), {});
+    const Vec3 from{-700, 0, 0}, to{0, 700, 0};
+    const ObjectId car = spawn(sim, ObjectKind::Vehicle, "car.e4p", "car", from);
+    const float forward = sim.driving_distance(car, to);
+    CHECK(forward > distance_xy(from, to) + 100);
+    sim.execute(cmd::SetHeading{car, kPi});
+    CHECK(sim.driving_distance(car, to) == doctest::Approx(distance_xy(from, to)));
+    sim.execute(cmd::SetHeading{car, 0});
+    CHECK(sim.driving_distance(car, to) == forward);
+}

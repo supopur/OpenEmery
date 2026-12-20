@@ -24,12 +24,26 @@ bool truthy(const Result<script::Value>& v) {
     return true;
 }
 
-script::ObjectRef target_ref(sim::ObjectId target, sim::FireId fire) {
+sim::cmd::MapTarget map_target(const Actor& actor) {
+    if (const auto area = bridge::as_area(actor)) {
+        return {sim::cmd::MapTarget::Kind::Area, static_cast<std::uint32_t>(*area)};
+    }
+    if (const auto spawn = bridge::as_spawn(actor)) {
+        return {sim::cmd::MapTarget::Kind::Spawn, static_cast<std::uint32_t>(*spawn)};
+    }
+    return {};
+}
+
+script::ObjectRef target_ref(sim::ObjectId target, sim::FireId fire, sim::cmd::MapTarget map) {
     if (target) {
         return script::game_object_ref(target);
     }
     if (fire) {
         return script::ObjectRef{"FireObject", bridge::borrow_fire_object(fire)};
+    }
+    if (map.kind != sim::cmd::MapTarget::Kind::None) {
+        const auto kind = map.kind == sim::cmd::MapTarget::Kind::Area ? bridge::kArea : bridge::kSpawn;
+        return script::ObjectRef{"Actor", bridge::borrow_actor(kind, map.index + 1)};
     }
     return script::game_object_ref(sim::kNoObject);
 }
@@ -60,15 +74,18 @@ bool ExecuteCommand(const char* command, GameObject* caller, Actor* target, int 
     }
     sim::ObjectId tid;
     sim::FireId fid;
+    sim::cmd::MapTarget map;
     if (bridge::valid_ptr(target)) {
         tid = bridge::as_object(*target);
         if (!tid) {
             fid = bridge::as_fire(*target);
+            map = map_target(*target);
         }
     }
     // **likely**: Game::ExecuteCommand skips CheckPossible and CheckTarget and runs PushActions.
     if (script::detail::has_method(c->script, c->name, "PushActions")) {
-        const script::Value args[] = {script::game_object_ref(caller_id), target_ref(tid, fid), std::int64_t{child_id}};
+        const script::Value args[] = {script::game_object_ref(caller_id), target_ref(tid, fid, map),
+                                      std::int64_t{child_id}};
         const auto res = script::detail::call_method(c->script, c->name, "PushActions", args);
         return static_cast<bool>(res);
     }
@@ -93,6 +110,7 @@ void GameObject::PushActionExecuteCommand(ActionInsertMode mode, const char* com
         cmd.target = bridge::as_object(*target);
         if (!cmd.target) {
             cmd.fire = bridge::as_fire(*target);
+            cmd.map_target = map_target(*target);
         }
     }
     cmd.child_id = child_id;
@@ -142,7 +160,8 @@ void execute_queued_command(const sim::Simulation::ScriptCommandCall& call) {
             return;
         }
     }
-    const Value args[] = {game_object_ref(call.caller), oe::legacy_api::target_ref(call.target, call.fire),
+    const Value args[] = {game_object_ref(call.caller),
+                          oe::legacy_api::target_ref(call.target, call.fire, call.map_target),
                           std::int64_t{call.child_id}};
     if (call.check_target && has_method(c->script, c->name, "CheckTarget")) {
         if (!oe::legacy_api::truthy(call_method(c->script, c->name, "CheckTarget", args))) {

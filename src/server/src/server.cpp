@@ -937,6 +937,7 @@ struct GameServer::Impl {
         if (!ticked) {
             scratch.snapshot.events.clear(); // the last tick's were sent with it
         }
+        scratch.objects.reset(); // the older table can now be reused for this tick
         scratch.objects = objects.update(s.world());
 
         const sim::NavigatorState navigator = script::navigator_state();

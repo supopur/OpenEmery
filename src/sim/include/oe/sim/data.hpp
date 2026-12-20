@@ -37,8 +37,9 @@ enum class DataScope : std::uint8_t {
     Global = 1,  // id: 0; one per game
     Player = 2,  // id: the PlayerId, 1..kMaxPlayerId
     Profile = 3, // reserved for data kept between games (needs saves): every write is refused
+    Area = 4,    // id: 1-based virtual object index in this map
 };
-inline constexpr std::uint8_t kDataScopeCount = 4;
+inline constexpr std::uint8_t kDataScopeCount = 5;
 
 struct DataOwner {
     DataScope scope = DataScope::Object;
@@ -47,6 +48,7 @@ struct DataOwner {
     static DataOwner of(ObjectId object) { return {DataScope::Object, object.value}; }
     static DataOwner global() { return {DataScope::Global, 0}; }
     static DataOwner player(PlayerId id) { return {DataScope::Player, id.value}; }
+    static DataOwner area(std::uint32_t id) { return {DataScope::Area, id}; }
     // Whether values can be written to it (an object's existence is checked apart).
     bool valid() const;
     auto operator<=>(const DataOwner&) const = default;

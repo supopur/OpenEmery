@@ -126,6 +126,7 @@ struct Action {
         Evade,  // a chased getaway car running from its pursuers
         MoveToPoint, // glide to the place and rotation of `other` at `value` units per second
         OperatePump, CoupleHose, UncoupleHose,
+        RotateTarget, // other: actor, target: remaining radians, value: seconds left
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;
@@ -144,6 +145,8 @@ struct Action {
                                       // legacy `fight` flag; FistFight: mode 1 to the end, 2 until
                                       // the target gives up or goes down
                                       // Order: mode is the OrderKind, agent the HaltType (Halt)
+    // FollowPath: value is the requested speed, mode the cmd::PathDirection.
+    // ExecuteCommand: mode is the cmd::MapTarget::Kind and path the map target index.
     std::uint32_t path = 0; // FollowPath: index into the simulation's paths; SwitchAnim: animation index;
                             // GetEquipment: the equipment (model::Equipment); Cool: ticks sprayed
     bool land = false;    // Fly: land at the target
@@ -262,6 +265,8 @@ struct Mover {
     float bail_time = 0;    // seconds until the people in a car that is done for get out
     float slide = 0;        // tail-out angle of a fast turn (drawn only; steering ignores it)
     std::int32_t object_path = -1; // the map path a script gave it (SetObjectPath)
+    float object_path_speed = 0;
+    bool object_path_forward = true;
     bool path_paused = false;      // it stands where it is on the path it follows (SetPathPaused)
     ObjectId house;                   // people: the building they are in
     ObjectId linked;                  // people: the person they lead or carry (PersonState::carrying)
@@ -364,37 +369,80 @@ class World {
     const ObjectCommand* find_command(std::uint32_t s, std::string_view name) const;
     ObjectCommand* find_command(std::uint32_t s, std::string_view name);
 
+    // Only selected objects have an entry. Each player owns one bit. The game's own
+    // scripts (kNoPlayer) see the union, with each selected object visited once.
+    static std::uint64_t player_mask(PlayerId player) {
+        if (player == kNoPlayer) {
+            return ~std::uint64_t{0};
+        }
+        return player.value <= kMaxPlayerId ? std::uint64_t{1} << player.value : 0;
+    }
+    std::uint64_t selection_mask(ObjectId id) const {
+        const auto it = selected_by_.find(id);
+        return it == selected_by_.end() ? 0 : it->second;
+    }
+    void set_selection_mask(std::uint32_t slot, std::uint64_t mask);
+    template <class Fn> void for_each_selected(PlayerId player, Fn&& fn) const {
+        const auto bit = player_mask(player);
+        for (const auto& [id, mask] : selected_by_) {
+            if (mask & bit) {
+                fn(id);
+            }
+        }
+    }
+
     void set_position(std::uint32_t s, Vec3 p) {
+        if (positions_[s] == p) {
+            return;
+        }
         positions_[s] = p;
         spatial_.move(s, p);
         touch_static(s);
     }
     void set_rotation(std::uint32_t s, const Mat3& r) {
+        if (rotations_[s] == r) {
+            return;
+        }
         rotations_[s] = r;
         touch_static(s);
     }
     void set_flags(std::uint32_t s, std::uint32_t f) {
+        if (flags_[s] == f) {
+            return;
+        }
         flags_[s] = f;
         touch_static(s);
     }
     void set_user_data(std::uint32_t s, int v) { user_data_[s] = v; }
     void set_owner(std::uint32_t s, PlayerId p) {
+        if (owners_[s] == p) {
+            return;
+        }
         owners_[s] = p;
-        ++static_revision_;
+        record_change(ids_[s]);
     }
     void set_prototype(std::uint32_t s, std::string p) {
+        if (prototypes_[s] == p) {
+            return;
+        }
         prototypes_[s] = std::move(p);
-        ++static_revision_;
+        record_change(ids_[s]);
     }
     void set_model(std::uint32_t s, std::string m) {
+        if (models_[s] == m) {
+            return;
+        }
         models_[s] = std::move(m);
-        ++static_revision_;
+        record_change(ids_[s]);
     }
 
     // Grows when anything of the object table changes: an object appears, goes or starts to
     // move, its owner, prototype or model changes, or the place or flags of one that does not
     // move. What replication has to look at again (movers' states go with every snapshot).
     std::uint64_t static_revision() const { return static_revision_; }
+    // Changed ids since a reader's revision, possibly repeated. False requests a full
+    // rebuild when the reader missed more edits than the bounded journal retains.
+    bool static_changes_since(std::uint64_t revision, std::vector<ObjectId>& out) const;
 
     // The first object with this name (ASCII case ignored, as the legacy API), or kNoObject.
     ObjectId find_by_name(const std::string& name) const;
@@ -469,10 +517,13 @@ class World {
     void reindex_movers(std::size_t from);
     void touch_static(std::uint32_t s) {
         if (movers_of_[s] == kNoSlot) {
-            ++static_revision_;
+            record_change(ids_[s]);
         }
     }
+    void record_change(ObjectId id);
     std::uint64_t static_revision_ = 1;
+    std::vector<ObjectId> static_changes_;
+    std::unordered_map<ObjectId, std::uint64_t> selected_by_;
 
     std::vector<ObjectId> ids_;
     std::vector<ObjectKind> kinds_;

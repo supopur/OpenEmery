@@ -25,13 +25,42 @@ SpatialGroup spatial_group(ObjectKind kind) {
 
 } // namespace
 
+void World::set_selection_mask(std::uint32_t slot, std::uint64_t mask) {
+    if (mask) {
+        selected_by_[ids_[slot]] = mask;
+    } else {
+        selected_by_.erase(ids_[slot]);
+    }
+    set_flags(slot, mask ? flags_[slot] | kSelected : flags_[slot] & ~kSelected);
+}
+
+void World::record_change(ObjectId id) {
+    constexpr std::size_t kJournalSize = 512;
+    if (static_changes_.empty()) {
+        static_changes_.resize(kJournalSize);
+    }
+    static_changes_[static_revision_ % kJournalSize] = id;
+    ++static_revision_;
+}
+
+bool World::static_changes_since(std::uint64_t revision, std::vector<ObjectId>& out) const {
+    out.clear();
+    if (revision == 0 || revision > static_revision_ || static_revision_ - revision > static_changes_.size()) {
+        return false;
+    }
+    for (; revision < static_revision_; ++revision) {
+        out.push_back(static_changes_[revision % static_changes_.size()]);
+    }
+    return true;
+}
+
 ObjectId World::create(const ObjectSpec& spec) {
     ObjectId id = spec.id ? spec.id : ObjectId{next_id_};
     if (!id || slots_.count(id)) {
         return kNoObject;
     }
     next_id_ = std::max(next_id_, id.value + 1);
-    ++static_revision_;
+    record_change(id);
     const auto s = static_cast<std::uint32_t>(ids_.size());
     ids_.push_back(id);
     kinds_.push_back(spec.kind);
@@ -98,7 +127,7 @@ bool World::remove(ObjectId id) {
     if (s == kNoSlot) {
         return false;
     }
-    ++static_revision_;
+    record_change(id);
     // The person in a ladder's basket stays behind when the ladder goes.
     if (const auto it = ladders_.find(id); it != ladders_.end() && it->second.basket_person) {
         if (Mover* p = mover(it->second.basket_person)) {
@@ -133,6 +162,7 @@ bool World::remove(ObjectId id) {
         movers_.erase(movers_.begin() + mi);
         reindex_movers(mi);
     }
+    selected_by_.erase(id);
     houses_.erase(id);
     combat_.erase(id);
     lights_.erase(id);
@@ -236,7 +266,7 @@ Mover& World::ensure_mover(ObjectId id, const MoverParams& params) {
         return *m;
     }
     const std::uint32_t s = slot(id);
-    ++static_revision_;
+    record_change(id);
     Mover m;
     m.id = id;
     m.slot = s;

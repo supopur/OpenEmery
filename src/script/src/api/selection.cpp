@@ -4,6 +4,7 @@
 
 #include "legacy_api.hpp"
 
+#include <algorithm>
 #include <cstdint>
 #include <tuple>
 #include <utility>
@@ -242,14 +243,12 @@ bool IsParamedicWithInjuredInSelection(GameObject*) {
     if (!s) {
         return false;
     }
-    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-        const sim::ObjectId id = s->world().id(slot);
+    bool found = false;
+    s->world().for_each_selected(s->script_player(), [&](sim::ObjectId id) {
         const sim::PersonState* p = s->persons().find(id);
-        if (p && p->paramedic_team && p->carrying && s->is_selected(id, s->script_player())) {
-            return true;
-        }
-    }
-    return false;
+        found = found || (p && p->paramedic_team && p->carrying);
+    });
+    return found;
 }
 
 int GetNumSelectedGameObjects() {
@@ -258,11 +257,7 @@ int GetNumSelectedGameObjects() {
         return 0;
     }
     int count = 0;
-    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-        if (s->is_selected(s->world().id(slot), s->script_player())) {
-            ++count;
-        }
-    }
+    s->world().for_each_selected(s->script_player(), [&](sim::ObjectId) { ++count; });
     return count;
 }
 
@@ -273,11 +268,13 @@ GameObjectList GetSelectedGameObjects() {
         return out;
     }
     std::vector<bridge::HandleItem> items;
-    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-        if (s->is_selected(s->world().id(slot), s->script_player())) {
-            items.push_back({bridge::kObject, s->world().id(slot).value});
-        }
-    }
+    s->world().for_each_selected(s->script_player(), [&](sim::ObjectId id) {
+        items.push_back({bridge::kObject, id.value});
+    });
+    // Preserve the original world-slot order, including after a swap on removal.
+    std::ranges::sort(items, {}, [&](const bridge::HandleItem& item) {
+        return s->world().slot(sim::ObjectId{item.id});
+    });
     std::tie(out.oe_list_id_, out.oe_list_gen_) = bridge::alloc_list(std::move(items));
     return out;
 }

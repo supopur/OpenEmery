@@ -240,3 +240,9 @@ TEST_CASE("parking: only the game glides units, and a missing target ends the gl
     sim.tick();
     CHECK(distance_xy(pos(sim, rtw), {-300, 200, 0}) < 0.01f);
 }
+
+TEST_CASE("parking: an extreme search radius stops at the placement limit") {
+    Simulation sim(test::flat_map(), parking_setup());
+    const ObjectId rtw = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "rtw", {});
+    CHECK_FALSE(sim.nearest_free_place(rtw, {10000, 0, 0}, 0, 1e30f));
+}

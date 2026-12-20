@@ -14,6 +14,8 @@
 namespace oe::legacy_api {
 namespace {
 
+constexpr const char* kAreaUserData = "oe.user_data";
+
 std::vector<bridge::HandleItem> collect_actors(const char* name_filter, std::optional<ActorType> type_filter) {
     std::vector<bridge::HandleItem> out;
     sim::Simulation* s = bridge::simulation();
@@ -179,6 +181,9 @@ int Actor::GetID() const {
     if (bridge::as_spawn(*this)) {
         return static_cast<int>(bridge::kSpawnIdBase + oe_id_);
     }
+    if (bridge::as_fire(*this)) {
+        return static_cast<int>(bridge::kFireIdBase + oe_id_);
+    }
     return IsValid() ? static_cast<int>(oe_id_) : 0;
 }
 
@@ -239,6 +244,13 @@ bool Actor::HasNamePrefix(const char* prefix) {
 void Actor::SetUserData(int data) {
     if (const sim::ObjectId oid = bridge::as_object(*this)) {
         bridge::execute(sim::cmd::SetUserData{oid, data});
+    } else if (bridge::as_area(*this)) {
+        const auto owner = sim::DataOwner::area(oe_id_);
+        if (data == 0) {
+            bridge::execute(sim::cmd::RemoveData{owner, kAreaUserData});
+        } else {
+            bridge::execute(sim::cmd::SetData{owner, kAreaUserData, sim::data_int(data)});
+        }
     }
 }
 
@@ -246,6 +258,11 @@ int Actor::GetUserData() const {
     sim::Simulation* s = bridge::simulation();
     if (!s) {
         return 0;
+    }
+    if (bridge::as_area(*this)) {
+        std::int32_t data = 0;
+        s->world().data().get_int(sim::DataOwner::area(oe_id_), kAreaUserData, data);
+        return data;
     }
     const sim::ObjectId oid = bridge::as_object(*this);
     const std::uint32_t slot = oid ? s->world().slot(oid) : sim::World::kNoSlot;

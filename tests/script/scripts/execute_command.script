@@ -93,6 +93,39 @@ object ChainCmd : CommandScript
 	}
 };
 
+object MapDriver : CommandScript
+{
+    MapDriver() {}
+
+    void PushActions(GameObject *Caller, Actor *Target, int childID)
+    {
+        if (childID == 0) {
+            ActorList areas("stop");
+            ActorList spawns("traffic");
+            Actor *area = areas.GetActor(0);
+            area->SetUserData(32);
+            if (area->GetUserData() != 32 || Caller->GetUserData() != 0) return;
+            Game::ExecuteCommand("MapDriver", Caller, area, 1);
+            Game::ExecuteCommand("MapDriver", Caller, spawns.GetActor(0), 2);
+        } else if (childID == 1) {
+            if (Target->GetType() != ACTOR_VIRTUAL || Target->GetUserData() != 32) return;
+            Caller->PushActionWait(ACTION_NEWLIST, 0.1f);
+            Caller->PushActionExecuteCommand(ACTION_APPEND, "MapDriver", Target, 3, false);
+        } else if (childID == 2) {
+            if (Target->GetType() != ACTOR_SPAWNPOINT) return;
+            Caller->PushActionExecuteCommand(ACTION_APPEND, "MapDriver", Target, 4, false);
+        } else if (childID == 3) {
+            Actor saved = Game::GetActor(Target->GetID());
+            if (!saved.HasName("stop") || saved.GetUserData() != 32) return;
+            saved.SetUserData(0);
+            if (Target->GetUserData() == 0) Caller->SetUserData(10);
+        } else if (childID == 4) {
+            if (Target->GetType() == ACTOR_SPAWNPOINT && Target->HasName("traffic"))
+                Caller->SetUserData(Caller->GetUserData() + 1);
+        }
+    }
+};
+
 object ImmediateDriver : CommandScript
 {
 	ImmediateDriver() {}

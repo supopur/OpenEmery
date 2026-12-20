@@ -38,6 +38,8 @@ enum HandleKind : std::uint32_t {
 inline constexpr std::uint32_t kAreaIdBase = 0x40000000;
 // Actor::GetID of a spawn point is this plus its index plus 1.
 inline constexpr std::uint32_t kSpawnIdBase = 0x50000000;
+// Fires have their own counter starting at 1, just like world objects.
+inline constexpr std::uint32_t kFireIdBase = 0x60000000;
 
 struct HandleItem {
     std::uint32_t kind = kNone;

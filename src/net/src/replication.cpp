@@ -81,8 +81,8 @@ void write_keyed(Writer& w, const std::vector<T>* base, const std::vector<T>& ne
 // Applies what write_keyed wrote to `list`, which holds the base. `touched` gets the
 // keys that are new, different or gone.
 template <class T, class Key, class Touched>
-void read_keyed(Reader& r, std::vector<T>& list, Key key, Touched touched) {
-    switch (r.u8()) {
+void read_keyed_mode(Reader& r, std::vector<T>& list, Key key, Touched touched, std::uint8_t mode) {
+    switch (mode) {
     case kUnchanged:
         return;
     case kAll:
@@ -133,6 +133,19 @@ void read_keyed(Reader& r, std::vector<T>& list, Key key, Touched touched) {
     default:
         r.fail("unknown list mode");
     }
+}
+
+template <class T, class Key, class Touched>
+void read_keyed(Reader& r, std::vector<T>& list, Key key, Touched touched) {
+    read_keyed_mode(r, list, key, touched, r.u8());
+}
+
+// Unchanged lists keep their previous backing storage, including all strings and paths.
+template <class T, class Key> void read_shared_list(Reader& r, sim::SnapshotList<T>& list, Key key) {
+    const auto mode = r.u8();
+    if (mode == kUnchanged) return;
+    auto& entries = mode == kAll ? list.refill() : list.write();
+    read_keyed_mode(r, entries, key, [](const auto&) {}, mode);
 }
 
 // A list sent whole whenever anything in it changed.
@@ -449,19 +462,32 @@ ObjectState unknown_state(sim::ObjectId id) {
 
 std::uint16_t changes(const ObjectState& was, const ObjectState& now) {
     std::uint16_t mask = 0;
-    mask |= was.flags != now.flags ? kFlags : 0;
-    mask |= !(was.position == now.position) ? kPosition : 0;
-    mask |= was.heading != now.heading ? kHeading : 0;
-    mask |= was.speed != now.speed ? kSpeed : 0;
-    mask |= was.health != now.health ? kHealth : 0;
-    mask |= was.patient != now.patient ? kPatient : 0;
-    mask |= was.equipment != now.equipment ? kEquipment : 0;
-    mask |= was.animation != now.animation ? kAnimation : 0;
-    mask |= was.hand_model != now.hand_model ? kHandModel : 0;
-    mask |= was.action != now.action ? kAction : 0;
-    mask |= was.struggle != now.struggle || was.partner != now.partner ? kStruggle : 0;
-    mask |= was.sustained != now.sustained ? kSustained : 0;
-    mask |= !(was.pose == now.pose) ? kPose : 0;
+    if (was.flags != now.flags)
+        mask |= kFlags;
+    if (!(was.position == now.position))
+        mask |= kPosition;
+    if (was.heading != now.heading)
+        mask |= kHeading;
+    if (was.speed != now.speed)
+        mask |= kSpeed;
+    if (was.health != now.health)
+        mask |= kHealth;
+    if (was.patient != now.patient)
+        mask |= kPatient;
+    if (was.equipment != now.equipment)
+        mask |= kEquipment;
+    if (was.animation != now.animation)
+        mask |= kAnimation;
+    if (was.hand_model != now.hand_model)
+        mask |= kHandModel;
+    if (was.action != now.action)
+        mask |= kAction;
+    if (was.struggle != now.struggle || was.partner != now.partner)
+        mask |= kStruggle;
+    if (was.sustained != now.sustained)
+        mask |= kSustained;
+    if (!(was.pose == now.pose))
+        mask |= kPose;
     if (!(was.rotation == now.rotation)) {
         const bool upright = (now.flags & sim::kUpright) != 0 && now.rotation == sim::rotation_z(now.heading);
         mask |= upright ? kRotationFromHeading : kRotation;
@@ -537,15 +563,19 @@ void write_movers(Writer& w, const std::vector<ObjectState>* base, const std::ve
     }
 }
 
-void read_movers(Reader& r, std::vector<ObjectState>& list) {
+void read_movers(Reader& r, const std::vector<ObjectState>& list, std::vector<ObjectState>& out) {
     std::vector<sim::ObjectId> removed;
     r(removed);
     const std::size_t count = r.count();
-    std::vector<ObjectState> out;
+    if (!std::is_sorted(removed.begin(), removed.end())) {
+        r.fail("removed objects out of order");
+        return;
+    }
+    out.clear();
     out.reserve(list.size() + 8);
     std::size_t b = 0;
     // What stays of the base before `id`.
-    const auto keep_until = [&](std::uint32_t id) {
+    const auto keep_until = [&](std::uint64_t id) {
         for (; b < list.size() && list[b].id.value < id; ++b) {
             if (!std::binary_search(removed.begin(), removed.end(), list[b].id)) {
                 out.push_back(list[b]);
@@ -576,8 +606,7 @@ void read_movers(Reader& r, std::vector<ObjectState>& list) {
         }
         out.push_back(s);
     }
-    keep_until(0xffffffffu);
-    list = std::move(out);
+    keep_until(1ull << 32);
 }
 
 // --- What differs between players ----------------------------------------------------
@@ -608,35 +637,84 @@ template <class A> void fields(A& a, sim::NavigatorState& n) {
 }
 } // namespace wire
 
-const std::shared_ptr<const ObjectList>& ObjectTable::update(const sim::World& world) {
-    if (world.static_revision() == revision_) {
-        return list_;
+namespace {
+
+WorldObject object_at(const sim::World& world, std::uint32_t slot) {
+    WorldObject o;
+    o.id = world.id(slot);
+    o.kind = world.kind(slot);
+    o.moves = world.mover_index(slot) != sim::World::kNoSlot;
+    o.owner = world.owner(slot);
+    if (!o.moves) {
+        o.flags = world.flags(slot);
+        o.position = world.position(slot);
+        o.rotation = world.rotation(slot);
     }
-    revision_ = world.static_revision();
-    auto list = std::make_shared<ObjectList>();
-    list->reserve(world.size());
-    for (std::uint32_t s = 0; s < world.size(); ++s) {
-        WorldObject o;
-        o.id = world.id(s);
-        o.kind = world.kind(s);
-        o.moves = world.mover_index(s) != sim::World::kNoSlot;
-        o.owner = world.owner(s);
-        if (!o.moves) {
-            o.flags = world.flags(s);
-            o.position = world.position(s);
-            o.rotation = world.rotation(s);
+    o.name = world.name(slot);
+    o.prototype = world.prototype(slot);
+    o.model = world.model(slot);
+    return o;
+}
+
+} // namespace
+
+std::shared_ptr<const ObjectList> ObjectTable::update(const sim::World& world) {
+    const auto revision = world.static_revision();
+    if (revision == current_.revision) {
+        return current_.list;
+    }
+    if (!spare_.list || spare_.list.use_count() != 1) {
+        spare_ = {std::make_shared<ObjectList>(), 0};
+    }
+    ObjectList& list = *spare_.list;
+    bool changed = false;
+    if (world.static_changes_since(spare_.revision, changes_)) {
+        // This covers both the missed tick and the current one. Repeated edits to
+        // the same id need just one lookup, including objects created then removed.
+        std::sort(changes_.begin(), changes_.end());
+        changes_.erase(std::unique(changes_.begin(), changes_.end()), changes_.end());
+        for (const auto id : changes_) {
+            const auto slot = world.slot(id);
+            const auto at = std::ranges::lower_bound(list, id, {}, &WorldObject::id);
+            const bool exists = at != list.end() && at->id == id;
+            if (slot == sim::World::kNoSlot) {
+                if (exists) {
+                    list.erase(at);
+                }
+            } else if (exists) {
+                *at = object_at(world, slot);
+            } else {
+                list.insert(at, object_at(world, slot));
+            }
         }
-        o.name = world.name(s);
-        o.prototype = world.prototype(s);
-        o.model = world.model(s);
-        list->push_back(std::move(o));
+        // Keep the published pointer on a net zero change, without comparing the
+        // entire table. Only journaled ids can differ from either prior version.
+        for (const auto id : changes_) {
+            const auto old = std::ranges::lower_bound(*current_.list, id, {}, &WorldObject::id);
+            const auto now = std::ranges::lower_bound(list, id, {}, &WorldObject::id);
+            const bool had = old != current_.list->end() && old->id == id;
+            const bool has = now != list.end() && now->id == id;
+            if (had != has || (had && *old != *now)) {
+                changed = true;
+                break;
+            }
+        }
+    } else {
+        list.clear();
+        list.reserve(world.size());
+        for (std::uint32_t slot = 0; slot < world.size(); ++slot) {
+            list.push_back(object_at(world, slot));
+        }
+        std::ranges::sort(list, {}, &WorldObject::id);
+        changed = !current_.list || list != *current_.list;
     }
-    std::sort(list->begin(), list->end(),
-              [](const WorldObject& a, const WorldObject& b) { return a.id < b.id; });
-    if (*list != *list_) {
-        list_ = std::move(list);
+    spare_.revision = revision;
+    if (changed) {
+        std::swap(current_, spare_);
+    } else {
+        current_.revision = revision;
     }
-    return list_;
+    return current_.list;
 }
 
 void write_shared(const SharedState* base, const SharedState& next, Bytes& out) {
@@ -666,8 +744,8 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     write_script_events(w, was ? was->script_events.get() : nullptr, s.script_events.get());
 
     const auto equal = [](const auto& a, const auto& b) { return a == b; };
-    write_keyed(w, was ? &was->spawned : nullptr, s.spawned, [](const auto& v) { return v.id; }, equal);
-    write_keyed(w, was ? &was->lights : nullptr, s.lights, [](const auto& v) { return v.id; }, equal);
+    write_keyed(w, was ? &was->spawned.read() : nullptr, s.spawned.read(), [](const auto& v) { return v.id; }, equal);
+    write_keyed(w, was ? &was->lights.read() : nullptr, s.lights.read(), [](const auto& v) { return v.id; }, equal);
     write_keyed(
         w, was ? &was->searchlights : nullptr, s.searchlights, [](const auto& v) { return v.id; }, equal);
     write_keyed(
@@ -678,7 +756,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
         w, was ? &was->ignition_progress : nullptr, s.ignition_progress, [](const auto& v) { return v.fire; },
         equal);
     write_keyed(w, was ? &was->water_tanks : nullptr, s.water_tanks, [](const auto& v) { return v.vehicle.value; }, equal);
-    write_keyed(w, was ? &was->hoses : nullptr, s.hoses, [](const auto& v) { return v.id; }, equal);
+    write_keyed(w, was ? &was->hoses.read() : nullptr, s.hoses.read(), [](const auto& v) { return v.id; }, equal);
     write_keyed(w, was ? &was->sounds : nullptr, s.sounds, [](const auto& v) { return v.id; }, equal);
     // An event with a number never changes.
     write_keyed(
@@ -699,7 +777,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
         w, was ? &was->recent_combat_events : nullptr, s.recent_combat_events,
         [](const auto& v) { return v.seq; }, [](const auto& a, const auto& b) { return a.seq == b.seq; });
     write_keyed(w, was ? &was->blood : nullptr, s.blood, [](const auto& v) { return v.id; }, equal);
-    write_keyed(w, was ? &was->child_states : nullptr, s.child_states, [](const auto& v) { return v.id; },
+    write_keyed(w, was ? &was->child_states.read() : nullptr, s.child_states.read(), [](const auto& v) { return v.id; },
                 equal);
     write_if_changed(w, was ? &was->script_audio : nullptr, s.script_audio);
     // Mod settings: whole when one changed (they change seldom).
@@ -724,25 +802,33 @@ void write_player(const Snapshot* base, const sim::NavigatorState* base_navigato
                   const sim::NavigatorState& navigator, Bytes& out) {
     Writer w(out);
     std::uint16_t mask = 0;
-    mask |= !base || base->groups != next.groups ? kGroups : 0;
-    mask |= !base || base->selected != next.selected ? kSelected : 0;
-    mask |= !base || base->camera_jump != next.camera_jump || !(base->camera_jump_eye == next.camera_jump_eye)
-                ? kCamera
-                : 0;
-    mask |= !base || base->messages != next.messages ? kMessages : 0;
-    mask |= !base || base->watched != next.watched ? kWatchedObject : 0;
-    mask |= !base || base->watched_route != next.watched_route ? kRoute : 0;
-    mask |= !base || base->watched_fires != next.watched_fires ? kWatchedFires : 0;
-    mask |= !base || base->watched_heat_dose != next.watched_heat_dose ||
-                    base->watched_smoke_fed != next.watched_smoke_fed
-                ? kDoses
-                : 0;
-    mask |= !base_navigator || !(*base_navigator == navigator) ? kNavigator : 0;
-    mask |= next.fire_params ? kFireParams : 0;
-    mask |= !base || !(base->script_camera == next.script_camera) ? kScriptCamera : 0;
+    if (!base || base->groups != next.groups)
+        mask |= kGroups;
+    if (!base || base->selected != next.selected)
+        mask |= kSelected;
+    if (!base || base->camera_jump != next.camera_jump || !(base->camera_jump_eye == next.camera_jump_eye))
+        mask |= kCamera;
+    if (!base || base->messages != next.messages)
+        mask |= kMessages;
+    if (!base || base->watched != next.watched)
+        mask |= kWatchedObject;
+    if (!base || base->watched_route != next.watched_route)
+        mask |= kRoute;
+    if (!base || base->watched_fires != next.watched_fires)
+        mask |= kWatchedFires;
+    if (!base || base->watched_heat_dose != next.watched_heat_dose ||
+        base->watched_smoke_fed != next.watched_smoke_fed)
+        mask |= kDoses;
+    if (!base_navigator || !(*base_navigator == navigator))
+        mask |= kNavigator;
+    if (next.fire_params)
+        mask |= kFireParams;
+    if (!base || !(base->script_camera == next.script_camera))
+        mask |= kScriptCamera;
     const bool ui_changed = !base || (base->script_ui != next.script_ui &&
                                       !(base->script_ui && next.script_ui && *base->script_ui == *next.script_ui));
-    mask |= ui_changed ? kScriptUi : 0;
+    if (ui_changed)
+        mask |= kScriptUi;
     w.varint(mask);
     if (mask & kGroups)
         w(next.groups);
@@ -771,7 +857,7 @@ void write_player(const Snapshot* base, const sim::NavigatorState* base_navigato
 }
 
 Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::NavigatorState& navigator,
-                        std::vector<sim::ObjectId>* changed) {
+                        std::vector<sim::ObjectId>* changed, const Snapshot* base) {
     ByteReader in(payload);
     Reader r(in);
     Snapshot& s = state.snapshot;
@@ -780,6 +866,9 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
         s = Snapshot{};
         state.objects = std::make_shared<const ObjectList>();
         navigator = {};
+        base = nullptr;
+    } else if (base && base != &s) {
+        static_cast<sim::SnapshotBase&>(s) = *base;
     }
     const auto touched = [changed](sim::ObjectId id) {
         if (changed) {
@@ -803,7 +892,12 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
         read_keyed(r, list, [](const WorldObject& o) { return o.id; }, touched);
         state.objects = std::make_shared<const ObjectList>(std::move(list));
     }
-    read_movers(r, s.objects);
+    if (base && base != &s) {
+        read_movers(r, base->objects, s.objects);
+    } else {
+        const auto previous = std::move(s.objects);
+        read_movers(r, previous, s.objects);
+    }
     r(s.events);
 
     bool names_changed = false;
@@ -819,14 +913,14 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_script_events(r, s.script_events);
 
     const auto ignore = [](const auto&) {};
-    read_keyed(r, s.spawned, [](const auto& v) { return v.id; }, ignore);
-    read_keyed(r, s.lights, [](const auto& v) { return v.id; }, ignore);
+    read_shared_list(r, s.spawned, [](const auto& v) { return v.id; });
+    read_shared_list(r, s.lights, [](const auto& v) { return v.id; });
     read_keyed(r, s.searchlights, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.fire_emitters, [](const auto& v) { return v.fire; }, ignore);
     read_keyed(r, s.burn_amounts, [](const auto& v) { return v.object; }, ignore);
     read_keyed(r, s.ignition_progress, [](const auto& v) { return v.fire; }, ignore);
     read_keyed(r, s.water_tanks, [](const auto& v) { return v.vehicle.value; }, ignore);
-    read_keyed(r, s.hoses, [](const auto& v) { return v.id; }, ignore);
+    read_shared_list(r, s.hoses, [](const auto& v) { return v.id; });
     read_keyed(r, s.sounds, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.recent_fire_events, [](const auto& v) { return v.seq; }, ignore);
     read_if_changed(r, s.agent_jets);
@@ -841,31 +935,31 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_keyed(r, s.vehicle_snow, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.recent_combat_events, [](const auto& v) { return v.seq; }, ignore);
     read_keyed(r, s.blood, [](const auto& v) { return v.id; }, ignore);
-    read_keyed(r, s.child_states, [](const auto& v) { return v.id; }, ignore);
+    read_shared_list(r, s.child_states, [](const auto& v) { return v.id; });
     read_if_changed(r, s.script_audio);
-    model::ConfigList config = s.config ? *s.config : model::ConfigList{};
     bool config_changed = false;
     r(config_changed);
     if (config_changed && r.ok()) {
+        model::ConfigList config;
         r(config);
         if (r.ok() && config.settings.size() > model::kMaxConfigSettings) {
             r.fail("too many settings");
         }
         s.config = std::make_shared<const model::ConfigList>(std::move(config));
     } else if (!s.config) {
-        s.config = std::make_shared<const model::ConfigList>(std::move(config));
+        s.config = std::make_shared<const model::ConfigList>();
     }
-    sim::CalloutList calls = s.callouts ? *s.callouts : sim::CalloutList{};
     bool calls_changed = false;
     r(calls_changed);
     if (calls_changed && r.ok()) {
+        sim::CalloutList calls;
         r(calls);
         if (r.ok() && calls.size() > 4 * sim::kMaxCallouts) {
             r.fail("too many calls");
         }
         s.callouts = std::make_shared<const sim::CalloutList>(std::move(calls));
     } else if (!s.callouts) {
-        s.callouts = std::make_shared<const sim::CalloutList>(std::move(calls));
+        s.callouts = std::make_shared<const sim::CalloutList>();
     }
     bool tasks_changed = false;
     r(tasks_changed);
@@ -879,17 +973,17 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     } else if (!s.freeplay_tasks) {
         s.freeplay_tasks = std::make_shared<const sim::FreeplayTaskList>();
     }
-    sim::Fleet fleet = s.fleet ? *s.fleet : sim::Fleet{};
     bool fleet_changed = false;
     r(fleet_changed);
     if (fleet_changed && r.ok()) {
+        sim::Fleet fleet;
         r(fleet);
         if (r.ok() && fleet.units.size() > sim::kMaxFleetUnits) {
             r.fail("fleet too long");
         }
         s.fleet = std::make_shared<const sim::Fleet>(std::move(fleet));
     } else if (!s.fleet) {
-        s.fleet = std::make_shared<const sim::Fleet>(std::move(fleet));
+        s.fleet = std::make_shared<const sim::Fleet>();
     }
 
     const auto mask = static_cast<std::uint16_t>(r.varint());

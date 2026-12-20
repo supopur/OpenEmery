@@ -141,6 +141,11 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
             callable_.push_back({u.id, u.prototype, u.service, u.vehicle, u.price});
         }
     }
+    for (const auto& o : map->objects) {
+        if (o.kind != model::MapObjectKind::Vehicle && o.kind != model::MapObjectKind::Person) {
+            static_ids_.insert(o.id);
+        }
+    }
     minimap_bounds_ = server::playable_bounds(*map);
     sim::MapGeometry geometry = sim::MapGeometry::build(*map, terrain_types ? &*terrain_types : nullptr);
 
@@ -212,14 +217,24 @@ void SimView::update_object(sim::ObjectId id) {
     } else {
         units_.erase(id.value);
     }
-    // Standing objects: hidden by the game (or gone). Movers hide by their state.
-    const bool hidden = !object || (!object->moves && (object->flags & sim::kHidden));
-    if (hidden ? hidden_objects_.insert(id.value).second : hidden_objects_.erase(id.value) != 0) {
-        hidden_changed_.push_back(id.value);
+    // A departed traffic unit has no static scenery or lamps to hide.
+    if (!static_ids_.contains(id.value)) return;
+    if (object && object->moves) {
+        animated_scenery_.insert(id.value);
+        return; // the snapshot now carries its visibility and transform
     }
-    const bool roof_off = object && !object->moves && (object->flags & sim::kRoofOff);
-    if (roof_off ? roofless_.insert(id.value).second : roofless_.erase(id.value) != 0) {
-        hidden_changed_.push_back(id.value);
+    animated_scenery_.erase(id.value);
+    scenery_visibility(id.value, !object || (object->flags & sim::kHidden),
+                       object && (object->flags & sim::kRoofOff));
+}
+
+void SimView::scenery_visibility(std::uint32_t id, bool hidden, bool roof_off) {
+    if (hidden ? hidden_objects_.insert(id).second : hidden_objects_.erase(id) != 0) {
+        hidden_changed_.push_back(id);
+        lamps_dirty_ = true;
+    }
+    if (roof_off ? roofless_.insert(id).second : roofless_.erase(id) != 0) {
+        hidden_changed_.push_back(id);
     }
 }
 
@@ -313,14 +328,13 @@ void SimView::apply_hidden(MapStream& stream, Scene& scene) {
     for (; standing_upto_ < placed.size(); ++standing_upto_) {
         const auto& o = placed[standing_upto_];
         if (!o.mover && o.map_id != 0) {
-            standing_[o.map_id] = standing_upto_;
             draw(o);
         }
     }
     for (const std::uint32_t id : hidden_changed_) {
         stream.set_hidden(id, hidden_objects_.contains(id));
-        if (const auto it = standing_.find(id); it != standing_.end() && placed[it->second].map_id == id) {
-            draw(placed[it->second]);
+        if (const auto* o = stream.placed_object(id); o && !o->mover) {
+            draw(*o);
         }
     }
     hidden_changed_.clear();
@@ -442,10 +456,13 @@ const SimView::PickBox* SimView::pick_box(sim::ObjectId id) const {
     return it != pick_boxes_.end() ? &it->second : nullptr;
 }
 
-void SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, bool selection_only, PickHits& hits) const {
+sim::ObjectId SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, PickHits& hits) const {
+    float nearest = 1e9f;
+    sim::ObjectId unit;
     for (const auto& o : snapshot.objects) {
+        const bool can_select = (o.flags & (sim::kPlayerUnit | sim::kNotSelectable)) == sim::kPlayerUnit;
         if ((o.flags & (sim::kHidden | sim::kInVehicle)) || (o.pose.bits & sim::kPoseStretcher) ||
-            (selection_only && !selectable(o.id, snapshot))) {
+            (selected_.empty() && !can_select)) {
             continue;
         }
         const PickBox* box = pick_box(o.id);
@@ -454,27 +471,28 @@ void SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, bool sele
         }
         const float t = ray_shapes(ray.origin, ray.direction, std::span{&box->shape, 1},
                                    box->position, box->rotation, 1e9f);
-        if (t < 1e9f) {
+        if (t < nearest && can_select) { // snapshot order breaks ties by id
+            nearest = t;
+            unit = o.id;
+        }
+        if (t < 1e9f && !selected_.empty()) {
             hits.emplace_back(t, o.id.value);
         }
     }
-}
-
-sim::ObjectId SimView::object_at(const Ray& ray, const sim::Snapshot& snapshot) const {
-    PickHits hits;
-    unit_hits(ray, snapshot, true, hits);
-    return hits.empty() ? sim::kNoObject : sim::ObjectId{std::min_element(hits.begin(), hits.end())->second};
+    return unit;
 }
 
 SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, const MapStream& stream) const {
     Aim aim;
-    aim.floor = ground_hit(ray).value_or(Vec3{});
+    PickHits hits;
+    aim.unit = unit_hits(ray, snapshot, hits);
+    const auto ground = ground_hit(ray);
+    aim.has_ground = ground.has_value();
+    aim.floor = ground.value_or(Vec3{});
     aim.point = aim.floor;
     if (selected_.empty()) {
         return aim;
     }
-    PickHits hits;
-    unit_hits(ray, snapshot, false, hits);
     stream.pick_scenery(ray.origin, ray.direction, hits);
     for (const sim::FireEmitter& e : snapshot.fire_emitters) {
         const sim::ObjectState* burning = e.object ? snapshot.find(e.object) : nullptr;
@@ -530,7 +548,8 @@ SimView::Hovered SimView::hovered(const Scene& scene, const MapStream& stream, f
         return {};
     }
     const Ray ray = ray_at(scene, x, y, width, height);
-    const auto id = effective_hover(aim_at(ray, *view.latest, stream), object_at(ray, *view.latest));
+    const Aim aim = aim_at(ray, *view.latest, stream);
+    const auto id = effective_hover(aim, aim.unit);
     return {id, id && !view.latest->find(id)};
 }
 
@@ -883,16 +902,26 @@ void SimView::trade_unit(const std::string& id, bool sell) {
 
 // Units made and removed since the last frame: traffic, and what scripts and players create.
 void SimView::sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene& scene) {
-    spawned_now_.clear();
-    for (const auto& t : latest.spawned) {
-        spawned_now_.push_back(t.id.value);
-        const auto [it, fresh] = shown_spawned_.try_emplace(t.id.value, t.prototype);
-        if (!fresh && it->second == t.prototype) {
-            continue;
+    if (&shown_spawned_.read() == &latest.spawned.read()) {
+        return;
+    }
+    // Both snapshots are sorted by ID. Retire old slots before creating replacements.
+    auto next = latest.spawned.begin();
+    for (const auto& old : shown_spawned_) {
+        while (next != latest.spawned.end() && next->id < old.id) {
+            ++next;
         }
-        if (!fresh) { // a script changed the prototype: the new one's model
-            stream.despawn(t.id.value, scene);
-            it->second = t.prototype;
+        if (next == latest.spawned.end() || next->id != old.id || next->prototype != old.prototype) {
+            stream.despawn(old.id.value, scene);
+        }
+    }
+    auto old = shown_spawned_.begin();
+    for (const auto& t : latest.spawned) {
+        while (old != shown_spawned_.end() && old->id < t.id) {
+            ++old;
+        }
+        if (old != shown_spawned_.end() && old->id == t.id && old->prototype == t.prototype) {
+            continue;
         }
         stream.spawn(t.id.value, t.prototype, scene);
         auto& info = units_[t.id.value];
@@ -908,15 +937,7 @@ void SimView::sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene
             }
         }
     }
-    std::sort(spawned_now_.begin(), spawned_now_.end());
-    for (auto it = shown_spawned_.begin(); it != shown_spawned_.end();) {
-        if (std::binary_search(spawned_now_.begin(), spawned_now_.end(), it->first)) {
-            ++it;
-        } else {
-            stream.despawn(it->first, scene);
-            it = shown_spawned_.erase(it);
-        }
-    }
+    shown_spawned_ = latest.spawned;
 }
 
 void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& scene,
@@ -976,10 +997,10 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     const Ray ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
     const Aim aim = aim_at(ray, latest, stream);
     const sim::ObjectId hovered = aim.id;
-    const sim::ObjectId unit_hovered = object_at(ray, latest);
+    const sim::ObjectId unit_hovered = aim.unit;
     const Vec3* floor = aim.scenery ? &aim.floor : nullptr;
     hovered_ = pointer_over_world_ ? effective_hover(aim, unit_hovered) : sim::ObjectId{};
-    const std::optional<Vec3> ground = ground_hit(ray);
+    const std::optional<Vec3> ground = aim.has_ground ? std::optional{aim.floor} : std::nullopt;
     const Vec3 point = aim.point;
     if (pending_call_ && (in.left_clicked || in.right_clicked || in.was_pressed(drivers::Key::Escape))) {
         // The purchase panel's "send to target": this click is where the units go.
@@ -1036,9 +1057,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         show_roads(scene, !overlay_);
     }
     toggle_lights(in, latest);
-    const auto cursor_ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
-    fire_debug_.handle_input(in, cursor_ray.origin, cursor_ray.direction, ground_hit(cursor_ray), latest,
-                             *link_);
+    fire_debug_.handle_input(in, ray.origin, ray.direction, ground, latest, *link_);
     fire_debug_.update(renderer, scene, latest);
     sync_spawned(latest, stream, scene);
     sync_camera(
@@ -1080,6 +1099,18 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         return !latest.find(sim::ObjectId{entry.first});
     });
     const auto& placed = stream.placed_objects();
+    for (const auto raw : animated_scenery_) {
+        const sim::ObjectId id{raw};
+        const auto* b = latest.find(id);
+        if (!b) continue; // the delayed picture has yet to reach the change
+        scenery_visibility(raw, (b->flags & sim::kHidden) != 0, (b->flags & sim::kRoofOff) != 0);
+        Vec3 position = b->position;
+        Mat3 rotation = b->rotation;
+        if (const auto* a = previous.find(id)) {
+            sim::interpolate(*a, *b, view.alpha, position, rotation);
+        }
+        stream.move_scenery(scene, raw, render::affine(rotation, position));
+    }
     apply_hidden(stream, scene);
     // Slush follows the weather grids' rectangle; made again when the map (and so the grid) changes.
     const sim::WeatherGrids* grids = latest.weather_grids.get();
@@ -1123,8 +1154,11 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
         lights_.add(*o.prototype, world, switches, !o.mover);
     };
-    hidden_lamps_.assign(hidden_objects_.begin(), hidden_objects_.end());
-    std::sort(hidden_lamps_.begin(), hidden_lamps_.end());
+    if (lamps_dirty_) {
+        hidden_lamps_.assign(hidden_objects_.begin(), hidden_objects_.end());
+        std::sort(hidden_lamps_.begin(), hidden_lamps_.end());
+        lamps_dirty_ = false;
+    }
     searchlights_.clear();
     for (std::size_t i = 0; i < placed.size(); ++i) {
         const sim::ObjectId id{placed[i].map_id};
@@ -1389,7 +1423,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     if (hose_view_.stressed()) {
         hose_view_.ground([this](float x, float y) { return link_->ground_height(x, y); });
     }
-    hose_view_.draw(renderer, scene, stream, latest.hoses, hose_hands_, scene.camera.eye());
+    hose_view_.draw(renderer, scene, stream, latest.hoses.read(), hose_hands_, scene.camera.eye());
     update_route_overlay(renderer, scene, latest);
     fire_.update(latest, stream, scene, hose_hands_);
     combat_.update(latest, *link_, hose_hands_, scene, width, height);

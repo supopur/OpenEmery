@@ -116,6 +116,28 @@ int CheckPaths()
     return 1;
 }
 
+int QueuePatrol()
+{
+    GameObjectList list("patrol");
+    GameObject *unit = list.GetObject(0);
+    if (unit->HasObjectPath(NULL)) return -1;
+    unit->SetObjectPath("Road_A", 4.0f, false);
+    if (!unit->HasObjectPath(NULL) || !unit->HasObjectPath("road_a")) return -2;
+    if (unit->IsForwardOnPath() || !Near(unit->GetCurrentPathSpeed(), 4.0f)) return -3;
+    unit->RemoveObjectPath();
+    if (unit->HasObjectPath(NULL)) return -4;
+    unit->SetSpeed(1.0f);
+    unit->PushActionWait(ACTION_NEWLIST, 0.15f);
+    unit->PushActionUsePath(ACTION_APPEND, "nowhere", 9.0f, true);
+    if (!Near(unit->GetSpeed(), 1.0f)) return -5;
+    PathList paths("road_a");
+    unit->PushActionUsePath(ACTION_APPEND, paths.GetPath(1), false, 2.0f);
+    if (!unit->HasObjectPath(NULL) || !unit->HasObjectPath("ROAD_A")) return -6;
+    Path path = unit->GetObjectPath();
+    if (path.GetNumPoints() != 2 || !Near(unit->GetSpeed(), 1.0f)) return -7;
+    return 1;
+}
+
 int CheckMath()
 {
     float m90[9];
@@ -237,6 +259,28 @@ TEST_CASE("simulation: Simulation::paths exposes loaded map paths") {
     CHECK(sim.paths()[1].mode == 1);
     CHECK(sim.paths()[2].name == "Loop_Path");
     CHECK(sim.paths()[2].mode == 2);
+}
+
+TEST_CASE("script: assigned paths and queued patrols preserve identity, speed and direction") {
+    Simulation sim(make_path_map(), SimSetup{});
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "patrol", {600, 500, 0}, 0, PlayerId{1}});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    const auto sid = (*host)->load_source("patrol.script", kScript);
+    REQUIRE(sid);
+    REQUIRE(call_int(**host, *sid, "QueuePatrol") == 1);
+    for (int tick = 0; tick < 8; ++tick) {
+        sim.tick();
+    }
+    const auto* mover = sim.world().mover(id);
+    REQUIRE(mover != nullptr);
+    CHECK(mover->params.max_speed == doctest::Approx(125.0f));
+    CHECK(mover->path_direction == -1);
+    REQUIRE_FALSE(mover->route.empty());
+    CHECK(mover->route.back().position.x == doctest::Approx(500.0f));
 }
 
 TEST_CASE("script: Path, PathList, Math matrices, Input modifiers, GFX strings and ScriptSerializer") {

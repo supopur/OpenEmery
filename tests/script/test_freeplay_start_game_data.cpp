@@ -3,6 +3,7 @@
 // OE_GAME_DIR and the mods next to it; skipped otherwise. docs/sim.md, "Free play start".
 
 #include "freeplay_harness.hpp"
+#include "oe/sim/vec.hpp"
 
 #include <algorithm>
 
@@ -19,6 +20,16 @@ TEST_CASE("KH: free play starts and every station's vehicles get the mod's comma
     for (const auto& [name, id] : vehicles) names += " " + name;
     MESSAGE(vehicles.size(), " vehicles:", names);
     CHECK(vehicles.size() > 80);
+    // The mission randomly opens some doors. Check each one it marked open against its map pose.
+    const auto& world = game.sim->world();
+    for (const auto& o : game.map.objects) {
+        const ObjectId id{o.id};
+        if (world.exists(id) && has_command(*game.sim, id, "FOXOpenedDoor")) {
+            CAPTURE(o.id);
+            const float turned = heading_of(world.rotation(world.slot(id))) - heading_of(o.rotation);
+            CHECK(wrap_angle(turned) == doctest::Approx(-110.f * kPi / 180.f).epsilon(0.001));
+        }
+    }
 }
 
 TEST_CASE("BFERF: the dispatch desk spawns every station's vehicles with the mod's commands" *
@@ -320,6 +331,7 @@ TEST_CASE("BFERF: a paramedic fetches the emergency backpack from his own vehicl
 TEST_CASE("KH: a splitter taken from the engine can be put down" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     FreePlay game;
+    game.load_collision = true; // the crew must be able to walk inside the station
     if (!game.start("Kralovske Hradiste mod")) return;
     game.run(90);
     Simulation& sim = *game.sim;
@@ -396,6 +408,7 @@ TEST_CASE("KH: a crew member gets the commands of the role their prototype chang
 TEST_CASE("KH: the default order on ground, vehicle and splitter is what the scripts rank highest" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     FreePlay game;
+    game.load_collision = true; // the crew must be able to walk inside the station
     if (!game.start("Kralovske Hradiste mod")) return;
     game.run(90);
     Simulation& sim = *game.sim;

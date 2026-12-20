@@ -107,6 +107,9 @@ int CheckFindFreePosition()
     // Another person sits at (0,0,0), so p must move away from (0,0) or stay free if caller is at (0,0).
     // Here "blocker" is at (1000, 0, 0): searching at (1000, 0, 0) must shift away from blocker.
     Vector blocked(1000.0f, 0.0f, 0.0f);
+    if (Game::FindFreePosition(caller, blocked, 1.0f)) return -4;
+    if (Game::FindAvailablePosition(caller, blocked, 0.0f, true)) return -5;
+    if (!Game::FindAvailablePosition(caller, blocked, 0.0f, false)) return -6;
     if (!Game::FindFreePosition(caller, blocked, 300.0f)) return -2;
     float dx = blocked.x - 1000.0f;
     float dy = blocked.y;
@@ -133,6 +136,10 @@ int CheckMapQueries()
     GameObject *outside = Find("outside_person");
     if (!inside->IsInsideMap()) return -1;
     if (outside->IsInsideMap()) return -2;
+    Vector farAway(100000.0f, 0.0f, 0.0f);
+    if (Game::FindFreePosition(inside, farAway, 1.0e20f)) return -9;
+    if (Game::FindAvailablePosition(inside, farAway, 1.0e20f, true)) return -10;
+    if (farAway.x != 100000.0f) return -11;
 
     GameObject *veh = Find("road_veh");
     Vector vpos(200.0f, 300.0f, 0.0f);

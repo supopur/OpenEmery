@@ -109,6 +109,8 @@ int TestFiresAndObjects()
     if (!oh.GetInhouseFires(inside) || inside.GetNumFireObjects() != 1) return -6;
     FireObject* f0 = inside.GetFireObject(0);
     if (!f0->IsValid() || f0->GetType() != ACTOR_FIREOBJECT) return -7;
+    Actor child = Game::GetActor(f0->GetID());
+    if (child.GetType() != ACTOR_FIREOBJECT || !child.HasName("RoomFire")) return -70;
     f0->Burn();
     f0->SetTemperature(f0->GetMaxMaterialTemperature() * 0.5f);
     if (!h->IsBurning() || !h->IsBurningInside() || h->IsBurningOutside()) return -8;
@@ -120,6 +122,9 @@ int TestFiresAndObjects()
     FireObjectList mfl("map_camp");
     if (mfl.GetNumFireObjects() != 1) return -11;
     FireObject* mf = mfl.GetFireObject(0);
+    Actor camp = Game::GetActor(mf->GetID());
+    if (camp.GetType() != ACTOR_FIREOBJECT || !camp.HasName("map_camp")) return -71;
+    if (mf->GetID() == h->GetID() || mf->GetID() == f0->GetID()) return -72;
     mf->Burn();
     if (!mf->IsBurning()) return -12;
     mf->SetActive(false);

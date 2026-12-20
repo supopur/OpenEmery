@@ -36,6 +36,7 @@ float to_float(std::uint32_t bits) {
 bool DataOwner::valid() const {
     switch (scope) {
     case DataScope::Object:
+    case DataScope::Area:
         return id != 0;
     case DataScope::Global:
         return id == 0;
@@ -50,6 +51,7 @@ bool DataOwner::valid() const {
 std::size_t max_data_keys(DataScope scope) {
     switch (scope) {
     case DataScope::Object:
+    case DataScope::Area:
         return kMaxDataKeys;
     case DataScope::Global:
         return kMaxDataGlobalKeys;
@@ -65,6 +67,8 @@ std::string data_owner_text(DataOwner owner) {
     switch (owner.scope) {
     case DataScope::Object:
         return "#" + std::to_string(owner.id);
+    case DataScope::Area:
+        return "area " + std::to_string(owner.id);
     case DataScope::Global:
         return "global";
     case DataScope::Player:
@@ -547,6 +551,10 @@ bool Simulation::apply_data(const CommandMessage& msg) {
         }
         if (owner && owner->scope == DataScope::Object && !world_.exists(ObjectId{owner->id})) {
             reject("no such object");
+            return false;
+        }
+        if (owner && owner->scope == DataScope::Area && (owner->id == 0 || owner->id > num_virtual_objects())) {
+            reject("no such virtual object");
             return false;
         }
         return true;
