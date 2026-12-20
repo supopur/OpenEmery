@@ -1,0 +1,331 @@
+{
+  "note": "Native water equipment and action ownership.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEWater",
+      "functions": [
+        {
+          "name": "Configure",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Litres",
+          "returns": "float",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Capacity",
+          "returns": "float",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Flow",
+          "returns": "float",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Pumping",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "PortCount",
+          "returns": "int",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "PortName",
+          "returns": "const char*",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "PortSize",
+          "returns": "const char*",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "IsOpen",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "PortFlow",
+          "returns": "float",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "PortPressure",
+          "returns": "float",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "SetValve",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            },
+            {
+              "type": "bool",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Operate",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            },
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "HasOutlet",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Connect",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "const char*",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Connected",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Disconnect",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "SetNozzle",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "bool",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Refill",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "NozzlePressure",
+          "returns": "float",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "NozzleSpread",
+          "returns": "float",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "AutomaticNozzle",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -677,6 +677,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     write_keyed(
         w, was ? &was->ignition_progress : nullptr, s.ignition_progress, [](const auto& v) { return v.fire; },
         equal);
+    write_keyed(w, was ? &was->water_tanks : nullptr, s.water_tanks, [](const auto& v) { return v.vehicle.value; }, equal);
     write_keyed(w, was ? &was->hoses : nullptr, s.hoses, [](const auto& v) { return v.id; }, equal);
     write_keyed(w, was ? &was->sounds : nullptr, s.sounds, [](const auto& v) { return v.id; }, equal);
     // An event with a number never changes.
@@ -824,6 +825,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_keyed(r, s.fire_emitters, [](const auto& v) { return v.fire; }, ignore);
     read_keyed(r, s.burn_amounts, [](const auto& v) { return v.object; }, ignore);
     read_keyed(r, s.ignition_progress, [](const auto& v) { return v.fire; }, ignore);
+    read_keyed(r, s.water_tanks, [](const auto& v) { return v.vehicle.value; }, ignore);
     read_keyed(r, s.hoses, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.sounds, [](const auto& v) { return v.id; }, ignore);
     read_keyed(r, s.recent_fire_events, [](const auto& v) { return v.seq; }, ignore);

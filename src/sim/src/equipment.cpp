@@ -145,6 +145,12 @@ std::optional<Vec3> Simulation::connector_stand_point(ObjectId vehicle, std::int
 }
 
 std::optional<Vec3> Simulation::hose_start(const Hose& hose) const {
+    if (hose.size != HoseSize::None) {
+        const auto* tank = water_tank(hose.source);
+        auto* vehicle = world_.mover(hose.source);
+        if (!tank || !vehicle) return std::nullopt;
+        return world_.position(vehicle->slot) + rotate_z(vehicle->heading, tank->ports.at(hose.connector).local);
+    }
     if (hose.connector >= 0) {
         return connector_position(hose.source, hose.connector);
     }
@@ -163,7 +169,8 @@ bool Simulation::can_auto_extinguish(const Mover& m) const {
         return false;
     }
     if (m.equipment & model::kEquipFireHose) {
-        return hose_of(m.id) != nullptr;
+        const auto* line = hose_of(m.id);
+        return line && water_available(*line);
     }
     return setup_.hoses.extinguisher_seconds <= 0 || m.equipment_used < setup_.hoses.extinguisher_seconds;
 }
@@ -174,7 +181,8 @@ void Simulation::auto_extinguish(Mover& m) {
     }
     const Vec3 at = world_.position(m.slot);
     const auto& params = fire_.params();
-    float best = params.hand_range;
+    const auto* hose = hose_of(m.id);
+    float best = hose && hose->size != HoseSize::None ? nozzle_reach(*hose) : params.hand_range;
     cmd::ExtinguishAction spray;
     spray.object = m.id;
     fire_.for_each_burning([&](FireId id, ObjectId owner, Vec3 point) {
@@ -253,6 +261,7 @@ bool Simulation::connect_hose(ObjectId person, ObjectId source, std::int32_t con
 }
 
 void Simulation::disconnect_hose(ObjectId person) {
+    if (const auto* line = hose_of(person)) release_port(*line);
     std::erase_if(hoses_, [&](const Hose& h) { return h.holder == person; });
 }
 
@@ -318,18 +327,24 @@ void Simulation::lay_hose(Hose& hose, Vec3 start, Vec3 holder, float length) {
 
 void Simulation::update_hoses() {
     const HoseRules& rules = setup_.hoses;
-    const float length = std::max(1.0f, rules.hose_length);
+
     for (std::size_t k = 0; k < hoses_.size();) {
         Hose& h = hoses_[k];
+        const float length = h.size == HoseSize::None ? std::max(1.0f, rules.hose_length)
+                                                       : h.metres / fire_.params().metres_per_unit;
         Mover* p = world_.mover(h.holder);
         const auto start = hose_start(h);
         bool off = !p || !start || p->vehicle || (p->equipment & model::kEquipFireHose) == 0;
+        if (h.size != HoseSize::None) {
+            const auto* state = persons_.find(h.holder);
+            off = off || !state || state->injured || state->dead || state->dying;
+        }
         if (!off) {
             const Vec3 at = world_.position(p->slot);
             const float d = distance_xy(at, *start);
             if (d > length) {
                 const bool walking = p->speed != 0 || p->next < p->route.size();
-                if (walking && rules.hose_stops_walk) {
+                if (walking && (rules.hose_stops_walk || h.size != HoseSize::None)) {
                     // The holder stops at the end of the hose; what it was walking for fails.
                     Vec3 to = *start + (at - *start) * (length / d);
                     to.z = ground_height(to.x, to.y);
@@ -347,6 +362,7 @@ void Simulation::update_hoses() {
             }
         }
         if (off) {
+            release_port(h);
             hoses_.erase(hoses_.begin() + static_cast<std::ptrdiff_t>(k));
         } else {
             // Indoors or in a vehicle it lies to the door. A holder a script merely hid (KH's
@@ -368,6 +384,8 @@ void Simulation::write_hoses(std::vector<Snapshot::HoseLine>& out) const {
         const std::uint32_t ps = world_.slot(h.holder);
         if (start && ps != World::kNoSlot) {
             Snapshot::HoseLine& line = out[n++];
+            line.size = h.size;
+            line.color = h.color;
             line.id = h.id;
             line.holder = h.holder;
             line.source = h.source;
@@ -634,6 +652,7 @@ void Simulation::equipment_step(Mover& m, Action& a) {
 }
 
 void Simulation::cool_step(Mover& m, Action& a) {
+    if (water_attack(m, a)) return;
     // On the way into reach, as an extinguishing action.
     if (m.next < m.route.size()) {
         const bool there = m.vehicle_like() ? drive(m) : walk(m, 1);
@@ -684,7 +703,7 @@ void Simulation::add_jet(const Mover& m, ExtinguishMode mode, Agent agent, float
     aim.z = 0;
     const float len = std::sqrt(aim.x * aim.x + aim.y * aim.y);
     const Vec3 out = len > 1.0f ? aim * (std::min(len, 60.0f) / len) : Vec3{};
-    jets_.push_back({m.id, at + out + Vec3{0, 0, h}, target + Vec3{0, 0, 30}, agent, mode, flow, hits_fire});
+    jets_.push_back({m.id, at + out + Vec3{0, 0, h}, target + Vec3{0, 0, 30}, agent, mode, flow, hits_fire, {}});
 }
 
 void Simulation::add_idle_cannons() {

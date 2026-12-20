@@ -14,6 +14,8 @@ add_library(oe_sim
   src/vehicle_detour.cpp
   src/behaviour.cpp
   src/equipment.cpp
+  src/water.cpp
+  src/water_worker.cpp
   src/orders.cpp
   src/pursuit.cpp
   src/ladder.cpp

@@ -650,9 +650,12 @@ void ScriptUi::draw_node(render::UiDrawList& list, int i) const {
     }
     case WidgetKind::Progress: {
         draw_box(list, r, kBarBack, kBorder);
-        const float fill = (r.width() - 2) * std::clamp(w.value, 0.0f, 1.0f);
-        if (fill > 0) {
-            draw_box(list, {r.x0 + 1, r.y0 + 1, r.x0 + 1 + fill, r.y1 - 1}, kBarFill);
+        const float fraction = std::clamp(w.value, 0.0f, 1.0f);
+        if (fraction > 0 && r.height() > r.width()) {
+            const float top = r.y1 - 1 - (r.height() - 2) * fraction;
+            draw_box(list, {r.x0 + 1, top, r.x1 - 1, r.y1 - 1}, kBarFill);
+        } else if (fraction > 0) {
+            draw_box(list, {r.x0 + 1, r.y0 + 1, r.x0 + 1 + (r.width() - 2) * fraction, r.y1 - 1}, kBarFill);
         }
         break;
     }

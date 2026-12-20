@@ -44,6 +44,7 @@ private:
     struct Slot {
         std::uint32_t mesh = 0;
         render::InstanceSet::Id instance = 0;
+        std::uint32_t color = 0;
     };
     struct Shown {
         std::size_t lod = kLods; // none yet
@@ -54,7 +55,7 @@ private:
     };
 
     render::HoseShape shape(std::size_t lod) const;
-    std::optional<Slot> take_slot(drivers::Renderer& renderer, Scene& scene, std::size_t lod);
+    std::optional<Slot> take_slot(drivers::Renderer& renderer, Scene& scene, std::size_t lod, std::uint32_t color);
     void add_stress(Vec3 centre);
     void one(drivers::Renderer& renderer, Scene& scene, MapStream& stream, const sim::Snapshot::HoseLine& line,
              const std::unordered_map<std::uint32_t, Vec3>& hands, Vec3 eye);

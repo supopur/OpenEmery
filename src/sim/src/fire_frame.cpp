@@ -97,7 +97,7 @@ std::uint64_t write_fire_frame(const Snapshot& snapshot, const PlaceOf& place_of
         s.nozzle = j.nozzle;
         s.target = j.target;
         s.flow = std::clamp(0.25f + j.flow / 16.0f, 0.3f, 1.0f); // a hand line ~0.45, a cannon 1
-        s.spray = agent_spray(j.agent);
+        s.spray = j.cone_degrees ? std::clamp(*j.cone_degrees / 90.f, 0.f, 1.f) : agent_spray(j.agent);
         s.monitor = j.mode == ExtinguishMode::Cannon;
         s.hits_fire = j.hits_fire;
         out.streams.push_back(s);

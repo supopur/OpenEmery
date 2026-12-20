@@ -158,6 +158,10 @@ template <class A> void fields(A& a, cmd::SetCamera& c) {
 template <class A> void fields(A& a, cmd::ReportCamera& c) {
     a(c.eye, c.forward);
 }
+template <class A> void fields(A& a, cmd::WaterOrder& c) {
+    a(c.operation, c.vehicle, c.person, c.player.value, c.name, c.position, c.port, c.heading, c.size, c.direction,
+      c.capacity, c.foam, c.flow, c.pressure, c.spread, c.seconds, c.length, c.open, c.automatic, c.color);
+}
 template <class A> void fields(A& a, cmd::SwitchAnim& c) {
     a(c.object, c.animation, c.insert, c.duration);
 }
@@ -674,6 +678,9 @@ constexpr std::uint8_t max_enum(PhysicsValue) {
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
 }
+constexpr std::uint8_t max_enum(WaterOperation) { return static_cast<std::uint8_t>(WaterOperation::Refill); }
+constexpr std::uint8_t max_enum(HoseSize) { return static_cast<std::uint8_t>(HoseSize::D); }
+constexpr std::uint8_t max_enum(PortDirection) { return static_cast<std::uint8_t>(PortDirection::Reversible); }
 constexpr std::uint8_t max_enum(ExtinguishMode) {
     return static_cast<std::uint8_t>(ExtinguishMode::Air);
 }
@@ -1201,6 +1208,9 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::ReportCamera&) const { return "ReportCamera"; }
         std::string operator()(const cmd::PlaceInRightHand& c) const {
             return "PlaceInRightHand " + id_text(c.person) + " '" + c.model + "'";
+        }
+        std::string operator()(const cmd::WaterOrder& c) const {
+            return "WaterOrder " + id_text(c.vehicle) + " by " + id_text(c.person);
         }
         std::string operator()(const cmd::SwitchAnim& c) const {
             return "SwitchAnim " + id_text(c.object) + " '" + c.animation + "'" +

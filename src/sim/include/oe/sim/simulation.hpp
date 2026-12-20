@@ -190,6 +190,11 @@ struct SimSetup {
 
 // A hose from a hydrant or a vehicle's connector to the person holding its nozzle.
 struct Hose {
+    HoseSize size{};
+    Nozzle nozzle{};
+    float coupling_seconds = 0;
+    float metres = 0;
+    std::uint32_t color = 0;
     std::uint32_t id = 0; // never 0 (legacy GetFirehoseID)
     ObjectId holder;
     ObjectId source;             // the hydrant or the vehicle
@@ -432,9 +437,12 @@ struct Snapshot {
         // False while the holder is hidden (a script's stand-in at a splitter) or inside:
         // the end lies at `to` instead of reaching a hand.
         bool in_hand = true;
+        HoseSize size{};
+        std::uint32_t color = 0;
         bool operator==(const HoseLine&) const = default;
     };
     std::vector<HoseLine> hoses;
+    std::vector<WaterTank> water_tanks;
     FireStats fire_stats;
     // What scripts keep on objects (data.hpp), without server-only keys. The same pointer
     // while nothing changes; null before the first snapshot.
@@ -967,6 +975,9 @@ class Simulation {
     std::optional<Vec3> connector_stand_point(ObjectId vehicle, std::int32_t connector, float gap) const;
     // Where a hose starts (the hydrant, the connector).
     std::optional<Vec3> hose_start(const Hose& hose) const;
+    const WaterTank* water_tank(ObjectId vehicle) const;
+    int water_outlet(ObjectId vehicle, ObjectId person, HoseSize size) const;
+    bool water_available(const Hose& hose) const;
     float hose_length() const { return setup_.hoses.hose_length; }
 
     // --- Ladders (ladder.cpp; docs/sim.md, "Ladder and basket") ---
@@ -1156,6 +1167,21 @@ class Simulation {
     std::vector<QueryHit> road_candidates_;
     void write_hoses(std::vector<Snapshot::HoseLine>& out) const;
     std::vector<Hose> hoses_;
+    std::unordered_map<ObjectId, WaterTank> water_tanks_;
+    std::unordered_map<ObjectId, cmd::WaterOrder> water_jobs_;
+    std::shared_ptr<WaterWorker> water_worker_;
+    std::vector<PumpWork> water_work_;
+    bool water_pending_ = false;
+    void water_order(const cmd::WaterOrder& c);
+    void water_step(Mover& m, Action& a);
+    void check_water_jobs();
+    void clear_water_job(ObjectId person);
+    void release_port(const Hose& hose);
+    bool water_attack(Mover& m, Action& a, bool walking = false);
+    void submit_water();
+    void finish_water();
+    bool water_safe(Vec3 position) const;
+    float nozzle_reach(const Hose& hose) const;
     std::vector<AgentJet> jets_; // this tick's
     std::vector<NumberedEvent> recent_fire_events_;
     std::uint64_t event_seq_ = 0;

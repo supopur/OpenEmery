@@ -1,0 +1,531 @@
+#include "oe/sim/queries.hpp"
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+namespace oe::sim {
+namespace {
+constexpr float working_distance_m = 2;
+constexpr float coupling_clearance_m = 0.6f;
+constexpr float nominal_bar = 6;
+constexpr float maximum_spread = 120;
+using Operation = WaterOperation;
+using Type = Action::Type;
+Type job_type(Operation op) {
+    if (op == Operation::Operate)
+        return Type::OperatePump;
+    return op == Operation::Connect ? Type::CoupleHose : Type::UncoupleHose;
+}
+Vec3 rotate_z(float heading, Vec3 v) {
+    const float c = std::cos(heading), s = std::sin(heading);
+    return {v.x * c - v.y * s, v.x * s + v.y * c, v.z};
+}
+bool fit(const PersonState* p) {
+    return p && !p->dead && !p->injured && !p->dying && !p->carried_by && !p->carrying && !p->arrested &&
+           !p->led_by;
+}
+Vec3 port_position(const World& world, ObjectId id, Vec3 local) {
+    auto slot = world.slot(id);
+    return world.position(slot) + rotate_z(world.mover(id)->heading, local);
+}
+} // namespace
+const WaterTank* Simulation::water_tank(ObjectId id) const {
+    auto it = water_tanks_.find(id);
+    return it == water_tanks_.end() ? nullptr : &it->second;
+}
+int Simulation::water_outlet(ObjectId id, ObjectId person, HoseSize size) const {
+    auto* t = water_tank(id);
+    if (!t || !world_.mover(id) || !world_.mover(person) || (size != HoseSize::C && size != HoseSize::D))
+        return -1;
+    int best = -1;
+    float distance = 0;
+    for (size_t i = 0; i < t->ports.size(); ++i) {
+        auto& p = t->ports[i];
+        if (p.size != size || p.direction == PortDirection::Input || p.pending || p.holder)
+            continue;
+        float d = distance_xy(world_.position(world_.slot(person)), port_position(world_, id, p.local));
+        if (best < 0 || d < distance) {
+            best = static_cast<int>(i);
+            distance = d;
+        }
+    }
+    return best;
+}
+bool Simulation::water_available(const Hose& h) const {
+    if (h.size == HoseSize::None)
+        return true;
+    const auto* t = water_tank(h.source);
+    return t && t->attendant && t->litres > 0 && t->ports.at(h.connector).open;
+}
+void Simulation::release_port(const Hose& h) {
+    if (h.size == HoseSize::None || !water_tanks_.contains(h.source))
+        return;
+    auto& p = water_tanks_.at(h.source).ports.at(h.connector);
+    p.holder = {};
+    world_.events().raise({"HoseDisconnected", h.source, h.holder, h.connector, 0, 0, p.name, 0});
+}
+void Simulation::water_order(const cmd::WaterOrder& c) {
+    const auto id = c.vehicle;
+    auto* v = world_.mover(id);
+    if (!v || !v->vehicle_like() || !may_command(c.player, id))
+        return;
+    if (c.operation == Operation::Configure) {
+        if (water_tank(id) || !(c.capacity > 0 && c.foam >= 0 && c.flow > 0 && c.pressure > 0))
+            return;
+        auto& t = water_tanks_[id];
+        t.vehicle = id;
+        t.capacity = t.litres = c.capacity;
+        t.foam_capacity = t.foam = c.foam;
+        t.rated_flow = c.flow;
+        t.pressure = c.pressure;
+        return;
+    }
+    if (!water_tank(id))
+        return;
+    auto& t = water_tanks_.at(id);
+    if (c.operation == Operation::AddPort) {
+        if (c.name.empty() || c.size == HoseSize::None ||
+            std::ranges::any_of(t.ports, [&](auto& p) { return p.name == c.name; }))
+            return;
+        t.ports.push_back({c.name, c.position, c.size, c.direction});
+        return;
+    }
+    if (c.operation == Operation::Refill) {
+        if (!t.attendant && !hose_at(id) && v->speed == 0) {
+            t.litres = t.capacity;
+            t.foam = t.foam_capacity;
+            world_.events().raise({"TankRefilled", id, {}, 0, 0, t.litres, {}, 0});
+        }
+        return;
+    }
+    if (c.operation == Operation::Valve) {
+        if (c.port < 0 || static_cast<size_t>(c.port) >= t.ports.size())
+            return;
+        auto& p = t.ports[c.port];
+        if (p.open == c.open)
+            return;
+        p.open = c.open;
+        world_.events().raise({"ValveChanged", id, p.holder, c.port, c.open, 0, p.name, 0});
+        return;
+    }
+    auto* m = world_.mover(c.person);
+    if (!m || !may_command(c.player, c.person) || !fit(persons_.find(c.person)) || m->vehicle || m->house ||
+        v->speed != 0)
+        return;
+    if (c.operation == Operation::Nozzle) {
+        for (auto& h : hoses_)
+            if (h.source == id && h.holder == c.person && h.size != HoseSize::None) {
+                h.nozzle.bar = std::clamp(c.pressure, 1.f, nominal_bar);
+                h.nozzle.spread = std::clamp(c.spread, 0.f, maximum_spread);
+                h.nozzle.automatic = c.automatic;
+            }
+        return;
+    }
+    check_water_jobs();
+    if (water_jobs_.contains(c.person))
+        return;
+    Action a{};
+    a.type = job_type(c.operation);
+    a.other = id;
+    a.timer = c.seconds;
+    a.target = c.position;
+    if (c.operation == Operation::Operate) {
+        if (t.attendant || std::ranges::any_of(water_jobs_, [&](auto& j) {
+                return j.second.vehicle == id && j.second.operation == Operation::Operate;
+            }))
+            return;
+        a.path = animation_index(c.name);
+    } else {
+        if (c.port < 0 || static_cast<size_t>(c.port) >= t.ports.size())
+            return;
+        auto& p = t.ports[c.port];
+        if (c.operation == Operation::Connect) {
+            if (!(m->equipment & model::kEquipFireHose) || hose_of(c.person) ||
+                !(c.length > 0 && c.flow > 0) || water_outlet(id, c.person, c.size) != c.port)
+                return;
+            p.pending = c.person;
+        } else if (c.operation != Operation::Disconnect || p.holder != c.person)
+            return;
+        auto local = p.local;
+        local.z = 0;
+        local.y = std::copysign(std::max(std::abs(local.y), v->params.width / 2) +
+                                    coupling_clearance_m / fire_.params().metres_per_unit,
+                                local.y);
+        a.target = port_position(world_, id, local);
+        a.target.z = ground_height(a.target.x, a.target.y);
+    }
+    auto& job = water_jobs_.emplace(c.person, c).first->second;
+    // Script continuations may run in the system context. Keep the person's owner for the job.
+    if (job.player == kSystemPlayer && world_.owner(m->slot) != kNoPlayer)
+        job.player = world_.owner(m->slot);
+    push_action(c.person, a, ActionInsert::Append);
+}
+void Simulation::clear_water_job(ObjectId person) {
+    auto node = water_jobs_.extract(person);
+    if (!node || !water_tank(node.mapped().vehicle))
+        return;
+    auto& t = water_tanks_.at(node.mapped().vehicle);
+    for (auto& p : t.ports)
+        if (p.pending == person)
+            p.pending = {};
+    if (t.attendant == person) {
+        t.attendant = {};
+        if (t.flow > 0) {
+            t.flow = 0;
+            for (auto& port : t.ports)
+                port.flow = port.pressure = 0;
+            world_.events().raise({"WaterFlowChanged", t.vehicle, {}, 0, 0, 0, {}, 0});
+        }
+        world_.events().raise({"PumpStopped", t.vehicle, person, 0, 0, 0, {}, 0});
+    }
+}
+void Simulation::check_water_jobs() {
+    for (auto it = water_jobs_.begin(); it != water_jobs_.end();) {
+        auto& c = (it++)->second;
+        auto* m = world_.mover(c.person);
+        auto* v = world_.mover(c.vehicle);
+        auto* t = water_tank(c.vehicle);
+        bool valid = m && v && t && !(fire_.max_energy(c.vehicle) > 0 && fire_.energy(c.vehicle) <= 0) &&
+                     fit(persons_.find(c.person)) && !m->vehicle && !m->house && !v->speed &&
+                     !((world_.flags(m->slot) | world_.flags(v->slot)) & kHidden) &&
+                     may_command(c.player, c.person) && may_command(c.player, c.vehicle);
+        if (valid) {
+            auto job = std::ranges::find_if(
+                m->actions, [&](auto& a) { return a.type == job_type(c.operation) && a.other == c.vehicle; });
+            valid = job != m->actions.end() &&
+                    (t->attendant != m->id ||
+                     (job == m->actions.begin() &&
+                      distance_xy(world_.position(m->slot), t->station) * fire_.params().metres_per_unit <=
+                          working_distance_m));
+        }
+        if (!valid)
+            clear_water_job(c.person);
+    }
+    std::erase_if(water_tanks_, [&](auto& entry) { return !world_.mover(entry.first); });
+}
+void Simulation::water_step(Mover& m, Action& a) {
+    auto fail = [&] {
+        clear_water_job(m.id);
+        finish_action(m, false);
+    };
+    if (!water_jobs_.contains(m.id)) {
+        fail();
+        return;
+    }
+    auto& c = water_jobs_.at(m.id);
+    if (c.vehicle != a.other || job_type(c.operation) != a.type || !water_tank(a.other)) {
+        fail();
+        return;
+    }
+    auto& t = water_tanks_.at(a.other);
+    if (t.attendant == m.id)
+        return;
+    const float scale = fire_.params().metres_per_unit;
+    if (a.type != Type::OperatePump && !a.phase) {
+        a.phase = 1;
+        if (distance_xy(world_.position(m.slot), a.target) * scale > coupling_clearance_m &&
+            !plan_move(m, a.target)) {
+            fail();
+            return;
+        }
+    }
+    if (m.next < m.route.size() && !walk(m, 1))
+        return;
+    const Vec3 at = world_.position(m.slot);
+    if (distance_xy(at, a.target) * scale > working_distance_m) {
+        fail();
+        return;
+    }
+    m.speed = 0;
+    if (a.type == Type::OperatePump) {
+        m.heading = c.heading;
+        world_.set_rotation(m.slot, rotation_z(m.heading));
+        t.station = a.target;
+        t.attendant = m.id;
+        world_.events().raise({"PumpStarted", a.other, m.id, 0, 0, 0, {}, 0});
+        return;
+    }
+    auto& p = t.ports[c.port];
+    auto point = port_position(world_, a.other, p.local);
+    if (distance_xy(at, point) * scale > working_distance_m) {
+        fail();
+        return;
+    }
+    m.heading = heading_to(at, point);
+    world_.set_rotation(m.slot, rotation_z(m.heading));
+    if ((a.timer -= dt_) > 0)
+        return;
+    if (a.type == Type::UncoupleHose) {
+        disconnect_hose(m.id);
+    } else {
+        if (!(m.equipment & model::kEquipFireHose) || hose_of(m.id) || p.pending != m.id) {
+            fail();
+            return;
+        }
+        Hose h;
+        h.id = next_hose_++;
+        if (!next_hose_)
+            ++next_hose_;
+        h.size = c.size;
+        h.coupling_seconds = c.seconds;
+        h.color = c.color;
+        h.metres = c.length;
+        h.nozzle = {c.flow, nominal_bar, 0, true};
+        h.source = a.other;
+        h.holder = m.id;
+        h.connector = c.port;
+        hoses_.push_back(std::move(h));
+        p.holder = m.id;
+        world_.events().raise({"HoseConnected", a.other, m.id, c.port, 0, 0, p.name, 0});
+    }
+    clear_water_job(m.id);
+    finish_action(m, true);
+}
+
+namespace {
+// Rated straight-stream reach at six bar. The cone shortens the useful throw.
+float throw_metres(HoseSize size, float bar, float degrees) {
+    constexpr float c_throw = 39, d_throw = 20;
+    return (size == HoseSize::D ? d_throw : c_throw) * std::sqrt(bar / nominal_bar) *
+           (1 - 0.8f * degrees / maximum_spread);
+}
+} // namespace
+float Simulation::nozzle_reach(const Hose& h) const {
+    return throw_metres(h.size, h.nozzle.automatic ? nominal_bar : h.nozzle.bar,
+                        h.nozzle.automatic ? 0 : h.nozzle.spread) /
+           fire_.params().metres_per_unit;
+}
+bool Simulation::water_safe(Vec3 pos) const {
+    const auto& params = fire_.params();
+    const float exposure = fire_.radiant_flux(pos);
+    constexpr float dense_smoke_extinction = 0.5f;
+    return exposure <= params.person_heat_dose_threshold && fire_.smoke_at(pos) < dense_smoke_extinction;
+}
+bool Simulation::water_attack(Mover& m, Action& a, bool walking) {
+    const auto* h = hose_of(m.id);
+    if (!h || h->size == HoseSize::None)
+        return false;
+    auto stop = [&](bool success) {
+        if (walking)
+            end_sustained(m, success);
+        else
+            finish_action(m, success);
+        return true;
+    };
+    if (!fit(persons_.find(m.id)) || !world_.exists(a.other) || !hose_start(*h))
+        return stop(false);
+    const bool cooling = a.type == Type::Cool;
+    if (!cooling && !fire_.needs_extinguish(a.fire ? kNoObject : a.other, a.fire, true))
+        return stop(true);
+    if (cooling && setup_.hoses.cool_seconds > 0 &&
+        static_cast<float>(a.path) * dt_ >= setup_.hoses.cool_seconds)
+        return stop(true);
+    const Vec3 at = world_.position(m.slot);
+    Vec3 goal = world_.position(world_.slot(a.other));
+    constexpr float sweep_dwell_seconds = 1.0f;
+    FireId aimed = a.fire;
+    if (!cooling && !aimed) {
+        const auto pass = static_cast<std::uint64_t>(a.timer / sweep_dwell_seconds);
+        aimed = fire_.sweep_target(a.other, pass);
+    }
+    if (aimed) {
+        auto f = fire_.fire(aimed);
+        if (!f)
+            return stop(true);
+        goal = f->position;
+    }
+    const float scale = fire_.params().metres_per_unit;
+    const auto origin = *hose_start(*h);
+    const auto& t = water_tanks_.at(h->source);
+    const auto& port = t.ports.at(h->connector);
+    float reach = nozzle_reach(*h);
+    if (port.flow > 0 && port.pressure > 0 && !h->nozzle.automatic && port.pressure < h->nozzle.bar)
+        reach = std::min(
+            reach, throw_metres(h->size, port.pressure, h->nozzle.automatic ? 0 : h->nozzle.spread) / scale);
+    auto viable = [&](Vec3 p) {
+        return distance_xy(p, goal) <= reach && distance_xy(p, origin) * scale <= h->metres &&
+               line_of_sight(world_, p, goal) && water_safe(p);
+    };
+    if (!water_available(*h) && water_safe(at))
+        return stop(false);
+    if (!viable(at)) {
+        if (walking)
+            return stop(false);
+        if (m.next < m.route.size() &&
+            (a.phase == 2 ? water_safe(m.route.back().position) : viable(m.route.back().position))) {
+            if (!walk(m, 1))
+                return true;
+            m.route.clear();
+            m.next = 0;
+            if (a.phase == 2)
+                return stop(false);
+            return true;
+        }
+        m.route.clear();
+        m.next = 0;
+        // Test the route the navigation grid actually chose. A blocked endpoint can snap to a
+        // different cell. A retreat may start in danger but must not cross into it again.
+        const bool exposed = !water_safe(at);
+        auto route_to = [&](Vec3 p, bool retreat) {
+            if (!grid_.passable(m.params.mover_class, p.x, p.y) || !plan_move(m, p) || m.route.empty())
+                return false;
+            const auto destination = m.route.back().position;
+            if (retreat ? !water_safe(destination) : !viable(destination))
+                return false;
+            bool clear = !exposed;
+            Vec3 previous = at;
+            constexpr float sample_metres = 1;
+            for (const auto& step : m.route) {
+                if (distance_xy(origin, step.position) * scale > h->metres)
+                    return false;
+                const auto samples =
+                    std::max(1, static_cast<int>(
+                                    std::ceil(distance_xy(previous, step.position) * scale / sample_metres)));
+                for (int i = 1; i <= samples; ++i) {
+                    const auto point =
+                        lerp(previous, step.position, static_cast<float>(i) / static_cast<float>(samples));
+                    if (water_safe(point))
+                        clear = true;
+                    else if (clear)
+                        return false;
+                }
+                previous = step.position;
+            }
+            return true;
+        };
+        // Rank by walking distance before expensive visibility, heat and path queries.
+        std::vector<Vec3> choices;
+        constexpr int sectors = 16;
+        for (float fraction : {0.9f, 0.65f, 0.4f, 0.2f})
+            for (int i = 0; i < sectors; ++i) {
+                const float angle = heading_to(goal, at) + 2 * kPi * static_cast<float>(i) / sectors;
+                Vec3 p = goal + rotate_z(angle, {reach * fraction, 0, 0});
+                p.z = ground_height(p.x, p.y);
+                if (distance_xy(p, origin) * scale <= h->metres)
+                    choices.push_back(p);
+            }
+        std::stable_sort(choices.begin(), choices.end(),
+                         [&](Vec3 x, Vec3 y) { return distance_sq_xy(at, x) < distance_sq_xy(at, y); });
+        for (auto p : choices)
+            if (viable(p) && route_to(p, false)) {
+                a.phase = 1;
+                return true;
+            }
+        if (exposed) {
+            // Try the way back first, then any safe point inside the tether, even without sight.
+            a.phase = 2;
+            for (auto p : h->path)
+                if (water_safe(p) && route_to(p, true))
+                    return true;
+            for (float fraction : {0.25f, 0.5f, 0.9f}) {
+                for (int i = 0; i < sectors; ++i) {
+                    const float angle = heading_to(goal, origin) + 2 * kPi * static_cast<float>(i) / sectors;
+                    auto p = origin + rotate_z(angle, {h->metres * fraction / scale, 0, 0});
+                    p.z = ground_height(p.x, p.y);
+                    if (water_safe(p) && route_to(p, true))
+                        return true;
+                }
+            }
+        }
+        return stop(false);
+    }
+    if (!walking) {
+        m.route.clear();
+        m.next = 0;
+        m.speed = 0;
+    }
+    if (!water_available(*h))
+        return stop(false);
+    Nozzle n = h->nozzle;
+    const float distance = distance_xy(at, goal) * scale;
+    if (n.automatic) {
+        constexpr float attack_cone = 30;
+        n.spread = distance < throw_metres(h->size, nominal_bar, attack_cone) ? attack_cone : 0;
+        const float ratio = distance / throw_metres(h->size, nominal_bar, n.spread);
+        n.bar = std::clamp(nominal_bar * ratio * ratio * 1.25f, 2.f, nominal_bar);
+    }
+    n.litres_per_minute *= std::sqrt(n.bar / nominal_bar);
+    if (!walking) {
+        m.heading = heading_to(at, goal);
+        world_.set_rotation(m.slot, rotation_z(m.heading));
+        world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
+    }
+    auto job = std::ranges::find(water_work_, h->source, &PumpWork::vehicle);
+    if (job == water_work_.end()) {
+        water_work_.push_back({h->source, t.litres, t.capacity, 0, t.rated_flow, t.pressure, dt_, {}});
+        job = std::prev(water_work_.end());
+    }
+    job->requests.push_back({h->source, m.id, a.other, aimed, goal, cooling, h->metres,
+                             (at.z - origin.z) * scale, h->size == HoseSize::D ? 0.025f : 0.042f, n});
+    if (!cooling)
+        a.timer += dt_;
+    if (cooling)
+        ++a.path;
+    return true;
+}
+void Simulation::submit_water() {
+    for (auto& [id, t] : water_tanks_) {
+        if (t.flow == 0)
+            continue;
+        if (std::ranges::find(water_work_, id, &PumpWork::vehicle) == water_work_.end())
+            world_.events().raise({"WaterFlowChanged", id, {}, 0, 0, 0, {}, 0});
+        t.flow = 0;
+        for (auto& p : t.ports) {
+            p.flow = 0;
+            p.pressure = 0;
+        }
+    }
+    if (water_work_.empty())
+        return;
+    if (!water_worker_)
+        water_worker_ = std::make_shared<WaterWorker>();
+    water_worker_->submit(std::move(water_work_));
+    water_work_.clear();
+    water_pending_ = true;
+}
+void Simulation::finish_water() {
+    if (!water_pending_)
+        return;
+    water_pending_ = false;
+    for (const auto& pump : water_worker_->collect()) {
+        if (!water_tank(pump.vehicle))
+            continue;
+        auto& t = water_tanks_.at(pump.vehicle);
+        if (!t.attendant)
+            continue;
+        const float before = t.litres;
+        for (auto& r : pump.requests) {
+            auto* m = world_.mover(r.holder);
+            auto* h = hose_of(r.holder);
+            if (!m || !h || !water_available(*h) || !fit(persons_.find(m->id)) || r.delivered <= 0)
+                continue;
+            auto& port = t.ports.at(h->connector);
+            port.flow = r.delivered;
+            port.pressure = r.pressure;
+            t.flow += r.delivered;
+            const float rate = r.delivered / 60;
+            Vec3 at = world_.position(m->slot);
+            const auto agent = r.nozzle.spread > 0 ? Agent::WaterSpray : Agent::WaterJet;
+            const float range =
+                throw_metres(h->size, r.pressure, r.nozzle.spread) / fire_.params().metres_per_unit;
+            const float distance = distance_xy(at, r.point);
+            const bool hit = distance <= range;
+            auto point = hit ? r.point : lerp(at, r.point, range / distance);
+            add_jet(*m, ExtinguishMode::Hand, agent, rate, point, hit && fire_.is_burning(r.target));
+            jets_.back().cone_degrees = r.nozzle.spread;
+            if (!hit)
+                continue;
+            if (r.cooling)
+                fire_.cool(r.target, kNoFire, agent, rate * dt_, &at, m->id, fire_events_);
+            else
+                fire_.extinguish(r.fire ? kNoObject : r.target, r.fire, agent, rate * dt_, &at, m->id,
+                                 fire_events_);
+        }
+        t.litres = t.flow == pump.delivered ? pump.litres : std::max(0.f, before - t.flow * dt_ / 60);
+        if (before != t.litres && (t.litres == 0 || std::round(before) != std::round(t.litres)))
+            world_.events().raise({"TankLevelChanged", t.vehicle, {}, 0, 0, t.litres, {}, 0});
+    }
+}
+} // namespace oe::sim

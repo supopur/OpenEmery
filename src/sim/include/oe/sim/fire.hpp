@@ -336,6 +336,7 @@ struct AgentJet {
     ExtinguishMode mode = ExtinguishMode::Hand;
     float flow = 0;          // litres (or kg) per second
     bool hits_fire = false;  // the target burns now
+    std::optional<float> cone_degrees; // adjustable native nozzle
     bool operator==(const AgentJet&) const = default;
 };
 
@@ -549,6 +550,9 @@ class FireSystem {
     float temperature(ObjectId object) const;   // highest script temperature across the object's fires
     float heat_release(ObjectId object) const;  // sum of Q (MW) across burning fires
     float ignition_dose(ObjectId object) const; // highest ignition dose / energy ratio (0..1)
+    // Radiant exposure at the firefighter and a bounded sweep of one object's active fire points.
+    float radiant_flux(Vec3 point) const;
+    FireId sweep_target(ObjectId object, std::uint64_t pass) const;
     float smoke_at(Vec3 p) const;               // extinction K * toxicity at a point
     float intensity(ObjectId object) const;     // highest Q / peak of the object's fires
     float fuel(ObjectId object) const;          // mean fuel share (0..1)

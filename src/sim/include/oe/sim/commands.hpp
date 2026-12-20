@@ -28,6 +28,7 @@
 #include "oe/sim/violence.hpp"
 #include "oe/sim/weather.hpp"
 #include "oe/sim/water_air.hpp"
+#include "oe/sim/water.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -531,6 +532,21 @@ struct PlayDoorAnimation {
 
 // --- Equipment and hoses (docs/sim.md, "Equipment and hoses"). Equipment values are
 // model::Equipment bits (one item at a time for a person). ---
+
+struct WaterOrder {
+    WaterOperation operation{};
+    ObjectId vehicle{}, person{};
+    PlayerId player{};
+    std::string name;
+    Vec3 position{};
+    std::int32_t port = -1;
+    float heading = 0;
+    HoseSize size{};
+    PortDirection direction{};
+    float capacity = 0, foam = 0, flow = 0, pressure = 0, spread = 0, seconds = 0, length = 0;
+    bool open = false, automatic = true;
+    std::uint32_t color = 0;
+};
 
 // The person takes `equipment` from `source` (a vehicle or object that carries it) where
 // it stands; what it held before goes back.
@@ -1526,7 +1542,7 @@ using CommandTypes = detail::TypeList<
     cmd::SetArrestValue, cmd::SetCrowd, cmd::SetFleet, cmd::BuyUnit, cmd::SellUnit, cmd::DeployUnit,
     cmd::SetDaySpeed, cmd::SetMoverClass, cmd::SetAreaTerrain, cmd::SetPathOnFinishDeleteObject,
     cmd::RemoveFromRouter, cmd::SetPathPaused,
-    cmd::SetSpawnPointEnabled>;
+    cmd::SetSpawnPointEnabled, cmd::WaterOrder>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

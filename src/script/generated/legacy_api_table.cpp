@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1619;
+const std::size_t kFunctionCount = 1641;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1616,6 +1616,28 @@ const FunctionInfo kFunctions[] = {
     {"OEUI", "DestroyAll", "void OEUI::DestroyAll()", true},
     {"OEUI", "GetPlayer", "int OEUI::GetPlayer()", true},
     {"OEUI", "ShowSupervisor", "void OEUI::ShowSupervisor(const char*, float)", true},
+    {"OEWater", "Configure", "void OEWater::Configure(GameObject*, float, float, float, float)", true},
+    {"OEWater", "Litres", "float OEWater::Litres(GameObject*)", true},
+    {"OEWater", "Capacity", "float OEWater::Capacity(GameObject*)", true},
+    {"OEWater", "Flow", "float OEWater::Flow(GameObject*)", true},
+    {"OEWater", "Pumping", "bool OEWater::Pumping(GameObject*)", true},
+    {"OEWater", "PortCount", "int OEWater::PortCount(GameObject*)", true},
+    {"OEWater", "PortName", "const char* OEWater::PortName(GameObject*, int)", true},
+    {"OEWater", "PortSize", "const char* OEWater::PortSize(GameObject*, int)", true},
+    {"OEWater", "IsOpen", "bool OEWater::IsOpen(GameObject*, int)", true},
+    {"OEWater", "PortFlow", "float OEWater::PortFlow(GameObject*, int)", true},
+    {"OEWater", "PortPressure", "float OEWater::PortPressure(GameObject*, int)", true},
+    {"OEWater", "SetValve", "void OEWater::SetValve(GameObject*, int, bool)", true},
+    {"OEWater", "Operate", "void OEWater::Operate(GameObject*, GameObject*, int, const char*)", true},
+    {"OEWater", "HasOutlet", "bool OEWater::HasOutlet(GameObject*, GameObject*, const char*)", true},
+    {"OEWater", "Connect", "void OEWater::Connect(GameObject*, GameObject*, const char*, float, float, int, float)", true},
+    {"OEWater", "Connected", "bool OEWater::Connected(GameObject*)", true},
+    {"OEWater", "Disconnect", "void OEWater::Disconnect(GameObject*)", true},
+    {"OEWater", "SetNozzle", "void OEWater::SetNozzle(GameObject*, float, float, bool)", true},
+    {"OEWater", "Refill", "void OEWater::Refill(GameObject*)", true},
+    {"OEWater", "NozzlePressure", "float OEWater::NozzlePressure(GameObject*)", true},
+    {"OEWater", "NozzleSpread", "float OEWater::NozzleSpread(GameObject*)", true},
+    {"OEWater", "AutomaticNozzle", "bool OEWater::AutomaticNozzle(GameObject*)", true},
     {"OEWeather", "SetRain", "void OEWeather::SetRain(float, float)", true},
     {"OEWeather", "SetSnow", "void OEWeather::SetSnow(float, float)", true},
     {"OEWeather", "SetStorm", "void OEWeather::SetStorm(float, float)", true},
@@ -1629,7 +1651,7 @@ const FunctionInfo kFunctions[] = {
     {"OEWeather", "GetSnowCover", "float OEWeather::GetSnowCover(float, float)", true},
 };
 
-const std::size_t kScopeCount = 54;
+const std::size_t kScopeCount = 55;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1684,6 +1706,7 @@ const ScopeInfo kScopes[] = {
     {"OETags", "namespace", ""},
     {"OETimer", "namespace", ""},
     {"OEUI", "namespace", ""},
+    {"OEWater", "namespace", ""},
     {"OEWeather", "namespace", ""},
 };
 
@@ -2162,7 +2185,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1619] = {};
+std::uint64_t g_call_counts[1641] = {};
 
 void* neutral_object(std::string_view class_name)
 {

@@ -125,6 +125,7 @@ struct Action {
         Pursue, // other: the vehicle or person chased; target: where it was; value: seconds it has stood
         Evade,  // a chased getaway car running from its pursuers
         MoveToPoint, // glide to the place and rotation of `other` at `value` units per second
+        OperatePump, CoupleHose, UncoupleHose,
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;

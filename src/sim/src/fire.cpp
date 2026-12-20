@@ -2389,6 +2389,33 @@ float FireSystem::ignition_dose(ObjectId id) const {
     return r;
 }
 
+float FireSystem::radiant_flux(Vec3 point) const {
+    float flux = 0;
+    for (auto i : active_) {
+        if (!(flags_[i] & kBurning) || q_[i] <= 0) continue;
+        const float radius = std::max(0.1f, distance3(point, pos_[i]) * params_.metres_per_unit);
+        flux += params_.radiated_fraction * q_[i] * 1000 / (4 * kPi * radius * radius);
+        if (flux > params_.person_heat_dose_threshold) break;
+    }
+    return flux;
+}
+
+FireId FireSystem::sweep_target(ObjectId object_id, std::uint64_t pass) const {
+    // Visit this object's fire children only. Reverse at each end of the sweep.
+    std::size_t count = 0;
+    visit_fires(object_id, [&](auto i) { if (flags_[i] & kBurning) ++count; });
+    if (!count) return {};
+    const auto period = count == 1 ? 1 : (count - 1) * 2;
+    const auto step = pass % period;
+    const auto wanted = std::min(step, period - step);
+    FireId target{};
+    std::size_t index = 0;
+    visit_fires(object_id, [&](auto i) {
+        if ((flags_[i] & kBurning) && index++ == wanted) target = ids_[i];
+    });
+    return target;
+}
+
 float FireSystem::smoke_at(Vec3 p) const {
     float total = 0.0f;
     const float mpu = std::max(1e-4f, params_.metres_per_unit);

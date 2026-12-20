@@ -163,6 +163,39 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   delivers no water: `Extinguish` and `Cool` fail. Vehicles and units without equipment
   are not limited here.
 
+### Native vehicle water
+
+[OEWater](modding/openemery-api.md#vehicle-water-and-attack-lines) is opt-in. The
+server owns tanks, part reservations, hose routes, operator actions and valves.
+Clients receive keyed tanks, port states, line appearance and stream cone in
+protocol 31. Match client and server builds. Player-issued script actions are
+checked against control of both ends. The authoritative simulation drops the
+operator on injury, death, boarding, removal, hidden state, vehicle destruction,
+departure from the station on the vehicle or interruption of the action.
+
+Each active pump sends a batch of demands to a dedicated worker. It sees value
+copies only. The simulation continues carry and attachment updates, then collects
+the result before updating hoses. Water and suppression use the same simulation
+step. The worker sleeps without demand. World access, navigation, fire effects
+and script events stay on the simulation thread.
+
+At rated flow the engine estimates pressure loss from hose length and bore with
+Darcy–Weisbach and a fixed friction factor of 0.025. Elevation consumes head.
+The solver limits combined demand to pump capacity and the sum of incoming flow
+and drawable storage. A deficit scales each flow by the same fraction and nozzle
+pressure by its square. Excess goes to storage up to capacity. The current vehicle
+adapter supplies zero incoming flow. A dry vehicle stops delivering. The solver
+also accepts continuous intake for later supply connections.
+
+The attack planner estimates reach from pressure, bore and cone. Automatic nozzles
+use a 30-degree pattern where practical and concentrate the stream at distance.
+An object attack sweeps the active fire points in authored order and reverses at
+the ends. An explicit fire point stays targeted. The planner uses the fire
+model's thermal dose threshold and smoke extinction. It tries reachable points
+inside the available line and falls back to withdrawal when exposed. This is a
+gameplay approximation. It does not model water hammer, foam mixing, a municipal
+network or a full pump curve.
+
 ### Unit data
 
 `SimSetup::units` maps a prototype path (lower case) to a `model::UnitPrototype`: the

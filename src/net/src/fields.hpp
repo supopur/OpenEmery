@@ -18,7 +18,13 @@ template <class A> sim::Response enum_max(A&, sim::Response) {
     return sim::Response::LightsAndSiren;
 }
 template <class A> sim::Action::Type enum_max(A&, sim::Action::Type) {
-    return sim::Action::Type::MoveToPoint;
+    return sim::Action::Type::UncoupleHose;
+}
+template <class A> sim::HoseSize enum_max(A&, sim::HoseSize) {
+    return sim::HoseSize::D;
+}
+template <class A> sim::PortDirection enum_max(A&, sim::PortDirection) {
+    return sim::PortDirection::Reversible;
 }
 template <class A> sim::ThrowKind enum_max(A&, sim::ThrowKind) {
     return sim::ThrowKind::Molotov;
@@ -339,7 +345,14 @@ template <class A> void fields(A& a, sim::IgnitionProgress& p) {
     a(p.fire, p.object, p.position, p.dose);
 }
 template <class A> void fields(A& a, sim::Snapshot::HoseLine& h) {
-    a(h.id, h.holder, h.source, h.connector, h.from, h.to, h.path, h.in_hand);
+    a(h.id, h.holder, h.source, h.connector, h.from, h.to, h.path, h.in_hand, h.size, h.color);
+}
+template <class A> void fields(A& a, sim::WaterPort& p) {
+    a(p.name, p.local, p.size, p.direction, p.open, p.pending, p.holder, p.flow, p.pressure);
+}
+template <class A> void fields(A& a, sim::WaterTank& t) {
+    a(t.vehicle, t.attendant, t.capacity, t.litres, t.foam_capacity, t.foam, t.rated_flow, t.pressure,
+      t.flow, t.station, t.ports);
 }
 template <class A> void fields(A& a, sim::ScriptSound& s) {
     a(s.id, s.path, s.position, s.object, s.positional, s.loop, s.volume, s.length, s.start_tick);
@@ -348,7 +361,7 @@ template <class A> void fields(A& a, sim::NumberedEvent& n) {
     a(n.seq, n.event);
 }
 template <class A> void fields(A& a, sim::AgentJet& j) {
-    a(j.source, j.nozzle, j.target, j.agent, j.mode, j.flow, j.hits_fire);
+    a(j.source, j.nozzle, j.target, j.agent, j.mode, j.flow, j.hits_fire, j.cone_degrees);
 }
 template <class A> void fields(A& a, sim::FireStats& s) {
     a(s.ms, s.spread_ms, s.objects_ms, s.fires, s.active, s.burning, s.spread_pairs);

@@ -1970,6 +1970,31 @@ int GetPlayer();
 void ShowSupervisor(const char*, float = -1.0f);
 }
 
+namespace OEWater {
+void Configure(GameObject*, float, float, float, float);
+float Litres(GameObject*);
+float Capacity(GameObject*);
+float Flow(GameObject*);
+bool Pumping(GameObject*);
+int PortCount(GameObject*);
+const char* PortName(GameObject*, int);
+const char* PortSize(GameObject*, int);
+bool IsOpen(GameObject*, int);
+float PortFlow(GameObject*, int);
+float PortPressure(GameObject*, int);
+void SetValve(GameObject*, int, bool);
+void Operate(GameObject*, GameObject*, int, const char*);
+bool HasOutlet(GameObject*, GameObject*, const char*);
+void Connect(GameObject*, GameObject*, const char*, float, float, int, float);
+bool Connected(GameObject*);
+void Disconnect(GameObject*);
+void SetNozzle(GameObject*, float, float, bool);
+void Refill(GameObject*);
+float NozzlePressure(GameObject*);
+float NozzleSpread(GameObject*);
+bool AutomaticNozzle(GameObject*);
+}
+
 namespace OEWeather {
 void SetRain(float, float = 0.0f);
 void SetSnow(float, float = 0.0f);

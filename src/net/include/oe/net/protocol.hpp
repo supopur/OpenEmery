@@ -27,7 +27,8 @@ namespace oe::net {
 // 27: FreeplayTask position and target (a task's row moves the camera there).
 // 28: RequestPathDebug and PathDebug (the pathfinding debug view).
 // 30: ChildStates includes timed door and object morphs.
-inline constexpr std::uint32_t kProtocolVersion = 30;
+// 31: Native water tanks and ports, hose profiles, nozzle cones and water actions.
+inline constexpr std::uint32_t kProtocolVersion = 31;
 
 // --- Client to server ------------------------------------------------------------
 

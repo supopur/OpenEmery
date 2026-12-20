@@ -685,6 +685,44 @@ Subscribe on the animated object for `DoorOpened`, `DoorClosed`, `AnimationFinis
 (whole object) and `AnimationInterrupted` (superseded motion). `OEEvent::GetText()`
 gives the lower-case attachment name and `GetInt()` is 1 for opening, 0 for closing.
 
+## Vehicle water and attack lines
+
+`OEWater` opts a vehicle into native water simulation once at spawn. Author named
+parts under **Water connectors** in the prototype editor. The existing part supplies
+the position. `HoseSize` is None (0), B (1), C (2) or D (3). `WaterDirection` is
+Input (0), Output (1) or Reversible (2). Only named parts with both properties and a
+real size become ports. Duplicate names are ignored. Counts come from the parts.
+A reversible port has a single occupant. An attack line can use a C or D output or
+reversible port. Supply connections and fittings are separate work.
+
+| Call | Effect |
+|---|---|
+| `Configure(vehicle, waterLitres, foamLitres, pumpLitresPerMinute, pumpBar)` | Load named ports and create full tanks. Repeated configuration leaves consumption intact. |
+| `Capacity(vehicle)`, `Litres(vehicle)`, `Flow(vehicle)`, `Pumping(vehicle)` | Capacity, remaining water, delivered L/min and whether an operator is working |
+| `PortCount(vehicle)`, `PortName(vehicle, index)`, `PortSize(vehicle, index)` | Zero-based prototype order and B, C or D size |
+| `IsOpen(vehicle, index)`, `SetValve(vehicle, index, open)` | Isolate one port without disconnecting the line |
+| `PortFlow(vehicle, index)`, `PortPressure(vehicle, index)` | Delivered L/min and nozzle pressure in bar |
+| `Operate(person, vehicle, markerIndex, animation)` | Append a sustained action after the approach. At the marker the operator adopts its yaw. Replacing the order stops the pump. |
+| `HasOutlet(person, vehicle, size)` | Whether a matching attack port is free. Pass "C" or "D". |
+| `Connect(person, vehicle, size, metres, litresPerMinute, color, seconds)` | With a hose in hand, reserve the nearest free outlet, approach and couple. Flow is rated at 6 bar. Color is packed RGB. |
+| `Connected(person)`, `Disconnect(person)` | Check the native hose or queue a walk back and uncoupling. The person keeps the equipment. |
+| `SetNozzle(person, bar, degrees, automatic)` | Select 1–6 bar, 0–120 degrees or automatic adjustment. Use `NozzlePressure`, `NozzleSpread` and `AutomaticNozzle` to read the settings. |
+| `Refill(vehicle)` | Fill a stopped, disconnected vehicle without an active operator. The calling mod decides where this is allowed. |
+
+The server applies water orders, checks control of the actor and vehicle, owns
+reservations and cancels abandoned operations. Observe `PumpStarted`, `PumpStopped`,
+`HoseConnected`, `HoseDisconnected` and `ValveChanged` on the vehicle. The other
+object is the firefighter where present. Connector events include the index and
+part name. `TankLevelChanged` carries remaining litres at rounded-litre changes
+and empty. `TankRefilled` signals replenishment. `WaterFlowChanged` signals flow
+ending. For a vertical level indicator, set an `OEUI::ProgressBar` taller than
+its width and update its fraction with `OEUI::SetValue`.
+
+Use the normal extinguish or cool actions directly on the target. Native lines
+evaluate the current location first, then test walkable firing positions against
+sight, hose length, reach, radiant heat and smoke. The solver works on isolated
+fixed-step inputs. See [simulation details](../sim.md#native-vehicle-water).
+
 ## OEConfig data tables
 
 Put read-only rows in `Config/oetables.toml` in a mounted mod. The first table query

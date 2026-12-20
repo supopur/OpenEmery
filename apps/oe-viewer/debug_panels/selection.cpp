@@ -98,6 +98,9 @@ const char* action_type_name(sim::Action::Type t) {
     case sim::Action::Type::Ladder: return "Ladder";
     case sim::Action::Type::WaterAir: return "WaterAir";
     case sim::Action::Type::ShowHide: return "ShowHide";
+    case sim::Action::Type::OperatePump: return "OperatePump";
+    case sim::Action::Type::CoupleHose: return "CoupleHose";
+    case sim::Action::Type::UncoupleHose: return "UncoupleHose";
     case sim::Action::Type::MoveToPoint: return "MoveToPoint";
     }
     return "Unknown";

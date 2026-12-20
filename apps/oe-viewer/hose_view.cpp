@@ -16,7 +16,7 @@ using render::operator+;
 using render::operator-;
 using render::operator*;
 
-constexpr float kWidth = 9; // one hose for everything, as in the original
+constexpr float kWidth = 9; // legacy hose and native C profile
 constexpr float kNear = 2500, kMid = 6000; // Auto: tube closer than this
 constexpr const char* kCoupling = "mod:Prototypes/Objects/Equipment/firehose_connector01.e4p";
 constexpr std::size_t kMaxHoses = 256;
@@ -55,10 +55,11 @@ render::HoseShape HoseView::shape(std::size_t lod) const {
     return s;
 }
 
-std::optional<HoseView::Slot> HoseView::take_slot(drivers::Renderer& renderer, Scene& scene, std::size_t lod) {
-    if (!free_[lod].empty()) {
-        const Slot slot = free_[lod].back();
-        free_[lod].pop_back();
+std::optional<HoseView::Slot> HoseView::take_slot(drivers::Renderer& renderer, Scene& scene, std::size_t lod, std::uint32_t color) {
+    auto& pool = free_[lod];
+    if (auto match = std::ranges::find(pool, color, &Slot::color); match != pool.end()) {
+        const Slot slot = *match;
+        pool.erase(match);
         return slot;
     }
     const render::HoseShape s = shape(lod);
@@ -70,6 +71,11 @@ std::optional<HoseView::Slot> HoseView::take_slot(drivers::Renderer& renderer, S
     if (texture_ == render::kNoTexture) {
         material.color = {0.5f, 0.47f, 0.4f, 1};
     }
+    if (color) {
+        material.texture = render::kNoTexture;
+        auto channel = [&](int shift) { return static_cast<float>((color >> shift) & 255) / 255; };
+        material.color = {channel(16), channel(8), channel(0), 1};
+    }
     mesh.materials.push_back(material);
     mesh.submeshes.push_back({0, static_cast<std::uint32_t>(mesh.indices.size()), 0});
     mesh.bounds = scene.world_bounds;
@@ -79,13 +85,15 @@ std::optional<HoseView::Slot> HoseView::take_slot(drivers::Renderer& renderer, S
     if (!handle) {
         return std::nullopt;
     }
-    return Slot{*handle, scene.instances.add(*handle, kAway, mesh.bounds, 0, render::Mobility::Dynamic, false)};
+    return Slot{*handle, scene.instances.add(*handle, kAway, mesh.bounds, 0, render::Mobility::Dynamic, false), color};
 }
 
 void HoseView::one(drivers::Renderer& renderer, Scene& scene, MapStream& stream,
                    const sim::Snapshot::HoseLine& line, const std::unordered_map<std::uint32_t, Vec3>& hands,
                    Vec3 eye) {
-    const float lift = kWidth * 0.5f + 1; // lies on the ground
+    const float width = line.size == sim::HoseSize::D ? kWidth * 25 / 42 :
+                        line.size == sim::HoseSize::B ? kWidth * 75 / 42 : kWidth;
+    const float lift = width * 0.5f + 1; // lies on the ground
     const bool hydrant = line.connector < 0;
 
     control_.clear();
@@ -137,7 +145,7 @@ void HoseView::one(drivers::Renderer& renderer, Scene& scene, MapStream& stream,
             free_[shown.lod].push_back(shown.slot);
             shown.lod = kLods;
         }
-        const auto slot = take_slot(renderer, scene, lod);
+        const auto slot = take_slot(renderer, scene, lod, line.color);
         if (!slot) {
             return;
         }
@@ -151,7 +159,8 @@ void HoseView::one(drivers::Renderer& renderer, Scene& scene, MapStream& stream,
     }
     shown.signature = signature;
     ++rebuilds_;
-    const render::HoseShape s = shape(lod);
+    render::HoseShape s = shape(lod);
+    s.width = width;
     render::sample_hose(control_, s.spacing, s.samples, samples_);
     vertices_.resize(render::hose_vertex_count(s));
     render::build_hose(samples_, s, vertices_);

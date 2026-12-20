@@ -90,6 +90,9 @@ void Simulation::resume_sustained(Mover& m) {
     if (a.type == Action::Type::Shoot) {
         const std::uint32_t ts = world_.slot(a.other);
         in_reach = ts != World::kNoSlot && distance_xy(pos, world_.position(ts)) <= shot_stats(m.id).range;
+    } else if (const auto* line = hose_of(m.id); line && line->size != HoseSize::None) {
+        // The native nozzle checks range, pressure and exposure again at the end of the walk.
+        in_reach = water_available(*line);
     } else if (a.type == Action::Type::Extinguish && a.fire) {
         const auto f = fire_.fire(a.fire);
         in_reach = f && distance_xy(pos, f->position) <= fire_.params().hand_range;
@@ -156,6 +159,7 @@ void Simulation::sustained_step(Mover& m) {
         fire_shot(m.id, pos, a.other, tp, st);
         return;
     }
+    if (water_attack(m, a, true)) return;
     // Extinguish, Cool: a hand line (a hose or an extinguisher) aimed while walking.
     Vec3 goal;
     bool burning = false;

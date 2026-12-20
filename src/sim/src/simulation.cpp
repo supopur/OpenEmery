@@ -796,6 +796,7 @@ void Simulation::push_action(ObjectId id, const Action& action, ActionInsert ins
         m->response != Response::None) {
         world_.events().raise({"ResponseInterrupted", id, {}, 0, 0, 0.0f, {}, 0});
     }
+    if (insert == ActionInsert::NewList && water_jobs_.contains(id)) clear_water_job(id);
     switch (insert) {
     case ActionInsert::Append: q.push_back(action); break;
     case ActionInsert::NewList:
@@ -985,7 +986,9 @@ void Simulation::apply(const CommandMessage& msg) {
     msg.command.visit(
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
-            if constexpr (std::is_same_v<T, cmd::MoveTo>) {
+            if constexpr (std::is_same_v<T, cmd::WaterOrder>) {
+                if (system_only()) water_order(c);
+            } else if constexpr (std::is_same_v<T, cmd::MoveTo>) {
                 if (check_mover(c.object)) {
                     Action a = action(Action::Type::Move);
                     a.target = c.target;
@@ -1380,6 +1383,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::ClearActions>) {
                 if (check_mover(c.object)) {
+                    if (water_jobs_.contains(c.object)) clear_water_job(c.object);
                     Mover* m = world_.mover(c.object);
                     if (m->sustained) {
                         end_sustained(*m, false);
@@ -2463,7 +2467,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         }
     }
     // A vehicle with hoses on its connectors stays put (HoseRules::vehicle_drives_with_hoses).
-    if (m.vehicle_like() && !setup_.hoses.vehicle_drives_with_hoses) {
+    if (m.vehicle_like() && (!setup_.hoses.vehicle_drives_with_hoses || water_tank(m.id))) {
         switch (a.type) {
         case Action::Type::Move:
         case Action::Type::Fly:
@@ -2471,7 +2475,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         case Action::Type::ReturnToBase:
         case Action::Type::Pursue:
         case Action::Type::MoveToPoint:
-            if (std::any_of(hoses_.begin(), hoses_.end(), [&](const Hose& h) { return h.source == m.id; })) {
+            if ((water_tank(m.id) && water_tank(m.id)->attendant) || hose_at(m.id)) {
                 return false;
             }
             break;
@@ -2716,8 +2720,13 @@ bool Simulation::start_action(Mover& m, Action& a) {
         return true;
     case Action::Type::MoveToPoint: // to a place that is there, not its own
         return a.other != m.id && world_.slot(a.other) != World::kNoSlot;
+    case Action::Type::OperatePump:
+    case Action::Type::CoupleHose:
+    case Action::Type::UncoupleHose:
+        return !inside && water_jobs_.contains(m.id);
     case Action::Type::Extinguish:
     case Action::Type::Cool: {
+        if (auto* hose = hose_of(m.id); hose && hose->size != HoseSize::None) return !inside;
         const bool basket = in_basket(m); // a person at a ladder's cannon works from the basket
         if (inside && !m.vehicle_like() && !basket) {
             return false;
@@ -4842,6 +4851,11 @@ void Simulation::update(Mover& m) {
     case Action::Type::Extinguish:
         extinguish_step(m, a);
         break;
+    case Action::Type::OperatePump:
+    case Action::Type::CoupleHose:
+    case Action::Type::UncoupleHose:
+        water_step(m, a);
+        break;
     case Action::Type::Heal:
         heal_step(m, a);
         break;
@@ -4894,6 +4908,7 @@ void Simulation::update(Mover& m) {
 }
 
 void Simulation::extinguish_step(Mover& m, Action& a) {
+    if (water_attack(m, a)) return;
     if (a.auto_extinguish) {
         const auto fire = fire_.fire(a.fire);
         const Vec3 at = world_.position(m.slot);
@@ -4978,6 +4993,7 @@ void Simulation::take_fire_events() {
 }
 
 void Simulation::take_person_events() {
+    if (!person_events_.empty()) check_water_jobs();
     for (auto& e : person_events_) {
         // Who goes down stops what it was doing and lets go of whom it carried.
         if (const auto* inj = std::get_if<event::PersonInjured>(&e)) {
@@ -5484,7 +5500,7 @@ void Simulation::write_pose(const Mover& m, ObjectState& s) const {
         pose.phase = a.phase;
         if (a.type == Action::Type::Shoot) {
             set_bit(pose, kPoseAimAt);
-        } else if (a.type == Action::Type::SwitchAnim && a.mode == 1) {
+        } else if ((a.type == Action::Type::SwitchAnim && a.mode == 1) || a.type == Action::Type::OperatePump) {
             s.animation = a.path; // InterruptAnim: shown while it is at the front
         }
     }
@@ -5624,6 +5640,7 @@ void Simulation::tick() {
     update_pursuits();
     take(stats_.combat_ms);
     auto& movers = world_.movers();
+    check_water_jobs();
     const bool scan_fires = tick_ % scan_ticks() == 0;
     for (auto& m : movers) {
         if (scan_fires && m.actions.empty() && m.speed == 0 && !m.sustained) {
@@ -5635,6 +5652,7 @@ void Simulation::tick() {
         }
     }
     take(stats_.step_ms);
+    submit_water();
     // Carried people go with their carrier. A carry inside a vehicle ends when the two are no
     // longer in the same one (one got out or was taken out).
     for (PersonState& p : persons_.all()) {
@@ -5705,6 +5723,8 @@ void Simulation::tick() {
     }
     take(stats_.mission_ms);
     remove_doomed();
+    check_water_jobs();
+    finish_water();
     update_driving_lights();
     update_ladders();
     update_hoses();
@@ -6028,6 +6048,9 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.config = world_.config().view();
     out.callouts = callouts_.view();
     write_hoses(out.hoses);
+    out.water_tanks.clear();
+    for (const auto& [id, tank] : water_tanks_) out.water_tanks.push_back(tank);
+    std::ranges::sort(out.water_tanks, {}, &WaterTank::vehicle);
     out.agent_jets.assign(jets_.begin(), jets_.end());
     out.recent_fire_events.assign(recent_fire_events_.begin(), recent_fire_events_.end());
     out.recent_combat_events.assign(recent_combat_events_.begin(), recent_combat_events_.end());

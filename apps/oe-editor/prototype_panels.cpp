@@ -109,6 +109,8 @@ struct EnumOptions {
 };
 
 EnumOptions options(std::string_view node, std::string_view key) {
+    if (node == "Child" && key == "HoseSize") return {"None\0B\0C\0D\0"};
+    if (node == "Child" && key == "WaterDirection") return {"Input\0Output\0Reversible\0"};
     if (node == "Prototype") {
         if (key == "TerrainClass") {
             return {"Anything\0Car\0Truck\0Off-road\0Tracked\0Boat\0Ship\0Diver\0Airplane\0Civilian\0Squad\0"
@@ -661,6 +663,26 @@ void LightTools::prototype_fields(VehicleEdit& edit, PrototypeKind kind) {
             toggle(root, "DirtSpot", "Dirt spot");
             if (root.get_int("DirtSpot") == 1)
                 pick(root, "DirtSpotTexture", "Texture", Choices::Dirt);
+        }
+    }
+    if (ImGui::CollapsingHeader("Water connectors")) {
+        for (auto& group : root.children) {
+            for (auto& part : group.children) {
+                if (part.name != "Child") continue;
+                const auto name = part.get_string("Name").value_or("");
+                if (name.empty()) continue;
+                ImGui::PushID(&part);
+                if (ImGui::TreeNode(std::string(name).c_str())) {
+                    const int previous = part.get_int("HoseSize").value_or(0);
+                    option(part, "HoseSize", "Hose size");
+                    if (part.get_int("HoseSize").value_or(0) > 0) {
+                        if (!previous && !part.get_int("WaterDirection")) part.set("WaterDirection", 0);
+                        option(part, "WaterDirection", "Direction");
+                    }
+                    ImGui::TreePop();
+                }
+                ImGui::PopID();
+            }
         }
     }
     if (ImGui::CollapsingHeader("Placement and terrain")) {
