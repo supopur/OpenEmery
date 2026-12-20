@@ -131,6 +131,7 @@ struct InputFrame {
 // resources and GPU pipelines (including a change in MSAA between sessions).
 class Window;
 Result<std::shared_ptr<Window>> create_window(const std::string& title, int width, int height);
+void show_error(const std::string& title, const std::string& message);
 void configure_window(Window& window, bool fullscreen, int width, int height);
 
 struct RendererConfig {

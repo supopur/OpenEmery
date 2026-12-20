@@ -2,7 +2,9 @@
 
 #include "oe/net/lan.hpp"
 
-#include <openssl/ssl.h>
+// Only opaque types here. LibreSSL's ssl.h pulls in Windows macros such as near and far
+// that would corrupt the simulation headers in the discovery and transport units.
+#include <openssl/ossl_typ.h>
 
 namespace oe::net::lan {
 Result<std::string> identity(SSL_CTX* context, const std::filesystem::path& profile);

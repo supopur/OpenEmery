@@ -97,6 +97,10 @@ Result<std::shared_ptr<Window>> create_window(const std::string& title, int widt
     return owner;
 }
 
+void show_error(const std::string& title, const std::string& message) {
+    SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), message.c_str(), nullptr);
+}
+
 void configure_window(Window& window, bool fullscreen, int width, int height) {
     SDL_SetWindowFullscreen(window.handle, fullscreen);
     if (!fullscreen && width > 0 && height > 0) {

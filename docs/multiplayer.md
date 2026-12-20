@@ -57,7 +57,7 @@ works through an existing TCP tunnel. Hostnames and bracketed IPv6 addresses wor
   `--no-discovery` skips the advertisement. Discovery uses IPv4 mDNS on the default
   multicast interface (UDP 5353). A failed advertisement leaves direct join available.
 - The host prints its certificate fingerprint. In the lobby, see **Host details**.
-  Compare it over a trusted channel and enter it under **Fingerprint** or pass `--pin <64 hex digits>` to
+  Compare it over a trusted channel and enter it under **Pin** or pass `--pin <64 hex digits>` to
   verify the host. Otherwise the first connection trusts the network. Future joins to
   that address and port require the stored fingerprint. If it changes, check with the
   host before removing the indicated `.pin` file from the OpenEmery `lan` preferences

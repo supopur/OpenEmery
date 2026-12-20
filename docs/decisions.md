@@ -3,6 +3,20 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-140 — 2026-12-20 — Per-user Windows developer preview
+
+Use [NSIS 3](https://nsis.sourceforge.io/) as an optional build tool for the
+[Windows installer](building.md#windows-developer-preview). Its custom page can
+check an existing game installation before writing files. The installer stores
+that selection per user. A single **OpenEmery** Start menu shortcut opens
+`oe-game.exe` directly. The integrated server in the same process supports LAN
+play. A separate launcher and a Windows service would duplicate those roles.
+
+The x64 Release build links the pinned libraries and MSVC runtime statically.
+The installer lists individual payload files so a development tool, personal
+log, mod or original game file cannot slip in from a build directory. It leaves
+firewall decisions to the player. There is no custom game icon in this preview.
+
 ## D-139 — 2026-12-20 — One window for menus, lobby and play
 
 [`oe-game`](game.md) owns the player-facing flow and lends its native window to the

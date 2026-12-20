@@ -1,5 +1,23 @@
 # Playing OpenEmery
 
+## Windows developer preview
+
+Run the x64 installer on Windows 10 or later with a Vulkan-capable graphics driver.
+Check the folder on **Find your game**. The installer looks for a previous choice,
+registered game locations, Steam and common installation folders. Use **Browse**
+to choose your copy of Emergency 4 or 911: First Responders, or its `Data` folder.
+Setup checks for the main menu file. It leaves the original installation untouched.
+
+Launch **OpenEmery** from Start. That single shortcut runs
+`%LOCALAPPDATA%\Programs\OpenEmery\oe-game.exe`. No additional launcher is needed.
+The [multiplayer lobby](multiplayer.md#lan-play) works over a trusted network.
+Allow the game on the private network if Windows asks. Setup adds no firewall rules.
+If something goes wrong, review `%APPDATA%\OpenEmery\oe-game\OpenEmery.log`
+before the next launch replaces it. Uninstall through Windows Settings → Apps.
+Preferences and the private LAN identity stay in your profile.
+
+## Starting the game
+
 Start `oe-game`. Select the installed Emergency 4 or 911: First Responders folder, or
 its `Data` directory. You can also give the path on the command line.
 
@@ -7,7 +25,8 @@ its `Data` directory. You can also give the path on the command line.
 ./build/check/apps/oe-game/oe-game "/path/to/911 - First Responders" "/optional/path/to/a/mod"
 ```
 
-The first argument takes precedence over `OE_GAME_DIR`, then the remembered installation.
+The first argument takes precedence over `OE_GAME_DIR`, then the Windows preview's
+installer selection, then the path remembered by the in-game picker.
 The installation supplies the [menu art](legacy/ui.md), background movie, music and game
 data. The menus use English labels and the US string tables. OpenEmery writes preferences
 outside the installation.
@@ -44,8 +63,7 @@ below are relative to OpenEmery's preferences folder.
 
 Game and Sound preferences live in `oe-game/game.toml`. Developer flags, benchmarks and
 offscreen captures remain on the standalone `oe-viewer` CLI. Use **F12** in play for the
-[live debug HUD](debug-hud.md). Logs and diagnostic output use the same files and console
-as `oe-viewer`.
+[live debug HUD](debug-hud.md). Development builds log to the console like `oe-viewer`.
 
 ## Session lifetime
 

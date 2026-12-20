@@ -9,11 +9,24 @@
 #include "sim_view.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstdlib>
 #include <fstream>
 
+#ifdef OE_WINDOWS_PREVIEW
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
 namespace oe::game {
 namespace {
+int startup_error(const std::string& message) {
+    std::fprintf(stderr, "%s\n", message.c_str());
+    drivers::show_error("OpenEmery could not start", message);
+    return 1;
+}
+
 Bytes small_file(const fs::path& path) {
     std::ifstream in(path, std::ios::binary | std::ios::ate);
     if (!in || in.tellg() <= 0 || in.tellg() > 4 * 1024 * 1024)
@@ -31,6 +44,22 @@ fs::path game_data(fs::path root) {
         root /= "Data";
     return root;
 }
+
+#ifdef OE_WINDOWS_PREVIEW
+// The installer remembers the selection for shortcut and direct launches alike.
+// Ignore an old location if the player moved the game and used the in-game picker.
+fs::path installed_game() {
+    constexpr auto key = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\OpenEmery";
+    wchar_t folder[1024]{};
+    DWORD size = sizeof(folder);
+    if (RegGetValueW(HKEY_CURRENT_USER, key, L"GameDirectory", RRF_RT_REG_SZ, nullptr, folder, &size) !=
+        ERROR_SUCCESS)
+        return {};
+    std::error_code ec;
+    const auto data = game_data(folder);
+    return fs::is_regular_file(data / "UI/Game/MainMenu/mainmenu.xml", ec) ? data : fs::path{};
+}
+#endif
 } // namespace
 
 std::size_t Game::add_mod(const fs::path& folder) {
@@ -182,6 +211,14 @@ void Game::play(std::string target, std::vector<std::string> extra) {
 int start(int argc, char** argv) {
     Game game;
     game.load_preferences();
+#ifdef OE_WINDOWS_PREVIEW
+    // Explorer launches the preview without a console. Keep one log beside the preferences.
+    if (!game.file.empty()) {
+        const auto log = game.file.parent_path() / "OpenEmery.log";
+        if (_wfreopen(log.c_str(), L"w", stderr))
+            std::setvbuf(stderr, nullptr, _IONBF, 0);
+    }
+#endif
     std::string page_arg;
     std::vector<std::string> positional;
     for (int i = 1; i < argc; ++i) {
@@ -202,6 +239,10 @@ int start(int argc, char** argv) {
         game.base = path_of(positional[0]);
     else if (const char* dir = std::getenv("OE_GAME_DIR"))
         game.base = path_of(dir);
+#ifdef OE_WINDOWS_PREVIEW
+    else if (auto folder = installed_game(); !folder.empty())
+        game.base = std::move(folder);
+#endif
     if (!game.base.empty()) {
         game.discover(game.base);
         if (game.page == Page::Home) {
@@ -247,10 +288,8 @@ int start(int argc, char** argv) {
         return game.quit ? 0 : 1;
     }
     auto window = drivers::create_window("OpenEmery", game.prefs.width, game.prefs.height);
-    if (!window) {
-        std::fprintf(stderr, "%s\n", window.error().message.c_str());
-        return 1;
-    }
+    if (!window)
+        return startup_error(window.error().message);
     game.window = *window;
     if (game.prefs.fullscreen)
         drivers::configure_window(**window, true, 0, 0);
@@ -261,10 +300,8 @@ int start(int argc, char** argv) {
             config.debug_ui = true;
             config.msaa_samples = 1;
             auto gpu = drivers::Renderer::create(config);
-            if (!gpu) {
-                std::fprintf(stderr, "%s\n", gpu.error().message.c_str());
-                return 1;
-            }
+            if (!gpu)
+                return startup_error(gpu.error().message);
             Menu menu(game, **gpu);
             menu.run();
         }
@@ -280,7 +317,7 @@ int start(int argc, char** argv) {
         };
         game.message.clear();
         if (viewer::run(game.launch, session) != 0) {
-            game.message = session.error.empty() ? "Could not start. Check the launch options and console."
+            game.message = session.error.empty() ? "Could not start. Check the game folder and settings."
                                                  : session.error;
         }
         game.quit = game.quit || session.quit;
