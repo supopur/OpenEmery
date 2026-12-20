@@ -37,9 +37,61 @@ std::uint32_t Simulation::equipment(ObjectId person) const {
     return m ? m->equipment : 0;
 }
 
+bool Simulation::child_active(ObjectId object, std::string_view attachment) const {
+    if (attachment.empty()) {
+        return true;
+    }
+    std::string key(attachment);
+    for (char& c : key) {
+        if (c >= 'A' && c <= 'Z') {
+            c = static_cast<char>(c - 'A' + 'a');
+        }
+    }
+    const auto& anim = world_.anim_state(object);
+    if (const auto it = anim.children.find(key); it != anim.children.end()) {
+        return it->second;
+    }
+    if (const model::UnitPrototype* u = unit(object)) {
+        for (const model::UnitChild& ch : u->children) {
+            std::string cname = ch.name;
+            for (char& c : cname) {
+                if (c >= 'A' && c <= 'Z') {
+                    c = static_cast<char>(c - 'A' + 'a');
+                }
+            }
+            if (cname == key) {
+                return ch.instantiate;
+            }
+        }
+    }
+    return false;
+}
+
 std::uint32_t Simulation::carried_equipment(ObjectId object) const {
     const model::UnitPrototype* u = unit(object);
-    return u ? u->carries : 0;
+    if (!u) {
+        return 0;
+    }
+    std::uint32_t carries = u->carries;
+    for (const model::UnitChild& ch : u->children) {
+        if (ch.carries != 0 && !ch.name.empty() && child_active(object, ch.name)) {
+            carries |= ch.carries;
+        }
+    }
+    return carries;
+}
+
+std::string Simulation::siren_sound(ObjectId object) const {
+    const model::UnitPrototype* u = unit(object);
+    if (!u) {
+        return {};
+    }
+    for (const model::UnitChild& ch : u->children) {
+        if (!ch.siren.empty() && !ch.name.empty() && child_active(object, ch.name)) {
+            return ch.siren;
+        }
+    }
+    return u->siren;
 }
 
 std::uint32_t Simulation::object_flags(ObjectId object) const {

@@ -625,3 +625,71 @@ TEST_CASE("aerial: a dry monitor draws from a staffed B outlet and loses throw w
         CHECK_FALSE(sim.water_tank(engine)->ports.front().holder);
     }
 }
+
+TEST_CASE("functional child prototypes: disabling a child stops its door, equipment, siren and command independently per vehicle") {
+    SimSetup setup;
+    model::UnitPrototype veh;
+    veh.type = 8;
+    veh.passengers = 2;
+    veh.commands = {"MoveTo"};
+    model::UnitChild comp;
+    comp.name = "comp";
+    comp.instantiate = true;
+    comp.carries = model::kEquipFireExtinguisher;
+    comp.commands = {"UseComp"};
+    comp.siren = "mod:Audio/FX/siren_comp.wav";
+    veh.children.push_back(comp);
+    model::UnitDoor door;
+    door.position = {50, 20, 0};
+    door.use = model::DoorUse::Equipment;
+    door.name = "comp/shutter";
+    door.attachment = "comp";
+    veh.doors.push_back(door);
+    setup.units.emplace("veh.oeproto.toml", veh);
+
+    Simulation sim(setup);
+    const auto a = spawn(sim, ObjectKind::Vehicle, "veh.oeproto.toml", {0, 0, 0});
+    const auto b = spawn(sim, ObjectKind::Vehicle, "veh.oeproto.toml", {400, 0, 0});
+
+    // Both vehicles start with active compartment equipment and siren.
+    CHECK((sim.carried_equipment(a) & model::kEquipFireExtinguisher) != 0);
+    CHECK((sim.carried_equipment(b) & model::kEquipFireExtinguisher) != 0);
+    CHECK(sim.siren_sound(a) == "mod:Audio/FX/siren_comp.wav");
+
+    auto has_cmd = [&](ObjectId id, std::string_view name) {
+        const auto slot = sim.world().slot(id);
+        if (slot == World::kNoSlot) return false;
+        const auto& cmds = sim.world().commands(slot);
+        return std::any_of(cmds.begin(), cmds.end(), [&](const ObjectCommand& oc) { return oc.name == name; });
+    };
+
+    // Open compartment door and start siren on vehicle A.
+    sim.execute(cmd::PlayDoorAnimation{a, "comp/shutter", true, 0.5f, kNoObject});
+    sim.execute(cmd::PlaySound{"mod:Audio/FX/siren_comp.wav", {}, true, true, 0.0f, a});
+    sim.execute(cmd::SetChildEnabled{a, "comp", true});
+    sim.tick();
+    CHECK(sim.world().anim_state(a).doors.contains("comp/shutter"));
+    CHECK(has_cmd(a, "UseComp"));
+    CHECK(sim.sounds().size() == 1);
+
+    // Disabling compartment on A stops its door, equipment, siren and command; B is untouched.
+    sim.execute(cmd::SetChildEnabled{a, "comp", false});
+    sim.tick();
+    CHECK((sim.carried_equipment(a) & model::kEquipFireExtinguisher) == 0);
+    CHECK(sim.siren_sound(a).empty());
+    CHECK_FALSE(sim.world().anim_state(a).doors.contains("comp/shutter"));
+    CHECK_FALSE(has_cmd(a, "UseComp"));
+    CHECK(sim.sounds().empty());
+
+    // Trying to open the disabled compartment's door is rejected.
+    sim.execute(cmd::PlayDoorAnimation{a, "comp/shutter", true, 0.5f, kNoObject});
+    sim.tick();
+    CHECK_FALSE(sim.world().anim_state(a).doors.contains("comp/shutter"));
+
+    // Vehicle B still has its compartment active.
+    CHECK((sim.carried_equipment(b) & model::kEquipFireExtinguisher) != 0);
+    CHECK(sim.siren_sound(b) == "mod:Audio/FX/siren_comp.wav");
+    sim.execute(cmd::PlayDoorAnimation{b, "comp/shutter", true, 0.5f, kNoObject});
+    sim.tick();
+    CHECK(sim.world().anim_state(b).doors.contains("comp/shutter"));
+}

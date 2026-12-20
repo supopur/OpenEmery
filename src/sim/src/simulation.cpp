@@ -2054,11 +2054,73 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (check(c.object)) {
                     const model::UnitPrototype* u = unit(c.object);
                     const std::string key = lower_ascii(c.child);
-                    const bool known =
-                        u && std::any_of(u->children.begin(), u->children.end(),
-                                         [&](const model::UnitChild& ch) { return lower_ascii(ch.name) == key; });
-                    if (known) {
-                        world_.edit_anim_state(c.object).children[key] = c.enabled;
+                    const model::UnitChild* matched = nullptr;
+                    if (u) {
+                        for (const model::UnitChild& ch : u->children) {
+                            if (lower_ascii(ch.name) == key) {
+                                matched = &ch;
+                                break;
+                            }
+                        }
+                    }
+                    if (matched) {
+                        auto& anim = world_.edit_anim_state(c.object);
+                        anim.children[key] = c.enabled;
+                        const std::uint32_t slot = world_.slot(c.object);
+                        if (slot != World::kNoSlot && !matched->commands.empty()) {
+                            auto& cmds = world_.commands(slot);
+                            if (c.enabled) {
+                                for (const std::string& name : matched->commands) {
+                                    const bool has = std::any_of(cmds.begin(), cmds.end(), [&](const ObjectCommand& oc) {
+                                        return lower_ascii(oc.name) == lower_ascii(name);
+                                    });
+                                    if (!has) {
+                                        cmds.push_back({name, true});
+                                    }
+                                }
+                            } else {
+                                auto kept_elsewhere = [&](const std::string& name) {
+                                    const std::string lo = lower_ascii(name);
+                                    for (const std::string& rc : u->commands) {
+                                        if (lower_ascii(rc) == lo) {
+                                            return true;
+                                        }
+                                    }
+                                    for (const model::UnitChild& other : u->children) {
+                                        if (&other == matched || other.name.empty() || !child_active(c.object, other.name)) {
+                                            continue;
+                                        }
+                                        for (const std::string& oc : other.commands) {
+                                            if (lower_ascii(oc) == lo) {
+                                                return true;
+                                            }
+                                        }
+                                    }
+                                    return false;
+                                };
+                                for (const std::string& name : matched->commands) {
+                                    if (kept_elsewhere(name)) {
+                                        continue;
+                                    }
+                                    const std::string lo = lower_ascii(name);
+                                    std::erase_if(cmds, [&](const ObjectCommand& oc) {
+                                        return lower_ascii(oc.name) == lo;
+                                    });
+                                }
+                            }
+                        }
+                        if (!c.enabled) {
+                            const std::string prefix = key + "/";
+                            std::erase_if(anim.doors, [&](const auto& kv) {
+                                return kv.first == key || kv.first.starts_with(prefix);
+                            });
+                            if (!matched->siren.empty() && siren_sound(c.object).empty()) {
+                                const std::string siren_lo = lower_ascii(matched->siren);
+                                std::erase_if(sounds_, [&](const ScriptSound& s) {
+                                    return s.object == c.object && lower_ascii(s.path) == siren_lo;
+                                });
+                            }
+                        }
                     }
                 }
             } else if constexpr (std::is_same_v<T, cmd::PlayDoorAnimation>) {
@@ -2068,12 +2130,17 @@ void Simulation::apply(const CommandMessage& msg) {
                 bool known = key.empty();
                 if (u && key.rfind("type:", 0) == 0) {
                     const int use = std::atoi(key.c_str() + 5);
-                    known = std::any_of(u->doors.begin(), u->doors.end(),
-                                        [&](const model::UnitDoor& d) { return static_cast<int>(d.use) == use; });
+                    known = std::any_of(u->doors.begin(), u->doors.end(), [&](const model::UnitDoor& d) {
+                        return static_cast<int>(d.use) == use && child_active(c.object, d.attachment);
+                    });
                 } else if (u && !key.empty()) {
                     known = std::ranges::find(u->animations, key) != u->animations.end() ||
-                            std::any_of(u->children.begin(), u->children.end(),
-                                        [&](const model::UnitChild& ch) { return lower_ascii(ch.name) == key; });
+                            std::any_of(u->doors.begin(), u->doors.end(), [&](const model::UnitDoor& d) {
+                                return lower_ascii(d.name) == key && child_active(c.object, d.attachment);
+                            }) ||
+                            std::any_of(u->children.begin(), u->children.end(), [&](const model::UnitChild& ch) {
+                                return lower_ascii(ch.name) == key && child_active(c.object, ch.name);
+                            });
                 }
                 if (known && std::isfinite(c.duration)) {
                     auto& doors = world_.edit_anim_state(c.object).doors;
@@ -2383,6 +2450,9 @@ std::optional<Vec3> Simulation::door_point(ObjectId object, model::DoorUse use, 
     std::optional<Vec3> best;
     float best_d = 0;
     for (const model::UnitDoor& d : u->doors) {
+        if (!child_active(object, d.attachment)) {
+            continue;
+        }
         if (entrance ? !d.entrance : (use != model::DoorUse::None && d.use != use)) {
             continue;
         }

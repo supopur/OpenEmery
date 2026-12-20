@@ -1001,6 +1001,10 @@ class Simulation {
     std::uint32_t equipment(ObjectId person) const;
     // Equipment others can take from the object (its prototype's OF_HAS_* flags).
     std::uint32_t carried_equipment(ObjectId object) const;
+    // Whether an attached child prototype (`attachment` = folded child name, "" = root) is active.
+    bool child_active(ObjectId object, std::string_view attachment) const;
+    // Siren sound path from the root prototype or an active attached child, or "".
+    std::string siren_sound(ObjectId object) const;
     // The object's flags (legacy ObjectFlag bits of its prototype, or as SetObjectFlags set them).
     std::uint32_t object_flags(ObjectId object) const;
     // A rescue dog nobody leads and that can run: alive, not injured, carried or in a vehicle.

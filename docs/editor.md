@@ -380,9 +380,16 @@ Use **Q** to select, **W** for arrows, **E** for rings or **Scale** for boxes.
 Vehicle distances use the same metre as the prototype Inspector (65 prototype
 units). Map transforms retain their map scale (50 units per metre).
 
-The preview shows child geometry and lamps. Child-specific flash programs, sirens and
-operable doors still need runtime integration. The picker excludes the vehicle itself.
-It does not check indirect cycles. Open a mod project to save to native format.
+The preview shows child geometry, lamps and merged child light setups (with per-attachment
+scoped IDs so attaching the same lightbar twice previews both patterns). In the simulation,
+active children contribute their doors, equipment, sirens and commands to the parent vehicle;
+disabling a child via `SetChildEnabled` stops its lights, door animations, siren and controls.
+The picker excludes the vehicle itself and any prototype that would create an indirect cycle.
+Open a mod project to save to native format.
+
+In the **Position markers** section of a vehicle prototype, **+ Seat**, **+ Exit** and **+ Equip**
+create named 3D markers at the viewport pivot; **Sync** copies the `Seat_*` count to
+`NumPassengers` and matching equipment items to legacy vehicle `Flags`.
 
 Attachment changes share the prototype undo stack and recovery journal with lights.
 Adding a door, wheel, superstructure or ordinary child creates its list if needed.

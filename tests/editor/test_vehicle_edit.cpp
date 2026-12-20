@@ -1,8 +1,11 @@
 #include "oe/codec/legacy/collision.hpp"
 #include "oe/codec/legacy/units.hpp"
+#include "oe/codec/native/prototype.hpp"
 #include "oe/editor/vehicle_edit.hpp"
+#include "oe/render/lights.hpp"
 
 #include <doctest/doctest.h>
+#include <unordered_map>
 
 namespace {
 using namespace oe;
@@ -175,5 +178,130 @@ TEST_CASE("physics shapes survive saving and removing a body remaps router indic
     CHECK(shapes[0].half.x == 12);
     REQUIRE(history.undo());
     CHECK(doc.definition().tree == source.tree);
+}
+
+TEST_CASE("functional child prototypes: duplicate lightbars scope ids, disable cleanly and compartments merge") {
+    // Build a reusable lightbar with a setup light and step pattern.
+    model::LightSetup bar;
+    model::SetupLight led;
+    led.id = "led_left";
+    led.position = Vec3{0, 20, 10};
+    led.color = model::Color8{40, 90, 255, 255};
+    led.range = 200;
+    bar.lights.push_back(led);
+    model::StepPattern pat;
+    pat.id = "flash";
+    pat.bpm = 300;
+    pat.steps = 2;
+    pat.rows.push_back({{"led_left"}, model::WigWag::None, 1u});
+    bar.patterns.push_back(pat);
+    model::LightGroupDef grp;
+    grp.name = "stage3";
+    grp.patterns = {"flash"};
+    bar.groups.push_back(grp);
+    bar.blue_switch = {"stage3"};
+
+    // Attach the same lightbar twice on one vehicle at different X offsets.
+    model::LightSetup vehicle_setup;
+    Mat4 front = Mat4::identity();
+    front.m[0][3] = 100.0f;
+    Mat4 rear = Mat4::identity();
+    rear.m[0][3] = -100.0f;
+    model::merge_child_light_setup(vehicle_setup, bar, front, "c0", "bar_front", true);
+    model::merge_child_light_setup(vehicle_setup, bar, rear, "c1", "bar_rear", true);
+    REQUIRE(vehicle_setup.lights.size() == 2);
+    CHECK(vehicle_setup.lights[0].id == "c0/led_left");
+    CHECK(vehicle_setup.lights[1].id == "c1/led_left");
+    CHECK(vehicle_setup.lights[0].position->x == doctest::Approx(100.0f));
+    CHECK(vehicle_setup.lights[1].position->x == doctest::Approx(-100.0f));
+    REQUIRE(vehicle_setup.patterns.size() == 2);
+    CHECK(vehicle_setup.patterns[0].id == "c0/flash");
+    CHECK(vehicle_setup.patterns[1].id == "c1/flash");
+    REQUIRE(vehicle_setup.groups.size() == 1);
+    CHECK(vehicle_setup.groups[0].name == "stage3");
+    CHECK(vehicle_setup.groups[0].patterns.size() == 2);
+
+    // Bake into LightLibrary and verify disabling bar_front disables only its record.
+    render::LightLibrary lib;
+    model::Image white;
+    white.width = 2;
+    white.height = 2;
+    white.rgba.assign(16, 255);
+    const auto set_id = lib.add({}, Aabb{{-150, -50, 0}, {150, 50, 100}},
+                                [&](render::LightTextureKind, const std::string&) { return &white; }, &vehicle_setup);
+    REQUIRE(set_id.has_value());
+    const auto& range = lib.set(*set_id);
+    REQUIRE(range.record_count == 2);
+    REQUIRE(range.record_attachments.size() == 2);
+
+    render::LightFrameBuilder builder;
+    builder.begin(lib, nullptr, 0.0, 0.0, true);
+    render::LightSwitches sw;
+    const std::string groups_on[] = {"stage3"};
+    const std::string off_att[] = {"bar_front"};
+    sw.on_groups = groups_on;
+    sw.disabled_attachments = off_att;
+    builder.add(*set_id, Mat4::identity(), sw);
+    builder.end();
+    REQUIRE(builder.frame().objects.size() == 1);
+    const auto& obj = builder.frame().objects.front();
+    // Exactly one of the two lightbars is disabled.
+    const bool r0_off = (obj.disabled[0] & 1u) != 0;
+    const bool r1_off = (obj.disabled[0] & 2u) != 0;
+    CHECK(r0_off != r1_off);
+
+    // Compartment prototype with door, equipment, siren and command merges into parent UnitPrototype.
+    model::PrototypeDefinition comp_def;
+    auto& comp_root = VehicleEdit::append(comp_def.tree.root, "Prototype");
+    comp_root.set("Flags", static_cast<std::int32_t>(1u << 16)); // OF_HAS_FIRE_EXTINGUISHER
+    comp_root.set("Siren", std::string("mod:Audio/FX/siren_comp.wav"));
+    auto& comp_cmds = VehicleEdit::append(comp_root, "commands");
+    VehicleEdit::append(comp_cmds, "command").set("name", std::string("UseComp"));
+    auto& comp_doors = VehicleEdit::append(comp_root, "Doors");
+    auto& comp_door = VehicleEdit::append(comp_doors, "Child");
+    comp_door.set("Name", std::string("shutter"));
+    comp_door.set("PosX", 10.0f);
+    comp_door.set("PosY", 20.0f);
+    auto& door_meta = VehicleEdit::append(comp_door, "Door");
+    door_meta.set("ActionType", 1);
+
+    model::PrototypeDefinition veh_def;
+    auto& veh_root = VehicleEdit::append(veh_def.tree.root, "Prototype");
+    veh_root.set("NumPassengers", 2);
+    auto& veh_children = VehicleEdit::append(veh_root, "Children");
+    auto& c_comp = VehicleEdit::append(veh_children, "Child");
+    c_comp.set("Name", std::string("comp"));
+    c_comp.set("Filename", std::string("mod:Prototypes/comp.oeproto.toml"));
+    c_comp.set("PosX", 50.0f);
+    c_comp.set("Instantiate", 1);
+    // Also test cycle resilience: attach parent to itself.
+    auto& c_cycle = VehicleEdit::append(veh_children, "Child");
+    c_cycle.set("Name", std::string("self_ref"));
+    c_cycle.set("Filename", std::string("mod:Prototypes/veh.oeproto.toml"));
+
+    const std::string comp_text = codec::native::write_prototype(comp_def);
+    const std::string veh_text = codec::native::write_prototype(veh_def);
+    std::unordered_map<std::string, Bytes> files{
+        {"mod:Prototypes/comp.oeproto.toml", Bytes(comp_text.begin(), comp_text.end())},
+        {"mod:Prototypes/veh.oeproto.toml", Bytes(veh_text.begin(), veh_text.end())},
+    };
+    const auto reader = [&](const std::string& p) -> std::optional<Bytes> {
+        if (const auto it = files.find(p); it != files.end()) {
+            return it->second;
+        }
+        return std::nullopt;
+    };
+    const auto data = codec::legacy::prototype_data(reader, "mod:Prototypes/veh.oeproto.toml", {});
+    REQUIRE(data.unit.has_value());
+    REQUIRE(data.unit->doors.size() == 1);
+    CHECK(data.unit->doors[0].name == "comp/shutter");
+    CHECK(data.unit->doors[0].attachment == "comp");
+    CHECK(data.unit->doors[0].position.x == doctest::Approx(60.0f));
+    CHECK(data.unit->doors[0].position.y == doctest::Approx(20.0f));
+    REQUIRE(!data.unit->children.empty());
+    CHECK((data.unit->children[0].carries & model::kEquipFireExtinguisher) != 0);
+    CHECK(data.unit->children[0].siren == "mod:Audio/FX/siren_comp.wav");
+    REQUIRE(data.unit->children[0].commands.size() == 1);
+    CHECK(data.unit->children[0].commands[0] == "UseComp");
 }
 } // namespace

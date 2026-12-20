@@ -54,15 +54,23 @@ struct UnitDoor {
     Vec3 position; // in prototype space (x forward, y left, z up)
     DoorUse use = DoorUse::None;
     bool entrance = false; // the entrance of a building
+    std::string name{};    // child name (scoped by attachment when from a child prototype)
+    std::string attachment{}; // folded root child name when contributed by an attachment, else ""
+    bool operator==(const UnitDoor&) const = default;
 };
 
 // An attached child prototype of a unit (Children, Wheels, Doors, Superstructures): what
 // GameObject::HasChild, SetChildEnabled and GetChildPosition address.
 struct UnitChild {
-    std::string name;
-    std::int32_t id = 0;    // the child's ID (its index in the list when the prototype gives none)
-    Vec3 position;          // in prototype space
+    std::string name{};
+    std::int32_t id = 0;     // the child's ID (its index in the list when the prototype gives none)
+    Vec3 position{};         // in prototype space
     bool instantiate = true; // made with the object (**likely**: enabled from the start)
+    // Functional capabilities contributed by this attached prototype (and its nested children)
+    // while active on the parent vehicle.
+    std::uint32_t carries = 0;
+    std::vector<std::string> commands{};
+    std::string siren{};
     bool operator==(const UnitChild&) const = default;
 };
 
@@ -129,6 +137,8 @@ struct UnitPrototype {
     std::optional<PersonPrototype> person;
     // Shooting stats (OpenEmery extension); defaults come from the simulation's rules.
     CombatStats combat;
+    // Optional siren sound path authored on the prototype (or contributed by an active child).
+    std::string siren;
 
     bool flying() const { return mover_class == MoverClass::Airplane; }
     std::optional<AerialRig> aerial;

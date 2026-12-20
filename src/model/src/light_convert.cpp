@@ -114,4 +114,120 @@ LightSetup convert_legacy_lights(std::span<const Light> lights) {
     return setup;
 }
 
+namespace {
+
+Vec3 xform_point(const Mat4& m, Vec3 p) {
+    return {m.m[0][0] * p.x + m.m[0][1] * p.y + m.m[0][2] * p.z + m.m[0][3],
+            m.m[1][0] * p.x + m.m[1][1] * p.y + m.m[1][2] * p.z + m.m[1][3],
+            m.m[2][0] * p.x + m.m[2][1] * p.y + m.m[2][2] * p.z + m.m[2][3]};
+}
+
+Vec3 xform_dir(const Mat4& m, Vec3 d) {
+    Vec3 r{m.m[0][0] * d.x + m.m[0][1] * d.y + m.m[0][2] * d.z,
+           m.m[1][0] * d.x + m.m[1][1] * d.y + m.m[1][2] * d.z,
+           m.m[2][0] * d.x + m.m[2][1] * d.y + m.m[2][2] * d.z};
+    const float len = std::sqrt(r.x * r.x + r.y * r.y + r.z * r.z);
+    if (len > 1e-6f) {
+        r = {r.x / len, r.y / len, r.z / len};
+    }
+    return r;
+}
+
+std::string scoped_id(const std::string& scope, const std::string& id) {
+    return scope.empty() ? id : scope + "/" + id;
+}
+
+} // namespace
+
+void merge_child_light_setup(LightSetup& dst, const LightSetup& src, const Mat4& transform,
+                             const std::string& scope, const std::string& attachment,
+                             bool default_enabled) {
+    if (src.sync) {
+        dst.sync = true;
+    }
+    for (const auto& g : src.blue_switch) {
+        if (std::find(dst.blue_switch.begin(), dst.blue_switch.end(), g) == dst.blue_switch.end()) {
+            dst.blue_switch.push_back(g);
+        }
+    }
+    for (const SetupLight& l : src.lights) {
+        if (dst.lights.size() >= kMaxSetupLights) {
+            break;
+        }
+        SetupLight copy = l;
+        copy.id = scoped_id(scope, l.id);
+        copy.legacy.clear(); // legacy ids belong to the child's own lamps, not the parent's
+        if (copy.position) {
+            copy.position = xform_point(transform, *copy.position);
+        }
+        if (copy.direction) {
+            copy.direction = xform_dir(transform, *copy.direction);
+        }
+        for (LitPolygon& poly : copy.polygons) {
+            for (Vec3& pt : poly.points) {
+                pt = xform_point(transform, pt);
+            }
+        }
+        if (copy.glow) {
+            for (Vec3& pt : copy.glow->corners) {
+                pt = xform_point(transform, pt);
+            }
+        }
+        copy.attachment = attachment;
+        copy.default_enabled = default_enabled;
+        dst.lights.push_back(std::move(copy));
+    }
+    for (const Beacon& b : src.beacons) {
+        if (dst.beacons.size() >= kMaxSetupBeacons) {
+            break;
+        }
+        Beacon copy = b;
+        copy.id = scoped_id(scope, b.id);
+        copy.position = xform_point(transform, b.position);
+        copy.replaces.clear();
+        copy.attachment = attachment;
+        copy.default_enabled = default_enabled;
+        dst.beacons.push_back(std::move(copy));
+    }
+    for (const StepPattern& p : src.patterns) {
+        if (dst.patterns.size() >= kMaxSetupPatterns) {
+            break;
+        }
+        StepPattern copy = p;
+        copy.id = scoped_id(scope, p.id);
+        for (PatternRow& r : copy.rows) {
+            for (std::string& lid : r.lights) {
+                lid = scoped_id(scope, lid);
+            }
+        }
+        dst.patterns.push_back(std::move(copy));
+    }
+    for (const LightGroupDef& g : src.groups) {
+        auto it = std::find_if(dst.groups.begin(), dst.groups.end(),
+                               [&](const LightGroupDef& existing) { return existing.name == g.name; });
+        if (it == dst.groups.end()) {
+            if (dst.groups.size() >= kMaxSetupGroups) {
+                continue;
+            }
+            LightGroupDef added;
+            added.name = g.name;
+            added.priority = g.priority;
+            for (const std::string& lid : g.lights) {
+                added.lights.push_back(scoped_id(scope, lid));
+            }
+            for (const std::string& pid : g.patterns) {
+                added.patterns.push_back(scoped_id(scope, pid));
+            }
+            dst.groups.push_back(std::move(added));
+        } else {
+            for (const std::string& lid : g.lights) {
+                it->lights.push_back(scoped_id(scope, lid));
+            }
+            for (const std::string& pid : g.patterns) {
+                it->patterns.push_back(scoped_id(scope, pid));
+            }
+        }
+    }
+}
+
 } // namespace oe::model

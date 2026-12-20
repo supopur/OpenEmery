@@ -1262,6 +1262,26 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             switches.beacon_controls = it->beacons;
             switches.sync = it->sync;
         }
+        std::vector<std::string> enabled_atts, disabled_atts;
+        const auto cit = std::lower_bound(
+            latest.child_states.begin(), latest.child_states.end(), id,
+            [](const sim::ChildStates& c, sim::ObjectId v) { return c.id.value < v.value; });
+        if (cit != latest.child_states.end() && cit->id == id && (!cit->on.empty() || !cit->off.empty())) {
+            for (const auto& part : o.prototype->parts) {
+                if (part.child < 0 || part.attachment.empty()) {
+                    continue;
+                }
+                const auto cid = static_cast<std::int32_t>(part.child);
+                if (std::find(cit->on.begin(), cit->on.end(), cid) != cit->on.end()) {
+                    enabled_atts.push_back(part.attachment);
+                }
+                if (std::find(cit->off.begin(), cit->off.end(), cid) != cit->off.end()) {
+                    disabled_atts.push_back(part.attachment);
+                }
+            }
+            switches.enabled_attachments = enabled_atts;
+            switches.disabled_attachments = disabled_atts;
+        }
         switches.object = id.value;
         if (o.prototype->light_setup && std::find(selected_.begin(), selected_.end(), id) != selected_.end()) {
             selected_setups_.emplace_back(id, o.prototype->light_setup.get());

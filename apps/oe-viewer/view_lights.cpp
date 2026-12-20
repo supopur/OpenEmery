@@ -244,7 +244,7 @@ std::optional<std::uint32_t> ViewLights::bake(const Prototype& prototype) {
     }
     std::vector<render::PlacedLights> placed;
     for (const PrototypeLights& l : prototype.lights) {
-        placed.push_back({&l.lights, l.transform});
+        placed.push_back({&l.lights, l.transform, l.attachment, l.default_enabled});
     }
     return library_.add(
         placed, bounds,

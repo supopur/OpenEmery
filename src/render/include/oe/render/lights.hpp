@@ -131,6 +131,9 @@ struct LightSetRange {
     std::uint16_t groups = 0;    // groups its lights belong to (bit per model::LightGroup)
     bool always_lit = false;     // standard lights that need no switch
     std::vector<std::uint32_t> ids; // the legacy light id of each record
+    // Non-empty when any record belongs to an attached child prototype: parallel to `ids`.
+    std::vector<std::string> record_attachments;
+    std::vector<std::uint8_t> record_default_enabled;
     // From a light sidecar.
     bool has_setup = false;
     std::vector<std::string> group_names;              // bit i of an object's mask
@@ -167,7 +170,9 @@ struct SurfaceNeed {
 // The lights of one part of a prototype: placed by `transform` in object space.
 struct PlacedLights {
     const std::vector<model::Light>* lights = nullptr;
-    Mat4 transform;
+    Mat4 transform{};
+    std::string attachment{};
+    bool default_enabled = true;
 };
 
 // Corona: a name in Textures/Coronas/. Lightmap: a name in Textures/Lightmaps/ (radiation quads and
@@ -232,6 +237,9 @@ struct LightSwitches {
     std::span<const std::string> on_groups{};                // sorted or not
     std::span<const model::BeaconControl> beacon_controls{}; // sorted by name
     std::uint8_t sync = 0;                                 // 0: as the sidecar says, 1: off, 2: on
+    // Attached child prototypes toggled on/off (sim::ChildStates::on / off).
+    std::span<const std::string> enabled_attachments{};
+    std::span<const std::string> disabled_attachments{};
 };
 
 // One object with lights, as the GPU reads it (std430).

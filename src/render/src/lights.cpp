@@ -484,6 +484,8 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         int setup = -1;  // the sidecar light that takes it over or makes it
         int beacon = -1; // the beacon it is
         bool synthetic = false;
+        std::string attachment{};
+        bool default_enabled = true;
     };
     if (setup && setup->empty() && setup->lights.empty()) {
         setup = nullptr;
@@ -525,7 +527,9 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         }
         for (const model::Light& l : *part.lights) {
             Source s{&l, &part.transform, kNoLightTexture, transform_point(part.transform, l.position)};
-            s.setup = taking(l.id);
+            s.attachment = part.attachment;
+            s.default_enabled = part.default_enabled;
+            s.setup = part.attachment.empty() ? taking(l.id) : -1;
             const model::LightMove* move = moved(l.id);
             if (s.setup < 0 && setup &&
                 std::find(setup->hidden.begin(), setup->hidden.end(), l.id) != setup->hidden.end()) {
@@ -575,7 +579,7 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
     }
     // What the sidecar adds: lights with a place of their own, and the beacons.
     const auto synthetic = [&](const Vec3& position, const std::optional<model::Corona>& corona, int light,
-                               int beacon) {
+                               int beacon, const std::string& attachment, bool default_enabled) {
         model::Light& l = made.emplace_back();
         l.id = 0xffffffffu;
         l.group = model::LightGroup::Blue;
@@ -584,7 +588,7 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
             l.polygons = setup->lights[static_cast<std::size_t>(light)].polygons;
             l.glow = setup->lights[static_cast<std::size_t>(light)].glow;
         }
-        Source s{&l, &identity, kNoLightTexture, position, light, beacon, true};
+        Source s{&l, &identity, kNoLightTexture, position, light, beacon, true, attachment, default_enabled};
         if (corona && !corona->texture.empty()) {
             s.corona_layer = texture(LightTextureKind::Corona, corona->texture, textures);
             l.corona = *corona;
@@ -600,11 +604,13 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
     if (setup) {
         for (std::size_t i = 0; i < setup->lights.size(); ++i) {
             if (!taken[i] && setup->lights[i].position) {
-                synthetic(*setup->lights[i].position, setup->lights[i].corona, static_cast<int>(i), -1);
+                synthetic(*setup->lights[i].position, setup->lights[i].corona, static_cast<int>(i), -1,
+                          setup->lights[i].attachment, setup->lights[i].default_enabled);
             }
         }
         for (std::size_t i = 0; i < std::min<std::size_t>(setup->beacons.size(), kMaxBeacons); ++i) {
-            synthetic(setup->beacons[i].position, setup->beacons[i].corona, -1, static_cast<int>(i));
+            synthetic(setup->beacons[i].position, setup->beacons[i].corona, -1, static_cast<int>(i),
+                      setup->beacons[i].attachment, setup->beacons[i].default_enabled);
         }
     }
     if (sources.empty()) {
@@ -793,6 +799,14 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         needs.push_back(need);
         records_.push_back(r);
         set.ids.push_back(l.id);
+        if (!s.attachment.empty() || !set.record_attachments.empty()) {
+            if (set.record_attachments.empty()) {
+                set.record_attachments.resize(set.ids.size() - 1);
+                set.record_default_enabled.resize(set.ids.size() - 1, 1);
+            }
+            set.record_attachments.push_back(s.attachment);
+            set.record_default_enabled.push_back(s.default_enabled ? 1 : 0);
+        }
         if (s.synthetic) {
             continue;
         }
@@ -1295,6 +1309,24 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
         const std::uint32_t n = std::min(s.record_count, kMaxSwitchedLights);
         for (std::uint32_t i = 0; i < n; ++i) {
             if (std::binary_search(switches.disabled.begin(), switches.disabled.end(), s.ids[i])) {
+                o.disabled[i / 32] |= 1u << (i % 32);
+            }
+        }
+    }
+    if (!s.record_attachments.empty()) {
+        const std::uint32_t n =
+            std::min({s.record_count, kMaxSwitchedLights, static_cast<std::uint32_t>(s.record_attachments.size())});
+        for (std::uint32_t i = 0; i < n; ++i) {
+            const std::string& att = s.record_attachments[i];
+            if (att.empty()) {
+                continue;
+            }
+            const bool off = std::find(switches.disabled_attachments.begin(), switches.disabled_attachments.end(),
+                                       att) != switches.disabled_attachments.end();
+            const bool on = !off && std::find(switches.enabled_attachments.begin(), switches.enabled_attachments.end(),
+                                              att) != switches.enabled_attachments.end();
+            const bool active = !off && (on || s.record_default_enabled[i] != 0);
+            if (!active) {
                 o.disabled[i / 32] |= 1u << (i % 32);
             }
         }

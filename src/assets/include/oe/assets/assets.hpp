@@ -89,6 +89,8 @@ struct PrototypeLights {
     std::vector<model::Light> lights;
     Mat4 transform;
     bool own = false; // the prototype's own lamps, not those of a part
+    std::string attachment{};
+    bool default_enabled = true;
 };
 
 struct Prototype {
@@ -181,7 +183,10 @@ class AssetLoader {
     // `child`, `child_instantiated`: the top-level Children entry the parts come from
     // (PrototypePart::child), -1 for the prototype's own parts and other lists.
     bool collect_parts(const std::string& path, const Mat4& parent, int depth, Prototype& out,
-                       std::int64_t child = -1, bool child_instantiated = true);
+                       std::int64_t child = -1, bool child_instantiated = true,
+                       const std::string& attachment = {}, const std::string& scope = {},
+                       std::vector<std::string>* visiting = nullptr,
+                       model::LightSetup* merged_setup = nullptr);
     void worker();
 
     const vfs::Vfs& vfs_;

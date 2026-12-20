@@ -611,12 +611,28 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
 }
 
 bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int depth, Prototype& out,
-                                std::int64_t child, bool child_instantiated) {
+                                std::int64_t child, bool child_instantiated, const std::string& attachment,
+                                const std::string& scope, std::vector<std::string>* visiting,
+                                model::LightSetup* merged_setup) {
+    const std::string key = asset_key(codec::native::native_prototype_path(path));
+    std::vector<std::string> local_visiting;
+    if (!visiting) {
+        visiting = &local_visiting;
+    }
+    if (std::find(visiting->begin(), visiting->end(), key) != visiting->end()) {
+        warn("prototype child cycle: " + path);
+        return false;
+    }
     if (!vfs_.exists(path) && !vfs_.exists(codec::native::native_prototype_path(path)) &&
         !vfs_.exists(codec::native::baked_prototype_path(path))) {
         warn("prototype not found: " + path);
         return false;
     }
+    visiting->push_back(key);
+    struct Pop {
+        std::vector<std::string>* v;
+        ~Pop() { v->pop_back(); }
+    } pop{visiting};
     auto source = codec::legacy::read_prototype_source([this](const std::string& p) { return read(p); }, path);
     if (!source) {
         warn(path + ": " + source.error().message);
@@ -645,16 +661,42 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
                       folded.find("prototypes/persons/") != std::string::npos;
         out.collision = codec::legacy::collision_shapes(source->tree);
     }
-    if (depth == 0 && source->native) {
-        // The native file holds the light setup too (no sidecar beside it is read).
-        out.native = true;
+    // Read light setup for root or child (native embedded or sidecar).
+    std::optional<model::LightSetup> own_setup;
+    if (source->native) {
+        if (depth == 0) {
+            out.native = true;
+        }
         const model::LightSetup& setup = source->setup;
         if (!setup.empty() || !setup.patterns.empty() || setup.sync || !setup.blue_switch.empty()) {
-            out.light_setup = std::make_shared<const model::LightSetup>(setup);
+            own_setup = setup;
+        }
+    } else {
+        const std::string sidecar = codec::native::light_setup_path(path);
+        if (vfs_.exists(sidecar)) {
+            if (auto text = read(sidecar)) {
+                auto file = codec::native::read_light_setup(
+                    std::string_view(reinterpret_cast<const char*>(text->data()), text->size()));
+                if (!file) {
+                    warn(sidecar + ": " + file.error().message);
+                } else {
+                    for (const std::string& warning : file->warnings) {
+                        warn(sidecar + ": " + warning);
+                    }
+                    own_setup = std::move(file->setup);
+                }
+            }
+        }
+    }
+    if (merged_setup && own_setup) {
+        if (depth == 0) {
+            *merged_setup = std::move(*own_setup);
+        } else {
+            model::merge_child_light_setup(*merged_setup, *own_setup, parent, scope, attachment, child_instantiated);
         }
     }
     if (!source->lamps.empty()) {
-        out.lights.push_back({std::move(source->lamps), parent, depth == 0});
+        out.lights.push_back({std::move(source->lamps), parent, depth == 0, attachment, child_instantiated});
     }
     const std::string model_name = proto->get_string("ModelName").value_or("");
     if (!model_name.empty()) {
@@ -672,23 +714,31 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
     // Attached prototypes: "Child" nodes in lists such as Children, Wheels, Doors
     // and Superstructures, each placed relative to this prototype. A broken child
     // is skipped (its warning is logged).
+    std::size_t child_ordinal = 0;
     for (const auto& list : proto->children) {
         for (const auto& c : list.children) {
             const std::string file = c.name == "Child" ? c.get_string("Filename").value_or("") : "";
             if (file.empty()) {
                 continue;
             }
+            const std::size_t ord = child_ordinal++;
             // The map switches the entries of the prototype's own Children list on and off; what
             // they attach goes with them (docs/formats/e4m.md "Object children").
             std::int64_t id = child;
             bool instantiated = child_instantiated;
-            if (depth == 0 && vfs::fold_case(list.name) == "children") {
-                id = c.get_int("ID").value_or(-1);
-                instantiated = c.get_int("Instantiate").value_or(1) != 0;
+            std::string next_attachment = attachment;
+            if (depth == 0) {
+                next_attachment = vfs::fold_case(c.get_string("Name").value_or(""));
+                if (vfs::fold_case(list.name) == "children") {
+                    id = c.get_int("ID").value_or(-1);
+                    instantiated = c.get_int("Instantiate").value_or(1) != 0;
+                }
             }
+            const std::string seg = "c" + std::to_string(ord);
+            const std::string next_scope = scope.empty() ? seg : scope + "/" + seg;
             const std::size_t first_part = out.parts.size();
             collect_parts(file, render::operator*(parent, child_transform(c)), depth + 1, out, id,
-                          instantiated);
+                          instantiated, next_attachment, next_scope, visiting, merged_setup);
             if (depth == 0) {
                 auto motion = child_tracks(c);
                 if (!motion.empty()) {
@@ -697,7 +747,7 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
                         out.parts[k].tracks = tracks;
                 }
                 for (std::size_t k = first_part; k < out.parts.size(); ++k) {
-                    out.parts[k].attachment = vfs::fold_case(c.get_string("Name").value_or(""));
+                    out.parts[k].attachment = next_attachment;
                 }
             }
             if (vfs::fold_case(list.name) == "ceiling") {
@@ -725,7 +775,9 @@ std::shared_ptr<const Prototype> AssetLoader::load_prototype(const std::string& 
     auto p = std::make_shared<Prototype>();
     p->path = path;
     const bool ok = guarded(*this, path, [&] {
-        if (vfs::fold_case(path).ends_with(".v3o")) {
+        const std::string folded = vfs::fold_case(path);
+        if (folded.ends_with(".v3o") || folded.ends_with(".glb") || folded.ends_with(".gltf") ||
+            folded.ends_with(".oemesh")) {
             if (auto m = model(path)) {
                 p->parts.push_back({std::move(m), Mat4{}});
             } else {
@@ -734,27 +786,16 @@ std::shared_ptr<const Prototype> AssetLoader::load_prototype(const std::string& 
             return;
         }
         ++stats_.prototypes;
-        if (!collect_parts(path, Mat4{}, 0, *p)) {
+        model::LightSetup merged;
+        if (!collect_parts(path, Mat4{}, 0, *p, -1, true, {}, {}, nullptr, &merged)) {
             p->status = Prototype::Status::Broken;
             p->parts.clear();
         } else if (p->parts.empty()) {
             p->status = Prototype::Status::NoModel;
         }
-        // The lights a mod adds in a file of its own; a bad one only loses its own lights.
-        const std::string sidecar = codec::native::light_setup_path(path);
-        if (p->status != Prototype::Status::Broken && !p->native && vfs_.exists(sidecar)) {
-            if (auto text = read(sidecar)) {
-                auto file = codec::native::read_light_setup(
-                    std::string_view(reinterpret_cast<const char*>(text->data()), text->size()));
-                if (!file) {
-                    warn(sidecar + ": " + file.error().message);
-                } else {
-                    for (const std::string& warning : file->warnings) {
-                        warn(sidecar + ": " + warning);
-                    }
-                    p->light_setup = std::make_shared<const model::LightSetup>(std::move(file->setup));
-                }
-            }
+        if (p->status != Prototype::Status::Broken &&
+            (!merged.empty() || !merged.patterns.empty() || merged.sync || !merged.blue_switch.empty())) {
+            p->light_setup = std::make_shared<const model::LightSetup>(std::move(merged));
         }
     });
     if (!ok) {

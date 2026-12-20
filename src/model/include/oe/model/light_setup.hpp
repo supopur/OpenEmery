@@ -67,6 +67,9 @@ struct SetupLight {
     // of all the lamps it takes over and switch with the first of them.
     std::vector<LitPolygon> polygons;
     std::optional<GroundGlow> glow;
+    // Runtime-only: folded root child name when merged from an attached prototype, empty for root.
+    std::string attachment;
+    bool default_enabled = true;
 };
 
 // A legacy lamp put somewhere else: its corona and the light it casts. Lamps of one id share a
@@ -94,6 +97,9 @@ struct Beacon {
     std::optional<float> angle;                // held at one angle
     float start = 0;                           // angle at time 0
     std::vector<std::uint32_t> replaces;       // legacy light ids hidden while it shows
+    // Runtime-only: folded root child name when merged from an attached prototype, empty for root.
+    std::string attachment;
+    bool default_enabled = true;
 };
 
 // One row of a step pattern: the lights it drives and in which steps they are on.
@@ -148,6 +154,13 @@ struct LightSetup {
         return lights.empty() && beacons.empty() && groups.empty() && moves.empty() && hidden.empty();
     }
 };
+
+// Merges a child prototype's light setup into a parent's, transforming geometry into parent space
+// and scoping light/beacon/pattern IDs with `scope` so multiple instances of the same child
+// prototype (e.g., two identical lightbars) never collide. Group names stay shared.
+void merge_child_light_setup(LightSetup& dst, const LightSetup& src, const Mat4& transform,
+                             const std::string& scope, const std::string& attachment,
+                             bool default_enabled = true);
 
 // What scripts set on a vehicle's beacons while the game runs (replicated; the renderer computes
 // the angle from it, render::beacon_angle).

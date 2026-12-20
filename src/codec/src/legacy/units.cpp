@@ -282,7 +282,8 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
             const int use = d->get_int("ActionType").value_or(0);
             door.use = use >= 1 && use <= 3 ? static_cast<model::DoorUse>(use) : model::DoorUse::None;
             door.entrance = d->get_int("Entrance").value_or(0) != 0;
-            out.doors.push_back(door);
+            door.name = c.get_string("Name").value_or("");
+            out.doors.push_back(std::move(door));
         }
     }
     // <commands><command name="MoveTo"/>...</commands>
@@ -302,6 +303,11 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
         if (out.object_flags & flag) {
             out.carries |= equipment;
         }
+    }
+    if (auto s = proto->get_string("Siren"); s && !s->empty()) {
+        out.siren = *s;
+    } else if (auto ss = proto->get_string("SirenSound"); ss && !ss->empty()) {
+        out.siren = *ss;
     }
     out.hydrant = is_hydrant_name(proto->get_string("Name").value_or(""));
     out.surface_terrain = proto->get_string("TerrainNameN").value_or("");
@@ -444,6 +450,156 @@ void apply_seats(model::UnitPrototype& u, const std::unordered_map<std::string, 
 
 } // namespace
 
+namespace {
+
+Mat4 parse_child_transform(const model::PropertyNode& c) {
+    Mat4 m = Mat4::identity();
+    if (const auto rot = c.get_string("Rotation")) {
+        float v[9]{1, 0, 0, 0, 1, 0, 0, 0, 1};
+        std::size_t at = 0;
+        int got = 0;
+        while (got < 9 && at < rot->size()) {
+            while (at < rot->size() && (*rot)[at] == ' ') {
+                ++at;
+            }
+            if (at >= rot->size()) {
+                break;
+            }
+            char* end = nullptr;
+            const float f = std::strtof(rot->c_str() + at, &end);
+            if (end == rot->c_str() + at || !std::isfinite(f)) {
+                break;
+            }
+            v[got++] = f;
+            at = static_cast<std::size_t>(end - rot->c_str());
+        }
+        if (got == 9) {
+            for (int r = 0; r < 3; ++r) {
+                for (int col = 0; col < 3; ++col) {
+                    m.m[r][col] = v[r * 3 + col];
+                }
+            }
+        }
+    }
+    const float sx = c.get_float("ScaleX").value_or(1.0f);
+    const float sy = c.get_float("ScaleY").value_or(1.0f);
+    const float sz = c.get_float("ScaleZ").value_or(1.0f);
+    for (int r = 0; r < 3; ++r) {
+        m.m[r][0] *= sx;
+        m.m[r][1] *= sy;
+        m.m[r][2] *= sz;
+    }
+    m.m[0][3] = c.get_float("PosX").value_or(0.0f);
+    m.m[1][3] = c.get_float("PosY").value_or(0.0f);
+    m.m[2][3] = c.get_float("PosZ").value_or(0.0f);
+    return m;
+}
+
+Mat4 mul_mat4(const Mat4& a, const Mat4& b) {
+    Mat4 r{};
+    for (int i = 0; i < 4; ++i) {
+        for (int j = 0; j < 4; ++j) {
+            float s = 0;
+            for (int k = 0; k < 4; ++k) {
+                s += a.m[i][k] * b.m[k][j];
+            }
+            r.m[i][j] = s;
+        }
+    }
+    return r;
+}
+
+Vec3 mul_point(const Mat4& m, Vec3 p) {
+    return {m.m[0][0] * p.x + m.m[0][1] * p.y + m.m[0][2] * p.z + m.m[0][3],
+            m.m[1][0] * p.x + m.m[1][1] * p.y + m.m[1][2] * p.z + m.m[1][3],
+            m.m[2][0] * p.x + m.m[2][1] * p.y + m.m[2][2] * p.z + m.m[2][3]};
+}
+
+void merge_children_recursive(const FileReader& read, const model::PropertyNode& proto, const Mat4& parent_xf,
+                              int depth, const std::string& root_attachment, model::UnitChild* root_child,
+                              model::UnitPrototype& out, std::vector<std::string>& visiting) {
+    if (depth > 4) {
+        return;
+    }
+    std::size_t child_index = 0;
+    for (const char* list_name : {"Children", "Wheels", "Doors", "Superstructures"}) {
+        const model::PropertyNode* l = find_child_ci(proto, list_name);
+        if (!l) {
+            continue;
+        }
+        for (const auto& c : l->children) {
+            if (!equal_ci(c.name, "Child")) {
+                continue;
+            }
+            const std::size_t idx = child_index++;
+            const std::string file = c.get_string("Filename").value_or("");
+            if (file.empty()) {
+                continue;
+            }
+            const std::string key = lower(file);
+            if (std::find(visiting.begin(), visiting.end(), key) != visiting.end()) {
+                continue; // cycle guard
+            }
+            const auto child_doc = read_prototype_tree(read, file);
+            if (!child_doc) {
+                continue;
+            }
+            const model::PropertyNode* child_proto = child_doc->root.child("Prototype");
+            if (!child_proto) {
+                continue;
+            }
+            const Mat4 xf = mul_mat4(parent_xf, parse_child_transform(c));
+            model::UnitChild* target_child = root_child;
+            std::string att = root_attachment;
+            if (depth == 0) {
+                if (idx < out.children.size()) {
+                    target_child = &out.children[idx];
+                    att = lower(target_child->name);
+                }
+            }
+            const model::UnitPrototype cu = unit_prototype(*child_doc);
+            if (target_child) {
+                target_child->carries |= cu.carries;
+                for (const std::string& cmd : cu.commands) {
+                    if (std::find(target_child->commands.begin(), target_child->commands.end(), cmd) ==
+                        target_child->commands.end()) {
+                        target_child->commands.push_back(cmd);
+                    }
+                }
+                if (target_child->siren.empty() && !cu.siren.empty()) {
+                    target_child->siren = cu.siren;
+                }
+            }
+            for (std::size_t di = 0; di < cu.doors.size(); ++di) {
+                model::UnitDoor d = cu.doors[di];
+                d.position = mul_point(xf, d.position);
+                const std::string base_name = d.name.empty() ? "door_" + std::to_string(di) : d.name;
+                d.name = att.empty() ? base_name : att + "/" + base_name;
+                d.attachment = att;
+                out.doors.push_back(std::move(d));
+            }
+            for (const Vec3& conn : cu.connectors) {
+                out.connectors.push_back(mul_point(xf, conn));
+            }
+            visiting.push_back(key);
+            merge_children_recursive(read, *child_proto, xf, depth + 1, att, target_child, out, visiting);
+            visiting.pop_back();
+        }
+    }
+}
+
+void merge_child_unit_prototypes(const FileReader& read, const model::PropertyDocument& doc, const std::string& path,
+                                 model::UnitPrototype& out) {
+    const model::PropertyNode* proto = doc.root.child("Prototype");
+    if (!proto) {
+        return;
+    }
+    std::vector<std::string> visiting{lower(path)};
+    merge_children_recursive(read, *proto, Mat4::identity(), 0, {}, nullptr, out, visiting);
+}
+
+} // namespace
+
 model::PrototypeData prototype_data(const FileReader& read, const std::string& path,
                                     const std::unordered_map<std::string, std::pair<int, int>>& seats) {
     model::PrototypeData out;
@@ -452,6 +608,7 @@ model::PrototypeData prototype_data(const FileReader& read, const std::string& p
         return out;
     }
     out.unit = unit_prototype(*doc);
+    merge_child_unit_prototypes(read, *doc, path, *out.unit);
     apply_seats(*out.unit, seats, lower(path));
     out.fire = fire_prototype(*doc);
     if (const auto b = prototype_model_bounds(read, path)) {
@@ -479,6 +636,7 @@ unit_prototypes(const FileReader& read, const model::Map& map,
             return;
         }
         model::UnitPrototype u = unit_prototype(*doc);
+        merge_child_unit_prototypes(read, *doc, path, u);
         if (only_if_relevant && u.object_flags == 0 && !u.hydrant && u.connectors.empty() && u.doors.empty() &&
             u.animations.empty() && u.surface_terrain.empty()) {
             return; // plain scenery: nothing a unit uses

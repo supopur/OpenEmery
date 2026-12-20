@@ -223,6 +223,58 @@ void EditorApp::marker_outliner() {
     } else if (prototype_group(label, "markers.add")) {
         create_marker(d, view_->scene().camera.pivot);
     }
+    if (!view_is_map_) {
+        auto add_slot = [&](const char* btn, const char* prefix) {
+            if (ImGui::SmallButton(btn)) {
+                d.begin();
+                Marker m;
+                m.name = prefix;
+                unique_name(d.list, m);
+                m.position = view_->scene().camera.pivot;
+                d.list.push_back(std::move(m));
+                d.finish();
+                d.visible = true;
+                select_marker(d, d.list.size() - 1, false);
+                d.reveal = true;
+            }
+        };
+        add_slot("+ Seat", "Seat");
+        ImGui::SameLine();
+        add_slot("+ Exit", "Exit");
+        ImGui::SameLine();
+        add_slot("+ Equip", "Equipment");
+        if (lights_ && !d.list.empty()) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton("Sync")) {
+                int seats = 0;
+                std::uint32_t equip_flags = 0;
+                const std::pair<const char*, std::uint32_t> kMap[] = {
+                    {"extinguisher", 1u << 16}, {"shears", 1u << 17},       {"chainsaw", 1u << 18},
+                    {"hose", 1u << 19},         {"jumppad", 1u << 20},      {"roadblock", 1u << 21},
+                    {"flashgrenade", 1u << 22}, {"axe", 1u << 23},
+                };
+                for (const auto& mk : d.list) {
+                    const std::string lo = vfs::fold_case(mk.name);
+                    if (lo.starts_with("seat")) {
+                        ++seats;
+                    }
+                    for (const auto& [item, count] : mk.equipment) {
+                        if (count <= 0) continue;
+                        const std::string ilo = vfs::fold_case(item);
+                        for (const auto& [tok, flag] : kMap) {
+                            if (ilo.find(tok) != std::string::npos) {
+                                equip_flags |= flag;
+                            }
+                        }
+                    }
+                }
+                if (lights_->sync_vehicle_slots(seats, equip_flags)) {
+                    log_.add("Synced vehicle seats and equipment flags from markers");
+                }
+            }
+            tip("Sync Seat_* count to NumPassengers and equipment items to vehicle Flags");
+        }
+    }
     if (!view_is_map_ || d.expanded || !query.empty()) {
         for (std::size_t i = 0; i < d.list.size(); ++i) {
             auto& m = d.list[i];

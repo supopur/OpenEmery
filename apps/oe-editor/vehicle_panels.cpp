@@ -3,6 +3,7 @@
 #include "widgets.hpp"
 
 #include "oe/codec/legacy/asset_refs.hpp"
+#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/editor/vehicle_edit.hpp"
 #include "oe/render/math.hpp"
 #include "oe/vfs/path.hpp"
@@ -12,6 +13,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numbers>
+#include <set>
 
 namespace oe::editor_app {
 namespace {
@@ -24,6 +26,51 @@ constexpr const char* kGroups[] = {"Children", "Doors", "Wheels", "Superstructur
 std::string prototype_key(std::string path) {
     path.erase(0, path.find(':') + 1);
     return vfs::fold_case(editor::prototype_file_path(vfs::normalize(path)));
+}
+
+// Returns true if `candidate` is `self_key` or directly/indirectly attaches a child reaching `self_key`.
+bool would_create_cycle(const vfs::Vfs& files, const std::string& candidate, const std::string& self_key) {
+    const std::string start = prototype_key(candidate);
+    if (start == self_key) {
+        return true;
+    }
+    std::set<std::string> visited{start};
+    std::vector<std::string> stack{candidate};
+    const auto reader = [&](const std::string& p) -> std::optional<Bytes> {
+        auto d = files.read(p);
+        return d ? std::optional<Bytes>(std::move(*d)) : std::nullopt;
+    };
+    while (!stack.empty() && visited.size() < 256) {
+        const std::string cur = std::move(stack.back());
+        stack.pop_back();
+        const auto doc = codec::legacy::read_prototype_tree(reader, cur);
+        if (!doc) {
+            continue;
+        }
+        const auto* proto = doc->root.child("Prototype");
+        if (!proto) {
+            continue;
+        }
+        for (const auto& list : proto->children) {
+            for (const auto& c : list.children) {
+                if (c.name != "Child") {
+                    continue;
+                }
+                const std::string ref = c.get_string("Filename").value_or("");
+                if (ref.empty()) {
+                    continue;
+                }
+                const std::string k = prototype_key(ref);
+                if (k == self_key) {
+                    return true;
+                }
+                if (visited.insert(k).second) {
+                    stack.push_back(ref);
+                }
+            }
+        }
+    }
+    return false;
 }
 
 Vec3 position_of(const PropertyNode& child) {
@@ -117,6 +164,25 @@ void LightTools::restore_model() {
     }
 }
 
+bool LightTools::sync_vehicle_slots(int seat_count, std::uint32_t equip_flags) {
+    if (!document_) {
+        return false;
+    }
+    VehicleEdit edit(*document_);
+    PropertyNode* root = edit.root();
+    if (!root) {
+        return false;
+    }
+    if (seat_count > 0) {
+        root->set("NumPassengers", seat_count);
+    }
+    if (equip_flags != 0) {
+        const auto cur = static_cast<std::uint32_t>(root->get_int("Flags").value_or(0));
+        root->set("Flags", static_cast<std::int32_t>(cur | equip_flags));
+    }
+    return edit.commit(*document_, history(), "Sync vehicle slots from markers");
+}
+
 void LightTools::assemble() {
     const auto& tree = document_->definition().tree;
     shown_tree_ = tree;
@@ -145,15 +211,23 @@ void LightTools::assemble() {
         }
     }
     const auto* selected = selected_part();
+    model::LightSetup merged_setup = document_->setup();
+    bool has_merged_setup = !merged_setup.empty() || !merged_setup.patterns.empty() || merged_setup.sync ||
+                            !merged_setup.blue_switch.empty();
+    std::size_t child_ord = 0;
     for (const auto& group : root->children) {
         if (hide_children_)
             break;
         for (const auto& child : group.children) {
             const auto file = child.name == "Child" ? child.get_string("Filename").value_or("") : "";
-            if (file.empty() || prototype_key(file) == prototype_key(target_)) {
+            if (file.empty() || would_create_cycle(view_.loader().vfs(), file, prototype_key(target_))) {
                 continue;
             }
+            const std::size_t ord = child_ord++;
             const auto attached = view_.loader().prototype(file);
+            if (!attached) {
+                continue;
+            }
             const auto& placed = moving_part_ && &child == selected ? *moving_part_ : child;
             auto local = assets::child_transform(placed);
             for (const auto& track : assets::child_tracks(placed)) {
@@ -169,7 +243,19 @@ void LightTools::assemble() {
                 set.own = false;
                 preview->lights.push_back(std::move(set));
             }
+            if (attached->light_setup) {
+                const std::string att = vfs::fold_case(placed.get_string("Name").value_or(""));
+                const bool inst = placed.get_int("Instantiate").value_or(1) != 0;
+                model::merge_child_light_setup(merged_setup, *attached->light_setup, local,
+                                               "c" + std::to_string(ord), att, inst);
+                has_merged_setup = true;
+            }
         }
+    }
+    if (has_merged_setup) {
+        preview->light_setup = std::make_shared<const model::LightSetup>(std::move(merged_setup));
+    } else {
+        preview->light_setup.reset();
     }
     refresh_overlays();
     view_.preview_model(*preview, show_model_);
@@ -183,7 +269,7 @@ std::string LightTools::choose_prototype() {
         const auto self = prototype_key(target_);
         for (const auto& path : view_.loader().vfs().list()) {
             if (codec::legacy::asset_kind(path) == model::AssetKind::Prototype &&
-                prototype_key(path) != self) {
+                !would_create_cycle(view_.loader().vfs(), path, self)) {
                 candidates_.push_back(path);
             }
         }
@@ -572,6 +658,8 @@ void LightTools::vehicle_inspector() {
     const auto& files = view_.loader().vfs();
     if (prototype_key(file_path) == prototype_key(target_)) {
         ImGui::TextDisabled("This part references its own prototype.");
+    } else if (would_create_cycle(files, file_path, prototype_key(target_))) {
+        ImGui::TextDisabled("This part creates an indirect child cycle.");
     } else if (!files.exists(file_path) && !files.exists(editor::prototype_file_path(file_path))) {
         ImGui::TextDisabled("Missing prototype. Choose a replacement.");
     }

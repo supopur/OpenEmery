@@ -68,6 +68,7 @@ class LightTools {
 
     bool vehicle() const { return vehicle_; }
     void vehicle_mode(bool enabled);
+    bool sync_vehicle_slots(int seat_count, std::uint32_t equip_flags);
     double animation_time(double dt);
     void restore_model();
 

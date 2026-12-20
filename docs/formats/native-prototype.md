@@ -168,9 +168,11 @@ activated or a door opens requires separate runtime tests.
 
 ## What is left
 
-Still planned are bulk conversion of a mod folder, editing attachments from
-the parent vehicle, and making each child's own light patterns, sirens and doors
-work with the vehicle. See the [vehicle acceptance criteria](../editor-plan.md#vehicle-authoring-acceptance-criteria-phase-6).
+Still planned are bulk conversion of a mod folder and editing an attached child
+prototype's own file in place from the parent vehicle. Child prototypes' own
+light setups (with per-attachment scoped IDs), doors, equipment, sirens and
+commands are now merged into the parent vehicle and gated by `SetChildEnabled`
+([vehicle acceptance criteria](../editor-plan.md#vehicle-authoring-acceptance-criteria-phase-6)).
 The original's fields outside the prototype are a separate import concern.
 
 ## Motion tracks for attached parts
