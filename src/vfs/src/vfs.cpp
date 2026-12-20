@@ -6,22 +6,24 @@
 #include <algorithm>
 #include <fstream>
 #include <iterator>
+#include <limits>
 #include <set>
 #include <system_error>
 
 namespace oe::vfs {
 namespace {
 
-Result<Bytes> read_file(const std::filesystem::path& p) {
-    std::ifstream in(p, std::ios::binary);
+Result<Bytes> read_file(const std::filesystem::path& p, std::size_t max_bytes) {
+    std::ifstream in(p, std::ios::binary | std::ios::ate);
     if (!in) {
         return make_error("cannot open " + p.string());
     }
-    in.seekg(0, std::ios::end);
     const auto size = in.tellg();
     if (size < 0) {
         return make_error("cannot size " + p.string());
     }
+    if (static_cast<std::uintmax_t>(size) > max_bytes)
+        return make_error("file exceeds read limit");
     in.seekg(0, std::ios::beg);
     Bytes data(static_cast<std::size_t>(size));
     if (size > 0 && !in.read(reinterpret_cast<char*>(data.data()), size)) {
@@ -116,14 +118,18 @@ const std::string* DirectoryMount::find(std::string_view key) const {
 }
 
 Result<Bytes> DirectoryMount::read_raw(std::string_view key) const {
+    return read_limited(key, std::numeric_limits<std::size_t>::max());
+}
+
+Result<Bytes> DirectoryMount::read_limited(std::string_view key, std::size_t max_bytes) const {
     if (auto it = disk_paths_.find(key); it != disk_paths_.end())
-        return read_file(root_ / it->second);
+        return read_file(root_ / it->second, max_bytes);
     const std::string* rel = find(key);
     if (!rel) {
         return make_error("not found: " + std::string(key));
     }
     const std::u8string rel_u8(reinterpret_cast<const char8_t*>(rel->data()), rel->size());
-    return read_file(root_ / std::filesystem::path(rel_u8));
+    return read_file(root_ / std::filesystem::path(rel_u8), max_bytes);
 }
 
 void DirectoryMount::for_each(const std::function<void(const std::string&)>& fn) const {

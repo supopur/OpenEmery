@@ -12,6 +12,8 @@ Launch **OpenEmery** from Start. That single shortcut runs
 `%LOCALAPPDATA%\Programs\OpenEmery\oe-game.exe`. No additional launcher is needed.
 The multiplayer lobby supports [LAN](multiplayer.md#lan-play) and, when the installer
 includes `oe-online.exe`, [internet play](multiplayer.md#internet-play).
+Both game executables use the Windows GUI subsystem. The file check before
+hosting or joining shows progress and can be cancelled with Escape.
 Allow the game on the private network if Windows asks. Setup adds no firewall rules.
 If something goes wrong, review `%APPDATA%\OpenEmery\oe-game\OpenEmery.log`
 before the next launch replaces it. Uninstall through Windows Settings → Apps.

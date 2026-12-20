@@ -44,6 +44,8 @@ public:
 
     const std::string* find(std::string_view key) const override;
     Result<Bytes> read_raw(std::string_view key) const override;
+    // Bounded read-ahead. Larger files are left to the foreground reader.
+    Result<Bytes> read_limited(std::string_view key, std::size_t max_bytes) const;
     void for_each(const std::function<void(const std::string&)>& fn) const override;
 
     const IndexStats& stats() const noexcept { return stats_; }

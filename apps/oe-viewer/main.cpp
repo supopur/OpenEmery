@@ -1298,8 +1298,9 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
     }
 
     // Mount the game (its Data folder if given the install folder), then the mods.
-    oe::vfs::Vfs vfs;
-    for (std::size_t i = 0; i + 1 < positional.size(); ++i) {
+    oe::vfs::Vfs local_files;
+    const auto* mounted = (joining || opt.lan.host) ? session.mounts : nullptr;
+    for (std::size_t i = 0; !mounted && i + 1 < positional.size(); ++i) {
         std::filesystem::path dir = to_path(positional[i]);
         if (i == 0 && std::filesystem::is_directory(dir / "Data")) {
             dir /= "Data";
@@ -1309,8 +1310,9 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
             std::fprintf(stderr, "%s\n", mount.error().message.c_str());
             return 1;
         }
-        vfs.add_mount(i == 0 ? "base" : "mod" + std::to_string(i), std::move(*mount));
+        local_files.add_mount(i == 0 ? "base" : "mod" + std::to_string(i), std::move(*mount));
     }
+    const auto& vfs = mounted ? *mounted : local_files;
     std::string path = positional.back();
     // Use the logical map name for minimap and freeplay lookups as well as loading.
     if (ends_with_ci(path, "/map.toml") || ends_with_ci(path, "\\map.toml")) {

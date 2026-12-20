@@ -213,6 +213,35 @@ TEST_CASE("LAN game: local window layout and blank script lines do not prevent j
     CHECK(check(original) != expected);
 }
 
+TEST_CASE("LAN game: bounded read-ahead preserves the serial digest and reports cancellable progress") {
+    Temp temp;
+    std::filesystem::create_directories(temp.path / "Save");
+    std::ofstream(temp.path / "Save" / "ignored") << "ignored";
+    for (int i = 0; i < 28; ++i)
+        std::ofstream(temp.path / std::to_string(i)) << "file" << i;
+    std::ofstream(temp.path / "large", std::ios::binary) << std::string(1048577, 'z');
+    auto mount = vfs::DirectoryMount::open(temp.path);
+    REQUIRE(mount);
+    CHECK_FALSE((*mount)->read_limited("large", 1048576));
+    vfs::Vfs vfs;
+    vfs.add_mount("base", std::move(*mount));
+    std::size_t next = 0;
+    auto game = net::lan_game(vfs, "flat", [&](std::size_t done, std::size_t total) {
+        CHECK(total == 29);
+        CHECK(done == next);
+        ++next;
+        return true;
+    });
+    REQUIRE(game);
+    CHECK(next == 30);
+    // Independent SHA-256 over count, then sorted length-prefixed paths and contents.
+    CHECK(game->content == "\x3b\xd2\x73\x49\xbe\x64\x73\x90\x41\x4b\x3d\x02\xea\xfe\x25\x2b"
+                           "\x6d\x40\xf3\x71\x14\x6f\xb7\xe9\x98\xee\x1a\xd1\x77\xe4\x55\xf1");
+    auto cancelled = net::lan_game(vfs, "flat", [](std::size_t done, std::size_t) { return done < 3; });
+    REQUIRE_FALSE(cancelled);
+    CHECK(cancelled.error().message == "File check cancelled");
+}
+
 TEST_CASE("LAN game: the guest remembers the host fingerprint across launches") {
     Temp temp;
     const net::LanGame game{"flat", "same files"};

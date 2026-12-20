@@ -211,8 +211,8 @@ void Game::play(std::string target, std::vector<std::string> extra) {
 int start(int argc, char** argv) {
     Game game;
     game.load_preferences();
-#ifdef OE_WINDOWS_PREVIEW
-    // Explorer launches the preview without a console. Keep one log beside the preferences.
+#ifdef _WIN32
+    // Explorer launches the game without a console. Keep one log beside the preferences.
     if (!game.file.empty()) {
         const auto log = game.file.parent_path() / "OpenEmery.log";
         if (_wfreopen(log.c_str(), L"w", stderr))
@@ -309,6 +309,7 @@ int start(int argc, char** argv) {
             continue;
         viewer::Session session;
         session.window = game.window;
+        session.mounts = &game.files;
         session.master = game.prefs.master;
         session.volume = game.prefs.volume;
         session.doppler = game.prefs.doppler;

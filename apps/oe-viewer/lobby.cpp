@@ -5,9 +5,12 @@
 #include <imgui.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <future>
+#include <stop_token>
 #include <thread>
 
 namespace oe::viewer {
@@ -85,6 +88,49 @@ Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& rend
     std::string endpoint = lan.endpoint;
     if (!lan.host && endpoint.empty())
         return true;
+    using namespace std::chrono_literals;
+    std::stop_source stop;
+    std::atomic<std::size_t> checked{}, total{};
+    const auto policy = window ? std::launch::async : std::launch::deferred;
+    if (window)
+        renderer.set_debug_ui_visible(true);
+    // Keep input, rendering and window events on the main thread. The future joins
+    // its worker on every return path, before the loader or the session can go away.
+    const auto wait_for_setup = [&](auto& job, bool checking) -> Result<bool> {
+        while (window && job.wait_for(16ms) == std::future_status::timeout) {
+            drivers::InputFrame input;
+            renderer.poll_input(input);
+            renderer.debug_ui_begin();
+            const auto* screen = ImGui::GetMainViewport();
+            ImGui::SetNextWindowPos(screen->GetCenter(), ImGuiCond_Always, {0.5f, 0.5f});
+            ImGui::SetNextWindowSize({std::min(440.f, screen->Size.x - 16), 0});
+            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {24, 20});
+            ImGui::Begin("Multiplayer", nullptr, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                                    ImGuiWindowFlags_NoSavedSettings |
+                                                    ImGuiWindowFlags_AlwaysAutoResize);
+            ImGui::TextColored({1.f, 0.74f, 0.36f, 1.f},
+                               checking ? "Checking game and mod files" : "Connecting to the host...");
+            ImGui::TextWrapped("%s", map_path.c_str());
+            const auto count = checked.load(), files = total.load();
+            if (checking && files) {
+                ImGui::ProgressBar(static_cast<float>(count) / static_cast<float>(files), {-1, 0});
+                ImGui::Text("%zu of %zu files", count, files);
+            }
+            const bool cancel = ImGui::Button("Cancel", {100, 32}) || ImGui::IsKeyPressed(ImGuiKey_Escape);
+            ImGui::End();
+            ImGui::PopStyleVar();
+            if (cancel || input.quit) {
+                stop.request_stop();
+                frontend.quit = input.quit;
+                return false;
+            }
+            if (auto drawn = renderer.draw_ui(); !drawn) {
+                stop.request_stop();
+                return drawn.error();
+            }
+        }
+        return true;
+    };
     {
         if (lan.player.empty() || lan.player.size() > 64 || !text::is_valid_utf8(lan.player) ||
             std::any_of(lan.player.begin(), lan.player.end(),
@@ -96,7 +142,16 @@ Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& rend
             return folder.error();
         }
         std::fprintf(stderr, "%s: checking mounted content...\n", lan.online ? "Online" : "LAN");
-        auto game = net::lan_game(loader.vfs(), map_path);
+        auto checking = std::async(policy, [&] {
+            return net::lan_game(loader.vfs(), map_path, [&](std::size_t done, std::size_t files) {
+                total.store(files);
+                checked.store(done);
+                return !stop.stop_requested();
+            });
+        });
+        if (auto result = wait_for_setup(checking, true); !result || !*result)
+            return result;
+        auto game = checking.get();
         if (!game) {
             return game.error();
         }
@@ -139,7 +194,10 @@ Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& rend
     }
     if (!endpoint.empty()) {
         lan_player_ = lan.player;
-        auto connection = lan_->join(endpoint, lan.pin);
+        auto connecting = std::async(policy, [&] { return lan_->join(endpoint, lan.pin, stop.get_token()); });
+        if (auto result = wait_for_setup(connecting, false); !result || !*result)
+            return result;
+        auto connection = connecting.get();
         if (!connection) {
             return connection.error();
         }
@@ -178,8 +236,6 @@ Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& rend
     }
 
     std::fprintf(stderr, "Lobby: waiting for %s\n", lan.host ? "players" : "the host");
-    if (window)
-        renderer.set_debug_ui_visible(true);
     if (window && frontend.lobby) {
         if (!frontend.lobby(renderer, *lobby_, *lan_))
             return false;

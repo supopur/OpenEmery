@@ -142,6 +142,12 @@ jobs:
             if ((Get-FileHash "$folder\$file").Hash -ne (Get-FileHash "build/check/apps/oe-game/$file").Hash) {
               throw "Installed $file differs from the build"
             }
+            # PE optional header, Subsystem = IMAGE_SUBSYSTEM_WINDOWS_GUI.
+            $bytes = [IO.File]::ReadAllBytes("$folder\$file")
+            $pe = [BitConverter]::ToInt32($bytes, 0x3c)
+            if ([BitConverter]::ToUInt16($bytes, $pe + 24 + 68) -ne 2) {
+              throw "$file would open a console window"
+            }
           }
           $remove = Start-Process "$folder\Uninstall.exe" -ArgumentList '/S' -Wait -PassThru
           if ($remove.ExitCode -ne 0 -or (Test-Path $link) -or (Test-Path "$folder\oe-*.exe")) {

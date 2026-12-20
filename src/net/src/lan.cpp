@@ -526,7 +526,10 @@ Result<void> Lan::advertise() {
     return {};
 }
 
-Result<std::unique_ptr<Connection>> Lan::join(std::string endpoint, std::string expected_fingerprint) {
+Result<std::unique_ptr<Connection>> Lan::join(std::string endpoint, std::string expected_fingerprint,
+                                              std::stop_token stop) {
+    if (stop.stop_requested())
+        return make_error("Connection cancelled");
     auto parsed = parse_endpoint(endpoint);
     if (!impl_->bridge.key.empty() &&
         (!parsed || parsed->host != "127.0.0.1" || expected_fingerprint.size() != 64)) {
@@ -539,9 +542,13 @@ Result<std::unique_ptr<Connection>> Lan::join(std::string endpoint, std::string 
         auto done = asio::co_spawn(*impl_->io, impl_->dial(*parsed, std::move(expected_fingerprint)),
                                    asio::use_future);
         impl_->worker = std::jthread([this] { impl_->io->run(); });
-        if (done.wait_for(15s) != std::future_status::ready) {
-            impl_->io->stop();
-            return make_error("LAN connection timed out");
+        const auto deadline = Clock::now() + 15s;
+        while (done.wait_for(50ms) != std::future_status::ready) {
+            if (stop.stop_requested() || Clock::now() >= deadline) {
+                impl_->io->stop();
+                return make_error(stop.stop_requested() ? "Connection cancelled"
+                                                        : "LAN connection timed out");
+            }
         }
         auto connection = done.get();
         impl_->endpoint = *parsed;

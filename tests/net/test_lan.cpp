@@ -77,6 +77,11 @@ TEST_CASE("LAN: setup rejects a wrong host, map or content before admission") {
     auto port = host->listen(0, [&](auto) { ++accepted; });
     REQUIRE(port);
     const auto endpoint = "localhost:" + std::to_string(*port);
+    std::stop_source stop;
+    stop.request_stop();
+    auto cancelled = session()->join(endpoint, {}, stop.get_token());
+    REQUIRE_FALSE(cancelled);
+    CHECK(cancelled.error().message == "Connection cancelled");
     CHECK_FALSE(session()->join(endpoint, std::string(64, '0')));
     auto other_map = session("other")->join(endpoint);
     REQUIRE_FALSE(other_map);

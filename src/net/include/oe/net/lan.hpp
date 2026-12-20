@@ -6,6 +6,7 @@
 #include <chrono>
 #include <filesystem>
 #include <functional>
+#include <stop_token>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -23,7 +24,9 @@ struct LanGame {
 };
 
 // Fingerprint every layer in mount order once at startup. No game bytes go over the wire.
-Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map);
+// Return false from progress(checked, total) to cancel before the next file.
+Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map,
+                         const std::function<bool(std::size_t, std::size_t)>& progress = {});
 
 struct LanListing {
     std::string endpoint;
@@ -55,7 +58,8 @@ class Lan {
     Result<void> advertise();
     void stop_advertising();
     // Blocks the caller during setup only. Subsequent I/O is asynchronous.
-    Result<std::unique_ptr<Connection>> join(std::string endpoint, std::string expected_fingerprint = {});
+    Result<std::unique_ptr<Connection>> join(std::string endpoint, std::string expected_fingerprint = {},
+                                             std::stop_token stop = {});
     // After losing a link, call each frame. Null means the dial is still in progress.
     // Always use the same endpoint, content and host certificate as the original join.
     Result<std::unique_ptr<Connection>> poll_reconnect();

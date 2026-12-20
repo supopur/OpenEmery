@@ -2,9 +2,6 @@ find_program(OE_MAKENSIS makensis HINTS "C:/Program Files (x86)/NSIS" REQUIRED)
 set(preview "${PROJECT_VERSION}-alpha.1")
 set(installer "${CMAKE_BINARY_DIR}/OpenEmery-${preview}-win64-setup.exe")
 
-# Use the normal C runtime startup and main(argc, argv), without a console window.
-set_target_properties(oe-game PROPERTIES WIN32_EXECUTABLE ON)
-target_link_options(oe-game PRIVATE /ENTRY:mainCRTStartup)
 target_compile_definitions(oe-game PRIVATE OE_WINDOWS_PREVIEW)
 configure_file(OpenEmery.rc.in OpenEmery.rc @ONLY)
 target_sources(oe-game PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/OpenEmery.rc")

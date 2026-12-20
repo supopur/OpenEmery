@@ -17,6 +17,7 @@ namespace oe::viewer {
 // The server, client, renderer, script host and workers all die before run returns.
 struct Session {
     std::shared_ptr<drivers::Window> window;
+    const vfs::Vfs* mounts = nullptr; // menu's read-only index, alive until run returns
     std::function<bool(drivers::Renderer&, net::Lobby&, net::Lan&)> lobby;
     net::OnlineBridge bridge;
     std::function<Result<void>(std::uint16_t, const std::string&, const std::string&)> publish;

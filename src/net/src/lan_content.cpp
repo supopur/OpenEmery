@@ -3,10 +3,13 @@
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
+#include <boost/asio/post.hpp>
+#include <boost/asio/thread_pool.hpp>
 #include <openssl/evp.h>
 
 #include <algorithm>
 #include <array>
+#include <future>
 
 namespace oe::net {
 namespace {
@@ -42,7 +45,8 @@ void normalize_script(Bytes& bytes) {
 }
 } // namespace
 
-Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map) {
+Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map,
+                         const std::function<bool(std::size_t, std::size_t)>& progress) {
     std::unique_ptr<EVP_MD_CTX, decltype(&EVP_MD_CTX_free)> hash(EVP_MD_CTX_new(), EVP_MD_CTX_free);
     if (!hash || !EVP_DigestInit_ex(hash.get(), EVP_sha256(), nullptr)) {
         return make_error("could not initialize content check");
@@ -55,9 +59,11 @@ Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map) {
         }
         return EVP_DigestUpdate(hash.get(), bytes.data(), bytes.size());
     };
+    std::vector<std::vector<std::string>> layers(vfs.mount_count());
+    std::size_t total = 0, checked = 0;
     for (std::size_t i = 0; i < vfs.mount_count(); ++i) {
         const auto& mount = vfs.mount(i);
-        std::vector<std::string> paths;
+        auto& paths = layers[i];
         mount.for_each([&](const std::string& path) {
             auto key = vfs::fold_case(vfs::normalize(path));
             // An install can have many GB of personal captures at the root of Data.
@@ -71,11 +77,42 @@ Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map) {
             paths.push_back(std::move(key));
         });
         std::sort(paths.begin(), paths.end());
+        total += paths.size();
+    }
+
+    // Overlap small file opens and reads, but always feed the digest in the same
+    // order. Bound queued payloads to 12 MiB. The pool joins before layers die.
+    std::optional<boost::asio::thread_pool> readers;
+    for (std::size_t i = 0; i < layers.size(); ++i) {
+        const auto& mount = vfs.mount(i);
+        const auto& paths = layers[i];
         if (!number(paths.size())) {
             return make_error("could not check mount");
         }
-        for (const auto& key : paths) {
-            auto bytes = mount.read_raw(key);
+        const auto* dir = dynamic_cast<const vfs::DirectoryMount*>(&mount);
+        std::array<std::future<Result<Bytes>>, 12> ahead;
+        const auto queue = [&](std::size_t index) {
+            const auto& key = paths[index];
+            std::packaged_task<Result<Bytes>()> read([dir, &key] { return dir->read_limited(key, 1 << 20); });
+            ahead[index % ahead.size()] = read.get_future();
+            boost::asio::post(*readers, [task = std::move(read)]() mutable { task(); });
+        };
+        if (dir && paths.size() >= ahead.size()) {
+            if (!readers)
+                readers.emplace(4);
+            for (std::size_t j = 0; j < ahead.size(); ++j)
+                queue(j);
+        }
+        for (std::size_t j = 0; j < paths.size(); ++j) {
+            if (progress && !progress(checked, total))
+                return make_error("File check cancelled");
+            const auto& key = paths[j];
+            auto& pending = ahead[j % ahead.size()];
+            auto bytes = pending.valid() ? pending.get() : mount.read_raw(key);
+            if (dir && j + ahead.size() < paths.size())
+                queue(j + ahead.size());
+            if (!bytes && dir && paths.size() >= ahead.size())
+                bytes = mount.read_raw(key); // large file or a real read error
             if (!bytes) {
                 return bytes.error();
             }
@@ -85,8 +122,11 @@ Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map) {
                 !number(bytes->size()) || !EVP_DigestUpdate(hash.get(), bytes->data(), bytes->size())) {
                 return make_error("could not check " + key);
             }
+            ++checked;
         }
     }
+    if (progress && !progress(checked, total))
+        return make_error("File check cancelled");
     std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
     unsigned int length = 0;
     if (!EVP_DigestFinal_ex(hash.get(), digest.data(), &length)) {

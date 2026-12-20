@@ -19,6 +19,14 @@ Use matching builds and game files. In [oe-game](game.md), load the same mod on 
 and open **Multiplayer**. Use the arrows in the first row to switch connection modes.
 The four seats include the host. No Steam account, port forwarding or VPN is required.
 
+Before entering a lobby, **Checking game and mod files** shows completed files and
+the total. This uses the menu's existing mount index and reads the files on a worker.
+Reload a mod after installing or removing files. Four readers fetch up to twelve
+small files ahead (1 MiB per file). Larger files are read individually. The digest
+still consumes files in sorted order. The directory lookup has a 20-second limit
+and the subsequent connection attempt a separate 15-second limit. Disk checks
+have no fixed timeout. **Cancel** or Escape returns to the menu.
+
 1. In **Host Game** select **Public internet** or **Private join code**. Set a name,
    map and optional password. Click **Create** and wait for the file check and registration.
 2. In **Join Game** select **Internet** for public games. Click **Refresh** if needed.

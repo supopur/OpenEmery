@@ -113,7 +113,9 @@ The workflow selects Go from `online/go.mod` and runs the multiplayer helper tes
 The Linux package keeps the normal Release
 warning severity because GCC 13 reports a spurious overflow in the optimized
 MPEG frame allocation. Windows also checks silent installation, the
-Start menu shortcut and uninstall. On Linux, extract the archive and run
+Start menu shortcut, the GUI subsystem of both installed executables and
+uninstall. The separate viewer's command-line helper keeps its console.
+On Linux, extract the archive and run
 `./OpenEmery/oe-game` on Ubuntu 24.04 or a compatible system with Vulkan.
 The workflow has read-only repository access. Publishing a GitHub Release
 and distributing the matching source are separate steps.
