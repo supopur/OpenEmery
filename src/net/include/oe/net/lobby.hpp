@@ -1,0 +1,48 @@
+#pragma once
+
+#include "oe/core/result.hpp"
+#include "oe/net/transport.hpp"
+
+#include <chrono>
+#include <functional>
+#include <mutex>
+#include <string>
+#include <vector>
+
+namespace oe::net {
+
+// All members have already proved their transport identities and matched the
+// map and content. Only accept() runs on the socket worker.
+class Lobby {
+  public:
+    using Link = std::unique_ptr<Connection>;
+    explicit Lobby(std::string host);
+    explicit Lobby(Link host, const std::string& name);
+    void accept(Link guest);
+    Result<void> poll();
+    bool hosting() const { return !host_; }
+    bool started() const { return started_; }
+    const std::vector<std::string>& names() const { return names_; }
+    // The host freezes the order. The server binds these identities to seats 2, 3, ...
+    Result<void> start();
+    std::vector<std::string> identities() const;
+    // Keep the original encrypted sockets through loading. Later admissions
+    // are verified against the frozen roster by GameServer.
+    void handoff(std::function<void(Link)> connect);
+    Link take_host();
+
+  private:
+    struct Pending {
+        Link link;
+        std::chrono::steady_clock::time_point deadline;
+    };
+    void broadcast();
+    std::mutex mutex_;
+    std::function<void(Link)> connect_;
+    std::vector<Pending> waiting_;
+    std::vector<Link> guests_;
+    Link host_;
+    std::vector<std::string> names_;
+    bool started_ = false;
+};
+} // namespace oe::net

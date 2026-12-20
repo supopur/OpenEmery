@@ -1,4 +1,5 @@
 #include "oe/net/lan.hpp"
+#include "oe/net/lobby.hpp"
 #include "oe/net/protocol.hpp"
 
 #include <doctest/doctest.h>
@@ -147,4 +148,48 @@ TEST_CASE("Online bridge: internet rooms require the launcher and cannot adverti
     REQUIRE(guest);
     CHECK_FALSE((*guest)->join(address));
     CHECK_FALSE((*guest)->join("192.0.2.1:42140", (*host)->fingerprint()));
+}
+
+TEST_CASE("LAN: lobby tracks departures and lets only the host start") {
+    Lobby lobby("host");
+    auto host = session();
+    auto port = host->listen(0, [&](auto link) { lobby.accept(std::move(link)); });
+    REQUIRE(port);
+    const auto address = "127.0.0.1:" + std::to_string(*port);
+    auto guest = session();
+    auto connection = guest->join(address);
+    REQUIRE(connection);
+    Lobby waiting(std::move(*connection), "guest");
+    REQUIRE(wait_until([&] {
+        REQUIRE(lobby.poll());
+        REQUIRE(waiting.poll());
+        return waiting.names().size() == 2;
+    }));
+    CHECK(waiting.names() == std::vector<std::string>{"host", "guest"});
+    CHECK_FALSE(waiting.start());
+    CHECK_FALSE(lobby.started());
+    CHECK(lobby.identities() == std::vector<std::string>{guest->fingerprint()});
+    auto second = session();
+    {
+        auto join = second->join(address);
+        REQUIRE(join);
+        Lobby other(std::move(*join), "other");
+        REQUIRE(wait_until([&] {
+            REQUIRE(lobby.poll());
+            REQUIRE(waiting.poll());
+            return waiting.names().size() == 3;
+        }));
+    }
+    REQUIRE(wait_until([&] {
+        REQUIRE(lobby.poll());
+        REQUIRE(waiting.poll());
+        return waiting.names().size() == 2;
+    }));
+    REQUIRE(lobby.start());
+    CHECK_FALSE(lobby.start());
+    REQUIRE(wait_until([&] {
+        REQUIRE(waiting.poll());
+        return waiting.started();
+    }));
+    CHECK(lobby.names() == waiting.names());
 }

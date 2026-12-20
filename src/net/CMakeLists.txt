@@ -5,6 +5,7 @@ add_library(oe_net
   src/protocol.cpp
   src/replication.cpp
   src/client.cpp
+  src/lobby.cpp
 )
 add_library(oe::net ALIAS oe_net)
 target_include_directories(oe_net PUBLIC include)

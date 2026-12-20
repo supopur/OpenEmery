@@ -38,6 +38,7 @@
 #include "oe/model/ui.hpp"
 #include "oe/net/click_selection.hpp"
 #include "oe/net/lan.hpp"
+#include "oe/net/lobby.hpp"
 #include "oe/net/target_requests.hpp"
 #include "oe/render/person_pose.hpp"
 #include "oe/render/script_camera.hpp"
@@ -63,6 +64,7 @@ std::filesystem::path mod_settings_folder();
 
 struct LanOptions {
     bool host = false, advertise = true, online = false;
+    int lobby_players = 0;
     std::uint16_t port = net::kLanPort;
     std::string player = "player";
     std::string endpoint, pin;
@@ -75,6 +77,10 @@ class SimView {
     ~SimView();
     SimView(const SimView&) = delete;
     SimView& operator=(const SimView&) = delete;
+
+    // Reserve multiplayer seats before any map or simulation loading. False on cancel.
+    Result<bool> prepare_lobby(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
+                               const LanOptions& lan, bool window);
 
     // Starts the integrated server for the map, connects to it and reads the map for the
     // view's own picking. `traffic`: the map's spawn points make NPC vehicles and persons.
@@ -186,7 +192,7 @@ class SimView {
     // Prototype and name of a vehicle or person the map placed or traffic spawned.
     const UnitInfo* unit(sim::ObjectId id) const;
     // Whether a left click may select the object: a player unit or a downed person.
-    bool selectable(sim::ObjectId id, const sim::Snapshot& snapshot) const;
+    bool selectable(const sim::ObjectState* object) const;
     // Selects the first vehicle or person with this name (ASCII case ignored).
     bool select_by_name(const std::string& name);
     // The first vehicle or person with this name (ASCII case ignored), or none.
@@ -433,6 +439,7 @@ class SimView {
 
     // Declared before the link: the client leaves first, then the server stops.
     std::unique_ptr<server::GameServer> server_;
+    std::unique_ptr<net::Lobby> lobby_;
     std::unique_ptr<net::Lan> lan_;
     std::unique_ptr<GameLink> link_;
     bool squad_pending_ = false; // asked for at the first frame, where the camera is

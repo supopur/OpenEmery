@@ -35,6 +35,8 @@ class Connection {
     virtual std::string peer_id() const { return {}; }
     // False once either end has closed.
     virtual bool open() const = 0;
+    // A guest may finish loading minutes before the host reads its game Hello.
+    virtual void loading() {}
     virtual void close() = 0;
 };
 

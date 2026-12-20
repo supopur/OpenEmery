@@ -93,6 +93,12 @@ TEST_CASE("LAN game: free play selects the multiplayer startup script before any
     script("fp_freeplay", 100);
     int expected = 100;
     SUBCASE("regular fallback") {}
+    SUBCASE("multiplayer map uses the same free play mode under its original name") {
+        base->files["maps/multiplayer.oemap"] = *baked;
+        options.map = "Maps/multiplayer.oemap";
+        script("mp_freeplay", 200);
+        expected = 200;
+    }
     SUBCASE("multiplayer") {
         script("mp_freeplay", 200);
         expected = 200;
@@ -107,6 +113,7 @@ TEST_CASE("LAN game: free play selects the multiplayer startup script before any
     mounted.add_mount("base", std::move(base));
     auto game = server::GameServer::create(mounted, options);
     REQUIRE(game);
+    CHECK((*game)->simulation().is_freeplay());
     CHECK((*game)->simulation().money() == expected);
 }
 } // namespace

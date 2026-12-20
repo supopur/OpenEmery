@@ -90,6 +90,7 @@ struct Mailbox {
     std::deque<Pending> pending;
     std::size_t in_bytes = 0, out_bytes = 0, acks = 0;
     bool open = true;
+    bool loading = false;
     std::function<void()> notify;
     std::string identity;
     std::string address;
@@ -107,6 +108,10 @@ class Remote final : public Connection {
     explicit Remote(std::shared_ptr<Mailbox> box) : box_(std::move(box)) {}
     ~Remote() override { close(); }
     void close() override { box_->close(); }
+    void loading() override {
+        std::lock_guard lock(box_->mutex);
+        box_->loading = true;
+    }
     bool open() const override {
         std::lock_guard lock(box_->mutex);
         return box_->open;
@@ -145,6 +150,7 @@ class Remote final : public Connection {
         if (box_->incoming.empty()) {
             return {};
         }
+        box_->loading = false;
         auto item = std::move(box_->incoming.front());
         box_->incoming.pop_front();
         box_->in_bytes -= item.data.size();
@@ -181,7 +187,8 @@ struct Peer : std::enable_shared_from_this<Peer> {
             bool wait = false;
             {
                 std::lock_guard lock(box->mutex);
-                if (!box->pending.empty() && Clock::now() - box->pending.front().sent > 20s) {
+                if (!box->pending.empty() &&
+                    Clock::now() - box->pending.front().sent > (box->loading ? 180s : 20s)) {
                     co_return;
                 }
                 if (box->acks) {
@@ -486,6 +493,10 @@ Result<std::uint16_t> Lan::listen(std::uint16_t port, Accept accept) {
     } catch (const std::exception& e) {
         return make_error(e.what());
     }
+}
+
+void Lan::stop_advertising() {
+    impl_->advert.reset();
 }
 
 Result<void> Lan::advertise() {

@@ -53,6 +53,7 @@ class Lan {
     using Accept = std::function<void(std::unique_ptr<Connection>)>;
     Result<std::uint16_t> listen(std::uint16_t port, Accept accept);
     Result<void> advertise();
+    void stop_advertising();
     // Blocks the caller during setup only. Subsequent I/O is asynchronous.
     Result<std::unique_ptr<Connection>> join(std::string endpoint, std::string expected_fingerprint = {});
     // After losing a link, call each frame. Null means the dial is still in progress.

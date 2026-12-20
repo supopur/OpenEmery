@@ -32,7 +32,8 @@ namespace oe::net {
 // 33: RotateTarget, path options, virtual actor targets and area metadata.
 // 34: Wait kind, Release unfasten flag and DeleteOwner delay.
 // 35: OrderDone can arm a command on a self-click.
-inline constexpr std::uint32_t kProtocolVersion = 35;
+// 36: a roster and host start message precede game loading on remote connections.
+inline constexpr std::uint32_t kProtocolVersion = 36;
 
 // --- Client to server ------------------------------------------------------------
 
@@ -40,6 +41,7 @@ inline constexpr std::uint32_t kProtocolVersion = 35;
 struct Hello {
     std::uint32_t protocol = kProtocolVersion;
     std::string name;
+    bool lobby = false; // request admission before loading the map
 };
 // A command. The server sets the issuer from the connection, whatever the message says.
 // `as_game`: as the game itself (cheats and debug tools); only the host may.
@@ -197,6 +199,12 @@ struct Welcome {
     std::vector<Callout> callouts;
     std::vector<Burnable> burnables;
 };
+// The last roster releases everyone to load. An empty final roster is
+// a returning member loading a game that has already started.
+struct LobbyRoster {
+    std::vector<std::string> names;
+    bool start = false;
+};
 struct Refused {
     std::string reason;
 };
@@ -305,7 +313,7 @@ struct ScriptLog {
 };
 
 using ServerMessage = std::variant<Welcome, Refused, State, CommandBar, Pointer, OrderDone, SquadSpawned,
-                                   Details, Targets, ScriptLog, PathDebug>;
+                                   Details, Targets, ScriptLog, PathDebug, LobbyRoster>;
 
 // One message as bytes: a u8 type, then its fields.
 Bytes encode(const ClientMessage& message);

@@ -50,6 +50,17 @@ and game protocol. The list needs no mounted files or graphics device.
 ./oe-viewer --join auto --player Kim "/path/to/911 - First Responders" Maps/freeplay.e4m
 ```
 
+The viewer shows the roster before loading the map. Wait for all names to appear,
+then click **Start game** on the host. A guest can leave while waiting. Escape
+cancels the lobby. Starting ends discovery and locks the seats. A player leaving
+during loading aborts startup. Gameplay waits for the last player to load.
+
+For automated runs, the host can use `--lobby-players 2` to start as soon as the
+second player joins (valid counts 1–4 including the host). A host without an
+interactive window starts alone unless given a count. On the same computer,
+`--join 127.0.0.1` also works. Give each additional Linux guest its own
+`XDG_DATA_HOME`, for example `XDG_DATA_HOME="$PWD/build/guest2"`.
+
 If several games match, or multicast is blocked, give the address directly. This also
 works through an existing TCP tunnel. Hostnames and bracketed IPv6 addresses work too.
 
@@ -71,7 +82,7 @@ works through an existing TCP tunnel. Hostnames and bracketed IPv6 addresses wor
   which can include everyone behind a forwarding tunnel.
 - After a lost connection the guest retries the same endpoint for up to a minute.
   The old picture stays visible until a new full state arrives. No orders are replayed.
-  Restarting with the same profile also works. Another player may fill an open slot.
+  Restarting with the same profile and the direct address also works. The seat stays reserved.
 - A content mismatch requires matching installations. The startup check reads raw files
   in every mount, including files covered by later mods. It hashes sorted normalized names,
   file sizes and contents with SHA-256, with boundaries between mounts. It skips `.git/`,
@@ -82,6 +93,37 @@ works through an existing TCP tunnel. Hostnames and bracketed IPv6 addresses wor
 For a quick check, replace the map on both machines with `flat` and add `--squad` on the
 host. Automated loopback tests use ephemeral TCP ports. Set `OE_TEST_MDNS=1` to include
 the multicast scan when running `ctest --preset check -R "^LAN"`.
+
+### FUBMP
+
+Run these from the project root in two terminals or on separate machines with
+matching builds and data. Wait for the host lobby before starting the guest.
+The example opens the guest's fire dispatch purchase panel automatically.
+
+```bash
+./build/check/apps/oe-viewer/oe-viewer --lan-host --player Mat \
+  "reference/game/911 - First Responders" reference/mods/FUBMP Maps/multiplayer.e4m
+./build/check/apps/oe-viewer/oe-viewer --join auto --player Alex --hud-open fire:Leitstelle_FW \
+  "reference/game/911 - First Responders" reference/mods/FUBMP Maps/multiplayer.e4m
+```
+
+Choose **Start game** when both names appear. The internet launcher passes
+the same files after `--`. No map alias is needed.
+
+1. Wait for the mod's vehicles to finish spawning. Confirming too early shows a hint.
+2. Open the desired service in the vehicle list. The starting fleet has two
+   radio antennas each for fire, police and rescue. In the tested mod the fire
+   antenna is **Feuerwehr Disponent**, pictured as a building. Use the left
+   **Senden** button to send it from base. It is selected for the caller.
+3. Toggle the station buttons on the bottom bar. For example, choose **FF1**
+   then press the power symbol (**Auswahl bestaetigen**).
+4. The mod creates a hidden dispatch desk and assigns a group. The station
+   buttons change to individual vehicles. Recall the desk with its group key.
+   The first fire desk normally uses **1**.
+
+The optional server test uses `OE_GAME_DIR` and `OE_FUBMP_DIR` (the mod root).
+It exercises fire antennas, separate assignments to stations 01 and 02,
+vehicle selection and group recall with two clients.
 
 ## Writing multiplayer-ready code
 
@@ -127,6 +169,7 @@ messages. Incoming requests are limited to 64 KiB, replies to 16 MiB. Each direc
 a 32 MiB / 1024 message queue limit. At 64 outstanding messages, 4 MiB outstanding or one
 second without consuming the oldest message the server skips new deltas for that client.
 After draining it sends a full state. A peer stalled for 20 seconds is disconnected.
+The guest allows 180 seconds for its post-load Hello while the host may still be loading.
 The tick thread consumes up to 32 messages per remote peer per pass. LAN guests can submit
 selection, group, camera report, UI, buy, sell and light commands. They use `Order` for
 scripted orders. Debug logs and local setup notes stay on the host.
@@ -138,6 +181,14 @@ with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses un
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
+Version 36 adds a lobby flag to `Hello` and the `LobbyRoster` reply. After content
+matching, guests request lobby admission. The host sends names in seat order on
+each change and the final roster with the start flag when confirmed. An empty
+final roster signals a returning guest. Each loaded client sends a regular
+`Hello` on its existing connection. The server withholds state and gameplay
+until all those messages have arrived. An automatic reconnect in a running
+client skips the lobby and goes directly to the regular `Hello`.
+
 Version 35 adds self-click activation to `OrderDone`. The client checks that the
 selection still matches before arming the command and sending `PickCommand`.
 Version 34 distinguishes wait, no-op, digging and scouting, preserves unfastening
@@ -180,7 +231,8 @@ Earlier protocol changes
 | Server → client | Meaning |
 |---|---|
 | `Welcome` | player id, host or not, tick rate, map, setup notes, callouts, what can burn |
-| `Refused` | wrong protocol or the server is full |
+| `LobbyRoster` | player names and whether to load the map |
+| `Refused` | incompatible, duplicate, full or closed game |
 | `State` | the game's state after a tick (below), pause and time scale, tick statistics |
 | `CommandBar`, `Pointer`, `OrderDone`, `SquadSpawned`, `Details`, `Targets` | answers (`Pointer` names the command a click there would run, for the status line; `CommandBar` marks buttons whose `CheckPossible` failed, both protocol version 26) |
 | `ScriptLog` | the scripts' newest `System::Log` line, when it changed (the HUD's debug overlay; not game state) |
@@ -375,10 +427,13 @@ cover what the camera shows. Not done: smoothing a coarse object's steps on the 
 ## Players and control
 
 - The host is `PlayerId` 1 (`kHostPlayer`); 0 is "no player", further clients get 2, 3, …
-  (up to 63). A leaving player's selection and groups are dropped and the number is reused.
-- A LAN guest's seat is associated with its TLS certificate fingerprint. A second live
-  connection with that identity is refused. Hold its player number for 60 seconds after
-  disconnect and longer when it owns script data. On local pipes, only the name in
+  (up to 63). The viewer uses four seats. Each guest's TLS certificate fingerprint
+  fixes its seat for this game. A second live connection with that identity is refused.
+  Disconnecting clears the selection and view. Closed lobbies keep groups for reconnects,
+  including hidden dispatch panels. The legacy multiplayer script API numbers the host
+  0 and guests 1–3. Unowned objects still read as 0 through `GetPlayerMP`.
+- A server without a lobby drops groups and reserves a remote seat for 60 seconds
+  after disconnect and longer when it owns script data. On local pipes, only the name in
   `Hello` identifies returning players with script data. When all unused numbers are
   held, the lowest is reassigned and its script data cleared. The four-player limit counts
   current players independently of these player numbers.
@@ -387,17 +442,17 @@ cover what the camera shows. Not done: smoothing a coarse object's steps on the 
 - Each player has its own selection, control groups and camera. Money is shared.
 - A message about an object goes to its owner, to everybody if it has none. Hint windows and
   the navigator state are not yet per player.
-- **Control policy**, checked on the server against the issuer: `Shared` (default), `Owner` (the
-  original's rule), or any rule through `SimSetup::control` / `ServerOptions::control` (roles).
+- **Control policy**, checked on the server against the issuer: `Shared` (server default),
+  `Owner` (viewer multiplayer), or any rule through `SimSetup::control` / `ServerOptions::control` (roles).
   Orders, the command bar and the pointer check the policy (`Simulation::may_command`); a raw
   command of a player also needs the object to be commandable.
 
 ## Not done yet
 
-- A graphical lobby, mod downloads and host
+- A graphical server browser, mod downloads and host
   migration. Losing the host ends the game. A dedicated server remains optional.
 - A script API to list the players currently in the game.
-- Questions about the original's multiplayer that are open: how players are numbered, who may
+- Questions about the original's multiplayer that are open: who may
   command units that scripts create without an owner, and what other players see (messages,
   hints, selection).
 

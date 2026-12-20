@@ -4,7 +4,10 @@ The optional `oe-online` launcher starts the adjacent `oe-viewer`. One player ru
 game server and up to three guests join it. Players need the same engine protocol,
 map and mounted game/mod files as in [LAN play](../docs/multiplayer.md#lan-play).
 No player needs a Steam account, router configuration or a separate VPN.
-This is the command-line pilot. The graphical lobby and mod downloads are future work.
+The browser and room setup use the command line. In the viewer, wait for the other
+players' names in the lobby and click **Start game** as host. All viewers now load
+the map. Only the original seats can reconnect. The directory can still show a room
+during play, but its viewer will refuse newcomers. Mod downloads are future work.
 
 ## Build and play
 

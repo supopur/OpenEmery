@@ -36,6 +36,19 @@ Confidence markers used throughout:
 - **confirmed:** BFERF still keeps several `EFPEvent*` entries enabled in `Specs/fp_params_endless*.xml` (medical, fire, accidents, some police, plus Deluxe `EFPBirdFlu` and `EFPZombie`).
 
 ### FUBMP
+
+- **Reported by the maintainer.** In the original all players gather in the session
+  before the host confirms and map loading begins. Players then call antennas to
+  choose the units they control.
+- **Confirmed in the installed mod.** `freeplaybase_mp.xml` provides two dispatch
+  vehicles per service. `VCmdStart.script` numbers the four overview vehicles
+  from zero and unlocks confirmation after the spawn sequence. `FOXSpawn.script`
+  switches station commands on the caller, copies the caller's multiplayer owner
+  to the assigned vehicles and a new hidden desk, then selects and groups the desk
+  during a command availability check. That check scans the whole object list.
+  The script bridge keeps command arguments separate from borrowed list results
+  so a long scan cannot change which antenna is the caller.
+
 - **Confirmed in the installed scripts.** Both `fp_freeplay.script` and `mp_freeplay.script`
   return false from `OnExplode` for vehicles and true for other objects. The vehicle branch
   also has a one-in-50 chance to check people within 150 units for scripted fire injuries.
@@ -55,7 +68,7 @@ Confidence markers used throughout:
 
 | Function | Original behaviour | Current OpenEmery status (**confirmed**) |
 |---|---|---|
-| `bool Game::IsFreeplay()` | True in freeplay/challenge modes (**confirmed**) | **Implemented** (`src/script/src/api/game_queries.cpp:26-29`): true when `map_file` starts with `"freeplay"` or `"mp_freeplay"` (`session.cpp:331`). |
+| `bool Game::IsFreeplay()` | True in freeplay/challenge modes (**confirmed**) | **Implemented** (`src/script/src/api/game_queries.cpp:26-29`): includes `freeplay*`, `mp_freeplay*` and the multiplayer session’s `multiplayer` map. |
 | `float Game::GetGlobalEventFrequencyFactor()` | Returns current global multiplier for `EFP*` spawning (**confirmed**) | **Local static only** (`game_queries.cpp:20,148-154`): defaults to `1.0f`, not read from `fp_params_*.xml` or synced across sim/MP. |
 | `void Game::SetGlobalEventFrequencyFactor(float)` | Sets global multiplier (`0.0f` pauses engine events) (**confirmed**) | **Local static only**: updates `g_event_frequency_factor`, no sim command, no consumer. |
 | `int Game::ShowEvent(const char* key, Vector pos)` | Creates a freeplay event entry + map marker/minimap ping + localized ticker/alert and returns an integer event ID (**confirmed** / **likely**) | **Partial** (`freeplay.cpp:114-121`): pushes a `MessageKind::Ticker` message and returns `messages().back().seq` (or `0`). No map marker, no event list entry. |

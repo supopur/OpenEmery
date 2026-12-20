@@ -202,6 +202,7 @@ options:
   --no-discovery           host for direct IP only, skip LAN advertisement
   --ban-ip <address>       block an IP on the host (repeatable)
   --lan-list               discover nearby games and exit, no game files needed
+  --lobby-players <1..4>    host starts automatically at this player count (including host)
   --join <host[:port]>     join a LAN game, [IPv6]:port or auto for the only matching map
   --pin <fingerprint>      require this host certificate on join
   --player <name>          display name for LAN play
@@ -1135,6 +1136,15 @@ int main(int argc, char** argv) {
             opt.sim = opt.lan.host = true;
         } else if (a == "--no-discovery") {
             opt.lan.advertise = false;
+        } else if (a == "--lobby-players") {
+            const auto arg = next();
+            const auto end = arg.data() + arg.size();
+            const auto r = std::from_chars(arg.data(), end, opt.lan.lobby_players);
+            if (r.ec != std::errc{} || r.ptr != end || opt.lan.lobby_players < 1 ||
+                opt.lan.lobby_players > 4) {
+                std::fprintf(stderr, "--lobby-players needs a number from 1 to 4\n");
+                return 2;
+            }
         } else if (a == "--port") {
             const auto arg = next();
             const auto end = arg.data() + arg.size();
@@ -1268,8 +1278,8 @@ int main(int argc, char** argv) {
         return 2;
     }
     if ((joining && opt.lan.host) || (!joining && !opt.lan.pin.empty()) ||
-        (!opt.lan.host &&
-         (!opt.lan.bans.empty() || !opt.lan.advertise || opt.lan.port != oe::net::kLanPort))) {
+        (!opt.lan.host && (opt.lan.lobby_players || !opt.lan.bans.empty() || !opt.lan.advertise ||
+                           opt.lan.port != oe::net::kLanPort))) {
         std::fprintf(
             stderr,
             "use --lan-host [--port N] [--ban-ip address] or --join host[:port] [--pin fingerprint]\n");
@@ -1389,6 +1399,17 @@ int main(int argc, char** argv) {
         return 0;
     }
 
+    oe::viewer::SimView sim_view;
+    if (opt.lan.host || joining) {
+        auto ready = sim_view.prepare_lobby(loader, gpu, path, opt.lan, config.debug_ui);
+        if (!ready) {
+            std::fprintf(stderr, "Lobby: %s\n", ready.error().message.c_str());
+            return 1;
+        }
+        if (!*ready)
+            return 0;
+        gpu.set_debug_ui_visible(opt.debug_hud);
+    }
     const auto load_start = Clock::now();
     oe::viewer::Scene scene;
     oe::viewer::MapStream stream;
@@ -1408,7 +1429,6 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "%s: %s\n", path.c_str(), loaded.error().message.c_str());
         return 1;
     }
-    oe::viewer::SimView sim_view;
     oe::viewer::HudView hud;
     if (opt.sim && is_map && opt.hud) {
         hud.load(loader, gpu, path, scene); // before the simulation: it sets the clock

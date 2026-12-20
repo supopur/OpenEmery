@@ -25,6 +25,15 @@ ObjectId spawn(Simulation& sim, ObjectKind kind, const char* proto, const char* 
 }
 
 const char* kScript = R"(
+int WalkList(GameObject *Caller, GameObject *Target)
+{
+    int a = Caller->GetID();
+    int b = Target->GetID();
+    GameObjectList all = Game::GetGameObjects();
+    for (int i = 0; i < 2048; ++i) all.GetObject(1);
+    return Caller->GetID() == a && Target->GetID() == b;
+}
+
 int TestSelection(GameObject *A, GameObject *B)
 {
     int mask = 0;
@@ -168,6 +177,7 @@ TEST_CASE("script: selection, visibility, commandable, SetPosition and squad lis
     REQUIRE(sid_res);
     const ScriptId sid = *sid_res;
 
+    CHECK(call_int(host, sid, "WalkList", {game_object_ref(ff), game_object_ref(pol_v)}) == 1);
     CHECK(call_int(host, sid, "TestSelection", {game_object_ref(ff), game_object_ref(pol_v)}) == 255);
     CHECK(call_int(host, sid, "TestVisibilityAndCommandable", {game_object_ref(civ)}) == 127);
 

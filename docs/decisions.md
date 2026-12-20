@@ -3,6 +3,19 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-140 — 2026-12-20 — Freeze multiplayer seats before map loading
+
+LAN and internet viewers use the same [lobby](multiplayer.md#lan-play). The host
+confirms the roster before anybody loads the map. Carry the original connections
+through loading and assign seats by authenticated guest identity in lobby order.
+Wait for every game client before releasing tick zero. Joining in load order
+would let disk speed decide who controls a mod's per-player objects.
+
+Use the existing owner policy in viewer multiplayer. FUBMP uses the standard
+purchase panel and scripted vehicle commands to allocate stations. Keep this
+logic in the mod. A separate engine station picker would bypass mod restrictions
+and miss the hidden dispatch vehicles and their control groups.
+
 ## D-139 — 2026-12-20 — Internet launcher and paired relay
 
 [Internet play](../online/README.md) uses an optional Go launcher and service. Pion

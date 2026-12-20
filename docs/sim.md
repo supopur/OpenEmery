@@ -1696,10 +1696,16 @@ their commands. What the engine does for that (D-090):
   `Scripts/Game/Mission/fp_freeplay.script` and calls `OnLoad()` before the simulation
   thread starts, as the original does ([legacy/scripts.md](legacy/scripts.md), "Missions";
   `LegacyScriptHost::start_mission`, with its own two-minute time limit).
-  On a LAN host, `freeplay*` and `mp_freeplay*` maps prefer `mp_challenge.script` for
+  In multiplayer the host treats `multiplayer.e4m` and its native equivalent
+  as `mp_freeplay` for mode, parameters, fleet and startup. The physical map path
+  stays unchanged. These maps, `freeplay*` and `mp_freeplay*` prefer `mp_challenge.script` for
   challenge mode, then `mp_freeplay.script`, then the regular `fp_freeplay.script` if
   the multiplayer entry point is absent. This fallback is an OpenEmery choice. Guests
   receive the result through replication. The base game ships no free play startup script.
+- **FUBMP** uses [purchased antennas](multiplayer.md#fubmp) to assign stations.
+  Hidden commandable vehicles can be selected by scripts and recalled by the player
+  through a group. They remain hidden from picking. Ownership changes under the
+  owner policy clear the previous owner's selection and group references.
 - **KH** starts by itself: `OnLoad` runs `SpawnAll` on the map object `SpawnObject`, which
   creates the fleet at the virtual object `FZspwn` and hidden desk vehicles with the
   dispatch commands (`__Leitstand/*_DISPO`, the overview desks `FOXAZ`).

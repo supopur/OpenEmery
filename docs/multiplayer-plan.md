@@ -5,6 +5,7 @@ preferably directly. Start with **four players including the host**, then qualif
 No account, Steam client, router setup or VPN should be required for ordinary internet play.
 [Phase 1](multiplayer.md#lan-play) is available in `oe-viewer` through the command line.
 [Phase 2](../online/README.md) adds an internet pilot through `oe-online` (D-139).
+Both paths use the same pre-game lobby (D-140).
 The command-line browser, direct channels and paired relay work today. The graphical
 browser, interface selection, sharing, migration and larger games remain proposals.
 

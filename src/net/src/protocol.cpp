@@ -7,7 +7,7 @@ namespace oe::net {
 namespace wire {
 
 template <class A> void fields(A& a, Hello& m) {
-    a(m.protocol, m.name);
+    a(m.protocol, m.name, m.lobby);
 }
 // The command in the simulation's own encoding.
 inline void fields(Writer& w, SendCommand& m) {
@@ -101,6 +101,9 @@ template <class A> void fields(A& a, Burnable& b) {
 }
 template <class A> void fields(A& a, Welcome& m) {
     a(m.protocol, m.player, m.host, m.tick_rate, m.map, m.notes, m.callouts, m.burnables);
+}
+template <class A> void fields(A& a, LobbyRoster& m) {
+    a(m.names, m.start);
 }
 template <class A> void fields(A& a, Refused& m) {
     a(m.reason);
