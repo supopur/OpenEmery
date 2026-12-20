@@ -119,8 +119,6 @@ class SimFire {
     double last_time_ = -1, last_sim_time_ = -1;
     std::vector<model::FireEmitter> anchored_;            // scratch
     std::unordered_map<std::uint32_t, Body> bodies_; // objects that can burn and do not move
-    std::unordered_map<std::uint32_t, std::size_t> placed_index_; // object id -> index in stream.placed_objects()
-    std::size_t indexed_upto_ = 0;
     std::uint64_t last_event_ = 0; // the newest event drawn (Snapshot::recent_fire_events)
     bool seen_events_ = false;
     model::FireFrame frame_;

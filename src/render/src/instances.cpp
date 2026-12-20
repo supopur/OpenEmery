@@ -32,15 +32,19 @@ constexpr std::uint8_t kCastsShadow = 2;           // also used by InstanceSet::
 constexpr std::uint8_t kHidden = 4;                // also used by InstanceSet::for_each
 constexpr std::size_t kMaxStaticChanges = 1 << 16; // beyond this, everything counts as changed
 
-} // namespace
-
-GpuInstance make_gpu_instance(const Mat4& transform, std::uint32_t bone_base) {
-    GpuInstance g;
+void set_rows(GpuInstance& g, const Mat4& transform) {
     for (std::size_t r = 0; r < 3; ++r) {
         for (std::size_t c = 0; c < 4; ++c) {
             g.rows[r][c] = transform.m[r][c];
         }
     }
+}
+
+} // namespace
+
+GpuInstance make_gpu_instance(const Mat4& transform, std::uint32_t bone_base) {
+    GpuInstance g;
+    set_rows(g, transform);
     g.bone_base = bone_base;
     return g;
 }
@@ -120,11 +124,8 @@ void InstanceSet::set_transform(Id id, const Mat4& transform) {
         return;
     }
     const std::uint32_t s = slot_of_id_[id];
-    const std::uint32_t bone_base = gpu_[s].bone_base;
-    const float snow = gpu_[s].snow;
     note_static_change(s); // the old place
-    gpu_[s] = make_gpu_instance(transform, bone_base);
-    gpu_[s].snow = snow;
+    set_rows(gpu_[s], transform);
     sphere_[s] = world_sphere(transform, local_sphere_[s]);
     note_static_change(s); // the new place
 }
@@ -208,11 +209,14 @@ void InstanceSet::replace_geometry(Id id, std::uint32_t mesh, const Aabb& bounds
 }
 
 void InstanceSet::set_mesh(Id id, std::uint32_t mesh) {
-    if (id < slot_of_id_.size()) {
-        mesh_[slot_of_id_[id]] = mesh;
-        note_static_change(slot_of_id_[id]);
-        sorted_ = false;
+    // A settled door may request its cached pose on every frame.
+    if (id >= slot_of_id_.size() || mesh_[slot_of_id_[id]] == mesh) {
+        return;
     }
+    const std::uint32_t slot = slot_of_id_[id];
+    mesh_[slot] = mesh;
+    note_static_change(slot);
+    sorted_ = false;
 }
 
 void InstanceSet::set_casts_shadow(Id id, bool casts_shadow) {

@@ -1,4 +1,5 @@
 #include "oe/render/mesh_lod.hpp"
+#include "oe/render/pick_grid.hpp"
 #include "oe/render/camera.hpp"
 #include "oe/render/culling.hpp"
 #include "oe/render/instances.hpp"
@@ -54,6 +55,35 @@ TEST_CASE("culling groups visible instances by mesh") {
     CHECK(set.bounds().min.y == doctest::Approx(-900 - 1.7320508f));
 }
 
+TEST_CASE("unchanged meshes leave the shadow cache alone and movement keeps surface state") {
+    render::InstanceSet set;
+    const auto id = set.add(3, Mat4{}, {{-1, -1, -1}, {1, 1, 1}}, 42);
+    std::vector<Vec4> changes;
+    REQUIRE(set.take_static_changes(changes));
+    changes.clear();
+    set.set_mesh(id, 3);
+    REQUIRE(set.take_static_changes(changes));
+    CHECK(changes.empty());
+    set.set_mesh(id, 4);
+    REQUIRE(set.take_static_changes(changes));
+    CHECK(changes.size() == 1);
+
+    set.set_burn(id, 0.5f, 0.75f);
+    set.set_snow(id, 0.25f);
+    set.set_transform(id, render::translation({10, 20, 30}));
+    const auto moved = set.drawable(id);
+    REQUIRE(moved);
+    CHECK(moved->mesh == 4);
+    CHECK(moved->gpu.rows[0][3] == 10);
+    CHECK(moved->gpu.bone_base == 42);
+    CHECK(moved->gpu.burn == 0.5f);
+    CHECK(moved->gpu.heat == 0.75f);
+    CHECK(moved->gpu.snow == 0.25f);
+    set.set_burn(id, 0);
+    CHECK(set.drawable(id)->gpu.burn == 0);
+    CHECK(set.drawable(id)->gpu.heat == 0);
+}
+
 TEST_CASE("mesh LOD sizes the largest instance including scale and depth") {
     render::GpuInstance batch[2];
     batch[0].rows[2][3] = -101;
@@ -96,4 +126,20 @@ TEST_CASE("mesh LOD appends reduced indices and leaves blended surfaces intact")
     for (auto i : extra) {
         CHECK(i < mesh.vertices.size());
     }
+}
+
+TEST_CASE("picking grid covers overhangs and doors moving beyond their original cell") {
+    render::PickGrid grid;
+    const auto cell = grid.add(1, {{-10, -5, 0}, {10, 5, 100}});
+    grid.add(2, {{3000, 0, 0}, {3100, 10, 100}});
+    const auto candidates = [&](float x) {
+        std::vector<std::size_t> hits;
+        grid.visit({x, 0, 200}, {0, 0, -1}, 500, [&](auto id) { hits.push_back(id); });
+        return hits;
+    };
+    CHECK(candidates(7) == std::vector<std::size_t>{1});
+    CHECK(candidates(120).empty());
+    grid.expand(cell, {{0, -10, 0}, {150, 10, 100}});
+    CHECK(candidates(120) == std::vector<std::size_t>{1});
+    CHECK(candidates(3000) == std::vector<std::size_t>{2});
 }

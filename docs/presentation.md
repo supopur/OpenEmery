@@ -99,6 +99,18 @@ subject to the debug zoom limits and any scripted camera height restrictions.
 At AUBMP freeplay (−4220.4, −9232.1) the ground is at Z −782. Orbiting Z 0 there
 would leave the camera far above the road even at the smallest distance.
 
+### Picking and streamed objects
+
+The viewer shares one terrain hit and one unit hit pass between cursor actions in a
+frame. Scenery is grouped into 1600-unit cells with bounds covering the full extent of
+each member. The exact ray test only visits boxes in intersected cells. When a script
+turns a placed object, its model, pick bounds and attached lights follow the replicated
+transform. Its cell expands conservatively to keep overhangs pickable.
+
+The viewer compares sorted spawn lists only when the backing list changes. Departing
+traffic releases its placement slot before new units arrive. Only map scenery contributes
+to the persistent hidden-object set and its lamp updates.
+
 ## Mesh detail and map overview
 
 The renderer builds two optional index lists per rigid model at upload. Vertex clustering
@@ -196,7 +208,9 @@ roads, light in fog) are built; step 8 is not.
   vehicle of a map with `--sim`. `--time-of-day HH:MM` sets a map's clock (or lights a model or
   lineup view by the base gradient), `off` gives the plain sun.
 - **Stress scene:** `--light-stress 150` puts that many flashing reference vehicles on a map
-  (`--light-worst`: only the five-corona one). With `--benchmark` the camera sees the whole grid,
+  (`--light-worst`: only the five-corona one). Each placement in a lineup or stress scene gets a
+  stable ID for its flash phase and emergency shadow cache. Earlier runs assigned every vehicle
+  ID zero, so their emergency shadow timings need a new baseline. With `--benchmark` the camera sees the whole grid,
   then flies along one row, and the flash clock follows the frame number. `--light-compare`
   changes what is drawn of the lights from frame to frame (nothing, enhanced, legacy, and each
   part of legacy) and reports
@@ -680,7 +694,10 @@ shadows too (this replaces "flashing lights stay shadowless"). It must stay chea
   moment, each of its lights renders its shadow (and its light contribution where useful) once
   into a cache; from then on the pattern only changes the brightness. A rotating beacon bakes
   one all-round shadow and only the beam direction changes. A cache entry is redone only when
-  the vehicle or something near it moves.
+  the vehicle or something near it moves. Each vehicle's four shadow faces share a single pass
+  through the casters. Nearby casters go into every face their bounding sphere touches. Each
+  draw list keeps space for the casters it has needed. Setting a door to its existing pose mesh
+  leaves the instance order and shadow cache alone.
 - **Moving vehicles** use the hero-light slots (step 6), nearest and brightest first.
 - **Culling and importance.** Lights off screen or blocked are skipped; a weak light near many
   strong ones adds nothing visible and is dropped (no light on surfaces, corona only). Far
@@ -1463,7 +1480,8 @@ draws what such a fire looks like from outside (the maintainer's reference photo
 - **Vehicles** burn from the cabin: a tall flame mass over it (sooty plastic flames, black smoke), flames out of any
   openings found, and from half strength burning fuel under it and four burning tyres. Its paint burns off around the
   fire point to pale grey with a rust-brown edge (instances switched on with `burn` 0.5; buildings and the rest use 1:
-  black soot).
+  black soot). Moving an instance preserves its burn and heat values. Returning a spawned object
+  to the pool clears both so the next vehicle starts intact.
 - **Everything else** (trees, persons, objects without openings) shows `ceil(size / 40)` small flames (at most 40, 40
   to 70 units wide) on its own surface around the fire point, spreading outwards in a fixed order, with a soft soot
   patch around the fire point (`render::CharSource`, 32 per frame).

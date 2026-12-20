@@ -82,17 +82,35 @@ void EmergencyShadows::clear() {
 
 void EmergencyShadows::add_faces(InstanceSet& instances, std::uint32_t slot, Vec3 origin,
                                  const CullFilter& filter) {
+    const auto first = frame_.count;
+    frame_.count += 4;
+    if (frame_.renders.size() < frame_.count) {
+        frame_.renders.resize(frame_.count);
+    }
+    std::array<Frustum, 4> faces;
     for (std::uint32_t face = 0; face < 4; ++face) {
-        if (frame_.renders.size() <= frame_.count) {
-            frame_.renders.emplace_back();
-        }
-        ShadowRender& r = frame_.renders[frame_.count++];
+        ShadowRender& r = frame_.renders[first + face];
         r.x = (slot % 8) * kEmergencyTile + (face % 2) * kEmergencyFace;
         r.y = (slot / 8) * kEmergencyTile + (face / 2) * kEmergencyFace;
         r.width = r.height = kEmergencyFace;
         r.view_projection = emergency_face(origin, face);
-        instances.cull(frustum_from(r.view_projection), r.list, filter);
+        faces[face] = frustum_from(r.view_projection);
+        r.list.clear();
     }
+    // Visit the sorted casters once per vehicle. Each list grows only to its own high-water mark.
+    // A sphere can pass the far plane by its radius and a 45-degree side by another sqrt(2)
+    // radii. Round up for the broad test, then keep the exact face tests, including overlaps.
+    instances.for_each(filter, [&](std::uint32_t mesh, const GpuInstance& g, const Vec4& s) {
+        const float reach = kFar + 3 * s.w;
+        if (std::abs(s.x - origin.x) > reach || std::abs(s.y - origin.y) > reach) {
+            return;
+        }
+        for (std::size_t face = 0; face < faces.size(); ++face) {
+            if (sphere_visible(faces[face], {s.x, s.y, s.z}, s.w)) {
+                frame_.renders[first + face].list.add(mesh, g);
+            }
+        }
+    });
 }
 
 const EmergencyShadowFrame& EmergencyShadows::prepare(InstanceSet& instances, LightFrameBuilder& lights,

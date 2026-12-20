@@ -349,6 +349,63 @@ TEST_CASE("emergency shadows: the faces' view and moving against standing vehicl
     CHECK(frame_at(3.1, 90).count == 0);
 }
 
+TEST_CASE("emergency shadows: shared caster scan matches independent face culls") {
+    const std::vector<model::Light> part{blue_lamp(1, {0, 0, 150})};
+    const PlacedLights placed[] = {{&part, Mat4{}}};
+    LightLibrary lib;
+    const auto set = lib.add(placed, kBox, textures);
+    REQUIRE(set);
+    LightFrameBuilder builder;
+    EmergencyShadows shadows;
+    LightSwitches on;
+    on.groups = kBlue;
+    on.object = 1;
+    InstanceSet instances;
+    std::uint32_t id = 0;
+    for (int x = -6; x <= 6; ++x) {
+        for (int y = -6; y <= 6; ++y) {
+            ++id;
+            const auto pose = translation({400.0f * static_cast<float>(x), 400.0f * static_cast<float>(y), 0});
+            const auto mobility = id % 2 ? Mobility::Static : Mobility::Dynamic;
+            const auto slot = instances.add(id % 5, pose, kBox, id, mobility, id % 7 != 0);
+            if (id % 11 == 0) {
+                instances.set_visible(slot, false);
+            }
+        }
+    }
+    // Include a tiny caster and a large sphere touching several faces from beyond the far plane.
+    instances.add(3, translation({300, 0, 0}), {{-1, -1, -1}, {1, 1, 1}}, ++id);
+    instances.add(1, translation({2800, 2800, 0}), {{-600, -600, -600}, {600, 600, 600}}, ++id);
+    for (int step = 0; step < 2; ++step) {
+        builder.begin(lib, nullptr, step, 0, true);
+        builder.set_shadow_casters(LightFrameBuilder::ShadowCasters::All);
+        builder.add(*set, translation({300.0f * static_cast<float>(step), 0, 0}), on);
+        const auto& lights = builder.end(kLightAllParts, true);
+        REQUIRE(lights.shadow_candidates.size() == 1);
+        const auto& frame = shadows.prepare(instances, builder, {}, step);
+        REQUIRE(frame.count == 4);
+        CullFilter filter;
+        filter.shadow_casters = true;
+        filter.min_radius = 20;
+        filter.body = vehicle_body(lights.objects.front().rows, lights.shadow_candidates.front().body);
+        for (std::size_t face = 0; face < frame.count; ++face) {
+            const auto& tile = frame.renders[face];
+            DrawList expected;
+            instances.cull(frustum_from(tile.view_projection), expected, filter);
+            REQUIRE(tile.list.instances.size() == expected.instances.size());
+            REQUIRE(tile.list.ranges.size() == expected.ranges.size());
+            for (std::size_t i = 0; i < expected.instances.size(); ++i) {
+                CHECK(tile.list.instances[i].bone_base == expected.instances[i].bone_base);
+            }
+            for (std::size_t i = 0; i < expected.ranges.size(); ++i) {
+                CHECK(tile.list.ranges[i].mesh == expected.ranges[i].mesh);
+                CHECK(tile.list.ranges[i].first == expected.ranges[i].first);
+                CHECK(tile.list.ranges[i].count == expected.ranges[i].count);
+            }
+        }
+    }
+}
+
 TEST_CASE("emergency shadows: every face looks the way it is named, covers what is ahead, not behind") {
     const Vec3 origin{-40, 25, 160};
     const Vec3 ahead[4] = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}};

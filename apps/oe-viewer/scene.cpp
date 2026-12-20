@@ -888,30 +888,7 @@ void MapStream::track(const std::vector<std::uint32_t>& ids) {
 
 namespace {
 
-// Where a ray enters a box, if it does before `limit`.
-bool ray_box(Vec3 origin, Vec3 direction, const Aabb& box, float limit) {
-    float near = 0, far = limit;
-    const float o[3] = {origin.x, origin.y, origin.z}, d[3] = {direction.x, direction.y, direction.z};
-    const float lo[3] = {box.min.x, box.min.y, box.min.z}, hi[3] = {box.max.x, box.max.y, box.max.z};
-    for (int k = 0; k < 3; ++k) {
-        if (std::abs(d[k]) < 1e-8f) {
-            if (o[k] < lo[k] || o[k] > hi[k]) {
-                return false;
-            }
-            continue;
-        }
-        float a = (lo[k] - o[k]) / d[k], b = (hi[k] - o[k]) / d[k];
-        if (a > b) {
-            std::swap(a, b);
-        }
-        near = std::max(near, a);
-        far = std::min(far, b);
-        if (near > far) {
-            return false;
-        }
-    }
-    return true;
-}
+using render::ray_box;
 
 // Möller and Trumbore, both sides; the distance, or `limit` for a miss.
 float ray_triangle(Vec3 origin, Vec3 direction, Vec3 a, Vec3 b, Vec3 c, float limit) {
@@ -941,9 +918,10 @@ float ray_triangle(Vec3 origin, Vec3 direction, Vec3 a, Vec3 b, Vec3 c, float li
 void MapStream::pick_scenery(Vec3 origin, Vec3 direction,
                              std::vector<std::pair<float, std::uint32_t>>& hits) const {
     constexpr float limit = 1e9f;
-    for (const Scenery& s : scenery_) {
+    pick_grid_.visit(origin, direction, limit, [&](std::size_t index) {
+        const Scenery& s = scenery_[index];
         if (hidden_.contains(s.id) || !ray_box(origin, direction, s.box, limit)) {
-            continue;
+            return;
         }
         float nearest = limit;
         // The collision shapes where the prototype has them, else its triangles. An open house's
@@ -982,7 +960,7 @@ void MapStream::pick_scenery(Vec3 origin, Vec3 direction,
         if (nearest < limit) {
             hits.emplace_back(nearest, s.id);
         }
-    }
+    });
 }
 
 std::vector<std::pair<std::uint32_t, Aabb>> MapStream::pick_boxes() const {
@@ -1037,6 +1015,7 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
             PlacedObject* mover = nullptr; // tracked, mover or not
             if (obj.tracked && p.status != Prototype::Status::NoModel) {
                 mover = &tracked_.emplace_back();
+                placed_index_[obj.id] = tracked_.size() - 1;
                 mover->map_id = obj.id;
                 mover->index = index;
                 mover->mover = obj.mover;
@@ -1066,7 +1045,14 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
                         hidden[i] = true;
                     }
                 }
-                scene.place(*gpu_, p, world, obj.mover, mover ? &mover->parts : nullptr, &hidden);
+                const auto first = scene.place(*gpu_, p, world, obj.mover, mover ? &mover->parts : nullptr, &hidden);
+                Stationary* fixed = obj.mover ? nullptr : &stationary_[obj.id];
+                if (fixed) {
+                    fixed->world = world;
+                    fixed->prototype = &p;
+                    fixed->first = first;
+                    if (!mover && !p.lights.empty()) fixed->lamp = lit_.size();
+                }
                 if (!mover && !p.lights.empty()) {
                     lit_.push_back({&p, world});
                 }
@@ -1077,8 +1063,10 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
                     local = merge(local, transform_bounds(part.model->render.bounds, part.transform));
                 }
                 const Aabb shape = transform_bounds(local, world);
-                if (!obj.mover && shape.max.z - shape.min.z > 40.0f) {
-                    scenery_.push_back({shape, world, &p, obj.id, std::move(hidden), obj.open_house});
+                if (fixed && shape.max.z - shape.min.z > 40.0f) {
+                    fixed->scenery = scenery_.size();
+                    const auto cell = pick_grid_.add(scenery_.size(), shape);
+                    scenery_.push_back({shape, world, &p, obj.id, std::move(hidden), obj.open_house, local, cell});
                 }
                 const float size = render::length(obj.bounds.max - obj.bounds.min);
                 if (size > 1) {
@@ -1106,6 +1094,36 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
     return done();
 }
 
+void MapStream::move_scenery(Scene& scene, std::uint32_t id, const Mat4& world) {
+    auto it = stationary_.find(id);
+    if (it == stationary_.end() || it->second.world == world) return;
+    Stationary& fixed = it->second;
+    fixed.world = world;
+    if (fixed.scenery) {
+        auto& s = scenery_[*fixed.scenery];
+        s.world = world;
+        s.box = transform_bounds(s.local, world);
+        pick_grid_.expand(s.cell, s.box);
+    }
+    if (fixed.lamp) lit_[*fixed.lamp].world = world;
+    if (auto slot = placed_index_.find(id); slot != placed_index_.end()) {
+        auto& placed = tracked_[slot->second];
+        placed.world = world;
+        for (std::size_t i = 0; i < placed.parts.size(); ++i) {
+            const auto& part = placed.parts[i];
+            if (!hidden_.contains(id) && !(roofless_.contains(id) && placed.prototype->parts[i].ceiling)) {
+                scene.instances.set_transform(part.id, world * part.offset);
+            }
+        }
+    } else if (fixed.first) {
+        // Scene::place adds one contiguous run of instance IDs even for unnamed scenery.
+        auto instance = *fixed.first;
+        for (const auto& part : fixed.prototype->parts) {
+            scene.instances.set_transform(instance++, world * part.transform * gpu_->model(*part.model).local);
+        }
+    }
+}
+
 void MapStream::spawn(std::uint32_t id, const std::string& prototype, Scene& scene) {
     if (!started_ || spawn_key_.contains(id)) {
         return;
@@ -1128,7 +1146,14 @@ void MapStream::place_spawn(std::uint32_t id, const Prototype& p, Scene& scene) 
     if (key == spawn_key_.end()) {
         return; // dropped while its prototype loaded
     }
-    PlacedObject& o = tracked_.emplace_back();
+    std::size_t slot = tracked_.size();
+    if (free_spawns_.empty()) {
+        tracked_.emplace_back();
+    } else {
+        slot = free_spawns_.back();
+        free_spawns_.pop_back();
+    }
+    PlacedObject& o = tracked_[slot];
     o.map_id = id;
     o.mover = true;
     o.prototype = &p;
@@ -1143,7 +1168,7 @@ void MapStream::place_spawn(std::uint32_t id, const Prototype& p, Scene& scene) 
     } else if (p.status == Prototype::Status::Ok) {
         scene.place(*gpu_, p, Mat4{}, true, &o.parts);
     }
-    spawn_entry_[id] = tracked_.size() - 1;
+    placed_index_[id] = slot;
 }
 
 void MapStream::show_burnt(const PlacedObject& object, std::uint8_t stage, Scene& scene) {
@@ -1184,18 +1209,18 @@ void MapStream::despawn(std::uint32_t id, Scene& scene) {
     if (key == spawn_key_.end()) {
         return;
     }
-    if (const auto e = spawn_entry_.find(id); e != spawn_entry_.end()) {
+    if (const auto e = placed_index_.find(id); e != placed_index_.end()) {
         PlacedObject& o = tracked_[e->second];
         show_burnt(o, 0, scene);                                // the parts are reused for an intact one
         const Mat4 hidden = render::translation({0, 0, -1e7f}); // far below the map: culled
         for (const auto& part : o.parts) {
+            scene.instances.set_burn(part.id, 0); // the next owner starts intact
             scene.instances.set_transform(part.id, hidden);
         }
         spawn_pool_[key->second].push_back(std::move(o.parts));
-        o.parts.clear();
-        o.map_id = 0;
-        o.mover = false;
-        spawn_entry_.erase(e);
+        o = {};
+        free_spawns_.push_back(e->second);
+        placed_index_.erase(e);
     } else if (auto w = spawn_waiting_.find(key->second); w != spawn_waiting_.end()) {
         std::erase(w->second, id);
     }

@@ -15,6 +15,7 @@
 #include "oe/render/frame.hpp"
 #include "oe/render/water_mask.hpp"
 #include "oe/render/instances.hpp"
+#include "oe/render/pick_grid.hpp"
 #include "oe/render/shadows.hpp"
 #include "oe/render/water.hpp"
 
@@ -217,6 +218,12 @@ class MapStream {
         const Prototype* prototype = nullptr; // kept alive by the loader
         std::uint8_t burnt = 0;               // the models shown: 0 its own, 1 half burnt, 2 burnt out
     };
+    const PlacedObject* placed_object(std::uint32_t id) const {
+        const auto it = placed_index_.find(id);
+        return it == placed_index_.end() ? nullptr : &tracked_[it->second];
+    }
+    // A script animating an originally stationary object (doors, barriers).
+    void move_scenery(Scene& scene, std::uint32_t id, const Mat4& world);
     const std::vector<PlacedObject>& placed_objects() const { return tracked_; }
     // What is not drawn is never clicked: pick_scenery skips a hidden object, and the ceiling
     // of an open house while it is off.
@@ -287,7 +294,17 @@ class MapStream {
         std::uint32_t id = 0;
         std::vector<bool> hidden_parts; // per prototype part: not drawn, not picked; empty: none
         bool open_house = false; // its physics box covers only the floor: pick its triangles
+        Aabb local{};
+        std::size_t cell = 0;
     };
+    struct Stationary {
+        Mat4 world;
+        const Prototype* prototype = nullptr;
+        std::optional<render::InstanceSet::Id> first;
+        std::optional<std::size_t> scenery, lamp;
+    };
+    std::unordered_map<std::uint32_t, Stationary> stationary_;
+    render::PickGrid pick_grid_;
     std::vector<Scenery> scenery_;
     std::unordered_set<std::uint32_t> hidden_;   // objects not drawn, so not picked
     std::unordered_set<std::uint32_t> roofless_; // open houses whose ceiling is not drawn or picked
@@ -296,7 +313,8 @@ class MapStream {
     std::unordered_map<std::string, std::shared_ptr<const Prototype>> movable_; // loaded vehicles and persons
     std::unordered_map<std::string, std::vector<std::uint32_t>> spawn_waiting_; // prototype key -> ids
     std::unordered_map<std::uint32_t, std::string> spawn_key_;                 // id -> prototype key
-    std::unordered_map<std::uint32_t, std::size_t> spawn_entry_;               // id -> index in tracked_
+    std::unordered_map<std::uint32_t, std::size_t> placed_index_; // current map and spawn IDs
+    std::vector<std::size_t> free_spawns_; // only runtime slots, never map placements
     std::unordered_map<std::string, std::vector<std::vector<Scene::Part>>> spawn_pool_; // hidden, reusable
     std::unordered_map<std::string, std::shared_ptr<const Prototype>> attachment_protos_; // key -> loaded (or null)
     std::unordered_map<std::string, std::vector<Scene::Part>> attachment_pool_;           // key -> hidden, reusable

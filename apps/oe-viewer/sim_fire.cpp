@@ -17,8 +17,6 @@ using render::operator*;
 
 std::vector<std::uint32_t> SimFire::init(const std::vector<net::Burnable>& burnables) {
     bodies_.clear();
-    placed_index_.clear();
-    indexed_upto_ = 0;
     std::vector<std::uint32_t> ids;
     for (const net::Burnable& burnable : burnables) {
         if (!burnable.object || burnable.moves) {
@@ -49,16 +47,7 @@ void SimFire::ignite_near(GameLink& game, Vec3 centre, std::uint32_t n) {
 }
 
 const MapStream::PlacedObject* SimFire::placed(sim::ObjectId id, const MapStream& stream) {
-    const auto& list = stream.placed_objects();
-    for (; indexed_upto_ < list.size(); ++indexed_upto_) {
-        if (list[indexed_upto_].map_id != 0) {
-            placed_index_[list[indexed_upto_].map_id] = indexed_upto_;
-        }
-    }
-    const auto it = placed_index_.find(id.value);
-    return it != placed_index_.end() && it->second < list.size() && list[it->second].map_id == id.value
-               ? &list[it->second]
-               : nullptr;
+    return stream.placed_object(id.value);
 }
 
 std::optional<sim::EventPlace> SimFire::place_of(sim::ObjectId id, const MapStream& stream, const Scene& scene) {

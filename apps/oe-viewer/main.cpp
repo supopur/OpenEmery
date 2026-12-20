@@ -799,9 +799,15 @@ int main(int argc, char** argv) {
         } else if (a == "--light-parts") {
             const std::string list = next();
             opt.light_parts = 0;
-            opt.light_parts |= list.find("coronas") != std::string::npos ? oe::render::kLightCoronas : 0;
-            opt.light_parts |= list.find("polygons") != std::string::npos ? oe::render::kLightPolygons : 0;
-            opt.light_parts |= list.find("radiation") != std::string::npos ? oe::render::kLightRadiation : 0;
+            if (list.find("coronas") != std::string::npos) {
+                opt.light_parts |= oe::render::kLightCoronas;
+            }
+            if (list.find("polygons") != std::string::npos) {
+                opt.light_parts |= oe::render::kLightPolygons;
+            }
+            if (list.find("radiation") != std::string::npos) {
+                opt.light_parts |= oe::render::kLightRadiation;
+            }
         } else if (a == "--lights") {
             const std::string list = next();
             if (list == "off") {
@@ -1422,15 +1428,23 @@ int main(int argc, char** argv) {
         if (viewed) {
             model_lights.add(*viewed, oe::Mat4{});
         }
+        // Without simulation IDs, give each placement a stable key for its flash phase and
+        // emergency shadow cache. The map can still be streaming while the lineup is visible.
+        oe::render::LightSwitches switches{};
         for (const auto& item : lineup) {
-            model_lights.add(*item.prototype, item.world);
+            ++switches.object;
+            model_lights.add(*item.prototype, item.world, switches);
         }
+        const auto map_base = switches.object + 1;
+        switches.object = map_base + static_cast<std::uint32_t>(stream.objects());
         for (const auto& object : stream.lit_objects()) {
-            model_lights.add(*object.prototype, object.world, {}, true);
+            model_lights.add(*object.prototype, object.world, switches, true);
+            ++switches.object;
         }
         for (const auto& object : stream.placed_objects()) {
             if (object.prototype) {
-                model_lights.add(*object.prototype, object.world, {}, !object.mover);
+                switches.object = map_base + object.index;
+                model_lights.add(*object.prototype, object.world, switches, !object.mover);
             }
         }
         model_lights.end();
