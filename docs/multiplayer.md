@@ -3,6 +3,8 @@
 Single-player is a server on the player's own PC, and the game is a client of it (D-093).
 There is one code path: no mode bypasses the server. What exists is the split, the protocol and
 an in-process connection. Sockets, lobbies and remote players come later.
+The [M7 design](multiplayer-plan.md) covers discovery, internet connections, hosting,
+content matching and migration.
 
 ```
 oe::server  GameServer: Simulation, scripts, physics, the 20 Hz tick (own thread). Owns all state.
@@ -46,7 +48,24 @@ pointers, so nothing can go around the protocol. A socket transport implements t
 A message is one byte of type and its fields: integers as varints, floats as their 4 bytes, lists
 with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses unknown types,
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
-`kProtocolVersion` must change with any change of the encoded form. It is 27 now (a task's place and object, `FreeplayTask::position` and `target`, at 27; free play's flag and tasks, `Snapshot::freeplay` and `freeplay_tasks`, the `ScriptLog` message, free play's fleet, `Pointer::label`, `CommandButton::possible` and supervisor clips in text messages (`MessageKind::Supervisor`) at 26; the police work, at 20: the shot's hit zone and pierced cover in `ShotFired`, combat events and blood (`Snapshot::recent_combat_events`, `Snapshot::blood`), a person's `bleeding` and vest; the arrest and fight phases, `ObjectState::struggle` and `partner`, and the kept action, `ObjectState::sustained`, in the mover fields, `cmd::SetArrestValue`, `keep_action` on `MoveTo` / `MoveWithHose` and `fight` on `Arrest`; `ObjectState::pose` and `cmd::SwitchAnim::duration` for the combat and police animation; `RequestTargets` and `Targets`, the target highlight, at 19; a click carries the map objects behind the one it hit, `Click::behind`, at 18; `cmd::MoveToPoint` and its action at 17; `RequestCommandBar` carrying the keys held at 16, snow on vehicle roofs at 15 and the weather and the ground's wetness at 14): 
+`kProtocolVersion` must change with any change of the encoded form. See
+[`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
+Recent additions include articulated joints and outrigger lift (32), water and hose fields
+(31), timed morphs (30), pointer selection and accepted target (29) and path debugging (28).
+
+Earlier protocol changes
+
+- 27 added a task's place and object (`FreeplayTask::position` and `target`).
+- 26 added `Snapshot::freeplay`, `freeplay_tasks`, the fleet, `ScriptLog`, `Pointer::label`,
+  `CommandButton::possible` and supervisor clips in text messages (`MessageKind::Supervisor`).
+- 20 added the shot's hit zone and pierced cover in `ShotFired`, combat events and blood
+  (`Snapshot::recent_combat_events`, `Snapshot::blood`), a person's `bleeding` and vest,
+  `ObjectState::struggle`, `partner` and `sustained` in the mover fields, `cmd::SetArrestValue`,
+  `keep_action` on `MoveTo` / `MoveWithHose` and `fight` on `Arrest`. Combat and police animations
+  gained `ObjectState::pose` and `cmd::SwitchAnim::duration`.
+- 19 added `RequestTargets` and `Targets` for the target highlight. 18 added `Click::behind`
+  for map objects behind a hit. 17 added `cmd::MoveToPoint` and its action. 16 added held keys
+  in `RequestCommandBar`. 15 added snow on vehicle roofs and 14 added weather and ground wetness.
 
 | Client → server | Meaning | Who |
 |---|---|---|
@@ -270,7 +289,9 @@ cover what the camera shows. Not done: smoothing a coarse object's steps on the 
 
 ## Not done yet
 
-- Sockets, lobby, a dedicated `oe-server` program, saves for late joiners over a network.
+- Remote transports and lobby. A late join needs a full client state and matching content.
+  Host migration additionally needs a restorable server checkpoint. A dedicated `oe-server`
+  program is optional.
 - `Game::IsMultiplayer()` still says false. Scripts have per-player values
   (`OEData::GetLocalPlayer()`, `SetPlayerInt`, …) and selection, but no list of the players who
   are in the game.

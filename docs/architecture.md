@@ -138,7 +138,9 @@ Rendering and audio design: [presentation.md](presentation.md).
   with one client over an in-process connection; `oe-viewer` is only a client. **Every new
   feature must work this way:** change the game through commands or messages, and replicate
   what the client shows ([rules](multiplayer.md#writing-multiplayer-ready-code)).
-- Later: sockets, a listen server others can join, and a dedicated `oe-server`.
+- [M7 plan](multiplayer-plan.md) for a player-hosted server, LAN discovery, manual IP,
+  direct internet play with relay fallback and host migration. A dedicated `oe-server`
+  is optional if it can reuse this path in under 1,000 lines of dedicated-only code.
 - Player count is a setting, not a constant. The original allows 4 (its config
   has exactly four chat colors); our target is 16+.
 - **Control policy** is pluggable per session:
