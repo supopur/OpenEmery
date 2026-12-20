@@ -524,7 +524,10 @@ struct GameServer::Impl {
                 continue;
             }
             Vec3 at = scenery ? position : spots[i];
-            at.z = s.ground_height(at.x, at.y);
+            // Aerials use the height of the actual ray hit. Ground orders
+            // and the scenery fallback still resolve against server terrain.
+            if (!scenery || !s.aerial(unit) || !std::isfinite(at.z))
+                at.z = s.ground_height(at.x, at.y);
             sim::ObjectId on = on_self ? unit : target;
             std::string name;
             if (scenery && on) {
@@ -631,8 +634,10 @@ struct GameServer::Impl {
                 }
                 if (!candidates.empty()) {
                     const auto count = static_cast<std::size_t>(best - candidates.begin());
+                    const auto hit_point = s.aerial(unit) && std::isfinite(m.click.position.z)
+                                               ? m.click.position : at;
                     const auto hit = script::scenery_click(host, s, m.command, unit,
-                                                          std::span{candidates}.first(count), at);
+                                                          std::span{candidates}.first(count), hit_point);
                     if (hit.target) {
                         best = std::find(candidates.begin(), best, hit.target);
                         out = {hit.target, hit.check.cursor, hit.check.valid, hit.check.label};

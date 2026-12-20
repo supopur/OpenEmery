@@ -77,6 +77,18 @@ struct CombatStats {
     bool operator==(const CombatStats&) const = default;
 };
 
+// Distances in world units, angles in radians. X/Z vectors in the vertical
+// plane of the boom at rest. A zero return link describes a straight ladder.
+struct AerialRig {
+    float pivot = 0, shoulder = 0, height = 0;
+    float boom = 0, rise = 0, extension = 0, jib = 0, bend = 0;
+    float floor_x = 0, floor_z = 0, elevation_limit = 0, jib_limit = 0;
+    float max_radius = 0, max_height = 0, half_depth = 0, half_width = 0;
+    float front = 0, rear = 0, spread = 0, foot = 0, stroke = 0, lift = 0;
+    float monitor_flow = 0, nozzle_x = 0, nozzle_z = 0, inlet = 0;
+    bool operator==(const AerialRig&) const = default;
+};
+
 struct UnitPrototype {
     // The unit's role number: the vehicle type of a vehicle, the person type of a person
     // (the VehicleType and PersonType numbers of the legacy script API). 0: none.
@@ -117,6 +129,7 @@ struct UnitPrototype {
     CombatStats combat;
 
     bool flying() const { return mover_class == MoverClass::Airplane; }
+    std::optional<AerialRig> aerial;
     bool operator==(const UnitPrototype&) const = default;
 };
 

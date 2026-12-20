@@ -15,6 +15,7 @@ add_library(oe_sim
   src/behaviour.cpp
   src/equipment.cpp
   src/water.cpp
+  src/aerial.cpp
   src/water_worker.cpp
   src/orders.cpp
   src/pursuit.cpp

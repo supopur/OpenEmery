@@ -31,6 +31,8 @@ const sim::WaterPort* port(GameObject* vehicle, int index) {
 }
 sim::HoseSize size_of(const char* type) {
     const std::string_view name = type ? type : "";
+    if (name == "B")
+        return sim::HoseSize::B;
     if (name == "C")
         return sim::HoseSize::C;
     if (name == "D")

@@ -172,3 +172,65 @@ Still planned are bulk conversion of a mod folder, editing attachments from
 the parent vehicle, and making each child's own light patterns, sirens and doors
 work with the vehicle. See the [vehicle acceptance criteria](../editor-plan.md#vehicle-authoring-acceptance-criteria-phase-6).
 The original's fields outside the prototype are a separate import concern.
+
+## Motion tracks for attached parts
+
+A native prototype can drive several root attachments with one named
+`OEAnimation::Play` channel. Declare each channel as a `Motion` child of the
+root `animations` list with a text property `name`. Each affected `Child`
+has a `Motion` node with property `Channel` and one or more `Key` children.
+A key uses the same `PosX/Y/Z`, `Rotation` and `ScaleX/Y/Z` properties as
+a placed part. Rotations are nine space-separated row-major numbers.
+The default transform is identity.
+
+Keys are equally spaced from closed (0) to open (1). Translations are in
+prototype units. The renderer interpolates translation and scale linearly
+and rotation by quaternion slerp. Each sampled matrix left-multiplies the
+part's placement in prototype space, in document order. For an inclined
+scaling axis, an optional `Rotation` on the motion defines the basis.
+Each key then includes that basis in its rotation. The renderer applies
+the basis inverse before the sampled matrix, so a first key equal to the
+basis preserves the rest pose.
+
+Use **Edit prototype → Animations** to preview channel values and **Frame**
+to fit the posed assembly. **Reset part motions** restores the rest pose.
+The preview values are transient. These tracks affect displayed parts and
+their picking bounds. Collision shapes and simulation markers remain fixed.
+
+## Articulated aerials
+
+A root child named `Aerial` opts a vehicle into the fixed-step controller in
+`src/sim/src/aerial.cpp`. Geometry is expressed in prototype units. X is
+forward and Z is up. Angles are radians. The controller reads the following
+properties from the native prototype tree.
+
+| Properties | Meaning |
+|---|---|
+| `pivot`, `shoulder`, `height` | Turntable X, shoulder X relative to the pivot and absolute shoulder Z |
+| `boom`, `rise`, `extension` | Main rest vector X and Z and additional X at full telescope |
+| `jib`, `bend` | Return vector X and Z. Set both to zero for a straight ladder |
+| `floor_x`, `floor_z` | Level offset from the wrist to the basket floor |
+| `elevation_limit`, `jib_limit` | Maximum angles from transport. Use zero jib limit on a straight ladder |
+| `max_radius`, `max_height` | Horizontal radius about the turntable and height ceiling |
+| `half_depth`, `half_width` | Basket collision box half extents |
+| `front`, `rear`, `spread` | Front and rear jack X and absolute jack Y |
+| `foot`, `stroke`, `lift` | Pad underside at rest, available vertical travel and wheel clearance |
+| `monitor_flow`, `nozzle_x`, `nozzle_z`, `inlet` | Rated L/min, nozzle offset from the floor and B inlet X |
+
+A child can bind to several tracks. Apply `LevelUp` or `LevelDown`, `Jib`,
+`Slide`, `Boom`, then `Left` or `Right` in that order. Each yaw track covers
+half a revolution from rest. The two meet at 180 degrees for continuous
+rotation. `Deploy` spreads the supports. `Foot1R`, `Foot1L`, `Foot2R` and
+`Foot2L` each cover the full jack stroke. The server replicates all phases
+and a common root lift in `ChildStates` with protocol 32.
+
+Give an operator the `aerial.operator` tag. Walk them to
+`OEAerial::Station(vehicle, false)` before calling `OEAerial::Operate`. The
+server checks ownership, fitness, proximity and empty hands. An absent
+attendant stops work. Use `OEAerial::Aim` for a world point or
+`OEAerial::Order` with `left/right`, `raise/lower`, `out/in`, `up/down`,
+`slow`, `stop`, `bed` or `stow`. The command argument is one word from
+a pair. The opposite command stops that axis. A dry monitor requires a
+firefighter holding a B line from an engine at the inlet station. Use
+`Feed`, then `Monitor` with a burning target, and `Order` with `unfeed` to
+disconnect. See `api/openemery/aerial.json` for all signatures.

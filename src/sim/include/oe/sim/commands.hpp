@@ -533,6 +533,13 @@ struct PlayDoorAnimation {
 // --- Equipment and hoses (docs/sim.md, "Equipment and hoses"). Equipment values are
 // model::Equipment bits (one item at a time for a person). ---
 
+struct AerialOrder {
+    ObjectId vehicle{}, target{};
+    PlayerId player{};
+    std::string operation;
+    Vec3 point{};
+};
+
 struct WaterOrder {
     WaterOperation operation{};
     ObjectId vehicle{}, person{};
@@ -1542,7 +1549,7 @@ using CommandTypes = detail::TypeList<
     cmd::SetArrestValue, cmd::SetCrowd, cmd::SetFleet, cmd::BuyUnit, cmd::SellUnit, cmd::DeployUnit,
     cmd::SetDaySpeed, cmd::SetMoverClass, cmd::SetAreaTerrain, cmd::SetPathOnFinishDeleteObject,
     cmd::RemoveFromRouter, cmd::SetPathPaused,
-    cmd::SetSpawnPointEnabled, cmd::WaterOrder>;
+    cmd::SetSpawnPointEnabled, cmd::WaterOrder, cmd::AerialOrder>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

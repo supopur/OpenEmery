@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1641;
+const std::size_t kFunctionCount = 1657;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1363,6 +1363,22 @@ const FunctionInfo kFunctions[] = {
     {"SDialog", "GetEvent", "bool SDialog::GetEvent(SDialogEvent&)", false},
     {"SDialog", "GetControl", "void* SDialog::GetControl(const char*)", false},
     {"SDialog", "GetCaption", "const char* SDialog::GetCaption(const char*)", false},
+    {"OEAerial", "Order", "void OEAerial::Order(GameObject*, const char*)", true},
+    {"OEAerial", "Aim", "void OEAerial::Aim(GameObject*, const Vector&, Actor*)", true},
+    {"OEAerial", "Monitor", "void OEAerial::Monitor(GameObject*, Actor*)", true},
+    {"OEAerial", "Feed", "void OEAerial::Feed(GameObject*, GameObject*)", true},
+    {"OEAerial", "Status", "const char* OEAerial::Status(GameObject*)", true},
+    {"OEAerial", "Active", "bool OEAerial::Active(GameObject*)", true},
+    {"OEAerial", "Ready", "bool OEAerial::Ready(GameObject*)", true},
+    {"OEAerial", "Slow", "bool OEAerial::Slow(GameObject*)", true},
+    {"OEAerial", "Fed", "bool OEAerial::Fed(GameObject*)", true},
+    {"OEAerial", "Firing", "bool OEAerial::Firing(GameObject*)", true},
+    {"OEAerial", "HasJib", "bool OEAerial::HasJib(GameObject*)", true},
+    {"OEAerial", "Basket", "Vector OEAerial::Basket(GameObject*)", true},
+    {"OEAerial", "Lift", "float OEAerial::Lift(GameObject*)", true},
+    {"OEAerial", "Operate", "void OEAerial::Operate(GameObject*, GameObject*)", true},
+    {"OEAerial", "Staffed", "bool OEAerial::Staffed(GameObject*)", true},
+    {"OEAerial", "Station", "Vector OEAerial::Station(GameObject*, bool)", true},
     {"OECallout", "Register", "bool OECallout::Register(const char*, float, const char*, int)", true},
     {"OECallout", "SetEnabled", "void OECallout::SetEnabled(bool)", true},
     {"OECallout", "SetInterval", "void OECallout::SetInterval(float, float)", true},
@@ -1651,7 +1667,7 @@ const FunctionInfo kFunctions[] = {
     {"OEWeather", "GetSnowCover", "float OEWeather::GetSnowCover(float, float)", true},
 };
 
-const std::size_t kScopeCount = 55;
+const std::size_t kScopeCount = 56;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1692,6 +1708,7 @@ const ScopeInfo kScopes[] = {
     {"EditorScript", "class", ""},
     {"SDialog", "class", ""},
     {"SDialogEvent", "struct", ""},
+    {"OEAerial", "namespace", ""},
     {"OECallout", "namespace", ""},
     {"OECamera", "namespace", ""},
     {"OEConfig", "namespace", ""},
@@ -2185,7 +2202,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1641] = {};
+std::uint64_t g_call_counts[1657] = {};
 
 void* neutral_object(std::string_view class_name)
 {

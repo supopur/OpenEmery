@@ -18,6 +18,22 @@ bool equal_ascii_ci(const std::string& a, const std::string& b) {
 
 } // namespace
 
+Mat4 PartTrack::sample(float phase) const {
+    return sample_part(keys, phase) * to_local;
+}
+
+Mat4 sample_part(std::span<const PartKey> keys, float phase) {
+    if (keys.empty() || !std::isfinite(phase))
+        return {};
+    const float frame = std::clamp(phase, 0.f, 1.f) * static_cast<float>(keys.size() - 1);
+    const auto i = std::min(static_cast<std::size_t>(frame), keys.size() - 1);
+    const auto& a = keys[i];
+    const auto& b = keys[std::min(i + 1, keys.size() - 1)];
+    const float t = frame - static_cast<float>(i);
+    const Vec3 scale = a.scale + (b.scale - a.scale) * t;
+    return interpolate_rigid(a.rigid, b.rigid, t) * scaled_affine({}, {}, scale);
+}
+
 std::vector<int> match_tracks(const std::vector<model::MeshBone>& bones, const model::AnimationClip& clip) {
     std::vector<int> out(bones.size(), -1);
     for (std::size_t b = 0; b < bones.size(); ++b) {

@@ -12,6 +12,7 @@
 #include "oe/model/prototype_data.hpp"
 #include "oe/model/terrain_types.hpp"
 #include "oe/model/unit.hpp"
+#include "oe/sim/aerial.hpp"
 #include "oe/sim/arrest.hpp"
 #include "oe/sim/callouts.hpp"
 #include "oe/sim/commands.hpp"
@@ -352,6 +353,8 @@ struct ChildStates {
     std::vector<std::int32_t> on;
     std::vector<std::int32_t> off;
     std::vector<DoorMotion> doors;
+    float lift = 0;
+    std::vector<JointPose> joints{};
     bool operator==(const ChildStates&) const = default;
 };
 
@@ -975,6 +978,8 @@ class Simulation {
     std::optional<Vec3> connector_stand_point(ObjectId vehicle, std::int32_t connector, float gap) const;
     // Where a hose starts (the hydrant, the connector).
     std::optional<Vec3> hose_start(const Hose& hose) const;
+    const AerialState* aerial(ObjectId id) const;
+    Vec3 aerial_station(ObjectId id, bool feed) const;
     const WaterTank* water_tank(ObjectId vehicle) const;
     int water_outlet(ObjectId vehicle, ObjectId person, HoseSize size) const;
     bool water_available(const Hose& hose) const;
@@ -1172,6 +1177,12 @@ class Simulation {
     std::shared_ptr<WaterWorker> water_worker_;
     std::vector<PumpWork> water_work_;
     bool water_pending_ = false;
+    std::map<ObjectId, AerialState> aerials_;
+    ObstacleSet aerial_obstacles_;
+    void aerial_order(const cmd::AerialOrder& c);
+    void update_aerials();
+    bool aerial_clear(ObjectId id, const AerialState& state, AerialPose pose) const;
+    void monitor_work();
     void water_order(const cmd::WaterOrder& c);
     void water_step(Mover& m, Action& a);
     void check_water_jobs();

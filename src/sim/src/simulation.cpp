@@ -303,6 +303,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             const float ground = ground_height(o.position.x, o.position.y);
             for (const model::CollisionShape& shape : *shapes) {
                 const Obstacle box = obstacle_of(shape, o.position, o.rotation, id);
+                aerial_obstacles_.add(box);
                 // In a vehicle's way: not under the road and not above its roof.
                 if (box.z_max > ground + 30 && box.z_min < ground + 150) {
                     static_obstacles_.add(box);
@@ -317,6 +318,8 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             }
             if (!shapes) {
                 const Footprint& f = building_footprints_.back();
+                aerial_obstacles_.add({f.x, f.y, f.half_length, f.half_width, f.heading,
+                                       o.bounds.min.z, o.bounds.max.z, id});
                 constexpr float kInset = 40;
                 static_obstacles_.add({f.x, f.y, f.half_length - kInset, f.half_width - kInset, f.heading,
                                        o.bounds.min.z, o.bounds.max.z, id});
@@ -406,6 +409,7 @@ void Simulation::set_in_pathfinder(ObjectId object, bool in) {
         return; // Only the standing snapshot contains movers. It filters hidden ones.
     }
     wait_for_routes();
+    aerial_obstacles_.set_enabled(object, in);
     static_obstacles_.set_enabled(object, in);
     const auto it = walk_obstacles_.find(object.value);
     if (it == walk_obstacles_.end() || it->second.in == in) {
@@ -986,7 +990,9 @@ void Simulation::apply(const CommandMessage& msg) {
     msg.command.visit(
         [&](const auto& c) {
             using T = std::decay_t<decltype(c)>;
-            if constexpr (std::is_same_v<T, cmd::WaterOrder>) {
+            if constexpr (std::is_same_v<T, cmd::AerialOrder>) {
+                if (system_only()) aerial_order(c);
+            } else if constexpr (std::is_same_v<T, cmd::WaterOrder>) {
                 if (system_only()) water_order(c);
             } else if constexpr (std::is_same_v<T, cmd::MoveTo>) {
                 if (check_mover(c.object)) {
@@ -1990,7 +1996,8 @@ void Simulation::apply(const CommandMessage& msg) {
                     known = std::any_of(u->doors.begin(), u->doors.end(),
                                         [&](const model::UnitDoor& d) { return static_cast<int>(d.use) == use; });
                 } else if (u && !key.empty()) {
-                    known = std::any_of(u->children.begin(), u->children.end(),
+                    known = std::ranges::find(u->animations, key) != u->animations.end() ||
+                            std::any_of(u->children.begin(), u->children.end(),
                                         [&](const model::UnitChild& ch) { return lower_ascii(ch.name) == key; });
                 }
                 if (known && std::isfinite(c.duration)) {
@@ -2452,8 +2459,10 @@ void Simulation::remove_doomed() {
 bool Simulation::start_action(Mover& m, Action& a) {
     const Vec3 pos = world_.position(m.slot);
     const bool inside = static_cast<bool>(m.vehicle);
+    if (a.type == Action::Type::TurnTo && aerial(m.id) && aerial(m.id)->active()) return false;
     // A ladder (or crane) that is set up stays put until its outriggers are in.
-    if (m.vehicle_like() && world_.ladder(m.id).installed) {
+    if (m.vehicle_like() && (world_.ladder(m.id).installed ||
+                              (aerial(m.id) && (aerial(m.id)->active() || hose_of(m.id))))) {
         switch (a.type) {
         case Action::Type::Move:
         case Action::Type::Fly:
@@ -5641,6 +5650,7 @@ void Simulation::tick() {
     take(stats_.combat_ms);
     auto& movers = world_.movers();
     check_water_jobs();
+    update_aerials();
     const bool scan_fires = tick_ % scan_ticks() == 0;
     for (auto& m : movers) {
         if (scan_fires && m.actions.empty() && m.speed == 0 && !m.sustained) {
@@ -6066,8 +6076,13 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.child_states.clear();
     for (const auto& [id, anim] : world_.anim_states()) {
         const model::UnitPrototype* u = anim.children.empty() ? nullptr : unit(id);
-        if (!u && anim.doors.empty()) continue;
+        const auto* rig = aerial(id);
+        if (!u && anim.doors.empty() && !rig) continue;
         ChildStates states{id, {}, {}, {}};
+        if (rig && rig->active()) {
+            states.lift = rig->lift;
+            states.joints = rig->joints();
+        }
         for (const auto& [key, d] : anim.doors) {
             states.doors.push_back({key, d.start_pose, d.open, d.started, d.duration});
         }
@@ -6077,7 +6092,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
                 (it->second ? states.on : states.off).push_back(c.id);
             }
         }
-        if (!states.on.empty() || !states.off.empty() || !states.doors.empty()) {
+        if (!states.on.empty() || !states.off.empty() || !states.doors.empty() || !states.joints.empty()) {
             out.child_states.push_back(std::move(states));
         }
     }

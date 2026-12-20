@@ -416,3 +416,212 @@ TEST_CASE("sim equipment: no entering with equipment, no driving with hoses") {
     CHECK(pos(sim, gtf).x == doctest::Approx(0).epsilon(0.01));
     CHECK(sim.used_connectors(gtf) == 1);
 }
+
+namespace {
+model::AerialRig folding_rig() {
+    return {-128.475f, -52.5f, 137.8f, 455.6f, 2.7f, 247.5f, -561.6f, 20.95f, -4.2f,
+            -110.65f,  1.6f,   3.06f,  750,    1350, 40,     56,      22.6f,  -241.5f,
+            117.5f,    23.35f, 75,     8,      800,  -36,    41,      -80};
+}
+SimSetup aerial_setup() {
+    auto s = setup();
+    auto& unit = s.units["platform.oeproto.toml"];
+    unit.type = 6;
+    unit.aerial = folding_rig();
+    s.vehicle_sizes["platform.oeproto.toml"] = {500, 130};
+    return s;
+}
+} // namespace
+
+TEST_CASE("aerial: inverse and forward agree at rated outreach, behind the pivot and on a straight DLK") {
+    auto r = folding_rig();
+    for (Vec3 point : {Vec3{r.pivot, 750, 592}, Vec3{r.pivot - 375, 0, 24}, Vec3{r.pivot, -500, 650}}) {
+        const auto result = aerial_solve(r, {}, point);
+        CAPTURE(point.x);
+        CAPTURE(point.y);
+        CAPTURE(point.z);
+        REQUIRE(result);
+        const auto actual = aerial_geometry(r, *result).basket;
+        CHECK(distance_xy(actual, point) < .1f);
+        CHECK(std::abs(actual.z - point.z) < .1f);
+    }
+    CHECK_FALSE(aerial_solve(r, {}, {r.pivot, 751, 600}));
+    CHECK_FALSE(aerial_solve(r, {}, {r.pivot, 0, 1351}));
+    r.jib_limit = r.jib = r.bend = 0;
+    const auto point = aerial_geometry(r, {2.1f, 1, .7f, 0}).basket;
+    const auto result = aerial_solve(r, {}, point);
+    REQUIRE(result);
+    CHECK(result->elevation == doctest::Approx(1));
+    CHECK(result->extension == doctest::Approx(.7));
+    CHECK(result->jib == 0);
+}
+
+TEST_CASE("aerial: only a machinist can deploy, steer, interrupt and stow the platform") {
+    Simulation sim(aerial_setup());
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "platform.oeproto.toml", {});
+    const auto driver = spawn(sim, ObjectKind::Person, "", sim.aerial_station(truck, false));
+    auto order = [&](std::string op, Vec3 point = {}) {
+        sim.execute(cmd::AerialOrder{truck, op == "operate" ? driver : kNoObject, kSystemPlayer, op, point});
+    };
+    order("operate");
+    REQUIRE(sim.aerial(truck));
+    const auto& a = *sim.aerial(truck);
+    CHECK_FALSE(a.active());
+    sim.execute(cmd::AddTag{driver, "aerial.operator"});
+    order("operate");
+    run(sim, 6);
+    REQUIRE(a.ready());
+    CHECK(a.lift == 8);
+    CHECK(a.status == "holding");
+    Snapshot out;
+    sim.write_snapshot(out);
+    REQUIRE(!out.child_states.empty());
+    CHECK(out.child_states.front().joints.size() == 12);
+    CHECK(out.child_states.front().lift == 8);
+    order("aim", {-500, 0, 0});
+    run(sim, 6);
+    CHECK(a.status == "holding");
+    CHECK(a.basket.x == doctest::Approx(-500));
+    CHECK(a.basket.z == doctest::Approx(32));
+    const auto held = a.pose;
+    order("aim", {0, 2000, 0});
+    CHECK(a.status == "unreachable");
+    CHECK(a.pose == held);
+    order("bed");
+    run(sim, 8);
+    CHECK(a.pose == AerialPose{});
+    order("aim", {-128.475f, 750, 600});
+    run(sim, 10);
+    CHECK(a.status == "holding");
+    CHECK(a.basket.y == doctest::Approx(750));
+    CHECK(a.basket.z == doctest::Approx(600));
+    order("left");
+    run(sim, 16);
+    CHECK(a.status == "manual");
+    order("bed");
+    run(sim, 12);
+    CHECK(a.pose == AerialPose{});
+    order("slow");
+    order("left");
+    order("up");
+    run(sim, 1);
+    CHECK(a.pose.yaw == doctest::Approx(-.042).epsilon(.001));
+    CHECK(a.pose.jib == doctest::Approx(.04).epsilon(.001));
+    order("right");
+    CHECK(a.manual.yaw == 0);
+    CHECK(a.manual.jib == 1);
+    sim.execute(cmd::RemoveTag{driver, "aerial.operator"});
+    sim.tick();
+    CHECK_FALSE(a.ready());
+    CHECK(a.manual == AerialPose{});
+    CHECK(a.active());
+    sim.execute(cmd::AddTag{driver, "aerial.operator"});
+    order("operate");
+    order("slow");
+    order("stow");
+    run(sim, 10);
+    CHECK_FALSE(a.active());
+    CHECK(a.lift == 0);
+    CHECK(a.pose == AerialPose{});
+}
+
+TEST_CASE("aerial: blocked pickup and occupied jack reject movement") {
+    Simulation sim(aerial_setup());
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "platform.oeproto.toml", {});
+    const auto driver = spawn(sim, ObjectKind::Person, "", sim.aerial_station(truck, false));
+    sim.execute(cmd::AddTag{driver, "aerial.operator"});
+    SUBCASE("footprint") {
+        spawn(sim, ObjectKind::Person, "", {22, 118, 0});
+        sim.execute(cmd::AerialOrder{truck, driver, kSystemPlayer, "operate"});
+        CHECK(sim.aerial(truck)->status == "foot blocked");
+        CHECK_FALSE(sim.aerial(truck)->active());
+    }
+    SUBCASE("a person arrives after the route has been approved") {
+        sim.execute(cmd::AerialOrder{truck, driver, kSystemPlayer, "operate"});
+        run(sim, 6);
+        sim.execute(cmd::AerialOrder{truck, {}, kSystemPlayer, "aim", {-500, 0, 0}});
+        REQUIRE(sim.aerial(truck)->status == "aiming");
+        run(sim, .5f);
+        spawn(sim, ObjectKind::Person, "", {-500, 0, 0});
+        run(sim, 5);
+        CHECK(sim.aerial(truck)->status == "blocked");
+        CHECK(sim.aerial(truck)->basket.z > 90);
+        sim.execute(cmd::AerialOrder{truck, {}, kSystemPlayer, "bed"});
+        run(sim, 10);
+        CHECK(sim.aerial(truck)->pose == AerialPose{});
+    }
+    SUBCASE("basket") {
+        sim.execute(cmd::AerialOrder{truck, driver, kSystemPlayer, "operate"});
+        run(sim, 6);
+        const auto before = sim.aerial(truck)->pose;
+        spawn(sim, ObjectKind::Person, "", {-500, 0, 0});
+        sim.execute(cmd::AerialOrder{truck, {}, kSystemPlayer, "aim", {-500, 0, 0}});
+        run(sim, 4);
+        CHECK(sim.aerial(truck)->status == "blocked");
+        CHECK(sim.aerial(truck)->pose == before);
+    }
+}
+
+TEST_CASE("aerial: a dry monitor draws from a staffed B outlet and loses throw with pressure") {
+    for (float pressure : {3.f, 10.f}) {
+        Simulation sim(aerial_setup());
+        const auto truck = spawn(sim, ObjectKind::Vehicle, "platform.oeproto.toml", {});
+        const auto driver = spawn(sim, ObjectKind::Person, "", sim.aerial_station(truck, false));
+        sim.execute(cmd::AddTag{driver, "aerial.operator"});
+        sim.execute(cmd::AerialOrder{truck, driver, kSystemPlayer, "operate"});
+        run(sim, 6);
+        const auto engine = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {-80, -260, 0});
+        const auto operator_id = spawn(sim, ObjectKind::Person, "", {220, -350, 0});
+        const auto hose = spawn(sim, ObjectKind::Person, "", {-80, -162, 0});
+        const auto crate = spawn(sim, ObjectKind::Object, "crate.e4p", {-2200, 0, 0});
+        const auto& a = *sim.aerial(truck);
+        sim.execute(cmd::Ignite{crate, {}, 0});
+        sim.execute(cmd::SetEquipment{hose, model::kEquipFireHose});
+        cmd::WaterOrder w;
+        w.player = kSystemPlayer;
+        w.vehicle = engine;
+        w.capacity = 2000;
+        w.flow = 2000;
+        w.pressure = pressure;
+        sim.execute(w);
+        w.operation = WaterOperation::AddPort;
+        w.position = {0, 60, 30};
+        w.name = "supply";
+        w.size = HoseSize::B;
+        w.direction = PortDirection::Output;
+        sim.execute(w);
+        w.operation = WaterOperation::Connect;
+        w.person = hose;
+        w.length = 20;
+        w.port = 0;
+        sim.execute(w);
+        run(sim, 2);
+        REQUIRE(sim.hose_of(hose));
+        sim.execute(cmd::AerialOrder{truck, hose, kSystemPlayer, "feed"});
+        REQUIRE(sim.hose_of(truck));
+        CHECK_FALSE(sim.water_tank(truck));
+        sim.execute(cmd::AerialOrder{truck, crate, kSystemPlayer, "monitor"});
+        CHECK_FALSE(a.fire);
+        w.operation = WaterOperation::Operate;
+        w.person = operator_id;
+        w.position = pos(sim, operator_id);
+        sim.execute(w);
+        run(sim, 1);
+        REQUIRE(sim.water_tank(engine)->attendant == operator_id);
+        sim.execute(cmd::AerialOrder{truck, crate, kSystemPlayer, "monitor"});
+        sim.tick();
+        Snapshot out;
+        sim.write_snapshot(out);
+        CAPTURE(pressure);
+        REQUIRE(!out.agent_jets.empty());
+        const auto& jet = out.agent_jets.front();
+        CHECK(jet.nozzle == a.nozzle);
+        CHECK(jet.hits_fire == (pressure == 10));
+        CHECK(sim.water_tank(engine)->litres < 2000);
+        sim.execute(cmd::AerialOrder{truck, {}, kSystemPlayer, "unfeed"});
+        sim.tick();
+        CHECK_FALSE(sim.hose_of(truck));
+        CHECK_FALSE(a.fire);
+        CHECK_FALSE(sim.water_tank(engine)->ports.front().holder);
+    }
+}

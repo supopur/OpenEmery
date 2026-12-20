@@ -122,6 +122,7 @@ static G__linked_taginfo G__LN_oe_Mission = { "Mission", 110, -1 };
 static G__linked_taginfo G__LN_oe_Weather = { "Weather", 110, -1 };
 static G__linked_taginfo G__LN_oe_System = { "System", 110, -1 };
 static G__linked_taginfo G__LN_oe_Process = { "Process", 110, -1 };
+static G__linked_taginfo G__LN_oe_OEAerial = { "OEAerial", 110, -1 };
 static G__linked_taginfo G__LN_oe_OECallout = { "OECallout", 110, -1 };
 static G__linked_taginfo G__LN_oe_OECamera = { "OECamera", 110, -1 };
 static G__linked_taginfo G__LN_oe_OEConfig = { "OEConfig", 110, -1 };
@@ -15710,6 +15711,149 @@ int oe_stub_1355(OE_STUB_ARGS)
 {
     ++g_call_counts[1355];
     oe::script::detail::report_call(1355, libp);
+    ::oe::legacy_api::OEAerial::Order((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1356(OE_STUB_ARGS)
+{
+    ++g_call_counts[1356];
+    oe::script::detail::report_call(1356, libp);
+    ::oe::legacy_api::OEAerial::Aim((::oe::legacy_api::GameObject*) G__int(libp->para[0]), *(::oe::legacy_api::Vector*) libp->para[1].ref, (::oe::legacy_api::Actor*) G__int(libp->para[2]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1357(OE_STUB_ARGS)
+{
+    ++g_call_counts[1357];
+    oe::script::detail::report_call(1357, libp);
+    ::oe::legacy_api::OEAerial::Monitor((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::Actor*) G__int(libp->para[1]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1358(OE_STUB_ARGS)
+{
+    ++g_call_counts[1358];
+    oe::script::detail::report_call(1358, libp);
+    ::oe::legacy_api::OEAerial::Feed((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1359(OE_STUB_ARGS)
+{
+    ++g_call_counts[1359];
+    oe::script::detail::report_call(1359, libp);
+    G__letint(result7, 67, (G__long) (::oe::legacy_api::OEAerial::Status((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1360(OE_STUB_ARGS)
+{
+    ++g_call_counts[1360];
+    oe::script::detail::report_call(1360, libp);
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEAerial::Active((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1361(OE_STUB_ARGS)
+{
+    ++g_call_counts[1361];
+    oe::script::detail::report_call(1361, libp);
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEAerial::Ready((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1362(OE_STUB_ARGS)
+{
+    ++g_call_counts[1362];
+    oe::script::detail::report_call(1362, libp);
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEAerial::Slow((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1363(OE_STUB_ARGS)
+{
+    ++g_call_counts[1363];
+    oe::script::detail::report_call(1363, libp);
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEAerial::Fed((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1364(OE_STUB_ARGS)
+{
+    ++g_call_counts[1364];
+    oe::script::detail::report_call(1364, libp);
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEAerial::Firing((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1365(OE_STUB_ARGS)
+{
+    ++g_call_counts[1365];
+    oe::script::detail::report_call(1365, libp);
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEAerial::HasJib((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1366(OE_STUB_ARGS)
+{
+    ++g_call_counts[1366];
+    oe::script::detail::report_call(1366, libp);
+    {
+        ::oe::legacy_api::Vector* pobj = new ::oe::legacy_api::Vector(::oe::legacy_api::OEAerial::Basket((::oe::legacy_api::GameObject*) G__int(libp->para[0])));
+        result7->obj.i = (G__long) ((void*) pobj);
+        result7->ref = result7->obj.i;
+        G__store_tempobject(*result7);
+    }
+    return 1;
+}
+
+int oe_stub_1367(OE_STUB_ARGS)
+{
+    ++g_call_counts[1367];
+    oe::script::detail::report_call(1367, libp);
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEAerial::Lift((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1368(OE_STUB_ARGS)
+{
+    ++g_call_counts[1368];
+    oe::script::detail::report_call(1368, libp);
+    ::oe::legacy_api::OEAerial::Operate((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1369(OE_STUB_ARGS)
+{
+    ++g_call_counts[1369];
+    oe::script::detail::report_call(1369, libp);
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEAerial::Staffed((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1370(OE_STUB_ARGS)
+{
+    ++g_call_counts[1370];
+    oe::script::detail::report_call(1370, libp);
+    {
+        ::oe::legacy_api::Vector* pobj = new ::oe::legacy_api::Vector(::oe::legacy_api::OEAerial::Station((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (G__int(libp->para[1]) != 0)));
+        result7->obj.i = (G__long) ((void*) pobj);
+        result7->ref = result7->obj.i;
+        G__store_tempobject(*result7);
+    }
+    return 1;
+}
+
+int oe_stub_1371(OE_STUB_ARGS)
+{
+    ++g_call_counts[1371];
+    oe::script::detail::report_call(1371, libp);
     switch (libp->paran) {
     case 4: {
         G__letint(result7, 103, (G__long) (::oe::legacy_api::OECallout::Register((const char*) G__int(libp->para[0]), (float) G__double(libp->para[1]), (const char*) G__int(libp->para[2]), (int) G__int(libp->para[3]))));
@@ -15727,116 +15871,116 @@ int oe_stub_1355(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1356(OE_STUB_ARGS)
+int oe_stub_1372(OE_STUB_ARGS)
 {
-    ++g_call_counts[1356];
-    oe::script::detail::report_call(1356, libp);
+    ++g_call_counts[1372];
+    oe::script::detail::report_call(1372, libp);
     ::oe::legacy_api::OECallout::SetEnabled((G__int(libp->para[0]) != 0));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1357(OE_STUB_ARGS)
+int oe_stub_1373(OE_STUB_ARGS)
 {
-    ++g_call_counts[1357];
-    oe::script::detail::report_call(1357, libp);
+    ++g_call_counts[1373];
+    oe::script::detail::report_call(1373, libp);
     ::oe::legacy_api::OECallout::SetInterval((float) G__double(libp->para[0]), (float) G__double(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1358(OE_STUB_ARGS)
+int oe_stub_1374(OE_STUB_ARGS)
 {
-    ++g_call_counts[1358];
-    oe::script::detail::report_call(1358, libp);
+    ++g_call_counts[1374];
+    oe::script::detail::report_call(1374, libp);
     ::oe::legacy_api::OECallout::SetMaxActive((int) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1359(OE_STUB_ARGS)
+int oe_stub_1375(OE_STUB_ARGS)
 {
-    ++g_call_counts[1359];
-    oe::script::detail::report_call(1359, libp);
+    ++g_call_counts[1375];
+    oe::script::detail::report_call(1375, libp);
     ::oe::legacy_api::OECallout::SetCategoryEnabled((const char*) G__int(libp->para[0]), (G__int(libp->para[1]) != 0));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1360(OE_STUB_ARGS)
+int oe_stub_1376(OE_STUB_ARGS)
 {
-    ++g_call_counts[1360];
-    oe::script::detail::report_call(1360, libp);
+    ++g_call_counts[1376];
+    oe::script::detail::report_call(1376, libp);
     ::oe::legacy_api::OECallout::SetCategoryLimit((const char*) G__int(libp->para[0]), (int) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1361(OE_STUB_ARGS)
+int oe_stub_1377(OE_STUB_ARGS)
 {
-    ++g_call_counts[1361];
-    oe::script::detail::report_call(1361, libp);
+    ++g_call_counts[1377];
+    oe::script::detail::report_call(1377, libp);
     ::oe::legacy_api::OECallout::SetWeight((const char*) G__int(libp->para[0]), (float) G__double(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1362(OE_STUB_ARGS)
+int oe_stub_1378(OE_STUB_ARGS)
 {
-    ++g_call_counts[1362];
-    oe::script::detail::report_call(1362, libp);
+    ++g_call_counts[1378];
+    oe::script::detail::report_call(1378, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OECallout::Start((const char*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1363(OE_STUB_ARGS)
+int oe_stub_1379(OE_STUB_ARGS)
 {
-    ++g_call_counts[1363];
-    oe::script::detail::report_call(1363, libp);
+    ++g_call_counts[1379];
+    oe::script::detail::report_call(1379, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OECallout::GetActiveCount()));
     return 1;
 }
 
-int oe_stub_1364(OE_STUB_ARGS)
+int oe_stub_1380(OE_STUB_ARGS)
 {
-    ++g_call_counts[1364];
-    oe::script::detail::report_call(1364, libp);
+    ++g_call_counts[1380];
+    oe::script::detail::report_call(1380, libp);
     ::oe::legacy_api::OECallout::SetPlace((int) G__int(libp->para[0]), *(::oe::legacy_api::Vector*) libp->para[1].ref);
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1365(OE_STUB_ARGS)
+int oe_stub_1381(OE_STUB_ARGS)
 {
-    ++g_call_counts[1365];
-    oe::script::detail::report_call(1365, libp);
+    ++g_call_counts[1381];
+    oe::script::detail::report_call(1381, libp);
     ::oe::legacy_api::OECallout::SetTarget((int) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1366(OE_STUB_ARGS)
+int oe_stub_1382(OE_STUB_ARGS)
 {
-    ++g_call_counts[1366];
-    oe::script::detail::report_call(1366, libp);
+    ++g_call_counts[1382];
+    oe::script::detail::report_call(1382, libp);
     ::oe::legacy_api::OECallout::SetTitle((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1367(OE_STUB_ARGS)
+int oe_stub_1383(OE_STUB_ARGS)
 {
-    ++g_call_counts[1367];
-    oe::script::detail::report_call(1367, libp);
+    ++g_call_counts[1383];
+    oe::script::detail::report_call(1383, libp);
     ::oe::legacy_api::OECallout::SetWorth((int) G__int(libp->para[0]), (int) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1368(OE_STUB_ARGS)
+int oe_stub_1384(OE_STUB_ARGS)
 {
-    ++g_call_counts[1368];
-    oe::script::detail::report_call(1368, libp);
+    ++g_call_counts[1384];
+    oe::script::detail::report_call(1384, libp);
     switch (libp->paran) {
     case 3: {
         ::oe::legacy_api::OECallout::Hide((int) G__int(libp->para[0]), (float) G__double(libp->para[1]), (float) G__double(libp->para[2]));
@@ -15857,28 +16001,28 @@ int oe_stub_1368(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1369(OE_STUB_ARGS)
+int oe_stub_1385(OE_STUB_ARGS)
 {
-    ++g_call_counts[1369];
-    oe::script::detail::report_call(1369, libp);
+    ++g_call_counts[1385];
+    oe::script::detail::report_call(1385, libp);
     ::oe::legacy_api::OECallout::SetArrivalRadius((int) G__int(libp->para[0]), (float) G__double(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1370(OE_STUB_ARGS)
+int oe_stub_1386(OE_STUB_ARGS)
 {
-    ++g_call_counts[1370];
-    oe::script::detail::report_call(1370, libp);
+    ++g_call_counts[1386];
+    oe::script::detail::report_call(1386, libp);
     ::oe::legacy_api::OECallout::Reveal((int) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1371(OE_STUB_ARGS)
+int oe_stub_1387(OE_STUB_ARGS)
 {
-    ++g_call_counts[1371];
-    oe::script::detail::report_call(1371, libp);
+    ++g_call_counts[1387];
+    oe::script::detail::report_call(1387, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OECallout::End((int) G__int(libp->para[0]), (G__int(libp->para[1]) != 0));
@@ -15894,28 +16038,28 @@ int oe_stub_1371(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1372(OE_STUB_ARGS)
+int oe_stub_1388(OE_STUB_ARGS)
 {
-    ++g_call_counts[1372];
-    oe::script::detail::report_call(1372, libp);
+    ++g_call_counts[1388];
+    oe::script::detail::report_call(1388, libp);
     ::oe::legacy_api::OECallout::AddObject((int) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1373(OE_STUB_ARGS)
+int oe_stub_1389(OE_STUB_ARGS)
 {
-    ++g_call_counts[1373];
-    oe::script::detail::report_call(1373, libp);
+    ++g_call_counts[1389];
+    oe::script::detail::report_call(1389, libp);
     ::oe::legacy_api::OECallout::KeepObject((int) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1374(OE_STUB_ARGS)
+int oe_stub_1390(OE_STUB_ARGS)
 {
-    ++g_call_counts[1374];
-    oe::script::detail::report_call(1374, libp);
+    ++g_call_counts[1390];
+    oe::script::detail::report_call(1390, libp);
     switch (libp->paran) {
     case 3: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OECallout::AddFire((int) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]), (float) G__double(libp->para[2]))));
@@ -15929,42 +16073,42 @@ int oe_stub_1374(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1375(OE_STUB_ARGS)
+int oe_stub_1391(OE_STUB_ARGS)
 {
-    ++g_call_counts[1375];
-    oe::script::detail::report_call(1375, libp);
+    ++g_call_counts[1391];
+    oe::script::detail::report_call(1391, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OECallout::AddCasualty((int) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1376(OE_STUB_ARGS)
+int oe_stub_1392(OE_STUB_ARGS)
 {
-    ++g_call_counts[1376];
-    oe::script::detail::report_call(1376, libp);
+    ++g_call_counts[1392];
+    oe::script::detail::report_call(1392, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OECallout::AddRescue((int) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1377(OE_STUB_ARGS)
+int oe_stub_1393(OE_STUB_ARGS)
 {
-    ++g_call_counts[1377];
-    oe::script::detail::report_call(1377, libp);
+    ++g_call_counts[1393];
+    oe::script::detail::report_call(1393, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OECallout::AddArrest((int) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1378(OE_STUB_ARGS)
+int oe_stub_1394(OE_STUB_ARGS)
 {
-    ++g_call_counts[1378];
-    oe::script::detail::report_call(1378, libp);
+    ++g_call_counts[1394];
+    oe::script::detail::report_call(1394, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OECallout::AddTask((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1379(OE_STUB_ARGS)
+int oe_stub_1395(OE_STUB_ARGS)
 {
-    ++g_call_counts[1379];
-    oe::script::detail::report_call(1379, libp);
+    ++g_call_counts[1395];
+    oe::script::detail::report_call(1395, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OECallout::Complete((int) G__int(libp->para[0]), (G__int(libp->para[1]) != 0));
@@ -15980,42 +16124,42 @@ int oe_stub_1379(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1380(OE_STUB_ARGS)
+int oe_stub_1396(OE_STUB_ARGS)
 {
-    ++g_call_counts[1380];
-    oe::script::detail::report_call(1380, libp);
+    ++g_call_counts[1396];
+    oe::script::detail::report_call(1396, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OECallout::IsDone((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1381(OE_STUB_ARGS)
+int oe_stub_1397(OE_STUB_ARGS)
 {
-    ++g_call_counts[1381];
-    oe::script::detail::report_call(1381, libp);
+    ++g_call_counts[1397];
+    oe::script::detail::report_call(1397, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OECallout::GetOpenObjectives((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1382(OE_STUB_ARGS)
+int oe_stub_1398(OE_STUB_ARGS)
 {
-    ++g_call_counts[1382];
-    oe::script::detail::report_call(1382, libp);
+    ++g_call_counts[1398];
+    oe::script::detail::report_call(1398, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OECallout::IsActive((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1383(OE_STUB_ARGS)
+int oe_stub_1399(OE_STUB_ARGS)
 {
-    ++g_call_counts[1383];
-    oe::script::detail::report_call(1383, libp);
+    ++g_call_counts[1399];
+    oe::script::detail::report_call(1399, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OECallout::IsRevealed((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1384(OE_STUB_ARGS)
+int oe_stub_1400(OE_STUB_ARGS)
 {
-    ++g_call_counts[1384];
-    oe::script::detail::report_call(1384, libp);
+    ++g_call_counts[1400];
+    oe::script::detail::report_call(1400, libp);
     {
         ::oe::legacy_api::Vector* pobj = new ::oe::legacy_api::Vector(::oe::legacy_api::OECallout::GetPlace((int) G__int(libp->para[0])));
         result7->obj.i = (G__long) ((void*) pobj);
@@ -16025,18 +16169,18 @@ int oe_stub_1384(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1385(OE_STUB_ARGS)
+int oe_stub_1401(OE_STUB_ARGS)
 {
-    ++g_call_counts[1385];
-    oe::script::detail::report_call(1385, libp);
+    ++g_call_counts[1401];
+    oe::script::detail::report_call(1401, libp);
     G__letint(result7, 67, (G__long) (::oe::legacy_api::OECallout::GetType((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1386(OE_STUB_ARGS)
+int oe_stub_1402(OE_STUB_ARGS)
 {
-    ++g_call_counts[1386];
-    oe::script::detail::report_call(1386, libp);
+    ++g_call_counts[1402];
+    oe::script::detail::report_call(1402, libp);
     switch (libp->paran) {
     case 3: {
         ::oe::legacy_api::OECallout::SetEscalation((int) G__int(libp->para[0]), (G__int(libp->para[1]) != 0), (float) G__double(libp->para[2]));
@@ -16052,19 +16196,19 @@ int oe_stub_1386(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1387(OE_STUB_ARGS)
+int oe_stub_1403(OE_STUB_ARGS)
 {
-    ++g_call_counts[1387];
-    oe::script::detail::report_call(1387, libp);
+    ++g_call_counts[1403];
+    oe::script::detail::report_call(1403, libp);
     ::oe::legacy_api::OECallout::SetUrgency((int) G__int(libp->para[0]), (int) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1388(OE_STUB_ARGS)
+int oe_stub_1404(OE_STUB_ARGS)
 {
-    ++g_call_counts[1388];
-    oe::script::detail::report_call(1388, libp);
+    ++g_call_counts[1404];
+    oe::script::detail::report_call(1404, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OECallout::RemoveSpawned((int) G__int(libp->para[0]), (float) G__double(libp->para[1]));
@@ -16080,53 +16224,53 @@ int oe_stub_1388(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1389(OE_STUB_ARGS)
+int oe_stub_1405(OE_STUB_ARGS)
 {
-    ++g_call_counts[1389];
-    oe::script::detail::report_call(1389, libp);
+    ++g_call_counts[1405];
+    oe::script::detail::report_call(1405, libp);
     ::oe::legacy_api::OECallout::RemoveSpawnedOutOfView((int) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1390(OE_STUB_ARGS)
+int oe_stub_1406(OE_STUB_ARGS)
 {
-    ++g_call_counts[1390];
-    oe::script::detail::report_call(1390, libp);
+    ++g_call_counts[1406];
+    oe::script::detail::report_call(1406, libp);
     ::oe::legacy_api::OECamera::SetTargetPlayer((int) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1391(OE_STUB_ARGS)
+int oe_stub_1407(OE_STUB_ARGS)
 {
-    ++g_call_counts[1391];
-    oe::script::detail::report_call(1391, libp);
+    ++g_call_counts[1407];
+    oe::script::detail::report_call(1407, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OECamera::GetTargetPlayer()));
     return 1;
 }
 
-int oe_stub_1392(OE_STUB_ARGS)
+int oe_stub_1408(OE_STUB_ARGS)
 {
-    ++g_call_counts[1392];
-    oe::script::detail::report_call(1392, libp);
+    ++g_call_counts[1408];
+    oe::script::detail::report_call(1408, libp);
     ::oe::legacy_api::OECamera::ClearTargetPlayer();
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1393(OE_STUB_ARGS)
+int oe_stub_1409(OE_STUB_ARGS)
 {
-    ++g_call_counts[1393];
-    oe::script::detail::report_call(1393, libp);
+    ++g_call_counts[1409];
+    oe::script::detail::report_call(1409, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEConfig::Has((const char*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1394(OE_STUB_ARGS)
+int oe_stub_1410(OE_STUB_ARGS)
 {
-    ++g_call_counts[1394];
-    oe::script::detail::report_call(1394, libp);
+    ++g_call_counts[1410];
+    oe::script::detail::report_call(1410, libp);
     switch (libp->paran) {
     case 2: {
         G__letint(result7, 103, (G__long) (::oe::legacy_api::OEConfig::GetBool((const char*) G__int(libp->para[0]), (G__int(libp->para[1]) != 0))));
@@ -16140,10 +16284,10 @@ int oe_stub_1394(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1395(OE_STUB_ARGS)
+int oe_stub_1411(OE_STUB_ARGS)
 {
-    ++g_call_counts[1395];
-    oe::script::detail::report_call(1395, libp);
+    ++g_call_counts[1411];
+    oe::script::detail::report_call(1411, libp);
     switch (libp->paran) {
     case 2: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEConfig::GetInt((const char*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
@@ -16157,10 +16301,10 @@ int oe_stub_1395(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1396(OE_STUB_ARGS)
+int oe_stub_1412(OE_STUB_ARGS)
 {
-    ++g_call_counts[1396];
-    oe::script::detail::report_call(1396, libp);
+    ++g_call_counts[1412];
+    oe::script::detail::report_call(1412, libp);
     switch (libp->paran) {
     case 2: {
         G__letdouble(result7, 102, (double) (::oe::legacy_api::OEConfig::GetFloat((const char*) G__int(libp->para[0]), (float) G__double(libp->para[1]))));
@@ -16174,10 +16318,10 @@ int oe_stub_1396(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1397(OE_STUB_ARGS)
+int oe_stub_1413(OE_STUB_ARGS)
 {
-    ++g_call_counts[1397];
-    oe::script::detail::report_call(1397, libp);
+    ++g_call_counts[1413];
+    oe::script::detail::report_call(1413, libp);
     switch (libp->paran) {
     case 2: {
         G__letint(result7, 67, (G__long) (::oe::legacy_api::OEConfig::GetString((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
@@ -16191,84 +16335,84 @@ int oe_stub_1397(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1398(OE_STUB_ARGS)
+int oe_stub_1414(OE_STUB_ARGS)
 {
-    ++g_call_counts[1398];
-    oe::script::detail::report_call(1398, libp);
+    ++g_call_counts[1414];
+    oe::script::detail::report_call(1414, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEConfig::RowCount((const char*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1399(OE_STUB_ARGS)
+int oe_stub_1415(OE_STUB_ARGS)
 {
-    ++g_call_counts[1399];
-    oe::script::detail::report_call(1399, libp);
+    ++g_call_counts[1415];
+    oe::script::detail::report_call(1415, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEConfig::FindRow((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1400(OE_STUB_ARGS)
+int oe_stub_1416(OE_STUB_ARGS)
 {
-    ++g_call_counts[1400];
-    oe::script::detail::report_call(1400, libp);
+    ++g_call_counts[1416];
+    oe::script::detail::report_call(1416, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEConfig::RowInt((const char*) G__int(libp->para[0]), (int) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (int) G__int(libp->para[3]))));
     return 1;
 }
 
-int oe_stub_1401(OE_STUB_ARGS)
+int oe_stub_1417(OE_STUB_ARGS)
 {
-    ++g_call_counts[1401];
-    oe::script::detail::report_call(1401, libp);
+    ++g_call_counts[1417];
+    oe::script::detail::report_call(1417, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEConfig::RowFloat((const char*) G__int(libp->para[0]), (int) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (float) G__double(libp->para[3]))));
     return 1;
 }
 
-int oe_stub_1402(OE_STUB_ARGS)
+int oe_stub_1418(OE_STUB_ARGS)
 {
-    ++g_call_counts[1402];
-    oe::script::detail::report_call(1402, libp);
+    ++g_call_counts[1418];
+    oe::script::detail::report_call(1418, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEConfig::RowBool((const char*) G__int(libp->para[0]), (int) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (G__int(libp->para[3]) != 0))));
     return 1;
 }
 
-int oe_stub_1403(OE_STUB_ARGS)
+int oe_stub_1419(OE_STUB_ARGS)
 {
-    ++g_call_counts[1403];
-    oe::script::detail::report_call(1403, libp);
+    ++g_call_counts[1419];
+    oe::script::detail::report_call(1419, libp);
     G__letint(result7, 67, (G__long) (::oe::legacy_api::OEConfig::RowString((const char*) G__int(libp->para[0]), (int) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (const char*) G__int(libp->para[3]))));
     return 1;
 }
 
-int oe_stub_1404(OE_STUB_ARGS)
+int oe_stub_1420(OE_STUB_ARGS)
 {
-    ++g_call_counts[1404];
-    oe::script::detail::report_call(1404, libp);
+    ++g_call_counts[1420];
+    oe::script::detail::report_call(1420, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEData::Has((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1405(OE_STUB_ARGS)
+int oe_stub_1421(OE_STUB_ARGS)
 {
-    ++g_call_counts[1405];
-    oe::script::detail::report_call(1405, libp);
+    ++g_call_counts[1421];
+    oe::script::detail::report_call(1421, libp);
     ::oe::legacy_api::OEData::Remove((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1406(OE_STUB_ARGS)
+int oe_stub_1422(OE_STUB_ARGS)
 {
-    ++g_call_counts[1406];
-    oe::script::detail::report_call(1406, libp);
+    ++g_call_counts[1422];
+    oe::script::detail::report_call(1422, libp);
     ::oe::legacy_api::OEData::SetInt((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (int) G__int(libp->para[2]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1407(OE_STUB_ARGS)
+int oe_stub_1423(OE_STUB_ARGS)
 {
-    ++g_call_counts[1407];
-    oe::script::detail::report_call(1407, libp);
+    ++g_call_counts[1423];
+    oe::script::detail::report_call(1423, libp);
     switch (libp->paran) {
     case 3: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEData::GetInt((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (int) G__int(libp->para[2]))));
@@ -16282,19 +16426,19 @@ int oe_stub_1407(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1408(OE_STUB_ARGS)
+int oe_stub_1424(OE_STUB_ARGS)
 {
-    ++g_call_counts[1408];
-    oe::script::detail::report_call(1408, libp);
+    ++g_call_counts[1424];
+    oe::script::detail::report_call(1424, libp);
     ::oe::legacy_api::OEData::SetFloat((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (float) G__double(libp->para[2]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1409(OE_STUB_ARGS)
+int oe_stub_1425(OE_STUB_ARGS)
 {
-    ++g_call_counts[1409];
-    oe::script::detail::report_call(1409, libp);
+    ++g_call_counts[1425];
+    oe::script::detail::report_call(1425, libp);
     switch (libp->paran) {
     case 3: {
         G__letdouble(result7, 102, (double) (::oe::legacy_api::OEData::GetFloat((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (float) G__double(libp->para[2]))));
@@ -16308,19 +16452,19 @@ int oe_stub_1409(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1410(OE_STUB_ARGS)
+int oe_stub_1426(OE_STUB_ARGS)
 {
-    ++g_call_counts[1410];
-    oe::script::detail::report_call(1410, libp);
+    ++g_call_counts[1426];
+    oe::script::detail::report_call(1426, libp);
     ::oe::legacy_api::OEData::SetBool((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (G__int(libp->para[2]) != 0));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1411(OE_STUB_ARGS)
+int oe_stub_1427(OE_STUB_ARGS)
 {
-    ++g_call_counts[1411];
-    oe::script::detail::report_call(1411, libp);
+    ++g_call_counts[1427];
+    oe::script::detail::report_call(1427, libp);
     switch (libp->paran) {
     case 3: {
         G__letint(result7, 103, (G__long) (::oe::legacy_api::OEData::GetBool((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (G__int(libp->para[2]) != 0))));
@@ -16334,19 +16478,19 @@ int oe_stub_1411(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1412(OE_STUB_ARGS)
+int oe_stub_1428(OE_STUB_ARGS)
 {
-    ++g_call_counts[1412];
-    oe::script::detail::report_call(1412, libp);
+    ++g_call_counts[1428];
+    oe::script::detail::report_call(1428, libp);
     ::oe::legacy_api::OEData::SetString((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (const char*) G__int(libp->para[2]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1413(OE_STUB_ARGS)
+int oe_stub_1429(OE_STUB_ARGS)
 {
-    ++g_call_counts[1413];
-    oe::script::detail::report_call(1413, libp);
+    ++g_call_counts[1429];
+    oe::script::detail::report_call(1429, libp);
     switch (libp->paran) {
     case 3: {
         G__letint(result7, 67, (G__long) (::oe::legacy_api::OEData::GetString((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (const char*) G__int(libp->para[2]))));
@@ -16360,19 +16504,19 @@ int oe_stub_1413(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1414(OE_STUB_ARGS)
+int oe_stub_1430(OE_STUB_ARGS)
 {
-    ++g_call_counts[1414];
-    oe::script::detail::report_call(1414, libp);
+    ++g_call_counts[1430];
+    oe::script::detail::report_call(1430, libp);
     ::oe::legacy_api::OEData::SetVector((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), *(::oe::legacy_api::Vector*) libp->para[2].ref);
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1415(OE_STUB_ARGS)
+int oe_stub_1431(OE_STUB_ARGS)
 {
-    ++g_call_counts[1415];
-    oe::script::detail::report_call(1415, libp);
+    ++g_call_counts[1431];
+    oe::script::detail::report_call(1431, libp);
     {
         ::oe::legacy_api::Vector* pobj = new ::oe::legacy_api::Vector(::oe::legacy_api::OEData::GetVector((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1])));
         result7->obj.i = (G__long) ((void*) pobj);
@@ -16382,35 +16526,35 @@ int oe_stub_1415(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1416(OE_STUB_ARGS)
+int oe_stub_1432(OE_STUB_ARGS)
 {
-    ++g_call_counts[1416];
-    oe::script::detail::report_call(1416, libp);
+    ++g_call_counts[1432];
+    oe::script::detail::report_call(1432, libp);
     ::oe::legacy_api::OEData::SetObject((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (::oe::legacy_api::GameObject*) G__int(libp->para[2]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1417(OE_STUB_ARGS)
+int oe_stub_1433(OE_STUB_ARGS)
 {
-    ++g_call_counts[1417];
-    oe::script::detail::report_call(1417, libp);
+    ++g_call_counts[1433];
+    oe::script::detail::report_call(1433, libp);
     G__letint(result7, 85, (G__long) (::oe::legacy_api::OEData::GetObject((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1418(OE_STUB_ARGS)
+int oe_stub_1434(OE_STUB_ARGS)
 {
-    ++g_call_counts[1418];
-    oe::script::detail::report_call(1418, libp);
+    ++g_call_counts[1434];
+    oe::script::detail::report_call(1434, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEData::AddInt((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (int) G__int(libp->para[2]))));
     return 1;
 }
 
-int oe_stub_1419(OE_STUB_ARGS)
+int oe_stub_1435(OE_STUB_ARGS)
 {
-    ++g_call_counts[1419];
-    oe::script::detail::report_call(1419, libp);
+    ++g_call_counts[1435];
+    oe::script::detail::report_call(1435, libp);
     switch (libp->paran) {
     case 2: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEData::GetKeys((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
@@ -16424,61 +16568,61 @@ int oe_stub_1419(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1420(OE_STUB_ARGS)
+int oe_stub_1436(OE_STUB_ARGS)
 {
-    ++g_call_counts[1420];
-    oe::script::detail::report_call(1420, libp);
+    ++g_call_counts[1436];
+    oe::script::detail::report_call(1436, libp);
     G__letint(result7, 67, (G__long) (::oe::legacy_api::OEData::GetKey((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (int) G__int(libp->para[2]))));
     return 1;
 }
 
-int oe_stub_1421(OE_STUB_ARGS)
+int oe_stub_1437(OE_STUB_ARGS)
 {
-    ++g_call_counts[1421];
-    oe::script::detail::report_call(1421, libp);
+    ++g_call_counts[1437];
+    oe::script::detail::report_call(1437, libp);
     ::oe::legacy_api::OEData::SetPrivate((const char*) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1422(OE_STUB_ARGS)
+int oe_stub_1438(OE_STUB_ARGS)
 {
-    ++g_call_counts[1422];
-    oe::script::detail::report_call(1422, libp);
+    ++g_call_counts[1438];
+    oe::script::detail::report_call(1438, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEData::GetLocalPlayer()));
     return 1;
 }
 
-int oe_stub_1423(OE_STUB_ARGS)
+int oe_stub_1439(OE_STUB_ARGS)
 {
-    ++g_call_counts[1423];
-    oe::script::detail::report_call(1423, libp);
+    ++g_call_counts[1439];
+    oe::script::detail::report_call(1439, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEData::HasGlobalKey((const char*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1424(OE_STUB_ARGS)
+int oe_stub_1440(OE_STUB_ARGS)
 {
-    ++g_call_counts[1424];
-    oe::script::detail::report_call(1424, libp);
+    ++g_call_counts[1440];
+    oe::script::detail::report_call(1440, libp);
     ::oe::legacy_api::OEData::RemoveGlobalKey((const char*) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1425(OE_STUB_ARGS)
+int oe_stub_1441(OE_STUB_ARGS)
 {
-    ++g_call_counts[1425];
-    oe::script::detail::report_call(1425, libp);
+    ++g_call_counts[1441];
+    oe::script::detail::report_call(1441, libp);
     ::oe::legacy_api::OEData::SetGlobalInt((const char*) G__int(libp->para[0]), (int) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1426(OE_STUB_ARGS)
+int oe_stub_1442(OE_STUB_ARGS)
 {
-    ++g_call_counts[1426];
-    oe::script::detail::report_call(1426, libp);
+    ++g_call_counts[1442];
+    oe::script::detail::report_call(1442, libp);
     switch (libp->paran) {
     case 2: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEData::GetGlobalInt((const char*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
@@ -16492,19 +16636,19 @@ int oe_stub_1426(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1427(OE_STUB_ARGS)
+int oe_stub_1443(OE_STUB_ARGS)
 {
-    ++g_call_counts[1427];
-    oe::script::detail::report_call(1427, libp);
+    ++g_call_counts[1443];
+    oe::script::detail::report_call(1443, libp);
     ::oe::legacy_api::OEData::SetGlobalFloat((const char*) G__int(libp->para[0]), (float) G__double(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1428(OE_STUB_ARGS)
+int oe_stub_1444(OE_STUB_ARGS)
 {
-    ++g_call_counts[1428];
-    oe::script::detail::report_call(1428, libp);
+    ++g_call_counts[1444];
+    oe::script::detail::report_call(1444, libp);
     switch (libp->paran) {
     case 2: {
         G__letdouble(result7, 102, (double) (::oe::legacy_api::OEData::GetGlobalFloat((const char*) G__int(libp->para[0]), (float) G__double(libp->para[1]))));
@@ -16518,19 +16662,19 @@ int oe_stub_1428(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1429(OE_STUB_ARGS)
+int oe_stub_1445(OE_STUB_ARGS)
 {
-    ++g_call_counts[1429];
-    oe::script::detail::report_call(1429, libp);
+    ++g_call_counts[1445];
+    oe::script::detail::report_call(1445, libp);
     ::oe::legacy_api::OEData::SetGlobalBool((const char*) G__int(libp->para[0]), (G__int(libp->para[1]) != 0));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1430(OE_STUB_ARGS)
+int oe_stub_1446(OE_STUB_ARGS)
 {
-    ++g_call_counts[1430];
-    oe::script::detail::report_call(1430, libp);
+    ++g_call_counts[1446];
+    oe::script::detail::report_call(1446, libp);
     switch (libp->paran) {
     case 2: {
         G__letint(result7, 103, (G__long) (::oe::legacy_api::OEData::GetGlobalBool((const char*) G__int(libp->para[0]), (G__int(libp->para[1]) != 0))));
@@ -16544,19 +16688,19 @@ int oe_stub_1430(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1431(OE_STUB_ARGS)
+int oe_stub_1447(OE_STUB_ARGS)
 {
-    ++g_call_counts[1431];
-    oe::script::detail::report_call(1431, libp);
+    ++g_call_counts[1447];
+    oe::script::detail::report_call(1447, libp);
     ::oe::legacy_api::OEData::SetGlobalString((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1432(OE_STUB_ARGS)
+int oe_stub_1448(OE_STUB_ARGS)
 {
-    ++g_call_counts[1432];
-    oe::script::detail::report_call(1432, libp);
+    ++g_call_counts[1448];
+    oe::script::detail::report_call(1448, libp);
     switch (libp->paran) {
     case 2: {
         G__letint(result7, 67, (G__long) (::oe::legacy_api::OEData::GetGlobalString((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
@@ -16570,19 +16714,19 @@ int oe_stub_1432(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1433(OE_STUB_ARGS)
+int oe_stub_1449(OE_STUB_ARGS)
 {
-    ++g_call_counts[1433];
-    oe::script::detail::report_call(1433, libp);
+    ++g_call_counts[1449];
+    oe::script::detail::report_call(1449, libp);
     ::oe::legacy_api::OEData::SetGlobalVector((const char*) G__int(libp->para[0]), *(::oe::legacy_api::Vector*) libp->para[1].ref);
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1434(OE_STUB_ARGS)
+int oe_stub_1450(OE_STUB_ARGS)
 {
-    ++g_call_counts[1434];
-    oe::script::detail::report_call(1434, libp);
+    ++g_call_counts[1450];
+    oe::script::detail::report_call(1450, libp);
     {
         ::oe::legacy_api::Vector* pobj = new ::oe::legacy_api::Vector(::oe::legacy_api::OEData::GetGlobalVector((const char*) G__int(libp->para[0])));
         result7->obj.i = (G__long) ((void*) pobj);
@@ -16592,35 +16736,35 @@ int oe_stub_1434(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1435(OE_STUB_ARGS)
+int oe_stub_1451(OE_STUB_ARGS)
 {
-    ++g_call_counts[1435];
-    oe::script::detail::report_call(1435, libp);
+    ++g_call_counts[1451];
+    oe::script::detail::report_call(1451, libp);
     ::oe::legacy_api::OEData::SetGlobalObject((const char*) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1436(OE_STUB_ARGS)
+int oe_stub_1452(OE_STUB_ARGS)
 {
-    ++g_call_counts[1436];
-    oe::script::detail::report_call(1436, libp);
+    ++g_call_counts[1452];
+    oe::script::detail::report_call(1452, libp);
     G__letint(result7, 85, (G__long) (::oe::legacy_api::OEData::GetGlobalObject((const char*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1437(OE_STUB_ARGS)
+int oe_stub_1453(OE_STUB_ARGS)
 {
-    ++g_call_counts[1437];
-    oe::script::detail::report_call(1437, libp);
+    ++g_call_counts[1453];
+    oe::script::detail::report_call(1453, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEData::AddGlobalInt((const char*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1438(OE_STUB_ARGS)
+int oe_stub_1454(OE_STUB_ARGS)
 {
-    ++g_call_counts[1438];
-    oe::script::detail::report_call(1438, libp);
+    ++g_call_counts[1454];
+    oe::script::detail::report_call(1454, libp);
     switch (libp->paran) {
     case 1: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEData::GetGlobalKeys((const char*) G__int(libp->para[0]))));
@@ -16634,44 +16778,44 @@ int oe_stub_1438(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1439(OE_STUB_ARGS)
+int oe_stub_1455(OE_STUB_ARGS)
 {
-    ++g_call_counts[1439];
-    oe::script::detail::report_call(1439, libp);
+    ++g_call_counts[1455];
+    oe::script::detail::report_call(1455, libp);
     G__letint(result7, 67, (G__long) (::oe::legacy_api::OEData::GetGlobalKey((const char*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1440(OE_STUB_ARGS)
+int oe_stub_1456(OE_STUB_ARGS)
 {
-    ++g_call_counts[1440];
-    oe::script::detail::report_call(1440, libp);
+    ++g_call_counts[1456];
+    oe::script::detail::report_call(1456, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEData::HasPlayerKey((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1441(OE_STUB_ARGS)
+int oe_stub_1457(OE_STUB_ARGS)
 {
-    ++g_call_counts[1441];
-    oe::script::detail::report_call(1441, libp);
+    ++g_call_counts[1457];
+    oe::script::detail::report_call(1457, libp);
     ::oe::legacy_api::OEData::RemovePlayerKey((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1442(OE_STUB_ARGS)
+int oe_stub_1458(OE_STUB_ARGS)
 {
-    ++g_call_counts[1442];
-    oe::script::detail::report_call(1442, libp);
+    ++g_call_counts[1458];
+    oe::script::detail::report_call(1458, libp);
     ::oe::legacy_api::OEData::SetPlayerInt((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (int) G__int(libp->para[2]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1443(OE_STUB_ARGS)
+int oe_stub_1459(OE_STUB_ARGS)
 {
-    ++g_call_counts[1443];
-    oe::script::detail::report_call(1443, libp);
+    ++g_call_counts[1459];
+    oe::script::detail::report_call(1459, libp);
     switch (libp->paran) {
     case 3: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEData::GetPlayerInt((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (int) G__int(libp->para[2]))));
@@ -16685,19 +16829,19 @@ int oe_stub_1443(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1444(OE_STUB_ARGS)
+int oe_stub_1460(OE_STUB_ARGS)
 {
-    ++g_call_counts[1444];
-    oe::script::detail::report_call(1444, libp);
+    ++g_call_counts[1460];
+    oe::script::detail::report_call(1460, libp);
     ::oe::legacy_api::OEData::SetPlayerFloat((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (float) G__double(libp->para[2]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1445(OE_STUB_ARGS)
+int oe_stub_1461(OE_STUB_ARGS)
 {
-    ++g_call_counts[1445];
-    oe::script::detail::report_call(1445, libp);
+    ++g_call_counts[1461];
+    oe::script::detail::report_call(1461, libp);
     switch (libp->paran) {
     case 3: {
         G__letdouble(result7, 102, (double) (::oe::legacy_api::OEData::GetPlayerFloat((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (float) G__double(libp->para[2]))));
@@ -16711,19 +16855,19 @@ int oe_stub_1445(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1446(OE_STUB_ARGS)
+int oe_stub_1462(OE_STUB_ARGS)
 {
-    ++g_call_counts[1446];
-    oe::script::detail::report_call(1446, libp);
+    ++g_call_counts[1462];
+    oe::script::detail::report_call(1462, libp);
     ::oe::legacy_api::OEData::SetPlayerBool((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (G__int(libp->para[2]) != 0));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1447(OE_STUB_ARGS)
+int oe_stub_1463(OE_STUB_ARGS)
 {
-    ++g_call_counts[1447];
-    oe::script::detail::report_call(1447, libp);
+    ++g_call_counts[1463];
+    oe::script::detail::report_call(1463, libp);
     switch (libp->paran) {
     case 3: {
         G__letint(result7, 103, (G__long) (::oe::legacy_api::OEData::GetPlayerBool((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (G__int(libp->para[2]) != 0))));
@@ -16737,19 +16881,19 @@ int oe_stub_1447(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1448(OE_STUB_ARGS)
+int oe_stub_1464(OE_STUB_ARGS)
 {
-    ++g_call_counts[1448];
-    oe::script::detail::report_call(1448, libp);
+    ++g_call_counts[1464];
+    oe::script::detail::report_call(1464, libp);
     ::oe::legacy_api::OEData::SetPlayerString((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (const char*) G__int(libp->para[2]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1449(OE_STUB_ARGS)
+int oe_stub_1465(OE_STUB_ARGS)
 {
-    ++g_call_counts[1449];
-    oe::script::detail::report_call(1449, libp);
+    ++g_call_counts[1465];
+    oe::script::detail::report_call(1465, libp);
     switch (libp->paran) {
     case 3: {
         G__letint(result7, 67, (G__long) (::oe::legacy_api::OEData::GetPlayerString((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (const char*) G__int(libp->para[2]))));
@@ -16763,19 +16907,19 @@ int oe_stub_1449(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1450(OE_STUB_ARGS)
+int oe_stub_1466(OE_STUB_ARGS)
 {
-    ++g_call_counts[1450];
-    oe::script::detail::report_call(1450, libp);
+    ++g_call_counts[1466];
+    oe::script::detail::report_call(1466, libp);
     ::oe::legacy_api::OEData::SetPlayerVector((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), *(::oe::legacy_api::Vector*) libp->para[2].ref);
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1451(OE_STUB_ARGS)
+int oe_stub_1467(OE_STUB_ARGS)
 {
-    ++g_call_counts[1451];
-    oe::script::detail::report_call(1451, libp);
+    ++g_call_counts[1467];
+    oe::script::detail::report_call(1467, libp);
     {
         ::oe::legacy_api::Vector* pobj = new ::oe::legacy_api::Vector(::oe::legacy_api::OEData::GetPlayerVector((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1])));
         result7->obj.i = (G__long) ((void*) pobj);
@@ -16785,35 +16929,35 @@ int oe_stub_1451(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1452(OE_STUB_ARGS)
+int oe_stub_1468(OE_STUB_ARGS)
 {
-    ++g_call_counts[1452];
-    oe::script::detail::report_call(1452, libp);
+    ++g_call_counts[1468];
+    oe::script::detail::report_call(1468, libp);
     ::oe::legacy_api::OEData::SetPlayerObject((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (::oe::legacy_api::GameObject*) G__int(libp->para[2]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1453(OE_STUB_ARGS)
+int oe_stub_1469(OE_STUB_ARGS)
 {
-    ++g_call_counts[1453];
-    oe::script::detail::report_call(1453, libp);
+    ++g_call_counts[1469];
+    oe::script::detail::report_call(1469, libp);
     G__letint(result7, 85, (G__long) (::oe::legacy_api::OEData::GetPlayerObject((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1454(OE_STUB_ARGS)
+int oe_stub_1470(OE_STUB_ARGS)
 {
-    ++g_call_counts[1454];
-    oe::script::detail::report_call(1454, libp);
+    ++g_call_counts[1470];
+    oe::script::detail::report_call(1470, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEData::AddPlayerInt((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (int) G__int(libp->para[2]))));
     return 1;
 }
 
-int oe_stub_1455(OE_STUB_ARGS)
+int oe_stub_1471(OE_STUB_ARGS)
 {
-    ++g_call_counts[1455];
-    oe::script::detail::report_call(1455, libp);
+    ++g_call_counts[1471];
+    oe::script::detail::report_call(1471, libp);
     switch (libp->paran) {
     case 2: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEData::GetPlayerKeys((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
@@ -16827,18 +16971,18 @@ int oe_stub_1455(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1456(OE_STUB_ARGS)
+int oe_stub_1472(OE_STUB_ARGS)
 {
-    ++g_call_counts[1456];
-    oe::script::detail::report_call(1456, libp);
+    ++g_call_counts[1472];
+    oe::script::detail::report_call(1472, libp);
     G__letint(result7, 67, (G__long) (::oe::legacy_api::OEData::GetPlayerKey((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (int) G__int(libp->para[2]))));
     return 1;
 }
 
-int oe_stub_1457(OE_STUB_ARGS)
+int oe_stub_1473(OE_STUB_ARGS)
 {
-    ++g_call_counts[1457];
-    oe::script::detail::report_call(1457, libp);
+    ++g_call_counts[1473];
+    oe::script::detail::report_call(1473, libp);
     switch (libp->paran) {
     case 4: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEEvent::Subscribe((const char*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (::oe::legacy_api::GameObject*) G__int(libp->para[2]), (const char*) G__int(libp->para[3]))));
@@ -16856,19 +17000,19 @@ int oe_stub_1457(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1458(OE_STUB_ARGS)
+int oe_stub_1474(OE_STUB_ARGS)
 {
-    ++g_call_counts[1458];
-    oe::script::detail::report_call(1458, libp);
+    ++g_call_counts[1474];
+    oe::script::detail::report_call(1474, libp);
     ::oe::legacy_api::OEEvent::Unsubscribe((int) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1459(OE_STUB_ARGS)
+int oe_stub_1475(OE_STUB_ARGS)
 {
-    ++g_call_counts[1459];
-    oe::script::detail::report_call(1459, libp);
+    ++g_call_counts[1475];
+    oe::script::detail::report_call(1475, libp);
     switch (libp->paran) {
     case 5: {
         ::oe::legacy_api::OEEvent::Raise((const char*) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]), (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3]), (int) G__int(libp->para[4]));
@@ -16899,10 +17043,10 @@ int oe_stub_1459(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1460(OE_STUB_ARGS)
+int oe_stub_1476(OE_STUB_ARGS)
 {
-    ++g_call_counts[1460];
-    oe::script::detail::report_call(1460, libp);
+    ++g_call_counts[1476];
+    oe::script::detail::report_call(1476, libp);
     switch (libp->paran) {
     case 6: {
         ::oe::legacy_api::OEEvent::RaiseLater((const char*) G__int(libp->para[0]), (float) G__double(libp->para[1]), (::oe::legacy_api::GameObject*) G__int(libp->para[2]), (int) G__int(libp->para[3]), (const char*) G__int(libp->para[4]), (int) G__int(libp->para[5]));
@@ -16933,90 +17077,90 @@ int oe_stub_1460(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1461(OE_STUB_ARGS)
+int oe_stub_1477(OE_STUB_ARGS)
 {
-    ++g_call_counts[1461];
-    oe::script::detail::report_call(1461, libp);
+    ++g_call_counts[1477];
+    oe::script::detail::report_call(1477, libp);
     G__letint(result7, 85, (G__long) (::oe::legacy_api::OEEvent::GetObject()));
     return 1;
 }
 
-int oe_stub_1462(OE_STUB_ARGS)
+int oe_stub_1478(OE_STUB_ARGS)
 {
-    ++g_call_counts[1462];
-    oe::script::detail::report_call(1462, libp);
+    ++g_call_counts[1478];
+    oe::script::detail::report_call(1478, libp);
     G__letint(result7, 85, (G__long) (::oe::legacy_api::OEEvent::GetOther()));
     return 1;
 }
 
-int oe_stub_1463(OE_STUB_ARGS)
+int oe_stub_1479(OE_STUB_ARGS)
 {
-    ++g_call_counts[1463];
-    oe::script::detail::report_call(1463, libp);
+    ++g_call_counts[1479];
+    oe::script::detail::report_call(1479, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEEvent::GetInt()));
     return 1;
 }
 
-int oe_stub_1464(OE_STUB_ARGS)
+int oe_stub_1480(OE_STUB_ARGS)
 {
-    ++g_call_counts[1464];
-    oe::script::detail::report_call(1464, libp);
+    ++g_call_counts[1480];
+    oe::script::detail::report_call(1480, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEEvent::GetInt2()));
     return 1;
 }
 
-int oe_stub_1465(OE_STUB_ARGS)
+int oe_stub_1481(OE_STUB_ARGS)
 {
-    ++g_call_counts[1465];
-    oe::script::detail::report_call(1465, libp);
+    ++g_call_counts[1481];
+    oe::script::detail::report_call(1481, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEEvent::GetFloat()));
     return 1;
 }
 
-int oe_stub_1466(OE_STUB_ARGS)
+int oe_stub_1482(OE_STUB_ARGS)
 {
-    ++g_call_counts[1466];
-    oe::script::detail::report_call(1466, libp);
+    ++g_call_counts[1482];
+    oe::script::detail::report_call(1482, libp);
     G__letint(result7, 67, (G__long) (::oe::legacy_api::OEEvent::GetText()));
     return 1;
 }
 
-int oe_stub_1467(OE_STUB_ARGS)
+int oe_stub_1483(OE_STUB_ARGS)
 {
-    ++g_call_counts[1467];
-    oe::script::detail::report_call(1467, libp);
+    ++g_call_counts[1483];
+    oe::script::detail::report_call(1483, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEFire::SetFireParam((const char*) G__int(libp->para[0]), (float) G__double(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1468(OE_STUB_ARGS)
+int oe_stub_1484(OE_STUB_ARGS)
 {
-    ++g_call_counts[1468];
-    oe::script::detail::report_call(1468, libp);
+    ++g_call_counts[1484];
+    oe::script::detail::report_call(1484, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEFire::GetFireParam((const char*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1469(OE_STUB_ARGS)
+int oe_stub_1485(OE_STUB_ARGS)
 {
-    ++g_call_counts[1469];
-    oe::script::detail::report_call(1469, libp);
+    ++g_call_counts[1485];
+    oe::script::detail::report_call(1485, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEFire::GetHeatRelease((::oe::legacy_api::Actor*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1470(OE_STUB_ARGS)
+int oe_stub_1486(OE_STUB_ARGS)
 {
-    ++g_call_counts[1470];
-    oe::script::detail::report_call(1470, libp);
+    ++g_call_counts[1486];
+    oe::script::detail::report_call(1486, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEFire::GetIgnitionDose((::oe::legacy_api::Actor*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1471(OE_STUB_ARGS)
+int oe_stub_1487(OE_STUB_ARGS)
 {
-    ++g_call_counts[1471];
-    oe::script::detail::report_call(1471, libp);
+    ++g_call_counts[1487];
+    oe::script::detail::report_call(1487, libp);
     switch (libp->paran) {
     case 5: {
         ::oe::legacy_api::OEFire::PushActionExtinguishWith((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::ActionInsertMode) G__int(libp->para[1]), (::oe::legacy_api::Actor*) G__int(libp->para[2]), (::oe::legacy_api::OEFire::Agent) G__int(libp->para[3]), (float) G__double(libp->para[4]));
@@ -17032,54 +17176,54 @@ int oe_stub_1471(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1472(OE_STUB_ARGS)
+int oe_stub_1488(OE_STUB_ARGS)
 {
-    ++g_call_counts[1472];
-    oe::script::detail::report_call(1472, libp);
+    ++g_call_counts[1488];
+    oe::script::detail::report_call(1488, libp);
     ::oe::legacy_api::OEFire::CutPower((::oe::legacy_api::Actor*) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1473(OE_STUB_ARGS)
+int oe_stub_1489(OE_STUB_ARGS)
 {
-    ++g_call_counts[1473];
-    oe::script::detail::report_call(1473, libp);
+    ++g_call_counts[1489];
+    oe::script::detail::report_call(1489, libp);
     ::oe::legacy_api::OEFire::CloseGasValve((::oe::legacy_api::Actor*) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1474(OE_STUB_ARGS)
+int oe_stub_1490(OE_STUB_ARGS)
 {
-    ++g_call_counts[1474];
-    oe::script::detail::report_call(1474, libp);
+    ++g_call_counts[1490];
+    oe::script::detail::report_call(1490, libp);
     ::oe::legacy_api::OEFire::SetFireClass((::oe::legacy_api::Actor*) G__int(libp->para[0]), (::oe::legacy_api::OEFire::FireClass) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1475(OE_STUB_ARGS)
+int oe_stub_1491(OE_STUB_ARGS)
 {
-    ++g_call_counts[1475];
-    oe::script::detail::report_call(1475, libp);
+    ++g_call_counts[1491];
+    oe::script::detail::report_call(1491, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEFire::GetFireClass((::oe::legacy_api::Actor*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1476(OE_STUB_ARGS)
+int oe_stub_1492(OE_STUB_ARGS)
 {
-    ++g_call_counts[1476];
-    oe::script::detail::report_call(1476, libp);
+    ++g_call_counts[1492];
+    oe::script::detail::report_call(1492, libp);
     ::oe::legacy_api::OELights::SetResponse((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (G__int(libp->para[1]) != 0), (G__int(libp->para[2]) != 0));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1477(OE_STUB_ARGS)
+int oe_stub_1493(OE_STUB_ARGS)
 {
-    ++g_call_counts[1477];
-    oe::script::detail::report_call(1477, libp);
+    ++g_call_counts[1493];
+    oe::script::detail::report_call(1493, libp);
     switch (libp->paran) {
     case 3: {
         ::oe::legacy_api::OELights::SetGroup((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (G__int(libp->para[2]) != 0));
@@ -17095,27 +17239,27 @@ int oe_stub_1477(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1478(OE_STUB_ARGS)
+int oe_stub_1494(OE_STUB_ARGS)
 {
-    ++g_call_counts[1478];
-    oe::script::detail::report_call(1478, libp);
+    ++g_call_counts[1494];
+    oe::script::detail::report_call(1494, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OELights::IsGroupOn((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1479(OE_STUB_ARGS)
+int oe_stub_1495(OE_STUB_ARGS)
 {
-    ++g_call_counts[1479];
-    oe::script::detail::report_call(1479, libp);
+    ++g_call_counts[1495];
+    oe::script::detail::report_call(1495, libp);
     ::oe::legacy_api::OELights::AllOff((::oe::legacy_api::GameObject*) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1480(OE_STUB_ARGS)
+int oe_stub_1496(OE_STUB_ARGS)
 {
-    ++g_call_counts[1480];
-    oe::script::detail::report_call(1480, libp);
+    ++g_call_counts[1496];
+    oe::script::detail::report_call(1496, libp);
     switch (libp->paran) {
     case 4: {
         ::oe::legacy_api::OELights::SetBeaconSweep((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (float) G__double(libp->para[1]), (float) G__double(libp->para[2]), (const char*) G__int(libp->para[3]));
@@ -17131,10 +17275,10 @@ int oe_stub_1480(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1481(OE_STUB_ARGS)
+int oe_stub_1497(OE_STUB_ARGS)
 {
-    ++g_call_counts[1481];
-    oe::script::detail::report_call(1481, libp);
+    ++g_call_counts[1497];
+    oe::script::detail::report_call(1497, libp);
     switch (libp->paran) {
     case 3: {
         ::oe::legacy_api::OELights::SetBeaconSpeed((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (float) G__double(libp->para[1]), (const char*) G__int(libp->para[2]));
@@ -17150,10 +17294,10 @@ int oe_stub_1481(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1482(OE_STUB_ARGS)
+int oe_stub_1498(OE_STUB_ARGS)
 {
-    ++g_call_counts[1482];
-    oe::script::detail::report_call(1482, libp);
+    ++g_call_counts[1498];
+    oe::script::detail::report_call(1498, libp);
     switch (libp->paran) {
     case 3: {
         ::oe::legacy_api::OELights::SetBeaconAngle((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (float) G__double(libp->para[1]), (const char*) G__int(libp->para[2]));
@@ -17169,10 +17313,10 @@ int oe_stub_1482(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1483(OE_STUB_ARGS)
+int oe_stub_1499(OE_STUB_ARGS)
 {
-    ++g_call_counts[1483];
-    oe::script::detail::report_call(1483, libp);
+    ++g_call_counts[1499];
+    oe::script::detail::report_call(1499, libp);
     switch (libp->paran) {
     case 3: {
         ::oe::legacy_api::OELights::FreezeBeacon((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (G__int(libp->para[1]) != 0), (const char*) G__int(libp->para[2]));
@@ -17193,10 +17337,10 @@ int oe_stub_1483(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1484(OE_STUB_ARGS)
+int oe_stub_1500(OE_STUB_ARGS)
 {
-    ++g_call_counts[1484];
-    oe::script::detail::report_call(1484, libp);
+    ++g_call_counts[1500];
+    oe::script::detail::report_call(1500, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OELights::ResetBeacon((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]));
@@ -17212,51 +17356,51 @@ int oe_stub_1484(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1485(OE_STUB_ARGS)
+int oe_stub_1501(OE_STUB_ARGS)
 {
-    ++g_call_counts[1485];
-    oe::script::detail::report_call(1485, libp);
+    ++g_call_counts[1501];
+    oe::script::detail::report_call(1501, libp);
     ::oe::legacy_api::OELights::SetSync((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (G__int(libp->para[1]) != 0));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1486(OE_STUB_ARGS)
+int oe_stub_1502(OE_STUB_ARGS)
 {
-    ++g_call_counts[1486];
-    oe::script::detail::report_call(1486, libp);
+    ++g_call_counts[1502];
+    oe::script::detail::report_call(1502, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEMarkers::Count((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1487(OE_STUB_ARGS)
+int oe_stub_1503(OE_STUB_ARGS)
 {
-    ++g_call_counts[1487];
-    oe::script::detail::report_call(1487, libp);
+    ++g_call_counts[1503];
+    oe::script::detail::report_call(1503, libp);
     G__letint(result7, 67, (G__long) (::oe::legacy_api::OEMarkers::Name((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1488(OE_STUB_ARGS)
+int oe_stub_1504(OE_STUB_ARGS)
 {
-    ++g_call_counts[1488];
-    oe::script::detail::report_call(1488, libp);
+    ++g_call_counts[1504];
+    oe::script::detail::report_call(1504, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEMarkers::Find((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1489(OE_STUB_ARGS)
+int oe_stub_1505(OE_STUB_ARGS)
 {
-    ++g_call_counts[1489];
-    oe::script::detail::report_call(1489, libp);
+    ++g_call_counts[1505];
+    oe::script::detail::report_call(1505, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEMarkers::ForItem((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1490(OE_STUB_ARGS)
+int oe_stub_1506(OE_STUB_ARGS)
 {
-    ++g_call_counts[1490];
-    oe::script::detail::report_call(1490, libp);
+    ++g_call_counts[1506];
+    oe::script::detail::report_call(1506, libp);
     {
         ::oe::legacy_api::Vector* pobj = new ::oe::legacy_api::Vector(::oe::legacy_api::OEMarkers::Position((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1])));
         result7->obj.i = (G__long) ((void*) pobj);
@@ -17266,10 +17410,10 @@ int oe_stub_1490(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1491(OE_STUB_ARGS)
+int oe_stub_1507(OE_STUB_ARGS)
 {
-    ++g_call_counts[1491];
-    oe::script::detail::report_call(1491, libp);
+    ++g_call_counts[1507];
+    oe::script::detail::report_call(1507, libp);
     {
         ::oe::legacy_api::Vector* pobj = new ::oe::legacy_api::Vector(::oe::legacy_api::OEMarkers::Forward((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1])));
         result7->obj.i = (G__long) ((void*) pobj);
@@ -17279,67 +17423,67 @@ int oe_stub_1491(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1492(OE_STUB_ARGS)
+int oe_stub_1508(OE_STUB_ARGS)
 {
-    ++g_call_counts[1492];
-    oe::script::detail::report_call(1492, libp);
+    ++g_call_counts[1508];
+    oe::script::detail::report_call(1508, libp);
     G__letint(result7, 67, (G__long) (::oe::legacy_api::OEMarkers::Door((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1493(OE_STUB_ARGS)
+int oe_stub_1509(OE_STUB_ARGS)
 {
-    ++g_call_counts[1493];
-    oe::script::detail::report_call(1493, libp);
+    ++g_call_counts[1509];
+    oe::script::detail::report_call(1509, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEMarkers::ItemCount((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1494(OE_STUB_ARGS)
+int oe_stub_1510(OE_STUB_ARGS)
 {
-    ++g_call_counts[1494];
-    oe::script::detail::report_call(1494, libp);
+    ++g_call_counts[1510];
+    oe::script::detail::report_call(1510, libp);
     G__letint(result7, 67, (G__long) (::oe::legacy_api::OEMarkers::Item((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]), (int) G__int(libp->para[2]))));
     return 1;
 }
 
-int oe_stub_1495(OE_STUB_ARGS)
+int oe_stub_1511(OE_STUB_ARGS)
 {
-    ++g_call_counts[1495];
-    oe::script::detail::report_call(1495, libp);
+    ++g_call_counts[1511];
+    oe::script::detail::report_call(1511, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEMarkers::Capacity((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]), (const char*) G__int(libp->para[2]))));
     return 1;
 }
 
-int oe_stub_1496(OE_STUB_ARGS)
+int oe_stub_1512(OE_STUB_ARGS)
 {
-    ++g_call_counts[1496];
-    oe::script::detail::report_call(1496, libp);
+    ++g_call_counts[1512];
+    oe::script::detail::report_call(1512, libp);
     ::oe::legacy_api::OEAnimation::Play((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (G__int(libp->para[2]) != 0), (float) G__double(libp->para[3]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1497(OE_STUB_ARGS)
+int oe_stub_1513(OE_STUB_ARGS)
 {
-    ++g_call_counts[1497];
-    oe::script::detail::report_call(1497, libp);
+    ++g_call_counts[1513];
+    oe::script::detail::report_call(1513, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEAnimation::IsOpen((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1498(OE_STUB_ARGS)
+int oe_stub_1514(OE_STUB_ARGS)
 {
-    ++g_call_counts[1498];
-    oe::script::detail::report_call(1498, libp);
+    ++g_call_counts[1514];
+    oe::script::detail::report_call(1514, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEAnimation::Moving((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1499(OE_STUB_ARGS)
+int oe_stub_1515(OE_STUB_ARGS)
 {
-    ++g_call_counts[1499];
-    oe::script::detail::report_call(1499, libp);
+    ++g_call_counts[1515];
+    oe::script::detail::report_call(1515, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OEPolice::Escape((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (float) G__double(libp->para[1]));
@@ -17355,61 +17499,61 @@ int oe_stub_1499(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1500(OE_STUB_ARGS)
+int oe_stub_1516(OE_STUB_ARGS)
 {
-    ++g_call_counts[1500];
-    oe::script::detail::report_call(1500, libp);
+    ++g_call_counts[1516];
+    oe::script::detail::report_call(1516, libp);
     ::oe::legacy_api::OEPolice::SetVest((::oe::legacy_api::Person*) G__int(libp->para[0]), (float) G__double(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1501(OE_STUB_ARGS)
+int oe_stub_1517(OE_STUB_ARGS)
 {
-    ++g_call_counts[1501];
-    oe::script::detail::report_call(1501, libp);
+    ++g_call_counts[1517];
+    oe::script::detail::report_call(1517, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEPolice::GetVest((::oe::legacy_api::Person*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1502(OE_STUB_ARGS)
+int oe_stub_1518(OE_STUB_ARGS)
 {
-    ++g_call_counts[1502];
-    oe::script::detail::report_call(1502, libp);
+    ++g_call_counts[1518];
+    oe::script::detail::report_call(1518, libp);
     ::oe::legacy_api::OEPolice::SetLongGun((::oe::legacy_api::Person*) G__int(libp->para[0]), (int) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1503(OE_STUB_ARGS)
+int oe_stub_1519(OE_STUB_ARGS)
 {
-    ++g_call_counts[1503];
-    oe::script::detail::report_call(1503, libp);
+    ++g_call_counts[1519];
+    oe::script::detail::report_call(1519, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEPolice::GetLongGun((::oe::legacy_api::Person*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1504(OE_STUB_ARGS)
+int oe_stub_1520(OE_STUB_ARGS)
 {
-    ++g_call_counts[1504];
-    oe::script::detail::report_call(1504, libp);
+    ++g_call_counts[1520];
+    oe::script::detail::report_call(1520, libp);
     ::oe::legacy_api::OEPolice::SetBleeding((::oe::legacy_api::Person*) G__int(libp->para[0]), (float) G__double(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1505(OE_STUB_ARGS)
+int oe_stub_1521(OE_STUB_ARGS)
 {
-    ++g_call_counts[1505];
-    oe::script::detail::report_call(1505, libp);
+    ++g_call_counts[1521];
+    oe::script::detail::report_call(1521, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEPolice::GetBleeding((::oe::legacy_api::Person*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1506(OE_STUB_ARGS)
+int oe_stub_1522(OE_STUB_ARGS)
 {
-    ++g_call_counts[1506];
-    oe::script::detail::report_call(1506, libp);
+    ++g_call_counts[1522];
+    oe::script::detail::report_call(1522, libp);
     switch (libp->paran) {
     case 3: {
         ::oe::legacy_api::OEPolice::SetArrestResistance((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (float) G__double(libp->para[1]), (int) G__int(libp->para[2]));
@@ -17425,43 +17569,43 @@ int oe_stub_1506(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1507(OE_STUB_ARGS)
+int oe_stub_1523(OE_STUB_ARGS)
 {
-    ++g_call_counts[1507];
-    oe::script::detail::report_call(1507, libp);
+    ++g_call_counts[1523];
+    oe::script::detail::report_call(1523, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEPolice::GetArrestResistance((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1508(OE_STUB_ARGS)
+int oe_stub_1524(OE_STUB_ARGS)
 {
-    ++g_call_counts[1508];
-    oe::script::detail::report_call(1508, libp);
+    ++g_call_counts[1524];
+    oe::script::detail::report_call(1524, libp);
     ::oe::legacy_api::OEPolice::SetArrestOutcome((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1509(OE_STUB_ARGS)
+int oe_stub_1525(OE_STUB_ARGS)
 {
-    ++g_call_counts[1509];
-    oe::script::detail::report_call(1509, libp);
+    ++g_call_counts[1525];
+    oe::script::detail::report_call(1525, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEPolice::IsBeingArrested((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1510(OE_STUB_ARGS)
+int oe_stub_1526(OE_STUB_ARGS)
 {
-    ++g_call_counts[1510];
-    oe::script::detail::report_call(1510, libp);
+    ++g_call_counts[1526];
+    oe::script::detail::report_call(1526, libp);
     G__letint(result7, 85, (G__long) (::oe::legacy_api::OEPolice::GetArrestingOfficer((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1511(OE_STUB_ARGS)
+int oe_stub_1527(OE_STUB_ARGS)
 {
-    ++g_call_counts[1511];
-    oe::script::detail::report_call(1511, libp);
+    ++g_call_counts[1527];
+    oe::script::detail::report_call(1527, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OEPolice::GiveUp((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (float) G__double(libp->para[1]));
@@ -17477,26 +17621,26 @@ int oe_stub_1511(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1512(OE_STUB_ARGS)
+int oe_stub_1528(OE_STUB_ARGS)
 {
-    ++g_call_counts[1512];
-    oe::script::detail::report_call(1512, libp);
+    ++g_call_counts[1528];
+    oe::script::detail::report_call(1528, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEPolice::HasGivenUp((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1513(OE_STUB_ARGS)
+int oe_stub_1529(OE_STUB_ARGS)
 {
-    ++g_call_counts[1513];
-    oe::script::detail::report_call(1513, libp);
+    ++g_call_counts[1529];
+    oe::script::detail::report_call(1529, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEPolice::GetStruggle((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1514(OE_STUB_ARGS)
+int oe_stub_1530(OE_STUB_ARGS)
 {
-    ++g_call_counts[1514];
-    oe::script::detail::report_call(1514, libp);
+    ++g_call_counts[1530];
+    oe::script::detail::report_call(1530, libp);
     switch (libp->paran) {
     case 5: {
         ::oe::legacy_api::OEPolice::SetActiveShooter((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (G__int(libp->para[1]) != 0), (float) G__double(libp->para[2]), (float) G__double(libp->para[3]), (G__int(libp->para[4]) != 0));
@@ -17527,43 +17671,43 @@ int oe_stub_1514(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1515(OE_STUB_ARGS)
+int oe_stub_1531(OE_STUB_ARGS)
 {
-    ++g_call_counts[1515];
-    oe::script::detail::report_call(1515, libp);
+    ++g_call_counts[1531];
+    oe::script::detail::report_call(1531, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEPolice::IsActiveShooter((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1516(OE_STUB_ARGS)
+int oe_stub_1532(OE_STUB_ARGS)
 {
-    ++g_call_counts[1516];
-    oe::script::detail::report_call(1516, libp);
+    ++g_call_counts[1532];
+    oe::script::detail::report_call(1532, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEPolice::GetShooterState((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1517(OE_STUB_ARGS)
+int oe_stub_1533(OE_STUB_ARGS)
 {
-    ++g_call_counts[1517];
-    oe::script::detail::report_call(1517, libp);
+    ++g_call_counts[1533];
+    oe::script::detail::report_call(1533, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEPolice::GetShooterVictims((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1518(OE_STUB_ARGS)
+int oe_stub_1534(OE_STUB_ARGS)
 {
-    ++g_call_counts[1518];
-    oe::script::detail::report_call(1518, libp);
+    ++g_call_counts[1534];
+    oe::script::detail::report_call(1534, libp);
     ::oe::legacy_api::OEPolice::SetShooterSightAngle((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (float) G__double(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1519(OE_STUB_ARGS)
+int oe_stub_1535(OE_STUB_ARGS)
 {
-    ++g_call_counts[1519];
-    oe::script::detail::report_call(1519, libp);
+    ++g_call_counts[1535];
+    oe::script::detail::report_call(1535, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OEPolice::MakeRioter((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]));
@@ -17579,19 +17723,19 @@ int oe_stub_1519(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1520(OE_STUB_ARGS)
+int oe_stub_1536(OE_STUB_ARGS)
 {
-    ++g_call_counts[1520];
-    oe::script::detail::report_call(1520, libp);
+    ++g_call_counts[1536];
+    oe::script::detail::report_call(1536, libp);
     ::oe::legacy_api::OEPolice::CalmRioter((::oe::legacy_api::GameObject*) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1521(OE_STUB_ARGS)
+int oe_stub_1537(OE_STUB_ARGS)
 {
-    ++g_call_counts[1521];
-    oe::script::detail::report_call(1521, libp);
+    ++g_call_counts[1537];
+    oe::script::detail::report_call(1537, libp);
     switch (libp->paran) {
     case 1: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEPolice::CreateCrowd((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
@@ -17605,78 +17749,78 @@ int oe_stub_1521(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1522(OE_STUB_ARGS)
+int oe_stub_1538(OE_STUB_ARGS)
 {
-    ++g_call_counts[1522];
-    oe::script::detail::report_call(1522, libp);
+    ++g_call_counts[1538];
+    oe::script::detail::report_call(1538, libp);
     ::oe::legacy_api::OEPolice::RemoveCrowd((int) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1523(OE_STUB_ARGS)
+int oe_stub_1539(OE_STUB_ARGS)
 {
-    ++g_call_counts[1523];
-    oe::script::detail::report_call(1523, libp);
+    ++g_call_counts[1539];
+    oe::script::detail::report_call(1539, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEPolice::IsCrowd((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1524(OE_STUB_ARGS)
+int oe_stub_1540(OE_STUB_ARGS)
 {
-    ++g_call_counts[1524];
-    oe::script::detail::report_call(1524, libp);
+    ++g_call_counts[1540];
+    oe::script::detail::report_call(1540, libp);
     ::oe::legacy_api::OEPolice::JoinCrowd((int) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1525(OE_STUB_ARGS)
+int oe_stub_1541(OE_STUB_ARGS)
 {
-    ++g_call_counts[1525];
-    oe::script::detail::report_call(1525, libp);
+    ++g_call_counts[1541];
+    oe::script::detail::report_call(1541, libp);
     ::oe::legacy_api::OEPolice::LeaveCrowd((::oe::legacy_api::GameObject*) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1526(OE_STUB_ARGS)
+int oe_stub_1542(OE_STUB_ARGS)
 {
-    ++g_call_counts[1526];
-    oe::script::detail::report_call(1526, libp);
+    ++g_call_counts[1542];
+    oe::script::detail::report_call(1542, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEPolice::GetCrowd((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1527(OE_STUB_ARGS)
+int oe_stub_1543(OE_STUB_ARGS)
 {
-    ++g_call_counts[1527];
-    oe::script::detail::report_call(1527, libp);
+    ++g_call_counts[1543];
+    oe::script::detail::report_call(1543, libp);
     ::oe::legacy_api::OEPolice::SetCrowdLeader((int) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1528(OE_STUB_ARGS)
+int oe_stub_1544(OE_STUB_ARGS)
 {
-    ++g_call_counts[1528];
-    oe::script::detail::report_call(1528, libp);
+    ++g_call_counts[1544];
+    oe::script::detail::report_call(1544, libp);
     G__letint(result7, 85, (G__long) (::oe::legacy_api::OEPolice::GetCrowdLeader((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1529(OE_STUB_ARGS)
+int oe_stub_1545(OE_STUB_ARGS)
 {
-    ++g_call_counts[1529];
-    oe::script::detail::report_call(1529, libp);
+    ++g_call_counts[1545];
+    oe::script::detail::report_call(1545, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEPolice::GetCrowdSize((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1530(OE_STUB_ARGS)
+int oe_stub_1546(OE_STUB_ARGS)
 {
-    ++g_call_counts[1530];
-    oe::script::detail::report_call(1530, libp);
+    ++g_call_counts[1546];
+    oe::script::detail::report_call(1546, libp);
     {
         ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(::oe::legacy_api::OEPolice::GetCrowdMembers((int) G__int(libp->para[0])));
         result7->obj.i = (G__long) ((void*) pobj);
@@ -17686,10 +17830,10 @@ int oe_stub_1530(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1531(OE_STUB_ARGS)
+int oe_stub_1547(OE_STUB_ARGS)
 {
-    ++g_call_counts[1531];
-    oe::script::detail::report_call(1531, libp);
+    ++g_call_counts[1547];
+    oe::script::detail::report_call(1547, libp);
     {
         ::oe::legacy_api::Vector* pobj = new ::oe::legacy_api::Vector(::oe::legacy_api::OEPolice::GetCrowdCentre((int) G__int(libp->para[0])));
         result7->obj.i = (G__long) ((void*) pobj);
@@ -17699,45 +17843,45 @@ int oe_stub_1531(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1532(OE_STUB_ARGS)
+int oe_stub_1548(OE_STUB_ARGS)
 {
-    ++g_call_counts[1532];
-    oe::script::detail::report_call(1532, libp);
+    ++g_call_counts[1548];
+    oe::script::detail::report_call(1548, libp);
     ::oe::legacy_api::OEPolice::SetCrowdMood((int) G__int(libp->para[0]), (float) G__double(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1533(OE_STUB_ARGS)
+int oe_stub_1549(OE_STUB_ARGS)
 {
-    ++g_call_counts[1533];
-    oe::script::detail::report_call(1533, libp);
+    ++g_call_counts[1549];
+    oe::script::detail::report_call(1549, libp);
     ::oe::legacy_api::OEPolice::AddCrowdMood((int) G__int(libp->para[0]), (float) G__double(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1534(OE_STUB_ARGS)
+int oe_stub_1550(OE_STUB_ARGS)
 {
-    ++g_call_counts[1534];
-    oe::script::detail::report_call(1534, libp);
+    ++g_call_counts[1550];
+    oe::script::detail::report_call(1550, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEPolice::GetCrowdMood((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1535(OE_STUB_ARGS)
+int oe_stub_1551(OE_STUB_ARGS)
 {
-    ++g_call_counts[1535];
-    oe::script::detail::report_call(1535, libp);
+    ++g_call_counts[1551];
+    oe::script::detail::report_call(1551, libp);
     ::oe::legacy_api::OEPolice::SetCrowdMoodRate((int) G__int(libp->para[0]), (float) G__double(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1536(OE_STUB_ARGS)
+int oe_stub_1552(OE_STUB_ARGS)
 {
-    ++g_call_counts[1536];
-    oe::script::detail::report_call(1536, libp);
+    ++g_call_counts[1552];
+    oe::script::detail::report_call(1552, libp);
     switch (libp->paran) {
     case 4: {
         ::oe::legacy_api::OEPolice::SetCrowdRecruit((int) G__int(libp->para[0]), (float) G__double(libp->para[1]), (int) G__int(libp->para[2]), (int) G__int(libp->para[3]));
@@ -17753,10 +17897,10 @@ int oe_stub_1536(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1537(OE_STUB_ARGS)
+int oe_stub_1553(OE_STUB_ARGS)
 {
-    ++g_call_counts[1537];
-    oe::script::detail::report_call(1537, libp);
+    ++g_call_counts[1553];
+    oe::script::detail::report_call(1553, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OEPolice::SetCrowdBrawl((int) G__int(libp->para[0]), (G__int(libp->para[1]) != 0));
@@ -17772,28 +17916,28 @@ int oe_stub_1537(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1538(OE_STUB_ARGS)
+int oe_stub_1554(OE_STUB_ARGS)
 {
-    ++g_call_counts[1538];
-    oe::script::detail::report_call(1538, libp);
+    ++g_call_counts[1554];
+    oe::script::detail::report_call(1554, libp);
     ::oe::legacy_api::OEPolice::SetCrowdMolotovChance((int) G__int(libp->para[0]), (float) G__double(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1539(OE_STUB_ARGS)
+int oe_stub_1555(OE_STUB_ARGS)
 {
-    ++g_call_counts[1539];
-    oe::script::detail::report_call(1539, libp);
+    ++g_call_counts[1555];
+    oe::script::detail::report_call(1555, libp);
     ::oe::legacy_api::OEPolice::SetCrowdMolotovInterval((int) G__int(libp->para[0]), (float) G__double(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1540(OE_STUB_ARGS)
+int oe_stub_1556(OE_STUB_ARGS)
 {
-    ++g_call_counts[1540];
-    oe::script::detail::report_call(1540, libp);
+    ++g_call_counts[1556];
+    oe::script::detail::report_call(1556, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OEPolice::RiotCrowd((int) G__int(libp->para[0]), (int) G__int(libp->para[1]));
@@ -17809,19 +17953,19 @@ int oe_stub_1540(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1541(OE_STUB_ARGS)
+int oe_stub_1557(OE_STUB_ARGS)
 {
-    ++g_call_counts[1541];
-    oe::script::detail::report_call(1541, libp);
+    ++g_call_counts[1557];
+    oe::script::detail::report_call(1557, libp);
     ::oe::legacy_api::OEPolice::CalmCrowd((int) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1542(OE_STUB_ARGS)
+int oe_stub_1558(OE_STUB_ARGS)
 {
-    ++g_call_counts[1542];
-    oe::script::detail::report_call(1542, libp);
+    ++g_call_counts[1558];
+    oe::script::detail::report_call(1558, libp);
     switch (libp->paran) {
     case 3: {
         ::oe::legacy_api::OEPolice::DisperseCrowd((int) G__int(libp->para[0]), *(::oe::legacy_api::Vector*) libp->para[1].ref, (float) G__double(libp->para[2]));
@@ -17837,10 +17981,10 @@ int oe_stub_1542(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1543(OE_STUB_ARGS)
+int oe_stub_1559(OE_STUB_ARGS)
 {
-    ++g_call_counts[1543];
-    oe::script::detail::report_call(1543, libp);
+    ++g_call_counts[1559];
+    oe::script::detail::report_call(1559, libp);
     {
         ::oe::legacy_api::Vector* pobj = new ::oe::legacy_api::Vector(::oe::legacy_api::OEQuery::NearestRoadPoint(*(::oe::legacy_api::Vector*) libp->para[0].ref));
         result7->obj.i = (G__long) ((void*) pobj);
@@ -17850,10 +17994,10 @@ int oe_stub_1543(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1544(OE_STUB_ARGS)
+int oe_stub_1560(OE_STUB_ARGS)
 {
-    ++g_call_counts[1544];
-    oe::script::detail::report_call(1544, libp);
+    ++g_call_counts[1560];
+    oe::script::detail::report_call(1560, libp);
     switch (libp->paran) {
     case 5: {
         {
@@ -17895,10 +18039,10 @@ int oe_stub_1544(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1545(OE_STUB_ARGS)
+int oe_stub_1561(OE_STUB_ARGS)
 {
-    ++g_call_counts[1545];
-    oe::script::detail::report_call(1545, libp);
+    ++g_call_counts[1561];
+    oe::script::detail::report_call(1561, libp);
     switch (libp->paran) {
     case 6: {
         G__letint(result7, 85, (G__long) (::oe::legacy_api::OEQuery::Nearest(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1]), (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3]), (::oe::legacy_api::GameObject*) G__int(libp->para[4]), (int) G__int(libp->para[5]))));
@@ -17924,10 +18068,10 @@ int oe_stub_1545(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1546(OE_STUB_ARGS)
+int oe_stub_1562(OE_STUB_ARGS)
 {
-    ++g_call_counts[1546];
-    oe::script::detail::report_call(1546, libp);
+    ++g_call_counts[1562];
+    oe::script::detail::report_call(1562, libp);
     switch (libp->paran) {
     case 5: {
         {
@@ -17969,10 +18113,10 @@ int oe_stub_1546(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1547(OE_STUB_ARGS)
+int oe_stub_1563(OE_STUB_ARGS)
 {
-    ++g_call_counts[1547];
-    oe::script::detail::report_call(1547, libp);
+    ++g_call_counts[1563];
+    oe::script::detail::report_call(1563, libp);
     switch (libp->paran) {
     case 4: {
         {
@@ -18014,10 +18158,10 @@ int oe_stub_1547(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1548(OE_STUB_ARGS)
+int oe_stub_1564(OE_STUB_ARGS)
 {
-    ++g_call_counts[1548];
-    oe::script::detail::report_call(1548, libp);
+    ++g_call_counts[1564];
+    oe::script::detail::report_call(1564, libp);
     switch (libp->paran) {
     case 4: {
         {
@@ -18059,10 +18203,10 @@ int oe_stub_1548(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1549(OE_STUB_ARGS)
+int oe_stub_1565(OE_STUB_ARGS)
 {
-    ++g_call_counts[1549];
-    oe::script::detail::report_call(1549, libp);
+    ++g_call_counts[1565];
+    oe::script::detail::report_call(1565, libp);
     switch (libp->paran) {
     case 5: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEQuery::Count(*(::oe::legacy_api::Vector*) libp->para[0].ref, (float) G__double(libp->para[1]), (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3]), (int) G__int(libp->para[4]))));
@@ -18084,34 +18228,34 @@ int oe_stub_1549(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1550(OE_STUB_ARGS)
+int oe_stub_1566(OE_STUB_ARGS)
 {
-    ++g_call_counts[1550];
-    oe::script::detail::report_call(1550, libp);
+    ++g_call_counts[1566];
+    oe::script::detail::report_call(1566, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEQuery::LineOfSight(*(::oe::legacy_api::Vector*) libp->para[0].ref, *(::oe::legacy_api::Vector*) libp->para[1].ref)));
     return 1;
 }
 
-int oe_stub_1551(OE_STUB_ARGS)
+int oe_stub_1567(OE_STUB_ARGS)
 {
-    ++g_call_counts[1551];
-    oe::script::detail::report_call(1551, libp);
+    ++g_call_counts[1567];
+    oe::script::detail::report_call(1567, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEQuery::DrivingDistance((::oe::legacy_api::GameObject*) G__int(libp->para[0]), *(::oe::legacy_api::Vector*) libp->para[1].ref)));
     return 1;
 }
 
-int oe_stub_1552(OE_STUB_ARGS)
+int oe_stub_1568(OE_STUB_ARGS)
 {
-    ++g_call_counts[1552];
-    oe::script::detail::report_call(1552, libp);
+    ++g_call_counts[1568];
+    oe::script::detail::report_call(1568, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEQuery::DrivingTime((::oe::legacy_api::GameObject*) G__int(libp->para[0]), *(::oe::legacy_api::Vector*) libp->para[1].ref)));
     return 1;
 }
 
-int oe_stub_1553(OE_STUB_ARGS)
+int oe_stub_1569(OE_STUB_ARGS)
 {
-    ++g_call_counts[1553];
-    oe::script::detail::report_call(1553, libp);
+    ++g_call_counts[1569];
+    oe::script::detail::report_call(1569, libp);
     switch (libp->paran) {
     case 5: {
         G__letint(result7, 85, (G__long) (::oe::legacy_api::OEQuery::NearestByRoad(*(::oe::legacy_api::Vector*) libp->para[0].ref, (int) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (int) G__int(libp->para[3]), (int) G__int(libp->para[4]))));
@@ -18133,36 +18277,36 @@ int oe_stub_1553(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1554(OE_STUB_ARGS)
+int oe_stub_1570(OE_STUB_ARGS)
 {
-    ++g_call_counts[1554];
-    oe::script::detail::report_call(1554, libp);
+    ++g_call_counts[1570];
+    oe::script::detail::report_call(1570, libp);
     ::oe::legacy_api::OETags::Add((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1555(OE_STUB_ARGS)
+int oe_stub_1571(OE_STUB_ARGS)
 {
-    ++g_call_counts[1555];
-    oe::script::detail::report_call(1555, libp);
+    ++g_call_counts[1571];
+    oe::script::detail::report_call(1571, libp);
     ::oe::legacy_api::OETags::Remove((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1556(OE_STUB_ARGS)
+int oe_stub_1572(OE_STUB_ARGS)
 {
-    ++g_call_counts[1556];
-    oe::script::detail::report_call(1556, libp);
+    ++g_call_counts[1572];
+    oe::script::detail::report_call(1572, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OETags::Has((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1557(OE_STUB_ARGS)
+int oe_stub_1573(OE_STUB_ARGS)
 {
-    ++g_call_counts[1557];
-    oe::script::detail::report_call(1557, libp);
+    ++g_call_counts[1573];
+    oe::script::detail::report_call(1573, libp);
     {
         ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(::oe::legacy_api::OETags::Find((const char*) G__int(libp->para[0])));
         result7->obj.i = (G__long) ((void*) pobj);
@@ -18172,26 +18316,26 @@ int oe_stub_1557(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1558(OE_STUB_ARGS)
+int oe_stub_1574(OE_STUB_ARGS)
 {
-    ++g_call_counts[1558];
-    oe::script::detail::report_call(1558, libp);
+    ++g_call_counts[1574];
+    oe::script::detail::report_call(1574, libp);
     G__letint(result7, 85, (G__long) (::oe::legacy_api::OETags::FindFirst((const char*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1559(OE_STUB_ARGS)
+int oe_stub_1575(OE_STUB_ARGS)
 {
-    ++g_call_counts[1559];
-    oe::script::detail::report_call(1559, libp);
+    ++g_call_counts[1575];
+    oe::script::detail::report_call(1575, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OETags::Count((const char*) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1560(OE_STUB_ARGS)
+int oe_stub_1576(OE_STUB_ARGS)
 {
-    ++g_call_counts[1560];
-    oe::script::detail::report_call(1560, libp);
+    ++g_call_counts[1576];
+    oe::script::detail::report_call(1576, libp);
     {
         ::oe::legacy_api::GameObjectList* pobj = new ::oe::legacy_api::GameObjectList(::oe::legacy_api::OETags::FindAll((const char*) G__int(libp->para[0])));
         result7->obj.i = (G__long) ((void*) pobj);
@@ -18201,10 +18345,10 @@ int oe_stub_1560(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1561(OE_STUB_ARGS)
+int oe_stub_1577(OE_STUB_ARGS)
 {
-    ++g_call_counts[1561];
-    oe::script::detail::report_call(1561, libp);
+    ++g_call_counts[1577];
+    oe::script::detail::report_call(1577, libp);
     switch (libp->paran) {
     case 4: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OETimer::After((float) G__double(libp->para[0]), (const char*) G__int(libp->para[1]), (::oe::legacy_api::GameObject*) G__int(libp->para[2]), (int) G__int(libp->para[3]))));
@@ -18222,10 +18366,10 @@ int oe_stub_1561(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1562(OE_STUB_ARGS)
+int oe_stub_1578(OE_STUB_ARGS)
 {
-    ++g_call_counts[1562];
-    oe::script::detail::report_call(1562, libp);
+    ++g_call_counts[1578];
+    oe::script::detail::report_call(1578, libp);
     switch (libp->paran) {
     case 5: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OETimer::Every((float) G__double(libp->para[0]), (const char*) G__int(libp->para[1]), (::oe::legacy_api::GameObject*) G__int(libp->para[2]), (int) G__int(libp->para[3]), (float) G__double(libp->para[4]))));
@@ -18247,53 +18391,53 @@ int oe_stub_1562(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1563(OE_STUB_ARGS)
+int oe_stub_1579(OE_STUB_ARGS)
 {
-    ++g_call_counts[1563];
-    oe::script::detail::report_call(1563, libp);
+    ++g_call_counts[1579];
+    oe::script::detail::report_call(1579, libp);
     ::oe::legacy_api::OETimer::Cancel((int) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1564(OE_STUB_ARGS)
+int oe_stub_1580(OE_STUB_ARGS)
 {
-    ++g_call_counts[1564];
-    oe::script::detail::report_call(1564, libp);
+    ++g_call_counts[1580];
+    oe::script::detail::report_call(1580, libp);
     ::oe::legacy_api::OETimer::CancelAll((::oe::legacy_api::GameObject*) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1565(OE_STUB_ARGS)
+int oe_stub_1581(OE_STUB_ARGS)
 {
-    ++g_call_counts[1565];
-    oe::script::detail::report_call(1565, libp);
+    ++g_call_counts[1581];
+    oe::script::detail::report_call(1581, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OETimer::IsActive((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1566(OE_STUB_ARGS)
+int oe_stub_1582(OE_STUB_ARGS)
 {
-    ++g_call_counts[1566];
-    oe::script::detail::report_call(1566, libp);
+    ++g_call_counts[1582];
+    oe::script::detail::report_call(1582, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OETimer::Remaining((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1567(OE_STUB_ARGS)
+int oe_stub_1583(OE_STUB_ARGS)
 {
-    ++g_call_counts[1567];
-    oe::script::detail::report_call(1567, libp);
+    ++g_call_counts[1583];
+    oe::script::detail::report_call(1583, libp);
     ::oe::legacy_api::OETimer::SetPaused((int) G__int(libp->para[0]), (G__int(libp->para[1]) != 0));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1568(OE_STUB_ARGS)
+int oe_stub_1584(OE_STUB_ARGS)
 {
-    ++g_call_counts[1568];
-    oe::script::detail::report_call(1568, libp);
+    ++g_call_counts[1584];
+    oe::script::detail::report_call(1584, libp);
     switch (libp->paran) {
     case 4: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::Panel((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (int) G__int(libp->para[2]), (::oe::legacy_api::GameObject*) G__int(libp->para[3]))));
@@ -18315,26 +18459,26 @@ int oe_stub_1568(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1569(OE_STUB_ARGS)
+int oe_stub_1585(OE_STUB_ARGS)
 {
-    ++g_call_counts[1569];
-    oe::script::detail::report_call(1569, libp);
+    ++g_call_counts[1585];
+    oe::script::detail::report_call(1585, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::Row((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1570(OE_STUB_ARGS)
+int oe_stub_1586(OE_STUB_ARGS)
 {
-    ++g_call_counts[1570];
-    oe::script::detail::report_call(1570, libp);
+    ++g_call_counts[1586];
+    oe::script::detail::report_call(1586, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::Column((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1571(OE_STUB_ARGS)
+int oe_stub_1587(OE_STUB_ARGS)
 {
-    ++g_call_counts[1571];
-    oe::script::detail::report_call(1571, libp);
+    ++g_call_counts[1587];
+    oe::script::detail::report_call(1587, libp);
     switch (libp->paran) {
     case 3: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::Label((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (const char*) G__int(libp->para[2]))));
@@ -18348,10 +18492,10 @@ int oe_stub_1571(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1572(OE_STUB_ARGS)
+int oe_stub_1588(OE_STUB_ARGS)
 {
-    ++g_call_counts[1572];
-    oe::script::detail::report_call(1572, libp);
+    ++g_call_counts[1588];
+    oe::script::detail::report_call(1588, libp);
     switch (libp->paran) {
     case 5: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::Button((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (const char*) G__int(libp->para[3]), (int) G__int(libp->para[4]))));
@@ -18373,10 +18517,10 @@ int oe_stub_1572(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1573(OE_STUB_ARGS)
+int oe_stub_1589(OE_STUB_ARGS)
 {
-    ++g_call_counts[1573];
-    oe::script::detail::report_call(1573, libp);
+    ++g_call_counts[1589];
+    oe::script::detail::report_call(1589, libp);
     switch (libp->paran) {
     case 5: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::IconButton((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (const char*) G__int(libp->para[3]), (int) G__int(libp->para[4]))));
@@ -18398,10 +18542,10 @@ int oe_stub_1573(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1574(OE_STUB_ARGS)
+int oe_stub_1590(OE_STUB_ARGS)
 {
-    ++g_call_counts[1574];
-    oe::script::detail::report_call(1574, libp);
+    ++g_call_counts[1590];
+    oe::script::detail::report_call(1590, libp);
     switch (libp->paran) {
     case 4: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::List((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (int) G__int(libp->para[2]), (int) G__int(libp->para[3]))));
@@ -18423,10 +18567,10 @@ int oe_stub_1574(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1575(OE_STUB_ARGS)
+int oe_stub_1591(OE_STUB_ARGS)
 {
-    ++g_call_counts[1575];
-    oe::script::detail::report_call(1575, libp);
+    ++g_call_counts[1591];
+    oe::script::detail::report_call(1591, libp);
     switch (libp->paran) {
     case 3: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::ProgressBar((int) G__int(libp->para[0]), (float) G__double(libp->para[1]), (const char*) G__int(libp->para[2]))));
@@ -18444,10 +18588,10 @@ int oe_stub_1575(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1576(OE_STUB_ARGS)
+int oe_stub_1592(OE_STUB_ARGS)
 {
-    ++g_call_counts[1576];
-    oe::script::detail::report_call(1576, libp);
+    ++g_call_counts[1592];
+    oe::script::detail::report_call(1592, libp);
     switch (libp->paran) {
     case 3: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::Image((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (const char*) G__int(libp->para[2]))));
@@ -18461,10 +18605,10 @@ int oe_stub_1576(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1577(OE_STUB_ARGS)
+int oe_stub_1593(OE_STUB_ARGS)
 {
-    ++g_call_counts[1577];
-    oe::script::detail::report_call(1577, libp);
+    ++g_call_counts[1593];
+    oe::script::detail::report_call(1593, libp);
     switch (libp->paran) {
     case 6: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::CheckBox((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (G__int(libp->para[2]) != 0), (const char*) G__int(libp->para[3]), (const char*) G__int(libp->para[4]), (int) G__int(libp->para[5]))));
@@ -18490,10 +18634,10 @@ int oe_stub_1577(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1578(OE_STUB_ARGS)
+int oe_stub_1594(OE_STUB_ARGS)
 {
-    ++g_call_counts[1578];
-    oe::script::detail::report_call(1578, libp);
+    ++g_call_counts[1594];
+    oe::script::detail::report_call(1594, libp);
     switch (libp->paran) {
     case 4: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::Tab((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3]))));
@@ -18507,10 +18651,10 @@ int oe_stub_1578(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1579(OE_STUB_ARGS)
+int oe_stub_1595(OE_STUB_ARGS)
 {
-    ++g_call_counts[1579];
-    oe::script::detail::report_call(1579, libp);
+    ++g_call_counts[1595];
+    oe::script::detail::report_call(1595, libp);
     switch (libp->paran) {
     case 6: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::WorldLabel((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (int) G__int(libp->para[3]), (const char*) G__int(libp->para[4]), (int) G__int(libp->para[5]))));
@@ -18536,10 +18680,10 @@ int oe_stub_1579(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1580(OE_STUB_ARGS)
+int oe_stub_1596(OE_STUB_ARGS)
 {
-    ++g_call_counts[1580];
-    oe::script::detail::report_call(1580, libp);
+    ++g_call_counts[1596];
+    oe::script::detail::report_call(1596, libp);
     switch (libp->paran) {
     case 6: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::WorldLabelAt(*(::oe::legacy_api::Vector*) libp->para[0].ref, (const char*) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (int) G__int(libp->para[3]), (const char*) G__int(libp->para[4]), (int) G__int(libp->para[5]))));
@@ -18565,100 +18709,100 @@ int oe_stub_1580(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1581(OE_STUB_ARGS)
+int oe_stub_1597(OE_STUB_ARGS)
 {
-    ++g_call_counts[1581];
-    oe::script::detail::report_call(1581, libp);
+    ++g_call_counts[1597];
+    oe::script::detail::report_call(1597, libp);
     ::oe::legacy_api::OEUI::SetPause((int) G__int(libp->para[0]), (G__int(libp->para[1]) != 0));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1582(OE_STUB_ARGS)
+int oe_stub_1598(OE_STUB_ARGS)
 {
-    ++g_call_counts[1582];
-    oe::script::detail::report_call(1582, libp);
+    ++g_call_counts[1598];
+    oe::script::detail::report_call(1598, libp);
     ::oe::legacy_api::OEUI::SetText((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1583(OE_STUB_ARGS)
+int oe_stub_1599(OE_STUB_ARGS)
 {
-    ++g_call_counts[1583];
-    oe::script::detail::report_call(1583, libp);
+    ++g_call_counts[1599];
+    oe::script::detail::report_call(1599, libp);
     ::oe::legacy_api::OEUI::SetTooltip((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1584(OE_STUB_ARGS)
+int oe_stub_1600(OE_STUB_ARGS)
 {
-    ++g_call_counts[1584];
-    oe::script::detail::report_call(1584, libp);
+    ++g_call_counts[1600];
+    oe::script::detail::report_call(1600, libp);
     ::oe::legacy_api::OEUI::SetIcon((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1585(OE_STUB_ARGS)
+int oe_stub_1601(OE_STUB_ARGS)
 {
-    ++g_call_counts[1585];
-    oe::script::detail::report_call(1585, libp);
+    ++g_call_counts[1601];
+    oe::script::detail::report_call(1601, libp);
     ::oe::legacy_api::OEUI::SetValue((int) G__int(libp->para[0]), (float) G__double(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1586(OE_STUB_ARGS)
+int oe_stub_1602(OE_STUB_ARGS)
 {
-    ++g_call_counts[1586];
-    oe::script::detail::report_call(1586, libp);
+    ++g_call_counts[1602];
+    oe::script::detail::report_call(1602, libp);
     ::oe::legacy_api::OEUI::SetChecked((int) G__int(libp->para[0]), (G__int(libp->para[1]) != 0));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1587(OE_STUB_ARGS)
+int oe_stub_1603(OE_STUB_ARGS)
 {
-    ++g_call_counts[1587];
-    oe::script::detail::report_call(1587, libp);
+    ++g_call_counts[1603];
+    oe::script::detail::report_call(1603, libp);
     ::oe::legacy_api::OEUI::SetEnabled((int) G__int(libp->para[0]), (G__int(libp->para[1]) != 0));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1588(OE_STUB_ARGS)
+int oe_stub_1604(OE_STUB_ARGS)
 {
-    ++g_call_counts[1588];
-    oe::script::detail::report_call(1588, libp);
+    ++g_call_counts[1604];
+    oe::script::detail::report_call(1604, libp);
     ::oe::legacy_api::OEUI::SetVisible((int) G__int(libp->para[0]), (G__int(libp->para[1]) != 0));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1589(OE_STUB_ARGS)
+int oe_stub_1605(OE_STUB_ARGS)
 {
-    ++g_call_counts[1589];
-    oe::script::detail::report_call(1589, libp);
+    ++g_call_counts[1605];
+    oe::script::detail::report_call(1605, libp);
     ::oe::legacy_api::OEUI::SetOffset((int) G__int(libp->para[0]), (int) G__int(libp->para[1]), (int) G__int(libp->para[2]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1590(OE_STUB_ARGS)
+int oe_stub_1606(OE_STUB_ARGS)
 {
-    ++g_call_counts[1590];
-    oe::script::detail::report_call(1590, libp);
+    ++g_call_counts[1606];
+    oe::script::detail::report_call(1606, libp);
     ::oe::legacy_api::OEUI::SetSize((int) G__int(libp->para[0]), (int) G__int(libp->para[1]), (int) G__int(libp->para[2]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1591(OE_STUB_ARGS)
+int oe_stub_1607(OE_STUB_ARGS)
 {
-    ++g_call_counts[1591];
-    oe::script::detail::report_call(1591, libp);
+    ++g_call_counts[1607];
+    oe::script::detail::report_call(1607, libp);
     switch (libp->paran) {
     case 4: {
         G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::AddItem((int) G__int(libp->para[0]), (const char*) G__int(libp->para[1]), (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3]))));
@@ -18676,136 +18820,136 @@ int oe_stub_1591(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1592(OE_STUB_ARGS)
+int oe_stub_1608(OE_STUB_ARGS)
 {
-    ++g_call_counts[1592];
-    oe::script::detail::report_call(1592, libp);
+    ++g_call_counts[1608];
+    oe::script::detail::report_call(1608, libp);
     ::oe::legacy_api::OEUI::SetItem((int) G__int(libp->para[0]), (int) G__int(libp->para[1]), (const char*) G__int(libp->para[2]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1593(OE_STUB_ARGS)
+int oe_stub_1609(OE_STUB_ARGS)
 {
-    ++g_call_counts[1593];
-    oe::script::detail::report_call(1593, libp);
+    ++g_call_counts[1609];
+    oe::script::detail::report_call(1609, libp);
     ::oe::legacy_api::OEUI::RemoveItem((int) G__int(libp->para[0]), (int) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1594(OE_STUB_ARGS)
+int oe_stub_1610(OE_STUB_ARGS)
 {
-    ++g_call_counts[1594];
-    oe::script::detail::report_call(1594, libp);
+    ++g_call_counts[1610];
+    oe::script::detail::report_call(1610, libp);
     ::oe::legacy_api::OEUI::ClearItems((int) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1595(OE_STUB_ARGS)
+int oe_stub_1611(OE_STUB_ARGS)
 {
-    ++g_call_counts[1595];
-    oe::script::detail::report_call(1595, libp);
+    ++g_call_counts[1611];
+    oe::script::detail::report_call(1611, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::ItemCount((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1596(OE_STUB_ARGS)
+int oe_stub_1612(OE_STUB_ARGS)
 {
-    ++g_call_counts[1596];
-    oe::script::detail::report_call(1596, libp);
+    ++g_call_counts[1612];
+    oe::script::detail::report_call(1612, libp);
     ::oe::legacy_api::OEUI::Select((int) G__int(libp->para[0]), (int) G__int(libp->para[1]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1597(OE_STUB_ARGS)
+int oe_stub_1613(OE_STUB_ARGS)
 {
-    ++g_call_counts[1597];
-    oe::script::detail::report_call(1597, libp);
+    ++g_call_counts[1613];
+    oe::script::detail::report_call(1613, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::GetSelected((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1598(OE_STUB_ARGS)
+int oe_stub_1614(OE_STUB_ARGS)
 {
-    ++g_call_counts[1598];
-    oe::script::detail::report_call(1598, libp);
+    ++g_call_counts[1614];
+    oe::script::detail::report_call(1614, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::GetItemUser((int) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1599(OE_STUB_ARGS)
+int oe_stub_1615(OE_STUB_ARGS)
 {
-    ++g_call_counts[1599];
-    oe::script::detail::report_call(1599, libp);
+    ++g_call_counts[1615];
+    oe::script::detail::report_call(1615, libp);
     G__letint(result7, 67, (G__long) (::oe::legacy_api::OEUI::GetItemText((int) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1600(OE_STUB_ARGS)
+int oe_stub_1616(OE_STUB_ARGS)
 {
-    ++g_call_counts[1600];
-    oe::script::detail::report_call(1600, libp);
+    ++g_call_counts[1616];
+    oe::script::detail::report_call(1616, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEUI::Exists((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1601(OE_STUB_ARGS)
+int oe_stub_1617(OE_STUB_ARGS)
 {
-    ++g_call_counts[1601];
-    oe::script::detail::report_call(1601, libp);
+    ++g_call_counts[1617];
+    oe::script::detail::report_call(1617, libp);
     G__letint(result7, 67, (G__long) (::oe::legacy_api::OEUI::GetText((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1602(OE_STUB_ARGS)
+int oe_stub_1618(OE_STUB_ARGS)
 {
-    ++g_call_counts[1602];
-    oe::script::detail::report_call(1602, libp);
+    ++g_call_counts[1618];
+    oe::script::detail::report_call(1618, libp);
     G__letint(result7, 103, (G__long) (::oe::legacy_api::OEUI::IsChecked((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1603(OE_STUB_ARGS)
+int oe_stub_1619(OE_STUB_ARGS)
 {
-    ++g_call_counts[1603];
-    oe::script::detail::report_call(1603, libp);
+    ++g_call_counts[1619];
+    oe::script::detail::report_call(1619, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEUI::GetValue((int) G__int(libp->para[0]))));
     return 1;
 }
 
-int oe_stub_1604(OE_STUB_ARGS)
+int oe_stub_1620(OE_STUB_ARGS)
 {
-    ++g_call_counts[1604];
-    oe::script::detail::report_call(1604, libp);
+    ++g_call_counts[1620];
+    oe::script::detail::report_call(1620, libp);
     ::oe::legacy_api::OEUI::Destroy((int) G__int(libp->para[0]));
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1605(OE_STUB_ARGS)
+int oe_stub_1621(OE_STUB_ARGS)
 {
-    ++g_call_counts[1605];
-    oe::script::detail::report_call(1605, libp);
+    ++g_call_counts[1621];
+    oe::script::detail::report_call(1621, libp);
     ::oe::legacy_api::OEUI::DestroyAll();
     G__setnull(result7);
     return 1;
 }
 
-int oe_stub_1606(OE_STUB_ARGS)
+int oe_stub_1622(OE_STUB_ARGS)
 {
-    ++g_call_counts[1606];
-    oe::script::detail::report_call(1606, libp);
+    ++g_call_counts[1622];
+    oe::script::detail::report_call(1622, libp);
     G__letint(result7, 105, (G__long) (::oe::legacy_api::OEUI::GetPlayer()));
     return 1;
 }
 
-int oe_stub_1607(OE_STUB_ARGS)
+int oe_stub_1623(OE_STUB_ARGS)
 {
-    ++g_call_counts[1607];
-    oe::script::detail::report_call(1607, libp);
+    ++g_call_counts[1623];
+    oe::script::detail::report_call(1623, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OEUI::ShowSupervisor((const char*) G__int(libp->para[0]), (float) G__double(libp->para[1]));
@@ -18821,143 +18965,11 @@ int oe_stub_1607(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1608(OE_STUB_ARGS)
-{
-    ++g_call_counts[1608];
-    oe::script::detail::report_call(1608, libp);
-    ::oe::legacy_api::OEWater::Configure((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (float) G__double(libp->para[1]), (float) G__double(libp->para[2]), (float) G__double(libp->para[3]), (float) G__double(libp->para[4]));
-    G__setnull(result7);
-    return 1;
-}
-
-int oe_stub_1609(OE_STUB_ARGS)
-{
-    ++g_call_counts[1609];
-    oe::script::detail::report_call(1609, libp);
-    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::Litres((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
-    return 1;
-}
-
-int oe_stub_1610(OE_STUB_ARGS)
-{
-    ++g_call_counts[1610];
-    oe::script::detail::report_call(1610, libp);
-    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::Capacity((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
-    return 1;
-}
-
-int oe_stub_1611(OE_STUB_ARGS)
-{
-    ++g_call_counts[1611];
-    oe::script::detail::report_call(1611, libp);
-    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::Flow((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
-    return 1;
-}
-
-int oe_stub_1612(OE_STUB_ARGS)
-{
-    ++g_call_counts[1612];
-    oe::script::detail::report_call(1612, libp);
-    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEWater::Pumping((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
-    return 1;
-}
-
-int oe_stub_1613(OE_STUB_ARGS)
-{
-    ++g_call_counts[1613];
-    oe::script::detail::report_call(1613, libp);
-    G__letint(result7, 105, (G__long) (::oe::legacy_api::OEWater::PortCount((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
-    return 1;
-}
-
-int oe_stub_1614(OE_STUB_ARGS)
-{
-    ++g_call_counts[1614];
-    oe::script::detail::report_call(1614, libp);
-    G__letint(result7, 67, (G__long) (::oe::legacy_api::OEWater::PortName((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
-    return 1;
-}
-
-int oe_stub_1615(OE_STUB_ARGS)
-{
-    ++g_call_counts[1615];
-    oe::script::detail::report_call(1615, libp);
-    G__letint(result7, 67, (G__long) (::oe::legacy_api::OEWater::PortSize((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
-    return 1;
-}
-
-int oe_stub_1616(OE_STUB_ARGS)
-{
-    ++g_call_counts[1616];
-    oe::script::detail::report_call(1616, libp);
-    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEWater::IsOpen((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
-    return 1;
-}
-
-int oe_stub_1617(OE_STUB_ARGS)
-{
-    ++g_call_counts[1617];
-    oe::script::detail::report_call(1617, libp);
-    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::PortFlow((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
-    return 1;
-}
-
-int oe_stub_1618(OE_STUB_ARGS)
-{
-    ++g_call_counts[1618];
-    oe::script::detail::report_call(1618, libp);
-    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::PortPressure((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
-    return 1;
-}
-
-int oe_stub_1619(OE_STUB_ARGS)
-{
-    ++g_call_counts[1619];
-    oe::script::detail::report_call(1619, libp);
-    ::oe::legacy_api::OEWater::SetValve((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]), (G__int(libp->para[2]) != 0));
-    G__setnull(result7);
-    return 1;
-}
-
-int oe_stub_1620(OE_STUB_ARGS)
-{
-    ++g_call_counts[1620];
-    oe::script::detail::report_call(1620, libp);
-    ::oe::legacy_api::OEWater::Operate((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]), (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3]));
-    G__setnull(result7);
-    return 1;
-}
-
-int oe_stub_1621(OE_STUB_ARGS)
-{
-    ++g_call_counts[1621];
-    oe::script::detail::report_call(1621, libp);
-    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEWater::HasOutlet((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]), (const char*) G__int(libp->para[2]))));
-    return 1;
-}
-
-int oe_stub_1622(OE_STUB_ARGS)
-{
-    ++g_call_counts[1622];
-    oe::script::detail::report_call(1622, libp);
-    ::oe::legacy_api::OEWater::Connect((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (float) G__double(libp->para[3]), (float) G__double(libp->para[4]), (int) G__int(libp->para[5]), (float) G__double(libp->para[6]));
-    G__setnull(result7);
-    return 1;
-}
-
-int oe_stub_1623(OE_STUB_ARGS)
-{
-    ++g_call_counts[1623];
-    oe::script::detail::report_call(1623, libp);
-    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEWater::Connected((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
-    return 1;
-}
-
 int oe_stub_1624(OE_STUB_ARGS)
 {
     ++g_call_counts[1624];
     oe::script::detail::report_call(1624, libp);
-    ::oe::legacy_api::OEWater::Disconnect((::oe::legacy_api::GameObject*) G__int(libp->para[0]));
+    ::oe::legacy_api::OEWater::Configure((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (float) G__double(libp->para[1]), (float) G__double(libp->para[2]), (float) G__double(libp->para[3]), (float) G__double(libp->para[4]));
     G__setnull(result7);
     return 1;
 }
@@ -18966,8 +18978,7 @@ int oe_stub_1625(OE_STUB_ARGS)
 {
     ++g_call_counts[1625];
     oe::script::detail::report_call(1625, libp);
-    ::oe::legacy_api::OEWater::SetNozzle((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (float) G__double(libp->para[1]), (float) G__double(libp->para[2]), (G__int(libp->para[3]) != 0));
-    G__setnull(result7);
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::Litres((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
@@ -18975,8 +18986,7 @@ int oe_stub_1626(OE_STUB_ARGS)
 {
     ++g_call_counts[1626];
     oe::script::detail::report_call(1626, libp);
-    ::oe::legacy_api::OEWater::Refill((::oe::legacy_api::GameObject*) G__int(libp->para[0]));
-    G__setnull(result7);
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::Capacity((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
@@ -18984,7 +18994,7 @@ int oe_stub_1627(OE_STUB_ARGS)
 {
     ++g_call_counts[1627];
     oe::script::detail::report_call(1627, libp);
-    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::NozzlePressure((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::Flow((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
@@ -18992,7 +19002,7 @@ int oe_stub_1628(OE_STUB_ARGS)
 {
     ++g_call_counts[1628];
     oe::script::detail::report_call(1628, libp);
-    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::NozzleSpread((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEWater::Pumping((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
@@ -19000,7 +19010,7 @@ int oe_stub_1629(OE_STUB_ARGS)
 {
     ++g_call_counts[1629];
     oe::script::detail::report_call(1629, libp);
-    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEWater::AutomaticNozzle((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    G__letint(result7, 105, (G__long) (::oe::legacy_api::OEWater::PortCount((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
     return 1;
 }
 
@@ -19008,6 +19018,140 @@ int oe_stub_1630(OE_STUB_ARGS)
 {
     ++g_call_counts[1630];
     oe::script::detail::report_call(1630, libp);
+    G__letint(result7, 67, (G__long) (::oe::legacy_api::OEWater::PortName((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
+    return 1;
+}
+
+int oe_stub_1631(OE_STUB_ARGS)
+{
+    ++g_call_counts[1631];
+    oe::script::detail::report_call(1631, libp);
+    G__letint(result7, 67, (G__long) (::oe::legacy_api::OEWater::PortSize((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
+    return 1;
+}
+
+int oe_stub_1632(OE_STUB_ARGS)
+{
+    ++g_call_counts[1632];
+    oe::script::detail::report_call(1632, libp);
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEWater::IsOpen((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
+    return 1;
+}
+
+int oe_stub_1633(OE_STUB_ARGS)
+{
+    ++g_call_counts[1633];
+    oe::script::detail::report_call(1633, libp);
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::PortFlow((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
+    return 1;
+}
+
+int oe_stub_1634(OE_STUB_ARGS)
+{
+    ++g_call_counts[1634];
+    oe::script::detail::report_call(1634, libp);
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::PortPressure((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]))));
+    return 1;
+}
+
+int oe_stub_1635(OE_STUB_ARGS)
+{
+    ++g_call_counts[1635];
+    oe::script::detail::report_call(1635, libp);
+    ::oe::legacy_api::OEWater::SetValve((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (int) G__int(libp->para[1]), (G__int(libp->para[2]) != 0));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1636(OE_STUB_ARGS)
+{
+    ++g_call_counts[1636];
+    oe::script::detail::report_call(1636, libp);
+    ::oe::legacy_api::OEWater::Operate((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]), (int) G__int(libp->para[2]), (const char*) G__int(libp->para[3]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1637(OE_STUB_ARGS)
+{
+    ++g_call_counts[1637];
+    oe::script::detail::report_call(1637, libp);
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEWater::HasOutlet((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]), (const char*) G__int(libp->para[2]))));
+    return 1;
+}
+
+int oe_stub_1638(OE_STUB_ARGS)
+{
+    ++g_call_counts[1638];
+    oe::script::detail::report_call(1638, libp);
+    ::oe::legacy_api::OEWater::Connect((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]), (const char*) G__int(libp->para[2]), (float) G__double(libp->para[3]), (float) G__double(libp->para[4]), (int) G__int(libp->para[5]), (float) G__double(libp->para[6]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1639(OE_STUB_ARGS)
+{
+    ++g_call_counts[1639];
+    oe::script::detail::report_call(1639, libp);
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEWater::Connected((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1640(OE_STUB_ARGS)
+{
+    ++g_call_counts[1640];
+    oe::script::detail::report_call(1640, libp);
+    ::oe::legacy_api::OEWater::Disconnect((::oe::legacy_api::GameObject*) G__int(libp->para[0]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1641(OE_STUB_ARGS)
+{
+    ++g_call_counts[1641];
+    oe::script::detail::report_call(1641, libp);
+    ::oe::legacy_api::OEWater::SetNozzle((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (float) G__double(libp->para[1]), (float) G__double(libp->para[2]), (G__int(libp->para[3]) != 0));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1642(OE_STUB_ARGS)
+{
+    ++g_call_counts[1642];
+    oe::script::detail::report_call(1642, libp);
+    ::oe::legacy_api::OEWater::Refill((::oe::legacy_api::GameObject*) G__int(libp->para[0]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1643(OE_STUB_ARGS)
+{
+    ++g_call_counts[1643];
+    oe::script::detail::report_call(1643, libp);
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::NozzlePressure((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1644(OE_STUB_ARGS)
+{
+    ++g_call_counts[1644];
+    oe::script::detail::report_call(1644, libp);
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::NozzleSpread((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1645(OE_STUB_ARGS)
+{
+    ++g_call_counts[1645];
+    oe::script::detail::report_call(1645, libp);
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEWater::AutomaticNozzle((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1646(OE_STUB_ARGS)
+{
+    ++g_call_counts[1646];
+    oe::script::detail::report_call(1646, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OEWeather::SetRain((float) G__double(libp->para[0]), (float) G__double(libp->para[1]));
@@ -19023,10 +19167,10 @@ int oe_stub_1630(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1631(OE_STUB_ARGS)
+int oe_stub_1647(OE_STUB_ARGS)
 {
-    ++g_call_counts[1631];
-    oe::script::detail::report_call(1631, libp);
+    ++g_call_counts[1647];
+    oe::script::detail::report_call(1647, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OEWeather::SetSnow((float) G__double(libp->para[0]), (float) G__double(libp->para[1]));
@@ -19042,10 +19186,10 @@ int oe_stub_1631(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1632(OE_STUB_ARGS)
+int oe_stub_1648(OE_STUB_ARGS)
 {
-    ++g_call_counts[1632];
-    oe::script::detail::report_call(1632, libp);
+    ++g_call_counts[1648];
+    oe::script::detail::report_call(1648, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OEWeather::SetStorm((float) G__double(libp->para[0]), (float) G__double(libp->para[1]));
@@ -19061,10 +19205,10 @@ int oe_stub_1632(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1633(OE_STUB_ARGS)
+int oe_stub_1649(OE_STUB_ARGS)
 {
-    ++g_call_counts[1633];
-    oe::script::detail::report_call(1633, libp);
+    ++g_call_counts[1649];
+    oe::script::detail::report_call(1649, libp);
     switch (libp->paran) {
     case 3: {
         ::oe::legacy_api::OEWeather::SetWind((float) G__double(libp->para[0]), (float) G__double(libp->para[1]), (float) G__double(libp->para[2]));
@@ -19080,58 +19224,58 @@ int oe_stub_1633(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1634(OE_STUB_ARGS)
+int oe_stub_1650(OE_STUB_ARGS)
 {
-    ++g_call_counts[1634];
-    oe::script::detail::report_call(1634, libp);
+    ++g_call_counts[1650];
+    oe::script::detail::report_call(1650, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetRain()));
     return 1;
 }
 
-int oe_stub_1635(OE_STUB_ARGS)
+int oe_stub_1651(OE_STUB_ARGS)
 {
-    ++g_call_counts[1635];
-    oe::script::detail::report_call(1635, libp);
+    ++g_call_counts[1651];
+    oe::script::detail::report_call(1651, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetSnow()));
     return 1;
 }
 
-int oe_stub_1636(OE_STUB_ARGS)
+int oe_stub_1652(OE_STUB_ARGS)
 {
-    ++g_call_counts[1636];
-    oe::script::detail::report_call(1636, libp);
+    ++g_call_counts[1652];
+    oe::script::detail::report_call(1652, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetStorm()));
     return 1;
 }
 
-int oe_stub_1637(OE_STUB_ARGS)
+int oe_stub_1653(OE_STUB_ARGS)
 {
-    ++g_call_counts[1637];
-    oe::script::detail::report_call(1637, libp);
+    ++g_call_counts[1653];
+    oe::script::detail::report_call(1653, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetWindSpeed()));
     return 1;
 }
 
-int oe_stub_1638(OE_STUB_ARGS)
+int oe_stub_1654(OE_STUB_ARGS)
 {
-    ++g_call_counts[1638];
-    oe::script::detail::report_call(1638, libp);
+    ++g_call_counts[1654];
+    oe::script::detail::report_call(1654, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetWindDirection()));
     return 1;
 }
 
-int oe_stub_1639(OE_STUB_ARGS)
+int oe_stub_1655(OE_STUB_ARGS)
 {
-    ++g_call_counts[1639];
-    oe::script::detail::report_call(1639, libp);
+    ++g_call_counts[1655];
+    oe::script::detail::report_call(1655, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetWetness((float) G__double(libp->para[0]), (float) G__double(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1640(OE_STUB_ARGS)
+int oe_stub_1656(OE_STUB_ARGS)
 {
-    ++g_call_counts[1640];
-    oe::script::detail::report_call(1640, libp);
+    ++g_call_counts[1656];
+    oe::script::detail::report_call(1656, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetSnowCover((float) G__double(libp->para[0]), (float) G__double(libp->para[1]))));
     return 1;
 }
@@ -20213,6 +20357,12 @@ void setup_memvar_ns_Process()
 {
     G__tag_memvar_setup(G__get_linked_tagnum(&G__LN_oe_Process));
     G__memvar_setup((void*) G__PVOID, 105, 0, 1, G__get_linked_tagnum(&G__LN_oe_Process_ProcessPriority), -1, -2, 1, "PRIORITY_REALTIME=4", 0, (char*) NULL);
+    G__tag_memvar_reset();
+}
+
+void setup_memvar_ns_OEAerial()
+{
+    G__tag_memvar_setup(G__get_linked_tagnum(&G__LN_oe_OEAerial));
     G__tag_memvar_reset();
 }
 
@@ -22020,385 +22170,407 @@ void setup_memfunc_ns_Process()
     G__tag_memfunc_reset();
 }
 
+void setup_memfunc_ns_OEAerial()
+{
+    G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEAerial));
+    G__memfunc_setup("Order", 508, oe_stub_1355, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Aim", 279, oe_stub_1356, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - u 'Vector' - 11 - - U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Monitor", 744, oe_stub_1357, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Feed", 372, oe_stub_1358, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Status", 644, oe_stub_1359, 67, -1, -1, 0, 1, 1, 1, 1, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Active", 604, oe_stub_1360, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Ready", 501, oe_stub_1361, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Slow", 421, oe_stub_1362, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Fed", 271, oe_stub_1363, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Firing", 607, oe_stub_1364, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("HasJib", 561, oe_stub_1365, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Basket", 602, oe_stub_1366, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Lift", 399, oe_stub_1367, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Operate", 720, oe_stub_1368, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Staffed", 701, oe_stub_1369, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Station", 738, oe_stub_1370, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__tag_memfunc_reset();
+}
+
 void setup_memfunc_ns_OECallout()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OECallout));
-    G__memfunc_setup("Register", 837, oe_stub_1355, 103, -1, -1, 0, 4, 1, 1, 0, "C - - 10 - - f - - 0 - - C - - 10 '\"\"' - i - - 0 '1' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetEnabled", 983, oe_stub_1356, 121, -1, -1, 0, 1, 1, 1, 0, "g - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetInterval", 1137, oe_stub_1357, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetMaxActive", 1198, oe_stub_1358, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetCategoryEnabled", 1813, oe_stub_1359, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetCategoryLimit", 1641, oe_stub_1360, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetWeight", 916, oe_stub_1361, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Start", 526, oe_stub_1362, 105, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetActiveCount", 1413, oe_stub_1363, 105, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetPlace", 785, oe_stub_1364, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetTarget", 915, oe_stub_1365, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetTitle", 814, oe_stub_1366, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetWorth", 832, oe_stub_1367, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Hide", 378, oe_stub_1368, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - f - - 0 '-1.0f' - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetArrivalRadius", 1637, oe_stub_1369, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Reveal", 607, oe_stub_1370, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("End", 279, oe_stub_1371, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 'true' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("AddObject", 864, oe_stub_1372, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("KeepObject", 988, oe_stub_1373, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("AddFire", 655, oe_stub_1374, 105, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("AddCasualty", 1103, oe_stub_1375, 105, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("AddRescue", 880, oe_stub_1376, 105, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("AddArrest", 890, oe_stub_1377, 105, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("AddTask", 668, oe_stub_1378, 105, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Complete", 825, oe_stub_1379, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 'true' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("IsDone", 578, oe_stub_1380, 103, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetOpenObjectives", 1728, oe_stub_1381, 105, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("IsActive", 792, oe_stub_1382, 103, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("IsRevealed", 996, oe_stub_1383, 103, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetPlace", 773, oe_stub_1384, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetType", 706, oe_stub_1385, 67, -1, -1, 0, 1, 1, 1, 1, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetEscalation", 1327, oe_stub_1386, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - g - - 0 - - f - - 0 '1' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetUrgency", 1033, oe_stub_1387, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("RemoveSpawned", 1344, oe_stub_1388, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("RemoveSpawnedOutOfView", 2248, oe_stub_1389, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Register", 837, oe_stub_1371, 103, -1, -1, 0, 4, 1, 1, 0, "C - - 10 - - f - - 0 - - C - - 10 '\"\"' - i - - 0 '1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetEnabled", 983, oe_stub_1372, 121, -1, -1, 0, 1, 1, 1, 0, "g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetInterval", 1137, oe_stub_1373, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetMaxActive", 1198, oe_stub_1374, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetCategoryEnabled", 1813, oe_stub_1375, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetCategoryLimit", 1641, oe_stub_1376, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetWeight", 916, oe_stub_1377, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Start", 526, oe_stub_1378, 105, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetActiveCount", 1413, oe_stub_1379, 105, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetPlace", 785, oe_stub_1380, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetTarget", 915, oe_stub_1381, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetTitle", 814, oe_stub_1382, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetWorth", 832, oe_stub_1383, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Hide", 378, oe_stub_1384, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - f - - 0 '-1.0f' - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetArrivalRadius", 1637, oe_stub_1385, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Reveal", 607, oe_stub_1386, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("End", 279, oe_stub_1387, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 'true' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("AddObject", 864, oe_stub_1388, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("KeepObject", 988, oe_stub_1389, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("AddFire", 655, oe_stub_1390, 105, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("AddCasualty", 1103, oe_stub_1391, 105, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("AddRescue", 880, oe_stub_1392, 105, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("AddArrest", 890, oe_stub_1393, 105, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("AddTask", 668, oe_stub_1394, 105, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Complete", 825, oe_stub_1395, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 'true' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("IsDone", 578, oe_stub_1396, 103, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetOpenObjectives", 1728, oe_stub_1397, 105, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("IsActive", 792, oe_stub_1398, 103, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("IsRevealed", 996, oe_stub_1399, 103, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetPlace", 773, oe_stub_1400, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetType", 706, oe_stub_1401, 67, -1, -1, 0, 1, 1, 1, 1, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetEscalation", 1327, oe_stub_1402, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - g - - 0 - - f - - 0 '1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetUrgency", 1033, oe_stub_1403, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RemoveSpawned", 1344, oe_stub_1404, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RemoveSpawnedOutOfView", 2248, oe_stub_1405, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OECamera()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OECamera));
-    G__memfunc_setup("SetTargetPlayer", 1536, oe_stub_1390, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetTargetPlayer", 1524, oe_stub_1391, 105, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("ClearTargetPlayer", 1723, oe_stub_1392, 121, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetTargetPlayer", 1536, oe_stub_1406, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetTargetPlayer", 1524, oe_stub_1407, 105, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("ClearTargetPlayer", 1723, oe_stub_1408, 121, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OEConfig()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEConfig));
-    G__memfunc_setup("Has", 284, oe_stub_1393, 103, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetBool", 684, oe_stub_1394, 103, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - g - - 0 'false' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetInt", 587, oe_stub_1395, 105, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetFloat", 790, oe_stub_1396, 102, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetString", 919, oe_stub_1397, 67, -1, -1, 0, 2, 1, 1, 1, "C - - 10 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("RowCount", 833, oe_stub_1398, 105, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("FindRow", 697, oe_stub_1399, 105, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("RowInt", 611, oe_stub_1400, 105, -1, -1, 0, 4, 1, 1, 0, "C - - 10 - - i - - 0 - - C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("RowFloat", 814, oe_stub_1401, 102, -1, -1, 0, 4, 1, 1, 0, "C - - 10 - - i - - 0 - - C - - 10 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("RowBool", 708, oe_stub_1402, 103, -1, -1, 0, 4, 1, 1, 0, "C - - 10 - - i - - 0 - - C - - 10 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("RowString", 943, oe_stub_1403, 67, -1, -1, 0, 4, 1, 1, 1, "C - - 10 - - i - - 0 - - C - - 10 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Has", 284, oe_stub_1409, 103, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetBool", 684, oe_stub_1410, 103, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - g - - 0 'false' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetInt", 587, oe_stub_1411, 105, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetFloat", 790, oe_stub_1412, 102, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetString", 919, oe_stub_1413, 67, -1, -1, 0, 2, 1, 1, 1, "C - - 10 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RowCount", 833, oe_stub_1414, 105, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("FindRow", 697, oe_stub_1415, 105, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RowInt", 611, oe_stub_1416, 105, -1, -1, 0, 4, 1, 1, 0, "C - - 10 - - i - - 0 - - C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RowFloat", 814, oe_stub_1417, 102, -1, -1, 0, 4, 1, 1, 0, "C - - 10 - - i - - 0 - - C - - 10 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RowBool", 708, oe_stub_1418, 103, -1, -1, 0, 4, 1, 1, 0, "C - - 10 - - i - - 0 - - C - - 10 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RowString", 943, oe_stub_1419, 67, -1, -1, 0, 4, 1, 1, 1, "C - - 10 - - i - - 0 - - C - - 10 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OEData()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEData));
-    G__memfunc_setup("Has", 284, oe_stub_1404, 103, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Remove", 622, oe_stub_1405, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetInt", 599, oe_stub_1406, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetInt", 587, oe_stub_1407, 105, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetFloat", 802, oe_stub_1408, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetFloat", 790, oe_stub_1409, 102, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetBool", 696, oe_stub_1410, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetBool", 684, oe_stub_1411, 103, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - g - - 0 'false' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetString", 931, oe_stub_1412, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetString", 919, oe_stub_1413, 67, -1, -1, 0, 3, 1, 1, 1, "U 'GameObject' - 0 - - C - - 10 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetVector", 927, oe_stub_1414, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetVector", 915, oe_stub_1415, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetObject", 899, oe_stub_1416, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetObject", 887, oe_stub_1417, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("AddInt", 564, oe_stub_1418, 105, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetKeys", 700, oe_stub_1419, 105, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetKey", 585, oe_stub_1420, 67, -1, -1, 0, 3, 1, 1, 1, "U 'GameObject' - 0 - - C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetPrivate", 1031, oe_stub_1421, 121, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetLocalPlayer", 1400, oe_stub_1422, 105, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("HasGlobalKey", 1174, oe_stub_1423, 103, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("RemoveGlobalKey", 1512, oe_stub_1424, 121, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetGlobalInt", 1192, oe_stub_1425, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetGlobalInt", 1180, oe_stub_1426, 105, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetGlobalFloat", 1395, oe_stub_1427, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetGlobalFloat", 1383, oe_stub_1428, 102, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetGlobalBool", 1289, oe_stub_1429, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetGlobalBool", 1277, oe_stub_1430, 103, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - g - - 0 'false' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetGlobalString", 1524, oe_stub_1431, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetGlobalString", 1512, oe_stub_1432, 67, -1, -1, 0, 2, 1, 1, 1, "C - - 10 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetGlobalVector", 1520, oe_stub_1433, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetGlobalVector", 1508, oe_stub_1434, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetGlobalObject", 1492, oe_stub_1435, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetGlobalObject", 1480, oe_stub_1436, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("AddGlobalInt", 1157, oe_stub_1437, 105, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetGlobalKeys", 1293, oe_stub_1438, 105, -1, -1, 0, 1, 1, 1, 0, "C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetGlobalKey", 1178, oe_stub_1439, 67, -1, -1, 0, 2, 1, 1, 1, "C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("HasPlayerKey", 1202, oe_stub_1440, 103, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("RemovePlayerKey", 1540, oe_stub_1441, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetPlayerInt", 1220, oe_stub_1442, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetPlayerInt", 1208, oe_stub_1443, 105, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetPlayerFloat", 1423, oe_stub_1444, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetPlayerFloat", 1411, oe_stub_1445, 102, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetPlayerBool", 1317, oe_stub_1446, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetPlayerBool", 1305, oe_stub_1447, 103, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - g - - 0 'false' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetPlayerString", 1552, oe_stub_1448, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetPlayerString", 1540, oe_stub_1449, 67, -1, -1, 0, 3, 1, 1, 1, "i - - 0 - - C - - 10 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetPlayerVector", 1548, oe_stub_1450, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetPlayerVector", 1536, oe_stub_1451, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetPlayerObject", 1520, oe_stub_1452, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetPlayerObject", 1508, oe_stub_1453, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("AddPlayerInt", 1185, oe_stub_1454, 105, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetPlayerKeys", 1321, oe_stub_1455, 105, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetPlayerKey", 1206, oe_stub_1456, 67, -1, -1, 0, 3, 1, 1, 1, "i - - 0 - - C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Has", 284, oe_stub_1420, 103, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Remove", 622, oe_stub_1421, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetInt", 599, oe_stub_1422, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetInt", 587, oe_stub_1423, 105, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetFloat", 802, oe_stub_1424, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetFloat", 790, oe_stub_1425, 102, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetBool", 696, oe_stub_1426, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetBool", 684, oe_stub_1427, 103, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - g - - 0 'false' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetString", 931, oe_stub_1428, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetString", 919, oe_stub_1429, 67, -1, -1, 0, 3, 1, 1, 1, "U 'GameObject' - 0 - - C - - 10 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetVector", 927, oe_stub_1430, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetVector", 915, oe_stub_1431, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetObject", 899, oe_stub_1432, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetObject", 887, oe_stub_1433, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("AddInt", 564, oe_stub_1434, 105, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetKeys", 700, oe_stub_1435, 105, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetKey", 585, oe_stub_1436, 67, -1, -1, 0, 3, 1, 1, 1, "U 'GameObject' - 0 - - C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetPrivate", 1031, oe_stub_1437, 121, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetLocalPlayer", 1400, oe_stub_1438, 105, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("HasGlobalKey", 1174, oe_stub_1439, 103, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RemoveGlobalKey", 1512, oe_stub_1440, 121, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetGlobalInt", 1192, oe_stub_1441, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetGlobalInt", 1180, oe_stub_1442, 105, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetGlobalFloat", 1395, oe_stub_1443, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetGlobalFloat", 1383, oe_stub_1444, 102, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetGlobalBool", 1289, oe_stub_1445, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetGlobalBool", 1277, oe_stub_1446, 103, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - g - - 0 'false' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetGlobalString", 1524, oe_stub_1447, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetGlobalString", 1512, oe_stub_1448, 67, -1, -1, 0, 2, 1, 1, 1, "C - - 10 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetGlobalVector", 1520, oe_stub_1449, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetGlobalVector", 1508, oe_stub_1450, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetGlobalObject", 1492, oe_stub_1451, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetGlobalObject", 1480, oe_stub_1452, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("AddGlobalInt", 1157, oe_stub_1453, 105, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetGlobalKeys", 1293, oe_stub_1454, 105, -1, -1, 0, 1, 1, 1, 0, "C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetGlobalKey", 1178, oe_stub_1455, 67, -1, -1, 0, 2, 1, 1, 1, "C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("HasPlayerKey", 1202, oe_stub_1456, 103, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RemovePlayerKey", 1540, oe_stub_1457, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetPlayerInt", 1220, oe_stub_1458, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetPlayerInt", 1208, oe_stub_1459, 105, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetPlayerFloat", 1423, oe_stub_1460, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetPlayerFloat", 1411, oe_stub_1461, 102, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetPlayerBool", 1317, oe_stub_1462, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetPlayerBool", 1305, oe_stub_1463, 103, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - g - - 0 'false' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetPlayerString", 1552, oe_stub_1464, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetPlayerString", 1540, oe_stub_1465, 67, -1, -1, 0, 3, 1, 1, 1, "i - - 0 - - C - - 10 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetPlayerVector", 1548, oe_stub_1466, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetPlayerVector", 1536, oe_stub_1467, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetPlayerObject", 1520, oe_stub_1468, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetPlayerObject", 1508, oe_stub_1469, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("AddPlayerInt", 1185, oe_stub_1470, 105, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetPlayerKeys", 1321, oe_stub_1471, 105, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetPlayerKey", 1206, oe_stub_1472, 67, -1, -1, 0, 3, 1, 1, 1, "i - - 0 - - C - - 10 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OEEvent()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEEvent));
-    G__memfunc_setup("Subscribe", 930, oe_stub_1457, 105, -1, -1, 0, 4, 1, 1, 0, "C - - 10 - - C - - 10 - - U 'GameObject' - 0 'NULL' - C - - 10 'NULL' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Unsubscribe", 1157, oe_stub_1458, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Raise", 500, oe_stub_1459, 121, -1, -1, 0, 5, 1, 1, 0, "C - - 10 - - U 'GameObject' - 0 'NULL' - i - - 0 '0' - C - - 10 '\"\"' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("RaiseLater", 1004, oe_stub_1460, 121, -1, -1, 0, 6, 1, 1, 0, "C - - 10 - - f - - 0 - - U 'GameObject' - 0 'NULL' - i - - 0 '0' - C - - 10 '\"\"' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetObject", 887, oe_stub_1461, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetOther", 802, oe_stub_1462, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetInt", 587, oe_stub_1463, 105, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetInt2", 637, oe_stub_1464, 105, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetFloat", 790, oe_stub_1465, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetText", 709, oe_stub_1466, 67, -1, -1, 0, 0, 1, 1, 1, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Subscribe", 930, oe_stub_1473, 105, -1, -1, 0, 4, 1, 1, 0, "C - - 10 - - C - - 10 - - U 'GameObject' - 0 'NULL' - C - - 10 'NULL' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Unsubscribe", 1157, oe_stub_1474, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Raise", 500, oe_stub_1475, 121, -1, -1, 0, 5, 1, 1, 0, "C - - 10 - - U 'GameObject' - 0 'NULL' - i - - 0 '0' - C - - 10 '\"\"' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RaiseLater", 1004, oe_stub_1476, 121, -1, -1, 0, 6, 1, 1, 0, "C - - 10 - - f - - 0 - - U 'GameObject' - 0 'NULL' - i - - 0 '0' - C - - 10 '\"\"' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetObject", 887, oe_stub_1477, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetOther", 802, oe_stub_1478, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetInt", 587, oe_stub_1479, 105, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetInt2", 637, oe_stub_1480, 105, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetFloat", 790, oe_stub_1481, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetText", 709, oe_stub_1482, 67, -1, -1, 0, 0, 1, 1, 1, "", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OEFire()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEFire));
-    G__memfunc_setup("SetFireParam", 1187, oe_stub_1467, 103, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetFireParam", 1175, oe_stub_1468, 102, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetHeatRelease", 1379, oe_stub_1469, 102, -1, -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetIgnitionDose", 1516, oe_stub_1470, 102, -1, -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("PushActionExtinguishWith", 2498, oe_stub_1471, 121, -1, -1, 0, 5, 1, 1, 0, "U 'GameObject' - 0 - - i 'ActionInsertMode' - 0 - - U 'Actor' - 0 - - i 'OEFire::Agent' - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("CutPower", 825, oe_stub_1472, 121, -1, -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("CloseGasValve", 1295, oe_stub_1473, 121, -1, -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetFireClass", 1192, oe_stub_1474, 121, -1, -1, 0, 2, 1, 1, 0, "U 'Actor' - 0 - - i 'OEFire::FireClass' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetFireClass", 1180, oe_stub_1475, 105, G__get_linked_tagnum(&G__LN_oe_OEFire_FireClass), -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetFireParam", 1187, oe_stub_1483, 103, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetFireParam", 1175, oe_stub_1484, 102, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetHeatRelease", 1379, oe_stub_1485, 102, -1, -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetIgnitionDose", 1516, oe_stub_1486, 102, -1, -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("PushActionExtinguishWith", 2498, oe_stub_1487, 121, -1, -1, 0, 5, 1, 1, 0, "U 'GameObject' - 0 - - i 'ActionInsertMode' - 0 - - U 'Actor' - 0 - - i 'OEFire::Agent' - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("CutPower", 825, oe_stub_1488, 121, -1, -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("CloseGasValve", 1295, oe_stub_1489, 121, -1, -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetFireClass", 1192, oe_stub_1490, 121, -1, -1, 0, 2, 1, 1, 0, "U 'Actor' - 0 - - i 'OEFire::FireClass' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetFireClass", 1180, oe_stub_1491, 105, G__get_linked_tagnum(&G__LN_oe_OEFire_FireClass), -1, 0, 1, 1, 1, 0, "U 'Actor' - 0 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OELights()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OELights));
-    G__memfunc_setup("SetResponse", 1147, oe_stub_1476, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - g - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetGroup", 825, oe_stub_1477, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - g - - 0 'true' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("IsGroupOn", 902, oe_stub_1478, 103, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("AllOff", 564, oe_stub_1479, 121, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetBeaconSweep", 1400, oe_stub_1480, 121, -1, -1, 0, 4, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - - f - - 0 - - C - - 10 'NULL' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetBeaconSpeed", 1381, oe_stub_1481, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - - C - - 10 'NULL' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetBeaconAngle", 1371, oe_stub_1482, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - - C - - 10 'NULL' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("FreezeBeacon", 1193, oe_stub_1483, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - g - - 0 'true' - C - - 10 'NULL' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("ResetBeacon", 1099, oe_stub_1484, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 'NULL' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetSync", 713, oe_stub_1485, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetResponse", 1147, oe_stub_1492, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - g - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetGroup", 825, oe_stub_1493, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - g - - 0 'true' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("IsGroupOn", 902, oe_stub_1494, 103, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("AllOff", 564, oe_stub_1495, 121, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetBeaconSweep", 1400, oe_stub_1496, 121, -1, -1, 0, 4, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - - f - - 0 - - C - - 10 'NULL' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetBeaconSpeed", 1381, oe_stub_1497, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - - C - - 10 'NULL' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetBeaconAngle", 1371, oe_stub_1498, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - - C - - 10 'NULL' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("FreezeBeacon", 1193, oe_stub_1499, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - g - - 0 'true' - C - - 10 'NULL' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("ResetBeacon", 1099, oe_stub_1500, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 'NULL' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetSync", 713, oe_stub_1501, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OEMarkers()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEMarkers));
-    G__memfunc_setup("Count", 521, oe_stub_1486, 105, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Name", 385, oe_stub_1487, 67, -1, -1, 0, 2, 1, 1, 1, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Find", 385, oe_stub_1488, 105, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("ForItem", 694, oe_stub_1489, 105, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Position", 853, oe_stub_1490, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Forward", 725, oe_stub_1491, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Door", 404, oe_stub_1492, 67, -1, -1, 0, 2, 1, 1, 1, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("ItemCount", 920, oe_stub_1493, 105, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Item", 399, oe_stub_1494, 67, -1, -1, 0, 3, 1, 1, 1, "U 'GameObject' - 0 - - i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Capacity", 814, oe_stub_1495, 105, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Count", 521, oe_stub_1502, 105, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Name", 385, oe_stub_1503, 67, -1, -1, 0, 2, 1, 1, 1, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Find", 385, oe_stub_1504, 105, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("ForItem", 694, oe_stub_1505, 105, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Position", 853, oe_stub_1506, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Forward", 725, oe_stub_1507, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Door", 404, oe_stub_1508, 67, -1, -1, 0, 2, 1, 1, 1, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("ItemCount", 920, oe_stub_1509, 105, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Item", 399, oe_stub_1510, 67, -1, -1, 0, 3, 1, 1, 1, "U 'GameObject' - 0 - - i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Capacity", 814, oe_stub_1511, 105, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OEAnimation()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEAnimation));
-    G__memfunc_setup("Play", 406, oe_stub_1496, 121, -1, -1, 0, 4, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - g - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("IsOpen", 590, oe_stub_1497, 103, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Moving", 624, oe_stub_1498, 103, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Play", 406, oe_stub_1512, 121, -1, -1, 0, 4, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - g - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("IsOpen", 590, oe_stub_1513, 103, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Moving", 624, oe_stub_1514, 103, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OEPolice()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEPolice));
-    G__memfunc_setup("Escape", 593, oe_stub_1499, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 '30.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetVest", 718, oe_stub_1500, 121, -1, -1, 0, 2, 1, 1, 0, "U 'Person' - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetVest", 706, oe_stub_1501, 102, -1, -1, 0, 1, 1, 1, 0, "U 'Person' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetLongGun", 998, oe_stub_1502, 121, -1, -1, 0, 2, 1, 1, 0, "U 'Person' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetLongGun", 986, oe_stub_1503, 105, -1, -1, 0, 1, 1, 1, 0, "U 'Person' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetBleeding", 1094, oe_stub_1504, 121, -1, -1, 0, 2, 1, 1, 0, "U 'Person' - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetBleeding", 1082, oe_stub_1505, 102, -1, -1, 0, 1, 1, 1, 0, "U 'Person' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetArrestResistance", 1966, oe_stub_1506, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - - i - - 0 'RESIST_ANY' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetArrestResistance", 1954, oe_stub_1507, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetArrestOutcome", 1657, oe_stub_1508, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("IsBeingArrested", 1499, oe_stub_1509, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetArrestingOfficer", 1933, oe_stub_1510, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GiveUp", 592, oe_stub_1511, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 '10.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("HasGivenUp", 986, oe_stub_1512, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetStruggle", 1133, oe_stub_1513, 105, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetActiveShooter", 1644, oe_stub_1514, 121, -1, -1, 0, 5, 1, 1, 0, "U 'GameObject' - 0 - - g - - 0 'true' - f - - 0 '3000.0f' - f - - 0 '-1.0f' - g - - 0 'false' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("IsActiveShooter", 1532, oe_stub_1515, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetShooterState", 1541, oe_stub_1516, 105, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetShooterVictims", 1763, oe_stub_1517, 105, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetShooterSightAngle", 2038, oe_stub_1518, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("MakeRioter", 1011, oe_stub_1519, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 'RIOT_FISTS' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("CalmRioter", 1010, oe_stub_1520, 121, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("CreateCrowd", 1107, oe_stub_1521, 105, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 'NULL' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("RemoveCrowd", 1133, oe_stub_1522, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("IsCrowd", 699, oe_stub_1523, 103, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("JoinCrowd", 911, oe_stub_1524, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("LeaveCrowd", 1004, oe_stub_1525, 121, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetCrowd", 799, oe_stub_1526, 105, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetCrowdLeader", 1400, oe_stub_1527, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetCrowdLeader", 1388, oe_stub_1528, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetCrowdSize", 1210, oe_stub_1529, 105, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetCrowdMembers", 1514, oe_stub_1530, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetCrowdCentre", 1408, oe_stub_1531, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetCrowdMood", 1210, oe_stub_1532, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("AddCrowdMood", 1175, oe_stub_1533, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetCrowdMood", 1198, oe_stub_1534, 102, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetCrowdMoodRate", 1606, oe_stub_1535, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetCrowdRecruit", 1545, oe_stub_1536, 121, -1, -1, 0, 4, 1, 1, 0, "i - - 0 - - f - - 0 - - i - - 0 - - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetCrowdBrawl", 1315, oe_stub_1537, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 'true' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetCrowdMolotovChance", 2141, oe_stub_1538, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetCrowdMolotovInterval", 2400, oe_stub_1539, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("RiotCrowd", 925, oe_stub_1540, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - i - - 0 'RIOT_FISTS' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("CalmCrowd", 892, oe_stub_1541, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("DisperseCrowd", 1342, oe_stub_1542, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - u 'Vector' - 11 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Escape", 593, oe_stub_1515, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 '30.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetVest", 718, oe_stub_1516, 121, -1, -1, 0, 2, 1, 1, 0, "U 'Person' - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetVest", 706, oe_stub_1517, 102, -1, -1, 0, 1, 1, 1, 0, "U 'Person' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetLongGun", 998, oe_stub_1518, 121, -1, -1, 0, 2, 1, 1, 0, "U 'Person' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetLongGun", 986, oe_stub_1519, 105, -1, -1, 0, 1, 1, 1, 0, "U 'Person' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetBleeding", 1094, oe_stub_1520, 121, -1, -1, 0, 2, 1, 1, 0, "U 'Person' - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetBleeding", 1082, oe_stub_1521, 102, -1, -1, 0, 1, 1, 1, 0, "U 'Person' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetArrestResistance", 1966, oe_stub_1522, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - - i - - 0 'RESIST_ANY' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetArrestResistance", 1954, oe_stub_1523, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetArrestOutcome", 1657, oe_stub_1524, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("IsBeingArrested", 1499, oe_stub_1525, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetArrestingOfficer", 1933, oe_stub_1526, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GiveUp", 592, oe_stub_1527, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 '10.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("HasGivenUp", 986, oe_stub_1528, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetStruggle", 1133, oe_stub_1529, 105, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetActiveShooter", 1644, oe_stub_1530, 121, -1, -1, 0, 5, 1, 1, 0, "U 'GameObject' - 0 - - g - - 0 'true' - f - - 0 '3000.0f' - f - - 0 '-1.0f' - g - - 0 'false' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("IsActiveShooter", 1532, oe_stub_1531, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetShooterState", 1541, oe_stub_1532, 105, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetShooterVictims", 1763, oe_stub_1533, 105, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetShooterSightAngle", 2038, oe_stub_1534, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("MakeRioter", 1011, oe_stub_1535, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 'RIOT_FISTS' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("CalmRioter", 1010, oe_stub_1536, 121, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("CreateCrowd", 1107, oe_stub_1537, 105, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 'NULL' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RemoveCrowd", 1133, oe_stub_1538, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("IsCrowd", 699, oe_stub_1539, 103, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("JoinCrowd", 911, oe_stub_1540, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("LeaveCrowd", 1004, oe_stub_1541, 121, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetCrowd", 799, oe_stub_1542, 105, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetCrowdLeader", 1400, oe_stub_1543, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetCrowdLeader", 1388, oe_stub_1544, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetCrowdSize", 1210, oe_stub_1545, 105, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetCrowdMembers", 1514, oe_stub_1546, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetCrowdCentre", 1408, oe_stub_1547, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetCrowdMood", 1210, oe_stub_1548, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("AddCrowdMood", 1175, oe_stub_1549, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetCrowdMood", 1198, oe_stub_1550, 102, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetCrowdMoodRate", 1606, oe_stub_1551, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetCrowdRecruit", 1545, oe_stub_1552, 121, -1, -1, 0, 4, 1, 1, 0, "i - - 0 - - f - - 0 - - i - - 0 - - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetCrowdBrawl", 1315, oe_stub_1553, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 'true' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetCrowdMolotovChance", 2141, oe_stub_1554, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetCrowdMolotovInterval", 2400, oe_stub_1555, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RiotCrowd", 925, oe_stub_1556, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - i - - 0 'RIOT_FISTS' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("CalmCrowd", 892, oe_stub_1557, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("DisperseCrowd", 1342, oe_stub_1558, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - u 'Vector' - 11 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OEQuery()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEQuery));
-    G__memfunc_setup("NearestRoadPoint", 1634, oe_stub_1543, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 1, 1, 1, 0, "u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("InRadius", 799, oe_stub_1544, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 5, 1, 1, 0, "u 'Vector' - 11 - - f - - 0 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Nearest", 722, oe_stub_1545, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 6, 1, 1, 0, "u 'Vector' - 11 - - f - - 0 - - i - - 0 'ALL' - C - - 10 'NULL' - U 'GameObject' - 0 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("InBox", 480, oe_stub_1546, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 5, 1, 1, 0, "u 'Vector' - 11 - - u 'Vector' - 11 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("InVirtualObject", 1525, oe_stub_1547, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 4, 1, 1, 0, "C - - 10 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("InVirtualObject", 1525, oe_stub_1548, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 4, 1, 1, 0, "U 'Actor' - 0 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Count", 521, oe_stub_1549, 105, -1, -1, 0, 5, 1, 1, 0, "u 'Vector' - 11 - - f - - 0 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("LineOfSight", 1084, oe_stub_1550, 103, -1, -1, 0, 2, 1, 1, 0, "u 'Vector' - 11 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("DrivingDistance", 1534, oe_stub_1551, 102, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("DrivingTime", 1122, oe_stub_1552, 102, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("NearestByRoad", 1299, oe_stub_1553, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 5, 1, 1, 0, "u 'Vector' - 11 - - i - - 0 - - C - - 10 'NULL' - i - - 0 '8' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("NearestRoadPoint", 1634, oe_stub_1559, 117, G__get_linked_tagnum(&G__LN_oe_Vector), -1, 0, 1, 1, 1, 0, "u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("InRadius", 799, oe_stub_1560, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 5, 1, 1, 0, "u 'Vector' - 11 - - f - - 0 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Nearest", 722, oe_stub_1561, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 6, 1, 1, 0, "u 'Vector' - 11 - - f - - 0 - - i - - 0 'ALL' - C - - 10 'NULL' - U 'GameObject' - 0 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("InBox", 480, oe_stub_1562, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 5, 1, 1, 0, "u 'Vector' - 11 - - u 'Vector' - 11 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("InVirtualObject", 1525, oe_stub_1563, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 4, 1, 1, 0, "C - - 10 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("InVirtualObject", 1525, oe_stub_1564, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 4, 1, 1, 0, "U 'Actor' - 0 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Count", 521, oe_stub_1565, 105, -1, -1, 0, 5, 1, 1, 0, "u 'Vector' - 11 - - f - - 0 - - i - - 0 'ALL' - C - - 10 'NULL' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("LineOfSight", 1084, oe_stub_1566, 103, -1, -1, 0, 2, 1, 1, 0, "u 'Vector' - 11 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("DrivingDistance", 1534, oe_stub_1567, 102, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("DrivingTime", 1122, oe_stub_1568, 102, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - u 'Vector' - 11 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("NearestByRoad", 1299, oe_stub_1569, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 5, 1, 1, 0, "u 'Vector' - 11 - - i - - 0 - - C - - 10 'NULL' - i - - 0 '8' - i - - 0 '-1' -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OETags()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OETags));
-    G__memfunc_setup("Add", 265, oe_stub_1554, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Remove", 622, oe_stub_1555, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Has", 284, oe_stub_1556, 103, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Find", 385, oe_stub_1557, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("FindFirst", 905, oe_stub_1558, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Count", 521, oe_stub_1559, 105, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("FindAll", 666, oe_stub_1560, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Add", 265, oe_stub_1570, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Remove", 622, oe_stub_1571, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Has", 284, oe_stub_1572, 103, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Find", 385, oe_stub_1573, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("FindFirst", 905, oe_stub_1574, 85, G__get_linked_tagnum(&G__LN_oe_GameObject), -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Count", 521, oe_stub_1575, 105, -1, -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("FindAll", 666, oe_stub_1576, 117, G__get_linked_tagnum(&G__LN_oe_GameObjectList), -1, 0, 1, 1, 1, 0, "C - - 10 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OETimer()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OETimer));
-    G__memfunc_setup("After", 498, oe_stub_1561, 105, -1, -1, 0, 4, 1, 1, 0, "f - - 0 - - C - - 10 - - U 'GameObject' - 0 'NULL' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Every", 523, oe_stub_1562, 105, -1, -1, 0, 5, 1, 1, 0, "f - - 0 - - C - - 10 - - U 'GameObject' - 0 'NULL' - i - - 0 '0' - f - - 0 '-1.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Cancel", 582, oe_stub_1563, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("CancelAll", 863, oe_stub_1564, 121, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("IsActive", 792, oe_stub_1565, 103, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Remaining", 922, oe_stub_1566, 102, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetPaused", 910, oe_stub_1567, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("After", 498, oe_stub_1577, 105, -1, -1, 0, 4, 1, 1, 0, "f - - 0 - - C - - 10 - - U 'GameObject' - 0 'NULL' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Every", 523, oe_stub_1578, 105, -1, -1, 0, 5, 1, 1, 0, "f - - 0 - - C - - 10 - - U 'GameObject' - 0 'NULL' - i - - 0 '0' - f - - 0 '-1.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Cancel", 582, oe_stub_1579, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("CancelAll", 863, oe_stub_1580, 121, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("IsActive", 792, oe_stub_1581, 103, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Remaining", 922, oe_stub_1582, 102, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetPaused", 910, oe_stub_1583, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OEUI()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEUI));
-    G__memfunc_setup("Panel", 496, oe_stub_1568, 105, -1, -1, 0, 4, 1, 1, 0, "i - - 0 - - C - - 10 '\"\"' - i - - 0 '0' - U 'GameObject' - 0 'NULL' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Row", 312, oe_stub_1569, 105, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Column", 622, oe_stub_1570, 105, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Label", 480, oe_stub_1571, 105, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Button", 636, oe_stub_1572, 105, -1, -1, 0, 5, 1, 1, 0, "i - - 0 - - C - - 10 - - C - - 10 '\"\"' - C - - 10 '\"\"' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("IconButton", 1029, oe_stub_1573, 105, -1, -1, 0, 5, 1, 1, 0, "i - - 0 - - C - - 10 - - C - - 10 '\"\"' - C - - 10 '\"\"' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("List", 412, oe_stub_1574, 105, -1, -1, 0, 4, 1, 1, 0, "i - - 0 - - C - - 10 '\"\"' - i - - 0 '6' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("ProgressBar", 1130, oe_stub_1575, 105, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - f - - 0 '0.0f' - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Image", 483, oe_stub_1576, 105, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("CheckBox", 775, oe_stub_1577, 105, -1, -1, 0, 6, 1, 1, 0, "i - - 0 - - C - - 10 - - g - - 0 'false' - C - - 10 '\"\"' - C - - 10 '\"\"' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Tab", 279, oe_stub_1578, 105, -1, -1, 0, 4, 1, 1, 0, "i - - 0 - - C - - 10 - - i - - 0 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("WorldLabel", 1000, oe_stub_1579, 105, -1, -1, 0, 6, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - C - - 10 '\"\"' - i - - 0 '0' - C - - 10 '\"\"' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("WorldLabelAt", 1181, oe_stub_1580, 105, -1, -1, 0, 6, 1, 1, 0, "u 'Vector' - 11 - - C - - 10 - - C - - 10 '\"\"' - i - - 0 '0' - C - - 10 '\"\"' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetPause", 810, oe_stub_1581, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetText", 721, oe_stub_1582, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetTooltip", 1047, oe_stub_1583, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetIcon", 693, oe_stub_1584, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetValue", 809, oe_stub_1585, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetChecked", 979, oe_stub_1586, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetEnabled", 983, oe_stub_1587, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetVisible", 1018, oe_stub_1588, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetOffset", 915, oe_stub_1589, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetSize", 711, oe_stub_1590, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("AddItem", 664, oe_stub_1591, 105, -1, -1, 0, 4, 1, 1, 0, "i - - 0 - - C - - 10 - - i - - 0 '0' - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetItem", 699, oe_stub_1592, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("RemoveItem", 1021, oe_stub_1593, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("ClearItems", 1001, oe_stub_1594, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("ItemCount", 920, oe_stub_1595, 105, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Select", 608, oe_stub_1596, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetSelected", 1097, oe_stub_1597, 105, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetItemUser", 1102, oe_stub_1598, 105, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetItemText", 1108, oe_stub_1599, 67, -1, -1, 0, 2, 1, 1, 1, "i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Exists", 640, oe_stub_1600, 103, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetText", 709, oe_stub_1601, 67, -1, -1, 0, 1, 1, 1, 1, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("IsChecked", 867, oe_stub_1602, 103, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetValue", 797, oe_stub_1603, 102, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Destroy", 746, oe_stub_1604, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("DestroyAll", 1027, oe_stub_1605, 121, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetPlayer", 909, oe_stub_1606, 105, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("ShowSupervisor", 1507, oe_stub_1607, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - f - - 0 '-1.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Panel", 496, oe_stub_1584, 105, -1, -1, 0, 4, 1, 1, 0, "i - - 0 - - C - - 10 '\"\"' - i - - 0 '0' - U 'GameObject' - 0 'NULL' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Row", 312, oe_stub_1585, 105, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Column", 622, oe_stub_1586, 105, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Label", 480, oe_stub_1587, 105, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Button", 636, oe_stub_1588, 105, -1, -1, 0, 5, 1, 1, 0, "i - - 0 - - C - - 10 - - C - - 10 '\"\"' - C - - 10 '\"\"' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("IconButton", 1029, oe_stub_1589, 105, -1, -1, 0, 5, 1, 1, 0, "i - - 0 - - C - - 10 - - C - - 10 '\"\"' - C - - 10 '\"\"' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("List", 412, oe_stub_1590, 105, -1, -1, 0, 4, 1, 1, 0, "i - - 0 - - C - - 10 '\"\"' - i - - 0 '6' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("ProgressBar", 1130, oe_stub_1591, 105, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - f - - 0 '0.0f' - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Image", 483, oe_stub_1592, 105, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - C - - 10 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("CheckBox", 775, oe_stub_1593, 105, -1, -1, 0, 6, 1, 1, 0, "i - - 0 - - C - - 10 - - g - - 0 'false' - C - - 10 '\"\"' - C - - 10 '\"\"' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Tab", 279, oe_stub_1594, 105, -1, -1, 0, 4, 1, 1, 0, "i - - 0 - - C - - 10 - - i - - 0 - - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("WorldLabel", 1000, oe_stub_1595, 105, -1, -1, 0, 6, 1, 1, 0, "U 'GameObject' - 0 - - C - - 10 - - C - - 10 '\"\"' - i - - 0 '0' - C - - 10 '\"\"' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("WorldLabelAt", 1181, oe_stub_1596, 105, -1, -1, 0, 6, 1, 1, 0, "u 'Vector' - 11 - - C - - 10 - - C - - 10 '\"\"' - i - - 0 '0' - C - - 10 '\"\"' - i - - 0 '0' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetPause", 810, oe_stub_1597, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetText", 721, oe_stub_1598, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetTooltip", 1047, oe_stub_1599, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetIcon", 693, oe_stub_1600, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetValue", 809, oe_stub_1601, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetChecked", 979, oe_stub_1602, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetEnabled", 983, oe_stub_1603, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetVisible", 1018, oe_stub_1604, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetOffset", 915, oe_stub_1605, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetSize", 711, oe_stub_1606, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("AddItem", 664, oe_stub_1607, 105, -1, -1, 0, 4, 1, 1, 0, "i - - 0 - - C - - 10 - - i - - 0 '0' - C - - 10 '\"\"' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetItem", 699, oe_stub_1608, 121, -1, -1, 0, 3, 1, 1, 0, "i - - 0 - - i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RemoveItem", 1021, oe_stub_1609, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("ClearItems", 1001, oe_stub_1610, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("ItemCount", 920, oe_stub_1611, 105, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Select", 608, oe_stub_1612, 121, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetSelected", 1097, oe_stub_1613, 105, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetItemUser", 1102, oe_stub_1614, 105, -1, -1, 0, 2, 1, 1, 0, "i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetItemText", 1108, oe_stub_1615, 67, -1, -1, 0, 2, 1, 1, 1, "i - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Exists", 640, oe_stub_1616, 103, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetText", 709, oe_stub_1617, 67, -1, -1, 0, 1, 1, 1, 1, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("IsChecked", 867, oe_stub_1618, 103, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetValue", 797, oe_stub_1619, 102, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Destroy", 746, oe_stub_1620, 121, -1, -1, 0, 1, 1, 1, 0, "i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("DestroyAll", 1027, oe_stub_1621, 121, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetPlayer", 909, oe_stub_1622, 105, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("ShowSupervisor", 1507, oe_stub_1623, 121, -1, -1, 0, 2, 1, 1, 0, "C - - 10 - - f - - 0 '-1.0f' -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OEWater()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEWater));
-    G__memfunc_setup("Configure", 930, oe_stub_1608, 121, -1, -1, 0, 5, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - - f - - 0 - - f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Litres", 627, oe_stub_1609, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Capacity", 814, oe_stub_1610, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Flow", 408, oe_stub_1611, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Pumping", 736, oe_stub_1612, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("PortCount", 942, oe_stub_1613, 105, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("PortName", 806, oe_stub_1614, 67, -1, -1, 0, 2, 1, 1, 1, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("PortSize", 832, oe_stub_1615, 67, -1, -1, 0, 2, 1, 1, 1, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("IsOpen", 590, oe_stub_1616, 103, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("PortFlow", 829, oe_stub_1617, 102, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("PortPressure", 1278, oe_stub_1618, 102, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetValve", 810, oe_stub_1619, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Operate", 720, oe_stub_1620, 121, -1, -1, 0, 4, 1, 1, 0, "U 'GameObject' - 0 - - U 'GameObject' - 0 - - i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("HasOutlet", 921, oe_stub_1621, 103, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Connect", 714, oe_stub_1622, 121, -1, -1, 0, 7, 1, 1, 0, "U 'GameObject' - 0 - - U 'GameObject' - 0 - - C - - 10 - - f - - 0 - - f - - 0 - - i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Connected", 915, oe_stub_1623, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Disconnect", 1034, oe_stub_1624, 121, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetNozzle", 942, oe_stub_1625, 121, -1, -1, 0, 4, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - - f - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("Refill", 606, oe_stub_1626, 121, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("NozzlePressure", 1499, oe_stub_1627, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("NozzleSpread", 1249, oe_stub_1628, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("AutomaticNozzle", 1577, oe_stub_1629, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Configure", 930, oe_stub_1624, 121, -1, -1, 0, 5, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - - f - - 0 - - f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Litres", 627, oe_stub_1625, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Capacity", 814, oe_stub_1626, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Flow", 408, oe_stub_1627, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Pumping", 736, oe_stub_1628, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("PortCount", 942, oe_stub_1629, 105, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("PortName", 806, oe_stub_1630, 67, -1, -1, 0, 2, 1, 1, 1, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("PortSize", 832, oe_stub_1631, 67, -1, -1, 0, 2, 1, 1, 1, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("IsOpen", 590, oe_stub_1632, 103, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("PortFlow", 829, oe_stub_1633, 102, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("PortPressure", 1278, oe_stub_1634, 102, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetValve", 810, oe_stub_1635, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - i - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Operate", 720, oe_stub_1636, 121, -1, -1, 0, 4, 1, 1, 0, "U 'GameObject' - 0 - - U 'GameObject' - 0 - - i - - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("HasOutlet", 921, oe_stub_1637, 103, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - U 'GameObject' - 0 - - C - - 10 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Connect", 714, oe_stub_1638, 121, -1, -1, 0, 7, 1, 1, 0, "U 'GameObject' - 0 - - U 'GameObject' - 0 - - C - - 10 - - f - - 0 - - f - - 0 - - i - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Connected", 915, oe_stub_1639, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Disconnect", 1034, oe_stub_1640, 121, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetNozzle", 942, oe_stub_1641, 121, -1, -1, 0, 4, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - - f - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Refill", 606, oe_stub_1642, 121, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("NozzlePressure", 1499, oe_stub_1643, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("NozzleSpread", 1249, oe_stub_1644, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("AutomaticNozzle", 1577, oe_stub_1645, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OEWeather()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEWeather));
-    G__memfunc_setup("SetRain", 694, oe_stub_1630, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetSnow", 723, oe_stub_1631, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetStorm", 833, oe_stub_1632, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetWind", 702, oe_stub_1633, 121, -1, -1, 0, 3, 1, 1, 0, "f - - 0 - - f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetRain", 682, oe_stub_1634, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetSnow", 711, oe_stub_1635, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetStorm", 821, oe_stub_1636, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetWindSpeed", 1187, oe_stub_1637, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetWindDirection", 1619, oe_stub_1638, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetWetness", 1033, oe_stub_1639, 102, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetSnowCover", 1222, oe_stub_1640, 102, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetRain", 694, oe_stub_1646, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetSnow", 723, oe_stub_1647, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetStorm", 833, oe_stub_1648, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetWind", 702, oe_stub_1649, 121, -1, -1, 0, 3, 1, 1, 0, "f - - 0 - - f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetRain", 682, oe_stub_1650, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetSnow", 711, oe_stub_1651, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetStorm", 821, oe_stub_1652, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetWindSpeed", 1187, oe_stub_1653, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetWindDirection", 1619, oe_stub_1654, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetWetness", 1033, oe_stub_1655, 102, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetSnowCover", 1222, oe_stub_1656, 102, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
@@ -22912,6 +23084,7 @@ void setup_tagtable()
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Weather), 0, -1, 0, (char*) NULL, setup_memvar_ns_Weather, setup_memfunc_ns_Weather);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_System), 0, -1, 0, (char*) NULL, setup_memvar_ns_System, setup_memfunc_ns_System);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Process), 0, -1, 0, (char*) NULL, setup_memvar_ns_Process, setup_memfunc_ns_Process);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEAerial), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEAerial, setup_memfunc_ns_OEAerial);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OECallout), 0, -1, 0, (char*) NULL, setup_memvar_ns_OECallout, setup_memfunc_ns_OECallout);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OECamera), 0, -1, 0, (char*) NULL, setup_memvar_ns_OECamera, setup_memfunc_ns_OECamera);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEConfig), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEConfig, setup_memfunc_ns_OEConfig);
@@ -23028,6 +23201,7 @@ void reset_tagtable()
     G__LN_oe_Weather.tagnum = -1;
     G__LN_oe_System.tagnum = -1;
     G__LN_oe_Process.tagnum = -1;
+    G__LN_oe_OEAerial.tagnum = -1;
     G__LN_oe_OECallout.tagnum = -1;
     G__LN_oe_OECamera.tagnum = -1;
     G__LN_oe_OEConfig.tagnum = -1;

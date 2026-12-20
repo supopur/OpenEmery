@@ -198,3 +198,20 @@ TEST_CASE("two poses cross-fade bone by bone") {
     blend_poses(from, 1, whole);
     CHECK(whole == target);
 }
+
+TEST_CASE("part tracks combine translation, rotation and independent local scale") {
+    const std::vector<PartKey> keys{
+        {}, {matrix_from(axis_angle({0, 0, 1}, std::numbers::pi_v<float> / 2), {0, 0, 10}), {3, 1, 1}}};
+    CHECK(sample_part({}, 0.5f) == Mat4{});
+    CHECK(sample_part(keys, -1) == Mat4{});
+    CHECK(near(transform_point(sample_part(keys, 0.5f), {1, 0, 0}), {1.414214f, 1.414214f, 5}));
+    CHECK(near(transform_point(sample_part(keys, 2), {1, 0, 0}), {0, 3, 10}));
+}
+
+TEST_CASE("a part can extend along an inclined hydraulic cylinder") {
+    const auto axes = matrix_from(axis_angle({0, 0, 1}, std::numbers::pi_v<float> / 4), {});
+    const PartTrack piston{"extend", {{axes}, {axes, {2, 1, 1}}}, inverse_rigid(axes)};
+    CHECK(near(transform_point(piston.sample(0), {1, 1, 0}), {1, 1, 0}));
+    CHECK(near(transform_point(piston.sample(1), {1, 1, 0}), {2, 2, 0}));
+    CHECK(near(transform_point(piston.sample(1), {-1, 1, 0}), {-1, 1, 0}));
+}

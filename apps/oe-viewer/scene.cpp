@@ -156,6 +156,7 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         }
         if (parts) {
             Part placed{id, offset, part.model.get(), part.child, !off};
+            placed.tracks = part.tracks;
             if (!part.model->mesh.morph_animations.empty()) {
                 placed.attachment = part.attachment;
                 placed.morph_assets = &gpu;

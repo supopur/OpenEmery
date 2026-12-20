@@ -212,6 +212,47 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
     if (!proto) {
         return out;
     }
+    if (const auto* rig = proto->child("Aerial")) {
+        model::AerialRig a;
+        bool valid = true;
+        auto get = [&](const char* name) {
+            const float value = rig->get_float(name).value_or(0.f);
+            // Bound spatial queries and subdivision counts even on malformed assets.
+            if (!std::isfinite(value) || std::abs(value) > 10000) valid = false;
+            return value;
+        };
+        a.pivot = get("pivot");
+        a.shoulder = get("shoulder");
+        a.height = get("height");
+        a.boom = get("boom");
+        a.rise = get("rise");
+        a.extension = get("extension");
+        a.jib = get("jib");
+        a.bend = get("bend");
+        a.floor_x = get("floor_x");
+        a.floor_z = get("floor_z");
+        a.elevation_limit = get("elevation_limit");
+        a.jib_limit = get("jib_limit");
+        a.max_radius = get("max_radius");
+        a.max_height = get("max_height");
+        a.half_depth = get("half_depth");
+        a.half_width = get("half_width");
+        a.front = get("front");
+        a.rear = get("rear");
+        a.spread = get("spread");
+        a.foot = get("foot");
+        a.stroke = get("stroke");
+        a.lift = get("lift");
+        a.monitor_flow = get("monitor_flow");
+        a.nozzle_x = get("nozzle_x");
+        a.nozzle_z = get("nozzle_z");
+        a.inlet = get("inlet");
+        if (valid && a.boom > 0 && a.extension >= 0 && a.elevation_limit > 0 &&
+            a.elevation_limit <= 3.142f && a.jib_limit >= 0 && a.jib_limit <= 3.142f &&
+            a.monitor_flow >= 0 && a.foot >= 0 &&
+            a.max_radius > 0 && a.max_height > 0 && a.half_depth > 0 && a.half_width > 0 &&
+            a.spread > 0 && a.stroke > a.foot && a.lift > 0) out.aerial = a;
+    }
     // TaskType holds the VehicleType number of vehicles (TLF 8, RTW 24, ITW 20,
     // taxi 25, civil cars 0) and, likely, the PersonType of persons.
     out.type = std::max(0, proto->get_int("TaskType").value_or(0));

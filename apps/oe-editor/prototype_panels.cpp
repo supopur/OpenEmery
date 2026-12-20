@@ -498,6 +498,23 @@ void LightTools::animation_fields(VehicleEdit& edit) {
     if (!open)
         return;
     auto& scene = view_.scene();
+    if (const auto* clips = edit.list("animations")) {
+        for (const auto& entry : clips->children) {
+            if (entry.name != "Motion")
+                continue;
+            const auto name = entry.get_string("name").value_or("");
+            if (ImGui::SliderFloat(name.c_str(), &motion_preview_[vfs::fold_case(name)], 0.f, 1.f)) {
+                shown_tree_.reset();
+                preview_revision_ = ~std::uint64_t{0};
+            }
+            ui_mark("motion." + name);
+        }
+        if (!motion_preview_.empty() && ImGui::SmallButton("Reset part motions")) {
+            motion_preview_.clear();
+            shown_tree_.reset();
+            preview_revision_ = ~std::uint64_t{0};
+        }
+    }
     auto clip = scene.clip_label();
     const auto* def = edit.list("defanim");
     const auto initial = def ? def->get_string("name").value_or("none") : "none";

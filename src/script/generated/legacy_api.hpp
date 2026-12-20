@@ -1675,6 +1675,25 @@ void Kill();
 void Boost(int, Process::ProcessPriority);
 }
 
+namespace OEAerial {
+void Order(GameObject*, const char*);
+void Aim(GameObject*, const Vector&, Actor*);
+void Monitor(GameObject*, Actor*);
+void Feed(GameObject*, GameObject*);
+const char* Status(GameObject*);
+bool Active(GameObject*);
+bool Ready(GameObject*);
+bool Slow(GameObject*);
+bool Fed(GameObject*);
+bool Firing(GameObject*);
+bool HasJib(GameObject*);
+Vector Basket(GameObject*);
+float Lift(GameObject*);
+void Operate(GameObject*, GameObject*);
+bool Staffed(GameObject*);
+Vector Station(GameObject*, bool);
+}
+
 namespace OECallout {
 bool Register(const char*, float, const char* = "", int = 1);
 void SetEnabled(bool);

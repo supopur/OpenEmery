@@ -142,10 +142,13 @@ Result<void> MapView::show_model(const std::string& path) {
 void MapView::preview_model(const viewer::Prototype& model, bool visible) {
     auto& instances = scene_.instances;
     model_shapes_.clear();
+    Aabb bounds = empty_box();
     std::size_t i = 0;
     for (const auto& part : model.parts) {
         const auto& g = assets_.model(*part.model);
         const auto transform = part.transform * g.local;
+        for (const Vec3 point : corners(g.bounds, transform))
+            merge(bounds, point);
         if (i == model_slots_.size()) {
             model_slots_.push_back(instances.add(g.mesh, transform, g.bounds, g.bone_base,
                                                  render::Mobility::Dynamic, model.casts_shadow));
@@ -162,6 +165,8 @@ void MapView::preview_model(const viewer::Prototype& model, bool visible) {
         }
         ++i;
     }
+    if (bounds.min.x <= bounds.max.x)
+        scene_.world_bounds = bounds;
     if (!model_slots_.empty()) {
         scene_.preview_animation(renderer_, assets_, model.parts.empty() ? nullptr : model.parts.front().model.get(),
                                  model_slots_.front());

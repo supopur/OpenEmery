@@ -90,6 +90,29 @@ Mat4 child_transform(const model::PropertyNode& child) {
     return render::scaled_affine(child_rotation(child), pos, child_scale(child));
 }
 
+std::vector<render::PartTrack> child_tracks(const model::PropertyNode& child) {
+    std::vector<render::PartTrack> tracks;
+    for (const auto& motion : child.children) {
+        if (motion.name != "Motion")
+            continue;
+        render::PartTrack track;
+        track.channel = vfs::fold_case(motion.get_string("Channel").value_or(""));
+        track.to_local = render::inverse_rigid(render::affine(child_rotation(motion), {}));
+        if (track.channel.empty())
+            continue;
+        for (const auto& key : motion.children) {
+            if (key.name != "Key")
+                continue;
+            const Vec3 at{key.get_float("PosX").value_or(0), key.get_float("PosY").value_or(0),
+                          key.get_float("PosZ").value_or(0)};
+            track.keys.push_back({render::affine(child_rotation(key), at), child_scale(key)});
+        }
+        if (!track.keys.empty())
+            tracks.push_back(std::move(track));
+    }
+    return tracks;
+}
+
 std::string parent_path(const std::string& path) {
     const auto slash = path.find_last_of("/\\");
     if (slash != std::string::npos) {
@@ -591,6 +614,12 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             collect_parts(file, render::operator*(parent, child_transform(c)), depth + 1, out, id,
                           instantiated);
             if (depth == 0) {
+                auto motion = child_tracks(c);
+                if (!motion.empty()) {
+                    auto tracks = std::make_shared<const std::vector<render::PartTrack>>(std::move(motion));
+                    for (std::size_t k = first_part; k < out.parts.size(); ++k)
+                        out.parts[k].tracks = tracks;
+                }
                 for (std::size_t k = first_part; k < out.parts.size(); ++k) {
                     out.parts[k].attachment = vfs::fold_case(c.get_string("Name").value_or(""));
                 }

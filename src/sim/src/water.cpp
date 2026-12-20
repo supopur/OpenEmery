@@ -37,7 +37,7 @@ const WaterTank* Simulation::water_tank(ObjectId id) const {
 }
 int Simulation::water_outlet(ObjectId id, ObjectId person, HoseSize size) const {
     auto* t = water_tank(id);
-    if (!t || !world_.mover(id) || !world_.mover(person) || (size != HoseSize::C && size != HoseSize::D))
+    if (!t || !world_.mover(id) || !world_.mover(person) || size == HoseSize::None)
         return -1;
     int best = -1;
     float distance = 0;
@@ -132,6 +132,8 @@ void Simulation::water_order(const cmd::WaterOrder& c) {
     a.timer = c.seconds;
     a.target = c.position;
     if (c.operation == Operation::Operate) {
+        if (std::ranges::any_of(aerials_, [&](const auto& rig) { return rig.second.attendant == c.person; }))
+            return;
         if (t.attendant || std::ranges::any_of(water_jobs_, [&](auto& j) {
                 return j.second.vehicle == id && j.second.operation == Operation::Operate;
             }))
@@ -457,15 +459,49 @@ bool Simulation::water_attack(Mover& m, Action& a, bool walking) {
         water_work_.push_back({h->source, t.litres, t.capacity, 0, t.rated_flow, t.pressure, dt_, {}});
         job = std::prev(water_work_.end());
     }
+    const float diameter = h->size == HoseSize::B ? 0.075f : h->size == HoseSize::D ? 0.025f : 0.042f;
     job->requests.push_back({h->source, m.id, a.other, aimed, goal, cooling, h->metres,
-                             (at.z - origin.z) * scale, h->size == HoseSize::D ? 0.025f : 0.042f, n});
+                             (at.z - origin.z) * scale, diameter, n});
     if (!cooling)
         a.timer += dt_;
     if (cooling)
         ++a.path;
     return true;
 }
+void Simulation::monitor_work() {
+    // The dry riser is a demand on the source pump. It shares that pump's
+    // throughput, available litres and head with every other open line.
+    for (auto& [id, a] : aerials_) {
+        if (!a.fire) continue;
+        const auto* h = hose_of(id);
+        if (!a.ready() || !h || h->size != HoseSize::B || !water_available(*h) ||
+            !world_.exists(a.fire) || !fire_.is_burning(a.fire)) {
+            a.fire = {};
+            if (a.status == "monitor") a.status = "holding";
+            continue;
+        }
+        const auto source = hose_start(*h);
+        if (!source) continue;
+        const auto& tank = water_tanks_.at(h->source);
+        auto job = std::ranges::find(water_work_, h->source, &PumpWork::vehicle);
+        if (job == water_work_.end()) {
+            water_work_.push_back({h->source, tank.litres, tank.capacity, 0,
+                                   tank.rated_flow, tank.pressure, dt_, {}});
+            job = std::prev(water_work_.end());
+        }
+        const auto aimed = fire_.sweep_target(a.fire, tick_ / 20);
+        const auto emitter = aimed ? fire_.fire(aimed) : std::nullopt;
+        const auto point = emitter ? emitter->position : world_.position(world_.slot(a.fire));
+        const auto& r = a.rig;
+        const float scale = fire_.params().metres_per_unit;
+        const float pipe = (r.boom + r.extension * a.pose.extension + std::hypot(r.jib, r.bend)) * scale;
+        job->requests.push_back({h->source, id, a.fire, aimed, point, false, h->metres + pipe,
+                                 (a.nozzle.z - source->z) * scale, .075f,
+                                 {r.monitor_flow, tank.pressure, 0, false}});
+    }
+}
 void Simulation::submit_water() {
+    monitor_work();
     for (auto& [id, t] : water_tanks_) {
         if (t.flow == 0)
             continue;
@@ -499,21 +535,27 @@ void Simulation::finish_water() {
         for (auto& r : pump.requests) {
             auto* m = world_.mover(r.holder);
             auto* h = hose_of(r.holder);
-            if (!m || !h || !water_available(*h) || !fit(persons_.find(m->id)) || r.delivered <= 0)
+            const auto* monitor = aerial(r.holder);
+            if (!m || !h || h->source != pump.vehicle || !water_available(*h) || r.delivered <= 0 ||
+                (monitor ? monitor->fire != r.target || !monitor->ready() : !fit(persons_.find(m->id))))
                 continue;
             auto& port = t.ports.at(h->connector);
             port.flow = r.delivered;
             port.pressure = r.pressure;
             t.flow += r.delivered;
             const float rate = r.delivered / 60;
-            Vec3 at = world_.position(m->slot);
+            Vec3 at = monitor ? monitor->nozzle : world_.position(m->slot);
             const auto agent = r.nozzle.spread > 0 ? Agent::WaterSpray : Agent::WaterJet;
             const float range =
                 throw_metres(h->size, r.pressure, r.nozzle.spread) / fire_.params().metres_per_unit;
-            const float distance = distance_xy(at, r.point);
+            const float distance = monitor ? std::hypot(distance_xy(at, r.point), at.z - r.point.z)
+                                           : distance_xy(at, r.point);
             const bool hit = distance <= range;
             auto point = hit ? r.point : lerp(at, r.point, range / distance);
-            add_jet(*m, ExtinguishMode::Hand, agent, rate, point, hit && fire_.is_burning(r.target));
+            if (monitor)
+                jets_.push_back({m->id, at, point, agent, ExtinguishMode::Cannon, rate, hit, {}});
+            else
+                add_jet(*m, ExtinguishMode::Hand, agent, rate, point, hit && fire_.is_burning(r.target));
             jets_.back().cone_degrees = r.nozzle.spread;
             if (!hit)
                 continue;

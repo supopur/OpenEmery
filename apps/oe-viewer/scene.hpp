@@ -77,6 +77,7 @@ class Scene {
         Vec3 hub{};
         float radius = 0;
         std::string attachment{};
+        std::shared_ptr<const std::vector<render::PartTrack>> tracks{};
         GpuAssets* morph_assets = nullptr;
     };
 

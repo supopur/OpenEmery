@@ -28,7 +28,8 @@ namespace oe::net {
 // 28: RequestPathDebug and PathDebug (the pathfinding debug view).
 // 30: ChildStates includes timed door and object morphs.
 // 31: Native water tanks and ports, hose profiles, nozzle cones and water actions.
-inline constexpr std::uint32_t kProtocolVersion = 31;
+// 32: Independent articulated joints and outrigger lift.
+inline constexpr std::uint32_t kProtocolVersion = 32;
 
 // --- Client to server ------------------------------------------------------------
 

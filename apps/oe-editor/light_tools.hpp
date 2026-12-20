@@ -21,6 +21,7 @@
 #include <array>
 #include <filesystem>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -117,6 +118,7 @@ class LightTools {
     bool show_collision_ = false, playing_ = true, backwards_ = false, hide_children_ = false;
     double elapsed_ms_ = 0;
     float playback_rate_ = 1;
+    std::map<std::string, float> motion_preview_;
     int burn_preview_ = 0;
     std::vector<std::string> command_choices_;
     bool commands_loaded_ = false;

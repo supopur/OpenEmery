@@ -21,6 +21,7 @@
 #include "oe/model/mesh.hpp"
 #include "oe/model/property_tree.hpp"
 #include "oe/model/texture.hpp"
+#include "oe/render/animation.hpp"
 #include "oe/render/mesh.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -42,6 +43,8 @@ namespace oe::assets {
 Mat3 child_rotation(const model::PropertyNode& child);
 Vec3 child_scale(const model::PropertyNode& child);
 Mat4 child_transform(const model::PropertyNode& child);
+
+std::vector<render::PartTrack> child_tracks(const model::PropertyNode& child);
 
 struct CpuTexture {
     std::string path;
@@ -76,6 +79,7 @@ struct PrototypePart {
     bool child_instantiated = true;
     bool ceiling = false; // an open house's roof (its Ceiling list): not drawn while kRoofOff
     std::string attachment{}; // folded root child name, empty for the main mesh
+    std::shared_ptr<const std::vector<render::PartTrack>> tracks{};
     bool wheel = false; // attached through the prototype's Wheels list: spins (and steers) when drawn
 };
 

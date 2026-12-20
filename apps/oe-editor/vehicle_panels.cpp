@@ -85,7 +85,8 @@ void LightTools::vehicle_mode(bool enabled) {
     placing_ = Placing::None;
     owns_left_ = place_part_ = false;
     vehicle_ = enabled;
-    if (!enabled && (!show_model_ || hide_children_ || burn_preview_ != 0)) {
+    if (!enabled && (!show_model_ || hide_children_ || burn_preview_ != 0 || !motion_preview_.empty())) {
+        motion_preview_.clear();
         show_model_ = true;
         hide_children_ = false;
         burn_preview_ = 0;
@@ -154,7 +155,11 @@ void LightTools::assemble() {
             }
             const auto attached = view_.loader().prototype(file);
             const auto& placed = moving_part_ && &child == selected ? *moving_part_ : child;
-            const auto local = assets::child_transform(placed);
+            auto local = assets::child_transform(placed);
+            for (const auto& track : assets::child_tracks(placed)) {
+                if (const auto it = motion_preview_.find(track.channel); it != motion_preview_.end())
+                    local = track.sample(it->second) * local;
+            }
             for (auto part : attached->parts) {
                 part.transform = local * part.transform;
                 preview->parts.push_back(std::move(part));

@@ -18,6 +18,20 @@
 
 namespace oe::render {
 
+// Uniform samples of one part's transform relative to its rest pose in prototype space.
+struct PartKey {
+    Mat4 rigid;
+    Vec3 scale{1, 1, 1};
+};
+struct PartTrack {
+    std::string channel;
+    std::vector<PartKey> keys;
+    // Rotate into the local scale axes before applying the sampled transform.
+    Mat4 to_local;
+    Mat4 sample(float phase) const;
+};
+Mat4 sample_part(std::span<const PartKey> keys, float phase);
+
 // For every bone of the skeleton, the index of the clip track with the same name
 // (ASCII case-insensitive), or -1.
 std::vector<int> match_tracks(const std::vector<model::MeshBone>& bones, const model::AnimationClip& clip);

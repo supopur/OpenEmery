@@ -158,6 +158,9 @@ template <class A> void fields(A& a, cmd::SetCamera& c) {
 template <class A> void fields(A& a, cmd::ReportCamera& c) {
     a(c.eye, c.forward);
 }
+template <class A> void fields(A& a, cmd::AerialOrder& c) {
+    a(c.vehicle, c.target, c.player.value, c.operation, c.point);
+}
 template <class A> void fields(A& a, cmd::WaterOrder& c) {
     a(c.operation, c.vehicle, c.person, c.player.value, c.name, c.position, c.port, c.heading, c.size, c.direction,
       c.capacity, c.foam, c.flow, c.pressure, c.spread, c.seconds, c.length, c.open, c.automatic, c.color);
@@ -1208,6 +1211,9 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::ReportCamera&) const { return "ReportCamera"; }
         std::string operator()(const cmd::PlaceInRightHand& c) const {
             return "PlaceInRightHand " + id_text(c.person) + " '" + c.model + "'";
+        }
+        std::string operator()(const cmd::AerialOrder& c) const {
+            return "AerialOrder " + id_text(c.vehicle) + " " + c.operation;
         }
         std::string operator()(const cmd::WaterOrder& c) const {
             return "WaterOrder " + id_text(c.vehicle) + " by " + id_text(c.person);

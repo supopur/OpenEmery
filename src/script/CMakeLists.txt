@@ -59,6 +59,7 @@ add_library(oe_script
   src/api/query.cpp
   src/api/markers.cpp
   src/api/water.cpp
+  src/api/aerial.cpp
   src/api/towing.cpp
   src/api/physics.cpp
   generated/legacy_api_dict.cpp

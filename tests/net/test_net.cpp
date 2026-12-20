@@ -762,14 +762,15 @@ TEST_CASE("net: children a script switched reach the client, then only what chan
         s.snapshot.child_states = std::move(children);
         return s;
     };
-    const SharedState first = state({{sim::ObjectId{4}, {28614}, {}}});
+    const SharedState first = state({{sim::ObjectId{4}, {28614}, {}, {}, 8, {{"boom", .45f}, {"slide", .2f}}}});
     SharedState client;
     sim::NavigatorState navigator;
     REQUIRE(read_state(payload(nullptr, first, nullptr, {}, {}), true, client, navigator));
     CHECK(client.snapshot.child_states == first.snapshot.child_states);
 
     // The sign changes from "doctor" to "doctor and police", another vehicle shows one.
-    const SharedState second = state({{sim::ObjectId{4}, {28616}, {28614}}, {sim::ObjectId{7}, {28615}, {}}});
+    const SharedState second = state({{sim::ObjectId{4}, {28616}, {28614}, {}, 8, {{"boom", .55f}, {"slide", .2f}}},
+                                      {sim::ObjectId{7}, {28615}, {}, {}}});
     REQUIRE(read_state(payload(&first, second, nullptr, {}, {}), false, client, navigator));
     CHECK(client.snapshot.child_states == second.snapshot.child_states);
     CHECK(whole(client) == whole(second));

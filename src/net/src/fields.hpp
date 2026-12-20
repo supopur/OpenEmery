@@ -331,8 +331,11 @@ template <class A> void fields(A& a, sim::BloodState& b) {
 template <class A> void fields(A& a, sim::DoorMotion& d) {
     a(d.attachment, d.start_pose, d.open, d.start, d.duration);
 }
+template <class A> void fields(A& a, sim::JointPose& j) {
+    a(j.channel, j.phase);
+}
 template <class A> void fields(A& a, sim::ChildStates& c) {
-    a(c.id, c.on, c.off, c.doors);
+    a(c.id, c.on, c.off, c.doors, c.lift, c.joints);
 }
 template <class A> void fields(A& a, sim::FireEmitter& e) {
     a(e.fire, e.object, e.position, e.size, e.intensity, e.smoke, e.heat_release, e.fire_class, e.category,

@@ -1,0 +1,199 @@
+{
+  "note": "Native articulated vehicle controls.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OEAerial",
+      "functions": [
+        {
+          "name": "Order",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "const char*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Aim",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "const Vector&",
+              "default": null
+            },
+            {
+              "type": "Actor*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Monitor",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "Actor*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Feed",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Status",
+          "returns": "const char*",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Active",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Ready",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Slow",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Fed",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Firing",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "HasJib",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Basket",
+          "returns": "Vector",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Lift",
+          "returns": "float",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Operate",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Staffed",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Station",
+          "returns": "Vector",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "bool",
+              "default": null
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

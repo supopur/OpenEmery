@@ -209,6 +209,12 @@ void Simulation::auto_extinguish(Mover& m) {
 }
 
 bool Simulation::draw_water(Mover& m) {
+    // Dry aerial monitors must go through the pump worker, even if a script
+    // issues the general vehicle extinguish command.
+    if (m.vehicle_like()) {
+        const auto* u = unit(m.id);
+        if (u && u->aerial) return false;
+    }
     // A hose gives water only while connected; an extinguisher until it is empty
     // (HoseRules::extinguisher_seconds); a unit without equipment (a vehicle's cannon,
     // OEFire scripts) is not limited here.
@@ -334,6 +340,16 @@ void Simulation::update_hoses() {
                                                        : h.metres / fire_.params().metres_per_unit;
         Mover* p = world_.mover(h.holder);
         const auto start = hose_start(h);
+        if (const auto* receiver = aerial(h.holder); receiver && h.size == HoseSize::B) {
+            if (start && receiver->active() && distance_xy(*start, receiver->inlet) <= length) {
+                lay_hose(h, *start, receiver->inlet, length);
+                ++k;
+            } else {
+                release_port(h);
+                hoses_.erase(hoses_.begin() + static_cast<std::ptrdiff_t>(k));
+            }
+            continue;
+        }
         bool off = !p || !start || p->vehicle || (p->equipment & model::kEquipFireHose) == 0;
         if (h.size != HoseSize::None) {
             const auto* state = persons_.find(h.holder);
@@ -395,6 +411,10 @@ void Simulation::write_hoses(std::vector<Snapshot::HoseLine>& out) const {
                                                                                      : world_.position(ps);
             line.path = h.path;
             line.in_hand = (world_.flags(ps) & (kHidden | kInHouse | kInVehicle)) == 0;
+            if (const auto* receiver = aerial(h.holder); receiver && h.size == HoseSize::B) {
+                line.to = receiver->inlet;
+                line.in_hand = false;
+            }
         }
     }
     out.resize(n);

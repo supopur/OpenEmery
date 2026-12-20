@@ -1226,6 +1226,21 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 slush_.drive(position.x, position.y, b->speed, frame_dt);
             }
         }
+        // Children a script switched on or off (BFERF's signs on an ambulance).
+        const auto switched = std::lower_bound(
+            latest.child_states.begin(), latest.child_states.end(), id,
+            [](const sim::ChildStates& c, sim::ObjectId v) { return c.id.value < v.value; });
+        const sim::ChildStates* children =
+            switched != latest.child_states.end() && switched->id == id ? &*switched : nullptr;
+        // Interpolate the accepted actuator phases on the vehicle timeline.
+        // On a fresh snapshot there may be no earlier rig to blend from.
+        const sim::ChildStates* earlier = nullptr;
+        if (children && !children->joints.empty()) {
+            const auto prior = std::ranges::lower_bound(previous.child_states, id, {}, &sim::ChildStates::id);
+            if (prior != previous.child_states.end() && prior->id == id && !prior->joints.empty())
+                earlier = &*prior;
+            world.m[2][3] += earlier ? std::lerp(earlier->lift, children->lift, view.alpha) : children->lift;
+        }
         add_lights(placed[i], world);
         const auto on = std::lower_bound(
             latest.searchlights.begin(), latest.searchlights.end(), id,
@@ -1244,12 +1259,6 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             }
             searchlights_.push_back(light);
         }
-        // Children a script switched on or off (BFERF's signs on an ambulance).
-        const auto switched = std::lower_bound(
-            latest.child_states.begin(), latest.child_states.end(), id,
-            [](const sim::ChildStates& c, sim::ObjectId v) { return c.id.value < v.value; });
-        const sim::ChildStates* children =
-            switched != latest.child_states.end() && switched->id == id ? &*switched : nullptr;
         auto [pick, new_box] = pick_boxes_.try_emplace(id.value);
         PickBox& box = pick->second;
         const bool update_box = new_box || box.interval != pick_interval;
@@ -1282,10 +1291,38 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                     break;
                 }
             }
-            const Mat4 local = part.wheel && wheel_state
+            Mat4 local = part.wheel && wheel_state
                                    ? wheel_turn(part, steer_angle(part, wheel_state->base, wheel_state->bend),
                                                 wheel_state->rolled) * part.offset
                                    : part.offset;
+            if (children && part.tracks) {
+                for (const auto& track : *part.tracks) {
+                    const auto joint = std::ranges::find(children->joints, track.channel, &sim::JointPose::channel);
+                    if (joint != children->joints.end()) {
+                        float phase = joint->phase;
+                        const auto index = static_cast<std::size_t>(joint - children->joints.begin());
+                        if (earlier && index < earlier->joints.size()) {
+                            const auto& from = earlier->joints[index];
+                            // Crossing the seam of a split rotation swaps the two tracks.
+                            // Blending their normalized phases would unwind through zero.
+                            if (from.channel == track.channel && std::abs(from.phase - phase) < .5f)
+                                phase = std::lerp(from.phase, phase, view.alpha);
+                        }
+                        local = track.sample(phase) * local;
+                        continue;
+                    }
+                    for (const auto& motion : children->doors) {
+                        if (track.channel != motion.attachment)
+                            continue;
+                        const float t = motion.duration > 0
+                            ? std::clamp(static_cast<float>(light_time_ - motion.start) / motion.duration, 0.f, 1.f)
+                            : 1.f;
+                        const float phase = std::lerp(motion.start_pose, motion.open ? 1.f : 0.f, t);
+                        local = track.sample(phase) * local;
+                        break;
+                    }
+                }
+            }
             scene.instances.set_transform(part.id, world * local);
             Aabb* part_bounds = update_box && shown && part.model ? &bounds : nullptr;
             if (part.model && part.model->skinned) {
