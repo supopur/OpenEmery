@@ -319,7 +319,8 @@ M, C, U, see docs/presentation.md "Fire"); add `--audio` to hear them.
 
 Before committing, build and test on all three compilers: Clang (macOS),
 MSVC (Windows) and GCC (Linux). The maintainer's Windows machine is reached
-over SSH; GitHub Actions (`.github/workflows/ci.yml`) is manual-only for now. Dependencies come
+over SSH. GitHub Actions (`.github/workflows/ci.yml`) builds Windows and Linux only when
+a [preview or version tag](docs/building.md#tagged-builds) is created. macOS CI is deferred. Dependencies come
 from the system when present, otherwise CMake fetches a pinned version
 (`cmake/Dependencies.cmake`). Adding a dependency is a decision: log it in docs/decisions.md.
 

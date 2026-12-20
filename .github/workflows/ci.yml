@@ -1,45 +1,123 @@
-name: CI
+name: Tagged builds
+run-name: OpenEmery ${{ github.ref_name }}
 
-# Manual only for now: day-to-day Windows builds run on a local machine
-# (see AGENTS.md). Start it from the Actions tab when a full matrix is needed.
 on:
-  workflow_dispatch:
+  push:
+    tags:
+      - DevPreview
+      - 'DevPreview-[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+'
+      - 'v[0-9]+.[0-9]+.[0-9]+-*'
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: ${{ matrix.os }}
-    runs-on: ${{ matrix.os }}
+    if: github.event.created && !github.event.deleted
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
+        include:
+          - name: Windows x64 (NSIS)
+            runner: windows-2022
+            target: oe-windows-installer
+            artifact: build/check/OpenEmery-*-win64-setup.exe
+          - name: Linux x86_64
+            runner: ubuntu-24.04
+            target: oe-game
+            artifact: OpenEmery-*-linux-x86_64.tar.gz
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - name: Install CMake and Ninja
-        uses: lukka/get-cmake@latest
-
-      - name: Set up MSVC environment
+      - name: Set up MSVC 2022
         if: runner.os == 'Windows'
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1.13.0
+        with:
+          arch: x64
 
-      - name: Configure
-        run: cmake --preset check
+      - name: Install Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ninja-build pkg-config libssl-dev zlib1g-dev libasound2-dev libpulse-dev \
+            libpipewire-0.3-dev libx11-dev libxext-dev libxrandr-dev libxcursor-dev \
+            libxfixes-dev libxi-dev libxss-dev libxtst-dev libxkbcommon-dev libwayland-dev \
+            wayland-protocols libdecor-0-dev libdrm-dev libgbm-dev libgl1-mesa-dev \
+            libegl1-mesa-dev libdbus-1-dev libudev-dev
 
-      - name: Build
+      # Both images provide CMake and Ninja. Windows also includes NSIS.
+      - name: Configure optimized game and tests
+        run: >-
+          cmake --preset check -DCMAKE_BUILD_TYPE=Release -DOE_BUILD_EDITOR=OFF
+          -DOE_WINDOWS_PREVIEW=${{ runner.os == 'Windows' && 'ON' || 'OFF' }}
+
+      - name: Build ${{ matrix.target }}, oe-tool and tests
         shell: bash
         run: |
           set -o pipefail
-          cmake --build --preset check 2>&1 | tee build.log
+          cmake --build --preset check --target ${{ matrix.target }} oe-tool oe_tests 2>&1 | tee build.log
 
-      # Job logs need admin rights to download; annotations are public.
-      - name: Report compiler errors as annotations
+      - name: Annotate compiler errors
         if: failure()
         shell: bash
-        run: grep -E "error|warning" build.log | head -40 | while IFS= read -r line; do echo "::error::${line}"; done
+        run: |
+          if [[ -f build.log ]]; then
+            grep -Ei -m 40 'error:|error [A-Z]+[0-9]+:|fatal error|undefined reference' build.log |
+              while IFS= read -r line; do echo "::error::${line}"; done
+          fi
 
-      - name: Test
-        run: ctest --preset check
+      - name: Run tests without proprietary data
+        run: ctest --preset check --no-tests=error
+
+      - name: Check silent installation and the OpenEmery shortcut
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          # An empty menu file is enough to test the installer's folder check.
+          $fixture = Join-Path $env:RUNNER_TEMP 'Game fixture'
+          New-Item -ItemType File -Force "$fixture\Data\UI\Game\MainMenu\mainmenu.xml" | Out-Null
+          $setup = (Get-Item 'build/check/OpenEmery-*-win64-setup.exe').FullName
+          $install = Start-Process $setup -ArgumentList "/S /GAME=`"$fixture`"" -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Setup failed ($($install.ExitCode))" }
+          $folder = Join-Path $env:LOCALAPPDATA 'Programs\OpenEmery'
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'OpenEmery.lnk'
+          $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+          if ($shortcut.TargetPath -ne "$folder\oe-game.exe" -or $shortcut.Arguments) {
+            throw 'Unexpected Start menu shortcut'
+          }
+          if ((Get-FileHash $shortcut.TargetPath).Hash -ne (Get-FileHash build/check/apps/oe-game/oe-game.exe).Hash) {
+            throw 'The installed game differs from the build'
+          }
+          $remove = Start-Process "$folder\Uninstall.exe" -ArgumentList '/S' -Wait -PassThru
+          if ($remove.ExitCode -ne 0 -or (Test-Path $link) -or (Test-Path $shortcut.TargetPath)) {
+            throw 'Uninstall failed'
+          }
+
+      - name: Package Linux game and notices
+        if: runner.os == 'Linux'
+        run: |
+          build/check/apps/oe-game/oe-game --help
+          mkdir -p dist/OpenEmery/licenses
+          cp build/check/apps/oe-game/oe-game LICENSE dist/OpenEmery/
+          cp third_party/cint/COPYING dist/OpenEmery/licenses/CINT.txt
+          cp third_party/smaa/LICENSE.txt dist/OpenEmery/licenses/SMAA.txt
+          cp packaging/windows/pl_mpeg.txt dist/OpenEmery/licenses/
+          for license in build/check/_deps/*-src/LICENSE*; do
+            dep=$(basename "$(dirname "$license")" -src)
+            cp "$license" "dist/OpenEmery/licenses/$dep-$(basename "$license")"
+          done
+          tar -czf "OpenEmery-$GITHUB_REF_NAME-linux-x86_64.tar.gz" -C dist OpenEmery
+
+      - name: Upload ${{ matrix.name }} build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+          archive: false
