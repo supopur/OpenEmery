@@ -219,7 +219,6 @@ std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim
     struct Shown {
         const CommandInfo* info;
         bool enabled;
-        bool possible; // CheckPossible passed (asked only while enabled)
         std::int32_t group;
         bool leader;
     };
@@ -234,10 +233,7 @@ std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim
         if (!c || !caller_allowed(w, *c, unit)) {
             continue; // a flag, or not for this unit
         }
-        // A command whose CheckPossible fails keeps its place and shows its disabled picture
-        // (the original: BFERF's VCmdDebug without Shift, BombEvacCounter without Ctrl).
-        const bool ok = enabled ? check_possible(host, *c, unit) : true;
-        list.push_back({c, enabled, ok, c->settings.group_id.value_or(0), c->settings.group_leader.value_or(false)});
+        list.push_back({c, enabled, c->settings.group_id.value_or(0), c->settings.group_leader.value_or(false)});
     }
     std::vector<std::int32_t> groups_done;
     std::vector<std::int32_t> out_groups; // the group of each button in `out`
@@ -250,9 +246,8 @@ std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim
             }
             groups_done.push_back(group);
             // One member of the group: the first enabled one whose CheckGroupVisibility passes,
-            // one whose CheckPossible passes before one whose does not; else the leader.
+            // falling back to the leader. CheckPossible only affects the chosen button.
             const Shown* pick = nullptr;
-            const Shown* greyed = nullptr;
             const Shown* leader = nullptr;
             for (std::size_t j = i; j < list.size() && !pick; ++j) {
                 const Shown& m = list[j];
@@ -262,36 +257,37 @@ std::vector<CommandButton> unit_bar(LegacyScriptHost& host, sim::Simulation& sim
                 if (m.leader && !leader) {
                     leader = &m;
                 }
-                if (!m.enabled || (greyed && !m.possible)) {
+                if (!m.enabled) {
                     continue;
                 }
                 if (!host.has_method(m.info->script, m.info->name, "CheckGroupVisibility") ||
                     truthy(call(host, *m.info, "CheckGroupVisibility", unit))) {
-                    (m.possible ? pick : greyed) = &m;
+                    pick = &m;
                 }
             }
-            shown = pick ? pick : greyed ? greyed : leader;
+            shown = pick ? pick : leader;
         }
         if (!shown) {
             continue;
         }
         const CommandInfo* chosen = shown->info;
+        const bool ok = !shown->enabled || check_possible(host, *chosen, unit);
         const CommandSettings& st = chosen->settings;
         CommandButton b;
         b.name = chosen->name;
         b.icon = lower(st.icon && !st.icon->empty() ? *st.icon : chosen->name);
         b.label = st.command_name && !st.command_name->empty() ? *st.command_name : chosen->name;
         b.enabled = shown->enabled;
-        b.possible = shown->possible;
+        b.possible = ok;
         b.self_execute = (st.restrictions.value_or(0) & kRestrictSelfExecute) != 0;
         b.equipment = st.group_id.value_or(0) == kGroupEquipment;
         b.left_click = st.activation_by_left_click.value_or(false);
         out.push_back(std::move(b));
         out_groups.push_back(group);
     }
-    // The original lays the bar out by group number (likely, the maintainer's memory): KH numbers
+    // Group numbers determine button order independently of cursor priority. KH numbers
     // its equipment tabs' items (30101, 30102, ...) and its alarm desks' vehicles by group in
-    // board order. Ungrouped commands are group 0 and come first, which keeps KH's tab buttons
+    // board order. Group 0 precedes positive groups, which keeps KH's tab buttons
     // and a unit's MoveTo in front (docs/legacy/scripts.md "As OpenEmery runs them").
     std::vector<std::size_t> order(out.size());
     for (std::size_t i = 0; i < order.size(); ++i) {
@@ -316,13 +312,21 @@ std::string moving_command(LegacyScriptHost& host, const sim::World& w, sim::Obj
     if (s == sim::World::kNoSlot) {
         return {};
     }
+    std::string_view fallback;
     for (const sim::ObjectCommand& oc : w.commands(s)) {
         const CommandInfo* c = oc.enabled ? host.find_command(oc.name) : nullptr;
-        if (c && (c->settings.restrictions.value_or(0) & kRestrictSelfExecute) == 0) {
+        if (!c || (c->settings.restrictions.value_or(0) & kRestrictSelfExecute) != 0) {
+            continue;
+        }
+        if (same(oc.name, "MoveTo") || same(oc.name, "FlyTo")) {
             return oc.name;
         }
+        if (fallback.empty()) {
+            fallback = oc.name;
+        }
     }
-    return {};
+    // Some mods use a custom movement command. Keep the existing fallback for those units.
+    return std::string(fallback);
 }
 
 } // namespace
@@ -509,17 +513,17 @@ std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::O
     }
     // As the scripts rank them: of everything the unit could do with this click, the highest
     // priority (MoveTo 200, EnterCar 200, AttachFireHose 220, AskPerson -600). On itself only
-    // the double-clickable ones. A tie goes to SetSelfClickActivation, then to the list order.
-    // On an object, a command that takes it comes before walking there (the unit's first
-    // command) unless its priority is below zero (KH's AskPerson -600 lets a click on a person
+    // the double-clickable ones. Equal priorities keep the first candidate in each tier.
+    // On an object, a command that takes it comes before walking there
+    // unless its priority is below zero (KH's AskPerson -600 lets a click on a person
     // walk): KH's FOXUseStandrohr, a blank button with no priority, is how a standpipe goes on
     // a hydrant, although KH's MoveTo has 200 (likely; the maintainer, 2026-12-17).
     const bool on_object = target && !on_self;
     std::string best;
     std::int32_t best_tier = 0;
     std::int32_t best_priority = 0;
-    bool best_self_click = false;
-    bool first = true; // the unit's first command is its way of moving (FlyTo declares nothing)
+    std::size_t candidates = 0;
+    const std::string movement = moving_command(host, w, unit);
     for (const std::string& name : names) {
         const CommandInfo* c = host.find_command(name);
         if (!c) {
@@ -527,9 +531,8 @@ std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::O
         }
         const CommandSettings& st = c->settings;
         const bool self_click = st.self_click_activation.value_or(false);
-        // Self-executing buttons before it (KH's equipment tabs FOXEG1-3) are not its way of moving.
         const bool self_execute = (st.restrictions.value_or(0) & kRestrictSelfExecute) != 0;
-        const bool moving = !self_execute && std::exchange(first, false);
+        const bool moving = same(name, movement);
         if (on_self) {
             if (!st.double_clickable.value_or(false)) {
                 continue;
@@ -557,14 +560,17 @@ std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::O
             continue;
         }
         const std::int32_t tier = on_object && !moving && t.priority >= 0 ? 1 : 0;
-        if (best.empty() || tier > best_tier ||
-            (tier == best_tier && (t.priority > best_priority ||
-                                   (t.priority == best_priority && self_click && !best_self_click)))) {
+        ++candidates;
+        if (best.empty() || tier > best_tier || (tier == best_tier && t.priority > best_priority)) {
             best = c->name;
             best_tier = tier;
             best_priority = t.priority;
-            best_self_click = self_click;
         }
+    }
+    // A single candidate runs directly. Only the comparison between competing commands
+    // starts with a lower bound, which the winning priority must strictly exceed.
+    if (candidates > 1 && best_priority <= -100000) {
+        return {};
     }
     return best;
 }

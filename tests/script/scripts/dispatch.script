@@ -106,7 +106,7 @@ object LightOn : CommandScript
 	}
 	bool CheckGroupVisibility(GameObject *Caller)
 	{
-		return !Caller->HasCommand("LightIsOn");
+		return !Caller->HasCommand("LightIsOn") || Caller->HasCommand("BothVisible");
 	}
 	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
 	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
@@ -122,6 +122,7 @@ object LightOff : CommandScript
 	{
 		return Caller->HasCommand("LightIsOn");
 	}
+	bool CheckPossible(GameObject *Caller) { return !Caller->HasCommand("BothVisible"); }
 	bool CheckTarget(GameObject *Caller, Actor *Target, int childID) { return true; }
 	void PushActions(GameObject *Caller, Actor *Target, int childID) {}
 };

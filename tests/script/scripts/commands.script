@@ -67,6 +67,7 @@ object UseCommands : CommandScript
 		if (Caller->AssignCommand("DummyHasWarningLights") && Caller->HasCommand("DUMMYHasWarningLights")) bits |= 4;
 		Caller->EnableCommand("VCmdAlarm", false);
 		if (!Caller->IsCommandEnabled("vcmdALARM") && Caller->HasCommand("vcmdalarm")) bits |= 8;
+		if (Caller->AssignCommand("vcmdalarm") && !Caller->IsCommandEnabled("VCMDALARM")) bits |= 128;
 		Caller->EnableCommand("NotAssigned", true);
 		if (!Caller->HasCommand("NotAssigned") && !Caller->IsCommandEnabled("NotAssigned")) bits |= 16;
 		Caller->RemoveCommand("dummyhaswarninglights");
@@ -75,6 +76,7 @@ object UseCommands : CommandScript
 		Caller->EnableCommand("VcmdAlarm", true);
 		Caller->DisableAllCommands();
 		if (!Caller->IsCommandEnabled("VcmdAlarm")) bits |= 64;
+		if (Caller->AssignCommand("vcmdalarm") && !Caller->IsCommandEnabled("VCMDALARM")) bits |= 256;
 		return bits;
 	}
 

@@ -125,7 +125,7 @@ TEST_CASE("command scripts: settings, names without case, commands of objects")
         const Value caller[] = {*obj};
         auto r = host.call_method(*id, "UseCommands", "Run", caller);
         REQUIRE(r);
-        CHECK(std::get<std::int64_t>(*r) == 127);
+        CHECK(std::get<std::int64_t>(*r) == 511);
         // What the scripts did is in the simulation: the declared spelling for a command,
         // the written one for a flag.
         const sim::World& w = sim.world();

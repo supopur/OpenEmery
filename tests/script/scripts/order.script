@@ -6,6 +6,7 @@ object Free1 : CommandScript
 {
 	Free1()
 	{
+		SetPriority(10);
 	}
 	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
 	{
@@ -20,6 +21,8 @@ object Free2 : CommandScript
 {
 	Free2()
 	{
+		SetPriority(10);
+		SetSelfClickActivation(true);
 	}
 	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
 	{
@@ -35,6 +38,7 @@ object Group10 : CommandScript
 	Group10()
 	{
 		SetGroupID(10);
+		SetPriority(-100000);
 	}
 	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
 	{
@@ -50,6 +54,7 @@ object Group20 : CommandScript
 	Group20()
 	{
 		SetGroupID(20);
+		SetPriority(-100001);
 	}
 	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
 	{
@@ -65,6 +70,7 @@ object Group30 : CommandScript
 	Group30()
 	{
 		SetGroupID(30);
+		SetPriority(-99999);
 	}
 	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
 	{

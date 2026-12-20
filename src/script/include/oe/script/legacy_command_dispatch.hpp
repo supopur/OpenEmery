@@ -33,14 +33,11 @@ inline constexpr std::int32_t kGroupEquipment = 100;            // CGROUP_GETEQU
 
 using sim::CommandButton; // one button of the command bar
 
-// The command bar for these units: the commands every one of them shows, in the first
-// unit's order: by group number (SetGroupID; ungrouped commands are CGROUP_DEFAULT, 0, and
-// come first), and within a group in list order (its prototype's `<commands>`, then commands
-// assigned later). The original likely sorts so (the maintainer, 2026-12-17). For one unit
-// and one command: the caller types the command allows
-// (SetPossibleCallers), then CheckPossible; of a command group (SetGroupID) one
-// member per unit shows: the first in list order whose CheckGroupVisibility passes,
-// else the group leader. Commands without a script (flags) never show.
+// Show commands shared by all selected units, in the first unit's order. Sort by
+// signed group number, preserving assignment order within a group. Groups 0 and
+// 100 show individual commands. Other groups show the first enabled member passing
+// CheckGroupVisibility, falling back to the leader. CheckPossible can grey the
+// chosen button. Commands without a script (flags) never show.
 std::vector<CommandButton> command_bar(LegacyScriptHost& host, sim::Simulation& sim,
                                        std::span<const sim::ObjectId> units);
 
@@ -116,10 +113,9 @@ CommandRun press_command(LegacyScriptHost& host, sim::Simulation& sim, std::stri
 // The command a right click with no picked command runs for `unit` on `target`
 // (kNoObject: the ground at `position`); "" if none. On the unit itself: among its
 // commands that are double-clickable (SetDoubleClickable), the one of highest
-// priority whose CheckTarget passes. Elsewhere: the same over the commands with
-// SetSelfClickActivation; when none accepts, the unit's first command (its move
-// command: MoveTo, FlyTo) if its CheckTarget passes. Priorities are read after each
-// CheckTarget (scripts change them there); a tie goes to the earlier command.
+// priority whose CheckTarget passes. Elsewhere, object-specific actions with nonnegative
+// priority currently take precedence over moving. Within a tier, use priority after
+// CheckTarget, keeping the earlier candidate on a tie.
 std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::ObjectId unit,
                             sim::ObjectId target, Vec3 position);
 
@@ -127,7 +123,7 @@ std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::O
 // ground where no command takes them). `candidates` are the map objects the pointer's ray
 // meets, nearest first: a bush whose leaves hang over a hydrant comes before the hydrant. The
 // click goes to the first candidate that `command` (empty: the unit's default action on that
-// object) takes, where the unit's own way of moving (its first command: MoveTo, FlyTo) does not
+// object) takes, where the unit's own way of moving (usually MoveTo or FlyTo) does not
 // count, since moving to a map object is moving to the ground there. A missing or hidden object
 // takes nothing. `target` kNoObject (and no command): none takes it, the click is the ground.
 struct SceneryClick {

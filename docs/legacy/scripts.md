@@ -36,11 +36,12 @@ implement first. Surveyed 2026-12-15.
   2. **Command names ignore case** (fixed). Scripts, prototypes and XML spell the same
      command differently in dozens of places (`VcmdAlarm` / `VCmdAlarm`, `"extinguish"` /
      `Extinguish`, `GetFlashGrenade` / `GetFlashgrenade`); BFERF's turnouts and automatic
-     siren rely on it (**likely** the original's rule). The host finds a command script by
+     siren rely on it. The host finds a command script by
      name with the exact spelling first, then ignoring ASCII case
      (`LegacyScriptHost::find_command`); `AssignCommand`, `HasCommand`, `RemoveCommand`,
      `EnableCommand`, `IsCommandEnabled`, `DisableAllCommands` and
-     `ScriptInterface::Set/IsCurrentCommand` compare names without case. A name that no
+     `ScriptInterface::Set/IsCurrentCommand` compare names without case. Reassigning a command succeeds
+     without moving it or changing its enabled state, even after `DisableAllCommands`. A name that no
      script declares does nothing in `EnableCommand` and `SetCurrentCommand`, and is kept as
      a flag by `AssignCommand`, so `HasCommand` finds it. The commands of an object live in
      the simulation ([sim.md](../sim.md#commands-of-an-object)); map objects start with their
@@ -133,19 +134,15 @@ shared, so the engine must read these values right after each callback, for that
 
 #### The command bar
 
-For each selected unit and each command it has (its prototype's `<commands>` list, plus
-commands assigned at run time, minus removed or disabled ones), the engine **likely**:
+OpenEmery starts from the selected unit's assigned commands and filters by
+`SetPossibleCallers`. Groups 0 and 100 keep individual buttons. For each other group,
+the first enabled member passing `CheckGroupVisibility(Caller)` gets the slot. If none
+qualifies, the group leader gets it if present. Typical pairs have complementary
+conditions (LightOn/LightOff, DrawWeapon/HolsterWeapon, AttachFireHose/RemoveFirehose,
+Lift/UnloadPerson, PickUp/Drop, Pull/StopPull, Install/Deinstall, Arrest/ReleaseArrested…).
 
-1. checks the static preconditions: `SetPossibleCallers`, `SetPossibleEquipment`,
-   `SetPossibleExists`, `SetNeedsCarWithFlagSet`, `SetNeedsConnectedHose`;
-2. calls `CheckPossible(Caller)` if the object defines it; false greys the button out
-   (its `_disable` picture) without taking it off the bar (**likely**, see
-   [pressing a button](#pressing-a-button));
-3. for a grouped command, calls `CheckGroupVisibility(Caller)` and shows one member per group.
-   The pairs have complementary conditions (LightOn/LightOff, DrawWeapon/HolsterWeapon,
-   AttachFireHose/RemoveFirehose, Lift/UnloadPerson, PickUp/Drop, Pull/StopPull,
-   Install/Deinstall, Arrest/ReleaseArrested…). Which member shows when both or neither pass
-   is **unknown**.
+For an enabled button, `CheckPossible(Caller)` can grey it out without removing it
+or changing the group representative (see [pressing a button](#pressing-a-button)).
 
 With several units selected the bar shows the commands all of them share
 ([behaviour.md](behaviour.md#in-game-interface-hud)). Hidden flag commands never show: BFERF
@@ -244,9 +241,12 @@ pointer shows "Debug Leitstelle - Objekt anzünden".
 
 #### Default actions
 
-The maintainer's input rules ([behaviour.md](behaviour.md#selection-and-orders-engine)) meet the
-script flags like this (**likely**; the exact selection rule is **unknown**, see the
-[questions](#questions-for-the-maintainer)):
+OpenEmery separates eligibility from priority. A single candidate runs directly. When
+several commands compete at the same level, the highest signed priority wins, with the
+first candidate keeping a tie. The comparison starts at −100,000, so if all competing
+commands are at or below that value there is no winner. `SetSelfClickActivation` can
+affect eligibility but gives no priority bonus. The exact candidate list for every
+target is still [open](#questions-for-the-maintainer).
 
 - **Right-click on the unit itself, and double-click on it.** Among the unit's commands whose
   `CheckTarget(Caller, Caller, 0)` passes, the highest priority wins; `SetDoubleClickable(true)`
@@ -257,21 +257,20 @@ script flags like this (**likely**; the exact selection rule is **unknown**, see
 - **Right-click on anything else, the ground included.** Every command the unit could give
   with that click competes by priority, read after its `CheckTarget`: MoveTo 200 (KH),
   EnterCar 200, AttachFireHose 220, PickUp 250, Heal 300, Lift 400, AskPerson 600 (base; KH
-  lowers it to −600), Repair 600, Throw 600, ScoutHouse 600, Negotiate 700, Use 700. A tie goes
-  to `SetSelfClickActivation(true)`, then to the order of the unit's list. It is not limited to
-  the self-click commands: AttachFireHose (220) has no such flag, yet a hose holder's click on
-  the splitter must connect and not enter it (maintainer, 2026-12-16). Out of the running: a
+  lowers it to −600), Repair 600, Throw 600, ScoutHouse 600, Negotiate 700, Use 700. OpenEmery
+  considers commands without self-click activation too. A hose holder can use
+  AttachFireHose (220) on a splitter without that flag (maintainer, 2026-12-16). Out of the running: a
   command whose preconditions, `CheckPossible`, `CheckGroupVisibility` or connected-hose need
   fail, self-executing ones, ones without `PushActions`, and ones that declare no priority,
-  target types or self-click, unless it is the unit's first command (its way of moving:
+  target types or self-click, unless it is the movement command (such as
   `FlyTo`) or the click is on an object that it needs (it takes the object and refuses the bare
   ground). **On an object, a command that takes it comes before walking there** whatever their
   priorities, unless its priority is below zero (**likely**, the maintainer's reading,
   2026-12-17): KH's `FOXUseStandrohr` has a blank button, no priority and no target types, so
   a right click on the hydrant is the only way to use it, against KH's MoveTo at 200; KH's
-  AskPerson at −600 still lets a click on a person walk. The way of moving is the unit's first
-  command that does not execute itself (KH's firefighters list the tab buttons `FOXEG1`–`3`
-  first). Scripts step aside on purpose: FlyTo returns false over an injured person so that
+  AskPerson at −600 still lets a click on a person walk. OpenEmery recognizes
+  `MoveTo` and `FlyTo` by name even when assigned later. For custom movement scripts, it
+  still assumes the first enabled command without self-execution handles movement. Scripts step aside on purpose: FlyTo returns false over an injured person so that
   LiftWithRope wins; EnterHouse returns false for a locked house when the unit holds an axe so
   that UseAxe wins; the priority key (`Input::PriorityKeyPressed`) lifts EnterCar to 2000.
 - **Right-click on the map.** The active command runs, by default `MoveTo` (base: no priority
@@ -294,14 +293,13 @@ unknown, this is our reading of the data; each such point is in the
   hold (`SetPossibleEquipment`: the simulation keeps no equipment yet, so every person holds
   none and those commands stay hidden). A command whose `CheckPossible` returns false keeps
   its place and shows greyed out (`CommandButton::possible`); a command the world has disabled
-  shows its disabled picture too. Grouped commands: the first enabled member of the group, in
-  list order, whose `CheckGroupVisibility` passes, one whose `CheckPossible` also passes before
-  a greyed one; else the leader.
-  **Order:** by group number, ascending, and within a group in list order (a stable sort).
-  Ungrouped commands are group 0 (`CGROUP_DEFAULT` = 0 in the API) and so come first, in list
-  order. That the original sorts by group is **likely** (the maintainer's memory, 2026-12-17,
-  not confirmed); putting ungrouped commands first is our reading: it follows from
-  `CGROUP_DEFAULT` = 0, and it keeps KH's ungrouped tab buttons (`FOXEG1`–`3`) and a unit's
+  shows its disabled picture too. For an ordinary group, the first enabled member in list
+  order passing `CheckGroupVisibility` represents the group. If none qualifies, the leader
+  is the fallback. Only then does `CheckPossible` determine whether the enabled button is
+  greyed out. A later usable member cannot displace a visible greyed button.
+  **Order** follows ascending group number, with ties in assignment order. `SetPriority`
+  does not sort buttons. Ungrouped commands (`CGROUP_DEFAULT` = 0) precede positive groups,
+  which keeps KH's ungrouped tab buttons (`FOXEG1`–`3`) and a unit's
   `MoveTo` in front, where they would otherwise move whenever a tab shows a different number
   of items. A command removed and assigned again comes back to its group's place. With
   several units: the commands all of them have, in the first unit's order. Group 100
@@ -349,9 +347,7 @@ unknown, this is our reading of the data; each such point is in the
   since buttons are greyed rather than dropped, the cells no longer move anyway). The item
   buttons find the vehicle themselves on a press ([pressing a button](#pressing-a-button));
   with Shift held they wait for a vehicle to be clicked. Items of persons without `FOXEG1` (`FFI.e4p`,
-  the instructor) ignore the tabs and always show. Whether the original lays the items out in
-  list order or by their group numbers was open; the maintainer recalls the bar sorted by
-  group (**likely**), so OpenEmery shows tab 1 as KH numbers it: `GetExtinguisher` 30101,
+  the instructor) ignore the tabs and always show. OpenEmery shows tab 1 as KH numbers it: `GetExtinguisher` 30101,
   `GetFirehose`, `FOXGetBSchlauch`, `FOXGetVerteiler`, `ChangePA`, `FOXGetStandrohr`,
   `FOXGetSchaumrohr`, `FOXGetZumischer`, `FOXGetSchaumKanister`, `FOXGetSaug`, `FOXTSGet` 30111,
   after the tab buttons and the ungrouped commands.
@@ -864,10 +860,6 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
   among the `SetSelfClickActivation` commands by priority (enter a vehicle, treat, lift, ask)?
   And on a burning object, does a firefighter holding a hose extinguish or walk there?
 - Is a unit deselected after an order unless the command says otherwise?
-- Are command names case-insensitive in the original? (BFERF's automatic siren depends on it;
-  our host ignores case.)
-- When a unit has a command that was disabled (`EnableCommand(…, false)`,
-  `DisableAllCommands`), does assigning it again enable it? Our host leaves it disabled.
 - What do `PushActionMove(…, true)` and `PushActionReturnToBase` do in the original?
 - Where does a unit sent home (`GoHome`, `PushActionReturnToBase`) drive to before it
   disappears: the map edge it came from, a base, or does it vanish where it stands?
@@ -876,10 +868,8 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
   mission 14; ignored here), and does its glide limit how fast a vehicle turns? Do people inside an open house stay visible?
 - The base game's `Evacuate`: answered 2026-12-15, the maintainer does not know whether it
   works; reproduce it as it is.
-- Command bar (2026-12-15, OpenEmery's reading, see "As OpenEmery runs them"): is the bar in
-  the prototype's command order (answered below: by group, likely)? Do the "get equipment" commands (group 100) appear in the
-  row of small buttons below the grid? When neither member of a grouped pair passes
-  `CheckGroupVisibility`, which one shows? Does a command whose `CheckPossible` fails vanish or
+- Do the "get equipment" commands (group 100) appear in the row of small buttons below
+  the grid? Does a command whose `CheckPossible` fails vanish or
   show greyed out? (Answered by screenshots, 2026-12-18: greyed, in its place, still pressable;
   see [pressing a button](#pressing-a-button).)
 - Pressing a button (2026-12-18, OpenEmery's reading): can a button disabled with
@@ -889,9 +879,7 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
 - The debug desk's bar (092415): its third button shows the `sendto` picture greyed. Which
   command is it (`MoveTo` on a vehicle?), and why does `VCmdDebug` stand before it although the
   desk's list has `MoveTo` first?
-- Command bar order: answered 2026-12-17, the original "probably" sorts the bar by group number
-  (built so, **likely**). Still open: do ungrouped commands come first (as built) or last? Does the
-  bar ever have more than 20 buttons, and what happens then (OpenEmery drops the rest)?
+- Does the bar ever have more than 20 buttons, and what happens then (OpenEmery drops the rest)?
 - The shift-start person: answered 2026-12-17, see "KH's shift start" below.
 - Which unit does the infobar's second box show (EKG and life bar): the casualty under the
   pointer, the one the selected paramedic treats, or the selected casualty? We show the person

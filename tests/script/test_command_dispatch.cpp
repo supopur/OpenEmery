@@ -87,6 +87,15 @@ TEST_CASE("command dispatch: bar, default actions, running commands") {
         CHECK_FALSE(bar[2].enabled);
         CHECK(bar[2].possible); // CheckPossible is not asked for a disabled command
 
+        // Visibility picks LightOff first even when only LightOn is possible.
+        sim.execute(sim::cmd::AssignCommand{car, "BothVisible"});
+        bar = command_bar(host, sim, units);
+        REQUIRE(bar.size() == 5);
+        CHECK(bar[4].name == "LightOff");
+        CHECK_FALSE(bar[4].possible);
+        sim.execute(sim::cmd::EnableCommand{car, "LightOff", false});
+        CHECK(names(command_bar(host, sim, units))[4] == "LightOn");
+
         const sim::ObjectId medics[] = {doc};
         bar = command_bar(host, sim, medics);
         // Ungrouped commands first, then the equipment (group 100), each in list order.
@@ -203,6 +212,11 @@ TEST_CASE("command dispatch: a click on map objects goes to the first one a comm
     CHECK(hit.command == "UseStandpipe");
     // Only the bush: walking there is walking to the ground.
     CHECK_FALSE(scenery_click(host, sim, "", ff, only_bush, at).target);
+    // A movement command assigned after the object action must still be recognized.
+    sim.execute(sim::cmd::RemoveCommand{ff, "MoveTo"});
+    sim.execute(sim::cmd::AssignCommand{ff, "MoveTo"});
+    CHECK(default_command(host, sim, ff, water, at) == "UseStandpipe");
+    CHECK(scenery_click(host, sim, "", ff, under_bush, at).target == water);
     // Picking MoveTo itself: the ground.
     CHECK_FALSE(scenery_click(host, sim, "MoveTo", ff, under_bush, at).target);
 
@@ -272,6 +286,32 @@ TEST_CASE("command dispatch: the bar keeps its buttons in place while a KH-style
     CHECK(names(settled_command_bar(host, sim, units, open)) ==
           Names{"TabOne", "TabTwo", "Walk", "CtrlOnly", "TabItemB"}); // ungrouped before groups
     set_left_ctrl(false);
+}
+
+TEST_CASE("command dispatch: default priority ties and negative priorities") {
+    sim::SimSetup setup;
+    model::UnitPrototype unit;
+    unit.commands = {"Free1", "Free2", "Group10", "Group20", "Group30"};
+    setup.units.emplace("unit.e4p", unit);
+    sim::Simulation sim(setup);
+    const sim::ObjectId id = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "unit.e4p", "unit", {0, 0, 0}, 0, sim::PlayerId{1}});
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+    REQUIRE(host.load_source("mod:Scripts/Game/Command/order.script", read_script("order.script")));
+    const auto pick = [&] { return default_command(host, sim, id, sim::kNoObject, {100, 0, 0}); };
+    CHECK(pick() == "Free1"); // Free2 has self-click activation and the same priority.
+    sim.execute(sim::cmd::RemoveCommand{id, "Free1"});
+    CHECK(pick() == "Free2");
+    sim.execute(sim::cmd::RemoveCommand{id, "Free2"});
+    CHECK(pick() == "Group30"); // -99999
+    sim.execute(sim::cmd::RemoveCommand{id, "Group30"});
+    CHECK(pick().empty()); // -100000 and -100001
+    sim.execute(sim::cmd::RemoveCommand{id, "Group10"});
+    CHECK(pick() == "Group20"); // no competition
 }
 
 TEST_CASE("command dispatch: the bar is laid out by group number, ties in list order") {
