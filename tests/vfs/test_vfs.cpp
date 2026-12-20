@@ -119,6 +119,38 @@ TEST_CASE("archive names: the VFS lists and reads the repaired paths without ren
     CHECK_FALSE(fs::exists(temp.path / "Models" / u8"Bär"));
 }
 
+TEST_CASE("Unicode paths resolve both spellings and keep the original file on disk") {
+    TempDir base, mod;
+    base.write("Models/Brücke", "base");
+    mod.write("Models/Bru\u0308cke", "overlay");
+    auto bm = DirectoryMount::open(base.path);
+    auto mm = DirectoryMount::open(mod.path);
+    REQUIRE(bm);
+    REQUIRE(mm);
+    Vfs vfs;
+    vfs.add_mount("base", std::move(*bm));
+    vfs.add_mount("mod", std::move(*mm));
+    CHECK(vfs.list() == std::vector<std::string>{"Models/Brücke"});
+    auto overlay = vfs.read_raw("models/brücke");
+    auto original = vfs.read_raw("base:Models/Bru\u0308cke");
+    REQUIRE(overlay);
+    REQUIRE(original);
+    CHECK(str(*overlay) == "overlay");
+    CHECK(str(*original) == "base");
+    CHECK(fs::exists(mod.path / u8"Models/Bru\u0308cke"));
+}
+
+TEST_CASE("Unicode paths reject two equivalent disk names in one mount") {
+    TempDir temp;
+    temp.write("Brücke", "first");
+    if (fs::exists(temp.path / u8"Bru\u0308cke"))
+        return; // This filesystem only allows one spelling.
+    temp.write("Bru\u0308cke", "second");
+    auto mount = DirectoryMount::open(temp.path);
+    REQUIRE_FALSE(mount);
+    CHECK(mount.error().message.find("Ambiguous normalized paths") != std::string::npos);
+}
+
 TEST_CASE("opening a missing directory fails") {
     CHECK_FALSE(DirectoryMount::open("/nonexistent/openemery/dir").ok());
 }

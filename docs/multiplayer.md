@@ -136,8 +136,11 @@ works through an existing TCP tunnel. Hostnames and bracketed IPv6 addresses wor
   `UI/desktop.xml` (local window layout). Plain text under `Scripts/` with the `.script`
   extension ignores blank lines and CRLF versus LF. Binary scripts, line continuations
   and sources using `__LINE__` stay byte-exact. The VFS resolves [legacy archive
-  names](compatibility.md#multiplayer-file-comparisons) before comparison. Local
-  folder names do not matter. Even a changed texture can cause a mismatch. This catches
+  names](compatibility.md#multiplayer-file-comparisons) before comparison. It
+  composes Unicode paths to NFC before folding ASCII case. A protocol 38 peer
+  that already uses composed paths can keep its existing build. A peer with
+  decomposed paths needs the fix or a copy with composed names. Local folder
+  names do not matter. Even a changed texture can cause a mismatch. This catches
   installation mistakes and provides no guarantee against a modified client.
 
 For a quick check, replace the map on both machines with `flat` and add `--squad` on the

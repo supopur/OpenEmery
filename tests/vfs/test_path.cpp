@@ -16,6 +16,14 @@ TEST_CASE("fold_case lowers ASCII only") {
     CHECK(fold_case("Č/Ü") == "Č/Ü");
 }
 
+TEST_CASE("virtual paths compose Unicode before ASCII folding and preserve undecoded bytes") {
+    CHECK(fold_case(normalize("Units\\U\u0301jezd")) == "units/Újezd");
+    CHECK(normalize("Models/Bru\u0308cke") == "Models/Brücke");
+    CHECK(normalize("Maps/Hradis\u030cte\u030c") == "Maps/Hradiště");
+    CHECK(normalize("Models/H\u2082O") != normalize("Models/H2O"));
+    CHECK(normalize("Models/M\x81ller") == "Models/M\x81ller");
+}
+
 TEST_CASE("parse device prefix") {
     auto p = parse("MOD:\\Prototypes\\x.e4p");
     CHECK(p.device == "mod");

@@ -62,11 +62,12 @@ Result<std::unique_ptr<DirectoryMount>> DirectoryMount::open(const std::filesyst
         return make_error("not a directory: " + root.string());
     }
     std::unique_ptr<DirectoryMount> m(new DirectoryMount(root));
-    m->index();
+    if (auto result = m->index(); !result)
+        return result.error();
     return m;
 }
 
-void DirectoryMount::index() {
+Result<void> DirectoryMount::index() {
     std::error_code ec;
     std::vector<std::string_view> archive_names;
     for (auto it = std::filesystem::recursive_directory_iterator(
@@ -85,13 +86,22 @@ void DirectoryMount::index() {
             continue;
         }
         const std::string rel = to_utf8(std::filesystem::relative(it->path(), root_, ec).generic_u8string());
-        auto [pos, inserted] = files_.emplace(fold_case(normalize(rel)), rel);
+        const auto name = normalize(rel);
+        auto [pos, inserted] = files_.emplace(fold_case(name), name);
         if (inserted) {
             ++stats_.files;
+            if (name != rel)
+                disk_paths_.emplace(pos->first, rel);
             if (pos->first.starts_with("models/") &&
                 std::any_of(rel.begin(), rel.end(), [](unsigned char c) { return c >= 0x80; }))
                 archive_names.push_back(pos->second);
         } else {
+            // A Linux directory can contain two different files with canonically equivalent
+            // names. Never silently omit one from the content check based on iteration order.
+            const auto disk = disk_paths_.find(pos->first);
+            const auto& original = disk == disk_paths_.end() ? pos->second : disk->second;
+            if (fold_case(original) != fold_case(rel))
+                return make_error("Ambiguous normalized paths: " + original + " and " + rel);
             ++stats_.case_collisions;
         }
     }
@@ -100,16 +110,18 @@ void DirectoryMount::index() {
     for (const auto& name : decoded) {
         const auto key = fold_case(normalize(name));
         if (files_.contains(key) || !keys.insert(key).second)
-            return; // Never merge distinct files, even if they have identical contents.
+            return {}; // Never merge distinct files, even if they have identical contents.
     }
     for (std::size_t i = 0; i < decoded.size(); ++i) {
-        const auto original = archive_names[i];
+        const auto original = fold_case(archive_names[i]);
         const auto key = fold_case(normalize(decoded[i]));
-        disk_paths_.emplace(key, std::u8string(reinterpret_cast<const char8_t*>(original.data()),
-                                              original.size()));
-        files_.erase(fold_case(normalize(original)));
+        // A decomposed Mac name can need both NFC and archive repair.
+        auto disk = disk_paths_.extract(original);
+        disk_paths_.emplace(key, disk.empty() ? std::string(archive_names[i]) : std::move(disk.mapped()));
+        files_.erase(original);
         files_.emplace(key, decoded[i]);
     }
+    return {};
 }
 
 const std::string* DirectoryMount::find(std::string_view key) const {
@@ -122,9 +134,8 @@ Result<Bytes> DirectoryMount::read_raw(std::string_view key) const {
 }
 
 Result<Bytes> DirectoryMount::read_limited(std::string_view key, std::size_t max_bytes) const {
-    if (auto it = disk_paths_.find(key); it != disk_paths_.end())
-        return read_file(root_ / it->second, max_bytes);
-    const std::string* rel = find(key);
+    const auto disk = disk_paths_.find(key);
+    const std::string* rel = disk == disk_paths_.end() ? find(key) : &disk->second;
     if (!rel) {
         return make_error("not found: " + std::string(key));
     }

@@ -1,5 +1,9 @@
 #include "oe/vfs/path.hpp"
 
+#include <utf8proc.h>
+
+#include <cstdlib>
+#include <memory>
 #include <vector>
 
 namespace oe::vfs {
@@ -19,7 +23,10 @@ std::string normalize(std::string_view path) {
             parts.push_back(seg);
         }
     };
+    bool ascii = true;
     for (std::size_t i = 0; i < path.size(); ++i) {
+        if (static_cast<unsigned char>(path[i]) >= 0x80)
+            ascii = false;
         if (path[i] == '/' || path[i] == '\\') {
             flush(i);
             start = i + 1;
@@ -33,6 +40,17 @@ std::string normalize(std::string_view path) {
             out += '/';
         }
         out += parts[i];
+    }
+    // Compose before folding: the U of a decomposed Ü must not become a lowercase u.
+    // Some ZIP extractors leave DOS bytes. Keep invalid UTF-8 intact for archive repair.
+    if (!ascii) {
+        utf8proc_uint8_t* data = nullptr;
+        const auto size = utf8proc_map(reinterpret_cast<const utf8proc_uint8_t*>(out.data()),
+                                       static_cast<utf8proc_ssize_t>(out.size()), &data,
+                                       static_cast<utf8proc_option_t>(UTF8PROC_STABLE | UTF8PROC_COMPOSE));
+        std::unique_ptr<utf8proc_uint8_t, decltype(&std::free)> buffer(data, std::free);
+        if (size >= 0)
+            out.assign(reinterpret_cast<const char*>(buffer.get()), static_cast<std::size_t>(size));
     }
     return out;
 }

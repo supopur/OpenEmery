@@ -17,7 +17,7 @@ Optional: [ccache](https://ccache.dev/) (used automatically, much faster rebuild
 (research tools and code generators in `tools/`), `glslangValidator` and `spirv-cross` (only
 if you change shaders).
 
-The libraries (zlib, pugixml, toml++, SDL3, Dear ImGui, Jolt Physics, stb, cgltf, pl_mpeg,
+The libraries (utf8proc, zlib, pugixml, toml++, SDL3, Dear ImGui, Jolt Physics, stb, cgltf, pl_mpeg,
 minimp3, doctest, Boost.Beast, mdns.h and OpenSSL 3 or 4 with a LibreSSL fallback) need no
 manual install. CINT, the script interpreter, is in `third_party/`.
 Compiled shaders are committed.

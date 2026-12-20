@@ -9,6 +9,7 @@ namespace oe::vfs {
 
 // Normalizes a relative path: '\' becomes '/', "." and empty segments are dropped,
 // ".." removes the previous segment (never escaping the root), leading '/' removed.
+// Valid UTF-8 is composed to NFC before ASCII case folding. Undecoded archive bytes survive.
 std::string normalize(std::string_view path);
 
 // Case-folded lookup key of a normalized path. ASCII letters are lowered, as on

@@ -53,6 +53,13 @@ The Mac and Linux installations compared on 2026-12-20 had different base window
 layouts. Montana 2.5 had one extra empty line in the Linux mission script. Both
 are covered by the [multiplayer content check](multiplayer.md#lan-play).
 
+Kralovske Hradiste had 17,967 matching files, with 415 paths under `Models/`
+and `Units/` using decomposed accents on macOS and composed letters on Linux.
+The VFS now uses Unicode NFC for lookup, listing, map names and multiplayer
+comparison (D-144). It reads each file with its original disk spelling. A
+folder containing two different files with canonically equivalent names
+produces an explicit error so neither file silently disappears.
+
 AUBMP had 32 identical model and texture files under differently decoded paths.
 The VFS recognizes the four German DOS bytes for ü, ä, ö and ß or their Mac
 Central European readings Ā, Ą, Ē and Š, including decomposed forms. It requires

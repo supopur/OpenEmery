@@ -3,6 +3,14 @@
 # zlib 1.3.1 and doctest declare very old minimum CMake versions, which CMake 4 rejects.
 set(CMAKE_POLICY_VERSION_MINIMUM 3.10)
 
+# Use the same Unicode tables for filesystem keys and multiplayer on every platform (D-144).
+set(UTF8PROC_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(utf8proc
+  URL https://codeload.github.com/JuliaStrings/utf8proc/tar.gz/refs/tags/v2.11.3
+  URL_HASH SHA256=abfed50b6d4da51345713661370290f4f4747263ee73dc90356299dfc7990c78
+  SYSTEM)
+FetchContent_MakeAvailable(utf8proc)
+
 # zlib: needed to unwrap the original game's compressed container.
 find_package(ZLIB QUIET)
 if(NOT ZLIB_FOUND)

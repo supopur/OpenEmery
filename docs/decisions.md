@@ -3,6 +3,17 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-144 — 2026-12-20 — Compose virtual paths before ASCII case folding
+
+Use the same pinned utf8proc 2.11.3 (MIT, with Unicode data notices) on all
+platforms to normalize valid UTF-8 paths to NFC. Keep the disk spelling for
+reads and preserve undecoded archive bytes. Normalizing only the multiplayer
+digest could admit a client whose asset lookups still fail. Platform-specific
+APIs would make the Unicode tables depend on the operating system version.
+NFC keeps distinct names such as H₂O and H2O separate. Reject a mount when
+two physical spellings would collapse to the same virtual name through NFC.
+Protocol 38 already transmits the desired fingerprint for composed names.
+
 ## D-143 — 2026-12-20 — Internet sessions from the game menu
 
 Let `oe-game` run the adjacent `oe-online` as a child for a directory query or the

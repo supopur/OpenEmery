@@ -179,6 +179,31 @@ TEST_CASE("LAN game: content check includes shadowed layers and ignores install 
     CHECK(make("c", "one") != make("d", "two"));
 }
 
+TEST_CASE("LAN game: decomposed filenames keep the protocol 38 composed fingerprint") {
+    Temp temp;
+    const auto check = [&](bool decomposed, const char* content) {
+        const auto root = temp.path / (decomposed ? "nfd" : "nfc");
+        std::filesystem::create_directories(root / "Models");
+        std::filesystem::create_directories(root / "Units");
+        std::ofstream(root / (decomposed ? u8"Models/Bru\u0308cke" : u8"Models/Brücke")) << content;
+        std::ofstream(root / (decomposed ? u8"Units/U\u0301jezd" : u8"Units/Újezd")) << "unit";
+        auto mount = vfs::DirectoryMount::open(root);
+        REQUIRE(mount);
+        vfs::Vfs vfs;
+        vfs.add_mount("base", std::move(*mount));
+        auto game = net::lan_game(vfs, decomposed ? "Maps/Hradis\u030cte\u030c" : "Maps/Hradiště");
+        REQUIRE(game);
+        CHECK(game->map == "maps/hradiště");
+        return game->content;
+    };
+    // Independent digest for the names and bytes sent by an unmodified DevPreview-5 peer.
+    const std::string expected = "\x82\xad\x5a\x89\x16\x5e\x58\x35\x1d\xcb\xab\x78\xcc\x1f\xc0\x2e"
+                                 "\x26\x35\x3a\xd5\xf5\xfc\xbe\xf3\x88\x86\xd2\x3a\xe9\xc7\x27\x6d";
+    CHECK(check(false, "bridge") == expected);
+    CHECK(check(true, "bridge") == expected);
+    CHECK(check(true, "different") != expected);
+}
+
 TEST_CASE("LAN game: local window layout and blank script lines do not prevent joining") {
     Temp temp;
     const auto base = temp.path / "Data";
