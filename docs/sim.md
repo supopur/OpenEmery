@@ -2035,6 +2035,22 @@ writes as script objects with a few methods (docs/modding/openemery-api.md).
 - **Shared with the director (S7):** `FreeplayState::rng` and `rng_weighted`; a reported call is
   a freeplay event (`cmd::ShowFreeplayEvent`, `FinishFreeplayEvent` at its end).
 
+### KH Next Gen truck fire
+
+Call 106 (Požár nákladního vozidla) uses the nine `FCM_6_1` through `FCM_6_9`
+markers in KH's freeplay map. Each is just a tractor cab. The generic crash
+handler copies the cab and leaves the yard without a trailer. In the mod's
+`FOXCallManager.script`, `SpawnCall` must handle 106 before the generic crash
+branch. The three trailer sections share the marker's rotation and an origin
+300 units behind it. The script ignites all three and registers a fire objective
+covering the scene. The fourth section is the attached cab. In the detached
+variant a separate tractor stands 300 units ahead of the marker.
+
+The script test `KH: truck fire spawns a burning trailer behind the cab`
+needs `OE_GAME_DIR` and the corrected Next Gen installation in `OE_KH_DIR`.
+It brings an officer to the scene before checking visibility because a hidden
+call can already be burning.
+
 ## Water and air
 
 `src/sim/src/water_air.cpp`, `water_air.hpp`. State per object in `World::water_air`
