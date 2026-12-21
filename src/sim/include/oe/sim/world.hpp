@@ -66,6 +66,9 @@ enum ObjectFlag : std::uint32_t {
     kUnplaced = 1u << 16,
     kFleeingSuspect = 1u << 17, // snapshot only, excludes panicking bystanders
     kSmoking = 1u << 18, // snapshot only, a smoking vehicle without combustion
+    // A placed unit with map commands can be inspected by everyone until a script assigns it.
+    // This affects selection only. Orders still require control of the unit.
+    kPublicSelection = 1u << 19,
 };
 
 // A command an object offers (a command script's name, legacy GameObject::AssignCommand)

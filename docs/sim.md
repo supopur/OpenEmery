@@ -254,6 +254,9 @@ around each call. The world indexes only selected objects, with a bit per player
 drops entries on last deselection or removal. Script lists retain world slot order and
 snapshots use object ID order. `may_command(player, object)` is the control policy alone (orders through
 command scripts); a raw command of a player also needs `kCommandable`.
+In multiplayer, [placed controls](multiplayer.md#placed-controls) start with
+the host as owner. `kPublicSelection` allows other players to inspect them
+until the first explicit `SetOwner`. It grants no orders.
 
 ### Commands of an object
 

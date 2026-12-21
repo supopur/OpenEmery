@@ -352,6 +352,55 @@ TEST_CASE("simulation: action queue insert modes") {
     CHECK(sim.world().mover(p)->actions.empty());
 }
 
+TEST_CASE("simulation: everyone can inspect a map control until a player is assigned") {
+    SimSetup setup;
+    setup.multiplayer = true;
+    setup.policy = ControlPolicy::Owner;
+    setup.units["desk"].type = 7;
+    auto map = test::cross_map();
+    auto desk = placed(model::MapObjectKind::Vehicle, 7, {});
+    desk.prototype = "desk";
+    desk.commands = {"StartShift"};
+    map.objects.push_back(desk);
+    auto wreck = placed(model::MapObjectKind::Vehicle, 8, {500, 0, 0});
+    wreck.commands = {"AccidentMarker"};
+    map.objects.push_back(wreck);
+    Simulation sim(map, setup);
+    const ObjectId panel{7};
+    const PlayerId guest{2};
+    CHECK(sim.may_command(kHostPlayer, panel));
+    CHECK_FALSE(sim.may_command(guest, panel));
+    CHECK_FALSE(sim.selectable_by(kNoPlayer, panel));
+    CHECK_FALSE(sim.selectable_by(kHostPlayer, ObjectId{8}));
+    CHECK_FALSE(sim.may_command(kHostPlayer, ObjectId{8}));
+    sim.execute(cmd::SetHidden{panel, true});
+    CHECK_FALSE(sim.selectable_by(guest, panel));
+    sim.execute(cmd::SetHidden{panel, false});
+    sim.execute(cmd::SetSelectable{panel, false});
+    CHECK_FALSE(sim.selectable_by(guest, panel));
+    sim.execute(cmd::SetSelectable{panel, true});
+    for (const auto player : {kHostPlayer, guest}) {
+        sim.execute(CommandMessage{player, cmd::SetSelected{panel, true}});
+        sim.execute(CommandMessage{player, cmd::SetGroup{1, {panel}}});
+        CHECK(sim.is_selected(panel, player));
+    }
+
+    // Explicit SetPlayerMP(0) makes a private desk even though the owner stays the same.
+    sim.execute(cmd::SetOwner{panel, kHostPlayer});
+    CHECK(sim.is_selected(panel, kHostPlayer));
+    CHECK_FALSE(sim.is_selected(panel, guest));
+    CHECK_FALSE(sim.selectable_by(guest, panel));
+    Snapshot view;
+    sim.write_player(guest, {}, view);
+    CHECK(view.groups[0].empty());
+    sim.write_snapshot(view);
+    REQUIRE(view.find(panel));
+    CHECK((view.find(panel)->flags & kPublicSelection) == 0);
+    sim.execute(cmd::SetOwner{panel, guest});
+    CHECK(sim.may_command(guest, panel));
+    CHECK_FALSE(sim.selectable_by(kHostPlayer, panel));
+}
+
 TEST_CASE("simulation: who may command what") {
     SimSetup setup;
     setup.policy = ControlPolicy::Owner;

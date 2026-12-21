@@ -154,6 +154,17 @@ For a quick check, replace the map on both machines with `flat` and add `--squad
 host. Automated loopback tests use ephemeral TCP ports. Set `OE_TEST_MDNS=1` to include
 the multicast scan when running `ctest --preset check -R "^LAN"`.
 
+### AUBMP
+
+On the multiplayer map, anyone can select the small `toggle` vehicle. In Solo
+the host presses its power button (`FOXCM_Schicht`, **Start missions**) to start
+calls. A player sharing control with the host can use it too. The mod assigns
+the separate `FOXAZ` and `FOXAT` dispatch panels to individual players during startup.
+
+The optional two-client server test uses `OE_GAME_DIR` and `OE_AUBMP_DIR` (the mod
+root). It checks selection, the command bar and the result of pressing the button
+as a guest and as the host.
+
 ### FUBMP
 
 In the game menu load **Fuchsburg Modifikation** on each PC. Select the multiplayer map
@@ -259,14 +270,6 @@ version 40. Both peers need the same version. Eye, forward and up specify positi
 and full orientation. The viewer interpolates the wireframe cube and arrow between
 snapshots as a depth-tested scene instance. The HUD checks visibility before drawing
 the name. **Ctrl+0** toggles the markers.
-
-**Open compatibility issue with old Hradecko.** The maintainer confirms any player
-can select the shift manager in original multiplayer. The map assigns him a command
-and distinguishes him from eight people using the same prototype
-([person placement fields](formats/e4m.md)). OpenEmery uses the prototype role for
-all nine. The manager has no assigned player. Both the viewer's LAN selection filter
-and the server's owner check reject him. Script selection does not grant control.
-How original multiplayer grants access is unknown.
 
 Version 39 hashes only effective gameplay files (selected map, prototypes, unit XMLs and
 gameplay specs), unwraps legacy containers, normalizes text/XML line endings across
@@ -541,6 +544,25 @@ cover what the camera shows. Not done: smoothing a coarse object's steps on the 
   `Owner` (viewer multiplayer), or any rule through `SimSetup::control` / `ServerOptions::control` (roles).
   Orders, the command bar and the pointer check the policy (`Simulation::may_command`); a raw
   command of a player also needs the object to be commandable.
+
+### Placed controls
+
+The [original separates selection from orders](legacy/behaviour.md#selection-and-orders-engine).
+In multiplayer OpenEmery gives the host initial control of squad vehicles and
+squad members with commands added by the map. Their `kPublicSelection` flag lets
+each player select them independently while visible and selectable. A command
+on a wreck or civilian alone cannot turn it into a player unit. The rule leaves
+script-created units and objects with only prototype commands alone.
+
+An explicit owner assignment ends public selection, even when `SetPlayerMP(0)`
+keeps the host as owner. Under Owner control the server then removes the unit from
+selections and groups of players who lack control. A script calling `Select()`
+does not grant command rights.
+
+Old Hradecko's multiplayer map gives the shift manager a command, distinguishing
+him from eight other people with the same prototype. The maintainer reports that
+any player can select him in the original. OpenEmery still uses the prototype
+role for all nine ([person placement fields](formats/e4m.md)).
 
 ### Team control and seat limits
 

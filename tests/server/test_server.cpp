@@ -856,14 +856,14 @@ TEST_CASE("server: a mod's siren command reaches every client as a looping sound
     check_replicated(server, guest);
 }
 
-TEST_CASE("server: FUBMP dispatch station belongs to the player calling the antenna" *
-          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_FUBMP_DIR"))) {
+namespace {
+
+std::unique_ptr<server::GameServer> multiplayer_mod(vfs::Vfs& vfs, const char* mod_dir) {
     std::filesystem::path game = std::getenv("OE_GAME_DIR");
     if (std::filesystem::is_directory(game / "Data"))
         game /= "Data";
-    vfs::Vfs vfs;
     auto base = vfs::DirectoryMount::open(game);
-    auto mod = vfs::DirectoryMount::open(std::getenv("OE_FUBMP_DIR"));
+    auto mod = vfs::DirectoryMount::open(mod_dir);
     REQUIRE(base);
     REQUIRE(mod);
     vfs.add_mount("base", std::move(*base));
@@ -875,7 +875,63 @@ TEST_CASE("server: FUBMP dispatch station belongs to the player calling the ante
     options.log = [](const std::string&) {};
     auto created = server::GameServer::create(vfs, std::move(options));
     REQUIRE(created);
-    auto& server = **created;
+    return std::move(*created);
+}
+
+} // namespace
+
+TEST_CASE("server: AUBMP shift control accepts both selections and only the host order" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_AUBMP_DIR"))) {
+    vfs::Vfs vfs;
+    auto game = multiplayer_mod(vfs, std::getenv("OE_AUBMP_DIR"));
+    auto& server = *game;
+    auto& simulation = server.simulation();
+    const auto& world = simulation.world();
+    const auto panel = world.find_by_name("toggle");
+    REQUIRE(panel);
+    Player host(server, "host", true), guest(server, "guest", false);
+    step(server, {&host, &guest});
+    // SpawnAll selects the switch after assigning the individual dispatch panels.
+    // Skip intermediate network frames and clear that selection before testing player clicks.
+    for (int i = 0; i < 1200 && !simulation.is_selected(panel, sim::kHostPlayer); ++i)
+        simulation.tick();
+    REQUIRE(simulation.is_selected(panel, sim::kHostPlayer));
+    host.client->command(sim::cmd::SetSelected{panel, false});
+    step(server, {&host, &guest});
+    REQUIRE_FALSE(selected(host, panel));
+    REQUIRE_FALSE(selected(guest, panel));
+    REQUIRE(world.find_command(world.slot(panel), "FOXCM_Schicht"));
+    for (auto* player : {&host, &guest}) {
+        REQUIRE(player->client->object(panel));
+        CHECK(player->client->object(panel)->owner == sim::kHostPlayer);
+        const auto* state = player->state().find(panel);
+        REQUIRE(state);
+        CHECK((state->flags & sim::kPlayerUnit) != 0);
+        CHECK((state->flags & sim::kPublicSelection) != 0);
+        player->client->command(sim::cmd::SetSelected{panel, true});
+        player->client->send(net::RequestCommandBar{{panel}, 0});
+    }
+    step(server, {&host, &guest});
+    CHECK(selected(host, panel));
+    CHECK(selected(guest, panel));
+    CHECK(guest.client->command_bar().buttons.empty());
+    const auto& buttons = host.client->command_bar().buttons;
+    CHECK(std::any_of(buttons.begin(), buttons.end(),
+                      [](const auto& b) { return b.enabled && b.name == "FOXCM_Schicht"; }));
+    const net::Order start{{panel}, "FOXCM_Schicht", {}, true, 0};
+    guest.client->send(start);
+    step(server, {&host, &guest});
+    CHECK(world.find_command(world.slot(panel), "FOXCM_Schicht"));
+    host.client->send(start);
+    step(server, {&host, &guest});
+    CHECK_FALSE(world.find_command(world.slot(panel), "FOXCM_Schicht"));
+}
+
+TEST_CASE("server: FUBMP dispatch station belongs to the player calling the antenna" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_FUBMP_DIR"))) {
+    vfs::Vfs vfs;
+    auto game = multiplayer_mod(vfs, std::getenv("OE_FUBMP_DIR"));
+    auto& server = *game;
     auto& s = server.simulation();
     const auto& world = s.world();
     REQUIRE(s.is_freeplay());

@@ -337,6 +337,13 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
                 setup.person_traits ? setup.person_traits(o) : std::nullopt;
             add_person(id, o.prototype, traits ? &*traits : nullptr, false);
         }
+        // The original starts placed units at multiplayer index zero (our host). Allow
+        // inspection of map controls such as dispatch panels without granting orders.
+        // Check the squad role before assigning an owner: even wrecks can have map commands.
+        if (setup.multiplayer && !o.commands.empty() && is_player_unit(id)) {
+            world_.set_owner(m.slot, kHostPlayer);
+            world_.set_flags(m.slot, world_.flags(m.slot) | kPublicSelection);
+        }
         if (setup.start_placed_paths && !o.path.empty()) {
             for (std::uint32_t i = 0; i < paths_.size(); ++i) {
                 if (equal_ci(paths_[i].name, o.path)) {
@@ -757,6 +764,9 @@ bool Simulation::selectable_by(PlayerId player, ObjectId object) const {
     }
     if (player == kSystemPlayer) {
         return true; // scripts select what they like
+    }
+    if (world_.flags(s) & kPublicSelection) {
+        return player.value > 0 && player.value <= kMaxPlayerId;
     }
     if (is_player_unit(object)) {
         return may_command(player, object);
@@ -1582,8 +1592,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetSelected>) {
-                // A player selects only player units it may command, and downed persons
-                // (maintainer, 2026-12-17: not parked cars, standpipes or civilians).
+                // Selection includes inspection. Orders check control separately.
                 const std::uint32_t slot = world_.slot(c.object);
                 if (slot == World::kNoSlot) {
                     reject("no such object");
@@ -1782,9 +1791,13 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only() && check(c.object)) {
                     const auto slot = world_.slot(c.object);
                     const auto previous = world_.owner(slot);
+                    const bool was_public = (world_.flags(slot) & kPublicSelection) != 0;
+                    if (was_public) {
+                        world_.set_flags(slot, world_.flags(slot) & ~kPublicSelection);
+                    }
                     world_.set_owner(slot, c.owner);
-                    if (setup_.policy != ControlPolicy::Owner || previous == c.owner) return;
-                    if (setup_.control) {
+                    if (setup_.policy != ControlPolicy::Owner || (!was_public && previous == c.owner)) return;
+                    if (was_public || setup_.control) {
                         // A transfer can revoke several players' rights, including a disconnected
                         // player's saved groups. Keep selections that the new owner still shares.
                         auto mask = world_.selection_mask(c.object);

@@ -37,6 +37,16 @@ rules below (default actions, the active command, right-click on the map), is in
 
 ## Selection and orders (engine)
 
+- **Multiplayer selection and commands are separate.** In isolated checks of
+  the original game's click handling, each of the four players could select
+  the same type 7 vehicle independently. Disabling selection blocked the click.
+  The vehicle's multiplayer owner starts at 0. With commands enabled, only
+  player 0 reached the command's target check. Assigning player 1 moved that
+  access to player 1. Disabling commands denied the owner as well.
+- **AUBMP** places one `toggle` vehicle of type 7 with `FoxToogle` and
+  `FOXCM_Schicht`. Its startup script selects it without assigning a player.
+  The power button targets the caller itself, queues call generation when
+  inactive and removes itself. See [OpenEmery's control rules](../multiplayer.md#placed-controls).
 - **Left click** on a unit selects it and drops the previous selection. **Shift + left
   click** adds it and keeps the previous selection.
 - **Selecting with modifier keys in OpenEmery** (maintainer, 2026-12-17: as in RTS games; this
@@ -63,9 +73,9 @@ rules below (default actions, the active command, right-click on the map), is in
   cars, placed objects (a standpipe), civilians, gangsters or animals. OpenEmery's rule
   (`Simulation::is_player_unit`, `selectable_by`): commandable, owned by a player, a squad person
   (`PersonRole::Squad`) or a squad vehicle (VehicleType 1-24 without 19, the getaway car, and
-  100-102, 200, 300, 400, 500), that the control policy lets the player command; plus downed
-  persons. A type 100 or 200 "vehicle" without wheels is no unit: KH makes its standpipe, hydrant,
-  splitter (`verteiler`) and BMA alarm panels such vehicles, and they are not selectable
+  100-102, 200, 300, 400, 500) that the player controls or can inspect via
+  `kPublicSelection`, plus downed persons. KH uses type 100 or 200 vehicles without wheels
+  for its standpipe, hydrant, splitter (`verteiler`) and BMA alarm panels. These are unselectable
   (maintainer); the base game's vehicles of those types all have wheels. KH's dispatch desks
   (`FOXAZ`, types 7, 17, 21, no wheels) stay selectable. Not selectable only means not
   selectable: a right-click order still targets the object (a hose to a standpipe). The server checks every

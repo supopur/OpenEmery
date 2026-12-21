@@ -808,8 +808,8 @@ class Simulation {
     // vehicle (VehicleType 1-24, 100-102, 200, 300, 400, 500). Parked cars, traffic,
     // civilians, gangsters, animals and placed objects (a standpipe) are not.
     bool is_player_unit(ObjectId object) const;
-    // Whether `player` may select the object: not hidden or made unselectable, and a player
-    // unit it may command, or a downed person (to see its health, docs/legacy/behaviour.md).
+    // A player can select a unit it controls, a visible unit with kPublicSelection,
+    // or a downed person (to see its health, docs/legacy/behaviour.md).
     // The game itself (kSystemPlayer) may select anything selectable.
     bool selectable_by(PlayerId player, ObjectId object) const;
     // Fills the parts of a snapshot that differ from player to player: groups, selection,

@@ -614,7 +614,7 @@ bool SimView::selectable(const sim::ObjectState* o) const {
     }
     if (!(o->flags & sim::kPlayerUnit))
         return false;
-    if (!lan_ || (o->flags & (sim::kInjured | sim::kDead)))
+    if (!lan_ || (o->flags & (sim::kInjured | sim::kDead | sim::kPublicSelection)))
         return true;
     const auto* unit = link_->client().object(o->id);
     return unit && link_->client().welcome().can_select_owner(unit->owner);
