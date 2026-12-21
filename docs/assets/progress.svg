@@ -62,7 +62,7 @@
 <circle cx="36" cy="426" r="5" fill="#b7791f"/>
 <text x="52" y="431" font-size="12" fill="#8b949e">M8</text>
 <text x="92" y="431" font-size="14" font-weight="600" fill="#e6edf3">Editor</text>
-<text x="272" y="431" font-size="13" fill="#8b949e">Place objects, save maps, edit vehicle lights</text>
+<text x="272" y="431" font-size="13" fill="#8b949e">Native maps, prototypes, glTF, vehicles, bake</text>
 <rect x="658" y="415" width="114" height="22" rx="11" fill="#b7791f"/>
 <text x="715" y="430" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">In progress</text>
 <line x1="28" y1="446" x2="772" y2="446" stroke="#21262d"/>
@@ -88,8 +88,8 @@
 <text x="715" y="550" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Not started</text>
 <line x1="28" y1="566" x2="772" y2="566" stroke="#30363d"/>
 <text x="28" y="598" font-size="14" font-weight="600" fill="#e6edf3">Base game script functions</text>
-<text x="772" y="598" font-size="13" text-anchor="end" fill="#8b949e">326 of 483 missing ones now implemented (67%)</text>
+<text x="772" y="598" font-size="13" text-anchor="end" fill="#8b949e">370 of 483 missing ones now implemented (77%)</text>
 <rect x="28" y="612" width="744" height="10" rx="5" fill="#21262d"/>
-<rect x="28" y="612" width="502" height="10" rx="5" fill="#238636"/>
-<text x="28" y="646" font-size="12" fill="#8b949e">Counts the functions the original scripts call that did nothing when the count started. 157 are left.</text>
+<rect x="28" y="612" width="570" height="10" rx="5" fill="#238636"/>
+<text x="28" y="646" font-size="12" fill="#8b949e">Counts the functions the original scripts call that did nothing when the count started. 113 are left.</text>
 </svg>
