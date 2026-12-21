@@ -231,6 +231,9 @@ legacy vehicle type, the mover class, seats, transport places and doors
 it from the prototypes the map places or spawns and every vehicle of
 `Specs/vehicles.xml`, whose `space` / `loadspace` give the seats most squad prototypes
 leave at 0. Without data a vehicle has 4 seats and no transport places.
+A typed vehicle with an explicit zero and no catalogue seats stays at zero
+([prototype rules](formats/e4p.md)). The isolated BFERF siren test gives the
+police van one driver seat with `SetMaxPassengers` before boarding.
 `Simulation::door_point()` and `approach_point()` give where a unit stands to use a door
 or reach an object; `Actor::GetTargetPoint` uses them.
 

@@ -111,7 +111,11 @@ void run_siren(const char* mod_folder, const char* vehicle, const char* expected
         REQUIRE(r.ran);
     };
 
-    // The mods' move command wants somebody in the vehicle.
+    // The move command requires a driver. This isolated spawn skips station setup,
+    // and BFERF's van has no seats from the prototype or catalogue.
+    if (sim.world().mover(car)->max_passengers == 0) {
+        sim.execute(cmd::SetMaxPassengers{car, 1});
+    }
     const ObjectId officer = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::Person, "", "officer", {0, -200, 0}, 0, PlayerId{1}});
     sim.execute(cmd::EnterVehicle{officer, car});
