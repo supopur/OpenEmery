@@ -1682,7 +1682,7 @@ replaces the previous clip. Stop, failure and the end of a non-looping clip rest
 the original texture. The host acknowledges completion by request number, so a late
 reply cannot clear a newer clip. Without a viewer the request stays active until stopped.
 
-**Tutorial.** The host reports the open service, selected unit, crew, order targeting,
+**Tutorial.** Each client reports the open service, selected unit, crew, order targeting,
 equipment, objectives tab and ticker to the server. Notices use a sequence number so an
 old click cannot dismiss the next question. The opening tutorial question uses
 the localized Training and Skip buttons from the same string table. The script maps
@@ -1692,8 +1692,11 @@ the mission and does not play voice or place the window at script offsets. Objec
 use the first messages tab and wait for the user to open it. Blink requests address the
 command grid, equipment, service and purchase buttons. The popup command uses the grid,
 the main menu uses the viewer exit panel and map visibility follows radar visibility.
-Order queries remember the last successful host order and the last targeted one. Mouse
-queries return host drawable pixels after the first request. These are compatibility
+The simulation owns the script weather controls and one interface per player. Script
+calls use the current player (host by default). Each player's order queries remember
+their last successful vehicle order and last targeted order. Mouse queries return that
+player's drawable pixels after the first request. The tutorial timer is per player.
+Tools without a simulation use state owned by the active script host. These are compatibility
 choices, with original behaviour **unknown**. `EditorScript::LoadDialog` reads flat
 name/caption controls through the UI codec. A bound host creates OEUI widgets and
 delivers clicks through `SDialog::GetEvent`. Script deletion unregisters the handle

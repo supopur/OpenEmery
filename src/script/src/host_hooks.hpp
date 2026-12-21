@@ -14,6 +14,9 @@
 
 namespace oe::script::detail {
 
+// Unbound tools have their own presentation state for the lifetime of the host.
+sim::ScriptPresentation* presentation();
+
 // Called by the constructors and destructors of CommandScript, MissionScript and
 // EditorScript: the base part of a script object (`object Name : Base`) comes and goes.
 void script_object_constructed(void* base_object, const char* base, const char* class_name,

@@ -82,6 +82,7 @@ std::string lower_ascii(std::string_view s)
 bool same_command_name(std::string_view a, std::string_view b) { return sim::same_command_name(a, b); }
 
 struct LegacyScriptHost::Impl {
+    sim::ScriptPresentation unbound_presentation;
     const vfs::Vfs& vfs;
     std::optional<detail::ConfigRows> rows;
     Options options;
@@ -847,6 +848,12 @@ void LegacyScriptHost::set_current_command(std::string_view name) { detail::set_
 // ---------------------------------------------------------------- hooks for the API implementations
 
 namespace detail {
+
+sim::ScriptPresentation* presentation()
+{
+    if (auto* sim = bridge_simulation()) return &sim->script_presentation();
+    return g_host ? &g_host->unbound_presentation : nullptr;
+}
 
 const ConfigRows& config_rows()
 {

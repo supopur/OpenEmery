@@ -14,7 +14,6 @@
 #include "oe/codec/legacy/vehicle_sizes.hpp"
 #include "oe/codec/legacy/xml.hpp"
 #include "oe/core/text.hpp"
-#include "oe/script/legacy_interface.hpp"
 #include "oe/server/map_source.hpp"
 #include "oe/server/mod_config.hpp"
 
@@ -643,7 +642,6 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         }
     }
 
-    script::reset_navigator();
     if (options.scripts) {
         // Texts of the game (US English: the only language of 911: First Responders).
         auto strings =

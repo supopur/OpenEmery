@@ -119,7 +119,7 @@ void atmosphere() {
 }
 
 void apply() {
-    const bridge::LegacyWeather& l = bridge::legacy_weather();
+    const auto& l = bridge::legacy_weather();
     OEWeather::SetRain(l.rain_on ? std::clamp(l.rain, 0.0f, 1.0f) : 0.0f, 0.3f);
     OEWeather::SetSnow(l.snow_on ? std::clamp(l.snow, 0.0f, 1.0f) : 0.0f, 0.3f);
     OEWeather::SetStorm(l.flash_on ? std::clamp(l.flash, 0.0f, 1.0f) : 0.0f, 0.3f);

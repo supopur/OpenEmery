@@ -238,7 +238,7 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
 Version 42 carries video messages, weather effects, tutorial state and host answers
-(including the notice number and completed screen video request). The host reports drawable mouse coordinates only after
+(including the notice number and completed screen video request). Each client reports drawable mouse coordinates only after
 a script requests them. The server records successful vehicle orders. New system commands
 toggle named landing stages, set fog and hail and request a flash. Older peers cannot join.
 Version 41 adds an up vector to camera reports and the peer poses introduced in
@@ -307,7 +307,7 @@ Earlier protocol changes
 | `Control` | pause, step, time scale | host |
 | `SpawnSquad`, `StartCallout`, `RequestDetails` | debug tools | host |
 | `RequestPathDebug` | the pathfinding debug view of one unit, answered with `PathDebug` (docs/debug-hud.md "Pathfinding") | host |
-| `NavigatorReport` | state of the interface that scripts read | taken from the host only |
+| `NavigatorReport` | state of the interface that scripts read | applied only to the sending player |
 
 | Server → client | Meaning |
 |---|---|
@@ -521,8 +521,9 @@ cover what the camera shows. Not done: smoothing a coarse object's steps on the 
 - `Game::IsMultiplayer()` reports the server's session mode even when the host is alone.
   See [Free play start](sim.md#free-play-start) for the multiplayer mission scripts.
 - Each player has its own selection, control groups and camera. Money is shared.
-- A message about an object goes to its owner, to everybody if it has none. Hint windows and
-  the navigator state are not yet per player.
+- A message about an object goes to its owner, to everybody if it has none. General hints are shared.
+  Navigator state, tutorial text, notice answers, mouse positions and order history
+  belong to the calling player. Changing the owner of a seat clears its interface.
 - **Control policy**, checked on the server against the issuer: `Shared` (server default),
   `Owner` (viewer multiplayer), or any rule through `SimSetup::control` / `ServerOptions::control` (roles).
   Orders, the command bar and the pointer check the policy (`Simulation::may_command`); a raw

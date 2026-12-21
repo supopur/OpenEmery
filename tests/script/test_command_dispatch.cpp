@@ -684,3 +684,56 @@ TEST_CASE("command dispatch: SetRestrictions filters targets before CheckTarget"
     sim.execute(sim::cmd::InjurePerson{other});
     CHECK_FALSE(takes("Arrest", other));
 }
+
+TEST_CASE("script presentation follows simulation binding and the calling player") {
+    reset_navigator();
+    change_navigator([](auto& state) { state.hidden = true; });
+    CHECK_FALSE(navigator_state().hidden);
+    sim::Simulation first(sim::SimSetup{}), second(sim::SimSetup{});
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&first);
+    auto id = host.load_source("presentation.script", R"(
+        void SetUpPlayer() {
+            ScriptInterface::HideNavigator();
+            ScriptInterface::ShowTutorialMessage("Hello", "", 4.0f);
+            Weather::SetHail(true);
+        }
+        int ReadPlayer() {
+            float x = 0, y = 0;
+            ScriptInterface::GetMousePos(x, y);
+            int flags = 0;
+            if (Weather::GetHail()) flags += 1;
+            if (ScriptInterface::IsTutorialMessageOpen()) flags += 2;
+            if (ScriptInterface::IsVehicleOrdered("RW")) flags += 4;
+            if (ScriptInterface::IsVehicleOrderedWithTarget("RW")) flags += 8;
+            if (x == 11 && y == 22) flags += 16;
+            return flags;
+        }
+    )");
+    REQUIRE(id);
+    auto check = [&](int expected, bool hidden) {
+        auto result = host.call_function(*id, "ReadPlayer");
+        REQUIRE(result);
+        CHECK(std::get<std::int64_t>(*result) == expected);
+        CHECK(navigator_state().hidden == hidden);
+    };
+    REQUIRE(host.call_function(*id, "SetUpPlayer"));
+    auto& local = first.script_presentation().player(sim::kHostPlayer);
+    CHECK(local.view(0).instruction == "Hello");
+    CHECK(local.view(5).instruction.empty());
+    CHECK(first.script_presentation().player(sim::PlayerId{2}).view(0).instruction.empty());
+    report_vehicle_order("RW", true);
+    report_mouse(11, 22);
+    check(31, true);
+    first.set_script_player(sim::PlayerId{2});
+    check(1, false); // weather belongs to the world
+    first.set_script_player(sim::kNoPlayer);
+    host.set_simulation(&second);
+    check(0, false);
+    host.set_simulation(&first);
+    check(31, true);
+    host.set_simulation(nullptr);
+}

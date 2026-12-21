@@ -238,6 +238,37 @@ TEST_CASE("server: global and player data, and a player who leaves and rejoins")
     CHECK(next.client->player() == sim::PlayerId{3});
 }
 
+TEST_CASE("server: overlapping notice numbers and navigator reports are private to each player") {
+    const vfs::Vfs vfs;
+    auto server = flat_server(vfs, sim::ControlPolicy::Shared);
+    Player host(*server, "host", true), guest(*server, "guest", false);
+    step(*server, {&host, &guest});
+    auto& ui = server->simulation().script_presentation();
+    auto& local = ui.player(host.client->player());
+    auto& remote = ui.player(guest.client->player());
+    local.navigator.notice_id = remote.navigator.notice_id = 1;
+    local.navigator.notice = "Local";
+    remote.navigator.notice = "Remote";
+    step(*server, {&host, &guest});
+    REQUIRE(host.client->navigator().notice == "Local");
+    REQUIRE(guest.client->navigator().notice == "Remote");
+
+    net::NavigatorReport reply;
+    reply.answered_notice = 1;
+    reply.accepted = true;
+    reply.selected_vehicle = "RW";
+    reply.mouse_x = 88;
+    guest.client->send(reply);
+    step(*server, {&host, &guest});
+    CHECK(host.client->navigator().notice == "Local");
+    CHECK(host.client->navigator().selected_vehicle.empty());
+    CHECK(local.mouse_x == 0);
+    CHECK(guest.client->navigator().notice.empty());
+    CHECK(guest.client->navigator().notice_ok);
+    CHECK(guest.client->navigator().selected_vehicle == "RW");
+    CHECK(remote.mouse_x == 88);
+}
+
 TEST_CASE("server: each client gets its own and everybody's script interface") {
     const vfs::Vfs vfs;
     auto server = flat_server(vfs, sim::ControlPolicy::Shared);

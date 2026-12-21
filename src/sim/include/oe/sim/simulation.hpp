@@ -29,6 +29,7 @@
 #include "oe/sim/physics.hpp"
 #include "oe/sim/queries.hpp"
 #include "oe/sim/road_graph.hpp"
+#include "oe/sim/script_presentation.hpp"
 #include "oe/sim/weather.hpp"
 #include "oe/sim/world.hpp"
 
@@ -774,6 +775,7 @@ class Simulation {
     // --- Players (docs/multiplayer.md "Players") ---
     // The player whose order or question scripts are answering now (none: the game's own
     // scripts, such as timers and the mission). The server sets it around those calls.
+    ScriptPresentation& script_presentation() { return script_presentation_; }
     void set_script_player(PlayerId player) { script_player_ = player; }
     PlayerId script_player() const { return script_player_; }
     // Selected by `player`; by anybody with kNoPlayer. kSelected means the latter.
@@ -1284,6 +1286,7 @@ class Simulation {
     PlayerView& edit_view(PlayerId player);
     void set_selected(std::uint32_t slot, PlayerId player, bool selected);
     void deselect_all(std::uint32_t slot);
+    ScriptPresentation script_presentation_;
     PlayerId script_player_ = kNoPlayer;
     PlayerView default_view_;
     std::map<std::uint32_t, PlayerView> views_;

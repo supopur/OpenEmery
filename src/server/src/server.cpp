@@ -7,7 +7,6 @@
 #include "oe/net/protocol.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_dispatch.hpp"
-#include "oe/script/legacy_interface.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
@@ -434,6 +433,9 @@ struct GameServer::Impl {
         c.player = id;
         c.name = name;
         reserved.erase(id.value);
+        if (auto old = seats.find(id.value); old != seats.end() && old->second != owner) {
+            sim().script_presentation().player(id) = {};
+        }
         seats[id.value] = owner;
         net::Welcome welcome;
         welcome.player = id;
@@ -482,28 +484,26 @@ struct GameServer::Impl {
         } else if (std::holds_alternative<net::RequestFireParams>(message)) {
             c.wants_fire_params = true;
         } else if (const auto* report = std::get_if<net::NavigatorReport>(&message)) {
-            if (c.host) { // the scripts know one interface: the host's
-                script::report_mouse(report->mouse_x, report->mouse_y);
-                script::change_navigator([report](sim::NavigatorState& state) {
-                    state.window_open = report->window_open;
-                    state.fire_window_open = report->fire_window_open;
-                    state.objectives_open = report->objectives_open;
-                    state.equipment_open = report->equipment_open;
-                    state.targeting = report->targeting;
-                    state.ticker_open = report->ticker_open;
-                    state.crew_count = report->crew_count;
-                    state.ambulance_window_open = report->ambulance_window_open;
-                    if (report->finished_screen && state.screen_request == report->finished_screen) {
-                        state.screen_texture.clear();
-                        state.screen_clip.clear();
-                    }
-                    if (!state.notice.empty() && state.notice_id == report->answered_notice) {
-                        state.notice_ok = report->accepted;
-                        state.notice.clear();
-                    }
-                    state.selected_vehicle = report->selected_vehicle;
-                });
+            auto& ui = sim().script_presentation().player(c.player);
+            ui.report_mouse(report->mouse_x, report->mouse_y);
+            auto& state = ui.navigator;
+            state.window_open = report->window_open;
+            state.fire_window_open = report->fire_window_open;
+            state.objectives_open = report->objectives_open;
+            state.equipment_open = report->equipment_open;
+            state.targeting = report->targeting;
+            state.ticker_open = report->ticker_open;
+            state.crew_count = report->crew_count;
+            state.ambulance_window_open = report->ambulance_window_open;
+            if (report->finished_screen && state.screen_request == report->finished_screen) {
+                state.screen_texture.clear();
+                state.screen_clip.clear();
             }
+            if (!state.notice.empty() && state.notice_id == report->answered_notice) {
+                state.notice_ok = report->accepted;
+                state.notice.clear();
+            }
+            state.selected_vehicle = report->selected_vehicle;
         } else if (c.host) {
             host_message(c, message);
         }
@@ -851,7 +851,7 @@ struct GameServer::Impl {
             s.execute(sim::cmd::AddMoney{price}); // could not be made: the money back
             return;
         }
-        if (it->vehicle && c.host) script::report_vehicle_order(it->id, m.to_target);
+        if (it->vehicle) s.script_presentation().player(c.player).report_order(it->id, m.to_target);
         if (from_fleet) {
             s.execute(sim::cmd::DeployUnit{it->id, id});
         }
@@ -1049,7 +1049,6 @@ struct GameServer::Impl {
         scratch.objects.reset(); // the older table can now be reused for this tick
         scratch.objects = objects.update(s.world());
 
-        const sim::NavigatorState navigator = script::navigator_state();
         Bytes delta, full;
         for (auto& c : clients) {
             if (!c->joined) {
@@ -1082,11 +1081,12 @@ struct GameServer::Impl {
             state.time_scale = time_scale;
             state.stats = s.stats();
             state.payload = shared;
+            auto navigator = s.script_presentation().player(c->player).view(s.time());
             net::write_player(c->needs_full ? nullptr : &c->sent, c->needs_full ? nullptr : &c->navigator,
                               c->next, navigator, state.payload);
             c->connection->send(net::encode(net::ServerMessage{std::move(state)}));
             std::swap(c->sent, c->next);
-            c->navigator = navigator;
+            c->navigator = std::move(navigator);
             c->needs_full = false;
             // The scripts' newest log line, when it changed (the debug overlay).
             if (const ScriptLogLine& line = *session->script_log;

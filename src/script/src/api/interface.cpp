@@ -1,27 +1,24 @@
-// The navigator as scripts see it (oe/script/legacy_interface.hpp): the state the
-// interface shows and reports back, behind a lock.
+// Legacy interface requests use the calling player, defaulting to the host.
 #include "oe/script/legacy_interface.hpp"
 
-#include "api/texts.hpp"
 #include "api/bridge.hpp"
-#include <cmath>
-#include <limits>
+#include "api/texts.hpp"
+#include "host_hooks.hpp"
 #include "legacy_api.hpp"
 
 #include <algorithm>
-#include <mutex>
+#include <cmath>
+#include <limits>
 
 namespace oe::script {
 
-namespace {
-
-std::mutex g_mutex;
-std::string ordered, targeted_order;
-float mouse_x = 0, mouse_y = 0;
-double tutorial_end = 0;
-NavigatorState g_state;
-
-} // namespace
+static sim::PlayerInterface* current_interface() {
+    auto* state = detail::presentation();
+    if (!state) return nullptr;
+    auto* s = detail::bridge_simulation();
+    const auto player = s ? s->script_player() : sim::kNoPlayer;
+    return &state->player(player == sim::kNoPlayer ? sim::kHostPlayer : player);
+}
 
 static bool same_id(const std::string& a, const char* b) {
     if (b == nullptr || a.size() != std::char_traits<char>::length(b)) return false;
@@ -33,36 +30,24 @@ static bool same_id(const std::string& a, const char* b) {
 }
 
 NavigatorState navigator_state() {
-    std::lock_guard lock(g_mutex);
-    return g_state;
+    const auto* ui = current_interface();
+    return ui ? ui->navigator : NavigatorState{};
 }
 
 void change_navigator(const std::function<void(NavigatorState&)>& change) {
-    std::lock_guard lock(g_mutex);
-    change(g_state);
+    if (auto* ui = current_interface()) change(ui->navigator);
 }
 
 void report_mouse(float x, float y) {
-    std::lock_guard lock(g_mutex);
-    if (std::isfinite(x) && std::isfinite(y)) {
-        mouse_x = x;
-        mouse_y = y;
-    }
+    if (auto* ui = current_interface()) ui->report_mouse(x, y);
 }
 
 void report_vehicle_order(const std::string& unit, bool targeted) {
-    std::lock_guard lock(g_mutex);
-    ordered = unit;
-    if (targeted) targeted_order = unit;
+    if (auto* ui = current_interface()) ui->report_order(unit, targeted);
 }
 
 void reset_navigator() {
-    std::lock_guard lock(g_mutex);
-    ordered.clear();
-    targeted_order.clear();
-    mouse_x = mouse_y = 0;
-    tutorial_end = 0;
-    g_state = {};
+    if (auto* ui = current_interface()) *ui = {};
 }
 
 } // namespace oe::script
@@ -317,13 +302,14 @@ void ScriptInterface::ShowTutorialMessage(const char* key, const char* audio, fl
     if (!s || !key) return;
     if (audio && *audio) Audio::PlaySample(audio);
     const float seconds = std::isfinite(duration) && duration > 0 ? duration : 5.0f;
-    Game::ShowHelpTextWindow(key, seconds);
-    script::tutorial_end = s->time() + seconds;
+    auto& ui = *script::current_interface();
+    ui.tutorial_message = texts::resolve(key);
+    ui.tutorial_end = s->time() + seconds;
 }
 
 bool ScriptInterface::IsTutorialMessageOpen() {
     const auto* s = bridge::simulation();
-    return s && s->time() < script::tutorial_end;
+    return s && s->time() < script::current_interface()->tutorial_end;
 }
 
 void ScriptInterface::SetRadarTexture(const char* path) {
@@ -373,19 +359,18 @@ void ScriptInterface::DisableTutorialMode() {
 
 
 void ScriptInterface::GetMousePos(float& x, float& y) {
-    change_navigator([&](auto& s) {
-        s.mouse_requested = true;
-        x = script::mouse_x;
-        y = script::mouse_y;
-    });
+    auto& ui = *script::current_interface();
+    ui.navigator.mouse_requested = true;
+    x = ui.mouse_x;
+    y = ui.mouse_y;
 }
 bool ScriptInterface::IsVehicleOrdered(const char* unit) {
-    std::lock_guard lock(script::g_mutex);
-    return !script::ordered.empty() && script::same_id(script::ordered, unit);
+    const auto& ordered = script::current_interface()->ordered;
+    return !ordered.empty() && script::same_id(ordered, unit);
 }
 bool ScriptInterface::IsVehicleOrderedWithTarget(const char* unit) {
-    std::lock_guard lock(script::g_mutex);
-    return !script::targeted_order.empty() && script::same_id(script::targeted_order, unit);
+    const auto& targeted = script::current_interface()->targeted_order;
+    return !targeted.empty() && script::same_id(targeted, unit);
 }
 
 void ScriptInterface::ShowTips() { change_navigator([](auto& s) { s.show_tips = true; }); }
