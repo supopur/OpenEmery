@@ -435,6 +435,7 @@ void Simulation::evade_step(Mover& m, Action& a) {
         // Measure the stall from actual speed, including failed attempts to reverse.
         if (!recover_vehicle(m)) {
             plan_evasion(m);
+            m.recovery_delay = 2;
         }
     }
     if (m.route.size() >= 2 && drive(m) && m.dead_end) {
