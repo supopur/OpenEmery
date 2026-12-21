@@ -103,9 +103,11 @@ No `.e4p`, `.v3o`, `.script`, or `Specs/*.xml` file references a `.vmo` path exp
 | BFERF v1.0.2 | 88 / 88 | 34 | 54 | 88 / 88 |
 | Královské Hradiště | 158 / 158 | 30 | 128 | 158 / 158 |
 
+Child scaling comes from the [person prototype](e4p.md#person-data) and applies independently of the clip.
+
 ## Open questions
 
 - Meaning of the 17 zero bytes after each clip name, and the `u32` (`1`) + `nFrames * 24` zero bytes after the keyframe intervals (possibly unused exporter tracks such as root motion, per-frame events, or velocity bounds).
-- Exact fallback/retargering rules in `Em4.exe` when combining a per-model `BindPose` `.vmo` (or a skeletal `.v3o` with no `.vmo`, like BFERF `ADAC.V3O`) with `adult_anim.vmo` (e.g., whether translations are taken from the model's `BindPose` and only rotations from `adult_anim.vmo`, and how child models like `civilboy01_blue` are scaled).
+- Exact fallback/retargering rules in `Em4.exe` when combining a per-model `BindPose` `.vmo` (or a skeletal `.v3o` with no `.vmo`, like BFERF `ADAC.V3O`) with `adult_anim.vmo` (e.g., whether translations are taken from the model's `BindPose` and only rotations from `adult_anim.vmo`).
 - What decides `VMOTA` vs `VMOTC` in the original exporter (not the bounds' range, see above).
 - Exact lookup rule for `adult_anim.vmo` (hardcoded path for 20-bone skeletons or driven by `Role`/`Gender` in `.e4p`).

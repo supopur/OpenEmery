@@ -33,6 +33,13 @@ function(oe_add_tests module)
   add_dependencies(oe_tests ${target})
 endfunction()
 
+if(TARGET oe_assets)
+  oe_add_tests(assets
+    LIBS oe::assets
+    SOURCES assets/test_person_scale.cpp
+  )
+endif()
+
 oe_add_tests(core
   LIBS oe::core oe::model
   SOURCES

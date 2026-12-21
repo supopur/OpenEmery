@@ -295,6 +295,11 @@ has them). Read by `codec::legacy::unit_prototype()` into `model::PersonPrototyp
 - `SquadType`: 1 fire, 2 police, 3 ambulance, 4 technical (**likely**: matches the
   folders of the base squad prototypes). `Gender` (0 male, 1 female, 2 child, 3 animal per the SDK) and
   `AnimalRole` (13 on the rescue dog, **unknown** otherwise).
+- **Confirmed** for skeletal people. The original game applies a uniform scale of 0.7 to the
+  skeleton when `Gender = 2`. Values 0, 1 and 3 leave the scale unchanged. This also applies
+  to squad members. AUBMP uses 2 on 57 of its 58 squad prototypes, including the adult
+  firefighter `FWM`. Apply the scale once per prototype instance. Model bounds alone cannot
+  predict it, as some models already store smaller bounds while others retain full-size bounds.
 - `<Resistance>` with eight `<Type index="…" value="…">` children: resistance per legacy
   injury reason (**likely**; mostly 0). Survey of the non-zero values (2026-12-17,
   `tools/e4p_tree.py`): the base game has none on Shot (index 2); fire 3000 on firefighters,

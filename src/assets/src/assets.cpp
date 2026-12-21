@@ -701,7 +701,15 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
     const std::string model_name = proto->get_string("ModelName").value_or("");
     if (!model_name.empty()) {
         if (auto m = model(model_name, proto->get_int("AlphaReflection").value_or(0) != 0)) {
-            out.parts.push_back({std::move(m), parent, proto->get_string("HalfBurnedModelName").value_or(""),
+            // The child setting scales the person's skeleton, even for adult crews in some mods.
+            // Keep the shared mesh and the placement of independent attachments unchanged.
+            Mat4 placement = parent;
+            if (!m->mesh.bones.empty() && proto->find("Role") && proto->get_int("Gender") == 2) {
+                constexpr Vec3 kChildScale{0.7f, 0.7f, 0.7f};
+                placement = render::operator*(parent, render::scaled_affine({}, {}, kChildScale));
+            }
+            out.parts.push_back({std::move(m), placement,
+                                 proto->get_string("HalfBurnedModelName").value_or(""),
                                  proto->get_string("FullBurnedModelName").value_or(""), child,
                                  child_instantiated});
         } else if (depth == 0) {
