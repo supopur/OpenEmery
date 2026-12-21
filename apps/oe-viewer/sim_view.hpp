@@ -15,7 +15,7 @@
 //   Escape: drop the picked command.
 //   While a picked command waits for its target, what it could be used on near the view pulses
 //   blue (the target highlight, D-131; the graphics settings' target_highlight switches it).
-//   F1 / F2: blue lights / headlights of the selected vehicles on or off; F3: their
+//   B / F7: blue lights / headlights of the selected vehicles on or off; F8: their
 //      blinkers (off, left, right, both). Brake lights and blinkers also come on by
 //      themselves while driving (docs/sim.md).
 //   G: show the road network (centre lines, and the street edges as the map's
@@ -179,6 +179,7 @@ class SimView {
     const render::SlushMap& slush() const { return slush_; }
     // A short status for the window title.
     std::string status() const;
+    const model::ControlMap& bindings() const { return bindings_; }
     bool running() const { return link_ != nullptr; }
     FireDebug& fire_debug() { return fire_debug_; }
     const FireDebug& fire_debug() const { return fire_debug_; }
@@ -539,6 +540,12 @@ class SimView {
     SimFire fire_;
     CombatView combat_;
     ViewLights lights_;
+    model::ControlMap bindings_;
+    Vec3 entry_{};
+    float start_pitch_ = 0;
+    float resume_speed_ = 1;
+    void shortcuts(const drivers::InputFrame& input, const sim::Snapshot& latest, Scene& scene);
+
     AssetLoader* loader_ = nullptr;
 };
 

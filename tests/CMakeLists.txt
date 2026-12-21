@@ -68,6 +68,7 @@ oe_add_tests(model
 oe_add_tests(codec
   LIBS oe::codec oe::vfs oe::model ZLIB::ZLIB
   SOURCES
+    codec/test_controls.cpp
     codec/test_e4m.cpp
     codec/test_e4m_game_data.cpp
     codec/test_e4mod.cpp
@@ -283,7 +284,7 @@ oe_add_tests(ui
 )
 
 if(TARGET oe-game-online)
-  oe_add_tests(drivers LIBS oe::drivers SOURCES drivers/test_online_process.cpp)
+  oe_add_tests(drivers LIBS oe::drivers SOURCES drivers/test_controls.cpp drivers/test_online_process.cpp)
   # Use the same adjacent helper that ships with the game.
   set_target_properties(oe_tests_drivers PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:oe-game>")
   add_dependencies(oe_tests_drivers oe-game-online)

@@ -209,7 +209,7 @@ options:
   --pin <fingerprint>      require this host certificate on join
   --player <name>          display name for LAN play
   --sim                    maps: run the simulation; click to select and order units
-                           (F1 blue lights, F2 headlights, F3 blinkers of the selection)
+                           (B blue lights, F7 headlights, F8 blinkers of the selection)
   --traffic                with --sim: the map's spawn points make traffic (vehicles and
                            persons that follow their path); named objects (callout assets,
                            which the mods' freeplay scripts hide) are hidden
@@ -253,7 +253,12 @@ controls:
               (Esc drops it); right click with none picked: the default command (the
               game's command scripts decide); double click a unit: its own default
               (a vehicle lets everybody out); 1-6 groups, G roads,
-              N ignite under cursor (a building: its fire point there), P fire overlay
+              defaults from the mounted game or mod, plus WASD where free
+              base game: F1-F4 services, B blue lights, P pause, numpad 1-3 speed
+              N / M next unit / idle unit, numpad 0 send home, Home entry point
+              PgUp/PgDown tilt, numpad + / - zoom, Ctrl + directions rotate
+              numpad 5 ignite under cursor, F6 fire overlay, F11 lights look
+  Bound game keys take priority over viewer shortcuts:
   J L: turn the sun    I K: raise / lower the sun    T: time of day on / off
   O: shadows off / low / high    V: shadow debug view (levels, tiles; red: just rendered)
   H: water off / low / high    B: decals and detail polygons on / off
@@ -1857,7 +1862,8 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
                 const bool by_group = opt.select.starts_with("group:") && sim_view.selection().empty();
                 if (by_group) {
                     const int g = std::clamp(std::atoi(opt.select.c_str() + 6), 1, 6);
-                    keys.pressed[static_cast<int>(oe::drivers::Key::Num0) + g] = true;
+                    keys.controls.add(static_cast<oe::model::Control>(
+                        static_cast<int>(oe::model::Control::GroupOne) + g - 1), false, true);
                 } else if (!opt.select.empty() && sim_view.selection().empty()) {
                     sim_view.select_by_name(opt.select); // a squad unit, spawned meanwhile
                 }
@@ -2115,11 +2121,6 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
         apply_graphics();
         oe::drivers::InputFrame in;
         gpu.poll_input(in);
-        if (config.debug_ui &&
-            (in.was_pressed(oe::drivers::Key::F12) || in.was_pressed(oe::drivers::Key::Grave))) {
-            debug_hud.set_visible(!debug_hud.visible());
-            gpu.set_debug_ui_visible(debug_hud.visible());
-        }
         if (select_pending && sim_view.select_by_name(opt.select)) {
             select_pending = false;
         }
@@ -2191,6 +2192,12 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
             session.quit = true;
             break;
         }
+        if (sim_view.running()) in.bind_keys(sim_view.bindings());
+        if (config.debug_ui &&
+            (in.was_pressed(oe::drivers::Key::F12) || in.was_pressed(oe::drivers::Key::Grave))) {
+            debug_hud.set_visible(!debug_hud.visible());
+            gpu.set_debug_ui_visible(debug_hud.visible());
+        }
         const auto& interface_state = sim_view.navigator();
         if (menu_requests != interface_state.menu_requests) {
             menu_requests = interface_state.menu_requests;
@@ -2212,7 +2219,8 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
             in = {};
             in.mouse_x = in.mouse_y = -1;
         }
-        if (in.was_pressed(oe::drivers::Key::F4)) { // the lights' look
+        const auto lighting_key = sim_view.running() ? oe::drivers::Key::F11 : oe::drivers::Key::F4;
+        if (in.was_pressed(lighting_key)) {
             model_lights.enhanced = !model_lights.enhanced;
             sim_view.enhance_lights(model_lights.enhanced);
         }
@@ -2245,6 +2253,7 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
                 }
             }
         }
+        if (sim_view.running()) in.bind_pointer(sim_view.bindings());
         if (in.debug_ui_mouse) {
             gpu.show_cursor(true);
         }
@@ -2292,14 +2301,14 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
             if (is_map && !load_reported && stream.pump(scene, 4)) {
                 report_load();
             }
-            if (in.was_pressed(oe::drivers::Key::Space)) {
+            if (!sim_view.running() && in.was_pressed(oe::drivers::Key::Space)) {
                 paused = !paused;
             }
-            if (in.was_pressed(oe::drivers::Key::N)) {
+            if (!sim_view.running() && in.was_pressed(oe::drivers::Key::N)) {
                 scene.next_clip(1);
                 time_ms = 0;
             }
-            if (in.was_pressed(oe::drivers::Key::P)) {
+            if (!sim_view.running() && in.was_pressed(oe::drivers::Key::P)) {
                 scene.next_clip(-1);
                 time_ms = 0;
             }

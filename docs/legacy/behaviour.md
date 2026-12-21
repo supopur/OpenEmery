@@ -448,6 +448,11 @@ range flee from it) are **likely**, not confirmed.
 
 ## Default controls
 
+EM4 looks up `mod:Specs/keys.xml` through the mounted files. A successful load
+replaces the built-in table. A missing or unreadable file uses the built-in table.
+Escape opens the menu independently of the table. The choice matters for Space
+and for actions a mod omits.
+
 The installed US game's `Data/Specs/keys.xml` declares **46 bindings** for 44 actions.
 The assignments below are **confirmed** in that file. They describe the original game's
 configuration. Some actions depend on game mode or scripts. Their presence in the file
@@ -464,15 +469,15 @@ does not guarantee they are active. See [viewer controls](../building.md) for Op
 | Enter / Return | `CenterCamZ`, exact camera adjustment **unknown** |
 | Left / right Ctrl | `ToggleRotate`, also used for selection |
 | N / M | Jump to a squad / an idle squad |
-| Numpad 0 | Send home |
+| Numpad 0 | Send home through the `GoHome` command |
 | Numpad 1 / 2 / 3 | Select speed setting 1 / 2 / 3 |
 | Top row 1–6 | Select group 1–6 |
 | Top row 7, 8, 9, 0 | `OnKey7`, `OnKey8`, `OnKey9`, `OnKey0`. Effects **unknown** |
-| Space | `OnVoice`. The built-in defaults also associate Space with jumping to an idle squad. Precedence **unknown** |
+| Space | `OnVoice`. The built-in fallback instead jumps to an idle squad. |
 | Tab | Toggle objectives |
 | F1 / F2 / F3 / F4 | Switch base panel to fire / police / ambulance / technical services |
 | Numpad 4 / 5 | `Kill` / `Burn`. Availability and targets **unknown** |
-| B | `ToggleBL`, **likely** blue lights |
+| B | Toggle blue lights |
 | P | Toggle pause |
 | F5 / F9 | Save / load |
 | T | Chat |
@@ -483,7 +488,7 @@ listed in the base binding file. The file alone cannot establish every hardcoded
 
 **AUBMP** declares 49 bindings. It adds WASD for camera movement and F1–F5 as aliases
 for groups 1–5. It omits the four base-panel bindings and the save and load bindings.
-Whether omitted bindings fall back to built-in defaults is **unknown**.
+The omitted bindings stay unassigned.
 
 ## Camera
 

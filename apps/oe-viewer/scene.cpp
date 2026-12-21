@@ -392,11 +392,24 @@ void Scene::control(const drivers::InputFrame& in, float dt, bool simulating) {
         camera.slide(-in.mouse_dx * units, in.mouse_dy * units);
     }
     const float speed = camera.distance * (in.is_held(Key::Shift) ? 2.5f : 0.8f) * dt;
-    camera.slide(
-        ((in.is_held(Key::D) || in.is_held(Key::Right)) - (in.is_held(Key::A) || in.is_held(Key::Left))) *
-            speed,
-        ((in.is_held(Key::W) || in.is_held(Key::Up)) - (in.is_held(Key::S) || in.is_held(Key::Down))) *
-            speed);
+    using C = model::Control;
+    const auto held = [&](C action) { return in.controls.is_held(action); };
+    if (simulating) {
+        const float horizontal = static_cast<float>(held(C::Right) - held(C::Left));
+        const float vertical = static_cast<float>(held(C::Up) - held(C::Down));
+        const bool rotate = held(C::ToggleRotate);
+        if (!rotate) camera.slide(horizontal * speed, vertical * speed);
+        const float tilt = static_cast<float>(held(C::TiltCamDown) - held(C::TiltCamUp)) +
+                           (rotate ? vertical : 0);
+        if (tilt || (rotate && horizontal))
+            turn(rotate ? horizontal * 1.5f * dt : 0, tilt * dt);
+    } else {
+        camera.slide(
+            ((in.is_held(Key::D) || in.is_held(Key::Right)) - (in.is_held(Key::A) || in.is_held(Key::Left))) *
+                speed,
+            ((in.is_held(Key::W) || in.is_held(Key::Up)) - (in.is_held(Key::S) || in.is_held(Key::Down))) *
+                speed);
+    }
     if (camera.pivot.x != previous.x || camera.pivot.y != previous.y) {
         focus_ground(camera.pivot.x, camera.pivot.y);
     }
@@ -404,8 +417,8 @@ void Scene::control(const drivers::InputFrame& in, float dt, bool simulating) {
         turn(static_cast<float>(turning) * 1.5f * dt, 0);
     }
     float zoom = in.wheel;
-    zoom += static_cast<float>((in.is_held(Key::R) || in.is_held(Key::PageUp)) -
-                               (in.is_held(Key::F) || in.is_held(Key::PageDown))) *
+    zoom += static_cast<float>((in.is_held(Key::R) || (simulating ? held(C::ZoomIn) : in.is_held(Key::PageUp))) -
+                               (in.is_held(Key::F) || (simulating ? held(C::ZoomOut) : in.is_held(Key::PageDown)))) *
             4 * dt;
     if (zoom != 0) {
         camera.zoom(std::pow(0.88f, zoom), zoom_min, zoom_max);

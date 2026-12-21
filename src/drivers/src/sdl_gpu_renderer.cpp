@@ -1615,7 +1615,14 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
         SDL_SCANCODE_F1,     SDL_SCANCODE_F2,       SDL_SCANCODE_F3,     SDL_SCANCODE_F4,
         SDL_SCANCODE_F10,    SDL_SCANCODE_F12,    SDL_SCANCODE_GRAVE,  SDL_SCANCODE_LSHIFT,
         SDL_SCANCODE_RSHIFT, SDL_SCANCODE_LCTRL,  SDL_SCANCODE_RCTRL,  SDL_SCANCODE_TAB,
-        SDL_SCANCODE_LGUI};
+        SDL_SCANCODE_LGUI, SDL_SCANCODE_Y, SDL_SCANCODE_Z,
+        SDL_SCANCODE_HOME, SDL_SCANCODE_END, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER,
+        SDL_SCANCODE_KP_PLUS, SDL_SCANCODE_KP_MINUS, SDL_SCANCODE_KP_4, SDL_SCANCODE_KP_5,
+        SDL_SCANCODE_KP_6, SDL_SCANCODE_KP_7, SDL_SCANCODE_KP_8, SDL_SCANCODE_KP_9,
+        SDL_SCANCODE_F5, SDL_SCANCODE_F6, SDL_SCANCODE_F7, SDL_SCANCODE_F8, SDL_SCANCODE_F9,
+        SDL_SCANCODE_F11, SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_DELETE, SDL_SCANCODE_INSERT,
+        SDL_SCANCODE_LALT, SDL_SCANCODE_RALT, SDL_SCANCODE_MINUS, SDL_SCANCODE_EQUALS,
+        SDL_SCANCODE_COMMA, SDL_SCANCODE_PERIOD, SDL_SCANCODE_SLASH};
     static_assert(std::size(kScancodes) == static_cast<std::size_t>(Key::Count));
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -1657,8 +1664,8 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
                     const float dx = e.button.x - press_[b].x, dy = e.button.y - press_[b].y;
                     if (dx * dx + dy * dy <= 25) {
                         (b == 0 ? input.left_clicked : input.right_clicked) = true;
-                        if (b == 0 && e.button.clicks >= 2) {
-                            input.left_double_clicked = true;
+                        if (e.button.clicks >= 2) {
+                            (b == 0 ? input.left_double_clicked : input.right_double_clicked) = true;
                         }
                     }
                 }
@@ -1707,7 +1714,7 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
             }
             input.wheel = 0;
             input.left_button = input.right_button = input.middle_button = false;
-            input.left_clicked = input.right_clicked = input.left_double_clicked = false;
+            input.left_clicked = input.right_clicked = input.left_double_clicked = input.right_double_clicked = false;
             input.left_pressed = input.right_pressed = false;
         }
         if (input.debug_ui_keyboard) {

@@ -1,5 +1,6 @@
 # Platform backends. The only module that includes SDL headers.
 add_library(oe_drivers
+  src/controls.cpp
   src/sdl_gpu_renderer.cpp
   src/online_process.cpp
   src/gpu_lights.cpp

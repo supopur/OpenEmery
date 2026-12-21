@@ -225,3 +225,24 @@ TEST_CASE("lights: sidecar groups, beacons and sync are switches the snapshot ca
     CHECK(o->beacons.size() == kMaxBeaconControls);
     CHECK(o->sync == 1);
 }
+
+TEST_CASE("lights: players can switch blue lights only on vehicles they control") {
+    SimSetup setup;
+    setup.policy = ControlPolicy::Owner;
+    Simulation sim(std::move(setup));
+    const PlayerId owner{1};
+    sim.submit(cmd::Spawn{ObjectKind::Vehicle, "car", "rescue", {}, 0, owner});
+    sim.tick();
+    const auto car = sim.world().find_by_name("rescue");
+    REQUIRE(car);
+    sim.submit(cmd::SetCommandable{car, true});
+    const cmd::SetLight blue{car, LightKind::Blue, 1};
+    sim.submit(CommandMessage{PlayerId{2}, blue});
+    sim.tick();
+    CHECK_FALSE(lit(sim.world().lights(car), model::LightGroup::Blue));
+    sim.submit(CommandMessage{owner, blue});
+    sim.submit(CommandMessage{owner, cmd::SetLight{car, LightKind::Head, 1}});
+    sim.tick();
+    CHECK(lit(sim.world().lights(car), model::LightGroup::Blue));
+    CHECK_FALSE(lit(sim.world().lights(car), model::LightGroup::Head));
+}

@@ -20,6 +20,7 @@
 // tone-mapping pass applies.
 
 #include "oe/core/result.hpp"
+#include "oe/model/controls.hpp"
 #include "oe/model/image.hpp"
 #include "oe/model/texture.hpp"
 #include "oe/render/frame.hpp"
@@ -37,70 +38,7 @@
 
 namespace oe::drivers {
 
-enum class Key : std::uint8_t {
-    W,
-    A,
-    S,
-    D,
-    Q,
-    E,
-    R,
-    F,
-    Up,
-    Down,
-    Left,
-    Right,
-    PageUp,
-    PageDown,
-    Space,
-    Shift,
-    Escape,
-    N,
-    P,
-    I,
-    J,
-    K,
-    L,
-    O,
-    T,
-    V,
-    G,
-    B,
-    H,
-    X,
-    C,
-    M,
-    U,
-    Ctrl, // either Ctrl key
-    Num0, // the digit keys above the letters
-    Num1,
-    Num2,
-    Num3,
-    Num4,
-    Num5,
-    Num6,
-    Num7,
-    Num8,
-    Num9,
-    Keypad0,
-    Keypad1,
-    Keypad2,
-    Keypad3,
-    F1, // function keys
-    F2,
-    F3,
-    F4,
-    F10,
-    F12,
-    Grave,  // ` / ~ (debug HUD toggle)
-    LShift, // the left Shift key alone (Shift is either)
-    RShift, // the right Shift key alone
-    LCtrl,  // the left Ctrl key alone (Ctrl is either)
-    RCtrl,  // the right Ctrl key alone
-    Tab,
-    Cmd, // either Command key on macOS (the Windows key elsewhere): Cmd + click is Ctrl + click
-    Count
-};
+using Key = model::InputKey;
 
 // Input gathered since the previous poll.
 struct InputFrame {
@@ -112,8 +50,8 @@ struct InputFrame {
     float mouse_x = 0, mouse_y = 0; // cursor in drawable pixels from the top left
     // A button went down and up again without the mouse moving much (a click, not a drag).
     bool left_clicked = false, right_clicked = false;
-    // The left click was the second of a double click (left_clicked is set too).
-    bool left_double_clicked = false;
+    // Second click of a double click (the matching clicked flag is set too).
+    bool left_double_clicked = false, right_double_clicked = false;
     // A button went down since the last poll (where: mouse_down_x/y of that button).
     bool left_pressed = false, right_pressed = false;
     float left_down_x = 0, left_down_y = 0, right_down_x = 0, right_down_y = 0; // drawable pixels
@@ -122,6 +60,11 @@ struct InputFrame {
 
     bool is_held(Key k) const { return held[static_cast<int>(k)]; }
     bool was_pressed(Key k) const { return pressed[static_cast<int>(k)]; }
+
+    model::ControlState controls{}; // bound gameplay actions, after the window and debug UI
+
+    void bind_keys(const model::ControlMap& map);
+    void bind_pointer(const model::ControlMap& map);
 
     bool debug_ui_mouse = false;    // ImGui wants the mouse this frame
     bool debug_ui_keyboard = false; // ImGui wants the keyboard this frame

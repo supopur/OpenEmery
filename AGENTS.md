@@ -283,13 +283,13 @@ ms, interval, ticks per wake-up) and the client's playout clock (delay, states r
 shows the same (docs/multiplayer.md "Smooth movement").
 `oe-viewer --sim` runs the map's simulation (click to select and move units; Shift + click
 selects the clicked type on screen, Ctrl/Cmd + click adds or removes one unit; `G`
-shows the roads, `N` ignites under the cursor, `P` toggles the fire overlay, F1/F2/F3
+shows the roads, numpad 5 ignites under the cursor, F6 toggles the fire overlay, B/F7/F8
 blue lights, headlights and blinkers of the selection (`--lights blue,head,...` shows them in
 any view; `--lights search` lights the squad helicopter's searchlight, `--light-shadows off` drops
 the real shadows of searchlights and near lamps, `--wet 1`, `--fog 1` and `--bloom 0` switch rain,
 fog light and bloom, `--snow-cover 1` whitens up-facing ground, roads and roofs (docs/presentation.md "Weather on surfaces");
 `--rain 0.8`, `--snow 0.6`, `--wind 8,30` and `--splashes off` make rain and snow fall, docs/presentation.md "Weather"; the lights start in the enhanced look,
-`--lights legacy` or F4 shows the original's;
+`--lights legacy` or F11 (F4 outside simulation) shows the original's;
 `--lineup --lights blue "<game>" "<mod>" "<prototype folder>,..."` shows every vehicle
 of the folders with blue lights side by side, and `<prototype>.e4p@x:y:yaw` places one thing;
 `--time-of-day 23:00` shows night; `--lights stage3,ta_right` switches groups of light sidecars

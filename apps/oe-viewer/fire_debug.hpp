@@ -1,7 +1,7 @@
 #pragma once
 // Debug controls and 3D overlay for fire in `oe-viewer --sim`:
-//   N: ignite the burnable object or map fire under the cursor
-//   P: toggle the fire debug overlay (heat release, ignition dose, burn state)
+//   Numpad 5 (Burn): ignite the burnable object or map fire under the cursor
+//   F6: toggle the fire debug overlay (heat release, ignition dose, burn state)
 //   C: explosion at the cursor (the ground under it)
 
 #include "assets.hpp"

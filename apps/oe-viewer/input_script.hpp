@@ -14,7 +14,7 @@
 //   <seconds> look <unit> [d]    centre the camera on a vehicle or person by name (d: its distance;
 //                                `last`: the unit bought last)
 //   <seconds> select <unit>      select a vehicle or person by name
-//   <seconds> key <k>            press a key (one letter or digit, or F1..F3 or F10: N ignites, F1 blue lights, F10 options)
+//   <seconds> key <k>            press a key (keyboard name, e.g. N, B, F10, NP5)
 //   <seconds> command <name>     press this button of the selection's command bar (e.g. Extinguish)
 //   <seconds> callout <id>       start this call of the mod's call list (as the debug HUD's Callouts panel)
 //   <seconds> shot <file.png>    write a screenshot

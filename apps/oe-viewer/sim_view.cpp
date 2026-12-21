@@ -2,6 +2,8 @@
 #include "pick_shapes.hpp"
 #include "flat_map.hpp"
 
+#include "oe/codec/legacy/controls.hpp"
+#include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
@@ -119,6 +121,14 @@ SimView::~SimView() {
 Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
                             Scene& scene, bool traffic, MapStream& stream, const LanOptions& lan) {
     loader_ = &loader;
+    bindings_ = codec::legacy::default_controls();
+    if (auto xml = loader.read("Specs/keys.xml")) {
+        if (auto map = codec::legacy::read_controls(*xml)) {
+            bindings_ = *map;
+        } else {
+            std::fprintf(stderr, "controls: invalid bindings, using built-in defaults\n");
+        }
+    }
     hose_view_.start(loader, renderer, scene);
     // Which person clips play once (a script's SwitchAnim to one of them ends after one play).
     if (auto xml = loader.read("Specs/animationinfo.xml")) {
@@ -130,6 +140,15 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     auto map = read_map(loader, map_path);
     if (!map) {
         return map.error();
+    }
+    entry_ = scene.camera.pivot;
+    start_pitch_ = scene.camera.pitch();
+    bool found_entry = false;
+    for (const auto& point : codec::legacy::map_entry_points(*map)) {
+        if (point.exit || point.medium != 0) continue;
+        if (!found_entry || point.vehicle_type == 500) entry_ = point.position;
+        found_entry = true;
+        if (point.vehicle_type == 500) break;
     }
     std::optional<model::TerrainTypes> terrain_types;
     if (auto xml = loader.read("Specs/terrain.xml")) {
@@ -1078,6 +1097,53 @@ void SimView::sync_spawned(const sim::Snapshot& latest, MapStream& stream, Scene
     shown_spawned_ = latest.spawned;
 }
 
+void SimView::shortcuts(const drivers::InputFrame& input, const sim::Snapshot& latest, Scene& scene) {
+    using C = model::Control;
+    const auto pressed = [&](C c) { return input.controls.was_pressed(c); };
+    if (latest.game_speed > 0) resume_speed_ = latest.game_speed;
+    if (pressed(C::SwitchPause)) {
+        link_->command(sim::cmd::SetGameSpeed{latest.game_speed > 0 ? 0.f : resume_speed_});
+    }
+    if (pressed(C::SpeedOne)) link_->command(sim::cmd::SetGameSpeed{1});
+    if (pressed(C::SpeedTwo)) link_->command(sim::cmd::SetGameSpeed{2});
+    if (pressed(C::SpeedThree)) link_->command(sim::cmd::SetGameSpeed{4});
+    for (int i = 0; i < 6; ++i) {
+        if (!pressed(static_cast<C>(static_cast<int>(C::GroupOne) + i))) continue;
+        if (input.is_held(drivers::Key::Ctrl) || input.is_held(drivers::Key::Cmd)) {
+            link_->command(sim::cmd::SetGroup{i + 1, selected_});
+        } else {
+            set_selection(latest.groups[static_cast<std::size_t>(i)]);
+            link_->watch(selected_.empty() ? sim::kNoObject : selected_.front());
+        }
+    }
+    if (pressed(C::Entry)) scene.focus_ground(entry_.x, entry_.y);
+    if (pressed(C::CenterCamZ)) scene.camera.look_along(scene.camera.yaw(), start_pitch_);
+    const bool idle = pressed(C::JumpToIdleSquad);
+    if (idle || pressed(C::JumpToSquad)) {
+        const auto current = selected_.empty() ? sim::kNoObject : selected_.front();
+        const sim::ObjectState* first = nullptr;
+        const sim::ObjectState* next = nullptr;
+        for (const auto& unit : latest.objects) {
+            if (!(unit.flags & sim::kPlayerUnit) || (unit.flags & (sim::kInjured | sim::kDead)) ||
+                (idle && (unit.flags & sim::kBusy)) || !selectable(&unit)) continue;
+            if (!first || unit.id.value < first->id.value) first = &unit;
+            if (unit.id.value > current.value && (!next || unit.id.value < next->id.value)) next = &unit;
+        }
+        if (!next) next = first;
+        if (next) {
+            set_selection({next->id});
+            link_->watch(next->id);
+            scene.focus_ground(next->position.x, next->position.y);
+        }
+    }
+    if (pressed(C::SendHome)) order(selected_, "GoHome", sim::kNoObject, {}, true);
+    if (pressed(C::OnVoice) || pressed(C::Chat) || pressed(C::SaveGame) || pressed(C::LoadGame) ||
+        pressed(C::Kill) || pressed(C::OnKey7) || pressed(C::OnKey8) || pressed(C::OnKey9) ||
+        pressed(C::OnKey0)) {
+        std::fprintf(stderr, "controls: this action is not implemented yet\n");
+    }
+}
+
 void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& scene,
                     drivers::Renderer& renderer, std::uint32_t width, std::uint32_t height) {
     if (!link_) {
@@ -1136,6 +1202,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         ++bar_.serial;
         bar_requested_ = -1;
     }
+    shortcuts(in, view.newest ? *view.newest : latest, scene);
     sync_selection(view.newest ? *view.newest : latest); // the player's own choice waits for nothing
     if (drop || selected_.empty()) {
         drop_current_command();
@@ -1592,7 +1659,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         hose_view_.ground([this](float x, float y) { return link_->ground_height(x, y); });
     }
     hose_view_.draw(renderer, scene, stream, latest.hoses.read(), hose_hands_, scene.camera.eye());
-    if (in.is_held(drivers::Key::Ctrl) && in.was_pressed(drivers::Key::Num0))
+    if (in.is_held(drivers::Key::Ctrl) && in.was_pressed(drivers::Key::End))
         show_players_ = !show_players_;
     update_cameras(renderer, scene, view);
     update_route_overlay(renderer, scene, latest);
@@ -1602,10 +1669,10 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     gather_target_parts(stream);
 }
 
-// F1, F2, F3: the lights of the selected vehicles, through the simulation's own command.
+// The lights of the selected vehicles, through the simulation's own command.
 void SimView::toggle_lights(const drivers::InputFrame& in, const sim::Snapshot& snapshot) {
-    const bool blue = in.was_pressed(drivers::Key::F1), head = in.was_pressed(drivers::Key::F2),
-               blinker = in.was_pressed(drivers::Key::F3);
+    const bool blue = in.controls.was_pressed(model::Control::ToggleBL);
+    const bool head = in.was_pressed(drivers::Key::F7), blinker = in.was_pressed(drivers::Key::F8);
     if (!blue && !head && !blinker) {
         return;
     }
@@ -1622,7 +1689,7 @@ void SimView::toggle_lights(const drivers::InputFrame& in, const sim::Snapshot& 
         }
         const auto lit = [&](model::LightGroup g) { return (on & sim::light_bit(g)) != 0; };
         if (blue) {
-            link_->submit(
+            link_->command(
                 sim::cmd::SetLight{id, sim::LightKind::Blue, lit(model::LightGroup::Blue) ? 0u : 1u});
         }
         if (head) {

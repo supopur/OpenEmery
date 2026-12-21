@@ -1,60 +1,10 @@
+#include "oe/codec/legacy/controls.hpp"
 #include "input_script.hpp"
 
 #include <fstream>
 #include <sstream>
 
 namespace oe::viewer {
-namespace {
-
-// The key a letter or digit names, or Count.
-drivers::Key key_named(const std::string& name) {
-    using drivers::Key;
-    if (name.size() == 2 && (name[0] | 0x20) == 'f' && name[1] >= '1' && name[1] <= '3') {
-        return static_cast<Key>(static_cast<int>(Key::F1) + (name[1] - '1'));
-    }
-    if (name == "Tab" || name == "tab") {
-        return Key::Tab;
-    }
-    if (name == "F10" || name == "f10") {
-        return Key::F10;
-    }
-    if (name.size() != 1) {
-        return Key::Count;
-    }
-    if (name[0] >= '0' && name[0] <= '9') { // the digit keys: unit groups
-        return static_cast<Key>(static_cast<int>(Key::Num0) + (name[0] - '0'));
-    }
-    switch (name[0] | 0x20) { // lower case
-    case 'w': return Key::W;
-    case 'a': return Key::A;
-    case 's': return Key::S;
-    case 'd': return Key::D;
-    case 'q': return Key::Q;
-    case 'e': return Key::E;
-    case 'r': return Key::R;
-    case 'f': return Key::F;
-    case 'n': return Key::N;
-    case 'p': return Key::P;
-    case 'i': return Key::I;
-    case 'j': return Key::J;
-    case 'k': return Key::K;
-    case 'l': return Key::L;
-    case 'o': return Key::O;
-    case 't': return Key::T;
-    case 'v': return Key::V;
-    case 'g': return Key::G;
-    case 'b': return Key::B;
-    case 'h': return Key::H;
-    case 'x': return Key::X;
-    case 'c': return Key::C;
-    case 'm': return Key::M;
-    case 'u': return Key::U;
-    default: break;
-    }
-    return Key::Count;
-}
-
-} // namespace
 
 bool InputScript::load(const std::string& path, std::string& error) {
     std::ifstream file(path);
@@ -106,8 +56,8 @@ bool InputScript::load(const std::string& path, std::string& error) {
             error = path + ":" + std::to_string(number) + ": steps must be in time order";
             return false;
         }
-        if (s.verb == "key" && key_named(s.arg) == drivers::Key::Count) {
-            error = path + ":" + std::to_string(number) + ": key wants one letter or digit, or F1..F3";
+        if (s.verb == "key" && codec::legacy::keyboard_key(s.arg) == drivers::Key::Count) {
+            error = path + ":" + std::to_string(number) + ": unknown keyboard key " + s.arg;
             return false;
         }
         steps_.push_back(std::move(s));
@@ -186,7 +136,7 @@ std::vector<InputScript::Action> InputScript::apply(drivers::InputFrame& in, dou
         } else if (s.verb == "escape") {
             in.pressed[static_cast<int>(drivers::Key::Escape)] = true;
         } else if (s.verb == "key") {
-            in.pressed[static_cast<int>(key_named(s.arg))] = true;
+            in.pressed[static_cast<int>(codec::legacy::keyboard_key(s.arg))] = true;
         } else if (s.verb == "command") {
             out.push_back({Action::Kind::Command, s.arg});
         } else if (s.verb == "callout") {

@@ -269,7 +269,7 @@ Version 41 adds an up vector to camera reports and the peer poses introduced in
 version 40. Both peers need the same version. Eye, forward and up specify position
 and full orientation. The viewer interpolates the wireframe cube and arrow between
 snapshots as a depth-tested scene instance. The HUD checks visibility before drawing
-the name. **Ctrl+0** toggles the markers.
+the name. **Ctrl+End** toggles the markers.
 
 Version 39 hashes only effective gameplay files (selected map, prototypes, unit XMLs and
 gameplay specs), unwraps legacy containers, normalizes text/XML line endings across

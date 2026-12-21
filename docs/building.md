@@ -203,6 +203,35 @@ Ctrl or Cmd adds a dragged group or toggles one clicked unit. Shift + click sele
 peers. A plain click selects one unit or clears on empty ground. Right click gives the
 default order, the command bar holds the rest, and 1 to 6 recall unit groups.
 
+### Gameplay shortcuts
+
+The game and `oe-viewer --sim` read the highest-priority `Specs/keys.xml` at session
+start. Mods should supply the complete list. A missing or invalid document uses
+built-in defaults. OpenEmery adds **WASD** for panning on keys left free. An explicit
+mod binding wins. Escape stays available for cancel and the menu. For the original
+assignments see [default controls](legacy/behaviour.md#default-controls).
+
+| Base game keys | OpenEmery action |
+|---|---|
+| WASD or arrows | Pan, or rotate and tilt while holding Ctrl |
+| Page Up / Page Down, numpad + / − | Tilt down / up, zoom in / out |
+| Home, Enter | Focus the default land entry point, restore the starting camera pitch |
+| N / M | Select and focus the next controllable unit / idle unit |
+| 1–6, Ctrl or Cmd + 1–6 | Recall or assign a group |
+| B, numpad 0 | Toggle blue lights, order the selection home |
+| P, numpad 1–3 | Pause or resume at the previous speed, set 1× / 2× / 4× (host only) |
+| F1–F4, Tab | Toggle fire, police, ambulance or technical services, toggle calls |
+| Numpad 5 | Ignite under the pointer with the viewer's fire tool |
+
+AUBMP binds F1–F5 to groups 1–5. Viewer shortcuts yield to assigned gameplay keys.
+F6 toggles the fire overlay, F7 and F8 control headlights and blinkers, F11 changes
+the lighting style and Ctrl+End toggles player markers. UI panels use physical mouse
+buttons. Mouse bindings apply to the world after the UI takes its input.
+
+Home, Enter, Ctrl rotation and the order for cycling units are OpenEmery approximations.
+The loader recognizes save, load, in-game chat, voice, Kill and the 7–0 callbacks.
+Those actions currently only report an unsupported shortcut in the log.
+
 To replay a selection with `--input`, use `down x y`, `move x y`, then `up` on separate
 timed lines. Both `down` and `left` accept `ctrl` or `shift` after the coordinates.
 See `apps/oe-viewer/input_script.hpp` for the full input vocabulary.

@@ -202,8 +202,8 @@ roads, light in fog) are built; step 8 is not.
   distance with a small tolerance, so quads at ground height do not fight with the ground.
 - **Enhanced look** (default, D-084): [as designed below](#better-look-lights-legacy--enhanced),
   with what differs noted there.
-- **Viewer:** `oe-viewer --sim`: F1 blue lights, F2 headlights, F3 blinkers of the selected
-  vehicles. F4 switches between the enhanced and the original look (`--lights legacy`). `--lights blue,head,brake,special,left,right,hazard,green,yellow,red` shows groups
+- **Viewer:** `oe-viewer --sim`: B blue lights, F7 headlights, F8 blinkers of the selected
+  vehicles. F11 switches between the enhanced and the original look (`--lights legacy`). `--lights blue,head,brake,special,left,right,hazard,green,yellow,red` shows groups
   switched on in a model or prototype view (`--time <ms>` is the time since) or on every
   vehicle of a map with `--sim`. `--time-of-day HH:MM` sets a map's clock (or lights a model or
   lineup view by the base gradient), `off` gives the plain sun.
@@ -1257,7 +1257,7 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 - **Navigator** (bottom left): service tabs open the **vehicle list** above it (one row
   per vehicle of `Units/`, in folder order, with its picture, price and, in free play, how many
   are owned; a click opens the unit's **purchase panel** beside it, see "Purchase" below), game
-  speed pause/1×/2×/4× (also keypad 0–3) set
+  speed pause/1×/2×/4× (also P and keypad 1–3) set
   the sim's tick rate (for three seconds after a change the game-speed sign,
   `UI/Game/GameSpeedWindow/speed0–2.dds`, shows at layout (160, 150)), money, time of day and
   casualties, the fourth counter (a mission's countdown in red, else free play's score in
@@ -1498,10 +1498,10 @@ draws what such a fire looks like from outside (the maintainer's reference photo
 
 Not drawn yet: arcs (water on live equipment: the sim raises no event), air drops (one tick, no jet), a model swap
 for fully burnt objects (only char), the aim of a ladder cannon (it sprays along the base heading),
-`IsWaterCannonActive` (an unimplemented script stub), smoke from persons and ignition progress (only the `P`
+`IsWaterCannonActive` (an unimplemented script stub), smoke from persons and ignition progress (only the F6
 overlay), flashover and flare-up events at an emitter's raw sim position (they are not snapped to the object),
-events older than the last 64 or missed by a frame slower than that. `oe-viewer --sim` keys: `N` sets the object
-under the cursor burning, `C` explodes at the cursor, `P` toggles the debug overlay (off by default), `--fire-demo
+events older than the last 64 or missed by a frame slower than that. `oe-viewer --sim` keys: numpad 5 sets the object
+under the cursor burning, `C` explodes at the cursor, F6 toggles the debug overlay (off by default), `--fire-demo
 <n>` sets the n houses nearest the camera on fire through the sim, `--sim-speed <x>` runs the sim faster; `--input`
 scripts have `key <letter>` and `command <name>`.
 

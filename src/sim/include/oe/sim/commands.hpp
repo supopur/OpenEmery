@@ -988,7 +988,7 @@ struct SetCombat {
     ObjectId target;
 };
 
-// Sets one light of an object (LightKind); the game only. Blue, Head, Brake, Special, Work
+// Sets one light. Players can only switch Blue on vehicles they control. Blue, Head, Brake, Special, Work
 // and Searchlight take 0 or 1; Blinker 0..3; TrafficLight 0..3. Larger values are rejected.
 struct SetLight {
     ObjectId object;

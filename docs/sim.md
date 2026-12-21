@@ -2094,7 +2094,8 @@ multi-object fire & attack scenarios on real prototypes.
 
 ## Viewer
 
-`oe-viewer --sim` runs the simulation of the map being viewed. Left click selects one unit,
+`oe-viewer --sim` runs the simulation of the map being viewed. See [gameplay shortcuts](building.md#gameplay-shortcuts).
+Left click selects one unit,
 even if it was already selected. Empty ground clears the selection. Ctrl or Cmd toggles one
 unit. Shift replaces the selection with the clicked unit and its visible peers. Vehicles
 match by current type, people by prototype and held equipment. Left drag selects a group
@@ -2102,8 +2103,8 @@ and Ctrl or Cmd + drag adds to it. Middle drag orbits. See
 [selection and orders](legacy/behaviour.md#selection-and-orders-engine).
 Right click sends the selection there (several units use `MoveGroup`). `G` shows the
 road network (yellow centre lines, cyan street edges at the street width, `street_half_width()`, blue
-waterways) and the route of the first selected unit, **`N`** ignites the burnable object
-or map fire under the cursor, and **`P`** toggles the 3D fire debug overlay (heat
+waterways) and the route of the first selected unit, **numpad 5** ignites the burnable object
+or map fire under the cursor, and **F6** toggles the 3D fire debug overlay (heat
 release pillars, ignition dose progress rings, burn status; off by default). `--traffic` leaves named objects under map and script control and lets the spawn points
 make traffic (see "Traffic"); spawned objects are placed when their prototype has
 loaded, and the parts of removed ones are reused for the next of the same
@@ -2174,7 +2175,8 @@ Only switches are in the sim; what a lamp looks like and when it flashes is the 
 ([presentation.md](presentation.md#lights)). `LightState` (per object):
 
 - `cmd::SetLight` switches a group (blue, head, brake, special, blinker, traffic, work,
-  searchlight), from scripts, the viewer's keys or a response; `cmd::SetLightEnabled`
+  searchlight). Players can switch blue lights on commandable vehicles under their
+  control. Other light switches require a game command. `cmd::SetLightEnabled`
   (`GameObject::SetLightEnabled`) switches one light of an object off by its id.
 - The tick each group was last switched on is kept: a flash pattern starts from its
   beginning. Blinkers that are on restart together when either changes.

@@ -1989,7 +1989,10 @@ void Simulation::apply(const CommandMessage& msg) {
                     push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetLight>) {
-                if (system_only() && check(c.object)) {
+                if (!check(c.object)) return;
+                const bool player_switch = c.kind == LightKind::Blue && c.value <= 1 &&
+                                           world_.kind(world_.slot(c.object)) == ObjectKind::Vehicle;
+                if (player_switch || system_only()) {
                     LightState& l = world_.edit_lights(c.object);
                     const std::uint16_t before = l.groups();
                     // Blue lights on mean the vehicle is responding (emergency driving);
