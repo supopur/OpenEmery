@@ -404,6 +404,7 @@ void Hud::show_info(const HudData& data) {
     const bool can_send = (!fleet || at_base > 0) && data.money >= cost;
     for (const int b : {i.send, i.send_target}) {
         if (b >= 0) {
+            p.node(b).blink = b == i.send ? data.send_blink : data.target_blink;
             p.node(b).enabled = can_send;
         }
     }
@@ -419,6 +420,9 @@ void Hud::show_info(const HudData& data) {
             set_image(i.crew[c], empty_seat, kEmptySeat);
         } else {
             set_image(i.crew[c], std::string());
+        }
+        if (i.optional_crew[c] >= 0) {
+            p.node(i.optional_crew[c]).blink = c < i.options.size() && eq(i.options[c]->id, data.crew_blink);
         }
         set_image(i.optional_crew[c], c < i.options.size() ? i.options[c]->icon_images[0] : std::string());
         const model::EquipmentEntry* e =

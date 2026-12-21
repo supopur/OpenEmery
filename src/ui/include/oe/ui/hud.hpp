@@ -51,7 +51,7 @@ inline constexpr float kMinUiScale = 0.5f, kMaxUiScale = 2.0f;
 // "Messages panel"): when it began, its name, the points it gave once it is over, its state.
 enum class TaskStatus : std::uint8_t { Open, Complete, Failed };
 struct TaskRow {
-    double started = 0;      // time of day, seconds after midnight
+    double started = 0;      // time of day, seconds after midnight, or negative for a mission objective
     std::string title;       // a text or a string table id
     std::int32_t points = 0; // shown once the task is over
     TaskStatus status = TaskStatus::Open;
@@ -197,8 +197,15 @@ struct HudData {
         bool enabled = true;
         bool possible = true; // false: drawn disabled (its CheckPossible failed), still clickable
         bool current = false; // the picked command
+        bool blink = false;
         std::string tooltip;  // its name (a text or a string table id), shown under the pointer
     };
+    float ticker_speed = Ticker::kSpeed;
+    bool browser_hidden = false, browser_disabled = false, radar_disabled = false, info_disabled = false;
+    bool action_hidden = false, equip_blink = false;
+    bool objectives_locked = false, keep_open = false, objectives_blink = false, open_close_blink = false;
+    bool send_blink = false, target_blink = false;
+    std::string crew_blink;
     std::vector<Command> commands;  // up to 20, five per row
     // The equipment commands (CGROUP_GETEQUIPMENT), up to 10. When there are any, the first
     // cell of the grid is the Equip button (GetEquipment, `equip_images`) and the commands
@@ -294,6 +301,7 @@ class Hud {
     int hovered_equipment() const { return hovered_equipment_; }
     // The Equip button is under the pointer; the equipment shows instead of the commands.
     bool hovered_equip_button() const { return hovered_equip_; }
+    bool ticker_open() const { return !ticker_.items().empty(); }
     bool equipment_open() const { return equipment_open_; }
 
     // Screen pixels per layout pixel: min(width / 1024, height / 768) times the UI scale.

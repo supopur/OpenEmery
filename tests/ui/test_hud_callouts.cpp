@@ -384,3 +384,15 @@ TEST_CASE("hud callouts: the first task opens the panel on the Tasks tab, before
     CHECK(ui::task_colour(ui::TaskStatus::Complete) != ui::task_colour(ui::TaskStatus::Failed));
     CHECK(hud.callout_rect(1).y0 == doctest::Approx(hud.task_rect(1).y1));
 }
+
+TEST_CASE("hud: a tutorial objective waits for the player to open the panel") {
+    TestResources res;
+    ui::Hud hud = make_hud(res);
+    ui::HudData data;
+    data.tasks.push_back({-1, "Open mission window", 0, ui::TaskStatus::Open});
+    frame(hud, data);
+    CHECK(hud.collapsed(Part::Basewindow));
+    hud.open_message_tab(0);
+    frame(hud, data);
+    CHECK_FALSE(hud.task_rect(0).empty());
+}

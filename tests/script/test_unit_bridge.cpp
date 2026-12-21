@@ -178,6 +178,9 @@ int Queries()
     Vehicle rtw(Find("rtw"));
     Vehicle heli(Find("rhc"));
     if (medic.GetEnteredCarID() != rtw.GetID()) return -1;
+    if (Game::ExistsFreeVehicle(VT_AMBULANCE_RTW, 1, 0)) return -21;
+    if (!Game::ExistsFreeVehicle(VT_AMBULANCE_RTW, 0, 1)) return -22;
+    if (Game::GetNumActors(ACTOR_OPEN_HOUSE) != 1) return -23;
     if (rtw.GetNumPassengers() != 2 || rtw.GetFreePassengers() != 0) return -2;
     if (rtw.GetNumTransported() != 0 || rtw.GetFreeTransports() != 1) return -3;
     if (rtw.GetTransports().GetNumPersons() != 0) return -4;
@@ -326,7 +329,13 @@ TEST_CASE("script: unit actions move units in the simulation") {
     REQUIRE(run_until_idle(sim, medic, 60));
     CHECK(sim.world().mover(medic)->house == house);
     CHECK(distance_xy(pos(sim, medic), {-3000, 50, 0}) < 1);
+    // No footprint. Picking the house keeps us inside, picking open ground leaves it.
+    walk_to({-3000, 75, 0}, house);
+    REQUIRE(run_until_idle(sim, medic, 60));
+    CHECK(sim.world().mover(medic)->house == house);
     walk_to({-2000, -1000, 0}, kNoObject);
+    REQUIRE(sim.world().mover(medic)->actions.size() == 3);
+    CHECK(sim.world().mover(medic)->actions[1].type == Action::Type::LeaveHouse);
     REQUIRE(run_until_idle(sim, medic, 60));
     CHECK_FALSE(sim.world().mover(medic)->house);
     CHECK(distance_xy(pos(sim, medic), {-2000, -1000, 0}) < 1);

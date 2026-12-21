@@ -10,7 +10,8 @@ void StormView::configure(std::string_view seed_text, std::optional<float> force
     hold_flash_ = hold_flash;
 }
 
-void StormView::update(double clock, const sim::WeatherValues* weather, Vec3 centre, ViewerAudio* audio) {
+void StormView::update(double clock, const sim::WeatherValues* weather, Vec3 centre, ViewerAudio* audio,
+                       bool instant) {
     if (forced_) {
         storm_ = std::clamp(*forced_, 0.0f, 1.0f);
         rain_ = 0.8f * storm_;
@@ -30,7 +31,7 @@ void StormView::update(double clock, const sim::WeatherValues* weather, Vec3 cen
         }
     }
     flash_ = lightning_.flash(clock);
-    if (hold_flash_) {
+    if (hold_flash_ || instant) {
         flash_.amount = 1.0f;
         flash_.to_strike = {0.7071f, 0.7071f, 0.0f};
     }

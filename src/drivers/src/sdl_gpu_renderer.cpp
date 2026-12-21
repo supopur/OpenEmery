@@ -382,12 +382,16 @@ class SdlGpuRenderer final : public Renderer {
     void drawable_size(std::uint32_t& width, std::uint32_t& height) const override;
 
     Result<std::uint32_t> create_texture(const model::Texture& texture, bool srgb) override;
+    void set_movie_texture(std::uint32_t original, std::uint32_t replacement) override {
+        screen_ = original;
+        movie_ = replacement;
+    }
     void destroy_texture(std::uint32_t texture) override;
     Result<std::uint32_t> create_streamed_texture(std::shared_ptr<const model::Texture> texture) override;
     std::uint64_t stream_ui_image(std::uint32_t handle) const override {
         return handle < textures_.size() ? reinterpret_cast<std::uintptr_t>(textures_[handle]) : 0;
     }
-    Result<std::uint32_t> create_stream_texture(std::uint32_t width, std::uint32_t height) override;
+    Result<std::uint32_t> create_stream_texture(std::uint32_t width, std::uint32_t height, bool srgb) override;
     void update_stream_texture(std::uint32_t texture, std::span<const std::uint8_t> rgba) override;
     void destroy_mesh(std::uint32_t mesh) override;
     void release_scene() override;
@@ -622,6 +626,11 @@ class SdlGpuRenderer final : public Renderer {
         SDL_GPUTransferBuffer* transfer = nullptr;
         bool dirty = false; // holds a picture the texture does not have yet
     };
+    std::uint32_t screen_ = 0, movie_ = 0;
+    SDL_GPUTexture* material_texture(std::uint32_t handle) const {
+        if (movie_ && handle == screen_) handle = movie_;
+        return handle < textures_.size() && textures_[handle] ? textures_[handle] : textures_[0];
+    }
     std::vector<StreamTexture> stream_textures_;
     void upload_stream_textures(SDL_GPUCommandBuffer* cmd);
     void release_stream_texture(std::uint32_t handle);
@@ -2078,6 +2087,7 @@ Result<std::uint32_t> SdlGpuRenderer::create_texture(const model::Image& image, 
 }
 
 void SdlGpuRenderer::destroy_texture(std::uint32_t texture) {
+    if (texture == screen_ || texture == movie_) set_movie_texture(0, 0);
     // 0 is the white texture that stands in for missing ones.
     if (texture == 0 || texture >= textures_.size() || !textures_[texture] || !flush_uploads()) {
         return;
@@ -2107,13 +2117,13 @@ void SdlGpuRenderer::release_stream_texture(std::uint32_t handle) {
     }
 }
 
-Result<std::uint32_t> SdlGpuRenderer::create_stream_texture(std::uint32_t width, std::uint32_t height) {
+Result<std::uint32_t> SdlGpuRenderer::create_stream_texture(std::uint32_t width, std::uint32_t height, bool srgb) {
     if (width == 0 || height == 0 || width > 4096 || height > 4096) {
         return make_error("bad stream texture size");
     }
     SDL_GPUTextureCreateInfo ci{};
     ci.type = SDL_GPU_TEXTURETYPE_2D;
-    ci.format = SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM; // as the interface's pictures (create_texture, srgb false)
+    ci.format = srgb ? SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM_SRGB : SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
     ci.usage = SDL_GPU_TEXTUREUSAGE_SAMPLER;
     ci.width = width;
     ci.height = height;
@@ -3470,9 +3480,7 @@ void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* c
             bound_block = m.block;
         }
         if (bind_materials) {
-            SDL_GPUTexture* tex = mat.texture < textures_.size() && textures_[mat.texture]
-                                      ? textures_[mat.texture]
-                                      : textures_[0];
+            SDL_GPUTexture* tex = material_texture(mat.texture);
             if (tex != bound_texture) {
                 const SDL_GPUTextureSamplerBinding tsb{tex, detail_sampler_ ? detail_sampler_ : sampler_};
                 SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);
@@ -3634,8 +3642,7 @@ void SdlGpuRenderer::draw_casters(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer*
                 if (alpha) {
                     const render::Material mat =
                         sm.material < m.materials.size() ? m.materials[sm.material] : render::Material{};
-                    SDL_GPUTexture* tex =
-                        mat.texture < textures_.size() ? textures_[mat.texture] : textures_[0];
+                    SDL_GPUTexture* tex = material_texture(mat.texture);
                     if (tex != bound_texture) {
                         const SDL_GPUTextureSamplerBinding tsb{tex, sampler_};
                         SDL_BindGPUFragmentSamplers(pass, 0, &tsb, 1);

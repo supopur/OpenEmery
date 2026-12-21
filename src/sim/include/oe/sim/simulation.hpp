@@ -984,8 +984,8 @@ class Simulation {
     // Squared XY distance from a point for script range searches: to a building's footprint (0
     // inside it), else to the object's position.
     float range_distance_sq(std::uint32_t slot, Vec3 from) const;
-    // Whether the point lies within the building's footprint; true for one without a footprint.
-    bool in_building(ObjectId building, Vec3 point) const;
+    // Whether the point lies within the building's footprint; use the picked actor when bounds are missing.
+    bool in_building(ObjectId building, Vec3 point, bool picked = true) const;
     // The object stands in water (as SetInsideWater says, else by its position: a water cell, not on a deck).
     bool inside_water(ObjectId object) const;
     // The legacy vehicle type of the object (0 if not a vehicle with one).
@@ -1725,6 +1725,8 @@ class Simulation {
     };
     std::vector<MapTrigger> triggers_;
     std::vector<std::pair<std::uint32_t, ObjectId>> trigger_occupants_; // (trigger, object), sorted
+    std::vector<model::MapCondition> conditions_;
+    void check_conditions();
     MissionState mission_;
     MissionHandler mission_handler_;
     int call_mission(const MissionCall& call);

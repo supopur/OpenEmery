@@ -110,7 +110,7 @@ unsigned int System::GetTickCount() {
 // **likely** as the radar and sound see it: a storm has lightning.
 bool Weather::IsFlashing() {
     const sim::Simulation* s = bridge::simulation();
-    return s && s->current_weather().now().storm > 0;
+    return s && (s->weather().flash_until > s->time() || s->current_weather().now().storm > 0);
 }
 
 // **likely** seconds of wall clock since the first call; scripts only log it.

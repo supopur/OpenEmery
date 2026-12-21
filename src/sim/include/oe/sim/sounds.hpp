@@ -38,6 +38,7 @@ enum class MessageKind : std::uint8_t {
     // ("ID_SUPERV_EVENT09") or file ("mod:Lang/de/Melder/EVENT_FEU1", a picture: OEUI::ShowSupervisor);
     // `duration` how long a picture stays (negative: the default). Free-play events, Mission::PlayComment.
     Supervisor,
+    Video, // Audio::PlayVideo, a mounted movie path
 };
 
 struct TextMessage {

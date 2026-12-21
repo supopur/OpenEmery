@@ -88,6 +88,8 @@ struct WeatherState {
     float storm_speed = 0;
     float flash = 0;
     float change_seconds = 0;
+    bool hail = false;
+    double flash_until = 0;
     bool operator==(const WeatherState&) const = default;
 };
 
@@ -140,6 +142,18 @@ struct FreeplayState {
     // Casualty events: the people each director event must get rescued (by event id), who
     // left the map alive in a vehicle sent home, and who of them died (docs/sim.md
     // "Free play casualties"). Kept by the server only.
+    struct TimedIncident {
+        double due = 0;
+        float interval = 0, radius = 0;
+    };
+    std::map<std::int32_t, TimedIncident> incidents;
+    double hail_until = 0;
+    struct Hostage {
+        ObjectId person;
+        std::int32_t previous_behaviour = 0;
+    };
+    std::map<std::int32_t, Hostage> hostages;
+    std::map<std::int32_t, std::vector<ObjectId>> quake_fires;
     std::map<std::int32_t, std::vector<ObjectId>> casualties;
     std::set<ObjectId> rescued;
     std::set<ObjectId> died;
@@ -168,6 +182,10 @@ struct FreeplayState {
         accidents.clear();
         wrecks.clear();
         breakdowns.clear();
+        incidents.clear();
+        hail_until = 0;
+        quake_fires.clear();
+        hostages.clear();
         casualties.clear();
         rescued.clear();
         died.clear();

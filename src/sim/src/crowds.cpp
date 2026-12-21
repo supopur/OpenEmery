@@ -353,7 +353,9 @@ void Simulation::update_crowds() {
 bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& target, Vec3& pos) {
     const std::string& name = def.name;
     const bool crowd_event = name == "EFPDemonstration" || name == "EFPRiotMob" || name == "EFPPunchFest";
-    if (!crowd_event && name != "EFPRowdy" && name != "EFPRunningAmok" && name != "EFPBecomingMurderer") {
+    const bool hostage = name == "EFPHostageTaking";
+    const bool sniper = name == "EFPSniper";
+    if (!crowd_event && !hostage && !sniper && name != "EFPRowdy" && name != "EFPRunningAmok" && name != "EFPBecomingMurderer") {
         return false;
     }
     if (!setup_.gangsters.enabled) {
@@ -364,7 +366,8 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
     for (const PersonState& p : persons_.all()) {
         const std::uint32_t s = world_.slot(p.id);
         const Mover* m = world_.mover(p.id);
-        if (s == World::kNoSlot || !m || world_.owner(s) != kNoPlayer || p.role != PersonRole::Civilian ||
+        if (s == World::kNoSlot || !m || (world_.flags(s) & (kHidden | kUnplaced)) ||
+            world_.owner(s) != kNoPlayer || p.role != PersonRole::Civilian || p.carried_by || p.led_by ||
             p.dead || p.injured || p.arrested || m->vehicle || m->house || m->vehicle_like() ||
             p.behaviour == kBehaviourCivilianHostage || npc_.crowd_of(p.id) != 0) {
             continue;
@@ -398,14 +401,28 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
     auto combat = [&](CombatValue what, float value) {
         apply(CommandMessage{kSystemPlayer, cmd::SetCombat{target, what, value, kNoObject}});
     };
-    if (name == "EFPRunningAmok") {
+    if (hostage) {
+        const auto victim = victim_near(std::max(0.f, def.param_float("MaxDistance", 50)) * kUnitsPerMetre);
+        if (!victim) {
+            target = kNoObject;
+            return true;
+        }
+        freeplay_.hostages[freeplay_.next_event_id] = {victim, persons_.find(victim)->behaviour};
+        for (auto id : {victim, target}) apply(CommandMessage{kSystemPlayer, cmd::ClearActions{id}});
+        make_rioter(target, RiotKind::Gun);
+        behaviour(cmd::BehaviourSetting::Behaviour, static_cast<float>(GB::GuardHostage), false);
+        apply(CommandMessage{kSystemPlayer, cmd::SetPersonBehaviour{
+            victim, cmd::BehaviourSetting::Behaviour, kBehaviourCivilianHostage, false, {}}});
+        return true;
+    }
+    if (sniper || name == "EFPRunningAmok") {
         // A gunman: shoots at anybody it sees within ReactionRange, ahead within SightAngle.
         const CombatRules& cr = setup_.combat;
-        const float reaction = def.param_float("ReactionRange", 25) * kUnitsPerMetre;
+        const float reaction = def.param_float("ReactionRange", sniper ? 80 : 25) * kUnitsPerMetre;
         behaviour(cmd::BehaviourSetting::ActiveShooter, reaction, true);
         behaviour(cmd::BehaviourSetting::ShooterSightAngle, def.param_float("SightAngle", 0), false);
-        combat(CombatValue::Range, def.param_float("ShootRange", 20) * kUnitsPerMetre);
-        const float spread = def.param_float("Spread", 5) * (kPi / 180.0f);
+        combat(CombatValue::Range, def.param_float("ShootRange", sniper ? 75 : 20) * kUnitsPerMetre);
+        const float spread = def.param_float("Spread", sniper ? 1 : 5) * (kPi / 180.0f);
         combat(CombatValue::Accuracy,
                cr.max_spread > 0 ? std::clamp(1 - spread / cr.max_spread, 0.0f, 1.0f) : 1.0f);
         combat(CombatValue::Power, cr.power * def.param_float("ShootPower", 100) / 100.0f);

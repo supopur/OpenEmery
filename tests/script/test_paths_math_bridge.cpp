@@ -121,6 +121,8 @@ int QueuePatrol()
     GameObjectList list("patrol");
     GameObject *unit = list.GetObject(0);
     if (unit->HasObjectPath(NULL)) return -1;
+    if (!unit->HasArrived("ROAD_A", 0.0f) || unit->HasArrived("Road_Back")) return -8;
+    if (unit->HasArrived("Road_A", -1.0f) || unit->HasArrived("absent")) return -9;
     unit->SetObjectPath("Road_A", 4.0f, false);
     if (!unit->HasObjectPath(NULL) || !unit->HasObjectPath("road_a")) return -2;
     if (unit->IsForwardOnPath() || !Near(unit->GetCurrentPathSpeed(), 4.0f)) return -3;

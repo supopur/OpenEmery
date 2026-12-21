@@ -96,6 +96,8 @@ Vehicle* borrow_vehicle(sim::ObjectId id);
 // The legacy Weather namespace's own values: intensity and visibility are apart there, and
 // fog and cloud ("storm") have no counterpart in the simulation's weather.
 struct LegacyWeather {
+    unsigned char fog_color[3] = {255, 255, 255};
+    bool hail = false;
     float rain = 0, snow = 0, fog = 0, storm = 0, flash = 0, storm_speed = 0;
     bool rain_on = false, snow_on = false, fog_on = false, storm_on = false, flash_on = false;
 };

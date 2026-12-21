@@ -14,13 +14,13 @@ namespace {
 
 bool is_fire_event(std::string_view type) {
     return type == "EFPRandomFire" || type == "EFPEventCigarette" || type == "EFPForestFire" ||
-           type == "EFPGasExplosion" || type == "EFPEventShortCircuit";
+           type == "EFPEventFlashStrike" || type == "EFPBombExplosion" || type == "EFPGasExplosion" || type == "EFPEventShortCircuit";
 }
 
 bool is_medical_event(std::string_view type) {
     return type == "EFPEventFall" || type == "EFPEventShock" || type == "EFPEventCirculatoryCollapse" ||
            type == "EFPEventFoodPoisoning" || type == "EFPEventHeartAttack" || type == "EFPEventStroke" ||
-           type == "EFPElectricShock";
+           type == "EFPHail" || type == "EFPElectricShock";
 }
 
 bool is_hazmat_event(std::string_view type) {
@@ -206,6 +206,7 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
     if (msg.command.holds<cmd::SetEventFrequency>() ||
         msg.command.holds<cmd::ShowFreeplayEvent>() ||
         msg.command.holds<cmd::FinishFreeplayEvent>() ||
+        msg.command.holds<cmd::SetAtmosphere>() || msg.command.holds<cmd::FlashNow>() ||
         msg.command.holds<cmd::SetWeather>() || msg.command.holds<cmd::EndFreeplay>()) {
         if (msg.issuer != kSystemPlayer) { // the game and its scripts only, never a client
             events_.push_back(event::CommandRejected{msg.issuer, static_cast<std::uint8_t>(msg.command.index()),
@@ -214,6 +215,20 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         }
     } else {
         return false;
+    }
+    if (msg.command.holds<cmd::FlashNow>()) {
+        freeplay_.weather.flash_until = time() + 0.2;
+        return true;
+    }
+    if (const auto* c = msg.command.get_if<cmd::SetAtmosphere>()) {
+        auto& w = freeplay_.weather;
+        auto unit = [](float v) { return std::isfinite(v) ? std::clamp(v, 0.0f, 1.0f) : 0.0f; };
+        w.fog = unit(c->fog);
+        w.fog_red = unit(c->color.x);
+        w.fog_green = unit(c->color.y);
+        w.fog_blue = unit(c->color.z);
+        w.hail = c->hail;
+        return true;
     }
     if (const auto* c = msg.command.get_if<cmd::SetWeather>()) {
         if (setup_.freeplay_params) {
@@ -310,6 +325,18 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         }
         freeplay_.opened.erase(it->id);
         freeplay_.burn_seen.erase(it->id);
+        if (auto h = freeplay_.hostages.find(c->id); h != freeplay_.hostages.end()) {
+            const auto* p = persons_.find(h->second.person);
+            if (p && !p->dead && p->behaviour == kBehaviourCivilianHostage) {
+                apply(CommandMessage{kSystemPlayer, cmd::SetPersonBehaviour{
+                    p->id, cmd::BehaviourSetting::Behaviour, static_cast<float>(h->second.previous_behaviour),
+                    false, {}}});
+            }
+            freeplay_.hostages.erase(h);
+        }
+        freeplay_.incidents.erase(c->id);
+        freeplay_.quake_fires.erase(c->id);
+        freeplay_.casualties.erase(c->id);
         freeplay_.active_events.erase(it);
         return true;
     }
@@ -387,7 +414,7 @@ void Simulation::update_freeplay() {
                                      [&](const FreeplayCrowd& c) { return c.event == ev.id; });
         if (auto scene = freeplay_.accidents.find(ev.id); scene != freeplay_.accidents.end()) {
             resolved = accident_finished(scene->second, success);
-        } else if (is_medical_event(ev.type) || is_hazmat_event(ev.type)) {
+        } else if (ev.type == "EFPEarthquake" || is_medical_event(ev.type) || is_hazmat_event(ev.type)) {
             // Ends when every casualty has left the map alive or is gone; fails when most of
             // them died (one casualty: when it died). Maintainer, 2026-12-17.
             const auto found = freeplay_.casualties.find(ev.id);
@@ -412,6 +439,11 @@ void Simulation::update_freeplay() {
                 success = false;
             } else {
                 resolved = open == 0;
+                if (const auto fires = freeplay_.quake_fires.find(ev.id); fires != freeplay_.quake_fires.end()) {
+                    for (const ObjectId house : fires->second) {
+                        if (world_.exists(house) && fire_.is_burning(house)) resolved = false;
+                    }
+                }
             }
             if (resolved) {
                 for (const ObjectId c : casualties) {
@@ -470,6 +502,29 @@ void Simulation::update_freeplay() {
                     apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{ev.target, flags | kTransportable}});
                 }
             }
+        } else if (ev.type == "EFPEventSuicideWindow") {
+            const auto* person = persons_.find(ev.target);
+            const auto* mover = world_.mover(ev.target);
+            const auto timer = freeplay_.incidents.find(ev.id);
+            success = person && !person->dead && !person->injured;
+            resolved = !success || !mover || !mover->house;
+            if (!resolved && timer != freeplay_.incidents.end() && time() >= timer->second.due) {
+                success = rng_unit(freeplay_.rng) < timer->second.interval;
+                if (!success) {
+                    apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{ev.target, InjuryReason::Energy}});
+                }
+                resolved = true;
+            }
+        } else if (ev.type == "EFPAmokDrive" || ev.type == "EFPEventCarTheft") {
+            const auto* car = world_.mover(ev.target);
+            resolved = !car || car->gave_up || car->actions.empty() ||
+                       car->actions.front().type != Action::Type::Evade;
+            success = car && car->gave_up;
+        } else if (const auto h = freeplay_.hostages.find(ev.id); h != freeplay_.hostages.end()) {
+            const auto* victim = persons_.find(h->second.person);
+            const auto* guard = persons_.find(ev.target);
+            success = victim && !victim->dead;
+            resolved = !success || !guard || guard->dead || guard->arrested;
         } else if (!world_.exists(ev.target)) {
             resolved = true;
         } else if (is_fire_event(ev.type)) {
@@ -485,6 +540,29 @@ void Simulation::update_freeplay() {
         } else if (is_crime_event(ev.type)) {
             const PersonState* p = persons_.find(ev.target);
             resolved = !p || p->arrested || p->dead;
+        }
+        if (!resolved && ev.type == "EFPArsonist") {
+            auto timer = freeplay_.incidents.find(ev.id);
+            if (timer != freeplay_.incidents.end() && time() >= timer->second.due) {
+                auto& incident = timer->second;
+                incident.due = time() + incident.interval;
+                const Vec3 at = world_.position(world_.slot(ev.target));
+                float nearest = incident.radius * incident.radius;
+                ObjectId fuel;
+                for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
+                    const auto id = world_.id(slot);
+                    if (world_.kind(slot) == ObjectKind::Person || world_.owner(slot) != kNoPlayer ||
+                        (world_.flags(slot) & kHidden) || !fire_.has_fire(id) || fire_.is_burning(id) ||
+                        (fire_.max_energy(id) > 0 && fire_.energy(id) <= 0) ||
+                        freeplay_.wrecks.contains(id)) continue;
+                    const float distance = range_distance_sq(slot, at);
+                    if (distance <= nearest) {
+                        nearest = distance;
+                        fuel = id;
+                    }
+                }
+                if (fuel) apply(CommandMessage{kSystemPlayer, cmd::Ignite{fuel, {}, 0}});
+            }
         }
         if (called_off) {
             success = false;
@@ -776,7 +854,8 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
             if (s == World::kNoSlot || (world_.flags(s) & kHidden) || world_.owner(s) != kNoPlayer) continue;
             const auto* mover = world_.mover(p.id);
             if (!mover || mover->house || mover->vehicle || p.role != PersonRole::Civilian || p.carried_by ||
-                p.led_by || p.dead || p.injured || p.arrested) continue;
+                p.led_by || p.dead || p.injured || p.arrested || p.behaviour == kBehaviourCivilianHostage ||
+                npc_.crowd_of(p.id) != 0) continue;
             pool.push_back(p.id);
         }
         if (!pool.empty()) {
@@ -787,7 +866,65 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
         return world_.exists(id) ? id : kNoObject;
     };
 
-    if (is_fire_event(def.name)) {
+    std::vector<ObjectId> victims, fires;
+    if (def.name == "EFPEventSuicideWindow") {
+        std::vector<ObjectId> indoors;
+        for (const auto& p : persons_.all()) {
+            const auto* m = world_.mover(p.id);
+            if (m && m->house && !m->vehicle && !p.dead && !p.injured && !p.carried_by && !p.led_by &&
+                p.role == PersonRole::Civilian && p.behaviour != kBehaviourCivilianHostage &&
+                world_.owner(m->slot) == kNoPlayer &&
+                std::ranges::none_of(freeplay_.active_events, [&](const auto& e) { return e.target == p.id; })) {
+                indoors.push_back(p.id);
+            }
+        }
+        if (!indoors.empty()) {
+            target = indoors[rng_index(freeplay_.rng, indoors.size())];
+            pos = world_.position(world_.slot(target));
+            apply(CommandMessage{kSystemPlayer, cmd::ClearActions{target}});
+        }
+    } else if (def.name == "EFPEarthquake" || def.name == "EFPHail") {
+        const bool hail = def.name == "EFPHail";
+        // Sample without replacement. Cap scene sizes even for corrupt mode data.
+        auto count = [&](const char* key, int fallback) {
+            const int mean = std::clamp(def.param_int(key, fallback), 0, 64);
+            return mean > 1 ? mean - mean / 2 + static_cast<int>(rng_index(freeplay_.rng, mean + 1)) : mean;
+        };
+        std::vector<ObjectId> houses;
+        for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
+            const auto kind = world_.kind(slot);
+            const auto id = world_.id(slot);
+            if ((kind == ObjectKind::House || kind == ObjectKind::OpenHouse) &&
+                world_.owner(slot) == kNoPlayer && !(world_.flags(slot) & kHidden) &&
+                fire_.has_fire(id) && !fire_.is_burning(id)) houses.push_back(id);
+        }
+        for (int n = hail ? 0 : count("AverageNumberOfBurningHouses", 2); n > 0 && !houses.empty(); --n) {
+            auto& chosen = houses[rng_index(freeplay_.rng, houses.size())];
+            const auto house = chosen;
+            chosen = houses.back();
+            houses.pop_back();
+            apply(CommandMessage{kSystemPlayer, cmd::Ignite{house, {}, 0.0f}});
+            if (fire_.is_burning(house)) fires.push_back(house);
+        }
+        const int low = std::clamp(def.param_int("MinVictims", 4), 0, 64);
+        const int high = std::clamp(def.param_int("MaxVictims", 8), low, 64);
+        const int total = hail ? low + static_cast<int>(rng_index(freeplay_.rng, high - low + 1))
+                               : count("AverageNumberOfInjuredPersons", 5);
+        for (int n = total; n > 0; --n) {
+            const auto person = pick_civilian();
+            if (!person) break;
+            apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{person, InjuryReason::Unknown}});
+            if (const auto* p = persons_.find(person); p && p->injured) victims.push_back(person);
+        }
+        if (!fires.empty()) target = fires.front();
+        if (!victims.empty()) target = victims.front();
+        if (target) {
+            pos = world_.position(world_.slot(target));
+            if (hail) freeplay_.hail_until = time() + 30;
+            else apply(CommandMessage{kSystemPlayer, cmd::CameraShake{def.param_float("CameraShakeStrength", 1),
+                                                                 def.param_float("CameraShakeDuration", 3)}});
+        }
+    } else if (is_fire_event(def.name)) {
         std::vector<ObjectId> burnables;
         for (std::uint32_t s = 0; s < world_.size(); ++s) {
             const ObjectId id = world_.id(s);
@@ -804,7 +941,9 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
             apply(CommandMessage{kSystemPlayer, cmd::Ignite{target, {}, 0.0f}});
             if (!fire_.is_burning(target)) {
                 target = kNoObject; // it did not catch: no call
-            } else if (def.name == "EFPGasExplosion") {
+            } else if (def.name == "EFPEventFlashStrike") {
+                apply(CommandMessage{kSystemPlayer, cmd::FlashNow{}});
+            } else if (def.name == "EFPGasExplosion" || def.name == "EFPBombExplosion") {
                 apply(CommandMessage{kSystemPlayer, cmd::ExplodeAt{pos, 2000.0f, 300.0f}});
             }
         }
@@ -813,7 +952,8 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
         if (target) {
             pos = world_.position(world_.slot(target));
             if (is_hazmat_event(def.name)) {
-                apply(CommandMessage{kSystemPlayer, cmd::Contaminate{target, cmd::ContaminationKind::Chemical, true}});
+                apply(CommandMessage{kSystemPlayer, cmd::Contaminate{target, def.name == "EFPBirdFlu"
+                    ? cmd::ContaminationKind::Biological : cmd::ContaminationKind::Atomic, true}});
             } else {
                 apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{target, InjuryReason::Unknown}});
             }
@@ -827,6 +967,28 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
         target = start_breakdown(def);
         if (target) {
             pos = world_.position(world_.slot(target));
+        }
+    } else if (def.name == "EFPAmokDrive" || def.name == "EFPEventCarTheft") {
+        std::vector<ObjectId> cars;
+        const float reach = std::clamp(def.param_float("MaxPathDistance", 2000), 0.f, 4000.f);
+        for (const Mover& m : world_.movers()) {
+            if (world_.kind(m.slot) != ObjectKind::Vehicle || world_.owner(m.slot) != kNoPlayer ||
+                (world_.flags(m.slot) & (kHidden | kUnplaced)) || m.loaded_on || m.enclosed_person ||
+                m.chasing || m.gave_up || m.airborne || !m.passengers.empty() || !m.transports.empty() ||
+                !m.carried_objects.empty() || freeplay_.wrecks.contains(m.id) || fire_.is_burning(m.id) ||
+                fire_.exploded(m.id) || is_player_unit(m.id)) continue;
+            const auto kind = m.params.mover_class;
+            if (kind != MoverClass::Car && kind != MoverClass::Traffic && kind != MoverClass::Offroad) continue;
+            const auto& name = world_.name(m.slot);
+            if (!m.traffic && !name.empty() && !same_command_name(name, "Unnamed") &&
+                !same_command_name(name, "parking")) continue;
+            if (!m.actions.empty() && m.actions.front().type != Action::Type::FollowPath) continue;
+            if (roads_.nearest(world_.position(m.slot), false, reach)) cars.push_back(m.id);
+        }
+        if (!cars.empty()) {
+            target = cars[rng_index(freeplay_.rng, cars.size())];
+            pos = world_.position(world_.slot(target));
+            apply(CommandMessage{kSystemPlayer, cmd::Escape{target, 120}});
         }
     } else if (spawn_gang_event(def, target, pos)) {
         // A gunman, rowdy, murderer, demonstration, riot mob or brawl (crowds.cpp).
@@ -845,7 +1007,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
     }
 
     // No scene, no call: an event that found nobody and nothing to happen to (or one the director
-    // does not play out: an earthquake, a lightning strike, zombies) would stay in the list for ever.
+    // does not play out: zombies) would stay in the list for ever.
     // The next tick draws another.
     if (!target) {
         return;
@@ -870,7 +1032,17 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
                 freeplay_.burn_seen.insert(id); // burning from the start: out means over
             }
         }
-        if (target && (is_medical_event(def.name) || is_hazmat_event(def.name))) {
+        if (def.name == "EFPArsonist") {
+            freeplay_.incidents[id] = {time(), std::max(1.f, def.param_float("TimeToNextArson", 45)),
+                                       std::clamp(def.param_float("MaxDistance", 50), 0.f, 500.f) * 100};
+        } else if (def.name == "EFPEventSuicideWindow") {
+            freeplay_.incidents[id] = {time() + std::max(1.f, def.param_float("WaitingTime", 180)),
+                                       std::clamp(def.param_float("ChanceChangeMind", 25) / 100, 0.f, 1.f)};
+        }
+        if (def.name == "EFPEarthquake" || def.name == "EFPHail") {
+            freeplay_.casualties[id] = std::move(victims);
+            if (!fires.empty()) freeplay_.quake_fires[id] = std::move(fires);
+        } else if (target && (is_medical_event(def.name) || is_hazmat_event(def.name))) {
             freeplay_.casualties[id] = {target};
         }
     }

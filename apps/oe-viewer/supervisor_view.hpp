@@ -11,6 +11,7 @@
 #include "oe/codec/video/mpeg_player.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/ui.hpp"
+#include "oe/sim/interface_state.hpp"
 #include "oe/ui/hud.hpp"
 #include "oe/ui/supervisor.hpp"
 
@@ -20,6 +21,26 @@
 #include <vector>
 
 namespace oe::viewer {
+
+// One silent in-world screen, also active when a cut scene hides the interface.
+class ScreenVideo {
+  public:
+    ScreenVideo(AssetLoader& loader, GpuAssets& assets, drivers::Renderer& renderer)
+        : loader_(loader), assets_(assets), renderer_(renderer) {}
+    ~ScreenVideo() { stop(); }
+    // Returns a completed or failed request once, so the host can clear it.
+    std::uint32_t update(const sim::NavigatorState& state, double now);
+
+  private:
+    void stop();
+    AssetLoader& loader_;
+    GpuAssets& assets_;
+    drivers::Renderer& renderer_;
+    std::unique_ptr<codec::video::MpegPlayer> player_;
+    std::uint32_t request_ = 0, original_ = 0, stream_ = 0;
+    std::uint64_t shown_ = ~0ull;
+    double start_ = -1;
+};
 
 class SupervisorView {
   public:
@@ -36,6 +57,8 @@ class SupervisorView {
     void set_audio(audio::Engine* engine);
 
     // A clip the game asked for (TextMessage of kind Supervisor).
+    void play_movie(const std::string& path);
+    bool movie_frame(render::UiDrawList& list, float width, float height, double time);
     void push(const std::string& name, float seconds);
     // Once per frame after the HUD's update: plays, places the window above the HUD's info bar and
     // handles the pointer. `time`: seconds of real time.
@@ -51,6 +74,8 @@ class SupervisorView {
     void stop();
     // The clip that plays has ended (or never could play).
     bool done() const;
+    bool movie_ = false;
+    void advance(double dt);
     void show_video();
 
     AssetLoader& loader_;

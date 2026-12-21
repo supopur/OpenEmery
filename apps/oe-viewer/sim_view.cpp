@@ -166,7 +166,6 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
             options.lobby = lobby_->identities();
         }
         options.traffic = traffic;
-        options.hide_named = traffic; // STOPGAP: see docs/sim.md, "Temporary stopgaps"
         options.log_orders = log_orders_;
         options.script_report = script_report_;
         options.script_calls = script_calls_;
@@ -864,17 +863,18 @@ const sim::NavigatorState& SimView::navigator() const {
     return link_ ? link_->client().navigator() : kDefault;
 }
 
-void SimView::report_navigator(bool window_open, bool fire_window_open, const std::string& selected_vehicle) {
-    if (!link_ ||
-        (reported_any_ && reported_.window_open == window_open &&
-         reported_.fire_window_open == fire_window_open && reported_.selected_vehicle == selected_vehicle)) {
-        return;
-    }
+void SimView::finish_screen(std::uint32_t request) {
+    if (!link_ || request == 0) return;
+    reported_.finished_screen = request;
+    link_->client().send(reported_);
+}
+
+void SimView::report_navigator(net::NavigatorReport report) {
+    report.finished_screen = reported_.finished_screen;
+    if (!link_ || (reported_any_ && reported_ == report)) return;
     reported_any_ = true;
-    reported_.window_open = window_open;
-    reported_.fire_window_open = fire_window_open;
-    reported_.selected_vehicle = selected_vehicle;
-    link_->client().send(net::NavigatorReport{window_open, fire_window_open, selected_vehicle});
+    reported_ = report;
+    link_->client().send(report);
 }
 
 void SimView::request_object_directory(bool force) {

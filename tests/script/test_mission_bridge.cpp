@@ -46,6 +46,8 @@ TEST_CASE("script: Mission:: API, triggers, and MissionScript callbacks") {
     sim.execute(cmd::SetMissionActive{true});
 
     const char* source = R"(
+int g_scene_updates = 0;
+int Scenes() { return g_scene_updates; }
 int g_timers = 0;
 int g_triggers = 0;
 int g_countdowns = 0;
@@ -56,6 +58,7 @@ bool g_finish = false;
 
 object TestMission : MissionScript
 {
+    void UpdateCutScene() { g_scene_updates++; }
     void OnTimer(const char *Name, float Time)
     {
         g_timers++;
@@ -104,6 +107,10 @@ object TestMission : MissionScript
 
 int Setup()
 {
+    if (!Game::IsMission()) return 0;
+    if (StrCompare(Mission::GetDefaultCommentForEfficiency(0.9f), "SUPERV_RES01A") != 0) return 0;
+    if (StrCompare(Mission::GetDefaultCommentForEfficiency(0.5f), "SUPERV_RES05A") != 0) return 0;
+    Game::SetGameSpeed(0.75f);
     Mission::SetMoney(5000);
     if (Mission::GetMoneyLeft() != 5000) return 0;
 
@@ -178,12 +185,17 @@ int Queries()
     REQUIRE_MESSAGE(sid, sid.error().message);
     CHECK(call_int(host, *sid, "Setup") == 1);
 
+    CHECK(sim.game_speed() == doctest::Approx(0.75));
+    sim.execute(cmd::SetMissionCutscene{true});
+
     // Move unit into trigger and advance 20 ticks (1s countdown + 0.1s timer).
     sim.execute(cmd::SetPosition{unit, {0, 0, 0}});
     for (int i = 0; i < 20; ++i) {
         sim.tick();
     }
 
+    CHECK(call_int(host, *sid, "Scenes") == 20);
+    sim.execute(cmd::SetMissionCutscene{false});
     CHECK(call_int(host, *sid, "GetTimers") == 1);
     CHECK(call_int(host, *sid, "GetTriggers") == 1);
     CHECK(call_int(host, *sid, "GetCountdowns") == 1);

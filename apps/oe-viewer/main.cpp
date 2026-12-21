@@ -11,6 +11,7 @@
 #include "debug_panels/panels.hpp"
 #include "fire_demo.hpp"
 #include "graphics_probe.hpp"
+#include "supervisor_view.hpp"
 #include "hud_view.hpp"
 #include "input_script.hpp"
 #include "light_tuning.hpp"
@@ -1444,6 +1445,7 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
         std::fprintf(stderr, "%s: %s\n", path.c_str(), loaded.error().message.c_str());
         return 1;
     }
+    oe::viewer::ScreenVideo screen_video(loader, assets, gpu);
     oe::viewer::HudView hud;
     if (opt.sim && is_map && opt.hud) {
         hud.load(loader, gpu, path, scene); // before the simulation: it sets the clock
@@ -1681,7 +1683,7 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
                 if (const auto latest = game->view().latest) {
                     const auto& w = latest->weather_now;
                     in.rain = opt.rain < 0 ? w.rain : in.rain;
-                    in.snow = opt.snow < 0 ? w.snow : in.snow;
+                    in.snow = opt.snow < 0 ? (latest->weather.hail ? 1.0f : w.snow) : in.snow;
                     if (!opt.wind_given) {
                         in.wind_x = w.wind_x;
                         in.wind_y = w.wind_y;
@@ -1735,6 +1737,15 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
     // storm sky; thunder goes to the audio. Client-only, never read by the simulation (D-093).
     oe::viewer::StormView storm_view;
     storm_view.configure(path, opt.storm, opt.storm_flash);
+    auto apply_fog = [&](oe::render::FrameParams& frame) {
+        if (!opt.sim || !sim_view.game()) return;
+        const auto latest = sim_view.game()->view().latest;
+        if (!latest || !(latest->weather.fog > 0)) return;
+        const auto& a = latest->weather;
+        frame.background = {a.fog_red, a.fog_green, a.fog_blue};
+        frame.fog_start = 0;
+        frame.fog_end = 12000.0f / std::clamp(a.fog, 0.01f, 1.0f);
+    };
     auto storm_update = [&](double fallback_clock, oe::viewer::ViewerAudio* sound) {
         if (!is_map) {
             return;
@@ -1745,6 +1756,7 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
                 latest = game->view().latest;
             }
         }
+        if (opt.sim) sim_view.finish_screen(screen_video.update(sim_view.navigator(), fallback_clock));
         // --rain and --storm without --sim (or over it) darken the sky as the sim's weather would.
         oe::sim::WeatherValues forced_weather{};
         const oe::sim::WeatherValues* weather = latest ? &latest->weather_now : nullptr;
@@ -1753,7 +1765,8 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
             forced_weather.rain = opt.rain;
             weather = &forced_weather;
         }
-        storm_view.update(latest ? latest->time : fallback_clock, weather, scene.camera.pivot, sound);
+        storm_view.update(latest ? latest->time : fallback_clock, weather, scene.camera.pivot, sound,
+                          latest && latest->time < latest->weather.flash_until);
     };
     // Pushes the graphics settings into what draws: the scene, the lights and the fire effects. It
     // runs before the first frame and at the start of every one (a few compares), so a flag, the
@@ -1888,6 +1901,7 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
             set_precipitation(p, opt.view.time_ms / 1000.0 + 5.0, opt.height);
             storm_update(0, nullptr);
             storm_view.apply(p, graphics.storm);
+            apply_fog(p);
             p.object_lights = view_lights(aspect, opt.height, opt.view.time_ms / 1000.0, 0);
             if (p.object_lights) {
                 oe::viewer::ViewLights& shown = opt.sim ? sim_view.view_lights() : model_lights;
@@ -2064,6 +2078,7 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
         }
     }
     const bool has_exit_panel = session.window && config.debug_ui && hud.load_exit_panel(loader);
+    std::uint32_t menu_requests = 0;
     bool exit_open = false, resume_on_continue = false;
     auto toggle_exit = [&] {
         exit_open = !exit_open;
@@ -2163,8 +2178,14 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
             session.quit = true;
             break;
         }
+        const auto& interface_state = sim_view.navigator();
+        if (menu_requests != interface_state.menu_requests) {
+            menu_requests = interface_state.menu_requests;
+            if (has_exit_panel && game_hud && !exit_open) toggle_exit();
+        }
         // Escape first cancels a picked command or a full-screen script menu.
         if (in.was_pressed(oe::drivers::Key::Escape) &&
+            (!interface_state.overlay || interface_state.exit_unlocked || exit_open) &&
             (exit_open || (sim_view.current_command().empty() && !sim_view.picking_call_target() &&
                            !hud.fullscreen_open()))) {
             if (!has_exit_panel || !game_hud) {
@@ -2364,6 +2385,7 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
         set_extras(params);
         set_precipitation(params, light_clock + 5.0, h);
         storm_view.apply(params, graphics.storm);
+        apply_fog(params);
         // The picked command's targets pulse blue (D-131); null while no command waits for a target.
         params.targets = opt.sim ? sim_view.target_frame(scene, aspect, graphics.target_highlight.strength) : nullptr;
         if (measuring && params.hero) {

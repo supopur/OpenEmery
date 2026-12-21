@@ -38,7 +38,8 @@ namespace oe::net {
 // 39: gameplay-only cross-platform content fingerprint and opt-in mismatch override.
 // 40: remote camera markers in State.
 // 41: camera up vector in reports and markers.
-inline constexpr std::uint32_t kProtocolVersion = 41;
+// 42: mission movies and tutorial interface state.
+inline constexpr std::uint32_t kProtocolVersion = 42;
 
 enum class LobbyAction : std::uint8_t { Ready, Wait, Chat, Kick, Start };
 struct LobbyRequest {
@@ -154,6 +155,15 @@ struct RequestPathDebug {
 struct NavigatorReport {
     bool window_open = false, fire_window_open = false;
     std::string selected_vehicle;
+    bool ambulance_window_open = false;
+    std::uint32_t answered_notice = 0;
+    bool accepted = false;
+    bool objectives_open = false, equipment_open = false, targeting = false;
+    int crew_count = 0;
+    bool ticker_open = false;
+    float mouse_x = 0, mouse_y = 0;
+    std::uint32_t finished_screen = 0;
+    bool operator==(const NavigatorReport&) const = default;
 };
 // The target highlight (D-131, docs/multiplayer.md "Target highlight"): which objects near where
 // the player looks the picked command could be used on. The server looks at the objects nearest

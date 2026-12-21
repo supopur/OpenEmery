@@ -450,7 +450,7 @@ void Hud::open_service(model::Service s) {
 void Hud::run_ticker(const HudData& data) {
     const Panel& base = slot(Part::Basewindow).panel;
     render::UiTextStyle style;
-    ticker_.advance(data.real_time - ticker_time_);
+    ticker_.advance(data.real_time - ticker_time_, data.ticker_speed);
     ticker_time_ = data.real_time;
     if (data.ticker.empty() || ids_.ticker_box < 0 || !base.text_style(ids_.ticker, 1.0f, style)) {
         return;
@@ -489,7 +489,7 @@ void Hud::show_tasks(const HudData& data) {
     // The first task opens the messages panel on it: Endless Game starts so, with the first
     // event in it (`090708`); BFERF, which has none at the start, keeps it closed (`092100`).
     // Whether later tasks open it again is **unknown**; they do not.
-    if (!tasks_seen_ && !data.tasks.empty()) {
+    if (!tasks_seen_ && !data.tasks.empty() && data.tasks.front().started >= 0) {
         tasks_seen_ = true;
         open_message_tab(0);
     }
@@ -498,8 +498,7 @@ void Hud::show_tasks(const HudData& data) {
     task_texts_.clear();
     for (const TaskRow& t : tasks_) {
         TaskText x;
-        x.label = time_of_day(t.started);
-        x.label += ' ';
+        if (t.started >= 0) x.label = time_of_day(t.started) + " ";
         x.label += resources_ ? resources_->strings().text(t.title) : t.title;
         switch (t.status) {
         case TaskStatus::Open:
@@ -507,11 +506,11 @@ void Hud::show_tasks(const HudData& data) {
             break;
         case TaskStatus::Complete:
             x.status = game_text(resources_, "ID_SOLVED", kComplete);
-            x.points = std::to_string(t.points);
+            if (t.started >= 0) x.points = std::to_string(t.points);
             break;
         case TaskStatus::Failed:
             x.status = game_text(resources_, "ID_FAILED", kFailed);
-            x.points = std::to_string(t.points);
+            if (t.started >= 0) x.points = std::to_string(t.points);
             break;
         }
         x.colour = task_colour(t.status);
@@ -623,12 +622,13 @@ void Hud::show(const HudData& data) {
                 if (b < 0) {
                     continue;
                 }
-                const bool used = i < list.size();
+                const bool used = !data.action_hidden && i < list.size();
                 nav.set_visible(b, used);
                 if (!used) {
                     continue;
                 }
                 const HudData::Command& c = list[i];
+                nav.node(b).blink = c.blink;
                 const bool over = hover.node == b;
                 if (over) {
                     hovered = static_cast<int>(i);
@@ -659,6 +659,7 @@ void Hud::show(const HudData& data) {
             if (e.images != data.equip_images) {
                 e.images = data.equip_images;
             }
+            e.blink = data.equip_blink;
             e.current = equipment_open_;
             int over = -1;
             fill(cells.first(1), equip_button_, over);
@@ -827,6 +828,15 @@ void Hud::show(const HudData& data) {
         if (s.panel.empty()) {
             continue;
         }
+        if (static_cast<Part>(p) == Part::Basewindow || static_cast<Part>(p) == Part::Navigator) {
+            const bool base = static_cast<Part>(p) == Part::Basewindow;
+            for (int button : {s.open, s.close}) {
+                if (button < 0) continue;
+                auto& node = s.panel.node(button);
+                node.blink = base ? data.objectives_blink : data.open_close_blink;
+                if (base) node.enabled = !data.objectives_locked && !(data.keep_open && button == s.close);
+            }
+        }
         s.panel.set_visible(s.open, collapsed_[p]);
         s.panel.set_visible(s.close, !collapsed_[p] || static_cast<Part>(p) == Part::VehicleBrowser);
     }
@@ -967,12 +977,18 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
     callouts_.assign(data.callouts.begin(), data.callouts.end());
     place(width, height);
     // The buy dialog and the info panel first (hud_purchase.cpp): what they take, the rest does not get.
-    const bool purchase_took = update_purchase(input, out);
+    if (data.browser_hidden) {
+        slot(Part::VehicleBrowser).shown = false;
+        slot(Part::VehicleInfo).shown = false;
+    }
+    const bool purchase_took = !data.browser_hidden && !data.browser_disabled && update_purchase(input, out);
 
     // What is under the pointer, front to back.
     Panel::Hit hover;
     Part hover_part = Part::Count;
     for (const Part p : kPickOrder) {
+        if ((data.radar_disabled && p == Part::Radar) || (data.info_disabled && p == Part::Infobar) ||
+            (data.browser_disabled && (p == Part::VehicleBrowser || p == Part::VehicleInfo))) continue;
         if (purchase_took) {
             break;
         }

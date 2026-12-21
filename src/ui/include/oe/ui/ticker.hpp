@@ -26,7 +26,7 @@ class Ticker {
     // `width` is the line's width, `measure` a text's width in the line's font.
     void add(const std::string& text, float width, const std::function<float(const std::string&)>& measure);
     // Moves the texts left and drops those that have left the line.
-    void advance(double seconds);
+    void advance(double seconds, float speed = kSpeed);
     const std::deque<Item>& items() const { return items_; }
 
   private:

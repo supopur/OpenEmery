@@ -472,3 +472,22 @@ TEST_CASE("sim mission: action names distinguish variants with shared simulation
     CHECK(name(T::SwitchAnim, 1) == "EActionInterruptAnim");
     CHECK(name(T::SwitchAnim, 2) == "EActionInterruptAnim");
 }
+
+TEST_CASE("native mission conditions: require every positive and give a simultaneous loss priority") {
+    auto map = trigger_map();
+    map.conditions = {{true, "persons", ">=", 1, true, "Find someone"},
+                      {true, "vehicles", "==", 1, true, "Bring a vehicle"},
+                      {false, "houses", ">", 0, true, "No buildings"}};
+    for (bool lose : {false, true}) {
+        Simulation sim(map, SimSetup{});
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "one", {}, 0, kNoPlayer});
+        sim.tick();
+        CHECK(sim.mission_status().result == MissionResult::Running);
+        CHECK(sim.is_mission_objective_accomplished("Find someone"));
+        if (lose) sim.execute(cmd::Spawn{ObjectKind::House, "", "house", {}, 0, kNoPlayer});
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "car", {}, 0, kNoPlayer});
+        for (int i = 0; i < 5; ++i) sim.tick();
+        CHECK(sim.mission_status().result == (lose ? MissionResult::Failed : MissionResult::Succeeded));
+        if (lose) CHECK(sim.mission_status().fail_reason == "No buildings");
+    }
+}

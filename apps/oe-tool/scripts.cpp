@@ -164,6 +164,12 @@ void run_corpus(LegacyScriptHost& host, const std::vector<std::string>& paths, R
                 buffers.clear();
                 std::vector<Value> args;
                 for (const std::string& t : sig.parameters) args.push_back(neutral_argument(t, buffers));
+                // Range helpers require a nonempty interval. Two neutral zeroes would
+                // make their modulo divisor zero before any game code could call them.
+                if (sig.name == "GetRandomValue" && sig.parameters.size() == 2 &&
+                    sig.parameters[0] == "int" && sig.parameters[1] == "int") {
+                    args[1] = std::int64_t{1};
+                }
                 if (verbose) std::fprintf(stderr, "  call %s %s\n", object.c_str(), sig.name.c_str());
                 const std::size_t before = host.messages(*id).size();
                 auto result = object.empty() ? host.call_function(*id, sig.name, args)

@@ -57,3 +57,12 @@ TEST_CASE("Ticker: the speed does not depend on the frame rate") {
     CHECK(slow.items()[0].x == doctest::Approx(500 - 2.0 * Ticker::kSpeed).epsilon(0.001));
     CHECK(fast.items()[0].x == doctest::Approx(slow.items()[0].x).epsilon(0.001));
 }
+
+TEST_CASE("Ticker: tutorial speed controls existing messages") {
+    Ticker ticker;
+    ticker.add("message", 100, ten_per_byte);
+    ticker.advance(0.1, 0);
+    CHECK(ticker.items().front().x == 100);
+    ticker.advance(0.1, 90);
+    CHECK(ticker.items().front().x == doctest::Approx(91));
+}

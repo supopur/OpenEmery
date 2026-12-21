@@ -274,7 +274,8 @@ class SimView {
 
     // The navigator as scripts set it, and what the interface tells them about it.
     const sim::NavigatorState& navigator() const;
-    void report_navigator(bool window_open, bool fire_window_open, const std::string& selected_vehicle);
+    void finish_screen(std::uint32_t request);
+    void report_navigator(net::NavigatorReport report);
 
     // Developer debug HUD (Sim/Selection): the replicated objects, and details of the
     // selected ones asked of the server.
@@ -514,7 +515,7 @@ class SimView {
     render::TargetHighlight target_highlight_;
     double target_since_ = 0; // when the current command was picked: its pulse starts there
     std::uint8_t keys_ = 0;        // net::kLeftShift and the rest, held now
-    sim::NavigatorState reported_; // what the server was last told of the navigator
+    net::NavigatorReport reported_; // what the server was last told of the navigator
     bool reported_any_ = false;
     bool lost_ = false, online_ = false;
     std::string lan_player_;

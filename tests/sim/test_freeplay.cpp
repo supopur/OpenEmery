@@ -749,3 +749,76 @@ TEST_CASE("sim freeplay: a pickpocket runs and carries the suspect marker") {
     CHECK((snap.find(id)->flags & kFleeingSuspect) != 0);
     CHECK(std::hypot(snap.find(id)->position.x, snap.find(id)->position.y) > 10);
 }
+
+TEST_CASE("sim freeplay: lightning ignites a target and flashes once") {
+    auto setup = make_freeplay_setup(17);
+    setup.freeplay_params->events.front().name = "EFPEventFlashStrike";
+    Simulation sim(setup);
+    const auto crate = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "crate", {}, 0, kNoPlayer});
+    for (int i = 0; i < 40 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.weather().flash_until > sim.time());
+    CHECK(sim.fire().is_burning(crate));
+    sim.execute(cmd::StopBurning{crate, {}});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_score() == 120);
+}
+
+TEST_CASE("sim freeplay: earthquake remains open until both house and patient are resolved") {
+    auto setup = make_freeplay_setup(19);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPEarthquake";
+    def.params = {{"AverageNumberOfBurningHouses", "1"}, {"AverageNumberOfInjuredPersons", "1"}};
+    Simulation sim(setup);
+    const auto house = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::House, "crate.e4p", "home", {}, 0, kNoPlayer});
+    const auto patient = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "patient", {5000, 0, 0}, 0, kNoPlayer});
+    for (int i = 0; i < 40 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events()[0].target == patient);
+    REQUIRE(sim.fire().is_burning(house));
+    sim.execute(cmd::StopBurning{house, {}});
+    sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::KillPerson{patient, InjuryReason::Unknown});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_tasks().front().state == TaskState::Failed);
+}
+
+TEST_CASE("sim freeplay: a runaway car needs a road and cannot commandeer a squad vehicle") {
+    auto setup = make_freeplay_setup(21);
+    setup.freeplay_params->events.front().name = "EFPAmokDrive";
+    auto map = test::flat_map();
+    test::add_street(map, {{-1500, 0, 0}, {1500, 0, 0}}, 150, "road");
+    Simulation sim(map, setup);
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {}, 0, kHostPlayer});
+    for (int i = 0; i < 30; ++i) sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {500, 0, 0}, 0, kNoPlayer});
+    for (int i = 0; i < 30 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().target == car);
+    REQUIRE_FALSE(sim.world().mover(car)->actions.empty());
+    CHECK(sim.world().mover(car)->actions.front().type == Action::Type::Evade);
+}
+
+TEST_CASE("sim freeplay: arsonist ignites nearby fuel without targeting squad equipment") {
+    auto setup = make_freeplay_setup(40);
+    setup.freeplay_params->events.front().name = "EFPArsonist";
+    Simulation sim(setup);
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "civilian", {}, 0, kNoPlayer});
+    const auto protected_id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "squad", {50, 0, 0}, 0, kHostPlayer});
+    const auto fuel = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "crate", {300, 0, 0}, 0, kNoPlayer});
+    for (int i = 0; i < 40 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    sim.tick();
+    CHECK(sim.fire().is_burning(fuel));
+    CHECK_FALSE(sim.fire().is_burning(protected_id));
+}

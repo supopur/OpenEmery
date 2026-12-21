@@ -122,6 +122,7 @@ class HudView {
     std::array<std::optional<render::Camera>, 3> cameras_;
     bool left_was_down_ = false, right_was_down_ = false;
     std::uint64_t message_seq_ = 0; // the last script message taken
+    bool suppress_markers_ = false;
     double hint_until_ = 0;
     double last_ms_ = 0;
     drivers::Renderer* renderer_ = nullptr;
@@ -129,7 +130,7 @@ class HudView {
     std::uint64_t bar_serial_ = ~0ull;
     std::string bar_current_;
     std::vector<sim::ObjectId> bar_units_;
-    std::string selected_vehicle_; // the unit id last picked in the vehicle list (scripts ask)
+    std::uint32_t objectives_request_ = 0, close_browsers_ = 0, open_info_ = 0, open_radar_ = 0;
     std::vector<sim::CommandButton> command_buttons_, equipment_buttons_;
     std::unordered_map<std::string, std::array<std::string, 4>> command_images_;
     std::unordered_map<std::string, std::string> cursor_images_;

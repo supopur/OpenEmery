@@ -18,10 +18,6 @@ void Actor::DrawBoundingBox(unsigned char, unsigned char, unsigned char) {}
 int Actor::AttachSound(const char*) { return 0; }
 void Audio::PlaySample3D(int, const Vector&, bool) {}
 int Audio::PlaySample3DAndReplace(const char*, const char*, const Vector&) { return 0; }
-void Audio::PlayVideo(const char*) {}
-bool Audio::PlayTextureVideo(const char*, const char*, bool) { return false; }
-bool Audio::StopTextureVideo(const char*) { return false; }
-bool Audio::IsTextureVideoPlaying(const char*) { return false; }
 void Camera::Move(const Vector&, const Vector&, float) {}
 void Camera::ZoomIn(const float) {}
 void Camera::ZoomOut(const float) {}
@@ -35,10 +31,6 @@ void FireObject::SetMaterial(const char*) {}
 void FireObject::Small() {}
 void FireObject::StopLarge() {}
 void FireObject::StopSmall() {}
-int Game::GetNumActors(ActorType) { return 0; }
-PersonList Game::GetParamedics() { return {}; }
-PersonList Game::GetDoctors() { return {}; }
-PersonList Game::GetFirefighters() { return {}; }
 float Game::MetersToUnits(float) { return 0; }
 float Game::UnitsToMeters(float) { return 0; }
 void Game::PrintObjectText(Actor&, const char*) {}
@@ -46,12 +38,8 @@ bool Game::LoadMap(const char*) { return false; }
 void Game::ScheduleMissionStart(int, bool) {}
 void Game::PlayEmitter(const char*, const Vector&) {}
 float Game::GetGameSpeed() { return 0; }
-void Game::SetGameSpeed(float) {}
 void Game::SetDefaultMessageGroup(const char*) {}
-void Game::CloseHelpTextWindow() {}
 bool Game::CollectObstaclesOnPath(const char*, GameObjectList&) { return false; }
-bool Game::ExistsFreeTFMB() { return false; }
-bool Game::ExistsFreeFMB() { return false; }
 bool Game::ExistsFreeDLKInstallPosition() { return false; }
 bool Game::ExistsCoolableobject() { return false; }
 bool Game::ExistsExtinguishableObject() { return false; }
@@ -64,16 +52,10 @@ bool Game::ExistsRepairableCar() { return false; }
 bool Game::ExistsHouseForJumpad() { return false; }
 bool Game::ExistsInstalledJumppad() { return false; }
 bool Game::ExistsInstalledRoadblock() { return false; }
-bool Game::ExistsFreeVehicle(VehicleType, int, int) { return false; }
-bool Game::ExistsFreeVehicle(VehicleType, VehicleType, int, int) { return false; }
-bool Game::ExistsFreeVehicle(VehicleType, VehicleType, VehicleType, int, int) { return false; }
-bool Game::ExistsFreeVehicle(VehicleType, VehicleType, VehicleType, VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, VehicleType, VehicleType, int, int) { return false; }
-bool Game::ActivateWaitingPoint(const char*) { return false; }
-bool Game::DeactivateWaitingPoint(const char*) { return false; }
 void Game::CreateAreaLightsAroundTrigger(const char*, const char*, float) {}
 bool Game::ActivateLiquid(const char*) { return false; }
 bool Game::DeactivateLiquid(const char*) { return false; }
@@ -86,7 +68,6 @@ void Game::EnableMultiSelection(bool) {}
 void Game::DrawPermanentLine(Vector&, Vector&, int, int, int) {}
 GameMode Game::GetGameMode() { return static_cast<GameMode>(0); }
 bool Game::IsCampaign() { return false; }
-bool Game::IsMission() { return false; }
 void Game::SetNavigatorCounter(const char*) {}
 const char* Game::GetNavigatorCounter() { return ""; }
 bool Game::IsHomicideEventRunning() { return false; }
@@ -119,7 +100,6 @@ void GameObject::SetParticleEffectSize(const float) {}
 bool GameObject::HasParticleEffectEnded() { return false; }
 bool GameObject::IsPathPaused() const { return false; }
 void GameObject::SetCurrentPathSpeed(float, float) {}
-bool GameObject::HasArrived(const char*, const float) { return false; }
 bool GameObject::GetPhysicsAngularVelocity(int, Vector&) { return false; }
 bool GameObject::ReplacePhysicsObject(const GameObject*) { return false; }
 bool GameObject::HasHadContact() const { return false; }
@@ -187,79 +167,6 @@ bool Input::RightButtonPressed() { return false; }
 bool Input::MiddleButtonPressed() { return false; }
 Vector Input::GetFloorPos() { return {}; }
 void Input::GetFloorPos(float&, float&, float&) {}
-void ScriptInterface::CloseObjectives() {}
-void ScriptInterface::SetMission(const char*) {}
-void ScriptInterface::DisableMap(bool) {}
-void ScriptInterface::DisableRadar(bool) {}
-void ScriptInterface::DisableInfoBar(bool) {}
-void ScriptInterface::DisableVehicleBrowser(bool) {}
-void ScriptInterface::ShowMap() {}
-void ScriptInterface::HideMap() {}
-void ScriptInterface::OpenRadar() {}
-void ScriptInterface::OpenInfoBar() {}
-void ScriptInterface::ShowVehicleBrowser() {}
-void ScriptInterface::HideVehicleBrowser() {}
-void ScriptInterface::ShowBriefing() {}
-void ScriptInterface::HideBriefing() {}
-void ScriptInterface::ShowTips() {}
-void ScriptInterface::OpenTips() {}
-void ScriptInterface::HideTips() {}
-void ScriptInterface::ShowActionBar() {}
-void ScriptInterface::OpenActionBar() {}
-void ScriptInterface::HideActionBar() {}
-void ScriptInterface::ShowObjectives() {}
-void ScriptInterface::HideObjectives() {}
-void ScriptInterface::OpenObjectives() {}
-void ScriptInterface::EnableTutorialMode() {}
-void ScriptInterface::DisableTutorialMode() {}
-void ScriptInterface::ShowVisibleTutorialOverlay() {}
-void ScriptInterface::ShowInvisibleTutorialOverlay() {}
-void ScriptInterface::HideTutorialOverlay() {}
-void ScriptInterface::HideInterface() {}
-void ScriptInterface::ResumeFromHideInterface() {}
-void ScriptInterface::ShowTutorialMessage(const char*, const char*, float) {}
-bool ScriptInterface::IsTutorialMessageOpen() { return false; }
-int ScriptInterface::ShowTutorialInstruction(const char*, int, float, float) { return 0; }
-void ScriptInterface::CloseTutorialInstruction(int) {}
-void ScriptInterface::ShowMainMenu() {}
-void ScriptInterface::ShowNotice(const char*) {}
-void ScriptInterface::HideNotice() {}
-bool ScriptInterface::NoticeIsHidden() { return false; }
-bool ScriptInterface::DidUserHitOK() { return false; }
-void ScriptInterface::BlinkObjectivesOpenCloseButton(bool) {}
-void ScriptInterface::BlinkSendVehicleButton(bool) {}
-void ScriptInterface::BlinkSendVehicleTargetButton(bool) {}
-void ScriptInterface::BlinkAmbulanceVehicle(const char*, bool) {}
-void ScriptInterface::BlinkCrewButton(const char*, bool) {}
-bool ScriptInterface::IsObjectivesWindowOpen() { return false; }
-bool ScriptInterface::IsAmbulanceWindowOpen() { return false; }
-bool ScriptInterface::IsMessageTickerOpen() { return false; }
-void ScriptInterface::SetMessageTickerSpeed(float) {}
-bool ScriptInterface::IsAmbulanceVehicleSelected(const char*) { return false; }
-bool ScriptInterface::IsTargetOkButtonBlinking() { return false; }
-void ScriptInterface::UnlockActionButton(int) {}
-void ScriptInterface::LockObjectivesWindow() {}
-void ScriptInterface::BlinkActionButton(int) {}
-void ScriptInterface::BlinkActionButton(const char*) {}
-void ScriptInterface::SetEnableActionButtonsBlinking(bool) {}
-bool ScriptInterface::IsEquipmentMenuOpen() { return false; }
-void ScriptInterface::BlinkEquipmentButton(int) {}
-void ScriptInterface::BlinkEquipmentButton(const char*) {}
-void ScriptInterface::SetShowVehiclePageAfterOrder(bool) {}
-bool ScriptInterface::IsVehicleOrdered(const char*) { return false; }
-bool ScriptInterface::IsVehicleOrderedWithTarget(const char*) { return false; }
-void ScriptInterface::SetVehicleBrowserAutohide(bool) {}
-void ScriptInterface::EnableOpenCloseBaseWindow() {}
-void ScriptInterface::SetBaseWindowKeepOpen(bool) {}
-void ScriptInterface::UnlockObjectivesWindow() {}
-void ScriptInterface::UnlockExit() {}
-void ScriptInterface::BlinkPopupMenuCommand(const char*, bool) {}
-int ScriptInterface::GetNumVehicleCrewMembersAdded() { return 0; }
-void ScriptInterface::CloseAllVehicleBrowsers() {}
-void ScriptInterface::GetMousePos(float&, float&) {}
-bool ScriptInterface::GetOrderTargetMode() { return false; }
-void ScriptInterface::SetRadarTexture(const char*) {}
-void ScriptInterface::HideMouseCursor(bool) {}
 GameObjectList GameObjectList::GetGameObjects() { return {}; }
 GameObjectList GameObjectList::GetGameObjects(GameObjectType) { return {}; }
 GameObjectList GameObjectList::GetGameObjects(const char*) { return {}; }
@@ -275,7 +182,6 @@ SpawnPoint* SpawnPointList::GetSpawnPoint(int) const {
     return &neutral;
 }
 void Math::CrossProduct(float, float, float, float&, float&, float&) {}
-const char* Mission::GetDefaultCommentForEfficiency(float) { return ""; }
 void OpenHouse::CloseDoor(int) {}
 void OpenHouse::Close() {}
 bool OpenHouse::IsEntranceDoor(int) const { return false; }
@@ -339,11 +245,6 @@ void Vehicle::SetWaterStreamStartWidth(float) {}
 float Vehicle::GetWaterStreamStartWidth() const { return 0; }
 void Vehicle::SetWaterStreamEndWidth(float) {}
 float Vehicle::GetWaterStreamEndWidth() const { return 0; }
-void Weather::SetFogColor(int, unsigned char) {}
-unsigned char Weather::GetFogColor(int) { return 0; }
-void Weather::SetFlashNow() {}
-void Weather::SetHail(bool) {}
-bool Weather::GetHail() { return false; }
 const char* GameDialog::StaticText_GetText(const char*) { return ""; }
 const char* GameDialog::TextEdit_GetText(const char*) { return ""; }
 bool GameDialog::TextEdit_SetText(const char*, const char*) { return false; }
@@ -356,10 +257,6 @@ float System::GetEnvFloat(const char*) { return 0; }
 void System::SetGFXFeatureFlag(const char*, bool) {}
 void Process::Kill() {}
 void Process::Boost(int, Process::ProcessPriority) {}
-SDialog* EditorScript::LoadDialog(const char*, const char*) {
-    static SDialog neutral;
-    return &neutral;
-}
 void* EditorScript::GetMousePrototype() { return nullptr; }
 Actor EditorScript::GetMouseObject() { return {}; }
 void EditorScript::PlaceObject(void*, float, float, float, float, float, float) {}
@@ -371,12 +268,5 @@ void EditorScript::ChangeTerrainMode(ETEditMode) {}
 void EditorScript::SetTerrainBrushSize(int) {}
 void EditorScript::SetTerrainBrushStrength(int) {}
 void EditorScript::SetTerrainBrush(const char*) {}
-SDialog::~SDialog() = default;
-void SDialog::Show(bool) {}
-void SDialog::CheckboxSetChecked(const char*, bool) {}
-bool SDialog::CheckboxIsChecked(const char*) { return false; }
-bool SDialog::GetEvent(SDialogEvent&) { return false; }
-void* SDialog::GetControl(const char*) { return nullptr; }
-const char* SDialog::GetCaption(const char*) { return ""; }
 
 } // namespace oe::legacy_api

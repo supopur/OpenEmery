@@ -361,6 +361,10 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
         fire_.add_object(world_, world_.id(s));
     }
+    if (!setup_.freeplay && !map.conditions.empty()) {
+        conditions_ = map.conditions;
+        execute(cmd::SetMissionActive{true});
+    }
     if (setup_.freeplay) {
         hide_event_layouts(map, map_ids);
     }
@@ -2354,11 +2358,11 @@ void Simulation::update_roofs() {
     ceilings_opened_.clear();
 }
 
-bool Simulation::in_building(ObjectId building, Vec3 point) const {
+bool Simulation::in_building(ObjectId building, Vec3 point, bool picked) const {
     const std::uint32_t slot = world_.slot(building);
     const bool known = std::ranges::any_of(building_footprints_,
                                            [&](const Footprint& f) { return f.id == building; });
-    return !known || slot == World::kNoSlot || range_distance_sq(slot, point) <= 0.0f;
+    return slot != World::kNoSlot && (known ? range_distance_sq(slot, point) <= 0.0f : picked);
 }
 
 float Simulation::range_distance_sq(std::uint32_t slot, Vec3 from) const {
@@ -5719,6 +5723,16 @@ void Simulation::retire_traffic() {
             ++k; // stopped for recovery, not at the end of the traffic path
             continue;
         }
+        // A stopped event actor is still needed for arrest, rescue or pursuit resolution.
+        if (m && m->actions.empty() && (!freeplay_.active_events.empty()) &&
+            (std::ranges::any_of(freeplay_.active_events, [&](const auto& e) { return e.target == t.id; }) ||
+             std::ranges::any_of(freeplay_.hostages, [&](const auto& h) { return h.second.person == t.id; }) ||
+             std::ranges::any_of(freeplay_.casualties, [&](const auto& group) {
+                 return std::ranges::find(group.second, t.id) != group.second.end();
+             }))) {
+            ++k;
+            continue;
+        }
         bool drop = m == nullptr; // removed by a command
         if (m && m->actions.empty()) {
             drop = true; // the end of its path
@@ -6229,6 +6243,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.freeplay_over = freeplay_.over;
     out.script_audio = script_audio_;
     out.weather = freeplay_.weather;
+    if (time() < freeplay_.hail_until) out.weather.hail = true;
     out.weather_now = weather_.now();
     out.weather_target = weather_.target();
     out.weather_grids = weather_.view();

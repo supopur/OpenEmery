@@ -6,25 +6,38 @@
 #include "oe/codec/legacy/campaign.hpp"
 #include "oe/server/server.hpp"
 
+#include <charconv>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 int run_campaign_missions(const oe::vfs::Vfs& vfs) {
     const auto bytes = vfs.read("Specs/campaign.xml");
     if (!bytes) {
-        return 0;
+        return std::getenv("OE_CAMPAIGN_REQUIRE_SUCCESS") ? 1 : 0;
     }
     const auto campaign = oe::codec::legacy::read_campaign(*bytes);
     if (!campaign) {
         std::printf("campaign: %s\n", campaign.error().message.c_str());
         return 1;
     }
-    constexpr int kSeconds = 60;
+    int seconds = 60;
+    const char* deadline = std::getenv("OE_CAMPAIGN_REQUIRE_SUCCESS");
+    if (deadline) {
+        const auto end = deadline + std::string_view(deadline).size();
+        const auto result = std::from_chars(deadline, end, seconds);
+        if (result.ec != std::errc{} || result.ptr != end || seconds < 1 || seconds > 86400) {
+            std::fprintf(stderr, "OE_CAMPAIGN_REQUIRE_SUCCESS needs a timeout in seconds (1..86400)\n");
+            return 1;
+        }
+    }
+    int played = 0, succeeded = 0;
     const char* filter = std::getenv("OE_SCRIPTS_FILTER");
-    std::printf("campaign missions, %d game seconds each:\n", kSeconds);
+    std::printf("campaign missions, %d game seconds each:\n", seconds);
     int failed = 0;
     for (const oe::model::CampaignMission& mission : campaign->missions) {
         if (filter != nullptr && mission.script.find(filter) == std::string::npos) {
@@ -32,6 +45,7 @@ int run_campaign_missions(const oe::vfs::Vfs& vfs) {
         }
         if (!vfs.read(mission.map)) { // campaign.xml also lists add-on missions
             std::printf("  %-10s %s: not in this install\n", mission.name.c_str(), mission.map.c_str());
+            if (deadline && !mission.name.starts_with("MISSIOND")) ++failed;
             continue;
         }
         oe::server::ServerOptions options;
@@ -57,14 +71,15 @@ int run_campaign_missions(const oe::vfs::Vfs& vfs) {
             continue;
         }
         const oe::sim::Simulation& sim = (*server)->simulation();
-        const int ticks = static_cast<int>(kSeconds / sim.dt());
+        const int ticks = static_cast<int>(std::lround(static_cast<double>(seconds) / sim.dt()));
         for (int i = 0; i < ticks; ++i) {
+            if (deadline && sim.mission_status().result != oe::sim::MissionResult::Running) break;
             (*server)->step();
         }
         const auto& status = sim.mission_status();
-        if (!status.active) {
-            ++failed;
-        }
+        ++played;
+        const bool won = status.active && status.result == oe::sim::MissionResult::Succeeded && errors.empty();
+        if (won) ++succeeded;
         using Kind = oe::sim::MissionCall::Kind;
         std::printf("  %-10s %s: %s, %u updates, %u timers fired, %u triggers, %u actions done, "
                     "%zu objectives, %zu script errors (+%zu repeats)\n",
@@ -76,6 +91,16 @@ int run_campaign_missions(const oe::vfs::Vfs& vfs) {
                     sim.mission_calls_made(Kind::Update), sim.mission_calls_made(Kind::Timer),
                     sim.mission_calls_made(Kind::Trigger), sim.mission_calls_made(Kind::PostAction),
                     sim.mission_objectives().size(), errors.size(), repeated);
+        if (!status.active || (deadline && !won)) {
+            if (deadline) {
+                for (const auto& objective : sim.mission_objectives()) {
+                    if (!objective.accomplished || objective.failed) {
+                        std::printf("      %s %s\n", objective.failed ? "failed" : "pending", objective.key.c_str());
+                    }
+                }
+            }
+            ++failed;
+        }
         if (!status.active) {
             for (const std::string& note : (*server)->notes()) {
                 if (note.starts_with("mission")) std::printf("      %s\n", note.c_str());
@@ -85,5 +110,7 @@ int run_campaign_missions(const oe::vfs::Vfs& vfs) {
             std::printf("      %s\n", errors[i].c_str());
         }
     }
+    std::printf("campaign: %d/%d succeeded without script errors\n", succeeded, played);
+    if (deadline && !played) return 1;
     return failed;
 }

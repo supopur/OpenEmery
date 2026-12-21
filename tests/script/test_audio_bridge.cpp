@@ -107,6 +107,11 @@ int Messages()
     Game::ShowHelpTextWindow("hint", 3.0f);
     ScriptInterface::ShowMessageTickerTextForAll("ticker", 1.0f, 0.0f, 0.0f);
     ScriptInterface::ShowMessageTickerTextForSinglePlayer(Find("car"), "yours");
+    if (!Audio::PlayTextureVideo("screen", "intro.mpg", true)) return -2;
+    if (!Audio::IsTextureVideoPlaying("SCREEN")) return -3;
+    if (Audio::StopTextureVideo("other")) return -4;
+    if (!Audio::StopTextureVideo("screen") || Audio::IsTextureVideoPlaying("screen")) return -5;
+    Audio::PlayVideo("mod:Video/end.mpg");
     return 1;
 }
 
@@ -184,7 +189,9 @@ TEST_CASE("script: sounds, messages, virtual objects and placement") {
     CHECK(sim.sounds().empty());
 
     CHECK(call_int(host, *sid, "Messages") == 1);
-    REQUIRE(sim.messages().size() == 3);
+    REQUIRE(sim.messages().size() == 4);
+    CHECK(sim.messages()[3].kind == MessageKind::Video);
+    CHECK(sim.messages()[3].text == "mod:Video/end.mpg");
     CHECK(sim.messages()[0].kind == MessageKind::HintWindow);
     CHECK(sim.messages()[0].duration == doctest::Approx(3.0f));
     CHECK(sim.messages()[1].text == "ticker");

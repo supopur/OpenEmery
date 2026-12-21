@@ -47,6 +47,7 @@ struct LandingStage {
     Vec3 centre;
     Vec3 direction; // towards the water
     float radius = 0;
+    bool active = true;
     bool trailer = false; // for the boat trailer (TFMB); otherwise for the fire boat (FMB)
 };
 

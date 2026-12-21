@@ -87,6 +87,15 @@ void AddObjective(const char* key, const char* comment, const char* hint) {
     add_objective(key, comment, hint, false);
 }
 
+const char* GetDefaultCommentForEfficiency(float efficiency) {
+    // The base result strings have five bands, each with A/B alternatives.
+    if (efficiency >= 0.9f) return "SUPERV_RES01A";
+    if (efficiency >= 0.8f) return "SUPERV_RES02A";
+    if (efficiency >= 0.7f) return "SUPERV_RES03A";
+    if (efficiency >= 0.6f) return "SUPERV_RES04A";
+    return "SUPERV_RES05A";
+}
+
 void AddObjectivePlayComment(const char* key, const char* comment, const char* hint) {
     add_objective(key, comment, hint, true);
 }
@@ -268,10 +277,36 @@ void SetCountDownColor(float r, float g, float b) {
 
 namespace Game {
 
+bool IsMission() {
+    const auto* s = bridge::simulation();
+    return s && s->mission_status().active;
+}
+
+int GetNumActors(ActorType type) { return GetActors(type).GetNumActors(); }
+
+void SetGameSpeed(float speed) {
+    if (bridge::simulation() && std::isfinite(speed)) bridge::execute(sim::cmd::SetGameSpeed{speed});
+}
+
 bool IsInTrigger(const char* name, const Vector& pos) {
     const sim::Simulation* s = bridge::simulation();
     return s && named(name) && s->is_in_trigger(name, bridge::vec_from_legacy(pos));
 }
+
+static bool set_waiting_point(const char* name, bool active) {
+    const auto* s = bridge::simulation();
+    if (!s || !named(name)) return false;
+    for (const auto& stage : s->landing_stages()) {
+        if (sim::same_command_name(stage.name, name)) {
+            bridge::execute(sim::cmd::SetWaitingPointActive{name, active});
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ActivateWaitingPoint(const char* name) { return set_waiting_point(name, true); }
+bool DeactivateWaitingPoint(const char* name) { return set_waiting_point(name, false); }
 
 bool ActivateTrigger(const char* name) {
     const sim::Simulation* s = bridge::simulation();
@@ -471,7 +506,10 @@ int run_on(const Target& t, const sim::MissionCall& call) {
         if (t.has(method)) (void)t.call(method);
     };
     switch (call.kind) {
-    case Kind::Update: plain("Update"); break;
+    case Kind::Update:
+        plain("Update");
+        if (api::Mission::IsCutSceneRunning()) plain("UpdateCutScene");
+        break;
     case Kind::State:
         if (const int state = static_cast<int>(t.number("GetMissionState"));
             state == api::MISSION_SUCCEEDED || state == api::MISSION_FAILED) {

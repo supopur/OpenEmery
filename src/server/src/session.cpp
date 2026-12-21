@@ -670,21 +670,6 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
             }
         }
     }
-    // STOPGAP: see docs/sim.md, "Temporary stopgaps". Hides every named vehicle, person
-    // and object: the mods' free play scripts hide their callout assets (named objects) at
-    // the start; where none runs, this stands in for it.
-    if (options.hide_named && !session->free_play && !session->mission) {
-        std::size_t hidden = 0;
-        for (const auto& o : map->objects) {
-            const std::string name = lower_ascii(o.name);
-            if (!name.empty() && name != "unnamed" && sim.world().exists(sim::ObjectId{o.id})) {
-                sim.execute(sim::cmd::SetHidden{sim::ObjectId{o.id}, true});
-                ++hidden;
-            }
-        }
-        session->notes.push_back("simulation: " + std::to_string(hidden) +
-                                 " named objects hidden (callout assets; the freeplay scripts hide them)");
-    }
     // The clock, and when it is night: through commands, like everything else.
     if (options.time_of_day) {
         sim.execute(sim::cmd::SetTimeOfDay{*options.time_of_day});

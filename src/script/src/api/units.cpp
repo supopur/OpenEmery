@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <numbers>
 #include <tuple>
 
@@ -479,6 +480,63 @@ int Vehicle::GetFreeTransports() const {
                : 0;
 }
 
+namespace {
+
+PersonList crew_by_type(std::initializer_list<PersonType> types) {
+    std::vector<bridge::HandleItem> people;
+    const auto* s = bridge::simulation();
+    if (!s) return {};
+    for (const auto& p : s->persons().all()) {
+        if (p.role != sim::PersonRole::Squad || !s->world().exists(p.id)) continue;
+        Person person;
+        person.oe_kind_ = bridge::kObject;
+        person.oe_id_ = p.id.value;
+        if (std::ranges::find(types, person.GetPersonType()) != types.end()) {
+            people.push_back({bridge::kObject, p.id.value});
+        }
+    }
+    return make_person_list(std::move(people));
+}
+
+bool free_vehicle(std::initializer_list<VehicleType> types, int crew, int transport, bool empty = false) {
+    const auto* s = bridge::simulation();
+    if (!s || crew < 0 || transport < 0) return false;
+    for (const auto& m : s->world().movers()) {
+        if (s->world().kind(m.slot) != sim::ObjectKind::Vehicle || m.loaded_on ||
+            (s->world().flags(m.slot) & (sim::kHidden | sim::kUnplaced))) continue;
+        const auto* unit = s->unit(m.id);
+        if (!unit || std::ranges::find(types, static_cast<VehicleType>(unit->type)) == types.end()) continue;
+        if (s->fire().max_energy(m.id) > 0 && s->fire().energy(m.id) <= 0) continue;
+        if (empty && (!m.passengers.empty() || !m.transports.empty() || !m.carried_objects.empty())) continue;
+        if (m.passengers.size() + static_cast<std::size_t>(crew) <= m.max_passengers &&
+            m.transports.size() + static_cast<std::size_t>(transport) <= m.max_transports) return true;
+    }
+    return false;
+}
+
+} // namespace
+
+PersonList Game::GetDoctors() { return crew_by_type({PT_DOCTOR}); }
+PersonList Game::GetParamedics() { return crew_by_type({PT_PARAMEDIC}); }
+PersonList Game::GetFirefighters() {
+    return crew_by_type({PT_FIREFIGHTER_NORMAL, PT_FIREFIGHTER_MASK, PT_FIREFIGHTER_ABC});
+}
+
+bool Game::ExistsFreeVehicle(VehicleType a, int crew, int transport) {
+    return free_vehicle({a}, crew, transport);
+}
+bool Game::ExistsFreeVehicle(VehicleType a, VehicleType b, int crew, int transport) {
+    return free_vehicle({a, b}, crew, transport);
+}
+bool Game::ExistsFreeVehicle(VehicleType a, VehicleType b, VehicleType c, int crew, int transport) {
+    return free_vehicle({a, b, c}, crew, transport);
+}
+bool Game::ExistsFreeVehicle(VehicleType a, VehicleType b, VehicleType c, VehicleType d, int crew, int transport) {
+    return free_vehicle({a, b, c, d}, crew, transport);
+}
+bool Game::ExistsFreeFMB() { return free_vehicle({VT_FIREFIGHTERS_FMB}, 0, 0, true); }
+bool Game::ExistsFreeTFMB() { return free_vehicle({VT_FIREFIGHTERS_TFMB}, 0, 0, true); }
+
 // --- PersonList --------------------------------------------------------------
 
 PersonList::PersonList() = default;
@@ -648,7 +706,7 @@ MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int)
     }
     const sim::ObjectId from = m->house;
     if (from && (!into || into == from)) {
-        into = s->in_building(from, goal) ? from : sim::kNoObject;
+        into = s->in_building(from, goal, tid == from) ? from : sim::kNoObject;
     }
     if (into == from) {
         return mr; // within one house, or outside

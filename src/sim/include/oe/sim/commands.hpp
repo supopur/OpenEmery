@@ -1290,6 +1290,10 @@ struct SetMissionCounter {
     std::string name;
     std::int32_t value = 0;
 };
+struct SetWaitingPointActive {
+    std::string name;
+    bool active = true;
+};
 struct SetTriggerActive {
     std::string name;
     bool active = true;
@@ -1333,6 +1337,12 @@ struct AnnounceSquadArrival {
 };
 // The free play weather changes to this state of the mode's <climate> (docs/sim.md
 // "Freeplay"). The game only.
+struct SetAtmosphere {
+    float fog = 0;
+    Vec3 color{1, 1, 1};
+    bool hail = false;
+};
+struct FlashNow {};
 struct SetWeather {
     std::string state;
 };
@@ -1577,7 +1587,8 @@ using CommandTypes = detail::TypeList<
     cmd::SetArrestValue, cmd::SetCrowd, cmd::SetFleet, cmd::BuyUnit, cmd::SellUnit, cmd::DeployUnit,
     cmd::SetDaySpeed, cmd::SetMoverClass, cmd::SetAreaTerrain, cmd::SetPathOnFinishDeleteObject,
     cmd::RemoveFromRouter, cmd::SetPathPaused,
-    cmd::SetSpawnPointEnabled, cmd::WaterOrder, cmd::AerialOrder, cmd::RotateTarget>;
+    cmd::SetSpawnPointEnabled, cmd::WaterOrder, cmd::AerialOrder, cmd::RotateTarget, cmd::SetWaitingPointActive,
+    cmd::SetAtmosphere, cmd::FlashNow>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

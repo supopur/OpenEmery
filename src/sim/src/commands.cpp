@@ -462,6 +462,10 @@ template <class A> void fields(A& a, cmd::ShowFreeplayEvent& c) {
 template <class A> void fields(A& a, cmd::FinishFreeplayEvent& c) {
     a(c.id, c.success, c.score);
 }
+template <class A> void fields(A& a, cmd::SetAtmosphere& c) {
+    a(c.fog, c.color, c.hail);
+}
+template <class A> void fields(A&, cmd::FlashNow&) {}
 template <class A> void fields(A& a, cmd::SetWeather& c) {
     a(c.state);
 }
@@ -527,6 +531,9 @@ template <class A> void fields(A& a, cmd::IncMissionCounter& c) {
 }
 template <class A> void fields(A& a, cmd::SetMissionCounter& c) {
     a(c.name, c.value);
+}
+template <class A> void fields(A& a, cmd::SetWaitingPointActive& c) {
+    a(c.name, c.active);
 }
 template <class A> void fields(A& a, cmd::SetTriggerActive& c) {
     a(c.name, c.active);
@@ -753,7 +760,7 @@ constexpr std::uint8_t max_enum(ObjectKind) {
 }
 
 constexpr std::uint8_t max_enum(MessageKind) {
-    return static_cast<std::uint8_t>(MessageKind::Supervisor);
+    return static_cast<std::uint8_t>(MessageKind::Video);
 }
 constexpr std::uint8_t max_enum(cmd::AnimOp) {
     return static_cast<std::uint8_t>(cmd::AnimOp::Stop);
@@ -1403,6 +1410,7 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::SetRotation& c) const { return "SetRotation " + id_text(c.object); }
         std::string operator()(const cmd::ShowMessage& c) const {
             const char* kind = c.kind == MessageKind::HintWindow ? "ShowHint '"
+                               : c.kind == MessageKind::Video ? "PlayVideo '"
                                : c.kind == MessageKind::Supervisor ? "ShowSupervisor '"
                                                                    : "ShowTicker '";
             return kind + c.text + "'";
@@ -1570,6 +1578,10 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::FinishFreeplayEvent& c) const {
             return "FinishFreeplayEvent #" + std::to_string(c.id) + (c.success ? " ok" : " fail");
         }
+        std::string operator()(const cmd::FlashNow&) const { return "FlashNow"; }
+        std::string operator()(const cmd::SetAtmosphere& c) const {
+            return "SetAtmosphere " + vec_text(c.color);
+        }
         std::string operator()(const cmd::SetWeather& c) const {
             return "SetWeather " + c.state;
         }
@@ -1637,6 +1649,9 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetMissionCounter& c) const {
             return "SetMissionCounter " + c.name + " " + std::to_string(c.value);
+        }
+        std::string operator()(const cmd::SetWaitingPointActive& c) const {
+            return std::string(c.active ? "ActivateWaitingPoint " : "DeactivateWaitingPoint ") + c.name;
         }
         std::string operator()(const cmd::SetTriggerActive& c) const {
             return std::string(c.active ? "ActivateTrigger " : "DeactivateTrigger ") + c.name;

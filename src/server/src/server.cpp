@@ -483,9 +483,24 @@ struct GameServer::Impl {
             c.wants_fire_params = true;
         } else if (const auto* report = std::get_if<net::NavigatorReport>(&message)) {
             if (c.host) { // the scripts know one interface: the host's
+                script::report_mouse(report->mouse_x, report->mouse_y);
                 script::change_navigator([report](sim::NavigatorState& state) {
                     state.window_open = report->window_open;
                     state.fire_window_open = report->fire_window_open;
+                    state.objectives_open = report->objectives_open;
+                    state.equipment_open = report->equipment_open;
+                    state.targeting = report->targeting;
+                    state.ticker_open = report->ticker_open;
+                    state.crew_count = report->crew_count;
+                    state.ambulance_window_open = report->ambulance_window_open;
+                    if (report->finished_screen && state.screen_request == report->finished_screen) {
+                        state.screen_texture.clear();
+                        state.screen_clip.clear();
+                    }
+                    if (!state.notice.empty() && state.notice_id == report->answered_notice) {
+                        state.notice_ok = report->accepted;
+                        state.notice.clear();
+                    }
                     state.selected_vehicle = report->selected_vehicle;
                 });
             }
@@ -836,6 +851,7 @@ struct GameServer::Impl {
             s.execute(sim::cmd::AddMoney{price}); // could not be made: the money back
             return;
         }
+        if (it->vehicle && c.host) script::report_vehicle_order(it->id, m.to_target);
         if (from_fleet) {
             s.execute(sim::cmd::DeployUnit{it->id, id});
         }

@@ -410,6 +410,15 @@ TEST_CASE("navigator script functions reach the interface state") {
     // As the base game's tutorial uses them.
     auto id = host.load_source("mod:Scripts/Game/Mission/navigator.script", R"(
         void Setup() {
+            ScriptInterface::BlinkActionButton("Move");
+            ScriptInterface::BlinkEquipmentButton(2);
+            ScriptInterface::OpenObjectives();
+            ScriptInterface::SetRadarTexture("mod:Maps/change");
+            ScriptInterface::ShowNotice("Continue?");
+            ScriptInterface::HideInterface();
+            int first = ScriptInterface::ShowTutorialInstruction("First");
+            ScriptInterface::ShowTutorialInstruction("Second");
+            ScriptInterface::CloseTutorialInstruction(first);
             ScriptInterface::HideNavigator();
             ScriptInterface::OpenNavigator();
             ScriptInterface::DisableNavigator(true);
@@ -426,6 +435,13 @@ TEST_CASE("navigator script functions reach the interface state") {
     REQUIRE(host.call_function(*id, "Setup"));
     NavigatorState s = navigator_state();
     CHECK(s.hidden);
+    CHECK(s.action_name == "Move");
+    CHECK(s.equipment_index == 2);
+    CHECK(s.show_objectives);
+    CHECK(s.radar_texture == "mod:Maps/change.dds");
+    CHECK(s.notice == "Continue?");
+    CHECK(s.interface_hidden);
+    CHECK(s.instruction == "Second");
     CHECK(s.open_requests == 1);
     CHECK(s.disabled);
     CHECK_FALSE(s.ambulance_enabled);

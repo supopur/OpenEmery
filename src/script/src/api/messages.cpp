@@ -45,6 +45,18 @@ void show(sim::MessageKind kind, sim::ObjectId object, const char* text, float d
 
 } // namespace
 
+void Audio::PlayVideo(const char* path) {
+    if (bridge::simulation() && path && *path && std::string_view(path).size() <= 4000) {
+        bridge::execute(sim::cmd::ShowMessage{sim::MessageKind::Video, sim::kNoObject, path, -1, {1, 1, 1}});
+    }
+}
+
+void Game::CloseHelpTextWindow() {
+    if (bridge::simulation()) {
+        bridge::execute(sim::cmd::ShowMessage{sim::MessageKind::HintWindow, sim::kNoObject, {}, 0, {1, 1, 1}});
+    }
+}
+
 void Game::ShowHelpTextWindow(const char* text, float duration) {
     show(sim::MessageKind::HintWindow, sim::kNoObject, text, duration, 1, 1, 1);
 }

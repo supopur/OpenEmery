@@ -619,7 +619,44 @@ void HudView::commands(SimView& sim) {
     // Money that cannot pay blinks.
     data.money_blink = money_blink_until_ > 0 && last_time_ < money_blink_until_;
     // The navigator as scripts set it.
-    const sim::NavigatorState st = sim.navigator();
+    const auto& st = sim.navigator();
+    data.action_hidden = st.action_hidden;
+    const bool blink = st.blink_enabled || st.tutorial;
+    data.objectives_locked = st.objectives_locked;
+    data.keep_open = st.keep_open;
+    data.objectives_blink = st.objectives_blink;
+    data.open_close_blink = st.open_close_blink;
+    data.crew_blink = st.crew_name;
+    data.send_blink = st.send_blink;
+    data.target_blink = st.target_blink;
+    data.equip_blink = blink && sim::same_command_name(st.action_name, "GetEquipment");
+    for (std::size_t i = 0; i < command_buttons_.size(); ++i) {
+        data.commands[i].blink = blink && (st.action_index == static_cast<int>(i) ||
+                                  sim::same_command_name(command_buttons_[i].name, st.action_name) ||
+                                  sim::same_command_name(command_buttons_[i].name, st.popup_command));
+        data.commands[i].enabled = command_buttons_[i].enabled || (st.unlocked_buttons & (1u << i));
+    }
+    for (std::size_t i = 0; i < equipment_buttons_.size(); ++i) {
+        data.equipment[i].blink = blink && (st.equipment_index == static_cast<int>(i) ||
+                                   sim::same_command_name(equipment_buttons_[i].name, st.equipment_name));
+    }
+    if (st.objectives_request != objectives_request_) {
+        objectives_request_ = st.objectives_request;
+        if (st.show_objectives) hud_->open_message_tab(0);
+        else hud_->set_collapsed(ui::Hud::Part::Basewindow, true);
+    }
+    if (st.close_browsers != close_browsers_) {
+        close_browsers_ = st.close_browsers;
+        hud_->open_service(model::Service::Count);
+    }
+    if (st.open_info != open_info_) {
+        open_info_ = st.open_info;
+        hud_->set_collapsed(ui::Hud::Part::Infobar, false);
+    }
+    if (st.open_radar != open_radar_) {
+        open_radar_ = st.open_radar;
+        hud_->set_collapsed(ui::Hud::Part::Radar, false);
+    }
     data.navigator_hidden = st.hidden;
     data.radar_hidden = st.radar_hidden;
     data.infobar_hidden = st.infobar_hidden;
@@ -662,7 +699,7 @@ bool HudView::open(const std::string& what) {
 
 void HudView::draw_markers(const SimView& sim, const Scene& scene, const MapStream& stream,
                            float width, float height) {
-    if (!hud_ || !sim.game()) return;
+    if (suppress_markers_ || !hud_ || !sim.game()) return;
     const auto& game = *sim.game();
     using namespace render;
     if (width <= 0 || height <= 0) return;
@@ -713,22 +750,40 @@ void HudView::draw_markers(const SimView& sim, const Scene& scene, const MapStre
     }
 }
 
-drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& sim, Scene& scene,
+drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim, Scene& scene,
                                    std::uint32_t width, std::uint32_t height, double time) {
     last_time_ = time;
+    const auto& input = sim.navigator().overlay && sim.navigator().notice.empty() ? drivers::InputFrame{} : raw;
     if (!hud_) {
-        return input;
+        return raw;
     }
     const auto t0 = std::chrono::steady_clock::now();
     GameLink* game = sim.game();
     const auto view = game ? game->view() : GameLink::View{};
+
+    const float w = static_cast<float>(width), screen_height = static_cast<float>(height);
+    const render::UiRect screen_rect{0, 0, w, screen_height};
+    const auto& nav = sim.navigator();
+    const bool scene_running = view.latest && view.latest->script_camera.cutscene;
+    const bool bars = view.latest && view.latest->mission.black_bars &&
+                      (!view.latest->mission.cutscene || scene_running);
+    auto letterbox = [&] {
+        if (!bars) return;
+        list_.quad({0, 0, w, screen_height * 0.12f}, {}, 0, 0xff000000u, screen_rect);
+        list_.quad({0, screen_height * 0.88f, w, screen_height}, {}, 0, 0xff000000u, screen_rect);
+    };
 
     // What to show. The same HudData every frame, so its storage is reused.
     ui::HudData& data = data_;
     data.symbols.clear();
     data.ticker.clear();
     data.injured = data.dead = 0;
-    data.minimap_image = minimap_;
+    data.minimap_image = nav.radar_texture.empty() ? minimap_ : nav.radar_texture;
+    data.ticker_speed = nav.ticker_speed;
+    data.browser_hidden = nav.browser_hidden;
+    data.browser_disabled = nav.browser_disabled;
+    data.radar_disabled = nav.radar_disabled;
+    data.info_disabled = nav.info_disabled;
     const auto& b = sim.minimap_bounds();
     data.world_x0 = b[0];
     data.world_y0 = b[1];
@@ -751,6 +806,8 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
                 data.hint = m.text;
                 // Without a duration of its own a hint stays 5 seconds (**unknown**).
                 hint_until_ = time + (m.duration >= 0 ? m.duration : 5.0f);
+            } else if (m.kind == sim::MessageKind::Video) {
+                if (supervisor_) supervisor_->play_movie(m.text);
             } else if (m.kind == sim::MessageKind::Supervisor) {
                 if (supervisor_) {
                     supervisor_->push(m.text, m.duration);
@@ -762,6 +819,64 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         if (time >= hint_until_) {
             data.hint.clear();
         }
+        list_.clear();
+        suppress_markers_ = true;
+        const bool movie = supervisor_ && supervisor_->movie_frame(list_, w, screen_height, time);
+        if (movie || scene_running || nav.interface_hidden || !nav.notice.empty()) {
+            sim.set_pointer_over_world(false);
+            if (!movie) letterbox();
+            const bool notice = !movie && !nav.notice.empty();
+            if (renderer_) renderer_->show_cursor(notice);
+            if (notice) {
+                render::UiTextStyle style;
+                style.font = resources_->font("mod:Fonts/arial_8");
+                style.scale = std::max(1.0f, screen_height / 520);
+                style.char_spacing = -6.0f; // same font metrics as the HUD panels
+                style.halign = model::UiHAlign::Center;
+                style.valign = model::UiVAlign::Center;
+                style.single_line = false;
+                const render::UiRect box{w * .25f, screen_height * .31f, w * .75f, screen_height * .69f};
+                list_.quad(screen_rect, {}, 0, 0x88000000u, screen_rect);
+                list_.quad(box, {}, 0, 0xff32251au, screen_rect);
+                const render::UiRect question{w * .27f, screen_height * .32f, w * .73f, screen_height * .56f};
+                if (style.font) render::draw_text(list_, nav.notice, question, style, question);
+                const auto& strings = resources_->strings();
+                const auto* training = strings.find("ID_TUTORIAL_QUESTION");
+                for (bool ok : {true, false}) {
+                    const float x = w * (ok ? .30f : .52f);
+                    const render::UiRect button{x, screen_height * .58f, x + w * .18f, screen_height * .66f};
+                    const bool over = button.contains(input.mouse_x, input.mouse_y);
+                    list_.quad(button, {}, 0, over ? 0xffa47439u : 0xff644525u, screen_rect);
+                    const auto* label = training && nav.notice == *training
+                                            ? strings.find(ok ? "ID_TUTORIAL_OK" : "ID_TUTORIAL_CANCEL")
+                                            : nullptr;
+                    if (style.font) {
+                        const std::string_view caption = label ? label->c_str() : (ok ? "OK" : "Cancel");
+                        render::draw_text(list_, caption, button, style, button);
+                    }
+                    if (over && input.left_clicked) {
+                        sim.report_navigator({nav.window_open, nav.fire_window_open, nav.selected_vehicle,
+                                              nav.ambulance_window_open, nav.notice_id, ok, nav.objectives_open,
+                                              nav.equipment_open, nav.targeting, nav.crew_count, nav.ticker_open});
+                    }
+                }
+            }
+            drivers::InputFrame blocked{};
+            blocked.quit = input.quit;
+            blocked.mouse_x = w / 2;
+            blocked.mouse_y = screen_height / 2;
+            return blocked;
+        }
+        suppress_markers_ = bars;
+        if (nav.show_tips) {
+            for (const auto& obj : snap.mission_objectives) {
+                if (!obj.accomplished && !obj.failed && !obj.hint.empty()) {
+                    data.hint = resources_->strings().text(obj.hint);
+                    break;
+                }
+            }
+        }
+        if (!nav.instruction.empty()) data.hint = nav.instruction;
         data.money = snap.money;
         data.game_speed = snap.game_speed;
         data.time_of_day_seconds = snap.time_of_day;
@@ -774,7 +889,13 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
             data.score = kScoreStart + snap.freeplay_score;
         }
         // The tasks, made again only when the list changed.
-        if (snap.freeplay_tasks != tasks_shown_) {
+        if (snap.mission.active) {
+            data.tasks.clear();
+            for (const auto& obj : snap.mission_objectives) {
+                data.tasks.push_back({-1, obj.key, 0, obj.failed ? ui::TaskStatus::Failed
+                    : obj.accomplished ? ui::TaskStatus::Complete : ui::TaskStatus::Open});
+            }
+        } else if (snap.freeplay_tasks != tasks_shown_) {
             tasks_shown_ = snap.freeplay_tasks;
             data.tasks.clear();
             for (std::size_t i = 0; tasks_shown_ && i < tasks_shown_->size(); ++i) {
@@ -965,7 +1086,8 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         data.callouts.push_back({c.id, c.title, view.latest->time - c.reported, c.casualties, c.fires,
                                  static_cast<ui::CalloutColour>(c.urgency)});
     }
-    if (input.was_pressed(drivers::Key::Tab) && !over_options) {
+    if (input.was_pressed(drivers::Key::Tab) && !over_options && !nav.objectives_locked &&
+        (!nav.keep_open || hud_->collapsed(ui::Hud::Part::Basewindow))) {
         hud_->toggle_callouts();
     }
     // The panels scripts made are over the HUD: they take the pointer next.
@@ -1110,22 +1232,30 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
                         bought = sim.call_unit(u.id, u.service, cost, false, crew) || bought;
                     }
                 }
+                if (bought && !nav.show_after_order) hud_->open_service(model::Service::Count);
                 if (!bought) {
                     money_blink_until_ = time + 2; // not enough money
-                }
-                if (u.service == model::Service::Fire) {
-                    selected_vehicle_ = u.id;
                 }
                 break;
             }
         }
     }
+    if (nav.browser_autohide && nav.tutorial && input.left_clicked && !hud_->captures_mouse() &&
+        !over_panel && !over_supervisor && hud_->open_service() != model::Service::Count) {
+        hud_->open_service(model::Service::Count);
+    }
     // What scripts ask of the navigator, and what they may read back.
-    sim.report_navigator(!hud_->collapsed(ui::Hud::Part::Navigator) && !data.navigator_hidden,
-                         hud_->open_service() == model::Service::Fire, selected_vehicle_);
+    sim.report_navigator({!hud_->collapsed(ui::Hud::Part::Navigator) && !data.navigator_hidden,
+                          hud_->open_service() == model::Service::Fire, hud_->info_unit(),
+                          hud_->open_service() == model::Service::Ambulance, 0, false,
+                          !hud_->collapsed(ui::Hud::Part::Basewindow) && hud_->message_tab() == 0,
+                          hud_->equipment_open(), sim.picking_call_target(),
+                          static_cast<int>(hud_->info_crew().size()), hud_->ticker_open(),
+                          nav.mouse_requested ? input.mouse_x : 0, nav.mouse_requested ? input.mouse_y : 0});
     // The command's cursor replaces the system's over the world.
     if (renderer_) {
-        renderer_->show_cursor(data.cursor.empty() || hud_->captures_mouse() || over_panel || over_supervisor);
+        renderer_->show_cursor(!nav.cursor_hidden &&
+                               (data.cursor.empty() || hud_->captures_mouse() || over_panel || over_supervisor));
     }
     const bool captured = hud_->captures_mouse() || over_panel || over_supervisor;
     sim.set_pointer_over_world(!captured);
@@ -1158,6 +1288,12 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         world.mouse_dx = world.mouse_dy = 0;
         world.wheel = 0;
     }
+    if (nav.overlay == 1) list_.quad(screen_rect, {}, 0, 0x66000000u, screen_rect);
+    if (nav.overlay) {
+        world.mouse_x = w / 2;
+        world.mouse_y = screen_height / 2;
+    }
+    letterbox();
     return world;
 }
 

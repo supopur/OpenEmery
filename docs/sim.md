@@ -738,6 +738,10 @@ design; the original's chasing was script-driven and every number here is a choi
   `#ifdef OPENEMERY`): the Audi starts at the scene with its thieves and drives off by itself. BFERF and
   the base game have no ground chase; the base game's `Follow` is the helicopter's (`PushActionHeliFollow`).
 
+The KH pursuit test expects the edited follow command above. The local KH copy
+checked on 2026-12-21 has the follow call commented out and repeatedly orders a
+move to a position. That does not register a pursuer or start evasion.
+
 ## Towing
 
 Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCrane`, `PutInBase`
@@ -1652,9 +1656,9 @@ field: none means `Simulation::camera_player()`, the player a script named (belo
 - **Ambient volume:** `Game::SetAmbientSoundVolumeByName(area, v)` / `BySound(file, v)` / `StopAmbientSound`
   set `ScriptAudio::ambient`; `AmbientField::set_volume` applies them (also to areas that load later).
 - **Not done:** `Camera::StartTransition` with six floats, `Move(pos, look, seconds)`, `ZoomIn/Out(To)`,
-  `Restrict`, `EnableEntryPoint`, `Synchronize*`; `Audio::PlaySample3DAndReplace`, `PlayVideo`,
-  `PlayTextureVideo`; `Game::SetMapBoundsBlockCamera`; hiding the interface and drawing black bars in a
-  cut-scene; the soundtrack of free play without a script; `oe-viewer` plays music only with `--audio`.
+  `Restrict`, `EnableEntryPoint`, `Synchronize*`, `Audio::PlaySample3DAndReplace`,
+  `Game::SetMapBoundsBlockCamera` and the soundtrack of free play without
+  a script. `oe-viewer` plays music only with `--audio`.
 
 **Multiplayer (maintainer, 2026-12-17; D-111):** a script's camera move affects only the player it targets;
 the others keep their cameras. A script names one with `OECamera::SetTargetPlayer(player)` (a player number,
@@ -1663,6 +1667,42 @@ replicated). `Camera::Get*`, `IsCameraTransitioning` and the other queries read 
 `StartCutScene` marks the target's camera as in a cut-scene (`ScriptCamera::cutscene`: the view takes no
 input and remembers its camera); `EndCutScene` and the end of the mission let every such camera go.
 The base game's missions never name a player, so in single-player everything is the host's.
+
+**Viewer presentation.** With the HUD loaded, a cut-scene suppresses gameplay input,
+markers and the HUD for the targeted camera. The bars use 12% of the screen at each edge
+(no fade, original dimensions **unknown**). A standalone request for bars reaches all views.
+`Audio::PlayVideo` queues a mounted movie path as a numbered Video message. The viewer
+uses the supervisor's MPEG player, fits the picture to the screen and routes its sound to
+Voice. A movie replaces the playing clip, requires the supervisor dialog and runs on the
+client clock. The server continues ticking. Playback completion and skipping are unsynchronised.
+
+`Audio::PlayTextureVideo` drives one silent in-world screen independently of the HUD.
+The viewer replaces the material texture on the first decoded frame. A new request
+replaces the previous clip. Stop, failure and the end of a non-looping clip restore
+the original texture. The host acknowledges completion by request number, so a late
+reply cannot clear a newer clip. Without a viewer the request stays active until stopped.
+
+**Tutorial.** The host reports the open service, selected unit, crew, order targeting,
+equipment, objectives tab and ticker to the server. Notices use a sequence number so an
+old click cannot dismiss the next question. The opening tutorial question uses
+the localized Training and Skip buttons from the same string table. The script maps
+an affirmative answer to training and the other answer to skipping. The text of the latest tutorial instruction
+stays in the hint window until replaced or closed. The instruction handle is local to
+the mission and does not play voice or place the window at script offsets. Objectives
+use the first messages tab and wait for the user to open it. Blink requests address the
+command grid, equipment, service and purchase buttons. The popup command uses the grid,
+the main menu uses the viewer exit panel and map visibility follows radar visibility.
+Order queries remember the last successful host order and the last targeted one. Mouse
+queries return host drawable pixels after the first request. These are compatibility
+choices, with original behaviour **unknown**. `EditorScript::LoadDialog` reads flat
+name/caption controls through the UI codec. A bound host creates OEUI widgets and
+delivers clicks through `SDialog::GetEvent`. Edit boxes currently display their initial
+caption. The standalone editor still needs a script host for tool interaction.
+
+The legacy weather interface sends RGB fog (channels 0–2, assumed), hail and immediate
+flashes through simulation commands. A flash lasts 0.2 game seconds. Hail currently
+uses snow particles. Storm speed remains a script value and automatic lightning uses
+the viewer storm schedule.
 
 **Mission end:** `EndMission` writes the comment into the ticker (red for a failure) and plays
 `Audio/FX/misc/failed.wav` (failure) or `points.wav` (success), a non-positional `PlaySound`
@@ -1847,7 +1887,7 @@ for a half width of 374).
 Sending everyone (the older load test):
 
 Measured with `oe-sim bench --hide-named` (Release, Apple M4): named objects hidden
-(see "Temporary stopgaps"), every other vehicle within 600 units of a street sent to
+by the explicit benchmark flag, every other vehicle within 600 units of a street sent to
 a random road node and every other person to a random point up to 1,500 units
 away, 60 simulated seconds:
 
@@ -1883,7 +1923,7 @@ remove one; docs/legacy/behaviour.md "Selection and orders"), right click sends 
 road network (yellow centre lines, cyan street edges at the street width, `street_half_width()`, blue
 waterways) and the route of the first selected unit, **`N`** ignites the burnable object
 or map fire under the cursor, and **`P`** toggles the 3D fire debug overlay (heat
-release pillars, ignition dose progress rings, burn status; off by default). `--traffic` hides named objects (a stopgap, see below) and lets the spawn points
+release pillars, ignition dose progress rings, burn status; off by default). `--traffic` leaves named objects under map and script control and lets the spawn points
 make traffic (see "Traffic"); spawned objects are placed when their prototype has
 loaded, and the parts of removed ones are reused for the next of the same
 prototype. `--roads` shows the network from the start. **`C`** explodes at the cursor (`ExplodeAt`), `--sim-speed <x>`
@@ -1983,20 +2023,6 @@ Only switches are in the sim; what a lamp looks like and when it flashes is the 
   around it. `rsvg-convert` makes a PNG.
 - `OE_SIM_DUMP=1`: lists vehicles still standing at the end and the nearest vehicle
   in front of each.
-
-## Temporary stopgaps (remove later)
-
-Quick fixes that stand in for missing parts. Each must be removed when the part
-it stands in for exists; search the code for `STOPGAP`.
-
-- **Hiding named objects in traffic mode** (`SimView::hide_named`, used by
-  `oe-viewer --sim --traffic`). The mods' freeplay scripts hide their callout assets
-  (objects named with prefixes such as `FCM_`, `POS_`, `gsg`, oil-spill dummies, bombs).
-  On a free play map they now do ("Free play start"), and the stopgap does nothing; on
-  other maps traffic mode still hides every object whose name is not `Unnamed`; on a
-  campaign map the mission script runs and nothing is hidden. **Remove** once it is checked
-  that the missions hide what they need.
-
 
 ## Plan: a navigation mesh
 
@@ -2128,14 +2154,24 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   success and takes it on failure (`ScoreHeartAttack` 1000 for `EFPEventHeartAttack`; **likely**,
   the maintainer does not know the amounts), besides the event's `Worth` to the score.
   `MaxBudget` is not applied to this money (**unknown** whether it caps it).
-- **A call closes only when it is over (2026-12-18).** A play test saw a demonstration complete on its own within seconds. Rules now (`Simulation::update_freeplay`): *fire* — over when the fire is out **after it burned** (seen burning, or burning at the start); a thing that never caught within 15 s is called off, and a car with no fire data is never picked. *Crowds* (demonstration, riot mob, brawl) — over when the crowd has gone **after it had two members**, whatever happens to its first person; a crowd that ended before it gathered, or is still one person after 120 s, is called off. A demonstration with a unit of ours near goes home after `CalmDownTime` seconds of it, not at once (its mood starts at 0, which used to count as "calmed down"). *Casualties* — as above. *Crime* — arrested, dead or gone. **Called off** means the task is Failed with 0 points and no money. *No scene, no call:* an event that finds no target (nobody to be the perpetrator, nothing that burns) is not shown at all, and the director draws again next tick; the kinds it does not play out (`EFPEarthquake`, `EFPEventFlashStrike`, `EFPZombie`, `EFPEventSuicideWindow`, `EFPAmokDrive`) therefore never appear (they would stay in the list for ever). Tests: `tests/sim/test_gangsters.cpp` (lone demonstration, calm after `CalmDownTime`), `BFERF: calls of the director are still open half a minute after they came in`. The exact cause of the observed instant close is **not known** (it could not be run); these rules remove every path that could close a call before its scene existed, and the BFERF test lists a call that still closes early.
+- **A call closes only when it is over (2026-12-18).** A play test saw a demonstration complete on its own within seconds. Rules now (`Simulation::update_freeplay`): *fire* — over when the fire is out **after it burned** (seen burning, or burning at the start); a thing that never caught within 15 s is called off, and a car with no fire data is never picked. *Crowds* (demonstration, riot mob, brawl) — over when the crowd has gone **after it had two members**, whatever happens to its first person; a crowd that ended before it gathered, or is still one person after 120 s, is called off. A demonstration with a unit of ours near goes home after `CalmDownTime` seconds of it, not at once (its mood starts at 0, which used to count as "calmed down"). *Casualties* — as above. *Crime* — arrested, dead or gone. **Called off** means the task is Failed with 0 points and no money. *No scene, no call:* an event that finds no target (nobody to be the perpetrator, nothing that burns) is not shown at all, and the director draws again next tick; the kinds it does not play out (for example `EFPZombie`) therefore never appear (they would stay in the list for ever). Tests: `tests/sim/test_gangsters.cpp` (lone demonstration, calm after `CalmDownTime`), `BFERF: calls of the director are still open half a minute after they came in`. The exact cause of the observed instant close is **not known** (it could not be run); these rules remove every path that could close a call before its scene existed, and the BFERF test lists a call that still closes early.
 - **Loading:** the server reads `Specs/fp_params_endless.xml` of the mod (else the game's); a file that does not load gives a note and **no director at all** (no calls, weather, clean-up or start budget). Comments end at their first `-->` ([formats/specs-xml.md](formats/specs-xml.md)): counting nested `<!--` made BFERF's and KH's files fail (BFERF free play had no calls; fixed 2026-12-17). Tests: `tests/codec/test_freeplay_params.cpp`, and `BFERF: the engine's director sends calls...` in `tests/script/test_freeplay_start_game_data.cpp` (the harness loads the params only with `start(mod, true)`).
 - **Script API:** `Game::ShowEvent` creates an active freeplay event and returns its id; `Game::SetEventFinished` closes an active event and updates score; `Game::Get/SetGlobalEventFrequencyFactor` read and update the simulation's frequency factor.
 - **Time of day (`<timezones>`, **likely**):** each block holds from its `starttime` until the next one; before the first of the day the day's last holds. A block's factor multiplies the event's `AverageFrequency` (pickpocketing, runningamok, murderer, shoplifting, bomber, rowdy, hostagetaking, arsonist, rabiddog, demonstration, bankrobbery; other events are not scaled), and `vehicletraffic` / `persontraffic` divide the wait between NPC spawns (0 stops them). The map's spawn limit stays.
-- **Weather (`<climate>`, **likely**):** starts in `initial`, stays a random `minduration`..`maxduration` seconds, then moves along a weighted `transition` (`cmd::SetWeather`, the game only). `Snapshot::weather` carries the target state (fog and its colour, rain, storm and wind speed, lightning factor, `changeduration` seconds). State only: nothing draws or plays it yet (no `sound`, `sound2`), and the sim's own wind and fire do not follow it.
+- **Weather (`<climate>`, **likely**):** starts in `initial`, stays a random `minduration`..`maxduration` seconds, then moves along a weighted `transition` (`cmd::SetWeather`, the game only). `Snapshot::weather` carries the target state (fog and its colour, rain, storm and wind speed, lightning factor, `changeduration` seconds). The viewer applies fog colour. Climate audio (`sound`, `sound2`) and coupling to fire remain open.
 - **Clean-up (`<cleanup>`, **likely**):** once a second, burnt-out vehicles (fire energy 0) and dead people that belong to no player are removed `wait min`..`max` seconds after they appear, once no player unit is within `deletewreck` / `killedperson` `safetyradius` (metres, 62.5 units; a huge value such as KH's 2000000000 means never). Occupied, towed, loaded and carried ones stay. `choppedtree`, `deleteobject`, `unburnobject`, `restoreposition` and `sliceablecar` are read or ignored but not applied.
 - **Challenge:** `ServerOptions::challenge` (`oe-viewer --challenge`), or a map with `challenge` in its name, loads `fp_params_challenge(_mp).xml`. The rating limits rise by `TimeFactor` each tick (the file's own comment). When the rating exceeds `UpperLimitHard` (risen) by `ChallengeAbortRatingDifference` (**likely**), `cmd::EndFreeplay` sets `Snapshot::freeplay_over`, shows a message of our own text and stops the director. The clock and the units keep running; there is no end screen.
-- **Not done yet:** dedicated multi-object setups for specialized `EFP*` events (such as `EFPEarthquake`, `EFPBankRobbery`, `EFPHostageTaking`), drawing the weather, `EditorScript::` (M8).
+- **Specialized events (2026-12-21).** The following are approximations. Earthquakes shake the
+  camera, ignite houses and injure civilians. The task tracks every selected house and casualty.
+  Hail uses the victim limits and shows precipitation for 30 seconds. Flash strikes ignite
+  a target with a flash. Bomb explosions use the gas explosion path. Bird flu contaminates
+  biologically and radioactive clouds atomically. Arsonists periodically ignite nearby fuel.
+  Snipers use an active shooter with longer range. A hostage guard takes a nearby civilian,
+  whose previous behaviour is restored on closure. Runaway drivers and stolen cars use road
+  evasion for up to 120 seconds before pursuit, with success on surrender. Window incidents
+  require an indoor civilian and resolve through rescue or a timed change of mind or injury.
+- **Open:** bank and getaway-car scenes, window staging and negotiation, area damage,
+  hail vehicle damage, calendar events, several Deluxe incidents and full editor script support.
 
 ## Purchase
 
@@ -2201,6 +2237,19 @@ Stage S3 of [script-roadmap.md](script-roadmap.md). State and rules: `oe/sim/mis
 (`ServerOptions::campaign`, on by default). `oe-tool scripts <game dir>` starts every
 mission of the campaign this way and runs it for 60 game seconds.
 
+**Checking completion.** `OE_CAMPAIGN_REQUIRE_SUCCESS=120 oe-tool scripts <game dir>`
+stops at a terminal result or the given time limit in game seconds (1–86400), lists
+pending and failed objectives and exits unsuccessfully for a timeout, loss, script
+error or empty run. It issues no player orders. The 120-second base run on 2026-12-21
+left all 20 missions and the tutorial running without script errors. No win verified.
+The separate script survey supplies a nonempty integer interval to `GetRandomValue`.
+
+**Native maps.** Outside free play, a map with conditions starts a mission. The server
+checks at the first tick and every five ticks thereafter. All positive conditions must
+hold together, any matching negative wins ties and a map with only negative conditions
+cannot auto-win. A visible condition uses its text or counter name as objective key.
+These are OpenEmery rules. Legacy campaign scripts still decide via `GetMissionState`.
+
 **State** (all changed through commands; the mission's commands are for the game only, a
 client's copy is rejected): result and cut-scene flags (`MissionStatus`), objectives, the
 countdown, named timers, counters. Status, objectives and countdown are replicated
@@ -2257,12 +2306,27 @@ are running totals; they and the scripts' own counters keep what was added.
 `Activate`/`DeactivateTrigger`; the virtual-object forms ask the same of a virtual
 object's area. `PushActionUse` walks a person to an object and does nothing more.
 
-**Not done:** waiting points (`ActivateWaitingPoint`), `CreateAreaLightsAroundTrigger`,
-`GetDefaultCommentForEfficiency` (returns ""), drawing of objectives, countdown,
-cut-scenes and black bars in the viewer, and the callbacks `OnHalt`,
+During a cut scene the script host calls `UpdateCutScene` after the regular update.
+Mission scripts can set server speed and query actor counts, crew by profession and
+free vehicles by type. Vehicle availability checks seats, transport slots, visibility and damage.
+
+**Waiting points.** Missions 8 and 20 activate or deactivate landing stages by name.
+All matching boat or trailer stages change together, ASCII case ignored. Disabled
+stages cannot be found, occupied or reported free. Civilian wait durations are open.
+For a walk out of an open house with no footprint, the clicked actor decides whether
+the destination is inside. With a footprint its geometry decides.
+
+Mission 3 checks `HasArrived` after sending people along named paths. We test the
+ground distance to the final point of any matching path, including after movement ends.
+Reverse travel is **unknown**. The base result strings contain five pairs of comments
+(`SUPERV_RES01A/B` through `05A/B`). `GetDefaultCommentForEfficiency` picks variant A
+at estimated thresholds of 90%, 80%, 70% and 60%. The original cutoffs are **unknown**.
+The mission end callback still receives a zero-initialized scoring record.
+
+**Not done:** `CreateAreaLightsAroundTrigger` and the callbacks `OnHalt`,
 `OnCheckMoveCollision`, `OnCheckSendToTarget`, `OnRedirectVehicle`, `OnUnitSelected`,
 `OnVehicleBrowserOpened`/`Clicked`, `OnJumpToEntryPoint`, `OnHeliHasReachedFollowTarget`,
-`UpdateCutScene`, `SerializeTo`/`From`.
+`SerializeTo`/`From`.
 
 ## Script-made units, building ranges, roofs
 

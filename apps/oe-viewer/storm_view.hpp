@@ -30,7 +30,8 @@ class StormView {
     // is the simulation's current weather, null without one. `centre`: where the camera looks.
     // New bolts are handed to `audio` (may be null). The delay of a bolt that begins a little
     // ahead of the clock is added to its thunder.
-    void update(double clock, const sim::WeatherValues* weather, Vec3 centre, ViewerAudio* audio);
+    void update(double clock, const sim::WeatherValues* weather, Vec3 centre, ViewerAudio* audio,
+                bool instant = false);
 
     // The storm sky, then the flash, into a frame made by Scene::frame() and the light extras.
     void apply(render::FrameParams& frame, const render::StormSettings& settings) const;
@@ -39,7 +40,7 @@ class StormView {
     float rain() const noexcept { return rain_; }
     const render::Lightning& lightning() const noexcept { return lightning_; }
     // True while the weather darkens the picture or a flash is on (a quick test for the frame).
-    bool active() const noexcept { return storm_ > 0 || rain_ > 0 || hold_flash_; }
+    bool active() const noexcept { return storm_ > 0 || rain_ > 0 || hold_flash_ || flash_.amount > 0; }
 
   private:
     render::Lightning lightning_;

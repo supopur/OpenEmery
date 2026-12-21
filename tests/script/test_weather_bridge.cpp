@@ -32,6 +32,14 @@ int Set()
     return mask;
 }
 
+void Atmosphere() {
+    Weather::SetFogColor(1, 51);
+    Weather::SetFogColor(3, 10);
+    Weather::SetFogIntensity(0.75f);
+    Weather::SetFogVisible(true);
+    Weather::SetHail(true);
+    Weather::SetFlashNow();
+}
 void Blend() { OEWeather::SetRain(1.0, 10.0); }
 int Rain100() { return (int) (OEWeather::GetRain() * 100.0 + 0.5); }
 
@@ -77,6 +85,11 @@ TEST_CASE("script: OEWeather sets and reads the weather") {
     auto sid = host.load_source("weather_test.script", kScript);
     REQUIRE_MESSAGE(sid, sid.error().message);
 
+    REQUIRE(host.call_function(*sid, "Atmosphere"));
+    CHECK(sim.weather().fog_green == doctest::Approx(0.2));
+    CHECK(sim.weather().fog == doctest::Approx(0.75));
+    CHECK(sim.weather().hail);
+    CHECK(sim.weather().flash_until > sim.time());
     CHECK(call_int(host, *sid, "Set") == 15);
     CHECK(sim.current_weather().now().rain == doctest::Approx(0.5f));
     CHECK(sim.fire().wind_speed() == doctest::Approx(5.0f)); // the fire model's wind

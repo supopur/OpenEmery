@@ -237,6 +237,10 @@ with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses un
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
+Version 42 carries video messages, weather effects, tutorial state and host answers
+(including the notice number and completed screen video request). The host reports drawable mouse coordinates only after
+a script requests them. The server records successful vehicle orders. New system commands
+toggle named landing stages, set fog and hail and request a flash. Older peers cannot join.
 Version 41 adds an up vector to camera reports and the peer poses introduced in
 version 40. Both peers need the same version. Eye, forward and up specify position
 and full orientation. The viewer interpolates the wireframe cube and arrow between

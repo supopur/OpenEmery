@@ -151,6 +151,11 @@ int TestPersons()
     Person doc(l_doc.GetObject(0));
     if (!doc.IsDoctor() || doc.IsEngineer() || doc.IsFireFighterABC() || doc.IsPolarBear())
         return -1;
+    PersonList doctors = Game::GetDoctors();
+    PersonList firefighters = Game::GetFirefighters();
+    PersonList paramedics = Game::GetParamedics();
+    if (doctors.GetNumPersons() != 1 || firefighters.GetNumPersons() != 3 || paramedics.GetNumPersons() != 1)
+        return -90;
     if (doc.GetPersonType() != PT_DOCTOR || doc.GetGender() != GENDER_FEMALE)
         return -2;
 

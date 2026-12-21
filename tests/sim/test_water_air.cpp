@@ -67,6 +67,10 @@ void run(Simulation& sim, float seconds) {
 TEST_CASE("water air: landing stages come from typed waiting points and are free until a vehicle stands on them") {
     Simulation sim(water_map(), setup());
     REQUIRE(sim.landing_stages().size() == 1);
+    sim.execute(cmd::SetWaitingPointActive{"TFMB1", false});
+    CHECK_FALSE(sim.landing_stage_free(sim.landing_stages()[0]));
+    CHECK(sim.nearest_landing_stage(true, {1000, 600, 0}, 300, false) == nullptr);
+    sim.execute(cmd::SetWaitingPointActive{"tfmb1", true});
     CHECK(sim.landing_stages()[0].trailer);
     CHECK(sim.nearest_landing_stage(true, {1000, 100, 0}, 300, true) != nullptr); // 500 from the centre: within r + reach
     CHECK(sim.nearest_landing_stage(false, {1000, 600, 0}, 300, true) == nullptr);

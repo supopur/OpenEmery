@@ -156,7 +156,7 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         cmd::AddMissionObjective, cmd::RemoveMissionObjective, cmd::RemoveAllMissionObjectives,
         cmd::SetMissionObjectiveState, cmd::StartMissionTimer, cmd::StopMissionTimer,
         cmd::SetMissionTimerPaused, cmd::StartMissionCountdown, cmd::StopMissionCountdown,
-        cmd::SetMissionCountdownColor, cmd::IncMissionCounter, cmd::SetMissionCounter, cmd::SetTriggerActive,
+        cmd::SetMissionCountdownColor, cmd::IncMissionCounter, cmd::SetMissionCounter, cmd::SetWaitingPointActive, cmd::SetTriggerActive,
         cmd::SetMissionCommentPlaying, cmd::SetMissionActive, cmd::ResetMissionCounters,
         cmd::PauseMissionCountdown, cmd::ModifyMissionTimer, cmd::SetMissionCutscene,
         cmd::SetMissionBlackBars, cmd::EndMission, cmd::SetMissionUpdateOnPause, cmd::AnnounceSquadArrival>;
@@ -282,6 +282,10 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         mission_.counter_offsets.clear();
         mission_.injuries = {};
         mission_.deaths = {};
+    } else if (const auto* point = msg.command.get_if<cmd::SetWaitingPointActive>()) {
+        for (auto& stage : landing_stages_) {
+            if (same_ci(stage.name, point->name)) stage.active = point->active;
+        }
     } else if (const auto* trigger = msg.command.get_if<cmd::SetTriggerActive>()) {
         for (MapTrigger& x : triggers_) {
             if (same_ci(x.name, trigger->name)) {
@@ -294,6 +298,12 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         if (active->active) {
             mission_ = {};
             mission_.status.active = true;
+            for (const auto& condition : conditions_) {
+                if (condition.objective) {
+                    const auto& key = condition.text.empty() ? condition.counter : condition.text;
+                    apply(CommandMessage{kSystemPlayer, cmd::AddMissionObjective{key, {}, {}, false}});
+                }
+            }
             mission_.started_tick = tick_;
             trigger_occupants_.clear();
             mission_calls_.clear();
@@ -436,7 +446,18 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
     const auto house = [](ObjectKind k) { return k == ObjectKind::House || k == ObjectKind::OpenHouse; };
     const auto burnt = [&](ObjectId id) { return fire_.max_energy(id) > 0.0f && fire_.energy(id) <= 0.0f; };
 
-    if (key == "burning objects") {
+    if (key == "persons" || key == "squads" || key == "civilians" || key == "gangsters" || key == "animals") {
+        count_persons(group_named(key), [](const PersonState&) { return true; });
+    } else if (key == "houses" || key == "objects" || key == "vehicles" || key == "squad_vehicles" ||
+               key == "vehicles_exploded") {
+        count_objects([&](ObjectKind kind, ObjectId id) {
+            if (key == "objects") return kind == ObjectKind::Object;
+            if (key == "houses") return house(kind);
+            if (kind != ObjectKind::Vehicle) return false;
+            if (key == "vehicles_exploded") return fire_.exploded(id);
+            return key == "vehicles" || world_.owner(world_.slot(id)) != kNoPlayer;
+        });
+    } else if (key == "burning objects") {
         count_objects([&](ObjectKind k, ObjectId id) { return !house(k) && fire_.is_burning(id); });
     } else if (key == "burning houses") {
         count_objects([&](ObjectKind k, ObjectId id) { return house(k) && fire_.is_burning(id); });
@@ -701,6 +722,47 @@ void Simulation::mission_events() {
 }
 
 // Timers, the countdown and Update(), after everything of the tick moved.
+// Native map rules. A defeat takes priority over a simultaneous win. Scripted campaigns
+// with no map conditions continue to decide the result exclusively in GetMissionState.
+void Simulation::check_conditions() {
+    bool positive = false, all = true;
+    std::string failure;
+    for (const auto& c : conditions_) {
+        std::string key = c.counter;
+        if (key == "houses_burning") key = "burning houses";
+        else if (key == "houses_burnt") key = "burnt houses";
+        else if (key == "objects_burning") key = "burning objects";
+        else if (key == "objects_burnt") key = "burnt objects";
+        else if (key.starts_with("total_injuries_")) key = key.substr(15) + " injuries";
+        else if (key.starts_with("total_deaths_")) key = key.substr(13) + " deaths";
+        const double n = mission_counter(key);
+        const auto& op = c.comparison;
+        const bool met = (op == "==" && n == c.value) || (op == "!=" && n != c.value) ||
+                         (op == "<" && n < c.value) || (op == "<=" && n <= c.value) ||
+                         (op == ">" && n > c.value) || (op == ">=" && n >= c.value);
+        const auto& label = c.text.empty() ? c.counter : c.text;
+        if (c.objective) {
+            const bool achieved = c.positive && met, failed = !c.positive && met;
+            for (const auto& o : mission_.objectives) {
+                if (o.key == label && (o.accomplished != achieved || o.failed != failed)) {
+                    apply(CommandMessage{kSystemPlayer, cmd::SetMissionObjectiveState{label, achieved, failed}});
+                    break;
+                }
+            }
+        }
+        if (c.positive) {
+            positive = true;
+            all = all && met;
+        } else if (met && failure.empty()) {
+            failure = label;
+        }
+    }
+    if (!failure.empty() || (positive && all)) {
+        const auto result = failure.empty() ? MissionResult::Succeeded : MissionResult::Failed;
+        apply(CommandMessage{kSystemPlayer, cmd::EndMission{static_cast<std::uint8_t>(result), failure, {}, 0}});
+    }
+}
+
 void Simulation::update_mission() {
     if (!mission_.status.active) {
         return;
@@ -708,10 +770,10 @@ void Simulation::update_mission() {
     if (mission_.comment_ticks > 0) {
         --mission_.comment_ticks;
     }
-    if (!mission_running()) {
-        return;
-    }
-    mission_events();
+    if (mission_.status.result != MissionResult::Running) return;
+    if (mission_handler_ || !conditions_.empty()) mission_events();
+    if (!conditions_.empty() && (tick_ == 1 || tick_ % 5 == 0)) check_conditions();
+    if (!mission_running()) return;
     update_trigger_events();
     dispatch_mission_calls();
 

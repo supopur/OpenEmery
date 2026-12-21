@@ -24,7 +24,6 @@ namespace oe::server {
 struct ServerOptions {
     std::string map;         // a map in the mounted files, or "flat"
     bool traffic = false;    // NPC traffic from the map's spawn points
-    bool hide_named = false; // STOPGAP (docs/sim.md): hide callout assets if no free play script runs
     bool log_orders = false; // orders, buttons and hose water marks to `log`
     std::string script_report; // if set: a report of stubs and script errors, to this file
     std::string script_calls;  // if set: a log of script API calls, to this file

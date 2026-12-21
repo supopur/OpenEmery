@@ -435,6 +435,20 @@ const sim::Action* first_path(const sim::Mover& mover) {
 
 } // namespace
 
+bool GameObject::HasArrived(const char* name, float radius) {
+    const auto* s = bridge::simulation();
+    const auto* m = s ? path_mover(*this) : nullptr;
+    if (!m || !name || !*name || !std::isfinite(radius) || radius < 0) return false;
+    const auto pos = s->world().position(m->slot);
+    // Mission 3 checks the endpoint after the action can already have left the queue.
+    for (const auto& path : s->paths()) {
+        if (path.points.empty() || !bridge::equal_ci(path.name, name)) continue;
+        const auto& goal = path.points.back();
+        if (std::hypot(pos.x - goal.x, pos.y - goal.y) <= radius) return true;
+    }
+    return false;
+}
+
 void GameObject::SetObjectPath(const char* name, float speed, bool forward) {
     set_object_path(*this, name, path_options(speed, forward));
 }

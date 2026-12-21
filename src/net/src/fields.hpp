@@ -51,7 +51,7 @@ template <class A> sim::MissionResult enum_max(A&, sim::MissionResult) {
     return sim::MissionResult::Failed;
 }
 template <class A> sim::MessageKind enum_max(A&, sim::MessageKind) {
-    return sim::MessageKind::Supervisor;
+    return sim::MessageKind::Video;
 }
 template <class A> sim::TaskState enum_max(A&, sim::TaskState) {
     return sim::TaskState::Failed;
@@ -174,7 +174,7 @@ template <class A> void fields(A& a, sim::FreeplayTask& t) {
 }
 template <class A> void fields(A& a, sim::WeatherState& w) {
     a(w.name, w.fog, w.fog_red, w.fog_green, w.fog_blue, w.rain, w.storm, w.storm_speed, w.flash,
-      w.change_seconds);
+      w.change_seconds, w.hail, w.flash_until);
 }
 template <class A> void fields(A& a, sim::WeatherValues& v) {
     a(v.rain, v.snow, v.storm, v.wind_x, v.wind_y);

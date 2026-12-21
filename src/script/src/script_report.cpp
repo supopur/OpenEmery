@@ -25,8 +25,17 @@ struct Partial {
     const char* missing;
 };
 constexpr Partial kPartial[] = {
-    {"Weather", "SetFogIntensity", "fog is remembered, not drawn"},
-    {"Weather", "SetFogVisible", "fog is remembered, not drawn"},
+    {"Mission", "GetDefaultCommentForEfficiency", "estimated score bands, first variant"},
+    {"Audio", "PlayTextureVideo", "one silent screen"},
+    {"GameObject", "HasArrived", "forward path endpoint in the ground plane"},
+    {"Weather", "SetHail", "uses snow particles"},
+    {"ScriptInterface", "ShowTutorialInstruction", "text only, ignores offsets and voice"},
+    {"ScriptInterface", "ShowMainMenu", "opens the viewer exit panel"},
+    {"ScriptInterface", "BlinkPopupMenuCommand", "highlights the command bar"},
+    {"ScriptInterface", "GetMousePos", "host drawable pixels since first request"},
+    {"EditorScript", "LoadDialog", "flat controls, edit boxes are labels"},
+    {"Game", "ActivateWaitingPoint", "boat landing stages only"},
+    {"Game", "DeactivateWaitingPoint", "boat landing stages only"},
     {"Weather", "SetStormIntensity", "remembered, has no effect"},
     {"Mission", "ShowBlackBars", "no fade"},
     {"Mission", "StartCutScene", "the argument is ignored"},

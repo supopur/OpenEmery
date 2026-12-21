@@ -117,7 +117,7 @@ TEST_CASE("net: client messages survive encoding") {
         CallUnit{"RTW", 2, true, false, {}, false, {}},
         CallUnit{"BFE_ALL", 0, false, true, {-700, -7200, 10}, true, {"DOCTOR", "PARAMEDICS"}},
         Control{ControlKind::TimeScale, 4.0},
-        NavigatorReport{true, false, "HLF"},
+        NavigatorReport{true, false, "HLF", true, 12, true, true, true, false, 3, true, 40, 50, 17},
         RequestTargets{7, {sim::ObjectId{4}, sim::ObjectId{9}}, "Extinguish", {100, -200, 30}, 6400, kLeftShift},
         RequestPathDebug{sim::ObjectId{6}, 12},
     };
@@ -313,6 +313,19 @@ TEST_CASE("net: a state arrives whole and then as its changes") {
     player.selected = {sim::ObjectId{9}};
     player.messages.push_back({1, sim::MessageKind::Ticker, {}, "hello", -1, {1, 1, 1}});
     sim::NavigatorState navigator;
+    navigator.screen_request = 17;
+    navigator.screen_texture = "screen";
+    navigator.screen_clip = "intro.mpg";
+    navigator.screen_loop = true;
+    navigator.notice = "Continue?";
+    navigator.notice_id = 4;
+    navigator.action_name = "GetEquipment";
+    navigator.instruction = "Pick a tool";
+    navigator.equipment_open = true;
+    navigator.ticker_speed = 90;
+    navigator.crew_count = 2;
+    navigator.show_objectives = true;
+    navigator.radar_texture = "mod:Maps/second.dds";
     navigator.hidden = true;
 
     SharedState client;

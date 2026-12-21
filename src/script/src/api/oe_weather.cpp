@@ -106,9 +106,17 @@ float GetSnowCover(float x, float y) {
 } // namespace OEWeather
 
 // The original's weather as Montana's transitions drive it. Rain and snow fall as the
-// simulation's; the lightning ("flash") is its storm. Fog and clouds are only remembered.
+// simulation's; the lightning ("flash") is its storm. Fog and hail also reach the client.
 namespace Weather {
 namespace {
+
+void atmosphere() {
+    const auto& l = bridge::legacy_weather();
+    if (bridge::simulation()) {
+        bridge::execute(sim::cmd::SetAtmosphere{l.fog_on ? l.fog : 0.0f,
+            {l.fog_color[0] / 255.f, l.fog_color[1] / 255.f, l.fog_color[2] / 255.f}, l.hail});
+    }
+}
 
 void apply() {
     const bridge::LegacyWeather& l = bridge::legacy_weather();
@@ -159,9 +167,30 @@ bool IsSnowVisible() {
     return bridge::legacy_weather().snow_on;
 }
 
+void SetFogColor(int channel, unsigned char value) {
+    if (channel < 0 || channel >= 3) return;
+    bridge::legacy_weather().fog_color[channel] = value;
+    atmosphere();
+}
+
+unsigned char GetFogColor(int channel) {
+    return channel >= 0 && channel < 3 ? bridge::legacy_weather().fog_color[channel] : 0;
+}
+
+void SetFlashNow() {
+    if (bridge::simulation()) bridge::execute(sim::cmd::FlashNow{});
+}
+
+void SetHail(bool enabled) {
+    bridge::legacy_weather().hail = enabled;
+    atmosphere();
+}
+
+bool GetHail() { return bridge::legacy_weather().hail; }
+
 void SetFogIntensity(float value) {
     bridge::legacy_weather().fog = finite(value);
-    apply();
+    atmosphere();
 }
 
 float GetFogIntensity() {
@@ -170,7 +199,7 @@ float GetFogIntensity() {
 
 void SetFogVisible(bool on) {
     bridge::legacy_weather().fog_on = on;
-    apply();
+    atmosphere();
 }
 
 bool IsFogVisible() {

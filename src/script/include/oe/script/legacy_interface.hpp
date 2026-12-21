@@ -14,6 +14,9 @@ using sim::NavigatorState;
 
 NavigatorState navigator_state();
 void change_navigator(const std::function<void(NavigatorState&)>& change);
+// Only the host answers mouse queries. Successful orders come from the server.
+void report_mouse(float x, float y);
+void report_vehicle_order(const std::string& unit, bool targeted);
 // Back to the start (a new game).
 void reset_navigator();
 

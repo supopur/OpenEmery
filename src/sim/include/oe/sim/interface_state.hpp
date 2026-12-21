@@ -27,6 +27,33 @@ struct NavigatorState {
     bool objectives_blink = false;   // BlinkNavigatorObjectivesButton
     bool open_close_blink = false;   // BlinkNavigatorOpenCloseButton
     std::vector<std::string> blinking_vehicles; // BlinkFireDepartmentVehicle: unit ids ("RW")
+    bool browser_hidden = false, browser_disabled = false, radar_disabled = false, info_disabled = false;
+    bool show_after_order = true, browser_autohide = true;
+    bool tutorial = false, ticker_open = false;
+    float ticker_speed = 75;
+    // The tutorial replaces a single screen texture, independently of the HUD.
+    std::string screen_texture, screen_clip;
+    bool screen_loop = false;
+    std::uint32_t screen_request = 0;
+    std::string radar_texture;
+    bool show_tips = false, exit_unlocked = false, mouse_requested = false;
+    std::uint8_t overlay = 0; // 1 visible, 2 transparent, both capture input
+    std::uint32_t menu_requests = 0, unlocked_buttons = 0;
+    std::string popup_command;
+    bool action_hidden = false, objectives_locked = false, keep_open = false;
+    bool send_blink = false, target_blink = false, blink_enabled = true;
+    std::string action_name, equipment_name, crew_name, mission_text;
+    int action_index = -1, equipment_index = -1;
+    std::uint32_t objectives_request = 0, close_browsers = 0, open_info = 0, open_radar = 0;
+    bool show_objectives = false;
+    bool objectives_open = false, equipment_open = false, targeting = false;
+    int crew_count = 0;
+    bool interface_hidden = false, cursor_hidden = false;
+    bool ambulance_window_open = false;
+    std::string notice, instruction;
+    std::uint32_t notice_id = 0;
+    bool notice_ok = false;
+    int instruction_id = 0;
     // Set by the interface.
     bool window_open = false;      // IsNavigatorWindowOpen: the navigator is not collapsed
     bool fire_window_open = false; // IsFireDepartmentWindowOpen: the fire tab's vehicle list shows

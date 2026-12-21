@@ -486,3 +486,17 @@ TEST_CASE("gangsters: a demonstration with a unit of ours near goes home after C
     REQUIRE(!sim.freeplay_tasks().empty());
     CHECK(sim.freeplay_tasks().front().state == TaskState::Complete); // calmed down and gone
 }
+
+TEST_CASE("sim freeplay: hostage taking releases the civilian when the guard is stopped") {
+    Simulation sim(freeplay_setup("EFPHostageTaking", {{"MaxDistance", "20"}}));
+    auto a = person(sim, "", {0, 0, 0});
+    auto b = person(sim, "", {100, 0, 0});
+    wait_for_event(sim);
+    const auto guard = sim.freeplay_events().front().target;
+    const auto victim = guard == a ? b : a;
+    CHECK(sim.persons().find(victim)->behaviour == kBehaviourCivilianHostage);
+    sim.execute(cmd::KillPerson{guard, InjuryReason::Shot});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.persons().find(victim)->behaviour != kBehaviourCivilianHostage);
+}

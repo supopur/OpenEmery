@@ -82,6 +82,7 @@ void Simulation::build_water_air(const model::Map& map) {
 // --- Queries ------------------------------------------------------------------------
 
 bool Simulation::landing_stage_free(const LandingStage& stage) const {
+    if (!stage.active) return false;
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
         if (world_.kind(s) == ObjectKind::Vehicle && distance_xy(world_.position(s), stage.centre) < stage.radius) {
             return false;
@@ -105,7 +106,7 @@ const LandingStage* Simulation::nearest_landing_stage(bool trailer, Vec3 p, floa
     float best_d = 0;
     for (const LandingStage& s : landing_stages_) {
         const float d = distance_xy(p, s.centre);
-        if (s.trailer != trailer || d > s.radius + reach || (free_only && !landing_stage_free(s))) {
+        if (!s.active || s.trailer != trailer || d > s.radius + reach || (free_only && !landing_stage_free(s))) {
             continue;
         }
         if (!best || d < best_d) {

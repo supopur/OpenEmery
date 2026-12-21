@@ -21,6 +21,70 @@ constexpr double kLongest = 300;
 
 } // namespace
 
+void ScreenVideo::stop() {
+    player_.reset();
+    if (stream_) {
+        renderer_.set_movie_texture(0, 0);
+        renderer_.destroy_texture(stream_);
+        stream_ = 0;
+    }
+}
+
+std::uint32_t ScreenVideo::update(const sim::NavigatorState& state, double now) {
+    if (state.screen_clip.empty()) {
+        if (request_) stop();
+        request_ = 0;
+        return 0;
+    }
+    const auto open = [&] {
+        start_ = -1;
+        shown_ = ~0ull;
+        player_ = std::make_unique<codec::video::MpegPlayer>(
+            [vfs = &loader_.vfs(), path = state.screen_clip] { return vfs->read(path); }, false);
+    };
+    if (request_ != state.screen_request) {
+        stop();
+        request_ = state.screen_request;
+        const auto texture = loader_.texture(state.screen_texture);
+        if (!texture || !texture->ok()) return request_;
+        original_ = assets_.texture(texture.get());
+        if (original_ == assets_.checker_texture() || original_ == render::kNoTexture) return request_;
+        open();
+    }
+    using State = codec::video::MpegPlayer::State;
+    if (!player_ || player_->state() == State::Opening) return 0;
+    if (player_->state() == State::Failed) {
+        loader_.warn(state.screen_clip + ": " + player_->error());
+        stop();
+        return request_;
+    }
+    if (start_ < 0) start_ = now;
+    const double elapsed = now - start_;
+    if (player_->finished(elapsed)) {
+        if (state.screen_loop && shown_ != ~0ull) {
+            open();
+            return 0;
+        }
+        stop();
+        return request_;
+    }
+    const auto picture = player_->picture(elapsed);
+    if (!picture.rgba || picture.number == shown_) return 0;
+    const auto w = player_->width(), h = player_->height();
+    if (!stream_) {
+        auto made = renderer_.create_stream_texture(w, h, true);
+        if (!made) {
+            stop();
+            return request_;
+        }
+        stream_ = *made;
+        renderer_.set_movie_texture(original_, stream_);
+    }
+    renderer_.update_stream_texture(stream_, {picture.rgba, std::size_t{w} * h * 4});
+    shown_ = picture.number;
+    return 0;
+}
+
 // The HUD's pictures, fonts and texts, plus the video's texture under kVideoImage.
 class SupervisorView::Resources final : public ui::UiResources {
   public:
@@ -174,26 +238,38 @@ void SupervisorView::show_video() {
         renderer_.update_stream_texture(texture_, std::span<const std::uint8_t>(picture.rgba, std::size_t{w} * h * 4));
         shown_picture_ = picture.number;
     }
-    window_->show_picture(kVideoImage, static_cast<int>(w), static_cast<int>(h));
+    if (!movie_) window_->show_picture(kVideoImage, static_cast<int>(w), static_cast<int>(h));
 }
 
-void SupervisorView::frame(const ui::HudInput& input, const ui::Hud& hud, float width, float height, double time) {
-    const double dt = last_time_ < 0 ? 0.0 : std::clamp(time - last_time_, 0.0, 0.25);
-    last_time_ = time;
-    if (!window_ || window_->empty()) {
-        return;
-    }
-    // The clip that plays ends, or a newer one replaces it.
-    const bool current = window_->queue().current() != nullptr;
-    const bool finished = current && done();
-    const std::optional<ui::SupervisorClip> next = window_->next(finished);
-    if (finished || next) {
-        stop();
-    }
-    if (next) {
-        start(*next);
-    }
+void SupervisorView::play_movie(const std::string& path) {
+    stop();
+    movie_ = true;
+    file_ = path;
+    player_ = std::make_unique<codec::video::MpegPlayer>(
+        [vfs = &loader_.vfs(), path]() { return vfs->read(path); }, audio_ != nullptr);
+}
 
+bool SupervisorView::movie_frame(render::UiDrawList& list, float width, float height, double time) {
+    if (!movie_) return false;
+    if (done()) {
+        stop();
+        movie_ = false;
+        return false;
+    }
+    advance(last_time_ < 0 ? 0.0 : std::clamp(time - last_time_, 0.0, 0.25));
+    last_time_ = time;
+    const render::UiRect screen{0, 0, width, height};
+    list.quad(screen, {}, 0, 0xff000000u, screen);
+    if (texture_ && shown_picture_ != ~0ull && texture_width_ && texture_height_) {
+        const float w = static_cast<float>(texture_width_), h = static_cast<float>(texture_height_);
+        const float scale = std::min(width / w, height / h);
+        const float x = (width - w * scale) / 2, y = (height - h * scale) / 2;
+        list.quad({x, y, width - x, height - y}, {0, 0, 1, 1}, texture_, 0xffffffffu, screen);
+    }
+    return true;
+}
+
+void SupervisorView::advance(double dt) {
     if (player_) {
         if (!started_ && player_->state() == codec::video::MpegPlayer::State::Ready) {
             // Sound and pictures start together, in this frame.
@@ -216,6 +292,26 @@ void SupervisorView::frame(const ui::HudInput& input, const ui::Hud& hud, float 
     } else if (picture_seconds_ > 0) {
         clock_ += dt;
     }
+}
+
+void SupervisorView::frame(const ui::HudInput& input, const ui::Hud& hud, float width, float height, double time) {
+    const double dt = last_time_ < 0 ? 0.0 : std::clamp(time - last_time_, 0.0, 0.25);
+    last_time_ = time;
+    if (!window_ || window_->empty()) {
+        return;
+    }
+    // The clip that plays ends, or a newer one replaces it.
+    const bool current = window_->queue().current() != nullptr;
+    const bool finished = current && done();
+    const std::optional<ui::SupervisorClip> next = window_->next(finished);
+    if (finished || next) {
+        stop();
+    }
+    if (next) {
+        start(*next);
+    }
+
+    advance(dt);
 
     // Above the info bar at the right edge.
     const render::UiRect info = hud.screen_rect(ui::Hud::Part::Infobar);

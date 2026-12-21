@@ -69,7 +69,7 @@ int in_stage(const Vehicle& v, bool trailer) {
     }
     const oe::Vec3 p = s->world().position(s->world().slot(id));
     for (const sim::LandingStage& st : s->landing_stages()) {
-        if (st.trailer == trailer && std::hypot(p.x - st.centre.x, p.y - st.centre.y) <= st.radius) {
+        if (st.active && st.trailer == trailer && std::hypot(p.x - st.centre.x, p.y - st.centre.y) <= st.radius) {
             return static_cast<int>(st.id);
         }
     }

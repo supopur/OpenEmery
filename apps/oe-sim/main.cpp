@@ -323,7 +323,7 @@ struct BenchOptions {
     bool people = true, vehicles = true;
     std::size_t max_vehicles = 1u << 30;
     bool traffic = false;    // spawn points make NPC traffic
-    bool hide_named = false; // STOPGAP (docs/sim.md, "Temporary stopgaps"): remove with the script host
+    bool hide_named = false; // Explicit filter for historical benchmark comparisons only.
     bool no_lod = false;     // simulation LOD off (docs/sim.md "Simulation LOD")
     bool lod_camera = false; // a camera over the middle of the map, for LOD
     bool lod_corner = false; // ... or over the corner of the map

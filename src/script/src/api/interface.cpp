@@ -2,6 +2,10 @@
 // interface shows and reports back, behind a lock.
 #include "oe/script/legacy_interface.hpp"
 
+#include "api/texts.hpp"
+#include "api/bridge.hpp"
+#include <cmath>
+#include <limits>
 #include "legacy_api.hpp"
 
 #include <algorithm>
@@ -12,6 +16,9 @@ namespace oe::script {
 namespace {
 
 std::mutex g_mutex;
+std::string ordered, targeted_order;
+float mouse_x = 0, mouse_y = 0;
+double tutorial_end = 0;
 NavigatorState g_state;
 
 } // namespace
@@ -35,8 +42,26 @@ void change_navigator(const std::function<void(NavigatorState&)>& change) {
     change(g_state);
 }
 
+void report_mouse(float x, float y) {
+    std::lock_guard lock(g_mutex);
+    if (std::isfinite(x) && std::isfinite(y)) {
+        mouse_x = x;
+        mouse_y = y;
+    }
+}
+
+void report_vehicle_order(const std::string& unit, bool targeted) {
+    std::lock_guard lock(g_mutex);
+    ordered = unit;
+    if (targeted) targeted_order = unit;
+}
+
 void reset_navigator() {
     std::lock_guard lock(g_mutex);
+    ordered.clear();
+    targeted_order.clear();
+    mouse_x = mouse_y = 0;
+    tutorial_end = 0;
     g_state = {};
 }
 
@@ -46,6 +71,34 @@ namespace oe::legacy_api {
 
 using script::change_navigator;
 using script::NavigatorState;
+
+bool Audio::PlayTextureVideo(const char* texture, const char* video, bool loop) {
+    if (!texture || !*texture || !video || !*video) return false;
+    change_navigator([&](NavigatorState& s) {
+        s.screen_texture = texture;
+        s.screen_clip = video;
+        s.screen_loop = loop;
+        if (++s.screen_request == 0) ++s.screen_request;
+    });
+    return true;
+}
+
+bool Audio::IsTextureVideoPlaying(const char* texture) {
+    const auto s = script::navigator_state();
+    return !s.screen_clip.empty() && script::same_id(s.screen_texture, texture);
+}
+
+bool Audio::StopTextureVideo(const char* texture) {
+    bool stopped = false;
+    change_navigator([&](NavigatorState& s) {
+        if (!s.screen_clip.empty() && script::same_id(s.screen_texture, texture)) {
+            s.screen_texture.clear();
+            s.screen_clip.clear();
+            stopped = true;
+        }
+    });
+    return stopped;
+}
 
 void ScriptInterface::HideNavigator() { change_navigator([](NavigatorState& s) { s.hidden = true; }); }
 void ScriptInterface::ShowNavigator() { change_navigator([](NavigatorState& s) { s.hidden = false; }); }
@@ -88,6 +141,266 @@ bool ScriptInterface::IsNavigatorWindowOpen() { return script::navigator_state()
 bool ScriptInterface::IsFireDepartmentWindowOpen() { return script::navigator_state().fire_window_open; }
 bool ScriptInterface::IsFireDepartmentVehicleSelected(const char* unit) {
     return script::same_id(script::navigator_state().selected_vehicle, unit);
+}
+
+
+void ScriptInterface::HideInterface() { change_navigator([](auto& s) { s.interface_hidden = true; }); }
+void ScriptInterface::ResumeFromHideInterface() { change_navigator([](auto& s) { s.interface_hidden = false; }); }
+void ScriptInterface::HideMouseCursor(bool hidden) {
+    change_navigator([hidden](auto& s) { s.cursor_hidden = hidden; });
+}
+void ScriptInterface::BlinkAmbulanceVehicle(const char* unit, bool on) {
+    BlinkFireDepartmentVehicle(unit, on);
+}
+bool ScriptInterface::IsAmbulanceWindowOpen() { return script::navigator_state().ambulance_window_open; }
+bool ScriptInterface::IsAmbulanceVehicleSelected(const char* unit) {
+    const auto state = script::navigator_state();
+    return state.ambulance_window_open && script::same_id(state.selected_vehicle, unit);
+}
+
+void ScriptInterface::ShowNotice(const char* key) {
+    const auto text = key ? texts::resolve(key) : std::string{};
+    change_navigator([&](auto& s) {
+        if (++s.notice_id == 0) ++s.notice_id;
+        s.notice = text;
+        s.notice_ok = false;
+    });
+}
+void ScriptInterface::HideNotice() { change_navigator([](auto& s) { s.notice.clear(); }); }
+bool ScriptInterface::NoticeIsHidden() { return script::navigator_state().notice.empty(); }
+bool ScriptInterface::DidUserHitOK() { return script::navigator_state().notice_ok; }
+
+int ScriptInterface::ShowTutorialInstruction(const char* key, int, float, float) {
+    const auto text = key ? texts::resolve(key) : std::string{};
+    int id = 0;
+    change_navigator([&](auto& s) {
+        s.instruction = text;
+        if (s.instruction_id == std::numeric_limits<int>::max()) s.instruction_id = 0;
+        id = ++s.instruction_id;
+    });
+    return id;
+}
+void ScriptInterface::CloseTutorialInstruction(int id) {
+    change_navigator([id](auto& s) {
+        if (id < 0 || id == s.instruction_id) s.instruction.clear();
+    });
+}
+
+void ScriptInterface::OpenRadar() {
+    change_navigator([&](NavigatorState& s) { ++s.open_radar; });
+}
+
+void ScriptInterface::OpenInfoBar() {
+    change_navigator([&](NavigatorState& s) { ++s.open_info; });
+}
+
+void ScriptInterface::CloseAllVehicleBrowsers() {
+    change_navigator([&](NavigatorState& s) { ++s.close_browsers; });
+}
+
+void ScriptInterface::ShowActionBar() {
+    change_navigator([&](NavigatorState& s) { s.action_hidden = false; });
+}
+
+void ScriptInterface::HideActionBar() {
+    change_navigator([&](NavigatorState& s) { s.action_hidden = true; });
+}
+
+void ScriptInterface::OpenActionBar() {
+    change_navigator([&](NavigatorState& s) { s.action_hidden = false; ++s.open_requests; });
+}
+
+void ScriptInterface::LockObjectivesWindow() {
+    change_navigator([&](NavigatorState& s) { s.objectives_locked = true; });
+}
+
+void ScriptInterface::UnlockObjectivesWindow() {
+    change_navigator([&](NavigatorState& s) { s.objectives_locked = false; });
+}
+
+void ScriptInterface::EnableOpenCloseBaseWindow() {
+    change_navigator([&](NavigatorState& s) { s.objectives_locked = false; s.keep_open = false; });
+}
+
+void ScriptInterface::OpenObjectives() {
+    change_navigator([&](NavigatorState& s) { s.show_objectives = true; ++s.objectives_request; });
+}
+
+void ScriptInterface::CloseObjectives() {
+    change_navigator([&](NavigatorState& s) { s.show_objectives = false; ++s.objectives_request; });
+}
+
+void ScriptInterface::ShowObjectives() {
+    change_navigator([&](NavigatorState& s) { s.show_objectives = true; ++s.objectives_request; });
+}
+
+void ScriptInterface::HideObjectives() {
+    change_navigator([&](NavigatorState& s) { s.show_objectives = false; ++s.objectives_request; });
+}
+
+void ScriptInterface::BlinkObjectivesOpenCloseButton(bool on) {
+    change_navigator([&](NavigatorState& s) { s.objectives_blink = on; });
+}
+
+void ScriptInterface::BlinkSendVehicleButton(bool on) {
+    change_navigator([&](NavigatorState& s) { s.send_blink = on; });
+}
+
+void ScriptInterface::BlinkSendVehicleTargetButton(bool on) {
+    change_navigator([&](NavigatorState& s) { s.target_blink = on; });
+}
+
+void ScriptInterface::SetEnableActionButtonsBlinking(bool on) {
+    change_navigator([&](NavigatorState& s) { s.blink_enabled = on; });
+}
+
+void ScriptInterface::SetBaseWindowKeepOpen(bool on) {
+    change_navigator([&](NavigatorState& s) { s.keep_open = on; });
+}
+
+bool ScriptInterface::IsObjectivesWindowOpen() {
+    return script::navigator_state().objectives_open;
+}
+
+bool ScriptInterface::IsEquipmentMenuOpen() {
+    return script::navigator_state().equipment_open;
+}
+
+bool ScriptInterface::GetOrderTargetMode() {
+    return script::navigator_state().targeting;
+}
+
+bool ScriptInterface::IsTargetOkButtonBlinking() {
+    return script::navigator_state().target_blink;
+}
+
+int ScriptInterface::GetNumVehicleCrewMembersAdded() {
+    return script::navigator_state().crew_count;
+}
+
+void ScriptInterface::BlinkActionButton(int index) {
+    change_navigator([&](NavigatorState& s) { s.action_index = index; s.action_name.clear(); });
+}
+
+void ScriptInterface::BlinkActionButton(const char* name) {
+    change_navigator([&](NavigatorState& s) { s.action_index = -1; s.action_name = name ? name : ""; });
+}
+
+void ScriptInterface::BlinkEquipmentButton(int index) {
+    change_navigator([&](NavigatorState& s) { s.equipment_index = index; s.equipment_name.clear(); });
+}
+
+void ScriptInterface::BlinkEquipmentButton(const char* name) {
+    change_navigator([&](NavigatorState& s) { s.equipment_index = -1; s.equipment_name = name ? name : ""; });
+}
+
+void ScriptInterface::BlinkCrewButton(const char* name, bool on) {
+    change_navigator([&](NavigatorState& s) { s.crew_name = on && name ? name : ""; });
+}
+
+void ScriptInterface::SetMission(const char* key) {
+    const auto text = key ? texts::resolve(key) : std::string{};
+    change_navigator([&](NavigatorState& s) { s.mission_text = text; });
+}
+
+void ScriptInterface::ShowBriefing() {
+    ShowNotice(script::navigator_state().mission_text.c_str());
+}
+
+void ScriptInterface::HideBriefing() {
+    HideNotice();
+}
+
+
+void ScriptInterface::ShowTutorialMessage(const char* key, const char* audio, float duration) {
+    auto* s = bridge::simulation();
+    if (!s || !key) return;
+    if (audio && *audio) Audio::PlaySample(audio);
+    const float seconds = std::isfinite(duration) && duration > 0 ? duration : 5.0f;
+    Game::ShowHelpTextWindow(key, seconds);
+    script::tutorial_end = s->time() + seconds;
+}
+
+bool ScriptInterface::IsTutorialMessageOpen() {
+    const auto* s = bridge::simulation();
+    return s && s->time() < script::tutorial_end;
+}
+
+void ScriptInterface::SetRadarTexture(const char* path) {
+    std::string image = path ? path : "";
+    if (!image.empty() && !image.ends_with(".dds") && !image.ends_with(".DDS")) image += ".dds";
+    change_navigator([&](auto& s) { s.radar_texture = image; });
+}
+
+void ScriptInterface::SetMessageTickerSpeed(float speed) {
+    if (std::isfinite(speed) && speed >= 0 && speed <= 10000)
+        change_navigator([&](auto& s) { s.ticker_speed = speed; });
+}
+bool ScriptInterface::IsMessageTickerOpen() { return script::navigator_state().ticker_open; }
+
+void ScriptInterface::ShowMap() { ShowRadar(); }
+void ScriptInterface::HideMap() { HideRadar(); }
+void ScriptInterface::DisableMap(bool disabled) { DisableRadar(disabled); }
+void ScriptInterface::DisableRadar(bool disabled) {
+    change_navigator([&](auto& s) { s.radar_disabled = disabled; });
+}
+void ScriptInterface::DisableInfoBar(bool disabled) {
+    change_navigator([&](auto& s) { s.info_disabled = disabled; });
+}
+void ScriptInterface::DisableVehicleBrowser(bool disabled) {
+    change_navigator([&](auto& s) { s.browser_disabled = disabled; });
+}
+void ScriptInterface::ShowVehicleBrowser() { change_navigator([](auto& s) { s.browser_hidden = false; }); }
+void ScriptInterface::HideVehicleBrowser() { change_navigator([](auto& s) { s.browser_hidden = true; }); }
+void ScriptInterface::SetShowVehiclePageAfterOrder(bool on) {
+    change_navigator([&](auto& s) { s.show_after_order = on; });
+}
+void ScriptInterface::SetVehicleBrowserAutohide(bool on) {
+    change_navigator([&](auto& s) { s.browser_autohide = on; });
+}
+void ScriptInterface::EnableTutorialMode() { change_navigator([](auto& s) { s.tutorial = true; }); }
+void ScriptInterface::DisableTutorialMode() {
+    change_navigator([](auto& s) {
+        s.tutorial = false;
+        s.instruction.clear();
+        s.crew_name.clear();
+        s.action_name.clear();
+        s.equipment_name.clear();
+        s.action_index = s.equipment_index = -1;
+        s.target_blink = s.send_blink = false;
+    });
+}
+
+
+void ScriptInterface::GetMousePos(float& x, float& y) {
+    change_navigator([&](auto& s) {
+        s.mouse_requested = true;
+        x = script::mouse_x;
+        y = script::mouse_y;
+    });
+}
+bool ScriptInterface::IsVehicleOrdered(const char* unit) {
+    std::lock_guard lock(script::g_mutex);
+    return !script::ordered.empty() && script::same_id(script::ordered, unit);
+}
+bool ScriptInterface::IsVehicleOrderedWithTarget(const char* unit) {
+    std::lock_guard lock(script::g_mutex);
+    return !script::targeted_order.empty() && script::same_id(script::targeted_order, unit);
+}
+
+void ScriptInterface::ShowTips() { change_navigator([](auto& s) { s.show_tips = true; }); }
+void ScriptInterface::OpenTips() { ShowTips(); }
+void ScriptInterface::HideTips() { change_navigator([](auto& s) { s.show_tips = false; }); }
+void ScriptInterface::ShowVisibleTutorialOverlay() { change_navigator([](auto& s) { s.overlay = 1; }); }
+void ScriptInterface::ShowInvisibleTutorialOverlay() { change_navigator([](auto& s) { s.overlay = 2; }); }
+void ScriptInterface::HideTutorialOverlay() { change_navigator([](auto& s) { s.overlay = 0; }); }
+void ScriptInterface::ShowMainMenu() { change_navigator([](auto& s) { ++s.menu_requests; }); }
+void ScriptInterface::UnlockExit() { change_navigator([](auto& s) { s.exit_unlocked = true; }); }
+void ScriptInterface::UnlockActionButton(int index) {
+    if (index >= 0 && index < 20) change_navigator([&](auto& s) { s.unlocked_buttons |= 1u << index; });
+}
+void ScriptInterface::BlinkPopupMenuCommand(const char* name, bool on) {
+    change_navigator([&](auto& s) { s.popup_command = name && on ? name : ""; });
 }
 
 } // namespace oe::legacy_api

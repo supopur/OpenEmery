@@ -22,8 +22,8 @@ void Ticker::add(const std::string& text, float width, const std::function<float
     items_.push_back(std::move(item));
 }
 
-void Ticker::advance(double seconds) {
-    const float step = kSpeed * static_cast<float>(std::clamp(seconds, 0.0, kLongestStep));
+void Ticker::advance(double seconds, float speed) {
+    const float step = speed * static_cast<float>(std::clamp(seconds, 0.0, kLongestStep));
     for (Item& item : items_) {
         item.x -= step;
     }

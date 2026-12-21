@@ -633,7 +633,15 @@ namespace wire {
 template <class A> void fields(A& a, sim::NavigatorState& n) {
     a(n.hidden, n.radar_hidden, n.infobar_hidden, n.disabled, n.open_requests, n.fire_enabled, n.ambulance_enabled, n.fire_blink,
       n.ambulance_blink, n.objectives_blink, n.open_close_blink, n.blinking_vehicles, n.window_open,
-      n.fire_window_open, n.selected_vehicle);
+      n.fire_window_open, n.selected_vehicle, n.interface_hidden, n.cursor_hidden, n.ambulance_window_open,
+      n.screen_texture, n.screen_clip, n.screen_loop, n.screen_request,
+      n.notice, n.instruction, n.notice_id, n.notice_ok, n.instruction_id, n.action_hidden, n.objectives_locked,
+      n.keep_open, n.send_blink, n.target_blink, n.blink_enabled, n.action_name, n.equipment_name,
+      n.crew_name, n.mission_text, n.action_index, n.equipment_index, n.objectives_request, n.close_browsers,
+      n.open_info, n.open_radar, n.show_objectives, n.objectives_open, n.equipment_open, n.targeting, n.crew_count,
+      n.browser_hidden, n.browser_disabled, n.radar_disabled, n.info_disabled, n.show_after_order,
+      n.browser_autohide, n.tutorial, n.ticker_open, n.ticker_speed, n.radar_texture, n.show_tips,
+      n.exit_unlocked, n.mouse_requested, n.overlay, n.menu_requests, n.unlocked_buttons, n.popup_command);
 }
 } // namespace wire
 
