@@ -271,7 +271,8 @@ TEST_CASE("arrest: a suspect that flees is followed and caught where it stops, o
         SimSetup s = setup();
         s.arrest.flee_range = 700;
         if (escapes) {
-            s.arrest.max_tries = 0;
+            s.arrest.chase_run_factor = 1; // the officer only walks: the suspect gets away
+            s.arrest.lose_range = 300;
         }
         Simulation sim(s);
         const ObjectId cop = person(sim, "cop.e4p", {0, 0, 0});

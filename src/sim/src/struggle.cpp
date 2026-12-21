@@ -226,17 +226,32 @@ void Simulation::arrest_interrupted(const Mover& officer) {
 
 void Simulation::arrest_step(Mover& m, Action& a) {
     const ArrestRules& r = setup_.arrest;
+    PersonState* me = persons_.find(m.id);
+    PersonState* t = persons_.find(a.other);
+    Mover* tm = world_.mover(a.other);
+    const std::uint32_t ts = world_.slot(a.other);
+    // A suspect on the run is chased: run after it, to where it is now, until it is lost.
+    const bool running = t && tm && !tm->vehicle &&
+                         (t->fleeing || (!tm->actions.empty() && tm->actions.front().type == Action::Type::Flee));
+    if (running && ts != World::kNoSlot) {
+        const Vec3 at = world_.position(ts);
+        if (distance_xy(world_.position(m.slot), at) > r.lose_range) {
+            arrest_failed(m, a.other, ArrestFail::Escaped);
+            return;
+        }
+        if (m.next < m.route.size() && (tick_ + m.id.value) % 10 == 0 &&
+            distance_xy(m.route.back().position, at) > r.reach) {
+            a.started = false; // plan again to where it is now
+            return;
+        }
+    }
     if (m.next < m.route.size()) { // still walking up
-        if (!walk(m, 1)) {
+        if (!walk(m, running ? r.chase_run_factor : 1)) {
             return;
         }
         m.route.clear();
         m.next = 0;
     }
-    PersonState* me = persons_.find(m.id);
-    PersonState* t = persons_.find(a.other);
-    Mover* tm = world_.mover(a.other);
-    const std::uint32_t ts = world_.slot(a.other);
     if (!me || !t || !tm || ts == World::kNoSlot || me->leading || t->led_by || t->carried_by || tm->vehicle ||
         t->dead || (t->arrest_by && t->arrest_by != m.id) || me->injured) {
         arrest_failed(m, a.other, ArrestFail::Invalid);
@@ -272,17 +287,31 @@ void Simulation::arrest_step(Mover& m, Action& a) {
 
     switch (a.phase) {
     case 0: { // walked up
-        if (distance_xy(pos, tp) > r.reach * 1.5f) {
-            if (++a.tries > r.max_tries) {
-                arrest_failed(m, a.other, ArrestFail::Escaped);
-            } else {
-                a.started = false; // it walked off (or ran): follow
+        if (a.timer > 0) { // it broke free by running: a moment before the officer follows
+            a.timer -= dt_;
+            if (a.timer <= 0) {
+                a.started = false;
             }
             return;
         }
-        if (!tm->actions.empty() && tm->actions.front().type == Action::Type::Flee) {
-            a.started = false; // it is running off (not yet out of reach): after it
+        if (distance_xy(pos, tp) > r.reach * 1.5f) {
+            if (!running && ++a.tries > r.max_tries) {
+                arrest_failed(m, a.other, ArrestFail::Escaped);
+            } else {
+                a.started = false; // it walked off or runs: follow
+            }
             return;
+        }
+        if (running) {
+            // Caught up with it: it stops running, and the arrest goes on as for one standing.
+            if (!tm->actions.empty() && tm->actions.front().type == Action::Type::Flee) {
+                tm->actions.erase(tm->actions.begin());
+                tm->route.clear();
+                tm->next = 0;
+            }
+            tm->speed = 0;
+            t->fleeing = false;
+            t->hunted = false;
         }
         if (a.mode == 1) { // a link (scripted scenes): at once, never resisted
             take_hold();
@@ -353,7 +382,7 @@ void Simulation::arrest_step(Mover& m, Action& a) {
             run.target = pos;
             run.value = r.flee_range;
             push_action(a.other, run, ActionInsert::NewList);
-            a.started = false; // after it
+            a.timer = std::max(0.0f, r.flee_head_start); // then after it
             return;
         }
         }

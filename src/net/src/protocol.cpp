@@ -154,7 +154,7 @@ template <class A> void fields(A& a, sim::PersonState& p) {
     a(p.upgrade_level, p.auto_heal_distance, p.healer, p.treated_tick, p.carried_by, p.carrying, p.led_by,
       p.leading, p.arrested, p.fire_condition, p.squad_type, p.behaviour, p.fleeing, p.flee_panic,
       p.flee_on_path, p.never_resort, p.resorting, p.civils_fleeing, p.civils_flee_range);
-    a(p.flee_from, p.flee_range, p.flee_tries, p.flee_retry, p.escape_path, p.standard_path, p.vest,
+    a(p.flee_from, p.flee_range, p.flee_tries, p.flee_retry, p.hunted, p.escape_path, p.standard_path, p.vest,
       p.vest_from_resistance);
     a(p.arrest_by, p.resist_chance, p.resist_modes, p.next_outcome, p.gave_up, p.beaten_by);
 }

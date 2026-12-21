@@ -749,16 +749,21 @@ design; the original's chasing was script-driven and every number here is a choi
   links each) are not joined up.
   On a network without a circuit it favours deeper branches and can turn back. Dynamic
   blockages and disconnected roads can still prevent movement.
-  **Ordinary pressure requires at least 120 seconds of pursuit.** Time spent escaping
-  before anyone follows does not count. If the car is boxed in earlier (police within
-  700, blocked for over 2 s and hardly moving for over 6 s), the occupants immediately
-  start getting out to flee on foot. After 120 seconds the car is
-  done for when it reaches a dead end, is boxed in (standing with a pursuer within 700),
-  has hardly moved for 6 s, or pursuers stayed within 600 long enough (25 pursuer-seconds).
-  Six seconds later everyone inside gets out and flees on foot. Pursuers pull up 350
-  short of a stopped car, backing out first if it stopped where they already are.
+  **It runs until it is stopped** (maintainer, 2026-12-21). It is done for when it is boxed in
+  (standing, blocked for over 2 s, a pursuer within 700) for 6 s, or when it has hardly moved for
+  30 s with or without pursuers. Then everyone inside gets out at once and flees on foot. At a
+  dead end it turns round, into its pursuers if they follow it in. (Until 2026-12-21 it also
+  gave itself up after 120 s of pursuit once pursuers had been within 600 for 25 pursuer-seconds,
+  and at a dead end after 120 s: with pursuers that keep up, it stopped in open road at the
+  two-minute mark.) Pursuers pull up 350 short of a stopped car, backing out first if it
+  stopped where they already are.
   The occupants aim to run 4000 units, capped at 40% of the smaller grid dimension
-  so they can find a destination on small maps.
+  so they can find a destination on small maps. They are **hunted** (`PersonState::hunted`):
+  at the end of each stretch they run on, away from the nearest unit of a player (a person
+  on foot or a vehicle) within 3000, and calm down only when none is that near; one that
+  stopped runs again when a unit comes within 1500. An arrest, a carry, being hurt or giving up
+  ends it. (Before, they ran one stretch, or three short tries, and stood, unless a free-play
+  event of the engine named them; KH's callouts are its own scripts.)
 - **Escape** (`OEPolice::Escape(car, seconds)`, `api/openemery/police.json`, `cmd::Escape`): OpenEmery's
   extension for scripts. The car drives off along the roads before anyone follows; a pursuit takes over.
   A blocked evader may use the same local route recovery as a player vehicle,
@@ -1024,8 +1029,16 @@ resists. Each resistance raises `ArrestResisted` (`GetInt()` = the outcome).
 - **Fight:** the suspect fights the officer to the end; the officer fights back until the suspect
   gives up or goes down, then takes hold of it (the arrest comes back after the fight; a beaten
   suspect does not resist again).
-- **Flee:** it runs off (the `Flee` action, 2.2x walking speed, `flee_range` 2500 from the officer);
-  the officer follows, catches it where it stops or loses it (`max_tries`).
+- **Flee:** it runs off (the `Flee` action, 2.2x walking speed, `flee_range` 2500 from the officer)
+  with `flee_head_start` (1 s) before the officer follows.
+
+**A suspect on the run** (it fled from the arrest, or bailed out of a getaway: `PersonState::fleeing`
+or a `Flee` action) is chased: the officer runs at `chase_run_factor` (2.4) times its walking speed,
+plans again every half second to where the suspect is now, and catches it when it is within reach,
+running or not (its flight stops there and the arrest goes on as for one standing). It gives up
+(`ArrestFailed` Escaped) only once the suspect is `lose_range` (3500) away. `max_tries` counts only
+for a suspect that walks off. (Until 2026-12-21 the officer walked to where the suspect had been
+and gave up after `max_tries` such walks, about 5 s behind a running suspect.)
 
 The legacy `fight` flag of PushActionArrest (the base game sets it for gangsters) is stored on the
 action (`Action::agent`) but makes nobody resist unless `fight_flag_resists` is set (off, so the

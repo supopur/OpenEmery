@@ -267,7 +267,6 @@ struct Mover {
     // Pursuits (pursuit.cpp): set every tick for pursuers and the getaway cars they chase.
     bool chasing = false;
     float boost = 1;        // top speed factor while chasing
-    float pressure = 0;     // getaway cars: how worn down the driver is
     bool gave_up = false;   // cornered or crashed: it stands, and its people run
     bool dead_end = false;  // the way it is fleeing ends in one
     std::uint32_t evade_at = 0xffffffffu;   // evaders: road node the route ends on

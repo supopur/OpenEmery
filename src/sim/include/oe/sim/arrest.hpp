@@ -43,6 +43,15 @@ struct ArrestRules {
     float flee_range = 2500;
     // How often an officer goes after a suspect that got out of reach before it gives up.
     std::int32_t max_tries = 4;
+    // A suspect that runs (it resisted by fleeing, or bailed out of a getaway) is chased instead:
+    // the officer runs at this many times its walking speed (a fleeing person runs at 2.2), heads
+    // for where the suspect is now, and loses it only once it is `lose_range` away. Before
+    // 2026-12-21 the officer walked to where the suspect had been and gave up after `max_tries`
+    // such walks, about 5 s behind a running suspect.
+    float chase_run_factor = 2.4f;
+    float lose_range = 3500;
+    // A suspect that breaks free by running gets this head start before the officer follows.
+    float flee_head_start = 1.0f;
     // Fists: a person that is not of the squad gives up a fight (hands up) when its health falls
     // below this share, and stands so for `give_up_time`. Squad members never give up; they fight
     // until they go down.

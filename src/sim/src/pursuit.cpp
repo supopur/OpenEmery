@@ -1,7 +1,7 @@
 // Pursuits (cmd::Pursue, docs/sim.md "Pursuits"). Pursuers drive the trail their quarry left, so
 // several line up behind it, at a speed set by the gap. A chased getaway car runs and turns
-// away from its hunters at junctions once it has no path left. When boxed in early, its
-// occupants flee immediately. Ordinary pressure can end the chase after two minutes.
+// away from its hunters at junctions once it has no path left. It runs until it is stopped:
+// boxed in by its pursuers, or unable to move for long; then its occupants flee on foot.
 // OpenEmery's own design: every number here is a choice, not a measurement of the original.
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
@@ -24,13 +24,10 @@ constexpr float kStillTime = 1;             // for this long: the chase is over 
 constexpr float kArriveReach = 600;         // ... once the pursuer is this close
 constexpr float kQueueReach = 1500;         // or stands this close behind another one
 constexpr float kFleeBoost = 1.2f;          // a chased getaway car's top speed
-constexpr float kMinChase = 120;            // minimum before ordinary surrender
-constexpr float kPressureReach = 600;       // pursuers this close wear the driver down
-constexpr float kPressureLimit = 25;        // pursuer-seconds until it loses it
-constexpr float kStallLimit = 6;            // hardly moving this long: crashed
+constexpr float kStallLimit = 6;            // hardly moving this long with a pursuer at it: caught
+constexpr float kStuckLimit = 30;           // hardly moving this long, pursuers or not: it gives up
 constexpr float kBailDelay = 6;             // seconds from standing to running
 constexpr float kRunRange = 4000;           // how far the people run
-constexpr float kShakenReach = 1800;        // nobody this close: the driver recovers
 constexpr float kBoxReach = 700;            // standing with a pursuer this close: caught
 constexpr float kStopGap = 350;             // pursuers pull up this short of a stopped car
 constexpr float kBumperGap = 40;            // between the bumpers of two stopped cars
@@ -253,36 +250,24 @@ void Simulation::update_pursuits() {
             continue;
         }
         const Vec3 pos = world_.position(t->slot);
-        int close = 0;
-        bool near = false, boxed = false;
+        // Boxed in: standing, blocked, with a pursuer at it.
+        bool boxed = false;
         for (const ObjectId id : hunters_) {
             const Mover& h = *world_.mover(id);
-            if (h.actions.front().other != quarry) {
-                continue;
+            if (h.actions.front().other == quarry) {
+                boxed = boxed || (distance_xy(world_.position(h.slot), pos) < kBoxReach &&
+                                  std::abs(t->speed) < kStillSpeed && t->blocked_time > 2);
             }
-            const Vec3 rel = world_.position(h.slot) - pos;
-            const float d = std::hypot(rel.x, rel.y);
-            close += d < kPressureReach ? 1 : 0;
-            near = near || d < kShakenReach;
-            boxed = boxed || (d < kBoxReach && std::abs(t->speed) < kStillSpeed && t->blocked_time > 2);
-        }
-        if (close > 0) {
-            t->pressure += static_cast<float>(std::min(close, 2)) * dt_;
-        } else if (!near) {
-            t->pressure = std::max(0.0f, t->pressure - dt_);
         }
         t->chase_time += dt_;
         t->stall_time = std::abs(t->speed) < 100 ? t->stall_time + dt_ : 0;
-        if (t->chase_time < kMinChase && boxed && t->stall_time > kStallLimit) {
-            // The car is pinned. Continue the escape on foot without the usual delay.
+        // It runs until it is stopped: boxed in for a while, or stuck for good. Then the escape
+        // goes on on foot at once. (Until 2026-12-21 it also gave up by itself after two
+        // minutes once pursuers had been close for a while: the car stopped in open road.)
+        if ((boxed && t->stall_time > kStallLimit) || t->stall_time > kStuckLimit) {
             stop_getaway(*t);
             t->bail_time = 0;
             bail_out(*t);
-            continue;
-        }
-        if (t->chase_time >= kMinChase &&
-            (t->pressure >= kPressureLimit || boxed || t->stall_time > kStallLimit)) {
-            stop_getaway(*t);
             continue;
         }
         t->chasing = true;
@@ -438,6 +423,7 @@ void Simulation::bail_out(Mover& m) {
         leave.type = Action::Type::LeaveVehicle;
         push_action(id, leave, ActionInsert::NewList);
         p->fleeing = true;
+        p->hunted = true;
         p->flee_from = here;
         p->flee_range = span > 0 ? std::min(kRunRange, span * 0.4f) : kRunRange;
         p->flee_tries = 0;
@@ -672,11 +658,7 @@ void Simulation::plan_evasion(Mover& m) {
             }
         });
         if (best == RoadGraph::kNone) {
-            if (m.chase_time >= kMinChase) {
-                m.dead_end = true; // nowhere left to go
-                break;
-            }
-            // Too soon to be caught: it turns round.
+            // A dead end: it turns round (into its pursuers, which may box it in).
             best = arrived_by;
             best_node = edges[best].a == at ? edges[best].b : edges[best].a;
             if (!evasion_rank_[best_node]) {

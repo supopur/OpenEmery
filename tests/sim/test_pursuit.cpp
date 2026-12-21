@@ -69,34 +69,83 @@ TEST_CASE("sim pursuit: cars follow a moving one in a line and stop behind it wh
     CHECK(s.world().mover(second)->actions.empty());
 }
 
-TEST_CASE("sim pursuit: a getaway runs for two minutes, and once cornered its people run") {
+TEST_CASE("sim pursuit: a getaway runs on past two minutes: the chase alone never stops it") {
+    // Until 2026-12-21 it gave itself up after two minutes once pursuers had been close for a
+    // while, and stopped in open road (maintainer: it should not).
     Simulation s(block_map(), {});
     const ObjectId getaway = add_car(s, {0, -1200, 0}, 500);
     s.submit(cmd::SetVehicleRole{getaway, 28});
-    const ObjectId gangster = s.world().next_id();
-    s.submit(cmd::Spawn{ObjectKind::Person, "man", "man", {0, -1100, 0}, 0, kNoPlayer});
-    s.tick();
-    s.submit(cmd::AddPassenger{getaway, gangster});
     const ObjectId police = add_car(s, {-600, -1200, 0}, 600);
     s.submit(cmd::Pursue{police, getaway});
-    float farthest = 0;
-    const Vec3 start = s.world().position(s.world().slot(getaway));
-    int ticks = 0;
-    for (; ticks < 20 * 300 && !s.world().mover(getaway)->gave_up; ++ticks) {
+    float moved_late = 0;
+    Vec3 last = s.world().position(s.world().slot(getaway));
+    for (int tick = 0; tick < 20 * 160; ++tick) {
         s.tick();
         const Vec3 p = s.world().position(s.world().slot(getaway));
-        farthest = std::max(farthest, std::hypot(p.x - start.x, p.y - start.y));
+        if (tick >= 20 * 130) {
+            moved_late += std::hypot(p.x - last.x, p.y - last.y);
+        }
+        last = p;
     }
-    CHECK(farthest > 1000);  // it ran
-    CHECK(ticks >= 20 * 120); // and nothing stopped it early
-    CHECK(s.world().mover(getaway)->gave_up);
-    for (int i = 0; i < 20 * 10; ++i) {
+    CHECK_FALSE(s.world().mover(getaway)->gave_up);
+    CHECK(moved_late > 3000); // still driving between 130 s and 160 s
+}
+
+TEST_CASE("sim pursuit: people out of a getaway run on while a unit is near, and the officer runs them down") {
+    // Until 2026-12-21 they ran one stretch and stood; the arresting officer walked after them and
+    // gave up after four tries, about 5 s.
+    SimSetup setup;
+    model::UnitPrototype cop;
+    cop.person = model::PersonPrototype{};
+    cop.person->role = 2;
+    cop.person->squad_type = 11;
+    cop.type = 11;
+    setup.units["cop.e4p"] = cop;
+    auto map = block_map();
+    map.terrain.spacing = 240;
+    map.terrain.origin = {-7680, -7680};
+    Simulation s(map, setup);
+    const ObjectId getaway = add_car(s, {0, -1200, 0}, 500);
+    const ObjectId police = add_car(s, {-280, -1200, 0}, 600);
+    box_in(s);
+    s.submit(cmd::SetVehicleRole{getaway, 28});
+    const ObjectId crook = s.world().next_id();
+    s.submit(cmd::Spawn{ObjectKind::Person, "man", "man", {0, -1100, 0}, 0, kNoPlayer});
+    s.tick();
+    s.submit(cmd::AddPassenger{getaway, crook});
+    s.submit(cmd::Pursue{police, getaway});
+    for (int i = 0; i < 20 * 30 && !s.world().mover(getaway)->gave_up; ++i) {
         s.tick();
     }
-    CHECK(s.world().mover(getaway)->passengers.empty());
-    CHECK_FALSE(s.world().mover(gangster)->vehicle);
-    CHECK(apart(s, gangster, getaway) > 300);
-    CHECK(s.world().mover(police)->actions.empty());
+    REQUIRE(s.world().mover(getaway)->gave_up);
+    for (int i = 0; i < 20 * 2; ++i) {
+        s.tick();
+    }
+    REQUIRE_FALSE(s.world().mover(crook)->vehicle);
+    // An officer of the player's arrives on foot and goes to arrest it.
+    const Vec3 at = s.world().position(s.world().slot(crook));
+    const ObjectId officer = s.world().next_id();
+    s.submit(cmd::Spawn{ObjectKind::Person, "cop.e4p", "", at + Vec3{-400, 0, 0}, 0, PlayerId{1}});
+    s.tick();
+    s.submit(cmd::Arrest{officer, crook, false, ActionInsert::NewList});
+    float ran_late = 0;
+    Vec3 last = s.world().position(s.world().slot(crook));
+    int tick = 0;
+    for (; tick < 20 * 90 && !s.persons().find(crook)->led_by; ++tick) {
+        s.tick();
+        const Vec3 p = s.world().position(s.world().slot(crook));
+        if (tick >= 20 * 10 && tick < 20 * 15) {
+            ran_late += std::hypot(p.x - last.x, p.y - last.y);
+        }
+        last = p;
+        if (!s.persons().find(crook)->led_by) {
+            REQUIRE_FALSE(s.world().mover(officer)->actions.empty()); // the officer never gives up
+        }
+    }
+    CAPTURE(tick);
+    CHECK(tick > 20 * 15);     // it ran for more than one stretch
+    CHECK(ran_late > 500);     // and was still running 10 to 15 s after the officer set off
+    CHECK(s.persons().find(crook)->led_by == officer); // caught in the end
 }
 
 TEST_CASE("sim pursuit: a scripted escape can manoeuvre past a parked car before pursuit") {

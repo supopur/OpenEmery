@@ -8,6 +8,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <optional>
 
 namespace oe::sim {
 
@@ -16,6 +17,8 @@ namespace {
 constexpr float kDangerSearch = 3000;     // how far a fleeing person looks for what it flees from
 constexpr std::uint64_t kRetryTicks = 20; // between two flights
 constexpr std::uint8_t kMaxTries = 3;     // flights that did not get far enough before calming down anyway
+constexpr float kHuntedReach = 3000;      // a hunted person keeps running while a player's unit is this near
+constexpr float kHuntedNotice = 1500;     // and starts again when one comes this near
 
 bool free_to_run(const Mover& m) {
     return !m.vehicle && !m.house && !m.vehicle_like();
@@ -376,12 +379,44 @@ void Simulation::update_behaviour() {
             }
         }
     }
+    // The player's unit nearest a hunted person within `reach`, if any.
+    const auto nearest_hunter = [&](Vec3 at, float reach) -> std::optional<Vec3> {
+        std::optional<Vec3> best;
+        float best_d = reach;
+        for (const Mover& o : world_.movers()) {
+            if (!is_player_unit(o.id) || o.vehicle) {
+                continue;
+            }
+            const Vec3 q = world_.position(o.slot);
+            if (const float d = distance_xy(at, q); d < best_d) {
+                best_d = d;
+                best = q;
+            }
+        }
+        return best;
+    };
     auto& people = persons_.all_mutable();
     for (PersonState& p : people) {
-        if (!p.fleeing && !p.resorting) {
+        if (p.hunted && (p.arrested || p.led_by || p.carried_by || p.dead || p.injured || p.gave_up > 0)) {
+            p.hunted = false;
+        }
+        if (!p.fleeing && !p.resorting && !p.hunted) {
             continue;
         }
         Mover* m = world_.mover(p.id);
+        if (p.hunted && !p.fleeing && m && free_to_run(*m) && (tick_ + p.id.value) % 10 == 0) {
+            // It stopped where nobody followed: it runs again once the police come near.
+            if (const auto hunter = nearest_hunter(world_.position(m->slot), kHuntedNotice)) {
+                p.fleeing = true;
+                p.resorting = false;
+                p.flee_from = *hunter;
+                p.flee_tries = 0;
+                p.flee_retry = 0;
+            }
+        }
+        if (!p.fleeing && !p.resorting) {
+            continue;
+        }
         const bool exiting = m && !m->actions.empty() && m->actions.front().type == Action::Type::LeaveVehicle;
         if (!m || p.dead || p.injured || (!exiting && !m->vehicle && !free_to_run(*m))) {
             p.fleeing = p.resorting = false;
@@ -397,7 +432,19 @@ void Simulation::update_behaviour() {
             }
             const float d = distance_xy(world_.position(m->slot), p.flee_from);
             const bool safe = d >= p.flee_range || p.flee_tries >= kMaxTries || (p.flee_on_path && p.flee_tries > 0);
-            if (safe && p.role == PersonRole::Gangster && !p.flee_on_path && !p.arrested &&
+            if (safe && p.hunted) {
+                // Out of a getaway: it runs on, away from the nearest unit, while any is near.
+                if (tick_ >= p.flee_retry) {
+                    const Vec3 at = world_.position(m->slot);
+                    if (const auto hunter = nearest_hunter(at, kHuntedReach)) {
+                        p.flee_from = *hunter;
+                        p.flee_tries = 0;
+                        start_flight(p, *m);
+                    } else {
+                        calm_down(p, *m);
+                    }
+                }
+            } else if (safe && p.role == PersonRole::Gangster && !p.flee_on_path && !p.arrested &&
                 std::any_of(freeplay_.active_events.begin(), freeplay_.active_events.end(),
                             [&](const auto& event) { return event.target == p.id; })) {
                 if (tick_ >= p.flee_retry) {

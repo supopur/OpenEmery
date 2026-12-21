@@ -146,6 +146,7 @@ struct PersonState {
     std::int32_t squad_type = 0;   // from the prototype: 0 none, 1 fire, 2 police, 3 rescue, 4 technical
     std::int32_t behaviour = 0;    // legacy PersonBehaviour number (what it means depends on the role)
     bool fleeing = false;          // runs from `flee_from` until it is `flee_range` away
+    bool hunted = false;           // bailed out of a getaway: runs from player units while any is near
     std::uint64_t alert_until = 0; // runs, not walks, until this tick (BehaviourRules alert running)
     bool flee_panic = false;       // second argument of SetFleeing (meaning unknown; stored)
     bool flee_on_path = false;     // the current flight follows the escape path
