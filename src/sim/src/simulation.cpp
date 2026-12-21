@@ -3859,8 +3859,11 @@ void Simulation::set_on_ground(Mover& m, Vec3 pos, float heading, float road_z, 
 
 bool Simulation::recover_vehicle(Mover& m) {
     const auto cls = m.params.mover_class;
-    if (m.recovery_delay > 0 || m.traffic || m.chasing || m.phasing_time >= 0 || m.ghost_time > 0 ||
-        cls == MoverClass::Boat || cls == MoverClass::Ship || !is_player_unit(m.id) ||
+    // An evading car has a road route of its own. It can manoeuvre round a parked
+    // vehicle even before anyone pursues it. Pursuers must keep following the trail.
+    const bool evading = !m.actions.empty() && m.actions.front().type == Action::Type::Evade;
+    if (m.recovery_delay > 0 || m.traffic || m.phasing_time >= 0 || m.ghost_time > 0 ||
+        cls == MoverClass::Boat || cls == MoverClass::Ship || (!evading && (m.chasing || !is_player_unit(m.id))) ||
         (!m.actions.empty() && m.actions.front().type == Action::Type::FollowPath)) {
         return false;
     }
@@ -3987,7 +3990,11 @@ bool Simulation::drive(Mover& m) {
     // A vehicle following a map path (traffic) has no turning circle: it follows the path as
     // drawn (the maintainer). Others turn no tighter than the circle; a chase a little tighter.
     const bool following_path = !m.actions.empty() && m.actions.front().type == Action::Type::FollowPath;
-    const float turn_radius = following_path ? 1.0f : p.turn_radius * (chasing ? 0.75f : 1.0f);
+    // Evaders take the tighter corner to clear parked vehicles at a junction.
+    // The following car instead tracks the trail of positions left by the leader.
+    const bool evading = chasing && !m.actions.empty() && m.actions.front().type == Action::Type::Evade;
+    const float radius = std::isfinite(p.turn_radius) && p.turn_radius > 0 ? p.turn_radius : kTurnRadius;
+    const float turn_radius = following_path ? 1.0f : radius * (evading ? 0.4f : chasing ? 0.75f : 1.0f);
 
     // Lane: right-hand lane normally, the middle when responding with siren,
     // the oncoming lane while overtaking.
@@ -4396,7 +4403,7 @@ bool Simulation::drive(Mover& m) {
         m.jam_time = std::max(0.0f, m.jam_time - 2 * dt);
     }
     // Waiting at a light, or behind who waits there, is no jam to drive through.
-    if (at_light || (m.queued && world_.owner(m.slot) == kNoPlayer && signal_wait_at(pos) > 0)) {
+    if (at_light || (!chasing && m.queued && world_.owner(m.slot) == kNoPlayer && signal_wait_at(pos) > 0)) {
         m.jam_time = 0;
     }
     // Braking can stop us before a collision ever triggers the back-off below.

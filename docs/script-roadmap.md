@@ -52,7 +52,23 @@ lacks the [OECallout port](kh-plan.md) needed by three tests.
 With a separate ported KH install the pre-reveal list test passed. The debug
 panel test found 101 entries and failed the total object count check for call
 2 (9,186 to 9,185). In call 721 the stolen car moved only 102 units before the
-chase order was refused. These failures remain open.
+chase order was refused. These were the original failures before the fixes below.
+
+The arrest tests now load station collision and place their synthetic actors
+on walkable ground. The ported KH tests cover a one-for-one replacement for
+call 2 with an isolated car and separately check that the full parking layout
+only loses vehicles within 300 of the scene. The getaway can manoeuvre out
+of parking spaces and avoid branching dead ends (see [pursuits](sim.md#pursuits)).
+
+**Reproducing KH freeplay tests.** Set `OE_GAME_DIR` to the game installation
+and `OE_KH_DIR` to the root of the KH port when running the script freeplay
+harness. An explicit missing KH directory fails the test. Without the override
+the harness still looks for `Kralovske Hradiste mod` next to BFERF. The port
+tracks the owner of the equipment tab and calls `PushActionMoveFollow` for a
+vehicle pursuit. The earlier reference scripts share the open tab across the
+selection and order successive moves to fixed positions. The
+`OECallout` scenarios also require the port. The override leaves codec tests
+and the script survey's explicit directory arguments unchanged.
 
 ### Partial presentation bindings
 

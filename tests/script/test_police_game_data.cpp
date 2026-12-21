@@ -3,6 +3,7 @@
 
 #include "freeplay_harness.hpp"
 
+#include <algorithm>
 #include <cstdio>
 
 using namespace freeplay_test;
@@ -41,6 +42,7 @@ ObjectId police_car(FreePlay& game) {
 
 void police_flow(const char* mod, const char* officer_prototype, const char* arrest) {
     FreePlay game;
+    game.load_collision = true; // Use station walls and drivable ground as the server does.
     if (!game.start(mod)) return;
     Simulation& sim = *game.sim;
     if (std::string(mod).starts_with("BFERF")) { // its dispatch desk spawns the vehicles
@@ -60,6 +62,17 @@ void police_flow(const char* mod, const char* officer_prototype, const char* arr
     const ObjectId colleague = game.spawn(ObjectKind::Person, officer_prototype, "colleague", car, -300, 300);
     const ObjectId suspect = game.spawn(ObjectKind::Person, kCivilian, "suspect", car, 700, 500);
     const ObjectId witness = game.spawn(ObjectKind::Person, kCivilian, "witness", car, -700, 500);
+    // These synthetic offsets can land inside a station wall. Put each actor on
+    // walkable ground before giving orders, without changing the arrest reach.
+    for (const ObjectId id : {officer, colleague, suspect, witness}) {
+        const auto cls = mover(sim, id).params.mover_class;
+        const Vec3 at = game.position(id);
+        if (!sim.grid().passable(cls, at.x, at.y)) {
+            const auto place = sim.grid().nearest_passable(cls, at, 600);
+            REQUIRE(place);
+            sim.execute(cmd::SetPosition{id, {place->x, place->y, sim.ground_height(place->x, place->y)}});
+        }
+    }
 
     CHECK(game.order("AskPerson", officer, witness, {witness}));
     CHECK(game.order(arrest, officer, suspect));
@@ -108,6 +121,7 @@ TEST_CASE("BFERF: police arrest, transport and crowd orders" *
 TEST_CASE("KH: a police car chases a getaway car until it is done for and its people run" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     FreePlay game;
+    game.load_collision = true; // Use station walls and drivable ground as the server does.
     if (!game.start("Kralovske Hradiste mod")) return;
     Simulation& sim = *game.sim;
     game.run(90);
@@ -152,6 +166,41 @@ TEST_CASE("KH: a police car chases a getaway car until it is done for and its pe
     game.report();
 }
 
+// Keep the full parking layout as well as the isolated replacement case below.
+// ClearVehicleSpace may remove neighbours, but only at the actual incident.
+TEST_CASE("KH: a vehicle fire replaces its target and clears only the immediate scene" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    game.load_collision = true;
+    if (!game.start("Kralovske Hradiste mod")) return;
+    game.run(90);
+    const auto car = police_car(game);
+    REQUIRE(car != kNoObject);
+    REQUIRE(game.ensure_callout_types(car));
+    const auto& world = game.sim->world();
+    std::vector<std::pair<ObjectId, Vec3>> vehicles;
+    for (const auto& m : world.movers()) {
+        if (world.kind(m.slot) == ObjectKind::Vehicle) vehicles.emplace_back(m.id, world.position(m.slot));
+    }
+    const auto first_spawn = world.next_id();
+    const auto* call = game.start_call(car, 2);
+    REQUIRE(call);
+    REQUIRE(call->target >= first_spawn);
+    REQUIRE(world.exists(call->target));
+    const auto scene = game.position(call->target);
+    bool replaced = false;
+    for (const auto& [id, at] : vehicles) {
+        if (world.exists(id)) continue;
+        CAPTURE(id.value);
+        const auto distance = std::hypot(at.x - scene.x, at.y - scene.y);
+        CHECK(distance <= 300);
+        if (distance < 1) replaced = true;
+    }
+    CHECK(replaced);
+    CHECK(game.listed(call->id).has_value());
+    CHECK(game.errors.empty());
+}
+
 // The debug HUD's callout spawner runs KH's own insert command: id + 1000 * place number. It
 // lists the calls from the `AddCallToList(id, service, type, ...); // name` lines of the mod's
 // FOXCallManager.script (src/server/src/session.cpp) and each id must start its call type on OECallout.
@@ -159,6 +208,7 @@ TEST_CASE("KH: a police car chases a getaway car until it is done for and its pe
 // demonstration crashed CINT.
 TEST_CASE("KH: callouts from the debug panel spawn" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     FreePlay game;
+    game.load_collision = true; // Use station walls and drivable ground as the server does.
     if (!game.start("Kralovske Hradiste mod")) return;
     Simulation& sim = *game.sim;
     game.run(90);
@@ -190,9 +240,32 @@ TEST_CASE("KH: callouts from the debug panel spawn" * doctest::skip(std::getenv(
         CHECK(sim.callouts().type(type) != nullptr);
     }
 
+    // Exercise one-for-one replacement for the vehicle fire. KH clears every
+    // civilian within 300 of the chosen car. Only offer isolated cars for this
+    // fixture, then restore the other candidates before running the next call.
+    const auto& world = sim.world();
+    std::vector<ObjectId> crowded;
+    std::vector<ObjectId> isolated;
+    for (const auto& candidate : world.movers()) {
+        const auto slot = candidate.slot;
+        if (world.kind(slot) != ObjectKind::Vehicle || (world.flags(slot) & kHidden)) continue;
+        const auto name = folded(std::string(world.name(slot)));
+        if (!name.starts_with("parking") && !name.starts_with("civilcar")) continue;
+        const Vec3 at = world.position(slot);
+        const bool nearby = std::any_of(world.movers().begin(), world.movers().end(), [&](const Mover& m) {
+            if (m.id == candidate.id || (world.flags(m.slot) & kHidden)) return false;
+            const Vec3 other = world.position(m.slot);
+            return std::hypot(other.x - at.x, other.y - at.y) <= 300;
+        });
+        (nearby ? crowded : isolated).push_back(candidate.id);
+    }
+    REQUIRE_FALSE(isolated.empty());
+    for (auto vehicle : crowded) sim.execute(cmd::SetHidden{vehicle, true});
+
     // Vehicle fire, building fire, stolen car, demonstration: each makes its call, which is listed.
     for (const int id : {2, 5, 721, 801}) {
         const auto persons = sim.world().size();
+        const auto first_spawn = world.next_id();
         const Callout* call = game.start_call(car, id);
         CAPTURE(id);
         REQUIRE(call);
@@ -203,6 +276,16 @@ TEST_CASE("KH: callouts from the debug panel spawn" * doctest::skip(std::getenv(
         CHECK(call->reported >= 0);
         CHECK((!call->objects.empty() || !call->objectives.empty()));
         CHECK(sim.world().size() >= persons);
+        if (id == 2) {
+            CHECK(call->target >= first_spawn);
+            CHECK(world.exists(call->target));
+            const auto gone = [&](ObjectId v) { return !world.exists(v); };
+            CHECK(std::count_if(isolated.begin(), isolated.end(), gone) == 1);
+            for (auto vehicle : crowded) {
+                REQUIRE(world.exists(vehicle));
+                sim.execute(cmd::SetHidden{vehicle, false});
+            }
+        }
         game.run(1);
         CHECK(game.listed(number).has_value());
         game.end_call(number);
@@ -217,6 +300,7 @@ TEST_CASE("KH: callouts from the debug panel spawn" * doctest::skip(std::getenv(
 TEST_CASE("KH: the stolen car call is at the scene and can be chased" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     FreePlay game;
+    game.load_collision = true; // Use station walls and drivable ground as the server does.
     if (!game.start("Kralovske Hradiste mod")) return;
     Simulation& sim = *game.sim;
     game.run(90);

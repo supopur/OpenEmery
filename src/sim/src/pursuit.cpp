@@ -1,9 +1,7 @@
 // Pursuits (cmd::Pursue, docs/sim.md "Pursuits"). Pursuers drive the trail their quarry left, so
 // several line up behind it, at a speed set by the gap. A chased getaway car runs and turns
-// away from its hunters at junctions once it has no path left. For the first two minutes nothing
-// stops it unless it is really stuck (boxed in and not moving for seconds); after that, cornered
-// (a dead end, boxed in) or crashed (stuck, or run out of road with the police on its tail) it
-// stands, and everyone inside runs.
+// away from its hunters at junctions once it has no path left. When boxed in early, its
+// occupants flee immediately. Ordinary pressure can end the chase after two minutes.
 // OpenEmery's own design: every number here is a choice, not a measurement of the original.
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
@@ -24,7 +22,7 @@ constexpr float kStillTime = 1;             // for this long: the chase is over 
 constexpr float kArriveReach = 600;         // ... once the pursuer is this close
 constexpr float kQueueReach = 1500;         // or stands this close behind another one
 constexpr float kFleeBoost = 1.2f;          // a chased getaway car's top speed
-constexpr float kMinChase = 120;            // seconds a getaway always lasts
+constexpr float kMinChase = 120;            // minimum before ordinary surrender
 constexpr float kPressureReach = 600;       // pursuers this close wear the driver down
 constexpr float kPressureLimit = 25;        // pursuer-seconds until it loses it
 constexpr float kStallLimit = 6;            // hardly moving this long: crashed
@@ -39,6 +37,57 @@ constexpr int kEvasionLegs = 6;             // junctions planned ahead while run
 constexpr float kEdgeMargin = 2500;         // a getaway does not run this close to the map's edge
 constexpr std::int32_t kTrailReplan = 8;    // ticks between route updates on a trail
 constexpr std::int32_t kRoadReplan = 20;    // and on the road network
+
+// Peel dead ends in layers. Streets remaining in the graph's 2-core allow
+// indefinite travel without reversing. A car starting on a peeled branch
+// reaches them by following increasing ranks. On a tree this favours longer
+// branches while still allowing a turn round when there is no circuit.
+std::vector<std::uint32_t> escape_ranks(const RoadGraph& roads, const NavGrid& grid) {
+    const auto& nodes = roads.nodes();
+    const float span = grid.cell_size() * static_cast<float>(std::min(grid.width(), grid.height()));
+    const float margin = std::min(kEdgeMargin, 0.1f * span);
+    std::vector<std::uint32_t> rank(nodes.size(), RoadGraph::kNone);
+    std::vector<std::uint32_t> degree(nodes.size());
+    std::vector<std::uint32_t> leaves;
+    for (std::uint32_t i = 0; i < nodes.size(); ++i) {
+        const auto p = nodes[i];
+        if (grid.width() && (!grid.cell_at(p.x - margin, p.y - margin) ||
+                             !grid.cell_at(p.x + margin, p.y + margin))) {
+            rank[i] = 0;
+        }
+    }
+    // Two street ends can each link to the other. Count distinct neighbours,
+    // or the two zero-length links masquerade as a driveable circuit.
+    std::vector<std::uint32_t> seen(nodes.size(), RoadGraph::kNone);
+    const auto visit = [&](std::uint32_t node, auto fn) {
+        for (const auto id : roads.edges_at(node)) {
+            const auto& e = roads.edges()[id];
+            const auto other = e.a == node ? e.b : e.a;
+            if (!e.water && rank[other] && seen[other] != node) {
+                seen[other] = node;
+                fn(other);
+            }
+        }
+    };
+    for (std::uint32_t i = 0; i < nodes.size(); ++i) {
+        visit(i, [&](std::uint32_t) { ++degree[i]; });
+        if (rank[i] && degree[i] <= 1) {
+            rank[i] = 1;
+            leaves.push_back(i);
+        }
+    }
+    std::fill(seen.begin(), seen.end(), RoadGraph::kNone);
+    for (std::size_t i = 0; i < leaves.size(); ++i) {
+        const auto node = leaves[i];
+        visit(node, [&](std::uint32_t other) {
+            if (rank[other] == RoadGraph::kNone && --degree[other] == 1) {
+                rank[other] = rank[node] + 1;
+                leaves.push_back(other);
+            }
+        });
+    }
+    return rank;
+}
 
 } // namespace
 
@@ -126,9 +175,15 @@ void Simulation::update_pursuits() {
         }
         t->chase_time += dt_;
         t->stall_time = std::abs(t->speed) < 100 ? t->stall_time + dt_ : 0;
-        const bool cornered = boxed && t->stall_time > kStallLimit; // really stuck: no minimum
-        if (cornered || (t->chase_time >= kMinChase &&
-                         (t->pressure >= kPressureLimit || boxed || t->stall_time > kStallLimit))) {
+        if (t->chase_time < kMinChase && boxed && t->stall_time > kStallLimit) {
+            // The car is pinned. Continue the escape on foot without the usual delay.
+            stop_getaway(*t);
+            t->bail_time = 0;
+            bail_out(*t);
+            continue;
+        }
+        if (t->chase_time >= kMinChase &&
+            (t->pressure >= kPressureLimit || boxed || t->stall_time > kStallLimit)) {
             stop_getaway(*t);
             continue;
         }
@@ -238,6 +293,8 @@ void Simulation::bail_out(Mover& m) {
     std::vector<ObjectId> inside = m.passengers;
     inside.insert(inside.end(), m.transports.begin(), m.transports.end());
     const Vec3 here = world_.position(m.slot);
+    // A 4000-unit destination may be outside every edge of a small map.
+    const float span = grid_.cell_size() * static_cast<float>(std::min(grid_.width(), grid_.height()));
     for (const ObjectId id : inside) {
         PersonState* p = persons_.find(id);
         if (!world_.mover(id) || !p || p->dead || p->injured) {
@@ -248,7 +305,7 @@ void Simulation::bail_out(Mover& m) {
         push_action(id, leave, ActionInsert::NewList);
         p->fleeing = true;
         p->flee_from = here;
-        p->flee_range = kRunRange;
+        p->flee_range = span > 0 ? std::min(kRunRange, span * 0.4f) : kRunRange;
         p->flee_tries = 0;
         p->flee_retry = 0;
         p->resorting = false;
@@ -276,38 +333,47 @@ void Simulation::plan_evasion(Mover& m) {
         }
         return std::min(best, 6000.0f);
     };
-    // Roads run off the map for traffic to come and go; a getaway stays in the city.
-    const auto off_map = [&](Vec3 p) {
-        return grid_.width() > 0 && (!grid_.cell_at(p.x - kEdgeMargin, p.y - kEdgeMargin) ||
-                                     !grid_.cell_at(p.x + kEdgeMargin, p.y + kEdgeMargin));
-    };
+    if (evasion_rank_.empty()) {
+        evasion_rank_ = escape_ranks(roads_, grid_);
+    }
     const Vec3 forward{std::cos(m.heading), std::sin(m.heading), 0};
     std::uint32_t came = start->edge;
     const Vec3 to_a = nodes[edges[came].a] - pos, to_b = nodes[edges[came].b] - pos;
     const bool ahead_is_a = to_a.x * forward.x + to_a.y * forward.y > to_b.x * forward.x + to_b.y * forward.y;
     std::uint32_t at = ahead_is_a ? edges[came].a : edges[came].b;
-    if (off_map(nodes[at])) {
-        at = at == edges[came].a ? edges[came].b : edges[came].a;
+    const auto opposite = at == edges[came].a ? edges[came].b : edges[came].a;
+    if (evasion_rank_[opposite] > evasion_rank_[at]) {
+        at = opposite;
     }
     Vec3 from = pos;
     m.route.push_back({pos, edges[came].half_width, false});
+    // A getaway can start in a parking bay. Join the street before turning
+    // towards the junction instead of cutting across the next parked cars.
+    if (start->distance > edges[came].half_width && distance_xy(start->point, nodes[at]) > 150) {
+        m.route.push_back({start->point, edges[came].half_width, false});
+        from = start->point;
+    }
     m.route.push_back({nodes[at], 0, false});
     for (int leg = 0; leg < kEvasionLegs; ++leg) {
         const Vec3 along = nodes[at] - from;
         const float along_len = std::max(1.0f, std::hypot(along.x, along.y));
         const std::uint32_t arrived_by = came;
+        const auto previous = edges[came].a == at ? edges[came].b : edges[came].a;
         std::uint32_t best = RoadGraph::kNone, best_node = at;
+        std::uint32_t best_rank = 0;
         float best_score = -1e30f;
         for (const std::uint32_t e : roads_.edges_at(at)) {
             const std::uint32_t other = edges[e].a == at ? edges[e].b : edges[e].a;
-            if (e == arrived_by || edges[e].water || off_map(nodes[other])) {
+            if (other == previous || edges[e].water || !evasion_rank_[other] ||
+                evasion_rank_[other] < best_rank) {
                 continue;
             }
             const Vec3 out = nodes[other] - nodes[at];
             const float out_len = std::max(1.0f, std::hypot(out.x, out.y));
             const float straight = (along.x * out.x + along.y * out.y) / (along_len * out_len);
             const float score = hunter_distance(nodes[other]) + straight * 400 + random01() * 800;
-            if (score > best_score) {
+            if (evasion_rank_[other] > best_rank || score > best_score) {
+                best_rank = evasion_rank_[other];
                 best_score = score;
                 best = e;
                 best_node = other;
@@ -321,12 +387,17 @@ void Simulation::plan_evasion(Mover& m) {
             // Too soon to be caught: it turns round.
             best = arrived_by;
             best_node = edges[best].a == at ? edges[best].b : edges[best].a;
+            if (!evasion_rank_[best_node]) {
+                break;
+            }
         }
         m.route.back().half_width = edges[best].half_width;
-        from = nodes[at];
         came = best;
+        if (distance_sq_xy(nodes[at], nodes[best_node]) > 0) {
+            from = nodes[at];
+            m.route.push_back({nodes[best_node], 0, false});
+        }
         at = best_node;
-        m.route.push_back({nodes[at], 0, false});
     }
 }
 
@@ -348,7 +419,23 @@ void Simulation::evade_step(Mover& m, Action& a) {
         return;
     }
     if (m.route.size() < 2 || (!m.dead_end && m.next + 1 >= m.route.size())) {
+        const bool departing = m.route.empty() && std::abs(m.speed) < kStillSpeed;
         plan_evasion(m);
+        if (departing && m.route.size() >= 2) {
+            // Search while there is still room to steer, before the bumper
+            // touches the obstacle. A clear departure needs no manoeuvre.
+            const auto view = plan_view(m);
+            if (!sweep_free(m, view.here, m.route[1].position, view.vehicles, view.touched)) {
+                recover_vehicle(m);
+            }
+        }
+    }
+    if (hunted && m.stall_time > 2 && m.route.size() >= 2 && m.recovery_delay <= 0) {
+        // Steering attempts can reset the ordinary jam timer without moving the car.
+        // Measure the stall from actual speed, including failed attempts to reverse.
+        if (!recover_vehicle(m)) {
+            plan_evasion(m);
+        }
     }
     if (m.route.size() >= 2 && drive(m) && m.dead_end) {
         stop_getaway(m);

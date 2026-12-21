@@ -1532,6 +1532,7 @@ class Simulation {
     World world_;
     NavGrid grid_;
     RoadGraph roads_;
+    std::vector<std::uint32_t> evasion_rank_; // static street topology, computed on first escape
     model::Heightfield terrain_;
     std::vector<MapPath> paths_;
     std::vector<CommandMessage> pending_, applying_;

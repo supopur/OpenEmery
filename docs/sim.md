@@ -717,20 +717,35 @@ design; the original's chasing was script-driven and every number here is a choi
 - **Pursuer**: drives the trail its quarry left (the newest point of it within 350), else the road graph to
   where the quarry is. Top speed 1.15x, 1.3x over 600 behind, 1.45x over 1500; lights and siren on; no
   waiting at junctions; goes round slower traffic. In a chase nobody slows for corners and the turning
-  radius is 0.4x, with the tail drawn sliding out (`Mover::slide`). Several pursuers queue behind each
+  radius is 0.75x for police and 0.4x for evaders, with the tail drawn sliding out (`Mover::slide`). Several pursuers queue behind each
   other at the leader's speed. The action ends when the quarry stands and the pursuer is within 600 (or
   queued within 1500).
 - **Traffic** (nobody's cars, not responding, not chased) pulls over and slows for a siren behind it.
 - **Getaway car** (nobody's, vehicle type 28 `VT_GANGSTER_GETAWAY`): runs at 1.2x. When its own actions
-  (a script's escape path) are done it picks, junction by junction, the way that leads away from the
-  pursuers, never within 2500 of the map's edge. It squeezes past a pursuer that pins it. **It lasts at
-  least 2 minutes**: until then it turns round at dead ends. After that it is done for when it reaches a dead end, is boxed in (standing with a
-  pursuer within 700), crashed (hardly moving for 6 s), or pursuers stayed within 600 long enough (25
-  pursuer-seconds). A car that is really stuck (boxed in and hardly moving for 6 s) is done for at any
-  time. 6 s later everyone inside gets out and flees on foot. Pursuers pull up 350 short of a stopped
-  car, backing out first if it stopped where they already are.
+  (a script's escape path) are done, it picks roads six junctions ahead. The simulation
+  excludes waterways and roads leading off the map (margin 2500 or 10% of the smaller
+  grid dimension, whichever is less). It repeatedly removes dead ends from that graph
+  until every remaining junction has at least two ways out. This also removes a whole
+  branching cul-de-sac. A car starting on a removed branch follows it out to the through
+  streets. Among through streets it favours distance from the police and going straight,
+  with a random term from the simulation. The simulation caches these ranks on first use.
+  On a network without a circuit it favours deeper branches and can turn back. Dynamic
+  blockages and disconnected roads can still prevent movement.
+  **Ordinary pressure requires at least 120 seconds of pursuit.** Time spent escaping
+  before anyone follows does not count. If the car is boxed in earlier (police within
+  700, blocked for over 2 s and hardly moving for over 6 s), the occupants immediately
+  start getting out to flee on foot. After 120 seconds the car is
+  done for when it reaches a dead end, is boxed in (standing with a pursuer within 700),
+  has hardly moved for 6 s, or pursuers stayed within 600 long enough (25 pursuer-seconds).
+  Six seconds later everyone inside gets out and flees on foot. Pursuers pull up 350
+  short of a stopped car, backing out first if it stopped where they already are.
+  The occupants aim to run 4000 units, capped at 40% of the smaller grid dimension
+  so they can find a destination on small maps.
 - **Escape** (`OEPolice::Escape(car, seconds)`, `api/openemery/police.json`, `cmd::Escape`): OpenEmery's
   extension for scripts. The car drives off along the roads before anyone follows; a pursuit takes over.
+  A blocked evader may use the same local route recovery as a player vehicle,
+  including reversing around parked vehicles. The pursuit trail still guides the
+  pursuing cars. Recovery also applies during a scripted escape before pursuit.
   Scripts are loaded with the macro `OPENEMERY`, so a mod can put extension calls behind
   `#ifdef OPENEMERY` and still run in the original.
 - Scripts give escape paths with `SetObjectPath` / `GetObjectPath` / `RemoveObjectPath` and drive them with
@@ -744,6 +759,8 @@ design; the original's chasing was script-driven and every number here is a choi
 The KH pursuit test expects the edited follow command above. The local KH copy
 checked on 2026-12-21 has the follow call commented out and repeatedly orders a
 move to a position. That does not register a pursuer or start evasion.
+Set `OE_KH_DIR` to an installation with the edited pursuit, equipment selection
+and OECallout scripts when running the KH freeplay integration tests.
 
 ## Towing
 

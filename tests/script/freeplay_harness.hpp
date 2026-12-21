@@ -26,6 +26,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 using namespace oe;
@@ -68,8 +69,15 @@ struct FreePlay {
         }
         std::filesystem::path game = std::getenv("OE_GAME_DIR");
         if (std::filesystem::is_directory(game / "Data")) game /= "Data";
-        const std::filesystem::path mod =
+        std::filesystem::path mod =
             std::filesystem::path(std::getenv("OE_GAME_DIR")).parent_path().parent_path() / "mods" / mod_folder;
+        // The KH integration scenarios exercise the OECallout port, which may be
+        // installed separately from the unchanged historical mod used for codec tests.
+        if (const char* kh = std::getenv("OE_KH_DIR");
+            kh && std::string_view(mod_folder) == "Kralovske Hradiste mod") {
+            mod = std::filesystem::path(kh);
+            REQUIRE(std::filesystem::is_directory(mod));
+        }
         if (!std::filesystem::exists(mod)) {
             MESSAGE("skipped, mod not found: ", mod_folder);
             return false;

@@ -78,7 +78,7 @@ TEST_CASE("sim pursuit: a getaway runs for two minutes, and once cornered its pe
         farthest = std::max(farthest, std::hypot(p.x - start.x, p.y - start.y));
     }
     CHECK(farthest > 1000);  // it ran
-    CHECK(ticks >= 20 * 119); // and nothing stopped it early
+    CHECK(ticks >= 20 * 120); // and nothing stopped it early
     CHECK(s.world().mover(getaway)->gave_up);
     for (int i = 0; i < 20 * 10; ++i) {
         s.tick();
@@ -87,4 +87,115 @@ TEST_CASE("sim pursuit: a getaway runs for two minutes, and once cornered its pe
     CHECK_FALSE(s.world().mover(gangster)->vehicle);
     CHECK(apart(s, gangster, getaway) > 300);
     CHECK(s.world().mover(police)->actions.empty());
+}
+
+TEST_CASE("sim pursuit: a scripted escape can manoeuvre past a parked car before pursuit") {
+    // Give the parked cars room on both sides of the street.
+    auto map = block_map();
+    map.terrain.spacing = 160;
+    map.terrain.origin = {-5120, -5120};
+    Simulation s(map, {});
+    const ObjectId getaway = add_car(s, {-800, -1200, 0}, 500);
+    const ObjectId parked = add_car(s, {-300, -1200, 0}, 500);
+    s.submit(cmd::SetVehicleRole{getaway, 28});
+    s.submit(cmd::Escape{getaway, 30});
+    float closest = apart(s, getaway, parked);
+    float farthest = 0;
+    for (int tick = 0; tick < 20 * 20; ++tick) {
+        s.tick();
+        closest = std::min(closest, apart(s, getaway, parked));
+        const Vec3 p = s.world().position(s.world().slot(getaway));
+        farthest = std::max(farthest, std::hypot(p.x + 800, p.y + 1200));
+    }
+    CHECK(closest > 100);
+    CHECK(farthest > 1500);
+}
+
+TEST_CASE("sim pursuit: a branching dead end is avoided and an escape inside it heads back out") {
+    auto map = block_map();
+    map.terrain.spacing = 240;
+    map.terrain.origin = {-7680, -7680};
+    test::add_street(map, {{1900, -1200, 0}, {3000, -1200, 0}, {4300, -1200, 0}}, 150);
+    test::add_street(map, {{3000, -1200, 0}, {3000, -200, 0}}, 150);
+    Simulation s(map, {});
+    float start = 0;
+    SUBCASE("on the circuit") {}
+    SUBCASE("facing the blind end inside the branch") {
+        start = 3700;
+    }
+    const ObjectId car = add_car(s, {start, -1200, 0}, 500);
+    s.submit(cmd::SetVehicleRole{car, 28});
+    s.submit(cmd::Escape{car, 30});
+    s.tick();
+    const auto& route = s.world().mover(car)->route;
+    REQUIRE(route.size() >= 5);
+    for (std::size_t i = 1; i < route.size(); ++i) {
+        if (start > 0 && route[i].position.x > 1200) {
+            CHECK(route[i].position.x < route[i - 1].position.x);
+            CHECK(route[i].position.y == -1200);
+        } else {
+            CHECK(std::abs(route[i].position.x) <= 1200);
+            CHECK(std::abs(route[i].position.y) <= 1200);
+        }
+    }
+    CHECK(route.back().position.x <= 1200);
+}
+
+TEST_CASE("sim pursuit: escape varies between through streets and replays with the same seed") {
+    auto map = block_map();
+    test::add_street(map, {{-1200, 0, 0}, {1200, 0, 0}}, 150, "middle");
+    const auto turn = [&](std::uint32_t seed) {
+        SimSetup setup;
+        setup.seed = seed;
+        Simulation s(map, setup);
+        const ObjectId car = add_car(s, {0, 0, 0}, 500);
+        s.submit(cmd::SetVehicleRole{car, 28});
+        s.submit(cmd::Escape{car, 30});
+        s.tick();
+        const auto& route = s.world().mover(car)->route;
+        REQUIRE(route.size() >= 3);
+        return route[2].position.y;
+    };
+    bool north = false, south = false;
+    for (std::uint32_t seed = 1; seed <= 12; ++seed) {
+        const float y = turn(seed);
+        CHECK(turn(seed) == y);
+        north = north || y > 0;
+        south = south || y < 0;
+    }
+    CHECK(north);
+    CHECK(south);
+}
+
+TEST_CASE("sim pursuit: occupants flee immediately when police pin the car early") {
+    Simulation s(block_map(), {});
+    const ObjectId getaway = add_car(s, {0, -1200, 0}, 500);
+    const ObjectId police = add_car(s, {-300, -1200, 0}, 600);
+    add_car(s, {300, -1200, 0}, 500);
+    add_car(s, {0, -900, 0}, 500);
+    add_car(s, {0, -1500, 0}, 500);
+    s.submit(cmd::SetVehicleRole{getaway, 28});
+    const ObjectId passenger = s.world().next_id();
+    s.submit(cmd::Spawn{ObjectKind::Person, "man", "man", {0, -1100, 0}, 0, kNoPlayer});
+    s.tick();
+    s.submit(cmd::AddPassenger{getaway, passenger});
+    s.submit(cmd::Pursue{police, getaway});
+    for (int i = 0; i < 20 * 30 && !s.world().mover(getaway)->gave_up; ++i) {
+        s.tick();
+    }
+    const auto& car = *s.world().mover(getaway);
+    CAPTURE(car.blocked_time);
+    CAPTURE(car.stall_time);
+    CAPTURE(car.chase_time);
+    REQUIRE(car.gave_up);
+    CHECK(car.chase_time >= 6);
+    CHECK(car.chase_time < 120);
+    CHECK(car.bail_time == 0);
+    REQUIRE(s.persons().find(passenger));
+    CHECK(s.persons().find(passenger)->fleeing);
+    for (int tick = 0; tick < 20 * 5; ++tick) {
+        s.tick();
+    }
+    CHECK_FALSE(s.world().mover(passenger)->vehicle);
+    CHECK(apart(s, passenger, getaway) > 300);
 }
