@@ -246,3 +246,127 @@ TEST_CASE("nav_mesh a walker stranded beyond the snap radius can walk straight o
     CHECK(mover->route.back().position.x == west.x);
     CHECK(sim.world().position(mover->slot).x > -1500);
 }
+
+TEST_CASE("nav_mesh rebuilds only the obstructed corridor tile and counts overlapping buildings") {
+    auto map = flat_map();
+    for (int row = 0; row < 256; ++row) {
+        if (row < 112 || row >= 144) {
+            std::fill_n(map.cell_grid.begin() + row * 256, 256, 255);
+        }
+    }
+    auto mesh = NavMesh::build(map);
+    NavMeshScratch scratch;
+    std::vector<Vec3> path;
+    REQUIRE(mesh.find_path(squad, west, east, scratch, path));
+    const NavMesh::WalkRect building{-384, 256, 32, 128, .3f};
+    mesh.add_obstacle(building);
+    mesh.add_obstacle(building);
+    CHECK(mesh.find_path(squad, west, east, scratch, path));
+    const auto rebuilt_tile_count = mesh.rebuild_dirty_tiles();
+    CHECK(rebuilt_tile_count == 1);
+    CHECK(rebuilt_tile_count < mesh.tile_count());
+    CHECK_FALSE(mesh.find_path(squad, west, east, scratch, path));
+    CHECK(mesh.find_path(MoverClass::Car, west, east, scratch, path));
+    mesh.remove_obstacle(building);
+    CHECK(mesh.rebuild_dirty_tiles() == 0);
+    CHECK_FALSE(mesh.find_path(squad, west, east, scratch, path));
+    mesh.remove_obstacle(building);
+    CHECK(mesh.rebuild_dirty_tiles() == 1);
+    CHECK(mesh.find_path(squad, west, east, scratch, path));
+    CHECK(mesh.line_passable(squad, west, east, scratch));
+}
+
+TEST_CASE("nav_mesh a runtime gate closes and restores a street across a tile seam") {
+    oe::model::TerrainTypes types;
+    types.types.emplace_back().name = "Closed";
+    auto& open = types.types.emplace_back();
+    open.name = "Open";
+    open.speed.fill(1);
+    auto map = flat_map();
+    street(map, west, east);
+    auto mesh = NavMesh::build(map, {&types});
+    NavMeshScratch scratch;
+    std::vector<Vec3> path;
+    const Vec3 gate[]{{-16, -256, 0}, {16, -256, 0}, {16, 768, 0}, {-16, 768, 0}};
+    REQUIRE(mesh.find_path(squad, west, east, scratch, path));
+    CHECK_FALSE(mesh.set_area_terrain(gate, "missing"));
+    CHECK(mesh.rebuild_dirty_tiles() == 0);
+    REQUIRE(mesh.set_area_terrain(gate, "closed"));
+    CHECK(mesh.rebuild_dirty_tiles() == 2);
+    CHECK_FALSE(mesh.find_path(squad, west, east, scratch, path));
+    CHECK(mesh.area_at(8, 256) == 4);
+    REQUIRE(mesh.set_area_terrain(gate, "Open"));
+    CHECK(mesh.rebuild_dirty_tiles() == 2);
+    CHECK(mesh.area_at(8, 256) == NavGrid::kRoad);
+    CHECK(mesh.find_path(squad, west, east, scratch, path));
+}
+
+TEST_CASE("nav_mesh simulation updates an active walk when a narrow gate closes") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    auto& gate = map.entities.emplace_back();
+    gate.kind = oe::model::MapEntityKind::VirtualObject;
+    gate.name = "gate";
+    gate.area.emplace().points = {{-16, -256, 0}, {16, -256, 0}, {16, 768, 0}, {-16, 768, 0}};
+    oe::model::TerrainTypes types;
+    types.types.emplace_back().name = "Closed";
+    types.types.emplace_back().name = "Open";
+    types.types.back().speed.fill(1);
+    SimSetup setup;
+    setup.terrain_types = &types;
+    Simulation sim(map, setup);
+    sim.submit(cmd::Spawn{ObjectKind::Person, "", "walker", west, 0, kNoPlayer});
+    sim.tick();
+    const auto id = sim.world().find_by_name("walker");
+    sim.submit(cmd::MoveTo{id, east});
+    sim.tick();
+    REQUIRE_FALSE(sim.world().mover(id)->route.empty());
+    sim.submit(cmd::SetAreaTerrain{0, "Closed"});
+    sim.tick();
+    CHECK(sim.grid().line_passable(squad, west, east));
+    CHECK(sim.world().mover(id)->route.empty());
+    sim.submit(cmd::SetAreaTerrain{0, "Open"});
+    sim.submit(cmd::MoveTo{id, east});
+    sim.tick();
+    CHECK_FALSE(sim.world().mover(id)->route.empty());
+}
+
+TEST_CASE("nav_mesh simulation hides shows and removes a placed wall") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    auto& wall = map.objects.emplace_back();
+    wall.kind = oe::model::MapObjectKind::House;
+    wall.name = "wall";
+    wall.prototype = "wall";
+    wall.position = {0, 256, -32};
+    SimSetup setup;
+    setup.fire.prototypes["wall"].material = "wood";
+    setup.collision["wall"].push_back({oe::model::CollisionShape::Type::Box, {0, 0, 80}, {2, 600, 80}, {}});
+    Simulation sim(map, setup);
+    sim.submit(cmd::Spawn{ObjectKind::Person, "", "walker", west, 0, kNoPlayer});
+    sim.tick();
+    const auto id = sim.world().find_by_name("walker");
+    const auto house = sim.world().find_by_name("wall");
+    auto crosses = [&] {
+        sim.submit(cmd::MoveTo{id, east});
+        sim.tick();
+        return !sim.world().mover(id)->route.empty();
+    };
+    CHECK_FALSE(crosses());
+    sim.submit(cmd::SetHidden{house, true});
+    CHECK(crosses());
+    sim.submit(cmd::SetHidden{house, false});
+    CHECK_FALSE(crosses());
+    SUBCASE("collapse removes standing walls") {
+        sim.submit(cmd::SetFireValue{house, {}, FireValue::BurnStatus, static_cast<float>(BurnStatus::FullBurned)});
+        CHECK(crosses());
+    }
+    SUBCASE("deletion removes standing walls") {
+        sim.submit(cmd::Remove{house});
+        CHECK(crosses());
+    }
+    sim.submit(cmd::Spawn{ObjectKind::Object, "wall", "rubble", {0, 256, -32}, 0, kNoPlayer});
+    CHECK_FALSE(crosses());
+    sim.submit(cmd::SetPosition{sim.world().find_by_name("rubble"), {0, 1200, -32}});
+    CHECK(crosses());
+}

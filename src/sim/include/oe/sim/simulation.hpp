@@ -1456,10 +1456,15 @@ class Simulation {
     void set_in_pathfinder(ObjectId object, bool in);
     using WalkRect = NavMesh::WalkRect;
     struct WalkObstacle {
-        std::vector<WalkRect> rects; // in the walk grid
+        std::vector<WalkRect> rects;
+        Vec3 position{};
+        float heading = 0;
         bool in = true;
     };
     void add_walk_obstacle(ObjectId object, WalkRect rect);
+    void add_walk_shapes(ObjectId object, const std::vector<model::CollisionShape>& shapes);
+    void move_walk_obstacle(ObjectId object);
+    void refresh_walk_mesh();
     std::unordered_map<std::uint32_t, WalkObstacle> walk_obstacles_; // by object id
     std::unordered_set<std::uint32_t> unrouted_;                     // cmd::RemoveFromRouter
     Footprint footprint_of(const Mover* m, std::uint32_t slot, Vec3 pos, float heading) const;

@@ -1,6 +1,8 @@
 #include "oe/sim/nav_mesh.hpp"
 
 #include "nav_mesh_coordinates.hpp"
+#include "nav_polygon.hpp"
+
 #include "oe/sim/nav_grid.hpp"
 
 #include <DetourCommon.h>
@@ -14,6 +16,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <vector>
 
 namespace oe::sim {
@@ -60,6 +63,10 @@ struct Areas {
     }
 };
 
+// The compact field and contours use whole bytes. Split regions on
+// footprints, then strip the extra bit before writing six-bit Detour areas.
+constexpr unsigned char kBlocked = 64;
+
 struct Tile {
     std::unique_ptr<unsigned char, decltype(&dtFree)> data{nullptr, dtFree};
     int size = 0;
@@ -67,7 +74,14 @@ struct Tile {
 
 bool serialize(rcPolyMesh& mesh, int tx, int ty, const Areas& areas, Tile& out) {
     for (int i = 0; i < mesh.npolys; ++i) {
+        const bool blocked = mesh.areas[i] & kBlocked;
+        mesh.areas[i] &= ~kBlocked;
         mesh.flags[i] = areas.flags[mesh.areas[i]];
+        if (blocked) {
+            for (auto c : {MoverClass::Civilian, MoverClass::Squad, MoverClass::Animal}) {
+                mesh.flags[i] &= ~(1u << static_cast<unsigned>(c));
+            }
+        }
     }
     dtNavMeshCreateParams p{};
     p.verts = mesh.verts;
@@ -106,22 +120,67 @@ bool serialize(rcPolyMesh& mesh, int tx, int ty, const Areas& areas, Tile& out) 
     return true;
 }
 
-// All scratch and the output belong to the calling worker. Only insertion into
-// Detour needs to be serial. The fine grid is a temporary terrain/deck stencil.
+// Keep only the resolved tile stencils, including their seam halos. Open
+// terrain restores ground and streets when a runtime gate opens.
+struct Override {
+    std::vector<Vec3> polygon;
+    std::uint8_t type = 0; // zero restores open terrain
+};
+
+struct TileInput {
+    std::array<std::uint8_t, kSide * kSide> terrain{}, open{};
+    std::vector<std::pair<int, float>> decks;
+    std::map<NavMesh::WalkRect, unsigned> obstacles;
+    std::vector<std::shared_ptr<const Override>> edits;
+    bool dirty = false;
+    bool footprints_changed = false;
+};
+
 struct Builder {
-    const model::Map& map;
-    const NavGrid& grid;
-    const Areas& areas;
-    Vec2 extent;
-    Point origin;
-    float ceiling;
+    model::Heightfield hf;
+    Areas areas;
+    Point origin{};
+    float ceiling = 0;
+    int nx = 0, ny = 0;
+    std::vector<TileInput> inputs;
+
+    Point corner(int tx, int ty) const {
+        Point lo = origin;
+        lo[0] += static_cast<float>(tx) * kSize - kBorder * kCell;
+        lo[2] += static_cast<float>(ty) * kSize - kBorder * kCell;
+        return lo;
+    }
+
+    Vec3 cell_centre(int tx, int ty, int i) const {
+        auto p = corner(tx, ty);
+        p[0] += (static_cast<float>(i % kSide) + .5f) * kCell;
+        p[2] += (static_cast<float>(i / kSide) + .5f) * kCell;
+        return from_recast(p.data());
+    }
+
+    void stencil(int tx, int ty, const NavGrid& grid, Vec2 extent) {
+        auto& input = inputs[ty * nx + tx];
+        for (int i = 0; i < kSide * kSide; ++i) {
+            const auto [x, y, height] = cell_centre(tx, ty, i);
+            const auto cell = grid.cell_at(x, y);
+            if (!cell || x - hf.origin.x >= extent.x || y - hf.origin.y >= extent.y) {
+                continue;
+            }
+            input.open[i] = grid.open_type(*cell);
+            if (input.open[i]) {
+                input.terrain[i] = grid.type_of_cell(*cell);
+                if (auto deck = grid.deck_height(x, y)) {
+                    input.decks.emplace_back(i, *deck);
+                }
+            }
+        }
+    }
 
     bool rasterize(rcContext& ctx, rcHeightfield& field) const;
     bool build_tile(int tx, int ty, Tile& out) const;
 };
 
 bool Builder::rasterize(rcContext& ctx, rcHeightfield& field) const {
-    const auto& hf = map.terrain;
     const auto a = from_recast(field.bmin), b = from_recast(field.bmax);
     auto index = [&](float distance, unsigned limit) {
         return static_cast<unsigned>(std::clamp(distance / hf.spacing, 0.f, static_cast<float>(limit)));
@@ -155,9 +214,8 @@ bool Builder::rasterize(rcContext& ctx, rcHeightfield& field) const {
 
 bool Builder::build_tile(int tx, int ty, Tile& out) const {
     rcContext ctx(false);
-    Point lo = origin;
-    lo[0] += static_cast<float>(tx) * kSize - kBorder * kCell;
-    lo[2] += static_cast<float>(ty) * kSize - kBorder * kCell;
+    const auto lo = corner(tx, ty);
+    const auto& input = inputs[ty * nx + tx];
     const Point hi{lo[0] + kSide * kCell, ceiling, lo[2] + kSide * kCell};
     rcHeightfield field;
     if (!rcCreateHeightfield(&ctx, field, kSide, kSide, lo.data(), hi.data(), kCell, kVertical) ||
@@ -170,38 +228,44 @@ bool Builder::build_tile(int tx, int ty, Tile& out) const {
                      lo[2] + (static_cast<float>(z) + .5f) * kCell};
     };
     std::array<unsigned char, kSide * kSide> ids{};
-    for (int z = 0; z < kSide; ++z) {
-        for (int x = 0; x < kSide; ++x) {
-            const int i = z * kSide + x;
-            const auto pos = from_recast(centre(x, z, 0).data());
-            const auto cell = grid.cell_at(pos.x, pos.y);
-            if (!cell) {
-                continue;
-            }
-            // Outside is absolute, even if a named area overlaps the boundary.
-            const float dx = pos.x - grid.origin().x, dy = pos.y - grid.origin().y;
-            if (dx >= extent.x || dy >= extent.y) {
-                continue;
-            }
-            if (map.cell_grid.size() == 256 * 256) {
-                const auto col = std::min(255u, static_cast<unsigned>(dx / extent.x * 256));
-                const auto row = std::min(255u, static_cast<unsigned>(dy / extent.y * 256));
-                if (map.cell_grid[row * 256 + col] == 255) {
-                    continue;
+    for (int i = 0; i < kSide * kSide; ++i) {
+        ids[i] = areas.encode[input.terrain[i]];
+    }
+    // Paint each oriented footprint only inside its projected bounds.
+    const auto start = from_recast(centre(0, 0, 0).data());
+    auto limit = [](float d) {
+        return static_cast<int>(std::clamp(d / kCell, 0.f, static_cast<float>(kSide - 1)));
+    };
+    for (const auto& entry : input.obstacles) {
+        const auto& r = entry.first;
+        const float c = std::cos(r.heading), s = std::sin(r.heading);
+        const float ex = std::abs(c) * r.half_length + std::abs(s) * r.half_width;
+        const float ey = std::abs(s) * r.half_length + std::abs(c) * r.half_width;
+        // Test the whole cell so even a thin door between centres stays solid.
+        const float half = kCell * .5f;
+        const float reach = half * (std::abs(c) + std::abs(s));
+        const int last_x = limit(r.x - start.x + ex + half);
+        const int last_z = limit(start.y - r.y + ey + half);
+        for (int z = limit(start.y - r.y - ey - half); z <= last_z; ++z) {
+            for (int x = limit(r.x - start.x - ex - half); x <= last_x; ++x) {
+                const auto p = from_recast(centre(x, z, 0).data());
+                const float dx = p.x - r.x, dy = p.y - r.y;
+                auto& id = ids[z * kSide + x];
+                if (id && std::abs(dx) < ex + half && std::abs(dy) < ey + half &&
+                    std::abs(dx * c + dy * s) < r.half_length + reach &&
+                    std::abs(dy * c - dx * s) < r.half_width + reach) {
+                    id |= kBlocked;
                 }
             }
-            ids[i] = areas.encode[grid.type_of_cell(*cell)];
-            // Replace the terrain column by the highest interpolated street
-            // surface. A bridge must remain level even over steep river banks.
-            if (const auto deck = grid.deck_height(pos.x, pos.y)) {
-                const auto top = static_cast<unsigned short>(std::clamp(
-                    std::ceil((*deck - lo[1]) / kVertical), 1.f, static_cast<float>(RC_SPAN_MAX_HEIGHT)));
-                field.spans[i] = nullptr; // spans are owned by the heightfield pool
-                if (!rcAddSpan(&ctx, field, x, z, static_cast<unsigned short>(top - 1), top,
-                               RC_WALKABLE_AREA, kClimb)) {
-                    return false;
-                }
-            }
+        }
+    }
+    for (const auto& [i, deck] : input.decks) {
+        const auto top = static_cast<unsigned short>(std::clamp(
+            std::ceil((deck - lo[1]) / kVertical), 1.f, static_cast<float>(RC_SPAN_MAX_HEIGHT)));
+        field.spans[i] = nullptr;
+        if (!rcAddSpan(&ctx, field, i % kSide, i / kSide, static_cast<unsigned short>(top - 1), top,
+                       RC_WALKABLE_AREA, kClimb)) {
+            return false;
         }
     }
     if (rcGetHeightFieldSpanCount(&ctx, field) == 0) {
@@ -239,13 +303,102 @@ bool Builder::build_tile(int tx, int ty, Tile& out) const {
 
 } // namespace
 
-struct NavMesh::Impl {
+struct NavMesh::Impl : Builder {
     dtNavMesh mesh;
     float width = 0, height = 0;
-    Areas areas;
+    model::TerrainTypes types;
+    std::vector<int> dirty;
     std::array<dtQueryFilter, model::kMoverClassCount> filters;
     std::array<std::array<float, model::kMoverClassCount>, 256> speeds{};
     std::size_t count = 0;
+
+    void configure(std::uint8_t type, unsigned char id, const model::TerrainType& terrain) {
+        areas.decode[id] = type;
+        for (unsigned c = 0; c < model::kMoverClassCount; ++c) {
+            const float factor = terrain.speed[c];
+            if (factor > 0 && std::isfinite(factor)) {
+                areas.flags[id] |= static_cast<unsigned short>(1u << c);
+                speeds[type][c] = factor;
+                const auto mover = static_cast<MoverClass>(c);
+                const bool pedestrian = mover == MoverClass::Civilian || mover == MoverClass::Squad;
+                const float weight = pedestrian && type == NavGrid::kRoad ? 1.2f : 1.f;
+                filters[c].setAreaCost(id, weight / factor);
+            }
+        }
+    }
+
+    template <class Edit>
+    void overlap(Vec3 low, Vec3 high, Edit edit) {
+        const auto a = to_recast({low.x, high.y, 0}), b = to_recast({high.x, low.y, 0});
+        const float halo = kBorder * kCell;
+        int x0, y0, x1, y1;
+        const Point first{a[0] - halo, 0, a[2] - halo}, last{b[0] + halo, 0, b[2] + halo};
+        mesh.calcTileLoc(first.data(), &x0, &y0);
+        mesh.calcTileLoc(last.data(), &x1, &y1);
+        for (int y = std::max(y0, 0); y <= y1 && y < ny; ++y) {
+            for (int x = std::max(x0, 0); x <= x1 && x < nx; ++x) {
+                const int index = y * nx + x;
+                auto& input = inputs[index];
+                if (edit(input, x, y) && !input.dirty) {
+                    dirty.push_back(index);
+                    input.dirty = true;
+                }
+            }
+        }
+    }
+
+    void obstacle(WalkRect r, bool add, bool bulk = false) {
+        if (!(std::abs(r.x) <= 2e6f && std::abs(r.y) <= 2e6f && r.half_length > 0 &&
+              r.half_width > 0 && r.half_length <= 2e6f && r.half_width <= 2e6f &&
+              std::isfinite(r.heading))) {
+            return;
+        }
+        const float c = std::cos(r.heading), s = std::sin(r.heading);
+        const float ex = std::abs(c) * r.half_length + std::abs(s) * r.half_width;
+        const float ey = std::abs(s) * r.half_length + std::abs(c) * r.half_width;
+        overlap({r.x - ex, r.y - ey, 0}, {r.x + ex, r.y + ey, 0}, [&](TileInput& t, int x, int y) {
+            // The broad phase checked world axes. Check the rectangle axes too.
+            const auto p = from_recast(corner(x, y).data());
+            const float half = kSide * kCell * .5f;
+            const float dx = p.x + half - r.x, dy = p.y - half - r.y;
+            const float reach = half * (std::abs(c) + std::abs(s));
+            if (std::abs(dx * c + dy * s) > reach + r.half_length ||
+                std::abs(dy * c - dx * s) > reach + r.half_width) {
+                return false;
+            }
+            if (add) {
+                if (++t.obstacles[r] != 1 || bulk) {
+                    return false;
+                }
+                t.footprints_changed = true;
+                return true;
+            }
+            auto it = t.obstacles.find(r);
+            if (it == t.obstacles.end() || --it->second) {
+                return false;
+            }
+            t.obstacles.erase(it);
+            t.footprints_changed = true;
+            return true;
+        });
+    }
+
+    bool replace(int x, int y, Tile& tile) {
+        if (const auto old = mesh.getTileRefAt(x, y, 0)) {
+            if (dtStatusFailed(mesh.removeTile(old, nullptr, nullptr))) {
+                return false;
+            }
+            --count;
+        }
+        if (tile.data) {
+            if (dtStatusFailed(mesh.addTile(tile.data.get(), tile.size, DT_TILE_FREE_DATA, 0, nullptr))) {
+                return false;
+            }
+            tile.data.release();
+            ++count;
+        }
+        return true;
+    }
 };
 
 NavMesh::NavMesh() = default;
@@ -301,8 +454,8 @@ NavMesh NavMesh::build(const model::Map& map, const Options& options) {
 
     auto impl = std::make_unique<Impl>();
     auto grid = NavGrid::build(map, {kCell, options.terrain_types});
-    for (const auto& r : options.obstacles) {
-        grid.add_obstacle({r.x, r.y, 0}, r.half_length, r.half_width, r.heading);
+    if (options.terrain_types) {
+        impl->types = *options.terrain_types;
     }
     for (auto type : {NavGrid::kLand, NavGrid::kWater, NavGrid::kRoad}) {
         impl->areas.include(type);
@@ -317,18 +470,10 @@ NavMesh NavMesh::build(const model::Map& map, const Options& options) {
         const auto bit = static_cast<unsigned short>(1u << c);
         auto& filter = impl->filters[c];
         filter.setIncludeFlags(bit);
-        for (unsigned char id = 1; id < impl->areas.next; ++id) {
-            const auto type = impl->areas.decode[id];
-            const float factor = grid.types()[type].speed[c];
-            if (factor > 0 && std::isfinite(factor)) {
-                impl->areas.flags[id] |= bit;
-                impl->speeds[type][c] = factor;
-                const auto mover = static_cast<MoverClass>(c);
-                const bool pedestrian = mover == MoverClass::Civilian || mover == MoverClass::Squad;
-                const float weight = pedestrian && type == NavGrid::kRoad ? 1.2f : 1.f;
-                filter.setAreaCost(id, weight / factor);
-            }
-        }
+    }
+    for (unsigned char id = 1; id < impl->areas.next; ++id) {
+        const auto type = impl->areas.decode[id];
+        impl->configure(type, id, grid.types()[type]);
     }
     const auto origin = to_recast({hf.origin.x, hf.origin.y + static_cast<float>(grid.height()) * kCell,
                                    bottom});
@@ -344,7 +489,15 @@ NavMesh NavMesh::build(const model::Map& map, const Options& options) {
     if (dtStatusFailed(impl->mesh.init(&params))) {
         return {};
     }
-    const Builder builder{map, grid, impl->areas, extent, origin, top};
+    impl->hf = hf;
+    impl->origin = origin;
+    impl->ceiling = top;
+    impl->nx = nx;
+    impl->ny = ny;
+    impl->inputs.resize(nx * ny);
+    for (const auto& r : options.obstacles) {
+        impl->obstacle(r, true, true);
+    }
     // Workers own disjoint slots. Insert in row order for deterministic poly refs.
     const int count = nx * ny;
     std::vector<Tile> tiles(static_cast<std::size_t>(count));
@@ -356,7 +509,8 @@ NavMesh NavMesh::build(const model::Map& map, const Options& options) {
             if (i >= count) {
                 break;
             }
-            if (!builder.build_tile(i % nx, i / nx, tiles[i])) {
+            impl->stencil(i % nx, i / nx, grid, extent);
+            if (!impl->build_tile(i % nx, i / nx, tiles[i])) {
                 failed = true;
             }
         }
@@ -373,18 +527,99 @@ NavMesh NavMesh::build(const model::Map& map, const Options& options) {
     if (failed) {
         return {};
     }
-    for (auto& tile : tiles) {
-        if (tile.data) {
-            if (dtStatusFailed(impl->mesh.addTile(tile.data.get(), tile.size, DT_TILE_FREE_DATA, 0, nullptr))) {
-                return {};
-            }
-            tile.data.release();
-            ++impl->count;
+    for (int i = 0; i < count; ++i) {
+        if (!impl->replace(i % nx, i / nx, tiles[i])) {
+            return {};
         }
     }
     NavMesh result;
     result.impl_ = std::move(impl);
     return result;
+}
+
+void NavMesh::add_obstacle(WalkRect rect) {
+    if (impl_) {
+        impl_->obstacle(rect, true);
+    }
+}
+
+void NavMesh::remove_obstacle(WalkRect rect) {
+    if (impl_) {
+        impl_->obstacle(rect, false);
+    }
+}
+
+bool NavMesh::set_area_terrain(std::span<const Vec3> polygon, std::string_view name) {
+    if (!impl_ || polygon.size() < 3) {
+        return false;
+    }
+    const auto* type = impl_->types.find(name);
+    if (!type || type - impl_->types.types.data() >= 251) {
+        return false;
+    }
+    Vec3 low = polygon.front(), high = low;
+    for (auto p : polygon) {
+        if (!(std::abs(p.x) <= 2e6f && std::abs(p.y) <= 2e6f)) {
+            return false;
+        }
+        low.x = std::min(low.x, p.x);
+        low.y = std::min(low.y, p.y);
+        high.x = std::max(high.x, p.x);
+        high.y = std::max(high.y, p.y);
+    }
+    auto edit = std::make_shared<Override>();
+    edit->polygon.assign(polygon.begin(), polygon.end());
+    if (!(type->speed_of(MoverClass::Car) > 0 && type->speed_of(MoverClass::Boat) > 0)) {
+        const auto index = static_cast<std::uint8_t>(4 + (type - impl_->types.types.data()));
+        if (!impl_->areas.encode[index]) {
+            if (!impl_->areas.include(index)) {
+                return false;
+            }
+            impl_->configure(index, impl_->areas.encode[index], *type);
+        }
+        edit->type = index;
+    }
+    impl_->overlap(low, high, [&](TileInput& input, int, int) {
+        input.edits.push_back(edit);
+        return true;
+    });
+    return true;
+}
+
+std::size_t NavMesh::rebuild_dirty_tiles() {
+    if (!impl_) {
+        return 0;
+    }
+    std::size_t count = 0;
+    for (int index : impl_->dirty) {
+        const int x = index % impl_->nx, y = index / impl_->nx;
+        auto& input = impl_->inputs[index];
+        bool changed = input.footprints_changed;
+        for (const auto& edit : input.edits) {
+            for (int i = 0; i < kSide * kSide; ++i) {
+                const auto p = impl_->cell_centre(x, y, i);
+                if (input.open[i] && point_in_polygon(edit->polygon, p.x, p.y)) {
+                    const auto type = edit->type ? edit->type : input.open[i];
+                    changed |= input.terrain[i] != type;
+                    input.terrain[i] = type;
+                }
+            }
+        }
+        input.edits.clear();
+        input.dirty = false;
+        input.footprints_changed = false;
+        if (!changed) {
+            continue; // The polygon's bounds overlapped, but no terrain changed.
+        }
+        ++count;
+        Tile tile;
+        if (!impl_->build_tile(x, y, tile) || !impl_->replace(x, y, tile)) {
+            impl_.reset(); // A partial update cannot safely serve queries. Use grid fallback.
+            return 0;
+        }
+    }
+    impl_->dirty.clear();
+    return count;
 }
 
 bool NavMesh::empty() const noexcept {

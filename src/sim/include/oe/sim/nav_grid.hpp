@@ -66,6 +66,10 @@ class NavGrid {
     std::optional<std::uint32_t> cell_at(float x, float y) const;
     Vec3 cell_center(std::uint32_t cell) const; // z = 0
     std::uint8_t type_of_cell(std::uint32_t cell) const { return types_[cell]; }
+    // Ground under a virtual area, including any street crossing it.
+    std::uint8_t open_type(std::uint32_t cell) const {
+        return street_[cell] && ground_[cell] != kOutside ? kRoad : ground_[cell];
+    }
     // Water: boats may enter, cars may not (the area grid's water, "Deep Water" areas...).
     bool water_cell(std::uint32_t cell) const {
         const std::uint16_t mask = class_mask_[types_[cell]];

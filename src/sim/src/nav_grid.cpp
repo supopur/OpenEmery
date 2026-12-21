@@ -1,5 +1,6 @@
 #include "oe/sim/nav_grid.hpp"
 
+#include "nav_polygon.hpp"
 #include "oe/sim/road_graph.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -40,17 +41,6 @@ constexpr MoverClass kWet[] = {MoverClass::Anything, MoverClass::Boat, MoverClas
 // areas) does not change the ground under it: it lets boats and cars in alike.
 bool restricts_nobody(const model::TerrainType& t) {
     return t.speed_of(MoverClass::Car) > 0 && t.speed_of(MoverClass::Boat) > 0;
-}
-
-bool point_in_polygon(std::span<const Vec3> poly, float x, float y) {
-    bool inside = false;
-    for (std::size_t i = 0, j = poly.size() - 1; i < poly.size(); j = i++) {
-        const Vec3 a = poly[i], b = poly[j];
-        if ((a.y > y) != (b.y > y) && x < (b.x - a.x) * (y - a.y) / (b.y - a.y) + a.x) {
-            inside = !inside;
-        }
-    }
-    return inside;
 }
 
 float segment_distance_sq(float px, float py, Vec3 a, Vec3 b) {

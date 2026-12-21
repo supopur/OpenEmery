@@ -3,12 +3,14 @@
 #include "oe/core/math.hpp"
 #include "oe/model/terrain_types.hpp"
 
-#include <optional>
-#include <span>
-#include <vector>
+#include <compare>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vector>
 
 namespace oe::model {
 struct Map;
@@ -38,6 +40,7 @@ class NavMesh {
   public:
     struct WalkRect {
         float x = 0, y = 0, half_length = 0, half_width = 0, heading = 0;
+        auto operator<=>(const WalkRect&) const = default;
     };
     struct Options {
         const model::TerrainTypes* terrain_types = nullptr;
@@ -55,6 +58,14 @@ class NavMesh {
     NavMesh& operator=(const NavMesh&) = delete;
     NavMesh(NavMesh&&) noexcept;
     NavMesh& operator=(NavMesh&&) noexcept;
+
+    // Edits are visible to queries after the next rebuild. Identical rectangles
+    // are reference counted, including those supplied at build time.
+    void add_obstacle(WalkRect rect);
+    void remove_obstacle(WalkRect rect);
+    bool set_area_terrain(std::span<const Vec3> polygon, std::string_view type);
+    // Exclusive with queries. Returns the number of tile locations rebuilt.
+    std::size_t rebuild_dirty_tiles();
 
     // Strict endpoints. Reserve out for allocation-free reuse. Snap explicitly
     // with nearest_passable (horizontal distance) when off the mesh.

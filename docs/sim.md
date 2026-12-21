@@ -1396,7 +1396,9 @@ The grid supplies terrain and obstacle rules for the mesh, the fallback search,
 and placement and vehicle checks.
 
 Where a building or prop has collision shapes, only those of them at body height block
-walking (walls are widened to 80 units so they stay unbroken); without shapes its map bounds do.
+walking. The mesh checks the oriented boxes against whole 16-unit cells, including
+thin doors between cell centres. Only the fallback grid widens walls to 80 units.
+Without shapes the map bounds supply the footprint.
 
 - Cells of 64 units over the terrain (512 × 512 for a 32,768-unit map). Each cell has
   a terrain type with a speed factor per mover class (`model::TerrainTypes`, from
@@ -1422,8 +1424,11 @@ walking (walls are widened to 80 units so they stay unbroken); without shapes it
   plants, particles, children and vehicle parts, dummies, debris, street, highway,
   bridges, railway, signs, lanterns, traffic lights and equipment (**ours**: the
   prototypes' "router collision" flag of the original is not found yet; `collMode` is 4
-  on nearly all). A map object that is hidden (also picked up, or a hidden accident scene) or removed leaves the walk grid and the vehicles' obstacles (`Simulation::set_in_pathfinder`) and comes back when shown. Objects created during the game are not added. A
-  person standing on an obstacle starts its walk from the nearest free spot within 300.
+  on nearly all). Debris with explicit collision shapes can also block walkers.
+  Hiding an object (including pickup and hidden accident scenes) or removing it
+  takes its obstacles out of the router. Showing it restores them unless a script
+  removed it from the router. A person standing on an obstacle starts its walk
+  from the nearest free spot within 300.
 - `MoveGroup` gives each object its own spot on rings around the target (persons
   90 units apart), nearest object to the nearest spot, so a group spreads out
   instead of queueing for one point.
@@ -2227,11 +2232,11 @@ reading a junction a car drove strangely at.
 
 ## Plan: a navigation mesh
 
-**Phase 3 (D-146)** routes people on a move-only `NavMesh`. Vehicles on streets
+**Phase 4 (D-146)** routes people on a move-only `NavMesh`. Vehicles on streets
 keep `RoadGraph` and Stanley steering. The 64-unit grid still supplies placement,
 off-road vehicle checks, deck heights, traffic closures and fallback routing.
 
-- Map load adds active building and prop rectangles to the temporary fine grid.
+- Map load collects active building and prop rectangles before building tiles.
   Each Detour polygon carries one flag per allowed mover class. Each class has
   an immutable filter with inverse speed costs. A missing or nonpositive speed
   blocks entry. Civilian and Squad pay 1.2 times the usual path cost on roads
@@ -2251,9 +2256,27 @@ off-road vehicle checks, deck heights, traffic closures and fallback routing.
   standing spots in mover order and uses only matching results. Changed
   destinations and action-specific walks query synchronously. Inside a house
   people still walk straight.
-- An empty mesh enables grid fallback. Until dynamic tiles are implemented,
-  changing a walk obstacle or setting area terrain invalidates the static mesh
-  for the rest of the map session. A failed search on a valid mesh never retries
+- The mesh owns a heightfield copy and a terrain table. Each tile retains its
+  resolved terrain, underlying ground or road, sparse deck heights and a border.
+  The temporary fine grid can then be released. A rebuild rasterizes only that
+  tile's triangles and reuses the saved inputs.
+- Each tile counts identical oriented rectangles. A footprint splits Recast
+  regions, then clears Civilian, Squad and Animal flags on the covered polygons.
+  Other classes keep the underlying terrain costs. Spawning a non-mover with
+  known collision shapes, repositioning or turning a tracked object, hiding,
+  showing and deletion update footprints. A collapse removes the standing walls
+  for walkers. Separately placed rubble retains its own collision shapes.
+- `SetAreaTerrain` queues polygons in command order. A type allowing cars and
+  boats restores the ground and streets. Other types use the terrain table index.
+  The mesh applies edits at cell centres, preserving outside cells and footprints.
+  Door and gate edits overlapping a tile border also update the neighbouring tile.
+- Before the tick's walking batch, `rebuild_dirty_tiles` replaces each affected
+  tile at most once with Detour remove/add. Later edits wait for the next tick.
+  Paused ticks flush after callbacks. Active outdoor Move and MoveWithHose orders
+  replan if a segment becomes blocked. Group spots for walkers, vehicle exits
+  and standing spots use the mesh when available.
+- An empty mesh enables grid fallback, including after a build failure or
+  exhaustion of the area table. A failed search on a valid mesh never retries
   on the grid.
 - `nav_mesh.cpp` rotates world points to Recast's Y-up frame and back. Each tile
   covers 64 × 64 cells of 16 units (1,024 units across). Its four-cell border
@@ -2280,17 +2303,13 @@ Next steps for navigation:
 
 1. **Object footprints**. Refine the rectangles derived from collision shapes
    and bounds, accounting for doors and projected render meshes.
-2. **Dynamic tiles (Phase 4)**. Replace both mesh invalidations in
-   `set_in_pathfinder` and `SetAreaTerrain` with dirty-tile rebuilds. Rasterize
-   locally so updates need no full-map fine grid. When an empty mesh becomes
-   usable, initialize `walk_batch_` and `nav_scratch_` before the next search.
-3. **Local avoidance** for people and vehicles (velocity obstacles such as ORCA),
+2. **Local avoidance** for people and vehicles (velocity obstacles such as ORCA),
    so units walk past each other instead of through each other (the original lets
    people overlap; the maintainer wants better).
-4. **Formations for groups**: ordered spots around the target (started with
+3. **Formations for groups**: ordered spots around the target (started with
    `MoveGroup`), several lanes of movement instead of one queue, slots kept while
    walking.
-5. **Danger**: flee targets chosen on the mesh, away from fire, explosions and
+4. **Danger**: flee targets chosen on the mesh, away from fire, explosions and
    shootings, using each unit's heat resistance.
 
 ## Open questions

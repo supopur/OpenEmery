@@ -355,18 +355,6 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         }
     }
     add_obstacles(map, map_ids);
-    std::vector<WalkRect> footprints;
-    for (const auto& entry : walk_obstacles_) {
-        const auto& obstacle = entry.second;
-        if (obstacle.in) {
-            footprints.insert(footprints.end(), obstacle.rects.begin(), obstacle.rects.end());
-        }
-    }
-    nav_mesh_ = NavMesh::build(map, {setup.terrain_types, footprints});
-    if (!nav_mesh_.empty()) {
-        walk_batch_ = std::make_shared<WalkBatch>();
-        nav_scratch_ = std::make_unique<NavMeshScratch>();
-    }
     for (const auto& [id, path] : on_paths) {
         Action a;
         a.type = Action::Type::FollowPath;
@@ -387,6 +375,18 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     }
     if (setup_.freeplay) {
         hide_event_layouts(map, map_ids);
+    }
+    std::vector<WalkRect> footprints;
+    for (const auto& entry : walk_obstacles_) {
+        const auto& obstacle = entry.second;
+        if (obstacle.in) {
+            footprints.insert(footprints.end(), obstacle.rects.begin(), obstacle.rects.end());
+        }
+    }
+    nav_mesh_ = NavMesh::build(map, {setup.terrain_types, footprints});
+    if (!nav_mesh_.empty()) {
+        walk_batch_ = std::make_shared<WalkBatch>();
+        nav_scratch_ = std::make_unique<NavMeshScratch>();
     }
 }
 
@@ -415,15 +415,79 @@ std::array<float, 3> rect_in_bounds(const Aabb& b, float heading) {
     return {half, half, kPi / 4};
 }
 
+// Only the fallback grid needs walls widened to span coarse cell centres.
+void update_walk_grid(NavGrid& grid, NavMesh::WalkRect r, bool add) {
+    if (std::max(r.half_length, r.half_width) >= 100) {
+        r.half_length = std::max(r.half_length, 40.f);
+        r.half_width = std::max(r.half_width, 40.f);
+    }
+    if (add) {
+        grid.add_obstacle({r.x, r.y, 0}, r.half_length, r.half_width, r.heading);
+    } else {
+        grid.remove_obstacle({r.x, r.y, 0}, r.half_length, r.half_width, r.heading);
+    }
+}
 } // namespace
 
-// Buildings and solid props stop people: their cells of the walk grid become obstacles for
-// walkers (vehicles keep the ground as it was). A prop counts when it stands on the ground, is
-// at least knee high, not huge, and mostly off the streets (bridges and road pieces are not
-// obstacles). Thin things (lamp posts) cover no cell centre and stay walk-through.
 void Simulation::add_walk_obstacle(ObjectId object, WalkRect r) {
-    walk_obstacles_[object.value].rects.push_back(r);
-    grid_.add_obstacle({r.x, r.y, 0}, r.half_length, r.half_width, r.heading);
+    const auto slot = world_.slot(object);
+    if (slot == World::kNoSlot || !(r.half_length > 0 && r.half_width > 0)) {
+        return;
+    }
+    auto& obstacle = walk_obstacles_[object.value];
+    obstacle.position = world_.position(slot);
+    obstacle.heading = heading_of(world_.rotation(slot));
+    obstacle.rects.push_back(r);
+    obstacle.in = !(world_.flags(slot) & kHidden) && !unrouted_.contains(object.value);
+    if (obstacle.in) {
+        update_walk_grid(grid_, r, true);
+        nav_mesh_.add_obstacle(r);
+    }
+}
+
+void Simulation::add_walk_shapes(ObjectId object, const std::vector<model::CollisionShape>& shapes) {
+    const auto slot = world_.slot(object);
+    if (slot == World::kNoSlot) {
+        return;
+    }
+    const auto pos = world_.position(slot);
+    const float ground = ground_height(pos.x, pos.y);
+    for (const auto& shape : shapes) {
+        const auto box = obstacle_of(shape, pos, world_.rotation(slot), object);
+        if (box.z_max > ground + 30 && box.z_min < ground + 150) {
+            add_walk_obstacle(object, {box.x, box.y, box.half_length, box.half_width, box.heading});
+        }
+    }
+}
+
+void Simulation::move_walk_obstacle(ObjectId object) {
+    auto it = walk_obstacles_.find(object.value);
+    if (it == walk_obstacles_.end()) {
+        return;
+    }
+    wait_for_routes();
+    auto& obstacle = it->second;
+    const auto slot = world_.slot(object);
+    const auto pos = world_.position(slot);
+    const float heading = heading_of(world_.rotation(slot));
+    const float angle = heading - obstacle.heading;
+    const float c = std::cos(angle), s = std::sin(angle);
+    for (auto& r : obstacle.rects) {
+        if (obstacle.in) {
+            update_walk_grid(grid_, r, false);
+            nav_mesh_.remove_obstacle(r);
+        }
+        const float dx = r.x - obstacle.position.x, dy = r.y - obstacle.position.y;
+        r.x = pos.x + dx * c - dy * s;
+        r.y = pos.y + dx * s + dy * c;
+        r.heading += angle;
+        if (obstacle.in) {
+            update_walk_grid(grid_, r, true);
+            nav_mesh_.add_obstacle(r);
+        }
+    }
+    obstacle.position = pos;
+    obstacle.heading = heading;
 }
 
 void Simulation::set_in_pathfinder(ObjectId object, bool in) {
@@ -440,14 +504,13 @@ void Simulation::set_in_pathfinder(ObjectId object, bool in) {
     if (it == walk_obstacles_.end() || it->second.in == in) {
         return;
     }
-    // Until tile updates are available, discard stale geometry on a runtime edit.
-    nav_mesh_ = {};
     it->second.in = in;
     for (const WalkRect& r : it->second.rects) {
+        update_walk_grid(grid_, r, in);
         if (in) {
-            grid_.add_obstacle({r.x, r.y, 0}, r.half_length, r.half_width, r.heading);
+            nav_mesh_.add_obstacle(r);
         } else {
-            grid_.remove_obstacle({r.x, r.y, 0}, r.half_length, r.half_width, r.heading);
+            nav_mesh_.remove_obstacle(r);
         }
     }
 }
@@ -463,24 +526,6 @@ void Simulation::add_obstacles(const model::Map& map, const std::vector<ObjectId
         }
     }
     // With collision shapes, only those stop people: a station's walls, not its hall.
-    const auto block_shapes = [&](const model::MapObject& o, ObjectId id,
-                                  const std::vector<model::CollisionShape>& shapes) {
-        constexpr float kWall = 100;  // a box this long (half) is a wall
-        constexpr float kSolid = 40;  // and is widened to this, so its cells make an unbroken line
-        const float ground = ground_height(o.position.x, o.position.y);
-        for (const model::CollisionShape& shape : shapes) {
-            const Obstacle box = obstacle_of(shape, o.position, o.rotation, {});
-            if (box.z_max <= ground + 30 || box.z_min >= ground + 150) {
-                continue;
-            }
-            float half_l = box.half_length, half_w = box.half_width;
-            if (std::max(half_l, half_w) >= kWall) {
-                half_l = std::max(half_l, kSolid);
-                half_w = std::max(half_w, kSolid);
-            }
-            add_walk_obstacle(id, {box.x, box.y, half_l, half_w, box.heading});
-        }
-    };
     for (std::size_t i = 0; i < map.objects.size(); ++i) {
         const auto& o = map.objects[i];
         const ObjectKind kind = kind_of(o.kind);
@@ -490,9 +535,9 @@ void Simulation::add_obstacles(const model::Map& map, const std::vector<ObjectId
         }
         const auto found = setup_.collision.find(lower_ascii(o.prototype));
         const bool shaped = found != setup_.collision.end() && !found->second.empty();
-        if (building) {
+        if (building || (shaped && lower_ascii(o.prototype).find("debris") != std::string::npos)) {
             if (shaped) {
-                block_shapes(o, ids[i], found->second);
+                add_walk_shapes(ids[i], found->second);
             }
             continue;
         }
@@ -507,7 +552,7 @@ void Simulation::add_obstacles(const model::Map& map, const std::vector<ObjectId
             continue;
         }
         if (shaped) {
-            block_shapes(o, ids[i], found->second);
+            add_walk_shapes(ids[i], found->second);
             continue;
         }
         const Vec3 centre{(b.min.x + b.max.x) * 0.5f, (b.min.y + b.max.y) * 0.5f, 0};
@@ -931,7 +976,10 @@ void Simulation::move_group(const cmd::MoveGroup& c) {
             const float spacing = m->vehicle_like() ? std::max(m->params.length, 250.0f) * 1.2f : 90.0f;
             const float angle = 2 * kPi * static_cast<float>(k) / static_cast<float>(count);
             Vec3 spot = c.target + Vec3{std::cos(angle), std::sin(angle), 0} * (spacing * static_cast<float>(ring));
-            if (auto p = grid_.nearest_passable(m->params.mover_class, spot, spacing * 2)) {
+            const auto cls = m->params.mover_class;
+            if (auto p = m->vehicle_like() || nav_mesh_.empty()
+                             ? grid_.nearest_passable(cls, spot, spacing * 2)
+                             : nav_mesh_.nearest_passable(cls, spot, spacing * 2, *nav_scratch_)) {
                 spot = *p;
             }
             Action a;
@@ -1296,7 +1344,9 @@ void Simulation::apply(const CommandMessage& msg) {
                     if (c.area >= virtual_areas_.size() ||
                         !grid_.set_area_terrain(virtual_areas_[c.area].polygon, c.terrain)) {
                         reject("no such area or terrain type '" + c.terrain + "'");
-                    } else {
+                    } else if (!nav_mesh_.empty() &&
+                               !nav_mesh_.set_area_terrain(virtual_areas_[c.area].polygon, c.terrain)) {
+                        // Detour has a finite area table. Never serve stale paths on overflow.
                         nav_mesh_ = {};
                     }
                 }
@@ -1532,6 +1582,7 @@ void Simulation::apply(const CommandMessage& msg) {
                         m.actions.front().started = false;
                     }
                     world_.set_position(m.slot, c.position);
+                    move_walk_obstacle(c.object);
                     fire_.relocate(world_, c.object);
                     if (world_.flags(m.slot) & kUnplaced) {
                         world_.set_flags(m.slot, world_.flags(m.slot) & ~kUnplaced);
@@ -1542,6 +1593,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     Mover& m = world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
                     m.heading = wrap_angle(c.heading);
                     world_.set_rotation(m.slot, rotation_z(m.heading));
+                    move_walk_obstacle(c.object);
                     world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetRotation>) {
@@ -1551,6 +1603,7 @@ void Simulation::apply(const CommandMessage& msg) {
                                    {c.row1.x, c.row1.y, c.row1.z},
                                    {c.row2.x, c.row2.y, c.row2.z}}}};
                     world_.set_rotation(s, r);
+                    move_walk_obstacle(c.object);
                     const bool upright = r.m[2][2] > 0.999f;
                     world_.set_flags(s, upright ? world_.flags(s) | kUpright : world_.flags(s) & ~kUpright);
                     if (Mover* m = world_.mover(c.object)) {
@@ -1881,6 +1934,13 @@ void Simulation::apply(const CommandMessage& msg) {
                             add_person(id, c.prototype, nullptr, c.owner != kNoPlayer);
                         }
                     }
+                    if (id && !is_mover && !grid_.empty()) {
+                        const auto shapes = setup_.collision.find(lower_ascii(c.prototype));
+                        if (shapes != setup_.collision.end()) {
+                            wait_for_routes();
+                            add_walk_shapes(id, shapes->second);
+                        }
+                    }
                     fire_.add_object(world_, id);
                     created_.push_back(id); // objects too: BFERF's triage tags are drawn
                     events_.push_back(event::Spawned{id});
@@ -1888,6 +1948,7 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::Remove>) {
                 if (system_only() && check(c.object)) {
                     set_in_pathfinder(c.object, false);
+                    walk_obstacles_.erase(c.object.value);
                     world_.remove(c.object);
                     events_.push_back(event::Removed{c.object});
                 }
@@ -2758,6 +2819,8 @@ void Simulation::remove_doomed() {
                     }
                 }
             }
+            set_in_pathfinder(id, false);
+            walk_obstacles_.erase(id.value);
             world_.remove(id);
             events_.push_back(event::Removed{id});
         }
@@ -3004,7 +3067,9 @@ bool Simulation::start_action(Mover& m, Action& a) {
         const float out_len = std::max(1.0f, std::hypot(out_x, out_y));
         const Vec3 away{out_x / out_len, out_y / out_len, 0};
         const auto walkable = [&](Vec3 spot) {
-            const auto p = grid_.nearest_passable(m.params.mover_class, spot, 300);
+            const auto cls = m.params.mover_class;
+            const auto p = nav_mesh_.empty() ? grid_.nearest_passable(cls, spot, 300)
+                                             : nav_mesh_.nearest_passable(cls, spot, 300, *nav_scratch_);
             return p ? *p : spot;
         };
         const auto taken = [&](Vec3 spot) {
@@ -3170,7 +3235,9 @@ std::optional<Vec3> Simulation::free_stand_spot(const Mover& m, Vec3 target) {
         for (int k = 0; k < count; ++k) {
             const float angle = 2 * kPi * (static_cast<float>(k) + turn) / static_cast<float>(count);
             const Vec3 spot{target.x + radius * std::cos(angle), target.y + radius * std::sin(angle), target.z};
-            if ((!grid_.empty() && !grid_.passable(cls, spot.x, spot.y)) || !free(spot)) {
+            const bool passable = nav_mesh_.empty() ? grid_.empty() || grid_.passable(cls, spot.x, spot.y)
+                                                    : nav_mesh_.speed(cls, spot.x, spot.y, *nav_scratch_) > 0;
+            if (!passable || !free(spot)) {
                 continue;
             }
             const float d = distance_sq_xy(from, spot);
@@ -5454,6 +5521,18 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
 
 void Simulation::take_fire_events() {
     for (auto& e : fire_events_) {
+        // A collapsed building loses its standing walls. Separately placed
+        // rubble owns its own footprint and can be cleared independently.
+        if (const auto* collapse = std::get_if<event::Collapsed>(&e)) {
+            auto obstacle = walk_obstacles_.extract(collapse->object.value);
+            if (obstacle && obstacle.mapped().in) {
+                wait_for_routes();
+                for (const auto& r : obstacle.mapped().rects) {
+                    update_walk_grid(grid_, r, false);
+                    nav_mesh_.remove_obstacle(r);
+                }
+            }
+        }
         // A person the fire system brings down is injured (life drains from now on).
         if (const auto* inj = std::get_if<event::Injured>(&e)) {
             const InjuryReason reason = inj->cause == InjuryCause::Shock || inj->cause == InjuryCause::Blast
@@ -6073,6 +6152,34 @@ void Simulation::remember_fire_events() {
     }
 }
 
+void Simulation::refresh_walk_mesh() {
+    if (!nav_mesh_.rebuild_dirty_tiles() || nav_mesh_.empty()) {
+        return;
+    }
+    if (!walk_batch_) {
+        walk_batch_ = std::make_shared<WalkBatch>();
+        nav_scratch_ = std::make_unique<NavMeshScratch>();
+    }
+    // A gate can close across a route already being walked. Restart only
+    // orders whose remaining segments have become impassable.
+    for (auto& m : world_.movers()) {
+        if (m.vehicle_like() || m.house || m.actions.empty() || !m.actions.front().started ||
+            (m.actions.front().type != Action::Type::Move && m.actions.front().type != Action::Type::MoveWithHose)) {
+            continue;
+        }
+        auto from = world_.position(m.slot);
+        for (auto i = m.next; i < m.route.size(); ++i) {
+            const auto to = m.route[i].position;
+            if (!nav_mesh_.line_passable(m.params.mover_class, from, to, *nav_scratch_)) {
+                m.actions.front().started = false;
+                m.route.clear();
+                break;
+            }
+            from = to;
+        }
+    }
+}
+
 void Simulation::tick() {
     struct Remember { // the tick's events are final when it returns, paused or not
         Simulation& sim;
@@ -6109,6 +6216,7 @@ void Simulation::tick() {
         dispatch_mission_calls();
         queue_sim_events();
         dispatch_events();
+        refresh_walk_mesh();
         stats_.total_ms = ms_since(t0);
         return;
     }
@@ -6140,6 +6248,7 @@ void Simulation::tick() {
     auto& movers = world_.movers();
     check_water_jobs();
     update_aerials();
+    refresh_walk_mesh();
     if (!nav_mesh_.empty()) {
         walk_batch_->prepare(nav_mesh_, world_, *nav_scratch_);
     }
