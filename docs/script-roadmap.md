@@ -15,9 +15,32 @@ python3 -I tools/script_survey.py stubs "<game>/Data" [mod dir]
 | Base + KH | 553 |
 
 **2026-12-21.** The base static survey reports 52 called stubs (previously 113).
-All `ScriptInterface`, `Weather` and `SDialog` bindings have implementations. Some
-are approximations, see [sim.md](sim.md#missions-and-triggers) and `--log-stubs`.
-The dynamic `oe-tool scripts` survey only counts the functions exercised by its calls.
+The survey counts generated neutral stubs. The 1,406 names in
+`legacy_api_implemented.txt` select handwritten bindings, including aliases and
+partial behaviour. The dynamic `oe-tool scripts` survey counts only the functions
+its calls exercise. Neither measure establishes gameplay compatibility.
+
+### Partial presentation bindings
+
+`--log-stubs` reports individual limitations from `script_report.cpp`. The current
+scope of the UI functions added for S6 is listed below. See also
+[simulation presentation](sim.md#script-camera-and-sound).
+
+| Calls | Current behaviour and limits |
+|---|---|
+| `ShowTutorialInstruction`, `CloseTutorialInstruction` | Keeps the latest text in the hint window. Ignores mode, x and y. A negative handle closes any instruction, otherwise only the latest handle closes it. No voice or positioned callout. |
+| `ShowTutorialMessage`, `IsTutorialMessageOpen` | Timed player hint with a five-second fallback. A persistent instruction takes precedence. The query checks simulation time even if hidden. Optional sample audio is shared. |
+| `ShowMap`, `HideMap`, `DisableMap` | Aliases for radar visibility and input. No separate map window. |
+| `SetMission`, `ShowBriefing`, `HideBriefing` | Stores text and uses the same notice as `ShowNotice`. Hiding the briefing dismisses that notice. No independent briefing panel. |
+| `ShowTips`, `OpenTips`, `HideTips` | Toggles the first pending objective hint. No tips browser. |
+| `OpenObjectives`, `ShowObjectives`, `CloseObjectives`, `HideObjectives` | Opens the first messages tab or collapses the entire base window. Lock and keep-open flags affect that window. `EnableOpenCloseBaseWindow` clears both restrictions. |
+| `OpenActionBar`, `UnlockActionButton`, `BlinkPopupMenuCommand` | Shows actions and opens the navigator. Unlock overrides HUD availability at indices 0–31 only. Server order checks still apply. Popup blinking targets the command grid. |
+| `BlinkAmbulanceVehicle`, `BlinkObjectivesOpenCloseButton`, `IsTargetOkButtonBlinking` | Ambulance and fire share unit IDs. Objective blinking uses the navigator flag. The target query reads the requested blink flag, independent of visibility. Tutorial mode forces action blinking enabled. |
+| `GetMousePos`, order queries and browser controls | Mouse values are drawable pixels, initially zero until the next report. Queries remember the last successful vehicle order and last targeted order per player. Crew count comes from the current vehicle page. Browser autohide handles outside clicks during tutorial mode. |
+| `ShowMainMenu`, `UnlockExit`, tutorial overlays | Opens the viewer exit panel. Unlock allows it through the overlay. Both overlays capture input, only the visible one dims the screen. |
+| `EditorScript::LoadDialog`, `SDialog` | Flat named controls, checkboxes and click events only. Edit fields show static captions. An unbound tool keeps control state without rendering. |
+| `Weather` | Hail uses snow particles. Storm intensity, visibility and speed are stored for queries. Flash visibility and intensity drive the simulated storm. |
+| Movies and cut scenes | Eight silent material clips per player. Full-screen playback uses the supervisor player and does not pause the server. Black bars have no fade. The start argument is ignored. |
 
 Sirens (D-089: script sounds, ticker and hint texts, virtual-object collisions, rotation,
 player, `HasObjectPath`) took them from 217 / 238 / 240 to **206 / 219 / 221**.

@@ -1,4 +1,5 @@
-# Legacy API functions with a real implementation (in src/script/src/api/). Every other
+# Handwritten bindings in src/script/src/api/, including partial implementations and aliases.
+# See docs/script-roadmap.md and script_report.cpp for limitations. Every other
 # function of the API gets a generated neutral stub. One key per line, as
 # tools/gen_legacy_bindings.py spells them: Scope::Name(parameter types)[ const].
 # After a change, run: python3 -I tools/gen_legacy_bindings.py
@@ -1384,6 +1385,7 @@ ScriptInterface::ShowNotice(const char*)
 ScriptInterface::HideNotice()
 ScriptInterface::NoticeIsHidden()
 ScriptInterface::DidUserHitOK()
+# Partial: the latest text only. Mode, x and y are ignored.
 ScriptInterface::ShowTutorialInstruction(const char*,int,float,float)
 ScriptInterface::CloseTutorialInstruction(int)
 Game::ActivateWaitingPoint(const char*)
@@ -1393,6 +1395,7 @@ Weather::GetFogColor(int)
 Weather::SetFlashNow()
 Weather::SetHail(bool)
 Weather::GetHail()
+# Partial: flat named controls, checkboxes and button clicks. Edit boxes are read-only.
 EditorScript::LoadDialog(const char*,const char*)
 SDialog::~SDialog()
 SDialog::Show(bool)
@@ -1430,6 +1433,7 @@ ScriptInterface::BlinkEquipmentButton(int)
 ScriptInterface::BlinkEquipmentButton(const char*)
 ScriptInterface::BlinkCrewButton(const char*,bool)
 ScriptInterface::SetMission(const char*)
+# Briefings reuse notices.
 ScriptInterface::ShowBriefing()
 ScriptInterface::HideBriefing()
 
@@ -1438,6 +1442,7 @@ ScriptInterface::IsTutorialMessageOpen()
 ScriptInterface::SetRadarTexture(const char*)
 ScriptInterface::SetMessageTickerSpeed(float)
 ScriptInterface::IsMessageTickerOpen()
+# Map controls alias the radar.
 ScriptInterface::ShowMap()
 ScriptInterface::HideMap()
 ScriptInterface::DisableMap(bool)
@@ -1451,12 +1456,14 @@ ScriptInterface::SetVehicleBrowserAutohide(bool)
 ScriptInterface::EnableTutorialMode()
 ScriptInterface::DisableTutorialMode()
 
+# ShowTips and OpenTips share the first unfinished objective hint.
 ScriptInterface::ShowTips()
 ScriptInterface::OpenTips()
 ScriptInterface::HideTips()
 ScriptInterface::ShowVisibleTutorialOverlay()
 ScriptInterface::ShowInvisibleTutorialOverlay()
 ScriptInterface::HideTutorialOverlay()
+# Partial: viewer exit panel only.
 ScriptInterface::ShowMainMenu()
 ScriptInterface::UnlockActionButton(int)
 ScriptInterface::IsVehicleOrdered(const char*)
