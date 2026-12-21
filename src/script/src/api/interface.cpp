@@ -58,32 +58,50 @@ namespace oe::legacy_api {
 using script::change_navigator;
 using script::NavigatorState;
 
-bool Audio::PlayTextureVideo(const char* texture, const char* video, bool loop) {
-    if (!texture || !*texture || !video || !*video) return false;
-    change_navigator([&](NavigatorState& s) {
-        s.screen_texture = texture;
-        s.screen_clip = video;
-        s.screen_loop = loop;
-        if (++s.screen_request == 0) ++s.screen_request;
+namespace {
+
+// Match the mounted asset cache, where an unprefixed texture and mod: name the same asset.
+std::string texture_key(const char* name) {
+    auto parsed = vfs::parse(name ? name : "");
+    if (parsed.path.empty()) return {};
+    return (parsed.device == "base" ? "base:" : "") + vfs::fold_case(parsed.path);
+}
+
+auto screen_slot(sim::NavigatorState& state, const std::string& key) {
+    return std::ranges::find_if(state.screens, [&](const auto& clip) {
+        return clip && clip->texture == key;
     });
+}
+
+} // namespace
+
+bool Audio::PlayTextureVideo(const char* texture, const char* video, bool loop) {
+    const auto key = texture_key(texture);
+    if (key.empty() || !video || !*video) return false;
+    auto& ui = *script::current_interface();
+    auto& screens = ui.navigator.screens;
+    auto slot = screen_slot(ui.navigator, key);
+    if (slot == screens.end()) slot = std::ranges::find_if(screens, [](const auto& clip) { return !clip; });
+    if (slot == screens.end()) return false;
+    auto& id = ui.next_screen_request;
+    do {
+        ++id;
+    } while (!id || std::ranges::any_of(screens, [id](const auto& clip) { return clip && clip->request == id; }));
+    *slot = sim::ScreenClip{key, video, loop, id};
     return true;
 }
 
 bool Audio::IsTextureVideoPlaying(const char* texture) {
-    const auto s = script::navigator_state();
-    return !s.screen_clip.empty() && script::same_id(s.screen_texture, texture);
+    auto& state = script::current_interface()->navigator;
+    return screen_slot(state, texture_key(texture)) != state.screens.end();
 }
 
 bool Audio::StopTextureVideo(const char* texture) {
-    bool stopped = false;
-    change_navigator([&](NavigatorState& s) {
-        if (!s.screen_clip.empty() && script::same_id(s.screen_texture, texture)) {
-            s.screen_texture.clear();
-            s.screen_clip.clear();
-            stopped = true;
-        }
-    });
-    return stopped;
+    auto& state = script::current_interface()->navigator;
+    const auto slot = screen_slot(state, texture_key(texture));
+    if (slot == state.screens.end()) return false;
+    slot->reset();
+    return true;
 }
 
 void ScriptInterface::HideNavigator() { change_navigator([](NavigatorState& s) { s.hidden = true; }); }

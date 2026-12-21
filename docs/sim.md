@@ -1676,11 +1676,13 @@ uses the supervisor's MPEG player, fits the picture to the screen and routes its
 Voice. A movie replaces the playing clip, requires the supervisor dialog and runs on the
 client clock. The server continues ticking. Playback completion and skipping are unsynchronised.
 
-`Audio::PlayTextureVideo` drives one silent in-world screen independently of the HUD.
-The viewer replaces the material texture on the first decoded frame. A new request
-replaces the previous clip. Stop, failure and the end of a non-looping clip restore
-the original texture. The host acknowledges completion by request number, so a late
-reply cannot clear a newer clip. Without a viewer the request stays active until stopped.
+`Audio::PlayTextureVideo` drives up to eight silent in-world screens per player,
+independently of the HUD. The cap bounds decoder threads and upload buffers. A ninth
+distinct request returns false. Replaying a material replaces only its clip, using
+the same mounted path normalization as the asset cache. The first decoded frame
+overrides that material. Stop, failure and the end of a non-looping clip restore it.
+Each client acknowledges its own completed requests by number, so a late reply cannot
+clear a replacement. Without a viewer the request stays active until stopped.
 
 `SetRadarTexture` normalizes mounted paths and supplies the default DDS suffix only
 when the file has no extension. Empty input restores the map image. The unlock mask

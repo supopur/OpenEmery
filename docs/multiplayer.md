@@ -237,6 +237,9 @@ with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses un
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
+Version 43 carries up to eight independent material video requests per player.
+Each report can acknowledge one finished request. Destroying a texture removes
+any renderer overrides using it as source or replacement. Both peers need version 43.
 Version 42 carries video messages, weather effects, tutorial state and host answers
 (including the notice number and completed screen video request). Each client reports drawable mouse coordinates only after
 a script requests them. The server records successful vehicle orders. New system commands

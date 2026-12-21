@@ -383,8 +383,13 @@ class SdlGpuRenderer final : public Renderer {
 
     Result<std::uint32_t> create_texture(const model::Texture& texture, bool srgb) override;
     void set_movie_texture(std::uint32_t original, std::uint32_t replacement) override {
-        screen_ = original;
-        movie_ = replacement;
+        auto found = std::ranges::find_if(movies_, [original](const auto& m) { return m.first == original; });
+        if (found != movies_.end()) {
+            if (replacement) found->second = replacement;
+            else movies_.erase(found);
+        } else if (replacement) {
+            movies_.emplace_back(original, replacement);
+        }
     }
     void destroy_texture(std::uint32_t texture) override;
     Result<std::uint32_t> create_streamed_texture(std::shared_ptr<const model::Texture> texture) override;
@@ -626,9 +631,14 @@ class SdlGpuRenderer final : public Renderer {
         SDL_GPUTransferBuffer* transfer = nullptr;
         bool dirty = false; // holds a picture the texture does not have yet
     };
-    std::uint32_t screen_ = 0, movie_ = 0;
+    std::vector<std::pair<std::uint32_t, std::uint32_t>> movies_;
     SDL_GPUTexture* material_texture(std::uint32_t handle) const {
-        if (movie_ && handle == screen_) handle = movie_;
+        for (const auto& [source, replacement] : movies_) {
+            if (handle == source) {
+                handle = replacement;
+                break;
+            }
+        }
         return handle < textures_.size() && textures_[handle] ? textures_[handle] : textures_[0];
     }
     std::vector<StreamTexture> stream_textures_;
@@ -2087,7 +2097,7 @@ Result<std::uint32_t> SdlGpuRenderer::create_texture(const model::Image& image, 
 }
 
 void SdlGpuRenderer::destroy_texture(std::uint32_t texture) {
-    if (texture == screen_ || texture == movie_) set_movie_texture(0, 0);
+    std::erase_if(movies_, [texture](const auto& m) { return m.first == texture || m.second == texture; });
     // 0 is the white texture that stands in for missing ones.
     if (texture == 0 || texture >= textures_.size() || !textures_[texture] || !flush_uploads()) {
         return;

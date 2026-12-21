@@ -110,9 +110,17 @@ int Messages()
     ScriptInterface::ShowMessageTickerTextForSinglePlayer(Find("car"), "yours");
     if (!Audio::PlayTextureVideo("screen", "intro.mpg", true)) return -2;
     if (!Audio::IsTextureVideoPlaying("SCREEN")) return -3;
+    if (!Audio::PlayTextureVideo("panel", "other.mpg", false)) return -6;
+    if (!Audio::PlayTextureVideo("mod:/SCREEN", "new.mpg", false)) return -7;
+    Audio::PlayVideo("mod:Video/end.mpg");
+    return 1;
+}
+
+int StopScreen()
+{
     if (Audio::StopTextureVideo("other")) return -4;
     if (!Audio::StopTextureVideo("screen") || Audio::IsTextureVideoPlaying("screen")) return -5;
-    Audio::PlayVideo("mod:Video/end.mpg");
+    if (!Audio::IsTextureVideoPlaying("panel")) return -8;
     return 1;
 }
 
@@ -219,6 +227,18 @@ TEST_CASE("script: sounds, messages, virtual objects and placement") {
 
     CHECK(call_int(host, *sid, "Messages") == 1);
     REQUIRE(sim.messages().size() == 4);
+    auto& nav = sim.script_presentation().player(kHostPlayer).navigator;
+    REQUIRE(nav.screens[0]);
+    REQUIRE(nav.screens[1]);
+    CHECK(nav.screens[0]->path == "new.mpg");
+    CHECK(nav.screens[1]->path == "other.mpg");
+    nav.finish_screen(1); // late completion of the replaced movie
+    CHECK(nav.screens[0]);
+    REQUIRE(call_int(host, *sid, "StopScreen") == 1);
+    CHECK_FALSE(nav.screens[0]);
+    REQUIRE(nav.screens[1]);
+    nav.finish_screen(nav.screens[1]->request);
+    CHECK_FALSE(nav.screens[1]);
     CHECK(sim.messages()[3].kind == MessageKind::Video);
     CHECK(sim.messages()[3].text == "mod:Video/end.mpg");
     CHECK(sim.messages()[0].kind == MessageKind::HintWindow);

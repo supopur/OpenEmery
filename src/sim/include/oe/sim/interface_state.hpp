@@ -3,6 +3,8 @@
 // list, and the buttons of the command bar. The simulation's side fills these in (the
 // script host); views get them through the protocol (docs/multiplayer.md).
 
+#include <array>
+#include <optional>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -14,6 +16,15 @@ namespace oe::sim {
 constexpr std::uint32_t action_button_bit(std::size_t index) {
     return index < 32 ? std::uint32_t{1} << index : 0;
 }
+
+// Bound both wire allocation and the number of simultaneous decoder workers.
+inline constexpr std::size_t kMaxScreenVideos = 8;
+struct ScreenClip {
+    std::string texture, path;
+    bool loop = false;
+    std::uint32_t request = 0;
+    bool operator==(const ScreenClip&) const = default;
+};
 
 // The parts of the in-game interface that scripts drive and read (ScriptInterface::
 // …Navigator…, BlinkFireDepartmentVehicle, IsFireDepartmentVehicleSelected): mods
@@ -37,10 +48,14 @@ struct NavigatorState {
     bool show_after_order = true, browser_autohide = true;
     bool tutorial = false, ticker_open = false;
     float ticker_speed = 75;
-    // The tutorial replaces a single screen texture, independently of the HUD.
-    std::string screen_texture, screen_clip;
-    bool screen_loop = false;
-    std::uint32_t screen_request = 0;
+    std::array<std::optional<ScreenClip>, kMaxScreenVideos> screens;
+
+    void finish_screen(std::uint32_t request) {
+        if (!request) return;
+        for (auto& clip : screens) {
+            if (clip && clip->request == request) clip.reset();
+        }
+    }
     std::string radar_texture;
     bool show_tips = false, exit_unlocked = false, mouse_requested = false;
     std::uint8_t overlay = 0; // 1 visible, 2 transparent, both capture input

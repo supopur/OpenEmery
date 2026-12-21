@@ -313,10 +313,8 @@ TEST_CASE("net: a state arrives whole and then as its changes") {
     player.selected = {sim::ObjectId{9}};
     player.messages.push_back({1, sim::MessageKind::Ticker, {}, "hello", -1, {1, 1, 1}});
     sim::NavigatorState navigator;
-    navigator.screen_request = 17;
-    navigator.screen_texture = "screen";
-    navigator.screen_clip = "intro.mpg";
-    navigator.screen_loop = true;
+    navigator.screens[0] = sim::ScreenClip{"screen", "intro.mpg", true, 17};
+    navigator.screens[2] = sim::ScreenClip{"panel", "loop.mpg", false, 18};
     navigator.notice = "Continue?";
     navigator.notice_id = 4;
     navigator.action_name = "GetEquipment";

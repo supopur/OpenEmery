@@ -495,10 +495,7 @@ struct GameServer::Impl {
             state.ticker_open = report->ticker_open;
             state.crew_count = report->crew_count;
             state.ambulance_window_open = report->ambulance_window_open;
-            if (report->finished_screen && state.screen_request == report->finished_screen) {
-                state.screen_texture.clear();
-                state.screen_clip.clear();
-            }
+            state.finish_screen(report->finished_screen);
             if (!state.notice.empty() && state.notice_id == report->answered_notice) {
                 state.notice_ok = report->accepted;
                 state.notice.clear();

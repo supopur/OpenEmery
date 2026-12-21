@@ -266,7 +266,7 @@ class Renderer {
     // destroy_texture(). update_stream_texture() hands it a new picture (width * height * 4 bytes, rows top
     // to bottom), which goes to the GPU with the next frame drawn; the renderer copies the bytes at once,
     // so the caller may reuse its buffer. Neither allocates once the texture exists.
-    // Redirect one material texture to a movie. A zero replacement restores the material.
+    // Redirect a material texture independently. A zero replacement clears only this source.
     virtual void set_movie_texture(std::uint32_t, std::uint32_t) {}
     virtual Result<std::uint32_t> create_stream_texture(std::uint32_t width, std::uint32_t height,
                                                         bool srgb = false) {

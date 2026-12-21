@@ -22,14 +22,14 @@
 
 namespace oe::viewer {
 
-// One silent in-world screen, also active when a cut scene hides the interface.
+// One decoder per active material override, independent of HUD visibility.
 class ScreenVideo {
   public:
     ScreenVideo(AssetLoader& loader, GpuAssets& assets, drivers::Renderer& renderer)
         : loader_(loader), assets_(assets), renderer_(renderer) {}
     ~ScreenVideo() { stop(); }
     // Returns a completed or failed request once, so the host can clear it.
-    std::uint32_t update(const sim::NavigatorState& state, double now);
+    std::uint32_t update(const sim::ScreenClip& clip, double now);
 
   private:
     void stop();
@@ -37,6 +37,7 @@ class ScreenVideo {
     GpuAssets& assets_;
     drivers::Renderer& renderer_;
     std::unique_ptr<codec::video::MpegPlayer> player_;
+    codec::video::MpegPlayer::Reader read_;
     std::uint32_t request_ = 0, original_ = 0, stream_ = 0;
     std::uint64_t shown_ = ~0ull;
     double start_ = -1;

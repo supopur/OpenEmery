@@ -1445,7 +1445,7 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
         std::fprintf(stderr, "%s: %s\n", path.c_str(), loaded.error().message.c_str());
         return 1;
     }
-    oe::viewer::ScreenVideo screen_video(loader, assets, gpu);
+    std::array<std::unique_ptr<oe::viewer::ScreenVideo>, oe::sim::kMaxScreenVideos> screen_videos;
     oe::viewer::HudView hud;
     if (opt.sim && is_map && opt.hud) {
         hud.load(loader, gpu, path, scene); // before the simulation: it sets the clock
@@ -1756,7 +1756,18 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
                 latest = game->view().latest;
             }
         }
-        if (opt.sim) sim_view.finish_screen(screen_video.update(sim_view.navigator(), fallback_clock));
+        if (opt.sim) {
+            const auto& screens = sim_view.navigator().screens;
+            for (std::size_t i = 0; i < screens.size(); ++i) {
+                auto& video = screen_videos[i];
+                if (!screens[i]) {
+                    video.reset();
+                    continue;
+                }
+                if (!video) video = std::make_unique<oe::viewer::ScreenVideo>(loader, assets, gpu);
+                sim_view.finish_screen(video->update(*screens[i], fallback_clock));
+            }
+        }
         // --rain and --storm without --sim (or over it) darken the sky as the sim's weather would.
         oe::sim::WeatherValues forced_weather{};
         const oe::sim::WeatherValues* weather = latest ? &latest->weather_now : nullptr;

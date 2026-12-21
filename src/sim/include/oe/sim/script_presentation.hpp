@@ -21,6 +21,7 @@ struct PlayerInterface {
     NavigatorState navigator;
     std::string ordered, targeted_order;
     float mouse_x = 0, mouse_y = 0;
+    std::uint32_t next_screen_request = 0;
     std::string tutorial_message;
     double tutorial_end = 0;
 

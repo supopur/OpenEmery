@@ -38,12 +38,14 @@ Surveyed with ffprobe on 2026-12-18 (base game: `Data/`, 307 files; mods in `ref
 
 - `probe_mpeg`, `MpegVideo` (pictures to RGBA, one after another), `open_mpeg_audio` (a
   `model::SoundStream` the audio engine's streaming thread reads), `read_mpeg_audio` (the whole sound).
-- `MpegPlayer` reads, opens and decodes a clip on a worker thread, a few pictures ahead into buffers
-  made when the clip opens; the frame loop takes the picture due at its clock and copies it to a
+- The viewer reads the mounted file on its main thread. The decoder receives only the
+  shared read result. Looping screens retain the compressed data for the next pass.
+  `MpegPlayer` opens and decodes a few pictures ahead on a worker. The frame loop
+  takes the picture due at its clock and copies it to a
   streamed texture (`Renderer::create_stream_texture`). Nothing is allocated per picture.
 - Bad files: a file that is not an MPEG-1 stream, has no video, a picture larger than 1920 × 1088 or a
   frame rate outside 0..120 gives an error; a file cut short plays as far as it goes
   (`tests/codec/test_mpeg_game_data.cpp`). pl_mpeg and minimp3 are not fuzzed by us yet: run the
   codec tests under `asan` after changing them.
-- Only the supervisor window plays videos so far. The mission intros, the menu background and the
-  tutorial clips are not played (docs/presentation.md "In-game interface").
+- The viewer plays supervisor clips, full-screen movie requests and silent material
+  videos. The game menu plays a looping background. See [sim.md](../sim.md#script-camera-and-sound).

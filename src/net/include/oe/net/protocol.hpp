@@ -39,7 +39,7 @@ namespace oe::net {
 // 40: remote camera markers in State.
 // 41: camera up vector in reports and markers.
 // 42: mission movies and tutorial interface state.
-inline constexpr std::uint32_t kProtocolVersion = 42;
+inline constexpr std::uint32_t kProtocolVersion = 43;
 
 enum class LobbyAction : std::uint8_t { Ready, Wait, Chat, Kick, Start };
 struct LobbyRequest {

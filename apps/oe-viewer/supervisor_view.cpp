@@ -19,49 +19,53 @@ constexpr const char* kLanguage = "us";
 constexpr double kOvertime = 3;
 constexpr double kLongest = 300;
 
+// Read on the viewer thread. A looping screen reuses its compressed bytes on every pass.
+codec::video::MpegPlayer::Reader movie_reader(AssetLoader& loader, const std::string& path, bool loop = false) {
+    auto data = std::make_shared<Result<Bytes>>(loader.vfs().read(path));
+    return [data, loop]() -> Result<Bytes> {
+        if (loop) return *data;
+        return std::move(*data);
+    };
+}
+
 } // namespace
 
 void ScreenVideo::stop() {
     player_.reset();
+    read_ = {};
     if (stream_) {
-        renderer_.set_movie_texture(0, 0);
         renderer_.destroy_texture(stream_);
         stream_ = 0;
     }
 }
 
-std::uint32_t ScreenVideo::update(const sim::NavigatorState& state, double now) {
-    if (state.screen_clip.empty()) {
-        if (request_) stop();
-        request_ = 0;
-        return 0;
-    }
+std::uint32_t ScreenVideo::update(const sim::ScreenClip& clip, double now) {
     const auto open = [&] {
         start_ = -1;
         shown_ = ~0ull;
-        player_ = std::make_unique<codec::video::MpegPlayer>(
-            [vfs = &loader_.vfs(), path = state.screen_clip] { return vfs->read(path); }, false);
+        player_ = std::make_unique<codec::video::MpegPlayer>(read_, false);
     };
-    if (request_ != state.screen_request) {
+    if (request_ != clip.request) {
         stop();
-        request_ = state.screen_request;
-        const auto texture = loader_.texture(state.screen_texture);
+        request_ = clip.request;
+        const auto texture = loader_.texture(clip.texture);
         if (!texture || !texture->ok()) return request_;
         original_ = assets_.texture(texture.get());
         if (original_ == assets_.checker_texture() || original_ == render::kNoTexture) return request_;
+        read_ = movie_reader(loader_, clip.path, clip.loop);
         open();
     }
     using State = codec::video::MpegPlayer::State;
     if (!player_ || player_->state() == State::Opening) return 0;
     if (player_->state() == State::Failed) {
-        loader_.warn(state.screen_clip + ": " + player_->error());
+        loader_.warn(clip.path + ": " + player_->error());
         stop();
         return request_;
     }
     if (start_ < 0) start_ = now;
     const double elapsed = now - start_;
     if (player_->finished(elapsed)) {
-        if (state.screen_loop && shown_ != ~0ull) {
+        if (clip.loop && shown_ != ~0ull) {
             open();
             return 0;
         }
@@ -203,8 +207,7 @@ void SupervisorView::start(const ui::SupervisorClip& clip) {
         window_->show_picture(file_, image->width, image->height);
         return;
     }
-    player_ = std::make_unique<codec::video::MpegPlayer>([vfs, path = file_]() { return vfs->read(path); },
-                                                         audio_ != nullptr);
+    player_ = std::make_unique<codec::video::MpegPlayer>(movie_reader(loader_, file_), audio_ != nullptr);
 }
 
 void SupervisorView::show_video() {
@@ -245,8 +248,7 @@ void SupervisorView::play_movie(const std::string& path) {
     stop();
     movie_ = true;
     file_ = path;
-    player_ = std::make_unique<codec::video::MpegPlayer>(
-        [vfs = &loader_.vfs(), path]() { return vfs->read(path); }, audio_ != nullptr);
+    player_ = std::make_unique<codec::video::MpegPlayer>(movie_reader(loader_, path), audio_ != nullptr);
 }
 
 bool SupervisorView::movie_frame(render::UiDrawList& list, float width, float height, double time) {

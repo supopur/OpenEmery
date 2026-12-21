@@ -630,11 +630,14 @@ enum : std::uint16_t {
 } // namespace
 
 namespace wire {
+template <class A> void fields(A& a, sim::ScreenClip& clip) {
+    a(clip.texture, clip.path, clip.loop, clip.request);
+}
 template <class A> void fields(A& a, sim::NavigatorState& n) {
     a(n.hidden, n.radar_hidden, n.infobar_hidden, n.disabled, n.open_requests, n.fire_enabled, n.ambulance_enabled, n.fire_blink,
       n.ambulance_blink, n.objectives_blink, n.open_close_blink, n.blinking_vehicles, n.window_open,
       n.fire_window_open, n.selected_vehicle, n.interface_hidden, n.cursor_hidden, n.ambulance_window_open,
-      n.screen_texture, n.screen_clip, n.screen_loop, n.screen_request,
+      n.screens,
       n.notice, n.instruction, n.notice_id, n.notice_ok, n.instruction_id, n.action_hidden, n.objectives_locked,
       n.keep_open, n.send_blink, n.target_blink, n.blink_enabled, n.action_name, n.equipment_name,
       n.crew_name, n.mission_text, n.action_index, n.equipment_index, n.objectives_request, n.close_browsers,
