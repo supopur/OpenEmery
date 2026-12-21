@@ -3773,7 +3773,9 @@ float Simulation::choose_evasion_lane(const Mover& m, std::size_t seg, float bas
     const Vec3 right = right_of(a, b);
     const Vec3 pos = world_.position(m.slot);
     const float hw = r[seg].half_width > 0 ? r[seg].half_width : 120.0f;
-    const float max_off = hw * 0.9f + 25.0f;
+    // Keep the vehicle's body inside the street width so it never steers into fences/curbs.
+    const float max_off = std::max(hw * 0.5f, hw - m.params.width * 0.45f);
+    const float road_heading = std::atan2(dir.y, dir.x);
     const float reach = std::clamp(std::abs(m.speed) * 1.4f, 550.0f, 1100.0f);
 
     struct Obst {
@@ -3809,24 +3811,23 @@ float Simulation::choose_evasion_lane(const Mover& m, std::size_t seg, float bas
         return 0.0f;
     }
 
+    static const ObstacleSet kNoObstacles;
+    const float along_now = std::clamp((pos - a).x * dir.x + (pos - a).y * dir.y, 0.0f, seg_len);
     constexpr std::array<float, 7> kFracs{-0.95f, -0.65f, -0.35f, 0.0f, 0.35f, 0.65f, 0.95f};
-    float best_offset = m.lane_offset;
+    float best_offset = 0.0f;
     float best_cost = 1e30f;
     for (const float frac : kFracs) {
         const float total_off = frac * max_off;
         const float cand = total_off - hw * base_lane;
         bool passable = true;
-        if (!grid_.empty()) {
-            for (const float d : {200.0f, 450.0f}) {
-                const Vec3 probe = a + dir * std::min(seg_len, ((pos - a).x * dir.x + (pos - a).y * dir.y) + d) +
-                                   right * total_off;
-                if (!grid_.passable(m.params.mover_class, probe.x, probe.y)) {
-                    passable = false;
-                    break;
-                }
+        for (const float d : {120.0f, 280.0f, 450.0f}) {
+            const Vec3 probe = a + dir * std::min(seg_len, along_now + d) + right * total_off;
+            if (!footprint_free(m, probe, road_heading, kNoObstacles, {})) {
+                passable = false;
+                break;
             }
         }
-        float cost = passable ? 0.0f : 50000.0f;
+        float cost = passable ? 0.0f : 1e6f;
         for (const Obst& o : nearby) {
             const float gap_now = std::abs(total_off - o.lat);
             const float gap_pred = std::abs(total_off - o.pred_lat);
