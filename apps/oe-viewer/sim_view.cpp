@@ -1785,7 +1785,9 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     if (mc.hand_r < 0) {
         return std::nullopt;
     }
-    return anim_world_[static_cast<std::size_t>(mc.hand_r)];
+    const std::string_view hand_clip =
+        (!f.upper.name.empty() && !mc.upper_mask.empty()) ? f.upper.name : f.body.name;
+    return anim_world_[static_cast<std::size_t>(mc.hand_r)] * render::hand_attachment_offset(hand_clip);
 }
 
 Mat4 SimView::place_held(sim::ObjectId id, const sim::ObjectState& state, const sim::Snapshot& latest,

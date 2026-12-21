@@ -5,6 +5,8 @@
 // (SwitchAnim). The choice is ours from the clip names and their poses (docs/legacy/animations.md;
 // which clip the original plays when is mostly likely, not confirmed).
 
+#include "oe/core/math.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -180,6 +182,14 @@ std::span<const double> fist_strikes_ms(std::string_view clip);
 // names (Prototypes/Objects/Equipment/, which mods replace); likely, the engine's own
 // table is not known.
 std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connected);
+
+// Local rotation applied on top of bone `hand_r` so Z-up equipment models (emcase,
+// fireextinguisher, chainsaw, jawsoflife, firehose01/02, starterflag, …) hang and point
+// right under clips whose `hand_r` +X points down (`idleequipped`, `walkequipped`,
+// `runequipped`, `usehose`, `waveflag`) or whose wrist is rolled 90° (`useextinguis`,
+// `usesaw`, `usescissors`). Guns, `useaxe`, `idleequipped2` and `talkmegaphone` already
+// match `hand_r` and return identity (docs/legacy/animations.md).
+Mat4 hand_attachment_offset(std::string_view clip);
 
 // Above this a moving person runs (world units per second; walking is about 110).
 inline constexpr float kPersonRunSpeed = 190;

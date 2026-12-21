@@ -93,7 +93,15 @@ that pick these clips: [sim.md](../sim.md) "Arrests and fights" (`ObjectState::s
   `Prototypes/Objects/Equipment/` (`fireextinguisher`, `firehose01` rolled hose,
   `firehose02` nozzle, `fireaxe`, `chainsaw`, `jawsoflife`, `jumppad01`, `roadblock`,
   `emcase`, `flashgrenade`, …). Their grip is at the model's origin with the body hanging
-  down. Nothing in `Specs/` or the prototypes names an attach point. The script API has
+  down (`-Z`, e.g. `emcase`, `fireextinguisher`, `chainsaw`, `jawsoflife`, `firehose01`,
+  `thwbag`, `jackhammer`; `starterflag` up along `+Z`). Nothing in `Specs/` or the prototypes
+  names an attach point. In `adult_anim.vmo`, `hand_r`'s `+X` runs along the arm: in
+  `idleequipped`, `walkequipped`, `runequipped`, `usehose` and `waveflag`, `hand_r`'s `+X`
+  points down and `+Z` points forward (so Z-up props need `-90°` about Y); in `useextinguis`,
+  `usesaw` and `usescissors`, `hand_r`'s `+X` points forward, `+Y` up and `+Z` right (so Z-up
+  props need `-90°` about X); guns (`idlegun`, `pistoltarget`, `idlerifle`, `targetrifle`),
+  `talkmegaphone` and `useaxe` / `idleequipped2` already match `hand_r` (`render::hand_attachment_offset`).
+  The script API has
   `Person::PlaceObjectInRightHand(model)` and `RemoveObjectInRightHand()` (BFERF uses
   them, e.g. `hsr.v3o` for the hose); the clips pose `hand_r` as the holding hand.
 - A script's model path is relative to `Models/Objects/` unless it starts with `mod:`

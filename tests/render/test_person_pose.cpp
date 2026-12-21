@@ -1,4 +1,5 @@
 #include "oe/model/unit.hpp"
+#include "oe/render/math.hpp"
 #include "oe/render/person_pose.hpp"
 
 #include <doctest/doctest.h>
@@ -336,4 +337,51 @@ TEST_CASE("person pose: a script setting the same clip again restarts it") {
     CHECK(s.played_ms() > 5333);
     CHECK(s.update("getblended", false, 5333, 16, 2) == "getblended"); // set again
     CHECK(s.played_ms() == 0);
+}
+
+TEST_CASE("person pose: hand attachment offset aligns Z-up props with hand_r") {
+    auto apply = [](const Mat4& m, Vec3 v) -> Vec3 {
+        return {
+            m.m[0][0] * v.x + m.m[0][1] * v.y + m.m[0][2] * v.z,
+            m.m[1][0] * v.x + m.m[1][1] * v.y + m.m[1][2] * v.z,
+            m.m[2][0] * v.x + m.m[2][1] * v.y + m.m[2][2] * v.z,
+        };
+    };
+    // Hanging arm / hose / flag: hand_r +X is down (0,0,-1), +Y is left (0,1,0), +Z is forward (1,0,0).
+    Mat4 hanging;
+    hanging.m[0][0] = 0;  hanging.m[0][1] = 0; hanging.m[0][2] = 1;
+    hanging.m[1][0] = 0;  hanging.m[1][1] = 1; hanging.m[1][2] = 0;
+    hanging.m[2][0] = -1; hanging.m[2][1] = 0; hanging.m[2][2] = 0;
+    for (std::string_view clip : {"idleequipped", "WalkEquipped", "runequipped", "usehose", "waveflag"}) {
+        const Mat4 m = hanging * hand_attachment_offset(clip);
+        CHECK(apply(m, {1, 0, 0}) == Vec3{1, 0, 0}); // prop +X -> forward
+        CHECK(apply(m, {0, 1, 0}) == Vec3{0, 1, 0}); // prop +Y -> left
+        CHECK(apply(m, {0, 0, 1}) == Vec3{0, 0, 1}); // prop +Z -> up
+    }
+    // Forward arm with rolled wrist: hand_r +X is forward (1,0,0), +Y is up (0,0,1), +Z is right (0,-1,0).
+    Mat4 rolled;
+    rolled.m[0][0] = 1; rolled.m[0][1] = 0; rolled.m[0][2] = 0;
+    rolled.m[1][0] = 0; rolled.m[1][1] = 0; rolled.m[1][2] = -1;
+    rolled.m[2][0] = 0; rolled.m[2][1] = 1; rolled.m[2][2] = 0;
+    for (std::string_view clip : {"useextinguis", "UseSaw", "usescissors"}) {
+        const Mat4 m = rolled * hand_attachment_offset(clip);
+        CHECK(apply(m, {1, 0, 0}) == Vec3{1, 0, 0});
+        CHECK(apply(m, {0, 1, 0}) == Vec3{0, 1, 0});
+        CHECK(apply(m, {0, 0, 1}) == Vec3{0, 0, 1});
+    }
+    // Guns, axe, megaphone and idleequipped2 keep raw hand_r (identity).
+    for (std::string_view clip : {"pistoltarget", "targetrifle", "idlegun", "idlerifle", "useaxe", "idleequipped2", "talkmegaphone"}) {
+        const Mat4 m = hand_attachment_offset(clip);
+        CHECK(apply(m, {1, 0, 0}) == Vec3{1, 0, 0});
+        CHECK(apply(m, {0, 1, 0}) == Vec3{0, 1, 0});
+        CHECK(apply(m, {0, 0, 1}) == Vec3{0, 0, 1});
+    }
+    // Fire axe prefers the *equipped2 grip clips when standing or moving.
+    PersonPoseInput axe;
+    axe.equipment = model::kEquipFireAxe;
+    CHECK(clips(axe).front() == "idleequipped2");
+    axe.speed = 110;
+    CHECK(clips(axe).front() == "walkequipped2");
+    axe.speed = 300;
+    CHECK(clips(axe).front() == "runequipped2");
 }

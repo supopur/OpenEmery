@@ -78,6 +78,9 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
             add(run ? "rungun" : "walkgun");
         } else if (rifle) {
             add(run ? "runrifle" : "walkrifle");
+        } else if (has(in.equipment, model::kEquipFireAxe)) {
+            add(run ? "runequipped2" : "walkequipped2");
+            add(run ? "runequipped" : "walkequipped");
         } else if (equipped) {
             add(run ? "runequipped" : "walkequipped");
         }
@@ -148,6 +151,9 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
             add(in.aim ? "pistoltarget" : "idlegun");
         } else if (has(in.equipment, model::kEquipStarterFlag)) {
             add("waveflag");
+        }
+        if (has(in.equipment, model::kEquipFireAxe)) {
+            add("idleequipped2");
         }
         if (equipped) {
             add("idleequipped");
@@ -232,6 +238,35 @@ std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connecte
         if (equipment & e.bit) {
             return e.prototype;
         }
+    }
+    return {};
+}
+
+Mat4 hand_attachment_offset(std::string_view clip) {
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    const auto is = [&](std::string_view name) {
+        const auto same = [&](char a, char b) { return lower(a) == b; };
+        return clip.size() == name.size() && std::equal(clip.begin(), clip.end(), name.begin(), same);
+    };
+    // Hanging arm / hose / flag: hand_r +X points down and +Z points forward.
+    // Rotate -90 deg about Y so prop +X -> hand +Z (forward) and prop +Z -> hand -X (up).
+    if (is("idleequipped") || is("walkequipped") || is("runequipped") || is("usehose") || is("waveflag")) {
+        Mat4 r;
+        r.m[0][0] = 0;
+        r.m[0][2] = -1;
+        r.m[2][0] = 1;
+        r.m[2][2] = 0;
+        return r;
+    }
+    // Forward arm with rolled wrist: hand_r +X points forward, +Y up, +Z right.
+    // Rotate -90 deg about X so prop +Y -> hand -Z (left) and prop +Z -> hand +Y (up).
+    if (is("useextinguis") || is("usesaw") || is("usescissors")) {
+        Mat4 r;
+        r.m[1][1] = 0;
+        r.m[1][2] = 1;
+        r.m[2][1] = -1;
+        r.m[2][2] = 0;
+        return r;
     }
     return {};
 }
