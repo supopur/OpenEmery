@@ -231,11 +231,14 @@ TEST_CASE("graphics settings save to a file and load again") {
 
     GraphicsSettings g = GraphicsSettings::for_tier(GraphicsTier::Ultra);
     g.lights.wet_roads = false;
+    CHECK(g.vehicle_mesh_picking);
+    g.vehicle_mesh_picking = false;
     REQUIRE(save_graphics_settings(file, g).ok());
     CHECK_FALSE(std::filesystem::exists(file.string() + ".tmp"));
     const GraphicsSettingsLoad loaded = load_graphics_settings(file);
     CHECK(loaded.found);
     CHECK(loaded.warnings.empty());
+    CHECK_FALSE(loaded.settings.vehicle_mesh_picking);
     CHECK(write_graphics_settings(loaded.settings) == write_graphics_settings(g));
 
     // Saving again replaces it.

@@ -201,6 +201,50 @@ TEST_CASE("KH: a vehicle fire replaces its target and clears only the immediate 
     CHECK(game.errors.empty());
 }
 
+TEST_CASE("KH: truck fire spawns a burning trailer behind the cab" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    game.load_collision = true;
+    if (!game.start("Kralovske Hradiste mod")) return;
+    const auto officer = game.spawn(ObjectKind::Person, "mod:Prototypes/Persons/__ Bieberfelde/POLm.e4p",
+                                    "officer", kNoObject, 0, 0);
+    REQUIRE(game.ensure_callout_types(officer));
+
+    const auto* call = game.start_call(officer, 106);
+    REQUIRE(call);
+    const auto number = call->id;
+    const auto scene = call->place;
+    game.sim->execute(cmd::SetPosition{officer, scene + Vec3{700, 0, 0}});
+    game.run(2);
+    call = game.sim->callouts().find(number);
+    REQUIRE(call);
+    REQUIRE(call->phase == CalloutPhase::Arrived);
+
+    const auto& world = game.sim->world();
+    std::map<std::string, ObjectId> parts;
+    for (const auto id : call->objects) {
+        if (!world.exists(id)) continue;
+        const auto path = folded(std::string(world.prototype(world.slot(id))));
+        parts.emplace(path.substr(path.find_last_of('/') + 1), id);
+    }
+    for (int i = 1; i <= 3; ++i) {
+        const auto name = "protolkw_" + std::to_string(i) + ".e4p";
+        CAPTURE(name);
+        REQUIRE(parts.contains(name));
+        const auto id = parts.at(name);
+        CHECK(game.sim->fire().is_burning(id));
+        CHECK((world.flags(world.slot(id)) & kHidden) == 0);
+        const auto at = game.position(id);
+        const auto rotation = world.rotation(world.slot(id));
+        CHECK(at.x + 300 * rotation.m[0][0] == doctest::Approx(scene.x).epsilon(0.00001));
+        CHECK(at.y + 300 * rotation.m[1][0] == doctest::Approx(scene.y).epsilon(0.00001));
+    }
+    CHECK(std::any_of(call->objectives.begin(), call->objectives.end(), [&](const CalloutObjective& o) {
+        return o.kind == ObjectiveKind::Fire && o.object == parts.at("protolkw_1.e4p") && !o.done;
+    }));
+    CHECK(game.errors.empty());
+}
+
 // The debug HUD's callout spawner runs KH's own insert command: id + 1000 * place number. It
 // lists the calls from the `AddCallToList(id, service, type, ...); // name` lines of the mod's
 // FOXCallManager.script (src/server/src/session.cpp) and each id must start its call type on OECallout.

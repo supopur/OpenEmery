@@ -697,6 +697,23 @@ bool HudView::open(const std::string& what) {
     return false;
 }
 
+const render::UiDrawList* HudView::draw_selection(const SimView& sim, float width, float height,
+                                                   bool show_hud) {
+    const auto& rect = sim.selection_rect();
+    if (!rect) return show_hud ? &list_ : nullptr;
+    if (!show_hud) list_.clear();
+    const auto [x0, y0] = rect->min;
+    const auto [x1, y1] = rect->max;
+    const render::UiRect screen{0, 0, width, height};
+    list_.quad({x0, y0, x1, y1}, {}, 0, 0x228aff80u, screen);
+    constexpr auto kBorder = 0xff8aff80u;
+    list_.line(x0, y0, x1, y0, 2, kBorder, screen);
+    list_.line(x1, y0, x1, y1, 2, kBorder, screen);
+    list_.line(x1, y1, x0, y1, 2, kBorder, screen);
+    list_.line(x0, y1, x0, y0, 2, kBorder, screen);
+    return &list_;
+}
+
 void HudView::draw_markers(const SimView& sim, const Scene& scene, const MapStream& stream,
                            float width, float height) {
     if (suppress_markers_ || !hud_ || !sim.game()) return;
@@ -1086,7 +1103,19 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         data.callouts.push_back({c.id, c.title, view.latest->time - c.reported, c.casualties, c.fires,
                                  static_cast<ui::CalloutColour>(c.urgency)});
     }
-    if (input.was_pressed(drivers::Key::Tab) && !over_options && !nav.objectives_locked &&
+    using C = model::Control;
+    const bool shortcuts = !over_options && !script_ui_->fullscreen_open() && !nav.overlay;
+    if (shortcuts && !data.navigator_hidden && !data.navigator_disabled && !nav.keep_open) {
+        constexpr C services[] = {C::SwitchBaseFireDept, C::SwitchBasePolice,
+                                  C::SwitchBaseAmbulance, C::SwitchBaseTHW};
+        for (std::size_t i = 0; i < std::size(services); ++i) {
+            if (data.service_enabled[i] && input.controls.was_pressed(services[i])) {
+                const auto service = static_cast<model::Service>(i);
+                hud_->open_service(hud_->open_service() == service ? model::Service::Count : service);
+            }
+        }
+    }
+    if (shortcuts && input.controls.was_pressed(C::SwitchObjectives) && !nav.objectives_locked &&
         (!nav.keep_open || hud_->collapsed(ui::Hud::Part::Basewindow))) {
         hud_->toggle_callouts();
     }
@@ -1147,33 +1176,10 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     }
     const bool over_supervisor = supervisor_ && supervisor_->captures_mouse();
 
-    // Keys: keypad 0-3 game speed, 1-6 groups.
-    ui::HudEvents keys;
-    constexpr drivers::Key kSpeedKeys[] = {drivers::Key::Keypad0, drivers::Key::Keypad1, drivers::Key::Keypad2,
-                                           drivers::Key::Keypad3};
-    constexpr float kSpeeds[] = {0, 1, 2, 4};
-    for (int i = 0; i < 4; ++i) {
-        if (input.was_pressed(kSpeedKeys[i])) {
-            keys.set_speed = kSpeeds[i];
-        }
-    }
-    for (int g = 1; g <= 6; ++g) {
-        if (input.was_pressed(static_cast<drivers::Key>(static_cast<int>(drivers::Key::Num0) + g))) {
-            (in.ctrl ? keys.assign_group : keys.select_group) = g;
-        }
-    }
-
-    // Orders.
-    for (const ui::HudEvents* e : std::initializer_list<const ui::HudEvents*>{&ev, &keys}) {
-        if (game && e->set_speed) {
-            game->command(sim::cmd::SetGameSpeed{*e->set_speed});
-        }
-        if (game && e->assign_group > 0) {
-            game->command(sim::cmd::SetGroup{e->assign_group, sim.selection()});
-        }
-        if (e->select_group > 0 && view.latest) {
-            sim.set_selection(view.latest->groups[static_cast<std::size_t>(e->select_group - 1)]);
-        }
+    if (game && ev.set_speed) game->command(sim::cmd::SetGameSpeed{*ev.set_speed});
+    if (game && ev.assign_group > 0) game->command(sim::cmd::SetGroup{ev.assign_group, sim.selection()});
+    if (ev.select_group > 0 && view.latest) {
+        sim.set_selection(view.latest->groups[static_cast<std::size_t>(ev.select_group - 1)]);
     }
     if (ev.camera_save > 0) {
         cameras_[static_cast<std::size_t>(ev.camera_save - 1)] = scene.camera;
@@ -1273,6 +1279,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
 
     // The world gets the mouse only where the HUD is not.
     drivers::InputFrame world = input;
+    if (!shortcuts) world.controls = {};
     if (sim.picking_call_target() && !captured) {
         const float x = input.mouse_x, y = input.mouse_y;
         const render::UiRect screen{0, 0, static_cast<float>(width), static_cast<float>(height)};
@@ -1282,7 +1289,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         }
     }
     if (captured || ev.call_to_target) {
-        world.left_clicked = world.right_clicked = world.left_double_clicked = false;
+        world.left_clicked = world.right_clicked = world.left_double_clicked = world.right_double_clicked = false;
         world.left_pressed = world.right_pressed = false;
         world.left_button = world.right_button = world.middle_button = false;
         world.mouse_dx = world.mouse_dy = 0;

@@ -125,6 +125,7 @@ TEST_CASE("light frame: records, blocks, switches and culling") {
     for (std::uint32_t i = 0; i < kLightBlock + 3; ++i) {
         part.push_back(lamp(model::LightGroup::Blue, {static_cast<float>(i), 0, 0}, true, i));
     }
+    part[2].states = 3;
     LightLibrary lib;
     const PlacedLights placed[] = {{&part, Mat4{}}};
     const auto set = lib.add(placed, kBox, textures);
@@ -137,6 +138,7 @@ TEST_CASE("light frame: records, blocks, switches and culling") {
     const std::uint32_t off[] = {1, 17};
     LightSwitches dim = on;
     dim.disabled = off;
+    dim.burn_state = 4;
 
     builder.begin(lib, nullptr, 3000, 0, false);
     builder.add(*set, translation({100, 0, 0}), on);
@@ -152,7 +154,8 @@ TEST_CASE("light frame: records, blocks, switches and culling") {
     CHECK(f.objects[0].since[static_cast<std::size_t>(model::LightGroup::Blue)] ==
           doctest::Approx(2000.5 - kLightTimeWrap));
     CHECK(f.objects[0].rows[0][3] == 100);
-    CHECK(f.objects[1].disabled[0] == ((1u << 1) | (1u << 17)));
+    CHECK(f.objects[0].disabled[0] == 0);
+    CHECK(f.objects[1].disabled[0] == ((1u << 1) | (1u << 2) | (1u << 17)));
 
     // A frustum looking away drops the object.
     const Mat4 view = look_at({0, -2000, 0}, {0, -4000, 0}, {0, 0, 1});

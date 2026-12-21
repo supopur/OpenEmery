@@ -124,8 +124,8 @@ std::vector<Entry> make_entries() {
         OE_P(vehicle_outer_radius, "world units", "Fallback outer radius for a vehicle's own fire."),
         OE_P(person_inner_radius, "world units", "Fallback flame radius for a person's own fire."),
         OE_P(person_outer_radius, "world units", "Fallback outer radius for a person's own fire."),
-        OE_P(half_burned_at, "0-1", "Burnt fuel share at which burn status becomes HalfBurned."),
-        OE_P(full_burned_at, "0-1", "Burnt fuel share at which burn status becomes FullBurned."),
+        OE_P(half_burned_at, "0-1", "Mean burnt fraction above which the object becomes HalfBurned."),
+        OE_P(full_burned_at, "0-1", "Mean burnt fraction at which the object becomes FullBurned."),
 
         OE_P(agents_enabled, "0/1", "1: agent rules apply where content declares a fire class (default Class A); 0: every agent acts like water on Class A with no hazards."),
         OE_P(critical_fraction, "share", "S <= critical_fraction*Q slows growth; S > critical_fraction*Q knocks fire down."),

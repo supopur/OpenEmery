@@ -2,6 +2,9 @@
 
 #include "fire_demo.hpp"
 
+#include "oe/codec/legacy/particle.hpp"
+#include "oe/render/texture_decode.hpp"
+#include "oe/vfs/path.hpp"
 #include "oe/render/culling.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/terrain.hpp"
@@ -64,6 +67,54 @@ Ray ray_at(const Scene& scene, float x, float y, std::uint32_t width, std::uint3
 }
 
 } // namespace
+
+void FireDemo::load_effects(AssetLoader& loader, drivers::Renderer& renderer) {
+    // All layers draw together. Leave a two-pixel gutter between neighbouring sprites.
+    constexpr std::uint32_t tile_size = 128, width = tile_size * 16;
+    model::Image atlas{width, width, std::vector<std::uint8_t>(width * width * 4)};
+    std::unordered_map<std::string, std::uint32_t> tiles;
+    auto library = std::make_shared<render::ParticleLibrary>();
+    for (const auto& file : loader.vfs().list()) {
+        auto key = vfs::fold_case(file);
+        std::replace(key.begin(), key.end(), '\\', '/');
+        if (!key.starts_with("emitters/") || !key.ends_with(".xml") || key.find('/', 9) != key.npos) continue;
+        auto bytes = loader.read(file);
+        if (!bytes || bytes->size() > 2 * 1024 * 1024) continue;
+        auto effect = codec::legacy::read_particle_effect(*bytes);
+        if (!effect) continue;
+        const std::string name = key.substr(9, key.size() - 13);
+        for (auto& layer : *effect) {
+            const auto path = vfs::fold_case(layer.texture);
+            auto it = tiles.find(path);
+            if (it == tiles.end()) {
+                if (tiles.size() >= 256) continue;
+                const auto t = loader.texture(layer.texture);
+                if (!t || !t->ok()) continue;
+                const auto image = t->image ? *t->image : render::decode_texture(*t->texture);
+                if (!image.valid() || !image.width || !image.height) continue;
+                const auto tile = static_cast<std::uint32_t>(tiles.size());
+                it = tiles.emplace(path, tile).first;
+                constexpr auto side = tile_size - 4;
+                for (std::uint32_t y = 0; y < side; ++y) {
+                    const auto row = (tile / 16 * tile_size + y + 2) * width + tile % 16 * tile_size + 2;
+                    const std::size_t src = static_cast<std::size_t>(y * image.height / side) * image.width;
+                    for (std::uint32_t x = 0; x < side; ++x) {
+                        std::copy_n(image.rgba.data() + 4 * (src + x * image.width / side), 4,
+                                    atlas.rgba.data() + 4 * (row + x));
+                    }
+                }
+            }
+            library->add(name, std::move(layer), it->second);
+        }
+    }
+    if (library->profiles.empty()) return;
+    if (const auto handle = renderer.create_texture(atlas, true)) {
+        library->atlas = *handle;
+        std::fprintf(stderr, "fire: %zu effects, %zu layers, %zu sprites\n",
+                     library->effects.size(), library->profiles.size(), tiles.size());
+        effects_.set_library(std::move(library));
+    }
+}
 
 void FireDemo::configure(render::FireQuality quality, std::uint32_t demo_fires, FireTestConfig test) {
     quality_ = quality;

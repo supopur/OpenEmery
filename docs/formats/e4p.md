@@ -112,7 +112,7 @@ value ranges: [legacy/light-survey.md](../legacy/light-survey.md).
 | `color` | int | ARGB, alpha 0xFF (negative as signed); tints the radiation, not the corona | likely (radiation), confirmed (corona) |
 | `lighttype` | int | 0 standard, 1 brake, 2 blue, 3 head, 4 special, 5–7 traffic green/yellow/red, 8–9 blinker left/right | confirmed |
 | `lightvis` | int | 0 always, 1 at night, 2 randomly at night; decides when a standard light (`lighttype` 0) is on by itself | likely |
-| `burnstatus` | int | 1, 3 or 7; likely a bit mask of damage states | unknown |
+| `burnstatus` | int | Damage mask like a child’s `BurnStatus`; 3 excludes fully burnt | likely |
 | `brightlight`, `darklight` | int | Likely select the glow or darkening polygon effect (not day and night versions) | unknown |
 
 - `litpolycolor` is ARGB like `color`; `textured = 1` uses `texture`.
@@ -220,6 +220,12 @@ geom, so pointer picking in `oe-viewer` tests an open house's drawn triangles in
 - `<Prototype>` carries `Material` (e.g. `"Car"`, `"Person"`, `"HouseSmall"`; empty when only children burn) and `SmokeLevelDuration` (seconds, on vehicles) (**confirmed** across surveyed base/BFERF/KH `.e4p` files).
 - `<FireChild>` nodes (either directly under `<Prototype>` or inside `<Children>`) define places that catch fire (`Name`, `ID`, `PosX/PosY/PosZ` in prototype space, `InnerRadius`, `OuterRadius`, `Material`, `Inhouse` `0`/`1`, `Unlink` `0`/`1`) (**confirmed**, read in `src/codec/src/legacy/fire.cpp`; zero missing materials across 4,295 base, 3,001 BFERF and 3,118 KH prototypes).
 
+- `HalfBurnedModelName` and `FullBurnedModelName` are optional mesh paths (**confirmed**).
+  In the base game's binary prototypes surveyed, 28 object roots list both and 97 list only
+  the full model. None of the 684 vehicle, 181 house or 369 open-house roots list either.
+- A child's `BurnStatus` is a bit mask (**confirmed**). Normal is 1, half burnt 2, fully
+  burnt 4. Thus 7 permits all three. Six open-house children in that survey specify 2 alone.
+
 Open houses: the map places only the `*_floor.e4p`; its walls, doors and roof are attached
 `Child` nodes in the lists `Walls`, `Doors` and `Ceiling` (**confirmed** on Montana's
 `boutique01_floor.e4p`). OpenEmery does not draw the `Ceiling` list while a player's unit is
@@ -295,6 +301,11 @@ has them). Read by `codec::legacy::unit_prototype()` into `model::PersonPrototyp
 - `SquadType`: 1 fire, 2 police, 3 ambulance, 4 technical (**likely**: matches the
   folders of the base squad prototypes). `Gender` (0 male, 1 female, 2 child, 3 animal per the SDK) and
   `AnimalRole` (13 on the rescue dog, **unknown** otherwise).
+- **Confirmed** for skeletal people. The original game applies a uniform scale of 0.7 to the
+  skeleton when `Gender = 2`. Values 0, 1 and 3 leave the scale unchanged. This also applies
+  to squad members. AUBMP uses 2 on 57 of its 58 squad prototypes, including the adult
+  firefighter `FWM`. Apply the scale once per prototype instance. Model bounds alone cannot
+  predict it, as some models already store smaller bounds while others retain full-size bounds.
 - `<Resistance>` with eight `<Type index="…" value="…">` children: resistance per legacy
   injury reason (**likely**; mostly 0). Survey of the non-zero values (2026-12-17,
   `tools/e4p_tree.py`): the base game has none on Shot (index 2); fire 3000 on firefighters,

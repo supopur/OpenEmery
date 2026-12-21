@@ -76,6 +76,7 @@ class HudView {
                               std::uint32_t height, double time);
     // Project labels only after input and script camera movement have settled.
     void draw_markers(const SimView& sim, const Scene& scene, const MapStream& stream, float width, float height);
+    const render::UiDrawList* draw_selection(const SimView& sim, float width, float height, bool show_hud);
     const render::UiDrawList& draw_list() const { return list_; }
     double last_ms() const { return last_ms_; } // CPU time of the last frame()
     // The original's debug overlay (--debug-overlay): frame rate, triangles and the scripts'

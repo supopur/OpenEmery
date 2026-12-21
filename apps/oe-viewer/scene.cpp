@@ -151,11 +151,12 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         // once a script switches it on.
         const bool off = hidden ? (index < hidden->size() && (*hidden)[index])
                                 : (!vehicle && part.child >= 0 && !part.child_instantiated);
-        if (off) {
+        if (off || !(part.burn_states & 1)) {
             instances.set_visible(id, false); // kept, so the parts stay in step with the prototype's
         }
         if (parts) {
             Part placed{id, offset, part.model.get(), part.child, !off};
+            placed.burn_visible = (part.burn_states & 1) != 0;
             placed.tracks = part.tracks;
             if (!part.model->mesh.morph_animations.empty()) {
                 placed.attachment = part.attachment;
@@ -377,26 +378,39 @@ void Scene::focus_ground(float x, float y) {
     }
 }
 
-void Scene::control(const drivers::InputFrame& in, float dt) {
+void Scene::control(const drivers::InputFrame& in, float dt, bool simulating) {
     const Vec3 previous = camera.pivot;
     using drivers::Key;
     // The viewer is a game view: upright, short of straight down and up, panning over the ground.
     const auto turn = [this](float yaw, float pitch) {
         camera.look_along(camera.yaw() + yaw, std::clamp(camera.pitch() + pitch, -1.5f, 1.5f));
     };
-    if (in.left_button && (in.mouse_dx != 0 || in.mouse_dy != 0)) {
+    if ((simulating ? in.middle_button : in.left_button) && (in.mouse_dx != 0 || in.mouse_dy != 0)) {
         turn(in.mouse_dx * 0.005f, in.mouse_dy * 0.005f);
     }
-    if (in.right_button || in.middle_button) {
+    if (in.right_button || (!simulating && in.middle_button)) {
         const float units = camera.distance * 0.0015f; // per pixel
         camera.slide(-in.mouse_dx * units, in.mouse_dy * units);
     }
     const float speed = camera.distance * (in.is_held(Key::Shift) ? 2.5f : 0.8f) * dt;
-    camera.slide(
-        ((in.is_held(Key::D) || in.is_held(Key::Right)) - (in.is_held(Key::A) || in.is_held(Key::Left))) *
-            speed,
-        ((in.is_held(Key::W) || in.is_held(Key::Up)) - (in.is_held(Key::S) || in.is_held(Key::Down))) *
-            speed);
+    using C = model::Control;
+    const auto held = [&](C action) { return in.controls.is_held(action); };
+    if (simulating) {
+        const float horizontal = static_cast<float>(held(C::Right) - held(C::Left));
+        const float vertical = static_cast<float>(held(C::Up) - held(C::Down));
+        const bool rotate = held(C::ToggleRotate);
+        if (!rotate) camera.slide(horizontal * speed, vertical * speed);
+        const float tilt = static_cast<float>(held(C::TiltCamDown) - held(C::TiltCamUp)) +
+                           (rotate ? vertical : 0);
+        if (tilt || (rotate && horizontal))
+            turn(rotate ? horizontal * 1.5f * dt : 0, tilt * dt);
+    } else {
+        camera.slide(
+            ((in.is_held(Key::D) || in.is_held(Key::Right)) - (in.is_held(Key::A) || in.is_held(Key::Left))) *
+                speed,
+            ((in.is_held(Key::W) || in.is_held(Key::Up)) - (in.is_held(Key::S) || in.is_held(Key::Down))) *
+                speed);
+    }
     if (camera.pivot.x != previous.x || camera.pivot.y != previous.y) {
         focus_ground(camera.pivot.x, camera.pivot.y);
     }
@@ -404,8 +418,8 @@ void Scene::control(const drivers::InputFrame& in, float dt) {
         turn(static_cast<float>(turning) * 1.5f * dt, 0);
     }
     float zoom = in.wheel;
-    zoom += static_cast<float>((in.is_held(Key::R) || in.is_held(Key::PageUp)) -
-                               (in.is_held(Key::F) || in.is_held(Key::PageDown))) *
+    zoom += static_cast<float>((in.is_held(Key::R) || (simulating ? held(C::ZoomIn) : in.is_held(Key::PageUp))) -
+                               (in.is_held(Key::F) || (simulating ? held(C::ZoomOut) : in.is_held(Key::PageDown)))) *
             4 * dt;
     if (zoom != 0) {
         camera.zoom(std::pow(0.88f, zoom), zoom_min, zoom_max);
@@ -886,41 +900,12 @@ void MapStream::track(const std::vector<std::uint32_t>& ids) {
     }
 }
 
-namespace {
-
-using render::ray_box;
-
-// Möller and Trumbore, both sides; the distance, or `limit` for a miss.
-float ray_triangle(Vec3 origin, Vec3 direction, Vec3 a, Vec3 b, Vec3 c, float limit) {
-    using render::cross;
-    using render::dot;
-    const Vec3 e1 = b - a, e2 = c - a, p = cross(direction, e2);
-    const float det = dot(e1, p);
-    if (std::abs(det) < 1e-8f) {
-        return limit;
-    }
-    const Vec3 s = origin - a;
-    const float u = dot(s, p) / det;
-    if (u < 0 || u > 1) {
-        return limit;
-    }
-    const Vec3 q = cross(s, e1);
-    const float v = dot(direction, q) / det;
-    if (v < 0 || u + v > 1) {
-        return limit;
-    }
-    const float t = dot(e2, q) / det;
-    return t > 0 && t < limit ? t : limit;
-}
-
-} // namespace
-
 void MapStream::pick_scenery(Vec3 origin, Vec3 direction,
                              std::vector<std::pair<float, std::uint32_t>>& hits) const {
     constexpr float limit = 1e9f;
     pick_grid_.visit(origin, direction, limit, [&](std::size_t index) {
         const Scenery& s = scenery_[index];
-        if (hidden_.contains(s.id) || !ray_box(origin, direction, s.box, limit)) {
+        if (hidden_.contains(s.id) || !render::ray_box(origin, direction, s.box, limit)) {
             return;
         }
         float nearest = limit;
@@ -937,24 +922,17 @@ void MapStream::pick_scenery(Vec3 origin, Vec3 direction,
             }
             nearest = ray_shapes(origin, direction, s.prototype->collision, position, rotation, limit);
         }
+        const auto* object = placed_object(s.id);
         for (std::size_t p = 0; !shaped && p < s.prototype->parts.size(); ++p) {
             if ((p < s.hidden_parts.size() && s.hidden_parts[p]) ||
                 (s.prototype->parts[p].ceiling && roofless_.contains(s.id))) {
                 continue; // a child the map leaves off is not there
             }
             const auto& part = s.prototype->parts[p];
-            // The ray in the mesh's own space (placements are rigid).
-            const Mat4 local = render::inverse_rigid(s.world * part.transform);
-            const Vec3 o = render::transform_point(local, origin);
-            const Vec3 d = render::transform_point(local, origin + direction) - o;
-            const auto& mesh = part.model->render;
-            if (!ray_box(o, d, mesh.bounds, nearest)) {
-                continue;
-            }
-            for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
-                nearest = std::min(nearest, ray_triangle(o, d, mesh.vertices[mesh.indices[i]].position,
-                                                         mesh.vertices[mesh.indices[i + 1]].position,
-                                                         mesh.vertices[mesh.indices[i + 2]].position, nearest));
+            const auto* active = object && p < object->parts.size() ? &object->parts[p] : nullptr;
+            if (active ? active->burn_visible : (part.burn_states & 1) != 0) {
+                const auto* model = active ? active->model : part.model.get();
+                nearest = render::ray_mesh(origin, direction, model->render, s.world * part.transform, nearest);
             }
         }
         if (nearest < limit) {
@@ -1176,6 +1154,9 @@ void MapStream::show_burnt(const PlacedObject& object, std::uint8_t stage, Scene
     if (!o.prototype || o.parts.size() != o.prototype->parts.size()) {
         return; // a placeholder
     }
+    if (stage && stage == o.burnt) {
+        return;
+    }
     for (std::size_t i = 0; i < o.parts.size(); ++i) {
         const PrototypePart& part = o.prototype->parts[i];
         for (const std::string* path : {&part.half_burnt, &part.full_burnt}) {
@@ -1194,12 +1175,18 @@ void MapStream::show_burnt(const PlacedObject& object, std::uint8_t stage, Scene
                 model = burnt->parts.front().model.get();
             }
         }
-        const GpuModel& g = gpu_->model(*model);
-        if (!g.placeholder) {
-            scene.instances.set_mesh(o.parts[i].id, g.mesh);
-            scene.instances.set_bone_base(o.parts[i].id, g.bone_base);
-            o.parts[i].model = model;
+        auto& placed = o.parts[i];
+        placed.burn_visible = (part.burn_states & (1u << stage)) != 0;
+        scene.instances.set_visible(placed.id, placed.child_on && placed.burn_visible);
+        if (placed.model != model) {
+            const GpuModel& g = gpu_->model(*model);
+            if (!g.placeholder) {
+                scene.instances.replace_geometry(placed.id, g.mesh, g.bounds);
+                scene.instances.set_bone_base(placed.id, g.bone_base);
+                placed.model = model;
+            }
         }
+        scene.instances.set_burn_stage(placed.id, placed.model == part.model.get() ? stage : 0);
     }
     o.burnt = stage;
 }

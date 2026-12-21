@@ -29,6 +29,15 @@ layout(std430, set = 0, binding = 1) readonly buffer Blocks {
     uint blocks[];
 };
 
+struct Profile {
+    vec4 color[16];
+    vec4 motion[16];
+    vec4 variation;
+};
+layout(std430, set = 0, binding = 2) readonly buffer Profiles {
+    Profile profiles[];
+};
+
 layout(set = 1, binding = 0) uniform ParticleCamera {
     mat4 view_projection;
     vec4 eye;       // xyz; w: time (s)
@@ -78,6 +87,72 @@ vec3 random_in_sphere(uint h) {
     return vec3(s * cos(a), s * sin(a), z) * r;
 }
 
+// Curves and sprite tiles are shared across all instances of a layer. The GPU
+// samples the integrated speed at the same age as the colour, size and spin.
+void authored(Emitter e, uint flags, uint h, float age, uint corner) {
+    float life = max(0.001, e.shape.z + e.origin.w * (2.0 * rnd(h, 6u) - 1.0));
+    if (age < 0.0 || age >= life || age > e.accel.w) {
+        hide();
+        return;
+    }
+    float t = age / life;
+    float at = t * 15.0;
+    uint i = min(uint(at), 14u);
+    uint profile = uint(e.light.z);
+    vec4 color = mix(profiles[profile].color[i], profiles[profile].color[i + 1u], fract(at));
+    vec4 motion = mix(profiles[profile].motion[i], profiles[profile].motion[i + 1u], fract(at));
+    vec4 variation = profiles[profile].variation;
+    vec3 random = vec3(rnd(h, 3u), rnd(h, 4u), rnd(h, 5u)) * 2.0 - 1.0;
+    vec3 offset = e.velocity.w == 0.0 ? random : random_in_sphere(h);
+    if (e.velocity.w == 1.0) offset = normalize(offset + vec3(1e-6));
+    offset *= e.extra.xyz;
+    mat2 heading = mat2(e.light.x, e.light.y, -e.light.y, e.light.x);
+    offset.xy = heading * offset.xy;
+    vec3 dir = e.velocity.xyz + e.wall.xyz * random;
+    if (e.wall.w == 0.0) dir.xy = heading * dir.xy;
+    float travel = motion.y * life + age * variation.z * (rnd(h, 16u) * 2.0 - 1.0);
+    vec3 pos = e.origin.xyz + offset + dir * travel + 0.5 * e.accel.xyz * age * age;
+    float size = max(0.0, motion.x + motion.z * (rnd(h, 7u) * 2.0 - 1.0)) * e.shape.x;
+    float spin = 0.5 * (profiles[profile].motion[0].w + motion.w);
+    spin += mix(variation.x, variation.y, t * 0.5) * (rnd(h, 8u) * 2.0 - 1.0);
+    float angle = 6.2831853 * (variation.w * rnd(h, 9u) + spin * age);
+    vec2 corners[6] = vec2[](vec2(-1,-1), vec2(1,-1), vec2(1,1), vec2(-1,-1), vec2(1,1), vec2(-1,1));
+    vec2 c = corners[corner];
+    vec3 right = cam_right.xyz, up = cam_up.xyz;
+    if ((flags & 32u) != 0u) {
+        right = vec3(1,0,0);
+        up = vec3(0,1,0);
+    }
+    vec2 rotated = mat2(cos(angle), sin(angle), -sin(angle), cos(angle)) * c;
+    if ((flags & 64u) != 0u) {
+        // Ballistic hose stream. The authoritative impact point fixes both endpoints.
+        vec3 delta = e.color0.xyz;
+        float lift = 0.5 * 490.5 * life * life;
+        pos = e.origin.xyz + delta * t + vec3(0,0,lift * t * (1.0 - t));
+        pos += random * e.wall.xyz * 25.0 * t;
+        vec3 tangent = normalize(delta + vec3(0,0,lift * (1.0 - 2.0 * t)) + vec3(1e-5));
+        vec3 side = cross(tangent, eye.xyz - pos);
+        if (dot(side, side) > 1e-5) right = normalize(side);
+        up = tangent;
+        size = clamp(size * 0.16, 5.0, 40.0);
+        rotated = c * vec2(1, 2.5 * length(delta) / (max(e.shape.w, 1.0) * size));
+    } else if ((flags & 128u) != 0u && pos.z < e.color0.w) {
+        pos.z = e.color0.w + (e.color0.w - pos.z) * 0.3;
+    }
+    vec3 world = pos + 0.5 * size * (right * rotated.x + up * rotated.y);
+    out_uv = vec2(0.5 + 0.5 * c.x, 0.5 - 0.5 * c.y);
+    if ((flags & 8u) != 0u && rnd(h, 10u) < 0.5) out_uv.x = 1.0 - out_uv.x;
+    if ((flags & 16u) != 0u && rnd(h, 13u) < 0.5) out_uv.y = 1.0 - out_uv.y;
+    out_color = clamp(color, 0.0, 1.0);
+    out_color.a *= e.timing.w;
+    out_info = vec4(e.light.w, 10.0, clamp(size * 0.12, 1.0, 30.0), float(flags & 6u));
+    out_world = world;
+    out_decal = vec4(0.0);
+    out_aux = vec4(0.0);
+    out_aux2 = vec4(0.0);
+    gl_Position = view_projection * vec4(world, 1.0);
+}
+
 void main() {
     uint instance = uint(gl_InstanceIndex);
     uint corner = uint(gl_VertexIndex);
@@ -100,6 +175,10 @@ void main() {
     } else {
         birth = (floatBitsToUint(e.timing.x) - local) << lod;
         age = (e.timing.y + float(local)) * e.timing.z;
+    }
+    if (kind == 10.0) {
+        authored(e, flags, hash_u32(floatBitsToUint(e.misc.y) ^ (birth * 0x9E3779B9u)), age, corner);
+        return;
     }
     float life = max(e.shape.z, 1e-3);
     if (age < 0.0 || age >= life) {

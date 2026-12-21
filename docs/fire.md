@@ -5,6 +5,50 @@ physical fire model (D-033, D-060–D-065), the legacy script bridge, calibratio
 every named parameter, and open questions for the maintainer. Facts about the original game
 data are marked **confirmed**, **likely** or **unknown** as in the format docs.
 
+## Fire Simulation setting
+
+**Settings → Game → Fire Simulation** selects **Original** (default) or **Realistic**
+for the next game. The host chooses for everyone. Joining a server leaves the local
+preference intact. The viewer accepts `--realistic-fire`. Standalone simulation tools
+and experiments still use the physical model by default.
+
+### Original
+
+The server uses the mounted material values directly for map fires, fire children and
+objects with material timings. Base game and mod overrides follow the same path.
+The spatial index, tick scheduler, commands, damage stages and snapshots are shared
+with Realistic. The following material behaviour is confirmed for individual fire points.
+
+- Forced ignition starts small at zero temperature. Setting the temperature alone
+  does not force ignition. A cold point loses `cooling` units per second toward zero.
+  Explicit Stop sets the point to −3000. Negative temperatures recover by 10 per second.
+- Positive incoming heat loses the material's `heatres` per second. Above
+  `combustion`, excess heat becomes the initial burning temperature.
+- While burning, the temperature grows by `maxtemp / chargetime` per second up to
+  `maxtemp`. Fuel use per second is the current fraction of maximum temperature
+  divided by `burntime`. For TreeLarge at 100, a 50 ms step gives 100.2917 and
+  consumes about 0.000053 of the initial fuel.
+- A TreeLarge point switches to its large effect at 315 of 350. OpenEmery applies
+  that 90% threshold to all materials. `FireObject::Large` selects the large effect
+  without changing the temperature.
+
+Spread and firefighting are approximations. The server applies squared heat falloff
+over the source's outer range beyond its inner radius. Script actions use their energy
+values through the common flow interface (base hand line 20, extinguisher 12.5,
+cannon 25). Cooling that brings a burning point to zero puts it out. Distribution
+among multiple targets, simultaneous heating and suppression, and the precise cutoff
+in the original remain unverified. Aircraft share the existing area delivery model.
+
+People, one-second placeholder body materials such as Car, and points missing usable
+timings keep the physical behaviour. Explicit OpenEmery fire classes retain agent
+effectiveness and hazard rules. Smoke exposure, health and vehicle energy remain shared.
+See [presentation](presentation.md#fire) for the corresponding effects.
+
+### Realistic
+
+The SI calibration and physical growth, spread and suppression parameters below
+describe Realistic. It keeps the procedural particle effects and opening placement.
+
 ## Scripted incident placement
 
 `SetPosition` relocates the object's fire points immediately, including children of
@@ -62,10 +106,10 @@ The cause of every distant ignition in the older Hradecko multiplayer map remain
 
 - **Logic → graphics and sound (`oe::sim::Snapshot`):**
   `fire_emitters` (`FireEmitter`: `fire`, `object`, `position`, `size`, `intensity`, `smoke`,
-  `heat_release` MW, `fire_class`, `category`, `inside`), `burn_amounts` (`BurnAmount`: `object`,
+  `heat_release` MW, `fire_class`, `category`, `inside`, `effect_index`, `large`), `burn_amounts` (`BurnAmount`: `object`,
   `amount`, `status`), `ignition_progress` (`IgnitionProgress`: `fire`, `object`, `position`,
   `dose`), and events (`Ignited`, `Extinguished`, `BurntOut`, `BurnStatusChanged`, `Exploded`,
-  `Collapsed`, `Flashover`, `FlaredUp`, `Destroyed`, `Endangered{cause}`, `Injured{cause}`).
+  `Collapsed`, `Flashover`, `FlaredUp`, `AirDrop`, `Destroyed`, `Endangered{cause}`, `Injured{cause}`).
 
 The graphics + sound side is built: input types in `oe/model/fire.hpp` (D-070), drawing
 in `render::FireEffects`, sound in `audio::FireSounds`; see
@@ -157,9 +201,13 @@ people are not scaled. Trees (2.5 GJ) and bushes (0.6 GJ) hold more than real on
 `fire_burnout_time_scale` 3 a tree was out within a minute.
 
 `oe-viewer` swaps in a prototype's `HalfBurnedModelName` and `FullBurnedModelName` models when the burn
-status reaches HalfBurned and FullBurned (`MapStream::show_burnt`). A part that names none (attached
-children often) keeps its model. The burnt models are read on a loader thread as soon as the object
-takes damage.
+status reaches HalfBurned and FullBurned (`MapStream::show_burnt`). It requests both when damage
+first appears. Full damage uses the half model if only that one exists. On parts still using their
+original mesh, the viewer multiplies the surface by `Textures/fullburned01.dds` at half or full
+strength. The texture choice, mesh UVs and half strength are approximations. This layer follows
+the object even after flames stop or a client joins late. Local soot and window flames are separate.
+Child visibility and legacy light switches also respect the current damage mask. A script resetting
+the status to normal restores the original geometry and removes the damage layer.
 
 ### Growth, radiation spread, smoke & burnout
 
@@ -168,10 +216,12 @@ takes damage.
   Indoor fires emit `event::Flashover` once when reaching peak heat release.
 - **Burnout & decay:** Fuel decreases by `Q * fire_burnout_time_scale * dt`. Below
   `decay_fuel_fraction` (`30%`) `Q` caps at `peak * (fuel / (0.3 * start_fuel))`; at
-  `burnt_out_fuel_fraction` (`2%`) the fire finishes cleanly (`BurntOut`) and object `BurnStatus`
-  advances through `OBS_HALFBURNED` (`50%`) to `OBS_FULLBURNED` (`98%`, emitting `Collapsed` on
-  houses). Vehicles lose energy proportional to fuel burnt, smoke below `vehicle_smoke_below`
-  (`50%`), and reach `Destroyed` without auto-exploding. Scripted and damage-induced smoke
+  `burnt_out_fuel_fraction` (`2%`) the individual fire finishes cleanly (`BurntOut`) and counts
+  as empty. For object damage, average the fraction of fuel left at each point with equal weights.
+  Below 50% remaining the object becomes `OBS_HALFBURNED`. At or below 0.5% it becomes
+  `OBS_FULLBURNED`, emitting `Collapsed` on collapsible houses. Sudden exhaustion passes through half damage
+  for one tick. Destruction forces full damage. Vehicles lose energy proportional to fuel burnt,
+  smoke below `vehicle_smoke_below` (`50%`), and reach `Destroyed` without auto-exploding. Scripted and damage-induced smoke
   keep the vehicle's own fire point in the emitter list even at zero heat. The viewer shows
   smoke alone in that state, without cabin flames or burn marks. Clearing the smoke flag
   releases the point once its ordinary heat and combustion products have dissipated.
@@ -255,7 +305,7 @@ empty. Every mutation dispatches an `oe::sim::Command`.
 | `GameObject::PushActionAirExtinguish` | `cmd::ExtinguishAction{Air}` (`air_drop_litres`) |
 | `GameObject::PushActionCool` | `cmd::CoolAction` (`hand_agent`; energy 25 for a vehicle, 12.5 with an extinguisher, otherwise 20, × `legacy_flow_per_energy` L/s): `FireSystem::cool()` wets the target's places that do not burn (no ignition dose for `wetted_no_ignition_time`, gathered dose × e^(−litres / `cool_litres`)) and puts out the burning ones like `Extinguish`. Runs until another order. |
 | Hoses and equipment (`GetEquipment`, `GetFirehoseID`, `IsHydrant`, …; [sim.md](sim.md#equipment-and-hoses)) | A person holding a hose that is not connected to a hydrant or a vehicle connector delivers no water: `ExtinguishAction` and `CoolAction` fail. Extinguishers, vehicles and `OEFire` calls are not limited. |
-| `FireObject` (`Burn`, `Stop`, `SetTemperature`, `GetMaxMaterialTemperature`, `IsBurning`, `IsBurned`, `SetActive`, `Restart`, `GetEnergy`/`SetEnergy`) | Per-fire `cmd::Ignite`, `cmd::StopBurning`, `cmd::SetFireValue{Temperature/Active/Fuel}` |
+| `FireObject` (`Burn`, `Stop`, `Large`, `SetTemperature`, `GetMaxMaterialTemperature`, `IsBurning`, `IsBurned`, `SetActive`, `Restart`, `GetEnergy`/`SetEnergy`) | Per-fire `cmd::Ignite`, `cmd::StopBurning`, `cmd::SetFireValue{Temperature/Large/Active/Fuel}` |
 | `Vehicle` (`Energy`, `MaxEnergy`, `Smoking`, `SmokeLevelDuration`, `GetFireObject`, `IsDestroyed`, `Damage`) | `ObjectFire` energy & smoking state via `cmd::SetFireValue` |
 | `Person` (`ReceiveEnergy`, `PushIgnoreEnergy`/`PopIgnoreEnergy`, `GetLife`/`SetLife`, `IsInjured`) | `cmd::ReceivePersonEnergy`, `FireValue::IgnoreEnergy`, `FireValue::Life` |
 | `OpenHouse::GetInhouseFires(FireObjectList&)` | Filters `inside` child `FireId`s into `FireObjectList` |
@@ -285,8 +335,8 @@ it the same way (**likely**). Before this, a firefighter could not put out a bur
 - **KH `freeplay` map benchmark** (`oe-sim fire-bench`, 7,697 fires total):
   - `120` houses lit (`352` burning, `1,044` active): `0.0880 ms` avg, `0.1374 ms` p99, `0.3678 ms` max, 0 ticks > 1 ms.
   - `400` houses (`325` houses lit, `925` burning, `2,663` active): `0.2737 ms` avg, `0.4143 ms` p99, `0.4747 ms` max, 0 ticks > 1 ms.
-- **Viewer debug (`oe-viewer --sim`)**: press **`N`** to ignite the burnable object/map fire under the cursor
-  and **`P`** to toggle the 3D fire debug overlay (heat release pillars, ignition dose progress rings, burn status).
+- **Viewer debug (`oe-viewer --sim`)**: press **numpad 5** to ignite the burnable object/map fire under the cursor
+  and **F6** to toggle the 3D fire debug overlay (heat release pillars, ignition dose progress rings, burn status).
 
 ## Open questions for the maintainer
 
@@ -355,8 +405,8 @@ it the same way (**likely**). Before this, a firefighter could not put out a bur
 | `vehicle_outer_radius` | 700 | world units | Fallback outer radius for a vehicle's own fire. |
 | `person_inner_radius` | 40 | world units | Fallback flame radius for a person's own fire. |
 | `person_outer_radius` | 150 | world units | Fallback outer radius for a person's own fire. |
-| `half_burned_at` | 0.5 | 0-1 | Burnt fuel share at which burn status becomes HalfBurned. |
-| `full_burned_at` | 0.98 | 0-1 | Burnt fuel share at which burn status becomes FullBurned. |
+| `half_burned_at` | 0.5 | 0-1 | Mean burnt fraction above which the object becomes HalfBurned. |
+| `full_burned_at` | 0.995 | 0-1 | Mean burnt fraction at which the object becomes FullBurned. |
 | `agents_enabled` | 1 | 0/1 | 1: agent rules apply where content declares a fire class (default Class A); 0: every agent acts like water on Class A with no hazards. |
 | `critical_fraction` | 0.3 | share | S <= critical_fraction*Q slows growth; S > critical_fraction*Q knocks fire down. |
 | `knockdown_below_fraction` | 0.005 | share | Q/peak below this during active suppression completes knockdown. |

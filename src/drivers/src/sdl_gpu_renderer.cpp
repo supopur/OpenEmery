@@ -537,6 +537,9 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUTexture* particle_textures_ = nullptr; // 2D array, render::build_particle_textures
     SDL_GPUBuffer* particle_emitters_ = nullptr;
     std::uint32_t particle_emitter_capacity_ = 0;
+    SDL_GPUBuffer* particle_profiles_ = nullptr;
+    std::uint32_t particle_profile_capacity_ = 0;
+    std::weak_ptr<const render::ParticleLibrary> particle_library_;
     SDL_GPUBuffer* particle_blocks_ = nullptr;
     std::uint32_t particle_block_capacity_ = 0;
     SDL_GPUTransferBuffer* particle_transfer_ = nullptr;
@@ -679,6 +682,7 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUTexture* hero_atlas_ = nullptr;          // the hero lights' shadow maps
     SDL_GPUTexture* vehicle_atlas_ = nullptr;       // emergency lamps' shadows, kept between frames
     std::uint32_t black_ = 0;                       // handle of a black texel: nothing to reflect
+    std::uint32_t burn_texture_ = 0xffffffff;
     std::uint32_t reflection_texture_ = 0xffffffff; // this frame's (FrameParams)
     std::vector<LiveLightGpu> extra_lights_;        // this frame's lights for the grid besides lamps
     SDL_GPUTextureFormat shadow_cache_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
@@ -750,7 +754,7 @@ SdlGpuRenderer::~SdlGpuRenderer() {
             SDL_ReleaseGPUBuffer(device_, b.indices);
         }
         for (auto* b :
-             {instances_, bones_, particle_emitters_, particle_blocks_, ui_vertices_, ui_indices_}) {
+             {instances_, bones_, particle_emitters_, particle_blocks_, particle_profiles_, ui_vertices_, ui_indices_}) {
             if (b) {
                 SDL_ReleaseGPUBuffer(device_, b);
             }
@@ -1615,7 +1619,14 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
         SDL_SCANCODE_F1,     SDL_SCANCODE_F2,       SDL_SCANCODE_F3,     SDL_SCANCODE_F4,
         SDL_SCANCODE_F10,    SDL_SCANCODE_F12,    SDL_SCANCODE_GRAVE,  SDL_SCANCODE_LSHIFT,
         SDL_SCANCODE_RSHIFT, SDL_SCANCODE_LCTRL,  SDL_SCANCODE_RCTRL,  SDL_SCANCODE_TAB,
-        SDL_SCANCODE_LGUI};
+        SDL_SCANCODE_LGUI, SDL_SCANCODE_Y, SDL_SCANCODE_Z,
+        SDL_SCANCODE_HOME, SDL_SCANCODE_END, SDL_SCANCODE_RETURN, SDL_SCANCODE_KP_ENTER,
+        SDL_SCANCODE_KP_PLUS, SDL_SCANCODE_KP_MINUS, SDL_SCANCODE_KP_4, SDL_SCANCODE_KP_5,
+        SDL_SCANCODE_KP_6, SDL_SCANCODE_KP_7, SDL_SCANCODE_KP_8, SDL_SCANCODE_KP_9,
+        SDL_SCANCODE_F5, SDL_SCANCODE_F6, SDL_SCANCODE_F7, SDL_SCANCODE_F8, SDL_SCANCODE_F9,
+        SDL_SCANCODE_F11, SDL_SCANCODE_BACKSPACE, SDL_SCANCODE_DELETE, SDL_SCANCODE_INSERT,
+        SDL_SCANCODE_LALT, SDL_SCANCODE_RALT, SDL_SCANCODE_MINUS, SDL_SCANCODE_EQUALS,
+        SDL_SCANCODE_COMMA, SDL_SCANCODE_PERIOD, SDL_SCANCODE_SLASH};
     static_assert(std::size(kScancodes) == static_cast<std::size_t>(Key::Count));
     SDL_Event e;
     while (SDL_PollEvent(&e)) {
@@ -1657,8 +1668,8 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
                     const float dx = e.button.x - press_[b].x, dy = e.button.y - press_[b].y;
                     if (dx * dx + dy * dy <= 25) {
                         (b == 0 ? input.left_clicked : input.right_clicked) = true;
-                        if (b == 0 && e.button.clicks >= 2) {
-                            input.left_double_clicked = true;
+                        if (e.button.clicks >= 2) {
+                            (b == 0 ? input.left_double_clicked : input.right_double_clicked) = true;
                         }
                     }
                 }
@@ -1707,7 +1718,7 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
             }
             input.wheel = 0;
             input.left_button = input.right_button = input.middle_button = false;
-            input.left_clicked = input.right_clicked = input.left_double_clicked = false;
+            input.left_clicked = input.right_clicked = input.left_double_clicked = input.right_double_clicked = false;
             input.left_pressed = input.right_pressed = false;
         }
         if (input.debug_ui_keyboard) {
@@ -3001,6 +3012,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         }
     }
     reflection_texture_ = frame.reflection_texture;
+    burn_texture_ = frame.burn_texture;
     lu.reflect_flags[0] = frame.ssr.enabled ? frame.ssr.surfaces : 0u; // which surfaces write a reflectance
     if (const render::HeroFrame* h = frame.hero) {
         lu.hero_count[0] = static_cast<float>(h->count);
@@ -3464,6 +3476,11 @@ void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::Sha
                                                         {ripple_atlas_, weather_wrap_}};
         SDL_BindGPUFragmentSamplers(pass, 9, ground, 5);
     }
+    const auto burn = burn_texture_ < textures_.size() && textures_[burn_texture_]
+                          ? textures_[burn_texture_]
+                          : textures_[black_];
+    const SDL_GPUTextureSamplerBinding damage{burn, sampler_};
+    SDL_BindGPUFragmentSamplers(pass, 14, &damage, 1);
     gpu_lights_.bind_clusters(pass);
 }
 
@@ -3946,11 +3963,17 @@ Result<void> SdlGpuRenderer::upload_particles(SDL_GPUCommandBuffer* cmd,
     if (emitter_bytes == 0 || block_bytes == 0) {
         return {};
     }
-    if (!ensure_buffer(particle_emitters_, particle_emitter_capacity_, emitter_bytes,
+    const auto& library = particles.library;
+    const auto profile_bytes = library && library != particle_library_.lock()
+        ? static_cast<std::uint32_t>(library->profiles.size() * sizeof(render::ParticleProfile)) : 0u;
+    if (!ensure_buffer(particle_profiles_, particle_profile_capacity_,
+                       std::max<std::uint32_t>(profile_bytes, sizeof(render::ParticleProfile)),
+                       SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ) ||
+        !ensure_buffer(particle_emitters_, particle_emitter_capacity_, emitter_bytes,
                        SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ) ||
         !ensure_buffer(particle_blocks_, particle_block_capacity_, block_bytes,
                        SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ) ||
-        !ensure_transfer(particle_transfer_, particle_transfer_capacity_, emitter_bytes + block_bytes)) {
+        !ensure_transfer(particle_transfer_, particle_transfer_capacity_, emitter_bytes + block_bytes + profile_bytes)) {
         return make_error(sdl_error("creating the particle buffers"));
     }
     auto* p = static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(device_, particle_transfer_, true));
@@ -3959,6 +3982,9 @@ Result<void> SdlGpuRenderer::upload_particles(SDL_GPUCommandBuffer* cmd,
     }
     std::memcpy(p, particles.emitters.data(), emitter_bytes);
     std::memcpy(p + emitter_bytes, particles.blocks.data(), block_bytes);
+    if (profile_bytes) {
+        std::memcpy(p + emitter_bytes + block_bytes, library->profiles.data(), profile_bytes);
+    }
     SDL_UnmapGPUTransferBuffer(device_, particle_transfer_);
     SDL_GPUCopyPass* copy = SDL_BeginGPUCopyPass(cmd);
     SDL_GPUTransferBufferLocation src{particle_transfer_, 0};
@@ -3967,6 +3993,12 @@ Result<void> SdlGpuRenderer::upload_particles(SDL_GPUCommandBuffer* cmd,
     src.offset = emitter_bytes;
     dst = {particle_blocks_, 0, block_bytes};
     SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+    if (profile_bytes) {
+        src.offset += block_bytes;
+        dst = {particle_profiles_, 0, profile_bytes};
+        SDL_UploadToGPUBuffer(copy, &src, &dst, true);
+        particle_library_ = library;
+    }
     SDL_EndGPUCopyPass(copy);
     return {};
 }
@@ -4006,11 +4038,13 @@ void SdlGpuRenderer::record_particles(SDL_GPUCommandBuffer* cmd, const Target& t
     su.screen[2] = kHazePixels * static_cast<float>(target.height) / 1080.0f;
     set3(su.eye, frame.eye);
     SDL_PushGPUFragmentUniformData(cmd, 0, &su, sizeof(su));
-    SDL_GPUBuffer* storage[2] = {particle_emitters_, particle_blocks_};
-    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 2);
-    const SDL_GPUTextureSamplerBinding maps[2] = {{particle_textures_, sampler_},
-                                                  {target.dist, frame_sampler_}};
-    SDL_BindGPUFragmentSamplers(pass, 0, maps, 2);
+    SDL_GPUBuffer* storage[3] = {particle_emitters_, particle_blocks_, particle_profiles_};
+    SDL_BindGPUVertexStorageBuffers(pass, 0, storage, 3);
+    const auto atlas = particles.library ? particles.library->atlas : black_;
+    const auto sprites = atlas < textures_.size() && textures_[atlas] ? textures_[atlas] : textures_[black_];
+    const SDL_GPUTextureSamplerBinding maps[3] = {
+        {particle_textures_, sampler_}, {target.dist, frame_sampler_}, {sprites, sampler_}};
+    SDL_BindGPUFragmentSamplers(pass, 0, maps, 3);
     SDL_DrawGPUPrimitives(pass, 6, particles.particles, 0, 0);
     stats_.particle_draws = 1;
     stats_.particles = particles.particles;

@@ -133,6 +133,7 @@ struct GraphicsSettings {
     GroundWeatherSettings ground_weather;
     StormSettings storm;
     ReflectionSettings reflections;
+    bool vehicle_mesh_picking = true; // off uses only the vehicle bounding box
     TargetHighlightSettings target_highlight;
     CombatSettings combat; // render/combat.hpp: blood, bullet holes, muzzle flashes and their counts
     // Later stages add: bounce light (6).
@@ -267,6 +268,11 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
     v.flag({"reflections", "glass", "On glass", "Building and vehicle windows."}, s.reflections.glass);
     v.flag({"reflections", "car_paint", "On car paint", "Glossy vehicle materials."},
            s.reflections.car_paint);
+
+    v.flag({"picking", "vehicle_mesh", "Vehicle mesh picking",
+            "On checks vehicle triangles for precise clicks. Off uses faster bounding boxes that can "
+            "include empty space beside a vehicle."},
+           s.vehicle_mesh_picking);
 
     v.flag({"target_highlight", "on", "Target highlight",
             "While a command waits for a target, what it could be used on pulses blue."},

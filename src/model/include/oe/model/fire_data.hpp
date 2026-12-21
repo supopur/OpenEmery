@@ -87,6 +87,18 @@ struct FireMaterials {
     bool operator==(const FireMaterials&) const = default;
 };
 
+struct FireEffect {
+    std::string name;
+    Vec3 position; // prototype space, or an offset from the map fire centre
+    Vec3 rotation; // heading, pitch, roll in degrees
+    bool operator==(const FireEffect&) const = default;
+};
+
+struct FireStages {
+    std::vector<FireEffect> small, large;
+    bool operator==(const FireStages&) const = default;
+};
+
 // A place on an object that can burn (a prototype's FireChild).
 struct FireChildSpec {
     std::string name;     // "FireObject" in most prototypes
@@ -99,6 +111,7 @@ struct FireChildSpec {
     bool unlink = false;    // Unlink: meaning unknown
     std::optional<FireClass> fire_class; // optional OpenEmery FireClass extension
 
+    FireStages effects{};
     bool operator==(const FireChildSpec&) const = default;
 };
 
@@ -124,6 +137,7 @@ struct MapFireObject {
     std::string material;
     std::optional<FireClass> fire_class;
 
+    FireStages effects{};
     bool operator==(const MapFireObject&) const = default;
 };
 

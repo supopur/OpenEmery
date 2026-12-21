@@ -2,6 +2,7 @@
 # codec/legacy: Emergency 4 formats. Nothing outside this library may know them.
 add_library(oe_codec
   src/legacy/xml.cpp
+  src/legacy/controls.cpp
   src/legacy/e4m.cpp
   src/legacy/e4mod.cpp
   src/legacy/e4p.cpp
@@ -14,6 +15,7 @@ add_library(oe_codec
   src/legacy/terrain_types.cpp
   src/legacy/vehicle_sizes.cpp
   src/legacy/fire.cpp
+  src/legacy/particle.cpp
   src/legacy/units.cpp
   src/legacy/collision.cpp
   src/legacy/lights.cpp

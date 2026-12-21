@@ -255,6 +255,14 @@ with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses un
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
+Protocol 48 carries the host's [fire mode](fire.md#fire-simulation-setting) in
+`Welcome.original_fire`, including for late joins. The server simulates the selected
+rules. Each client resolves the snapshot's one-based effect index against its local
+prototype fire children or map fire zones, and uses the large flag to select the stage.
+Zero identifies the object's own fire. Agent jets flag handheld extinguishers and
+aircraft water drops use the numbered fire event stream. Textures, individual
+particles and quality settings stay local. Both peers need the same protocol version.
+
 Version 44 carries control teams in `LobbyRoster` and `Welcome`. The roster and
 `LobbyRequest` carry a revision so an old Ready cannot confirm a new team.
 Only the local host can call `Lobby::set_team`. Both peers need version 44.
@@ -269,7 +277,7 @@ Version 41 adds an up vector to camera reports and the peer poses introduced in
 version 40. Both peers need the same version. Eye, forward and up specify position
 and full orientation. The viewer interpolates the wireframe cube and arrow between
 snapshots as a depth-tested scene instance. The HUD checks visibility before drawing
-the name. **Ctrl+0** toggles the markers.
+the name. **Ctrl+End** toggles the markers.
 
 Version 39 hashes only effective gameplay files (selected map, prototypes, unit XMLs and
 gameplay specs), unwraps legacy containers, normalizes text/XML line endings across
@@ -322,12 +330,12 @@ Earlier protocol changes
 | `Watch`, `RequestFireParams` | what the client's snapshots should carry (debug drawing) | anyone |
 | `Control` | pause, step, time scale | host |
 | `SpawnSquad`, `StartCallout`, `RequestDetails` | debug tools | host |
-| `RequestPathDebug` | the pathfinding debug view of one unit, answered with `PathDebug` including nearby navigation triangles only when requested (protocol 47) (docs/debug-hud.md "Pathfinding") | host |
+| `RequestPathDebug` | the pathfinding debug view of one unit, answered with `PathDebug` including nearby navigation triangles only when requested (protocol 49) (docs/debug-hud.md "Pathfinding") | host |
 | `NavigatorReport` | state of the interface that scripts read | applied only to the sending player |
 
 | Server → client | Meaning |
 |---|---|
-| `Welcome` | player id, host or not, tick rate, map, setup notes, callouts, what can burn |
+| `Welcome` | player id, host or not, tick rate, map, setup notes, callouts, what can burn, host fire mode |
 | `LobbyRoster` | player names and whether to load the map |
 | `Refused` | incompatible, duplicate, full or closed game |
 | `State` | the game's state after a tick (below), pause and time scale, tick statistics |
@@ -393,7 +401,9 @@ Each frame can carry the following updates.
   turn from the last 512 edits recorded by `World`. Unchanged writes leave the revision
   alone. If a reader still holds the older table or the journal no longer covers it, the
   server builds a fresh table. The object table encoding is unchanged.
-- moving objects field by field (position, heading, flags, health, …); a person's pose for animation
+- moving objects field by field (position, heading, flags, health, …). Protocol 47 adds
+  `ObjectState::vehicle_type` for grouping player vehicles by their current type, including
+  changes made by scripts. Both peers need the same version. A person's pose for animation
   (`ObjectState::pose`, protocol 20: the other person, pose bits, counters of shots, blows, hits,
   throws and animation switches, [legacy/animations.md](legacy/animations.md)) is one field,
 - keyed lists (lights, fire emitters, hoses, sounds, …) by entry, small lists whole when changed,

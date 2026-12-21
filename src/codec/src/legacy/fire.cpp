@@ -6,6 +6,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <cmath>
 #include <vector>
 #include <string_view>
 
@@ -186,6 +187,19 @@ model::FirePrototype fire_prototype(const model::PropertyDocument& doc) {
         f.fire_class = opt_fire_class(c);
         f.inside = c.get_int("Inhouse").value_or(0) != 0;
         f.unlink = c.get_int("Unlink").value_or(0) != 0;
+        for (const auto& effect : c.children) {
+            const bool small = equal_ci(effect.name, "SmallFire");
+            if (!small && !equal_ci(effect.name, "LargeFire")) continue;
+            auto& stage = small ? f.effects.small : f.effects.large;
+            auto name = effect.get_string("Effect").value_or("");
+            if (name.empty() || stage.size() >= 64) continue;
+            const auto num = [&](const char* key) {
+                const float v = effect.get_float(key).value_or(0);
+                return std::isfinite(v) && std::abs(v) < 1e7f ? v : 0.0f;
+            };
+            stage.push_back({lower(name), {num("PosX"), num("PosY"), num("PosZ")},
+                              {num("RotX"), num("RotY"), num("RotZ")}});
+        }
         out.children.push_back(std::move(f));
     }
     return out;
@@ -252,6 +266,23 @@ std::vector<model::MapFireObject> map_fire_objects(const model::Map& map) {
         }
         f.inner_radius = std::max(0.0f, f.inner_radius);
         f.outer_radius = std::max(f.inner_radius, f.outer_radius);
+        for (const auto& node : e.extra.children) {
+            if (node.name != "particles_a" && node.name != "particles_b") continue;
+            auto& stage = node.name == "particles_a" ? f.effects.small : f.effects.large;
+            const auto data = node.get_string("data");
+            auto name = node.get_string("name").value_or("");
+            if (!data || data->size() != 48 || name.empty() || stage.size() >= 64) continue;
+            const auto raw = from_hex(*data);
+            if (!raw) continue;
+            const auto vec = [&](std::size_t offset) {
+                return Vec3{f32_at(*raw, offset), f32_at(*raw, offset + 4), f32_at(*raw, offset + 8)};
+            };
+            const auto pos = vec(0), rot = vec(12);
+            if (finite(pos.x) && finite(pos.y) && finite(pos.z) && finite(rot.x) && finite(rot.y) &&
+                finite(rot.z)) {
+                stage.push_back({lower(name), pos, rot});
+            }
+        }
         out.push_back(std::move(f));
     }
     return out;

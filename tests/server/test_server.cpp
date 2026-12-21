@@ -80,6 +80,30 @@ std::unique_ptr<server::GameServer> flat_server(const vfs::Vfs& vfs, sim::Contro
 
 } // namespace
 
+TEST_CASE("server: host selects the fire mode for every client, including late arrivals") {
+    const vfs::Vfs vfs;
+    for (bool original : {true, false}) {
+        server::ServerOptions options;
+        CHECK(options.original_fire);
+        options.map = "flat";
+        options.scripts = false;
+        options.original_fire = original;
+        auto created = server::GameServer::create(vfs, options);
+        REQUIRE(created);
+        auto& server = **created;
+        Player host(server, "host", true);
+        server.poll();
+        REQUIRE(host.client->update());
+        step(server, {&host});
+        Player guest(server, "guest", false);
+        server.poll();
+        REQUIRE(guest.client->update());
+        REQUIRE(guest.client->joined());
+        CHECK(host.client->welcome().original_fire == original);
+        CHECK(guest.client->welcome().original_fire == original);
+    }
+}
+
 TEST_CASE("server: two clients join and stay in step with it") {
     const vfs::Vfs vfs;
     auto server = flat_server(vfs, sim::ControlPolicy::Shared);

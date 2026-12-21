@@ -292,6 +292,12 @@ TEST_CASE("sim selection: a player selects only player units and downed persons"
         const ObjectState* o = snap.find(named(name));
         return o && (o->flags & kPlayerUnit) != 0;
     };
+    REQUIRE(snap.find(named("engine")));
+    CHECK(snap.find(named("engine"))->vehicle_type == 8);
+    sim.execute(cmd::SetVehicleRole{named("engine"), 24});
+    sim.write_snapshot(snap);
+    REQUIRE(snap.find(named("engine")));
+    CHECK(snap.find(named("engine"))->vehicle_type == 24);
     CHECK(flagged("own"));
     CHECK(flagged("crew"));
     CHECK_FALSE(flagged("civilian"));

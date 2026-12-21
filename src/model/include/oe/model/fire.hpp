@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <string>
 #include <vector>
 
 namespace oe::model {
@@ -46,6 +47,9 @@ struct FireEmitter {
     Vec3 vent_normal{0, 0, 0};
     float vent_width = 0;  // the opening's size
     float vent_height = 0;
+    std::string effect{}; // a named particle effect at this point
+    float heading = 0;    // radians
+
 };
 
 // Short events.
@@ -55,6 +59,7 @@ enum class FireEventKind : std::uint8_t {
     Flashover, // a room ignites at once: flames out of the openings
     // Reactions of a fire to an agent that does not suit it (the logic decides when):
     FlareUp,   // water on burning fat or fuel: a fireball of burning droplets and steam
+    AirDrop,
     Arc,       // water on live electrical equipment: a flash, sparks and a crackle
 };
 
@@ -84,6 +89,7 @@ struct AgentStream {
     float spray = 0;         // nozzle pattern: 0 a straight jet .. 1 a wide spray (water fog)
     bool monitor = false;    // a vehicle's water cannon or a ground monitor, not a hand line
     bool hits_fire = false;  // the target is burning: steam (water) or a cloud (powder)
+    bool extinguisher = false;
 };
 
 // Everything for one frame. Emitters and streams describe the current state;

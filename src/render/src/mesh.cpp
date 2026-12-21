@@ -1,8 +1,49 @@
 #include "oe/render/mesh.hpp"
+#include "oe/render/math.hpp"
+#include "oe/render/pick_grid.hpp"
 
 #include <algorithm>
 
 namespace oe::render {
+
+namespace {
+
+// Möller and Trumbore, both sides; the distance, or `limit` for a miss.
+float ray_triangle(Vec3 origin, Vec3 direction, Vec3 a, Vec3 b, Vec3 c, float limit) {
+    const Vec3 e1 = b - a, e2 = c - a, p = cross(direction, e2);
+    const float det = dot(e1, p);
+    if (std::abs(det) < 1e-8f) {
+        return limit;
+    }
+    const Vec3 s = origin - a;
+    const float u = dot(s, p) / det;
+    if (u < 0 || u > 1) {
+        return limit;
+    }
+    const Vec3 q = cross(s, e1);
+    const float v = dot(direction, q) / det;
+    if (v < 0 || u + v > 1) {
+        return limit;
+    }
+    const float t = dot(e2, q) / det;
+    return t > 0 && t < limit ? t : limit;
+}
+
+} // namespace
+
+float ray_mesh(Vec3 origin, Vec3 direction, const RenderMesh& mesh, const Mat4& world, float limit) {
+    const Mat4 local = inverse_rigid(world);
+    const Vec3 o = transform_point(local, origin);
+    const Vec3 d = transform_direction(local, direction);
+    if (!ray_box(o, d, mesh.bounds, limit)) return limit;
+    for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
+        const auto a = mesh.indices[i], b = mesh.indices[i + 1], c = mesh.indices[i + 2];
+        if (std::max({a, b, c}) >= mesh.vertices.size()) continue;
+        limit = ray_triangle(o, d, mesh.vertices[a].position, mesh.vertices[b].position,
+                             mesh.vertices[c].position, limit);
+    }
+    return limit;
+}
 
 RenderMesh build_render_mesh(const model::Mesh& mesh) {
     RenderMesh out;

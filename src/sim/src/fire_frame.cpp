@@ -98,6 +98,7 @@ std::uint64_t write_fire_frame(const Snapshot& snapshot, const PlaceOf& place_of
         s.target = j.target;
         s.flow = std::clamp(0.25f + j.flow / 16.0f, 0.3f, 1.0f); // a hand line ~0.45, a cannon 1
         s.spray = j.cone_degrees ? std::clamp(*j.cone_degrees / 90.f, 0.f, 1.f) : agent_spray(j.agent);
+        s.extinguisher = j.extinguisher;
         s.monitor = j.mode == ExtinguishMode::Cannon;
         s.hits_fire = j.hits_fire;
         out.streams.push_back(s);
@@ -123,7 +124,9 @@ std::uint64_t write_fire_frame(const Snapshot& snapshot, const PlaceOf& place_of
             continue;
         }
         const Event& ev = numbered.event;
-        if (const auto* x = std::get_if<event::Exploded>(&ev)) {
+        if (const auto* drop = std::get_if<event::AirDrop>(&ev)) {
+            out.events.push_back({model::FireEventKind::AirDrop, drop->position});
+        } else if (const auto* x = std::get_if<event::Exploded>(&ev)) {
             // The blast's radius is the damage radius (at least 300 units); the fireball is smaller.
             out.events.push_back({model::FireEventKind::Explosion, x->position,
                                   std::clamp(x->radius * 0.5f, 120.0f, 450.0f),

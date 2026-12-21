@@ -777,7 +777,8 @@ void Simulation::add_jet(const Mover& m, ExtinguishMode mode, Agent agent, float
     aim.z = 0;
     const float len = std::sqrt(aim.x * aim.x + aim.y * aim.y);
     const Vec3 out = len > 1.0f ? aim * (std::min(len, 60.0f) / len) : Vec3{};
-    jets_.push_back({m.id, at + out + Vec3{0, 0, h}, target + Vec3{0, 0, 30}, agent, mode, flow, hits_fire, {}});
+    jets_.push_back({m.id, at + out + Vec3{0, 0, h}, target + Vec3{0, 0, 30}, agent, mode, flow, hits_fire, {},
+                     (m.equipment & model::kEquipFireExtinguisher) != 0});
 }
 
 void Simulation::add_idle_cannons() {

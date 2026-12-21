@@ -1,0 +1,66 @@
+#include "oe/drivers/renderer.hpp"
+
+namespace oe::drivers {
+
+// Resolve bindings before viewer shortcuts. Keep physical modifiers for selection and scripts.
+void InputFrame::bind_keys(const model::ControlMap& map) {
+    controls = {};
+    for (std::size_t i = 0; i < map.keys.size(); ++i) {
+        const auto action = map.keys[i];
+        if (action == model::Control::None) continue;
+        if (!debug_ui_keyboard) controls.add(action, held[i], pressed[i]);
+        const auto k = static_cast<Key>(i);
+        if (k != Key::Ctrl && k != Key::Shift && k != Key::Cmd && k != Key::LCtrl &&
+            k != Key::RCtrl && k != Key::LShift && k != Key::RShift)
+            held[i] = pressed[i] = false;
+    }
+    pressed[static_cast<int>(Key::Escape)] = controls.was_pressed(model::Control::SwitchMenu);
+}
+
+// The HUD uses physical buttons. Only translate pointer events it passed on to the world.
+void InputFrame::bind_pointer(const model::ControlMap& map) {
+    using C = model::Control;
+    const auto raw = *this;
+    left_button = left_pressed = left_clicked = left_double_clicked = false;
+    right_button = right_pressed = right_clicked = right_double_clicked = false;
+    wheel = 0;
+    const auto route = [&](C action, bool held_now, bool down, bool click, float x, float y,
+                           bool twice, float steps) {
+        if (action == C::LeftClick) {
+            left_button |= held_now;
+            left_pressed |= down;
+            left_clicked |= click;
+            left_double_clicked |= twice;
+            if (down || held_now || click) {
+                left_down_x = x;
+                left_down_y = y;
+            }
+        } else if (action == C::RightClick) {
+            right_button |= held_now;
+            right_pressed |= down;
+            right_clicked |= click;
+            right_double_clicked |= twice;
+            if (down || held_now || click) {
+                right_down_x = x;
+                right_down_y = y;
+            }
+        } else if (action == C::ScrollUp || action == C::ScrollDown) {
+            if (down) wheel += action == C::ScrollUp ? steps : -steps;
+        } else {
+            controls.add(action, held_now, down);
+        }
+    };
+    for (auto c : {C::LeftClick, C::RightClick, C::ScrollUp, C::ScrollDown}) {
+        route(c, controls.is_held(c), controls.was_pressed(c), controls.was_pressed(c),
+              mouse_x, mouse_y, false, 1);
+    }
+    route(map.left, raw.left_button, raw.left_pressed, raw.left_clicked,
+          raw.left_down_x, raw.left_down_y, raw.left_double_clicked, 1);
+    route(map.right, raw.right_button, raw.right_pressed, raw.right_clicked,
+          raw.right_down_x, raw.right_down_y, raw.right_double_clicked, 1);
+    if (raw.wheel != 0)
+        route(raw.wheel > 0 ? map.wheel_up : map.wheel_down, true, true, true, mouse_x, mouse_y,
+              false, raw.wheel > 0 ? raw.wheel : -raw.wheel);
+}
+
+} // namespace oe::drivers

@@ -66,9 +66,13 @@ SharedState sample() {
     snap.spawned.write() = {{sim::ObjectId{9}, "mod:a.e4p", "a", true}};
     snap.lights.write() = {{sim::ObjectId{3}, 5, {}, {1, 2}}};
     snap.fire_emitters.push_back({sim::FireId{4}, sim::ObjectId{12}, {1, 1, 1}, 200, 0.5f, 0.2f, 1.5f});
+    snap.fire_emitters.back().effect_index = 7;
+    snap.fire_emitters.back().large = true;
     snap.hoses.write().push_back({1, sim::ObjectId{9}, sim::ObjectId{3}, 0, {}, {1, 2, 3}, {{4, 5, 6}}, true});
     snap.sounds.push_back({2, "mod:Audio/a.wav", {1, 2, 3}, {}, true, true, 0.5f, 2, 3});
-    snap.recent_fire_events = {{1, sim::event::Exploded{{}, {1, 2, 3}, 100, 50}}};
+    snap.agent_jets.emplace_back().extinguisher = true;
+    snap.recent_fire_events = {{1, sim::event::Exploded{{}, {1, 2, 3}, 100, 50}},
+                               {2, sim::event::AirDrop{{3, 4, 5}}}};
     snap.animation_names =
         std::make_shared<const std::vector<std::string>>(std::vector<std::string>{"", "wave"});
     WorldObject house;
@@ -352,6 +356,7 @@ TEST_CASE("net: a state arrives whole and then as its changes") {
     second.snapshot.objects[0].pose.bits = sim::kPoseAimAt | sim::kPosePolice;
     second.snapshot.objects[0].pose.shots = 255;
     second.snapshot.objects[0].pose.anim_serial = 3;
+    second.snapshot.objects[0].vehicle_type = 24;
     second.snapshot.objects.erase(second.snapshot.objects.begin() + 1); // gone
     second.snapshot.objects.push_back(mover(1001, 40));                 // new
     second.snapshot.events.clear();
@@ -360,7 +365,7 @@ TEST_CASE("net: a state arrives whole and then as its changes") {
     second.snapshot.lights.write()[1].on_groups = {"stage2", "ta_left"};
     second.snapshot.lights.write()[1].beacons = {{"roof", false, 0, true, -30, 30, true, 90, true, 12.5}};
     second.snapshot.lights.write()[1].sync = 2;
-    second.snapshot.recent_fire_events.push_back({2, sim::event::Collapsed{sim::ObjectId{12}}});
+    second.snapshot.recent_fire_events.push_back({3, sim::event::Collapsed{sim::ObjectId{12}}});
     ObjectList objects = *first.objects;
     objects[1].flags = sim::kHidden; // the house
     second.objects = std::make_shared<const ObjectList>(objects);
@@ -375,6 +380,7 @@ TEST_CASE("net: a state arrives whole and then as its changes") {
     CHECK(*client.objects == *second.objects);
     CHECK(client.snapshot.lights == second.snapshot.lights);
     REQUIRE(!client.snapshot.objects.empty());
+    CHECK(client.snapshot.objects[0].vehicle_type == 24);
     CHECK(client.snapshot.objects[0].pose == second.snapshot.objects[0].pose); // ObjectState::pose
     CHECK(client.snapshot.selected == player.selected); // unchanged, not sent again
     CHECK(changed == std::vector<sim::ObjectId>{sim::ObjectId{12}});

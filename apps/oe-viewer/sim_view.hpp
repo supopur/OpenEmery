@@ -4,10 +4,8 @@
 // of its own, connects to it, moves the vehicles and persons the map stream placed by the
 // replicated state, and sends the player's orders.
 //
-//   left click: select the vehicle or person under the cursor; on the selected unit
-//               or on empty ground: deselect. Shift + left click: every unit of its type on
-//               screen (added when the selection holds another type); Ctrl (Cmd on macOS) +
-//               left click: add or remove one unit (net/click_selection.hpp).
+//   left click: select one, clear on ground. Shift: visible peers. Ctrl / Cmd: toggle.
+//   left drag: select a rectangle. Ctrl / Cmd adds to the selection.
 //               With a picked command that wants it (SetActivationByLeftClick): run it.
 //   double click on a unit: select it and run its default action on itself.
 //   right click: the picked command (from the command bar) runs on the target for every
@@ -17,7 +15,7 @@
 //   Escape: drop the picked command.
 //   While a picked command waits for its target, what it could be used on near the view pulses
 //   blue (the target highlight, D-131; the graphics settings' target_highlight switches it).
-//   F1 / F2: blue lights / headlights of the selected vehicles on or off; F3: their
+//   B / F7: blue lights / headlights of the selected vehicles on or off; F8: their
 //      blinkers (off, left, right, both). Brake lights and blinkers also come on by
 //      themselves while driving (docs/sim.md).
 //   G: show the road network (centre lines, and the street edges as the map's
@@ -64,6 +62,7 @@ std::filesystem::path mod_settings_folder();
 
 struct Session;
 struct LanOptions {
+    bool original_fire = true;
     bool host = false, advertise = true, online = false;
     bool challenge = false;
     bool allow_mismatch = false;
@@ -181,6 +180,7 @@ class SimView {
     const render::SlushMap& slush() const { return slush_; }
     // A short status for the window title.
     std::string status() const;
+    const model::ControlMap& bindings() const { return bindings_; }
     bool running() const { return link_ != nullptr; }
     FireDebug& fire_debug() { return fire_debug_; }
     const FireDebug& fire_debug() const { return fire_debug_; }
@@ -234,6 +234,8 @@ class SimView {
         std::string label; // the command's text key, for the status line
     };
     const Pointer& pointer() const { return pointer_; }
+    bool original_fire() const { return fire_.original; }
+    void set_vehicle_mesh_picking(bool on) { vehicle_mesh_picking_ = on; }
     // The target highlight (D-131, docs/presentation.md "Target highlight"). While on and a picked
     // command waits for a target, frame() asks the server which objects near the view it could be
     // used on (net::TargetRequestPacer says when); off, nothing is asked or drawn. Set every frame.
@@ -290,10 +292,8 @@ class SimView {
     const std::vector<ObjectSummary>& object_directory() const { return directory_; }
 
     using ObjectDetails = net::ObjectDetails;
-    // What a click at this pointer position would hit, for the debug view: the same test as
-    // hovering (units are spheres, scenery is its box and then its triangles).
-    // The shapes a unit is picked by: its prototype's collision shapes, else one box (a
-    // vehicle's models', a person's size).
+    const std::optional<net::SelectionRect>& selection_rect() const { return selection_rect_; }
+    // Drawn model bounds in the unit's frame, including the animated pose.
     struct PickBox {
         model::CollisionShape shape;
         Vec3 position;
@@ -304,6 +304,7 @@ class SimView {
     struct Hovered {
         sim::ObjectId id;
         bool scenery = false;
+        net::PointerHits hits{};
     };
     Hovered hovered(const Scene& scene, const MapStream& stream, float x, float y, std::uint32_t width,
                     std::uint32_t height) const;
@@ -313,27 +314,39 @@ class SimView {
   private:
     struct Ray {
         Vec3 origin, direction;
+        Vec3 forward, right, up;
+        Vec2 cursor, centre;
+        float focal;
+
+        std::optional<Vec2> project(Vec3 point) const;
+        struct ProjectedBox {
+            std::array<Vec2, 8> corners;
+            net::SelectionRect bounds;
+        };
+        std::optional<ProjectedBox> project_box(const PickBox& box) const;
     };
     Ray ray_at(const Scene& scene, float x, float y, std::uint32_t width, std::uint32_t height) const;
     std::optional<Vec3> ground_hit(const Ray& ray) const;
-    // A left click that selects (net::click_selection); the scene and picture size tell which
-    // units are on screen for a Shift click.
-    void pick(sim::ObjectId hit, const sim::Snapshot& snapshot, net::SelectClick mode, const Scene& scene,
-              std::uint32_t width, std::uint32_t height);
-    // The vehicle or person nearest to the ray, or kNoObject.
+    std::optional<Vec2> selection_start_;
+    std::optional<net::SelectionRect> selection_rect_;
+    void pick(sim::ObjectId hit, const sim::Snapshot& snapshot, net::SelectClick mode, const Ray& ray,
+              const MapStream& stream, const net::SelectionRect* drag = nullptr);
     using PickHits = std::vector<std::pair<float, std::uint32_t>>;
-    sim::ObjectId unit_hits(const Ray& ray, const sim::Snapshot& snapshot, PickHits& hits) const;
+    sim::ObjectId unit_hits(const Ray& ray, const sim::Snapshot& snapshot, const Scene& scene,
+                            const MapStream& stream, PickHits& hits) const;
     // Contextual candidates ranked by ray depth, with the ground as the fallback.
     struct Aim {
         sim::ObjectId id;
         bool scenery = false;
         Vec3 point, floor; // the point aimed at, and the ground behind it
         std::vector<sim::ObjectId> behind; // further objects under the pointer
-        sim::ObjectId unit{}; // nearest selectable unit
+        sim::ObjectId unit{}; // left-click selection candidate
         bool has_ground = false;
     };
+    bool vehicle_mesh_picking_ = true;
     std::unordered_map<std::uint32_t, PickBox> pick_boxes_;
-    Aim aim_at(const Ray& ray, const sim::Snapshot& snapshot, const MapStream& stream) const;
+    Aim aim_at(const Ray& ray, const sim::Snapshot& snapshot, const Scene& scene,
+               const MapStream& stream) const;
     // Sends the order: `command` (empty: each unit's default action) for `units` on
     // `target` (kNoObject: the ground at `position`); `on_self`: every unit is its own
     // target; `floor`: the target is scenery, with this ground behind it and the map objects
@@ -502,7 +515,8 @@ class SimView {
     double details_requested_ = -1;
     net::RequestPointer pointer_request_;
     bool pointer_matches(const Aim& aim) const;
-    sim::ObjectId effective_hover(const Aim& aim, sim::ObjectId selection_hit) const;
+    sim::ObjectId pointer_target_; // last answer for pointer_request_, retained across identical refreshes
+    Hovered effective_hover(const Aim& aim, const sim::Snapshot& snapshot) const;
     std::string current_;             // the picked command ("" for none)
     bool current_left_click_ = false; // it runs on a left click (SetActivationByLeftClick)
     bool pointer_over_world_ = true;
@@ -534,6 +548,12 @@ class SimView {
     SimFire fire_;
     CombatView combat_;
     ViewLights lights_;
+    model::ControlMap bindings_;
+    Vec3 entry_{};
+    float start_pitch_ = 0;
+    float resume_speed_ = 1;
+    void shortcuts(const drivers::InputFrame& input, const sim::Snapshot& latest, Scene& scene);
+
     AssetLoader* loader_ = nullptr;
 };
 

@@ -511,12 +511,92 @@ std::vector<model::Image> build_particle_textures(std::uint32_t size) {
     return layers;
 }
 
+void ParticleLibrary::add(const std::string& name, model::ParticleLayer layer, std::uint32_t tile) {
+    if (tile >= 256 || profiles.size() >= 8192 || layer.limit == 0 || layer.rate <= 0 ||
+        layer.lifetime <= 0) return;
+    const auto index = static_cast<std::uint32_t>(profiles.size());
+    auto& p = profiles.emplace_back();
+    float distance = 0;
+    for (unsigned i = 0; i < 16; ++i) {
+        const float t = static_cast<float>(i) / 15;
+        if (i) distance += (layer.speed.sample(t) + layer.speed.sample(static_cast<float>(i - 1) / 15)) / 30;
+        const auto& c = layer.color;
+        p.color[i] = {c[0].sample(t), c[1].sample(t), c[2].sample(t), c[3].sample(t)};
+        p.motion[i] = {layer.size.sample(t), distance,
+                       std::lerp(layer.size_variation, layer.end_variation, t),
+                       std::lerp(layer.spin, layer.spin_end, t)};
+    }
+    p.variation = {layer.spin_variation, layer.spin_end_variation, layer.speed_variation,
+                   layer.random_angle ? 1.0f : 0.0f};
+    effects[name].push_back({std::move(layer), index, tile});
+}
+
+bool FireEffects::add_effect(const std::string& name, std::uint32_t seed, Vec3 position, float heading,
+                             const FireView& view, std::uint32_t group, float age, Vec3 jet, float flow) {
+    const auto it = library_->effects.find(name);
+    if (it == library_->effects.end() || it->second.empty()) return false;
+    const auto& layers = it->second;
+    if (age < 0) {
+        const auto key = (std::uint64_t{seed} << 32) | layers.front().profile;
+        auto& start = starts_.try_emplace(key, Start{now_, true}).first->second;
+        start.active = true;
+        age = static_cast<float>(std::max(0.0, now_ - start.time));
+    }
+    const float span = length(jet);
+    const bool stream = span > 1;
+    const Vec3 mid = position + jet * 0.5f;
+    if (!sphere_visible(view.frustum, mid, 1600 + span * 0.5f)) return true;
+    const float distance = length(mid - view.eye);
+    const float cs = std::cos(heading), sn = std::sin(heading);
+    const auto rotate = [&](Vec3 v) { return Vec3{v.x * cs - v.y * sn, v.x * sn + v.y * cs, v.z}; };
+    std::uint8_t order = 0;
+    for (const auto& layer : layers) {
+        const auto& l = layer.spec;
+        const float life = stream ? std::clamp(span / 1400.0f, 0.2f, 2.5f) : l.lifetime;
+        const float variation = stream ? 0.0f : l.lifetime_variation;
+        float elapsed = age - l.delay;
+        if (elapsed < 0 || (settings_.quality == FireQuality::Low && (l.detail > 1 || l.haze))) continue;
+        const float rate = stream ? std::max(l.rate, static_cast<float>(l.limit) / life) : l.rate;
+        const float duration = static_cast<float>(l.limit) / rate;
+        if (!l.continuous) {
+            if (l.restart >= 0) elapsed = std::fmod(elapsed, duration + l.restart);
+            if (elapsed > duration + life + variation) continue;
+        }
+        const auto count = l.continuous
+            ? std::min(l.limit, static_cast<std::uint32_t>(std::ceil((life + variation) * rate)))
+            : l.limit;
+        const auto hash = particle_hash(seed ^ (layer.profile + 1) * 0x9e3779b9u);
+        auto& p = push(ParticleKind::Authored, hash, count, distance, group, order++);
+        p.lifetime = life;
+        p.burst = !l.continuous;
+        p.lod = lod_for(std::max(600.0f, span), distance, view);
+        const auto flags = (p.burst ? kFlagBurst : 0u) | (l.additive ? 2u : 0u) | (l.haze ? 4u : 0u) |
+                           (l.flip_u ? 8u : 0u) | (l.flip_v ? 16u : 0u) | (l.alignment == 3 ? 32u : 0u) |
+                           (stream ? 64u : 0u) | (l.collision == 2 ? 128u : 0u);
+        p.e.misc[3] = bits(flags);
+        p.e.timing[1] = elapsed;
+        p.e.timing[2] = 1.0f / rate;
+        p.e.timing[3] = std::clamp(flow, 0.0f, 1.0f);
+        set4(p.e.origin, position + rotate(l.center), variation);
+        set4(p.e.velocity, l.direction, static_cast<float>(l.shape));
+        set4(p.e.accel, l.gravity, l.prewarm || stream ? life + variation : elapsed);
+        set4(p.e.light, cs, sn, static_cast<float>(layer.profile), static_cast<float>(layer.tile));
+        set4(p.e.extra, l.radius, 0);
+        set4(p.e.wall, l.spread, l.world ? 1.0f : 0.0f);
+        set4(p.e.color0, jet, position.z);
+        p.e.shape[0] = 1.0f;
+        frame_.haze |= l.haze;
+    }
+    return true;
+}
+
 // --- FireEffects -------------------------------------------------------------
 
 FireEffects::FireEffects(FireSettings settings)
     : settings_(settings), looks_(kLooks), agent_looks_(kAgentLooks) {}
 
 void FireEffects::reset() {
+    starts_.clear();
     bursts_.clear();
     scorches_.clear();
     blankets_.clear();
@@ -687,6 +767,19 @@ void FireEffects::add_vent(const model::FireEmitter& f, const FireView& view, st
 }
 
 void FireEffects::add_fire(const model::FireEmitter& f, const FireView& view, std::uint32_t group) {
+    if (library_) {
+        const auto fallback = f.intensity <= 0 ? "smokingobj01" :
+            f.type == FireType::Vegetation ? (f.intensity >= 0.9f ? "burningtree01b" : "burningtree01a") :
+            f.type == FireType::Liquid ? "burningoil03" :
+            f.intensity >= 0.9f ? "burningobject03b" : "burningobject03a";
+        const bool found = f.effect.empty()
+            ? add_effect(fallback, f.id, f.position, f.heading, view, group)
+            : add_effect(f.effect, f.id, f.position, f.heading, view, group);
+        if (found) {
+            if (sphere_visible(view.frustum, f.position, 1300)) ++stats_.fires_visible;
+            return;
+        }
+    }
     if (f.vent_normal.x * f.vent_normal.x + f.vent_normal.y * f.vent_normal.y > 0.25f) {
         add_vent(f, view, group);
         return;
@@ -853,6 +946,12 @@ void FireEffects::add_stream(const model::AgentStream& s, const FireView& view, 
     const float distance = length(mid - view.eye);
     const std::uint32_t seed = particle_hash(s.id * 0x9E3779B9u + 0x777u);
     const std::uint32_t lod = lod_for(span, distance, view);
+    if (library_ && (s.extinguisher || s.kind == model::AgentKind::CO2 || s.kind == model::AgentKind::Powder)) {
+        const auto d = s.target - s.nozzle;
+        if (add_effect("useextinguish", seed, s.nozzle, std::atan2(d.y, d.x), view, group, -1, {}, s.flow)) {
+            return;
+        }
+    }
     const float spray = std::clamp(s.spray, 0.0f, 1.0f);
     const float flow = std::clamp(s.flow, 0.0f, 1.0f);
     // A ballistic arc from the nozzle that lands on the target after `flight` seconds;
@@ -861,6 +960,11 @@ void FireEffects::add_stream(const model::AgentStream& s, const FireView& view, 
     const float flight = std::clamp(span / speed, 0.25f, 2.5f);
     const float g = kGravity * look.gravity;
     const Vec3 v0 = (s.target - s.nozzle) * (1.0f / flight) - Vec3{0, 0, 0.5f * g * flight};
+    if (library_ && s.kind == model::AgentKind::Water &&
+        add_effect("waterjet01", seed, s.nozzle, 0, view, group, -1, s.target - s.nozzle, flow)) {
+        add_effect("watersplashes01", seed ^ 71u, s.target, 0, view, group, -1, {}, flow);
+        return;
+    }
     Pending& p = push(ParticleKind::Spray, seed, pow2_floor(static_cast<float>(std::max<std::uint32_t>(look.particles, 1))), distance,
                       group, 6);
     p.lod = lod;
@@ -905,6 +1009,11 @@ void FireEffects::add_stream(const model::AgentStream& s, const FireView& view, 
 void FireEffects::add_burst(const Burst& b, const FireView& view, double time, std::uint32_t group) {
     const model::FireEvent& ev = b.event;
     const float age = static_cast<float>(time - b.start);
+    if (library_ && ev.kind == model::FireEventKind::Explosion &&
+        add_effect(ev.type == FireType::Plastic ? "explosioncar01" : "explosionbig01",
+                   particle_hash(static_cast<std::uint32_t>(b.start * 1000.0)), ev.position, 0, view, group, age)) {
+        return;
+    }
     const float r = std::max(ev.radius, 20.0f);
     if (!sphere_visible(view.frustum, ev.position + Vec3{0, 0, r * 2}, r * 6 + 500)) {
         return;
@@ -926,6 +1035,9 @@ void FireEffects::add_burst(const Burst& b, const FireView& view, double time, s
         return p;
     };
     switch (ev.kind) {
+    case model::FireEventKind::AirDrop:
+        if (library_) add_effect("watercloud01", seed, ev.position + Vec3{0, 0, 350}, 0, view, group, age);
+        return;
     case model::FireEventKind::Explosion: {
         Pending& smoke = burst(ParticleKind::Smoke, 64, 0, 0.08f, 9);
         set4(smoke.e.origin, ev.position + Vec3{0, 0, r * 0.35f}, r * 0.65f);
@@ -1239,6 +1351,10 @@ void FireEffects::add_lights(FrameParams& frame) const {
 void FireEffects::update(const model::FireFrame& fires, const FireView& view, double time, float dt) {
     frame_.clear();
     pending_.clear();
+    frame_.library = library_;
+    now_ = time;
+    std::erase_if(starts_, [](const auto& pair) { return !pair.second.active; });
+    for (auto& pair : starts_) pair.second.active = false;
     stats_ = {};
     frame_.time = static_cast<float>(std::fmod(time, 4096.0));
     stats_.fires = static_cast<std::uint32_t>(fires.emitters.size());
@@ -1375,7 +1491,16 @@ void FireEffects::finish(double time) {
         }
         const std::uint32_t n = std::max<std::uint32_t>(1, p.full >> p.lod);
         p.e.shape[2] = p.lifetime;
-        if (p.burst) {
+        if (p.e.misc[0] == static_cast<float>(ParticleKind::Authored)) {
+            const float spacing = p.e.timing[2] * static_cast<float>(1u << p.lod);
+            p.e.timing[2] = spacing;
+            if (!p.burst) {
+                const double births = static_cast<double>(p.e.timing[1]) / spacing;
+                const double newest = std::floor(births);
+                p.e.timing[0] = bits(static_cast<std::uint32_t>(static_cast<std::uint64_t>(newest)));
+                p.e.timing[1] = static_cast<float>(births - newest);
+            }
+        } else if (p.burst) {
             p.e.timing[1] = p.burst_age;
             p.e.timing[2] = p.spread / static_cast<float>(n);
         } else {

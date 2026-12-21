@@ -24,6 +24,7 @@
 #include "oe/render/animation.hpp"
 #include "oe/render/mesh.hpp"
 #include "oe/vfs/vfs.hpp"
+#include "oe/model/fire_data.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -81,6 +82,7 @@ struct PrototypePart {
     bool ceiling = false; // an open house's roof (its Ceiling list): not drawn while kRoofOff
     std::string attachment{}; // folded root child name, empty for the main mesh
     std::shared_ptr<const std::vector<render::PartTrack>> tracks{};
+    std::uint8_t burn_states = 7; // normal, half burnt, fully burnt
     bool wheel = false; // attached through the prototype's Wheels list: spins (and steers) when drawn
 };
 
@@ -102,6 +104,7 @@ struct Prototype {
     std::string path;
     Status status = Status::Ok;
     std::vector<PrototypePart> parts;
+    std::vector<model::FireStages> fire_stages;
     std::vector<PrototypeLights> lights;
     std::vector<model::CollisionShape> collision; // what the pointer hits; empty: the models
     // From <name>.oelights.toml beside the prototype (docs/modding/vehicle-lights.md), or null.

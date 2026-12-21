@@ -248,7 +248,7 @@ using Event = std::variant<event::ActionFinished, event::CommandRejected, event:
                            event::Flashover, event::FlaredUp, event::Destroyed, event::Endangered,
                            event::Injured, event::PersonInjured, event::PersonDied, event::PersonTreated, event::ActionTag,
                            event::ShotFired, event::ThingThrown, event::FistHit, event::PhysicsEvent,
-                           event::Contact>;
+                           event::Contact, event::AirDrop>;
 
 // The player a single-player game is: the first one that joins a server.
 inline constexpr PlayerId kHostPlayer{1};
@@ -312,6 +312,7 @@ struct ObjectState {
     ObjectId partner;
     // An action kept going while the person walks (Mover::sustained): Action::Type + 1, 0 none.
     std::uint8_t sustained = 0;
+    std::int32_t vehicle_type = 0; // selectable vehicles, including script changes, for Shift selection
     PoseState pose; // persons: what the pose needs beyond `action`
 };
 

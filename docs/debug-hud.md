@@ -150,13 +150,20 @@ while moving. Orders that need no search (inside a building, aircraft, map paths
 
 ### Picking
 
-Sim/Picking draws the model box used by the click ray for each vehicle, person, and moving
-prop. A single box encloses the visible parts in the object's local space. For skinned models,
+Sim/Picking draws the first box tested for each vehicle, person and moving prop.
+A single box encloses the visible parts in the object's local space. **Vehicle mesh
+picking** toggles the extra triangle test live. On (default) requires a hit on a
+visible part's triangles. Off accepts the vehicle box alone. Use **View → Graphics
+→ Save** to keep the change in `graphics.toml` (`picking.vehicle_mesh`).
+The AUBMP crashed Sprinter has geometry
+far to either side, so its box includes empty space beside the body. For skinned models,
 it uses the current posed vertices, so a person lying down has a low box. Bounds refresh
 every four simulation ticks, and the box follows the rendered position and rotation each frame.
 The panel also draws the scenery bounds and collision shapes and a sphere for each flame.
-The current selectable unit or accepted contextual target is yellow. Range limits the overlay
-to the surroundings of the view's middle.
+**Selection** shows the local click candidate. **Order** shows the object the server
+accepted for the current command or default action. A dash means no object is available.
+When both exist, yellow follows selection unless the command takes left clicks.
+Range limits the overlay to the surroundings of the view's middle.
 
 ### Lights: what the numbers mean
 

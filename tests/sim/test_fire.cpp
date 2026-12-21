@@ -189,6 +189,111 @@ TEST_CASE("fire: a bigger model holds more fuel") {
     CHECK(fuel(2) > 3.5f * fuel(1));
 }
 
+TEST_CASE("fire: burn status weights fire points equally and persists after refuelling") {
+    FireParams params;
+    params.burnt_out_fuel_fraction = 0.001f;
+    FireWorld w(params);
+    const auto house = w.spawn(ObjectKind::OpenHouse, "openhouse.e4p", {});
+    const auto first = w.fire().fire_child(house, 0);
+    const auto second = w.fire().fire_child(house, 1);
+    REQUIRE(w.fire().fire(first)->start_fuel_mj != w.fire().fire(second)->start_fuel_mj);
+    const auto fuel = [&](FireId point, float fraction) {
+        w.sim.execute(cmd::SetFireValue{house, point, FireValue::Fuel, fraction});
+        w.sim.tick();
+        return w.fire().burn_status(house);
+    };
+    CHECK(fuel(first, 0.0f) == BurnStatus::Normal);
+    CHECK(fuel(second, 0.8f) == BurnStatus::HalfBurned);
+    CHECK(fuel(second, 0.0102f) == BurnStatus::HalfBurned);
+    CHECK(fuel(second, 0.01f) == BurnStatus::FullBurned);
+    CHECK(fuel(second, 1.0f) == BurnStatus::FullBurned);
+}
+
+TEST_CASE("fire: full damage can precede flame extinction and scripts can restore the model") {
+    FireParams params;
+    params.burnt_out_fuel_fraction = 0.001f;
+    FireWorld w(params);
+    const auto crate = w.spawn(ObjectKind::Object, "crate.e4p", {});
+    w.sim.execute(cmd::Ignite{crate, {}, 0});
+    w.sim.execute(cmd::SetFireValue{crate, {}, FireValue::Fuel, 0.004f});
+    w.sim.tick();
+    CHECK(w.fire().burn_status(crate) == BurnStatus::HalfBurned);
+    w.sim.tick();
+    CHECK(w.fire().is_burning(crate));
+    CHECK(w.fire().burn_status(crate) == BurnStatus::FullBurned);
+    w.sim.execute(cmd::SetFireValue{crate, {}, FireValue::HeatRelease, 0});
+    w.sim.tick();
+    CHECK_FALSE(w.fire().is_burning(crate));
+    CHECK(w.fire().burn_status(crate) == BurnStatus::FullBurned);
+    w.sim.execute(cmd::SetFireValue{crate, {}, FireValue::BurnStatus, static_cast<float>(BurnStatus::Normal)});
+    std::vector<BurnAmount> amounts;
+    w.fire().write_burn_amounts(amounts);
+    CHECK(amounts.empty());
+}
+
+TEST_CASE("fire: sudden exhaustion advances a stage per tick even after the last flame goes out") {
+    FireWorld w;
+    const auto crate = w.spawn(ObjectKind::Object, "crate.e4p", {});
+    w.sim.execute(cmd::SetFireValue{crate, {}, FireValue::Fuel, 0});
+    w.sim.tick();
+    CHECK_FALSE(w.fire().is_burning(crate));
+    CHECK(w.fire().burn_status(crate) == BurnStatus::HalfBurned);
+    w.sim.tick();
+    CHECK(w.fire().burn_status(crate) == BurnStatus::FullBurned);
+}
+
+TEST_CASE("fire: original material charge, fuel, stage and extinguishing") {
+    const model::FireMaterials materials{{material("TreeLarge", 2500, 350, 270, 60, 40, 10)}};
+    auto setup = FireWorld::setup({}, &materials);
+    setup.fire.original = true;
+    setup.fire.prototypes["tree.e4p"] = single_child_proto("TreeLarge");
+    Simulation sim(setup);
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "tree.e4p", "", {}, 0, kNoPlayer});
+    const auto point = sim.fire().fire_child(id, 0);
+    sim.execute(cmd::SetFireValue{id, point, FireValue::Temperature, 100});
+    sim.tick();
+    CHECK_FALSE(sim.fire().is_burning(id));
+    CHECK(sim.fire().temperature(id) == doctest::Approx(100 - 40 * sim.dt()));
+    sim.execute(cmd::Ignite{id, point, 0});
+    CHECK(sim.fire().temperature(id) == 0);
+    sim.execute(cmd::SetFireValue{id, point, FireValue::Temperature, 100});
+    sim.tick();
+    const float temp = 100.0f + 350.0f * sim.dt() / 60.0f;
+    CHECK(sim.fire().temperature(id) == doctest::Approx(temp));
+    CHECK(sim.fire().fire(point)->fuel == doctest::Approx(1 - sim.dt() * temp / (350 * 270)));
+    std::vector<FireEmitter> emitters;
+    sim.fire().write_emitters(emitters);
+    REQUIRE(emitters.size() == 1);
+    CHECK(emitters.front().effect_index == 1);
+    CHECK_FALSE(emitters.front().large);
+    sim.execute(cmd::SetFireValue{id, point, FireValue::Large, 1});
+    sim.fire().write_emitters(emitters);
+    CHECK(emitters.front().large);
+    CHECK(sim.fire().temperature(id) == doctest::Approx(temp));
+    sim.execute(cmd::SetFireValue{id, point, FireValue::Temperature, 315});
+    sim.tick();
+    sim.fire().write_emitters(emitters);
+    REQUIRE(emitters.size() == 1);
+    CHECK(emitters.front().large);
+    sim.execute(cmd::Extinguish{id, point, Agent::WaterSpray, 100, {}});
+    sim.tick();
+    CHECK_FALSE(sim.fire().is_burning(id));
+    CHECK_FALSE(sim.fire().is_smouldering(id));
+    sim.execute(cmd::StopBurning{id, point});
+    CHECK(sim.fire().fire(point)->temperature == -3000);
+    sim.tick();
+    CHECK(sim.fire().fire(point)->temperature == doctest::Approx(-3000 + 10 * sim.dt()));
+    sim.execute(cmd::SetFireValue{id, point, FireValue::Temperature, 0});
+    sim.execute(cmd::Ignite{id, point, 2510});
+    CHECK(sim.fire().temperature(id) == doctest::Approx(10));
+    sim.execute(cmd::SetFireValue{id, point, FireValue::Temperature, 350});
+    sim.execute(cmd::SetFireValue{id, point, FireValue::Fuel, 0.0001f});
+    sim.tick();
+    CHECK_FALSE(sim.fire().is_burning(id));
+    CHECK(sim.fire().fire(point)->fuel == 0);
+}
+
 TEST_CASE("fire: growth, indoor flashover, wall spread and collapse") {
     FireParams p;
     p.burn_ignites_all = 0.0f; // ignite only Inside child first

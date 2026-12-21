@@ -2069,7 +2069,10 @@ void Simulation::apply(const CommandMessage& msg) {
                     push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetLight>) {
-                if (system_only() && check(c.object)) {
+                if (!check(c.object)) return;
+                const bool player_switch = c.kind == LightKind::Blue && c.value <= 1 &&
+                                           world_.kind(world_.slot(c.object)) == ObjectKind::Vehicle;
+                if (player_switch || system_only()) {
                     LightState& l = world_.edit_lights(c.object);
                     const std::uint16_t before = l.groups();
                     // Blue lights on mean the vehicle is responding (emergency driving);
@@ -5476,6 +5479,7 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
     const auto agent = static_cast<Agent>(std::min<std::uint8_t>(a.agent, kAgentCount - 1));
     const Vec3 pos = world_.position(m.slot);
     if (mode == ExtinguishMode::Air) {
+        if (fire_.original()) events_.push_back(event::AirDrop{a.target});
         const float drop = a.value > 0.0f ? a.value : fire_.params().air_drop_litres;
         fire_.extinguish_area(a.target, fire_.params().air_radius, agent, drop, fire_events_);
         if (fire_.params().agents_enabled < 0.5f || fire_.params().agents[static_cast<std::size_t>(agent)].cools >= 0.5f) {
@@ -5509,10 +5513,13 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
         world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
     }
     m.speed = 0;
-    const float rate =
-        a.value > 0.0f ? a.value
-                       : (mode == ExtinguishMode::Cannon ? fire_.params().legacy_cannon_flow
-                                                         : 20.0f * fire_.params().legacy_flow_per_energy);
+    const float energy = mode == ExtinguishMode::Cannon ? 25.0f
+                       : fire_.original() && (m.equipment & model::kEquipFireExtinguisher) ? 12.5f
+                                                                                          : 20.0f;
+    const float fallback = mode == ExtinguishMode::Cannon && !fire_.original()
+                               ? fire_.params().legacy_cannon_flow
+                               : energy * fire_.params().legacy_flow_per_energy;
+    const float rate = a.value > 0.0f ? a.value : fallback;
     bool burning = a.fire ? fire_.fire(a.fire).value_or(FireSystem::FireInfo{}).heat_release > 0.0f
                           : fire_.is_burning(a.other);
     add_jet(m, mode, agent, rate, a.target, burning);
@@ -6124,7 +6131,8 @@ void Simulation::write_person_pose(const PersonState& p, PoseState& pose) const 
 
 void Simulation::remember_fire_events() {
     for (const Event& e : events_) {
-        const bool show = std::holds_alternative<event::Exploded>(e) || std::holds_alternative<event::Collapsed>(e) ||
+        const bool show = std::holds_alternative<event::AirDrop>(e) ||
+                          std::holds_alternative<event::Exploded>(e) || std::holds_alternative<event::Collapsed>(e) ||
                           std::holds_alternative<event::Flashover>(e) || std::holds_alternative<event::FlaredUp>(e) ||
                           (std::holds_alternative<event::ThingThrown>(e) &&
                            std::get<event::ThingThrown>(e).kind == ThrowKind::Molotov);
@@ -6555,6 +6563,9 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.speed = m.speed;
         s.rotation = world_.rotation(m.slot);
         s.equipment = m.equipment;
+        s.vehicle_type = (s.flags & kPlayerUnit) && world_.kind(m.slot) == ObjectKind::Vehicle
+                             ? vehicle_type(m.id)
+                             : 0;
         s.animation = m.animation;
         s.hand_model = m.hand_model;
         s.action = m.actions.empty() ? 0 : static_cast<std::uint8_t>(static_cast<int>(m.actions.front().type) + 1);

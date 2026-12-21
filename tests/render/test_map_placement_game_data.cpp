@@ -8,6 +8,8 @@
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/render/math.hpp"
+#include "oe/render/mesh.hpp"
+#include "oe/render/pick_grid.hpp"
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
@@ -96,4 +98,21 @@ TEST_CASE("map object rotations are rows of the object-to-world matrix" *
     MESSAGE("rows only: " << rows_only << ", columns only: " << columns_only);
     CHECK(rows_only > 400);
     CHECK(columns_only * 100 < rows_only);
+}
+
+TEST_CASE("AUBMP crashed Sprinter: the space beside the body is inside the box but misses the model" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_AUBMP_DIR"))) {
+    auto mod = vfs::DirectoryMount::open(std::filesystem::path(std::getenv("OE_AUBMP_DIR")) / "Models");
+    REQUIRE(mod);
+    vfs::Vfs fs;
+    fs.add_mount("mod", std::move(*mod));
+    const auto data = fs.read("Vehicles/Zivilfahrzeuge/MB_Sprinter19/Sprinter_flach_crash.v3o");
+    REQUIRE(data);
+    const auto model = codec::legacy::read_v3o(*data);
+    REQUIRE(model);
+    const auto mesh = render::build_render_mesh(*model);
+    constexpr Vec3 down{0, 0, -1}, beside{0, 90, 200};
+    CHECK(render::ray_box(beside, down, mesh.bounds, 500));
+    CHECK(render::ray_mesh(beside, down, mesh, {}, 500) == 500);
+    CHECK(render::ray_mesh({0, 0, 200}, down, mesh, {}, 500) < 500);
 }

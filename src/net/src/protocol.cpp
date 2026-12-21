@@ -113,7 +113,7 @@ template <class A> void fields(A& a, Burnable& b) {
     a(b.object, b.kind, b.moves, b.position, b.radius, b.radius_xy, b.fires);
 }
 template <class A> void fields(A& a, Welcome& m) {
-    a(m.protocol, m.player, m.host, m.tick_rate, m.map, m.notes, m.callouts, m.burnables, m.teams);
+    a(m.protocol, m.player, m.host, m.tick_rate, m.map, m.notes, m.callouts, m.burnables, m.teams, m.original_fire);
 }
 template <class A> void fields(A& a, LobbyRoster& m) {
     a(m.names, m.start, m.challenge, m.seat, m.ready, m.chat, m.teams, m.team_revision);

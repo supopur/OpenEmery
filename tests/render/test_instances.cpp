@@ -79,7 +79,14 @@ TEST_CASE("unchanged meshes leave the shadow cache alone and movement keeps surf
     CHECK(moved->gpu.burn == 0.5f);
     CHECK(moved->gpu.heat == 0.75f);
     CHECK(moved->gpu.snow == 0.25f);
+    set.set_burn_stage(id, 2);
+    CHECK(set.drawable(id)->gpu.burn == 4.5f);
+    set.replace_geometry(id, 8, {{-2, -2, -2}, {2, 2, 2}});
+    CHECK(set.drawable(id)->gpu.rows[0][3] == 10);
+    CHECK(set.drawable(id)->sphere.w > moved->sphere.w);
     set.set_burn(id, 0);
+    CHECK(set.drawable(id)->gpu.burn == 4.0f);
+    set.set_burn_stage(id, 0);
     CHECK(set.drawable(id)->gpu.burn == 0);
     CHECK(set.drawable(id)->gpu.heat == 0);
 }
@@ -142,4 +149,28 @@ TEST_CASE("picking grid covers overhangs and doors moving beyond their original 
     grid.expand(cell, {{0, -10, 0}, {150, 10, 100}});
     CHECK(candidates(120) == std::vector<std::size_t>{1});
     CHECK(candidates(3000) == std::vector<std::size_t>{2});
+}
+
+TEST_CASE("mesh picking rejects gaps and measures depth on transformed triangles") {
+    render::RenderMesh mesh;
+    mesh.vertices.resize(6);
+    mesh.vertices[0].position = {-3, -1, 0};
+    mesh.vertices[1].position = {-1, -1, 0};
+    mesh.vertices[2].position = {-2, 1, 0};
+    mesh.vertices[3].position = {1, -1, 1};
+    mesh.vertices[4].position = {3, -1, 1};
+    mesh.vertices[5].position = {2, 1, 1};
+    mesh.indices = {0, 1, 2, 3, 4, 5};
+    mesh.bounds = render::compute_bounds(mesh.vertices);
+    Mat3 rotation;
+    rotation.m[0] = {0, -1, 0};
+    rotation.m[1] = {1, 0, 0};
+    const auto world = render::affine(rotation, {100, 200, 3});
+    const auto hit = [&](float y, float limit) {
+        return render::ray_mesh({100, y, 10}, {0, 0, -1}, mesh, world, limit);
+    };
+    CHECK(hit(200, 20) == 20);
+    CHECK(hit(198, 20) == doctest::Approx(7));
+    CHECK(hit(202, 20) == doctest::Approx(6));
+    CHECK(hit(198, 5) == 5);
 }

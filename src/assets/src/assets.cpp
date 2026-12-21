@@ -7,6 +7,7 @@
 #include "oe/render/texture_streaming.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/lights.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/v3o.hpp"
@@ -660,6 +661,9 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
         out.movable = folded.find("prototypes/vehicles/") != std::string::npos ||
                       folded.find("prototypes/persons/") != std::string::npos;
         out.collision = codec::legacy::collision_shapes(source->tree);
+        for (auto& point : codec::legacy::fire_prototype(source->tree).children) {
+            out.fire_stages.push_back(std::move(point.effects));
+        }
     }
     // Read light setup for root or child (native embedded or sidecar).
     std::optional<model::LightSetup> own_setup;
@@ -701,7 +705,15 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
     const std::string model_name = proto->get_string("ModelName").value_or("");
     if (!model_name.empty()) {
         if (auto m = model(model_name, proto->get_int("AlphaReflection").value_or(0) != 0)) {
-            out.parts.push_back({std::move(m), parent, proto->get_string("HalfBurnedModelName").value_or(""),
+            // The child setting scales the person's skeleton, even for adult crews in some mods.
+            // Keep the shared mesh and the placement of independent attachments unchanged.
+            Mat4 placement = parent;
+            if (!m->mesh.bones.empty() && proto->find("Role") && proto->get_int("Gender") == 2) {
+                constexpr Vec3 kChildScale{0.7f, 0.7f, 0.7f};
+                placement = render::operator*(parent, render::scaled_affine({}, {}, kChildScale));
+            }
+            out.parts.push_back({std::move(m), placement,
+                                 proto->get_string("HalfBurnedModelName").value_or(""),
                                  proto->get_string("FullBurnedModelName").value_or(""), child,
                                  child_instantiated});
         } else if (depth == 0) {
@@ -737,8 +749,19 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             const std::string seg = "c" + std::to_string(ord);
             const std::string next_scope = scope.empty() ? seg : scope + "/" + seg;
             const std::size_t first_part = out.parts.size();
+            const auto first_light = out.lights.size();
             collect_parts(file, render::operator*(parent, child_transform(c)), depth + 1, out, id,
                           instantiated, next_attachment, next_scope, visiting, merged_setup);
+            // A nested part must pass every attachment mask on its way to the root.
+            const auto mask = static_cast<std::uint8_t>(c.get_int("BurnStatus").value_or(7) & 7);
+            for (auto k = first_part; k < out.parts.size(); ++k) {
+                out.parts[k].burn_states &= mask;
+            }
+            for (auto k = first_light; k < out.lights.size(); ++k) {
+                for (auto& light : out.lights[k].lights) {
+                    light.states &= mask;
+                }
+            }
             if (depth == 0) {
                 auto motion = child_tracks(c);
                 if (!motion.empty()) {

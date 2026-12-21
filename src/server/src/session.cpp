@@ -613,6 +613,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     session->centre = {(bounds[0] + bounds[2]) * 0.5f, (bounds[1] + bounds[3]) * 0.5f, 0};
     choose_entries(*map, session->centre, setup, *session);
     prepare_fire(vfs, *map, *session, setup);
+    setup.fire.original = options.original_fire;
     // Units that the map does not place but that can be spawned (every vehicle of the
     // catalogue, the --squad crew) need their fire data too: scripts read a vehicle's
     // energy (EnterCar refuses a wreck), which comes from it.

@@ -28,6 +28,10 @@
 #include "oe/core/math.hpp"
 #include "oe/model/fire.hpp"
 #include "oe/model/image.hpp"
+#include "oe/model/particle.hpp"
+
+#include <memory>
+#include <unordered_map>
 #include "oe/render/culling.hpp"
 #include "oe/render/frame.hpp"
 
@@ -120,6 +124,7 @@ enum class ParticleKind : std::uint8_t {
     Debris, // dark chunks, blended, fall
     Mark,   // a mark projected along a normal (render/combat.hpp): blood pools and drops, bullet
             // holes, cracked glass; its texture layer, rotation and depth come with the emitter
+    Authored, // sampled colour and motion curves from the mounted game
 };
 
 // Layers of the particle texture array (build_particle_textures). The last four are marks of
@@ -153,8 +158,29 @@ inline constexpr std::uint32_t kParticleBlock = 16; // particles per entry of Pa
 inline constexpr std::uint32_t kFlagBurst = 1;      // all particles born at once (misc.w)
 inline constexpr std::uint32_t kFlagTexB = 2;       // second texture variant for half the particles
 
+// A read-only table shared by every instance of a layer. The integral of speed over
+// normalized age lets the GPU position a particle without stepping its history.
+struct ParticleProfile {
+    Vec4 color[16];
+    Vec4 motion[16]; // diameter, integral of speed, size variation, spin
+    Vec4 variation;  // initial and final spin variation, speed variation, random initial angle
+};
+static_assert(sizeof(ParticleProfile) == 33 * 16);
+
+struct ParticleLibrary {
+    struct Layer {
+        model::ParticleLayer spec;
+        std::uint32_t profile = 0, tile = 0;
+    };
+    std::unordered_map<std::string, std::vector<Layer>> effects;
+    std::vector<ParticleProfile> profiles;
+    std::uint32_t atlas = 0xffffffff;
+    void add(const std::string& name, model::ParticleLayer layer, std::uint32_t tile);
+};
+
 // What the renderer draws in one frame.
 struct ParticleFrame {
+    std::shared_ptr<const ParticleLibrary> library;
     std::vector<ParticleEmitterGpu> emitters; // far to near
     std::vector<std::uint32_t> blocks;        // per block of kParticleBlock particles: its emitter
     std::uint32_t particles = 0;              // blocks.size() * kParticleBlock
@@ -165,6 +191,7 @@ struct ParticleFrame {
     float time = 0; // seconds, for flicker and turbulence (wraps)
 
     void clear() {
+        library.reset();
         emitters.clear();
         blocks.clear();
         particles = 0;
@@ -214,6 +241,10 @@ struct FireLight {
 class FireEffects {
   public:
     explicit FireEffects(FireSettings settings = {});
+    void set_library(std::shared_ptr<const ParticleLibrary> library) {
+        library_ = std::move(library);
+        starts_.clear();
+    }
 
     // The look of each type; replace entries to try other values.
     std::array<FireLook, model::kFireTypeCount>& looks() { return looks_; }
@@ -272,6 +303,8 @@ class FireEffects {
         float spread = 0;        // seconds over which a burst's particles are born
     };
 
+    bool add_effect(const std::string& name, std::uint32_t seed, Vec3 position, float heading,
+                    const FireView& view, std::uint32_t group, float age = -1, Vec3 jet = {}, float flow = 1);
     void add_fire(const model::FireEmitter& f, const FireView& view, std::uint32_t group);
     void add_vent(const model::FireEmitter& f, const FireView& view, std::uint32_t group);
     void add_stream(const model::AgentStream& s, const FireView& view, std::uint32_t group);
@@ -286,6 +319,13 @@ class FireEffects {
     void choose_lights(const model::FireFrame& fires, const FireView& view, double time);
     void finish(double time);
 
+    struct Start {
+        double time;
+        bool active;
+    };
+    std::unordered_map<std::uint64_t, Start> starts_;
+    std::shared_ptr<const ParticleLibrary> library_;
+    double now_ = 0;
     FireSettings settings_;
     std::array<FireLook, model::kFireTypeCount> looks_;
     ParticleFrame frame_;

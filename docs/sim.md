@@ -2053,6 +2053,22 @@ writes as script objects with a few methods (docs/modding/openemery-api.md).
 - **Shared with the director (S7):** `FreeplayState::rng` and `rng_weighted`; a reported call is
   a freeplay event (`cmd::ShowFreeplayEvent`, `FinishFreeplayEvent` at its end).
 
+### KH Next Gen truck fire
+
+Call 106 (Požár nákladního vozidla) uses the nine `FCM_6_1` through `FCM_6_9`
+markers in KH's freeplay map. Each is just a tractor cab. The generic crash
+handler copies the cab and leaves the yard without a trailer. In the mod's
+`FOXCallManager.script`, `SpawnCall` must handle 106 before the generic crash
+branch. The three trailer sections share the marker's rotation and an origin
+300 units behind it. The script ignites all three and registers a fire objective
+covering the scene. The fourth section is the attached cab. In the detached
+variant a separate tractor stands 300 units ahead of the marker.
+
+The script test `KH: truck fire spawns a burning trailer behind the cab`
+needs `OE_GAME_DIR` and the corrected Next Gen installation in `OE_KH_DIR`.
+It brings an officer to the scene before checking visibility because a hidden
+call can already be burning.
+
 ## Water and air
 
 `src/sim/src/water_air.cpp`, `water_air.hpp`. State per object in `World::water_air`
@@ -2112,13 +2128,17 @@ multi-object fire & attack scenarios on real prototypes.
 
 ## Viewer
 
-`oe-viewer --sim` runs the simulation of the map being viewed: left click selects a
-vehicle or person (on the selected one or empty ground: deselects; Shift: every player unit
-of its type on screen, added when the selection holds another type; Ctrl or Cmd: add or
-remove one; docs/legacy/behaviour.md "Selection and orders"), right click sends the selection there (several: `MoveGroup`), `G` shows the
+`oe-viewer --sim` runs the simulation of the map being viewed. See [gameplay shortcuts](building.md#gameplay-shortcuts).
+Left click selects one unit,
+even if it was already selected. Empty ground clears the selection. Ctrl or Cmd toggles one
+unit. Shift replaces the selection with the clicked unit and its visible peers. Vehicles
+match by current type, people by prototype and held equipment. Left drag selects a group
+and Ctrl or Cmd + drag adds to it. Middle drag orbits. See
+[selection and orders](legacy/behaviour.md#selection-and-orders-engine).
+Right click sends the selection there (several units use `MoveGroup`). `G` shows the
 road network (yellow centre lines, cyan street edges at the street width, `street_half_width()`, blue
-waterways) and the route of the first selected unit, **`N`** ignites the burnable object
-or map fire under the cursor, and **`P`** toggles the 3D fire debug overlay (heat
+waterways) and the route of the first selected unit, **numpad 5** ignites the burnable object
+or map fire under the cursor, and **F6** toggles the 3D fire debug overlay (heat
 release pillars, ignition dose progress rings, burn status; off by default). `--traffic` leaves named objects under map and script control and lets the spawn points
 make traffic (see "Traffic"); spawned objects are placed when their prototype has
 loaded, and the parts of removed ones are reused for the next of the same
@@ -2146,19 +2166,26 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   the point. Right-clicking a selected unit targets each caller itself and may pick a
   command for the next click. A double-click uses the first eligible double-clickable
   command on that unit. See [default actions](legacy/scripts.md#default-actions).
-- Left-click selection checks only visible, selectable player units and picks the nearest
-  hit along the camera ray. Passive objects, including scenery and civilians, cannot
-  intercept selection. Casualties remain contextual targets for treatment and rescue.
-  Vehicles and people use one box fitted to their visible model, including animated poses.
+- Left click gives priority to a single selectable person whose projected model rectangle
+  contains the cursor. For zero or several such people, the nearest selectable hit along
+  the camera ray wins. People use posed boxes. Vehicles use a box to reject misses,
+  then test triangles of visible parts at their rendered transforms for both selection
+  and orders. **Settings → Graphics → Picking → Vehicle mesh picking** defaults to on.
+  Switch it off to skip vehicle triangle tests and use the whole box, including empty
+  space beside a wreck. Placeholders always use boxes. Person priority and drag
+  selection are the same in both modes.
+  Drag starts beyond two drawable pixels on either axis. The client tests unit origins and
+  projected physics box edges on release. HUD capture cancels the gesture.
   The viewer refreshes the model bounds every four simulation ticks and uses the rendered
   position and rotation each frame.
 - For orders, the viewer sends hits on units, scenery and visible flames together in
   ray-depth order. The server skips objects that the selected unit's picked command
   or default action will not take (`script::scenery_click`). A move-only hit counts as
   ground, except for open houses that a person can enter. With no accepted object,
-  the order uses the ground point. Hover checks the selected group and reports the
-  nearest object accepted by any of its units. Parts switched off by the map or
-  scripts are skipped.
+  the order uses the ground point. The command cursor reports the nearest object
+  accepted by any of the selected units. The [picking overlay](debug-hud.md#picking)
+  distinguishes that answer from the local selection and keeps the last matching
+  answer during a refresh. Parts switched off by the map or scripts are skipped.
 - Prototype children the map leaves off are not drawn: an entry of a prototype's `Children`
   list with `Instantiate 0` is there only if the map object lists its ID
   (`model::child_on_at_start`, [e4m.md](formats/e4m.md#object-children)). KH's closed
@@ -2188,7 +2215,8 @@ Only switches are in the sim; what a lamp looks like and when it flashes is the 
 ([presentation.md](presentation.md#lights)). `LightState` (per object):
 
 - `cmd::SetLight` switches a group (blue, head, brake, special, blinker, traffic, work,
-  searchlight), from scripts, the viewer's keys or a response; `cmd::SetLightEnabled`
+  searchlight). Players can switch blue lights on commandable vehicles under their
+  control. Other light switches require a game command. `cmd::SetLightEnabled`
   (`GameObject::SetLightEnabled`) switches one light of an object off by its id.
 - The tick each group was last switched on is kept: a flash pattern starts from its
   beginning. Blinkers that are on restart together when either changes.

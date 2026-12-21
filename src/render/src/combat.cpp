@@ -662,6 +662,7 @@ void CombatEffects::compose(const ParticleFrame* fire, ParticleFrame& out) const
     out.sun_color = sky.sun_color;
     out.ambient = sky.ambient;
     out.time = sky.time;
+    out.library = sky.library;
     out.haze = fire && fire->haze;
     append(out, frame_, 0, marks_in_frame_);
     if (fire) {

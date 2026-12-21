@@ -705,7 +705,7 @@ constexpr std::uint8_t max_enum(ExtinguishMode) {
     return static_cast<std::uint8_t>(ExtinguishMode::Air);
 }
 constexpr std::uint8_t max_enum(FireValue) {
-    return static_cast<std::uint8_t>(FireValue::ClearReceivedEnergies);
+    return static_cast<std::uint8_t>(FireValue::Large);
 }
 constexpr std::uint8_t max_enum(cmd::WaitKind) {
     return static_cast<std::uint8_t>(cmd::WaitKind::Scout);

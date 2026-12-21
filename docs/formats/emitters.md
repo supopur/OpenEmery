@@ -10,6 +10,15 @@ and are cited below as "editor".
 Survey: `python3 -I tools/emitter_survey.py base=<game>/Data BFERF=<mod> KH=<mod>`
 (see the end of this file). Numbers are from the base game, BFERF v1.0.2 and KH.
 
+## Runtime support
+
+`read_particle_effect` reads enabled layers from top-level effects. The viewer
+resolves textures through the mounted files and keeps the file's layer order.
+Curves with 2–16 values use linear interpolation and the authored scale. Other
+counts fall back to start and end values. The reader caps each effect at 64 active
+layers and each layer at 4096 particles. Nested emitters, restart variation, full
+3D orientation and scene collision remain incomplete. See [GPU rendering](../presentation.md#fire).
+
 ## Files and counts
 
 | | Base | BFERF | KH |
@@ -278,8 +287,11 @@ space). Base effects that are not base emitters: 10 names (`explosionwindow01`, 
 `carsmoke01`, `explosioncar03`, `brrzt`, ...), most of which exist only in the mods'
 `Emitters` folders.
 
-What the engine does with the lists: small fire shows the `SmallFire` effects, a grown
-fire the `LargeFire` effects (**likely**, from the names and the a/b pairing).
+A forced burn starts the small effects. A TreeLarge point selects large effects at
+315 of 350 (**confirmed** for this material). OpenEmery selects one list at a time
+and uses the other if the selected list is empty. The exact overlap during transitions
+is **unknown**. Map positions are treated as offsets from the fire centre and prototype
+positions as local to the model. The first rotation component supplies heading.
 
 ### `.e4m` FireObjects
 
@@ -305,7 +317,8 @@ non-zero (`m18` `explosionbig01`, −37.9°, first component). 39 of the 58 (all
 ### Other fire data in prototypes
 
 - `HalfBurnedModelName`/`FullBurnedModelName` (base 28/125 set): model swap at
-  `OBS_HALFBURNED`/`OBS_FULLBURNED` (**likely**).
+  `OBS_HALFBURNED`/`OBS_FULLBURNED` (**confirmed**). See [attachment masks](e4p.md) and
+  [damage thresholds](../legacy/behaviour.md#object-damage-from-fire).
 - `SmokeLevelDuration` on 273 base prototypes (1.5 s on 247, 0.1, 1.0): scripts set it too
   (`SetSmokeLevelDuration`); meaning **unknown**.
 - `Specs/materials.xml` (151 base): `combustion maxtemp burntime chargetime cooling heatres
@@ -332,7 +345,7 @@ non-zero (`m18` `explosionbig01`, −37.9°, first component). 39 of the 58 (all
   linearly; how `birthrate`, `maxparticles` and `Type` interact exactly.
 - Which coordinate frame `SmallFire`/`LargeFire` positions use (most fit prototype space,
   some fit the FireChild centre), and what `Unlink` does.
-- How the engine moves from `SmallFire` to `LargeFire` effects as a fire grows.
+- Whether the small and large effects overlap while a fire grows or cools.
 
 ## Tool
 

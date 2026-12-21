@@ -450,7 +450,7 @@ enum : std::uint16_t {
     kStruggle = 1u << 12,            // struggle and partner (arrests, fist fights)
     kSustained = 1u << 13,
     kPose = 1u << 14, // 12 and 13: kStruggle, kSustained (police arrest and fight work)
-    kKnownFields = (1u << 15) - 1,
+    kVehicleType = 1u << 15,
 };
 
 // An object nothing is known about yet.
@@ -488,6 +488,8 @@ std::uint16_t changes(const ObjectState& was, const ObjectState& now) {
         mask |= kSustained;
     if (!(was.pose == now.pose))
         mask |= kPose;
+    if (was.vehicle_type != now.vehicle_type)
+        mask |= kVehicleType;
     if (!(was.rotation == now.rotation)) {
         const bool upright = (now.flags & sim::kUpright) != 0 && now.rotation == sim::rotation_z(now.heading);
         mask |= upright ? kRotationFromHeading : kRotation;
@@ -526,6 +528,8 @@ template <class A> void movers_fields(A& a, std::uint16_t mask, ObjectState& s) 
         a(s.rotation);
     if (mask & kPose)
         a(s.pose);
+    if (mask & kVehicleType)
+        a(s.vehicle_type);
 }
 
 void write_movers(Writer& w, const std::vector<ObjectState>* base, const std::vector<ObjectState>& next) {
@@ -590,11 +594,12 @@ void read_movers(Reader& r, const std::vector<ObjectState>& list, std::vector<Ob
             return;
         }
         id += static_cast<std::uint32_t>(step);
-        const auto mask = static_cast<std::uint16_t>(r.varint());
-        if ((mask & ~kKnownFields) != 0) {
+        const auto fields = r.varint();
+        if (fields > 0xffffu) {
             r.fail("unknown object fields");
             return;
         }
+        const auto mask = static_cast<std::uint16_t>(fields);
         keep_until(id);
         ObjectState s = unknown_state(sim::ObjectId{id});
         if (b < list.size() && list[b].id.value == id) {

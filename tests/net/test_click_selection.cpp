@@ -23,63 +23,82 @@ std::vector<sim::ObjectId> ids(std::initializer_list<std::uint32_t> values) {
     return out;
 }
 
-// Three fire engines (1 and 2 on screen, 3 off it), two ambulances on screen (4, 5), a
-// firefighter (6) and a downed civilian (7, no type).
 const std::vector<SelectableUnit> kUnits{
-    {id(1), "mod:Prototypes/Vehicles/LF.e4p", true},  {id(2), "mod:Prototypes/Vehicles/lf.e4p", true},
-    {id(3), "mod:Prototypes/Vehicles/LF.e4p", false}, {id(4), "mod:Prototypes/Vehicles/RTW.e4p", true},
-    {id(5), "mod:Prototypes/Vehicles/RTW.e4p", true}, {id(6), "mod:Prototypes/Persons/FF.e4p", true},
-    {id(7), "", true},
+    {id(1), "engine", true, true, 8},
+    {id(2), "different_engine", true, true, 8},
+    {id(3), "engine", false, true, 8},
+    {id(4), "engine", true, true, 24}, // a script changed its type
+    {id(5), "Persons/FF1.e4p", true, false, 0, 3},
+    {id(6), "persons\\ff2.e4p", true, false, 0, 3},
+    {id(7), "Persons/FF1.e4p", true, false, 0, 4},
+    {id(8), "Persons/PM1.e4p", true, false, 0, 3},
+    {id(9), "", true, false, 0, 0, true},
 };
-
 } // namespace
 
-TEST_CASE("net: click selection: a plain click selects one unit or deselects") {
+TEST_CASE("net: plain click singles out a selected unit and Ctrl toggles it") {
     CHECK(click_selection({}, id(1), SelectClick::Plain, kUnits) == ids({1}));
-    CHECK(click_selection(ids({4, 5}), id(1), SelectClick::Plain, kUnits) == ids({1}));
-    CHECK(click_selection(ids({1, 4}), id(4), SelectClick::Plain, kUnits) == ids({1}));
-    CHECK(click_selection(ids({1, 4}), sim::kNoObject, SelectClick::Plain, kUnits).empty());
-    // What cannot be selected counts as the ground.
-    CHECK(click_selection(ids({1}), id(99), SelectClick::Plain, kUnits).empty());
-}
-
-TEST_CASE("net: click selection: Ctrl adds or removes one unit and keeps the rest") {
+    CHECK(click_selection(ids({1}), id(1), SelectClick::Plain, kUnits) == ids({1}));
+    CHECK(click_selection(ids({1, 4}), id(4), SelectClick::Plain, kUnits) == ids({4}));
     CHECK(click_selection(ids({1}), id(4), SelectClick::Toggle, kUnits) == ids({1, 4}));
     CHECK(click_selection(ids({1, 4}), id(1), SelectClick::Toggle, kUnits) == ids({4}));
-    CHECK(click_selection(ids({1, 4}), sim::kNoObject, SelectClick::Toggle, kUnits) == ids({1, 4}));
-    CHECK(click_selection(ids({1}), id(99), SelectClick::Toggle, kUnits) == ids({1}));
+    for (auto mode : {SelectClick::Plain, SelectClick::Toggle, SelectClick::SameType}) {
+        CHECK(click_selection(ids({1}), sim::kNoObject, mode, kUnits).empty());
+        CHECK(click_selection(ids({1}), id(99), mode, kUnits).empty());
+    }
 }
 
-TEST_CASE("net: click selection: Shift selects the clicked unit's type on screen, replacing") {
-    // Prototype names match without case; the engine off screen is left out.
-    CHECK(click_selection({}, id(2), SelectClick::SameType, kUnits) == ids({2, 1}));
-    CHECK(click_selection(ids({1}), id(1), SelectClick::SameType, kUnits) == ids({1, 2}));
-    // The selection held only that type (even one off screen): replaced.
-    CHECK(click_selection(ids({3}), id(1), SelectClick::SameType, kUnits) == ids({1, 2}));
-    // Units that cannot be selected any more do not make it add.
-    CHECK(click_selection(ids({99}), id(4), SelectClick::SameType, kUnits) == ids({4, 5}));
-    // On the ground: the selection stays.
-    CHECK(click_selection(ids({4}), sim::kNoObject, SelectClick::SameType, kUnits) == ids({4}));
-}
-
-TEST_CASE("net: click selection: Shift on a second type adds its units on screen") {
-    CHECK(click_selection(ids({1, 2}), id(5), SelectClick::SameType, kUnits) == ids({1, 2, 5, 4}));
-    // A third type adds again; nothing is selected twice.
-    CHECK(click_selection(ids({1, 2, 5, 4}), id(6), SelectClick::SameType, kUnits) == ids({1, 2, 5, 4, 6}));
-    CHECK(click_selection(ids({1, 4}), id(5), SelectClick::SameType, kUnits) == ids({1, 4, 5}));
-}
-
-TEST_CASE("net: click selection: a unit without a type is gathered with nothing") {
+TEST_CASE("net: Shift replaces with visible peers by vehicle type or person and equipment") {
+    CHECK(click_selection(ids({4}), id(2), SelectClick::SameType, kUnits) == ids({2, 1}));
+    CHECK(click_selection(ids({1, 2}), id(4), SelectClick::SameType, kUnits) == ids({4}));
+    CHECK(click_selection(ids({1}), id(6), SelectClick::SameType, kUnits) == ids({6, 5}));
     CHECK(click_selection({}, id(7), SelectClick::SameType, kUnits) == ids({7}));
-    CHECK(click_selection(ids({6}), id(7), SelectClick::SameType, kUnits) == ids({6, 7}));
+    CHECK(click_selection({}, id(9), SelectClick::SameType, kUnits) == ids({9}));
 }
 
-TEST_CASE("net: click selection: in_view tells what the camera's picture holds") {
-    // Looking along +Y from the origin, Z up, 90 degrees high (tan 1), twice as wide as high.
-    const Vec3 eye{0, 0, 0}, forward{0, 1, 0}, right{1, 0, 0}, up{0, 0, 1};
-    CHECK(in_view(eye, forward, right, up, 1.0f, 2.0f, {0, 10, 0}));
-    CHECK(in_view(eye, forward, right, up, 1.0f, 2.0f, {19, 10, 9}));
-    CHECK_FALSE(in_view(eye, forward, right, up, 1.0f, 2.0f, {21, 10, 0})); // right of the picture
-    CHECK_FALSE(in_view(eye, forward, right, up, 1.0f, 2.0f, {0, 10, 11})); // above it
-    CHECK_FALSE(in_view(eye, forward, right, up, 1.0f, 2.0f, {0, -10, 0})); // behind the eye
+TEST_CASE("net: one projected person wins, overlapping people use the ray hit") {
+    PersonHit people;
+    CHECK(people.resolve(id(1)) == id(1));
+    people.add(id(5));
+    CHECK(people.resolve(id(1)) == id(5));
+    CHECK(people.resolve({}) == id(5));
+    people.add(id(6));
+    CHECK(people.resolve(id(1)) == id(1));
+    CHECK(people.resolve(id(6)) == id(6));
+    CHECK_FALSE(people.resolve({}));
+}
+
+TEST_CASE("net: rectangle selection tests projected edges in either drag direction") {
+    CHECK_FALSE(SelectionRect::between({2, 2}, {0, 0}).is_drag());
+    CHECK(SelectionRect::between({3, 0}, {0, 0}).is_drag());
+    const auto area = SelectionRect::between({7, 7}, {3, 3});
+    CHECK(area.contains({3, 7}));
+    CHECK_FALSE(area.contains({2, 4}));
+    CHECK(area.intersects({0, 5}, {10, 5}));
+    CHECK(area.intersects({3, 0}, {3, 9}));
+    CHECK_FALSE(area.intersects({0, 5}, {5, 0}));
+    std::array<Vec2, 8> corners{};
+    corners.fill({0, 0});
+    CHECK_FALSE(area.touches_box(corners));
+    corners[7] = {10, 10};
+    CHECK(area.touches_box(corners));
+}
+
+TEST_CASE("net: Ctrl drag adds without duplicates and standing people take priority") {
+    CHECK(drag_selection(ids({3}), false, kUnits) == ids({1, 2, 4, 5, 6, 7, 8}));
+    CHECK(drag_selection(ids({3, 1}), true, kUnits) == ids({3, 1, 2, 4, 5, 6, 7, 8}));
+    CHECK(drag_selection(ids({3}), false, std::span{kUnits}.last(1)) == ids({9}));
+    CHECK(drag_selection(ids({3}), false, {}).empty());
+    CHECK(drag_selection(ids({3}), true, {}) == ids({3}));
+}
+
+TEST_CASE("net: a right-click order behind a firefighter cannot steal the selection highlight") {
+    const auto firefighter = id(5), van = id(1);
+    PointerHits hits{firefighter, {}}; // waiting for the first answer
+    CHECK(hits.highlight(false) == firefighter);
+    hits.order = van;
+    CHECK(hits.highlight(false) == firefighter);
+    CHECK(hits.highlight(true) == van); // a command explicitly activated with the left button
+    hits.selection = {};
+    CHECK(hits.highlight(false) == van);
 }
