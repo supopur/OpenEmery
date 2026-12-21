@@ -3,6 +3,7 @@
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <unordered_set>
 
 namespace oe::editor {
@@ -227,6 +228,39 @@ int unused_child_id(const PropertyNode& root) {
     return id;
 }
 } // namespace
+
+bool FirePlacement::apply(const PrototypeDocument& doc, CommandStack& history, Vec3 position) const {
+    if (revision != doc.revision() || !std::isfinite(position.x) || !std::isfinite(position.y) ||
+        !std::isfinite(position.z)) {
+        return false;
+    }
+    VehicleEdit edit(doc);
+    PropertyNode* fire = nullptr;
+    const char* label = "Place fire source";
+    if (mode == Mode::Add) {
+        if (!edit.add_fire_source()) return false;
+        fire = &edit.list("Children")->children.back();
+    } else {
+        auto* parent = under_root ? edit.root() : edit.list("Children");
+        if (!parent || index >= parent->children.size() || parent->children[index].name != "FireChild") {
+            return false;
+        }
+        fire = &parent->children[index];
+        label = "Move fire source";
+        if (mode == Mode::Duplicate) {
+            // Copy before appending, which can reallocate the parent's children.
+            PropertyNode copy = *fire;
+            copy.set("ID", unused_child_id(*edit.root()));
+            fire = &VehicleEdit::append(*parent, "FireChild");
+            *fire = std::move(copy);
+            label = "Duplicate fire source";
+        }
+    }
+    fire->set("PosX", position.x);
+    fire->set("PosY", position.y);
+    fire->set("PosZ", position.z);
+    return edit.commit(doc, history, label);
+}
 
 bool VehicleEdit::add_fire_source() {
     if (!root()) {

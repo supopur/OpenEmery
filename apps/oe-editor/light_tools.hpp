@@ -289,7 +289,10 @@ class LightTools {
     std::string shown_pattern_; // in the sequencer
 
     // The viewport.
-    enum class Placing : std::uint8_t { None, Light, Beacon, Polygon };
+    enum class Placing : std::uint8_t { None, Light, Beacon, Polygon, Fire };
+    editor::FirePlacement fire_placement_;
+    std::optional<Vec3> fire_hit_;
+    float fire_inner_ = 0, fire_outer_ = 0;
     Placing placing_ = Placing::None;
     std::size_t preset_ = 0;   // of the next beacon
     std::vector<Vec3> points_; // of the polygon being placed

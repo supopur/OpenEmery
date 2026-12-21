@@ -5,6 +5,7 @@
 #include "oe/render/lights.hpp"
 
 #include <doctest/doctest.h>
+#include <limits>
 #include <unordered_map>
 
 namespace {
@@ -117,6 +118,91 @@ TEST_CASE("open house walls and ceilings coexist with fire sources") {
     REQUIRE(edit.list("Children")->children.size() == 2);
     CHECK(edit.list("Children")->children.back().get_int("ID") == 4);
     CHECK_FALSE(edit.add("Unsupported", "test"));
+}
+
+TEST_CASE("fire placement moves and copies a complete source without changing nearby attachments") {
+    using editor::FirePlacement;
+    using Mode = FirePlacement::Mode;
+    model::PrototypeDefinition source;
+    auto& root = VehicleEdit::append(source.tree.root, "Prototype");
+    auto& group = VehicleEdit::append(root, "Children");
+    VehicleEdit::append(group, "Child").set("ID", 1);
+    auto& fire = VehicleEdit::append(group, "FireChild");
+    fire.set("ID", 2);
+    fire.set("Material", std::string("wood"));
+    fire.set("OuterRadius", 310.0f);
+    VehicleEdit::append(fire, "SmallFire").set("Effect", std::string("smoke"));
+    VehicleEdit::append(fire, "Custom").set("Preserve", 7);
+    group.child_groups = {2};
+    VehicleEdit::append(root, "FireChild").set("ID", 3);
+    editor::PrototypeDocument doc;
+    doc.assign(source);
+    editor::CommandStack history(doc, {});
+
+    const FirePlacement move{Mode::Move, doc.revision(), false, 1};
+    REQUIRE(move.apply(doc, history, {12, -5, 37}));
+    const auto moved = doc.definition().tree;
+    const FirePlacement copy{Mode::Duplicate, doc.revision(), false, 1};
+    REQUIRE(copy.apply(doc, history, {-4, 6, 8}));
+    VehicleEdit placed(doc);
+    const auto* children = placed.list("Children");
+    REQUIRE(children);
+    REQUIRE(children->children.size() == 3);
+    CHECK(children->children[0].name == "Child");
+    CHECK(children->children[1].get_float("PosX") == 12);
+    CHECK(children->children[1].get_int("ID") == 2);
+    const auto& duplicate = children->children.back();
+    CHECK(duplicate.get_int("ID") == 4);
+    CHECK(duplicate.get_float("PosX") == -4);
+    CHECK(duplicate.get_float("PosY") == 6);
+    CHECK(duplicate.get_float("PosZ") == 8);
+    CHECK(duplicate.get_string("Material") == "wood");
+    CHECK(duplicate.get_float("OuterRadius") == 310);
+    CHECK(duplicate.children == children->children[1].children);
+    editor::PrototypeDocument reopened;
+    REQUIRE(reopened.read(doc.write()).ok());
+    CHECK(reopened.write() == doc.write());
+    REQUIRE(history.undo());
+    CHECK(doc.definition().tree == moved);
+    CHECK_FALSE(copy.apply(doc, history, {})); // stale even though the same index exists again
+    REQUIRE(history.redo());
+    CHECK(doc.write() == reopened.write());
+    REQUIRE(history.undo());
+    REQUIRE(history.undo());
+    CHECK(doc.definition().tree == source.tree);
+}
+
+TEST_CASE("fire placement supports direct sources and refuses stale or invalid hits without editing") {
+    using editor::FirePlacement;
+    using Mode = FirePlacement::Mode;
+    model::PrototypeDefinition source;
+    auto& root = VehicleEdit::append(source.tree.root, "Prototype");
+    VehicleEdit::append(root, "FireChild").set("ID", 1);
+    editor::PrototypeDocument doc;
+    doc.assign(source);
+    editor::CommandStack history(doc, {});
+    const FirePlacement add{Mode::Add, doc.revision()};
+    CHECK_FALSE(add.apply(doc, history, {0, std::numeric_limits<float>::quiet_NaN(), 0}));
+    CHECK_FALSE(history.can_undo());
+    REQUIRE(add.apply(doc, history, {2, 4, 6}));
+    VehicleEdit placed(doc);
+    REQUIRE(placed.list("Children"));
+    REQUIRE(placed.list("Children")->children.size() == 1);
+    const auto& fire = placed.list("Children")->children.front();
+    CHECK(fire.get_int("ID") == 2);
+    CHECK(fire.get_float("PosZ") == 6);
+    CHECK(fire.get_float("InnerRadius") == model::kUnitsPerMetre);
+    const FirePlacement wrong{Mode::Move, doc.revision(), true, 1};
+    CHECK_FALSE(wrong.apply(doc, history, {})); // the Children container
+    const FirePlacement missing{Mode::Duplicate, doc.revision(), false, 20};
+    CHECK_FALSE(missing.apply(doc, history, {}));
+    const FirePlacement move{Mode::Move, doc.revision(), true, 0};
+    REQUIRE(move.apply(doc, history, {1, 2, 3}));
+    VehicleEdit moved(doc);
+    CHECK(moved.root()->children.front().get_float("PosY") == 2);
+    REQUIRE(history.undo());
+    REQUIRE(history.undo());
+    CHECK(doc.definition().tree == source.tree);
 }
 
 TEST_CASE("person resistance and clip settings persist and support undo") {

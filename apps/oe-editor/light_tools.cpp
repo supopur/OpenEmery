@@ -980,6 +980,9 @@ std::string LightTools::hint() const {
     if (modal_) {
         return modal_->status(motion_) + " · Enter: confirm · Esc: cancel";
     }
+    if (placing_ == Placing::Fire) {
+        return "Click the model to place the fire source · Right-click or Esc to cancel";
+    }
     if (vehicle_) {
         if (place_part_) {
             return "Click the model to place · G move · R rotate · S scale · Right-click to stop";
@@ -1029,6 +1032,20 @@ void LightTools::viewport(Vec2 from, Vec2 size) {
         }
         if (io.MouseDown[ImGuiMouseButton_Left]) {
             owns_left_ = true; // the confirming click selects nothing
+        }
+        return;
+    }
+    if (placing_ == Placing::Fire) {
+        fire_hit_.reset();
+        if (right_clicked || !show_model_ || !part_group_.empty() ||
+            fire_placement_.revision != document_->revision()) {
+            placing_ = Placing::None;
+        } else if (hovered && !io.KeyAlt) {
+            fire_hit_ = view_.model_hit(mouse_, size);
+            if (clicked && fire_hit_) {
+                fire_placement_.apply(*document_, history(), *fire_hit_);
+                placing_ = Placing::None;
+            }
         }
         return;
     }
@@ -1374,6 +1391,7 @@ void LightTools::draw_handles(ImDrawList& draw, Vec2 from, const editor::PickVie
 // --- Commands ----------------------------------------------------------------------------------
 
 bool LightTools::can(Action action) const {
+    if (placing_ == Placing::Fire && action == Action::Deselect) return true;
     if (vehicle_) {
         return selected_part() && (action == Action::Delete || action == Action::Duplicate ||
                                    action == Action::Deselect || action == Action::DuplicateGrab ||
@@ -1404,6 +1422,10 @@ bool LightTools::can(Action action) const {
 }
 
 bool LightTools::run(Action action) {
+    if (placing_ == Placing::Fire && action == Action::Deselect) {
+        placing_ = Placing::None;
+        return true;
+    }
     if (modal()) {
         return true;
     }

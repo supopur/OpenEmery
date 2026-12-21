@@ -8,6 +8,18 @@ enum class PrototypeKind { Object, House, OpenHouse, Person, Vehicle, Particle }
 PrototypeKind prototype_kind(const model::PropertyNode& root, std::string_view path);
 const char* prototype_label(PrototypeKind kind);
 
+// A pending model click holds no pointers into the prototype. Any intervening edit
+// invalidates the indices, including undo followed by redo.
+struct FirePlacement {
+    enum class Mode { Add, Move, Duplicate };
+    Mode mode = Mode::Add;
+    std::uint64_t revision = 0;
+    bool under_root = false;
+    std::size_t index = 0;
+
+    bool apply(const PrototypeDocument& doc, CommandStack& history, Vec3 position) const;
+};
+
 // Work on a private copy until the operation is complete. A cancelled edit has no effect.
 class VehicleEdit {
   public:

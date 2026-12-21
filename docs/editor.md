@@ -356,6 +356,13 @@ These switches do not change the saved prototype. Switching to lights restores t
   authoring. [Live physics](sim.md) still uses script activation and simple boxes.
 - **Fire and damage** selects a material and damaged models, previews burn stages, and edits
   explosions, wrecks, fire sources, radii, burn marks and small and large effects.
+  **Place new source on model** shows the mesh and fire radii for a surface pick. Expand an existing source for
+  **Move on model** or **Duplicate on model**. Hover over the model to preview the
+  flame and heat radii, then click to commit one undo step. Missing the model keeps
+  placement active. Right-click or Esc cancels, as does editing the document before
+  clicking. A copy gets a fresh ID and keeps the material, effects and other settings.
+  Moving changes only the source position. **Add fire source** still starts at the
+  model origin for numeric editing.
   **Particles** have an emitter picker. Particle effects have no live preview yet.
 - Choose assets from the mounted game and mods. Type in a picker to narrow the results.
   Commands come from script declarations. A question mark flags an unrecognised name.

@@ -907,21 +907,21 @@ void LightTools::draw_overlays(ImDrawList& draw, Vec2 from, const editor::PickVi
         draw.AddText({from.x + 11, bottom + 3}, IM_COL32_WHITE, text);
     };
     if (show_fire_) {
-        if (fire_preview_.empty()) {
+        const bool preview = placing_ == Placing::Fire && fire_hit_.has_value();
+        if (fire_preview_.empty() && !preview) {
             notice("No fire sources");
         } else {
             notice("Fire   Orange = inner radius    Yellow = outer radius");
         }
-        for (std::size_t i = 0; i < std::min<std::size_t>(64, fire_preview_.size()); ++i) {
-            const auto& fire = fire_preview_[i];
+        const auto radii = [&](Vec3 center, float inner, float outer) {
             const auto ring = [&](float radius, ImU32 color) {
                 if (!(radius > 0 && radius < 100000)) {
                     return;
                 }
                 const auto at = [&](int j) {
                     const float angle = static_cast<float>(j) * std::numbers::pi_v<float> / 32;
-                    return Vec3{fire.position.x + radius * std::cos(angle),
-                                fire.position.y + radius * std::sin(angle), fire.position.z};
+                    return Vec3{center.x + radius * std::cos(angle), center.y + radius * std::sin(angle),
+                                center.z};
                 };
                 auto previous = at(0);
                 for (int j = 1; j <= 64; ++j) {
@@ -930,8 +930,16 @@ void LightTools::draw_overlays(ImDrawList& draw, Vec2 from, const editor::PickVi
                     previous = next;
                 }
             };
-            ring(fire.inner_radius, orange);
-            ring(fire.outer_radius, yellow);
+            ring(inner, orange);
+            ring(outer, yellow);
+        };
+        for (std::size_t i = 0; i < std::min<std::size_t>(64, fire_preview_.size()); ++i) {
+            const auto& fire = fire_preview_[i];
+            radii(fire.position, fire.inner_radius, fire.outer_radius);
+        }
+        if (preview) {
+            radii(*fire_hit_, fire_inner_, fire_outer_);
+            overlay_label(draw, from, view, *fire_hit_, "Place here", green);
         }
     }
     if (show_collision_ && collision_preview_.empty()) {
@@ -1029,6 +1037,27 @@ void LightTools::fire_fields(VehicleEdit& edit) {
         edit.add_fire_source();
     }
     ui_mark("fire.add");
+    using Mode = editor::FirePlacement::Mode;
+    const auto place = [&](Mode mode, bool under_root, std::size_t index, const PropertyNode* source) {
+        fire_placement_ = {mode, document_->revision(), under_root, index};
+        fire_inner_ = source ? source->get_float("InnerRadius").value_or(0) : model::kUnitsPerMetre;
+        fire_outer_ = source ? std::max(fire_inner_, source->get_float("OuterRadius").value_or(0))
+                             : model::kUnitsPerMetre * 2;
+        fire_hit_.reset();
+        if (!show_model_) {
+            show_model_ = true;
+            shown_tree_.reset();
+            preview_revision_ = ~std::uint64_t{0};
+        }
+        show_fire_ = true;
+        placing_ = Placing::Fire;
+    };
+    if (placing_ == Placing::Fire) {
+        if (ImGui::Button("Cancel placement")) placing_ = Placing::None;
+    } else if (ImGui::Button("Place new source on model")) {
+        place(Mode::Add, false, 0, nullptr);
+    }
+    ui_mark("fire.place");
     for (auto* parent : {&root, edit.list("Children")}) {
         if (!parent)
             continue;
@@ -1040,6 +1069,9 @@ void LightTools::fire_fields(VehicleEdit& edit) {
             ImGui::PushID(static_cast<int>(i));
             if (ImGui::TreeNode("source", "%s #%d", fire.get_string("Name").value_or("Source").c_str(),
                                 fire.get_int("ID").value_or(-1))) {
+                if (ImGui::SmallButton("Move on model")) place(Mode::Move, parent == &root, i, &fire);
+                ImGui::SameLine();
+                if (ImGui::SmallButton("Duplicate on model")) place(Mode::Duplicate, parent == &root, i, &fire);
                 std::string name = fire.get_string("Name").value_or("");
                 if (text_field("Name", name))
                     fire.set("Name", name);
