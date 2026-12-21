@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <condition_variable>
+#include <cstdio>
 #include <deque>
 #include <mutex>
 #include <optional>
@@ -342,6 +343,8 @@ bool Simulation::search_manoeuvre(const VehiclePlanRequest& request, VehiclePlan
 void Simulation::reset_after_recovery(Mover& m) {
     m.speed = m.jam_time = m.blocked_time = m.reverse_time = 0;
     m.lane_offset = m.lane_target = m.lane_hold = m.overtake_time = 0;
+    m.lane_check = m.yield_time = 0;
+    m.lane_free = 1e30f;
     m.blocker = {};
     m.queued = m.backing = false;
 }
@@ -366,47 +369,135 @@ bool Simulation::search_recovery(Mover& m, PathPlan* plan, const PlanView& view)
         return on_road ? 1.0f : kOffRoadCost;
     };
 
+    // Where to rejoin the route: the first free place at least this far along it. A leg that is
+    // blocked all along (a straight leg across ground the vehicle cannot use, a long queue) is
+    // given 12 tries, then the search goes on along the next leg; 48 tries in all. (Giving up
+    // after the first leg left a pursuer wedged beside props for good.)
     float ahead = std::max(1000.0f, 3 * m.params.length);
-    int extra_samples = 12;
+    int leg_samples = 12, samples = 48;
     Vec3 a = view.here;
     std::size_t next = m.next;
-    for (; next < m.route.size(); ++next) {
+    bool found = false;
+    for (; next < m.route.size() && !found; ++next) {
         const Vec3 b = m.route[next].position;
         const float length = distance_xy(a, b);
         // Prefer a clear merge, driving beyond a queue if necessary.
         while (ahead < length) {
             const Vec3 q = lerp(a, b, ahead / length);
             if (footprint_free(m, q, std::atan2(b.y - a.y, b.x - a.x), view.standing, {})) {
+                request.goal = q;
+                found = true;
                 break;
             }
-            if (--extra_samples == 0) {
+            if (--samples == 0) {
+                if (plan) {
+                    plan->log.push_back("Stuck: no free place to rejoin the route ahead.");
+                }
                 return false;
+            }
+            if (--leg_samples == 0) {
+                ahead = length; // on to the next leg
+                break;
             }
             ahead += 150;
         }
-        if (ahead < length) {
-            request.goal = lerp(a, b, ahead / length);
+        if (found) {
             break;
         }
-        ahead -= length;
+        ahead = std::max(0.0f, ahead - length);
+        leg_samples = 12;
         a = b;
     }
-    if (next == m.route.size()) {
+    if (!found) {
         request.goal = a;
     }
+    // The goal is the route from that place on, about 2500 units of it, reached facing along it:
+    // the search then joins the street where a driver would, instead of looping round to touch one
+    // point and leaving the car a hairpin onto the route from there. line_index[i]: the route
+    // waypoint that point i of the line stands for (the first is the merge place on leg `next`).
+    std::vector<std::size_t> line_index;
+    if (found) {
+        request.goal_line.push_back(request.goal);
+        line_index.push_back(next);
+        float length = 0;
+        for (std::size_t i = next; i < m.route.size() && length < 2500; ++i) {
+            length += distance_xy(request.goal_line.back(), m.route[i].position);
+            request.goal_line.push_back(m.route[i].position);
+            line_index.push_back(i);
+        }
+        if (request.goal_line.size() < 2) {
+            request.goal_line.clear();
+            line_index.clear();
+        }
+    }
     if (plan) {
-        plan->log.push_back("Stuck: searching for a local way back to the route, including reverse.");
+        char why[160];
+        std::snprintf(why, sizeof(why),
+                      "Stuck (speed %.0f, stood %.1f s, blocked %.1f s, jammed %.1f s, by #%u): searching for a local "
+                      "way back to the route, including reverse.",
+                      static_cast<double>(m.speed), static_cast<double>(m.stall_time),
+                      static_cast<double>(m.blocked_time), static_cast<double>(m.jam_time), m.blocker.value);
+        plan->log.push_back(why);
         plan->raw.push_back(request.goal);
     }
     VehiclePlanResult result;
     if (!search_manoeuvre(request, result, plan) || !result.reached) {
-        return false;
+        // If already wedged against a kerb, prop or vehicle, allow backing out of what it touches:
+        // near where it stands only, so the way out does not lead on through the same cars.
+        if (view.touched.empty()) {
+            return false;
+        }
+        static const std::vector<ObjectId> kNothing;
+        const float free_reach = std::max(m.params.length, 100.0f) * 0.75f;
+        // The body as the drive tests it (collides): it refuses a step deeper into a building or
+        // prop the vehicle already overlaps, so a way out may not go deeper into one either.
+        const auto body = [&](Vec3 position, float heading) {
+            Obstacle b;
+            b.x = position.x;
+            b.y = position.y;
+            b.heading = heading;
+            b.half_length = std::max(m.params.length, 100.0f) * 0.5f;
+            b.half_width = std::max(m.params.width, 60.0f) * 0.5f;
+            return b;
+        };
+        const Obstacle start_body = body(view.here, m.heading);
+        std::vector<std::pair<Obstacle, float>> inside; // and how deep it is in now
+        static_obstacles_.near(view.here.x, view.here.y, start_body.half_length + start_body.half_width + 100,
+                               [&](const Obstacle& o) {
+                                   if (overlaps(start_body, o)) {
+                                       inside.emplace_back(o, overlap_depth(start_body, o));
+                                   }
+                               });
+        request.ground = [&](Vec3 position, float heading, bool& on_road) {
+            const bool near_start = distance_xy(position, view.here) < free_reach;
+            if (!footprint_free(m, position, heading, view.standing, near_start ? view.touched : kNothing)) {
+                return -1.0f;
+            }
+            if (near_start) {
+                const Obstacle b = body(position, heading);
+                for (const auto& [o, now] : inside) {
+                    if (overlap_depth(b, o) > std::max(kGraze, now + 0.5f)) {
+                        return -1.0f;
+                    }
+                }
+            }
+            on_road = !grid_.empty() && grid_.deck_height(position.x, position.y).has_value();
+            return on_road ? 1.0f : kOffRoadCost;
+        };
+        result = {};
+        if (!search_manoeuvre(request, result, plan) || !result.reached) {
+            return false;
+        }
     }
     std::vector<Waypoint> route{{view.here, 0, true}};
     append_plan(route, result, [&](float x, float y) { return ground_height(x, y); });
+    if (!line_index.empty() && result.goal_segment + 1 < line_index.size()) {
+        // Joined the line on its segment to point goal_segment + 1: on from that waypoint.
+        next = line_index[result.goal_segment + 1];
+    }
     if (next < m.route.size()) {
         const Vec3 merge = route.back().position;
-        route.back() = m.route[next - 1];
+        route.back() = m.route[next > 0 ? next - 1 : 0];
         route.back().position = merge;
         route.insert(route.end(), m.route.begin() + static_cast<std::ptrdiff_t>(next), m.route.end());
     }

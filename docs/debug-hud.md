@@ -115,7 +115,18 @@ one line in `main.cpp`).
 
 ### Pathfinding
 
-Sim/Pathfinding follows the selected unit ("Lock" keeps it after deselecting). The panel asks
+Sim/Pathfinding follows the selected unit ("Lock" keeps it after deselecting). Vehicles in a chase
+are listed as buttons ("Getaway #id", "Pursuer #id", from the snapshot's current action): one click
+follows that vehicle and locks on it, so a getaway car, which nobody owns and nobody can select,
+can be watched too. "Print" writes the unit's state to the console (`path:` lines: position,
+heading, action, gear, lane, the stuck timers, whether a short step forwards or backwards would be
+refused and by what, the route ahead, props and vehicles near, the last plans with their logs); a
+locked vehicle that stands 3 s is printed once by itself, so a stuck car can be read from the log
+after play. While locked, it also writes a line a second (`path: #id at x y heading ... speed ...,
+waypoint i of n gear g -> x y`) and the whole state on each new plan, so a chase can be read back
+afterwards. Plans are "vehicle" (the stuck-car search), "escape" (a getaway's road route, with
+why: going on from a junction, planned afresh and why, turning back) and the others; a stuck plan
+says what made it count as stuck (speed, time stood, blocked, jammed, by which vehicle). The panel asks
 the server ten times a second (`net::RequestPathDebug` / `PathDebug`), and from then on the
 simulation records that unit's route searches, until another unit is asked for (`Simulation::trace_path`,
 `oe/sim/path_trace.hpp`, the last 8 on the server, 16 in the panel). Recording never changes the

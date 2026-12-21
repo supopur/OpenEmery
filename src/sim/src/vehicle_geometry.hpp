@@ -1,0 +1,79 @@
+// Shapes of vehicles on the ground, shared by the driving code (simulation.cpp) and the local
+// planner (vehicle_local.cpp). Internal to src/sim.
+#pragma once
+
+#include "oe/sim/simulation.hpp"
+#include "oe/sim/vec.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+namespace oe::sim {
+namespace {
+
+constexpr float kVehicleCell = 1024; // vehicle index cell size
+constexpr float kClearance = 0.8f;   // of the half widths: how close vehicles may pass (narrow streets)
+
+[[maybe_unused]] Vec3 right_of(Vec3 a, Vec3 b) {
+    const float dx = b.x - a.x, dy = b.y - a.y, len = std::sqrt(dx * dx + dy * dy);
+    return len > 0 ? Vec3{dy / len, -dx / len, 0} : Vec3{};
+}
+
+// How steeply a vehicle moves over to a new lane shift (Mover::lane_offset): sideways units per
+// unit driven, about 15 degrees (20 in a chase). The local planner tests the shift with the
+// yaw this gives. Moving over at a fixed sideways speed swung a slow car's body across the lane,
+// nose first into what stands at the kerb.
+[[maybe_unused]] float lane_shift_slope(const Mover& m) {
+    return m.chasing ? 0.36f : 0.27f;
+}
+
+// Distance on the ground between segments ab and cd.
+[[maybe_unused]] float segment_distance(Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
+    auto point_segment = [](Vec3 p, Vec3 s0, Vec3 s1) {
+        const float dx = s1.x - s0.x, dy = s1.y - s0.y, len = dx * dx + dy * dy;
+        const float t = len > 0 ? std::clamp(((p.x - s0.x) * dx + (p.y - s0.y) * dy) / len, 0.0f, 1.0f) : 0.0f;
+        const float ex = s0.x + dx * t - p.x, ey = s0.y + dy * t - p.y;
+        return std::sqrt(ex * ex + ey * ey);
+    };
+    auto side = [](Vec3 o, Vec3 p, Vec3 q) { return (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x); };
+    const float d1 = side(a, b, c), d2 = side(a, b, d), d3 = side(c, d, a), d4 = side(c, d, b);
+    if (((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0))) {
+        return 0;
+    }
+    return std::min({point_segment(a, c, d), point_segment(b, c, d), point_segment(c, a, b), point_segment(d, a, b)});
+}
+
+// Waggons coupled behind `m` and what it carries ride with it: never in its way.
+[[maybe_unused]] bool tows(const Mover& m, ObjectId other) {
+    return std::find(m.waggons.begin(), m.waggons.end(), other) != m.waggons.end() ||
+           std::find(m.carried_objects.begin(), m.carried_objects.end(), other) != m.carried_objects.end();
+}
+
+// A vehicle's footprint as a capsule: the segment along its length (less the
+// rounded ends), radius half its width.
+[[maybe_unused]] std::pair<Vec3, Vec3> spine(Vec3 centre, float heading, const MoverParams& p) {
+    const float half = std::max(0.0f, (p.length - p.width) * 0.5f);
+    const Vec3 d{std::cos(heading) * half, std::sin(heading) * half, 0};
+    return {centre - d, centre + d};
+}
+
+} // namespace
+
+template <typename Fn> void Simulation::for_each_vehicle_near(Vec3 p, Fn&& fn) const {
+    const auto cx = static_cast<std::int32_t>(std::floor(p.x / kVehicleCell)) + 1024;
+    const auto cy = static_cast<std::int32_t>(std::floor(p.y / kVehicleCell)) + 1024;
+    const auto& movers = world_.movers();
+    for (std::int32_t dy = -1; dy <= 1; ++dy) {
+        for (std::int32_t dx = -1; dx <= 1; ++dx) {
+            const std::uint32_t key =
+                (static_cast<std::uint32_t>(cy + dy) << 16) | (static_cast<std::uint32_t>(cx + dx) & 0xffff);
+            auto it = std::lower_bound(vehicle_cells_.begin(), vehicle_cells_.end(), std::pair{key, 0u});
+            for (; it != vehicle_cells_.end() && it->first == key; ++it) {
+                fn(movers[it->second]);
+            }
+        }
+    }
+}
+
+} // namespace oe::sim

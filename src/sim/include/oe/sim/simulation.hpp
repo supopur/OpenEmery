@@ -563,6 +563,18 @@ struct MapGeometry {
 };
 
 // Cost of the last tick.
+// Counted since the simulation started, for checking how well vehicles drive (docs/sim.md
+// "Vehicles: local driving").
+struct DrivingStats {
+    std::uint64_t static_blocks = 0;  // steps refused because a building, prop or kerb was in the way
+    std::uint64_t vehicle_blocks = 0; // steps refused because a vehicle was in the way
+    std::uint64_t slides = 0;         // steps saved by turning or sliding a little past a corner
+    std::uint64_t lane_shifts = 0;    // times the local planner moved the lane sideways
+    std::uint64_t yields = 0;         // times a vehicle gave way in a deadlock
+    std::uint64_t ghosts = 0;         // times a vehicle passed through another (last resort)
+    std::uint64_t phasings = 0;       // times a player vehicle drove through everything (last resort)
+};
+
 struct TickStats {
     double total_ms = 0;
     double commands_ms = 0;
@@ -819,6 +831,8 @@ class Simulation {
     const RoadGraph& roads() const { return roads_; }
     const NavGrid& grid() const { return grid_; }
     const TickStats& stats() const { return stats_; }
+    // How vehicles fared since the start: blocked steps, slides, yields, passing through (`oe-sim drive-check`).
+    const DrivingStats& driving_stats() const { return driving_stats_; }
     const FireSystem& fire() const { return fire_; }
     // Health, injuries and carrying of persons (docs/sim.md, "Casualties").
     const PersonSystem& persons() const { return persons_; }
@@ -1459,8 +1473,35 @@ class Simulation {
         float side = 0;        // its centre to the right (+) or left (-) of my heading line
         float half_extent = 0; // its half size across my heading
     };
-    Gap gap_ahead(const Mover& m) const;
-    float choose_evasion_lane(const Mover& m, std::size_t seg, float base_lane) const;
+    // The lane ahead as a polyline from the vehicle's own lane point (vehicle_local.cpp).
+    struct LanePath {
+        static constexpr std::size_t kMax = 96;
+        std::array<Vec3, kMax> pts;
+        std::array<float, kMax> s{}; // distance along the polyline from pts[0]
+        std::size_t n = 0;
+        void put(Vec3 q);
+        float length() const { return n ? s[n - 1] : 0.0f; }
+        Vec3 at(float along) const;
+        Vec3 direction_at(float along) const; // unit tangent
+        // Signed distance of q from the polyline (+ right of it), where along it, and its tangent there.
+        float lateral(Vec3 q, float& along, Vec3& tangent) const;
+    };
+    // What the local planner (vehicle_local.cpp) found on a lane shifted sideways by `shift`.
+    struct LaneProbe {
+        float hard = 1e30f; // free way before the footprint touches something
+        float soft = 1e30f; // free way before it comes within the comfortable margin of something
+    };
+    LaneProbe probe_lane(const Mover& m, const LanePath& lane, float shift, float reach, bool traffic_too,
+                         const std::vector<ObjectId>& touched) const;
+    // The sideways shift of the lane that keeps the vehicle clear of what it would touch, within
+    // [-left, right] of the lane; sets m.lane_target / m.lane_free.
+    void choose_lane_shift(Mover& m, const LanePath& lane, float left, float right, bool traffic_too);
+    // A step into a kerb, wall or prop corner: the nearest heading or small sideways slide that is
+    // free. False if there is none.
+    bool slide_step(const Mover& m, Vec3 pos, float& heading, Vec3& next, float direction, float max_turn) const;
+    // Who goes first when two vehicles are in each other's way (higher wins).
+    int drive_priority(const Mover& m) const;
+    Gap gap_ahead(const Mover& m, const LanePath* lane = nullptr) const;
     float street_block_penalty(Vec3 from, Vec3 to, float half_width, ObjectId ignore) const;
     // True if moving `m` from `from` to `to` (facing `heading`; direction +1 forwards,
     // -1 backwards) runs into a vehicle in the direction of travel.
@@ -1535,6 +1576,9 @@ class Simulation {
     NavGrid grid_;
     RoadGraph roads_;
     std::vector<std::uint32_t> evasion_rank_; // static street topology, computed on first escape
+    std::vector<std::uint32_t> evasion_knot_;       // per road node: the junction it belongs to
+    std::vector<std::uint32_t> evasion_knot_first_; // per junction: its first node in evasion_knot_nodes_
+    std::vector<std::uint32_t> evasion_knot_nodes_;
     model::Heightfield terrain_;
     std::vector<MapPath> paths_;
     std::vector<CommandMessage> pending_, applying_;
@@ -1654,6 +1698,7 @@ class Simulation {
     mutable std::unordered_map<std::string, std::int32_t> unit_type_cache_;
     std::map<std::uint32_t, std::array<std::vector<ObjectId>, kGroupCount>> groups_; // by player
     TickStats stats_;
+    DrivingStats driving_stats_;
     LodMap lod_map_;
     LodStats lod_stats_; // what the last refresh found
     bool lod_active_ = false;       // some interest exists and LOD is on

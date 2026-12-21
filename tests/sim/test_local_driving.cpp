@@ -1,0 +1,225 @@
+// Local driving (vehicle_local.cpp, docs/sim.md "Vehicles: local driving"): keeping clear of
+// corners, driving straight on a straight road, seeing a vehicle round a bend.
+#include <doctest/doctest.h>
+
+#include "sim_test_maps.hpp"
+
+#include "oe/sim/simulation.hpp"
+
+#include <cmath>
+
+using namespace oe;
+using namespace oe::sim;
+
+namespace {
+
+model::MapObject placed(model::MapObjectKind kind, std::uint32_t id, Vec3 position, Vec3 half = {120, 55, 0}) {
+    model::MapObject o;
+    o.kind = kind;
+    o.id = id;
+    o.position = position;
+    o.rotation = rotation_z(0);
+    o.bounds = {position - Vec3{half.x, half.y, 0}, position + Vec3{half.x, half.y, 150}};
+    return o;
+}
+
+Vec3 position_of(const Simulation& sim, ObjectId id) {
+    return sim.world().position(sim.world().slot(id));
+}
+
+bool run_until_idle(Simulation& sim, ObjectId id, float seconds) {
+    for (int i = 0; i < static_cast<int>(seconds / sim.dt()); ++i) {
+        sim.tick();
+        if (sim.world().mover(id)->actions.empty()) {
+            return true;
+        }
+    }
+    return false;
+}
+
+} // namespace
+
+TEST_CASE("local driving: a right turn past a house corner poking into the road is taken without touching it") {
+    // A street east, then south. The house's corner pokes into the inside of the bend, where
+    // the rounded lane would graze it.
+    model::Map map = test::flat_map();
+    test::add_street(map, {{-1900, 0, 0}, {0, 0, 0}, {0, -1900, 0}}, 150, "bend");
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1300, -150, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::House, 8, {-230 - 200, -230 - 200, 0}, {200, 200, 0}));
+    Simulation sim(map, {});
+    const ObjectId car{7};
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::MoveTo{car, {-150, -1300, 0}});
+    REQUIRE(run_until_idle(sim, car, 30));
+    CHECK(distance_xy(position_of(sim, car), {-150, -1300, 0}) < 200);
+    CHECK(sim.driving_stats().static_blocks == 0);
+    CHECK(sim.driving_stats().phasings == 0);
+}
+
+TEST_CASE("local driving: a car on the run drives straight down a straight street with the police behind") {
+    model::Map map = test::flat_map();
+    test::add_street(map, {{-1900, -1200, 0}, {1900, -1200, 0}}, 150, "south");
+    test::add_street(map, {{-1900, 1200, 0}, {1900, 1200, 0}}, 150, "north");
+    test::add_street(map, {{-1200, -1900, 0}, {-1200, 1900, 0}}, 150, "west");
+    test::add_street(map, {{1200, -1900, 0}, {1200, 1900, 0}}, 150, "east");
+    Simulation s(map, {});
+    const ObjectId getaway = s.world().next_id();
+    s.submit(cmd::Spawn{ObjectKind::Vehicle, "car", "car", {-1000, -1350, 0}, 0, kNoPlayer});
+    s.tick();
+    const ObjectId police = s.world().next_id();
+    s.submit(cmd::Spawn{ObjectKind::Vehicle, "patrol", "patrol", {-1500, -1350, 0}, 0, PlayerId{1}});
+    s.tick();
+    s.submit(cmd::SetMaxSpeed{getaway, 500});
+    s.submit(cmd::SetMaxSpeed{police, 600});
+    s.submit(cmd::SetVehicleRole{getaway, 28});
+    s.submit(cmd::Escape{getaway, 20});
+    s.tick();
+    s.submit(cmd::Pursue{police, getaway});
+    float worst_heading = 0, worst_lane = 0, worst_police_heading = 0;
+    for (int i = 0; i < 20 * 15; ++i) {
+        s.tick();
+        const Mover& car = *s.world().mover(getaway);
+        const Vec3 p = position_of(s, getaway);
+        if (p.x > -600 && p.x < 800 && std::abs(p.y + 1200) < 400) {
+            worst_heading = std::max(worst_heading, std::abs(wrap_angle(car.heading)));
+            worst_lane = std::max(worst_lane, std::abs(p.y + 1350));
+        }
+        const Mover& cop = *s.world().mover(police);
+        const Vec3 q = position_of(s, police);
+        if (q.x > -600 && q.x < 800 && std::abs(q.y + 1200) < 400) {
+            worst_police_heading = std::max(worst_police_heading, std::abs(wrap_angle(cop.heading)));
+        }
+    }
+    CHECK(worst_heading < 0.12f);       // no weaving
+    CHECK(worst_lane < 60.0f);          // in its lane, not swerving to the kerb
+    CHECK(worst_police_heading < 0.2f); // the pursuer neither
+}
+
+TEST_CASE("local driving: a car parked just round a bend is seen and passed without bumping into it") {
+    model::Map map = test::flat_map();
+    test::add_street(map, {{-1900, 0, 0}, {0, 0, 0}, {0, 1900, 0}}, 150, "bend");
+    // Parked in the right-hand lane of the northbound leg, 300 past the corner.
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1300, -150, 0}));
+    model::MapObject parked = placed(model::MapObjectKind::Vehicle, 9, {150, 400, 0});
+    parked.rotation = rotation_z(kPi / 2);
+    map.objects.push_back(parked);
+    Simulation sim(map, {});
+    const ObjectId car{7};
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::MoveTo{car, {150, 1500, 0}});
+    REQUIRE(run_until_idle(sim, car, 30));
+    CHECK(distance_xy(position_of(sim, car), {150, 1500, 0}) < 200);
+    CHECK(distance_xy(position_of(sim, ObjectId{9}), {150, 400, 0}) < 1);
+    CHECK(sim.driving_stats().vehicle_blocks == 0);
+    CHECK(sim.driving_stats().ghosts == 0);
+    CHECK(sim.driving_stats().phasings == 0);
+}
+
+TEST_CASE("local driving: the speed for a bend is set by grip, braking before it") {
+    model::Map map = test::flat_map();
+    test::add_street(map, {{-1900, 0, 0}, {0, 0, 0}, {0, 1900, 0}}, 150, "bend");
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1800, -150, 0}));
+    Simulation sim(map, {});
+    const ObjectId car{7};
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::SetMaxSpeed{car, 900});
+    sim.submit(cmd::MoveTo{car, {150, 1500, 0}});
+    sim.tick();
+    float fastest = 0, in_bend = 1e9f;
+    for (int i = 0; i < 20 * 20 && !sim.world().mover(car)->actions.empty(); ++i) {
+        sim.tick();
+        const Vec3 p = position_of(sim, car);
+        const float v = std::abs(sim.world().mover(car)->speed);
+        fastest = std::max(fastest, v);
+        if (p.x > -200 && p.y < 100 && p.y > -300) { // in the corner
+            in_bend = std::min(in_bend, v);
+        }
+    }
+    CHECK(fastest > 600);   // speeds up on the straight
+    CHECK(in_bend < 420);   // and slows for the corner
+    CHECK(in_bend > 150);   // but does not crawl round it
+}
+
+TEST_CASE("local driving: a car on the run moves over round a parked car without swinging its nose to the kerb") {
+    // The maintainer's play-test (2026-12-21): the getaway turned its nose into the planters at
+    // the kerb. Moving over at a fixed sideways speed swung a car's body across the lane, and
+    // the lane check tested the footprint parallel to the lane, so the corner it swung into
+    // was never seen.
+    model::Map map = test::flat_map();
+    test::add_street(map, {{-1900, -1200, 0}, {1900, -1200, 0}}, 150, "south");
+    test::add_street(map, {{-1900, 1200, 0}, {1900, 1200, 0}}, 150, "north");
+    test::add_street(map, {{-1200, -1900, 0}, {-1200, 1900, 0}}, 150, "west");
+    test::add_street(map, {{1200, -1900, 0}, {1200, 1900, 0}}, 150, "east");
+    // Parked in the right lane ahead; planters along the right kerb (the road ends at y -1500).
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 20, {-350, -1350, 0}));
+    for (int i = 0; i < 8; ++i) {
+        map.objects.push_back(placed(model::MapObjectKind::House, 30 + static_cast<std::uint32_t>(i),
+                                     {-900.0f + 220.0f * static_cast<float>(i), -1535, 0}, {40, 30, 0}));
+    }
+    Simulation s(map, {});
+    const ObjectId getaway = s.world().next_id();
+    s.submit(cmd::Spawn{ObjectKind::Vehicle, "car", "car", {-1000, -1350, 0}, 0, kNoPlayer});
+    s.tick();
+    s.submit(cmd::SetMaxSpeed{getaway, 500});
+    s.submit(cmd::SetVehicleRole{getaway, 28});
+    s.submit(cmd::Escape{getaway, 20});
+    float worst_heading = 0;
+    for (int i = 0; i < 20 * 6; ++i) {
+        s.tick();
+        const Vec3 p = position_of(s, getaway);
+        if (p.x < 700) {
+            worst_heading = std::max(worst_heading, std::abs(wrap_angle(s.world().mover(getaway)->heading)));
+        }
+    }
+    CHECK(position_of(s, getaway).x > 300); // got past
+    CHECK(worst_heading < 0.45f);           // moved over, did not swing across
+    CHECK(s.driving_stats().static_blocks == 0);
+    CHECK(s.driving_stats().vehicle_blocks == 0);
+}
+
+TEST_CASE("local driving: a car with its nose in a hedge backs out of it and never drives deeper in") {
+    // The maintainer's play-test (2026-12-21): a getaway stood nose first in a hedge, and what a
+    // car already overlaps was ignored altogether, so it drove on through the whole hedge into
+    // the car park behind. Now it may only move out of it.
+    model::Map map = test::flat_map();
+    test::add_street(map, {{1200, -1900, 0}, {1200, 1900, 0}}, 150, "east");
+    test::add_street(map, {{-1900, -1900, 0}, {1900, -1900, 0}}, 150, "south");
+    map.objects.push_back(placed(model::MapObjectKind::House, 40, {890, 0, 0}, {10, 400, 0})); // the hedge
+    Simulation s(map, {});
+    const ObjectId car = s.world().next_id();
+    s.submit(cmd::Spawn{ObjectKind::Vehicle, "car", "car", {1000, 0, 0}, kPi, kNoPlayer});
+    s.tick();
+    const Mover* m = s.world().mover(car);
+    REQUIRE(m);
+    const float half_length = std::max(m->params.length, 100.0f) * 0.5f;
+    const float half_width = std::max(m->params.width, 60.0f) * 0.5f;
+    Obstacle hedge;
+    hedge.x = 890;
+    hedge.half_length = 400;
+    hedge.half_width = 10;
+    hedge.heading = kPi / 2;
+    const auto depth = [&] {
+        const Vec3 p = position_of(s, car);
+        Obstacle body;
+        body.x = p.x;
+        body.y = p.y;
+        body.heading = s.world().mover(car)->heading;
+        body.half_length = half_length;
+        body.half_width = half_width;
+        return overlap_depth(body, hedge);
+    };
+    const float start = depth();
+    REQUIRE(start > 0); // the nose is in the hedge
+    s.submit(cmd::SetVehicleRole{car, 28});
+    s.submit(cmd::Escape{car, 20});
+    float worst = start;
+    float west = 1e30f;
+    for (int i = 0; i < static_cast<int>(8 / s.dt()); ++i) {
+        s.tick();
+        worst = std::max(worst, depth());
+        west = std::min(west, position_of(s, car).x);
+    }
+    CHECK(worst <= start + 1);
+    CHECK(west > 880 - half_length); // never came out on the far side
+    CHECK(std::abs(position_of(s, car).x - 890) > 200); // got away from the hedge
+}

@@ -251,3 +251,36 @@ TEST_CASE("vehicle planner: drives round a wall, and turns round for what is beh
     CHECK(result.reached);
     CHECK(result.points.size() > 800 / 75);
 }
+
+TEST_CASE("vehicle planner: rejoins a route line where it meets it, facing along it") {
+    // A car facing east in a car park; the route runs north up a street at x 1000 from y -200.
+    // Aimed at the route's first point it would loop round to touch it; aimed at the line it turns
+    // up the street and joins it there, facing north.
+    VehiclePlanRequest request;
+    request.start = {0, 0, 0};
+    request.heading = 0;
+    request.turn_radius = 150;
+    request.goal_radius = 100;
+    request.goal = {1000, -200, 0};
+    request.goal_line = {{1000, -200, 0}, {1000, 600, 0}, {1000, 1400, 0}};
+    request.ground = [](Vec3, float, bool& road) {
+        road = false;
+        return 1.0f;
+    };
+    VehiclePlanResult result;
+    REQUIRE(plan_around(request, result));
+    REQUIRE(result.reached);
+    REQUIRE(result.points.size() >= 2);
+    for (bool back : result.backwards) {
+        CHECK_FALSE(back);
+    }
+    const Vec3 a = result.points[result.points.size() - 2], b = result.points.back();
+    CHECK(std::abs(b.x - 1000) < 120);
+    CHECK(b.y > -150);                 // not back down at the first point
+    CHECK(b.y - a.y > std::abs(b.x - a.x)); // heading north
+    float lowest = 0;
+    for (const Vec3& p : result.points) {
+        lowest = std::min(lowest, p.y);
+    }
+    CHECK(lowest > -250); // no loop south to reach it
+}

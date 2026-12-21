@@ -16,17 +16,51 @@ constexpr float kSpot = 48; // poses closer than this (and of one heading) count
 constexpr float kReverseCost = 2;  // per unit, against driving forwards
 constexpr float kGearCost = 200;   // stopping to change direction
 
+// The nearest point of a line to `p`: how far, on which segment, the point and the segment's heading.
+struct LinePoint {
+    float distance = 1e30f;
+    std::size_t segment = 0;
+    Vec3 point;
+    float heading = 0;
+};
+LinePoint line_distance(const std::vector<Vec3>& line, Vec3 p) {
+    LinePoint best;
+    for (std::size_t i = 0; i + 1 < line.size(); ++i) {
+        const Vec3 a = line[i], b = line[i + 1];
+        const float dx = b.x - a.x, dy = b.y - a.y;
+        const float length2 = dx * dx + dy * dy;
+        if (length2 < 1) {
+            continue;
+        }
+        const float t = std::clamp(((p.x - a.x) * dx + (p.y - a.y) * dy) / length2, 0.0f, 1.0f);
+        const Vec3 q = lerp(a, b, t);
+        const float d = distance_xy(p, q);
+        if (d < best.distance) {
+            best = {d, i, q, std::atan2(dy, dx)};
+        }
+    }
+    return best;
+}
+
 // The way to the goal round what stands there, ignoring the turning circle: what the search is
 // steered by, so it looks round a long obstacle instead of pushing against it.
 class WayToGoal {
   public:
-    explicit WayToGoal(const VehiclePlanRequest& r) : goal_(r.goal) {
+    explicit WayToGoal(const VehiclePlanRequest& r) : goal_(r.goal), line_(r.goal_line) {
         constexpr float kAround = 2500;
         constexpr int kMaxSide = 128;
-        low_x_ = std::min(r.start.x, r.goal.x) - kAround;
-        low_y_ = std::min(r.start.y, r.goal.y) - kAround;
-        const float wide = std::abs(r.start.x - r.goal.x) + 2 * kAround;
-        const float high = std::abs(r.start.y - r.goal.y) + 2 * kAround;
+        float min_x = std::min(r.start.x, r.goal.x), max_x = std::max(r.start.x, r.goal.x);
+        float min_y = std::min(r.start.y, r.goal.y), max_y = std::max(r.start.y, r.goal.y);
+        for (const Vec3& p : line_) {
+            min_x = std::min(min_x, p.x);
+            max_x = std::max(max_x, p.x);
+            min_y = std::min(min_y, p.y);
+            max_y = std::max(max_y, p.y);
+        }
+        low_x_ = min_x - kAround;
+        low_y_ = min_y - kAround;
+        const float wide = max_x - min_x + 2 * kAround;
+        const float high = max_y - min_y + 2 * kAround;
         cell_ = std::max(100.0f, std::max(wide, high) / kMaxSide);
         width_ = static_cast<int>(wide / cell_) + 1;
         height_ = static_cast<int>(high / cell_) + 1;
@@ -34,12 +68,27 @@ class WayToGoal {
         std::vector<std::pair<float, int>> open;
         std::vector<float> cost(distance_.size(), 1e30f);
         const auto later = [](const auto& a, const auto& b) { return a.first > b.first; };
-        const int first = index(r.goal);
-        if (first < 0) {
+        const auto seed = [&](Vec3 p) {
+            const int cell = index(p);
+            if (cell >= 0 && cost[static_cast<std::size_t>(cell)] > 0) {
+                cost[static_cast<std::size_t>(cell)] = 0;
+                open.emplace_back(0.0f, cell);
+            }
+        };
+        if (line_.size() >= 2) { // every cell the line crosses is a goal
+            for (std::size_t i = 0; i + 1 < line_.size(); ++i) {
+                const float length = distance_xy(line_[i], line_[i + 1]);
+                for (float t = 0; t <= length; t += cell_ * 0.5f) {
+                    seed(lerp(line_[i], line_[i + 1], length > 0 ? t / length : 0));
+                }
+            }
+            std::make_heap(open.begin(), open.end(), later);
+        } else {
+            seed(r.goal);
+        }
+        if (open.empty()) {
             return;
         }
-        cost[static_cast<std::size_t>(first)] = 0;
-        open.emplace_back(0.0f, first);
         while (!open.empty()) {
             std::pop_heap(open.begin(), open.end(), later);
             const auto [d, at] = open.back();
@@ -74,7 +123,7 @@ class WayToGoal {
         }
     }
     float operator()(Vec3 p) const {
-        const float straight = distance_xy(p, goal_);
+        const float straight = line_.size() >= 2 ? line_distance(line_, p).distance : distance_xy(p, goal_);
         const int at = index(p);
         const float round = at < 0 ? -1.0f : distance_[static_cast<std::size_t>(at)];
         return round < 0 ? straight * 2 : std::max(straight, round);
@@ -89,6 +138,7 @@ class WayToGoal {
         return static_cast<int>(y) * width_ + static_cast<int>(x);
     }
     Vec3 goal_;
+    const std::vector<Vec3>& line_;
     float low_x_ = 0, low_y_ = 0, cell_ = 100;
     int width_ = 0, height_ = 0;
     std::vector<float> distance_;
@@ -141,6 +191,22 @@ bool overlaps(const Obstacle& a, const Obstacle& b) {
         }
     }
     return true;
+}
+
+float overlap_depth(const Obstacle& a, const Obstacle& b) {
+    const float ac = std::cos(a.heading), as = std::sin(a.heading);
+    const float bc = std::cos(b.heading), bs = std::sin(b.heading);
+    const float dx = b.x - a.x, dy = b.y - a.y;
+    const float axes[4][2] = {{ac, as}, {-as, ac}, {bc, bs}, {-bs, bc}};
+    float least = 1e30f;
+    for (const auto& n : axes) {
+        const float ra = a.half_length * std::abs(ac * n[0] + as * n[1]) +
+                         a.half_width * std::abs(-as * n[0] + ac * n[1]);
+        const float rb = b.half_length * std::abs(bc * n[0] + bs * n[1]) +
+                         b.half_width * std::abs(-bs * n[0] + bc * n[1]);
+        least = std::min(least, ra + rb - std::abs(dx * n[0] + dy * n[1]));
+    }
+    return least;
 }
 
 int ObstacleSet::cell(float v) {
@@ -220,8 +286,12 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
     at.emplace(key(request.start, first, 1), 0);
     open.emplace_back(estimate(request.start), 0);
 
+    const bool to_line = request.goal_line.size() >= 2;
+    const auto goal_distance = [&](Vec3 p) {
+        return to_line ? line_distance(request.goal_line, p).distance : distance_xy(p, request.goal);
+    };
     std::uint32_t best = 0;
-    float best_distance = distance_xy(request.start, request.goal);
+    float best_distance = goal_distance(request.start);
     const float start_distance = best_distance;
     std::uint32_t count = 0;
     while (!open.empty() && count < request.budget) {
@@ -237,12 +307,23 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
         if (expanded) {
             expanded->push_back(from.position);
         }
-        const float d = distance_xy(from.position, request.goal);
+        LinePoint joined;
+        if (to_line) {
+            joined = line_distance(request.goal_line, from.position);
+        }
+        const float d = to_line ? joined.distance : distance_xy(from.position, request.goal);
         if (d < best_distance) {
             best = current;
             best_distance = d;
         }
-        if (d <= request.goal_radius) {
+        // On the line it must also face along it, driving forwards: from there it drives on.
+        const bool there = d <= request.goal_radius &&
+                           (!to_line || (current != 0 && from.gear > 0 &&
+                                         std::abs(std::remainder(static_cast<float>(from.heading) * turn -
+                                                                     joined.heading,
+                                                                 kTau)) <= request.goal_heading_tolerance));
+        if (there) {
+            out.goal_segment = joined.segment;
             out.reached = true;
             best = current;
             best_distance = d;
@@ -292,11 +373,20 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
     if (out.reached && best_distance > 20) { // the last bit, if the vehicle fits there
         bool on_road = false;
         const Vec3 last = out.points.back();
-        const float bearing = std::atan2(request.goal.y - last.y, request.goal.x - last.x);
+        // Onto the line: a point a little ahead on it, so the car does not cut across to it.
+        Vec3 goal = request.goal;
+        if (to_line) {
+            const LinePoint j = line_distance(request.goal_line, last);
+            const Vec3 b = request.goal_line[j.segment + 1];
+            const float rest = distance_xy(j.point, b);
+            goal = rest > 1 ? lerp(j.point, b, std::min(1.0f, best_distance / rest)) : b;
+            out.goal_segment = j.segment;
+        }
+        const float bearing = std::atan2(goal.y - last.y, goal.x - last.x);
         const float facing = static_cast<float>(nodes[best].heading) * turn;
         if (std::abs(std::remainder(bearing - facing, kTau)) < 1.05f &&
-            request.ground(request.goal, bearing, on_road) >= 0) {
-            out.points.push_back(request.goal);
+            request.ground(goal, bearing, on_road) >= 0) {
+            out.points.push_back(goal);
             out.backwards.push_back(false);
             best_distance = 0;
         }

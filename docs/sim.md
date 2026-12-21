@@ -715,9 +715,18 @@ All numbers are **likely**; the original's are unknown.
 design; the original's chasing was script-driven and every number here is a choice.
 
 - **Pursuer**: drives the trail its quarry left (the newest point of it within 350), else the road graph to
-  where the quarry is. Top speed 1.15x, 1.3x over 600 behind, 1.45x over 1500; lights and siren on; no
-  waiting at junctions; goes round slower traffic. In a chase nobody slows for corners and the turning
-  radius is 0.75x for police and 0.4x for evaders, with the tail drawn sliding out (`Mover::slide`). Several pursuers queue behind each
+  where the quarry is. Where the trail doubles back (the quarry backed out of a bay or a hedge)
+  those points are left out, so the pursuer does not shunt to and fro where the quarry reversed.
+  It re-plans every 8 ticks on a trail, 20 on the roads; a manoeuvre is driven to its end first,
+  unless the quarry is more than 800 from where it leads. (Until 2026-12-21 the re-plan counter,
+  a byte, wrapped to 255 during a manoeuvre, and the pursuer drove on for 12.75 s to where the
+  quarry had been.) Top speed 1.15x, 1.3x over 600 behind, 1.45x over 1500; lights and siren on; no
+  waiting at junctions; goes round slower traffic. In a chase corners are taken at twice the grip of
+  ordinary driving (900 instead of 450, "Vehicles: local driving") and the turning
+  radius is 0.75x for police and 0.6x for evaders, with the tail drawn sliding out (`Mover::slide`).
+  Nobody passes through a vehicle in a chase, and a stuck pursuer recovers like a player's vehicle
+  (a local manoeuvre, "Vehicles: leaving the road"); the getaway car is not an obstacle to its
+  pursuers' lane choice, so they stay behind it instead of swerving round it. Several pursuers queue behind each
   other at the leader's speed. The action ends when the quarry stands and the pursuer is within 600 (or
   queued within 1500).
 - **Traffic** (nobody's cars, not responding, not chased) pulls over and slows for a siren behind it.
@@ -729,6 +738,15 @@ design; the original's chasing was script-driven and every number here is a choi
   branching cul-de-sac. A car starting on a removed branch follows it out to the through
   streets. Among through streets it favours distance from the police and going straight,
   with a random term from the simulation. The simulation caches these ranks on first use.
+  Road nodes within 80 of each other, linked by a short link that touches a junction (or by a
+  link of no length), count as one junction (a knot) for both the ranks and the choice
+  (`escape_topology` in `pursuit.cpp`). Where a side street crosses a street at a slant and
+  ends just past it, its end is joined back to the street, and the three links close a triangle
+  a few dozen units across. Taken for a circuit, that triangle outranked the street ahead,
+  and a car that reached it went round it and drove back the way it came (KH, 2026-12-21).
+  Now a knot is crossed in one step from the street it came by to a street out of it, never
+  the way back, and its links are never a choice. Bends of a curving street (nodes of two
+  links each) are not joined up.
   On a network without a circuit it favours deeper branches and can turn back. Dynamic
   blockages and disconnected roads can still prevent movement.
   **Ordinary pressure requires at least 120 seconds of pursuit.** Time spent escaping
@@ -744,7 +762,20 @@ design; the original's chasing was script-driven and every number here is a choi
 - **Escape** (`OEPolice::Escape(car, seconds)`, `api/openemery/police.json`, `cmd::Escape`): OpenEmery's
   extension for scripts. The car drives off along the roads before anyone follows; a pursuit takes over.
   A blocked evader may use the same local route recovery as a player vehicle,
-  including reversing around parked vehicles. The pursuit trail still guides the
+  including reversing around parked vehicles. Its road route starts on the street's middle
+  line (not at the car, which may stand at the kerb), so the lane it keeps runs along the
+  street; a new leg goes on from the junction and street the last one ended with
+  (`Mover::evade_at`, `evade_came`). Only when the first car length and a half (at least 300)
+  of its departure is blocked (a parking bay, a fence under the nose) does it start with a
+  manoeuvre (`recover_vehicle`); what stands further on is the lane planner's to drive round.
+  (Until 2026-12-21 the whole way to the first route point counted, so a car parked a few hundred
+  units ahead sent the getaway off on the manoeuvre search's 22.5-degree zigzags.) Where map paths
+  meet without sharing a node, the road graph can hold two nodes a few units apart, and a route
+  ran to one, back to the other and on (a 12-unit stub off a street in KH): such spikes (a leg
+  under 60 where the route turns back by more than 2.3 rad, or two points together) are taken out
+  of a new escape route, except its last two points, which the next leg goes on from. The lane
+  curve folded back on itself there, and a getaway beside the street aimed away from it, nose
+  first through a hedge (2026-12-21). The pursuit trail still guides the
   pursuing cars. Recovery also applies during a scripted escape before pursuit.
   Scripts are loaded with the macro `OPENEMERY`, so a mod can put extension calls behind
   `#ifdef OPENEMERY` and still run in the original.
@@ -753,7 +784,10 @@ design; the original's chasing was script-driven and every number here is a choi
 - **KH**: its `FOXChase` command was changed (maintainer's mod) to use `PushActionMoveFollow` instead of
   repeated moves to where the car was; a missing `&&` in its `CheckTarget` was added. Its stolen car call
   (721) was rewritten in the same way (`CreateGetaway` in `FOXCallManager.script`, behind
-  `#ifdef OPENEMERY`): the Audi starts at the scene with its thieves and drives off by itself. BFERF and
+  `#ifdef OPENEMERY`): the Audi starts at the scene with its thieves and drives off by itself. It is
+  parked along the street there (`AlongStreet`, from two pairs of `OEQuery::NearestRoadPoint`),
+  facing the way traffic goes on its side; created without a rotation it stood crosswise, nose to
+  the kerb, and had to get out of that with the first police car right behind it (2026-12-21). BFERF and
   the base game have no ground chase; the base game's `Follow` is the helicopter's (`PushActionHeliFollow`).
 
 The KH pursuit test expects the edited follow command above. The local KH copy
@@ -1184,8 +1218,8 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   A clear target in reversing range behind a slow vehicle bypasses the graph. Route points
   under 30 units apart (a crossing split into several nodes, a join's stub) are merged.
 - Following: progress along the route by projection (on to a later segment that is
-  clearly nearer when a corner is cut; never backwards), then pure pursuit on a
-  point ahead, offset into the right-hand lane (`+0.5 × half width`), the middle with
+  clearly nearer when a corner is cut; never backwards), then tracking a lane (below; before
+  2026-12-21 pure pursuit, which cut across the road and weaved) offset into the right-hand lane (`+0.5 × half width`), the middle with
   `Response::LightsAndSiren`, the left lane while overtaking. The lane ahead is a curve:
   at each corner the lane lines of the two legs meet where they cross (on a right turn
   before the junction's middle, on a left turn after it), rounded with the vehicle's
@@ -1196,15 +1230,18 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   (a chase: a quarter, 150 to 300). The aim must lie outside
   both turning circles: at a tight corner the vehicle looks further along the route
   (up to 3 turning radii more) until it does, so it takes the corner as tightly as it can
-  instead of shunting. Turning is limited by the turning radius: the yaw rate is the
+  instead of shunting. The vehicle steers its front axle onto the lane curve (a Stanley
+  controller, "Vehicles: local driving"); pure pursuit on the aim is kept for a lane more than
+  400 units away or an aim more than 1.2 rad off the nose. Turning is limited by the turning radius: the yaw rate is the
   speed divided by it, so a vehicle turns only as it rolls and never on the spot (a
   standing vehicle used to keep turning while it waited). The radius is 180 units for
   every vehicle (`kTurnRadius`, **ours**: the maintainer asked for one good-enough radius,
   not one per vehicle). A vehicle following a map path (`FollowPath`: traffic, a path a
   script set) has none: it turns as the path turns. A chase
   turns at 0.75 of it. Speed by the steering angle (an aim
-  nearly behind: 50 at most), corners ahead within
-  braking distance, the end of the route, and the gap to the vehicle ahead (a
+  nearly behind: 50 at most), the curves of the lane ahead by grip (below), the end of the
+  route, the free way the local planner found, and the gap to the vehicle ahead, looked for
+  along the lane curve so a vehicle just round a bend is seen (a
   spatial hash of vehicles, 1,024-unit cells). Speed is negative while backing up.
 - Reversing (the maintainer: vehicles must be able to go in reverse): a destination at most
   1,200 units away and within 70 degrees of straight behind is driven to backwards
@@ -1222,7 +1259,11 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
 - Vehicles collide: each body is a capsule (its centre line, `length − width`
   long, and a clearance of 0.8 × the two half widths, so lanes of narrow streets
   pass). A step that brings a vehicle closer to another one in its direction of
-  travel is not taken; keeping the distance or moving apart is. A vehicle whose
+  travel is not taken; keeping the distance or moving apart is. A step refused by a vehicle,
+  a building or a prop first tries a little more or less steering or a small sideways ease
+  (`Simulation::slide_step`), only as much as the wheels allow in that step (extra turn up to
+  the step over 0.4 of the length, sideways up to 0.3 of the step), so a grazed corner or kerb
+  does not stop a vehicle and a standing one cannot wriggle out of a box. A vehicle whose
   prototype says `Collision = 0` (`UnitPrototype::collision`, `Mover::collides`; KH's
   parking marker `pos_maker.e4p`) is driven through.
 - Queued: a vehicle held back by what is ahead (the gap to the vehicle ahead, a
@@ -1253,16 +1294,20 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   without emergency lights stops, only on the way in; a waiting car claims no junction and is
   not cleared away as jammed. The stop lines are tested as geometry: the walk grid's 64-unit
   cells are wider than some of them.
-- Deadlocks: a vehicle blocked by a collision backs up for 1.5 s after
-  2–4 s (staggered by id), only when the one in the way stands too and nothing is
-  behind; a vehicle crossing in front is waited for. Last resort against gridlock: a
-  vehicle that has hardly moved for 6 s (backing up counts as not moving; before, the
-  back-and-forth reset the count, and vehicles shunted in junctions until traffic was
-  removed after 30 s) passes through the one driving vehicle in its way until clear of
-  it (3–10 s); never through a parked one.
+- Deadlocks: two vehicles in each other's way settle who goes first by priority
+  (`Simulation::drive_priority`: in a chase 400, lights and siren 300, another response 100,
+  a player's 100, not traffic 20; equal: the lower id). When the other one stands, the second
+  backs up for 1.5 s after 0.8 s blocked, and then gives way (`Mover::yield_time`, 4 s:
+  it stays put while the first passes); the first waits 4 s before it backs off in turn. A
+  vehicle against a wall backs off after 1.5 s (an evader: 0.6 s). A vehicle crossing in
+  front is waited for. Last resort against gridlock that giving way did not untangle: a
+  vehicle that has hardly moved for 20 s (backing up counts as not moving) passes through the
+  one driving vehicle in its way until clear of it (3–10 s); never through a parked one, one
+  in a chase or one with a pursuit trail. (Until 2026-12-21 this came after 6 s, and was most
+  of how jams cleared.)
 - A stalled player vehicle tries a local hybrid A* detour after 2 s, before passing
   through traffic (see "Vehicles: leaving the road"). A player-owned vehicle still
-  barely moving after 6 s
+  barely moving after 15 s, not in a chase
   (pinned against a parked car, wedged off the road) drives through every vehicle
   (`Mover::phasing_time`) until it overlaps none and is back within max(150, the road's
   half width) of its route, at most 30 s. A new route ends it. NPC traffic does not do
@@ -1398,6 +1443,81 @@ obstacles alone. Live collision checks, passing and local recovery handle traffi
 the vehicle reaches it. Only a remaining obstruction closes the edge for another road
 search (up to four retries). Traffic following map paths and chases skip the lane check.
 
+### Vehicles: local driving
+
+`src/sim/src/vehicle_local.cpp` (D-145). Every land vehicle that drives a route of its own
+(not traffic on a map path, not a boat, ship or aircraft) plans the next stretch of its lane
+itself, every 0.15 s, so it keeps a small clearance from what is beside the road and passes
+what stands in it without bumping into it.
+
+- **The lane** (`Simulation::LanePath`): the lane curve of "Following" as a polyline of up to
+  96 points with distances along it, from the vehicle on as far as
+  max(look-ahead + 3 turning radii + 600, braking distance + 300).
+- **Choosing a sideways shift** (`choose_lane_shift`): the vehicle's footprint is moved along
+  the lane, shifted sideways by a candidate amount, every 40–90 units (0.6 of its half length),
+  as far as max(350, min(1200, 1.6 × speed + its length)). Each sample is tested against the
+  walk grid (its four corners), buildings and props (`static_obstacles_`), standing vehicles,
+  and in a chase moving vehicles too, where they will be at constant speed. A shift is
+  eased in over distance, not time: at most 0.27 sideways per unit driven (about 15 degrees;
+  0.36 in a chase, `lane_shift_slope`), and the footprint is tested turned by the angle it
+  has while moving over. (Until the play-test of 2026-12-21 the offset moved at a fixed 150
+  or 360 units/s and the footprint was tested parallel to the lane: a car at moderate speed
+  swung 40–60 degrees across the lane and put its nose into the planters at the kerb.) Two margins:
+  touching (0, `hard`) ends the free way, coming within 30 (`soft`) is avoided when it can be.
+  Shifts tried: 0, then ±20, 40, 70, 100, 140, 190, 250, inside a band: on the right up to the
+  kerb (the body stays on the road), on the left up to 0.35 of the road's half width
+  past its middle line (the whole road in a chase or with siren); a vehicle off the road ±80. The cost prefers
+  a small shift, the current one, and the longest free way. A chosen shift is held 1.2 s
+  (keeping it does not renew the hold), then the vehicle goes back to its lane as soon as that
+  is clear. Buildings and props the vehicle already overlaps do
+  not count, so it can drive out of them; the collision check still refuses a step that takes
+  the body deeper into one than `kGraze` (12 units, `oe/sim/obstacles.hpp`, `overlap_depth`).
+  Ignoring them altogether let a getaway that touched a hedge drive on through the whole hedge
+  (2026-12-21). A manoeuvre out of a corner may graze what the vehicle touches where it stands,
+  as its search allowed, to the same depth. Vehicles behind or beside it going the same way,
+  queued ones, its towed load and its quarry in a chase are left out.
+- **The free way** (`Mover::lane_free`): what the best shift leaves, counted down as the
+  vehicle drives between checks. The vehicle is never faster than it can stop in it (25 units
+  short), and creeps on at 60 when it is gone, so the collision check (sliding, backing off,
+  recovery) decides at the last moment.
+- **Steering** (Stanley): the front axle (0.6 of the length ahead of the middle, at least 100)
+  is held on the lane. The wheels point along the lane's heading 0.12 s ahead (10–120 units)
+  plus atan(2.5 × how far the axle is beside the lane / (speed + 120)), limited to the turning
+  circle. A car on a straight street therefore drives straight down its lane; pure pursuit
+  (aiming at a point ahead) turned towards the point and overshot, which made getaway cars
+  weave and hit the kerb.
+- **Speed for curves**: at each point of the lane the radius of its curve sets a speed,
+  √(grip × radius), with grip 450 units/s² (a chase 900); the vehicle brakes in time to be at
+  that speed there, and for route corners beyond the lane by the old angle rule.
+- **Counting** (`Simulation::driving_stats`, `DrivingStats`): steps refused at walls and props
+  and at vehicles, slides, lane shifts, yields, vehicles passed through and phasings.
+
+Measured with `oe-sim drive-check` ("Debugging traffic") on KH Next Gen's free-play map, 8
+chases of 60 s from random streets, the Audi getaway against the FSTW police car (2026-12-21,
+before and after this change):
+
+| | seed 5 before | seed 5 after | seed 9 before | seed 9 after |
+|---|---|---|---|---|
+| getaway: average speed, units/s | 314 | 306 | 332 | 394 |
+| getaway: time standing | 13.3% | 15.1% | 15.0% | 4.7% |
+| getaway: time off the road | 10.1% | 3.0% | 13.0% | 5.6% |
+| getaway: weaves per 100,000 units | 209 | 93 | 177 | 69 |
+| police: average speed, units/s | 120 | 303 | 143 | 385 |
+| police: time standing | 68.8% | 25.6% | 68.9% | 13.4% |
+| police: weaves per 100,000 units | 181 | 74 | 97 | 53 |
+
+One start of seed 5 is in a corner of the map with hardly a way out and accounts for most of
+its standing in both. Traffic on map paths is not measured by it.
+
+After the maintainer's play-test the same day (a getaway put its nose into the planters at the
+kerb) four more fixes went in: the gentle, yaw-tested shift above, the short departure check
+("Pursuits"), the shift hold that never ran out, and the rejoin search of a stuck vehicle
+("Vehicles: leaving the road"). Measured on the Mac (its numbers differ from the Linux machine's
+above) before and after them: seed 5 getaway standing 15.1% → 9.3%, police average speed
+187 → 257 units/s, police standing 43.6% → 23.8%, steps refused at walls and props 1,070 → 50;
+seed 9 getaway standing 16.5% → 7.8%, police 278 → 332 units/s, police standing
+26.3% → 15.0%.
+
 ### People: vehicles and each other
 
 A walker whose way to its next route point crosses a vehicle's rectangle (25 units of room)
@@ -1439,13 +1559,24 @@ A blocked approach to the first street is repaired locally by `clear_road`, rejo
 route beyond the obstruction. At most 60,000 poses for the final manoeuvre; if the target is not reached the vehicle drives as near
 as was found. Boats and ships do not do this. When a player vehicle stalls while steering or driving a
 manoeuvre, it takes a fresh obstacle snapshot and searches up to 12,000 poses, including
-reverse. The merge point is at least 1,000 units or three vehicle lengths along the
-remaining route, or the end if closer. The vehicle drives the detour exactly and resumes
-the remaining route. A failed search leaves the previous route and gridlock timers intact.
+reverse. The merge point is the first free place at least 1,000 units or three vehicle
+lengths along the remaining route, or the end if closer: 12 places 150 apart are tried on a
+leg, then the next leg, 48 in all ("no free place to rejoin the route ahead" in the debug log
+after that; until 2026-12-21 the search gave up after the first leg, which left a pursuer
+wedged beside props for good). If the vehicle already touches something, the second try lets
+it move out of that only within 0.75 of its length of where it stands. The goal is not that one
+place but the route from there on, about 2,500 units of it (`VehiclePlanRequest::goal_line`): the
+search ends on any point of it, driving forwards and facing along it within 0.7 rad, and the route
+goes on from the segment it joined (`VehiclePlanResult::goal_segment`). Aimed at one point, with any
+heading, a getaway leaving a car park looped round to touch it and was left a hairpin onto the
+street from there (2026-12-21). The vehicle drives the
+detour exactly and resumes the remaining route. A failed search leaves the previous route and
+gridlock timers intact.
 A blocked manoeuvre more than 1.5 vehicle lengths (clamped to 400–800 units) from
 the end keeps retrying instead of reporting arrival after 8 s.
 Searches are spaced at least 5 s apart on the same order and use the same worker as initial
-planning. Signal waits, map paths, NPC traffic and chases do not trigger recovery.
+planning. Signal waits, map paths and NPC traffic do not trigger recovery; in a chase both the
+getaway car and its pursuers recover.
 
 ### Map paths
 
@@ -2055,6 +2186,25 @@ Only switches are in the sim; what a lamp looks like and when it flashes is the 
 - `OE_SIM_DUMP=1`: lists vehicles still standing at the end and the nearest vehicle
   in front of each.
 
+`oe-sim drive-check <game> [mods...] <map> --getaway <e4p> --police <e4p>` measures chases
+(`apps/oe-sim/drive_check.cpp`): each run picks a random street (at least 900 long and 160
+wide), puts the getaway car (vehicle type 28) in its right lane and a player's police car 650
+behind it, lets the car escape and the police pursue after 2 s, and reports for each the
+distance driven, time standing (under 50 units/s), time off the road (more than 20 beyond the
+street's half width), weaves (the turning direction flipping above 0.25 rad/s at over
+200 units/s) and the `DrivingStats`. `--runs N` (8), `--seconds S` (90), `--seed N`, `--run N`
+only that run, `--verbose` a line per second (with `--run`, per 4 ticks) of both vehicles'
+state, `--trace car|police` that vehicle's route searches with their decisions in words (as the
+debug HUD's Pathfinding panel), each time it comes to a stop its route and the buildings and
+props beside it, and with `--verbose` its next route points (with the gear of manoeuvre legs) on
+every line. `--at x,y,degrees` starts the getaway there instead (one run), with the police 650
+behind or at `--police-at x,y,degrees`: a stuck car from a play log (the debug HUD's Pathfinding
+panel prints `path: unit ... pos x y, heading d deg`) is reproduced without the viewer.
+
+`oe-sim roads <game> [mods...] <map> --near x,y[,r]` lists the road nodes within r (800) of a
+point with every link out of each (the node at its other end, street, half width, length): for
+reading a junction a car drove strangely at.
+
 ## Plan: a navigation mesh
 
 The grid is the first, coarse step: it knows the area grid, areas and streets, and
@@ -2100,7 +2250,8 @@ Facts to get from the maintainer or the original game (not to guess):
 - Traffic lights: which groups does the original show green together, what are the
   `<seconds>` in their names, and how long are yellow and all red?
 - How the original resolves gridlock: do vehicles pass through each other, wait, or
-  get removed? Today a vehicle jammed for 8 s passes through the vehicle in its way.
+  get removed? Today the lower priority gives way, and a vehicle jammed for 20 s passes
+  through the vehicle in its way.
 - End of path: the official editor manual ([editor-manual.md](legacy/editor-manual.md))
   says objects on *Forward* and *Backward* paths are deleted at the end, while *Loop* and
   *PingPong* repeat. Placed vehicles should follow the same rule (today a placed vehicle

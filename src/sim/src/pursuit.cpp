@@ -8,6 +8,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numeric>
+#include <string>
 
 namespace oe::sim {
 
@@ -37,56 +39,152 @@ constexpr int kEvasionLegs = 6;             // junctions planned ahead while run
 constexpr float kEdgeMargin = 2500;         // a getaway does not run this close to the map's edge
 constexpr std::int32_t kTrailReplan = 8;    // ticks between route updates on a trail
 constexpr std::int32_t kRoadReplan = 20;    // and on the road network
+constexpr float kTurnBackSpeed = 150;       // a getaway planned afresh turns back only below this
 
-// Peel dead ends in layers. Streets remaining in the graph's 2-core allow
-// indefinite travel without reversing. A car starting on a peeled branch
-// reaches them by following increasing ranks. On a tree this favours longer
-// branches while still allowing a turn round when there is no circuit.
-std::vector<std::uint32_t> escape_ranks(const RoadGraph& roads, const NavGrid& grid) {
+// Road nodes this close count as one junction when a getaway picks its way. Where map paths meet,
+// the road graph holds join links a few dozen units long; at a crossing they can close a
+// triangle, which the peeling below took for a circuit (a car "goes round" it by turning back
+// the way it came), and a getaway picked its way through it (2026-12-21, KH).
+constexpr float kKnot = 80;
+
+// Junctions as knots of road nodes (`knot[node]`, members `nodes[first[k]] .. nodes[first[k+1]-1]`)
+// and each node's escape rank. Peel dead ends in layers, over knots: streets remaining in the
+// graph's 2-core allow indefinite travel without reversing. A car starting on a peeled branch
+// reaches them by following increasing ranks. On a tree this favours longer branches while
+// still allowing a turn round when there is no circuit.
+void escape_topology(const RoadGraph& roads, const NavGrid& grid, std::vector<std::uint32_t>& rank,
+                     std::vector<std::uint32_t>& knot, std::vector<std::uint32_t>& first,
+                     std::vector<std::uint32_t>& members) {
     const auto& nodes = roads.nodes();
+    const auto& edges = roads.edges();
+    const auto count = static_cast<std::uint32_t>(nodes.size());
+
+    // Knots: a short link joins its ends when one of them is a junction (so the bends of a
+    // curving street, nodes of two links each, never chain up), and a link of no length always.
+    std::vector<std::uint32_t> parent(count);
+    std::iota(parent.begin(), parent.end(), 0u);
+    const auto root = [&](std::uint32_t x) {
+        while (parent[x] != x) {
+            x = parent[x] = parent[parent[x]];
+        }
+        return x;
+    };
+    std::vector<std::uint32_t> links(count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        for (const auto id : roads.edges_at(i)) {
+            links[i] += edges[id].water ? 0 : 1;
+        }
+    }
+    for (const auto& e : edges) {
+        const float d = distance_xy(nodes[e.a], nodes[e.b]);
+        if (!e.water && (d < 1 || (d < kKnot && std::max(links[e.a], links[e.b]) >= 3))) {
+            parent[root(e.a)] = root(e.b);
+        }
+    }
+    knot.assign(count, RoadGraph::kNone);
+    std::uint32_t knots = 0;
+    for (std::uint32_t i = 0; i < count; ++i) {
+        const auto r = root(i);
+        if (knot[r] == RoadGraph::kNone) {
+            knot[r] = knots++;
+        }
+        knot[i] = knot[r];
+    }
+    first.assign(knots + 1, 0);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        ++first[knot[i] + 1];
+    }
+    for (std::uint32_t k = 0; k < knots; ++k) {
+        first[k + 1] += first[k];
+    }
+    members.assign(count, 0);
+    std::vector<std::uint32_t> fill(first.begin(), first.end() - 1);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        members[fill[knot[i]]++] = i;
+    }
+
     const float span = grid.cell_size() * static_cast<float>(std::min(grid.width(), grid.height()));
     const float margin = std::min(kEdgeMargin, 0.1f * span);
-    std::vector<std::uint32_t> rank(nodes.size(), RoadGraph::kNone);
-    std::vector<std::uint32_t> degree(nodes.size());
-    std::vector<std::uint32_t> leaves;
-    for (std::uint32_t i = 0; i < nodes.size(); ++i) {
+    std::vector<std::uint32_t> krank(knots, RoadGraph::kNone);
+    for (std::uint32_t i = 0; i < count; ++i) {
         const auto p = nodes[i];
         if (grid.width() && (!grid.cell_at(p.x - margin, p.y - margin) ||
                              !grid.cell_at(p.x + margin, p.y + margin))) {
-            rank[i] = 0;
+            krank[knot[i]] = 0;
         }
     }
-    // Two street ends can each link to the other. Count distinct neighbours,
-    // or the two zero-length links masquerade as a driveable circuit.
-    std::vector<std::uint32_t> seen(nodes.size(), RoadGraph::kNone);
-    const auto visit = [&](std::uint32_t node, auto fn) {
-        for (const auto id : roads.edges_at(node)) {
-            const auto& e = roads.edges()[id];
-            const auto other = e.a == node ? e.b : e.a;
-            if (!e.water && rank[other] && seen[other] != node) {
-                seen[other] = node;
-                fn(other);
+    // Count distinct neighbouring knots, or two links between the same junctions masquerade as
+    // a driveable circuit.
+    std::vector<std::uint32_t> seen(knots, RoadGraph::kNone);
+    const auto visit = [&](std::uint32_t k, auto fn) {
+        for (std::uint32_t m = first[k]; m < first[k + 1]; ++m) {
+            const auto node = members[m];
+            for (const auto id : roads.edges_at(node)) {
+                const auto& e = edges[id];
+                const auto other = knot[e.a == node ? e.b : e.a];
+                if (!e.water && other != k && krank[other] && seen[other] != k) {
+                    seen[other] = k;
+                    fn(other);
+                }
             }
         }
     };
-    for (std::uint32_t i = 0; i < nodes.size(); ++i) {
-        visit(i, [&](std::uint32_t) { ++degree[i]; });
-        if (rank[i] && degree[i] <= 1) {
-            rank[i] = 1;
-            leaves.push_back(i);
+    std::vector<std::uint32_t> degree(knots);
+    std::vector<std::uint32_t> leaves;
+    for (std::uint32_t k = 0; k < knots; ++k) {
+        visit(k, [&](std::uint32_t) { ++degree[k]; });
+        if (krank[k] && degree[k] <= 1) {
+            krank[k] = 1;
+            leaves.push_back(k);
         }
     }
     std::fill(seen.begin(), seen.end(), RoadGraph::kNone);
     for (std::size_t i = 0; i < leaves.size(); ++i) {
-        const auto node = leaves[i];
-        visit(node, [&](std::uint32_t other) {
-            if (rank[other] == RoadGraph::kNone && --degree[other] == 1) {
-                rank[other] = rank[node] + 1;
+        const auto k = leaves[i];
+        visit(k, [&](std::uint32_t other) {
+            if (krank[other] == RoadGraph::kNone && --degree[other] == 1) {
+                krank[other] = krank[k] + 1;
                 leaves.push_back(other);
             }
         });
     }
-    return rank;
+    rank.resize(count);
+    for (std::uint32_t i = 0; i < count; ++i) {
+        rank[i] = krank[knot[i]];
+    }
+}
+
+
+// Spikes in a road route: where map paths meet without sharing a node, the graph can hold two
+// nodes a few units apart, and a route may run to one, back to the other and on (in KH a 12-unit
+// stub off a street). Driven, that is a reversal: the lane curve folds back on itself and the
+// steering aims somewhere beside the street. Points from `first` on, the last kept, are dropped
+// where a leg is this short (`short_leg`) and the route turns back there, or where two points
+// coincide; the last two are kept.
+void drop_spikes(std::vector<Waypoint>& route, std::size_t first, float short_leg = 60) {
+    constexpr float kReversal = 2.3f; // radians
+    const std::size_t start = std::max<std::size_t>(first, 1);
+    // The last two points stay: the next extension goes on from them (evade_at, evade_came).
+    for (std::size_t i = start; i + 2 < route.size();) {
+        if (route[i].gear != 0 || route[i - 1].gear != 0) {
+            ++i; // a manoeuvre is driven exactly
+            continue;
+        }
+        const Vec3 a = route[i - 1].position, b = route[i].position, c = route[i + 1].position;
+        const float in = distance_xy(a, b), out = distance_xy(b, c);
+        bool drop = in < 2;
+        if (!drop && (in < short_leg || out < short_leg) && out >= 2) {
+            const float turn =
+                std::abs(wrap_angle(std::atan2(c.y - b.y, c.x - b.x) - std::atan2(b.y - a.y, b.x - a.x)));
+            drop = turn > kReversal;
+        }
+        if (drop) {
+            route.erase(route.begin() + static_cast<std::ptrdiff_t>(i));
+            i = std::max(start, i - 1); // the point before may now turn back
+        } else {
+            ++i;
+        }
+    }
 }
 
 } // namespace
@@ -218,11 +316,19 @@ void Simulation::plan_chase(Mover& m, Action& a, Vec3 to) {
                 m.route.push_back({trail[i], 0, false});
             }
             m.route.push_back({to, 0, false});
+            // Where the quarry backed up (out of a parking bay, a hedge), its trail doubles back:
+            // a pursuer following that shunted to and fro there long after the quarry had gone.
+            drop_spikes(m.route, 1, 400);
             a.tries = kTrailReplan;
             return;
         }
     }
+    // A new road route every second must not make a stuck pursuer look as if it had just started.
+    const float jam = m.jam_time, blocked = m.blocked_time, recovery = m.recovery_delay;
     plan_vehicle(m, pos, to);
+    m.jam_time = jam;
+    m.blocked_time = blocked;
+    m.recovery_delay = recovery;
     a.tries = kRoadReplan;
 }
 
@@ -271,10 +377,20 @@ void Simulation::pursue_step(Mover& m, Action& a) {
             return;
         }
     }
-    if (a.tries <= 0 || m.next >= m.route.size()) {
+    // A manoeuvre out of where it got stuck (recover_vehicle) is driven to its end first, unless
+    // the car it chases has gone far from where it leads: a pursuer that set off into a car park
+    // after a getaway standing there went on shunting there long after the getaway had left.
+    constexpr float kStaleManoeuvre = 800;
+    const bool manoeuvring = m.next > 0 && m.next < m.route.size() && m.route[m.next - 1].gear != 0 &&
+                             distance_xy(m.route.back().position, there) < kStaleManoeuvre;
+    if ((a.tries <= 0 && !manoeuvring) || m.next >= m.route.size()) {
         plan_chase(m, a, there);
     }
-    --a.tries;
+    // `tries` is a byte: decremented below 0 during a manoeuvre it wrapped to 255, and the
+    // pursuer then went 12.75 s without a new route, driving on to where the quarry had been.
+    if (a.tries > 0) {
+        --a.tries;
+    }
     drive(m);
 }
 
@@ -331,47 +447,183 @@ void Simulation::bail_out(Mover& m) {
 }
 
 // A way along the roads that leads away from the pursuers, with some chance in it.
+// Extends the existing route smoothly when already driving on it; plans from scratch when
+// starting or recovering from a stall.
 void Simulation::plan_evasion(Mover& m) {
     const Vec3 pos = world_.position(m.slot);
-    m.route.clear();
-    m.next = 1;
-    m.dead_end = false;
-    const auto start = roads_.nearest(pos, false, 4000);
-    if (!start) {
-        return;
-    }
     const auto& nodes = roads_.nodes();
     const auto& edges = roads_.edges();
-    const auto hunter_distance = [&](Vec3 p) {
-        float best = 1e9f;
-        for (const ObjectId id : hunters_) {
-            if (const Mover* h = world_.mover(id); h && !h->actions.empty() && h->actions.front().other == m.id) {
-                best = std::min(best, distance_xy(world_.position(h->slot), p));
+    if (evasion_rank_.empty()) {
+        escape_topology(roads_, grid_, evasion_rank_, evasion_knot_, evasion_knot_first_, evasion_knot_nodes_);
+    }
+    const auto knot = [&](std::uint32_t node) { return evasion_knot_[node]; };
+    // The streets out of the junction `node` belongs to, except into the junction `skip`.
+    const auto for_exits = [&](std::uint32_t node, std::uint32_t skip, auto fn) {
+        const std::uint32_t k = knot(node);
+        for (std::uint32_t i = evasion_knot_first_[k]; i < evasion_knot_first_[k + 1]; ++i) {
+            const std::uint32_t n = evasion_knot_nodes_[i];
+            for (const std::uint32_t e : roads_.edges_at(n)) {
+                const std::uint32_t other = edges[e].a == n ? edges[e].b : edges[e].a;
+                if (!edges[e].water && knot(other) != k && knot(other) != skip) {
+                    fn(e, other);
+                }
             }
         }
-        return std::min(best, 6000.0f);
     };
-    if (evasion_rank_.empty()) {
-        evasion_rank_ = escape_ranks(roads_, grid_);
+
+    // Distance to the nearest pursuing hunter, or (during an unchased Escape) the nearest
+    // player unit so the getaway flees away from arriving police cars too.
+    std::vector<Vec3> threats;
+    for (const ObjectId id : hunters_) {
+        if (const Mover* h = world_.mover(id); h && !h->actions.empty() && h->actions.front().other == m.id) {
+            threats.push_back(world_.position(h->slot));
+        }
     }
-    const Vec3 forward{std::cos(m.heading), std::sin(m.heading), 0};
-    std::uint32_t came = start->edge;
-    const Vec3 to_a = nodes[edges[came].a] - pos, to_b = nodes[edges[came].b] - pos;
-    const bool ahead_is_a = to_a.x * forward.x + to_a.y * forward.y > to_b.x * forward.x + to_b.y * forward.y;
-    std::uint32_t at = ahead_is_a ? edges[came].a : edges[came].b;
-    const auto opposite = at == edges[came].a ? edges[came].b : edges[came].a;
-    if (evasion_rank_[opposite] > evasion_rank_[at]) {
-        at = opposite;
+    if (threats.empty()) {
+        for (const Mover& o : world_.movers()) {
+            if (o.id != m.id && o.vehicle_like() && is_player_unit(o.id) &&
+                distance_sq_xy(pos, world_.position(o.slot)) < 6000.0f * 6000.0f) {
+                threats.push_back(world_.position(o.slot));
+            }
+        }
     }
+    const auto threat_distance = [&](Vec3 p) {
+        float best = 6000.0f;
+        for (const Vec3& th : threats) {
+            best = std::min(best, distance_xy(th, p));
+        }
+        return best;
+    };
+
+    // Try to extend the current road route smoothly instead of wiping and re-snapping to
+    // the nearest edge (which can jerk onto a side street mid-drive).
+    std::uint32_t came = RoadGraph::kNone;
+    std::uint32_t at = RoadGraph::kNone;
     Vec3 from = pos;
-    m.route.push_back({pos, edges[came].half_width, false});
-    // A getaway can start in a parking bay. Join the street before turning
-    // towards the junction instead of cutting across the next parked cars.
-    if (start->distance > edges[came].half_width && distance_xy(start->point, nodes[at]) > 150) {
-        m.route.push_back({start->point, edges[came].half_width, false});
-        from = start->point;
+    bool extending = false;
+    std::vector<std::uint32_t> visited;
+
+    // Go on from where the route ends: the junction and the street it came by were kept when it
+    // was planned. A route that was replaced (a manoeuvre out of a corner keeps the road route's
+    // end) still ends there; anything else is planned afresh.
+    if (m.route.size() >= 2 && m.next < m.route.size() && !m.dead_end && m.stall_time < 1.0f &&
+        m.evade_at < nodes.size() && m.evade_came < edges.size() &&
+        distance_sq_xy(m.route.back().position, nodes[m.evade_at]) < 1.0f) {
+        at = m.evade_at;
+        came = m.evade_came;
+        from = m.route[m.route.size() - 2].position;
+        extending = true;
     }
-    m.route.push_back({nodes[at], 0, false});
+
+    PathPlan* plan = begin_plan(m, PathPlanner::Escape, pos, pos);
+    const auto note = [&](std::string text) {
+        if (plan) {
+            plan->log.push_back(std::move(text));
+        }
+    };
+    if (extending) {
+        note("Goes on from the junction the route ended at.");
+    } else if (m.route.size() >= 2) {
+        note(m.stall_time >= 1.0f ? "Planned afresh: it has stood " + std::to_string(m.stall_time).substr(0, 3) + " s."
+             : m.dead_end        ? "Planned afresh: the last route ran into a dead end."
+                                 : "Planned afresh: the route did not end at its junction.");
+    } else {
+        note("Planned afresh: no route yet.");
+    }
+
+    if (extending) {
+        // Trim already-passed waypoints while keeping the active segment so steering stays smooth.
+        const std::size_t keep_from = m.next > 0 ? m.next - 1 : 0;
+        if (keep_from > 0) {
+            m.route.erase(m.route.begin(), m.route.begin() + static_cast<std::ptrdiff_t>(keep_from));
+            m.next -= static_cast<std::uint32_t>(keep_from);
+        }
+        visited.push_back(knot(at));
+    } else {
+        m.route.clear();
+        m.next = 1;
+        m.dead_end = false;
+        // The street it drives on, not a crossing one that happens to be a little nearer.
+        const auto start = roads_.nearest(pos, false, 4000, m.heading);
+        if (!start) {
+            note("No street within 4000.");
+            end_plan(plan, m, false, 0);
+            return;
+        }
+        const Vec3 forward{std::cos(m.heading), std::sin(m.heading), 0};
+        came = start->edge;
+        const Vec3 to_a = nodes[edges[came].a] - pos, to_b = nodes[edges[came].b] - pos;
+        const bool ahead_is_a = to_a.x * forward.x + to_a.y * forward.y > to_b.x * forward.x + to_b.y * forward.y;
+        at = ahead_is_a ? edges[came].a : edges[came].b;
+        const auto opposite = at == edges[came].a ? edges[came].b : edges[came].a;
+        // Back the other way only from (nearly) a standstill: a car at speed that is planned
+        // afresh (it slowed behind a pursuer, its route ran out) turned round on the spot.
+        if (evasion_rank_[opposite] > evasion_rank_[at]) {
+            if (std::abs(m.speed) < kTurnBackSpeed) {
+                at = opposite;
+                note("Turns back: the street behind leads further away.");
+            } else {
+                note("Keeps going: the street behind leads further away, but it is moving.");
+            }
+        }
+        // On the street the route starts on its middle line, so the lane it keeps to runs along
+        // the street (from the car's own place, off the middle, the lane would run slanted across
+        // the road to the junction). A getaway can start in a parking bay: it joins the street
+        // before turning towards the junction instead of cutting across the next parked cars.
+        if (start->distance <= edges[came].half_width && distance_xy(start->point, nodes[at]) > 50) {
+            m.route.push_back({start->point, edges[came].half_width, false});
+            from = start->point;
+        } else {
+            m.route.push_back({pos, edges[came].half_width, false});
+            if (distance_xy(start->point, nodes[at]) > 150) {
+                m.route.push_back({start->point, edges[came].half_width, false});
+                from = start->point;
+            }
+        }
+        m.route.push_back({nodes[at], 0, false});
+        visited.push_back(knot(at));
+    }
+
+    const auto in_visited = [&](std::uint32_t node) {
+        return std::find(visited.begin(), visited.end(), knot(node)) != visited.end();
+    };
+    // Penalize road edges that cut across curbs, bushes, walls, or impassable terrain
+    // (for example a short street-join link spanning a median or parking-lot hedge).
+    const auto edge_obstacle_penalty = [&](Vec3 a, Vec3 b) {
+        if (grid_.empty() && static_obstacles_.empty()) {
+            return 0.0f;
+        }
+        const float len = distance_xy(a, b);
+        if (len < 1.0f) {
+            return 0.0f;
+        }
+        const float heading = std::atan2(b.y - a.y, b.x - a.x);
+        const int steps = std::clamp(static_cast<int>(len / 120.0f), 2, 16);
+        const float hl = std::max(m.params.length, 100.0f) * 0.5f;
+        const float hw = std::max(m.params.width, 60.0f) * 0.5f;
+        for (int i = 1; i < steps; ++i) {
+            const Vec3 p = lerp(a, b, static_cast<float>(i) / static_cast<float>(steps));
+            if (!grid_.empty() && !grid_.passable(m.params.mover_class, p.x, p.y)) {
+                return 5000.0f;
+            }
+            if (!static_obstacles_.empty()) {
+                Obstacle box;
+                box.x = p.x;
+                box.y = p.y;
+                box.heading = heading;
+                box.half_length = hl;
+                box.half_width = hw;
+                const float gz = ground_height(p.x, p.y);
+                box.z_min = gz + 30.0f;
+                box.z_max = gz + 150.0f;
+                if (static_obstacles_.blocked(box)) {
+                    return 5000.0f;
+                }
+            }
+        }
+        return 0.0f;
+    };
+
     for (int leg = 0; leg < kEvasionLegs; ++leg) {
         const Vec3 along = nodes[at] - from;
         const float along_len = std::max(1.0f, std::hypot(along.x, along.y));
@@ -380,24 +632,45 @@ void Simulation::plan_evasion(Mover& m) {
         std::uint32_t best = RoadGraph::kNone, best_node = at;
         std::uint32_t best_rank = 0;
         float best_score = -1e30f;
-        for (const std::uint32_t e : roads_.edges_at(at)) {
-            const std::uint32_t other = edges[e].a == at ? edges[e].b : edges[e].a;
-            if (other == previous || edges[e].water || !evasion_rank_[other] ||
-                evasion_rank_[other] < best_rank) {
-                continue;
+        // The streets out of this junction, the links inside it left out, so a knot of nodes
+        // is crossed in one step and the way back out of it is never a choice.
+        for_exits(at, knot(previous), [&](std::uint32_t e, std::uint32_t other) {
+            if (!evasion_rank_[other] || evasion_rank_[other] < best_rank) {
+                return;
             }
             const Vec3 out = nodes[other] - nodes[at];
             const float out_len = std::max(1.0f, std::hypot(out.x, out.y));
             const float straight = (along.x * out.x + along.y * out.y) / (along_len * out_len);
-            const float block_penalty = street_block_penalty(nodes[at], nodes[other], edges[e].half_width, m.id);
-            const float score = hunter_distance(nodes[other]) + straight * 400 + random01() * 800 - block_penalty;
+            const float block_penalty = street_block_penalty(nodes[at], nodes[other], edges[e].half_width, m.id) +
+                                        edge_obstacle_penalty(nodes[at], nodes[other]);
+            const float hairpin_penalty = straight < -0.25f ? 1500.0f : 0.0f;
+            const float loop_penalty = in_visited(other) ? 2000.0f : 0.0f;
+
+            // 2-ply lookahead: prefer streets whose continuation stays open and away from threats.
+            float lookahead = -1200.0f;
+            for_exits(other, knot(at), [&](std::uint32_t ne, std::uint32_t next_node) {
+                if (!evasion_rank_[next_node]) {
+                    return;
+                }
+                const Vec3 nout = nodes[next_node] - nodes[other];
+                const float nout_len = std::max(1.0f, std::hypot(nout.x, nout.y));
+                const float nstraight = (out.x * nout.x + out.y * nout.y) / (out_len * nout_len);
+                const float nblock = street_block_penalty(nodes[other], nodes[next_node], edges[ne].half_width, m.id) +
+                                     edge_obstacle_penalty(nodes[other], nodes[next_node]);
+                const float nscore = threat_distance(nodes[next_node]) + nstraight * 250.0f - nblock -
+                                     (nstraight < -0.25f ? 800.0f : 0.0f);
+                lookahead = std::max(lookahead, nscore * 0.45f);
+            });
+
+            const float score = threat_distance(nodes[other]) + straight * 450.0f + random01() * 600.0f -
+                                block_penalty - hairpin_penalty - loop_penalty + lookahead;
             if (evasion_rank_[other] > best_rank || score > best_score) {
                 best_rank = evasion_rank_[other];
                 best_score = score;
                 best = e;
                 best_node = other;
             }
-        }
+        });
         if (best == RoadGraph::kNone) {
             if (m.chase_time >= kMinChase) {
                 m.dead_end = true; // nowhere left to go
@@ -415,9 +688,17 @@ void Simulation::plan_evasion(Mover& m) {
         if (distance_sq_xy(nodes[at], nodes[best_node]) > 0) {
             from = nodes[at];
             m.route.push_back({nodes[best_node], 0, false});
+            visited.push_back(knot(best_node));
         }
         at = best_node;
     }
+    drop_spikes(m.route, std::max<std::size_t>(m.next, 1));
+    m.evade_at = at;
+    m.evade_came = came;
+    if (plan) {
+        plan->target = m.route.empty() ? pos : m.route.back().position;
+    }
+    end_plan(plan, m, m.route.size() >= 2, 0);
 }
 
 void Simulation::evade_step(Mover& m, Action& a) {
@@ -429,6 +710,8 @@ void Simulation::evade_step(Mover& m, Action& a) {
         a.value -= dt_;
         m.chasing = true;
         m.boost = kFleeBoost;
+        // Track stalls even before a pursuer locks on, so recovery still triggers.
+        m.stall_time = (!m.planning && std::abs(m.speed) < 100) ? m.stall_time + dt_ : 0;
     }
     if ((!hunted && a.value <= 0) || m.gave_up) {
         m.route.clear();
@@ -437,13 +720,21 @@ void Simulation::evade_step(Mover& m, Action& a) {
         finish_action(m, true);
         return;
     }
-    if (m.route.size() < 2 || (!m.dead_end && m.next + 1 >= m.route.size())) {
+    if (m.route.size() < 2 || (!m.dead_end && m.next + 2 >= m.route.size())) {
+        const bool was_empty = m.route.size() < 2;
         plan_evasion(m);
-        if (m.route.size() >= 2 && m.recovery_delay <= 0) {
-            // Search while there is still room to steer, before the bumper
-            // touches a fence or parked car. A clear departure needs no manoeuvre.
+        if (was_empty && m.route.size() >= 2 && m.recovery_delay <= 0) {
+            // Hemmed in where it stands (a parking bay, a fence under its nose): a manoeuvre out,
+            // searched before the bumper touches. Only the first car length or so counts: what
+            // stands further along is the lane planner's to drive round. Sweeping all the way to
+            // the first route point handed a getaway's whole departure to the coarse manoeuvre
+            // search, which drove it off in 22.5-degree zigzags, nose into the kerb.
             const auto view = plan_view(m);
-            if (!sweep_free(m, view.here, m.route[1].position, view.vehicles, view.touched)) {
+            const Vec3 first = m.route[1].position;
+            const float to_first = distance_xy(view.here, first);
+            const float reach = std::min(to_first, std::max(m.params.length * 1.5f, 300.0f));
+            const Vec3 near = to_first > 1 ? lerp(view.here, first, reach / to_first) : first;
+            if (!sweep_free(m, view.here, near, view.vehicles, view.touched)) {
                 recover_vehicle(m);
             }
         }
@@ -452,6 +743,7 @@ void Simulation::evade_step(Mover& m, Action& a) {
         // Steering attempts can reset the ordinary jam timer without moving the car.
         // Measure the stall from actual speed, including failed attempts to reverse.
         if (!recover_vehicle(m)) {
+            m.route.clear();
             plan_evasion(m);
             m.recovery_delay = 2;
         }

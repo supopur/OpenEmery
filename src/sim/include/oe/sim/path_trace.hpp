@@ -12,7 +12,7 @@
 
 namespace oe::sim {
 
-enum class PathPlanner : std::uint8_t { Walk, Vehicle, MapPath, Air };
+enum class PathPlanner : std::uint8_t { Walk, Vehicle, MapPath, Air, Escape }; // Escape: a getaway's road route
 
 // One route search.
 struct PathPlan {
@@ -54,6 +54,16 @@ struct PathLive {
     float blocked_time = 0, jam_time = 0;
     float overtake_time = 0, reverse_time = 0, ghost_time = 0;
     bool phasing = false, backing = false, queued = false;
+    // Vehicles: the local planner and the stuck timers (docs/sim.md "Vehicles: local driving").
+    float lane_target = 0, lane_free = -1; // lane_free: free way along the lane; -1: none known
+    float stall_time = 0, recovery_delay = 0, yield_time = 0;
+    std::int32_t gear = 0;     // of the leg being driven: 1 forwards, -1 reverse, 0 steered
+    std::uint8_t action = 0;   // the front action: Action::Type + 1, 0 none
+    bool chasing = false;      // in a chase (pursuer or getaway)
+    // Whether a short step forwards / backwards would be refused now, and by what: the vehicle's
+    // id, kNoObject for a building or prop. 0 free, 1 refused.
+    bool forward_refused = false, back_refused = false;
+    ObjectId forward_by, back_by;
     float cell_size = 0;             // of the walk grid; 0: no grid
     std::vector<Vec3> blocked_cells; // centres of the cells around it that it may not enter
     std::vector<PathBox> others;     // vehicles near it

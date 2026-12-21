@@ -79,7 +79,7 @@ template <class A> void fields(A& a, RequestPathDebug& m) {
     a(m.object, m.have);
 }
 template <class A> sim::PathPlanner enum_max(A&, sim::PathPlanner) {
-    return sim::PathPlanner::Air;
+    return sim::PathPlanner::Escape;
 }
 template <class A> void fields(A& a, sim::PathPlan& p) {
     a(p.serial, p.tick, p.planner, p.ok, p.from, p.target, p.log, p.explored, p.explored_total, p.raw, p.route,
@@ -93,6 +93,8 @@ template <class A> void fields(A& a, sim::PathLive& l) {
     a(l.blocker, l.gap, l.lane_offset, l.blocked_time, l.jam_time, l.overtake_time, l.reverse_time,
       l.ghost_time, l.phasing, l.backing, l.queued, l.cell_size, l.blocked_cells, l.others,
       l.obstacles);
+    a(l.lane_target, l.lane_free, l.stall_time, l.recovery_delay, l.yield_time, l.gear, l.action, l.chasing,
+      l.forward_refused, l.back_refused, l.forward_by, l.back_by);
 }
 template <class A> void fields(A& a, PathDebug& m) {
     a(m.object, m.live, m.plans);

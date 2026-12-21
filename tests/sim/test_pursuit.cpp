@@ -32,6 +32,16 @@ ObjectId add_car(Simulation& s, Vec3 at, float speed) {
     return id;
 }
 
+// Parked cars round a 240 x 110 car at (0, -1200) facing +x, the police behind it at x -280:
+// one ahead and two on each side, so there is no gap to turn out through.
+void box_in(Simulation& s) {
+    add_car(s, {280, -1200, 0}, 500);
+    for (const float x : {0.0f, 250.0f}) {
+        add_car(s, {x, -1030, 0}, 500);
+        add_car(s, {x, -1370, 0}, 500);
+    }
+}
+
 float apart(const Simulation& s, ObjectId a, ObjectId b) {
     const Vec3 p = s.world().position(s.world().slot(a)), q = s.world().position(s.world().slot(b));
     return std::hypot(p.x - q.x, p.y - q.y);
@@ -141,6 +151,50 @@ TEST_CASE("sim pursuit: a branching dead end is avoided and an escape inside it 
     CHECK(route.back().position.x <= 1200);
 }
 
+TEST_CASE("sim pursuit: a getaway crosses a knot of join links as one junction and never turns back in it") {
+    // As at a KH crossing (2026-12-21): a side street crosses a dead-end street at a slant and ends
+    // 40 past it, so its end is joined back to the street and three links close a small triangle.
+    // The escape ranks took the triangle for a circuit, which outranked the street ahead: a car
+    // that came that way went round it and drove back where it came from.
+    auto map = block_map();
+    map.terrain.spacing = 240;
+    map.terrain.origin = {-7680, -7680};
+    test::add_street(map, {{-1200, 0, 0}, {-5000, 0, 0}}, 150, "dead end");
+    test::add_street(map, {{-6500, 3500, 0}, {-2960, -40, 0}}, 8, "slanted");
+    int entered = 0;
+    for (std::uint32_t seed = 1; seed <= 8; ++seed) {
+        SimSetup setup;
+        setup.seed = seed;
+        Simulation s(map, setup);
+        const ObjectId id = s.world().next_id();
+        s.submit(cmd::Spawn{ObjectKind::Vehicle, "car", "car", {-1200, -600, 0}, 1.5708f, kNoPlayer});
+        s.tick();
+        s.submit(cmd::SetMaxSpeed{id, 500});
+        s.submit(cmd::SetVehicleRole{id, 28});
+        s.submit(cmd::Escape{id, 60});
+        // At the knot from the east, it must reach the far side of it (x below -3400) before it
+        // is ever back east of -2400.
+        bool at_knot = false;
+        for (int i = 0; i < 20 * 60; ++i) {
+            s.tick();
+            const Vec3 p = s.world().position(s.world().slot(id));
+            if (!at_knot && std::abs(p.x + 2980) < 120 && std::abs(p.y) < 150) {
+                at_knot = true;
+                ++entered;
+            }
+            if (at_knot && p.x < -3400) {
+                at_knot = false;
+            }
+            if (at_knot && p.x > -2400) {
+                FAIL("seed " << seed << ": turned back at the knot, tick " << i);
+            }
+        }
+    }
+    // With the knot ranked honestly (the street is a dead end past it), the getaway keeps to the
+    // block and never goes in.
+    CHECK(entered == 0);
+}
+
 TEST_CASE("sim pursuit: escape varies between through streets and replays with the same seed") {
     auto map = block_map();
     test::add_street(map, {{-1200, 0, 0}, {1200, 0, 0}}, 150, "middle");
@@ -170,10 +224,8 @@ TEST_CASE("sim pursuit: escape varies between through streets and replays with t
 TEST_CASE("sim pursuit: occupants flee immediately when police pin the car early") {
     Simulation s(block_map(), {});
     const ObjectId getaway = add_car(s, {0, -1200, 0}, 500);
-    const ObjectId police = add_car(s, {-300, -1200, 0}, 600);
-    add_car(s, {300, -1200, 0}, 500);
-    add_car(s, {0, -900, 0}, 500);
-    add_car(s, {0, -1500, 0}, 500);
+    const ObjectId police = add_car(s, {-280, -1200, 0}, 600);
+    box_in(s);
     s.submit(cmd::SetVehicleRole{getaway, 28});
     const ObjectId passenger = s.world().next_id();
     s.submit(cmd::Spawn{ObjectKind::Person, "man", "man", {0, -1100, 0}, 0, kNoPlayer});
@@ -227,10 +279,8 @@ TEST_CASE("sim pursuit: fleeing vehicle swerves around stopped traffic and polic
 TEST_CASE("sim pursuit: bail_out stops the vehicle and keeps occupants fleeing across LeaveVehicle") {
     Simulation s(block_map(), {});
     const ObjectId getaway = add_car(s, {0, -1200, 0}, 500);
-    const ObjectId police = add_car(s, {-300, -1200, 0}, 600);
-    add_car(s, {300, -1200, 0}, 500);
-    add_car(s, {0, -900, 0}, 500);
-    add_car(s, {0, -1500, 0}, 500);
+    const ObjectId police = add_car(s, {-280, -1200, 0}, 600);
+    box_in(s);
     s.submit(cmd::SetVehicleRole{getaway, 28});
     const ObjectId driver = s.world().next_id();
     s.submit(cmd::Spawn{ObjectKind::Person, "man", "man", {0, -1100, 0}, 0, kNoPlayer});
@@ -251,4 +301,46 @@ TEST_CASE("sim pursuit: bail_out stops the vehicle and keeps occupants fleeing a
     CHECK(distance_xy(s.world().position(car.slot), stopped_at) < 5.0f);
     CHECK_FALSE(s.world().mover(driver)->vehicle);
     CHECK(apart(s, driver, getaway) > 300.0f);
+}
+
+TEST_CASE("sim pursuit: SetFleeing while exiting a vehicle makes the occupant flee on exit") {
+    Simulation s(block_map(), {});
+    const ObjectId getaway = add_car(s, {0, -1200, 0}, 500);
+    const ObjectId passenger = s.world().next_id();
+    s.submit(cmd::Spawn{ObjectKind::Person, "thief", "thief", {0, -1100, 0}, 0, kNoPlayer});
+    s.tick();
+    s.submit(cmd::AddPassenger{getaway, passenger});
+    s.tick();
+    REQUIRE(s.world().mover(passenger)->vehicle == getaway);
+
+    // Mirrors FOXChase: queue LeaveVehicle and immediately call SetFleeing(true) while still inside.
+    s.submit(cmd::LeaveVehicle{passenger, ActionInsert::NewList});
+    s.submit(cmd::SetPersonBehaviour{passenger, cmd::BehaviourSetting::Fleeing, 0.0f, true, {}});
+    for (int i = 0; i < 20 * 6; ++i) {
+        s.tick();
+    }
+    CHECK_FALSE(s.world().mover(passenger)->vehicle);
+    CHECK(apart(s, passenger, getaway) > 300.0f);
+}
+
+TEST_CASE("sim pursuit: fleeing vehicle brakes for sharp corners and does not stall on bends") {
+    Simulation s(block_map(), {});
+    const ObjectId getaway = add_car(s, {200, -1200, 0}, 700);
+    s.submit(cmd::SetVehicleRole{getaway, 28});
+    s.submit(cmd::Escape{getaway, 25.0f});
+
+    float max_off_road = 0.0f;
+    float max_stall = 0.0f;
+    for (int i = 0; i < 20 * 20; ++i) {
+        s.tick();
+        const auto& car = *s.world().mover(getaway);
+        const Vec3 p = s.world().position(car.slot);
+        // Nearest distance to the square road loop (x = +-1200 or y = +-1200).
+        const float dx = std::min(std::abs(p.x - 1200.0f), std::abs(p.x + 1200.0f));
+        const float dy = std::min(std::abs(p.y - 1200.0f), std::abs(p.y + 1200.0f));
+        max_off_road = std::max(max_off_road, std::min(dx, dy));
+        max_stall = std::max(max_stall, car.stall_time);
+    }
+    CHECK(max_off_road < 260.0f);
+    CHECK(max_stall < 2.0f);
 }

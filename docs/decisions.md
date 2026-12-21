@@ -3,6 +3,33 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-145 — 2026-12-21 — Vehicles plan their lane locally and track it
+
+Land vehicles on routes of their own plan the next stretch of their lane every 0.15 s
+(`vehicle_local.cpp`, docs/sim.md "Vehicles: local driving"): footprints along the lane,
+shifted sideways by a few candidate amounts and ramped in, are tested against the walk
+grid, buildings, props and standing vehicles (in chases moving ones too, predicted at
+constant speed) with a touching margin and a 30-unit soft margin; the cheapest shift
+wins and its free way caps the speed. They steer with a Stanley controller on the front
+axle, take curves at √(grip × radius) (450, chases 900), slide a little past a grazed
+corner within what the wheels allow, and settle deadlocks by priority (the second gives
+way and waits). Passing through vehicles stays only as a last resort after 20 s (player
+phasing after 15 s), never in a chase.
+
+Why: the maintainer reported getaway cars that could not drive straight and crashed
+into the kerb, traffic that ignored other vehicles, vehicles stuck on a corner by a
+couple of units, and the ghost-through after 6 s as the way jams cleared. Pure pursuit
+on a point ahead overshot and weaved; nothing looked at the space beside the lane, so a
+corner poking into the road stopped a car dead. `oe-sim drive-check` measured, on KH's
+free-play map (two seeds of 8 chases): getaway time off the road 10–13% → 3–6%, weaves
+more than halved; police average speed 120–143 → 303–385 units/s.
+
+Rejected: a full search (hybrid A* or a lattice) every few ticks for every vehicle, too
+costly for hundreds of vehicles and jerky when the answer changes; a velocity-obstacle
+method (ORCA), which needs every vehicle to take part and ignores lanes and kerbs;
+growing the collision clearance, which would make vehicles stick on corners more, not
+less; keeping pure pursuit with a shorter look-ahead, which weaves more at speed.
+
 ## D-144 — 2026-12-20 — Compose virtual paths before ASCII case folding
 
 Use the same pinned utf8proc 2.11.3 (MIT, with Unicode data notices) on all

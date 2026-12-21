@@ -1,6 +1,7 @@
 #include "oe/sim/simulation.hpp"
 
 #include "oe/sim/vec.hpp"
+#include "vehicle_geometry.hpp"
 
 #include <algorithm>
 #include <array>
@@ -93,22 +94,20 @@ std::string lower_ascii(std::string s) {
     return s;
 }
 
-Vec3 right_of(Vec3 a, Vec3 b) {
-    const float dx = b.x - a.x, dy = b.y - a.y, len = std::sqrt(dx * dx + dy * dy);
-    return len > 0 ? Vec3{dy / len, -dx / len, 0} : Vec3{};
-}
-
-constexpr float kVehicleCell = 1024;     // vehicle index cell size
 constexpr float kTrafficStuck = 30;      // seconds standing before NPC traffic is removed
 constexpr float kSpawnClear = 500;       // a vehicle spawns only with no vehicle this close to the start
-constexpr float kJamTime = 6;            // seconds hardly moving before passing through (gridlock)
+constexpr float kJamTime = 20;           // seconds hardly moving before passing through (gridlock, last resort)
+constexpr float kPhaseTime = 15;         // seconds before a stuck player vehicle drives through everything
+constexpr float kGrip = 450;             // sideways acceleration on curves, units/s^2 (ours)
+constexpr float kChaseGrip = 900;        // the same in a chase: harder on the tyres
+constexpr float kCreep = 60;             // speed up to something on the lane that may yet be passed
+constexpr float kTrackGain = 2.5f;       // lane following: how hard the front is steered back onto the lane
 constexpr float kReverseReach = 1200;   // a point at most this far behind is driven to backwards
 constexpr float kTurnRadius = 180;      // every vehicle's turning circle (ours: good enough for all sizes)
 constexpr float kGiveUpTime = 4;         // seconds hardly moving near the goal before giving up there
 constexpr float kGiveUpMin = 400;        // "near the goal": 1.5 vehicle lengths, at least this
 constexpr float kGiveUpMax = 800;        // and at most this
 constexpr float kGhostTime = 3;          // seconds of passing through
-constexpr float kClearance = 0.8f;       // of the half widths: how close vehicles may pass (narrow streets)
 constexpr float kMaxOffroad = 1500;      // vehicles leave the road for targets at most this far from it
 constexpr float kDirectDrive = 800;      // closer targets are driven to straight if the ground allows
 constexpr float kRoadReach = 4000;       // how far a vehicle looks for a road to join
@@ -3168,6 +3167,9 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     m.jam_time = 0;
     m.blocked_time = 0;
     m.backing = false;
+    m.yield_time = 0;
+    m.lane_check = 0;
+    m.lane_free = 1e30f;
     const float distance = distance_xy(from, target);
     const bool reverse = !water && !m.traffic && !m.chasing && distance < kReverseReach &&
                          std::abs(m.speed) < 80 &&
@@ -3654,200 +3656,6 @@ void Simulation::build_vehicle_index() {
     std::sort(people_cells_.begin(), people_cells_.end());
 }
 
-template <typename Fn> void Simulation::for_each_vehicle_near(Vec3 p, Fn&& fn) const {
-    const auto cx = static_cast<std::int32_t>(std::floor(p.x / kVehicleCell)) + 1024;
-    const auto cy = static_cast<std::int32_t>(std::floor(p.y / kVehicleCell)) + 1024;
-    const auto& movers = world_.movers();
-    for (std::int32_t dy = -1; dy <= 1; ++dy) {
-        for (std::int32_t dx = -1; dx <= 1; ++dx) {
-            const std::uint32_t key =
-                (static_cast<std::uint32_t>(cy + dy) << 16) | (static_cast<std::uint32_t>(cx + dx) & 0xffff);
-            auto it = std::lower_bound(vehicle_cells_.begin(), vehicle_cells_.end(), std::pair{key, 0u});
-            for (; it != vehicle_cells_.end() && it->first == key; ++it) {
-                fn(movers[it->second]);
-            }
-        }
-    }
-}
-
-namespace {
-
-// Distance on the ground between segments ab and cd.
-float segment_distance(Vec3 a, Vec3 b, Vec3 c, Vec3 d) {
-    auto point_segment = [](Vec3 p, Vec3 s0, Vec3 s1) {
-        const float dx = s1.x - s0.x, dy = s1.y - s0.y, len = dx * dx + dy * dy;
-        const float t = len > 0 ? std::clamp(((p.x - s0.x) * dx + (p.y - s0.y) * dy) / len, 0.0f, 1.0f) : 0.0f;
-        const float ex = s0.x + dx * t - p.x, ey = s0.y + dy * t - p.y;
-        return std::sqrt(ex * ex + ey * ey);
-    };
-    auto side = [](Vec3 o, Vec3 p, Vec3 q) { return (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x); };
-    const float d1 = side(a, b, c), d2 = side(a, b, d), d3 = side(c, d, a), d4 = side(c, d, b);
-    if (((d1 > 0) != (d2 > 0)) && ((d3 > 0) != (d4 > 0))) {
-        return 0;
-    }
-    return std::min({point_segment(a, c, d), point_segment(b, c, d), point_segment(c, a, b), point_segment(d, a, b)});
-}
-
-// Waggons coupled behind `m` and what it carries ride with it: never in its way.
-bool tows(const Mover& m, ObjectId other) {
-    return std::find(m.waggons.begin(), m.waggons.end(), other) != m.waggons.end() ||
-           std::find(m.carried_objects.begin(), m.carried_objects.end(), other) != m.carried_objects.end();
-}
-
-// A vehicle's footprint as a capsule: the segment along its length (less the
-// rounded ends), radius half its width.
-std::pair<Vec3, Vec3> spine(Vec3 centre, float heading, const MoverParams& p) {
-    const float half = std::max(0.0f, (p.length - p.width) * 0.5f);
-    const Vec3 d{std::cos(heading) * half, std::sin(heading) * half, 0};
-    return {centre - d, centre + d};
-}
-
-} // namespace
-
-Simulation::Gap Simulation::gap_ahead(const Mover& m) const {
-    // The path ahead as a segment from the vehicle's centre; a vehicle whose
-    // footprint comes within the clearance of it is in the way.
-    const Vec3 p = world_.position(m.slot);
-    const Vec3 fwd{std::cos(m.heading), std::sin(m.heading), 0};
-    const Vec3 probe_end = p + fwd * (m.params.length * 0.5f + kVehicleLookAhead);
-    Gap gap;
-    if (m.phasing_time >= 0) {
-        return gap; // getting unstuck: nothing is in the way
-    }
-    for_each_vehicle_near(p, [&](const Mover& o) {
-        if (o.id == m.id || (m.ghost_time > 0 && o.id == m.blocker) || tows(m, o.id)) {
-            return;
-        }
-        const Vec3 op = world_.position(o.slot);
-        const Vec3 rel = op - p;
-        if (std::abs(rel.z) > 300) {
-            return; // on a bridge above or a road below
-        }
-        const auto [c, d] = spine(op, o.heading, o.params);
-        const float clearance = (m.params.width + o.params.width) * 0.5f * kClearance;
-        if (segment_distance(p, probe_end, c, d) >= clearance) {
-            return;
-        }
-        // Distance along the path to the nearest end of its footprint.
-        const float ac = (c.x - p.x) * fwd.x + (c.y - p.y) * fwd.y;
-        const float ad = (d.x - p.x) * fwd.x + (d.y - p.y) * fwd.y;
-        const float ahead = std::min(ac, ad);
-        if (std::max(ac, ad) <= 0) {
-            return; // behind
-        }
-        const float g = ahead - m.params.length * 0.5f - o.params.width * 0.5f;
-        if (g < 0) {
-            // Already alongside: in the way only if going on brings the two closer.
-            const auto [a, b] = spine(p, m.heading, m.params);
-            const Vec3 step = fwd * 50;
-            if (segment_distance(a + step, b + step, c, d) >= segment_distance(a, b, c, d) - 1) {
-                return;
-            }
-        }
-        if (g < gap.distance) {
-            const float across = std::abs(std::sin(o.heading - m.heading));
-            gap.distance = g;
-            gap.heading = o.heading;
-            gap.speed = o.speed;
-            gap.id = o.id;
-            gap.parked = o.actions.empty();
-            gap.queued = o.queued && !o.actions.empty();
-            gap.side = rel.x * fwd.y - rel.y * fwd.x;
-            gap.half_extent = (o.params.width * (1 - across) + o.params.length * across) * 0.5f;
-        }
-    });
-    return gap;
-}
-
-float Simulation::choose_evasion_lane(const Mover& m, std::size_t seg, float base_lane) const {
-    const auto& r = m.route;
-    if (seg + 1 >= r.size()) {
-        return m.lane_offset;
-    }
-    const Vec3 a = r[seg].position, b = r[seg + 1].position;
-    const float seg_len = distance_xy(a, b);
-    if (seg_len < 1.0f) {
-        return m.lane_offset;
-    }
-    const Vec3 dir{(b.x - a.x) / seg_len, (b.y - a.y) / seg_len, 0};
-    const Vec3 right = right_of(a, b);
-    const Vec3 pos = world_.position(m.slot);
-    const float hw = r[seg].half_width > 0 ? r[seg].half_width : 120.0f;
-    // Keep the vehicle's body inside the street width so it never steers into fences/curbs.
-    const float max_off = std::max(hw * 0.5f, hw - m.params.width * 0.45f);
-    const float road_heading = std::atan2(dir.y, dir.x);
-    const float reach = std::clamp(std::abs(m.speed) * 1.4f, 550.0f, 1100.0f);
-
-    struct Obst {
-        float along, lat, pred_lat, need;
-        bool unit, stopped;
-    };
-    std::vector<Obst> nearby;
-    const Vec3 scan = pos + dir * (reach * 0.45f);
-    for_each_vehicle_near(scan, [&](const Mover& o) {
-        if (o.id == m.id || (m.ghost_time > 0 && o.id == m.blocker) || tows(m, o.id)) {
-            return;
-        }
-        const Vec3 op = world_.position(o.slot);
-        if (std::abs(op.z - pos.z) > 300) {
-            return;
-        }
-        const Vec3 rel_p = op - pos;
-        const float along = rel_p.x * dir.x + rel_p.y * dir.y;
-        if (along < -m.params.length * 0.3f || along > reach) {
-            return;
-        }
-        const Vec3 rel_a = op - a;
-        const float lat = rel_a.x * right.x + rel_a.y * right.y;
-        const Vec3 o_fwd{std::cos(o.heading), std::sin(o.heading), 0};
-        const Vec3 pred = op + o_fwd * (o.speed * 0.6f) - a;
-        const float pred_lat = pred.x * right.x + pred.y * right.y;
-        const bool unit = is_player_unit(o.id);
-        const float need = (m.params.width + o.params.width) * 0.5f * kClearance + 25.0f + (unit ? 35.0f : 0.0f);
-        nearby.push_back({along, lat, pred_lat, need, unit, std::abs(o.speed) < 30});
-    });
-
-    if (nearby.empty()) {
-        return 0.0f;
-    }
-
-    static const ObstacleSet kNoObstacles;
-    const float along_now = std::clamp((pos - a).x * dir.x + (pos - a).y * dir.y, 0.0f, seg_len);
-    constexpr std::array<float, 7> kFracs{-0.95f, -0.65f, -0.35f, 0.0f, 0.35f, 0.65f, 0.95f};
-    float best_offset = 0.0f;
-    float best_cost = 1e30f;
-    for (const float frac : kFracs) {
-        const float total_off = frac * max_off;
-        const float cand = total_off - hw * base_lane;
-        bool passable = true;
-        for (const float d : {120.0f, 280.0f, 450.0f}) {
-            const Vec3 probe = a + dir * std::min(seg_len, along_now + d) + right * total_off;
-            if (!footprint_free(m, probe, road_heading, kNoObstacles, {})) {
-                passable = false;
-                break;
-            }
-        }
-        float cost = passable ? 0.0f : 1e6f;
-        for (const Obst& o : nearby) {
-            const float gap_now = std::abs(total_off - o.lat);
-            const float gap_pred = std::abs(total_off - o.pred_lat);
-            const float gap = std::min(gap_now, gap_pred);
-            if (gap < o.need) {
-                const float prox = reach - std::max(0.0f, o.along);
-                cost += prox * (o.unit ? 4.5f : o.stopped ? 3.5f : 2.5f);
-            } else if (gap < o.need + 60.0f) {
-                cost += (o.need + 60.0f - gap) * 2.0f;
-            }
-        }
-        cost += std::abs(cand - m.lane_offset) * 0.25f + std::abs(total_off - hw * 0.5f) * 0.12f;
-        if (cost < best_cost) {
-            best_cost = cost;
-            best_offset = cand;
-        }
-    }
-    return best_offset;
-}
-
 float Simulation::street_block_penalty(Vec3 from, Vec3 to, float half_width, ObjectId ignore) const {
     const Vec3 out = to - from;
     const float out_len = std::max(1.0f, std::hypot(out.x, out.y));
@@ -3925,13 +3733,25 @@ bool Simulation::collides(const Mover& m, Vec3 from, Vec3 to, float heading, flo
             box_old.z_min = from.z + 30;
             box_old.z_max = from.z + 150;
             box_old.heading = m.heading;
+            // What it overlaps already (spawned in a hedge, pushed into a prop) does not hold it
+            // there, but it may only move out of it: going deeper than kGraze is refused (a rear
+            // corner grazing a post must still swing away from it as the car turns). Ignoring it
+            // altogether let a getaway that touched a hedge drive on through the whole hedge.
             std::vector<ObjectId> already;
+            std::vector<Obstacle> inside;
             static_obstacles_.near(from.x, from.y, hl + hw + 100, [&](const Obstacle& o) {
                 if (o.id != m.id && overlaps(box_old, o)) {
                     already.push_back(o.id);
+                    inside.push_back(o);
                 }
             });
             hit = static_obstacles_.blocked(box_new, &already);
+            for (const Obstacle& o : inside) {
+                if (!hit && o.z_max >= box_new.z_min && o.z_min <= box_new.z_max &&
+                    overlap_depth(box_new, o) > std::max(kGraze, overlap_depth(box_old, o) + 0.5f)) {
+                    hit = true;
+                }
+            }
             if (hit && hit_by) {
                 *hit_by = kNoObject;
             }
@@ -4013,7 +3833,7 @@ bool Simulation::recover_vehicle(Mover& m) {
     // vehicle even before anyone pursues it. Pursuers must keep following the trail.
     const bool evading = !m.actions.empty() && m.actions.front().type == Action::Type::Evade;
     if (m.recovery_delay > 0 || m.traffic || m.phasing_time >= 0 || m.ghost_time > 0 ||
-        cls == MoverClass::Boat || cls == MoverClass::Ship || (!evading && (m.chasing || !is_player_unit(m.id))) ||
+        cls == MoverClass::Boat || cls == MoverClass::Ship || (!evading && !is_player_unit(m.id)) ||
         (!m.actions.empty() && m.actions.front().type == Action::Type::FollowPath)) {
         return false;
     }
@@ -4073,12 +3893,37 @@ bool Simulation::manoeuvre(Mover& m) {
         const float yaw = 1.5f * speed / std::max(m.params.turn_radius, 120.0f) * dt;
         heading = wrap_angle(heading + std::clamp(wrap_angle(want - heading), -yaw, yaw));
     }
-    // What it already touches does not hold it: the plan leads out.
+    // What it already touches does not hold it: the plan leads out. That holds for a building or
+    // prop too (collides names no blocker then): the search for this way out let the vehicle
+    // graze what it touched near where it stood, and refusing that here left a pursuer standing
+    // with a good plan for 40 s. It still reaches no deeper than kGraze into one.
     bool blocked = collides(m, pos, next, heading, gear, &m.blocker);
     if (blocked) {
         gather_standing(m, standing_, false);
         const std::vector<ObjectId> touched = touching(m, standing_);
-        blocked = std::find(touched.begin(), touched.end(), m.blocker) == touched.end();
+        if (m.blocker) {
+            blocked = std::find(touched.begin(), touched.end(), m.blocker) == touched.end();
+        } else {
+            const auto body = [&](Vec3 at, float h) {
+                Obstacle b;
+                b.x = at.x;
+                b.y = at.y;
+                b.heading = h;
+                b.half_length = std::max(m.params.length, 100.0f) * 0.5f;
+                b.half_width = std::max(m.params.width, 60.0f) * 0.5f;
+                b.z_min = at.z + 30;
+                b.z_max = at.z + 150;
+                return b;
+            };
+            const Obstacle was = body(pos, m.heading), will = body(next, heading);
+            blocked = static_obstacles_.blocked(will, &touched);
+            static_obstacles_.near(next.x, next.y, will.half_length + will.half_width + 100, [&](const Obstacle& o) {
+                if (!blocked && std::find(touched.begin(), touched.end(), o.id) != touched.end() &&
+                    overlap_depth(will, o) > std::max(kGraze, overlap_depth(was, o) + 0.5f)) {
+                    blocked = true;
+                }
+            });
+        }
     }
     if (blocked) {
         m.speed = 0;
@@ -4137,17 +3982,22 @@ bool Simulation::drive(Mover& m) {
     const float top = p.max_speed * (chasing ? m.boost : 1.0f);
     const float accel = p.acceleration * (chasing ? 1.6f : 1.0f);
     const float decel = p.deceleration * (chasing ? 1.4f : 1.0f);
+    // Sideways grip: the speed a curve allows is sqrt(grip * radius). A chase drives harder.
+    const float grip = chasing ? kChaseGrip : kGrip;
     // A vehicle following a map path (traffic) has no turning circle: it follows the path as
     // drawn (the maintainer). Others turn no tighter than the circle; a chase a little tighter.
     const bool following_path = !m.actions.empty() && m.actions.front().type == Action::Type::FollowPath;
-    // Evaders take the tighter corner to clear parked vehicles at a junction.
-    // The following car instead tracks the trail of positions left by the leader.
     const bool evading = chasing && !m.actions.empty() && m.actions.front().type == Action::Type::Evade;
     const float radius = std::isfinite(p.turn_radius) && p.turn_radius > 0 ? p.turn_radius : kTurnRadius;
-    const float turn_radius = following_path ? 1.0f : radius * (evading ? 0.4f : chasing ? 0.75f : 1.0f);
+    const float turn_radius = following_path ? 1.0f : radius * (evading ? 0.6f : chasing ? 0.75f : 1.0f);
+    // The local planner keeps vehicles that drive by themselves clear of what is on the lane
+    // (vehicle_local.cpp). Map-path traffic follows its path as drawn.
+    const MoverClass cls = p.mover_class;
+    const bool local = !following_path && !m.traffic && m.id && cls != MoverClass::Boat &&
+                       cls != MoverClass::Ship && cls != MoverClass::Airplane;
 
-    // Lane: right-hand lane normally (and for evaders so they don't drive head-on down the center),
-    // the middle when responding with siren or pursuing, the oncoming lane while overtaking.
+    // Lane: right-hand lane normally (also a car on the run), the middle when responding with
+    // siren or pursuing, the oncoming lane while overtaking.
     float lane = (chasing && !evading) || m.response == Response::LightsAndSiren ? 0.0f : 0.5f;
     // Overtaking lasts until the overtaken vehicle is behind, unless traffic comes the other way.
     if (m.overtake_time > 0 && m.overtaken) {
@@ -4200,38 +4050,22 @@ bool Simulation::drive(Mover& m) {
     const std::size_t seg = m.next - 1;
     const float t_now = std::clamp(project_t(seg), 0.0f, 1.0f);
     const Vec3 end = offset_point(r.size() - 2, 1);
-
-    // Remaining length and the speed the corners ahead allow.
-    float remaining = distance_xy(pos, r[seg + 1].position);
-    float corner_limit = 1e30f;
     const float brake = top * top / (2 * decel) + 200;
-    for (std::size_t k = seg + 1; k + 1 < r.size() && !chasing; ++k) {
-        if (remaining < brake) {
-            const Vec3 a = r[k - 1].position, b = r[k].position, c = r[k + 1].position;
-            const float turn = std::abs(wrap_angle(heading_to(b, c) - heading_to(a, b)));
-            const float v = top * std::clamp(1 - turn / 2.0f, 0.2f, 1.0f);
-            corner_limit = std::min(corner_limit, std::sqrt(v * v + 2 * decel * remaining));
-        }
-        remaining += distance_xy(r[k].position, r[k + 1].position);
-    }
 
-    // Steer towards a point ahead on the route (pure pursuit).
-    // (a chase looks less far ahead, so it turns at the corner rather than cutting it)
+    // Steer towards a point ahead on the route (pure pursuit): used to see whether the way on
+    // lies behind (three-point turns, backing up); driving on the lane follows it exactly below.
     float look = chasing ? std::clamp(std::abs(m.speed) * 0.25f, 150.0f, 300.0f)
                          : std::clamp(std::abs(m.speed) * 0.5f, 120.0f, 450.0f);
     // The lane ahead as a curve: the lane lines of two legs meet where they cross (on a right
     // turn before the junction's middle, on a left turn after it), and each corner is rounded
     // with the vehicle's turning circle, so it starts turning before the corner instead of
-    // running on to the middle of the junction and swinging round from there.
-    std::array<Vec3, 96> lane_pts;
-    std::size_t lane_n = 0;
-    const float lane_reach = look + 3 * turn_radius + 600;
+    // running on to the middle of the junction and swinging round from there. It reaches at
+    // least the braking distance, so the speed for the curves on it is known in time.
+    LanePath lane_path;
+    const float lane_reach = std::max(look + 3 * turn_radius + 600, brake + 300);
+    std::size_t lane_last = seg; // the last route point the lane curve went round
     {
-        auto put = [&](Vec3 q) {
-            if (lane_n < lane_pts.size()) {
-                lane_pts[lane_n++] = q;
-            }
-        };
+        auto put = [&](Vec3 q) { lane_path.put(q); };
         const auto dir_of = [&](std::size_t k) {
             const Vec3 a = r[k].position, b = r[k + 1].position;
             const float len = std::max(distance_xy(a, b), 1e-3f);
@@ -4241,7 +4075,9 @@ bool Simulation::drive(Mover& m) {
         Vec3 last = offset_point(seg, t_now);
         put(last);
         float along = 0;
-        for (std::size_t k = seg + 1; k + 1 < r.size() && along < lane_reach && lane_n + 12 < lane_pts.size(); ++k) {
+        for (std::size_t k = seg + 1;
+             k + 1 < r.size() && along < lane_reach && lane_path.n + 12 < LanePath::kMax; ++k) {
+            lane_last = k;
             const Vec3 node = r[k].position;
             const Vec3 d1 = dir_of(k - 1), d2 = dir_of(k);
             const Vec3 p1 = node + right_of(r[k - 1].position, node) * offset_of(k - 1);
@@ -4282,16 +4118,39 @@ bool Simulation::drive(Mover& m) {
             put(end);
         }
     }
-    auto point_at = [&](float ahead) { // the lane point `ahead` along the lane curve from here
-        for (std::size_t i = 1; i < lane_n; ++i) {
-            const float len = distance_xy(lane_pts[i - 1], lane_pts[i]);
-            if (ahead <= len && len > 0) {
-                return lerp(lane_pts[i - 1], lane_pts[i], ahead / len);
-            }
-            ahead -= len;
+
+    // The speed the curves ahead allow, braking in time: sideways grip on the rounded lane,
+    // and for a sharp kink (map paths are not rounded) a share of the top speed by its angle.
+    float corner_limit = 1e30f;
+    for (std::size_t i = 1; i + 1 < lane_path.n; ++i) {
+        const Vec3 a = lane_path.pts[i - 1], b = lane_path.pts[i], c = lane_path.pts[i + 1];
+        const float turn = std::abs(wrap_angle(heading_to(b, c) - heading_to(a, b)));
+        if (turn < 0.02f) {
+            continue;
         }
-        return lane_pts[lane_n - 1];
-    };
+        const float arc = 0.5f * (distance_xy(a, b) + distance_xy(b, c));
+        const float bend = std::max(arc / turn, following_path ? 1.0f : turn_radius * 0.5f);
+        float v = std::sqrt(grip * bend);
+        if (turn > 0.35f) {
+            v = std::min(v, top * std::clamp(1 - turn / (chasing ? 2.4f : 2.0f), chasing ? 0.3f : 0.2f, 1.0f));
+        }
+        const float s = std::max(0.0f, lane_path.s[i] - p.length * 0.25f);
+        corner_limit = std::min(corner_limit, std::sqrt(v * v + 2 * decel * s));
+    }
+    // Corners of the route beyond the lane curve's reach, by their angle.
+    {
+        float remaining = lane_path.length();
+        for (std::size_t k = lane_last + 1; k + 1 < r.size() && remaining < brake; ++k) {
+            const Vec3 a = r[k - 1].position, b = r[k].position, c = r[k + 1].position;
+            const float turn = std::abs(wrap_angle(heading_to(b, c) - heading_to(a, b)));
+            const float v = std::min(std::sqrt(grip * turn_radius / std::max(0.3f, turn) * 1.5f),
+                                     top * std::clamp(1 - turn / (chasing ? 2.4f : 2.0f), chasing ? 0.3f : 0.2f, 1.0f));
+            corner_limit = std::min(corner_limit, std::sqrt(v * v + 2 * decel * remaining));
+            remaining += distance_xy(b, c);
+        }
+    }
+
+    auto point_at = [&](float ahead) { return lane_path.at(ahead); };
     // Points inside either turning circle cannot be reached driving forwards.
     auto inside_turn = [&](Vec3 q) {
         const Vec3 left{-std::sin(m.heading) * turn_radius, std::cos(m.heading) * turn_radius, 0};
@@ -4299,8 +4158,7 @@ bool Simulation::drive(Mover& m) {
         return distance_sq_xy(q, pos + left) < r2 || distance_sq_xy(q, pos - left) < r2;
     };
     // An aim inside a turning circle makes the vehicle back up and shunt: at a tight corner or
-    // a junction it looks further along the route until the aim can be reached driving on (the
-    // corner is then taken as tightly as the vehicle can turn).
+    // a junction it looks further along the route until the aim can be reached driving on.
     Vec3 aim = point_at(look);
     for (float extra = 40; inside_turn(aim) && extra <= 3 * turn_radius + 200; extra += 40) {
         aim = point_at(look + extra);
@@ -4344,7 +4202,7 @@ bool Simulation::drive(Mover& m) {
     // The way on lies behind (out of a parking space, a turn on the road): a three-point turn,
     // backing up with the nose swinging round, instead of a wide loop.
     // A player's vehicle side-on to its route (a "T") does the same.
-    const bool ordered = is_player_unit(m.id) && !chasing && !following_path;
+    const bool ordered = (is_player_unit(m.id) && !chasing && !following_path) || evading;
     const bool side_on = ordered && std::abs(err) > 1.2f &&
                          std::abs(wrap_angle(heading_to(r[seg].position, r[seg + 1].position) - m.heading)) > 1.2f;
     const Vec3 behind{pos.x - std::cos(m.heading) * 60, pos.y - std::sin(m.heading) * 60, pos.z};
@@ -4377,25 +4235,48 @@ bool Simulation::drive(Mover& m) {
         const float target = -std::min(150.0f, p.max_speed * 0.3f);
         m.speed = m.speed > target ? std::max(target, m.speed - p.deceleration * dt) : target;
         const float yaw = std::abs(m.speed) / p.turn_radius * dt;
-        new_heading = wrap_angle(m.heading + std::clamp(err, -yaw, yaw));
+        // Giving way in a deadlock: straight back, out of the other's way.
+        const float swing = m.yield_time > 0 ? 0.0f : err;
+        new_heading = wrap_angle(m.heading + std::clamp(swing, -yaw, yaw));
         // A player's vehicle backs until it faces the way well enough: stopping as soon as a
         // forward arc might do made it shuffle back and forth.
-        const bool done = ordered ? std::abs(err) < 0.5f
-                                  : std::abs(err) < 0.8f ||
-                                        (m.reverse_time < 2.5f && !inside_turn(aim) && std::abs(err) < 1.6f);
+        const bool done = m.yield_time > 0 ? false
+                          : ordered        ? std::abs(err) < 0.5f
+                                           : std::abs(err) < 0.8f ||
+                                          (m.reverse_time < 2.5f && !inside_turn(aim) && std::abs(err) < 1.6f);
         if (done) {
             m.reverse_time = 0; // can go on forwards now
         }
     } else {
+        // Following the lane: the heading of the lane a little ahead of the front axle, corrected
+        // by how far the front is beside it (a Stanley controller), so the vehicle drives
+        // straight on a straight road and round a curve on the curve, without cutting it.
+        const float wheelbase = std::max(p.length * 0.6f, 100.0f);
+        const float v = std::abs(m.speed);
+        float steer = err; // far off the lane, or the way behind: towards the aim
+        if (lane_path.n >= 2) {
+            const Vec3 front = pos + Vec3{std::cos(m.heading), std::sin(m.heading), 0} * (wheelbase * 0.5f);
+            float along = 0;
+            Vec3 tangent;
+            const float beside = lane_path.lateral(front, along, tangent);
+            const Vec3 ahead = lane_path.direction_at(along + std::clamp(v * 0.12f, 10.0f, 120.0f));
+            const float lane_heading = std::atan2(ahead.y, ahead.x);
+            const float want = wrap_angle(lane_heading + std::atan(kTrackGain * beside / (v + 120.0f)));
+            if (std::abs(beside) < 400 && std::abs(err) < 1.2f) {
+                steer = wrap_angle(want - m.heading);
+            }
+        }
         // A vehicle turns only as it rolls: never more than its turning circle allows, so it
         // never spins on the spot (it backs up instead, above).
-        const float max_yaw = std::abs(m.speed) / turn_radius;
-        new_heading = wrap_angle(m.heading + std::clamp(err, -max_yaw * dt, max_yaw * dt));
+        const float max_steer = std::atan(wheelbase / turn_radius);
+        const float yaw_rate = std::clamp(v / wheelbase * std::tan(std::clamp(steer, -max_steer, max_steer)),
+                                          -v / turn_radius, v / turn_radius);
+        new_heading = wrap_angle(m.heading + std::clamp(yaw_rate * dt, -std::abs(steer), std::abs(steer)));
 
         // Speed: top speed, less for sharp steering, corners, the end, and vehicles ahead.
-        float target = chasing ? top : top * std::clamp(1 - std::abs(err) / 1.6f, 0.15f, 1.0f);
-        if (std::abs(err) > (chasing ? 2.2f : 1.2f)) {
-            target = std::min(target, 50.0f); // nearly behind: slow, so it turns on the spot or backs up
+        float target = top * std::clamp(1 - std::abs(steer) / (chasing ? 2.2f : 1.6f), chasing ? 0.25f : 0.15f, 1.0f);
+        if (std::abs(err) > (chasing ? 1.5f : 1.2f)) {
+            target = std::min(target, 60.0f); // nearly behind: slow, so it turns on the spot or backs up
         }
         target = std::min(target, corner_limit);
         if (approaching) {
@@ -4404,17 +4285,19 @@ bool Simulation::drive(Mover& m) {
         if (!chasing || m.dead_end) { // a chase has no end to brake for, unless the road has one
             target = std::min(target, std::sqrt(2 * decel * std::max(0.0f, to_end - 20)));
         }
-        const Gap gap = gap_ahead(m);
+        const Gap gap = gap_ahead(m, &lane_path);
         if (m.ghost_time <= 0 && gap.distance < 300) {
             m.blocker = gap.id;
         }
         const bool standing = gap.distance < 400 && std::abs(gap.speed) < 5;
         // Something standing partly in the way: shift sideways past it, as far as the
-        // road (and a little of its edge) allows, and keep the shift a while.
+        // road (and a little of its edge) allows, and keep the shift a while. Vehicles with the
+        // local planner find the shift themselves, clear of kerbs and props too.
         const float needed = (p.width * 0.5f + gap.half_extent) * kClearance + 15;
         const float room = r[seg].half_width + 80;
         bool nudging = false;
-        if (standing && (gap.parked || !gap.queued) && std::abs(gap.side) > 15 && std::abs(gap.side) < needed) {
+        if (!local && standing && (gap.parked || !gap.queued) && std::abs(gap.side) > 15 &&
+            std::abs(gap.side) < needed) {
             const float move = gap.side > 0 ? -(needed - gap.side) : needed + gap.side;
             const float base = r[seg].half_width * lane;
             const float want = std::clamp(m.lane_offset + move, -room - base, room - base);
@@ -4474,25 +4357,48 @@ bool Simulation::drive(Mover& m) {
                 at_light = true;
             }
         }
-        if (evading) {
-            m.lane_target = choose_evasion_lane(m, seg, lane);
-            m.lane_hold = 0.5f;
-        } else if (making_way) {
+        if (making_way) {
             m.lane_target = r[seg].half_width * 0.35f;
             m.lane_hold = 1.5f;
             target = std::min(target, 60.0f);
+        } else if (local) {
+            // The room either side of the lane: the road, less the body, plus a little of the
+            // kerb. A chase and a siren may use the whole road; others their own lane and a bit
+            // over the middle line to get past something standing.
+            const float hw = r[seg].half_width;
+            const float body = p.width * 0.5f;
+            float left = 80, right = 80; // off the road: a little either way
+            if (hw > 0) {
+                const float centre = hw * lane; // the lane's place right of the road's middle
+                // Up to the kerb, not over it: what stands on the pavement is no way round.
+                right = hw - centre - body;
+                left = (chasing || m.response == Response::LightsAndSiren ? hw : hw * 0.35f) + centre - body;
+            }
+            choose_lane_shift(m, lane_path, std::max(left, 10.0f), std::max(right, 10.0f), chasing);
+            // Brake in time for what is on the lane and cannot be passed, then creep up to it:
+            // the collision check decides at the last moment (slide past, back off, recover).
+            if (m.lane_free < 1e29f) {
+                target = std::min(target, std::max(kCreep, std::sqrt(2 * decel * std::max(0.0f, m.lane_free - 25))));
+            }
         }
         m.lane_hold = std::max(0.0f, m.lane_hold - dt);
-        if (m.lane_hold <= 0) {
+        if (m.lane_hold <= 0 && !local) {
             m.lane_target = 0;
         }
-        const float lane_step = (chasing ? 360.0f : 150.0f) * dt;
+        // Moving over takes distance, not time: a slow vehicle edges over, never swings across.
+        // Vehicles that are not planning locally (making way, nudging past) keep the old rate.
+        const float lane_step =
+            local ? (std::abs(m.speed) * lane_shift_slope(m) + 5) * dt : (chasing ? 360.0f : 150.0f) * dt;
         m.lane_offset += std::clamp(m.lane_target - m.lane_offset, -lane_step, lane_step);
         nudging = nudging || std::abs(m.lane_target - m.lane_offset) > 1;
         // Two waiting vehicles in each other's way (at a crossing, face to face): the one
-        // with the lower id edges on; the collision check still keeps them apart.
+        // that goes first (drive_priority, then the lower id) edges on; the collision check
+        // still keeps them apart.
+        const Mover* gap_mover = gap.id ? world_.mover(gap.id) : nullptr;
         const bool crossing = std::abs(wrap_angle(gap.heading - m.heading)) > 0.7f;
-        const bool priority = standing && !gap.parked && crossing && m.blocked_time > 2 && m.id < gap.id;
+        const bool first = gap_mover && (drive_priority(m) > drive_priority(*gap_mover) ||
+                                         (drive_priority(m) == drive_priority(*gap_mover) && m.id < gap.id));
+        const bool priority = standing && !gap.parked && crossing && m.blocked_time > 2 && first;
         float gap_limit = std::sqrt(2 * decel * std::max(0.0f, gap.distance - 60));
         if (chasing) {
             // The one ahead is moving: follow at its speed, close behind.
@@ -4500,8 +4406,9 @@ bool Simulation::drive(Mover& m) {
             const float spare = gap.distance - 100; // closer than this: drop back
             gap_limit = spare >= 0 ? std::sqrt(lead * lead + 2 * decel * spare)
                                    : std::max(0.0f, lead + spare * 3);
-            // Go round slower traffic in the way (not the others in the chase; evaders use choose_evasion_lane).
-            const Mover* ahead = !evading && gap.distance < 500 && lead < top * 0.5f ? world_.mover(gap.id) : nullptr;
+            // Go round slower traffic in the way (not the others in the chase; a car on the run
+            // finds its way round with the local planner).
+            const Mover* ahead = !evading && gap.distance < 500 && lead < top * 0.5f ? gap_mover : nullptr;
             if (ahead && !ahead->chasing && !ahead->gave_up && m.overtake_time <= 0 && r[seg].half_width > 0) {
                 m.overtake_time = 1.5f;
             }
@@ -4510,6 +4417,24 @@ bool Simulation::drive(Mover& m) {
         if (gap_limit < target && !priority) {
             target = gap_limit;
             held = gap.distance < 600;
+        }
+        // Giving way in a deadlock: wait until the other one has gone past.
+        if (m.yield_time > 0) {
+            m.yield_time = std::max(0.0f, m.yield_time - dt);
+            const Mover* other = world_.mover(m.yield_to);
+            if (other && other->slot < world_.size()) {
+                const Vec3 rel = world_.position(other->slot) - pos;
+                const float ahead = rel.x * std::cos(m.heading) + rel.y * std::sin(m.heading);
+                const float reach = (p.length + other->params.length) * 0.5f + 250;
+                if (ahead > -p.length * 0.5f && length_xy(rel) < reach + 300) {
+                    target = 0;
+                    held = true;
+                } else {
+                    m.yield_time = 0;
+                }
+            } else {
+                m.yield_time = 0;
+            }
         }
         // Overtaking in the other lane, when it is clear of traffic coming the other way: a
         // vehicle standing for reasons of its own (parked, at work, arrived) after 1.5 s, a slow
@@ -4520,7 +4445,7 @@ bool Simulation::drive(Mover& m) {
         m.follow_time = slow && held ? m.follow_time + dt : 0.0f;
         const bool siren = m.response == Response::LightsAndSiren && !approaching && !chasing;
         const bool want = r[seg].half_width > 0 && m.overtake_time <= 0 && !nudging && gap.distance < 400 &&
-                          to_end > p.length + 400 &&
+                          to_end > p.length + 400 && m.yield_time <= 0 &&
                           ((standing && !gap.queued && m.blocked_time > 1.5f) || m.follow_time > 3 ||
                            (siren && held && same_way && m.blocked_time > 0.5f));
         if (want && oncoming_clear(m, 1200, r[seg].half_width, gap.id)) {
@@ -4530,7 +4455,7 @@ bool Simulation::drive(Mover& m) {
             m.follow_time = 0;
         }
         const bool passing = m.overtake_time > 0 && gap.id == m.overtaken;
-        if (priority || passing || (nudging && gap.distance > 20)) {
+        if (m.yield_time <= 0 && (priority || passing || (nudging && gap.distance > 20))) {
             target = std::max(target, passing ? 120.0f : 60.0f); // creep on; the collision check has the last word
         }
         // Waiting at a light, it claims no junction: the others need it.
@@ -4547,26 +4472,25 @@ bool Simulation::drive(Mover& m) {
                                    : std::max(target, m.speed - decel * dt);
     }
 
-    // Last resort against gridlock (two vehicles in each other's way that backing up
-    // did not untangle): a vehicle jammed for long passes through the driving vehicle
-    // in its way for a moment (never through a parked one).
-    if (std::abs(m.speed) < 100 || m.reverse_time > 0) { // shunting back and forth is no progress
+    // Hardly moving (backing up counts as not moving: shunting is no progress).
+    if (std::abs(m.speed) < 100 || m.reverse_time > 0) {
         m.jam_time += dt;
     } else {
         m.jam_time = std::max(0.0f, m.jam_time - 2 * dt);
     }
-    // Waiting at a light, or behind who waits there, is no jam to drive through.
-    if (at_light || (!chasing && m.queued && world_.owner(m.slot) == kNoPlayer && signal_wait_at(pos) > 0)) {
+    // Waiting at a light, behind who waits there, or giving way is no jam.
+    if (at_light || m.yield_time > 0 ||
+        (!chasing && m.queued && world_.owner(m.slot) == kNoPlayer && signal_wait_at(pos) > 0)) {
         m.jam_time = 0;
     }
     // Braking can stop us before a collision ever triggers the back-off below.
     if (m.jam_time >= 2 && std::abs(m.speed) < 100 && m.reverse_time <= 0 && recover_vehicle(m)) {
         return false;
     }
-    // A player's vehicle stuck for long (pinned against a parked car, wedged off the road)
-    // drives through every vehicle until it is clear of them all and back on its route, at
-    // most 30 s (the maintainer: player vehicles must always recover). NPC traffic waits or
-    // is removed instead.
+    // Last resort for a player's vehicle that nothing else got out (pinned against a parked car,
+    // wedged off the road, the searches found no way): it drives through every vehicle until it
+    // is clear of them all and back on its route, at most 30 s (the maintainer: player vehicles
+    // must always recover). NPC traffic waits or is removed instead.
     if (m.phasing_time >= 0) {
         m.phasing_time += dt;
         bool overlapping = false;
@@ -4583,7 +4507,8 @@ bool Simulation::drive(Mover& m) {
             m.phasing_time = -1;
             m.jam_time = 0;
         }
-    } else if (world_.owner(m.slot) != kNoPlayer && m.jam_time > kJamTime && m.ghost_time <= 0 && !chasing) {
+    } else if (world_.owner(m.slot) != kNoPlayer && m.jam_time > kPhaseTime && m.ghost_time <= 0 && !chasing) {
+        ++driving_stats_.phasings;
         m.phasing_time = 0;
         m.jam_time = 0;
         m.reverse_time = 0;
@@ -4600,17 +4525,15 @@ bool Simulation::drive(Mover& m) {
                 m.ghost_time = dt;
             }
         }
-    } else if (m.blocker && m.jam_time > 1) {
-        // A car being chased squeezes past a pursuer that pins it, soon; others wait longer,
-        // go round what is parked, and the pursuers of one car queue behind each other.
+    } else if (m.blocker && m.jam_time > kJamTime) {
+        // Last resort against gridlock that giving way did not untangle: a vehicle jammed for
+        // long passes through the driving vehicle in its way (never through a parked one, nor
+        // one in a chase).
         const Mover* b = world_.mover(m.blocker);
-        const bool escaping = chasing && b && b->chasing && trails_.contains(m.id.value);
-        if (!escaping && m.jam_time <= kJamTime) {
-            // not long enough yet
-        } else if (!escaping && (!b || b->actions.empty() ||
-                                 (chasing && (b->chasing || trails_.contains(b->id.value))))) {
+        if (!b || b->actions.empty() || b->chasing || trails_.contains(b->id.value)) {
             m.jam_time = 0;
         } else {
+            ++driving_stats_.ghosts;
             m.ghost_time = kGhostTime;
             m.ghost_total = 0;
             m.jam_time = 0;
@@ -4626,27 +4549,55 @@ bool Simulation::drive(Mover& m) {
             world_.events().raise({"ResponseBlocked", m.id, blocker, 0, 0, to_end, {}, 0});
         }
     };
-    // Move; a step into another vehicle is not taken.
+    // Move; a step into another vehicle or a wall is not taken. A step that only grazes a corner
+    // or a kerb turns or slides a little instead.
     Vec3 next = pos;
     next.x += std::cos(new_heading) * m.speed * dt;
     next.y += std::sin(new_heading) * m.speed * dt;
-    if (m.speed != 0 && collides(m, pos, next, new_heading, m.speed > 0 ? 1.0f : -1.0f, &m.blocker)) {
-        // Two vehicles stuck in each other's way back off in turn (their ids stagger the wait),
-        // if there is room behind. A vehicle that only crosses in front is waited for.
-        const Mover* other = world_.mover(m.blocker);
-        const Vec3 back{-std::cos(m.heading) * 150, -std::sin(m.heading) * 150, 0};
-        if (m.reverse_time > 0) {
-            m.reverse_time = 0;
-        } else if (m.blocked_time > 2 + static_cast<float>(m.id.value % 5) * 0.5f && other &&
-                   std::abs(other->speed) < 20 && !collides(m, pos, pos + back, m.heading, -1)) {
-            m.reverse_time = 1.5f;
-            m.blocked_time = 0;
+    const float direction = m.speed > 0 ? 1.0f : -1.0f;
+    ObjectId hit{};
+    if (m.speed != 0 && collides(m, pos, next, new_heading, direction, &hit)) {
+        const float max_turn = std::abs(m.speed) / turn_radius * dt;
+        if (slide_step(m, pos, new_heading, next, direction, max_turn)) {
+            ++driving_stats_.slides;
+        } else {
+            m.blocker = hit;
+            if (hit) {
+                ++driving_stats_.vehicle_blocks;
+            } else {
+                ++driving_stats_.static_blocks;
+            }
+            const Mover* other = world_.mover(m.blocker);
+            const Vec3 back{-std::cos(m.heading) * 150, -std::sin(m.heading) * 150, 0};
+            if (m.reverse_time > 0) {
+                m.reverse_time = 0;
+            } else if (other) {
+                // Two vehicles in each other's way: the one that goes second gives way, backing
+                // out of the way if there is room and waiting until the other has passed. The
+                // first one waits for that; if the second cannot move, it backs off in turn.
+                const bool other_stands = std::abs(other->speed) < 20;
+                const int mine = drive_priority(m), theirs = drive_priority(*other);
+                const bool second = mine < theirs || (mine == theirs && m.id > other->id);
+                const float wait = second ? 0.8f : 4.0f;
+                if (other_stands && m.blocked_time > wait && !collides(m, pos, pos + back, m.heading, -1)) {
+                    m.reverse_time = 1.5f;
+                    m.blocked_time = 0;
+                    if (second) {
+                        ++driving_stats_.yields;
+                        m.yield_to = other->id;
+                        m.yield_time = 4;
+                    }
+                }
+            } else if (m.blocked_time > (evading ? 0.6f : 1.5f) && !collides(m, pos, pos + back, m.heading, -1)) {
+                m.reverse_time = 1.5f; // against a wall: back off and try again
+                m.blocked_time = 0;
+            }
+            m.queued = true;
+            m.speed = 0;
+            traffic_hold(m.blocker);
+            m.blocked_time += dt;
+            return false;
         }
-        m.queued = true;
-        m.speed = 0;
-        traffic_hold(m.blocker);
-        m.blocked_time += dt;
-        return false;
     }
     if (std::abs(m.speed) < 30 && m.reverse_time <= 0) {
         traffic_hold(traffic_blocker);
@@ -4655,8 +4606,8 @@ bool Simulation::drive(Mover& m) {
         m.blocked_time = 0;
     }
     // A fast turn throws the tail out.
-    const float yaw_rate = wrap_angle(new_heading - m.heading) / dt;
-    const float slide = chasing && m.speed > 300 ? std::clamp(yaw_rate * 0.15f, -0.35f, 0.35f) : 0.0f;
+    const float turn_rate = wrap_angle(new_heading - m.heading) / dt;
+    const float slide = chasing && m.speed > 300 ? std::clamp(turn_rate * 0.15f, -0.35f, 0.35f) : 0.0f;
     m.slide += (slide - m.slide) * std::min(1.0f, 8 * dt);
     m.heading = new_heading;
     pos = next;

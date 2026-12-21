@@ -6,6 +6,8 @@
 //   oe-sim fire [options] <game> [mods...] <map>
 //                                        sets fires and reports how they grow and spread (docs/fire.md)
 //   oe-sim query-bench [<game> [mods...] <map>]   spatial and route query costs
+//   oe-sim drive-check [--runs N] [--seconds S] [--seed N] [--traffic] [--getaway <e4p>] [--police <e4p>]
+//          [--verbose] <game> [mods...] <map>    chases on random streets: how the cars drive
 //   oe-sim fire-bench [options] <game> [mods...] <map>
 //                                        many fires at once: the cost of fire per tick
 //   oe-sim fire-line [options] <game> [mods...]
@@ -15,11 +17,13 @@
 // <game> is the install folder (or its Data folder); mods are mod folders, later ones
 // overriding earlier ones; <map> is a virtual path such as Maps/freeplay.e4m.
 
+#include "drive_check.hpp"
 #include "fire_tools.hpp"
 #include "lod_bench.hpp"
 #include "net_bench.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/server/map_source.hpp"
+#include "oe/codec/legacy/collision.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
@@ -34,11 +38,13 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <numeric>
 #include <optional>
 #include <random>
@@ -58,7 +64,7 @@ double ms_since(Clock::time_point t) {
 void usage() {
     std::fprintf(
         stderr,
-        "usage: oe-sim roads <game> [mods...] <map>\n"
+        "usage: oe-sim roads <game> [mods...] <map> [--near x,y,r]\n"
         "       oe-sim bench [--ticks N] [--seed N] [--vehicles N] [--traffic] [--hide-named] [--no-people] "
         "[--no-vehicles] <game> [mods...] <map>\n"
         "       oe-sim bench ... [--no-lod] [--lod-camera]   (simulation LOD off; a camera over the map)\n"
@@ -66,6 +72,9 @@ void usage() {
         "[--only-on]\n"
         "       oe-sim net-bench [--ticks N] <game> [mods...] <map>\n"
         "       oe-sim query-bench [<game> [mods...] <map>]\n"
+        "       oe-sim drive-check [--runs N] [--seconds S] [--seed N] [--traffic] [--getaway <e4p>] "
+        "[--police <e4p>] [--verbose] [--run N] [--trace car|police] [--at x,y,deg [--police-at x,y,deg]] "
+        "<game> [mods...] <map>\n"
         "       oe-sim fire [fire options] <game> [mods...] <map>\n"
         "       oe-sim fire-bench [fire options] <game> [mods...] <map>\n"
         "       oe-sim fire-line [fire options] [--material M] [--prototype P] [--hose A:L/s:S]\n"
@@ -84,6 +93,12 @@ struct Loaded {
     std::optional<model::FireMaterials> materials;
     std::unordered_map<std::string, model::FirePrototype> fire_prototypes;
     std::vector<model::MapFireObject> map_fires;
+    // With `full` (drive-check): collision shapes and unit data as the server loads them, and the
+    // file system kept for prototypes the game spawns.
+    std::unordered_map<std::string, std::vector<model::CollisionShape>> collision;
+    std::unordered_map<std::string, model::UnitPrototype> units;
+    std::unordered_map<std::string, std::pair<int, int>> seats;
+    std::shared_ptr<vfs::Vfs> vfs;
 };
 
 // The setup every command shares: ground types, vehicle sizes and fire data.
@@ -96,13 +111,25 @@ sim::SimSetup make_setup(const Loaded& l) {
     setup.fire.prototypes = l.fire_prototypes;
     setup.fire.map_fires = l.map_fires;
     setup.person_traits = codec::legacy::person_traits; // map casualties drain from the start
+    setup.collision = l.collision;
+    setup.units = l.units;
+    if (l.vfs) {
+        setup.load_prototype = [vfs = l.vfs, seats = l.seats](const std::string& path) {
+            const codec::legacy::FileReader read = [&](const std::string& p) -> std::optional<Bytes> {
+                auto d = vfs->read(p);
+                return d ? std::optional<Bytes>(std::move(*d)) : std::nullopt;
+            };
+            return codec::legacy::prototype_data(read, path, seats);
+        };
+    }
     return setup;
 }
 
 // positional: the game folder, mod folders and (if with_map) the map's virtual path.
 std::optional<Loaded> load(const std::vector<std::string>& positional, bool with_map = true,
-                           const std::string& single_proto = {}) {
-    vfs::Vfs vfs;
+                           const std::string& single_proto = {}, bool full = false) {
+    auto shared = std::make_shared<vfs::Vfs>();
+    vfs::Vfs& vfs = *shared;
     Loaded l;
     const std::size_t folders = with_map ? positional.size() - 1 : positional.size();
     for (std::size_t i = 0; i < folders; ++i) {
@@ -174,6 +201,27 @@ std::optional<Loaded> load(const std::vector<std::string>& positional, bool with
             std::fprintf(stderr, "Specs/terrain.xml: %s\n", types.error().message.c_str());
         }
     }
+    if (full) {
+        for (const auto& object : l.map.objects) {
+            std::string key = object.prototype;
+            for (char& c : key) {
+                c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
+            }
+            if (key.empty() || l.collision.contains(key)) {
+                continue;
+            }
+            const auto doc = codec::legacy::read_prototype_tree(reader, object.prototype);
+            l.collision.emplace(std::move(key), doc ? codec::legacy::collision_shapes(*doc)
+                                                    : std::vector<model::CollisionShape>{});
+        }
+        if (auto xml = vfs.read("Specs/vehicles.xml")) {
+            if (auto seats = codec::legacy::read_vehicle_seats(*xml)) {
+                l.seats = std::move(*seats);
+            }
+        }
+        l.units = codec::legacy::unit_prototypes(reader, l.map, l.seats);
+        l.vfs = shared;
+    }
     return l;
 }
 
@@ -217,6 +265,36 @@ int spawns(const Loaded& l) {
     return 0;
 }
 
+// `oe-sim roads ... --near x,y,r`: the road nodes and links within r of a point, for reading a
+// junction a car drove strangely at.
+std::string g_near;
+
+void print_near(const sim::RoadGraph& g, const std::string& where) {
+    float x = 0, y = 0, r = 800;
+    if (std::sscanf(where.c_str(), "%f,%f,%f", &x, &y, &r) < 2) {
+        std::printf("--near wants x,y[,r]\n");
+        return;
+    }
+    const auto& nodes = g.nodes();
+    const auto& edges = g.edges();
+    std::printf("road nodes within %.0f of %.0f %.0f:\n", static_cast<double>(r), static_cast<double>(x),
+                static_cast<double>(y));
+    for (std::uint32_t i = 0; i < nodes.size(); ++i) {
+        if (std::hypot(nodes[i].x - x, nodes[i].y - y) > r) {
+            continue;
+        }
+        std::printf("  node %u at %.0f %.0f:", i, static_cast<double>(nodes[i].x), static_cast<double>(nodes[i].y));
+        for (const std::uint32_t e : g.edges_at(i)) {
+            const auto o = edges[e].a == i ? edges[e].b : edges[e].a;
+            std::printf(" [edge %u -> node %u at %.0f %.0f, street %u, half width %.0f, %.0f long%s]", e, o,
+                        static_cast<double>(nodes[o].x), static_cast<double>(nodes[o].y), edges[e].street,
+                        static_cast<double>(edges[e].half_width), static_cast<double>(edges[e].length),
+                        edges[e].water ? ", water" : "");
+        }
+        std::printf("\n");
+    }
+}
+
 int roads(const Loaded& l) {
     sim::SimSetup setup;
     setup.terrain_types = l.types ? &*l.types : nullptr;
@@ -227,6 +305,10 @@ int roads(const Loaded& l) {
         if (e.kind == model::MapEntityKind::Street) {
             names.push_back(e.name);
         }
+    }
+    if (!g_near.empty()) {
+        print_near(g, g_near);
+        return 0;
     }
     std::printf("streets %zu, nodes %zu, edges %zu, crossings %zu, joins %zu, road parts %zu\n", g.streets(),
                 g.nodes().size(), g.edges().size(), g.crossings(), g.joins(), g.components());
@@ -671,6 +753,7 @@ int main(int argc, char** argv) {
     simtool::LodBenchOptions lb;
     simtool::FireOptions fo;
     bool markdown = false;
+    simtool::DriveCheckOptions dc;
     std::vector<std::string> positional;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
@@ -684,6 +767,25 @@ int main(int argc, char** argv) {
             lb.seed = bo.seed;
         } else if (a == "--seconds") {
             fo.seconds = std::max(0.1f, std::strtof(next().c_str(), nullptr));
+            dc.seconds = fo.seconds;
+        } else if (a == "--runs") {
+            dc.runs = std::max(1, std::atoi(next().c_str()));
+        } else if (a == "--getaway") {
+            dc.getaway = next();
+        } else if (a == "--police") {
+            dc.police = next();
+        } else if (a == "--verbose") {
+            dc.verbose = true;
+        } else if (a == "--run") {
+            dc.only = std::atoi(next().c_str());
+        } else if (a == "--trace") {
+            dc.trace = next();
+        } else if (a == "--at") {
+            dc.at = next();
+        } else if (a == "--police-at") {
+            dc.police_at = next();
+        } else if (a == "--near") {
+            g_near = next();
         } else if (a == "--ignite") {
             fo.ignite.push_back(next());
         } else if (a == "--ignite-count") {
@@ -800,9 +902,16 @@ int main(int argc, char** argv) {
         return loaded ? simtool::fire_line(make_setup(*loaded), fo) : 1;
     }
     if (positional.size() < 2 || (command != "roads" && command != "bench" && command != "spawns" &&
-                                  command != "fire" && command != "fire-bench" && command != "query-bench")) {
+                                  command != "fire" && command != "fire-bench" && command != "query-bench" &&
+                                  command != "drive-check")) {
         usage();
         return 2;
+    }
+    if (command == "drive-check") {
+        dc.seed = bo.seed;
+        dc.traffic = bo.traffic;
+        const auto full = load(positional, true, {}, true);
+        return full ? simtool::drive_check(full->map, make_setup(*full), dc) : 1;
     }
     const auto loaded = load(positional);
     if (!loaded) {

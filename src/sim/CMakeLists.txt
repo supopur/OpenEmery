@@ -12,6 +12,7 @@ add_library(oe_sim
   src/path_trace.cpp
   src/obstacles.cpp
   src/vehicle_detour.cpp
+  src/vehicle_local.cpp
   src/behaviour.cpp
   src/equipment.cpp
   src/water.cpp

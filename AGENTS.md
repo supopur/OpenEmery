@@ -306,7 +306,9 @@ map is an empty flat ground (with `--squad`); `--smaa off|low|high` is SMAA 1x o
 `oe-sim bench <game> [mods...] Maps/freeplay.e4m` measures the cost per tick,
 `oe-sim fire-line [--prototype <e4p>] [--hose agent:L/s:start_s]` runs fire scenarios,
 `oe-sim fire-bench` measures fire tick cost, `oe-sim net-bench` what replication costs,
-`oe-sim query-bench` what spatial queries cost and
+`oe-sim query-bench` what spatial queries cost,
+`oe-sim drive-check ... --getaway <e4p> --police <e4p>` measures how vehicles drive in chases
+(docs/sim.md "Debugging traffic") and
 `oe-sim roads ...` checks the road network.
 
 Sound: `oe-viewer --audio` plays a map's ambient areas around the camera.

@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <deque>
 #include <memory>
 #include <numbers>
@@ -39,6 +40,10 @@ struct State {
     std::deque<std::string> events; // changes in what holds the unit up
     std::uint64_t seen = 0;         // the last answer taken in
     double next_request = 0;
+    double still_since = -1; // when the vehicle last stopped moving; -1 moving
+    bool printed = false;    // this stop was printed already
+    double next_line = 0;    // locked: the next one-line log of where it is
+    std::uint32_t printed_plan = 0; // locked: the newest plan printed
 };
 
 const char* planner_name(sim::PathPlanner p) {
@@ -51,6 +56,8 @@ const char* planner_name(sim::PathPlanner p) {
         return "map path";
     case sim::PathPlanner::Air:
         return "air";
+    case sim::PathPlanner::Escape:
+        return "escape";
     }
     return "?";
 }
@@ -107,6 +114,57 @@ const sim::PathPlan* shown_plan(const State& s) {
         }
     }
     return s.plans.empty() ? nullptr : &s.plans.back();
+}
+
+// Everything the panel knows about the unit, to the console: for reading a stuck vehicle's state
+// from the log after play (Print, and by itself when a locked vehicle has stood 3 s).
+void print_state(const State& s, const char* why) {
+    const sim::PathLive& l = s.live;
+    std::printf("path: unit #%u (%s): pos %.0f %.0f, heading %.0f deg, speed %.0f, box %.0f x %.0f\n",
+                s.unit.value, why, l.position.x, l.position.y, l.heading * 180 / std::numbers::pi_v<float>,
+                l.speed, l.length, l.width);
+    std::printf("path:   action %u, chasing %d, waypoint %u of %zu, gear %d, lane %.0f -> %.0f, lane free %.0f\n",
+                l.action, l.chasing ? 1 : 0, l.next, l.route.size(), l.gear, l.lane_offset, l.lane_target,
+                l.lane_free);
+    std::printf("path:   blocked %.1f s, jammed %.1f s, stall %.1f s, recovery delay %.1f s, yield %.1f s, "
+                "reverse %.1f s, ghost %.1f s, overtake %.1f s%s%s%s\n",
+                l.blocked_time, l.jam_time, l.stall_time, l.recovery_delay, l.yield_time, l.reverse_time,
+                l.ghost_time, l.overtake_time, l.queued ? ", held back" : "", l.backing ? ", backing" : "",
+                l.phasing ? ", unsticking" : "");
+    std::printf("path:   ahead: %s #%u gap %.0f; a step forwards %s (by #%u), backwards %s (by #%u)\n",
+                l.gap >= 0 ? "vehicle" : "none", l.blocker.value, l.gap, l.forward_refused ? "REFUSED" : "free",
+                l.forward_by.value, l.back_refused ? "REFUSED" : "free", l.back_by.value);
+    for (std::size_t i = l.next; i < l.route.size() && i < l.next + 8; ++i) {
+        std::printf("path:   route[%zu] %.0f %.0f\n", i, l.route[i].x, l.route[i].y);
+    }
+    std::printf("path:   %zu blocked cells, %zu obstacles, %zu vehicles near\n", l.blocked_cells.size(),
+                l.obstacles.size(), l.others.size());
+    for (const sim::PathBox& o : l.obstacles) {
+        const float d = std::hypot(o.position.x - l.position.x, o.position.y - l.position.y);
+        if (d < 600) {
+            std::printf("path:   obstacle #%u at %.0f %.0f (%.0f away), %.0f x %.0f, heading %.0f deg\n",
+                        o.id.value, o.position.x, o.position.y, d, o.length, o.width,
+                        o.heading * 180 / std::numbers::pi_v<float>);
+        }
+    }
+    for (const sim::PathBox& o : l.others) {
+        const float d = std::hypot(o.position.x - l.position.x, o.position.y - l.position.y);
+        if (d < 800) {
+            std::printf("path:   vehicle #%u at %.0f %.0f (%.0f away), heading %.0f deg\n", o.id.value,
+                        o.position.x, o.position.y, d, o.heading * 180 / std::numbers::pi_v<float>);
+        }
+    }
+    const std::size_t from = s.plans.size() > 4 ? s.plans.size() - 4 : 0;
+    for (std::size_t i = from; i < s.plans.size(); ++i) {
+        const sim::PathPlan& plan = s.plans[i];
+        std::printf("path:   plan #%u tick %llu %s%s, %zu points, %zu searched\n", plan.serial,
+                    static_cast<unsigned long long>(plan.tick), planner_name(plan.planner),
+                    plan.ok ? "" : " FAILED", plan.route.size(), plan.explored.size());
+        for (const std::string& line : plan.log) {
+            std::printf("path:     %s\n", line.c_str());
+        }
+    }
+    std::fflush(stdout);
 }
 
 void draw_overlay(const State& s, const Scene& scene) {
@@ -192,15 +250,44 @@ void draw_path_panel(State& s, DebugContext& ctx) {
         return;
     }
 
-    const sim::ObjectId selected =
-        ctx.sim.selection().empty() ? sim::kNoObject : ctx.sim.selection().front();
-    if (!s.locked && selected && selected != s.unit) {
-        s.unit = selected;
+    const auto follow = [&](sim::ObjectId id) {
+        s.unit = id;
         s.plans.clear();
         s.events.clear();
         s.live = {};
         s.selected = 0;
         s.next_request = 0;
+    };
+    const sim::ObjectId selected =
+        ctx.sim.selection().empty() ? sim::kNoObject : ctx.sim.selection().front();
+    if (!s.locked && selected && selected != s.unit) {
+        follow(selected);
+    }
+    // Vehicles in a chase, the getaway car too: nobody's, so it cannot be selected. A click
+    // follows one and locks on it.
+    if (const GameLink::View view = game->view(); view.latest) {
+        constexpr auto kEvade = static_cast<std::uint8_t>(static_cast<int>(sim::Action::Type::Evade) + 1);
+        constexpr auto kPursue = static_cast<std::uint8_t>(static_cast<int>(sim::Action::Type::Pursue) + 1);
+        bool any = false;
+        for (const sim::ObjectState& o : view.latest->objects) {
+            if (o.action != kEvade && o.action != kPursue) {
+                continue;
+            }
+            if (!any) {
+                ImGui::TextUnformatted("Chase:");
+                any = true;
+            }
+            ImGui::SameLine();
+            char label[48];
+            std::snprintf(label, sizeof(label), "%s #%u", o.action == kEvade ? "Getaway" : "Pursuer", o.id.value);
+            if (ImGui::SmallButton(label)) {
+                follow(o.id);
+                s.locked = true;
+            }
+            if (ImGui::IsItemHovered()) {
+                ImGui::SetTooltip("Show this vehicle's pathfinding and lock on it");
+            }
+        }
     }
     if (!s.unit) {
         ImGui::TextUnformatted("Select a vehicle or person.");
@@ -236,6 +323,42 @@ void draw_path_panel(State& s, DebugContext& ctx) {
         return;
     }
     draw_overlay(s, ctx.scene);
+    if (ImGui::SmallButton("Print")) {
+        print_state(s, "asked");
+    }
+    if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("Write this unit's state and last plans to the console");
+    }
+    // Locked on a vehicle: a line a second of where it is and what it drives, and everything on
+    // each new plan, so a chase can be read back from the console after play.
+    if (const double now = ImGui::GetTime(); live.vehicle && s.locked) {
+        if (!s.plans.empty() && s.plans.back().serial != s.printed_plan) {
+            s.printed_plan = s.plans.back().serial;
+            print_state(s, "new plan");
+        } else if (now >= s.next_line) {
+            s.next_line = now + 1;
+            std::printf("path: #%u at %.0f %.0f heading %.0f deg speed %.0f, waypoint %u of %zu gear %d -> %.0f %.0f, "
+                        "action %u, lane %.0f, stall %.1f s, blocked %.1f s\n",
+                        s.unit.value, live.position.x, live.position.y,
+                        live.heading * 180 / std::numbers::pi_v<float>, live.speed, live.next, live.route.size(),
+                        live.gear, live.next < live.route.size() ? live.route[live.next].x : 0.0f,
+                        live.next < live.route.size() ? live.route[live.next].y : 0.0f, live.action,
+                        live.lane_offset, live.stall_time, live.blocked_time);
+            std::fflush(stdout);
+        }
+    }
+    // A locked vehicle that stands 3 s is printed once by itself, for reading after play.
+    if (const double now = ImGui::GetTime(); live.vehicle && s.locked && std::abs(live.speed) < 5) {
+        if (s.still_since < 0) {
+            s.still_since = now;
+        } else if (!s.printed && now - s.still_since > 3) {
+            print_state(s, "standing 3 s");
+            s.printed = true;
+        }
+    } else if (std::abs(live.speed) >= 20) {
+        s.still_since = -1;
+        s.printed = false;
+    }
 
     ImGui::SeparatorText("Now");
     if (live.vehicle) {
@@ -248,6 +371,9 @@ void draw_path_panel(State& s, DebugContext& ctx) {
         }
         ImGui::Text("Lane offset %.0f, blocked %.1f s, jammed %.1f s", live.lane_offset, live.blocked_time,
                     live.jam_time);
+        ImGui::Text("Stall %.1f s, recovery in %.1f s, gear %d, step fwd %s, back %s", live.stall_time,
+                    live.recovery_delay, live.gear, live.forward_refused ? "refused" : "free",
+                    live.back_refused ? "refused" : "free");
         ImGui::Text("%s%s%s%s%s%s", live.queued ? "held back  " : "",
                     live.overtake_time > 0 ? "overtaking  " : "", live.reverse_time > 0 ? "reversing  " : "",
                     live.backing ? "backing  " : "", live.ghost_time > 0 ? "passing through  " : "",

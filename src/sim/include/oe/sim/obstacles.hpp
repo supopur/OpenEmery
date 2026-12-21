@@ -28,6 +28,12 @@ struct Obstacle {
 Obstacle obstacle_of(const model::CollisionShape& shape, Vec3 position, const Mat3& rotation, ObjectId id);
 
 bool overlaps(const Obstacle& a, const Obstacle& b);
+// How far the two boxes reach into each other, seen from above: the least shift along any of
+// their axes that parts them. 0 or less when they do not overlap.
+float overlap_depth(const Obstacle& a, const Obstacle& b);
+// How far a vehicle may reach into a building or prop it already overlaps (units): enough for a
+// grazed corner to swing away as it turns, far too little to drive through a hedge.
+inline constexpr float kGraze = 12;
 
 // Obstacles by area.
 class ObstacleSet {
@@ -77,6 +83,12 @@ struct VehiclePlanRequest {
     std::function<float(Vec3 position, float heading, bool& on_road)> ground;
     float kerb_cost = 2500;
     bool reverse = true;              // may back up (three-point turns)
+    // When not empty, the goal is this line instead of `goal` (a route to rejoin): any point of it
+    // within `goal_radius`, reached driving forwards and facing along it within
+    // `goal_heading_tolerance` radians. Aiming at one point let the search loop round to reach it
+    // facing any way, and the route on from there began with a hairpin.
+    std::vector<Vec3> goal_line;
+    float goal_heading_tolerance = 0.7f;
 };
 
 struct VehiclePlanResult {
@@ -84,6 +96,7 @@ struct VehiclePlanResult {
     float end_distance = 0;   // from the last point to the goal
     std::vector<Vec3> points; // after the start, z = 0
     std::vector<bool> backwards; // per point: the leg to it is driven in reverse
+    std::size_t goal_segment = 0; // with a goal line: the segment joined (from its point i to i + 1)
 };
 
 // Hybrid A*: arcs, forward and in reverse, no tighter than the turning circle. False when it gets no nearer.

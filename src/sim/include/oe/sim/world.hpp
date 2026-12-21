@@ -223,6 +223,10 @@ struct Mover {
     float lane_offset = 0;   // vehicles: sideways shift (world units, + right) to pass something standing
     float lane_target = 0;   // where lane_offset is going
     float lane_hold = 0;     // seconds to keep lane_target
+    float lane_check = 0;    // vehicles: seconds until the local planner looks at the lane again
+    float lane_free = 1e30f; // vehicles: free way along the chosen lane (local planner), units
+    float yield_time = 0;    // vehicles: seconds left giving way to `yield_to` in a deadlock
+    ObjectId yield_to;       // vehicles: the vehicle given way to
     float jam_time = 0;      // vehicles: how long it has hardly moved (backing up included)
     float recovery_delay = 0; // seconds before another local vehicle search
     float ghost_time = 0;    // vehicles: seconds left passing through `blocker`
@@ -266,6 +270,8 @@ struct Mover {
     float pressure = 0;     // getaway cars: how worn down the driver is
     bool gave_up = false;   // cornered or crashed: it stands, and its people run
     bool dead_end = false;  // the way it is fleeing ends in one
+    std::uint32_t evade_at = 0xffffffffu;   // evaders: road node the route ends on
+    std::uint32_t evade_came = 0xffffffffu; // evaders: road edge it reaches that node by
     float chase_time = 0;   // seconds it has been chased
     float stall_time = 0;   // seconds it has hardly moved while chased
     float bail_time = 0;    // seconds until the people in a car that is done for get out

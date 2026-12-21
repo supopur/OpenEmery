@@ -41,7 +41,8 @@ namespace oe::net {
 // 42: mission movies and tutorial interface state.
 // 43: independent material videos.
 // 44: lobby control teams, readiness revision and frozen teams in Welcome.
-inline constexpr std::uint32_t kProtocolVersion = 44;
+// 45: more of a traced vehicle's driving state in PathDebug (lane, stall, gear, refused steps).
+inline constexpr std::uint32_t kProtocolVersion = 45;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

@@ -69,11 +69,16 @@ void Simulation::apply_behaviour(const cmd::SetPersonBehaviour& c) {
                     }
                 }
             }
-        } else if (m && free_to_run(*m) && !p->injured) {
-            const Vec3 pos = world_.position(m->slot);
+        } else if (m && (free_to_run(*m) || (m->vehicle && !m->vehicle_like() && !m->house)) && !p->injured &&
+                   !p->dead) {
+            // Scripts (e.g. FOXChase) often queue PushActionLeaveCar and immediately call
+            // SetFleeing(true) while the person is still inside the vehicle; keep the flag so
+            // update_behaviour starts the flight as soon as LeaveVehicle finishes.
+            const Mover* host = m->vehicle ? world_.mover(m->vehicle) : nullptr;
+            const Vec3 pos = host ? world_.position(host->slot) : world_.position(m->slot);
             p->fleeing = true;
             p->flee_panic = c.value != 0;
-            p->flee_from = flee_danger(*p, pos, m->heading);
+            p->flee_from = flee_danger(*p, pos, host ? host->heading : m->heading);
             p->flee_range = setup_.behaviour.flee_range;
             // A distant squad member must not make a newly ordered flight end before its first step.
             if (distance_xy(pos, p->flee_from) >= p->flee_range)
