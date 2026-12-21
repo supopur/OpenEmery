@@ -305,6 +305,7 @@ Usage:
                                                         list or extract a legacy .e4mod (E4MP) mod package
                                                         (creates <dir>/<mod name>/ unless --no-subdir)
   oe-tool corpus <dir>...                               read every file through the VFS and the codecs, report
+  oe-tool missions <game dir> [<mod dir>]...            run campaign maps for base and each mod separately
   oe-tool scripts <game dir> [<mod dir>]...             load every .script into the script host, call its
                                                         functions against the stub API, report per corpus
   oe-tool assets [--cache <file>] [--missing] <game dir> [<mod dir>]...
@@ -965,8 +966,8 @@ int main(int argc, char** argv) {
     if (cmd == "corpus") {
         return cmd_corpus(opt);
     }
-    if (cmd == "scripts") {
-        return cmd_scripts(opt.positional);
+    if (cmd == "scripts" || cmd == "missions") {
+        return cmd_scripts(opt.positional, cmd == "missions");
     }
     std::fprintf(stderr, "unknown command '%s'\n%s", argv[1], kUsage);
     return 2;

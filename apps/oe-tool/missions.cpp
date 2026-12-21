@@ -1,9 +1,9 @@
-// `oe-tool scripts`: the campaign's missions, each started on its map as the game would and
+// `oe-tool missions` and `oe-tool scripts`: the campaign's missions, each started on its map as the game would and
 // run for a while, so that Start(), Update() and the timers run against a real simulation.
 
 #include "missions.hpp"
 
-#include "oe/codec/legacy/campaign.hpp"
+#include "oe/codec/campaign.hpp"
 #include "oe/server/server.hpp"
 
 #include <charconv>
@@ -15,14 +15,15 @@
 #include <string_view>
 #include <vector>
 
-int run_campaign_missions(const oe::vfs::Vfs& vfs) {
-    const auto bytes = vfs.read("Specs/campaign.xml");
-    if (!bytes) {
-        return std::getenv("OE_CAMPAIGN_REQUIRE_SUCCESS") ? 1 : 0;
-    }
-    const auto campaign = oe::codec::legacy::read_campaign(*bytes);
+int run_campaign_missions(const oe::vfs::Vfs& vfs, bool standalone) {
+    const auto campaign = oe::codec::load_campaign([&](std::string_view path) { return vfs.read(path); });
     if (!campaign) {
         std::printf("campaign: %s\n", campaign.error().message.c_str());
+        return 1;
+    }
+    if (!*campaign) {
+        if (!standalone && !std::getenv("OE_CAMPAIGN_REQUIRE_SUCCESS")) return 0;
+        std::fprintf(stderr, "campaign: cannot read campaign data\n");
         return 1;
     }
     int seconds = 60;
@@ -39,13 +40,13 @@ int run_campaign_missions(const oe::vfs::Vfs& vfs) {
     const char* filter = std::getenv("OE_SCRIPTS_FILTER");
     std::printf("campaign missions, %d game seconds each:\n", seconds);
     int failed = 0;
-    for (const oe::model::CampaignMission& mission : campaign->missions) {
+    for (const oe::model::CampaignMission& mission : (*campaign)->missions) {
         if (filter != nullptr && mission.script.find(filter) == std::string::npos) {
             continue;
         }
         if (!vfs.read(mission.map)) { // campaign.xml also lists add-on missions
             std::printf("  %-10s %s: not in this install\n", mission.name.c_str(), mission.map.c_str());
-            if (deadline && !mission.name.starts_with("MISSIOND")) ++failed;
+            if ((standalone || deadline) && !mission.name.starts_with("MISSIOND")) ++failed;
             continue;
         }
         oe::server::ServerOptions options;
@@ -71,6 +72,11 @@ int run_campaign_missions(const oe::vfs::Vfs& vfs) {
             continue;
         }
         const oe::sim::Simulation& sim = (*server)->simulation();
+        if (!std::isfinite(sim.dt()) || sim.dt() <= 0) {
+            std::fprintf(stderr, "Invalid simulation tick interval\n");
+            ++failed;
+            continue;
+        }
         const int ticks = static_cast<int>(std::lround(static_cast<double>(seconds) / sim.dt()));
         for (int i = 0; i < ticks; ++i) {
             if (deadline && sim.mission_status().result != oe::sim::MissionResult::Running) break;
@@ -91,7 +97,7 @@ int run_campaign_missions(const oe::vfs::Vfs& vfs) {
                     sim.mission_calls_made(Kind::Update), sim.mission_calls_made(Kind::Timer),
                     sim.mission_calls_made(Kind::Trigger), sim.mission_calls_made(Kind::PostAction),
                     sim.mission_objectives().size(), errors.size(), repeated);
-        if (!status.active || (deadline && !won)) {
+        if (!status.active || (standalone && !errors.empty()) || (deadline && !won)) {
             if (deadline) {
                 for (const auto& objective : sim.mission_objectives()) {
                     if (!objective.accomplished || objective.failed) {
@@ -111,6 +117,9 @@ int run_campaign_missions(const oe::vfs::Vfs& vfs) {
         }
     }
     std::printf("campaign: %d/%d succeeded without script errors\n", succeeded, played);
-    if (deadline && !played) return 1;
+    if ((standalone || deadline) && !played) {
+        std::fprintf(stderr, "campaign: no missions played\n");
+        return 1;
+    }
     return failed;
 }

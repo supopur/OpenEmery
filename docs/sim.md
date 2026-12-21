@@ -2251,7 +2251,17 @@ Stage S3 of [script-roadmap.md](script-roadmap.md). State and rules: `oe/sim/mis
 (`ServerOptions::campaign`, on by default). `oe-tool scripts <game dir>` starts every
 mission of the campaign this way and runs it for 60 game seconds.
 
-**Checking completion.** `OE_CAMPAIGN_REQUIRE_SUCCESS=120 oe-tool scripts <game dir>`
+<a id="campaign-checks"></a>
+
+**Checking startup.** `oe-tool missions <game dir> [<mod dir>...]` skips the neutral
+script calls. It runs the base campaign, then each mod separately over the base,
+using the mounted campaign (which can include freeplay placeholders). Set
+`OE_SCRIPTS_FILTER` to a case-sensitive substring of the mission script path.
+Each corpus must run at least one mission. Missing non-add-on maps, startup
+failures and script errors fail this check. A running mission can pass.
+
+**Checking completion.** `OE_CAMPAIGN_REQUIRE_SUCCESS=120 oe-tool missions <game dir>`
+(also available on the base campaign in `oe-tool scripts`)
 stops at a terminal result or the given time limit in game seconds (1–86400), lists
 pending and failed objectives and exits unsuccessfully for a timeout, loss, script
 error or empty run. It issues no player orders. The 120-second base run on 2026-12-21

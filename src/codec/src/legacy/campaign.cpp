@@ -1,3 +1,4 @@
+#include "oe/codec/campaign.hpp"
 #include "oe/codec/legacy/campaign.hpp"
 
 #include "oe/codec/legacy/xml.hpp"
@@ -69,3 +70,16 @@ Result<model::Campaign> read_campaign(ByteView data) {
 }
 
 } // namespace oe::codec::legacy
+
+namespace oe::codec {
+
+Result<std::optional<model::Campaign>> load_campaign(
+    const std::function<Result<Bytes>(std::string_view)>& read) {
+    const auto bytes = read("Specs/campaign.xml");
+    if (!bytes) return std::optional<model::Campaign>{};
+    auto campaign = legacy::read_campaign(*bytes);
+    if (!campaign) return make_error("Specs/campaign.xml: " + campaign.error().message);
+    return std::optional<model::Campaign>{std::move(*campaign)};
+}
+
+} // namespace oe::codec

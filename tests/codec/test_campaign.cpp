@@ -1,3 +1,4 @@
+#include "oe/codec/campaign.hpp"
 #include "oe/codec/legacy/campaign.hpp"
 
 #include <doctest/doctest.h>
@@ -30,4 +31,23 @@ TEST_CASE("campaign: missions, their maps, scripts and budgets") {
     CHECK(campaign->find_by_map("mod:maps/tutorial.e4m"));
     CHECK_FALSE(campaign->find_by_map("mod:Maps/freeplay.e4m"));
     CHECK_FALSE(codec::legacy::read_campaign(bytes("<campaign/>")));
+}
+
+TEST_CASE("campaign: mounted data distinguishes unavailable, malformed and playable campaigns") {
+    const auto absent = codec::load_campaign([](std::string_view) -> Result<Bytes> {
+        return make_error("missing");
+    });
+    REQUIRE(absent);
+    CHECK_FALSE(absent->has_value());
+    CHECK_FALSE(codec::load_campaign([](std::string_view) { return Bytes{}; }));
+
+    const auto loaded = codec::load_campaign([](std::string_view path) {
+        CHECK(path == "Specs/campaign.xml");
+        const auto data = bytes(R"(<campaign><mission map="m" script="s"/></campaign>)");
+        return Bytes(data.begin(), data.end());
+    });
+    REQUIRE(loaded);
+    REQUIRE(loaded->has_value());
+    REQUIRE((*loaded)->missions.size() == 1);
+    CHECK((*loaded)->missions.front().script == "s");
 }

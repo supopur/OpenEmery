@@ -250,10 +250,10 @@ std::vector<std::string> list_scripts(const fs::path& dir)
 
 } // namespace
 
-int cmd_scripts(const std::vector<std::string>& positional)
+int cmd_scripts(const std::vector<std::string>& positional, bool missions_only)
 {
     if (positional.empty()) {
-        std::fprintf(stderr, "scripts needs the game folder\n");
+        std::fprintf(stderr, "%s needs the game folder\n", missions_only ? "missions" : "scripts");
         return 2;
     }
     std::vector<Corpus> corpora;
@@ -281,6 +281,12 @@ int cmd_scripts(const std::vector<std::string>& positional)
             return true;
         };
         if (!add("base", base) || (!c.is_base && !add("mod", c.dir))) return 2;
+        const std::u8string dir = c.dir.u8string();
+        std::printf("== %s (%s)\n", c.name.c_str(), std::string(dir.begin(), dir.end()).c_str());
+        if (missions_only) {
+            if (run_campaign_missions(vfs, true) != 0) exit_code = 1;
+            continue;
+        }
         auto host = LegacyScriptHost::create(vfs, LegacyScriptHost::Options{2000, false, {}});
         if (!host) {
             std::fprintf(stderr, "%s\n", host.error().message.c_str());
@@ -293,8 +299,6 @@ int cmd_scripts(const std::vector<std::string>& positional)
         // One legacy host at a time: the missions make their own.
         host->reset();
 
-        const std::u8string dir = c.dir.u8string();
-        std::printf("== %s (%s)\n", c.name.c_str(), std::string(dir.begin(), dir.end()).c_str());
         std::printf("scripts %zu, loaded %zu (%.1f%%), loaded with errors %zu\n", r.scripts, r.loaded,
                     r.scripts != 0 ? 100.0 * static_cast<double>(r.loaded) / static_cast<double>(r.scripts) : 100.0,
                     r.loaded_with_errors);
@@ -323,7 +327,7 @@ int cmd_scripts(const std::vector<std::string>& positional)
             }
         }
         // Only the base game has a campaign of its own; a mod without one shares it.
-        if (c.is_base && run_campaign_missions(vfs) != 0) exit_code = 1;
+        if (c.is_base && run_campaign_missions(vfs, false) != 0) exit_code = 1;
         std::printf("\n");
         if (r.loaded != r.scripts) exit_code = 1;
     }

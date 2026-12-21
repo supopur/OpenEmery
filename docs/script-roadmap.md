@@ -20,6 +20,40 @@ The survey counts generated neutral stubs. The 1,406 names in
 partial behaviour. The dynamic `oe-tool scripts` survey counts only the functions
 its calls exercise. Neither measure establishes gameplay compatibility.
 
+### M5 verification (2026-12-21)
+
+`oe-tool missions` ran each mounted campaign for 60 game seconds per entry.
+Every entry remained running with 1,200 updates and no logged script errors.
+The three uninstalled base add-on maps were skipped. These runs issue no orders
+and establish neither mission completion nor correct video or HUD playback.
+See [campaign checks](sim.md#campaign-checks) for the success gate.
+
+| Corpus | Entries run | Scripts loaded | Neutral calls OK | Distinct stubs called |
+|---|---|---:|---:|---:|
+| Base | 20 missions and tutorial | 125/125 | 895/895 | 28 |
+| BFERF v1.0.2 | BFE Tutorial and tutorial | 95/95 | 1,210/1,218 | 6 |
+| KH | Freeplay placeholder and tutorial | 150/150 | 3,230/3,256 | 2 |
+| FUBMP | Freeplay placeholder and tutorial | 143/143 | 2,879/2,905 | 2 |
+
+`oe-tool scripts` reports failed calls even when the process exits successfully.
+BFERF had seven remainders by zero and an undefined `Target` in
+`ChangePA::CheckGroupVisibility`. KH and FUBMP each had 23 unresolved
+`Adjust` calls, two remainders by zero and a null position query in
+`AbortSetPylon`. Both copies of `FOXCMUtils.script` separate the helper's two parameters
+with a semicolon. These are survey results with synthetic arguments.
+Reproduce them in a live command before inferring gameplay impact.
+
+**Freeplay integration checks.** BFERF's director, call starters, hose attack
+and paramedic tests passed on Linux. In both BFERF and reference KH the arrest order ran
+but left the suspect unarrested, so release and transport failed. Reference KH
+(`c6a84e0`) also failed the equipment menu reset and getaway pursuit checks
+(the target stayed at its starting point for 600 game seconds). This revision
+lacks the [OECallout port](kh-plan.md) needed by three tests.
+With a separate ported KH install the pre-reveal list test passed. The debug
+panel test found 101 entries and failed the total object count check for call
+2 (9,186 to 9,185). In call 721 the stolen car moved only 102 units before the
+chase order was refused. These failures remain open.
+
 ### Partial presentation bindings
 
 `--log-stubs` reports individual limitations from `script_report.cpp`. The current

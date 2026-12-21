@@ -3,7 +3,7 @@
 
 #include "oe/codec/legacy/collision.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
-#include "oe/codec/legacy/campaign.hpp"
+#include "oe/codec/campaign.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fire.hpp"
@@ -355,16 +355,13 @@ void start_free_play(const vfs::Vfs& vfs, Session& session, bool challenge) {
 // The campaign's mission for the map, if it has one.
 std::optional<model::CampaignMission> campaign_mission(const vfs::Vfs& vfs, const std::string& map,
                                                        std::vector<std::string>& notes) {
-    const auto bytes = vfs.read("Specs/campaign.xml");
-    if (!bytes) {
-        return std::nullopt;
-    }
-    const auto campaign = codec::legacy::read_campaign(*bytes);
+    const auto campaign = codec::load_campaign([&](std::string_view path) { return vfs.read(path); });
     if (!campaign) {
-        notes.push_back("Specs/campaign.xml: " + campaign.error().message);
+        notes.push_back(campaign.error().message);
         return std::nullopt;
     }
-    const model::CampaignMission* mission = campaign->find_by_map(map);
+    if (!*campaign) return std::nullopt;
+    const model::CampaignMission* mission = (*campaign)->find_by_map(map);
     return mission ? std::optional<model::CampaignMission>(*mission) : std::nullopt;
 }
 
