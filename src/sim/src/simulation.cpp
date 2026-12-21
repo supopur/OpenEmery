@@ -2,6 +2,7 @@
 
 #include "oe/sim/vec.hpp"
 #include "vehicle_geometry.hpp"
+#include "walk_batch.hpp"
 
 #include <algorithm>
 #include <array>
@@ -354,6 +355,18 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         }
     }
     add_obstacles(map, map_ids);
+    std::vector<WalkRect> footprints;
+    for (const auto& entry : walk_obstacles_) {
+        const auto& obstacle = entry.second;
+        if (obstacle.in) {
+            footprints.insert(footprints.end(), obstacle.rects.begin(), obstacle.rects.end());
+        }
+    }
+    nav_mesh_ = NavMesh::build(map, {setup.terrain_types, footprints});
+    if (!nav_mesh_.empty()) {
+        walk_batch_ = std::make_shared<WalkBatch>();
+        nav_scratch_ = std::make_unique<NavMeshScratch>();
+    }
     for (const auto& [id, path] : on_paths) {
         Action a;
         a.type = Action::Type::FollowPath;
@@ -427,6 +440,8 @@ void Simulation::set_in_pathfinder(ObjectId object, bool in) {
     if (it == walk_obstacles_.end() || it->second.in == in) {
         return;
     }
+    // Until tile updates are available, discard stale geometry on a runtime edit.
+    nav_mesh_ = {};
     it->second.in = in;
     for (const WalkRect& r : it->second.rects) {
         if (in) {
@@ -1277,9 +1292,13 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetAreaTerrain>) {
                 wait_for_routes();
-                if (system_only() && (c.area >= virtual_areas_.size() ||
-                                      !grid_.set_area_terrain(virtual_areas_[c.area].polygon, c.terrain))) {
-                    reject("no such area or terrain type '" + c.terrain + "'");
+                if (system_only()) {
+                    if (c.area >= virtual_areas_.size() ||
+                        !grid_.set_area_terrain(virtual_areas_[c.area].polygon, c.terrain)) {
+                        reject("no such area or terrain type '" + c.terrain + "'");
+                    } else {
+                        nav_mesh_ = {};
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetDayCycle>) {
                 if (system_only()) {
@@ -3374,11 +3393,27 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     expanded_.clear();
     // Inside a building the walk grid (which sees the building as an obstacle) does not
     // apply: walk straight (docs/sim.md, "Unit actions").
-    auto goal = m.house ? std::optional<Vec3>{} : grid_.nearest_passable(cls, target, 600);
+    const bool use_grid = !m.house && nav_mesh_.empty();
+    auto goal = use_grid ? grid_.nearest_passable(cls, target, 600) : std::optional<Vec3>{};
     if (m.house) {
         walk_points_ = {target};
         ok = true;
-        note("Inside a building: the grid does not apply, walk straight.");
+        note("Inside a building: walk straight.");
+    } else if (!use_grid) {
+        ok = walk_batch_->route(nav_mesh_, m, from, target, *nav_scratch_, walk_points_);
+        // Script teleports and spawns can strand a walker far inside a footprint.
+        // Never bypass a disconnected corridor from a usable starting point.
+        if (!ok && !nav_mesh_.nearest_passable(cls, from, 300, *nav_scratch_) &&
+            std::isfinite(target.x) && std::isfinite(target.y) && std::isfinite(target.z)) {
+            walk_points_ = {target};
+            ok = true;
+            if (plan) {
+                note("No walkable start within 300 units. Walk straight out.");
+            }
+        } else if (plan) {
+            note(ok ? "Detour funnel: " + std::to_string(walk_points_.size()) + " points."
+                    : "Detour found no complete walkable path.");
+        }
     } else if (goal) {
         if (distance_xy(*goal, target) > grid_.cell_size()) {
             note("The target is not passable: aims " +
@@ -3421,15 +3456,13 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
             ok = true;
         }
     }
-    if (ok || m.house) {
-        // planned
-    } else if (!grid_.passable(cls, from.x, from.y) || grid_.empty()) {
+    if (!ok && use_grid && (!grid_.passable(cls, from.x, from.y) || grid_.empty())) {
         // Standing somewhere the grid says it cannot be (or no grid): walk straight.
         walk_points_ = {target};
         ok = true;
         note("Stands where the grid allows nobody: walk straight.");
     }
-    if (!goal && !m.house) {
+    if (!goal && use_grid) {
         note("No passable cell within 600 units of the target.");
     }
     if (ok) {
@@ -6107,6 +6140,9 @@ void Simulation::tick() {
     auto& movers = world_.movers();
     check_water_jobs();
     update_aerials();
+    if (!nav_mesh_.empty()) {
+        walk_batch_->prepare(nav_mesh_, world_, *nav_scratch_);
+    }
     const bool scan_fires = tick_ % scan_ticks() == 0;
     for (auto& m : movers) {
         if (scan_fires && m.actions.empty() && m.speed == 0 && !m.sustained) {

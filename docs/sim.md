@@ -1202,7 +1202,7 @@ of the walk. `Simulation` adds those that need more: virtual areas (the same
 test as `IsCollidingWithVirtualObject`), `driving_distance` / `driving_time` and
 `nearest_by_road`. Route queries use `plan_move` on a stand-in mover. Vehicle estimates
 follow streets and account for heading and reversing. They skip live obstacle collection,
-lane checks and detours. People use the walk grid and aircraft fly straight. The cache keeps
+lane checks and detours. People use the mesh when available and aircraft fly straight. The cache keeps
 answers for one tick, keyed by start, destination, movement class, indoor status, heading,
 speed, traffic status and pursuit status. See `namespace OEQuery` ([modding/openemery-api.md](modding/openemery-api.md)).
 
@@ -1391,6 +1391,10 @@ and set the vehicle's top speed to 0.3 m/s.
 
 ### People: the nav grid
 
+People route on the navigation mesh when available (see "Plan: a navigation mesh").
+The grid supplies terrain and obstacle rules for the mesh, the fallback search,
+and placement and vehicle checks.
+
 Where a building or prop has collision shapes, only those of them at body height block
 walking (walls are widened to 80 units so they stay unbroken); without shapes its map bounds do.
 
@@ -1402,7 +1406,7 @@ walking (walls are widened to 80 units so they stay unbroken); without shapes it
   which make their cells road over land and water (bridges), but not over areas that
   restrict the road (gates, barricades). Types that let both cars and boats in (e.g.
   "Freely accessible", used for script areas) change nothing.
-- A* over 8 neighbours (no cutting corners), cost divided by the speed factor,
+- Grid fallback: A* over 8 neighbours (no cutting corners), cost divided by the speed factor,
   octile heuristic, a budget of 150,000 expanded cells; the result is shortened by
   line of sight. Searches reuse their buffers and do not allocate in steady state.
 - Heights (`ground_height`): the terrain, or a street's height where the street runs more
@@ -2223,17 +2227,63 @@ reading a junction a car drove strangely at.
 
 ## Plan: a navigation mesh
 
-The grid is the first, coarse step: it knows the area grid, areas and streets, and
-buildings and solid props as cells of 64 units (from their map bounds). Next:
+**Phase 3 (D-146)** routes people on a move-only `NavMesh`. Vehicles on streets
+keep `RoadGraph` and Stanley steering. The 64-unit grid still supplies placement,
+off-road vehicle checks, deck heights, traffic closures and fallback routing.
 
-1. **Obstacles from objects** (started: bounds rectangles in the grid). Footprints of placed objects (prototype collision or
-   render meshes, projected to the ground, buildings with their doors) rasterized
-   into the grid, then into a mesh.
-2. **A navigation mesh** built from the terrain, the object footprints and the area
-   types, Recast/Detour style: polygons tagged with the terrain type, so each mover
-   class has its own cost; rebuilt per tile when objects change (doors, debris,
-   collapsed buildings). Paths along the polygon corridor, smoothed with the funnel
-   algorithm. Rebuilds and searches on worker threads.
+- Map load adds active building and prop rectangles to the temporary fine grid.
+  Each Detour polygon carries one flag per allowed mover class. Each class has
+  an immutable filter with inverse speed costs. A missing or nonpositive speed
+  blocks entry. Civilian and Squad pay 1.2 times the usual path cost on roads
+  so they prefer nearby ground. This leaves their speed unchanged. Water
+  supports divers and boats according to the terrain table.
+- Each querying thread owns a `NavMeshScratch` with a Detour query, 16,384
+  search nodes and reusable corridor and funnel buffers. Callers reuse output
+  vector capacity. A raycast tests line of sight. Walking snaps endpoints within
+  300 units of the start and 600 of the goal in the ground plane. The funnel
+  omits the start and preserves the destination. A partial corridor fails.
+  Only a walker with no passable start within 300 units may walk straight
+  out of a blocked spot. An unreachable goal alone never enables this escape.
+- A lone outdoor Move or MoveWithHose order runs inline. For larger batches
+  the simulation thread takes the first request and shares the rest with up
+  to four persistent workers using an atomic index. Workers read copied
+  requests and immutable mesh data. The tick waits for the batch, resolves
+  standing spots in mover order and uses only matching results. Changed
+  destinations and action-specific walks query synchronously. Inside a house
+  people still walk straight.
+- An empty mesh enables grid fallback. Until dynamic tiles are implemented,
+  changing a walk obstacle or setting area terrain invalidates the static mesh
+  for the rest of the map session. A failed search on a valid mesh never retries
+  on the grid.
+- `nav_mesh.cpp` rotates world points to Recast's Y-up frame and back. Each tile
+  covers 64 × 64 cells of 16 units (1,024 units across). Its four-cell border
+  lets neighbouring tiles erode the same ground before trimming their edges.
+  The initial person settings are radius 16, height 112, climb 24 and slope
+  below 45 degrees. Vertical resolution is 4 units.
+- Each tile rasterizes the heightfield triangles it overlaps. A temporary
+  16-unit `NavGrid` resolves the area grid, virtual objects and streets once
+  for the whole build. The highest interpolated street deck replaces the
+  terrain in road cells, including over steep banks. This gives one surface
+  per column, so there is no separate route under a bridge. Outside cells
+  stay excluded even if a virtual object extends over them.
+- Detour IDs 1–3 are land, water and road. IDs 4–62 hold the first 59 distinct
+  named types encountered in grid order. More types fail the build.
+  ID 63 is reserved for Recast. `area_at(x, y)` tests the containing tile's polygons and returns
+  the grid index (4 plus the source index for named types) or 0 off the mesh.
+- Up to eight workers including the loader build tiles from immutable inputs.
+  The loader inserts finished tiles into Detour in row order for stable references.
+  With 64-bit references, an unused vertex pads the tile when needed to align
+  Detour 1.6's link array. Missing or malformed heightfields, extents above
+  65,536 units per axis and build failures yield an empty mesh.
+
+Next steps for navigation:
+
+1. **Object footprints**. Refine the rectangles derived from collision shapes
+   and bounds, accounting for doors and projected render meshes.
+2. **Dynamic tiles (Phase 4)**. Replace both mesh invalidations in
+   `set_in_pathfinder` and `SetAreaTerrain` with dirty-tile rebuilds. Rasterize
+   locally so updates need no full-map fine grid. When an empty mesh becomes
+   usable, initialize `walk_batch_` and `nav_scratch_` before the next search.
 3. **Local avoidance** for people and vehicles (velocity obstacles such as ORCA),
    so units walk past each other instead of through each other (the original lets
    people overlap; the maintainer wants better).

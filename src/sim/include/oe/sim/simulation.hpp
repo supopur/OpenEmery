@@ -23,6 +23,7 @@
 #include "oe/sim/lod.hpp"
 #include "oe/sim/mission.hpp"
 #include "oe/sim/nav_grid.hpp"
+#include "oe/sim/nav_mesh.hpp"
 #include "oe/sim/obstacles.hpp"
 #include "oe/sim/path_trace.hpp"
 #include "oe/sim/persons.hpp"
@@ -1453,9 +1454,7 @@ class Simulation {
     void add_obstacles(const model::Map& map, const std::vector<ObjectId>& ids);
     // Takes a hidden or removed object's obstacles out of the pathfinder, or puts them back.
     void set_in_pathfinder(ObjectId object, bool in);
-    struct WalkRect {
-        float x = 0, y = 0, half_length = 0, half_width = 0, heading = 0;
-    };
+    using WalkRect = NavMesh::WalkRect;
     struct WalkObstacle {
         std::vector<WalkRect> rects; // in the walk grid
         bool in = true;
@@ -1574,6 +1573,9 @@ class Simulation {
     bool flowing_ = false;  // drive() is the LOD flow (a vehicle of the coarse tier)
     World world_;
     NavGrid grid_;
+    NavMesh nav_mesh_;
+    std::shared_ptr<class WalkBatch> walk_batch_;
+    std::unique_ptr<NavMeshScratch> nav_scratch_;
     RoadGraph roads_;
     std::vector<std::uint32_t> evasion_rank_; // static street topology, computed on first escape
     std::vector<std::uint32_t> evasion_knot_;       // per road node: the junction it belongs to

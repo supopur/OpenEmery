@@ -237,6 +237,7 @@ oe_add_tests(sim
     sim/test_fire_game_data.cpp
     sim/test_fire_frame.cpp
     sim/test_navigation.cpp
+    sim/test_nav_mesh.cpp
     sim/test_simulation.cpp
     sim/test_unit_actions.cpp
     sim/test_parking.cpp

@@ -158,6 +158,34 @@ if(NOT Jolt_FOUND)
   target_include_directories(Jolt SYSTEM INTERFACE ${_oe_jolt_inc})
 endif()
 
+# Recast Navigation (zlib, D-146). Skip the upstream project and build just the two
+# core libraries. Detour's reference width and filter ABI must match in oe_sim.
+FetchContent_Declare(recastnavigation
+  URL https://github.com/recastnavigation/recastnavigation/archive/refs/tags/v1.6.0.tar.gz
+  URL_HASH SHA256=d48ca0121962fa0639502c0f56c4e3ae72f98e55d88727225444f500775c0074
+  SOURCE_SUBDIR Recast/Source)
+FetchContent_MakeAvailable(recastnavigation)
+file(GLOB _oe_recast_sources
+  "${recastnavigation_SOURCE_DIR}/Recast/Source/*.cpp"
+  "${recastnavigation_SOURCE_DIR}/Detour/Source/*.cpp")
+add_library(oe_recast STATIC ${_oe_recast_sources})
+target_include_directories(oe_recast SYSTEM PUBLIC
+  "${recastnavigation_SOURCE_DIR}/Recast/Include"
+  "${recastnavigation_SOURCE_DIR}/Detour/Include")
+target_compile_definitions(oe_recast PUBLIC DT_POLYREF64 DT_VIRTUAL_QUERYFILTER)
+if(NOT MSVC)
+  target_compile_options(oe_recast PRIVATE -ffp-contract=off)
+endif()
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang")
+  # Detour 1.6 clears dtMeshTile storage with memset despite its private copy constructor.
+  include(CheckCXXCompilerFlag)
+  check_cxx_compiler_flag("-Wnontrivial-memcall" OE_HAS_NONTRIVIAL_MEMCALL)
+  if(OE_HAS_NONTRIVIAL_MEMCALL)
+    set_source_files_properties("${recastnavigation_SOURCE_DIR}/Detour/Source/DetourNavMesh.cpp"
+      PROPERTIES COMPILE_OPTIONS -Wno-nontrivial-memcall)
+  endif()
+endif()
+
 # cgltf 1.14 (MIT, single C header, parse only): glTF 2.0 import (D-118). Our own code wraps it
 # (codec/gltf), so that bad files give an error and never a crash.
 find_path(OE_CGLTF_INCLUDE_DIR cgltf.h PATH_SUFFIXES cgltf)

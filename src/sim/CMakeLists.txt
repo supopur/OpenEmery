@@ -5,6 +5,8 @@ add_library(oe_sim
   src/commands.cpp
   src/world.cpp
   src/nav_grid.cpp
+  src/nav_mesh.cpp
+  src/walk_batch.cpp
   src/road_graph.cpp
   src/simulation.cpp
   src/traffic_lights.cpp
@@ -52,5 +54,5 @@ add_library(oe_sim
 )
 add_library(oe::sim ALIAS oe_sim)
 target_include_directories(oe_sim PUBLIC include)
-target_link_libraries(oe_sim PUBLIC oe::core oe::model Threads::Threads PRIVATE Jolt)
+target_link_libraries(oe_sim PUBLIC oe::core oe::model Threads::Threads PRIVATE Jolt oe_recast)
 oe_set_warnings(oe_sim)

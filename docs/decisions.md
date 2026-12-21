@@ -3,6 +3,15 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-146 — 2026-12-21 — Recast and Detour for the navigation mesh
+
+Build only Recast and Detour from the pinned Recast Navigation v1.6.0 archive
+(zlib license) as a private static dependency of `oe_sim`. Building from source
+keeps Detour's 64-bit polygon references and virtual query filters consistent
+between the library and its callers. A system package could use a different ABI.
+The mesh will serve walkers, off-road corridors and placement. Street routing
+and lane tracking stay with the road graph and Stanley controller.
+
 ## D-145 — 2026-12-21 — Vehicles plan their lane locally and track it
 
 Land vehicles on routes of their own plan the next stretch of their lane every 0.15 s

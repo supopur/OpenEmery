@@ -1,0 +1,78 @@
+#pragma once
+
+#include "oe/core/math.hpp"
+#include "oe/model/terrain_types.hpp"
+
+#include <optional>
+#include <span>
+#include <vector>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+
+namespace oe::model {
+struct Map;
+struct TerrainTypes;
+} // namespace oe::model
+
+namespace oe::sim {
+
+using model::MoverClass;
+
+// One per querying thread. Reusable across meshes.
+class NavMeshScratch {
+  public:
+    NavMeshScratch();
+    ~NavMeshScratch();
+    NavMeshScratch(NavMeshScratch&&) noexcept;
+    NavMeshScratch& operator=(NavMeshScratch&&) noexcept;
+
+  private:
+    friend class NavMesh;
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+// Owns the navigation mesh. A new or moved-from mesh is empty.
+class NavMesh {
+  public:
+    struct WalkRect {
+        float x = 0, y = 0, half_length = 0, half_width = 0, heading = 0;
+    };
+    struct Options {
+        const model::TerrainTypes* terrain_types = nullptr;
+        std::span<const WalkRect> obstacles{};
+        unsigned threads = 0; // zero selects a bounded hardware default
+    };
+
+    // Invalid input or a failed tile build returns an empty mesh.
+    static NavMesh build(const model::Map& map, const Options& options);
+    static NavMesh build(const model::Map& map) { return build(map, Options{}); }
+
+    NavMesh();
+    ~NavMesh();
+    NavMesh(const NavMesh&) = delete;
+    NavMesh& operator=(const NavMesh&) = delete;
+    NavMesh(NavMesh&&) noexcept;
+    NavMesh& operator=(NavMesh&&) noexcept;
+
+    // Strict endpoints. Reserve out for allocation-free reuse. Snap explicitly
+    // with nearest_passable (horizontal distance) when off the mesh.
+    bool find_path(MoverClass c, Vec3 from, Vec3 to, NavMeshScratch& scratch, std::vector<Vec3>& out) const;
+    std::optional<Vec3> nearest_passable(MoverClass c, Vec3 p, float max_distance,
+                                         NavMeshScratch& scratch) const;
+    bool line_passable(MoverClass c, Vec3 a, Vec3 b, NavMeshScratch& scratch) const;
+    float speed(MoverClass c, float x, float y, NavMeshScratch& scratch) const;
+
+    [[nodiscard]] bool empty() const noexcept;
+    [[nodiscard]] std::size_t tile_count() const noexcept;
+    // NavGrid terrain index (4 + TerrainTypes index for named areas), or kOutside
+    // when no polygon covers this point. Does not snap to nearby polygons.
+    [[nodiscard]] std::uint8_t area_at(float x, float y) const noexcept;
+
+  private:
+    struct Impl;
+    std::unique_ptr<Impl> impl_;
+};
+
+} // namespace oe::sim
