@@ -160,7 +160,8 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         server::ServerOptions options;
         options.map = map_path;
         if (lan.host) {
-            options.max_players = 4;
+            options.max_players = lobby_->capacity();
+            options.teams = lobby_->room().teams;
             options.multiplayer = true;
             options.policy = sim::ControlPolicy::Owner;
             options.lobby = lobby_->identities();
@@ -616,7 +617,7 @@ bool SimView::selectable(const sim::ObjectState* o) const {
     if (!lan_ || (o->flags & (sim::kInjured | sim::kDead)))
         return true;
     const auto* unit = link_->client().object(o->id);
-    return unit && unit->owner == link_->client().player();
+    return unit && link_->client().welcome().can_select_owner(unit->owner);
 }
 
 void SimView::pick(sim::ObjectId hit, const sim::Snapshot& snapshot, net::SelectClick mode, const Scene& scene,

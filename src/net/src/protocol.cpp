@@ -10,7 +10,7 @@ template <class A> LobbyAction enum_max(A&, LobbyAction) {
     return LobbyAction::Start;
 }
 template <class A> void fields(A& a, LobbyRequest& m) {
-    a(m.action, m.target, m.text);
+    a(m.action, m.target, m.text, m.team_revision);
 }
 template <class A> void fields(A& a, Hello& m) {
     a(m.protocol, m.name, m.lobby);
@@ -108,10 +108,10 @@ template <class A> void fields(A& a, Burnable& b) {
     a(b.object, b.kind, b.moves, b.position, b.radius, b.radius_xy, b.fires);
 }
 template <class A> void fields(A& a, Welcome& m) {
-    a(m.protocol, m.player, m.host, m.tick_rate, m.map, m.notes, m.callouts, m.burnables);
+    a(m.protocol, m.player, m.host, m.tick_rate, m.map, m.notes, m.callouts, m.burnables, m.teams);
 }
 template <class A> void fields(A& a, LobbyRoster& m) {
-    a(m.names, m.start, m.challenge, m.seat, m.ready, m.chat);
+    a(m.names, m.start, m.challenge, m.seat, m.ready, m.chat, m.teams, m.team_revision);
 }
 template <class A> void fields(A& a, Refused& m) {
     a(m.reason);

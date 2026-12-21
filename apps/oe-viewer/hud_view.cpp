@@ -1096,26 +1096,26 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         const Mat4 view_projection = render::operator*(
             scene.camera.projection(static_cast<float>(width) / static_cast<float>(height)), scene.camera.view());
         const std::shared_ptr<const sim::Snapshot> latest = view.latest;
-        script_ui_->set_projector([view_projection, latest, width, height](const model::Widget& w, float& sx, float& sy) {
+        script_ui_->set_projector([view_projection, latest, width, height](const model::Widget& widget, float& sx, float& sy) {
             if (!latest) {
                 return false;
             }
-            Vec3 at{w.at_x, w.at_y, w.at_z};
-            if (w.target != 0) {
-                const auto* o = latest->find(sim::ObjectId{w.target});
+            Vec3 at{widget.at_x, widget.at_y, widget.at_z};
+            if (widget.target != 0) {
+                const auto* o = latest->find(sim::ObjectId{widget.target});
                 if (!o || (o->flags & (sim::kHidden | sim::kInVehicle))) {
                     return false;
                 }
-                at = Vec3{o->position.x + w.at_x, o->position.y + w.at_y, o->position.z + w.at_z + 200.0f}; // above its head
+                at = Vec3{o->position.x + widget.at_x, o->position.y + widget.at_y, o->position.z + widget.at_z + 200.0f}; // above its head
             }
             const auto& m = view_projection.m;
             const float cw = m[3][0] * at.x + m[3][1] * at.y + m[3][2] * at.z + m[3][3];
-            if (cw <= 0) {
+            if (!std::isfinite(cw) || cw <= 0) {
                 return false; // behind the camera
             }
             const float nx = (m[0][0] * at.x + m[0][1] * at.y + m[0][2] * at.z + m[0][3]) / cw;
             const float ny = (m[1][0] * at.x + m[1][1] * at.y + m[1][2] * at.z + m[1][3]) / cw;
-            if (nx < -1.1f || nx > 1.1f || ny < -1.1f || ny > 1.1f) {
+            if (!std::isfinite(nx) || !std::isfinite(ny) || nx < -1.1f || nx > 1.1f || ny < -1.1f || ny > 1.1f) {
                 return false;
             }
             sx = (nx + 1) * 0.5f * static_cast<float>(width);

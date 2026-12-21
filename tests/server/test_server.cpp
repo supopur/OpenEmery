@@ -642,6 +642,69 @@ TEST_CASE("server: with the owner policy a player commands only its own units") 
     CHECK(server->simulation().may_command(guest.client->player(), a));
 }
 
+TEST_CASE("server: frozen control teams authorize orders across sixteen seats") {
+    const vfs::Vfs vfs;
+    server::ServerOptions options;
+    options.map = "flat";
+    options.scripts = false;
+    options.max_players = 16;
+    options.multiplayer = true;
+    options.policy = sim::ControlPolicy::Owner;
+    options.teams.resize(16);
+    options.teams[4] = options.teams[15] = 2;
+    CHECK_FALSE(server::GameServer::create(vfs, options)); // open seats may be recycled
+    options.lobby.emplace();
+    for (unsigned i = 2; i < 16; ++i) options.lobby->push_back(std::to_string(i));
+    CHECK_FALSE(server::GameServer::create(vfs, options)); // missing a frozen identity
+    options.lobby->push_back("2");
+    CHECK_FALSE(server::GameServer::create(vfs, options)); // duplicate identity
+    options.lobby->back() = "16";
+    options.teams[0] = 17;
+    CHECK_FALSE(server::GameServer::create(vfs, options));
+    options.teams[0] = 0;
+    auto created = server::GameServer::create(vfs, options);
+    REQUIRE(created);
+    auto& game = (*created)->simulation();
+    const sim::PlayerId owner{16}, partner{5}, outsider{6};
+    const auto unit = game.world().next_id();
+    game.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "", "team unit", {}, 0, owner});
+    game.execute(sim::cmd::SetCommandable{unit, true});
+    CHECK(game.may_command(owner, unit));
+    CHECK(game.may_command(partner, unit));
+    CHECK_FALSE(game.may_command(outsider, unit));
+    CHECK_FALSE(game.may_command(sim::kHostPlayer, unit));
+    CHECK_FALSE(game.may_command(sim::kNoPlayer, unit));
+    CHECK_FALSE(game.may_command(sim::PlayerId{64}, unit));
+    for (const auto issuer : {partner, outsider}) {
+        game.execute(sim::CommandMessage{issuer, sim::cmd::SetSelected{unit, true}});
+        game.execute(sim::CommandMessage{issuer, sim::cmd::SetGroup{1, {unit}}});
+    }
+    sim::Snapshot view;
+    game.write_player(outsider, {}, view);
+    CHECK(view.selected.empty());
+    CHECK(view.groups[0].empty());
+    game.write_player(partner, {}, view);
+    CHECK(view.selected == std::vector{unit});
+    CHECK(view.groups[0] == std::vector{unit});
+    game.execute(sim::cmd::SetOwner{unit, partner});
+    game.write_player(partner, {}, view);
+    CHECK(view.selected == std::vector{unit});
+    CHECK(view.groups[0] == std::vector{unit});
+    game.execute(sim::cmd::SetOwner{unit, owner});
+    game.write_player(partner, {}, view);
+    CHECK(view.selected == std::vector{unit});
+    CHECK(view.groups[0] == std::vector{unit});
+    game.execute(sim::cmd::SetOwner{unit, outsider});
+    CHECK_FALSE(game.may_command(partner, unit));
+    CHECK_FALSE(game.may_command(sim::kHostPlayer, unit)); // zeroes are private
+    CHECK(game.may_command(outsider, unit));
+    game.write_player(partner, {}, view);
+    CHECK(view.selected.empty());
+    CHECK(view.groups[0].empty());
+    game.execute(sim::cmd::SetOwner{unit, sim::kNoPlayer});
+    CHECK_FALSE(game.may_command(outsider, unit));
+}
+
 TEST_CASE("server: the host pauses and steps the server's clock") {
     const vfs::Vfs vfs;
     auto server = flat_server(vfs, sim::ControlPolicy::Shared);

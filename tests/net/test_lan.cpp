@@ -228,3 +228,65 @@ TEST_CASE("LAN: lobby tracks departures and lets only the host start") {
     }));
     CHECK(lobby.names() == waiting.names());
 }
+
+TEST_CASE("LAN: sixteen seats share host-assigned control teams and reject stale readiness") {
+    Lobby lobby("host", false, true, 16);
+    auto host = session();
+    auto port = host->listen(0, [&](auto link) { lobby.accept(std::move(link)); });
+    REQUIRE(port);
+    const auto address = "127.0.0.1:" + std::to_string(*port);
+    std::vector<std::unique_ptr<Lan>> profiles;
+    std::vector<std::unique_ptr<Lobby>> guests;
+    for (unsigned seat = 2; seat <= 16; ++seat) {
+        profiles.push_back(session());
+        auto connection = profiles.back()->join(address);
+        REQUIRE(connection);
+        guests.push_back(std::make_unique<Lobby>(std::move(*connection), "P" + std::to_string(seat), 16));
+        REQUIRE(wait_until([&] {
+            REQUIRE(lobby.poll());
+            REQUIRE(guests.back()->poll());
+            return guests.back()->room().seat == seat;
+        }));
+    }
+    REQUIRE(lobby.names().size() == 16);
+    CHECK_FALSE(lobby.set_team(sim::kNoPlayer, 1));
+    CHECK_FALSE(lobby.set_team(sim::PlayerId{17}, 1));
+    CHECK_FALSE(lobby.set_team(sim::PlayerId{2}, 17));
+    CHECK_FALSE(guests.front()->set_team(sim::PlayerId{2}, 1));
+    REQUIRE(lobby.set_team(sim::PlayerId{16}, 3));
+    // Last guest has yet to poll the new roster. Use a chat as a delivery barrier.
+    guests.back()->request({LobbyAction::Ready, {}, {}});
+    guests.back()->request({LobbyAction::Chat, {}, "before"});
+    REQUIRE(wait_until([&] {
+        REQUIRE(lobby.poll());
+        REQUIRE(guests.back()->poll());
+        return !lobby.room().chat.empty() && guests.back()->room().teams.back() == 3;
+    }));
+    CHECK(lobby.room().ready.back() == 0);
+    guests.back()->request({LobbyAction::Ready, {}, {}});
+    REQUIRE(wait_until([&] {
+        REQUIRE(lobby.poll());
+        return lobby.room().ready.back() == 1;
+    }));
+    REQUIRE(lobby.set_team(sim::PlayerId{5}, 3));
+    CHECK(lobby.room().ready.back() == 0);
+    lobby.request({LobbyAction::Kick, sim::PlayerId{2}, {}});
+    REQUIRE(lobby.room().teams.size() == 15);
+    CHECK(lobby.room().teams[3] == 3);
+    CHECK(lobby.room().teams.back() == 3);
+    CHECK_FALSE(lobby.start());
+}
+
+TEST_CASE("LAN: guests reject missing or out-of-range control assignments") {
+    auto [mine, theirs] = make_local_connection();
+    Lobby guest(std::move(mine), "guest");
+    LobbyRoster roster;
+    roster.names = {"host", "guest"};
+    roster.ready = {1, 0};
+    roster.seat = 2;
+    SUBCASE("short") { roster.teams = {1}; }
+    SUBCASE("invalid team") { roster.teams = {1, 5}; }
+    REQUIRE(theirs->send(encode(ServerMessage{roster})));
+    CHECK_FALSE(guest.poll());
+    CHECK(guest.names().empty());
+}

@@ -39,13 +39,26 @@ namespace oe::net {
 // 40: remote camera markers in State.
 // 41: camera up vector in reports and markers.
 // 42: mission movies and tutorial interface state.
-inline constexpr std::uint32_t kProtocolVersion = 43;
+// 43: independent material videos.
+// 44: lobby control teams, readiness revision and frozen teams in Welcome.
+inline constexpr std::uint32_t kProtocolVersion = 44;
+inline constexpr std::uint8_t kMaxLobbySeats = 16;
+
+// One team per frozen seat. Zero is private, including between two zeroes.
+inline bool shares_control(const std::vector<std::uint8_t>& teams, sim::PlayerId player,
+                           sim::PlayerId owner) {
+    if (!player.value || !owner.value || player.value > teams.size() || owner.value > teams.size())
+        return false;
+    const auto team = teams[player.value - 1];
+    return team != 0 && team <= kMaxLobbySeats && team == teams[owner.value - 1];
+}
 
 enum class LobbyAction : std::uint8_t { Ready, Wait, Chat, Kick, Start };
 struct LobbyRequest {
     LobbyAction action = LobbyAction::Wait;
     sim::PlayerId target = sim::kNoPlayer;
     std::string text;
+    std::uint32_t team_revision = 0;
 };
 // --- Client to server ------------------------------------------------------------
 
@@ -219,6 +232,12 @@ struct Welcome {
     std::vector<std::string> notes;
     std::vector<Callout> callouts;
     std::vector<Burnable> burnables;
+    std::vector<std::uint8_t> teams{};
+
+    bool can_select_owner(sim::PlayerId owner) const {
+        return player.value > 0 && player.value <= sim::kMaxPlayerId &&
+               (owner == player || shares_control(teams, player, owner));
+    }
 };
 // The last roster releases everyone to load. An empty final roster is
 // a returning member loading a game that has already started.
@@ -229,6 +248,8 @@ struct LobbyRoster {
     std::uint8_t seat = 1;
     std::vector<std::uint8_t> ready;
     std::vector<std::string> chat;
+    std::vector<std::uint8_t> teams{};
+    std::uint32_t team_revision = 0;
 };
 struct Refused {
     std::string reason;

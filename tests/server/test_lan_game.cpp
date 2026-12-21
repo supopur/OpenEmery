@@ -329,7 +329,10 @@ TEST_CASE("LAN game: frozen seats wait for the slowest map and reject late playe
         REQUIRE(lobby.poll());
         return lobby.names().size() == 3;
     }));
+    REQUIRE(lobby.set_team(sim::kHostPlayer, 1));
+    REQUIRE(lobby.set_team(sim::PlayerId{2}, 1));
     REQUIRE(lobby.start());
+    CHECK_FALSE(lobby.set_team(sim::PlayerId{3}, 1));
     REQUIRE(wait_until([&] {
         REQUIRE(slow->poll());
         REQUIRE(fast->poll());
@@ -341,6 +344,8 @@ TEST_CASE("LAN game: frozen seats wait for the slowest map and reject late playe
     options.multiplayer = true;
     options.max_players = 4;
     options.lobby = lobby.identities();
+    options.teams = lobby.room().teams;
+    options.policy = sim::ControlPolicy::Owner;
     auto created = server::GameServer::create(vfs, options);
     REQUIRE(created);
     server = std::move(*created);
@@ -377,6 +382,9 @@ TEST_CASE("LAN game: frozen seats wait for the slowest map and reject late playe
             return local.joined() && player->joined() && quick.joined();
         }));
         CHECK(player->player() == sim::PlayerId{2});
+        CHECK(player->welcome().can_select_owner(sim::kHostPlayer));
+        CHECK_FALSE(quick.welcome().can_select_owner(sim::kHostPlayer));
+        CHECK_FALSE(quick.welcome().can_select_owner(sim::kNoPlayer));
         server->step();
         CHECK(server->simulation().tick_count() == start + 1);
         auto stranger = net::Lan::create({}, game);
@@ -406,5 +414,7 @@ TEST_CASE("LAN game: frozen seats wait for the slowest map and reject late playe
             return rejoined.joined();
         }));
         CHECK(rejoined.player() == sim::PlayerId{2});
+        CHECK(rejoined.welcome().teams == lobby.room().teams);
+        CHECK(rejoined.welcome().can_select_owner(sim::kHostPlayer));
     }
 }

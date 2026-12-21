@@ -6,8 +6,9 @@ No account, Steam client, router setup or VPN should be required for ordinary in
 [Phase 1](multiplayer.md#lan-play) and the [Phase 2 internet pilot](multiplayer.md#internet-play)
 are available in `oe-game` and through the command line. Both paths use the same
 pre-game lobby (D-142). The internet browser, direct channels and paired relay use
-[`oe-online`](../online/README.md) (D-141, D-143). Interface selection, flexible
-sharing, migration and larger games remain proposals.
+[`oe-online`](../online/README.md) (D-141, D-143). [Control teams](multiplayer.md#team-control-and-seat-limits)
+and configurable engine lobbies up to 16 seats are available. The public limit remains
+four pending qualification. Interface selection, mod sharing and migration remain proposals.
 
 ## What players see
 

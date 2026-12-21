@@ -440,6 +440,7 @@ struct GameServer::Impl {
         net::Welcome welcome;
         welcome.player = id;
         welcome.host = c.host;
+        welcome.teams = options.teams;
         welcome.tick_rate = static_cast<std::uint32_t>(std::lround(1.0f / sim().dt()));
         welcome.map = options.map;
         if (c.identity.empty()) {
@@ -1283,6 +1284,31 @@ GameServer::~GameServer() {
 Result<std::unique_ptr<GameServer>> GameServer::create(const vfs::Vfs& vfs, ServerOptions options) {
     if (!options.log) {
         options.log = [](const std::string& text) { std::fprintf(stderr, "%s\n", text.c_str()); };
+    }
+    if (!options.teams.empty()) {
+        // Only a closed roster binds these player numbers to stable identities.
+        if (!options.lobby || options.teams.size() != options.lobby->size() + 1 ||
+            options.teams.size() > options.max_players || options.teams.size() > net::kMaxLobbySeats ||
+            options.policy != sim::ControlPolicy::Owner || options.control ||
+            std::any_of(options.teams.begin(), options.teams.end(),
+                        [](auto team) { return team > net::kMaxLobbySeats; }))
+            return make_error("control teams require one valid entry per frozen seat and the owner policy");
+        const auto& roster = *options.lobby;
+        for (auto seat = roster.begin(); seat != roster.end(); ++seat) {
+            if (seat->empty() || std::find(roster.begin(), seat, *seat) != seat)
+                return make_error("control teams require distinct guest identities");
+        }
+        // Keep the built-in policy for an all-solo roster.
+        if (std::any_of(options.teams.begin(), options.teams.end(), [](auto team) { return team != 0; })) {
+            options.control = [teams = options.teams](sim::PlayerId player, const sim::World& world,
+                                                      std::uint32_t slot) -> std::string {
+                const auto owner = world.owner(slot);
+                if (player.value && player.value <= teams.size() &&
+                    (player == owner || net::shares_control(teams, player, owner)))
+                    return {};
+                return "outside your control team";
+            };
+        }
     }
     auto session = Session::create(vfs, options);
     if (!session) {

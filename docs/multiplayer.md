@@ -77,7 +77,14 @@ port, challenge mode and whether to advertise. Guests select a discovered game o
 Each guest clicks **Ready**, then the host clicks **Start**. The host can kick a guest
 or open **Host details** to copy the certificate fingerprint and ban an IP for this session.
 
-The pre-load lobby broadcasts the roster, readiness and up to 24 chat lines.
+In the **Unit control** column the host clicks **Solo** to cycle through team
+numbers and back to Solo. Players with the same team number can select and
+command each other's units. Solo keeps control private. Team changes reset
+guest readiness. Guests see their assignment before clicking **Ready** again.
+Command-line guests automatically ready up after a change. Start locks the
+teams for the game, including reconnects.
+
+The pre-load lobby broadcasts the roster, teams, readiness and up to 24 chat lines.
 It accepts one UTF-8 message of up to 256 bytes per client every 400 ms. Only the host
 can kick or start, and all joined players must be ready. Leaving the lobby frees a seat.
 The normal reconnect rules apply after play starts.
@@ -237,9 +244,12 @@ with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses un
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
+Version 44 carries control teams in `LobbyRoster` and `Welcome`. The roster and
+`LobbyRequest` carry a revision so an old Ready cannot confirm a new team.
+Only the local host can call `Lobby::set_team`. Both peers need version 44.
 Version 43 carries up to eight independent material video requests per player.
 Each report can acknowledge one finished request. Destroying a texture removes
-any renderer overrides using it as source or replacement. Both peers need version 43.
+any renderer overrides using it as source or replacement.
 Version 42 carries video messages, weather effects, tutorial state and host answers
 (including the notice number and completed screen video request). Each client reports drawable mouse coordinates only after
 a script requests them. The server records successful vehicle orders. New system commands
@@ -531,6 +541,27 @@ cover what the camera shows. Not done: smoothing a coarse object's steps on the 
   `Owner` (viewer multiplayer), or any rule through `SimSetup::control` / `ServerOptions::control` (roles).
   Orders, the command bar and the pointer check the policy (`Simulation::may_command`); a raw
   command of a player also needs the object to be commandable.
+
+### Team control and seat limits
+
+`ServerOptions::teams` extends the Owner policy for a frozen lobby. It has
+one entry per seat, host first. Zero means Solo. Nonzero team numbers grant
+mutual control without changing the owner, script identity, messages, selection
+or groups of either player. Unowned objects remain outside the grant. The
+server checks the current owner for every order. On transfer, players who lose
+control also lose that unit from selections and stored groups, including groups
+kept across a disconnect. A returning identity receives
+the same team even after changing its display name. Open rosters, duplicate or
+empty guest identities, a team count different from the seat count and combining
+teams with a custom control callback are rejected.
+
+The engine's `net::Lobby` constructors accept an optional final capacity
+including the host (1–16, default 4). Set it on both ends. Pass the host's
+`capacity()`, `identities()` and `room().teams` to `ServerOptions::max_players`,
+`lobby` and `teams` after Start. The LAN listener permits up to 16 connections
+including at most 12 simultaneous handshakes. The shipped menus, CLI, legacy
+mods and internet listings still target four players. Larger games need
+qualification under loss and script load before raising the public limit.
 
 ## Not done yet
 

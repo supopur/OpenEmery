@@ -17,8 +17,9 @@ namespace oe::net {
 class Lobby {
   public:
     using Link = std::unique_ptr<Connection>;
-    explicit Lobby(std::string host, bool challenge = false, bool require_ready = false);
-    explicit Lobby(Link host, const std::string& name);
+    explicit Lobby(std::string host, bool challenge = false, bool require_ready = false,
+                   std::uint8_t capacity = 4);
+    explicit Lobby(Link host, const std::string& name, std::uint8_t capacity = 4);
     void accept(Link guest);
     Result<void> poll();
     bool hosting() const { return !host_; }
@@ -26,6 +27,9 @@ class Lobby {
     const std::vector<std::string>& names() const { return room_.names; }
     const LobbyRoster& room() const { return room_; }
     void request(LobbyRequest request);
+    std::uint8_t capacity() const { return capacity_; }
+    // Only the local host may assign teams. A change requires fresh consent from guests.
+    Result<void> set_team(sim::PlayerId seat, std::uint8_t team);
     // The host freezes the order. The server binds these identities to seats 2, 3, ...
     Result<void> start();
     std::vector<std::string> identities() const;
@@ -49,6 +53,7 @@ class Lobby {
     void remove(std::size_t index);
     LobbyRoster room_;
     std::vector<std::chrono::steady_clock::time_point> next_chat_;
+    std::uint8_t capacity_;
     bool require_ready_ = false;
     bool started_ = false;
 };

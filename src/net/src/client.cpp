@@ -110,6 +110,11 @@ Result<void> GameClient::handle(Delivery& delivery) {
         if (welcome->protocol != kProtocolVersion) {
             return make_error("the server speaks protocol " + std::to_string(welcome->protocol));
         }
+        if (welcome->teams.size() > kMaxLobbySeats ||
+            (!welcome->teams.empty() && (!welcome->player.value || welcome->player.value > welcome->teams.size())) ||
+            std::any_of(welcome->teams.begin(), welcome->teams.end(),
+                        [](auto team) { return team > kMaxLobbySeats; }))
+            return make_error("invalid control team roster");
         welcome_ = std::move(*welcome);
         welcomed_ = true;
     } else if (auto* refused = std::get_if<Refused>(&*message)) {

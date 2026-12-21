@@ -29,7 +29,8 @@ constexpr std::size_t kMaxState = 16 << 20;
 constexpr std::size_t kMaxRequest = 64 << 10;
 constexpr std::size_t kMaxQueue = 32 << 20;
 constexpr std::size_t kMaxMessages = 1024;
-constexpr std::size_t kMaxConnections = 12; // includes handshakes
+constexpr std::size_t kMaxHandshakes = 12;
+constexpr std::size_t kMaxConnections = kMaxLobbySeats; // 15 guests plus one reconnect
 constexpr std::uint8_t kFlagAllowMismatch = 1;
 constexpr std::string_view kContentMismatchPrefix =
     "Gameplay files differ between your PC and the host.";
@@ -428,7 +429,7 @@ struct Lan::Impl {
                 std::lock_guard lock(mutex);
                 std::erase_if(guests, [](const auto& guest) { return guest.expired(); });
                 if ((bridge.key.empty() && bans.contains(ip)) ||
-                    guests.size() + handshakes >= kMaxConnections) {
+                    handshakes >= kMaxHandshakes || guests.size() + handshakes >= kMaxConnections) {
                     continue;
                 }
             }

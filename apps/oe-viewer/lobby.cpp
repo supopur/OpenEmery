@@ -472,10 +472,16 @@ Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& rend
         lobby_->request({net::LobbyAction::Ready, sim::kNoPlayer, {}});
     }
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(180);
+    auto ready_revision = lobby_->room().team_revision;
     const int automatic = lan.lobby_players ? lan.lobby_players : (window ? 0 : 1);
     while (!lobby_->started()) {
         if (auto result = lobby_->poll(); !result)
             return result.error();
+        // Command-line guests automatically ready up again after a team change.
+        if (!lan.host && !lobby_->started() && ready_revision != lobby_->room().team_revision) {
+            ready_revision = lobby_->room().team_revision;
+            lobby_->request({net::LobbyAction::Ready, sim::kNoPlayer, {}});
+        }
         if (lan.host && automatic && !lobby_->started() &&
             lobby_->names().size() >= static_cast<std::size_t>(automatic)) {
             if (auto start = lobby_->start(); !start)

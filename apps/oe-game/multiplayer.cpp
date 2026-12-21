@@ -335,7 +335,8 @@ bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan
                 ui.label(internet.route, 410, 507, 204, 22, 11.5f, kBlue);
             }
         }
-        ui.label("Player name", 253, 259, 300, 17, 11.5f, IM_COL32_WHITE, -1);
+        ui.label("Player name", 253, 259, 200, 17, 11.5f, IM_COL32_WHITE, -1);
+        ui.label("Unit control", 455, 259, 94, 17, 11.5f);
         ui.label("Ready", 555, 259, 80, 17, 11.5f);
         if (client.hosting())
             ui.label("Kick", 640, 259, 150, 17, 11.5f);
@@ -348,7 +349,23 @@ bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan
             if(me) ready=room.ready[i]!=0;
             all=all && room.ready[i];
             auto suffix = id == sim::kHostPlayer ? " (host)" : me ? " (you)" : "";
-            ui.label(room.names[i] + suffix, 253, y, 300, 20, 12.f, IM_COL32_WHITE, -1);
+            ui.label(room.names[i] + suffix, 253, y, 200, 20, 12.f, IM_COL32_WHITE, -1);
+            const auto team = room.teams[i];
+            const std::string label = team ? "Team " + std::to_string(team) : "Solo";
+            if (client.hosting()) {
+                ImGui::PushID(static_cast<int>(i));
+                if (ui.pda_button(label.c_str(), 455, y, 94, 19)) {
+                    const auto next = static_cast<std::uint8_t>(team >= client.capacity() ? 0 : team + 1);
+                    if (auto result = client.set_team(id, next); !result)
+                        game.message = result.error().message;
+                    all = false;
+                }
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Players on the same team can command each other's units.");
+                ImGui::PopID();
+            } else {
+                ui.label(label, 455, y, 94, 20, 11.5f);
+            }
             ui.image(room.ready[i] ? "Multiplayer/lobby_ready_green" : "Multiplayer/lobby_ready_red", 587,
                      y + 2, 16, 16);
             if (client.hosting() && !me) {

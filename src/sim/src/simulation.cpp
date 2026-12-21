@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <chrono>
 #include <cmath>
 #include <limits>
@@ -1783,8 +1784,22 @@ void Simulation::apply(const CommandMessage& msg) {
                     const auto slot = world_.slot(c.object);
                     const auto previous = world_.owner(slot);
                     world_.set_owner(slot, c.owner);
-                    if (setup_.policy == ControlPolicy::Owner && !setup_.control && previous != c.owner &&
-                        previous != kNoPlayer) {
+                    if (setup_.policy != ControlPolicy::Owner || previous == c.owner) return;
+                    if (setup_.control) {
+                        // A transfer can revoke several players' rights, including a disconnected
+                        // player's saved groups. Keep selections that the new owner still shares.
+                        auto mask = world_.selection_mask(c.object);
+                        for (auto bits = mask; bits; bits &= bits - 1) {
+                            const PlayerId player{static_cast<std::uint32_t>(std::countr_zero(bits))};
+                            if (!may_command(player, c.object)) mask &= ~World::player_mask(player);
+                        }
+                        world_.set_selection_mask(slot, mask);
+                        for (auto& [seat, groups] : groups_) {
+                            if (!may_command(PlayerId{seat}, c.object)) {
+                                for (auto& group : groups) std::erase(group, c.object);
+                            }
+                        }
+                    } else if (previous != kNoPlayer) {
                         set_selected(slot, previous, false);
                         if (auto it = groups_.find(previous.value); it != groups_.end()) {
                             for (auto& group : it->second)
