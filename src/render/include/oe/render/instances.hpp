@@ -34,7 +34,7 @@ inline constexpr float kSnowOnScenery = -2.0f;
 struct GpuInstance {
     float rows[3][4] = {{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}}; // affine model-to-world, three rows
     std::uint32_t bone_base = 0;                                   // first bone of the palette (skinned)
-    float burn = 0; // 0 .. 1: how charred the surface is (fire, docs/presentation.md)
+    float burn = 0; // 2 * damage stage + local char (0 .. 1) (fire, docs/presentation.md)
     float heat = 0; // 0 .. 1: glow of embers at the edge of the char (burning now)
     // Snow (docs/presentation.md "Weather", surfaces): below 0 the instance is ground, road or
     // building and takes the snow of the weather grid where it stands; 0 .. 1 is its own snow on the
@@ -122,6 +122,7 @@ class InstanceSet {
     void set_bone_base(Id id, std::uint32_t bone_base);
     void set_mesh(Id id, std::uint32_t mesh);
     // Replace editable geometry, updating both the local bounds and the culling sphere.
+    void replace_geometry(Id id, std::uint32_t mesh, const Aabb& bounds);
     void replace_geometry(Id id, std::uint32_t mesh, const Aabb& bounds, const Mat4& transform);
     void set_casts_shadow(Id id, bool casts_shadow);
     // Changes whether it is cached as static or drawn every frame: the editor moves what is being
@@ -131,6 +132,7 @@ class InstanceSet {
     void set_visible(Id id, bool visible);
     // How burned the instance looks: `burn` 0 (untouched) .. 1 (charred all over),
     // `heat` 0 .. 1 (embers glowing along the char while it burns). Values are clamped.
+    void set_burn_stage(Id id, std::uint8_t stage);
     void set_burn(Id id, float burn, float heat = 0);
     // How the instance takes snow: `kSnowFromGround` (the default), `kSnowOnScenery`, or its own snow 0 .. 1 on
     // surfaces that face up (0: none). Kept when the instance moves. Values above 1 are clamped.

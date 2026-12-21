@@ -156,9 +156,9 @@ void NightWindows::update(AssetLoader& loader, drivers::Renderer& renderer, Scen
         }
         build(loader, renderer, scene, map_name);
     }
-    if (burnt && burnt->size() != burnt_seen_) {
-        burnt_seen_ = burnt->size();
-        std::vector<std::uint32_t> ids(burnt->begin(), burnt->end());
+    if (burnt && !std::ranges::equal(*burnt, burnt_seen_)) {
+        burnt_seen_.assign(burnt->begin(), burnt->end());
+        auto ids = burnt_seen_;
         std::sort(ids.begin(), ids.end());
         set_.set_dark_buildings(std::move(ids));
     }

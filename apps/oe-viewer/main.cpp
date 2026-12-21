@@ -1825,6 +1825,14 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
             scene.lighting.reflection_texture = *handle;
         }
     }
+    if (opt.sim) {
+        if (const auto t = loader.texture("mod:Textures/fullburned01.dds"); t && t->ok()) {
+            const auto image = t->image ? *t->image : oe::render::decode_texture(*t->texture);
+            if (auto handle = gpu.create_texture(image, false)) {
+                scene.lighting.burn_texture = *handle;
+            }
+        }
+    }
     // Everything at once (screenshots, benchmarks): place prototypes as they come.
     auto load_all = [&] {
         while (is_map && !stream.pump(scene, 0)) {

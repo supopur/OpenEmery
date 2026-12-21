@@ -563,6 +563,21 @@ the start command. That is also how units are split in multiplayer: each player 
 dispatch desk and initialises their units from it. The unit group keys (1..6) are the base
 game's; a script only puts units into a group.
 
+## Object damage from fire
+
+The original tracks flames and damage separately. Igniting an object does not by itself
+change its prototype. Each fire point contributes its remaining fraction equally. With two
+points at 0% and 100% a normal object stays normal. At 0% and 80% it becomes half burnt.
+The boundary is strictly below 50% remaining. A half-burnt object becomes fully burnt at
+0.5% remaining or less, even with flames still present. Extinguishing alone does not repair it.
+An abrupt drop from normal to empty passes through half on the first status check and full
+on the next. Vehicle destruction can set full damage directly.
+
+The state selects eligible attachments and optional replacement meshes
+([prototype fields](../formats/e4p.md)). The original also has burn materials that multiply
+the surface colour by a burn texture. How it chooses among the three full-burn textures and
+how it blends partial damage remain open.
+
 ## Open
 
 The official editor manual answers several map and data questions:

@@ -189,6 +189,59 @@ TEST_CASE("fire: a bigger model holds more fuel") {
     CHECK(fuel(2) > 3.5f * fuel(1));
 }
 
+TEST_CASE("fire: burn status weights fire points equally and persists after refuelling") {
+    FireParams params;
+    params.burnt_out_fuel_fraction = 0.001f;
+    FireWorld w(params);
+    const auto house = w.spawn(ObjectKind::OpenHouse, "openhouse.e4p", {});
+    const auto first = w.fire().fire_child(house, 0);
+    const auto second = w.fire().fire_child(house, 1);
+    REQUIRE(w.fire().fire(first)->start_fuel_mj != w.fire().fire(second)->start_fuel_mj);
+    const auto fuel = [&](FireId point, float fraction) {
+        w.sim.execute(cmd::SetFireValue{house, point, FireValue::Fuel, fraction});
+        w.sim.tick();
+        return w.fire().burn_status(house);
+    };
+    CHECK(fuel(first, 0.0f) == BurnStatus::Normal);
+    CHECK(fuel(second, 0.8f) == BurnStatus::HalfBurned);
+    CHECK(fuel(second, 0.0102f) == BurnStatus::HalfBurned);
+    CHECK(fuel(second, 0.01f) == BurnStatus::FullBurned);
+    CHECK(fuel(second, 1.0f) == BurnStatus::FullBurned);
+}
+
+TEST_CASE("fire: full damage can precede flame extinction and scripts can restore the model") {
+    FireParams params;
+    params.burnt_out_fuel_fraction = 0.001f;
+    FireWorld w(params);
+    const auto crate = w.spawn(ObjectKind::Object, "crate.e4p", {});
+    w.sim.execute(cmd::Ignite{crate, {}, 0});
+    w.sim.execute(cmd::SetFireValue{crate, {}, FireValue::Fuel, 0.004f});
+    w.sim.tick();
+    CHECK(w.fire().burn_status(crate) == BurnStatus::HalfBurned);
+    w.sim.tick();
+    CHECK(w.fire().is_burning(crate));
+    CHECK(w.fire().burn_status(crate) == BurnStatus::FullBurned);
+    w.sim.execute(cmd::SetFireValue{crate, {}, FireValue::HeatRelease, 0});
+    w.sim.tick();
+    CHECK_FALSE(w.fire().is_burning(crate));
+    CHECK(w.fire().burn_status(crate) == BurnStatus::FullBurned);
+    w.sim.execute(cmd::SetFireValue{crate, {}, FireValue::BurnStatus, static_cast<float>(BurnStatus::Normal)});
+    std::vector<BurnAmount> amounts;
+    w.fire().write_burn_amounts(amounts);
+    CHECK(amounts.empty());
+}
+
+TEST_CASE("fire: sudden exhaustion advances a stage per tick even after the last flame goes out") {
+    FireWorld w;
+    const auto crate = w.spawn(ObjectKind::Object, "crate.e4p", {});
+    w.sim.execute(cmd::SetFireValue{crate, {}, FireValue::Fuel, 0});
+    w.sim.tick();
+    CHECK_FALSE(w.fire().is_burning(crate));
+    CHECK(w.fire().burn_status(crate) == BurnStatus::HalfBurned);
+    w.sim.tick();
+    CHECK(w.fire().burn_status(crate) == BurnStatus::FullBurned);
+}
+
 TEST_CASE("fire: growth, indoor flashover, wall spread and collapse") {
     FireParams p;
     p.burn_ignites_all = 0.0f; // ignite only Inside child first

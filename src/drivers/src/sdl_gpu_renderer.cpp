@@ -679,6 +679,7 @@ class SdlGpuRenderer final : public Renderer {
     SDL_GPUTexture* hero_atlas_ = nullptr;          // the hero lights' shadow maps
     SDL_GPUTexture* vehicle_atlas_ = nullptr;       // emergency lamps' shadows, kept between frames
     std::uint32_t black_ = 0;                       // handle of a black texel: nothing to reflect
+    std::uint32_t burn_texture_ = 0xffffffff;
     std::uint32_t reflection_texture_ = 0xffffffff; // this frame's (FrameParams)
     std::vector<LiveLightGpu> extra_lights_;        // this frame's lights for the grid besides lamps
     SDL_GPUTextureFormat shadow_cache_format_ = SDL_GPU_TEXTUREFORMAT_D32_FLOAT;
@@ -3008,6 +3009,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         }
     }
     reflection_texture_ = frame.reflection_texture;
+    burn_texture_ = frame.burn_texture;
     lu.reflect_flags[0] = frame.ssr.enabled ? frame.ssr.surfaces : 0u; // which surfaces write a reflectance
     if (const render::HeroFrame* h = frame.hero) {
         lu.hero_count[0] = static_cast<float>(h->count);
@@ -3471,6 +3473,11 @@ void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::Sha
                                                         {ripple_atlas_, weather_wrap_}};
         SDL_BindGPUFragmentSamplers(pass, 9, ground, 5);
     }
+    const auto burn = burn_texture_ < textures_.size() && textures_[burn_texture_]
+                          ? textures_[burn_texture_]
+                          : textures_[black_];
+    const SDL_GPUTextureSamplerBinding damage{burn, sampler_};
+    SDL_BindGPUFragmentSamplers(pass, 14, &damage, 1);
     gpu_lights_.bind_clusters(pass);
 }
 

@@ -1356,6 +1356,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         }
         stream.move_scenery(scene, raw, render::affine(rotation, position));
     }
+    fire_.apply_damage(latest, stream, scene);
     apply_hidden(stream, scene);
     // Slush follows the weather grids' rectangle; made again when the map (and so the grid) changes.
     const sim::WeatherGrids* grids = latest.weather_grids.get();
@@ -1414,6 +1415,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             switches.disabled_attachments = disabled_atts;
         }
         switches.object = id.value;
+        switches.burn_state = static_cast<std::uint8_t>(1u << o.burnt);
         if (o.prototype->light_setup && std::find(selected_.begin(), selected_.end(), id) != selected_.end()) {
             selected_setups_.emplace_back(id, o.prototype->light_setup.get());
         }
@@ -1569,7 +1571,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             }
         }
         for (const auto& part : placed[i].parts) {
-            bool shown = part.child < 0 || part.child_on;
+            bool shown = part.burn_visible && (part.child < 0 || part.child_on);
             if (part.child >= 0) {
                 if (children) {
                     const auto has = [&](const std::vector<std::int32_t>& v) {
@@ -1577,6 +1579,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                     };
                     shown = has(children->on) || (shown && !has(children->off));
                 }
+                shown = shown && part.burn_visible;
                 scene.instances.set_visible(part.id, shown);
             }
             if (children && part.morph_assets) {

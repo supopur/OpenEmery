@@ -131,6 +131,7 @@ struct LightSetRange {
     std::uint16_t groups = 0;    // groups its lights belong to (bit per model::LightGroup)
     bool always_lit = false;     // standard lights that need no switch
     std::vector<std::uint32_t> ids; // the legacy light id of each record
+    std::vector<std::uint8_t> record_states; // parallel to ids, empty if all work in every state
     // Non-empty when any record belongs to an attached child prototype: parallel to `ids`.
     std::vector<std::string> record_attachments;
     std::vector<std::uint8_t> record_default_enabled;
@@ -240,6 +241,7 @@ struct LightSwitches {
     // Attached child prototypes toggled on/off (sim::ChildStates::on / off).
     std::span<const std::string> enabled_attachments{};
     std::span<const std::string> disabled_attachments{};
+    std::uint8_t burn_state = 1;
 };
 
 // One object with lights, as the GPU reads it (std430).

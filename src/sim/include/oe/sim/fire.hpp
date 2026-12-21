@@ -159,7 +159,7 @@ struct FireParams {
     float person_inner_radius = 40.0f;
     float person_outer_radius = 150.0f;
     float half_burned_at = 0.5f;              // burnt share for OBS_HALFBURNED
-    float full_burned_at = 0.98f;             // burnt share for OBS_FULLBURNED
+    float full_burned_at = 0.995f;            // burnt share for OBS_FULLBURNED
     // Extinguishing and overhaul
     float agents_enabled = 1.0f;              // 0: off (every agent works as water on class A, no hazards); 1: on (where content declares a class)
     float critical_fraction = 0.3f;           // S < 0.3*Q only slows growth; above knocks down

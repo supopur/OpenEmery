@@ -183,10 +183,17 @@ void InstanceSet::find_inside(Vec3 center, float radius, float max_radius, std::
     }
 }
 
+void InstanceSet::set_burn_stage(Id id, std::uint8_t stage) {
+    if (id < slot_of_id_.size()) {
+        auto& burn = gpu_[slot_of_id_[id]].burn;
+        burn = std::fmod(burn, 2.0f) + 2.0f * std::min<std::uint8_t>(stage, 2);
+    }
+}
+
 void InstanceSet::set_burn(Id id, float burn, float heat) {
     if (id < slot_of_id_.size()) {
         GpuInstance& g = gpu_[slot_of_id_[id]];
-        g.burn = std::clamp(burn, 0.0f, 1.0f);
+        g.burn = 2.0f * std::floor(g.burn * 0.5f) + std::clamp(burn, 0.0f, 1.0f);
         g.heat = std::clamp(heat, 0.0f, 1.0f);
     }
 }
@@ -196,6 +203,18 @@ void InstanceSet::set_snow(Id id, float snow) {
         gpu_[slot_of_id_[id]].snow =
             snow <= -1.5f ? kSnowOnScenery : snow < 0.0f ? kSnowFromGround : std::min(snow, 1.0f);
     }
+}
+
+void InstanceSet::replace_geometry(Id id, std::uint32_t mesh, const Aabb& bounds) {
+    if (id >= slot_of_id_.size()) {
+        return;
+    }
+    Mat4 world;
+    const auto& instance = gpu_[slot_of_id_[id]];
+    for (int r = 0; r < 3; ++r) {
+        std::copy_n(instance.rows[r], 4, world.m[r].begin());
+    }
+    replace_geometry(id, mesh, bounds, world);
 }
 
 void InstanceSet::replace_geometry(Id id, std::uint32_t mesh, const Aabb& bounds, const Mat4& transform) {

@@ -305,7 +305,8 @@ non-zero (`m18` `explosionbig01`, −37.9°, first component). 39 of the 58 (all
 ### Other fire data in prototypes
 
 - `HalfBurnedModelName`/`FullBurnedModelName` (base 28/125 set): model swap at
-  `OBS_HALFBURNED`/`OBS_FULLBURNED` (**likely**).
+  `OBS_HALFBURNED`/`OBS_FULLBURNED` (**confirmed**). See [attachment masks](e4p.md) and
+  [damage thresholds](../legacy/behaviour.md#object-damage-from-fire).
 - `SmokeLevelDuration` on 273 base prototypes (1.5 s on 247, 0.1, 1.0): scripts set it too
   (`SetSmokeLevelDuration`); meaning **unknown**.
 - `Specs/materials.xml` (151 base): `combustion maxtemp burntime chargetime cooling heatres

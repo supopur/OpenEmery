@@ -71,6 +71,7 @@ class Scene {
         // whether it shows when no script switched it (SetChildEnabled, sim::ChildStates).
         std::int64_t child = -1;
         bool child_on = true;
+        bool burn_visible = true;
         // A wheel (PrototypePart::wheel): its hub in the object's space (Y: left of the middle),
         // its radius, and whether it steers (the front axle, found from where the wheels are).
         // It spins and turns about its hub as the vehicle drives.

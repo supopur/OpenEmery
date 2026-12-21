@@ -81,6 +81,7 @@ struct PrototypePart {
     bool ceiling = false; // an open house's roof (its Ceiling list): not drawn while kRoofOff
     std::string attachment{}; // folded root child name, empty for the main mesh
     std::shared_ptr<const std::vector<render::PartTrack>> tracks{};
+    std::uint8_t burn_states = 7; // normal, half burnt, fully burnt
     bool wheel = false; // attached through the prototype's Wheels list: spins (and steers) when drawn
 };
 

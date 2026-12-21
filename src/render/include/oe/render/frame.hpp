@@ -93,6 +93,7 @@ struct FrameParams {
     // What shiny materials (Material::reflective) reflect, seen as on a mirrored ball; a texture
     // of display values from the renderer. 0xffffffff: nothing.
     std::uint32_t reflection_texture = 0xffffffff;
+    std::uint32_t burn_texture = 0xffffffff;
     bool daylight_on = false;
     DaylightColumns daylight{};
     std::array<CharSource, kMaxCharSources> char_sources{};

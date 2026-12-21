@@ -1598,7 +1598,9 @@ from day one.
 
 ## D-061 — 2026-12-15 — Calibrated `wall_factor = 0.35` and `burnt_out_fuel_fraction = 0.02`
 Set `wall_factor = 0.35` (up from the `0.25` initial draft in D-033 research) and
-`burnt_out_fuel_fraction = 0.02` (matching `full_burned_at = 0.98`). At `0.25`, a
+`burnt_out_fuel_fraction = 0.02`. This originally matched `full_burned_at = 0.98`.
+The [object damage threshold](fire.md#growth-radiation-spread-smoke--burnout) now differs
+from the individual fire cutoff. At `0.25`, a
 flashover room (`60 kW/m²` flame contact -> `15 kW/m²` across wall -> `2.5` net
 `kW/m²`) needed 400 s to reach `Building` ignition (`1500 kJ/m²`), exceeding the
 room's steady-burning window; `0.35` gives `21 kW/m²` (`~118 s`) so room flashover

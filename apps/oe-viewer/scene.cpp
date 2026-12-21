@@ -151,11 +151,12 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         // once a script switches it on.
         const bool off = hidden ? (index < hidden->size() && (*hidden)[index])
                                 : (!vehicle && part.child >= 0 && !part.child_instantiated);
-        if (off) {
+        if (off || !(part.burn_states & 1)) {
             instances.set_visible(id, false); // kept, so the parts stay in step with the prototype's
         }
         if (parts) {
             Part placed{id, offset, part.model.get(), part.child, !off};
+            placed.burn_visible = (part.burn_states & 1) != 0;
             placed.tracks = part.tracks;
             if (!part.model->mesh.morph_animations.empty()) {
                 placed.attachment = part.attachment;
@@ -921,13 +922,18 @@ void MapStream::pick_scenery(Vec3 origin, Vec3 direction,
             }
             nearest = ray_shapes(origin, direction, s.prototype->collision, position, rotation, limit);
         }
+        const auto* object = placed_object(s.id);
         for (std::size_t p = 0; !shaped && p < s.prototype->parts.size(); ++p) {
             if ((p < s.hidden_parts.size() && s.hidden_parts[p]) ||
                 (s.prototype->parts[p].ceiling && roofless_.contains(s.id))) {
                 continue; // a child the map leaves off is not there
             }
             const auto& part = s.prototype->parts[p];
-            nearest = render::ray_mesh(origin, direction, part.model->render, s.world * part.transform, nearest);
+            const auto* active = object && p < object->parts.size() ? &object->parts[p] : nullptr;
+            if (active ? active->burn_visible : (part.burn_states & 1) != 0) {
+                const auto* model = active ? active->model : part.model.get();
+                nearest = render::ray_mesh(origin, direction, model->render, s.world * part.transform, nearest);
+            }
         }
         if (nearest < limit) {
             hits.emplace_back(nearest, s.id);
@@ -1148,6 +1154,9 @@ void MapStream::show_burnt(const PlacedObject& object, std::uint8_t stage, Scene
     if (!o.prototype || o.parts.size() != o.prototype->parts.size()) {
         return; // a placeholder
     }
+    if (stage && stage == o.burnt) {
+        return;
+    }
     for (std::size_t i = 0; i < o.parts.size(); ++i) {
         const PrototypePart& part = o.prototype->parts[i];
         for (const std::string* path : {&part.half_burnt, &part.full_burnt}) {
@@ -1166,12 +1175,18 @@ void MapStream::show_burnt(const PlacedObject& object, std::uint8_t stage, Scene
                 model = burnt->parts.front().model.get();
             }
         }
-        const GpuModel& g = gpu_->model(*model);
-        if (!g.placeholder) {
-            scene.instances.set_mesh(o.parts[i].id, g.mesh);
-            scene.instances.set_bone_base(o.parts[i].id, g.bone_base);
-            o.parts[i].model = model;
+        auto& placed = o.parts[i];
+        placed.burn_visible = (part.burn_states & (1u << stage)) != 0;
+        scene.instances.set_visible(placed.id, placed.child_on && placed.burn_visible);
+        if (placed.model != model) {
+            const GpuModel& g = gpu_->model(*model);
+            if (!g.placeholder) {
+                scene.instances.replace_geometry(placed.id, g.mesh, g.bounds);
+                scene.instances.set_bone_base(placed.id, g.bone_base);
+                placed.model = model;
+            }
         }
+        scene.instances.set_burn_stage(placed.id, placed.model == part.model.get() ? stage : 0);
     }
     o.burnt = stage;
 }

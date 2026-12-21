@@ -2122,6 +2122,7 @@ void FireSystem::update_objects(const World& world, float dt, std::vector<FireEv
         }
     }
 
+    std::size_t recheck = 0;
     for (const ObjectId id : touched_) {
         ObjectFire* o = object(id);
         if (!o) {
@@ -2143,27 +2144,36 @@ void FireSystem::update_objects(const World& world, float dt, std::vector<FireEv
             }
             o->damaged = false;
         }
+        const auto previous = o->status;
         update_status(*o, events);
+        // Sudden fuel loss can cross both thresholds and leave no active fire to touch us again.
+        // Keep those objects at the front for the next tick's second status check.
+        if (previous == BurnStatus::Normal && o->status == BurnStatus::HalfBurned &&
+            o->burnt >= params_.full_burned_at) {
+            touched_[recheck++] = id;
+            o->touched = true;
+        }
     }
-    touched_.clear();
+    touched_.resize(recheck);
 }
 
 void FireSystem::update_status(ObjectFire& o, std::vector<FireEvent>& events) {
-    float burnt_sum = 0.0f;
-    float start_sum = 0.0f;
-    bool burning = false;
+    // Each fire point contributes equally, even when their fuel loads differ.
+    float remaining = 0.0f;
+    unsigned points = 0;
     visit_fires(o.id, [&](std::uint32_t i) {
-        if (flags_[i] & kBurning) {
-            burning = true;
+        if (start_fuel_[i] > 0.0f) {
+            ++points;
+            if (!(flags_[i] & kBurntOut)) {
+                remaining += std::clamp(fuel_[i] / start_fuel_[i], 0.0f, 1.0f);
+            }
         }
-        start_sum += start_fuel_[i];
-        burnt_sum += (flags_[i] & kBurntOut) ? start_fuel_[i] : std::max(0.0f, start_fuel_[i] - fuel_[i]);
     });
-    const float share = start_sum > 0.0f ? std::clamp(burnt_sum / start_sum, 0.0f, 1.0f) : 0.0f;
+    const float share = points ? 1.0f - remaining / static_cast<float>(points) : 0.0f;
     BurnStatus s = o.status;
-    if (o.destroyed || (start_sum > 0.0f && share >= params_.full_burned_at && !burning)) {
+    if (o.destroyed || (s == BurnStatus::HalfBurned && points && share >= params_.full_burned_at)) {
         s = BurnStatus::FullBurned;
-    } else if (start_sum > 0.0f && share >= params_.half_burned_at && s == BurnStatus::Normal) {
+    } else if (points && share > params_.half_burned_at && s == BurnStatus::Normal) {
         s = BurnStatus::HalfBurned;
     }
     if (s != o.status && static_cast<int>(s) > static_cast<int>(o.status)) {

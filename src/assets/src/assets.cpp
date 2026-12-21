@@ -745,8 +745,19 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             const std::string seg = "c" + std::to_string(ord);
             const std::string next_scope = scope.empty() ? seg : scope + "/" + seg;
             const std::size_t first_part = out.parts.size();
+            const auto first_light = out.lights.size();
             collect_parts(file, render::operator*(parent, child_transform(c)), depth + 1, out, id,
                           instantiated, next_attachment, next_scope, visiting, merged_setup);
+            // A nested part must pass every attachment mask on its way to the root.
+            const auto mask = static_cast<std::uint8_t>(c.get_int("BurnStatus").value_or(7) & 7);
+            for (auto k = first_part; k < out.parts.size(); ++k) {
+                out.parts[k].burn_states &= mask;
+            }
+            for (auto k = first_light; k < out.lights.size(); ++k) {
+                for (auto& light : out.lights[k].lights) {
+                    light.states &= mask;
+                }
+            }
             if (depth == 0) {
                 auto motion = child_tracks(c);
                 if (!motion.empty()) {

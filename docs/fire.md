@@ -157,9 +157,13 @@ people are not scaled. Trees (2.5 GJ) and bushes (0.6 GJ) hold more than real on
 `fire_burnout_time_scale` 3 a tree was out within a minute.
 
 `oe-viewer` swaps in a prototype's `HalfBurnedModelName` and `FullBurnedModelName` models when the burn
-status reaches HalfBurned and FullBurned (`MapStream::show_burnt`). A part that names none (attached
-children often) keeps its model. The burnt models are read on a loader thread as soon as the object
-takes damage.
+status reaches HalfBurned and FullBurned (`MapStream::show_burnt`). It requests both when damage
+first appears. Full damage uses the half model if only that one exists. On parts still using their
+original mesh, the viewer multiplies the surface by `Textures/fullburned01.dds` at half or full
+strength. The texture choice, mesh UVs and half strength are approximations. This layer follows
+the object even after flames stop or a client joins late. Local soot and window flames are separate.
+Child visibility and legacy light switches also respect the current damage mask. A script resetting
+the status to normal restores the original geometry and removes the damage layer.
 
 ### Growth, radiation spread, smoke & burnout
 
@@ -168,10 +172,12 @@ takes damage.
   Indoor fires emit `event::Flashover` once when reaching peak heat release.
 - **Burnout & decay:** Fuel decreases by `Q * fire_burnout_time_scale * dt`. Below
   `decay_fuel_fraction` (`30%`) `Q` caps at `peak * (fuel / (0.3 * start_fuel))`; at
-  `burnt_out_fuel_fraction` (`2%`) the fire finishes cleanly (`BurntOut`) and object `BurnStatus`
-  advances through `OBS_HALFBURNED` (`50%`) to `OBS_FULLBURNED` (`98%`, emitting `Collapsed` on
-  houses). Vehicles lose energy proportional to fuel burnt, smoke below `vehicle_smoke_below`
-  (`50%`), and reach `Destroyed` without auto-exploding. Scripted and damage-induced smoke
+  `burnt_out_fuel_fraction` (`2%`) the individual fire finishes cleanly (`BurntOut`) and counts
+  as empty. For object damage, average the fraction of fuel left at each point with equal weights.
+  Below 50% remaining the object becomes `OBS_HALFBURNED`. At or below 0.5% it becomes
+  `OBS_FULLBURNED`, emitting `Collapsed` on collapsible houses. Sudden exhaustion passes through half damage
+  for one tick. Destruction forces full damage. Vehicles lose energy proportional to fuel burnt,
+  smoke below `vehicle_smoke_below` (`50%`), and reach `Destroyed` without auto-exploding. Scripted and damage-induced smoke
   keep the vehicle's own fire point in the emitter list even at zero heat. The viewer shows
   smoke alone in that state, without cabin flames or burn marks. Clearing the smoke flag
   releases the point once its ordinary heat and combustion products have dissipated.
@@ -355,8 +361,8 @@ it the same way (**likely**). Before this, a firefighter could not put out a bur
 | `vehicle_outer_radius` | 700 | world units | Fallback outer radius for a vehicle's own fire. |
 | `person_inner_radius` | 40 | world units | Fallback flame radius for a person's own fire. |
 | `person_outer_radius` | 150 | world units | Fallback outer radius for a person's own fire. |
-| `half_burned_at` | 0.5 | 0-1 | Burnt fuel share at which burn status becomes HalfBurned. |
-| `full_burned_at` | 0.98 | 0-1 | Burnt fuel share at which burn status becomes FullBurned. |
+| `half_burned_at` | 0.5 | 0-1 | Mean burnt fraction above which the object becomes HalfBurned. |
+| `full_burned_at` | 0.995 | 0-1 | Mean burnt fraction at which the object becomes FullBurned. |
 | `agents_enabled` | 1 | 0/1 | 1: agent rules apply where content declares a fire class (default Class A); 0: every agent acts like water on Class A with no hazards. |
 | `critical_fraction` | 0.3 | share | S <= critical_fraction*Q slows growth; S > critical_fraction*Q knocks fire down. |
 | `knockdown_below_fraction` | 0.005 | share | Q/peak below this during active suppression completes knockdown. |

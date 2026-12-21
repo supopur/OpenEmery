@@ -71,7 +71,7 @@ class NightWindows {
     };
     std::vector<CellDraw> draws_; // one per cell of set_
     bool shown_ = false;
-    std::size_t burnt_seen_ = 0;
+    std::vector<std::uint32_t> burnt_seen_;
     Stats stats_;
 };
 

@@ -7,7 +7,8 @@
 // them, the light grid's storage buffers follow all of them.
 #define LAMP_MAP 5
 #define GROUND_MAP 9
-#define CLUSTER_STORAGE 14
+layout(set = 2, binding = 14) uniform sampler2D burn_map;
+#define CLUSTER_STORAGE 15
 #include "common.glsl"
 #include "lighting.glsl"
 #include "ssr_normal.glsl"
@@ -16,7 +17,7 @@ layout(location = 0) in vec3 in_world;
 layout(location = 1) in vec3 in_normal;
 layout(location = 2) in vec2 in_uv;
 layout(location = 3) in vec4 in_color; // linear
-layout(location = 4) flat in vec3 in_burn; // x: char 0..1; y: heat of the embers 0..1, or -1 - heat for
+layout(location = 4) flat in vec3 in_burn; // x: 2 * stage + char 0..1; y: heat of the embers 0..1, or -1 - heat for
                                            // a person (skinned.vert); z: snow (instances.hpp)
 
 layout(location = 0) out vec4 out_color;
@@ -69,7 +70,9 @@ void main() {
     //     above takes a plume-shaped soot stain that widens upwards, and the opening itself goes black;
     //   - soft patches of soot around other places that burnt (the char sources): trees, vehicles.
     vec3 glow = vec3(0.0);
-    if (in_burn.x > 0.0) {
+    float stage = floor(0.5 * in_burn.x);
+    float local_char = in_burn.x - 2.0 * stage;
+    if (local_char > 0.0) {
         float soot = 0.0;
         float irregular = 1.0 + (value_noise3(in_world * 0.015) - 0.5) * 0.45;
         for (uint i = 0u; i < char_count.x && i < uint(MAX_CHAR); ++i) {
@@ -109,7 +112,7 @@ void main() {
         }
         float lum = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
         soot = smoothstep(0.0, 1.0, soot);
-        if (in_burn.x < 0.75) {
+        if (local_char < 0.75) {
             // Metal: the paint burns off to pale grey, rust-brown towards the edge of the burnt part.
             float edge = smoothstep(0.08, 0.35, soot) * (1.0 - smoothstep(0.45, 0.85, soot));
             vec3 bare = mix(vec3(0.34, 0.33, 0.31), vec3(0.16, 0.06, 0.02), edge);
@@ -132,12 +135,18 @@ void main() {
         }
     }
     surface_shine = material_params.z > 0.5 ? texel.a : 0.0;
+    // Permanent damage follows the object's UVs even without an active fire or a local soot patch.
+    if (stage > 0.0) {
+        vec3 damage = max(texture(burn_map, in_uv).rgb, vec3(0.08));
+        c.rgb *= mix(vec3(1.0), damage, stage * 0.5);
+        surface_shine *= 1.0 - stage * 0.5;
+    }
     // Weather on the surface (lighting.glsl "Ground weather"): the instance's snow, and fire melts it.
     surface_snow = in_burn.z;
 #ifdef ALPHA_TEST
     surface_puddles = 0.0; // foliage: wet, but no puddle on a canopy
 #endif
-    surface_hot = max(in_burn.x, in_burn.y < 0.0 ? -1.0 - in_burn.y : in_burn.y);
+    surface_hot = max(min(in_burn.x, 1.0), in_burn.y < 0.0 ? -1.0 - in_burn.y : in_burn.y);
     Surface s = Surface(in_world, n, c.rgb);
     vec3 rgb = material_params.y > 0.5 ? c.rgb : shadow_debug_view(evaluate_lighting(s), s);
     rgb += glow;
@@ -148,7 +157,7 @@ void main() {
         vec3 v = vec3(dot(r, view_x.xyz), dot(r, view_y.xyz), dot(r, view_z.xyz));
         float m = 2.0 * sqrt(v.x * v.x + v.y * v.y + (v.z + 1.0) * (v.z + 1.0));
         vec2 at = v.xy / max(m, 1e-4) * vec2(1.0, -1.0) + 0.5;
-        vec3 shine = texture(reflection_map, at).rgb * texel.a;
+        vec3 shine = texture(reflection_map, at).rgb * surface_shine;
         rgb = srgb_to_linear(linear_to_srgb(rgb) + shine);
     }
 #ifdef BLEND

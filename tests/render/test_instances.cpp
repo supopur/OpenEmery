@@ -79,7 +79,14 @@ TEST_CASE("unchanged meshes leave the shadow cache alone and movement keeps surf
     CHECK(moved->gpu.burn == 0.5f);
     CHECK(moved->gpu.heat == 0.75f);
     CHECK(moved->gpu.snow == 0.25f);
+    set.set_burn_stage(id, 2);
+    CHECK(set.drawable(id)->gpu.burn == 4.5f);
+    set.replace_geometry(id, 8, {{-2, -2, -2}, {2, 2, 2}});
+    CHECK(set.drawable(id)->gpu.rows[0][3] == 10);
+    CHECK(set.drawable(id)->sphere.w > moved->sphere.w);
     set.set_burn(id, 0);
+    CHECK(set.drawable(id)->gpu.burn == 4.0f);
+    set.set_burn_stage(id, 0);
     CHECK(set.drawable(id)->gpu.burn == 0);
     CHECK(set.drawable(id)->gpu.heat == 0);
 }

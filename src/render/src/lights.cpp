@@ -329,7 +329,7 @@ void merge_surface_lights(std::vector<Candidate>& lights, std::size_t cap = kMax
 // Switched and flashing lamps shine on their surroundings in the better look; steady lamps of
 // houses and streets keep the original's quads (until they are baked into a light texture).
 bool moving_light(const model::Light& l) {
-    return l.group != model::LightGroup::Standard || l.flash.rate_hz > 0;
+    return l.group != model::LightGroup::Standard || l.flash.rate_hz > 0 || l.states != 7;
 }
 
 constexpr const char* kGlowName = "__glow"; // made here, not loaded
@@ -799,6 +799,10 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         needs.push_back(need);
         records_.push_back(r);
         set.ids.push_back(l.id);
+        if (l.states != 7 || !set.record_states.empty()) {
+            set.record_states.resize(set.ids.size() - 1, 7);
+            set.record_states.push_back(l.states);
+        }
         if (!s.attachment.empty() || !set.record_attachments.empty()) {
             if (set.record_attachments.empty()) {
                 set.record_attachments.resize(set.ids.size() - 1);
@@ -1304,6 +1308,11 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
         double t = std::fmod(switches.since[g], double{kLightTimeWrap});
         t += t < 0 ? kLightTimeWrap : 0;
         o.since[g] = static_cast<float>(t);
+    }
+    for (std::size_t i = 0; i < s.record_states.size() && i < kMaxSwitchedLights; ++i) {
+        if (!(s.record_states[i] & switches.burn_state)) {
+            o.disabled[i / 32] |= 1u << (i % 32);
+        }
     }
     if (!switches.disabled.empty()) {
         const std::uint32_t n = std::min(s.record_count, kMaxSwitchedLights);
