@@ -3274,7 +3274,7 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
                          std::abs(m.speed) < 80 &&
                          std::abs(wrap_angle(heading_to(from, target) - (m.heading + kPi))) < 1.2f;
     const bool local = distance < kDirectDrive || reverse;
-    bool direct_ok = grid_.empty() || grid_.line_passable(cls, from, target); // no grid: open ground
+    bool direct_ok = vehicle_line_passable(cls, from, target);
     if (direct_ok && m.id && !water &&
         (local || (!m.traffic && roads_.nodes().empty()))) {
         gather_standing(m, standing_, true);
@@ -3394,7 +3394,7 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
         if (beside && join_ahead(m, view)) {
             note("The road's nearest point is beside or behind: joins it further ahead.");
         }
-        if (goal->distance > 30 && goal->distance <= kMaxOffroad && grid_.line_passable(cls, goal->point, target)) {
+        if (goal->distance > 30 && goal->distance <= kMaxOffroad && vehicle_line_passable(cls, goal->point, target)) {
             m.route.back().ground = true;
             m.route.back().half_width = 0;
             m.route.push_back({target, 0, true});
@@ -6153,6 +6153,10 @@ void Simulation::remember_fire_events() {
 }
 
 void Simulation::refresh_walk_mesh() {
+    if (!nav_mesh_.has_dirty_tiles()) {
+        return;
+    }
+    wait_for_routes();
     if (!nav_mesh_.rebuild_dirty_tiles() || nav_mesh_.empty()) {
         return;
     }

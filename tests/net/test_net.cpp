@@ -119,7 +119,7 @@ TEST_CASE("net: client messages survive encoding") {
         Control{ControlKind::TimeScale, 4.0},
         NavigatorReport{true, false, "HLF", true, 12, true, true, true, false, 3, true, 40, 50, 17},
         RequestTargets{7, {sim::ObjectId{4}, sim::ObjectId{9}}, "Extinguish", {100, -200, 30}, 6400, kLeftShift},
-        RequestPathDebug{sim::ObjectId{6}, 12},
+        RequestPathDebug{sim::ObjectId{6}, 12, true},
     };
     for (const ClientMessage& message : messages) {
         const Bytes bytes = encode(message);
@@ -190,6 +190,7 @@ TEST_CASE("net: the pathfinding debug answer round-trips") {
     reply.object = sim::ObjectId{6};
     reply.live.exists = true;
     reply.live.route = {{1, 2, 3}};
+    reply.live.polygons.push_back({{1, 2, 3}, {4, 5, 6}, {7, 8, 9}, 3, true});
     reply.live.others.push_back({sim::ObjectId{9}, {4, 5, 6}, 1.0f, 300, 120});
     sim::PathPlan plan;
     plan.serial = 3;
@@ -200,6 +201,10 @@ TEST_CASE("net: the pathfinding debug answer round-trips") {
     const Bytes bytes = encode(ServerMessage{reply});
     const auto back = decode_server(bytes);
     REQUIRE(back);
+    const auto& triangles = std::get<PathDebug>(*back).live.polygons;
+    REQUIRE(triangles.size() == 1);
+    CHECK(triangles.front().area == 3);
+    CHECK(triangles.front().passable);
     CHECK(encode(*back) == bytes);
     for (std::size_t n = 0; n < bytes.size(); ++n) {
         CHECK_FALSE(decode_server(ByteView(bytes).first(n)));

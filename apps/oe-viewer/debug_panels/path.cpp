@@ -32,6 +32,7 @@ constexpr std::size_t kKeptEvents = 40;
 
 struct State {
     sim::ObjectId unit;
+    bool polygons = false;
     bool locked = false;
     bool explored = true, raw = true, route = true, box = true, blocked = true, others = true;
     std::deque<sim::PathPlan> plans; // oldest first
@@ -175,6 +176,18 @@ void draw_overlay(const State& s, const Scene& scene) {
     const Painter paint = Painter::over(scene, size);
 
     const sim::PathLive& live = s.live;
+    if (s.polygons) {
+        const Vec3 lift{0, 0, kLift};
+        for (const auto& t : live.polygons) {
+            const ImU32 colour = !t.passable ? IM_COL32(255, 75, 50, 180)
+                                 : t.area == sim::NavGrid::kRoad ? IM_COL32(250, 210, 50, 145)
+                                 : t.area == sim::NavGrid::kWater ? IM_COL32(50, 150, 255, 145)
+                                                                  : IM_COL32(60, 235, 145, 145);
+            paint.line(t.a + lift, t.b + lift, colour, 1);
+            paint.line(t.b + lift, t.c + lift, colour, 1);
+            paint.line(t.c + lift, t.a + lift, colour, 1);
+        }
+    }
     if (s.blocked && live.cell_size > 0) {
         const float h = live.cell_size * 0.45f;
         const ImU32 color = IM_COL32(255, 70, 70, 130);
@@ -300,7 +313,7 @@ void draw_path_panel(State& s, DebugContext& ctx) {
     }
     if (const double now = ImGui::GetTime(); now >= s.next_request) {
         s.next_request = now + kRequestEvery;
-        game->client().send(net::RequestPathDebug{s.unit, s.plans.empty() ? 0 : s.plans.back().serial});
+        game->client().send(net::RequestPathDebug{s.unit, s.plans.empty() ? 0 : s.plans.back().serial, s.polygons});
     }
 
     ImGui::Text("Unit #%u", s.unit.value);
@@ -316,6 +329,7 @@ void draw_path_panel(State& s, DebugContext& ctx) {
     ImGui::Checkbox("Blocked (red, cyan)", &s.blocked);
     ImGui::SameLine();
     ImGui::Checkbox("Vehicles near", &s.others);
+    ImGui::Checkbox("Navigation mesh", &s.polygons);
 
     const sim::PathLive& live = s.live;
     if (!live.exists) {

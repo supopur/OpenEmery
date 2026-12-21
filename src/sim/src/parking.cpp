@@ -243,7 +243,7 @@ std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float
     const float reach = max_radius + my_reach + kSearchMargin;
     for (const Footprint& b : building_footprints_) {
         const std::uint32_t bs = world_.slot(b.id);
-        if (bs == World::kNoSlot || (world_.flags(bs) & kHidden) != 0) {
+        if ((!nav_mesh_.empty() && b.shaped) || bs == World::kNoSlot || (world_.flags(bs) & kHidden) != 0) {
             continue;
         }
         const float r = reach + reach_of(b);
@@ -274,7 +274,16 @@ std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float
         Footprint f = mine;
         f.x = x;
         f.y = y;
-        if (!grid_.empty()) {
+        if (!nav_mesh_.empty()) {
+            if (!nav_mesh_.footprint_passable(cls, {x, y, f.half_length, f.half_width, heading})) {
+                return false;
+            }
+            const float ground = ground_height(x, y);
+            const Obstacle box{x, y, f.half_length, f.half_width, heading, ground + 30, ground + 150, who};
+            if (static_obstacles_.blocked(box)) {
+                return false;
+            }
+        } else if (!grid_.empty()) {
             // The middle, the corners and the middles of the sides on ground it may use.
             const float c = std::cos(heading), s = std::sin(heading);
             for (const float u : {0.0f, -0.9f, 0.9f}) {

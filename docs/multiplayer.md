@@ -322,7 +322,7 @@ Earlier protocol changes
 | `Watch`, `RequestFireParams` | what the client's snapshots should carry (debug drawing) | anyone |
 | `Control` | pause, step, time scale | host |
 | `SpawnSquad`, `StartCallout`, `RequestDetails` | debug tools | host |
-| `RequestPathDebug` | the pathfinding debug view of one unit, answered with `PathDebug` (docs/debug-hud.md "Pathfinding") | host |
+| `RequestPathDebug` | the pathfinding debug view of one unit, answered with `PathDebug` including nearby navigation triangles only when requested (protocol 47) (docs/debug-hud.md "Pathfinding") | host |
 | `NavigatorReport` | state of the interface that scripts read | applied only to the sending player |
 
 | Server → client | Meaning |

@@ -5,6 +5,7 @@
 
 #include "oe/core/math.hpp"
 #include "oe/sim/ids.hpp"
+#include "oe/sim/nav_mesh.hpp"
 
 #include <cstdint>
 #include <string>
@@ -65,6 +66,7 @@ struct PathLive {
     bool forward_refused = false, back_refused = false;
     ObjectId forward_by, back_by;
     float cell_size = 0;             // of the walk grid; 0: no grid
+    std::vector<NavMesh::DebugTriangle> polygons;
     std::vector<Vec3> blocked_cells; // centres of the cells around it that it may not enter
     std::vector<PathBox> others;     // vehicles near it
     std::vector<PathBox> obstacles;  // buildings and props near it that vehicles drive round

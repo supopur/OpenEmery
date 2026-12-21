@@ -1360,12 +1360,16 @@ which are real here, so its `move.script` runs unchanged:
   An installed ladder or connected hoses keep a vehicle put, as for `Move`.
 - **`Simulation::place_free` / `nearest_free_place`** (`Game::FindFreePosition` for a
   vehicle): a place is free when the unit's footprint (length × width, facing the given
-  way) lies on cells of the walk grid its class may use (the middle, the corners and the
-  middles of the sides) and overlaps neither a house of the map (a rectangle from its
-  bounds and heading; near 45 degrees, the square inside its bounds) nor another vehicle's
-  footprint. Not counted: hidden vehicles, those inside or on another vehicle, the unit's
-  own waggons, vehicles that collide with nothing, people (they step aside), and map
-  objects other than houses (their shapes are not known yet: "Plan: a navigation mesh").
+  way) fits entirely on passable mesh polygons. We clip the polygons against
+  the oriented rectangle and sum the covered area. Each tile caches polygon
+  bounds in world XY when installed or rebuilt. A bounding box check skips
+  distant polygons before any rotation or clipping. This catches narrow strips
+  inside the body, even across tile seams. Collision shapes at vehicle height
+  block walls and props, leaving garage interiors available. Houses without
+  shapes retain their bounds. On maps without a mesh the grid checks nine
+  samples and all houses use their bounds. Other vehicles block placement
+  except hidden, loaded or non-colliding ones and the unit's own waggons.
+  People step aside.
   The search keeps the heading and tries rings 25 units apart, points about 25 apart on
   each, nearest first. The circle search for other objects and `FindAvailablePosition`
   collects possible blockers once from the spatial index, including their ground radii.
@@ -1393,7 +1397,7 @@ and set the vehicle's top speed to 0.3 m/s.
 
 People route on the navigation mesh when available (see "Plan: a navigation mesh").
 The grid supplies terrain and obstacle rules for the mesh, the fallback search,
-and placement and vehicle checks.
+bridge heights, road coverage, traffic closures and local lane checks.
 
 Where a building or prop has collision shapes, only those of them at body height block
 walking. The mesh checks the oriented boxes against whole 16-unit cells, including
@@ -1573,10 +1577,15 @@ A vehicle's route follows the streets (A* on the road graph). When that route en
 150 units from the target, or the final leg off the road is blocked, `Simulation::detour`
 plans the rest with `plan_around` (`oe/sim/obstacles.hpp`): a hybrid A* over position and 16
 headings, arcs forwards and in reverse (three-point turns; reverse costs double, changing
-direction 200) no tighter than the turning circle, steered by the way round obstacles on a
-coarse grid. A planned way is driven exactly (`Waypoint::gear`, `manoeuvre`), slower in turns and in reverse; the vehicle's whole footprint
-tested against the walk grid (water, outside), the collision shapes of buildings and props,
-and the vehicles and people standing still. Off the road costs 3 per unit and leaving the road
+direction 200) no tighter than the turning circle, guided by a coarse distance field around obstacles.
+For a point goal Detour also finds a corridor through the allowed terrain.
+The search favours poses near its bends, with a penalty capped at 500.
+A blocked endpoint still permits a partial approach. A rejoin along a line
+keeps the distance field to all its possible goals. The vehicle follows the planned
+way exactly (`Waypoint::gear`, `manoeuvre`), slower in turns and in reverse.
+The planner checks the whole footprint with 10 units of side clearance against
+passable mesh polygons, the collision shapes of buildings and props and
+stationary vehicles and people. Off the road costs 3 per unit and leaving the road
 2500 once. The final manoeuvre starts 600 units back along the street route, interpolating
 within a long edge. Shorter routes and trips without a road start the manoeuvre at the vehicle.
 This retains the road around a block even when the destination is close across the block.
@@ -2232,10 +2241,21 @@ reading a junction a car drove strangely at.
 
 ## Plan: a navigation mesh
 
-**Phase 4 (D-146)** routes people on a move-only `NavMesh`. Vehicles on streets
-keep `RoadGraph` and Stanley steering. The 64-unit grid still supplies placement,
-off-road vehicle checks, deck heights, traffic closures and fallback routing.
+**Phase 5 (D-146, D-147)** uses Recast and Detour for walking, off-road
+vehicle corridors and footprint placement. Street routes still use `RoadGraph`
+and Stanley steering. Direct land drives and road exits use mesh raycasts.
+The vehicle filter is Car by default and honours the prototype's mover class
+for trucks and other specialised vehicles. Boat and ship routing stays on
+the water network. The 64-unit grid retains `deck_height`, `shut_to_traffic`,
+`road_share`, local lane checks and fallback when no mesh exists.
 
+- Vehicle queries reuse thread-local scratch on the tick and the FIFO worker.
+  A dirty rebuild waits for queued routes before replacing tiles. Unchanged
+  ticks need no barrier.
+- The host's Sim/Pathfinding panel can request `NavMesh::debug_polygons`.
+  The server sends world-space triangles, decoded area IDs and terrain
+  access for the watched class, capped at 512 triangles. The viewer draws
+  these independently of collision boxes. See [Pathfinding](debug-hud.md#pathfinding).
 - Map load collects active building and prop rectangles before building tiles.
   Each Detour polygon carries one flag per allowed mover class. Each class has
   an immutable filter with inverse speed costs. A missing or nonpositive speed
@@ -2278,7 +2298,7 @@ off-road vehicle checks, deck heights, traffic closures and fallback routing.
 - An empty mesh enables grid fallback, including after a build failure or
   exhaustion of the area table. A failed search on a valid mesh never retries
   on the grid.
-- `nav_mesh.cpp` rotates world points to Recast's Y-up frame and back. Each tile
+- `nav_mesh.cpp` rotates Z-up (x, y, z) to Recast's Y-up (x, z, −y) and back. Each tile
   covers 64 × 64 cells of 16 units (1,024 units across). Its four-cell border
   lets neighbouring tiles erode the same ground before trimming their edges.
   The initial person settings are radius 16, height 112, climb 24 and slope

@@ -21,6 +21,12 @@ constexpr float kMargin = 10;         // kept clear beside the vehicle
 constexpr float kOffRoadCost = 3;     // per unit, against 1 on a road
 constexpr float kStanding = 30;       // a slower vehicle is an obstacle
 
+// The tick and the FIFO route worker must never share a Detour query.
+NavMeshScratch& vehicle_scratch() {
+    thread_local NavMeshScratch scratch;
+    return scratch;
+}
+
 // Puts a plan's points after `route`. They are driven exactly (`manoeuvre`): steering along
 // them as along a road cut corners and started turns the plan did not have.
 template <typename Height>
@@ -73,6 +79,13 @@ void Simulation::gather_standing(const Mover& self, ObstacleSet& out, bool plann
     }
 }
 
+bool Simulation::vehicle_line_passable(MoverClass cls, Vec3 from, Vec3 to) const {
+    if (nav_mesh_.empty() || cls == MoverClass::Boat || cls == MoverClass::Ship) {
+        return grid_.empty() || grid_.line_passable(cls, from, to);
+    }
+    return nav_mesh_.line_passable(cls, from, to, vehicle_scratch());
+}
+
 bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, const ObstacleSet& standing,
                                 const std::vector<ObjectId>& ignore) const {
     Obstacle box;
@@ -84,7 +97,12 @@ bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, co
     const float ground = ground_height(position.x, position.y);
     box.z_min = ground + 30;
     box.z_max = ground + 150;
-    if (!grid_.empty()) {
+    if (!nav_mesh_.empty()) {
+        if (!nav_mesh_.footprint_passable(m.params.mover_class,
+                                         {box.x, box.y, box.half_length, box.half_width, heading})) {
+            return false;
+        }
+    } else if (!grid_.empty()) {
         const float c = std::cos(heading), s = std::sin(heading);
         for (const float along : {-0.9f, 0.0f, 0.9f}) {
             for (const float across : {-0.7f, 0.7f}) {
@@ -326,8 +344,17 @@ void Simulation::apply_plans() {
     plan_jobs_.erase(plan_jobs_.begin(), plan_jobs_.begin() + static_cast<std::ptrdiff_t>(due));
 }
 
-bool Simulation::search_manoeuvre(const VehiclePlanRequest& request, VehiclePlanResult& result,
+bool Simulation::search_manoeuvre(MoverClass cls, VehiclePlanRequest& request, VehiclePlanResult& result,
                                  PathPlan* plan) const {
+    // A point corridor can hug corners. The hybrid search checks the whole body
+    // and may still find a partial approach to a blocked destination.
+    if (!nav_mesh_.empty() && request.goal_line.empty() &&
+        nav_mesh_.find_path(cls, request.start, request.goal, vehicle_scratch(), request.corridor) &&
+        request.corridor.size() > 1) {
+        request.corridor.insert(request.corridor.begin(), request.start);
+    } else {
+        request.corridor.clear();
+    }
     std::vector<Vec3> expanded;
     const bool found = plan_around(request, result, plan ? &expanded : nullptr);
     if (plan) {
@@ -441,7 +468,7 @@ bool Simulation::search_recovery(Mover& m, PathPlan* plan, const PlanView& view)
         plan->raw.push_back(request.goal);
     }
     VehiclePlanResult result;
-    if (!search_manoeuvre(request, result, plan) || !result.reached) {
+    if (!search_manoeuvre(m.params.mover_class, request, result, plan) || !result.reached) {
         // If already wedged against a kerb, prop or vehicle, allow backing out of what it touches:
         // near where it stands only, so the way out does not lead on through the same cars.
         if (view.touched.empty()) {
@@ -485,7 +512,7 @@ bool Simulation::search_recovery(Mover& m, PathPlan* plan, const PlanView& view)
             return on_road ? 1.0f : kOffRoadCost;
         };
         result = {};
-        if (!search_manoeuvre(request, result, plan) || !result.reached) {
+        if (!search_manoeuvre(m.params.mover_class, request, result, plan) || !result.reached) {
             return false;
         }
     }
@@ -612,7 +639,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
             return on_road ? 1.0f : 3.0f;
         };
         VehiclePlanResult result;
-        if (!plan_around(request, result) || !result.reached) {
+        if (!search_manoeuvre(cls, request, result, plan) || !result.reached) {
             return where;
         }
         std::vector<Waypoint> route(m.route.begin(),
@@ -704,7 +731,7 @@ void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan, const PlanView& v
         return on_road ? 1.0f : kOffRoadCost;
     };
     VehiclePlanResult result;
-    const bool found = search_manoeuvre(request, result, plan);
+    const bool found = search_manoeuvre(m.params.mover_class, request, result, plan);
     if (!found || (clear && result.end_distance > distance_xy(end, target) - 100)) {
         if (!clear && last > 1) {
             m.route.pop_back(); // stop at the street instead of driving through a blocked exit

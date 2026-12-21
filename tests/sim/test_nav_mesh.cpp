@@ -6,6 +6,9 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
 #include <utility>
 
 TEST_CASE("nav_mesh constructs empty and transfers ownership on move") {
@@ -57,6 +60,9 @@ TEST_CASE("nav_mesh flat land covers both tiles and their shared edge") {
     for (float x : {-512.f, -1.f, 0.f, 1.f, 512.f}) {
         CHECK(mesh.area_at(x, 256) == NavGrid::kLand);
     }
+    CHECK(mesh.footprint_passable(oe::sim::MoverClass::Car, {0, 256, 150, 60, .4f}));
+    CHECK_FALSE(mesh.footprint_passable(oe::sim::MoverClass::Car, {980, 256, 150, 60, .4f}));
+    CHECK(mesh.debug_polygons({0, 256, 0}, 512, oe::sim::MoverClass::Car, 1).size() == 1);
     const auto moved = std::move(mesh);
     CHECK(mesh.tile_count() == 0);
     CHECK(mesh.area_at(0, 256) == NavGrid::kOutside);
@@ -289,15 +295,19 @@ TEST_CASE("nav_mesh a runtime gate closes and restores a street across a tile se
     std::vector<Vec3> path;
     const Vec3 gate[]{{-16, -256, 0}, {16, -256, 0}, {16, 768, 0}, {-16, 768, 0}};
     REQUIRE(mesh.find_path(squad, west, east, scratch, path));
+    const NavMesh::WalkRect car{0, 256, 100, 40, .1f};
+    CHECK(mesh.footprint_passable(MoverClass::Car, car));
     CHECK_FALSE(mesh.set_area_terrain(gate, "missing"));
     CHECK(mesh.rebuild_dirty_tiles() == 0);
     REQUIRE(mesh.set_area_terrain(gate, "closed"));
     CHECK(mesh.rebuild_dirty_tiles() == 2);
     CHECK_FALSE(mesh.find_path(squad, west, east, scratch, path));
     CHECK(mesh.area_at(8, 256) == 4);
+    CHECK_FALSE(mesh.footprint_passable(MoverClass::Car, car));
     REQUIRE(mesh.set_area_terrain(gate, "Open"));
     CHECK(mesh.rebuild_dirty_tiles() == 2);
     CHECK(mesh.area_at(8, 256) == NavGrid::kRoad);
+    CHECK(mesh.footprint_passable(MoverClass::Car, car));
     CHECK(mesh.find_path(squad, west, east, scratch, path));
 }
 
@@ -369,4 +379,110 @@ TEST_CASE("nav_mesh simulation hides shows and removes a placed wall") {
     CHECK_FALSE(crosses());
     sim.submit(cmd::SetPosition{sim.world().find_by_name("rubble"), {0, 1200, -32}});
     CHECK(crosses());
+}
+
+TEST_CASE("nav_mesh car placement and detours see a strip between coarse cell centres") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    for (int row = 96; row < 160; ++row) {
+        std::fill_n(map.cell_grid.begin() + row * 256 + 128, 2, 253);
+    }
+    SimSetup setup;
+    setup.units["car"].mover_class = MoverClass::Car;
+    setup.vehicle_sizes["car"] = {200, 80};
+    Simulation sim(map, setup);
+    constexpr Vec3 start{-480, 256, -32}; // The water is within the watched unit's debug square.
+    REQUIRE(sim.grid().line_passable(MoverClass::Car, start, east));
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "driver", start, 0, kNoPlayer});
+    const auto id = sim.world().find_by_name("driver");
+    REQUIRE(sim.world().mover(id));
+    const Vec3 at{-65, 256, -32};
+    CHECK_FALSE(sim.place_free(id, at, 0));
+    CHECK(sim.place_free(id, at, 1.5707963f));
+    const auto nearby = sim.nearest_free_place(id, at, 0, 100);
+    REQUIRE(nearby);
+    CHECK(sim.place_free(id, *nearby, 0));
+    sim.trace_path(id);
+    CHECK(sim.path_live().polygons.empty());
+    const auto triangles = sim.path_live(true).polygons;
+    CHECK(std::ranges::any_of(triangles, [](const auto& t) {
+        return t.area == NavGrid::kWater && !t.passable && t.a.z < 0;
+    }));
+    sim.submit(cmd::MoveTo{id, east});
+    sim.tick();
+    const auto& route = sim.world().mover(id)->route;
+    REQUIRE(route.size() > 2);
+    CHECK(route.back().position.x > 500);
+    CHECK(std::ranges::any_of(route, [](const auto& w) { return std::abs(w.position.y - west.y) > 128; }));
+}
+
+TEST_CASE("nav_mesh parking uses the walls of a garage and respects hiding") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    auto& garage = map.objects.emplace_back();
+    garage.kind = oe::model::MapObjectKind::House;
+    garage.prototype = garage.name = "garage";
+    garage.position = {0, 256, -32};
+    garage.bounds = {{-400, 0, -32}, {400, 512, 200}};
+    SimSetup setup;
+    setup.collision["garage"].push_back({oe::model::CollisionShape::Type::Box, {250, 0, 80}, {5, 200, 80}, {}});
+    setup.vehicle_sizes["car"] = {200, 80};
+    setup.units["car"].mover_class = MoverClass::Car;
+    Simulation sim(map, setup);
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "driver", west, 0, kNoPlayer});
+    const auto id = sim.world().find_by_name("driver");
+    CHECK(sim.place_free(id, {0, 256, -32}, 0.4f));
+    CHECK_FALSE(sim.place_free(id, {200, 256, -32}, 0));
+    sim.submit(cmd::SetHidden{sim.world().find_by_name("garage"), true});
+    sim.tick();
+    CHECK(sim.place_free(id, {200, 256, -32}, 0));
+}
+
+TEST_CASE("nav_mesh synthetic tile build and car path timings") {
+    using Clock = std::chrono::steady_clock;
+    auto map = flat_map();
+    for (int row = 80; row < 176; ++row) {
+        std::fill_n(map.cell_grid.begin() + row * 256 + 112, 32, 253);
+    }
+    const auto start = Clock::now();
+    auto mesh = NavMesh::build(map, {.threads = 1});
+    const auto built = Clock::now();
+    REQUIRE(mesh.tile_count() == 2);
+    NavMeshScratch scratch;
+    std::vector<Vec3> path;
+    REQUIRE(mesh.find_path(MoverClass::Car, west, east, scratch, path));
+    REQUIRE(path.size() > 1);
+    constexpr int queries = 1000;
+    const auto begin = Clock::now();
+    int found = 0;
+    for (int i = 0; i < queries; ++i) {
+        found += mesh.find_path(MoverClass::Car, west, east, scratch, path);
+    }
+    const auto end = Clock::now();
+    CHECK(found == queries);
+    std::printf("nav_mesh single worker, two tiles: %.3f ms/tile including setup, %.3f us/car path\n",
+                std::chrono::duration<double, std::milli>(built - start).count() / 2,
+                std::chrono::duration<double, std::micro>(end - begin).count() / queries);
+}
+
+TEST_CASE("nav_mesh dense tile car footprint timing") {
+    std::vector<NavMesh::WalkRect> boxes;
+    for (int y = -160; y < 700; y += 96) {
+        for (int x = -920; x < -50; x += 96) {
+            boxes.push_back({float(x), float(y), 16, 16, 0});
+        }
+    }
+    const auto mesh = NavMesh::build(flat_map(), {.obstacles = boxes, .threads = 1});
+    REQUIRE_FALSE(mesh.empty());
+    // Walk-only obstacles split the terrain into many polygons with car access.
+    constexpr int queries = 1000;
+    int clear = 0;
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < queries; ++i) {
+        clear += mesh.footprint_passable(MoverClass::Car, {-512, 256, 100, 40, float(i) * .01f});
+    }
+    const auto elapsed = std::chrono::steady_clock::now() - start;
+    CHECK(clear == queries);
+    std::printf("nav_mesh dense tile: %.3f us/car footprint\n",
+                std::chrono::duration<double, std::micro>(elapsed).count() / queries);
 }

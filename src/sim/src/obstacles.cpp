@@ -273,7 +273,11 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
         return (cx << 36) | (cy << 8) | (gear < 0 ? 128u : 0u) | static_cast<std::uint64_t>(h);
     };
     const WayToGoal way(request);
-    const auto estimate = [&](Vec3 p) { return way(p) * 1.2f; };
+    const auto estimate = [&](Vec3 p) {
+        // Prefer the Detour corridor, but allow a wider turn or a different way past traffic.
+        const float away = request.corridor.empty() ? 0 : line_distance(request.corridor, p).distance;
+        return way(p) * 1.2f + std::min(away, 500.f);
+    };
 
     std::vector<Node> nodes;
     std::unordered_map<std::uint64_t, std::uint32_t> at;

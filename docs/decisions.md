@@ -3,6 +3,20 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-147 — 2026-12-21 — Hybrid street and terrain navigation
+
+Keep street A* on RoadGraph and the Stanley lane controller. Detour supplies
+terrain corridors for off-road driving. Hybrid A* checks vehicle size, turns,
+reverse and live obstacles because the point path alone can cut a corner
+too tightly. Placement checks the same polygon coverage at the requested
+heading. This avoids baking a separate mesh for each vehicle size.
+
+Recast tiles span 64 × 64 cells of 16 world units (1,024 per side), plus a
+four-cell build border for consistent erosion. The private helpers in
+`nav_mesh.cpp` rotate world (x, y, z) to (x, z, −y) and back, preserving
+handedness and units. NavGrid retains bridge heights, traffic closures,
+road coverage and fallback queries. See [Navigation](sim.md#navigation).
+
 ## D-146 — 2026-12-21 — Recast and Detour for the navigation mesh
 
 Build only Recast and Detour from the pinned Recast Navigation v1.6.0 archive

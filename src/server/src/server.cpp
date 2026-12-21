@@ -542,7 +542,7 @@ struct GameServer::Impl {
             sim().trace_path(path->object);
             net::PathDebug reply;
             reply.object = path->object;
-            reply.live = sim().path_live();
+            reply.live = sim().path_live(path->polygons);
             for (const sim::PathPlan& plan : sim().traced_plans()) {
                 if (plan.serial > path->have) {
                     reply.plans.push_back(plan);

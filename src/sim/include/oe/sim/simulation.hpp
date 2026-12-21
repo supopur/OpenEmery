@@ -850,7 +850,7 @@ class Simulation {
     ObjectId traced_path() const { return traced_; }
     const std::vector<PathPlan>& traced_plans() const { return traced_plans_; }
     // The traced unit now. Not const: it rebuilds the vehicle index.
-    PathLive path_live();
+    PathLive path_live(bool polygons = false);
     // Includes the route of `id` in snapshots.
     void watch(ObjectId id) { watched_ = id; }
     // Includes a copy of FireParams in the next snapshot (cleared after writing).
@@ -1400,7 +1400,9 @@ class Simulation {
     struct RouteWorker;
     bool search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok, PathPlan* plan,
                         const PlanView& view, RoadSearch& search) const;
-    bool search_manoeuvre(const VehiclePlanRequest& request, VehiclePlanResult& result, PathPlan* plan) const;
+    bool vehicle_line_passable(MoverClass cls, Vec3 from, Vec3 to) const;
+    bool search_manoeuvre(MoverClass cls, VehiclePlanRequest& request, VehiclePlanResult& result,
+                          PathPlan* plan) const;
     bool recover_vehicle(Mover& m);
     bool search_recovery(Mover& m, PathPlan* plan, const PlanView& view) const;
     static void reset_after_recovery(Mover& m);

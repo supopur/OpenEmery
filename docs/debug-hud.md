@@ -135,7 +135,8 @@ collapsed:
 
 | Colour | What |
 |---|---|
-| yellow | the unit's collision box (vehicles: footprint, the mark is the front; people: their circle and the grid cell the walk search sees them in) |
+| mesh triangles | Enable **Navigation mesh** for polygons whose bounds touch a 1,024-unit square around the watched unit (up to 512 triangles). Red means forbidden to its class, yellow road, blue water and green other passable terrain. Vehicle collision boxes are separate. |
+| yellow | the unit's collision box (vehicles: footprint, the mark is the front; people: their circle and their fallback grid cell) |
 | blue | cells or road nodes the shown search expanded (a long search is thinned to 6000) |
 | orange | the search's own path, before line of sight shortened it (vehicles: the road route) |
 | violet | the route the unit was given; green: what is left of the current route |
@@ -173,7 +174,6 @@ to the surroundings of the view's middle.
 
 - Set only at start: `--msaa` (the pipelines are built for it) is shown in View/Graphics with a restart note and saved, but takes effect at the next start. Not in the HUD at all: `--audio`,
   `--threads`, `--light-stress`, `--no-hud` (the game interface is then not loaded).
-- `Sim/Sim`: 3D walk grid (`NavGrid`) and navmesh debug overlays (no 3D overlay exists in `oe-viewer` yet; read-only `NavGrid` dimensions are shown).
 - `Fire/Fire`: `mod_ratio_*`, `fireproof_*`, `*_inner_radius`, `*_outer_radius`, `vehicle_max_energy`, and `person_max_life` in `FireParams` are read at `build()`/`add_object()` time; changing them via `SetFireParam` only affects newly loaded/spawned objects.
 
 

@@ -127,7 +127,12 @@ struct Override {
     std::uint8_t type = 0; // zero restores open terrain
 };
 
+struct PolygonBounds {
+    float min_x, min_y, max_x, max_y;
+};
+
 struct TileInput {
+    std::vector<PolygonBounds> bounds; // installed tile's polygon order, world XY
     std::array<std::uint8_t, kSide * kSide> terrain{}, open{};
     std::vector<std::pair<int, float>> decks;
     std::map<NavMesh::WalkRect, unsigned> obstacles;
@@ -327,6 +332,32 @@ struct NavMesh::Impl : Builder {
         }
     }
 
+    template <class Visit>
+    void visit_polygons(PolygonBounds box, Visit visit) const {
+        const auto low = to_recast({box.min_x, box.max_y, 0});
+        const auto high = to_recast({box.max_x, box.min_y, 0});
+        int x0, y0, x1, y1;
+        mesh.calcTileLoc(low.data(), &x0, &y0);
+        mesh.calcTileLoc(high.data(), &x1, &y1);
+        for (int y = std::max(y0, 0); y <= y1 && y < ny; ++y) {
+            for (int x = std::max(x0, 0); x <= x1 && x < nx; ++x) {
+                const auto* tile = mesh.getTileAt(x, y, 0);
+                if (!tile) {
+                    continue;
+                }
+                const auto& bounds = inputs[y * nx + x].bounds;
+                for (int i = 0; i < tile->header->polyCount; ++i) {
+                    const auto& b = bounds[i];
+                    if (b.max_x < box.min_x || b.min_x > box.max_x ||
+                        b.max_y < box.min_y || b.min_y > box.max_y) {
+                        continue;
+                    }
+                    visit(*tile, tile->polys[i]);
+                }
+            }
+        }
+    }
+
     template <class Edit>
     void overlap(Vec3 low, Vec3 high, Edit edit) {
         const auto a = to_recast({low.x, high.y, 0}), b = to_recast({high.x, low.y, 0});
@@ -390,11 +421,32 @@ struct NavMesh::Impl : Builder {
             }
             --count;
         }
+        auto& bounds = inputs[y * nx + x].bounds;
+        bounds.clear();
         if (tile.data) {
             if (dtStatusFailed(mesh.addTile(tile.data.get(), tile.size, DT_TILE_FREE_DATA, 0, nullptr))) {
                 return false;
             }
             tile.data.release();
+            // Cache once per rebuild. Hybrid A* can test thousands of poses in one tile.
+            const auto* installed = mesh.getTileAt(x, y, 0);
+            if (!installed) {
+                return false;
+            }
+            bounds.reserve(installed->header->polyCount);
+            for (int i = 0; i < installed->header->polyCount; ++i) {
+                const auto& poly = installed->polys[i];
+                const auto first = from_recast(installed->verts + 3 * poly.verts[0]);
+                PolygonBounds b{first.x, first.y, first.x, first.y};
+                for (int j = 1; j < poly.vertCount; ++j) {
+                    const auto p = from_recast(installed->verts + 3 * poly.verts[j]);
+                    b.min_x = std::min(b.min_x, p.x);
+                    b.min_y = std::min(b.min_y, p.y);
+                    b.max_x = std::max(b.max_x, p.x);
+                    b.max_y = std::max(b.max_y, p.y);
+                }
+                bounds.push_back(b);
+            }
             ++count;
         }
         return true;
@@ -586,6 +638,10 @@ bool NavMesh::set_area_terrain(std::span<const Vec3> polygon, std::string_view n
     return true;
 }
 
+bool NavMesh::has_dirty_tiles() const noexcept {
+    return impl_ && !impl_->dirty.empty();
+}
+
 std::size_t NavMesh::rebuild_dirty_tiles() {
     if (!impl_) {
         return 0;
@@ -691,6 +747,95 @@ struct Closest final : dtPolyQuery {
     }
 };
 } // namespace
+
+namespace {
+// Clip each convex polygon in vehicle-local coordinates. One surface per column
+// means the clipped areas add without overlap, even across a tile seam.
+struct Local {
+    double x, y;
+};
+using Outline = std::array<Local, DT_VERTS_PER_POLYGON + 4>;
+
+template <class Distance>
+int clip(const Outline& in, int n, Outline& out, Distance distance) {
+    if (!n) {
+        return 0;
+    }
+    int count = 0;
+    Local a = in[n - 1];
+    double da = distance(a);
+    for (int i = 0; i < n; ++i) {
+        const Local b = in[i];
+        const double db = distance(b);
+        if ((da < 0) != (db < 0)) {
+            const double t = da / (da - db);
+            out[count++] = {a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)};
+        }
+        if (db >= 0) {
+            out[count++] = b;
+        }
+        a = b;
+        da = db;
+    }
+    return count;
+}
+} // namespace
+
+bool NavMesh::footprint_passable(MoverClass c, WalkRect r) const {
+    const Vec3 centre{r.x, r.y, 0};
+    const float radius = std::hypot(r.half_length, r.half_width);
+    if (empty() || c >= MoverClass::Count || !valid_position(centre) || !std::isfinite(r.heading) ||
+        !(r.half_length > 0 && r.half_width > 0 && radius <= 65536)) {
+        return false;
+    }
+    const double co = std::cos(double(r.heading)), si = std::sin(double(r.heading));
+    const auto& filter = impl_->filters[static_cast<unsigned>(c)];
+    double covered = 0;
+    const auto ex = static_cast<float>(std::abs(co) * r.half_length + std::abs(si) * r.half_width);
+    const auto ey = static_cast<float>(std::abs(si) * r.half_length + std::abs(co) * r.half_width);
+    const PolygonBounds box{r.x - ex, r.y - ey, r.x + ex, r.y + ey};
+    impl_->visit_polygons(box, [&](const dtMeshTile& tile, const dtPoly& poly) {
+        if (!(poly.flags & filter.getIncludeFlags())) {
+            return;
+        }
+        Outline a, b;
+        int n = poly.vertCount;
+        for (int j = 0; j < n; ++j) {
+            const auto p = from_recast(tile.verts + 3 * poly.verts[j]);
+            const double x = double(p.x) - r.x, y = double(p.y) - r.y;
+            a[j] = {co * x + si * y, co * y - si * x};
+        }
+        n = clip(a, n, b, [&](Local p) { return r.half_length + p.x; });
+        n = clip(b, n, a, [&](Local p) { return r.half_length - p.x; });
+        n = clip(a, n, b, [&](Local p) { return r.half_width + p.y; });
+        n = clip(b, n, a, [&](Local p) { return r.half_width - p.y; });
+        double twice = 0;
+        for (int j = 0; j < n; ++j) {
+            const auto next = a[(j + 1) % n];
+            twice += a[j].x * next.y - a[j].y * next.x;
+        }
+        covered += std::abs(twice) * 0.5;
+    });
+    return covered >= 4.0 * r.half_length * r.half_width * (1 - 1e-8);
+}
+
+std::vector<NavMesh::DebugTriangle> NavMesh::debug_polygons(Vec3 centre, float radius, MoverClass c,
+                                                           std::size_t limit) const {
+    std::vector<DebugTriangle> result;
+    if (empty() || c >= MoverClass::Count || !valid_position(centre) || !(radius >= 0 && radius <= 65536)) {
+        return result;
+    }
+    const auto flags = impl_->filters[static_cast<unsigned>(c)].getIncludeFlags();
+    const PolygonBounds box{centre.x - radius, centre.y - radius, centre.x + radius, centre.y + radius};
+    impl_->visit_polygons(box, [&](const dtMeshTile& tile, const dtPoly& poly) {
+        const auto vertex = [&](int j) { return from_recast(tile.verts + 3 * poly.verts[j]); };
+        for (int j = 2; j < poly.vertCount && result.size() < limit; ++j) {
+            result.push_back({vertex(0), vertex(j - 1), vertex(j), impl_->areas.decode[poly.getArea()],
+                              (poly.flags & flags) != 0});
+        }
+    });
+    return result;
+}
 
 struct NavMeshScratch::Impl {
     dtNavMeshQuery query;

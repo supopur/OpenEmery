@@ -43,7 +43,8 @@ namespace oe::net {
 // 44: lobby control teams, readiness revision and frozen teams in Welcome.
 // 45: more of a traced vehicle's driving state in PathDebug (lane, stall, gear, refused steps).
 // 46: PersonState::hunted (people out of a getaway run on while a unit is near).
-inline constexpr std::uint32_t kProtocolVersion = 46;
+// 47: optional local navigation triangles in PathDebug.
+inline constexpr std::uint32_t kProtocolVersion = 47;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.
@@ -165,6 +166,7 @@ struct RequestDetails {
 struct RequestPathDebug {
     sim::ObjectId object;
     std::uint32_t have = 0;
+    bool polygons = false;
 };
 // What scripts may ask about this player's interface.
 struct NavigatorReport {

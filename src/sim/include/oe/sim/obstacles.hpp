@@ -89,6 +89,7 @@ struct VehiclePlanRequest {
     // facing any way, and the route on from there began with a hairpin.
     std::vector<Vec3> goal_line;
     float goal_heading_tolerance = 0.7f;
+    std::vector<Vec3> corridor; // terrain guide only, never driven without checking the pose
 };
 
 struct VehiclePlanResult {

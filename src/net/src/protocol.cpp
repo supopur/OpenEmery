@@ -76,7 +76,7 @@ template <class A> void fields(A& a, RequestTargets& m) {
 }
 
 template <class A> void fields(A& a, RequestPathDebug& m) {
-    a(m.object, m.have);
+    a(m.object, m.have, m.polygons);
 }
 template <class A> sim::PathPlanner enum_max(A&, sim::PathPlanner) {
     return sim::PathPlanner::Escape;
@@ -88,13 +88,16 @@ template <class A> void fields(A& a, sim::PathPlan& p) {
 template <class A> void fields(A& a, sim::PathBox& b) {
     a(b.id, b.position, b.heading, b.length, b.width, b.height);
 }
+template <class A> void fields(A& a, sim::NavMesh::DebugTriangle& t) {
+    a(t.a, t.b, t.c, t.area, t.passable);
+}
 template <class A> void fields(A& a, sim::PathLive& l) {
     a(l.exists, l.vehicle, l.position, l.heading, l.speed, l.length, l.width, l.radius, l.next, l.route);
     a(l.blocker, l.gap, l.lane_offset, l.blocked_time, l.jam_time, l.overtake_time, l.reverse_time,
       l.ghost_time, l.phasing, l.backing, l.queued, l.cell_size, l.blocked_cells, l.others,
       l.obstacles);
     a(l.lane_target, l.lane_free, l.stall_time, l.recovery_delay, l.yield_time, l.gear, l.action, l.chasing,
-      l.forward_refused, l.back_refused, l.forward_by, l.back_by);
+      l.forward_refused, l.back_refused, l.forward_by, l.back_by, l.polygons);
 }
 template <class A> void fields(A& a, PathDebug& m) {
     a(m.object, m.live, m.plans);

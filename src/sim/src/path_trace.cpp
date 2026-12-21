@@ -56,7 +56,7 @@ void Simulation::sample_explored(PathPlan& plan, const std::vector<std::uint32_t
     }
 }
 
-PathLive Simulation::path_live() {
+PathLive Simulation::path_live(bool polygons) {
     PathLive live;
     const Mover* m = traced_ ? world_.mover(traced_) : nullptr;
     if (!m) {
@@ -65,6 +65,9 @@ PathLive Simulation::path_live() {
     live.exists = true;
     live.vehicle = m->vehicle_like();
     live.position = world_.position(m->slot);
+    if (polygons) {
+        live.polygons = nav_mesh_.debug_polygons(live.position, 512, m->params.mover_class);
+    }
     live.heading = m->heading;
     live.speed = m->speed;
     live.length = m->params.length;

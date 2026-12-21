@@ -64,6 +64,7 @@ class NavMesh {
     void add_obstacle(WalkRect rect);
     void remove_obstacle(WalkRect rect);
     bool set_area_terrain(std::span<const Vec3> polygon, std::string_view type);
+    bool has_dirty_tiles() const noexcept;
     // Exclusive with queries. Returns the number of tile locations rebuilt.
     std::size_t rebuild_dirty_tiles();
 
@@ -74,6 +75,18 @@ class NavMesh {
                                          NavMeshScratch& scratch) const;
     bool line_passable(MoverClass c, Vec3 a, Vec3 b, NavMeshScratch& scratch) const;
     float speed(MoverClass c, float x, float y, NavMeshScratch& scratch) const;
+
+    // The full oriented footprint must be covered by terrain this class can use.
+    bool footprint_passable(MoverClass c, WalkRect rect) const;
+
+    struct DebugTriangle {
+        Vec3 a, b, c;
+        std::uint8_t area = 0;
+        bool passable = false;
+    };
+    // World-space polygon fans in the tiles touching the requested square.
+    std::vector<DebugTriangle> debug_polygons(Vec3 centre, float radius, MoverClass c,
+                                              std::size_t limit = 512) const;
 
     [[nodiscard]] bool empty() const noexcept;
     [[nodiscard]] std::size_t tile_count() const noexcept;
