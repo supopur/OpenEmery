@@ -280,16 +280,34 @@ void Simulation::pursue_step(Mover& m, Action& a) {
 
 void Simulation::stop_getaway(Mover& m) {
     m.gave_up = true;
+    m.chasing = false;
+    m.boost = 1.0f;
     m.actions.clear();
     m.route.clear();
     m.next = 0;
     m.speed = 0;
     m.slide = 0;
+    m.planning = 0;
+    m.reverse_time = 0;
+    m.backing = false;
+    m.jam_time = 0;
     m.bail_time = kBailDelay;
 }
 
 // Everyone inside gets out and runs from where the car stands.
 void Simulation::bail_out(Mover& m) {
+    m.gave_up = true;
+    m.chasing = false;
+    m.boost = 1.0f;
+    m.actions.clear();
+    m.route.clear();
+    m.next = 0;
+    m.speed = 0;
+    m.slide = 0;
+    m.planning = 0;
+    m.reverse_time = 0;
+    m.backing = false;
+    m.jam_time = 0;
     std::vector<ObjectId> inside = m.passengers;
     inside.insert(inside.end(), m.transports.begin(), m.transports.end());
     const Vec3 here = world_.position(m.slot);
@@ -371,7 +389,8 @@ void Simulation::plan_evasion(Mover& m) {
             const Vec3 out = nodes[other] - nodes[at];
             const float out_len = std::max(1.0f, std::hypot(out.x, out.y));
             const float straight = (along.x * out.x + along.y * out.y) / (along_len * out_len);
-            const float score = hunter_distance(nodes[other]) + straight * 400 + random01() * 800;
+            const float block_penalty = street_block_penalty(nodes[at], nodes[other], edges[e].half_width, m.id);
+            const float score = hunter_distance(nodes[other]) + straight * 400 + random01() * 800 - block_penalty;
             if (evasion_rank_[other] > best_rank || score > best_score) {
                 best_rank = evasion_rank_[other];
                 best_score = score;
@@ -430,7 +449,7 @@ void Simulation::evade_step(Mover& m, Action& a) {
             }
         }
     }
-    if (hunted && m.stall_time > 2 && m.route.size() >= 2 && m.recovery_delay <= 0) {
+    if (m.stall_time > 2 && m.route.size() >= 2 && m.recovery_delay <= 0) {
         // Steering attempts can reset the ordinary jam timer without moving the car.
         // Measure the stall from actual speed, including failed attempts to reverse.
         if (!recover_vehicle(m)) {

@@ -3759,6 +3759,123 @@ Simulation::Gap Simulation::gap_ahead(const Mover& m) const {
     return gap;
 }
 
+float Simulation::choose_evasion_lane(const Mover& m, std::size_t seg, float base_lane) const {
+    const auto& r = m.route;
+    if (seg + 1 >= r.size()) {
+        return m.lane_offset;
+    }
+    const Vec3 a = r[seg].position, b = r[seg + 1].position;
+    const float seg_len = distance_xy(a, b);
+    if (seg_len < 1.0f) {
+        return m.lane_offset;
+    }
+    const Vec3 dir{(b.x - a.x) / seg_len, (b.y - a.y) / seg_len, 0};
+    const Vec3 right = right_of(a, b);
+    const Vec3 pos = world_.position(m.slot);
+    const float hw = r[seg].half_width > 0 ? r[seg].half_width : 120.0f;
+    const float max_off = hw * 0.9f + 25.0f;
+    const float reach = std::clamp(std::abs(m.speed) * 1.4f, 550.0f, 1100.0f);
+
+    struct Obst {
+        float along, lat, pred_lat, need;
+        bool unit, stopped;
+    };
+    std::vector<Obst> nearby;
+    const Vec3 scan = pos + dir * (reach * 0.45f);
+    for_each_vehicle_near(scan, [&](const Mover& o) {
+        if (o.id == m.id || (m.ghost_time > 0 && o.id == m.blocker) || tows(m, o.id)) {
+            return;
+        }
+        const Vec3 op = world_.position(o.slot);
+        if (std::abs(op.z - pos.z) > 300) {
+            return;
+        }
+        const Vec3 rel_p = op - pos;
+        const float along = rel_p.x * dir.x + rel_p.y * dir.y;
+        if (along < -m.params.length * 0.3f || along > reach) {
+            return;
+        }
+        const Vec3 rel_a = op - a;
+        const float lat = rel_a.x * right.x + rel_a.y * right.y;
+        const Vec3 o_fwd{std::cos(o.heading), std::sin(o.heading), 0};
+        const Vec3 pred = op + o_fwd * (o.speed * 0.6f) - a;
+        const float pred_lat = pred.x * right.x + pred.y * right.y;
+        const bool unit = is_player_unit(o.id);
+        const float need = (m.params.width + o.params.width) * 0.5f * kClearance + 25.0f + (unit ? 35.0f : 0.0f);
+        nearby.push_back({along, lat, pred_lat, need, unit, std::abs(o.speed) < 30});
+    });
+
+    if (nearby.empty()) {
+        return 0.0f;
+    }
+
+    constexpr std::array<float, 7> kFracs{-0.95f, -0.65f, -0.35f, 0.0f, 0.35f, 0.65f, 0.95f};
+    float best_offset = m.lane_offset;
+    float best_cost = 1e30f;
+    for (const float frac : kFracs) {
+        const float total_off = frac * max_off;
+        const float cand = total_off - hw * base_lane;
+        bool passable = true;
+        if (!grid_.empty()) {
+            for (const float d : {200.0f, 450.0f}) {
+                const Vec3 probe = a + dir * std::min(seg_len, ((pos - a).x * dir.x + (pos - a).y * dir.y) + d) +
+                                   right * total_off;
+                if (!grid_.passable(m.params.mover_class, probe.x, probe.y)) {
+                    passable = false;
+                    break;
+                }
+            }
+        }
+        float cost = passable ? 0.0f : 50000.0f;
+        for (const Obst& o : nearby) {
+            const float gap_now = std::abs(total_off - o.lat);
+            const float gap_pred = std::abs(total_off - o.pred_lat);
+            const float gap = std::min(gap_now, gap_pred);
+            if (gap < o.need) {
+                const float prox = reach - std::max(0.0f, o.along);
+                cost += prox * (o.unit ? 4.5f : o.stopped ? 3.5f : 2.5f);
+            } else if (gap < o.need + 60.0f) {
+                cost += (o.need + 60.0f - gap) * 2.0f;
+            }
+        }
+        cost += std::abs(cand - m.lane_offset) * 0.25f + std::abs(total_off - hw * 0.5f) * 0.12f;
+        if (cost < best_cost) {
+            best_cost = cost;
+            best_offset = cand;
+        }
+    }
+    return best_offset;
+}
+
+float Simulation::street_block_penalty(Vec3 from, Vec3 to, float half_width, ObjectId ignore) const {
+    const Vec3 out = to - from;
+    const float out_len = std::max(1.0f, std::hypot(out.x, out.y));
+    const Vec3 out_dir{out.x / out_len, out.y / out_len, 0};
+    const Vec3 mid = (from + to) * 0.5f;
+    const float hw = std::max(half_width, 100.0f);
+    float penalty = 0;
+    for_each_vehicle_near(mid, [&](const Mover& o) {
+        if (o.id == ignore) {
+            return;
+        }
+        const Vec3 rel = world_.position(o.slot) - from;
+        const float proj = rel.x * out_dir.x + rel.y * out_dir.y;
+        if (proj < -100 || proj > out_len + 100) {
+            return;
+        }
+        const float perp = std::abs(rel.x * (-out_dir.y) + rel.y * out_dir.x);
+        if (perp > hw + 80) {
+            return;
+        }
+        if (is_player_unit(o.id)) {
+            penalty += 2200.0f;
+        } else if (std::abs(o.speed) < 30) {
+            penalty += 900.0f;
+        }
+    });
+    return penalty;
+}
+
 bool Simulation::collides(const Mover& m, Vec3 from, Vec3 to, float heading, float direction,
                           ObjectId* hit_by) const {
     const auto [a_new, b_new] = spine(to, heading, m.params);
@@ -3996,9 +4113,9 @@ bool Simulation::drive(Mover& m) {
     const float radius = std::isfinite(p.turn_radius) && p.turn_radius > 0 ? p.turn_radius : kTurnRadius;
     const float turn_radius = following_path ? 1.0f : radius * (evading ? 0.4f : chasing ? 0.75f : 1.0f);
 
-    // Lane: right-hand lane normally, the middle when responding with siren,
-    // the oncoming lane while overtaking.
-    float lane = chasing || m.response == Response::LightsAndSiren ? 0.0f : 0.5f;
+    // Lane: right-hand lane normally (and for evaders so they don't drive head-on down the center),
+    // the middle when responding with siren or pursuing, the oncoming lane while overtaking.
+    float lane = (chasing && !evading) || m.response == Response::LightsAndSiren ? 0.0f : 0.5f;
     // Overtaking lasts until the overtaken vehicle is behind, unless traffic comes the other way.
     if (m.overtake_time > 0 && m.overtaken) {
         if (const Mover* o = world_.mover(m.overtaken); o && o->slot < world_.size()) {
@@ -4324,7 +4441,10 @@ bool Simulation::drive(Mover& m) {
                 at_light = true;
             }
         }
-        if (making_way) {
+        if (evading) {
+            m.lane_target = choose_evasion_lane(m, seg, lane);
+            m.lane_hold = 0.5f;
+        } else if (making_way) {
             m.lane_target = r[seg].half_width * 0.35f;
             m.lane_hold = 1.5f;
             target = std::min(target, 60.0f);
@@ -4333,7 +4453,7 @@ bool Simulation::drive(Mover& m) {
         if (m.lane_hold <= 0) {
             m.lane_target = 0;
         }
-        const float lane_step = 150 * dt;
+        const float lane_step = (chasing ? 360.0f : 150.0f) * dt;
         m.lane_offset += std::clamp(m.lane_target - m.lane_offset, -lane_step, lane_step);
         nudging = nudging || std::abs(m.lane_target - m.lane_offset) > 1;
         // Two waiting vehicles in each other's way (at a crossing, face to face): the one
@@ -4347,8 +4467,8 @@ bool Simulation::drive(Mover& m) {
             const float spare = gap.distance - 100; // closer than this: drop back
             gap_limit = spare >= 0 ? std::sqrt(lead * lead + 2 * decel * spare)
                                    : std::max(0.0f, lead + spare * 3);
-            // Go round slower traffic in the way (not the others in the chase).
-            const Mover* ahead = gap.distance < 500 && lead < top * 0.5f ? world_.mover(gap.id) : nullptr;
+            // Go round slower traffic in the way (not the others in the chase; evaders use choose_evasion_lane).
+            const Mover* ahead = !evading && gap.distance < 500 && lead < top * 0.5f ? world_.mover(gap.id) : nullptr;
             if (ahead && !ahead->chasing && !ahead->gave_up && m.overtake_time <= 0 && r[seg].half_width > 0) {
                 m.overtake_time = 1.5f;
             }

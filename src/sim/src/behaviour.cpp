@@ -377,8 +377,12 @@ void Simulation::update_behaviour() {
             continue;
         }
         Mover* m = world_.mover(p.id);
-        if (!m || p.dead || p.injured || !free_to_run(*m)) {
+        const bool exiting = m && !m->actions.empty() && m->actions.front().type == Action::Type::LeaveVehicle;
+        if (!m || p.dead || p.injured || (!exiting && !m->vehicle && !free_to_run(*m))) {
             p.fleeing = p.resorting = false;
+            continue;
+        }
+        if (exiting || m->vehicle) {
             continue;
         }
         const bool running = !m->actions.empty() && m->actions.front().type == Action::Type::Flee;

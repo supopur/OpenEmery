@@ -199,3 +199,56 @@ TEST_CASE("sim pursuit: occupants flee immediately when police pin the car early
     CHECK_FALSE(s.world().mover(passenger)->vehicle);
     CHECK(apart(s, passenger, getaway) > 300);
 }
+
+TEST_CASE("sim pursuit: fleeing vehicle swerves around stopped traffic and police units") {
+    Simulation s(block_map(), {});
+    const ObjectId getaway = add_car(s, {0, -1200, 0}, 500);
+    // Block the right lane ahead with a stopped civilian car and a player police unit.
+    const ObjectId traffic = add_car(s, {450, -1140, 0}, 500);
+    const ObjectId unit = s.world().next_id();
+    s.submit(cmd::Spawn{ObjectKind::Vehicle, "patrol", "patrol", {850, -1140, 0}, 0, PlayerId{1}});
+    s.submit(cmd::SetVehicleRole{getaway, 28});
+    s.tick();
+    REQUIRE(s.world().mover(traffic));
+    REQUIRE(s.world().mover(unit));
+
+    s.submit(cmd::Escape{getaway, 15.0f});
+
+    for (int i = 0; i < 20 * 10; ++i) {
+        s.tick();
+    }
+    const auto& car = *s.world().mover(getaway);
+    CHECK(distance_xy(s.world().position(car.slot), {0, -1200, 0}) > 1400.0f);
+    CHECK(apart(s, getaway, traffic) > 250.0f);
+    CHECK(apart(s, getaway, unit) > 250.0f);
+    CHECK(car.stall_time < 2.0f);
+}
+
+TEST_CASE("sim pursuit: bail_out stops the vehicle and keeps occupants fleeing across LeaveVehicle") {
+    Simulation s(block_map(), {});
+    const ObjectId getaway = add_car(s, {0, -1200, 0}, 500);
+    const ObjectId police = add_car(s, {-300, -1200, 0}, 600);
+    add_car(s, {300, -1200, 0}, 500);
+    add_car(s, {0, -900, 0}, 500);
+    add_car(s, {0, -1500, 0}, 500);
+    s.submit(cmd::SetVehicleRole{getaway, 28});
+    const ObjectId driver = s.world().next_id();
+    s.submit(cmd::Spawn{ObjectKind::Person, "man", "man", {0, -1100, 0}, 0, kNoPlayer});
+    s.tick();
+    s.submit(cmd::AddPassenger{getaway, driver});
+    s.submit(cmd::Pursue{police, getaway});
+
+    for (int i = 0; i < 20 * 30 && !s.world().mover(getaway)->gave_up; ++i) {
+        s.tick();
+    }
+    const Vec3 stopped_at = s.world().position(s.world().mover(getaway)->slot);
+    for (int i = 0; i < 20 * 5; ++i) {
+        s.tick();
+    }
+    const auto& car = *s.world().mover(getaway);
+    CHECK(car.speed == 0.0f);
+    CHECK(car.actions.empty());
+    CHECK(distance_xy(s.world().position(car.slot), stopped_at) < 5.0f);
+    CHECK_FALSE(s.world().mover(driver)->vehicle);
+    CHECK(apart(s, driver, getaway) > 300.0f);
+}

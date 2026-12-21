@@ -1460,6 +1460,8 @@ class Simulation {
         float half_extent = 0; // its half size across my heading
     };
     Gap gap_ahead(const Mover& m) const;
+    float choose_evasion_lane(const Mover& m, std::size_t seg, float base_lane) const;
+    float street_block_penalty(Vec3 from, Vec3 to, float half_width, ObjectId ignore) const;
     // True if moving `m` from `from` to `to` (facing `heading`; direction +1 forwards,
     // -1 backwards) runs into a vehicle in the direction of travel.
     // The vehicle hit goes to *hit_by.
