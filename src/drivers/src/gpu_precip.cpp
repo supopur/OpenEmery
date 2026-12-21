@@ -15,6 +15,10 @@ namespace oe::drivers {
 
 namespace {
 
+// The composite samples coverage from alpha. Packed RGB scene targets would read
+// back 1 even where the precipitation layer was cleared to transparent black.
+constexpr auto kFarFormat = SDL_GPU_TEXTUREFORMAT_R16G16B16A16_FLOAT;
+
 // As precip.vert reads it (a uniform block: 4096 bytes at most; this is about 3.2 KB).
 struct PrecipCameraUniforms {
     Mat4 view_projection;
@@ -210,8 +214,7 @@ Result<void> GpuPrecip::create(SDL_GPUDevice* device, SDL_GPUSampler* nearest, S
     atlas_ = upload_atlas();
     streaks_ = make_pipeline(device_, shaders::kPrecipVert, shaders::kPrecipFrag, hdr_format);
     splashes_ = make_pipeline(device_, shaders::kPrecipSplashVert, shaders::kPrecipSplashFrag, hdr_format);
-    hdr_format_ = hdr_format;
-    far_ = make_pipeline(device_, shaders::kFullscreenVert, shaders::kPrecipFarFrag, hdr_format, true);
+    far_ = make_pipeline(device_, shaders::kFullscreenVert, shaders::kPrecipFarFrag, kFarFormat, true);
     far_composite_ = make_pipeline(device_, shaders::kFullscreenVert, shaders::kPrecipFarCompositeFrag, hdr_format);
     if (!streaks_ || !splashes_ || !far_ || !far_composite_ || !atlas_ || !atlas_sampler_) {
         const std::string error = std::string("creating the rain and snow pipelines: ") + SDL_GetError();
@@ -372,7 +375,7 @@ bool GpuPrecip::record_far(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* distance, 
         }
         SDL_GPUTextureCreateInfo ci{};
         ci.type = SDL_GPU_TEXTURETYPE_2D;
-        ci.format = hdr_format_;
+        ci.format = kFarFormat;
         ci.usage = SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER;
         ci.width = w;
         ci.height = h;

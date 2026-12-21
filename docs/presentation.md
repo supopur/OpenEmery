@@ -1206,7 +1206,9 @@ about 3.2 KB, under the 4096-byte limit).
   in front of the scene. World-fixed like the near drops; a drop fades out as the band's point leaves its
   cell, so nothing pops. Drawn at **half the width and height** into its own target and laid over the
   picture with one bilinear read: measured 3.0 ms at full size, 0.47 ms at half size (KH freeplay, Ultra,
-  1280 x 720, MacBook Air, `--measure-graphics`).
+  1280 x 720, MacBook Air, `--measure-graphics`). The far precipitation target always uses
+  RGBA16F. Its alpha stores coverage for the composite. Reusing the scene's packed R11G11B10
+  format makes even clear pixels sample with alpha 1, replacing the scene with black between drops.
 - **Light.** Sun and sky as the frame has them (as `FireEffects::set_sky`), plus a few lights taken from
   the frame by `build_precip_frame`: the **8 lights nearest the focus** out of the frame's point and spot
   lights (fires) and the fixed lamps of the lamp map (`LampMap::lamps()`, scaled by the lamps' strength:
