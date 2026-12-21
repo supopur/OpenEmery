@@ -3905,6 +3905,38 @@ bool Simulation::collides(const Mover& m, Vec3 from, Vec3 to, float heading, flo
             *hit_by = o.id;
         }
     });
+    if (!hit && !m.traffic && m.id && !static_obstacles_.empty() &&
+        m.params.mover_class != MoverClass::Boat && m.params.mover_class != MoverClass::Ship) {
+        const float hl = std::max(m.params.length, 100.0f) * 0.5f;
+        const float hw = std::max(m.params.width, 60.0f) * 0.5f;
+        Obstacle box_new;
+        box_new.id = m.id;
+        box_new.x = to.x;
+        box_new.y = to.y;
+        box_new.z_min = to.z + 30;
+        box_new.z_max = to.z + 150;
+        box_new.heading = heading;
+        box_new.half_length = hl;
+        box_new.half_width = hw;
+        if (static_obstacles_.blocked(box_new)) {
+            Obstacle box_old = box_new;
+            box_old.x = from.x;
+            box_old.y = from.y;
+            box_old.z_min = from.z + 30;
+            box_old.z_max = from.z + 150;
+            box_old.heading = m.heading;
+            std::vector<ObjectId> already;
+            static_obstacles_.near(from.x, from.y, hl + hw + 100, [&](const Obstacle& o) {
+                if (o.id != m.id && overlaps(box_old, o)) {
+                    already.push_back(o.id);
+                }
+            });
+            hit = static_obstacles_.blocked(box_new, &already);
+            if (hit && hit_by) {
+                *hit_by = kNoObject;
+            }
+        }
+    }
     return hit;
 }
 

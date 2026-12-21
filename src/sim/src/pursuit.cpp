@@ -438,11 +438,10 @@ void Simulation::evade_step(Mover& m, Action& a) {
         return;
     }
     if (m.route.size() < 2 || (!m.dead_end && m.next + 1 >= m.route.size())) {
-        const bool departing = m.route.empty() && std::abs(m.speed) < kStillSpeed;
         plan_evasion(m);
-        if (departing && m.route.size() >= 2) {
+        if (m.route.size() >= 2 && m.recovery_delay <= 0) {
             // Search while there is still room to steer, before the bumper
-            // touches the obstacle. A clear departure needs no manoeuvre.
+            // touches a fence or parked car. A clear departure needs no manoeuvre.
             const auto view = plan_view(m);
             if (!sweep_free(m, view.here, m.route[1].position, view.vehicles, view.touched)) {
                 recover_vehicle(m);
