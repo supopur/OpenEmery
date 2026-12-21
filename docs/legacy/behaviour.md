@@ -446,10 +446,49 @@ range flee from it) are **likely**, not confirmed.
   OpenEmery: civilian (NPC) vehicles that are stuck despawn; player vehicles try to find a
   way around and stop if they cannot.
 
+## Default controls
+
+The installed US game's `Data/Specs/keys.xml` declares **46 bindings** for 44 actions.
+The assignments below are **confirmed** in that file. They describe the original game's
+configuration. Some actions depend on game mode or scripts. Their presence in the file
+does not guarantee they are active. See [viewer controls](../building.md) for OpenEmery.
+
+| Input | Configured action |
+|---|---|
+| Left / right mouse | Select / issue an order, subject to the [click rules](#selection-and-orders-engine) |
+| Wheel up / down | Scroll up / down, zoom in the world view (tutorial step 5) |
+| Arrow keys | Move the camera in the corresponding direction |
+| Page Up / Page Down | Tilt camera down / up |
+| Home | Jump to the vehicles' rally point (tutorial step 10) |
+| Numpad + / − | Zoom in / out |
+| Enter / Return | `CenterCamZ`, exact camera adjustment **unknown** |
+| Left / right Ctrl | `ToggleRotate`, also used for selection |
+| N / M | Jump to a squad / an idle squad |
+| Numpad 0 | Send home |
+| Numpad 1 / 2 / 3 | Select speed setting 1 / 2 / 3 |
+| Top row 1–6 | Select group 1–6 |
+| Top row 7, 8, 9, 0 | `OnKey7`, `OnKey8`, `OnKey9`, `OnKey0`. Effects **unknown** |
+| Space | `OnVoice`. The built-in defaults also associate Space with jumping to an idle squad. Precedence **unknown** |
+| Tab | Toggle objectives |
+| F1 / F2 / F3 / F4 | Switch base panel to fire / police / ambulance / technical services |
+| Numpad 4 / 5 | `Kill` / `Burn`. Availability and targets **unknown** |
+| B | `ToggleBL`, **likely** blue lights |
+| P | Toggle pause |
+| F5 / F9 | Save / load |
+| T | Chat |
+
+**Additional controls.** Tutorial step 4 describes middle-button drag left or right to
+rotate the camera. The built-in defaults associate Escape with the menu. Neither is
+listed in the base binding file. The file alone cannot establish every hardcoded shortcut.
+
+**AUBMP** declares 49 bindings. It adds WASD for camera movement and F1–F5 as aliases
+for groups 1–5. It omits the four base-panel bindings and the save and load bindings.
+Whether omitted bindings fall back to built-in defaults is **unknown**.
+
 ## Camera
 
-- Moving: arrow keys and WASD. Q, E, R and F turn and tilt (exact mapping per key
-  **unknown**; check `Specs/keys.xml`).
+- The [default controls](#default-controls) list the camera bindings. The base file does
+  not list WASD or Q, E, R and F.
 - Edge scrolling on by default; adjustable and switchable in the settings.
 - Zoom: yes.
 - Rotation: the original's limits annoyed the maintainer. OpenEmery allows free rotation,
