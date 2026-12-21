@@ -48,6 +48,7 @@ struct Files {
         const auto e4p = codec::legacy::write_e4p_binary(doc);
         REQUIRE(e4p);
         write_file(root / "Prototypes" / "car.e4p", *e4p);
+        std::ofstream(root / "tool.xml") << R"(<dialog><checkbox name="toggle" caption="Test"/></dialog>)";
         auto mount = vfs::DirectoryMount::open(root);
         REQUIRE(mount);
         vfs.add_mount("base", std::move(*mount));
@@ -150,6 +151,34 @@ std::int64_t call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
 }
 
 } // namespace
+
+TEST_CASE("script: deleting an editor dialog releases its panel before a host reset") {
+    Files files;
+    Simulation sim(SimSetup{});
+    auto created = LegacyScriptHost::create(files.vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    const auto sid = host.load_source("editor.script", R"(
+        int Exercise() {
+            EditorScript tool("Tool", "Tool");
+            SDialog *d = tool.LoadDialog("base:tool.xml", "First");
+            if (!d || !d->GetControl("toggle")) return 0;
+            delete d;
+            SDialog *next = tool.LoadDialog("base:tool.xml", "Second");
+            if (!next) return 0;
+            return 1;
+        }
+    )");
+    REQUIRE(sid);
+    const auto& ui = sim.world().script_ui();
+    const auto first = ui.next_id();
+    REQUIRE(call_int(host, *sid, "Exercise") == 1);
+    CHECK_FALSE(ui.find(first));
+    CHECK(ui.find(first + 2));
+    host.set_simulation(nullptr);
+    CHECK_FALSE(ui.find(first + 2));
+}
 
 TEST_CASE("script: sounds, messages, virtual objects and placement") {
     Files files;

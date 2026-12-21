@@ -1696,7 +1696,9 @@ Order queries remember the last successful host order and the last targeted one.
 queries return host drawable pixels after the first request. These are compatibility
 choices, with original behaviour **unknown**. `EditorScript::LoadDialog` reads flat
 name/caption controls through the UI codec. A bound host creates OEUI widgets and
-delivers clicks through `SDialog::GetEvent`. Edit boxes currently display their initial
+delivers clicks through `SDialog::GetEvent`. Script deletion unregisters the handle
+and removes its panel. Rebinding the host releases the remaining dialogs before
+switching simulations. Edit boxes currently display their initial
 caption. The standalone editor still needs a script host for tool interaction.
 
 The legacy weather interface sends RGB fog (channels 0–2, assumed), hail and immediate

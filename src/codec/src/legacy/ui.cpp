@@ -1,3 +1,4 @@
+#include "oe/codec/dialog.hpp"
 #include "oe/codec/legacy/ui.hpp"
 
 #include "oe/codec/legacy/xml.hpp"
@@ -824,3 +825,25 @@ std::string read_credits(ByteView data) {
 }
 
 } // namespace oe::codec::legacy
+
+namespace oe::codec {
+
+Result<DialogLayout> load_dialog(const std::string& path, const DialogFileReader& read) {
+    auto bytes = read(path);
+    if (!bytes) return make_error("Cannot load dialog " + path);
+    auto parsed = legacy::read_ui_dialog(*bytes, read);
+    if (!parsed) return parsed.error();
+    DialogLayout out{std::move(*parsed), {}};
+    for (const auto& element : out.dialog.root.children) {
+        const auto* name = element.attribute("name");
+        if (!name || name->empty()) continue;
+        const auto* caption = element.attribute("caption");
+        using Kind = DialogControl::Kind;
+        const auto kind = element.type == "checkbox" ? Kind::Checkbox
+                          : element.type == "button" ? Kind::Button : Kind::Label;
+        out.controls.push_back({*name, caption ? *caption : "", kind});
+    }
+    return out;
+}
+
+} // namespace oe::codec

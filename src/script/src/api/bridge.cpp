@@ -383,6 +383,7 @@ const char* intern_name(std::string_view name) {
 namespace oe::script::detail {
 
 void set_bridge_simulation(sim::Simulation* sim) {
+    reset_dialogs(); // remove panels from the previous simulation while still bound
     g_sim = sim;
     auto& st = oe::legacy_api::bridge::state();
     for (auto& slot : st.lists) {
@@ -398,7 +399,6 @@ void set_bridge_simulation(sim::Simulation* sim) {
     legacy_api::bridge::legacy_weather() = {};
     legacy_api::bridge::parking().clear();
     legacy_api::bridge::placement().clear();
-    reset_dialogs();
 }
 
 sim::Simulation* bridge_simulation() {
