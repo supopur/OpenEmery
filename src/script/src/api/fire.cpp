@@ -207,7 +207,7 @@ void GameObject::PushActionCannonExtinguish(ActionInsertMode mode, Actor* target
     cmd.agent = agent_from_param(fp.cannon_agent, sim::Agent::WaterJet);
     cmd.mode = sim::ExtinguishMode::Cannon;
     const float scale = (energy <= 0.0f) ? 1.0f : (energy <= 1.0f ? energy / 0.25f : energy / 25.0f);
-    cmd.rate = scale * fp.legacy_cannon_flow;
+    cmd.rate = scale * (s->fire().original() ? 25.0f * fp.legacy_flow_per_energy : fp.legacy_cannon_flow);
     cmd.insert = bridge::insert_mode(mode);
     bridge::execute(std::move(cmd));
 }
@@ -257,7 +257,6 @@ void FireObject::SetTemperature(float temp) {
     }
 }
 
-// **likely**: the fire jumps to its full size.
 void FireObject::Large() {
     sim::Simulation* s = bridge::simulation();
     const sim::FireId fid = bridge::as_fire(*this);
@@ -265,7 +264,8 @@ void FireObject::Large() {
         return;
     }
     if (const auto info = s->fire().fire(fid)) {
-        bridge::execute(sim::cmd::SetFireValue{info->object, fid, sim::FireValue::Temperature, info->max_temperature});
+        const auto field = s->fire().original() ? sim::FireValue::Large : sim::FireValue::Temperature;
+        bridge::execute(sim::cmd::SetFireValue{info->object, fid, field, info->max_temperature});
     }
 }
 

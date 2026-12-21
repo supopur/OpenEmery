@@ -62,6 +62,7 @@ std::filesystem::path mod_settings_folder();
 
 struct Session;
 struct LanOptions {
+    bool original_fire = true;
     bool host = false, advertise = true, online = false;
     bool challenge = false;
     bool allow_mismatch = false;
@@ -233,6 +234,7 @@ class SimView {
         std::string label; // the command's text key, for the status line
     };
     const Pointer& pointer() const { return pointer_; }
+    bool original_fire() const { return fire_.original; }
     void set_vehicle_mesh_picking(bool on) { vehicle_mesh_picking_ = on; }
     // The target highlight (D-131, docs/presentation.md "Target highlight"). While on and a picked
     // command waits for a target, frame() asks the server which objects near the view it could be

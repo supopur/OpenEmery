@@ -195,6 +195,11 @@ With a mod, where `mod:` means "a file from the mounted folders":
 ./build/release/apps/oe-viewer/oe-viewer --sim --audio "/path/to/911 - First Responders" "/path/to/your/mod" mod:Maps/freeplay.e4m
 ```
 
+The game defaults to **Original** under **Settings → Game → Fire Simulation**.
+Choose **Realistic** for the physical model, or use `oe-viewer --sim --realistic-fire`.
+The multiplayer host sets the mode for the session. Particle quality is local.
+See [fire modes](fire.md#fire-simulation-setting).
+
 `oe-viewer --help` lists every option.
 
 **Controls.** Right drag or WASD pans, the wheel zooms and Q and E turn. Left drag orbits

@@ -41,6 +41,7 @@ void preferences(codec::native::Table& table, Preferences& p, bool load) {
     toggle("fullscreen", p.fullscreen);
     toggle("vsync", p.vsync);
     toggle("audio", p.audio);
+    toggle("original_fire", p.original_fire);
     toggle("traffic", p.traffic);
     toggle("hud", p.hud);
     slider("ui_scale", p.scale, 0.5f, 2);
@@ -282,6 +283,9 @@ void Menu::settings() {
         if (option_stepper("hud", "Game Interface", p.hud ? "On" : "Off") != 0)
             p.hud = !p.hud;
         option_slider("hud_scale", "Interface Scale", p.scale, 0.5f, 2.0f, "%.2fx");
+        if (option_stepper("fire_rules", "Fire Simulation", p.original_fire ? "Original" : "Realistic",
+                           true, "The host chooses fire rules and effects for everyone in multiplayer.") != 0)
+            p.original_fire = !p.original_fire;
         if (option_stepper("traffic", "Civilian Traffic", p.traffic ? "On" : "Off") != 0)
             p.traffic = !p.traffic;
         option_text("player", "Player Name", p.player, "Your name", 64);
@@ -329,6 +333,7 @@ void Menu::settings() {
             p.vsync = fresh.vsync;
             p.hud = fresh.hud;
             p.scale = fresh.scale;
+            p.original_fire = fresh.original_fire;
             p.traffic = fresh.traffic;
             p.player = fresh.player;
         } else if (tab == 1) {

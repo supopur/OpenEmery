@@ -7,6 +7,7 @@
 #include "oe/render/texture_streaming.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/lights.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/v3o.hpp"
@@ -660,6 +661,9 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
         out.movable = folded.find("prototypes/vehicles/") != std::string::npos ||
                       folded.find("prototypes/persons/") != std::string::npos;
         out.collision = codec::legacy::collision_shapes(source->tree);
+        for (auto& point : codec::legacy::fire_prototype(source->tree).children) {
+            out.fire_stages.push_back(std::move(point.effects));
+        }
     }
     // Read light setup for root or child (native embedded or sidecar).
     std::optional<model::LightSetup> own_setup;

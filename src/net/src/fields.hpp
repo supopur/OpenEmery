@@ -232,6 +232,9 @@ template <class A> void fields(A& a, sim::event::BurntOut& e) {
 template <class A> void fields(A& a, sim::event::BurnStatusChanged& e) {
     a(e.object, e.status);
 }
+template <class A> void fields(A& a, sim::event::AirDrop& e) {
+    a(e.position);
+}
 template <class A> void fields(A& a, sim::event::Exploded& e) {
     a(e.object, e.position, e.radius, e.force);
 }
@@ -339,7 +342,7 @@ template <class A> void fields(A& a, sim::ChildStates& c) {
 }
 template <class A> void fields(A& a, sim::FireEmitter& e) {
     a(e.fire, e.object, e.position, e.size, e.intensity, e.smoke, e.heat_release, e.fire_class, e.category,
-      e.inside);
+      e.inside, e.effect_index, e.large);
 }
 template <class A> void fields(A& a, sim::BurnAmount& b) {
     a(b.object, b.amount, b.status);
@@ -364,7 +367,7 @@ template <class A> void fields(A& a, sim::NumberedEvent& n) {
     a(n.seq, n.event);
 }
 template <class A> void fields(A& a, sim::AgentJet& j) {
-    a(j.source, j.nozzle, j.target, j.agent, j.mode, j.flow, j.hits_fire, j.cone_degrees);
+    a(j.source, j.nozzle, j.target, j.agent, j.mode, j.flow, j.hits_fire, j.cone_degrees, j.extinguisher);
 }
 template <class A> void fields(A& a, sim::FireStats& s) {
     a(s.ms, s.spread_ms, s.objects_ms, s.fires, s.active, s.burning, s.spread_pairs);

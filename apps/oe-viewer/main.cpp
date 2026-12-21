@@ -210,6 +210,7 @@ options:
   --player <name>          display name for LAN play
   --sim                    maps: run the simulation; click to select and order units
                            (B blue lights, F7 headlights, F8 blinkers of the selection)
+  --realistic-fire         host uses physical fire rules and effects (default: original)
   --traffic                with --sim: the map's spawn points make traffic (vehicles and
                            persons that follow their path); named objects (callout assets,
                            which the mods' freeplay scripts hide) are hidden
@@ -1186,6 +1187,8 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
             opt.lan.allow_mismatch = true;
         } else if (a == "--sim") {
             opt.sim = true;
+        } else if (a == "--realistic-fire") {
+            opt.lan.original_fire = false;
         } else if (a == "--traffic") {
             opt.sim = opt.sim_traffic = true;
         } else if (a == "--sim-speed") {
@@ -1738,6 +1741,10 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
     oe::viewer::FireDemo fire;
     // With --sim the effects show the simulation's fire (sim_view.fire_frame()), not the stand-in logic.
     const bool sim_fire = opt.sim && is_map;
+    if (is_map && (sim_fire ? sim_view.original_fire() :
+                   (opt.lan.original_fire && (opt.fire_demo || opt.fire_test.enabled)))) {
+        fire.load_effects(loader, gpu);
+    }
     fire.configure(graphics.fire.quality, is_map && !sim_fire ? opt.fire_demo : 0,
                    is_map && !sim_fire ? opt.fire_test : oe::viewer::FireTestConfig{});
     // The thunderstorm (graphics plan stage 3): the sim's storm intensity or --storm, lightning, the

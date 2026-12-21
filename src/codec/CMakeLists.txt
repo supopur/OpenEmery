@@ -15,6 +15,7 @@ add_library(oe_codec
   src/legacy/terrain_types.cpp
   src/legacy/vehicle_sizes.cpp
   src/legacy/fire.cpp
+  src/legacy/particle.cpp
   src/legacy/units.cpp
   src/legacy/collision.cpp
   src/legacy/lights.cpp

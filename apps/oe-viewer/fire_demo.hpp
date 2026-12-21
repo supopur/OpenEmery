@@ -35,6 +35,7 @@ struct FireTestConfig {
 class FireDemo {
   public:
     // `quality`: --fire; `demo_fires`: fires lit across the map when it has loaded.
+    void load_effects(AssetLoader& loader, drivers::Renderer& renderer);
     void configure(render::FireQuality quality, std::uint32_t demo_fires, FireTestConfig test = {});
     bool enabled() const { return quality_ != render::FireQuality::Off; }
     render::FireQuality quality() const { return quality_; }

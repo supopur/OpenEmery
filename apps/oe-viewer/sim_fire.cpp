@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <numbers>
 
 namespace oe::viewer {
 
@@ -284,7 +285,24 @@ void SimFire::anchor(const sim::Snapshot& latest, const MapStream& stream, float
         const model::FireEmitter& base = frame_.emitters[n];
         float& smooth = smooth_.try_emplace(e.fire.value, base.intensity).first->second;
         smooth = smooth * keep + base.intensity * (1 - keep);
+        const auto place_effects = [&](const model::FireStages& stages, const Mat4& world) {
+            const auto& list = e.large && !stages.large.empty() ? stages.large : stages.small;
+            const auto& effects = list.empty() ? stages.large : list;
+            std::uint32_t slot = 0;
+            for (const auto& effect : effects) {
+                auto f = base;
+                f.id = base.id * 128 + (e.large ? 64 : 0) + slot++;
+                f.position = render::transform_point(world, effect.position);
+                f.heading = std::atan2(world.m[1][0], world.m[0][0]) +
+                            effect.rotation.x * (std::numbers::pi_v<float> / 180.0f);
+                f.effect = effect.name;
+                anchored_.push_back(std::move(f));
+            }
+            return !effects.empty();
+        };
         if (!e.object) {
+            if (original && e.intensity > 0 && e.effect_index && e.effect_index <= map_fires.size() &&
+                place_effects(map_fires[e.effect_index - 1].effects, render::translation(e.position))) continue;
             anchored_.push_back(base); // a fire the map placed itself: where the map says
             continue;
         }
@@ -300,6 +318,23 @@ void SimFire::anchor(const sim::Snapshot& latest, const MapStream& stream, float
                 continue;
             }
             world = render::affine(state->rotation, state->position);
+        }
+        if (original && e.intensity > 0 && object->prototype && e.effect_index &&
+            e.effect_index <= object->prototype->fire_stages.size() &&
+            place_effects(object->prototype->fire_stages[e.effect_index - 1], world)) {
+            if (gated_.insert(e.object.value).second) {
+                for (const auto& part : object->parts) scene.instances.set_burn(part.id, 1.0f);
+            }
+            continue;
+        }
+        if (original) {
+            auto f = base;
+            if (e.intensity == 0 && object->mover) {
+                f.effect = "smokeaccidentcar";
+                f.position = render::transform_point(world, {0, 0, 80});
+            }
+            anchored_.push_back(std::move(f));
+            continue;
         }
         // The sim's strength is a share of the fire's own peak, which creeps up slowly (a car's
         // reaches 0.07 in a minute): the look follows its square root.

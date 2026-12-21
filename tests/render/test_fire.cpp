@@ -462,3 +462,39 @@ TEST_CASE("reactions: a flare-up throws flames and lights the scene; an arc flas
     arc.update(frame, view, 2, 0.016f);
     CHECK(arc.lights().empty()); // a short flash
 }
+
+TEST_CASE("authored fire layers respect delay, lifetime and hose impact") {
+    auto lib = std::make_shared<render::ParticleLibrary>();
+    model::ParticleLayer layer;
+    layer.rate = 4;
+    layer.limit = 8;
+    layer.lifetime = 1;
+    layer.delay = 0.5f;
+    layer.speed.values = {0, 100};
+    layer.continuous = false;
+    lib->add("flare", layer, 3);
+    CHECK(lib->profiles.front().motion[15].y == doctest::Approx(50));
+    layer.continuous = true;
+    layer.delay = 0;
+    for (auto name : {"waterjet01", "watersplashes01", "useextinguish", "watercloud01"})
+        lib->add(name, layer, 4);
+    FireEffects fx;
+    fx.set_library(lib);
+    model::FireFrame frame;
+    frame.emitters.push_back(fire(1, {}));
+    frame.emitters.back().effect = "flare";
+    const auto view = view_at({0, -1500, 1200}, {});
+    const auto layers = [&](double time) {
+        fx.update(frame, view, time, 0.05f);
+        return count_kind(fx.particles(), ParticleKind::Authored);
+    };
+    CHECK(layers(0) == 0);
+    CHECK(layers(1) == 1);
+    CHECK(layers(4) == 0);
+    frame.streams.push_back(stream(2, model::AgentKind::Water, {200, 0, 100}, {}));
+    CHECK(layers(5) == 2);
+    frame.streams.front().extinguisher = true;
+    CHECK(layers(6) == 1);
+    frame.events.push_back({model::FireEventKind::AirDrop, {}});
+    CHECK(layers(7) == 2);
+}

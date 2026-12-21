@@ -242,6 +242,58 @@ TEST_CASE("fire: sudden exhaustion advances a stage per tick even after the last
     CHECK(w.fire().burn_status(crate) == BurnStatus::FullBurned);
 }
 
+TEST_CASE("fire: original material charge, fuel, stage and extinguishing") {
+    const model::FireMaterials materials{{material("TreeLarge", 2500, 350, 270, 60, 40, 10)}};
+    auto setup = FireWorld::setup({}, &materials);
+    setup.fire.original = true;
+    setup.fire.prototypes["tree.e4p"] = single_child_proto("TreeLarge");
+    Simulation sim(setup);
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "tree.e4p", "", {}, 0, kNoPlayer});
+    const auto point = sim.fire().fire_child(id, 0);
+    sim.execute(cmd::SetFireValue{id, point, FireValue::Temperature, 100});
+    sim.tick();
+    CHECK_FALSE(sim.fire().is_burning(id));
+    CHECK(sim.fire().temperature(id) == doctest::Approx(100 - 40 * sim.dt()));
+    sim.execute(cmd::Ignite{id, point, 0});
+    CHECK(sim.fire().temperature(id) == 0);
+    sim.execute(cmd::SetFireValue{id, point, FireValue::Temperature, 100});
+    sim.tick();
+    const float temp = 100.0f + 350.0f * sim.dt() / 60.0f;
+    CHECK(sim.fire().temperature(id) == doctest::Approx(temp));
+    CHECK(sim.fire().fire(point)->fuel == doctest::Approx(1 - sim.dt() * temp / (350 * 270)));
+    std::vector<FireEmitter> emitters;
+    sim.fire().write_emitters(emitters);
+    REQUIRE(emitters.size() == 1);
+    CHECK(emitters.front().effect_index == 1);
+    CHECK_FALSE(emitters.front().large);
+    sim.execute(cmd::SetFireValue{id, point, FireValue::Large, 1});
+    sim.fire().write_emitters(emitters);
+    CHECK(emitters.front().large);
+    CHECK(sim.fire().temperature(id) == doctest::Approx(temp));
+    sim.execute(cmd::SetFireValue{id, point, FireValue::Temperature, 315});
+    sim.tick();
+    sim.fire().write_emitters(emitters);
+    REQUIRE(emitters.size() == 1);
+    CHECK(emitters.front().large);
+    sim.execute(cmd::Extinguish{id, point, Agent::WaterSpray, 100, {}});
+    sim.tick();
+    CHECK_FALSE(sim.fire().is_burning(id));
+    CHECK_FALSE(sim.fire().is_smouldering(id));
+    sim.execute(cmd::StopBurning{id, point});
+    CHECK(sim.fire().fire(point)->temperature == -3000);
+    sim.tick();
+    CHECK(sim.fire().fire(point)->temperature == doctest::Approx(-3000 + 10 * sim.dt()));
+    sim.execute(cmd::SetFireValue{id, point, FireValue::Temperature, 0});
+    sim.execute(cmd::Ignite{id, point, 2510});
+    CHECK(sim.fire().temperature(id) == doctest::Approx(10));
+    sim.execute(cmd::SetFireValue{id, point, FireValue::Temperature, 350});
+    sim.execute(cmd::SetFireValue{id, point, FireValue::Fuel, 0.0001f});
+    sim.tick();
+    CHECK_FALSE(sim.fire().is_burning(id));
+    CHECK(sim.fire().fire(point)->fuel == 0);
+}
+
 TEST_CASE("fire: growth, indoor flashover, wall spread and collapse") {
     FireParams p;
     p.burn_ignites_all = 0.0f; // ignite only Inside child first

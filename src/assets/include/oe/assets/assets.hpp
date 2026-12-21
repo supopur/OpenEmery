@@ -24,6 +24,7 @@
 #include "oe/render/animation.hpp"
 #include "oe/render/mesh.hpp"
 #include "oe/vfs/vfs.hpp"
+#include "oe/model/fire_data.hpp"
 
 #include <atomic>
 #include <condition_variable>
@@ -103,6 +104,7 @@ struct Prototype {
     std::string path;
     Status status = Status::Ok;
     std::vector<PrototypePart> parts;
+    std::vector<model::FireStages> fire_stages;
     std::vector<PrototypeLights> lights;
     std::vector<model::CollisionShape> collision; // what the pointer hits; empty: the models
     // From <name>.oelights.toml beside the prototype (docs/modding/vehicle-lights.md), or null.

@@ -38,6 +38,9 @@ namespace oe::viewer {
 
 class SimFire {
   public:
+    bool original = false;
+    std::vector<model::MapFireObject> map_fires;
+
     // Takes what can burn from the server's welcome (call before the stream places objects). Returns
     // the map ids of the placed objects that can burn: the stream keeps their instances for char.
     std::vector<std::uint32_t> init(const std::vector<net::Burnable>& burnables);

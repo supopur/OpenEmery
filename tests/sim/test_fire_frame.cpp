@@ -268,3 +268,15 @@ TEST_CASE("fire frame: the snapshot keeps the last fire events, numbered, whatev
     CHECK(f.events[0].position.x == doctest::Approx(200));
     CHECK(newest == s.recent_fire_events[1].seq);
 }
+
+TEST_CASE("fire frame: aircraft water drop plays once across snapshots") {
+    Snapshot s;
+    s.recent_fire_events.push_back({1, event::AirDrop{{200, 100, 0}}});
+    model::FireFrame frame;
+    const auto seen = write_fire_frame(s, kNoPlaces, 0, frame);
+    REQUIRE(frame.events.size() == 1);
+    CHECK(frame.events.front().kind == model::FireEventKind::AirDrop);
+    CHECK(frame.events.front().position.x == 200);
+    write_fire_frame(s, kNoPlaces, seen, frame);
+    CHECK(frame.events.empty());
+}

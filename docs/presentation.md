@@ -1406,6 +1406,23 @@ Built (D-070 to D-075; input and ownership in [fire.md](fire.md)). Graphics and 
 read one device-free `model::FireFrame`: fire emitters (position, radius, intensity,
 smoke, type), agent streams and events, plus a burn amount per instance.
 
+**Original** loads [emitter layers](formats/emitters.md) from the mounted game and
+mods. The client places effects at prototype and map fire points using the server's
+small or large stage. It packs up to 256 sprites into a 2048² atlas and uploads up to
+8192 layer profiles with 16 samples of colour, size, integrated speed and spin.
+The vertex shader evaluates individual births, lifetimes, motion and variation.
+The fragment shader samples the sprite and handles soft depth, blending and haze.
+Fire and firefighting share one instanced particle draw. The server needs no GPU.
+
+Hoses and monitors use `waterjet01` along an arc to the current target with
+`watersplashes01` at impact. Hand extinguishers use `useextinguish`, aircraft
+use `watercloud01`. Missing placements use category defaults. Missing effects
+fall back to procedural particles where available. Jet trajectories, collision,
+explosion choice and some emitter shapes and alignments are approximate.
+
+**Realistic** uses the following procedural effects. Both modes share particle
+budgets, scene depth and lighting.
+
 - **Particles** (`render::FireEffects`, `particles.vert`/`.frag`): flames, smoke,
   embers, sparks, glow, heat haze, scorch marks, water and powder jets, steam, and
   bursts for explosions, collapses and flashovers. Stateless, computed in the vertex
@@ -1505,9 +1522,8 @@ under the cursor burning, `C` explodes at the cursor, F6 toggles the debug overl
 <n>` sets the n houses nearest the camera on fire through the sim, `--sim-speed <x>` runs the sim faster; `--input`
 scripts have `key <letter>` and `command <name>`.
 
-Later: a shadow from the strongest fire light (High); the original's emitter effects
-([formats/emitters.md](formats/emitters.md)) and smut patches ([formats/smu.md](formats/smu.md))
-for mods that define their own; fire children's positions from prototypes.
+Remaining work includes a shadow from the strongest fire light on High and
+[smut patches](formats/smu.md) for mods that define their own.
 
 ## Hoses
 

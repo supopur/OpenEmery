@@ -25,6 +25,8 @@ layout(location = 1) out vec2 out_haze;
 layout(set = 2, binding = 0) uniform sampler2DArray particle_textures;
 layout(set = 2, binding = 1) uniform sampler2D scene_distance;
 
+layout(set = 2, binding = 2) uniform sampler2D sprites;
+
 layout(set = 3, binding = 0) uniform ParticleScreen {
     vec4 screen; // xy: 1 / target size; z: haze scale
     vec4 eye;    // xyz
@@ -76,6 +78,21 @@ void main() {
     float d = distance(eye.xyz, in_world);
     // Soft where the particle meets a surface; gone behind it; faded very close to the eye.
     float soft = clamp((scene - d) / in_info.z, 0.0, 1.0) * clamp((d - 30.0) / 120.0, 0.0, 1.0);
+    if (kind == 10.0) {
+        vec2 tile = vec2(mod(in_info.x, 16.0), floor(in_info.x / 16.0));
+        vec2 uv = (tile * 128.0 + vec2(2.5) + in_uv * 123.0) / 2048.0;
+        vec4 sprite = textureLod(sprites, uv, clamp(log2(max(length(fwidth(uv)) * 1448.0, 1.0)), 0.0, 2.0));
+        float a = sprite.a * in_color.a * soft;
+        uint flags = uint(in_info.w);
+        if ((flags & 4u) != 0u) {
+            out_color = vec4(0.0);
+            out_haze = sin(in_world.xy * 0.19 + in_world.z * 0.07) * (a * screen.z);
+        } else {
+            out_color = vec4(sprite.rgb * in_color.rgb * a, (flags & 2u) != 0u ? 0.0 : a);
+            out_haze = vec2(0.0);
+        }
+        return;
+    }
     vec4 tex = texture(particle_textures, vec3(in_uv, in_info.x));
     float coverage = tex.a * soft;
     if (kind == kHaze) {

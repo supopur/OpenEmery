@@ -5,6 +5,50 @@ physical fire model (D-033, D-060–D-065), the legacy script bridge, calibratio
 every named parameter, and open questions for the maintainer. Facts about the original game
 data are marked **confirmed**, **likely** or **unknown** as in the format docs.
 
+## Fire Simulation setting
+
+**Settings → Game → Fire Simulation** selects **Original** (default) or **Realistic**
+for the next game. The host chooses for everyone. Joining a server leaves the local
+preference intact. The viewer accepts `--realistic-fire`. Standalone simulation tools
+and experiments still use the physical model by default.
+
+### Original
+
+The server uses the mounted material values directly for map fires, fire children and
+objects with material timings. Base game and mod overrides follow the same path.
+The spatial index, tick scheduler, commands, damage stages and snapshots are shared
+with Realistic. The following material behaviour is confirmed for individual fire points.
+
+- Forced ignition starts small at zero temperature. Setting the temperature alone
+  does not force ignition. A cold point loses `cooling` units per second toward zero.
+  Explicit Stop sets the point to −3000. Negative temperatures recover by 10 per second.
+- Positive incoming heat loses the material's `heatres` per second. Above
+  `combustion`, excess heat becomes the initial burning temperature.
+- While burning, the temperature grows by `maxtemp / chargetime` per second up to
+  `maxtemp`. Fuel use per second is the current fraction of maximum temperature
+  divided by `burntime`. For TreeLarge at 100, a 50 ms step gives 100.2917 and
+  consumes about 0.000053 of the initial fuel.
+- A TreeLarge point switches to its large effect at 315 of 350. OpenEmery applies
+  that 90% threshold to all materials. `FireObject::Large` selects the large effect
+  without changing the temperature.
+
+Spread and firefighting are approximations. The server applies squared heat falloff
+over the source's outer range beyond its inner radius. Script actions use their energy
+values through the common flow interface (base hand line 20, extinguisher 12.5,
+cannon 25). Cooling that brings a burning point to zero puts it out. Distribution
+among multiple targets, simultaneous heating and suppression, and the precise cutoff
+in the original remain unverified. Aircraft share the existing area delivery model.
+
+People, one-second placeholder body materials such as Car, and points missing usable
+timings keep the physical behaviour. Explicit OpenEmery fire classes retain agent
+effectiveness and hazard rules. Smoke exposure, health and vehicle energy remain shared.
+See [presentation](presentation.md#fire) for the corresponding effects.
+
+### Realistic
+
+The SI calibration and physical growth, spread and suppression parameters below
+describe Realistic. It keeps the procedural particle effects and opening placement.
+
 ## Scripted incident placement
 
 `SetPosition` relocates the object's fire points immediately, including children of
@@ -62,10 +106,10 @@ The cause of every distant ignition in the older Hradecko multiplayer map remain
 
 - **Logic → graphics and sound (`oe::sim::Snapshot`):**
   `fire_emitters` (`FireEmitter`: `fire`, `object`, `position`, `size`, `intensity`, `smoke`,
-  `heat_release` MW, `fire_class`, `category`, `inside`), `burn_amounts` (`BurnAmount`: `object`,
+  `heat_release` MW, `fire_class`, `category`, `inside`, `effect_index`, `large`), `burn_amounts` (`BurnAmount`: `object`,
   `amount`, `status`), `ignition_progress` (`IgnitionProgress`: `fire`, `object`, `position`,
   `dose`), and events (`Ignited`, `Extinguished`, `BurntOut`, `BurnStatusChanged`, `Exploded`,
-  `Collapsed`, `Flashover`, `FlaredUp`, `Destroyed`, `Endangered{cause}`, `Injured{cause}`).
+  `Collapsed`, `Flashover`, `FlaredUp`, `AirDrop`, `Destroyed`, `Endangered{cause}`, `Injured{cause}`).
 
 The graphics + sound side is built: input types in `oe/model/fire.hpp` (D-070), drawing
 in `render::FireEffects`, sound in `audio::FireSounds`; see
@@ -261,7 +305,7 @@ empty. Every mutation dispatches an `oe::sim::Command`.
 | `GameObject::PushActionAirExtinguish` | `cmd::ExtinguishAction{Air}` (`air_drop_litres`) |
 | `GameObject::PushActionCool` | `cmd::CoolAction` (`hand_agent`; energy 25 for a vehicle, 12.5 with an extinguisher, otherwise 20, × `legacy_flow_per_energy` L/s): `FireSystem::cool()` wets the target's places that do not burn (no ignition dose for `wetted_no_ignition_time`, gathered dose × e^(−litres / `cool_litres`)) and puts out the burning ones like `Extinguish`. Runs until another order. |
 | Hoses and equipment (`GetEquipment`, `GetFirehoseID`, `IsHydrant`, …; [sim.md](sim.md#equipment-and-hoses)) | A person holding a hose that is not connected to a hydrant or a vehicle connector delivers no water: `ExtinguishAction` and `CoolAction` fail. Extinguishers, vehicles and `OEFire` calls are not limited. |
-| `FireObject` (`Burn`, `Stop`, `SetTemperature`, `GetMaxMaterialTemperature`, `IsBurning`, `IsBurned`, `SetActive`, `Restart`, `GetEnergy`/`SetEnergy`) | Per-fire `cmd::Ignite`, `cmd::StopBurning`, `cmd::SetFireValue{Temperature/Active/Fuel}` |
+| `FireObject` (`Burn`, `Stop`, `Large`, `SetTemperature`, `GetMaxMaterialTemperature`, `IsBurning`, `IsBurned`, `SetActive`, `Restart`, `GetEnergy`/`SetEnergy`) | Per-fire `cmd::Ignite`, `cmd::StopBurning`, `cmd::SetFireValue{Temperature/Large/Active/Fuel}` |
 | `Vehicle` (`Energy`, `MaxEnergy`, `Smoking`, `SmokeLevelDuration`, `GetFireObject`, `IsDestroyed`, `Damage`) | `ObjectFire` energy & smoking state via `cmd::SetFireValue` |
 | `Person` (`ReceiveEnergy`, `PushIgnoreEnergy`/`PopIgnoreEnergy`, `GetLife`/`SetLife`, `IsInjured`) | `cmd::ReceivePersonEnergy`, `FireValue::IgnoreEnergy`, `FireValue::Life` |
 | `OpenHouse::GetInhouseFires(FireObjectList&)` | Filters `inside` child `FireId`s into `FireObjectList` |

@@ -4,6 +4,7 @@
 
 #include "oe/codec/legacy/controls.hpp"
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
@@ -185,6 +186,7 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
             options.policy = sim::ControlPolicy::Owner;
             options.lobby = lobby_->identities();
         }
+        options.original_fire = lan.original_fire;
         options.traffic = traffic;
         options.log_orders = log_orders_;
         options.script_report = script_report_;
@@ -229,6 +231,11 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     for (const std::string& note : link_->client().welcome().notes) {
         scene.notes.push_back(note);
     }
+    fire_.original = link_->client().welcome().original_fire;
+    if (fire_.original) {
+        fire_.map_fires = codec::legacy::map_fire_objects(*map);
+    }
+    scene.notes.push_back(fire_.original ? "Fire simulation: Original" : "Fire simulation: Realistic");
     fire_debug_.init(link_->client().welcome().burnables, renderer, scene);
     stream.track(fire_.init(link_->client().welcome().burnables));
     take_in();

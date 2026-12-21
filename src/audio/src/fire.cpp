@@ -349,6 +349,7 @@ void FireSounds::queue_events(const model::FireFrame& frame, const Listener& lis
         ClipPtr clip;
         float volume = 1, pitch = 1;
         switch (ev.kind) {
+        case model::FireEventKind::AirDrop: continue;
         case model::FireEventKind::Explosion:
             clip = pick(r < 150 ? sounds_.explosion_small
                                 : r < 400 ? sounds_.explosion_medium : sounds_.explosion_large,

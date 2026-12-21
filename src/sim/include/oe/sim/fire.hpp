@@ -83,6 +83,7 @@ enum class FireValue : std::uint8_t {
     Live,               // fire (or every fire of the object): powered electrics or open gas valve, 0 or 1
     Category,           // fire (or every fire of the object): FireCategory as a number
     ClearReceivedEnergies, // object: a person's heat dose and smoke fed back to 0 (Person::ClearReceivedEnergies)
+    Large,              // select the large effects of a burning fire point
 };
 
 // --- Parameters --------------------------------------------------------------
@@ -307,6 +308,7 @@ struct FireSetup {
     std::unordered_map<std::string, model::FirePrototype> prototypes;
     std::vector<model::MapFireObject> map_fires;
     FireParams params;
+    bool original = false; // game sessions select the mode, standalone physical experiments keep SI units
 };
 
 // --- Snapshot data -------------------------------------------------------------
@@ -323,6 +325,8 @@ struct FireEmitter {
     FireClass fire_class = FireClass::Solid;
     FireCategory category = FireCategory::Standard;
     bool inside = false; // inside a building
+    std::uint32_t effect_index = 0; // 1-based child or map fire, zero for the object itself
+    bool large = false;
     bool operator==(const FireEmitter&) const = default;
 };
 
@@ -337,6 +341,7 @@ struct AgentJet {
     float flow = 0;          // litres (or kg) per second
     bool hits_fire = false;  // the target burns now
     std::optional<float> cone_degrees; // adjustable native nozzle
+    bool extinguisher = false;
     bool operator==(const AgentJet&) const = default;
 };
 
@@ -374,6 +379,7 @@ struct BurnStatusChanged {
     ObjectId object;
     BurnStatus status = BurnStatus::Normal;
 };
+struct AirDrop { Vec3 position; };
 struct Exploded {
     ObjectId object; // or none
     Vec3 position;
@@ -506,6 +512,7 @@ class FireSystem {
     void receive_person_energy(ObjectId person, bool is_water, float amount, std::vector<FireEvent>& events);
 
     // Queries.
+    bool original() const { return original_; }
     const FireParams& params() const { return params_; }
     Vec3 wind_direction() const { return wind_dir_; }
     float wind_speed() const { return wind_speed_; }
@@ -590,6 +597,7 @@ class FireSystem {
         float force_radius = 0;
         bool explodes = false;
         bool fireproof = false;
+        float ignition = 0, duration = 0, charge = 0, cooling = 0;
         float burn_ratio = 1.0f;    // mod burntime / base
         float growth_ratio = 1.0f;  // mod chargetime / base
         float ignition_ratio = 1.0f; // mod combustion / base
@@ -652,6 +660,7 @@ class FireSystem {
     void spread(const World& world, float dt);
     void update_objects(const World& world, float dt, std::vector<FireEvent>& events);
     void update_status(ObjectFire& o, std::vector<FireEvent>& events);
+    bool original_point(std::uint32_t i) const;
     float time_to_peak_game(std::uint32_t i) const;
     float ignition_energy_of(std::uint32_t i) const;
     float cooling_half_life_of(std::uint32_t i) const;
@@ -659,6 +668,7 @@ class FireSystem {
     float temperature_of(std::uint32_t i) const;
     float max_temp_of(std::uint32_t i) const;
 
+    bool original_ = false;
     FireParams params_;
     const model::FireMaterials* source_materials_ = nullptr;
     const model::FireMaterials* base_materials_ = nullptr;
@@ -670,6 +680,8 @@ class FireSystem {
     // Fires, in flat arrays by index (swap-removed).
     std::vector<FireId> ids_;
     std::vector<ObjectId> owners_;
+    std::vector<std::uint32_t> effect_index_;
+    std::vector<std::uint8_t> large_;
     std::vector<std::string> names_;
     std::vector<Vec3> local_, pos_;
     std::vector<float> inner_, outer_;

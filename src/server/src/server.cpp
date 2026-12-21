@@ -440,6 +440,7 @@ struct GameServer::Impl {
         net::Welcome welcome;
         welcome.player = id;
         welcome.host = c.host;
+        welcome.original_fire = options.original_fire;
         welcome.teams = options.teams;
         welcome.tick_rate = static_cast<std::uint32_t>(std::lround(1.0f / sim().dt()));
         welcome.map = options.map;

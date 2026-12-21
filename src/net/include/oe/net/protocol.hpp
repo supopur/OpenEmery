@@ -44,7 +44,8 @@ namespace oe::net {
 // 45: more of a traced vehicle's driving state in PathDebug (lane, stall, gear, refused steps).
 // 46: PersonState::hunted (people out of a getaway run on while a unit is near).
 // 47: current vehicle type for selecting visible peers.
-inline constexpr std::uint32_t kProtocolVersion = 47;
+// 48: host fire rules in Welcome and authored effect indices on fire emitters.
+inline constexpr std::uint32_t kProtocolVersion = 48;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.
@@ -236,6 +237,8 @@ struct Welcome {
     std::vector<Callout> callouts;
     std::vector<Burnable> burnables;
     std::vector<std::uint8_t> teams{};
+
+    bool original_fire = true;
 
     bool can_select_owner(sim::PlayerId owner) const {
         return player.value > 0 && player.value <= sim::kMaxPlayerId &&

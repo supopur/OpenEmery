@@ -255,6 +255,14 @@ with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses un
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
+Protocol 48 carries the host's [fire mode](fire.md#fire-simulation-setting) in
+`Welcome.original_fire`, including for late joins. The server simulates the selected
+rules. Each client resolves the snapshot's one-based effect index against its local
+prototype fire children or map fire zones, and uses the large flag to select the stage.
+Zero identifies the object's own fire. Agent jets flag handheld extinguishers and
+aircraft water drops use the numbered fire event stream. Textures, individual
+particles and quality settings stay local. Both peers need the same protocol version.
+
 Version 44 carries control teams in `LobbyRoster` and `Welcome`. The roster and
 `LobbyRequest` carry a revision so an old Ready cannot confirm a new team.
 Only the local host can call `Lobby::set_team`. Both peers need version 44.
@@ -327,7 +335,7 @@ Earlier protocol changes
 
 | Server → client | Meaning |
 |---|---|
-| `Welcome` | player id, host or not, tick rate, map, setup notes, callouts, what can burn |
+| `Welcome` | player id, host or not, tick rate, map, setup notes, callouts, what can burn, host fire mode |
 | `LobbyRoster` | player names and whether to load the map |
 | `Refused` | incompatible, duplicate, full or closed game |
 | `State` | the game's state after a tick (below), pause and time scale, tick statistics |

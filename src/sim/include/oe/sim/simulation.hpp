@@ -247,7 +247,7 @@ using Event = std::variant<event::ActionFinished, event::CommandRejected, event:
                            event::Flashover, event::FlaredUp, event::Destroyed, event::Endangered,
                            event::Injured, event::PersonInjured, event::PersonDied, event::PersonTreated, event::ActionTag,
                            event::ShotFired, event::ThingThrown, event::FistHit, event::PhysicsEvent,
-                           event::Contact>;
+                           event::Contact, event::AirDrop>;
 
 // The player a single-player game is: the first one that joins a server.
 inline constexpr PlayerId kHostPlayer{1};
