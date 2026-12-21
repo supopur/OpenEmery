@@ -301,6 +301,7 @@ class SimView {
     struct Hovered {
         sim::ObjectId id;
         bool scenery = false;
+        net::PointerHits hits{};
     };
     Hovered hovered(const Scene& scene, const MapStream& stream, float x, float y, std::uint32_t width,
                     std::uint32_t height) const;
@@ -328,7 +329,8 @@ class SimView {
     void pick(sim::ObjectId hit, const sim::Snapshot& snapshot, net::SelectClick mode, const Ray& ray,
               const MapStream& stream, const net::SelectionRect* drag = nullptr);
     using PickHits = std::vector<std::pair<float, std::uint32_t>>;
-    sim::ObjectId unit_hits(const Ray& ray, const sim::Snapshot& snapshot, PickHits& hits) const;
+    sim::ObjectId unit_hits(const Ray& ray, const sim::Snapshot& snapshot, const Scene& scene,
+                            const MapStream& stream, PickHits& hits) const;
     // Contextual candidates ranked by ray depth, with the ground as the fallback.
     struct Aim {
         sim::ObjectId id;
@@ -339,7 +341,8 @@ class SimView {
         bool has_ground = false;
     };
     std::unordered_map<std::uint32_t, PickBox> pick_boxes_;
-    Aim aim_at(const Ray& ray, const sim::Snapshot& snapshot, const MapStream& stream) const;
+    Aim aim_at(const Ray& ray, const sim::Snapshot& snapshot, const Scene& scene,
+               const MapStream& stream) const;
     // Sends the order: `command` (empty: each unit's default action) for `units` on
     // `target` (kNoObject: the ground at `position`); `on_self`: every unit is its own
     // target; `floor`: the target is scenery, with this ground behind it and the map objects
@@ -508,7 +511,8 @@ class SimView {
     double details_requested_ = -1;
     net::RequestPointer pointer_request_;
     bool pointer_matches(const Aim& aim) const;
-    sim::ObjectId effective_hover(const Aim& aim, sim::ObjectId selection_hit) const;
+    sim::ObjectId pointer_target_; // last answer for pointer_request_, retained across identical refreshes
+    Hovered effective_hover(const Aim& aim, const sim::Snapshot& snapshot) const;
     std::string current_;             // the picked command ("" for none)
     bool current_left_click_ = false; // it runs on a left click (SetActivationByLeftClick)
     bool pointer_over_world_ = true;

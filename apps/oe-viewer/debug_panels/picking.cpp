@@ -73,7 +73,8 @@ void draw_panel(State& s, DebugContext& ctx) {
         ImGui::TextDisabled("Simulation not running (start with --sim).");
         return;
     }
-    ImGui::Checkbox("Units (green)", &s.units);
+    ImGui::Checkbox("Unit bounds (green)", &s.units);
+    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Vehicle hits require a triangle inside the box.");
     ImGui::Checkbox("Scenery (grey; cyan: collision shapes)", &s.scenery);
     ImGui::Checkbox("Flames (spheres, orange)", &s.flames);
     ImGui::SliderFloat("Range", &s.range, 500, 20000, "%.0f");
@@ -89,11 +90,10 @@ void draw_panel(State& s, DebugContext& ctx) {
         hit = ctx.sim.hovered(ctx.scene, *ctx.stream, mouse.x, mouse.y, static_cast<std::uint32_t>(size.x),
                               static_cast<std::uint32_t>(size.y));
     }
-    if (hit.id) {
-        ImGui::Text("Under the pointer: #%u (%s)", hit.id.value, hit.scenery ? "scenery" : "object");
-    } else {
-        ImGui::TextUnformatted("Under the pointer: nothing");
-    }
+    if (hit.hits.selection) ImGui::Text("Selection  #%u", hit.hits.selection.value);
+    else ImGui::TextUnformatted("Selection  -");
+    if (hit.hits.order) ImGui::Text("Order      #%u", hit.hits.order.value);
+    else ImGui::TextUnformatted("Order      -");
 
     const Painter paint = Painter::over(ctx.scene, size);
     const Vec3 middle = ctx.scene.camera.pivot;

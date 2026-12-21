@@ -72,6 +72,17 @@ struct PersonHit {
     sim::ObjectId resolve(sim::ObjectId traced) const { return first && !multiple ? first : traced; }
 };
 
+// The local selection and the command accepted by the server can point at
+// different objects. Prefer what a normal click selects over a right-click order.
+struct PointerHits {
+    sim::ObjectId selection, order;
+
+    sim::ObjectId highlight(bool left_activates_order) const {
+        if (selection && !left_activates_order) return selection;
+        return order ? order : selection;
+    }
+};
+
 struct SelectableUnit {
     sim::ObjectId id;
     std::string_view prototype;

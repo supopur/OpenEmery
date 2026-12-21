@@ -91,6 +91,9 @@ struct RenderMesh {
     bool allow_lod = false; // only self-contained models, never terrain chunks with shared edges
 };
 
+// Two-sided triangle hit on a rigid instance. Returns limit when the ray misses.
+float ray_mesh(Vec3 origin, Vec3 direction, const RenderMesh& mesh, const Mat4& world, float limit);
+
 // Copies the geometry of a mesh and groups its triangles by material. Materials
 // are created with default values (one per mesh material); the caller assigns
 // textures. Triangles with an invalid vertex or material index are dropped.

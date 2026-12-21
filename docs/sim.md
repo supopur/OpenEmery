@@ -2133,8 +2133,10 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   command for the next click. A double-click uses the first eligible double-clickable
   command on that unit. See [default actions](legacy/scripts.md#default-actions).
 - Left click gives priority to a single selectable person whose projected model rectangle
-  contains the cursor. For zero or several such people, the nearest selectable box along
-  the camera ray wins. The boxes follow visible models, including animated poses.
+  contains the cursor. For zero or several such people, the nearest selectable hit along
+  the camera ray wins. People use posed boxes. Vehicles use a box to reject misses,
+  then test triangles of visible parts at their rendered transforms for both selection
+  and orders. Placeholders keep the box test.
   Drag starts beyond two drawable pixels on either axis. The client tests unit origins and
   projected physics box edges on release. HUD capture cancels the gesture.
   The viewer refreshes the model bounds every four simulation ticks and uses the rendered
@@ -2143,9 +2145,10 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   ray-depth order. The server skips objects that the selected unit's picked command
   or default action will not take (`script::scenery_click`). A move-only hit counts as
   ground, except for open houses that a person can enter. With no accepted object,
-  the order uses the ground point. Hover checks the selected group and reports the
-  nearest object accepted by any of its units. Parts switched off by the map or
-  scripts are skipped.
+  the order uses the ground point. The command cursor reports the nearest object
+  accepted by any of the selected units. The [picking overlay](debug-hud.md#picking)
+  distinguishes that answer from the local selection and keeps the last matching
+  answer during a refresh. Parts switched off by the map or scripts are skipped.
 - Prototype children the map leaves off are not drawn: an entry of a prototype's `Children`
   list with `Instantiate 0` is there only if the map object lists its ID
   (`model::child_on_at_start`, [e4m.md](formats/e4m.md#object-children)). KH's closed

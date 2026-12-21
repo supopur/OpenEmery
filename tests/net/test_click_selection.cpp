@@ -91,3 +91,14 @@ TEST_CASE("net: Ctrl drag adds without duplicates and standing people take prior
     CHECK(drag_selection(ids({3}), false, {}).empty());
     CHECK(drag_selection(ids({3}), true, {}) == ids({3}));
 }
+
+TEST_CASE("net: a right-click order behind a firefighter cannot steal the selection highlight") {
+    const auto firefighter = id(5), van = id(1);
+    PointerHits hits{firefighter, {}}; // waiting for the first answer
+    CHECK(hits.highlight(false) == firefighter);
+    hits.order = van;
+    CHECK(hits.highlight(false) == firefighter);
+    CHECK(hits.highlight(true) == van); // a command explicitly activated with the left button
+    hits.selection = {};
+    CHECK(hits.highlight(false) == van);
+}

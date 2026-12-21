@@ -899,41 +899,12 @@ void MapStream::track(const std::vector<std::uint32_t>& ids) {
     }
 }
 
-namespace {
-
-using render::ray_box;
-
-// Möller and Trumbore, both sides; the distance, or `limit` for a miss.
-float ray_triangle(Vec3 origin, Vec3 direction, Vec3 a, Vec3 b, Vec3 c, float limit) {
-    using render::cross;
-    using render::dot;
-    const Vec3 e1 = b - a, e2 = c - a, p = cross(direction, e2);
-    const float det = dot(e1, p);
-    if (std::abs(det) < 1e-8f) {
-        return limit;
-    }
-    const Vec3 s = origin - a;
-    const float u = dot(s, p) / det;
-    if (u < 0 || u > 1) {
-        return limit;
-    }
-    const Vec3 q = cross(s, e1);
-    const float v = dot(direction, q) / det;
-    if (v < 0 || u + v > 1) {
-        return limit;
-    }
-    const float t = dot(e2, q) / det;
-    return t > 0 && t < limit ? t : limit;
-}
-
-} // namespace
-
 void MapStream::pick_scenery(Vec3 origin, Vec3 direction,
                              std::vector<std::pair<float, std::uint32_t>>& hits) const {
     constexpr float limit = 1e9f;
     pick_grid_.visit(origin, direction, limit, [&](std::size_t index) {
         const Scenery& s = scenery_[index];
-        if (hidden_.contains(s.id) || !ray_box(origin, direction, s.box, limit)) {
+        if (hidden_.contains(s.id) || !render::ray_box(origin, direction, s.box, limit)) {
             return;
         }
         float nearest = limit;
@@ -956,19 +927,7 @@ void MapStream::pick_scenery(Vec3 origin, Vec3 direction,
                 continue; // a child the map leaves off is not there
             }
             const auto& part = s.prototype->parts[p];
-            // The ray in the mesh's own space (placements are rigid).
-            const Mat4 local = render::inverse_rigid(s.world * part.transform);
-            const Vec3 o = render::transform_point(local, origin);
-            const Vec3 d = render::transform_point(local, origin + direction) - o;
-            const auto& mesh = part.model->render;
-            if (!ray_box(o, d, mesh.bounds, nearest)) {
-                continue;
-            }
-            for (std::size_t i = 0; i + 2 < mesh.indices.size(); i += 3) {
-                nearest = std::min(nearest, ray_triangle(o, d, mesh.vertices[mesh.indices[i]].position,
-                                                         mesh.vertices[mesh.indices[i + 1]].position,
-                                                         mesh.vertices[mesh.indices[i + 2]].position, nearest));
-            }
+            nearest = render::ray_mesh(origin, direction, part.model->render, s.world * part.transform, nearest);
         }
         if (nearest < limit) {
             hits.emplace_back(nearest, s.id);

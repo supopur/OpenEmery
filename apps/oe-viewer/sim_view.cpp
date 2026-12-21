@@ -334,6 +334,7 @@ void SimView::take_in() {
     if (client.pointer_serial() != pointer_answered_) {
         pointer_answered_ = client.pointer_serial();
         pointer_pending_ = false;
+        pointer_target_ = client.pointer().target;
         pointer_ = {client.pointer().cursor, client.pointer().valid, client.pointer().label};
     }
     if (client.targets_serial() != targets_answered_) {
@@ -552,6 +553,27 @@ void include_posed_vertices(Aabb& bounds, const render::RenderMesh& mesh, std::s
     }
 }
 
+// A crash model can include debris far from the chassis. The enclosing box is only
+// a broad phase. Test visible parts at the transforms used for the last drawn frame.
+float vehicle_hit(const Scene& scene, const MapStream::PlacedObject* object, Vec3 origin, Vec3 direction,
+                  float box_hit, float limit) {
+    if (!object) return box_hit;
+    bool has_mesh = false;
+    float nearest = limit;
+    for (const auto& part : object->parts) {
+        if (!part.model || part.model->render.indices.empty()) continue;
+        has_mesh = true;
+        const auto instance = scene.instances.drawable(part.id);
+        if (!instance) continue;
+        Mat4 world;
+        for (std::size_t row = 0; row < 3; ++row) {
+            std::copy_n(instance->gpu.rows[row], 4, world.m[row].begin());
+        }
+        nearest = render::ray_mesh(origin, direction, part.model->render, world, nearest);
+    }
+    return has_mesh ? nearest : box_hit; // placeholders have no triangles
+}
+
 } // namespace
 
 const SimView::PickBox* SimView::pick_box(sim::ObjectId id) const {
@@ -559,7 +581,8 @@ const SimView::PickBox* SimView::pick_box(sim::ObjectId id) const {
     return it != pick_boxes_.end() ? &it->second : nullptr;
 }
 
-sim::ObjectId SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, PickHits& hits) const {
+sim::ObjectId SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, const Scene& scene,
+                                 const MapStream& stream, PickHits& hits) const {
     float nearest = 1e9f;
     sim::ObjectId unit;
     net::PersonHit people;
@@ -579,23 +602,28 @@ sim::ObjectId SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, 
             const auto projected = ray.project_box(*box);
             if (projected && projected->bounds.contains(ray.cursor)) people.add(o.id);
         }
-        const float t = ray_shapes(ray.origin, ray.direction, std::span{&box->shape, 1},
-                                   box->position, box->rotation, 1e9f);
+        constexpr float limit = 1e9f;
+        float t = ray_shapes(ray.origin, ray.direction, std::span{&box->shape, 1},
+                             box->position, box->rotation, limit);
+        if (t < limit && is_vehicle(o.id)) {
+            t = vehicle_hit(scene, stream.placed_object(o.id.value), ray.origin, ray.direction, t, limit);
+        }
         if (t < nearest && can_select) { // snapshot order breaks ties by id
             nearest = t;
             unit = o.id;
         }
-        if (t < 1e9f && !selected_.empty()) {
+        if (t < limit && !selected_.empty()) {
             hits.emplace_back(t, o.id.value);
         }
     }
     return people.resolve(unit);
 }
 
-SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, const MapStream& stream) const {
+SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, const Scene& scene,
+                             const MapStream& stream) const {
     Aim aim;
     PickHits hits;
-    aim.unit = unit_hits(ray, snapshot, hits);
+    aim.unit = unit_hits(ray, snapshot, scene, stream, hits);
     const auto ground = ground_hit(ray);
     aim.has_ground = ground.has_value();
     aim.floor = ground.value_or(Vec3{});
@@ -644,11 +672,10 @@ bool SimView::pointer_matches(const Aim& aim) const {
            pointer_request_.keys == keys_;
 }
 
-sim::ObjectId SimView::effective_hover(const Aim& aim, sim::ObjectId selection_hit) const {
-    if (!pointer_pending_ && pointer_matches(aim) && link_->client().pointer().target) {
-        return link_->client().pointer().target;
-    }
-    return selection_hit;
+SimView::Hovered SimView::effective_hover(const Aim& aim, const sim::Snapshot& snapshot) const {
+    const net::PointerHits hits{aim.unit, pointer_matches(aim) ? pointer_target_ : sim::kNoObject};
+    const auto id = hits.highlight(!current_.empty() && current_left_click_);
+    return {id, id && !snapshot.find(id), hits};
 }
 
 SimView::Hovered SimView::hovered(const Scene& scene, const MapStream& stream, float x, float y,
@@ -658,9 +685,8 @@ SimView::Hovered SimView::hovered(const Scene& scene, const MapStream& stream, f
         return {};
     }
     const Ray ray = ray_at(scene, x, y, width, height);
-    const Aim aim = aim_at(ray, *view.latest, stream);
-    const auto id = effective_hover(aim, aim.unit);
-    return {id, id && !view.latest->find(id)};
+    const Aim aim = aim_at(ray, *view.latest, scene, stream);
+    return effective_hover(aim, *view.latest);
 }
 
 bool SimView::selectable(const sim::ObjectState* o) const {
@@ -917,14 +943,18 @@ void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now, c
                               const std::vector<sim::ObjectId>& behind) {
     if (selected_.empty()) {
         pointer_ = {};
+        pointer_target_ = {};
+        pointer_requested_ = -1;
         return;
     }
     if (pointer_pending_) {
         return;
     }
     Aim aim{target, floor != nullptr, position, floor ? *floor : position, behind};
-    if (pointer_matches(aim) && now - pointer_requested_ < 0.15) {
-        return;
+    if (pointer_matches(aim)) {
+        if (now - pointer_requested_ < 0.15) return;
+    } else {
+        pointer_target_ = {};
     }
     pointer_requested_ = now;
     pointer_pending_ = true;
@@ -1210,11 +1240,11 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     const double now =
         std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
     const Ray ray = ray_at(scene, in.mouse_x, in.mouse_y, width, height);
-    const Aim aim = aim_at(ray, latest, stream);
+    const Aim aim = aim_at(ray, latest, scene, stream);
     const sim::ObjectId hovered = aim.id;
     const sim::ObjectId unit_hovered = aim.unit;
     const Vec3* floor = aim.scenery ? &aim.floor : nullptr;
-    hovered_ = pointer_over_world_ ? effective_hover(aim, unit_hovered) : sim::ObjectId{};
+    hovered_ = pointer_over_world_ ? effective_hover(aim, latest).id : sim::ObjectId{};
     const std::optional<Vec3> ground = aim.has_ground ? std::optional{aim.floor} : std::nullopt;
     const Vec3 point = aim.point;
     const bool targeting = pending_call_.has_value();

@@ -74,7 +74,8 @@ rules below (default actions, the active command, right-click on the map), is in
   over downed people in mixed groups. That filtering remains **unverified**.
 - **OpenEmery** follows those click and modifier rules, with Cmd as another Ctrl on macOS.
   Shift uses the camera picture for visibility. The client filters out ineligible units before
-  testing person rectangles and uses the nearest selectable model box for ambiguous hits.
+  testing person rectangles. For ambiguous hits it compares the depth of person boxes
+  and vehicle triangles. A vehicle without model geometry falls back to its box.
   Drag tests the projected origin and the edges of the combined collision bounds, falling
   back to visible bounds for units without collision shapes. A mixed drag keeps standing
   people and skips downed people. Ctrl adds the new group without toggling its members.
