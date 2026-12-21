@@ -428,6 +428,14 @@ TEST_CASE("navigator script functions reach the interface state") {
             ScriptInterface::BlinkFireDepartmentVehicle("LF", true);
             ScriptInterface::BlinkFireDepartmentVehicle("rw", false);
         }
+        void ChangeRadar() {
+            ScriptInterface::SetRadarTexture("MOD:/v.1/old/../map.PnG");
+            ScriptInterface::UnlockActionButton(-1);
+            ScriptInterface::UnlockActionButton(31);
+            ScriptInterface::UnlockActionButton(32);
+            ScriptInterface::UnlockActionButton(65);
+        }
+        void ClearRadar() { ScriptInterface::SetRadarTexture(""); }
         bool Selected() { return ScriptInterface::IsFireDepartmentVehicleSelected("RW"); }
         bool Open() { return ScriptInterface::IsNavigatorWindowOpen() && ScriptInterface::IsFireDepartmentWindowOpen(); }
     )");
@@ -439,6 +447,13 @@ TEST_CASE("navigator script functions reach the interface state") {
     CHECK(s.equipment_index == 2);
     CHECK(s.show_objectives);
     CHECK(s.radar_texture == "mod:Maps/change.dds");
+    REQUIRE(host.call_function(*id, "ChangeRadar"));
+    CHECK(navigator_state().radar_texture == "mod:v.1/map.PnG");
+    CHECK(navigator_state().unlocked_buttons == 0x80000000u);
+    CHECK(sim::action_button_bit(32) == 0);
+    CHECK(sim::action_button_bit(64) == 0);
+    REQUIRE(host.call_function(*id, "ClearRadar"));
+    CHECK(navigator_state().radar_texture.empty());
     CHECK(s.notice == "Continue?");
     CHECK(s.interface_hidden);
     CHECK(s.instruction == "Second");

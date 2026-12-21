@@ -4,6 +4,7 @@
 #include "api/bridge.hpp"
 #include "api/texts.hpp"
 #include "host_hooks.hpp"
+#include "oe/vfs/path.hpp"
 #include "legacy_api.hpp"
 
 #include <algorithm>
@@ -313,8 +314,13 @@ bool ScriptInterface::IsTutorialMessageOpen() {
 }
 
 void ScriptInterface::SetRadarTexture(const char* path) {
-    std::string image = path ? path : "";
-    if (!image.empty() && !image.ends_with(".dds") && !image.ends_with(".DDS")) image += ".dds";
+    auto parsed = vfs::parse(path ? path : "");
+    std::string image;
+    if (!parsed.path.empty()) {
+        const auto start = parsed.path.find_last_of('/') + 1;
+        if (parsed.path.find('.', start) == std::string::npos) parsed.path += ".dds";
+        image = parsed.device.empty() ? parsed.path : parsed.device + ":" + parsed.path;
+    }
     change_navigator([&](auto& s) { s.radar_texture = image; });
 }
 
@@ -382,7 +388,9 @@ void ScriptInterface::HideTutorialOverlay() { change_navigator([](auto& s) { s.o
 void ScriptInterface::ShowMainMenu() { change_navigator([](auto& s) { ++s.menu_requests; }); }
 void ScriptInterface::UnlockExit() { change_navigator([](auto& s) { s.exit_unlocked = true; }); }
 void ScriptInterface::UnlockActionButton(int index) {
-    if (index >= 0 && index < 20) change_navigator([&](auto& s) { s.unlocked_buttons |= 1u << index; });
+    if (index < 0) return;
+    const auto bit = sim::action_button_bit(static_cast<std::size_t>(index));
+    if (bit) change_navigator([bit](auto& s) { s.unlocked_buttons |= bit; });
 }
 void ScriptInterface::BlinkPopupMenuCommand(const char* name, bool on) {
     change_navigator([&](auto& s) { s.popup_command = name && on ? name : ""; });

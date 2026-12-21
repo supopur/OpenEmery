@@ -1682,6 +1682,10 @@ replaces the previous clip. Stop, failure and the end of a non-looping clip rest
 the original texture. The host acknowledges completion by request number, so a late
 reply cannot clear a newer clip. Without a viewer the request stays active until stopped.
 
+`SetRadarTexture` normalizes mounted paths and supplies the default DDS suffix only
+when the file has no extension. Empty input restores the map image. The unlock mask
+addresses command indices 0 through 31. Later commands retain their normal availability.
+
 **Tutorial.** Each client reports the open service, selected unit, crew, order targeting,
 equipment, objectives tab and ticker to the server. Notices use a sequence number so an
 old click cannot dismiss the next question. The opening tutorial question uses

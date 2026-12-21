@@ -634,7 +634,7 @@ void HudView::commands(SimView& sim) {
         data.commands[i].blink = blink && (st.action_index == static_cast<int>(i) ||
                                   sim::same_command_name(command_buttons_[i].name, st.action_name) ||
                                   sim::same_command_name(command_buttons_[i].name, st.popup_command));
-        data.commands[i].enabled = command_buttons_[i].enabled || (st.unlocked_buttons & (1u << i));
+        data.commands[i].enabled = command_buttons_[i].enabled || (st.unlocked_buttons & sim::action_button_bit(i));
     }
     for (std::size_t i = 0; i < equipment_buttons_.size(); ++i) {
         data.equipment[i].blink = blink && (st.equipment_index == static_cast<int>(i) ||

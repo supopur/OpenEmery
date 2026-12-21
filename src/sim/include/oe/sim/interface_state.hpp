@@ -3,11 +3,17 @@
 // list, and the buttons of the command bar. The simulation's side fills these in (the
 // script host); views get them through the protocol (docs/multiplayer.md).
 
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <vector>
 
 namespace oe::sim {
+
+// All command indices beyond the mask remain under the command script's control.
+constexpr std::uint32_t action_button_bit(std::size_t index) {
+    return index < 32 ? std::uint32_t{1} << index : 0;
+}
 
 // The parts of the in-game interface that scripts drive and read (ScriptInterface::
 // …Navigator…, BlinkFireDepartmentVehicle, IsFireDepartmentVehicleSelected): mods
