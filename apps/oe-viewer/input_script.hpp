@@ -6,7 +6,8 @@
 //
 // One step per line, `#` starts a comment:
 //   <seconds> move <x> <y>       pointer to x, y (fractions of the window, 0..1)
-//   <seconds> left <x> <y>       left click there (press, then release next frame)
+//   <seconds> left <x> <y> [ctrl|shift]   left click there (press, then release next frame)
+//   <seconds> down <x> <y> [ctrl|shift]   hold left through moves until "up"
 //   <seconds> right <x> <y> [lctrl|rctrl]  right click with optional Ctrl key
 //   <seconds> double <x> <y>     left double click there
 //   <seconds> escape             the Escape key
@@ -51,6 +52,7 @@ class InputScript {
     };
     std::vector<Step> steps_;
     std::size_t next_ = 0;
+    bool dragging_ = false;
     float x_ = -1, y_ = -1;             // pointer, drawable pixels
     drivers::Key click_modifier_ = drivers::Key::Count;
     enum class Release { None, Left, Right, Double } release_ = Release::None;

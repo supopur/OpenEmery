@@ -30,7 +30,7 @@ using namespace oe::render; // vector operators
 
 constexpr std::size_t kRouteSegments = 512; // route line capacity
 constexpr std::size_t kRings = 64;          // selection markers
-constexpr std::size_t kRingSegments = 20;
+constexpr std::size_t kSelectorVariants = 2; // normal and busy
 constexpr float kLift = 15; // overlay lines above the ground
 
 std::uint32_t rgba(std::uint8_t r, std::uint8_t g, std::uint8_t b) {
@@ -444,7 +444,36 @@ SimView::Ray SimView::ray_at(const Scene& scene, float x, float y, std::uint32_t
     const float tan_half = std::tan(cam.lens_fov() * 0.5f);
     const float nx = 2 * x / static_cast<float>(std::max(width, 1u)) - 1;
     const float ny = 1 - 2 * y / static_cast<float>(std::max(height, 1u));
-    return {eye, normalize(forward + right * (nx * tan_half * aspect) + up * (ny * tan_half))};
+    const Vec2 centre{static_cast<float>(width) * 0.5f, static_cast<float>(height) * 0.5f};
+    return {eye, normalize(forward + right * (nx * tan_half * aspect) + up * (ny * tan_half)),
+            forward, right, up, {x, y}, centre, centre.y / tan_half};
+}
+
+std::optional<Vec2> SimView::Ray::project(Vec3 point) const {
+    const Vec3 v = point - origin;
+    const float z = dot(v, forward);
+    if (!(z > 1)) return {};
+    const float x = centre.x + focal * dot(v, right) / z;
+    const float y = centre.y - focal * dot(v, up) / z;
+    if (!std::isfinite(x) || !std::isfinite(y)) return {};
+    return Vec2{x, y};
+}
+
+std::optional<SimView::Ray::ProjectedBox> SimView::Ray::project_box(const PickBox& box) const {
+    const auto world = render::affine(box.rotation, box.position);
+    const Vec3 h = box.shape.half;
+    ProjectedBox result;
+    for (unsigned i = 0; i < 8; ++i) {
+        const Vec3 corner{(i & 1) ? h.x : -h.x, (i & 2) ? h.y : -h.y, (i & 4) ? h.z : -h.z};
+        const auto p = project(render::transform_point(world, box.shape.centre + corner));
+        if (!p) return {};
+        result.corners[i] = *p;
+        if (i == 0) result.bounds = {*p, *p};
+        auto& b = result.bounds;
+        b.min = {std::min(b.min.x, p->x), std::min(b.min.y, p->y)};
+        b.max = {std::max(b.max.x, p->x), std::max(b.max.y, p->y)};
+    }
+    return result;
 }
 
 std::optional<Vec3> SimView::ground_hit(const Ray& ray) const {
@@ -514,6 +543,7 @@ const SimView::PickBox* SimView::pick_box(sim::ObjectId id) const {
 sim::ObjectId SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, PickHits& hits) const {
     float nearest = 1e9f;
     sim::ObjectId unit;
+    net::PersonHit people;
     for (const auto& o : snapshot.objects) {
         const bool can_select = selectable(&o);
         if ((o.flags & (sim::kHidden | sim::kInVehicle)) || (o.pose.bits & sim::kPoseStretcher) ||
@@ -523,6 +553,12 @@ sim::ObjectId SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, 
         const PickBox* box = pick_box(o.id);
         if (!box) {
             continue;
+        }
+        // Selection gets a generous screen-space hit for one person. Orders still use
+        // actual ray intersections, including objects behind the selection candidate.
+        if (can_select && !people.multiple && !is_vehicle(o.id)) {
+            const auto projected = ray.project_box(*box);
+            if (projected && projected->bounds.contains(ray.cursor)) people.add(o.id);
         }
         const float t = ray_shapes(ray.origin, ray.direction, std::span{&box->shape, 1},
                                    box->position, box->rotation, 1e9f);
@@ -534,7 +570,7 @@ sim::ObjectId SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, 
             hits.emplace_back(t, o.id.value);
         }
     }
-    return unit;
+    return people.resolve(unit);
 }
 
 SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, const MapStream& stream) const {
@@ -609,10 +645,11 @@ SimView::Hovered SimView::hovered(const Scene& scene, const MapStream& stream, f
 }
 
 bool SimView::selectable(const sim::ObjectState* o) const {
-    if (!o || (o->flags & (sim::kHidden | sim::kNotSelectable)) != 0 || (o->pose.bits & sim::kPoseStretcher)) {
+    if (!o || (o->flags & (sim::kHidden | sim::kNotSelectable | sim::kInVehicle)) != 0 ||
+        (o->pose.bits & sim::kPoseStretcher)) {
         return false; // a casualty on a stretcher is part of the team (the original: not selectable)
     }
-    if (!(o->flags & sim::kPlayerUnit))
+    if (!(o->flags & (sim::kPlayerUnit | sim::kInjured | sim::kDead)))
         return false;
     if (!lan_ || (o->flags & (sim::kInjured | sim::kDead | sim::kPublicSelection)))
         return true;
@@ -620,25 +657,47 @@ bool SimView::selectable(const sim::ObjectState* o) const {
     return unit && link_->client().welcome().can_select_owner(unit->owner);
 }
 
-void SimView::pick(sim::ObjectId hit, const sim::Snapshot& snapshot, net::SelectClick mode, const Scene& scene,
-                   std::uint32_t width, std::uint32_t height) {
-    // Every selectable unit, its prototype and whether it is in the picture.
-    const auto& cam = scene.camera;
-    const Vec3 eye = cam.eye(), forward = cam.forward(), right = cam.right(), up = cam.up();
-    const float tan_half = std::tan(cam.lens_fov() * 0.5f);
-    const float aspect = static_cast<float>(width) / static_cast<float>(std::max(height, 1u));
+void SimView::pick(sim::ObjectId hit, const sim::Snapshot& snapshot, net::SelectClick mode, const Ray& ray,
+                   const MapStream& stream, const net::SelectionRect* drag) {
+    const net::SelectionRect screen{{0, 0}, {2 * ray.centre.x, 2 * ray.centre.y}};
     std::vector<net::SelectableUnit> units;
     for (const auto& o : snapshot.objects) {
-        if (!selectable(&o)) {
-            continue;
+        if (!drag && mode != net::SelectClick::SameType && o.id != hit) continue;
+        if (!selectable(&o)) continue;
+        const PickBox* box = pick_box(o.id);
+        if (!box) continue;
+        bool inside = false;
+        if (drag || mode == net::SelectClick::SameType) {
+            const auto origin = ray.project(box->position);
+            inside = origin && (drag ? *drag : screen).contains(*origin);
+            if (!inside && drag) {
+                // Use the prototype's physics bounds for edge crossings. Models without
+                // collision shapes fall back to their visible bounds.
+                PickBox bounds = *box;
+                const auto* placed = stream.placed_object(o.id.value);
+                if (placed && placed->prototype && !placed->prototype->collision.empty()) {
+                    Aabb local = kEmptyPickBounds;
+                    for (const auto& shape : placed->prototype->collision) {
+                        include_pick_box(local, {shape.half * -1, shape.half},
+                                         render::affine(shape.rotation, shape.centre));
+                    }
+                    bounds.shape.centre = (local.min + local.max) * 0.5f;
+                    bounds.shape.half = (local.max - local.min) * 0.5f;
+                }
+                const auto projected = ray.project_box(bounds);
+                inside = projected && drag->touches_box(projected->corners);
+            } else if (!inside) {
+                const auto projected = ray.project_box(*box);
+                inside = projected && screen.overlaps(projected->bounds);
+            }
         }
         const UnitInfo* info = unit(o.id);
-        const Vec3 centre = o.position + Vec3{0, 0, is_vehicle(o.id) ? 90.0f : 80.0f};
-        const bool shown = (o.flags & sim::kInVehicle) == 0 &&
-                           net::in_view(eye, forward, right, up, tan_half, aspect, centre);
-        units.push_back({o.id, info ? std::string_view{info->prototype} : std::string_view{}, shown});
+        units.push_back({o.id, info ? std::string_view{info->prototype} : std::string_view{}, inside,
+                         is_vehicle(o.id), o.vehicle_type, o.equipment,
+                         (o.flags & (sim::kInjured | sim::kDead)) != 0});
     }
-    selected_ = net::click_selection(selected_, hit, mode, units);
+    selected_ = drag ? net::drag_selection(selected_, mode == net::SelectClick::Toggle, units)
+                     : net::click_selection(selected_, hit, mode, units);
     link_->watch(selected_.empty() ? sim::kNoObject : selected_.front());
 }
 
@@ -1092,7 +1151,29 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     const std::optional<Vec3> ground = aim.has_ground ? std::optional{aim.floor} : std::nullopt;
     const Vec3 point = aim.point;
     const bool targeting = pending_call_.has_value();
-    if (targeting) {
+    const net::SelectClick mode =
+        in.is_held(drivers::Key::Ctrl) || in.is_held(drivers::Key::Cmd) ? net::SelectClick::Toggle
+        : in.is_held(drivers::Key::Shift)                                ? net::SelectClick::SameType
+                                                                         : net::SelectClick::Plain;
+    // The HUD filters button presses. Losing the pointer to a panel cancels the gesture
+    // instead of treating the filtered button state as a release over the map.
+    selection_rect_.reset();
+    if (targeting || !pointer_over_world_ || in.debug_ui_mouse || in.was_pressed(drivers::Key::Escape)) {
+        selection_start_.reset();
+    } else if (in.left_pressed) {
+        selection_start_ = Vec2{in.left_down_x, in.left_down_y};
+    }
+    if (selection_start_) {
+        const auto rect = net::SelectionRect::between(*selection_start_, ray.cursor);
+        if (rect.is_drag()) selection_rect_ = rect;
+        if (!in.left_button) selection_start_.reset();
+    }
+    if (selection_rect_) {
+        if (!in.left_button) {
+            pick({}, latest, mode, ray, stream, &*selection_rect_);
+            selection_rect_.reset();
+        }
+    } else if (targeting) {
         if (in.was_pressed(drivers::Key::Escape)) {
             pending_call_.reset();
         } else if ((in.left_clicked || in.right_clicked) && ground) {
@@ -1106,12 +1187,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         if (!current_.empty() && current_left_click_ && (hovered || ground)) {
             order(selected_, current_, hovered, point, false, floor, aim.behind);
         } else {
-            // Ctrl (Cmd on macOS): one unit in or out; Shift: its type on screen (net/click_selection.hpp).
-            const net::SelectClick mode =
-                in.is_held(drivers::Key::Ctrl) || in.is_held(drivers::Key::Cmd) ? net::SelectClick::Toggle
-                : in.is_held(drivers::Key::Shift)                                ? net::SelectClick::SameType
-                                                                                 : net::SelectClick::Plain;
-            pick(unit_hovered, latest, mode, scene, width, height);
+            pick(unit_hovered, latest, mode, ray, stream);
         }
     }
     if (!targeting && in.right_clicked && !selected_.empty() && (hovered || ground)) {
@@ -1902,6 +1978,56 @@ void SimView::update_cameras(drivers::Renderer& renderer, Scene& scene, const Ga
 }
 
 void SimView::build_road_overlay(drivers::Renderer& renderer, Scene& scene) {
+    render::Material m;
+    m.unlit = true;
+    // Route and selection markers: one dynamic mesh, rewritten every frame.
+    render::RenderMesh dyn;
+    const std::size_t quads = kRouteSegments + kSelectorVariants * kRings;
+    dyn.vertices.assign(quads * 4, render::Vertex{});
+    quad_indices(dyn.indices, kRouteSegments);
+    dyn.materials.push_back(m);
+    dyn.submeshes.push_back({0, static_cast<std::uint32_t>(dyn.indices.size()), 0});
+
+    // Resolve through the mounted assets. A transparent mod override intentionally
+    // removes the marker, and a missing texture must never draw an opaque square.
+    const auto texture = [&](const std::string& name) {
+        const auto image = loader_->texture("mod:Textures/" + name + ".dds");
+        if (image && image->ok()) {
+            const auto handle = image->texture ? renderer.create_texture(*image->texture)
+                                               : renderer.create_texture(*image->image);
+            if (handle) return *handle;
+        }
+        return render::kNoTexture;
+    };
+    const auto player = link_->client().player().value;
+    const auto normal = lan_ && player ? texture("selector_m" + std::to_string(1 + (player - 1) % 4))
+                                       : texture("selector");
+    const auto busy = texture("selector_busy");
+    for (const auto handle : {normal, busy == render::kNoTexture ? normal : busy}) {
+        render::Material marker;
+        marker.unlit = true;
+        marker.alpha = render::AlphaMode::Blend;
+        marker.texture = handle;
+        const auto material = static_cast<std::uint32_t>(dyn.materials.size());
+        dyn.materials.push_back(marker);
+        if (handle == render::kNoTexture) continue;
+        const auto start = static_cast<std::uint32_t>(dyn.indices.size());
+        for (std::uint32_t i = 0; i < kRings; ++i) {
+            const auto v = static_cast<std::uint32_t>((kRouteSegments + (material - 1) * kRings + i) * 4);
+            dyn.indices.insert(dyn.indices.end(), {v, v + 1, v + 2, v, v + 2, v + 3});
+        }
+        dyn.submeshes.push_back({start, static_cast<std::uint32_t>(kRings * 6), material});
+    }
+    dyn.bounds = scene.world_bounds;
+    dyn.bounds.min.z -= 1000;
+    dyn.bounds.max.z += 5000;
+    if (auto handle = renderer.create_mesh(dyn, true)) {
+        route_mesh_ = *handle;
+        route_instance_ =
+            scene.instances.add(*handle, Mat4{}, dyn.bounds, 0, render::Mobility::Dynamic, false);
+        route_vertices_ = std::move(dyn.vertices);
+    }
+
     const auto& roads = link_->roads();
     if (roads.edges().empty()) {
         return;
@@ -1928,8 +2054,6 @@ void SimView::build_road_overlay(drivers::Renderer& renderer, Scene& scene) {
         }
     }
     quad_indices(mesh.indices, mesh.vertices.size() / 4);
-    render::Material m;
-    m.unlit = true;
     mesh.materials.push_back(m);
     mesh.submeshes.push_back({0, static_cast<std::uint32_t>(mesh.indices.size()), 0});
     mesh.bounds = render::compute_bounds(mesh.vertices);
@@ -1938,23 +2062,6 @@ void SimView::build_road_overlay(drivers::Renderer& renderer, Scene& scene) {
             scene.instances.add(*handle, kHidden, mesh.bounds, 0, render::Mobility::Dynamic, false);
     } else {
         scene.notes.push_back("road overlay: " + handle.error().message);
-    }
-
-    // Route and selection markers: one dynamic mesh, rewritten every frame.
-    render::RenderMesh dyn;
-    const std::size_t quads = kRouteSegments + kRings * kRingSegments;
-    dyn.vertices.assign(quads * 4, render::Vertex{});
-    quad_indices(dyn.indices, quads);
-    dyn.materials.push_back(m);
-    dyn.submeshes.push_back({0, static_cast<std::uint32_t>(dyn.indices.size()), 0});
-    dyn.bounds = scene.world_bounds;
-    dyn.bounds.min.z -= 1000;
-    dyn.bounds.max.z += 5000;
-    if (auto handle = renderer.create_mesh(dyn, true)) {
-        route_mesh_ = *handle;
-        route_instance_ =
-            scene.instances.add(*handle, Mat4{}, dyn.bounds, 0, render::Mobility::Dynamic, false);
-        route_vertices_ = std::move(dyn.vertices);
     }
 }
 
@@ -1972,21 +2079,28 @@ void SimView::update_route_overlay(drivers::Renderer& renderer, Scene& scene, co
             v += 4;
         }
     }
-    v = route_vertices_.data() + kRouteSegments * 4;
-    for (std::size_t s = 0; s < selected_.size() && s < kRings; ++s) {
-        const sim::ObjectState* o = snapshot.find(selected_[s]);
-        if (!o || (o->flags & sim::kHidden)) {
-            continue;
-        }
-        const float radius = is_vehicle(selected_[s]) ? 190.0f : 60.0f;
-        for (std::size_t k = 0; k < kRingSegments; ++k) {
-            const float a0 = 2 * std::numbers::pi_v<float> * static_cast<float>(k) / kRingSegments;
-            const float a1 = 2 * std::numbers::pi_v<float> * static_cast<float>(k + 1) / kRingSegments;
-            const Vec3 c = o->position + Vec3{0, 0, 8};
-            strip(v + k * 4, c + Vec3{std::cos(a0), std::sin(a0), 0} * radius,
-                  c + Vec3{std::cos(a1), std::sin(a1), 0} * radius, 10, rgba(60, 255, 90));
-        }
-        v += kRingSegments * 4;
+    // Rotate around the centre as in the selector material. Rotate the quad so that
+    // the texture never wraps at the margins, including on custom square selectors.
+    const float angle = static_cast<float>(std::fmod(snapshot.time, 72.0)) * (std::numbers::pi_v<float> / 36);
+    const Vec3 right{std::cos(angle), std::sin(angle), 0};
+    const Vec3 up{-right.y, right.x, 0};
+    std::array<std::size_t, kSelectorVariants> used{};
+    for (const auto id : selected_) {
+        const auto* o = snapshot.find(id);
+        const auto* box = pick_box(id);
+        if (!o || !box || (o->flags & (sim::kHidden | sim::kInVehicle))) continue;
+        const std::size_t variant = (o->flags & sim::kBusy) ? 1 : 0;
+        if (used[variant] >= kRings) continue;
+        const auto quad = kRouteSegments + variant * kRings + used[variant]++;
+        v = route_vertices_.data() + quad * 4;
+        // The visible part of the stock 128-pixel selector spans about 104 pixels.
+        const float h = (is_vehicle(id) ? 190.0f : 60.0f) * (128.0f / 104.0f);
+        const Vec3 c = box->position + Vec3{0, 0, 8};
+        const Vec3 x = right * h, y = up * h;
+        v[0] = {c - x - y, {0, 0, 1}, {0, 1}};
+        v[1] = {c + x - y, {0, 0, 1}, {1, 1}};
+        v[2] = {c + x + y, {0, 0, 1}, {1, 0}};
+        v[3] = {c - x + y, {0, 0, 1}, {0, 0}};
     }
     renderer.update_vertices(route_mesh_, route_vertices_);
 }

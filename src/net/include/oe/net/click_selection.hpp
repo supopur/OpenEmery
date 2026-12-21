@@ -1,22 +1,12 @@
 #pragma once
-// What a left click does to a client's selection (docs/legacy/behaviour.md "Selecting with
-// modifier keys"). Pure: the view gathers which units may be selected and which are on screen,
-// this decides the new selection, and the view sends it to the server as before
-// (sim::cmd::SetSelected, which the server checks with Simulation::selectable_by).
-//
-//   plain click:        the unit alone; on a selected unit: that one leaves the selection;
-//                       on the ground (or what cannot be selected): nothing selected.
-//   Shift + click:      every unit of the clicked one's type that is on screen (as in RTS
-//                       games). It replaces the selection, unless the selection already holds a
-//                       unit of another type: then that type's units are added to it.
-//                       On the ground: the selection stays.
-//   Ctrl / Cmd + click: the unit is added, or removed if it was selected. On the ground: the
-//                       selection stays.
+// Client selection rules. The view supplies eligible units in snapshot order.
+// The server checks the resulting SetSelected commands (docs/legacy/behaviour.md).
 
 #include "oe/core/math.hpp"
 #include "oe/sim/ids.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -24,117 +14,124 @@
 
 namespace oe::net {
 
-enum class SelectClick : std::uint8_t {
-    Plain,
-    SameType, // Shift
-    Toggle,   // Ctrl, or Cmd on macOS
-};
+enum class SelectClick : std::uint8_t { Plain, SameType, Toggle };
 
-// A unit the player may select, as the view sees it.
-struct SelectableUnit {
-    sim::ObjectId id;
-    // Its type: the prototype file it was made from. Empty: a type of its own (a downed
-    // person, which is selectable to see its health but never gathered with others).
-    std::string_view type;
-    bool on_screen = false;
-};
+struct SelectionRect {
+    Vec2 min, max;
 
-// Whether two prototype paths name the same file: ASCII case and the kind of slash ignored, as the
-// game's file system does.
-inline bool same_prototype(std::string_view a, std::string_view b) {
-    if (a.size() != b.size()) {
+    static SelectionRect between(Vec2 a, Vec2 b) {
+        return {{std::min(a.x, b.x), std::min(a.y, b.y)}, {std::max(a.x, b.x), std::max(a.y, b.y)}};
+    }
+
+    bool is_drag() const { return max.x - min.x > 2 || max.y - min.y > 2; }
+
+    bool contains(Vec2 p) const {
+        return p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y;
+    }
+
+    bool overlaps(SelectionRect b) const {
+        return min.x <= b.max.x && max.x >= b.min.x && min.y <= b.max.y && max.y >= b.min.y;
+    }
+
+    // Clip a projected edge to the rectangle, including parallel and zero-length edges.
+    bool intersects(Vec2 a, Vec2 b) const {
+        float first = 0, last = 1;
+        const auto clip = [&](float p, float q, float lo, float hi) {
+            if (p == q) return p >= lo && p <= hi;
+            float t0 = (lo - p) / (q - p), t1 = (hi - p) / (q - p);
+            if (t0 > t1) std::swap(t0, t1);
+            first = std::max(first, t0);
+            last = std::min(last, t1);
+            return first <= last;
+        };
+        return clip(a.x, b.x, min.x, max.x) && clip(a.y, b.y, min.y, max.y);
+    }
+
+    // Corner indices differ by one bit along each of the box's twelve edges.
+    bool touches_box(const std::array<Vec2, 8>& corners) const {
+        for (unsigned i = 0; i < 8; ++i) {
+            for (unsigned bit : {1u, 2u, 4u}) {
+                if (!(i & bit) && intersects(corners[i], corners[i | bit])) return true;
+            }
+        }
         return false;
     }
-    for (std::size_t i = 0; i < a.size(); ++i) {
-        auto fold = [](char c) {
-            return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c == '\\' ? '/' : c;
-        };
-        if (fold(a[i]) != fold(b[i])) {
-            return false;
-        }
+};
+
+// A single person's screen rectangle wins even over a nearer vehicle. Ambiguous
+// rectangles or none leave the decision to the regular 3D hit test.
+struct PersonHit {
+    sim::ObjectId first;
+    bool multiple = false;
+
+    void add(sim::ObjectId id) {
+        if (first) multiple = true;
+        else first = id;
     }
-    return true;
+
+    sim::ObjectId resolve(sim::ObjectId traced) const { return first && !multiple ? first : traced; }
+};
+
+struct SelectableUnit {
+    sim::ObjectId id;
+    std::string_view prototype;
+    bool in_area = false; // camera picture for Shift, selection rectangle for a drag
+    bool vehicle = false;
+    std::int32_t vehicle_type = 0;
+    std::uint32_t equipment = 0;
+    bool downed = false;
+};
+
+inline bool same_selection_type(const SelectableUnit& a, const SelectableUnit& b) {
+    if (a.vehicle != b.vehicle) return false;
+    if (a.vehicle) return a.vehicle_type == b.vehicle_type;
+    if (a.equipment != b.equipment || a.prototype.empty() || b.prototype.empty()) return false;
+    const auto fold = [](char c) {
+        return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c == '\\' ? '/' : c;
+    };
+    // The original also compares the prefixes without the final five characters.
+    const auto x = a.prototype, y = b.prototype;
+    if (x.size() != y.size()) return false;
+    const auto count = x.size() > 5 ? x.size() - 5 : x.size();
+    return std::equal(x.begin(), x.begin() + count, y.begin(), [&](char l, char r) {
+        return fold(l) == fold(r);
+    });
 }
 
-// The selection after a left click on `clicked` (kNoObject: the ground, or something that cannot
-// be selected) with the keys of `mode`. `units`: every unit that may be selected now; a clicked
-// unit that is not among them counts as the ground. The order is kept, new units go at the end
-// (the first one is the unit the view follows); a Shift click that replaces puts the clicked unit
-// first, then the others in the order of `units`.
 inline std::vector<sim::ObjectId> click_selection(std::span<const sim::ObjectId> current,
                                                   sim::ObjectId clicked, SelectClick mode,
                                                   std::span<const SelectableUnit> units) {
-    std::vector<sim::ObjectId> out(current.begin(), current.end());
-    const auto find_unit = [&](sim::ObjectId id) -> const SelectableUnit* {
-        const auto it =
-            std::find_if(units.begin(), units.end(), [&](const SelectableUnit& u) { return u.id == id; });
-        return it == units.end() ? nullptr : &*it;
-    };
-    const SelectableUnit* hit = clicked ? find_unit(clicked) : nullptr;
-    const auto selected = [&](sim::ObjectId id) {
-        return std::find(out.begin(), out.end(), id) != out.end();
-    };
-    if (!hit) {
-        if (mode == SelectClick::Plain) {
-            out.clear(); // a click on empty ground
-        }
+    const auto hit = std::find_if(units.begin(), units.end(),
+                                  [&](const SelectableUnit& u) { return u.id == clicked; });
+    if (!clicked || hit == units.end()) return {};
+    if (mode == SelectClick::Toggle) {
+        std::vector<sim::ObjectId> out(current.begin(), current.end());
+        if (!std::erase(out, clicked)) out.push_back(clicked);
         return out;
     }
-    switch (mode) {
-    case SelectClick::Plain:
-        if (selected(clicked)) {
-            std::erase(out, clicked); // a click on a selected unit
-        } else {
-            out = {clicked};
-        }
-        return out;
-    case SelectClick::Toggle:
-        if (selected(clicked)) {
-            std::erase(out, clicked);
-        } else {
-            out.push_back(clicked);
-        }
-        return out;
-    case SelectClick::SameType:
-        break;
-    }
-    const auto of_type = [&](const SelectableUnit& u) {
-        return u.id == clicked ||
-               (!hit->type.empty() && !u.type.empty() && same_prototype(u.type, hit->type));
-    };
-    // Another type in the selection: add to it. Only this type (or nothing, or only units that
-    // cannot be selected any more): replace.
-    const bool add = std::any_of(out.begin(), out.end(), [&](sim::ObjectId id) {
-        const SelectableUnit* u = find_unit(id);
-        return u && !of_type(*u);
-    });
-    if (!add) {
-        out = {clicked};
-    } else if (!selected(clicked)) {
-        out.push_back(clicked);
-    }
-    for (const SelectableUnit& u : units) {
-        if (u.on_screen && of_type(u) && !selected(u.id)) {
-            out.push_back(u.id);
+    std::vector<sim::ObjectId> out{clicked};
+    if (mode == SelectClick::SameType) {
+        for (const auto& u : units) {
+            if (u.id != clicked && u.in_area && same_selection_type(*hit, u)) out.push_back(u.id);
         }
     }
     return out;
 }
 
-// Whether a point is inside the picture of a perspective camera at `eye` looking along `forward`
-// (`right`, `up`: its unit axes; `tan_half_fov`: the tangent of half the vertical lens angle;
-// `aspect`: width / height). Points behind the eye are not.
-inline bool in_view(Vec3 eye, Vec3 forward, Vec3 right, Vec3 up, float tan_half_fov, float aspect,
-                    Vec3 point) {
-    const Vec3 rel{point.x - eye.x, point.y - eye.y, point.z - eye.z};
-    const auto dot = [](Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
-    const float depth = dot(rel, forward);
-    if (depth <= 0 || tan_half_fov <= 0) {
-        return false;
+inline std::vector<sim::ObjectId> drag_selection(std::span<const sim::ObjectId> current, bool additive,
+                                                 std::span<const SelectableUnit> units) {
+    std::vector<sim::ObjectId> out;
+    if (additive) out.assign(current.begin(), current.end());
+    const bool standing = std::any_of(units.begin(), units.end(), [](const SelectableUnit& u) {
+        return u.in_area && !u.downed && !u.vehicle;
+    });
+    for (const auto& u : units) {
+        if (!u.in_area || (standing && u.downed)) continue;
+        if (!additive || std::find(current.begin(), current.end(), u.id) == current.end()) {
+            out.push_back(u.id);
+        }
     }
-    const float half_h = depth * tan_half_fov, half_w = half_h * aspect;
-    const float x = dot(rel, right), y = dot(rel, up);
-    return x >= -half_w && x <= half_w && y >= -half_h && y <= half_h;
+    return out;
 }
 
 } // namespace oe::net

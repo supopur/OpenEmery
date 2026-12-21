@@ -2094,10 +2094,13 @@ multi-object fire & attack scenarios on real prototypes.
 
 ## Viewer
 
-`oe-viewer --sim` runs the simulation of the map being viewed: left click selects a
-vehicle or person (on the selected one or empty ground: deselects; Shift: every player unit
-of its type on screen, added when the selection holds another type; Ctrl or Cmd: add or
-remove one; docs/legacy/behaviour.md "Selection and orders"), right click sends the selection there (several: `MoveGroup`), `G` shows the
+`oe-viewer --sim` runs the simulation of the map being viewed. Left click selects one unit,
+even if it was already selected. Empty ground clears the selection. Ctrl or Cmd toggles one
+unit. Shift replaces the selection with the clicked unit and its visible peers. Vehicles
+match by current type, people by prototype and held equipment. Left drag selects a group
+and Ctrl or Cmd + drag adds to it. Middle drag orbits. See
+[selection and orders](legacy/behaviour.md#selection-and-orders-engine).
+Right click sends the selection there (several units use `MoveGroup`). `G` shows the
 road network (yellow centre lines, cyan street edges at the street width, `street_half_width()`, blue
 waterways) and the route of the first selected unit, **`N`** ignites the burnable object
 or map fire under the cursor, and **`P`** toggles the 3D fire debug overlay (heat
@@ -2128,10 +2131,11 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   the point. Right-clicking a selected unit targets each caller itself and may pick a
   command for the next click. A double-click uses the first eligible double-clickable
   command on that unit. See [default actions](legacy/scripts.md#default-actions).
-- Left-click selection checks only visible, selectable player units and picks the nearest
-  hit along the camera ray. Passive objects, including scenery and civilians, cannot
-  intercept selection. Casualties remain contextual targets for treatment and rescue.
-  Vehicles and people use one box fitted to their visible model, including animated poses.
+- Left click gives priority to a single selectable person whose projected model rectangle
+  contains the cursor. For zero or several such people, the nearest selectable box along
+  the camera ray wins. The boxes follow visible models, including animated poses.
+  Drag starts beyond two drawable pixels on either axis. The client tests unit origins and
+  projected physics box edges on release. HUD capture cancels the gesture.
   The viewer refreshes the model bounds every four simulation ticks and uses the rendered
   position and rotation each frame.
 - For orders, the viewer sends hits on units, scenery and visible flames together in

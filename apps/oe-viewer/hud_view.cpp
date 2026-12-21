@@ -697,6 +697,23 @@ bool HudView::open(const std::string& what) {
     return false;
 }
 
+const render::UiDrawList* HudView::draw_selection(const SimView& sim, float width, float height,
+                                                   bool show_hud) {
+    const auto& rect = sim.selection_rect();
+    if (!rect) return show_hud ? &list_ : nullptr;
+    if (!show_hud) list_.clear();
+    const auto [x0, y0] = rect->min;
+    const auto [x1, y1] = rect->max;
+    const render::UiRect screen{0, 0, width, height};
+    list_.quad({x0, y0, x1, y1}, {}, 0, 0x228aff80u, screen);
+    constexpr auto kBorder = 0xff8aff80u;
+    list_.line(x0, y0, x1, y0, 2, kBorder, screen);
+    list_.line(x1, y0, x1, y1, 2, kBorder, screen);
+    list_.line(x1, y1, x0, y1, 2, kBorder, screen);
+    list_.line(x0, y1, x0, y0, 2, kBorder, screen);
+    return &list_;
+}
+
 void HudView::draw_markers(const SimView& sim, const Scene& scene, const MapStream& stream,
                            float width, float height) {
     if (suppress_markers_ || !hud_ || !sim.game()) return;

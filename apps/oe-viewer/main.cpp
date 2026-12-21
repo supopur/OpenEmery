@@ -246,7 +246,9 @@ options:
 controls:
   left drag: orbit    right drag / WASD: pan    wheel / R F: zoom    Q E: turn
   space: pause animation    N / P: next / previous clip    Esc: quit
-  with --sim: left click select (Shift: add or remove); the command bar shows the
+  with --sim: left click selects, Shift selects visible peers, Ctrl / Cmd toggles one
+              left drag selects a group, Ctrl / Cmd adds to it, middle drag orbits
+              the command bar shows the
               selection's commands: click one to pick it, then right click its target
               (Esc drops it); right click with none picked: the default command (the
               game's command scripts decide); double click a unit: its own default
@@ -2301,7 +2303,7 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
                 scene.next_clip(-1);
                 time_ms = 0;
             }
-            scene.control(in, dt);
+            scene.control(in, dt, sim_view.running());
             scene.control_sun(in, dt);
             // The keys O (shadows) and H (water) change the scene: the settings follow them.
             graphics.shadows.sun = scene.shadows.quality();
@@ -2358,7 +2360,8 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
         auto params = scene.frame(aspect);
         fire.apply(params);
         sim_view.combat().apply(params); // blood, hits, muzzle flashes over the fire's particles
-        params.ui = hud.loaded() && game_hud ? &hud.draw_list() : nullptr;
+        params.ui = hud.draw_selection(sim_view, static_cast<float>(w), static_cast<float>(h),
+                                       hud.loaded() && game_hud);
         // In a benchmark the flash clock follows the frame number, so that runs compare.
         const double light_clock = benchmark ? static_cast<double>(records.size()) / 60.0 : time_ms / 1000.0;
         if (opt.light_compare && benchmark) {

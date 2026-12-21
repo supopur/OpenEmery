@@ -197,9 +197,15 @@ With a mod, where `mod:` means "a file from the mounted folders":
 
 `oe-viewer --help` lists every option.
 
-**Controls:** left drag orbits, right drag or WASD pans, wheel zooms, Q and E turn, Esc
-quits. With `--sim`, left click selects, right click gives the default order, the command bar
-holds the rest, and 1 to 6 are unit groups.
+**Controls.** Right drag or WASD pans, the wheel zooms and Q and E turn. Left drag orbits
+outside simulation. With `--sim`, middle drag orbits and left drag selects a group.
+Ctrl or Cmd adds a dragged group or toggles one clicked unit. Shift + click selects visible
+peers. A plain click selects one unit or clears on empty ground. Right click gives the
+default order, the command bar holds the rest, and 1 to 6 recall unit groups.
+
+To replay a selection with `--input`, use `down x y`, `move x y`, then `up` on separate
+timed lines. Both `down` and `left` accept `ctrl` or `shift` after the coordinates.
+See `apps/oe-viewer/input_script.hpp` for the full input vocabulary.
 
 ## Running the tests
 

@@ -393,7 +393,9 @@ Each frame can carry the following updates.
   turn from the last 512 edits recorded by `World`. Unchanged writes leave the revision
   alone. If a reader still holds the older table or the journal no longer covers it, the
   server builds a fresh table. The object table encoding is unchanged.
-- moving objects field by field (position, heading, flags, health, …); a person's pose for animation
+- moving objects field by field (position, heading, flags, health, …). Protocol 47 adds
+  `ObjectState::vehicle_type` for grouping player vehicles by their current type, including
+  changes made by scripts. Both peers need the same version. A person's pose for animation
   (`ObjectState::pose`, protocol 20: the other person, pose bits, counters of shots, blows, hits,
   throws and animation switches, [legacy/animations.md](legacy/animations.md)) is one field,
 - keyed lists (lights, fire emitters, hoses, sounds, …) by entry, small lists whole when changed,

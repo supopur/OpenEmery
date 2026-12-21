@@ -47,26 +47,39 @@ rules below (default actions, the active command, right-click on the map), is in
   `FOXCM_Schicht`. Its startup script selects it without assigning a player.
   The power button targets the caller itself, queues call generation when
   inactive and removes itself. See [OpenEmery's control rules](../multiplayer.md#placed-controls).
-- **Left click** on a unit selects it and drops the previous selection. **Shift + left
-  click** adds it and keeps the previous selection.
-- **Selecting with modifier keys in OpenEmery** (maintainer, 2026-12-17: as in RTS games; this
-  replaces the original's Shift + click):
-  - **Shift + left click** on a unit selects every unit of its type (the same prototype file,
-    case ignored) that is on screen, inside the camera's picture (the HUD's panels are not taken
-    off it). It replaces the selection, unless the selection already holds a unit of another
-    type: then that type's units on screen are added. A downed person who is not a player unit
-    has no type here: Shift + click takes only that person. On the ground it changes nothing.
-  - **Ctrl + left click** (**Cmd** on macOS) adds one unit, or removes it if it is selected. On
-    the ground it changes nothing.
-  - A plain click stays as below. Only what may be selected is ever added; the result goes to
-    the server as `SetSelected` like any selection. Code: `net::click_selection`
-    (`src/net/include/oe/net/click_selection.hpp`), tested in `tests/net/test_click_selection.cpp`.
-- **Left click on empty ground** clears the selection. (The maintainer's wording: clicking
-  away selects the new unit and removes the old one; **unknown** whether a click on bare
-  ground also clears.)
-- **Drag** draws a selection rectangle for units. When the rectangle holds both downed and
-  standing people, only the standing ones are selected. (Not built in OpenEmery yet: a left
-  drag moves the camera. When it is, Shift + drag should add to the selection.)
+- **Original single-click picking** (checked in isolation with controlled projections and
+  trace results). When no command consumes the click, the game projects all eight corners
+  of each candidate person's current visual bounds. It tests the enclosing screen rectangle,
+  edges included. Exactly one person under the pointer wins without tracing, even when a
+  vehicle overlaps. The selectability check comes later, so a person with selection
+  disabled can still occupy that rectangle. Vehicles alone never take this shortcut.
+- **Zero or multiple people** under the pointer trigger an entity trace. The first hit
+  supplies the initial target. With multiple hits, the game considers up to 16 entries.
+  A secondary pass can replace the target with the farthest qualifying actor origin from
+  the trace start. It checks selectability and a counter above three. This counter is
+  **likely** an occlusion indicator. The visibility pass updates it and the same threshold
+  switches the material to its `_Occ` variant.
+- **Original left click** clears the previous selection and selects the clicked unit,
+  even if it was already selected. Empty ground or a hit with selection disabled clears
+  the selection even with a modifier held. **Ctrl** toggles one unit and takes precedence
+  over Shift. Both left and right modifier keys work.
+- **Original Shift + click** clears first and selects the clicked unit. When group
+  selection is enabled, it also gathers visible peers. Vehicles match by `VehicleType`.
+  People must match the held equipment and prototype filename. The filename comparison
+  also accepts a match after dropping the last five characters from both paths.
+- **Original drag** starts when the projected endpoints differ by more than two units
+  on either screen axis. Ctrl preserves the previous selection, otherwise it clears first.
+  The rectangle tests projected object origins and can also catch projected physics box
+  edges crossing the rectangle. The maintainer recalls standing people taking priority
+  over downed people in mixed groups. That filtering remains **unverified**.
+- **OpenEmery** follows those click and modifier rules, with Cmd as another Ctrl on macOS.
+  Shift uses the camera picture for visibility. The client filters out ineligible units before
+  testing person rectangles and uses the nearest selectable model box for ambiguous hits.
+  Drag tests the projected origin and the edges of the combined collision bounds, falling
+  back to visible bounds for units without collision shapes. A mixed drag keeps standing
+  people and skips downed people. Ctrl adds the new group without toggling its members.
+  The client sends `SetSelected` for the server to check. See
+  `src/net/include/oe/net/click_selection.hpp` and `tests/net/test_click_selection.cpp`.
 - **Downed people** (own units or civilians) can be selected with a left click, to see their
   health in the interface.
 - **Only the players' units are selectable** (maintainer, 2026-12-17): not parked or passing
@@ -79,9 +92,9 @@ rules below (default actions, the active command, right-click on the map), is in
   (maintainer); the base game's vehicles of those types all have wheels. KH's dispatch desks
   (`FOXAZ`, types 7, 17, 21, no wheels) stay selectable. Not selectable only means not
   selectable: a right-click order still targets the object (a hose to a standpipe). The server checks every
-  `SetSelected` from a player; snapshots mark player units with `kPlayerUnit` so a click on
-  anything else counts as a click on the ground. Scripts may still select anything not made
-  unselectable.
+  `SetSelected` from a player. Snapshots identify player units with `kPlayerUnit` and
+  downed people with `kInjured` or `kDead`. Scripts may still select anything not made
+  unselectable. See also [selection textures](ui.md#markers-in-the-world).
 - **Right click on a selected unit** offers each selected unit itself as the target.
   It can run a shared action or pick a command for the next click.
 - **Double click on a unit** selects it and uses the first eligible double-clickable

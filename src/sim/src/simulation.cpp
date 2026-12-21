@@ -6406,6 +6406,9 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.speed = m.speed;
         s.rotation = world_.rotation(m.slot);
         s.equipment = m.equipment;
+        s.vehicle_type = (s.flags & kPlayerUnit) && world_.kind(m.slot) == ObjectKind::Vehicle
+                             ? vehicle_type(m.id)
+                             : 0;
         s.animation = m.animation;
         s.hand_model = m.hand_model;
         s.action = m.actions.empty() ? 0 : static_cast<std::uint8_t>(static_cast<int>(m.actions.front().type) + 1);

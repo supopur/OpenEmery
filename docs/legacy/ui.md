@@ -174,6 +174,19 @@ senden".
 
 ### Markers in the world
 
+- **Selection textures** (confirmed in the base game's `shader.vsf`). The normal and busy
+  selectors use `Textures/selector.dds` and `Textures/selector_busy.dds`. Four player colours
+  use `Textures/selector_m1.dds` through `selector_m4.dds`. Each has two depth passes
+  referencing the same image, with alpha blending and rotation around its centre.
+  AUBMP replaces the normal, busy and first player images with fully transparent textures.
+- **OpenEmery** draws the mounted textures on unlit, alpha-blended quads centred on the
+  rendered units. The busy image takes precedence while actions are queued. For multiplayer
+  the local player's slot chooses the normal colour, repeating after four. Transparent
+  overrides stay transparent. The viewer keeps its previous approximate visible radii
+  (60 world units for people and 190 for vehicles) and treats the rotation rate as five
+  degrees per simulated second. The original size rule, rotation units and precedence of
+  multiplayer colours relative to busy markers remain **unverified**.
+
 - A fleeing suspect carries a black square with a white running man above his head (`090813`)
   and shows on the minimap (maintainer). The matching overhead asset is
   `Textures/escape_person.dds`. The radar dialog's `gangster` style uses

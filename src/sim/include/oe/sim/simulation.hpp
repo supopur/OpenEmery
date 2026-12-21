@@ -311,6 +311,7 @@ struct ObjectState {
     ObjectId partner;
     // An action kept going while the person walks (Mover::sustained): Action::Type + 1, 0 none.
     std::uint8_t sustained = 0;
+    std::int32_t vehicle_type = 0; // selectable vehicles, including script changes, for Shift selection
     PoseState pose; // persons: what the pose needs beyond `action`
 };
 

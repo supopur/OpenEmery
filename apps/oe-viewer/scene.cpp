@@ -377,17 +377,17 @@ void Scene::focus_ground(float x, float y) {
     }
 }
 
-void Scene::control(const drivers::InputFrame& in, float dt) {
+void Scene::control(const drivers::InputFrame& in, float dt, bool simulating) {
     const Vec3 previous = camera.pivot;
     using drivers::Key;
     // The viewer is a game view: upright, short of straight down and up, panning over the ground.
     const auto turn = [this](float yaw, float pitch) {
         camera.look_along(camera.yaw() + yaw, std::clamp(camera.pitch() + pitch, -1.5f, 1.5f));
     };
-    if (in.left_button && (in.mouse_dx != 0 || in.mouse_dy != 0)) {
+    if ((simulating ? in.middle_button : in.left_button) && (in.mouse_dx != 0 || in.mouse_dy != 0)) {
         turn(in.mouse_dx * 0.005f, in.mouse_dy * 0.005f);
     }
-    if (in.right_button || in.middle_button) {
+    if (in.right_button || (!simulating && in.middle_button)) {
         const float units = camera.distance * 0.0015f; // per pixel
         camera.slide(-in.mouse_dx * units, in.mouse_dy * units);
     }
