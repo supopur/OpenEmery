@@ -121,6 +121,12 @@ class SimView {
     // the simulation spawned or removed is added to or dropped from the stream.
     void frame(const drivers::InputFrame& input, MapStream& stream, Scene& scene, drivers::Renderer& renderer,
                std::uint32_t width, std::uint32_t height);
+    struct CameraLabel {
+        std::string name;
+        Vec3 position;
+        std::uint32_t colour;
+    };
+    const std::vector<CameraLabel>& camera_labels() const { return camera_labels_; }
     void show_roads(Scene& scene, bool show);
     bool roads_shown() const { return overlay_; }
     void show_route(bool show) { route_overlay_ = show; }
@@ -255,6 +261,7 @@ class SimView {
     // Buys one vehicle for free play's fleet, or sells one at the base (sim::cmd::BuyUnit, SellUnit).
     void trade_unit(const std::string& id, bool sell);
     // A "send to target" waits for its click.
+    void dispatch_at(Vec3 target);
     bool picking_call_target() const { return pending_call_.has_value(); }
     // The units of the catalogue that can be called (the debug panel's list).
     struct CallableUnit {
@@ -360,7 +367,7 @@ class SimView {
                      const std::function<std::optional<Vec3>(std::uint32_t)>& where, Scene& scene);
     render::ScriptCameraDriver camera_driver_; // what scripts ask of the camera
     std::uint32_t camera_jumps_ = 0;
-    Vec3 told_eye_{}, told_forward_{};
+    Vec3 told_eye_{}, told_forward_{}, told_up_{};
     std::vector<sim::ObjectId> script_selected_, told_selected_; // last seen / last sent
     bool is_vehicle(sim::ObjectId id) const;
     void build_road_overlay(drivers::Renderer& renderer, Scene& scene);
@@ -513,6 +520,10 @@ class SimView {
     std::string lan_player_;
     std::chrono::steady_clock::time_point retry_at_{}, retry_until_{};
 
+    void update_cameras(drivers::Renderer& renderer, Scene& scene, const GameLink::View& view);
+    std::unordered_map<std::uint32_t, render::InstanceSet::Id> camera_instances_;
+    std::vector<CameraLabel> camera_labels_;
+    bool show_players_ = true;
     bool overlay_ = false;
     bool route_overlay_ = true;
     std::optional<render::InstanceSet::Id> roads_instance_, route_instance_;

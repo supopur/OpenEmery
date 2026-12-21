@@ -187,6 +187,7 @@ struct HudData {
     };
     std::vector<Symbol> symbols;
     float camera_x = 0, camera_y = 0;
+    float camera_yaw = 0; // clockwise from north, radians
     std::array<bool, 3> camera_slots{}; // saved camera positions
 
     // The command bar of the selection (navigator), and the equipment row.

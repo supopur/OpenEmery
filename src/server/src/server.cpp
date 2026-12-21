@@ -861,14 +861,16 @@ struct GameServer::Impl {
                 s.execute({c.player, sim::cmd::SetSelected{unit, false}});
             s.execute({c.player, sim::cmd::SetSelected{id, true}});
         }
-        if (m.to_target) { // the purchase panel's "send to target": to the clicked point
-            Vec3 goal = m.target;
-            goal.z = s.ground_height(goal.x, goal.y);
-            s.execute(sim::cmd::MoveTo{id, goal});
-        } else if (distance > 0) { // drive (walk) in from the entry
+        // Clear the entry lane first. Routing directly from outside the walk grid can fail.
+        if (distance > 0) {
             Vec3 goal = start + direction * distance;
             goal.z = s.ground_height(goal.x, goal.y);
             s.execute(sim::cmd::MoveTo{id, goal});
+        }
+        if (m.to_target) {
+            Vec3 goal = m.target;
+            goal.z = s.ground_height(goal.x, goal.y);
+            s.execute(sim::cmd::MoveTo{id, goal, sim::ActionInsert::Append});
         }
     }
 
@@ -1052,6 +1054,13 @@ struct GameServer::Impl {
                 c->wants_fire_params ? scratch.snapshot.fire_params : std::optional<sim::FireParams>{};
             c->wants_fire_params = false;
             net::State state;
+            for (const auto& peer : clients) {
+                if (!peer->joined || peer == c) continue;
+                Vec3 eye, forward, up;
+                if (s.reported_camera(peer->player, eye, forward, up)) {
+                    state.cameras.push_back({peer->player, peer->name, eye, forward, up});
+                }
+            }
             state.full = c->needs_full;
             state.paused = paused;
             state.time_scale = time_scale;

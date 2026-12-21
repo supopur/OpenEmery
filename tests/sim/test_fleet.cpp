@@ -79,9 +79,9 @@ TEST_CASE("sim fleet: the starting fleet comes from freeplaybase, prices from th
     const Fleet f = make_fleet(catalog(), params, base);
     CHECK(f.active);
     CHECK(f.parking == 35);
-    REQUIRE(f.units.size() == 2);
+    REQUIRE(f.units.size() == 1);
     CHECK(f.units[0] == FleetUnit{"RW", 4, 0, 15000, 7500});
-    CHECK(f.units[1] == FleetUnit{"LPF", 0, 0, 30000, 15000}); // the cost price of the LPF on 090612
+    CHECK(f.find("LPF") == nullptr);
     CHECK(f.owned_total() == 4);
     CHECK(f.free_spaces() == 31);
     CHECK(f.find("rw") == &f.units[0]);

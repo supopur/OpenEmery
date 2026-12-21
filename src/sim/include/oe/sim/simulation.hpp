@@ -759,6 +759,13 @@ class Simulation {
     // Where the player looks from, as a view reported it or a script set it: the player
     // the running script answers (script_player), else the host.
     // A script that named a camera player (OECamera::SetTargetPlayer) reads that player's.
+    bool reported_camera(PlayerId player, Vec3& eye, Vec3& forward, Vec3& up) const {
+        const auto& view = view_of(player);
+        eye = view.eye;
+        forward = view.forward;
+        up = view.up;
+        return view.reported;
+    }
     Vec3 camera_eye() const { return view_of(camera_player()).eye; }
     Vec3 camera_forward() const { return view_of(camera_player()).forward; }
     // Members of the unit group `group` (1..kGroupCount) of that player, else empty.
@@ -1262,6 +1269,7 @@ class Simulation {
     bool allowed(PlayerId issuer, ObjectId object, std::string& reason) const;
     struct PlayerView {
         Vec3 eye, forward{0, 0.766f, -0.643f}; // until a view reports its own
+        Vec3 up{0, 0, 1};
         Vec3 jump_eye;                         // where a script moved it last
         bool reported = false;                 // the view told its camera (ReportCamera)
         std::uint32_t jumps = 0;

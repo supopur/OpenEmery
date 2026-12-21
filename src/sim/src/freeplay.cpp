@@ -774,7 +774,9 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
         for (const PersonState& p : persons_.all()) {
             const std::uint32_t s = world_.slot(p.id);
             if (s == World::kNoSlot || (world_.flags(s) & kHidden) || world_.owner(s) != kNoPlayer) continue;
-            if (p.dead || p.injured || p.arrested) continue;
+            const auto* mover = world_.mover(p.id);
+            if (!mover || mover->house || mover->vehicle || p.role != PersonRole::Civilian || p.carried_by ||
+                p.led_by || p.dead || p.injured || p.arrested) continue;
             pool.push_back(p.id);
         }
         if (!pool.empty()) {
@@ -832,8 +834,11 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
         target = pick_civilian();
         if (target) {
             pos = world_.position(world_.slot(target));
-            // The other crimes are not played out yet: the perpetrator runs away until arrested
-            // or dead.
+            // A suspect must be arrestable and run from squad members, like a script-created gangster.
+            if (auto* suspect = persons_.find(target)) {
+                suspect->role = PersonRole::Gangster;
+                suspect->behaviour = static_cast<std::int32_t>(GangsterBehaviour::CivilUnarmed);
+            }
             apply(CommandMessage{kSystemPlayer,
                                  cmd::SetPersonBehaviour{target, cmd::BehaviourSetting::Fleeing, 0.0f, true, {}}});
         }

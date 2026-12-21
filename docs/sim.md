@@ -1743,7 +1743,7 @@ their commands. What the engine does for that (D-090):
 - `PushActionShowHide(mode, hide)` is `cmd::ShowHide`: `true` hides.
 - `Game::AddToGroup(object, n)` puts the object into the player's unit group `n + 1`
   (keys 1..6): scripts count from 0 (**likely**: KH puts its overview desk in group 5 and
-  its start text calls it group 6).
+  its start text calls it group 6). Queued script commands retain the initiating player for camera and group changes.
 - `Camera::SetMinCamZ` / `SetMaxCamZ` limit the eye's height (`cmd::SetCameraLimit`);
   before a script sets one there is no limit (**unknown** what the original's are).
 - `Game::ShowEvent` and `Mission::PlayHint` only write their text (ticker, hint window).
@@ -2080,7 +2080,7 @@ Facts to get from the maintainer or the original game (not to guess):
 Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy::read_freeplay_params` into `model::FreeplayParams`, `src/sim/src/freeplay.cpp`, `src/sim/include/oe/sim/freeplay.hpp`).
 
 - **State (`FreeplayState`):** deterministic RNG (`std::mt19937` seeded from `FreeplayParams::seed`, falling back to `SimSetup::seed`), `event_frequency_factor` (initialized from `GlobalEventFrequencyFactor`, changed via `cmd::SetEventFrequency`), active `ActiveFreeplayEvent` list (`cmd::ShowFreeplayEvent`, `cmd::FinishFreeplayEvent`), and `freeplay_score` — all replicated in `Snapshot`, as are `freeplay_over` and `weather` (protocol version 10). The task list `FreeplayState::tasks` keeps every event shown (type, ticker key, start time of day, state open/complete/failed, points, and where it happens: the event's position and, for a director event, its target object, which a click on the task's row looks at), the oldest finished dropped past `kKeptTasks` (64); `Snapshot::freeplay_tasks` shares it (a new list only when it changes) and `Snapshot::freeplay` says the map is free play: the HUD's Tasks tab and score (protocol 26).
-- **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, rescued, or arrested (casualties: see "Free play casualties" below). Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. `EFPRunningAmok`, `EFPRowdy`, `EFPBecomingMurderer`, `EFPDemonstration`, `EFPRiotMob` and `EFPPunchFest` are played out ("Gangsters and crowds"); the other crime events only set a civilian fleeing. A crowd event ends when its crowd has gone, not when its first member is arrested. Player-owned units are never dispatched by the director.
+- **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, rescued, or arrested (casualties: see "Free play casualties" below). Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. `EFPRunningAmok`, `EFPRowdy`, `EFPBecomingMurderer`, `EFPDemonstration`, `EFPRiotMob` and `EFPPunchFest` are played out ("Gangsters and crowds"); the other crime events turn an available civilian into an unarmed gangster who keeps fleeing while the event is open. The snapshot marks fleeing gangsters separately from panicking civilians. A crowd event ends when its crowd has gone, not when its first member is arrested. Player-owned units are never dispatched by the director.
 - **Civilian breakdowns** (`EFPEventCivilcarDefect`). The director prefers civilian traffic
   and path followers, falling back to anonymous or parking cars. It stops the car and
   sets it on fire before announcing the call. Traffic retirement and wreck cleanup leave
@@ -2153,8 +2153,9 @@ interface: docs/presentation.md "In-game interface".
   `mp_` maps, `freeplaybase_d.xml` on `_d.` maps, falling back to the first;
   `codec::legacy::read_freeplay_base`) on a free play map without a mission and executes
   `cmd::SetFleet{make_fleet(...)}`: one entry per vehicle of the catalogue with a free play
-  prototype that is not `<hidden>` (the base game's FMB), owned as the file's `<vehicle
-  prototype count>` says (matched by prototype, case and slashes ignored). The base game's file
+  prototype listed in the mode's fleet file and not marked `<hidden>`. A count of zero
+  permits buying. An omitted vehicle stays out of the menu. The initial fleet size comes
+  from `<vehicle prototype count>` (matched by prototype, case and slashes ignored). The base game's file
   lists 24 vehicles (NEF 3, RTW 3, RW 3, TLF 2, GTF 2, DLK 1, STW 3, MTW 1, SW 1, PHC 1, FGRI 1,
   ASF 3), BFERF's its desk units (`__Leitstand`, BFE_ALL once). Without the file, outside free
   play and in missions there is no fleet (`active` false) and every unit is sent without owning
@@ -2180,7 +2181,9 @@ interface: docs/presentation.md "In-game interface".
   `cmd::DeployUnit`. A host's free unit (`free`) costs nothing and is not counted.
 - **Views:** `Snapshot::fleet`, the fleet with `deployed` filled, rebuilt only when it or a
   deployed count changed, and replicated whole when it changed (protocol 26). The viewer turns it
-  into `ui::HudFleet`.
+  into `ui::HudFleet`. Send to target arms a crosshair. Click the world with either mouse
+  button or click the minimap to dispatch. Escape cancels. The vehicle clears its entry
+  lane before heading to the target.
 - **Not built:** `SquadPriceGrowth`, `MaxBudget` and earnings from the base; money per player in
   multiplayer; buying persons (the original buys only vehicles; persons are paid per deployment).
 - Tests: `tests/sim/test_fleet.cpp`, `tests/codec/test_freeplay_params.cpp` (freeplaybase),

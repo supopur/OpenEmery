@@ -660,6 +660,59 @@ bool HudView::open(const std::string& what) {
     return false;
 }
 
+void HudView::draw_markers(const SimView& sim, const Scene& scene, const MapStream& stream,
+                           float width, float height) {
+    if (!hud_ || !sim.game()) return;
+    const auto& game = *sim.game();
+    using namespace render;
+    if (width <= 0 || height <= 0) return;
+    const auto& camera = scene.camera;
+    const auto eye = camera.eye();
+    const float focal = 0.5f * height / std::tan(camera.lens_fov() * 0.5f);
+    const UiRect screen{0, 0, width, height};
+    const auto project = [&](Vec3 p) -> std::optional<Vec3> {
+        const Vec3 v = p - eye;
+        const float z = dot(v, camera.forward());
+        if (!(z > 1)) return {};
+        const float x = width * 0.5f + focal * dot(v, camera.right()) / z;
+        const float y = height * 0.5f - focal * dot(v, camera.up()) / z;
+        if (!std::isfinite(x) || !std::isfinite(y)) return {};
+        return Vec3{x, y, z};
+    };
+    if (const auto snapshot = game.view().latest) {
+        for (const auto& o : snapshot->objects) {
+            if (!(o.flags & sim::kFleeingSuspect) || (o.flags & (sim::kHidden | sim::kInVehicle))) continue;
+            const auto p = project(o.position + Vec3{0, 0, 235});
+            if (!p || !screen.contains(p->x, p->y)) continue;
+            if (const auto* icon = resources_->image("mod:Textures/escape_person.dds")) {
+                const float r = 12 * hud_->scale();
+                list_.quad({p->x - r, p->y - r, p->x + r, p->y + r}, {0, 0, 1, 1}, icon->texture,
+                           0xffffffffu, screen);
+            }
+        }
+    }
+    std::vector<std::pair<float, std::uint32_t>> hits;
+    for (const auto& peer : sim.camera_labels()) {
+        const auto at = peer.position;
+        const auto projected = project(at);
+        if (!projected || !screen.contains(projected->x, projected->y)) continue;
+        hits.clear();
+        stream.pick_scenery(eye, normalize(at - eye), hits);
+        const float distance = length(at - eye);
+        if (std::any_of(hits.begin(), hits.end(), [&](auto hit) { return hit.first < distance - 1; })) continue;
+        UiTextStyle style;
+        style.font = resources_->font("mod:Fonts/arial_8");
+        if (!style.font) continue;
+        style.scale = hud_->scale();
+        style.color = peer.colour;
+        const float x = projected->x, y = projected->y - 145 * focal / projected->z - 4;
+        const float half = text_width(peer.name, style) * 0.5f;
+        const float top = y - style.font->line_height() * style.scale;
+        list_.quad({x - half - 4, top - 2, x + half + 4, y + 2}, {}, 0, 0xcd101010u, screen);
+        draw_text(list_, peer.name, {x - half, top, x + half + 1, y}, style, screen);
+    }
+}
+
 drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& sim, Scene& scene,
                                    std::uint32_t width, std::uint32_t height, double time) {
     last_time_ = time;
@@ -681,6 +734,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
     data.world_y0 = b[1];
     data.world_x1 = b[2];
     data.world_y1 = b[3];
+    data.camera_yaw = scene.camera.yaw();
     data.camera_x = scene.camera.pivot.x;
     data.camera_y = scene.camera.pivot.y;
     for (std::size_t i = 0; i < cameras_.size(); ++i) {
@@ -745,11 +799,20 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
                 data.symbols.push_back({o.position.x, o.position.y, ui::RadarSymbol::Injured});
                 continue;
             }
+            if (o.flags & sim::kFleeingSuspect) {
+                data.symbols.push_back({o.position.x, o.position.y, ui::RadarSymbol::Gangster});
+                continue;
+            }
+            if (o.flags & sim::kSmoking) {
+                data.symbols.push_back({o.position.x, o.position.y, ui::RadarSymbol::MissionSpot});
+                continue;
+            }
             if (const int kind = symbol_kind(sim, o.id); kind >= 0) {
                 data.symbols.push_back({o.position.x, o.position.y, static_cast<ui::RadarSymbol>(kind)});
             }
         }
         for (const auto& f : snap.fire_emitters) {
+            if (f.intensity <= 0) continue;
             data.symbols.push_back({f.position.x, f.position.y, ui::RadarSymbol::Fire});
         }
         // The selected unit; its picture and name are looked up when it changes.
@@ -1015,7 +1078,9 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
         const Vec3 place = o ? o->position : t.position;
         scene.focus_ground(place.x, place.y);
     }
-    if (ev.minimap_jump) {
+    if (ev.minimap_jump && sim.picking_call_target()) {
+        sim.dispatch_at({ev.minimap_jump->first, ev.minimap_jump->second, 0});
+    } else if (ev.minimap_jump) {
         scene.focus_ground(ev.minimap_jump->first, ev.minimap_jump->second);
     }
     if (ev.command >= 0 && static_cast<std::size_t>(ev.command) < command_buttons_.size()) {
@@ -1078,7 +1143,15 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& input, SimView& si
 
     // The world gets the mouse only where the HUD is not.
     drivers::InputFrame world = input;
-    if (captured) {
+    if (sim.picking_call_target() && !captured) {
+        const float x = input.mouse_x, y = input.mouse_y;
+        const render::UiRect screen{0, 0, static_cast<float>(width), static_cast<float>(height)};
+        for (const float sign : {-1.f, 1.f}) {
+            list_.line(x + sign * 5, y, x + sign * 16, y, 3, 0xff28eeff, screen);
+            list_.line(x, y + sign * 5, x, y + sign * 16, 3, 0xff28eeff, screen);
+        }
+    }
+    if (captured || ev.call_to_target) {
         world.left_clicked = world.right_clicked = world.left_double_clicked = false;
         world.left_pressed = world.right_pressed = false;
         world.left_button = world.right_button = world.middle_button = false;

@@ -64,6 +64,8 @@ enum ObjectFlag : std::uint32_t {
     // Montana's dispatchers this way): in snapshots it counts as hidden. Scripts still find and
     // select it, and IsHidden is false. SetPosition or leaving a vehicle or house clears it.
     kUnplaced = 1u << 16,
+    kFleeingSuspect = 1u << 17, // snapshot only, excludes panicking bystanders
+    kSmoking = 1u << 18, // snapshot only, a smoking vehicle without combustion
 };
 
 // A command an object offers (a command script's name, legacy GameObject::AssignCommand)
@@ -157,6 +159,7 @@ struct Action {
     std::uint8_t tries = 0;
     std::uint64_t serial = 0; // stable across insertions and script calls
     std::string command;       // ExecuteCommand: script command name
+    PlayerId script_player = kNoPlayer; // preserve the initiating player across queued commands
     std::int32_t child_id = 0; // ExecuteCommand: childID argument
     bool has_pos = false;      // ExecuteCommand: target_pos is set (Vector overload)
     bool check_target = true;  // ExecuteCommand: run CheckTarget before PushActions

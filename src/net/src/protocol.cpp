@@ -114,8 +114,11 @@ template <class A> void fields(A& a, LobbyRoster& m) {
 template <class A> void fields(A& a, Refused& m) {
     a(m.reason);
 }
+template <class A> void fields(A& a, CameraMarker& m) {
+    a(m.player, m.name, m.eye, m.forward, m.up);
+}
 template <class A> void fields(A& a, State& m) {
-    a(m.full, m.paused, m.time_scale, m.stats, m.payload);
+    a(m.full, m.paused, m.time_scale, m.stats, m.payload, m.cameras);
 }
 template <class A> void fields(A& a, CommandBar& m) {
     a(m.units, m.buttons);

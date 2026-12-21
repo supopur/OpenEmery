@@ -435,6 +435,7 @@ struct SetCamera {
 // Where a view's camera is, for scripts that read it (Camera::Get, GetDirection).
 struct ReportCamera {
     Vec3 eye, forward; // forward has length 1
+    Vec3 up{0, 0, 1}; // camera up preserves roll
 };
 // SetHidden as a queued action (legacy PushActionShowHide): any object hides or shows
 // itself when its turn comes.

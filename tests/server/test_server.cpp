@@ -94,6 +94,14 @@ TEST_CASE("server: two clients join and stay in step with it") {
     CHECK(host.client->host());
     CHECK_FALSE(guest.client->host());
     CHECK(guest.state().money == 1000);
+    guest.client->command(sim::cmd::ReportCamera{{100, 200, 300}, {0, 0.6f, -0.8f}, {1, 0, 0}});
+    step(*server, {&host, &guest});
+    REQUIRE(host.client->cameras(host.state()).size() == 1);
+    CHECK(host.client->cameras(host.state())[0].player == guest.client->player());
+    CHECK(host.client->cameras(host.state())[0].name == "guest");
+    CHECK(host.client->cameras(host.state())[0].eye.x == 100);
+    CHECK(host.client->cameras(host.state())[0].up.x == 1);
+    CHECK(guest.client->cameras(guest.state()).empty());
 
     host.client->game_command(
         sim::cmd::Spawn{sim::ObjectKind::Person, "", "a", {0, 0, 0}, 0, sim::kHostPlayer});

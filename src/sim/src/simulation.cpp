@@ -1235,6 +1235,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 } else if (check(c.object)) {
                     world_.ensure_mover(c.object, default_params(world_.kind(world_.slot(c.object))));
                     Action a = action(Action::Type::ExecuteCommand);
+                    a.script_player = msg.issuer == kSystemPlayer ? script_player_ : msg.issuer;
                     a.command = c.command;
                     a.other = c.target;
                     a.fire = c.fire;
@@ -1498,6 +1499,7 @@ void Simulation::apply(const CommandMessage& msg) {
                         m.actions.front().started = false;
                     }
                     world_.set_position(m.slot, c.position);
+                    fire_.relocate(world_, c.object);
                     if (world_.flags(m.slot) & kUnplaced) {
                         world_.set_flags(m.slot, world_.flags(m.slot) & ~kUnplaced);
                     }
@@ -1565,6 +1567,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 PlayerView& v = edit_view(player_of(msg.issuer));
                 v.eye = c.eye;
                 v.forward = c.forward;
+                v.up = c.up;
                 v.reported = true;
             } else if constexpr (std::is_same_v<T, cmd::ShowHide>) {
                 // Any object, as for DeleteOwner: scripts hide helpers and new units.
@@ -2271,7 +2274,9 @@ void Simulation::dispatch_action_completions() {
             const ScriptCommandCall call{id, a.command, a.other, a.fire, a.target, a.has_pos, a.child_id,
                                          a.check_target, {static_cast<cmd::MapTarget::Kind>(a.mode), a.path}};
             executing_command_ = id;
+            const PlayerId previous_player = std::exchange(script_player_, a.script_player);
             command_handler_(call);
+            script_player_ = previous_player;
             executing_command_ = kNoObject;
             world_.events().raise({"CommandExecuted", id, call.target, call.child_id, 0, 0.0f,
                                    call.command, 0});
@@ -6253,10 +6258,14 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.sustained = m.sustained ? static_cast<std::uint8_t>(static_cast<int>(m.sustained->type) + 1) : 0;
         write_pose(m, s);
         s.health = 1;
+        if (world_.kind(m.slot) == ObjectKind::Vehicle && fire_.is_smoking(m.id) && !fire_.is_burning(m.id))
+            s.flags |= kSmoking;
         if (const PersonState* p = persons_.find(m.id)) {
             s.health = p->injured ? std::clamp(p->life / p->max_life, 0.0f, 1.0f)
                                   : std::clamp(p->health / p->max_health, 0.0f, 1.0f);
             s.flags |= p->dead ? kDead : p->injured ? kInjured : 0u;
+            if (p->role == PersonRole::Gangster && p->fleeing && !p->arrested && !p->dead && !p->injured)
+                s.flags |= kFleeingSuspect;
             if (p->dying > 0) {
                 s.flags |= kDying;
                 s.health = std::clamp(p->dying / std::max(persons_.rules().revive_seconds, 0.001f), 0.0f, 1.0f);

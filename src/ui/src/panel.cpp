@@ -453,7 +453,18 @@ void Panel::draw_node(render::UiDrawList& list, int i, const UiPlacement& at, co
                 uv = {0, 0, layout.width() / tw, layout.height() / th};
                 repeat = uv.x1 > 1.0f || uv.y1 > 1.0f;
             }
+            const auto first = list.vertices.size();
             list.quad(screen, uv, img->texture, color, clip, repeat);
+            if (n.image_rotation != 0 && list.vertices.size() > first) {
+                const float cx = (screen.x0 + screen.x1) * 0.5f, cy = (screen.y0 + screen.y1) * 0.5f;
+                const float c = std::cos(n.image_rotation), s = std::sin(n.image_rotation);
+                for (auto k = first; k < list.vertices.size(); ++k) {
+                    auto& v = list.vertices[k];
+                    const float x = v.x - cx, y = v.y - cy;
+                    v.x = cx + c * x - s * y;
+                    v.y = cy + s * x + c * y;
+                }
+            }
         }
     }
 

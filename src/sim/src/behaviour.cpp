@@ -75,6 +75,9 @@ void Simulation::apply_behaviour(const cmd::SetPersonBehaviour& c) {
             p->flee_panic = c.value != 0;
             p->flee_from = flee_danger(*p, pos, m->heading);
             p->flee_range = setup_.behaviour.flee_range;
+            // A distant squad member must not make a newly ordered flight end before its first step.
+            if (distance_xy(pos, p->flee_from) >= p->flee_range)
+                p->flee_from = pos - Vec3{std::cos(m->heading), std::sin(m->heading), 0};
             p->flee_tries = 0;
             p->flee_retry = 0;
             p->resorting = false;
@@ -385,7 +388,18 @@ void Simulation::update_behaviour() {
             }
             const float d = distance_xy(world_.position(m->slot), p.flee_from);
             const bool safe = d >= p.flee_range || p.flee_tries >= kMaxTries || (p.flee_on_path && p.flee_tries > 0);
-            if (safe) {
+            if (safe && p.role == PersonRole::Gangster && !p.flee_on_path && !p.arrested &&
+                std::any_of(freeplay_.active_events.begin(), freeplay_.active_events.end(),
+                            [&](const auto& event) { return event.target == p.id; })) {
+                if (tick_ >= p.flee_retry) {
+                    const Vec3 at = world_.position(m->slot);
+                    p.flee_from = flee_danger(p, at, m->heading);
+                    if (distance_xy(at, p.flee_from) >= p.flee_range)
+                        p.flee_from = at - Vec3{std::cos(m->heading), std::sin(m->heading), 0};
+                    p.flee_tries = 0;
+                    start_flight(p, *m);
+                }
+            } else if (safe) {
                 calm_down(p, *m);
             } else if (tick_ >= p.flee_retry) {
                 start_flight(p, *m);

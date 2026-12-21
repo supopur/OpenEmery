@@ -1486,6 +1486,22 @@ void FireSystem::remove_dead(const World& world) {
     static_dirty_ = true;
 }
 
+// A script can move an initially static scene prop. Its fire children must leave the
+// staging area immediately, even when Burn follows SetPosition in the same tick.
+void FireSystem::relocate(const World& world, ObjectId object_id) {
+    const auto slot = world.slot(object_id);
+    if (slot == World::kNoSlot) return;
+    visit_fires(object_id, [&](std::uint32_t i) {
+        if (!(flags_[i] & kMovable)) static_dirty_ = true;
+        flags_[i] |= kMovable;
+        pos_[i] = transform(world.rotation(slot), local_[i], world.position(slot));
+        received_[i] = smoke_in_[i] = 0;
+        if (i < received_next_.size()) received_next_[i] = smoke_next_[i] = 0;
+        for (auto& v : far_received_) if (i < v.size()) v[i] = 0;
+        for (auto& v : far_smoke_) if (i < v.size()) v[i] = 0;
+    });
+}
+
 void FireSystem::rebuild_cells(const World& world) {
     const float cell = std::max(64.0f, params_.grid_cell);
     auto key_of = [&](Vec3 p) { return cell_key(cell_coord(p.x, cell), cell_coord(p.y, cell)); };
@@ -1552,8 +1568,14 @@ void FireSystem::spread(const World& world, float dt) {
     const std::uint32_t slices = spread_slices_, phase = spread_phase_;
     std::uint32_t pairs = 0;
 
+    // Mods keep future incident props hidden together. They cannot exchange heat there.
+    const auto staged = [&](std::uint32_t i) {
+        if (!owners_[i]) return false;
+        const auto slot = world.slot(owners_[i]);
+        return slot == World::kNoSlot || (world.flags(slot) & (kHidden | kUnplaced)) != 0;
+    };
     for (const std::uint32_t s : active_) {
-        if (!(flags_[s] & kBurning) || s % slices != phase || s >= received_next_.size()) {
+        if (!(flags_[s] & kBurning) || s % slices != phase || s >= received_next_.size() || staged(s)) {
             continue;
         }
         // A far source (LOD) sends once in far_cycles_ passes, to the buffer of its group.
@@ -1592,7 +1614,7 @@ void FireSystem::spread(const World& world, float dt) {
         const float q_frac = peak_[s] > 0.0f ? std::clamp(q_[s] / peak_[s], 0.0f, 2.0f) : 1.0f;
 
         auto visit = [&](std::uint32_t t) {
-            if (t == s || t >= received_next_.size()) {
+            if (t == s || t >= received_next_.size() || staged(t)) {
                 return;
             }
             ++pairs;

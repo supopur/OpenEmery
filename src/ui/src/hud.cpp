@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <cstdio>
 #include <span>
 #include <utility>
@@ -786,6 +787,9 @@ void Hud::show(const HudData& data) {
                                             cy + d.height() * 0.5f});
             radar.set_visible(radar_display_, fx >= 0 && fx <= 1 && fy >= 0 && fy <= 1);
         }
+        // The original view bitmap opens to the right. Camera yaw starts at north.
+        if (radar_square_ >= 0)
+            radar.node(radar_square_).image_rotation = data.camera_yaw - std::numbers::pi_v<float> / 2;
         symbols_.assign(data.symbols.begin(), data.symbols.end());
         const Panel::Hit hover = hover_part_ == Part::Radar ? radar.hover() : Panel::Hit{};
         for (std::size_t l = 0; l < ids_.layer.size(); ++l) {
@@ -1087,7 +1091,7 @@ void Hud::draw(render::UiDrawList& list, double time) const {
             const UiRect clip{s.at.sx(map.x0), s.at.sy(map.y0), s.at.sx(map.x1), s.at.sy(map.y1)};
             const float ww = std::max(world_[2] - world_[0], 1e-3f), wh = std::max(world_[3] - world_[1], 1e-3f);
             for (const auto& sym : symbols_) {
-                if (!layers_[static_cast<std::size_t>(layer_of(sym.kind))]) {
+                if (sym.kind != RadarSymbol::MissionSpot && !layers_[static_cast<std::size_t>(layer_of(sym.kind))]) {
                     continue;
                 }
                 const model::UiElement* style = symbol_styles_[static_cast<std::size_t>(sym.kind)];

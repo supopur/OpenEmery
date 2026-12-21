@@ -159,7 +159,7 @@ template <class A> void fields(A& a, cmd::SetCamera& c) {
     a(c.eye);
 }
 template <class A> void fields(A& a, cmd::ReportCamera& c) {
-    a(c.eye, c.forward);
+    a(c.eye, c.forward, c.up);
 }
 template <class A> void fields(A& a, cmd::AerialOrder& c) {
     a(c.vehicle, c.target, c.player.value, c.operation, c.point);

@@ -709,3 +709,43 @@ TEST_CASE("sim freeplay: OnExplode veto consumes the breakdown timer and still a
     sim.tick();
     CHECK((sim.object_flags(car) & 16u) != 0);
 }
+
+TEST_CASE("sim freeplay: a relocated prop burns at the incident and a smoking marker gives no heat") {
+    Simulation sim(make_freeplay_setup(1, 0, 0));
+    const auto crate = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "prop", {}, 0, kNoPlayer});
+    const auto marker = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "marker", {}, 0, kNoPlayer});
+    sim.execute(cmd::SetPosition{crate, {12000, 0, 0}});
+    sim.execute(cmd::Ignite{crate, {}, 0});
+    const auto child = sim.fire().fire(sim.fire().fire_child(crate, std::size_t{0}));
+    REQUIRE(child);
+    CHECK(child->position.x == 12000);
+    Snapshot snap;
+    for (const float value : {1.f, 0.f, 1.f}) {
+        sim.execute(cmd::SetFireValue{marker, {}, FireValue::Smoking, value});
+        sim.tick();
+        sim.write_snapshot(snap);
+        REQUIRE(snap.find(marker));
+        CHECK(bool(snap.find(marker)->flags & kSmoking) == (value > 0));
+        CHECK_FALSE(sim.fire().is_burning(marker));
+    }
+}
+
+TEST_CASE("sim freeplay: a pickpocket runs and carries the suspect marker") {
+    auto setup = make_freeplay_setup(42);
+    setup.freeplay_params->events.front().name = "EFPPickpocketing";
+    Simulation sim(setup);
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "civilian", {}, 0, kNoPlayer});
+    for (int i = 0; i < 80 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE_FALSE(sim.freeplay_events().empty());
+    REQUIRE(sim.freeplay_events().front().target == id);
+    sim.execute(cmd::SetEventFrequency{0});
+    for (int i = 0; i < 40; ++i) sim.tick();
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.find(id));
+    CHECK((snap.find(id)->flags & kFleeingSuspect) != 0);
+    CHECK(std::hypot(snap.find(id)->position.x, snap.find(id)->position.y) > 10);
+}

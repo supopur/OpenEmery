@@ -495,6 +495,7 @@ class FireSystem {
     // object has no energy.
     bool damage_energy(ObjectId object, float amount, std::vector<FireEvent>& events);
     bool set_position(FireId id, Vec3 position);
+    void relocate(const World& world, ObjectId object);
     void set_wind(Vec3 direction, float speed);
     // The weather that slows outdoor fires (null: none). The simulation sets it before each update;
     // it only reads it.

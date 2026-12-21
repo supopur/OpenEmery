@@ -670,11 +670,12 @@ void SimView::sync_camera(const sim::Snapshot& latest, double time,
         camera_driver_.place(camera);
     }
     const Vec3 eye = camera.eye();
-    if (eye.x != told_eye_.x || eye.y != told_eye_.y || eye.z != told_eye_.z ||
-        forward.x != told_forward_.x || forward.y != told_forward_.y || forward.z != told_forward_.z) {
+    const Vec3 up = camera.up();
+    if (eye != told_eye_ || forward != told_forward_ || up != told_up_) {
         told_eye_ = eye;
         told_forward_ = forward;
-        link_->command(sim::cmd::ReportCamera{eye, forward});
+        told_up_ = up;
+        link_->command(sim::cmd::ReportCamera{eye, forward, up});
     }
 }
 
@@ -932,6 +933,24 @@ bool SimView::call_unit(const std::string& id, model::Service service, std::int3
     return true;
 }
 
+void SimView::dispatch_at(Vec3 target) {
+    if (!pending_call_ || !link_) return;
+    last_called_ = pending_call_->id;
+    for (int n = 0; n < pending_call_->count; ++n) { // the server checks the money of each
+        net::CallUnit call;
+        call.unit = pending_call_->id;
+        call.service = static_cast<std::uint8_t>(pending_call_->service);
+        call.to_target = true;
+        call.target = target;
+        if (pending_call_->crew) {
+            call.crew_chosen = true;
+            call.crew = *pending_call_->crew;
+        }
+        link_->client().send(call);
+    }
+    pending_call_.reset();
+}
+
 bool SimView::call_unit_to_target(const std::string& id, model::Service service, std::int32_t price, int count,
                                   const std::vector<std::string>* crew) {
     if (!link_ || id.empty()) {
@@ -1071,25 +1090,13 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     hovered_ = pointer_over_world_ ? effective_hover(aim, unit_hovered) : sim::ObjectId{};
     const std::optional<Vec3> ground = aim.has_ground ? std::optional{aim.floor} : std::nullopt;
     const Vec3 point = aim.point;
-    if (pending_call_ && (in.left_clicked || in.right_clicked || in.was_pressed(drivers::Key::Escape))) {
-        // The purchase panel's "send to target": this click is where the units go.
-        if (in.left_clicked && ground) {
-            const Vec3 target = *ground;
-            last_called_ = pending_call_->id;
-            for (int n = 0; n < pending_call_->count; ++n) { // the server checks the money of each
-                net::CallUnit call;
-                call.unit = pending_call_->id;
-                call.service = static_cast<std::uint8_t>(pending_call_->service);
-                call.to_target = true;
-                call.target = target;
-                if (pending_call_->crew) {
-                    call.crew_chosen = true;
-                    call.crew = *pending_call_->crew;
-                }
-                link_->client().send(call);
-            }
+    const bool targeting = pending_call_.has_value();
+    if (targeting) {
+        if (in.was_pressed(drivers::Key::Escape)) {
+            pending_call_.reset();
+        } else if ((in.left_clicked || in.right_clicked) && ground) {
+            dispatch_at(*ground);
         }
-        pending_call_.reset();
     } else if (in.left_double_clicked && unit_hovered && selectable(latest.find(unit_hovered))) {
         // A double-click uses the first eligible double-clickable command.
         selected_ = {unit_hovered};
@@ -1106,7 +1113,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             pick(unit_hovered, latest, mode, scene, width, height);
         }
     }
-    if (in.right_clicked && !selected_.empty() && (hovered || ground)) {
+    if (!targeting && in.right_clicked && !selected_.empty() && (hovered || ground)) {
         order(selected_, current_, hovered, point, false, floor, aim.behind);
     }
     if (in.was_pressed(drivers::Key::Escape)) {
@@ -1508,6 +1515,9 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         hose_view_.ground([this](float x, float y) { return link_->ground_height(x, y); });
     }
     hose_view_.draw(renderer, scene, stream, latest.hoses.read(), hose_hands_, scene.camera.eye());
+    if (in.is_held(drivers::Key::Ctrl) && in.was_pressed(drivers::Key::Num0))
+        show_players_ = !show_players_;
+    update_cameras(renderer, scene, view);
     update_route_overlay(renderer, scene, latest);
     fire_.update(latest, stream, scene, hose_hands_);
     combat_.update(latest, *link_, hose_hands_, scene, width, height);
@@ -1807,6 +1817,87 @@ Mat4 SimView::place_held(sim::ObjectId id, const sim::ObjectState& state, const 
     }
     l.drawn = out;
     return out;
+}
+
+namespace {
+
+// Camera-local coordinates: +Y up, -Z through the lens. Narrow square beams keep
+// the wireframe visible edge-on and use the same depth test as the rest of the map.
+render::RenderMesh camera_mesh(std::uint32_t colour) {
+    render::RenderMesh mesh;
+    const auto beam = [&](Vec3 a, Vec3 b) {
+        const Vec3 axis = normalize(b - a);
+        const Vec3 side = normalize(cross(axis, std::abs(axis.z) < 0.9f ? Vec3{0, 0, 1} : Vec3{0, 1, 0}));
+        const Vec3 up = cross(axis, side);
+        const Vec3 ring[] = {side + up, up - side, (side + up) * -1, side - up};
+        for (int i = 0; i < 4; ++i) {
+            const Vec3 u = ring[i] * 5, v = ring[(i + 1) % 4] * 5;
+            for (const Vec3 p : {a + u, a + v, b + v, b + u})
+                mesh.vertices.push_back({p, normalize(u + v), {}, colour});
+        }
+    };
+    const auto corner = [](int i) {
+        return Vec3{i & 1 ? 80.f : -80.f, i & 2 ? 80.f : -80.f, i & 4 ? 80.f : -80.f};
+    };
+    for (int i = 0; i < 8; ++i)
+        for (int bit : {1, 2, 4})
+            if (!(i & bit)) beam(corner(i), corner(i | bit));
+    const Vec3 tip{0, 0, -340};
+    beam({}, tip);
+    for (Vec3 tail : {Vec3{60, 0, -240}, {-60, 0, -240}, {0, 60, -240}, {0, -60, -240}})
+        beam(tip, tail);
+    quad_indices(mesh.indices, mesh.vertices.size() / 4);
+    mesh.materials.emplace_back().unlit = true;
+    mesh.submeshes.push_back({0, static_cast<std::uint32_t>(mesh.indices.size()), 0});
+    mesh.bounds = render::compute_bounds(mesh.vertices);
+    return mesh;
+}
+
+std::optional<Mat4> marker_pose(const net::CameraMarker& pose) {
+    if (!(length(pose.eye) < 1000000) || !(length(pose.forward) < 2) || !(length(pose.up) < 2) ||
+        !(length(cross(pose.forward, pose.up)) > 0.001f)) return {};
+    return render::inverse_rigid(render::look_at(pose.eye, pose.eye + pose.forward, pose.up));
+}
+
+} // namespace
+
+void SimView::update_cameras(drivers::Renderer& renderer, Scene& scene, const GameLink::View& view) {
+    camera_labels_.clear();
+    const auto& client = link_->client();
+    const auto& latest = client.cameras(*view.latest);
+    const auto& previous = view.previous ? client.cameras(*view.previous) : latest;
+    for (const auto& [id, instance] : camera_instances_) {
+        if (!show_players_ || std::none_of(latest.begin(), latest.end(), [&](const auto& p) {
+                return p.player.value == id && marker_pose(p).has_value();
+            }))
+            scene.instances.set_visible(instance, false);
+    }
+    if (!show_players_) return;
+    constexpr std::uint32_t colours[] = {0xffffcf55, 0xff56ddff, 0xff84ed68, 0xffbb78ff, 0xffed8bca, 0xff7185ff};
+    for (const auto& peer : latest) {
+        const auto id = peer.player.value;
+        auto pose = marker_pose(peer);
+        if (!pose || !id || id > sim::kMaxPlayerId || peer.player == client.player()) continue;
+        const auto colour = colours[(id - 1) % std::size(colours)];
+        const auto from = std::find_if(previous.begin(), previous.end(),
+                                       [&](const auto& p) { return p.player == peer.player; });
+        if (from != previous.end() && length(from->eye - peer.eye) < 2500) {
+            if (const auto start = marker_pose(*from))
+                *pose = render::interpolate_rigid(*start, *pose, std::clamp(view.alpha, 0.f, 1.f));
+        }
+        auto it = camera_instances_.find(id);
+        if (it == camera_instances_.end()) {
+            const auto mesh = camera_mesh(colour);
+            const auto handle = renderer.create_mesh(mesh);
+            if (!handle) continue;
+            const auto instance = scene.instances.add(*handle, *pose, mesh.bounds, 0, render::Mobility::Dynamic, false);
+            camera_instances_.emplace(id, instance);
+        } else {
+            scene.instances.set_transform(it->second, *pose);
+            scene.instances.set_visible(it->second, true);
+        }
+        camera_labels_.push_back({peer.name, render::transform_point(*pose, {}), colour});
+    }
 }
 
 void SimView::build_road_overlay(drivers::Renderer& renderer, Scene& scene) {

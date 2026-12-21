@@ -2296,6 +2296,8 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
         const float aspect = static_cast<float>(w) / static_cast<float>(h);
         sim_view.set_target_highlight(graphics.target_highlight.on);
         sim_view.frame(in, stream, scene, gpu, w, h);
+        if (game_hud && !exit_open && !benchmark)
+            hud.draw_markers(sim_view, scene, stream, static_cast<float>(w), static_cast<float>(h));
         if (!benchmark && !sim_fire) {
             fire.control(in, scene, w, h);
         }

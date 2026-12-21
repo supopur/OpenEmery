@@ -92,6 +92,14 @@ std::shared_ptr<sim::Snapshot> GameClient::free_snapshot() {
     return pool_.back();
 }
 
+const std::vector<CameraMarker>& GameClient::cameras(const sim::Snapshot& snapshot) const {
+    for (auto it = history_.rbegin(); it != history_.rend(); ++it) {
+        if (it->snapshot.get() == &snapshot) return it->cameras;
+    }
+    static const std::vector<CameraMarker> empty;
+    return empty;
+}
+
 Result<void> GameClient::handle(Delivery& delivery) {
     bytes_received_ += delivery.data.size();
     auto message = decode_server(delivery.data);
@@ -134,7 +142,7 @@ Result<void> GameClient::handle(Delivery& delivery) {
                 history_.pop_back(); // a state without a tick (a pause, a speed change): it replaces
             }
         }
-        history_.push_back({std::move(snapshot), delivery.arrived});
+        history_.push_back({std::move(snapshot), std::move(state->cameras), delivery.arrived});
         while (history_.size() > kHistory) {
             history_.pop_front();
         }

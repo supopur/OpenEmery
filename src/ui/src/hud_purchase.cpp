@@ -181,7 +181,8 @@ std::vector<const model::UnitEntry*> Hud::listed_units() const {
     // Vehicles only (personnel is chosen in the purchase panel), without the hidden ones (the base
     // game's FMB), in folder order.
     for (const auto& u : catalog_->units) {
-        if (u.service == service_ && u.vehicle && !u.hidden && !u.prototype.empty()) {
+        if (u.service == service_ && u.vehicle && !u.hidden && !u.prototype.empty() &&
+            (!purchase_.fleet || !purchase_.fleet->active || fleet_unit(u))) {
             out.push_back(&u);
         }
     }

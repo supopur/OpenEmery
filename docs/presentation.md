@@ -1303,6 +1303,11 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
   drag to move the camera, three saved camera positions (click saves, then restores,
   right click deletes). The visible texel bounds of the map image fill the radar rectangle.
   Symbols, the camera marker and drag input all use that rectangle and the playable bounds.
+  The original radar camera image rotates about its centre with camera yaw.
+  Smoking vehicles use the mission dot, and only emitters with
+  positive intensity use the fire symbol. Smoke-only, non-selectable vehicle markers
+  omit the world plume. The mod controls blinking. Fleeing gangsters get both the radar
+  symbol and the overhead icon described in [legacy/ui.md](legacy/ui.md).
 - **Messages panel** (top): starts collapsed (to its tab; to its message line while a message
   runs). Its first tab, **Tasks**, lists free play's tasks ("07:31 Vehicle on fire!", the
   points once over, STILL OPEN in yellow, COMPLETE in green, FAILED in red), then the calls;

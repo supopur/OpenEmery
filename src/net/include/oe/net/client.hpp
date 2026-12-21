@@ -61,6 +61,8 @@ class GameClient {
         // extrapolates for up to half a tick, then holds).
         float alpha = 1;
     };
+    // Shares the object playout clock. References last until the next update.
+    const std::vector<CameraMarker>& cameras(const sim::Snapshot& snapshot) const;
     View view() const { return view_; }
 
     // What the playout clock measured, for the debug HUD and the viewer's log.
@@ -117,6 +119,7 @@ class GameClient {
     using Time = std::chrono::steady_clock::time_point;
     struct Entry {
         std::shared_ptr<sim::Snapshot> snapshot;
+        std::vector<CameraMarker> cameras;
         Time arrived; // when the server sent it (a socket transport: when it came in)
     };
     Result<void> handle(Delivery& delivery);

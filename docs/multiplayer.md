@@ -237,6 +237,20 @@ with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses un
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
+Version 41 adds an up vector to camera reports and the peer poses introduced in
+version 40. Both peers need the same version. Eye, forward and up specify position
+and full orientation. The viewer interpolates the wireframe cube and arrow between
+snapshots as a depth-tested scene instance. The HUD checks visibility before drawing
+the name. **Ctrl+0** toggles the markers.
+
+**Open compatibility issue with old Hradecko.** The maintainer confirms any player
+can select the shift manager in original multiplayer. The map assigns him a command
+and distinguishes him from eight people using the same prototype
+([person placement fields](formats/e4m.md)). OpenEmery uses the prototype role for
+all nine. The manager has no assigned player. Both the viewer's LAN selection filter
+and the server's owner check reject him. Script selection does not grant control.
+How original multiplayer grants access is unknown.
+
 Version 39 hashes only effective gameplay files (selected map, prototypes, unit XMLs and
 gameplay specs), unwraps legacy containers, normalizes text/XML line endings across
 Windows/macOS/Linux, and adds an opt-in **Accept risk** override in the handshake.

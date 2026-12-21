@@ -64,11 +64,15 @@ Fleet make_fleet(const model::UnitCatalog& catalog, const model::FreeplayParams&
         FleetUnit f;
         f.unit = u.id;
         const std::string key = model::unit_prototype_key(u.prototype);
+        bool listed = false;
         for (const model::FreeplayBaseVehicle& b : base) {
             if (model::unit_prototype_key(b.prototype) == key) {
+                listed = true;
                 f.owned = std::clamp(f.owned + b.count, 0, kMaxFleetCount);
             }
         }
+        // A zero count permits buying. An absent vehicle is outside this mode's fleet.
+        if (!listed) continue;
         const double cost = static_cast<double>(u.price) * static_cast<double>(params.buy_factor);
         f.buy_price = money_value(cost);
         f.sell_price = money_value(static_cast<double>(f.buy_price) * static_cast<double>(params.sell_factor));

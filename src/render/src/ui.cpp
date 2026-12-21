@@ -16,6 +16,36 @@ void UiDrawList::clear() {
     batches.clear();
 }
 
+void UiDrawList::line(float x, float y, float end_x, float end_y, float width, std::uint32_t color,
+                      const UiRect& clip) {
+    const float dx = end_x - x, dy = end_y - y;
+    const float len = std::hypot(dx, dy), r = width * 0.5f;
+    if (!(len > 0) || !std::isfinite(len) || !(r > 0) || clip.width() <= width || clip.height() <= width)
+        return;
+    float start = 0, end = 1;
+    const auto cut = [&](float p, float d, float lo, float hi) {
+        if (d == 0) return p >= lo && p <= hi;
+        float a = (lo - p) / d, b = (hi - p) / d;
+        start = std::max(start, std::min(a, b));
+        end = std::min(end, std::max(a, b));
+        return start < end;
+    };
+    if (!cut(x, dx, clip.x0 + r, clip.x1 - r) || !cut(y, dy, clip.y0 + r, clip.y1 - r)) return;
+    const float nx = -dy / len * r, ny = dx / len * r;
+    const auto base = static_cast<std::uint32_t>(vertices.size());
+    const auto corner = [&](float t, float side) {
+        vertices.push_back({x + t * dx + side * nx, y + t * dy + side * ny, 0, 0, color});
+    };
+    corner(start, -1);
+    corner(end, -1);
+    corner(end, 1);
+    corner(start, 1);
+    if (batches.empty() || batches.back().texture || batches.back().repeat)
+        batches.push_back({0, false, static_cast<std::uint32_t>(indices.size()), 0});
+    indices.insert(indices.end(), {base, base + 1, base + 2, base, base + 2, base + 3});
+    batches.back().index_count += 6;
+}
+
 void UiDrawList::quad(const UiRect& rect, const UiRect& uv, std::uint32_t texture, std::uint32_t color,
                       const UiRect& clip, bool repeat) {
     const UiRect r = rect.intersect(clip);

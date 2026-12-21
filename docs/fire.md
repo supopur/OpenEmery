@@ -5,6 +5,14 @@ physical fire model (D-033, D-060–D-065), the legacy script bridge, calibratio
 every named parameter, and open questions for the maintainer. Facts about the original game
 data are marked **confirmed**, **likely** or **unknown** as in the format docs.
 
+## Scripted incident placement
+
+`SetPosition` relocates the object's fire points immediately, including children of
+previously static scenery. It clears incoming heat and smoke cached at the old location.
+Hidden or unplaced props do not exchange radiant heat or smoke through the spread grid.
+This protects incident props staged together before a script moves them onto the map.
+The cause of every distant ignition in the older Hradecko multiplayer map remains unverified.
+
 ## Goal
 
 - **Compatible:** everything a script can observe behaves as in the original:

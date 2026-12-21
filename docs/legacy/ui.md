@@ -175,7 +175,13 @@ senden".
 ### Markers in the world
 
 - A fleeing suspect carries a black square with a white running man above his head (`090813`)
-  and shows on the minimap (maintainer).
+  and shows on the minimap (maintainer). The matching overhead asset is
+  `Textures/escape_person.dds`. The radar dialog's `gangster` style uses
+  `UI/Game/radar/e3gui_radar_map_fleeing_nos3tc.tga`.
+- **Confirmed** in the old Hradecko scripts, `FOXCMSHOW` toggles `Vehicle::SetSmoking`
+  with a one-second wait and removes the indicator on reveal. The maintainer reports a
+  yellow radar dot for smoke. The radar dialog defines `missionspot` with a yellow-orange
+  tint on `e3gui_radar_map_point_nos3tc.tga`. Its use for smoke is **likely**.
 - A **selected** helicopter is drawn tinted blue and see-through, rotor disc included
   (`090753`, maintainer).
 - A move order leaves a red ring on the ground at the target (`092305`).

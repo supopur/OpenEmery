@@ -106,6 +106,13 @@ Subtype suffixes immediately follow `sub_ver`:
   - `pmode in (1, 2, 5)`: `5B + u8 b_no_hall`; if `b_no_hall == 0` -> `lstr8 waiting_point + 9B`, else `14B` (**confirmed**).
   - `pmode == 3`: `48B` (**confirmed**).
   - `pmode == 4`: `16B` (**confirmed**).
+  - **Likely** the placed person role. Across 25 base, three old KH and four BFERF
+    maps, all 58 people with mode 2 have `u_placed = 10`. The little-endian word at
+    offset 1 in the five-byte `person_b` block matches squad behaviour values
+    (firefighter 1, police 2, rescue 3, technical 4) in named examples.
+    In old KH multiplayer, nine people named `FOXA_Start` use the same squad
+    prototype. Only the shift manager has mode 2 and a map command. The other
+    eight have mode 1 and `u_placed = 9`. Multiplayer ownership semantics are **unknown**.
 
 ### Person traits (the 120 bytes of a person record)
 

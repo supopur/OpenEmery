@@ -36,7 +36,9 @@ namespace oe::net {
 // 37: freeze the roster before map load, including the recipient seat.
 // 38: content fingerprints exclude local window layout and normalize script lines.
 // 39: gameplay-only cross-platform content fingerprint and opt-in mismatch override.
-inline constexpr std::uint32_t kProtocolVersion = 39;
+// 40: remote camera markers in State.
+// 41: camera up vector in reports and markers.
+inline constexpr std::uint32_t kProtocolVersion = 41;
 
 enum class LobbyAction : std::uint8_t { Ready, Wait, Chat, Kick, Start };
 struct LobbyRequest {
@@ -221,6 +223,11 @@ struct LobbyRoster {
 struct Refused {
     std::string reason;
 };
+struct CameraMarker {
+    sim::PlayerId player;
+    std::string name;
+    Vec3 eye, forward, up;
+};
 // The game's state: a header, then what replication.hpp encodes. `full`: from nothing.
 struct State {
     bool full = false;
@@ -228,6 +235,7 @@ struct State {
     double time_scale = 1;
     sim::TickStats stats;
     Bytes payload;
+    std::vector<CameraMarker> cameras;
 };
 struct CommandBar {
     std::vector<sim::ObjectId> units;

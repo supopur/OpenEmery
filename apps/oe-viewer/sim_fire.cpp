@@ -276,6 +276,11 @@ void SimFire::anchor(const sim::Snapshot& latest, const MapStream& stream, float
     }
     for (std::size_t n = 0; n < latest.fire_emitters.size() && n < frame_.emitters.size(); ++n) {
         const sim::FireEmitter& e = latest.fire_emitters[n];
+        // Invisible, non-selectable vehicles are used as blinking radar markers.
+        if (e.intensity == 0) {
+            const auto* state = latest.find(e.object);
+            if (state && (state->flags & sim::kSmoking) && (state->flags & sim::kNotSelectable)) continue;
+        }
         const model::FireEmitter& base = frame_.emitters[n];
         float& smooth = smooth_.try_emplace(e.fire.value, base.intensity).first->second;
         smooth = smooth * keep + base.intensity * (1 - keep);

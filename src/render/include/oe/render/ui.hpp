@@ -53,6 +53,7 @@ struct UiDrawList {
     // A rectangle with texture coordinates `uv` at its corners (x0, y0) and (x1, y1),
     // cut at `clip`. Nothing is added if nothing of it is inside. `repeat`: texture
     // coordinates outside 0..1 repeat the texture.
+    void line(float x, float y, float end_x, float end_y, float width, std::uint32_t color, const UiRect& clip);
     void quad(const UiRect& rect, const UiRect& uv, std::uint32_t texture, std::uint32_t color, const UiRect& clip,
               bool repeat = false);
 };

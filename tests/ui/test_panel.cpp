@@ -174,3 +174,32 @@ TEST_CASE("ui panel: lists repeat their item template") {
     CHECK(p.pick(20, 10 + 50 + 20, {0, 0, 1}).item == 3);
     CHECK_FALSE(p.pick(20, 10 + 3 * 50 + 20, {0, 0, 1})); // below the shown rows
 }
+
+TEST_CASE("ui panel: image rotation keeps the centre and layout fixed") {
+    TestResources res;
+    ui::Panel p(read(R"(<dialog id="test" width="100" height="100">
+        <staticbitmap id="pic" x="10" y="20" image="half"/>
+    </dialog>)"), res);
+    const int pic = p.find("pic");
+    REQUIRE(pic >= 0);
+    p.node(pic).image_rotation = 1.570796327f;
+    render::UiDrawList list;
+    p.draw(list, {0, 0, 1}, {0, 0, 100, 100}, 0);
+    REQUIRE(list.vertices.size() == 4);
+    CHECK(list.vertices[0].x == doctest::Approx(22));
+    CHECK(list.vertices[0].y == doctest::Approx(16));
+    CHECK(p.rect(pic) == render::UiRect{10, 20, 26, 28});
+}
+
+TEST_CASE("ui: line segments clip to the viewport") {
+    render::UiDrawList list;
+    list.line(-10, -10, 30, 30, 2, 0xffffffffu, {0, 0, 20, 20});
+    list.line(-10, 0, -10, 20, 2, 0xffffffffu, {0, 0, 20, 20});
+    REQUIRE(list.vertices.size() == 4);
+    for (const auto& v : list.vertices) {
+        CHECK(v.x >= 0);
+        CHECK(v.y >= 0);
+        CHECK(v.x <= 20);
+        CHECK(v.y <= 20);
+    }
+}
