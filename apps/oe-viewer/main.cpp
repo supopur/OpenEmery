@@ -1796,6 +1796,7 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
         scene.water = graphics.water.quality;
         fire.apply_settings(graphics.fire);
         sim_view.combat().set_settings(graphics.combat);
+        sim_view.set_vehicle_mesh_picking(graphics.vehicle_mesh_picking);
         using Casters = oe::render::LightFrameBuilder::ShadowCasters;
         using Emergency = oe::render::ShadowSettings::Emergency;
         const Casters casters = graphics.shadows.emergency == Emergency::Off   ? Casters::None

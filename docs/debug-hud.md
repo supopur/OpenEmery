@@ -150,8 +150,11 @@ while moving. Orders that need no search (inside a building, aircraft, map paths
 ### Picking
 
 Sim/Picking draws the first box tested for each vehicle, person and moving prop.
-A single box encloses the visible parts in the object's local space. A vehicle also
-needs a hit on a visible part's triangles. The AUBMP crashed Sprinter has geometry
+A single box encloses the visible parts in the object's local space. **Vehicle mesh
+picking** toggles the extra triangle test live. On (default) requires a hit on a
+visible part's triangles. Off accepts the vehicle box alone. Use **View → Graphics
+→ Save** to keep the change in `graphics.toml` (`picking.vehicle_mesh`).
+The AUBMP crashed Sprinter has geometry
 far to either side, so its box includes empty space beside the body. For skinned models,
 it uses the current posed vertices, so a person lying down has a low box. Bounds refresh
 every four simulation ticks, and the box follows the rendered position and rotation each frame.

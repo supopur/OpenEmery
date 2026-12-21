@@ -605,7 +605,7 @@ sim::ObjectId SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, 
         constexpr float limit = 1e9f;
         float t = ray_shapes(ray.origin, ray.direction, std::span{&box->shape, 1},
                              box->position, box->rotation, limit);
-        if (t < limit && is_vehicle(o.id)) {
+        if (vehicle_mesh_picking_ && t < limit && is_vehicle(o.id)) {
             t = vehicle_hit(scene, stream.placed_object(o.id.value), ray.origin, ray.direction, t, limit);
         }
         if (t < nearest && can_select) { // snapshot order breaks ties by id

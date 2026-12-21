@@ -66,6 +66,7 @@ const char* group_title(const char* group) {
     if (g == "lights") return "Lights";
     if (g == "water") return "Water";
     if (g == "fire") return "Fire";
+    if (g == "picking") return "Picking";
     if (g == "night_windows") return "Night Windows";
     return group;
 }

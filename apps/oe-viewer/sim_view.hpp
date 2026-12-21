@@ -233,6 +233,7 @@ class SimView {
         std::string label; // the command's text key, for the status line
     };
     const Pointer& pointer() const { return pointer_; }
+    void set_vehicle_mesh_picking(bool on) { vehicle_mesh_picking_ = on; }
     // The target highlight (D-131, docs/presentation.md "Target highlight"). While on and a picked
     // command waits for a target, frame() asks the server which objects near the view it could be
     // used on (net::TargetRequestPacer says when); off, nothing is asked or drawn. Set every frame.
@@ -340,6 +341,7 @@ class SimView {
         sim::ObjectId unit{}; // left-click selection candidate
         bool has_ground = false;
     };
+    bool vehicle_mesh_picking_ = true;
     std::unordered_map<std::uint32_t, PickBox> pick_boxes_;
     Aim aim_at(const Ray& ray, const sim::Snapshot& snapshot, const Scene& scene,
                const MapStream& stream) const;

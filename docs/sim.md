@@ -2136,7 +2136,10 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   contains the cursor. For zero or several such people, the nearest selectable hit along
   the camera ray wins. People use posed boxes. Vehicles use a box to reject misses,
   then test triangles of visible parts at their rendered transforms for both selection
-  and orders. Placeholders keep the box test.
+  and orders. **Settings → Graphics → Picking → Vehicle mesh picking** defaults to on.
+  Switch it off to skip vehicle triangle tests and use the whole box, including empty
+  space beside a wreck. Placeholders always use boxes. Person priority and drag
+  selection are the same in both modes.
   Drag starts beyond two drawable pixels on either axis. The client tests unit origins and
   projected physics box edges on release. HUD capture cancels the gesture.
   The viewer refreshes the model bounds every four simulation ticks and uses the rendered

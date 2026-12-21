@@ -7,6 +7,8 @@
 #include "sim_view.hpp"
 #include "scene.hpp"
 
+#include "oe/render/graphics_settings.hpp"
+
 #include "imgui.h"
 
 #include <memory>
@@ -73,8 +75,12 @@ void draw_panel(State& s, DebugContext& ctx) {
         ImGui::TextDisabled("Simulation not running (start with --sim).");
         return;
     }
+    if (ctx.graphics) {
+        ImGui::Checkbox("Vehicle mesh picking", &ctx.graphics->vehicle_mesh_picking);
+        if (ImGui::IsItemHovered())
+            ImGui::SetTooltip("Off uses bounding boxes. Save in View/Graphics to keep this choice.");
+    }
     ImGui::Checkbox("Unit bounds (green)", &s.units);
-    if (ImGui::IsItemHovered()) ImGui::SetTooltip("Vehicle hits require a triangle inside the box.");
     ImGui::Checkbox("Scenery (grey; cyan: collision shapes)", &s.scenery);
     ImGui::Checkbox("Flames (spheres, orange)", &s.flames);
     ImGui::SliderFloat("Range", &s.range, 500, 20000, "%.0f");
