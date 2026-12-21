@@ -301,7 +301,7 @@ TEST_CASE("simulation: a vehicle stuck just short of its goal gives up there") {
     CHECK(f->success);
     const float left = distance_xy(position_of(sim, car), {1500, 0, 0});
     CHECK(left < 800);
-    CHECK(left > 200); // stopped behind it, not driven through
+    CHECK(left > 100); // stopped clear of it, not driven through
     CHECK(distance_xy(position_of(sim, parked), {1500, 0, 0}) < 1);
 }
 

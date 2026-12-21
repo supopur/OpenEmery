@@ -200,8 +200,10 @@ std::optional<Vec3> Simulation::hose_start(const Hose& hose) const {
     if (hose.size != HoseSize::None) {
         const auto* tank = water_tank(hose.source);
         auto* vehicle = world_.mover(hose.source);
-        if (!tank || !vehicle) return std::nullopt;
-        return world_.position(vehicle->slot) + rotate_z(vehicle->heading, tank->ports.at(hose.connector).local);
+        if (!tank || !vehicle || hose.connector < 0 ||
+            static_cast<std::size_t>(hose.connector) >= tank->ports.size())
+            return std::nullopt;
+        return world_.position(vehicle->slot) + rotate_z(vehicle->heading, tank->ports[hose.connector].local);
     }
     if (hose.connector >= 0) {
         return connector_position(hose.source, hose.connector);

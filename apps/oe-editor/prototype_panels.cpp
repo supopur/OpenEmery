@@ -58,44 +58,19 @@ bool flag_fields(int& value) {
     const auto original = static_cast<std::uint32_t>(value);
     auto flags = original;
     std::uint32_t known = 0;
-    const auto flag = [&](const char* label, std::uint32_t mask) {
-        known |= mask;
-        bool on = (flags & mask) != 0;
-        if (ImGui::Checkbox(label, &on)) {
-            flags ^= mask;
+    const char* group = nullptr;
+    for (const auto& entry : codec::legacy::prototype_flags()) {
+        if (!group || std::string_view(group) != entry.group) {
+            group = entry.group;
+            ImGui::SeparatorText(group);
         }
-        ui_mark("flags." + std::to_string(mask));
-    };
-    ImGui::SeparatorText("Interaction");
-    flag("Usable", 1u << 2);
-    flag("Accessible", 1u << 6);
-    flag("Locked", 1u << 1);
-    flag("Blocked", 1u << 31);
-    flag("Hidden", 1u << 13);
-    flag("Person enclosed", 1u << 0);
-    flag("Coolable", 1u << 7);
-    flag("Shootable", 1u << 8);
-    flag("Cuttable", 1u << 9);
-    flag("Usable with megaphone", 1u << 10);
-    ImGui::SeparatorText("Movement and recovery");
-    flag("Transportable", 1u << 4);
-    flag("Pullable", 1u << 5);
-    flag("Recoverable", 1u << 11);
-    flag("Flotsam", 1u << 12);
-    flag("Bulldozable", 1u << 3);
-    flag("Carryable by bulldozer", 1u << 15);
-    ImGui::SeparatorText("Equipment");
-    const auto item = [&](const char* label, model::Equipment equipment) {
-        flag(label, codec::legacy::equipment_flag(equipment));
-    };
-    item("Fire extinguisher", model::kEquipFireExtinguisher);
-    item("Rescue shears", model::kEquipShears);
-    item("Chainsaw", model::kEquipChainsaw);
-    item("Fire hose", model::kEquipFireHose);
-    item("Jump pad", model::kEquipJumppad);
-    item("Roadblock", model::kEquipRoadblock);
-    item("Flash grenade", model::kEquipFlashGrenade);
-    item("Fire axe", model::kEquipFireAxe);
+        known |= entry.mask;
+        bool on = (flags & entry.mask) != 0;
+        if (ImGui::Checkbox(entry.label, &on)) {
+            flags ^= entry.mask;
+        }
+        ui_mark("flags." + std::to_string(entry.mask));
+    }
     if (flags & ~known) {
         ImGui::TextDisabled("Other bits kept: 0x%08X", static_cast<unsigned>(flags & ~known));
     }

@@ -353,6 +353,7 @@ TEST_CASE("sim equipment: the placeholder rules can be switched") {
     CHECK(sim.equipment(a) == 0);
 
     // An extinguisher sprays 2 s, then is empty.
+    sim.execute(cmd::SetCombat{a, CombatValue::AutoTarget, 0, {}});
     sim.execute(cmd::GetEquipment{a, gtf, model::kEquipFireExtinguisher, ActionInsert::NewList});
     sim.tick();
     REQUIRE(sim.equipment(a) == model::kEquipFireExtinguisher);
@@ -391,7 +392,9 @@ TEST_CASE("sim equipment: the placeholder rules can be switched") {
 // The maintainer's answers (docs/legacy/behaviour.md, "Equipment and hoses"): nobody gets
 // into a vehicle holding equipment, and a vehicle with hoses on its connectors cannot move.
 TEST_CASE("sim equipment: no entering with equipment, no driving with hoses") {
-    Simulation sim(setup());
+    SimSetup s = setup();
+    s.hoses.enter_vehicle_with_equipment = false;
+    Simulation sim(s);
     const ObjectId gtf = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {0, 0, 0});
     const ObjectId ff = spawn(sim, ObjectKind::Person, "", {-60, -200, 0});
     sim.execute(cmd::SetEquipment{ff, model::kEquipFireExtinguisher});

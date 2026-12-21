@@ -206,6 +206,36 @@ std::uint32_t equipment_flag(model::Equipment item) {
     return 0;
 }
 
+std::span<const PrototypeFlag> prototype_flags() {
+    static const PrototypeFlag kFlags[] = {
+        {"Interaction", "Usable", 1u << 2},
+        {"Interaction", "Accessible", 1u << 6},
+        {"Interaction", "Locked", 1u << 1},
+        {"Interaction", "Blocked", 1u << 31},
+        {"Interaction", "Hidden", 1u << 13},
+        {"Interaction", "Person enclosed", 1u << 0},
+        {"Interaction", "Coolable", 1u << 7},
+        {"Interaction", "Shootable", 1u << 8},
+        {"Interaction", "Cuttable", 1u << 9},
+        {"Interaction", "Usable with megaphone", 1u << 10},
+        {"Movement and recovery", "Transportable", 1u << 4},
+        {"Movement and recovery", "Pullable", 1u << 5},
+        {"Movement and recovery", "Recoverable", 1u << 11},
+        {"Movement and recovery", "Flotsam", 1u << 12},
+        {"Movement and recovery", "Bulldozable", 1u << 3},
+        {"Movement and recovery", "Carryable by bulldozer", 1u << 15},
+        {"Equipment", "Fire extinguisher", equipment_flag(model::kEquipFireExtinguisher)},
+        {"Equipment", "Rescue shears", equipment_flag(model::kEquipShears)},
+        {"Equipment", "Chainsaw", equipment_flag(model::kEquipChainsaw)},
+        {"Equipment", "Fire hose", equipment_flag(model::kEquipFireHose)},
+        {"Equipment", "Jump pad", equipment_flag(model::kEquipJumppad)},
+        {"Equipment", "Roadblock", equipment_flag(model::kEquipRoadblock)},
+        {"Equipment", "Flash grenade", equipment_flag(model::kEquipFlashGrenade)},
+        {"Equipment", "Fire axe", equipment_flag(model::kEquipFireAxe)},
+    };
+    return kFlags;
+}
+
 model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
     model::UnitPrototype out;
     const model::PropertyNode* proto = doc.root.child("Prototype");
@@ -356,6 +386,8 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
             child.position = {c.get_float("PosX").value_or(0), c.get_float("PosY").value_or(0),
                               c.get_float("PosZ").value_or(0)};
             child.instantiate = c.get_int("Instantiate").value_or(1) != 0;
+            child.hose_size = c.get_int("HoseSize").value_or(0);
+            child.water_direction = c.get_int("WaterDirection").value_or(-1);
             out.children.push_back(std::move(child));
         }
     }

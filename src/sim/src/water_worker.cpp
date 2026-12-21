@@ -15,20 +15,26 @@ void solve_water(PumpWork& pump) {
     const float minutes = pump.seconds / seconds_per_minute;
     float total = 0;
     for (auto& r : pump.requests) {
+        if (!(r.diameter > 0) || !(r.nozzle.litres_per_minute > 0)) {
+            r.delivered = 0;
+            r.pressure = 0;
+            continue;
+        }
         // Darcy-Weisbach loss at rated flow. Both friction and nozzle head scale with Q².
         const float area = std::numbers::pi_v<float> * r.diameter * r.diameter / 4;
         const float velocity = r.nozzle.litres_per_minute / (seconds_per_minute * density * area);
         const float friction =
             friction_factor * r.length / r.diameter * density * velocity * velocity / (2 * pascals_per_bar);
         const float head = pump.bar - density * gravity * r.elevation / pascals_per_bar;
-        const float fraction = std::clamp(head / (r.nozzle.bar + friction), 0.f, 1.f);
+        const float denom = r.nozzle.bar + friction;
+        const float fraction = (denom > 0 && head > 0) ? std::clamp(head / denom, 0.f, 1.f) : 0.f;
         r.delivered = r.nozzle.litres_per_minute * std::sqrt(fraction);
         r.pressure = r.nozzle.bar * fraction;
         total += r.delivered;
     }
     // Incoming water is available directly, even with an empty tank.
-    const float available = std::min(pump.pump_flow, pump.intake + pump.litres / minutes);
-    const float share = total > available ? available / total : 1;
+    const float available = std::max(0.f, std::min(pump.pump_flow, pump.intake + pump.litres / minutes));
+    const float share = (total > 0 && total > available) ? available / total : 1;
     for (auto& r : pump.requests) {
         r.delivered *= share;
         r.pressure *= share * share;

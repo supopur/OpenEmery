@@ -364,7 +364,11 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
             if (line.holder == c.target) {
                 s.inlet = inlet;
                 line.holder = id;
-                water_tanks_.at(line.source).ports.at(line.connector).holder = id;
+                if (const auto it = water_tanks_.find(line.source);
+                    it != water_tanks_.end() && line.connector >= 0 &&
+                    static_cast<size_t>(line.connector) < it->second.ports.size()) {
+                    it->second.ports[line.connector].holder = id;
+                }
                 s.status = "B line connected";
             }
         return;

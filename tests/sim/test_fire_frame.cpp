@@ -69,6 +69,7 @@ TEST_CASE("fire frame: a hand line puts out a fire and shows a jet while it does
     Simulation sim(setup());
     const ObjectId crate = spawn(sim, ObjectKind::Object, "crate.e4p", {600, 0, 0});
     const ObjectId ff = spawn(sim, ObjectKind::Person, "", {300, 0, 0});
+    sim.execute(cmd::SetCombat{ff, CombatValue::AutoTarget, 0, {}});
     sim.execute(cmd::SetEquipment{ff, model::kEquipFireExtinguisher});
     sim.execute(cmd::Ignite{crate, {}, 0});
     run(sim, 5);
@@ -125,6 +126,7 @@ TEST_CASE("fire frame: cooling a place that does not burn is a jet that hits no 
     Simulation sim(setup());
     const ObjectId crate = spawn(sim, ObjectKind::Object, "crate.e4p", {600, 0, 0});
     const ObjectId ff = spawn(sim, ObjectKind::Person, "", {300, 0, 0});
+    sim.execute(cmd::SetCombat{ff, CombatValue::AutoTarget, 0, {}});
     sim.execute(cmd::SetEquipment{ff, model::kEquipFireExtinguisher});
     sim.execute(cmd::CoolAction{ff, crate, Agent::WaterSpray, ExtinguishMode::Hand, 2, ActionInsert::NewList});
     run(sim, 2);

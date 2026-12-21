@@ -1,9 +1,7 @@
+#include "background.hpp"
 #include "game.hpp"
-#include "oe/codec/audio/sound.hpp"
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
-#include "oe/codec/video/mpeg_player.hpp"
-#include "oe/drivers/audio_device.hpp"
 #include "oe/vfs/path.hpp"
 #include "system_font.hpp"
 
@@ -23,79 +21,6 @@ constexpr auto kShadow = IM_COL32(0, 12, 38, 220);
 constexpr auto kWindow = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground |
                          ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus;
-
-// The movie fills the window, the separate logo overlay and PDA stay in layout coordinates.
-class Background {
-    Screen& screen_;
-    std::unique_ptr<codec::video::MpegPlayer> video_;
-    double start_ = 0;
-    std::uint64_t frame_ = 0;
-    std::uint32_t texture_ = 0;
-    std::unique_ptr<audio::Engine> engine_;
-    std::unique_ptr<drivers::AudioDevice> device_;
-
-  public:
-    explicit Background(Screen& screen) : screen_(screen) {}
-    void stop_video() { video_.reset(); }
-    ~Background() {
-        if (texture_)
-            screen_.gpu.destroy_texture(texture_);
-    }
-    void update() {
-        auto& game = screen_.game;
-        if (game.page == Page::Setup)
-            return;
-        using Player = codec::video::MpegPlayer;
-        auto& gpu = screen_.gpu;
-        if (!video_) {
-            video_ = std::make_unique<Player>(
-                [&game] { return game.files.read("base:Video/video_background.mpg"); }, false);
-            start_ = ImGui::GetTime();
-            frame_ = 0;
-        }
-        if (video_->state() == Player::State::Ready) {
-            double elapsed = ImGui::GetTime() - start_;
-            auto picture = video_->picture(elapsed);
-            if (picture.rgba && frame_ != picture.number + 1) {
-                if (!texture_) {
-                    if (auto t = gpu.create_stream_texture(video_->width(), video_->height()))
-                        texture_ = *t;
-                }
-                if (texture_)
-                    gpu.update_stream_texture(
-                        texture_, {picture.rgba, std::size_t{video_->width()} * video_->height() * 4});
-                frame_ = picture.number + 1;
-            }
-            if (video_->finished(elapsed))
-                video_.reset();
-        }
-        if (texture_)
-            ImGui::GetBackgroundDrawList()->AddImage(gpu.stream_ui_image(texture_), {},
-                                                     ImGui::GetIO().DisplaySize);
-        const auto& prefs = game.prefs;
-        if (!engine_ && prefs.audio) {
-            engine_ = std::make_unique<audio::Engine>();
-            if (auto data = game.files.read("base:Audio/Soundtracks/01_maintheme.ogg")) {
-                if (auto stream =
-                        codec::audio::open_sound_stream(std::make_shared<Bytes>(std::move(*data)))) {
-                    audio::VoiceParams params;
-                    params.loop = true;
-                    params.bus = audio::Bus::Music;
-                    engine_->play_stream(std::move(*stream), params);
-                    auto device = drivers::AudioDevice::open(
-                        {}, [this](float* out, std::size_t n) { engine_->render(out, n); });
-                    if (device)
-                        device_ = std::move(*device);
-                }
-            }
-        }
-        if (device_) {
-            engine_->set_master_volume(
-                prefs.audio ? prefs.master * prefs.volume[static_cast<std::size_t>(audio::Bus::Music)] : 0);
-            engine_->update();
-        }
-    }
-};
 } // namespace
 
 void style() {

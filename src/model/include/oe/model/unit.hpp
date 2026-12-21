@@ -71,6 +71,8 @@ struct UnitChild {
     std::uint32_t carries = 0;
     std::vector<std::string> commands{};
     std::string siren{};
+    std::int32_t hose_size = 0;
+    std::int32_t water_direction = -1;
     bool operator==(const UnitChild&) const = default;
 };
 

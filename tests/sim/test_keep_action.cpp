@@ -210,6 +210,7 @@ TEST_CASE("keep action: a firefighter sprays while walking with the hose") {
     const ObjectId hydrant = spawn(sim, ObjectKind::Object, "hydrant.e4p", {0, 0, 0});
     const ObjectId crate = spawn(sim, ObjectKind::Object, "crate.e4p", {600, 0, 0});
     const ObjectId ff = spawn(sim, ObjectKind::Person, "", {300, 0, 0}, PlayerId{1});
+    sim.execute(cmd::SetCombat{ff, CombatValue::AutoTarget, 0, {}});
     sim.execute(cmd::SetEquipment{ff, model::kEquipFireHose});
     sim.execute(cmd::ConnectHose{ff, hydrant, -1});
     REQUIRE(sim.hose_of(ff) != nullptr);

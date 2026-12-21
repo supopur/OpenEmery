@@ -1,4 +1,4 @@
-add_executable(oe-game main.cpp menu.cpp settings.cpp multiplayer.cpp internet.cpp)
+add_executable(oe-game main.cpp menu.cpp background.cpp settings.cpp multiplayer.cpp internet.cpp)
 target_link_libraries(oe-game PRIVATE oe_gameplay)
 oe_set_warnings(oe-game)
 

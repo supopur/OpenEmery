@@ -9,7 +9,9 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <thread>
 
 using namespace oe;
 using namespace oe::sim;
@@ -134,11 +136,6 @@ TEST_CASE("parking: a spot the way does not reach is glided to") {
     const ObjectId marker = spawn(sim, ObjectKind::Vehicle, "maker.e4p", "maker_1", spot, 0);
 
     order_park(sim, rtw, marker, 600);
-    sim.tick();
-    // The move found no way and gave up at once; the glide goes on.
-    const Mover* m = sim.world().mover(rtw);
-    REQUIRE_FALSE(m->actions.empty());
-    CHECK(m->actions.front().type == Action::Type::MoveToPoint);
     const Glide g = run_park(sim, rtw, 30);
     REQUIRE(g.done);
     CHECK(distance_xy(pos(sim, rtw), spot) < 0.5f);

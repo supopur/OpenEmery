@@ -57,12 +57,17 @@ bool Simulation::water_available(const Hose& h) const {
     if (h.size == HoseSize::None)
         return true;
     const auto* t = water_tank(h.source);
-    return t && t->attendant && t->litres > 0 && t->ports.at(h.connector).open;
+    return t && t->attendant && t->litres > 0 && h.connector >= 0 &&
+           static_cast<size_t>(h.connector) < t->ports.size() && t->ports[h.connector].open;
 }
 void Simulation::release_port(const Hose& h) {
-    if (h.size == HoseSize::None || !water_tanks_.contains(h.source))
+    if (h.size == HoseSize::None)
         return;
-    auto& p = water_tanks_.at(h.source).ports.at(h.connector);
+    const auto it = water_tanks_.find(h.source);
+    if (it == water_tanks_.end() || h.connector < 0 ||
+        static_cast<size_t>(h.connector) >= it->second.ports.size())
+        return;
+    auto& p = it->second.ports[h.connector];
     p.holder = {};
     world_.events().raise({"HoseDisconnected", h.source, h.holder, h.connector, 0, 0, p.name, 0});
 }
@@ -340,8 +345,10 @@ bool Simulation::water_attack(Mover& m, Action& a, bool walking) {
     }
     const float scale = fire_.params().metres_per_unit;
     const auto origin = *hose_start(*h);
-    const auto& t = water_tanks_.at(h->source);
-    const auto& port = t.ports.at(h->connector);
+    const auto* t = water_tank(h->source);
+    if (!t || h->connector < 0 || static_cast<size_t>(h->connector) >= t->ports.size())
+        return stop(false);
+    const auto& port = t->ports[h->connector];
     float reach = nozzle_reach(*h);
     if (port.flow > 0 && port.pressure > 0 && !h->nozzle.automatic && port.pressure < h->nozzle.bar)
         reach = std::min(
@@ -456,7 +463,7 @@ bool Simulation::water_attack(Mover& m, Action& a, bool walking) {
     }
     auto job = std::ranges::find(water_work_, h->source, &PumpWork::vehicle);
     if (job == water_work_.end()) {
-        water_work_.push_back({h->source, t.litres, t.capacity, 0, t.rated_flow, t.pressure, dt_, {}});
+        water_work_.push_back({h->source, t->litres, t->capacity, 0, t->rated_flow, t->pressure, dt_, {}});
         job = std::prev(water_work_.end());
     }
     const float diameter = h->size == HoseSize::B ? 0.075f : h->size == HoseSize::D ? 0.025f : 0.042f;
@@ -481,12 +488,12 @@ void Simulation::monitor_work() {
             continue;
         }
         const auto source = hose_start(*h);
-        if (!source) continue;
-        const auto& tank = water_tanks_.at(h->source);
+        const auto* tank = water_tank(h->source);
+        if (!source || !tank) continue;
         auto job = std::ranges::find(water_work_, h->source, &PumpWork::vehicle);
         if (job == water_work_.end()) {
-            water_work_.push_back({h->source, tank.litres, tank.capacity, 0,
-                                   tank.rated_flow, tank.pressure, dt_, {}});
+            water_work_.push_back({h->source, tank->litres, tank->capacity, 0,
+                                   tank->rated_flow, tank->pressure, dt_, {}});
             job = std::prev(water_work_.end());
         }
         const auto aimed = fire_.sweep_target(a.fire, tick_ / 20);
@@ -497,7 +504,7 @@ void Simulation::monitor_work() {
         const float pipe = (r.boom + r.extension * a.pose.extension + std::hypot(r.jib, r.bend)) * scale;
         job->requests.push_back({h->source, id, a.fire, aimed, point, false, h->metres + pipe,
                                  (a.nozzle.z - source->z) * scale, .075f,
-                                 {r.monitor_flow, tank.pressure, 0, false}});
+                                 {r.monitor_flow, tank->pressure, 0, false}});
     }
 }
 void Simulation::submit_water() {
@@ -537,9 +544,10 @@ void Simulation::finish_water() {
             auto* h = hose_of(r.holder);
             const auto* monitor = aerial(r.holder);
             if (!m || !h || h->source != pump.vehicle || !water_available(*h) || r.delivered <= 0 ||
+                h->connector < 0 || static_cast<size_t>(h->connector) >= t.ports.size() ||
                 (monitor ? monitor->fire != r.target || !monitor->ready() : !fit(persons_.find(m->id))))
                 continue;
-            auto& port = t.ports.at(h->connector);
+            auto& port = t.ports[h->connector];
             port.flow = r.delivered;
             port.pressure = r.pressure;
             t.flow += r.delivered;

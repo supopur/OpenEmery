@@ -1,7 +1,5 @@
 #include "api/bridge.hpp"
-#include "host_hooks.hpp"
 #include "legacy_api.hpp"
-#include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/sim/simulation.hpp"
 #include <cmath>
 
@@ -46,14 +44,10 @@ const sim::Hose* line(GameObject* person) {
 }
 } // namespace
 void Configure(GameObject* v, float litres, float foam, float flow, float pressure) {
-    if (!id(v) || tank(v))
-        return;
-    const codec::legacy::FileReader read = [](std::string_view p) {
-        return script::detail::read_game_file(p);
-    };
-    auto doc = codec::legacy::read_prototype_tree(read, v->GetPrototypeFileName());
-    auto* root = doc ? doc->root.child("Prototype") : nullptr;
-    if (!root)
+    const auto vid = id(v);
+    auto* s = bridge::simulation();
+    const auto* u = vid && s ? s->unit(vid) : nullptr;
+    if (!u || tank(v))
         return;
     auto c = order(Op::Configure, v);
     c.capacity = litres;
@@ -63,22 +57,17 @@ void Configure(GameObject* v, float litres, float foam, float flow, float pressu
     bridge::execute(c);
     if (!tank(v))
         return;
-    for (auto& group : root->children)
-        for (auto& part : group.children) {
-            if (part.name != "Child")
-                continue;
-            int size = part.get_int("HoseSize").value_or(0);
-            int direction = part.get_int("WaterDirection").value_or(-1);
-            if (size < 1 || size > 3 || direction < 0 || direction > 2)
-                continue;
-            c.operation = Op::AddPort;
-            c.name = part.get_string("Name").value_or("");
-            c.size = static_cast<sim::HoseSize>(size);
-            c.direction = static_cast<sim::PortDirection>(direction);
-            c.position = {part.get_float("PosX").value_or(0), part.get_float("PosY").value_or(0),
-                          part.get_float("PosZ").value_or(0)};
-            bridge::execute(c);
-        }
+    for (const auto& child : u->children) {
+        if (child.hose_size < 1 || child.hose_size > 3 || child.water_direction < 0 ||
+            child.water_direction > 2)
+            continue;
+        c.operation = Op::AddPort;
+        c.name = child.name;
+        c.size = static_cast<sim::HoseSize>(child.hose_size);
+        c.direction = static_cast<sim::PortDirection>(child.water_direction);
+        c.position = child.position;
+        bridge::execute(c);
+    }
 }
 float Litres(GameObject* v) {
     return tank(v) ? tank(v)->litres : 0;

@@ -278,7 +278,7 @@ struct Peer : std::enable_shared_from_this<Peer> {
             if (server) {
                 std::array<char, 93> header{};
                 co_await asio::async_read(stream.next_layer(), asio::buffer(header), use_awaitable);
-                if (CRYPTO_memcmp(header.data(), bridge.key.data(), 48) != 0) {
+                if (bridge.key.size() != 48 || CRYPTO_memcmp(header.data(), bridge.key.data(), 48) != 0) {
                     co_return make_error("invalid local bridge");
                 }
                 std::string address(header.data() + 48, 45);
@@ -290,6 +290,9 @@ struct Peer : std::enable_shared_from_this<Peer> {
                 }
                 box->address = address_of(ip);
             } else {
+                if (bridge.key.size() != 48) {
+                    co_return make_error("invalid local bridge");
+                }
                 co_await asio::async_write(stream.next_layer(), asio::buffer(bridge.key), use_awaitable);
             }
         }
@@ -349,6 +352,9 @@ struct Peer : std::enable_shared_from_this<Peer> {
             }
         }
         if (!bridge.key.empty()) {
+            if (bridge.password.size() > 128) {
+                co_return make_error("room password too long");
+            }
             // Fixed-size credentials and a one-byte result, never echoed by the host.
             std::array<unsigned char, 129> credential{};
             credential[0] = static_cast<unsigned char>(bridge.password.size());
