@@ -287,34 +287,70 @@ void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Ses
     session.notes.push_back(line);
 }
 
+int callout_service(std::string_view cat) {
+    if (cat == "ems" || cat == "rescue" || cat == "medical") return 1;
+    if (cat == "police" || cat == "demo") return 2;
+    return 0;
+}
+
 // KH's call manager (and mods built on it) declares each callout as
-// `AddCallToList(id, service, ...); // name`, and starts one with its FOXCMInsertCall command.
-std::vector<net::Callout> read_callouts(const vfs::Vfs& vfs, const script::LegacyScriptHost& scripts) {
+// `AddCallToList(id, service, ...); // name` with FOXCMInsertCall, or
+// `RegisterCall("name", ..., "cat", ...)` / `OECallout::Register("name", ..., "cat", ...)`.
+std::vector<net::Callout> read_callouts(const vfs::Vfs& vfs, const script::LegacyScriptHost& scripts,
+                                        const sim::CalloutTable& callouts) {
     std::vector<net::Callout> out;
     const auto bytes = vfs.read("Scripts/Game/Command/FOXCallManager.script");
-    if (!bytes || !scripts.find_command("FOXCMInsertCall")) {
+    if (bytes && scripts.find_command("FOXCMInsertCall")) {
+        const std::string text = oe::text::decode_legacy_text(*bytes);
+        for (std::size_t start = 0; start < text.size();) {
+            std::size_t end = text.find('\n', start);
+            end = end == std::string::npos ? text.size() : end;
+            std::string line = text.substr(start, end - start);
+            start = end + 1;
+            const std::size_t call = line.find("AddCallToList(");
+            if (call == std::string::npos || call > line.find("//")) {
+                continue;
+            }
+            net::Callout callout;
+            if (std::sscanf(line.c_str() + call, "AddCallToList( %d , %d", &callout.id, &callout.service) != 2) {
+                continue; // (the function's own declaration)
+            }
+            if (const std::size_t comment = line.find("//", call); comment != std::string::npos) {
+                callout.name = line.substr(comment + 2);
+                callout.name.erase(0, callout.name.find_first_not_of(" \t"));
+                callout.name.erase(callout.name.find_last_not_of(" \t\r") + 1);
+            }
+            out.push_back(std::move(callout));
+        }
+        if (!out.empty()) {
+            return out;
+        }
+    }
+    for (const auto& t : callouts.types()) {
+        out.push_back({static_cast<std::int32_t>(out.size() + 1), callout_service(t.category), t.name});
+    }
+    if (!out.empty() || !bytes) {
         return out;
     }
     const std::string text = oe::text::decode_legacy_text(*bytes);
     for (std::size_t start = 0; start < text.size();) {
         std::size_t end = text.find('\n', start);
         end = end == std::string::npos ? text.size() : end;
-        std::string line = text.substr(start, end - start);
+        std::string_view line(text.data() + start, end - start);
         start = end + 1;
-        const std::size_t call = line.find("AddCallToList(");
-        if (call == std::string::npos || call > line.find("//")) {
-            continue;
-        }
-        net::Callout callout;
-        if (std::sscanf(line.c_str() + call, "AddCallToList( %d , %d", &callout.id, &callout.service) != 2) {
-            continue; // (the function's own declaration)
-        }
-        if (const std::size_t comment = line.find("//", call); comment != std::string::npos) {
-            callout.name = line.substr(comment + 2);
-            callout.name.erase(0, callout.name.find_first_not_of(" \t"));
-            callout.name.erase(callout.name.find_last_not_of(" \t\r") + 1);
-        }
-        out.push_back(std::move(callout));
+        const std::size_t comment = line.find("//");
+        if (comment != std::string_view::npos) line = line.substr(0, comment);
+        auto call = line.find("RegisterCall(");
+        if (call == std::string_view::npos) call = line.find("OECallout::Register(");
+        if (call == std::string_view::npos) continue;
+        const auto q1 = line.find('"', call);
+        const auto q2 = q1 == std::string_view::npos ? q1 : line.find('"', q1 + 1);
+        const auto q3 = q2 == std::string_view::npos ? q2 : line.find('"', q2 + 1);
+        const auto q4 = q3 == std::string_view::npos ? q3 : line.find('"', q3 + 1);
+        if (q4 == std::string_view::npos) continue;
+        const std::string name(line.substr(q1 + 1, q2 - q1 - 1));
+        const std::string_view cat = line.substr(q3 + 1, q4 - q3 - 1);
+        out.push_back({static_cast<std::int32_t>(out.size() + 1), callout_service(cat), name});
     }
     return out;
 }
@@ -341,7 +377,7 @@ void start_free_play(const vfs::Vfs& vfs, Session& session, bool challenge) {
         return;
     }
     session.free_play = true;
-    session.callouts = read_callouts(vfs, *session.scripts);
+    session.callouts = read_callouts(vfs, *session.scripts, session.simulation->callouts());
     if (!session.callouts.empty()) {
         session.notes.push_back(std::to_string(session.callouts.size()) +
                                 " callouts in the debug HUD (F12, Sim/Callouts)");

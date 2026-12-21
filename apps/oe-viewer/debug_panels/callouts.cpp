@@ -15,7 +15,7 @@ namespace {
 void draw_callouts_panel(DebugContext& ctx) {
     const auto& calls = ctx.sim.callouts();
     if (calls.empty()) {
-        ImGui::TextDisabled("No callouts: needs --sim and a freeplay map of a mod with FOXCMInsertCall (KH).");
+        ImGui::TextDisabled("No callouts: needs --sim and a freeplay map of a mod with FOXCMInsertCall or OECallout.");
         return;
     }
     static ImGuiTextFilter filter;

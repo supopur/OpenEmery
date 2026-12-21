@@ -1013,6 +1013,16 @@ struct GameServer::Impl {
     }
 
     void start_callout(std::int32_t id) {
+        if (id >= 1 && static_cast<std::size_t>(id) <= session->callouts.size()) {
+            const std::string& name = session->callouts[static_cast<std::size_t>(id - 1)].name;
+            if (sim().callouts().type(name)) {
+                sim().execute(sim::cmd::StartCallout{name});
+                return;
+            }
+        }
+        if (!session->scripts->find_command("FOXCMInsertCall")) {
+            return;
+        }
         // The command takes the call and a number that picks its place: id + 1000 * number. It
         // is queued as the mod's scripts queue it (PushActionExecuteCommand) on any idle vehicle.
         const std::int32_t child = id + 1000 * (1 + std::rand() % 100000);
