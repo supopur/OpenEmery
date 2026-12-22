@@ -566,3 +566,45 @@ TEST_CASE("sim mission: commands run from OnUnitSelected keep their events") {
               return std::holds_alternative<event::Spawned>(e);
           }) == 1);
 }
+
+TEST_CASE("sim mission: cutscene pauses running timers while allowing new cutscene timers") {
+    Simulation sim(SimSetup{});
+    std::vector<std::string> fired;
+    sim.set_mission_handler([&](const MissionCall& call) {
+        if (call.kind == MissionCall::Kind::Timer) fired.push_back(call.name);
+        return 0;
+    });
+    sim.execute(cmd::SetMissionActive{true});
+    sim.execute(cmd::StartMissionTimer{"before", 0.25f, false, false});
+    sim.tick();
+    sim.execute(cmd::SetMissionCutscene{true, kHostPlayer});
+    sim.execute(cmd::StartMissionTimer{"during", 0.15f, false, false});
+    for (int i = 0; i < 6; ++i) sim.tick();
+    CHECK(fired == std::vector<std::string>{"during"});
+    sim.execute(cmd::SetMissionCutscene{false, kHostPlayer});
+    for (int i = 0; i < 6; ++i) sim.tick();
+    CHECK(fired == std::vector<std::string>{"during", "before"});
+}
+
+TEST_CASE("sim mission: compute_mission_scoring evaluates legacy map scoring rows") {
+    auto map = std::make_shared<model::Map>();
+    map->legacy_scoring.valid = true;
+    map->legacy_scoring.injuries = {0, 4, 2};
+    map->legacy_scoring.deaths = {0, 2, 2};
+    map->legacy_scoring.burnt_houses = {0, 2, 0};
+    map->legacy_scoring.burnt_vehicles = {0, 2, 0};
+    map->legacy_scoring.burnt_objects = {0, 2, 0};
+    map->legacy_scoring.minutes = {0, 10, 0};
+    map->legacy_scoring.budget = {0, 1000, 0};
+
+    SimSetup setup;
+    setup.money = 1000;
+    Simulation sim(*map, setup);
+    sim.execute(cmd::SetMissionActive{true});
+    sim.execute(cmd::IncMissionCounter{"Person injuries", 2});
+    sim.execute(cmd::SetMoney{500});
+    const MissionScoring sc = sim.compute_mission_scoring(0.8f);
+    CHECK(sc.person_result == doctest::Approx(0.75f));
+    CHECK(sc.budget_result == doctest::Approx(0.5f));
+    CHECK(sc.efficiency == doctest::Approx(0.6f));
+}

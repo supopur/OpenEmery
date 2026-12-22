@@ -33,6 +33,15 @@ struct MissionTimer {
     std::uint32_t interval_ticks = 0; // 0 = single-shot
     std::uint64_t paused_remaining_ticks = 0;
     bool paused = false;
+    bool paused_by_cutscene = false;
+};
+
+struct MissionScoring {
+    float person_result = 1.0f;
+    float things_result = 1.0f;
+    float budget_result = 1.0f;
+    float time_result = 1.0f;
+    float efficiency = 1.0f;
 };
 
 struct MissionCountdown {

@@ -428,6 +428,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             }
         }
     }
+    legacy_scoring_ = map.legacy_scoring;
     if (!setup_.freeplay && !map.conditions.empty()) {
         conditions_ = map.conditions;
         execute(cmd::SetMissionActive{true});

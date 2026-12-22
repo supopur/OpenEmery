@@ -141,6 +141,9 @@ struct SimSetup {
     std::function<MoverParams(const model::MapObject&)> mover_params;
     // Vehicles and persons placed on a map path start following it (what the original does).
     bool start_placed_paths = true;
+    // A player's vehicle jammed for long drives through vehicles and people until it is clear (D-149).
+    // Never through walls or water.
+    bool unstuck_player_vehicles = false;
     // NPC traffic: the map's spawn points make vehicles and persons that follow
     // their path and are removed at its end (docs/sim.md, "Traffic").
     bool traffic = false;
@@ -768,6 +771,7 @@ class Simulation {
     float mission_timer_left(std::string_view name) const; // seconds; 0: no such timer
     double mission_time() const;                           // seconds since the mission started
     std::int32_t mission_counter(std::string_view name) const;
+    MissionScoring compute_mission_scoring(float rating_multiplier = 1.0f) const;
     bool is_comment_playing() const { return mission_.comment_ticks > 0; }
     bool mission_update_on_pause() const { return mission_.update_on_pause; }
     std::span<const Vec3> trigger_polygon(std::string_view name) const;
@@ -1814,6 +1818,7 @@ class Simulation {
     std::vector<MapTrigger> triggers_;
     bool overlaps_trigger(std::uint32_t slot, const MapTrigger& trigger) const;
     std::vector<model::MapCondition> conditions_;
+    model::LegacyMapScoring legacy_scoring_;
     void check_conditions();
     MissionState mission_;
     MissionHandler mission_handler_;

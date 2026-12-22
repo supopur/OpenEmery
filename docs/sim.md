@@ -1706,8 +1706,18 @@ views create and drop what they draw.
 **Blocked vehicles stay in the world.** A cancelled action, a long wait or a queue near
 the goal cannot retire a vehicle. Spawned traffic leaves on successful completion of
 its final non-repeating path. Explicit removal, path deletion flags and returns to base
-still work. The 30-second timeout remains for stuck pedestrian traffic. Spawners
-check the chosen vehicle's footprint in addition to the 500-unit spacing rule.
+still work. A traffic car is also removed when its path fails, or when a building, prop
+or water has held it for 30 seconds (D-149); behind vehicles and people it waits. The
+30-second timeout remains for stuck pedestrian traffic. Spawners check the chosen
+vehicle's footprint in addition to the 500-unit spacing rule.
+
+**Failed way-around searches back off** (5, 10, 20, then 40 s) until a search succeeds or a
+new route is planned, so vehicles that stay jammed do not search all the time.
+
+**Unstuck player vehicles** (`SimSetup::unstuck_player_vehicles`, D-149). The host's
+"Unstuck Vehicles" option, on by default (`oe-viewer --no-unstuck`). A player's vehicle
+jammed for 15 s, not in a chase, drives through vehicles and people until it overlaps no
+vehicle and is back on its route, for at most 30 s. Walls, props and water stay solid.
 
 **Traffic advisors.** A stationary ground vehicle with legacy special lights closes the
 road. Native [advisor groups](modding/vehicle-lights.md#traffic-advisors) can direct
@@ -2760,8 +2770,11 @@ Mission 3 checks `HasArrived` after sending people along named paths. We test th
 ground distance to the final point of any matching path, including after movement ends.
 Reverse travel is **unknown**. The base result strings contain five pairs of comments
 (`SUPERV_RES01A/B` through `05A/B`). `GetDefaultCommentForEfficiency` picks variant A
-at estimated thresholds of 90%, 80%, 70% and 60%. The original cutoffs are **unknown**.
-The mission end callback still receives a zero-initialized scoring record.
+at estimated thresholds of 90%, 80%, 70% and 60%. On mission success, `GetSuccessComment`
+receives a `MissionScoring` computed from the map's legacy scoring table (injuries, deaths,
+burnt houses/vehicles/objects, minutes, budget) and `GetRating()` when defined.
+`StartCutScene` pauses running mission timers while timers started during the cutscene
+continue to run, and `EndCutScene` resumes the paused timers.
 
 **Guidance effects.** `CreateAreaLightsAroundTrigger` samples the trigger perimeter
 at the requested spacing (up to 128 named markers). Scripts can show or hide them

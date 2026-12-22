@@ -484,15 +484,24 @@ struct Target {
 void end_mission(const Target& t, int state) {
     sim::cmd::EndMission end;
     end.result = static_cast<std::uint8_t>(state);
+    const float rating_multiplier = t.has("GetRating") ? static_cast<float>(t.number("GetRating")) : 1.0f;
     if (state == api::MISSION_FAILED) {
         end.fail_reason = t.string("GetFailReason");
         end.comment = t.string("GetFailComment");
     } else if (t.has("GetSuccessComment")) {
+        sim::Simulation* s = api::bridge::simulation();
+        const sim::MissionScoring computed =
+            s ? s->compute_mission_scoring(rating_multiplier) : sim::MissionScoring{};
         api::Mission::MissionScoring scoring;
+        scoring.PersonResult = computed.person_result;
+        scoring.ThingsResult = computed.things_result;
+        scoring.BudgetResult = computed.budget_result;
+        scoring.TimeResult = computed.time_result;
+        scoring.Efficiency = computed.efficiency;
         const Value args[] = {ObjectRef{"MissionScoring", &scoring}};
         end.comment = returned_string(t.call("GetSuccessComment", args));
     }
-    end.rating = static_cast<float>(t.number("GetRating"));
+    end.rating = t.has("GetRating") ? rating_multiplier : 0.0f;
     if (!end.comment.empty()) {
         end.comment = api::texts::resolve(end.comment);
     }

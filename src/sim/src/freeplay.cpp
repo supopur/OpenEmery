@@ -386,8 +386,21 @@ void Simulation::update_freeplay() {
     update_climate(params);
     update_cleanup(params);
     if (freeplay_.over) {
+        freeplay_.prev_time_of_day = time_of_day_;
         return;
     }
+    constexpr double kNoonSeconds = 12.0 * 3600.0;
+    if (freeplay_.prev_time_of_day >= 0.0 && freeplay_.prev_time_of_day < kNoonSeconds &&
+        time_of_day_ >= kNoonSeconds && params.earnings > 0) {
+        std::int32_t gain = params.earnings;
+        if (params.max_budget > 0) {
+            gain = money_ < params.max_budget ? std::min(gain, params.max_budget - money_) : 0;
+        }
+        if (gain > 0) {
+            apply(CommandMessage{kSystemPlayer, cmd::AddMoney{gain}});
+        }
+    }
+    freeplay_.prev_time_of_day = time_of_day_;
     // The limits rise by TimeFactor each tick (the mode file's own comment).
     const float rise = params.rating.time_factor * static_cast<float>(tick_);
     const float limit = params.rating.upper_limit_hard + rise;

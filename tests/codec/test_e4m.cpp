@@ -103,6 +103,7 @@ void sort_extra(PropertyNode& n) {
 
 Map canonical(Map m) {
     sort_extra(m.extra);
+    m.legacy_scoring = {};
     for (auto& p : m.boundaries) {
         sort_extra(p.extra);
     }
@@ -506,4 +507,46 @@ TEST_CASE("e4m: person traits from the person record") {
     CHECK_FALSE(oe::codec::legacy::person_traits(o));
     p.extra.set("person_a", std::string("00ff"));
     CHECK_FALSE(oe::codec::legacy::person_traits(p));
+}
+
+TEST_CASE("e4m: legacy scoring table is decoded from environment bytes") {
+    Map m = minimal_map();
+    std::vector<std::uint8_t> env(125, 0);
+    auto put_i32 = [&](std::size_t index, std::int32_t v) {
+        const auto u = static_cast<std::uint32_t>(v);
+        for (std::size_t k = 0; k < 4; ++k) {
+            env[index * 4 + k] = static_cast<std::uint8_t>((u >> (8 * k)) & 0xff);
+        }
+    };
+    put_i32(0, 0);
+    put_i32(1, 10);
+    put_i32(2, 2);
+    put_i32(3, 0);
+    put_i32(4, 2);
+    put_i32(5, 5);
+    put_i32(15, 5);
+    put_i32(16, 25);
+    put_i32(17, 3);
+    put_i32(21, 3);
+    put_i32(22, 90);
+    static const char* kHex = "0123456789abcdef";
+    std::string hex;
+    for (const std::uint8_t c : env) {
+        hex += kHex[c >> 4];
+        hex += kHex[c & 15];
+    }
+    m.extra.set("environment", hex);
+    const auto bytes = write_e4m(m);
+    REQUIRE(bytes);
+    const auto back = read_e4m(*bytes);
+    REQUIRE(back);
+    CHECK(back->legacy_scoring.valid);
+    CHECK(back->legacy_scoring.injuries == model::LegacyScoreRow{0, 10, 2});
+    CHECK(back->legacy_scoring.deaths == model::LegacyScoreRow{0, 2, 5});
+    CHECK(back->legacy_scoring.minutes == model::LegacyScoreRow{5, 25, 3});
+    CHECK(back->legacy_scoring.medal == 3);
+    CHECK(back->legacy_scoring.medal_score == 90);
+    const auto again = write_e4m(*back);
+    REQUIRE(again);
+    CHECK(*again == *bytes);
 }

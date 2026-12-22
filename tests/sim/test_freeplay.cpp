@@ -822,3 +822,14 @@ TEST_CASE("sim freeplay: arsonist ignites nearby fuel without targeting squad eq
     CHECK(sim.fire().is_burning(fuel));
     CHECK_FALSE(sim.fire().is_burning(protected_id));
 }
+
+TEST_CASE("sim freeplay: pays Earnings at noon capped by MaxBudget") {
+    auto setup = make_freeplay_setup(40);
+    setup.money = 75000;
+    setup.freeplay_params->start_time_seconds = 12 * 3600 - 1;
+    setup.freeplay_params->earnings = 30000;
+    setup.freeplay_params->max_budget = 90000;
+    Simulation sim(setup);
+    for (int i = 0; i < 40; ++i) sim.tick();
+    CHECK(sim.money() == 90000);
+}

@@ -131,6 +131,7 @@ struct FreeplayState {
     std::int32_t next_event_id = 1;
     float event_frequency_factor = 1.0f;
     std::int32_t score = 0;
+    double prev_time_of_day = -1.0;
     std::vector<ActiveFreeplayEvent> active_events;
     FreeplayTaskList tasks;
     // A copy of `tasks` for snapshots, made again when they change.

@@ -266,6 +266,31 @@ struct MapCondition {
     bool operator==(const MapCondition&) const = default;
 };
 
+struct LegacyScoreRow {
+    std::int32_t min = 0;
+    std::int32_t max = 0;
+    std::int32_t factor = 0;
+
+    bool operator==(const LegacyScoreRow&) const = default;
+};
+
+// Scoring table stored in legacy .e4m files: 7 criteria rows (min, max, factor),
+// medal id and required score percentage.
+struct LegacyMapScoring {
+    LegacyScoreRow injuries;
+    LegacyScoreRow deaths;
+    LegacyScoreRow burnt_houses;
+    LegacyScoreRow burnt_vehicles;
+    LegacyScoreRow burnt_objects;
+    LegacyScoreRow minutes;
+    LegacyScoreRow budget;
+    std::int32_t medal = 0;
+    std::int32_t medal_score = 0;
+    bool valid = false;
+
+    bool operator==(const LegacyMapScoring&) const = default;
+};
+
 struct Map {
     Heightfield terrain;
     std::string floor_texture; // reference to the TerrainTexture file
@@ -280,6 +305,7 @@ struct Map {
     std::string preset;
     MapEnvironment environment;
     MapScoring scoring;
+    LegacyMapScoring legacy_scoring;
     std::vector<MapCondition> conditions;
     // 256 x 256 bytes, one per terrain cell block; meaning not established yet.
     std::vector<std::uint8_t> cell_grid;

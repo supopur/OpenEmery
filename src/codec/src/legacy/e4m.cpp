@@ -758,6 +758,28 @@ void place_entities(model::Map& map) {
             }
         }
     }
+    if (const auto env = from_hex(map.extra.get_string("environment").value_or(""));
+        env && env->size() >= 23 * 4) {
+        const auto i32 = [&](std::size_t index) {
+            std::uint32_t u = 0;
+            for (std::size_t k = 0; k < 4; ++k) {
+                u |= static_cast<std::uint32_t>((*env)[index * 4 + k]) << (8 * k);
+            }
+            return static_cast<std::int32_t>(u);
+        };
+        auto& sc = map.legacy_scoring;
+        std::size_t idx = 0;
+        for (model::LegacyScoreRow* row :
+             {&sc.injuries, &sc.deaths, &sc.burnt_houses, &sc.burnt_vehicles,
+              &sc.burnt_objects, &sc.minutes, &sc.budget}) {
+            row->min = i32(idx++);
+            row->max = i32(idx++);
+            row->factor = i32(idx++);
+        }
+        sc.medal = i32(idx++);
+        sc.medal_score = i32(idx++);
+        sc.valid = true;
+    }
 }
 
 // The common start of an entity record: version, type, id, name.

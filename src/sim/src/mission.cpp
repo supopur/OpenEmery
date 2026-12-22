@@ -228,6 +228,7 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
             if (x.name != p->name) {
                 continue;
             }
+            x.paused_by_cutscene = false;
             if (p->paused && !x.paused) {
                 x.paused_remaining_ticks = x.due_tick > tick_ ? x.due_tick - tick_ : 1;
                 x.paused = true;
@@ -315,7 +316,25 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         }
         fire_.defer_explosions(mission_handler_ && (is_freeplay() || mission_running()));
     } else if (const auto* scene = msg.command.get_if<cmd::SetMissionCutscene>()) {
+        const bool was_cutscene = mission_.status.cutscene;
         mission_.status.cutscene = scene->running;
+        if (scene->running && !was_cutscene) {
+            for (MissionTimer& mt : mission_.timers) {
+                if (!mt.paused) {
+                    mt.paused_remaining_ticks = mt.due_tick > tick_ ? mt.due_tick - tick_ : 1;
+                    mt.paused = true;
+                    mt.paused_by_cutscene = true;
+                }
+            }
+        } else if (!scene->running && was_cutscene) {
+            for (MissionTimer& mt : mission_.timers) {
+                if (mt.paused_by_cutscene) {
+                    mt.due_tick = tick_ + std::max<std::uint64_t>(1, mt.paused_remaining_ticks);
+                    mt.paused = false;
+                    mt.paused_by_cutscene = false;
+                }
+            }
+        }
         if (scene->running) {
             const PlayerId target = scene->player != kNoPlayer ? scene->player : camera_player();
             if (target.value <= kMaxPlayerId) {
@@ -509,6 +528,53 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
         count += it->second;
     }
     return std::max<std::int32_t>(0, count);
+}
+
+MissionScoring Simulation::compute_mission_scoring(float rating_multiplier) const {
+    MissionScoring out;
+    if (!legacy_scoring_.valid) {
+        out.efficiency = rating_multiplier;
+        return out;
+    }
+    const model::LegacyMapScoring& table = legacy_scoring_;
+    const auto rate = [](const model::LegacyScoreRow& row, double value) -> float {
+        if (value <= static_cast<double>(row.min)) return 1.0f;
+        if (value >= static_cast<double>(row.max) || row.max <= row.min) return 0.0f;
+        return static_cast<float>((static_cast<double>(row.max) - value) /
+                                  static_cast<double>(row.max - row.min));
+    };
+
+    const float r_injuries = rate(table.injuries, mission_counter("Person injuries"));
+    const float r_deaths = rate(table.deaths, mission_counter("Person deaths"));
+    const float r_houses = rate(table.burnt_houses, mission_counter("Burnt Houses"));
+    const float r_vehicles = rate(table.burnt_vehicles, mission_counter("Burnt Vehicles"));
+    const float r_objects = rate(table.burnt_objects, mission_counter("Burnt Objects"));
+    const float r_minutes = rate(table.minutes, mission_time() / 60.0);
+    const std::int32_t spent = std::max<std::int32_t>(0, setup_.money - money_);
+    const float r_budget = rate(table.budget, spent);
+
+    out.person_result = (r_injuries + r_deaths) * 0.5f;
+    out.things_result = (r_houses + r_vehicles + r_objects) / 3.0f;
+    out.time_result = r_minutes;
+    out.budget_result = r_budget;
+
+    double weighted = 0.0;
+    double total_factor = 0.0;
+    const std::pair<const model::LegacyScoreRow&, float> rows[] = {
+        {table.injuries, r_injuries},   {table.deaths, r_deaths},   {table.burnt_houses, r_houses},
+        {table.burnt_vehicles, r_vehicles}, {table.burnt_objects, r_objects}, {table.minutes, r_minutes},
+        {table.budget, r_budget},
+    };
+    for (const auto& [row, r] : rows) {
+        if (row.factor > 0) {
+            weighted += static_cast<double>(r) * static_cast<double>(row.factor);
+            total_factor += static_cast<double>(row.factor);
+        }
+    }
+    const float base_efficiency =
+        total_factor > 0.0 ? static_cast<float>(weighted / total_factor) : 1.0f;
+    out.efficiency = base_efficiency * rating_multiplier;
+    return out;
 }
 
 // --- Triggers --------------------------------------------------------------------

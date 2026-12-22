@@ -222,8 +222,12 @@ int Queries()
 
     CHECK(call_int(host, *sid, "Scenes") == 20);
     sim.execute(cmd::SetMissionCutscene{false});
-    CHECK(call_int(host, *sid, "GetTimers") == 1);
+    CHECK(call_int(host, *sid, "GetTimers") == 0);
     CHECK(call_int(host, *sid, "GetTriggers") == 20);
+    for (int i = 0; i < 2; ++i) {
+        sim.tick();
+    }
+    CHECK(call_int(host, *sid, "GetTimers") == 1);
     CHECK(call_int(host, *sid, "GetCountdowns") == 1);
     CHECK(call_int(host, *sid, "CheckTriggerAfterMove") == 1);
     CHECK(call_int(host, *sid, "Queries") == 1);
