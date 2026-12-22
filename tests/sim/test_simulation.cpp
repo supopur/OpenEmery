@@ -601,6 +601,40 @@ TEST_CASE("simulation: people sent one by one to the same point stand apart") {
     CHECK(distance_xy(position_of(sim, alone), position_of(sim, standing)) < 150);
 }
 
+TEST_CASE("simulation: vehicles keep moving through gentle map path bends and past a loop start") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.kind = model::MapEntityKind::Path;
+    path.name = "patrol";
+    path.points = {{-1800, 0, 0}, {-600, 0, 0}, {0, 80, 0}, {600, 80, 0}, {1800, 0, 0}};
+    SUBCASE("one-way traffic") { path.path_mode = 0; }
+    SUBCASE("player patrol loop") {
+        path.path_mode = 2;
+        path.points.insert(path.points.end(), {{1800, 1200, 0}, {-1800, 1200, 0}});
+    }
+    map.entities.push_back(path);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, path.points.front()));
+    Simulation sim(map, {});
+    const ObjectId car{7};
+    if (path.path_mode == 2) {
+        sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    }
+    sim.submit(cmd::FollowPath{car, "patrol"});
+    float slowest = 1e9f;
+    for (int i = 0; i < 20 * 15; ++i) {
+        sim.tick();
+        const float x = position_of(sim, car).x;
+        if (x > 900) {
+            break;
+        }
+        if (x > -900) {
+            slowest = std::min(slowest, sim.world().mover(car)->speed);
+        }
+    }
+    CHECK(position_of(sim, car).x > 900);
+    CHECK(slowest > 300);
+}
+
 TEST_CASE("simulation: placed objects follow their map path") {
     auto map = test::flat_map();
     model::MapEntity loop;

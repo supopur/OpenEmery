@@ -1542,6 +1542,10 @@ what stands in it without bumping into it.
 - **Speed for curves**: at each point of the lane the radius of its curve sets a speed,
   √(grip × radius), with grip 450 units/s² (a chase 900); the vehicle brakes in time to be at
   that speed there, and for route corners beyond the lane by the old angle rule.
+  Map paths and entry lanes use the angle rule throughout. Their one-unit steering
+  radius would cap even a gentle bend at about 21 units/s and trip the jam timer.
+  For braking and arrival the remaining distance includes at least the lane visible
+  ahead, so a patrol can leave its starting point even when its loop ends there.
 - **Counting** (`Simulation::driving_stats`, `DrivingStats`): steps refused at walls and props
   and at vehicles, slides, lane shifts, yields, vehicles passed through and phasings.
 

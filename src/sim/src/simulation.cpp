@@ -4436,17 +4436,17 @@ bool Simulation::drive(Mover& m) {
         }
     }
 
-    // The speed the curves ahead allow, braking in time: sideways grip on the rounded lane,
-    // and for a sharp kink (map paths are not rounded) a share of the top speed by its angle.
+    // The one-unit steering radius on map paths would make even a gentle bend look
+    // like a hairpin to the grip calculation. Use the authored angles below instead.
     float corner_limit = 1e30f;
-    for (std::size_t i = 1; i + 1 < lane_path.n; ++i) {
+    for (std::size_t i = 1; !following_path && i + 1 < lane_path.n; ++i) {
         const Vec3 a = lane_path.pts[i - 1], b = lane_path.pts[i], c = lane_path.pts[i + 1];
         const float turn = std::abs(wrap_angle(heading_to(b, c) - heading_to(a, b)));
         if (turn < 0.02f) {
             continue;
         }
         const float arc = 0.5f * (distance_xy(a, b) + distance_xy(b, c));
-        const float bend = std::max(arc / turn, following_path ? 1.0f : turn_radius * 0.5f);
+        const float bend = std::max(arc / turn, turn_radius * 0.5f);
         float v = std::sqrt(grip * bend);
         if (turn > 0.35f) {
             v = std::min(v, top * std::clamp(1 - turn / (chasing ? 2.4f : 2.0f), chasing ? 0.3f : 0.2f, 1.0f));
@@ -4454,14 +4454,17 @@ bool Simulation::drive(Mover& m) {
         const float s = std::max(0.0f, lane_path.s[i] - p.length * 0.25f);
         corner_limit = std::min(corner_limit, std::sqrt(v * v + 2 * decel * s));
     }
-    // Corners of the route beyond the lane curve's reach, by their angle.
+    // All map path corners, or the route beyond the rounded lane's reach.
     {
-        float remaining = lane_path.length();
-        for (std::size_t k = lane_last + 1; k + 1 < r.size() && remaining < brake; ++k) {
+        float remaining = following_path ? distance_xy(pos, offset_point(seg, 1)) : lane_path.length();
+        const auto first = following_path ? seg + 1 : lane_last + 1;
+        for (std::size_t k = first; k + 1 < r.size() && remaining < brake; ++k) {
             const Vec3 a = r[k - 1].position, b = r[k].position, c = r[k + 1].position;
             const float turn = std::abs(wrap_angle(heading_to(b, c) - heading_to(a, b)));
-            const float v = std::min(std::sqrt(grip * turn_radius / std::max(0.3f, turn) * 1.5f),
-                                     top * std::clamp(1 - turn / (chasing ? 2.4f : 2.0f), chasing ? 0.3f : 0.2f, 1.0f));
+            float v = top * std::clamp(1 - turn / (chasing ? 2.4f : 2.0f), chasing ? 0.3f : 0.2f, 1.0f);
+            if (!following_path) {
+                v = std::min(v, std::sqrt(grip * turn_radius / std::max(0.3f, turn) * 1.5f));
+            }
             corner_limit = std::min(corner_limit, std::sqrt(v * v + 2 * decel * remaining));
             remaining += distance_xy(b, c);
         }
@@ -4480,7 +4483,10 @@ bool Simulation::drive(Mover& m) {
     for (float extra = 40; inside_turn(aim) && extra <= 3 * turn_radius + 200; extra += 40) {
         aim = point_at(look + extra);
     }
-    const float to_end = distance_xy(pos, end);
+    // A loop ends beside its start. The lane ahead is a lower bound on the
+    // distance still to drive, even when the endpoint is already within reach.
+    const float to_end = following_path ? std::max(distance_xy(pos, end), lane_path.length())
+                                        : distance_xy(pos, end);
     // Responding: close to the destination the siren goes off and it slows down.
     float cutoff = kResponseRules.siren_off_distance;
     if (m.response != Response::None) {
