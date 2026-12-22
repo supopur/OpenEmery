@@ -1278,9 +1278,10 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
     one gets in, while a seat is free; on a seat: gets out; right click: described in the info
     panel; the status line `textHelp` says so), how many to send (no more than are at the base),
     **Free Spaces** n/35, budget and remaining budget (blinking when short), **send** (they come
-    in at the map's entry point, with the crew chosen) and **send to target** (the next left
-    click in the world is where they drive; right click or Escape gives up). Sending needs one at
-    the base and the money.
+    in at the map's entry point, with the crew chosen) and **send to target**. The latter arms a crosshair.
+    Right-click the ground as in the [original tutorial](legacy/ui.md#buying-and-dispatching).
+    The viewer also accepts left-click or a minimap click. Escape cancels the pending
+    dispatch. Sending needs a vehicle at the base and enough money.
   - the **info panel** (`AddInfo.xml`, right of it; its **i** tab and close button toggle it):
     the vehicle or the person last picked, its picture, its own price, deployed count and its
     description (`ID_PURPOSE_<id>`), word-wrapped with the infotexts markup (`§(2)§` green key

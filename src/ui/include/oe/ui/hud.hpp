@@ -251,7 +251,7 @@ struct HudEvents {
     int assign_group = 0; // 1..6: put the selection into the group
     int camera_save = 0, camera_restore = 0, camera_delete = 0; // 1..3
     std::optional<std::pair<float, float>> minimap_jump;         // world x, y to look at
-    // The purchase panel's send buttons: buy `call_count` of this unit (a UnitEntry id). They drive
+    // The purchase panel's send buttons: deploy `call_count` of this unit (a UnitEntry id). They drive
     // in from the map's entry; `call_to_target`: to a point the player clicks next in the world.
     std::string call_unit;
     int call_count = 1;

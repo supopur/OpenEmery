@@ -255,9 +255,9 @@ class SimView {
     // `free`: for nothing (the debug panel, the host only).
     bool call_unit(const std::string& id, model::Service service, std::int32_t price, bool free = false,
                    const std::vector<std::string>* crew = nullptr);
-    // The purchase panel's "send to target": `count` of the unit are sent with the next left
-    // click on the world and drive to that point; a right click or Escape gives up. Refused
-    // (false) without enough money for one.
+    // The purchase panel's "send to target": `count` of the unit wait for a destination.
+    // Either mouse button on the ground or a minimap click dispatches them. Escape cancels.
+    // Refused (false) without enough money for one.
     bool call_unit_to_target(const std::string& id, model::Service service, std::int32_t price, int count,
                              const std::vector<std::string>* crew = nullptr);
     // Buys one vehicle for free play's fleet, or sells one at the base (sim::cmd::BuyUnit, SellUnit).

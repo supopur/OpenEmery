@@ -157,9 +157,9 @@ Base game (`090612`, `090718`, `090747`):
   (**n on the map, m owned**, maintainer); a **buy (+)** and a **sell (−)** button; *Places*
   (the seats, filled with personnel icons); *Equipment*; *Available Personnel* (the person
   types that can sit in it; tooltip with the name, "Left-click: Enter. Right-click: Info" in
-  the status line); *Deploy: Number* (− n +); *Free Spaces* (11/35: how many more units the
-  player can own, **likely**); *Budget*; *Remaining Budget* (budget minus the deployment
-  costs); two send buttons, *send to the entry point* and *Send Vehicle to Target*.
+  the status line); *Deploy: Number* (+ n −); *Free Spaces* (11/35, free / total parking spaces
+  at base, confirmed by `ID_TOOLTIP_REMAINING_PARKING_SPACE` in `Lang/us/gui.xml`); *Budget*; *Remaining Budget* (budget minus the deployment
+  costs); two send buttons, *Send Vehicle to Meeting Point* and *Send Vehicle to Target*.
 - **Info panel** (`AddInfo.xml`), right of it: the picked unit or person (picture,
   *Deployment costs*, *Deployed*) and a scrolling description with highlighted key words
   (green and yellow).
@@ -171,6 +171,41 @@ BFERF (`092106`): the list holds its dispatch centres and stations ("Singleplaye
 Wache 1", "FF Wache 3", "Debug LST", …, price 0) and scrolls with arrows under it; the unit panel
 has the same fields (budget 4.000.000). The send button's tooltip is "Fahrzeug zu Sammelpunkt
 senden".
+
+#### Buying and dispatching
+
+**Buy changes the fleet. Send deploys a vehicle.** The two pairs of +/− controls have
+different jobs. The button names below come from `Data/UI/Game/VehicleBrowser/VehicleInfo.xml`,
+the labels from `Data/Lang/us/gui.xml`.
+
+1. Open a service and pick a vehicle. Read *Deployed* as on map / owned. At 0/2 there
+   are two available. At 0/0 use the **upper +** (`btnFreeplayBuy`) and confirm *Buy*
+   or *Cancel*. The upper − is *Sell*. The buy dialog has no destination step.
+   In `090612` the hydro tank costs 30,000 to buy and the panel behind the dialog
+   quotes 3,025 to deploy with crew. Leave enough budget for both.
+2. Check the prefilled seats. Click a personnel portrait to add someone, or a seated
+   member to remove them. Use the **lower +/−** (`btnCountUp`, `btnCountDown`) to set
+   how many vehicles to send. In `090718` one water tender costs 2,500 plus 25 for
+   crew, leaving 72,475 of 75,000. The pointer is over the right send button.
+3. Choose one of the two buttons below the quantity.
+   - **Left, hollow circle** (`btnOk`) sends to the meeting point without picking
+     a destination. The tutorial uses Home to focus that point, then has the player
+     select the truck and give a separate move order.
+   - **Right, solid dot** (`btnTargetOk`) enters target mode. **Right-click the
+     destination in the world** to send the vehicle there. No separate selection
+     or move order is needed. This is the sequence taught for the ambulance.
+
+**Confirmed in the tutorial** (`Data/Lang/us/tutorial.xml`, TUT06–12 and TUT23–26,
+and `Data/Scripts/Game/Mission/tutorial.script`). The script flashes the target button,
+sets `SetShowVehiclePageAfterOrder(false)` and waits for `GetOrderTargetMode()` before
+closing the browsers and showing the marker. `OnCheckSendToTarget` rejects points more
+than 150 map units from that marker in XY. This is a mission restriction. The tutorial
+also handles `OnSquadVehicleArrived` while waiting for the send button **or** arrival,
+so it does not establish when the engine spawns the vehicle or deducts money.
+
+**Unverified in original free play** are automatic panel closing or reopening, left-click
+and minimap targeting, cancellation, and what happens after a rejected destination.
+For the viewer's behavior see [Purchase](../sim.md#purchase).
 
 ### Markers in the world
 
@@ -211,8 +246,8 @@ senden".
    Loading: Endless Game" on the PDA over a view of the map).
 3. **Start** (`090708`): the messages panel open with the first event, the supervisor video, the ticker;
    money 75.000, score 100, 07:3x.
-4. Open a service tab → pick a vehicle → buy it if none is owned (dialog) → choose crew → send
-   it to the entry point or to a target. It drives in from the map edge.
+4. Open a service tab → pick a vehicle → buy if needed → choose crew and quantity →
+   send to the meeting point or pick a target with right-click. It drives in from the map edge.
 5. Events arrive with a ticker line and supervisor clip; finishing one adds its points, shows
    *COMPLETE* and a ticker line.
 6. **Esc** (`090848`): centred dialog *Continue Mission*, *End Mission*, *Main Menu* over the
