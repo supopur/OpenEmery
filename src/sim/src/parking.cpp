@@ -159,9 +159,15 @@ void Simulation::glide_step(Mover& m, Action& a) {
     }
     const bool done = left <= dt_;
     const float share = done ? 1.0f : dt_ / left;
-    place(m, done ? goal : lerp(pos, goal, share));
+    const Vec3 next = done ? goal : lerp(pos, goal, share);
+    Mat3 r = turn && !done ? to_mat(slerp(from, to, share)) : goal_rotation;
+    if (m.ground_vehicle() && collides(m, pos, next, turn ? heading_of(r) : m.heading)) {
+        m.speed = 0;
+        finish_action(m, false);
+        return;
+    }
+    place(m, next);
     if (turn) {
-        Mat3 r = done ? goal_rotation : to_mat(slerp(from, to, share));
         m.heading = heading_of(r);
         const bool upright = r.m[2][2] > 0.999f;
         if (upright) {

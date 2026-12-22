@@ -13,7 +13,6 @@ namespace {
 
 constexpr float kFollowReach = 150;    // a follower counts as there from this far (bodies keep apart)
 constexpr float kFollowReplan = 200;   // the followed one moved this far: plan again
-constexpr float kRedirectRadius = 500; // vehicles stopped around a policeman directing traffic
 constexpr float kHaltHold = 0.5f;      // seconds a unit stays held; renewed every tick
 constexpr float kNegotiateTime = 8;    // seconds of talking
 constexpr float kAskTime = 3;          // seconds of questioning
@@ -21,7 +20,6 @@ constexpr float kEvacuateRadius = 800; // evacuating without a house: people thi
 constexpr float kHoistReach = 600;     // a flying unit takes one person aboard from this far
 constexpr float kPickUpReach = 600;    // an object is picked up from at most this far
 constexpr float kDropGap = 80;         // objects are put down this far in front
-constexpr float kRoadStep = 3000;      // RedirectCar: how far back along its way it drives
 constexpr float kPullReach = 300;      // a person takes hold of an object from at most this far from its edge
 constexpr float kPullGap = 60;         // a dragged object trails this far behind the person's edge (**likely**)
 constexpr float kFlatbedLift = 60;     // a vehicle on a flatbed or trailer sits this high above it (**likely**)
@@ -46,15 +44,11 @@ bool Simulation::start_order(Mover& m, Action& a) {
     case OrderKind::SendPeople:
         return !inside && !m.vehicle_like();
     case OrderKind::RedirectCar: {
-        if (!m.vehicle_like() || inside) {
-            return false;
-        }
-        // It is let go and drives back the way it came.
+        if (!m.ground_vehicle() || inside) return false;
         m.halted_time = 0;
         m.stopped_by_roadblock = false;
-        const Vec3 pos = world_.position(m.slot);
-        const Vec3 back = pos - Vec3{std::cos(m.heading), std::sin(m.heading), 0} * kRoadStep;
-        return plan_move(m, back);
+        m.redirect_retry = 0;
+        return true;
     }
     case OrderKind::Negotiate:
     case OrderKind::AskPerson:
@@ -306,28 +300,28 @@ void Simulation::order_step(Mover& m, Action& a) {
     const Vec3 pos = world_.position(m.slot);
     switch (kind) {
     case OrderKind::Halt:
-    case OrderKind::Redirect: {
-        // Lasts until something clears it (the Stop command pushes a Tag with NEWLIST).
-        const float radius = kind == OrderKind::Halt ? a.value : kRedirectRadius;
-        const bool persons = kind == OrderKind::Halt && a.agent != 1;      // HALT_PERSONS, HALT_BOTH
-        const bool vehicles = kind == OrderKind::Redirect || a.agent != 0; // HALT_VEHICLES, HALT_BOTH
-        for (Mover& o : world_.movers()) {
-            if (o.id == m.id || o.vehicle || (world_.flags(o.slot) & kHidden) ||
-                distance_xy(world_.position(o.slot), pos) > radius) {
-                continue;
-            }
-            if (o.vehicle_like()) {
-                if (vehicles && world_.owner(o.slot) == kNoPlayer) {
+        // Vehicles obey the officer before movement (traffic_control.cpp).
+        if (a.agent != 1) {
+            for (Mover& o : world_.movers()) {
+                if (!o.vehicle_like() && o.id != m.id && !o.vehicle && !(world_.flags(o.slot) & kHidden) &&
+                    distance_xy(world_.position(o.slot), pos) <= a.value && civilian(persons_, o.id)) {
                     o.halted_time = kHaltHold;
-                    o.stopped_by_roadblock = true;
                 }
-            } else if (persons && civilian(persons_, o.id)) {
-                o.halted_time = kHaltHold;
             }
         }
         break;
-    }
+    case OrderKind::Redirect:
+        break;
     case OrderKind::RedirectCar:
+        if (!a.phase) {
+            if (m.redirect_retry > 0) break;
+            if (!redirect_vehicle(m, TrafficControl::Closed, nullptr)) {
+                m.speed = 0;
+                m.redirect_retry = 0.75f;
+                break;
+            }
+            a.phase = 1;
+        }
         if (drive(m)) {
             finish_action(m, true);
         }

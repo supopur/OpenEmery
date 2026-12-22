@@ -13,7 +13,10 @@ namespace oe::sim {
 namespace {
 
 constexpr float kVehicleCell = 1024; // vehicle index cell size
-constexpr float kClearance = 0.8f;   // of the half widths: how close vehicles may pass (narrow streets)
+[[maybe_unused]] Obstacle vehicle_box(Vec3 pos, float heading, const MoverParams& p) {
+    return {pos.x, pos.y, std::max(p.length, 100.f) * 0.5f, std::max(p.width, 60.f) * 0.5f,
+            heading, pos.z + 30, pos.z + 150, {}};
+}
 
 [[maybe_unused]] Vec3 right_of(Vec3 a, Vec3 b) {
     const float dx = b.x - a.x, dy = b.y - a.y, len = std::sqrt(dx * dx + dy * dy);

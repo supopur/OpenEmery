@@ -160,6 +160,7 @@ TEST_CASE("script: police and carrying actions bridge") {
 
     CHECK(call_int(host, *sid, "TestGangster") == 7);
 
+    sim.execute(cmd::SetHeading{cop, 3.14159265f});
     CHECK(call_int(host, *sid, "TestRoadblock") == 1);
     run(sim, 0.2f);
     CHECK(call_int(host, *sid, "RoadblockState") == (sim.world().mover(car) ? 1 : 0));

@@ -269,8 +269,8 @@ TEST_CASE("simulation: a vehicle reverses around a new blockage and rejoins its 
     bool reversed = false, rejoined = false;
     for (int i = 0; i < 600 && !m->actions.empty(); ++i) {
         sim.tick();
-        REQUIRE(m->phasing_time < 0);
-        REQUIRE(m->ghost_time <= 0);
+        REQUIRE(sim.driving_stats().phasings == 0);
+        REQUIRE(sim.driving_stats().ghosts == 0);
         reversed |= m->speed < 0 && position_of(sim, car).x < -1230;
         if (reversed && m->next > 0 && m->next < m->route.size()) {
             rejoined |= m->route[m->next - 1].half_width > 0 && position_of(sim, car).x > 0;
@@ -1266,4 +1266,142 @@ TEST_CASE("simulation: a script command that replaces its own protected list app
     // Outside that command the protected front still refuses a new list.
     sim.execute(cmd::MoveTo{person, {0, 500, 0}, ActionInsert::NewList});
     CHECK(q.size() == 2);
+}
+
+TEST_CASE("traffic control: special lights, a closure or an officer turn traffic onto the return lane") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.name = "road";
+    path.kind = model::MapEntityKind::Path;
+    path.points = {{-1850, 0, 0}, {-1200, 0, 0}, {1800, 0, 0}};
+    path.widths = {150, 150};
+    map.entities.push_back(path);
+    const ObjectId driver{1}, sign{2};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 1, {-1800, -150, 0}));
+    bool officer = false, legacy = false, individual = false;
+    SUBCASE("script redirects one car on the path") { individual = true; }
+    SUBCASE("special lights") { legacy = true; }
+    SUBCASE("native closure") {}
+    SUBCASE("police redirect") { officer = true; }
+    map.objects.push_back(placed(officer ? model::MapObjectKind::Person : model::MapObjectKind::Vehicle,
+                                 2, {300, -150, 0}, officer ? kPi : 0));
+    Simulation sim(map, {});
+    if (officer) {
+        cmd::PushOrder redirect;
+        redirect.object = sign;
+        redirect.kind = OrderKind::Redirect;
+        sim.execute(redirect);
+    } else if (individual) {
+        sim.execute(cmd::FollowPath{driver, "road"});
+        for (int i = 0; i < 80; ++i) sim.tick();
+        cmd::PushOrder redirect;
+        redirect.object = driver;
+        redirect.kind = OrderKind::RedirectCar;
+        redirect.insert = ActionInsert::NewList;
+        sim.execute(redirect);
+    } else if (legacy) {
+        sim.execute(cmd::SetLight{sign, LightKind::Special, 1});
+    } else {
+        sim.execute(cmd::SetLightGroup{sign, "ta_closed", true});
+    }
+    if (!individual) sim.execute(cmd::FollowPath{driver, "road"});
+    bool reached = false, turned = false;
+    for (int tick = 0; tick < 500; ++tick) {
+        const auto before = position_of(sim, driver);
+        sim.tick();
+        const auto p = position_of(sim, driver);
+        REQUIRE(distance_xy(before, p) < 40);
+        REQUIRE(p.x < 100);
+        reached |= p.x > -500;
+        turned |= reached && p.x < -1000 && p.y > 110;
+        if (sim.world().mover(driver)->actions.empty()) break;
+    }
+    CHECK(turned);
+    CHECK(sim.world().mover(driver)->path_direction == -1);
+    CHECK(distance_xy(position_of(sim, driver), {-1850, 150, 0}) < 50);
+}
+
+TEST_CASE("traffic control: arrows pass the sign on the indicated side then rejoin the path") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.name = "road";
+    path.kind = model::MapEntityKind::Path;
+    path.points = {{-1850, 0, 0}, {-150, 0, 0}, {300, 0, 0}, {1850, 0, 0}};
+    map.entities.push_back(path);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 1, {-1850, 0, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 2, {}));
+    const ObjectId driver{1}, sign{2};
+    std::string group = "ta_left";
+    SUBCASE("left") {}
+    SUBCASE("light switched on at the back bumper") { map.objects.front().position.x = -310; }
+    SUBCASE("right") { group = "ta_right"; }
+    SUBCASE("center out with a blocked left side") {
+        group = "ta_center";
+        map.objects.push_back(placed(model::MapObjectKind::Vehicle, 3, {0, 180, 0}));
+    }
+    Simulation sim(map, {});
+    sim.execute(cmd::SetLightGroup{sign, "ta_closed", true});
+    sim.execute(cmd::SetLightGroup{sign, group, true});
+    REQUIRE(sim.world().lights(sign).groups_on.size() == 1);
+    sim.execute(cmd::FollowPath{driver, "road"});
+    bool passed = false;
+    for (int tick = 0; tick < 500; ++tick) {
+        sim.tick();
+        const auto p = position_of(sim, driver);
+        if (std::abs(p.x) < 180) {
+            REQUIRE((group == "ta_left" ? p.y : -p.y) > 110);
+            passed = true;
+        }
+        if (sim.world().mover(driver)->actions.empty()) break;
+    }
+    CHECK(passed);
+    CHECK(distance_xy(position_of(sim, driver), {1850, 0, 0}) < 50);
+}
+
+TEST_CASE("traffic control: an offscreen queue survives timeouts and only retires at the exit") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.name = "road";
+    path.kind = model::MapEntityKind::Path;
+    path.points = {{-1800, 0, 0}, {1400, 0, 0}};
+    map.entities.push_back(path);
+    model::MapEntity spawn;
+    spawn.name = "cars";
+    spawn.kind = model::MapEntityKind::SpawnPoint;
+    spawn.reference = path.name;
+    spawn.spawn.kind = 1;
+    spawn.spawn.interval = 1;
+    spawn.spawn.limit = 2;
+    spawn.spawns = {{"car", 1}};
+    map.entities.push_back(spawn);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 1, {1400, 0, 0}));
+    SimSetup setup;
+    setup.traffic = true;
+    Simulation sim(map, setup);
+    sim.submit({PlayerId{1}, cmd::ReportCamera{{50000, 0, 400}, {0, 0, -1}}});
+    ObjectId first{};
+    for (int i = 0; i < 20 * 60; ++i) {
+        sim.tick();
+        for (const Mover& m : sim.world().movers()) {
+            if (!m.traffic) continue;
+            if (!first) first = m.id;
+            REQUIRE(position_of(sim, m.id).x <= 1160);
+        }
+        REQUIRE(count_events<event::Removed>(sim) == 0);
+    }
+    REQUIRE(sim.traffic_alive() == 2);
+    REQUIRE(sim.world().mover(first));
+    CHECK(sim.world().mover(first)->lod == LodTier::Coarse);
+    CHECK(position_of(sim, first).x > 900);
+    SUBCASE("clear the obstruction") {
+        sim.execute(cmd::Remove{ObjectId{1}});
+        for (int i = 0; i < 200 && sim.world().exists(first); ++i) sim.tick();
+        CHECK_FALSE(sim.world().exists(first));
+        CHECK(sim.stats().traffic_arrived == 1);
+    }
+    SUBCASE("cancel the path") {
+        sim.execute(cmd::ClearActions{first});
+        sim.tick();
+        CHECK(sim.world().exists(first));
+    }
 }

@@ -29,7 +29,7 @@ constexpr float kMetre = model::kUnitsPerMetre;
 constexpr float kDegrees = std::numbers::pi_v<float> / 180;
 constexpr const char* kShapes[] = {"Omni", "Spot", "Wide", "Linear"};
 constexpr const char* kWigWags[] = {"None", "Head left", "Head right", "Tail left", "Tail right"};
-constexpr const char* kStandardGroups[] = {"stage1", "stage2", "stage3", "ta_left", "ta_right", "ta_center"};
+constexpr const char* kStandardGroups[] = {"stage1", "stage2", "stage3", "ta_left", "ta_right", "ta_center", "ta_closed"};
 
 bool contains(const std::vector<std::string>& list, const std::string& name) {
     return std::find(list.begin(), list.end(), name) != list.end();

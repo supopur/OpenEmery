@@ -503,7 +503,7 @@ bool Simulation::search_recovery(Mover& m, PathPlan* plan, const PlanView& view)
             if (near_start) {
                 const Obstacle b = body(position, heading);
                 for (const auto& [o, now] : inside) {
-                    if (overlap_depth(b, o) > std::max(kGraze, now + 0.5f)) {
+                    if (overlap_depth(b, o) >= now) {
                         return -1.0f;
                     }
                 }

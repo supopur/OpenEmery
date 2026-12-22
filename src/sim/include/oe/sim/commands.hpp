@@ -77,8 +77,8 @@ template <std::size_t I, typename L> using type_at = typename TypeAt<I, L>::type
 // The police and carrying orders of Action::Type::Order (docs/sim.md "Police orders").
 enum class OrderKind : std::uint8_t {
     Halt,           // stop civilians around (Action::agent: HaltType); lasts until cleared
-    Redirect,       // stop vehicles around while directing traffic; lasts until cleared
-    RedirectCar,    // a stopped vehicle drives off backwards along its way
+    Redirect,       // turn approaching traffic back until cleared
+    RedirectCar,    // a stopped vehicle turns round and drives back
     Negotiate,      // talks to a person for a while
     AskPerson,      // questions a person for a while
     SendPeople,     // civilians around a point flee from it

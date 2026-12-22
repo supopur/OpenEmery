@@ -128,8 +128,7 @@ Simulation::LaneProbe Simulation::probe_lane(const Mover& m, const LanePath& lan
     std::array<Other, 32> others;
     std::size_t count = 0;
     for_each_vehicle_near(lane.at(reach * 0.5f), [&](const Mover& o) {
-        if (count == others.size() || o.id == m.id || o.id == quarry || tows(m, o.id) ||
-            (m.ghost_time > 0 && o.id == m.blocker)) {
+        if (count == others.size() || o.id == m.id || o.id == quarry || tows(m, o.id)) {
             return;
         }
         const Vec3 op = world_.position(o.slot);
@@ -175,12 +174,10 @@ Simulation::LaneProbe Simulation::probe_lane(const Mover& m, const LanePath& lan
         if (!static_obstacles_.empty() && static_obstacles_.blocked(box, &touched)) {
             return false;
         }
-        const auto [a, b] = spine(c, heading, m.params);
         for (std::size_t i = 0; i < count; ++i) {
             const Other& o = others[i];
             const Vec3 at = o.position + Vec3{std::cos(o.heading), std::sin(o.heading), 0} * (o.speed * time);
-            const auto [oc, od] = spine(at, o.heading, *o.params);
-            if (segment_distance(a, b, oc, od) < (m.params.width + o.params->width) * 0.5f * kClearance + margin) {
+            if (overlaps(box, vehicle_box(at, o.heading, *o.params))) {
                 return false;
             }
         }
@@ -222,7 +219,7 @@ void Simulation::choose_lane_shift(Mover& m, const LanePath& lane, float left, f
     }
     m.lane_check = kLaneCheck;
     // The lane path already carries m.lane_offset; shifts are absolute offsets like lane_target.
-    const float reach = std::clamp(std::abs(m.speed) * 1.6f + m.params.length, 350.0f, 1200.0f);
+    const float reach = std::clamp(std::abs(m.speed) * 1.6f + m.params.length, 750.0f, 1200.0f);
     std::vector<ObjectId> touched;
     if (!static_obstacles_.empty()) {
         Obstacle box;
@@ -325,7 +322,7 @@ bool Simulation::slide_step(const Mover& m, Vec3 pos, float& heading, Vec3& next
         Vec3 n = pos + Vec3{std::cos(h), std::sin(h), 0} * (step * direction);
         n = n + Vec3{std::sin(h), -std::cos(h), 0} * side; // + right
         n.z = next.z;
-        if (!collides(m, pos, n, h, direction)) {
+        if (!collides(m, pos, n, h)) {
             heading = h;
             next = n;
             return true;
@@ -390,11 +387,8 @@ Simulation::Gap Simulation::gap_ahead(const Mover& m, const LanePath* lane) cons
         ++ways;
     }
     Gap gap;
-    if (m.phasing_time >= 0) {
-        return gap; // getting unstuck: nothing is in the way
-    }
     for_each_vehicle_near(p, [&](const Mover& o) {
-        if (o.id == m.id || (m.ghost_time > 0 && o.id == m.blocker) || tows(m, o.id)) {
+        if (o.id == m.id || tows(m, o.id)) {
             return;
         }
         const Vec3 op = world_.position(o.slot);
@@ -403,7 +397,7 @@ Simulation::Gap Simulation::gap_ahead(const Mover& m, const LanePath* lane) cons
             return; // on a bridge above or a road below
         }
         const auto [c, d] = spine(op, o.heading, o.params);
-        const float clearance = (m.params.width + o.params.width) * 0.5f * kClearance;
+        const float clearance = (m.params.width + o.params.width) * 0.5f;
         for (std::size_t i = 1; i < ways; ++i) {
             const Vec3 a = way[i - 1], b = way[i];
             if (segment_distance(a, b, c, d) >= clearance) {

@@ -126,7 +126,7 @@ TEST_CASE("parking: a vehicle parks at an off-road spot facing the marked way") 
     CHECK(distance_xy(*settled, spot) < 0.01f);
 }
 
-TEST_CASE("parking: a spot the way does not reach is glided to") {
+TEST_CASE("parking: a glide cannot cross open water") {
     auto map = test::flat_map();
     // Water from y = 0 to y = 300 across the whole map, no bridge: no way to the north.
     test::set_area(map, 0, 128, 255, 146, 253);
@@ -138,10 +138,8 @@ TEST_CASE("parking: a spot the way does not reach is glided to") {
     order_park(sim, rtw, marker, 600);
     const Glide g = run_park(sim, rtw, 30);
     REQUIRE(g.done);
-    CHECK(distance_xy(pos(sim, rtw), spot) < 0.5f);
-    CHECK(std::abs(wrap_angle(heading(sim, rtw))) < 0.01f);
+    CHECK(pos(sim, rtw).y < 0);
     CHECK(g.max_step <= 600 * sim.dt() + 0.01f);
-    CHECK(g.max_step > 0);
     CHECK(g.max_turn <= kPi * sim.dt() + 0.001f);
 }
 
@@ -202,12 +200,12 @@ TEST_CASE("parking: a spot inside something ends at the nearest free place") {
     SUBCASE("no free place near enough") {
         CHECK_FALSE(sim.nearest_free_place(rtw, {1000, 1000, 0}, 0, 100));
     }
-    SUBCASE("a glide into the house, then the check: the nearest free place") {
+    SUBCASE("a high-speed glide cannot enter a house") {
         const ObjectId inside = spawn(sim, ObjectKind::Object, "", "maker_2", {1000, 1000, 0}, 0);
         sim.execute(cmd::MoveToPoint{rtw, inside, 2000, ActionInsert::NewList});
         REQUIRE(run_park(sim, rtw, 10).done);
-        CHECK(distance_xy(pos(sim, rtw), {1000, 1000, 0}) < 0.5f);
-        const auto p = sim.nearest_free_place(rtw, pos(sim, rtw), heading(sim, rtw), 500);
+        CHECK(pos(sim, rtw).y < 900);
+        const auto p = sim.nearest_free_place(rtw, {1000, 1000, 0}, heading(sim, rtw), 500);
         REQUIRE(p);
         sim.execute(cmd::SetPosition{rtw, *p});
         CHECK(sim.place_free(rtw, pos(sim, rtw), heading(sim, rtw)));
@@ -242,4 +240,16 @@ TEST_CASE("parking: an extreme search radius stops at the placement limit") {
     Simulation sim(test::flat_map(), parking_setup());
     const ObjectId rtw = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "rtw", {});
     CHECK_FALSE(sim.nearest_free_place(rtw, {10000, 0, 0}, 0, 1e30f));
+}
+
+TEST_CASE("parking: a one-tick glide cannot tunnel through a blocker") {
+    Simulation sim(parking_setup());
+    const auto car = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "car", {-1200, 0, 0});
+    const auto marker = spawn(sim, ObjectKind::Vehicle, "maker.e4p", "goal", {1200, 0, 0});
+    SUBCASE("vehicle") { spawn(sim, ObjectKind::Vehicle, "truck.e4p", "truck", {}); }
+    SUBCASE("pedestrian") { spawn(sim, ObjectKind::Person, "pedestrian", "person", {}); }
+    sim.execute(cmd::MoveToPoint{car, marker, 60000, ActionInsert::NewList});
+    sim.tick();
+    CHECK(pos(sim, car).x < -150);
+    CHECK(sim.world().mover(car)->actions.empty());
 }

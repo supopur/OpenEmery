@@ -95,7 +95,7 @@ ObjectId spawn(Simulation& sim, const char* proto, const char* name, Vec3 at, fl
 
 } // namespace
 
-TEST_CASE("script: parking glides to the marker, takes its rotation and leaves the vehicle in its way") {
+TEST_CASE("script: parking stops short of an occupied marker and finds a free place") {
     SimSetup setup;
     setup.units["car.e4p"] = unit_of(true);
     setup.units["truck.e4p"] = unit_of(true);
@@ -121,7 +121,7 @@ TEST_CASE("script: parking glides to the marker, takes its rotation and leaves t
 
     CHECK(call_int(host, sid, "Speeds") == 1);
 
-    // The glide goes through the truck into the marker's place and rotation.
+    // A solid truck stops the glide even though the marker has no collision shape.
     CHECK(call_int(host, sid, "Glide") == 1);
     const int ticks = static_cast<int>(10 / sim.dt());
     for (int i = 0; i < ticks && !sim.world().mover(car)->actions.empty(); ++i) {
@@ -129,8 +129,8 @@ TEST_CASE("script: parking glides to the marker, takes its rotation and leaves t
     }
     const std::uint32_t slot = sim.world().slot(car);
     CHECK(sim.world().mover(car)->actions.empty());
-    CHECK(distance_xy(sim.world().position(slot), spot) < 0.5f);
-    CHECK(std::abs(wrap_angle(sim.world().mover(car)->heading - marked)) < 0.01f);
+    CHECK(distance_xy(sim.world().position(slot), spot) > 250);
+    CHECK(sim.place_free(car, sim.world().position(slot), sim.world().mover(car)->heading));
 
     // The check: the truck is in the way, so the car moves to the nearest free place, still
     // facing the marked way (218 units across the truck's side is the least that clears it).

@@ -99,8 +99,6 @@ PathLive Simulation::path_live(bool polygons) {
     live.jam_time = m->jam_time;
     live.overtake_time = m->overtake_time;
     live.reverse_time = m->reverse_time;
-    live.ghost_time = m->ghost_time;
-    live.phasing = m->phasing_time >= 0;
     live.backing = m->backing;
     live.queued = m->queued;
     live.lane_target = m->lane_target;
@@ -113,8 +111,8 @@ PathLive Simulation::path_live(bool polygons) {
     live.chasing = m->chasing;
     if (live.vehicle) {
         const Vec3 fwd{std::cos(m->heading) * 10, std::sin(m->heading) * 10, 0};
-        live.forward_refused = collides(*m, live.position, live.position + fwd, m->heading, 1, &live.forward_by);
-        live.back_refused = collides(*m, live.position, live.position - fwd, m->heading, -1, &live.back_by);
+        live.forward_refused = collides(*m, live.position, live.position + fwd, m->heading, &live.forward_by);
+        live.back_refused = collides(*m, live.position, live.position - fwd, m->heading, &live.back_by);
     }
     if (live.vehicle) {
         build_vehicle_index(); // the last tick's may name movers that are gone

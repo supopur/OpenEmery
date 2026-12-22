@@ -52,6 +52,9 @@
 
 namespace oe::sim {
 
+enum class TrafficControl { None, Stop, Left, Right, CenterOut, Closed };
+TrafficControl traffic_advisor(std::string_view group);
+
 // Placement searches stop after 128 rings of 25 units even for extreme script inputs.
 inline constexpr float kMaxPlacementRadius = 3200;
 
@@ -1447,7 +1450,8 @@ class Simulation {
     // Level of detail (lod.cpp): the tier of every object, and what a lower tier does.
     void update_lod();
     void step_mover(Mover& m);
-    bool flow(Mover& m);
+    void update_traffic_controls();
+    bool redirect_vehicle(Mover& m, TrafficControl mode, const Mover* source);
     bool lod_steppable(const Mover& m) const;
     LodTier lod_tier_of(const Mover& m) const { return m.lod; }
     void update_driving_lights();
@@ -1534,11 +1538,8 @@ class Simulation {
     int drive_priority(const Mover& m) const;
     Gap gap_ahead(const Mover& m, const LanePath* lane = nullptr) const;
     float street_block_penalty(Vec3 from, Vec3 to, float half_width, ObjectId ignore) const;
-    // True if moving `m` from `from` to `to` (facing `heading`; direction +1 forwards,
-    // -1 backwards) runs into a vehicle in the direction of travel.
-    // The vehicle hit goes to *hit_by.
-    bool collides(const Mover& m, Vec3 from, Vec3 to, float heading, float direction,
-                  ObjectId* hit_by = nullptr) const;
+    // Check the whole motion, including the tail swinging out in a turn.
+    bool collides(const Mover& m, Vec3 from, Vec3 to, float heading, ObjectId* hit_by = nullptr) const;
     template <typename Fn> void for_each_vehicle_near(Vec3 p, Fn&& fn) const;
     // True if no vehicle comes the other way within `distance` ahead on the road of `m`.
     bool oncoming_clear(const Mover& m, float distance, float half_width, ObjectId ignore) const;
@@ -1580,7 +1581,6 @@ class Simulation {
     // Vehicles and persons that commands made (not traffic), oldest first.
     std::vector<ObjectId> created_;
     std::unordered_set<std::string> requested_prototypes_; // load_prototype was asked
-    std::vector<ObjectId> stuck_scratch_;
     std::uint64_t rng_ = 1;
     // Violence: sight lines of this scan interval (key: from << 32 | to), and the things a shot's
     // ray meets (violence.cpp). Neither is game state.
@@ -1602,7 +1602,6 @@ class Simulation {
     SimSetup setup_;
     float dt_ = 0.05f;      // the step the code now running takes: the tick, or longer for a lower LOD tier
     float base_dt_ = 0.05f; // the tick (1 / tick rate)
-    bool flowing_ = false;  // drive() is the LOD flow (a vehicle of the coarse tier)
     World world_;
     NavGrid grid_;
     NavMesh nav_mesh_;

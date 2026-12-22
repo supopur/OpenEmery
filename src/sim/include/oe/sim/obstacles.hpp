@@ -31,9 +31,6 @@ bool overlaps(const Obstacle& a, const Obstacle& b);
 // How far the two boxes reach into each other, seen from above: the least shift along any of
 // their axes that parts them. 0 or less when they do not overlap.
 float overlap_depth(const Obstacle& a, const Obstacle& b);
-// How far a vehicle may reach into a building or prop it already overlaps (units): enough for a
-// grazed corner to swing away as it turns, far too little to drive through a hedge.
-inline constexpr float kGraze = 12;
 
 // Obstacles by area.
 class ObstacleSet {

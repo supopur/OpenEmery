@@ -1,7 +1,7 @@
 // OpenEmery OELights namespace (api/openemery/lights.json): the light groups and beacons of a
 // vehicle with a light sidecar (docs/modding/vehicle-lights.md). The simulation keeps the
 // names and settings; every change goes through a command (sim::cmd::SetLightGroup,
-// SetBeacon, SetLightSync). What a name means is in the sidecar, which only the renderer reads.
+// SetBeacon, SetLightSync). Traffic advisor groups also direct traffic on the server.
 #include "api/bridge.hpp"
 
 #include "legacy_api.hpp"

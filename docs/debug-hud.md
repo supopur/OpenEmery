@@ -109,7 +109,7 @@ one line in `main.cpp`).
 | Sim | Pathfinding: see "Pathfinding" below; needs `--sim` and the host | pathfinding | done |
 | Sim | Picking: see "Picking" below; needs `--sim` | picking | done |
 | Fire | Fire: overlay, ignite, explosion, balance values; without `--sim` also hoses, clear and `--fire-test` scenes | hud-fire | done |
-| Lights | Lights: groups of the selection (searchlight too), forced groups (search too), night, look, flash speed, counts | hud-lights | done |
+| Lights | Lights: groups of the selection, searchlight, host traffic advisor controls, forced groups (search too), night, look, flash speed, counts | hud-lights | done |
 | Lights | Light features: GPU cost, hero shadows, bloom, wet road, fog, lamp map, light grid | hud-lights | done |
 | Audio | Audio: volumes, ambience areas, voices in use | hud-audio | done |
 

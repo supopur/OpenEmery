@@ -43,7 +43,7 @@ enum ObjectFlag : std::uint32_t {
     kInVehicle = 1u << 2, // a person inside a vehicle (also hidden)
     kUpright = 1u << 3,   // rotation is rotation_z(heading)
     kBusy = 1u << 4,      // in snapshots: a mover with actions to do
-    kTraffic = 1u << 5,   // NPC traffic from a spawn point (removed when done or stuck)
+    kTraffic = 1u << 5,   // NPC traffic from a spawn point (vehicles leave at the end of their path)
     kInHouse = 1u << 6,   // a person inside a building (Mover::house)
     kAirborne = 1u << 7,  // a flying unit off the ground
     kInjured = 1u << 8,   // in snapshots: a person injured (lying, its life draining), alive
@@ -247,9 +247,7 @@ struct Mover {
     ObjectId yield_to;       // vehicles: the vehicle given way to
     float jam_time = 0;      // vehicles: how long it has hardly moved (backing up included)
     float recovery_delay = 0; // seconds before another local vehicle search
-    float ghost_time = 0;    // vehicles: seconds left passing through `blocker`
-    float ghost_total = 0;   // vehicles: seconds of the current passing through
-    float idle_time = 0;     // seconds without getting 300 units from idle_anchor (stuck traffic is removed)
+    float idle_time = 0;     // seconds without getting 300 units from idle_anchor (pedestrians only)
     Vec3 idle_anchor{};      // where the vehicle was when idle_time started
     ObjectId blocker;        // vehicles: the vehicle last in the way
     float blocked_time = 0;  // vehicles: seconds spent stopped behind another vehicle
@@ -260,8 +258,10 @@ struct Mover {
     bool queued = false;     // vehicles: held back last tick by what is ahead (a queue, a junction)
     float follow_time = 0;   // vehicles: seconds spent held back behind a slow vehicle
     ObjectId overtaken;      // vehicles: the vehicle being overtaken
-    float phasing_time = -1; // player vehicles: seconds driving through every vehicle to get unstuck; -1: not
     std::int8_t path_direction = 1; // FollowPath: +1 forward, -1 backward
+    ObjectId redirect_source;       // ignore this sign until clear of the manoeuvre
+    float redirect_retry = 0;       // seconds before checking a blocked diversion again
+    bool traffic_arrived = false;   // the path actually finished, as opposed to a cancelled order
     bool traffic = false;           // civilian traffic from a spawn point
     std::uint32_t planning = 0;     // vehicles: the route search it waits for (PlanJob::serial)
     ParkingSlot parking;

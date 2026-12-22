@@ -42,11 +42,11 @@ void format_hhmm(double seconds, char* buf, std::size_t size) {
     std::snprintf(buf, size, "%02d:%02d", total_min / 60, total_min % 60);
 }
 
-std::uint16_t snapshot_groups(const sim::Snapshot& snap, sim::ObjectId id) {
+const sim::ObjectLights* snapshot_lights(const sim::Snapshot& snap, sim::ObjectId id) {
     const auto it =
         std::lower_bound(snap.lights.begin(), snap.lights.end(), id,
                          [](const sim::ObjectLights& l, sim::ObjectId v) { return l.id.value < v.value; });
-    return (it != snap.lights.end() && it->id == id) ? it->groups : 0;
+    return (it != snap.lights.end() && it->id == id) ? &*it : nullptr;
 }
 
 void draw_selection_section(DebugContext& ctx) {
@@ -71,7 +71,7 @@ void draw_selection_section(DebugContext& ctx) {
     const sim::Snapshot& snap = *view.latest;
     std::uint16_t any_groups = 0;
     for (sim::ObjectId id : sel) {
-        any_groups |= snapshot_groups(snap, id);
+        if (const auto* lights = snapshot_lights(snap, id)) any_groups |= lights->groups;
     }
 
     ImGui::Text("Selected: %zu object(s)", sel.size());
@@ -101,7 +101,33 @@ void draw_selection_section(DebugContext& ctx) {
             game->submit(sim::cmd::SetLight{id, sim::LightKind::Searchlight, search ? 1u : 0u});
         }
     }
-    help_marker("On a helicopter the special lights are the searchlight (D-087).");
+    help_marker("Special closes the road on a stationary ground vehicle and switches the searchlight "
+                "on a helicopter.");
+
+    if (game->client().host()) {
+        ImGui::TextUnformatted("Traffic advisor");
+        help_marker("Choose a direction relative to approaching traffic. Click the active mode to clear it. "
+                    "Special still closes the road when no advisor mode is active.");
+        const auto advisor = [&](const char* label, const char* group) {
+            bool active = false;
+            for (sim::ObjectId id : sel) {
+                if (const auto* lights = snapshot_lights(snap, id)) {
+                    const auto& groups = lights->on_groups;
+                    active |= std::find(groups.begin(), groups.end(), group) != groups.end();
+                }
+            }
+            if (ImGui::Checkbox(label, &active)) {
+                for (sim::ObjectId id : sel) game->submit(sim::cmd::SetLightGroup{id, group, active});
+            }
+        };
+        advisor("Left", "ta_left");
+        ImGui::SameLine();
+        advisor("Right", "ta_right");
+        ImGui::SameLine();
+        advisor("Center out", "ta_center");
+        ImGui::SameLine();
+        advisor("Road closed", "ta_closed");
+    }
 
     const std::uint32_t blinker = ((any_groups & sim::light_bit(model::LightGroup::BlinkerLeft)) ? 1u : 0u) |
                                   ((any_groups & sim::light_bit(model::LightGroup::BlinkerRight)) ? 2u : 0u);
@@ -125,13 +151,6 @@ void draw_selection_section(DebugContext& ctx) {
     blinker_btn("Left", 1);
     blinker_btn("Right", 2);
     blinker_btn("Hazard", 3);
-}
-
-const sim::ObjectLights* snapshot_lights(const sim::Snapshot& snap, sim::ObjectId id) {
-    const auto it =
-        std::lower_bound(snap.lights.begin(), snap.lights.end(), id,
-                         [](const sim::ObjectLights& l, sim::ObjectId v) { return l.id.value < v.value; });
-    return (it != snap.lights.end() && it->id == id) ? &*it : nullptr;
 }
 
 // The groups, step patterns and beacons of the selected units' light sidecars.

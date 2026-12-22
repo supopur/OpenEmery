@@ -173,7 +173,7 @@ TEST_CASE("lod: a car driving away changes tier without a jump and arrives as it
     CHECK(std::count(lod.tiers.begin(), lod.tiers.end(), LodTier::Full) > 5);
     CHECK(std::count(lod.tiers.begin(), lod.tiers.end(), LodTier::Reduced) > 5);
     CHECK(std::count(lod.tiers.begin(), lod.tiers.end(), LodTier::Coarse) > 20);
-    // Arrived at the same place, in about the same time (the flow is a share of the top speed).
+    // Arrived at the same place, in the same time across tiers.
     CHECK(distance_xy(lod.end, exact.end) < 120);
     CHECK(lod.seconds == doctest::Approx(exact.seconds).epsilon(0.35));
     // No jump: over any second it covers about what the car can drive (500 units/s at most),
@@ -189,7 +189,7 @@ TEST_CASE("lod: a car driving away changes tier without a jump and arrives as it
     }
 }
 
-TEST_CASE("lod: the flow keeps the state, so an object that comes back to Full goes on") {
+TEST_CASE("lod: distant driving keeps the state, so an object that comes back to Full goes on") {
     Simulation sim(street_map(), lod_setup());
     const ObjectId watcher = spawn(sim, ObjectKind::Person, "watcher.e4p", {-1800, 120, 0}, PlayerId{1});
     const ObjectId car = spawn(sim, ObjectKind::Vehicle, "car.e4p", {-1800, 0, 0});

@@ -3,11 +3,8 @@
 //
 // Everything keeps simulating, wherever it is; what changes is how exactly. Each object
 // has a tier by its distance to the nearest *interest*: a player's camera or a unit a player
-// owns. Near an interest the simulation is exact (Full); further out movement, persons and
-// fire run at a lower rate with a longer step (Reduced); beyond that, vehicles follow their
-// route as a flow, without lanes, collisions or junctions, and the rest runs at a still lower
-// rate (Coarse). Nothing is ever paused, so a callout, a fire or a car under way far from every
-// player goes on and arrives.
+// owns. People and fire take longer steps further out. Vehicles drive and collide every tick
+// in all tiers, so moving a camera cannot clear a queue or change who gets through a junction.
 //
 // LodMap only decides tiers (pure geometry, no world state); the systems decide what a tier
 // does. Tiers are recomputed every `refresh_ticks`, with a margin so an object on a border does
@@ -53,9 +50,6 @@ struct LodSettings {
     // Coarse fires send their heat and smoke to the fires around once in this many spread passes
     // (a pass is 0.25 s), and the others keep what they last sent.
     std::uint32_t fire_spread_cycles = 4;
-    // Vehicles in the flow drive at this share of their top speed (a stand-in for corners,
-    // queues and junctions).
-    float flow_speed = 0.8f;
 
     std::uint32_t period(LodTier t) const {
         return t == LodTier::Full ? 1 : t == LodTier::Reduced ? reduced_period : coarse_period;
@@ -99,7 +93,6 @@ struct LodStats {
     std::uint32_t interests = 0;
     std::uint32_t tier_count[kLodTierCount] = {0, 0, 0}; // movers by tier
     std::uint32_t skipped = 0;                            // mover steps left out this tick
-    std::uint32_t flowing = 0;                            // vehicles that flowed this tick
     std::uint32_t changes = 0;                            // tier changes at the last refresh
     std::uint32_t fire_tier_count[kLodTierCount] = {0, 0, 0};
 };

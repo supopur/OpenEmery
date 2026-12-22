@@ -7,19 +7,6 @@
 
 namespace oe::sim {
 
-namespace {
-
-Vec3 right_of(Vec3 a, Vec3 b) {
-    const float dx = b.x - a.x, dy = b.y - a.y, len = std::sqrt(dx * dx + dy * dy);
-    return len > 0 ? Vec3{dy / len, -dx / len, 0} : Vec3{};
-}
-
-// Speed and distance limits of the flow, in the same units as drive().
-constexpr float kFlowLane = 150;   // sideways easing into the lane, units per second
-constexpr float kFlowArrive = 40;  // within this of the end of the route: arrived
-
-} // namespace
-
 // The camera's ground focus: where its line of sight meets the ground.
 static Vec3 view_focus(Vec3 eye, Vec3 forward, float ground) {
     const float drop = std::max(-forward.z, 0.2f);
@@ -113,8 +100,8 @@ void Simulation::update_lod() {
 // Anything else (treating, fighting, working a ladder or a hose, a scripted command) is exact,
 // and so is a unit in the air, chased, held up by a policeman or carrying.
 bool Simulation::lod_steppable(const Mover& m) const {
-    if (m.actions.empty() || m.chasing || m.halted_time > 0 || m.loaded_on || m.vehicle ||
-        m.params.mover_class == MoverClass::Airplane || m.pulling || m.linked) {
+    if (m.vehicle_like() || m.actions.empty() || m.chasing || m.halted_time > 0 || m.loaded_on || m.vehicle ||
+        m.pulling || m.linked) {
         return false;
     }
     switch (m.actions.front().type) {
@@ -141,114 +128,8 @@ void Simulation::step_mover(Mover& m) {
     // The step covers every tick since the last one (a mover that arrived on a skipped tick
     // waits at most one period to be told).
     dt_ = base_dt_ * static_cast<float>(period);
-    flowing_ = m.lod == LodTier::Coarse && m.vehicle_like();
     update(m);
-    flowing_ = false;
     dt_ = base_dt_;
-}
-
-// A vehicle of the coarse tier drives its route as a flow: along the road in its lane at a
-// share of its top speed, with no collisions, junction claims, overtaking or steering. Same
-// route, same index into it, same lane as drive(), so a vehicle that comes back to a finer tier
-// carries on from where the flow left it, heading along the road.
-bool Simulation::flow(Mover& m) {
-    const auto& r = m.route;
-    if (r.size() < 2) {
-        m.speed = 0;
-        return true;
-    }
-    m.next = std::max<std::uint32_t>(m.next, 1);
-    if (m.next >= r.size()) {
-        m.speed = 0;
-        return true;
-    }
-    const float dt = dt_;
-    const MoverParams& p = m.params;
-    ++stats_.lod.flowing;
-    const Vec3 pos = world_.position(m.slot);
-    const float lane = m.response == Response::LightsAndSiren ? 0.0f : 0.5f;
-    const auto offset = [&](std::size_t seg) { return right_of(r[seg].position, r[seg + 1].position); };
-
-    // Where on the route: the segment it is on, and how far along it (never backwards).
-    std::size_t seg = m.next - 1;
-    const auto along = [&](std::size_t k) {
-        const Vec3 a = r[k].position, b = r[k + 1].position;
-        const float dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
-        return len2 > 0 ? ((pos.x - a.x) * dx + (pos.y - a.y) * dy) / len2 : 1.0f;
-    };
-    while (seg + 2 < r.size() && along(seg) >= 1) {
-        ++seg;
-    }
-    float t = std::clamp(along(seg), 0.0f, 1.0f);
-
-    // Its sideways place on the road now (it may still be off its lane from exact driving), eased
-    // into the lane it should keep.
-    const Vec3 a0 = r[seg].position, b0 = r[seg + 1].position;
-    const Vec3 centre = lerp(a0, b0, t);
-    const Vec3 side = offset(seg);
-    float lateral = (pos.x - centre.x) * side.x + (pos.y - centre.y) * side.y;
-    const float wanted = r[seg].lane_distance(lane);
-    lateral += std::clamp(wanted - lateral, -kFlowLane * dt, kFlowLane * dt);
-
-    // Speed: a share of the top speed, braking for the end of the route.
-    float remaining = distance_xy(centre, b0);
-    for (std::size_t k = seg + 1; k + 1 < r.size(); ++k) {
-        remaining += distance_xy(r[k].position, r[k + 1].position);
-    }
-    const float top = p.max_speed * setup_.lod.flow_speed;
-    float target = std::min(top, std::sqrt(2 * p.deceleration * std::max(0.0f, remaining - 20)));
-    m.speed = m.speed < target ? std::min(target, m.speed + p.acceleration * dt)
-                               : std::max(target, m.speed - p.deceleration * dt);
-    if (m.speed < 0) {
-        m.speed = 0; // the flow does not back up
-    }
-
-    // Advance along the polyline, never past its end.
-    const float advanced = std::min(m.speed * dt, remaining);
-    float step = advanced;
-    while (step > 0) {
-        const float len = distance_xy(r[seg].position, r[seg + 1].position);
-        const float left = len * (1 - t);
-        if (step <= left || seg + 2 >= r.size()) {
-            t = len > 0 ? std::min(1.0f, t + step / len) : 1.0f;
-            step = 0;
-        } else {
-            step -= left;
-            ++seg;
-            t = 0;
-        }
-    }
-    const Vec3 a = r[seg].position, b = r[seg + 1].position;
-    Vec3 next = lerp(a, b, t) + right_of(a, b) * lateral;
-    if (r[seg].ground) {
-        next.z = ground_height(next.x, next.y);
-    } else { // a street at grade is drawn on the terrain; a bridge has its own height
-        const float road = a.z + (b.z - a.z) * t, terrain = terrain_height(next.x, next.y);
-        next.z = std::abs(road - terrain) > 80 ? road : terrain;
-    }
-    const float heading = heading_to(a, b);
-    m.next = static_cast<std::uint32_t>(seg + 1);
-    m.heading = wrap_angle(m.heading + std::clamp(wrap_angle(heading - m.heading),
-                                                  -std::abs(m.speed) / p.turn_radius * dt,
-                                                  std::abs(m.speed) / p.turn_radius * dt));
-    m.lane_offset = 0; // the sideways place is the vehicle's own now
-    m.lane_target = 0;
-    place(m, next);
-    world_.set_rotation(m.slot, rotation_z(m.heading));
-    world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
-    // The state exact driving would keep, so that it does not read a flow as a jam.
-    m.jam_time = 0;
-    m.blocked_time = 0;
-    m.reverse_time = 0;
-    m.stuck_time = 0;
-    m.ghost_time = 0;
-    m.overtake_time = 0;
-
-    if (remaining - advanced <= kFlowArrive) {
-        m.speed = 0;
-        return true;
-    }
-    return false;
 }
 
 } // namespace oe::sim

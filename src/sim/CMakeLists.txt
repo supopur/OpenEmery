@@ -10,6 +10,7 @@ add_library(oe_sim
   src/road_graph.cpp
   src/simulation.cpp
   src/traffic_lights.cpp
+  src/traffic_control.cpp
   src/parking.cpp
   src/path_trace.cpp
   src/obstacles.cpp

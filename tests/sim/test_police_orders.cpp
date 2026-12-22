@@ -16,7 +16,7 @@ namespace {
 SimSetup order_setup() {
     SimSetup s;
     model::UnitPrototype car;
-    car.type = 1;
+    car.type = 0;
     car.mover_class = model::MoverClass::Car;
     car.passengers = 2;
     car.transports = 0;
@@ -103,6 +103,7 @@ TEST_CASE("orders: halting vehicles marks them stopped by the police; RedirectCa
     const ObjectId cop = spawn(sim, ObjectKind::Person, "cop.e4p", {0, 0, 0}, PlayerId{1});
     const ObjectId car = spawn(sim, ObjectKind::Vehicle, "car.e4p", {-100, 100, 0});
     sim.execute(cmd::MoveTo{car, {-3000, 100, 0}, ActionInsert::NewList});
+    sim.execute(cmd::SetHeading{cop, kPi});
     auto halt = order(cop, OrderKind::Halt);
     halt.value = 400;
     halt.halt_type = 2;
@@ -232,4 +233,35 @@ TEST_CASE("orders: gangster symbol value and invalid orders") {
     bad.halt_type = 7;
     sim.execute(bad);
     CHECK(sim.world().mover(p)->actions.empty());
+}
+
+TEST_CASE("traffic control: a halt applies only to the approach the officer faces and clears on release") {
+    Simulation sim(order_setup());
+    const ObjectId cop = spawn(sim, ObjectKind::Person, "cop.e4p", {}, PlayerId{1});
+    const auto car = [&](Vec3 at, float angle, PlayerId owner = kNoPlayer) {
+        const auto id = spawn(sim, ObjectKind::Vehicle, "car.e4p", at, owner);
+        sim.execute(cmd::SetHeading{id, angle});
+        return id;
+    };
+    const auto approaching = car({370, 0, 0}, kPi);
+    const auto behind = car({-200, 0, 0}, 0);
+    const auto leaving = car({160, 180, 0}, 0);
+    const auto crossing = car({100, -180, 0}, kPi / 2);
+    const auto owned = car({370, -180, 0}, kPi, PlayerId{1});
+    auto halt = order(cop, OrderKind::Halt);
+    halt.halt_type = 1;
+    halt.value = 300;
+    sim.execute(halt);
+    sim.tick();
+    CHECK(sim.world().mover(approaching)->stopped_by_roadblock);
+    for (const auto id : {behind, leaving, crossing, owned}) {
+        CHECK_FALSE(sim.world().mover(id)->stopped_by_roadblock);
+    }
+    sim.execute(cmd::SetHeading{cop, kPi});
+    sim.tick();
+    CHECK_FALSE(sim.world().mover(approaching)->stopped_by_roadblock);
+    CHECK(sim.world().mover(behind)->stopped_by_roadblock);
+    sim.execute(cmd::ClearActions{cop});
+    sim.tick();
+    CHECK_FALSE(sim.world().mover(behind)->stopped_by_roadblock);
 }

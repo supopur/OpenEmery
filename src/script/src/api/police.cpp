@@ -57,7 +57,7 @@ const sim::PersonState* person_of(const Actor& a) {
 
 // --- GameObject: police and evacuation ------------------------------------------
 
-// Stops civilians (or vehicles, or both) within `radius` until another order replaces it
+// Stops nearby civilians, approaching vehicles or both within `radius` until another order replaces it
 // (the Stop command pushes a tag with NEWLIST).
 void GameObject::PushActionHalt(ActionInsertMode mode, float radius, HaltType type) {
     const int t = static_cast<int>(type);
@@ -66,7 +66,7 @@ void GameObject::PushActionHalt(ActionInsertMode mode, float radius, HaltType ty
     }
 }
 
-// **likely**: stops the vehicles around the policeman until another order replaces it.
+// Turns approaching traffic back until another order replaces it.
 void GameObject::PushActionRedirect(ActionInsertMode mode) {
     push_order(*this, mode, OrderKind::Redirect);
 }
@@ -176,8 +176,7 @@ bool GameObject::IsCarryingObjects() const {
 
 // --- Vehicle, Person -------------------------------------------------------------------
 
-// **likely**: set when a policeman's Halt or Redirect stops the vehicle, cleared when it is
-// sent on with PushActionRedirectCar. Roadblock objects are not in the sim yet.
+// Set while an officer holds the vehicle or a requested diversion is blocked.
 bool Vehicle::WasStoppedByRoadblock() const {
     const sim::Mover* m = mover_of(*this);
     return m && m->stopped_by_roadblock;

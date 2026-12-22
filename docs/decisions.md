@@ -3,6 +3,19 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-148 — 2026-12-22 — Persistent traffic and vehicle collisions
+
+Supersedes the vehicle timeout in D-024, distant vehicle flow in D-117 and
+pass-through recovery. The maintainer wants an obstruction to hold traffic
+until it can move safely. Vehicles drive and check collisions every tick.
+The cost of distant driving increases, but a camera move or a timer can no
+longer clear a queue. A successful map exit still retires spawned traffic.
+
+Police stops, redirects and [traffic advisors](modding/vehicle-lights.md#traffic-advisors)
+use the existing server orders and light commands. Legacy special lights
+indicate road closure. Native groups add directional advice. The simulation
+can therefore direct traffic even on a headless server with no light renderer.
+
 ## D-147 — 2026-12-21 — Hybrid street and terrain navigation
 
 Keep street A* on RoadGraph and the Stanley lane controller. Detour supplies

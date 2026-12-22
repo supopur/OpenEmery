@@ -648,10 +648,8 @@ int bench(const Loaded& l, const BenchOptions& o) {
                     movement_sum / n, fire_sum / n, physics_sum / n,
                     (std::accumulate(total.begin(), total.end(), 0.0) - movement_sum - fire_sum - physics_sum) / n);
         const auto& lod = s.stats().lod;
-        std::printf("LOD: %u interests; movers full %u, reduced %u, coarse %u; %u steps left out and %u vehicles "
-                    "flowing in the last tick\n",
-                    lod.interests, lod.tier_count[0], lod.tier_count[1], lod.tier_count[2], lod.skipped,
-                    lod.flowing);
+        std::printf("LOD: %u interests; movers full %u, reduced %u, coarse %u; %u steps left out last tick\n",
+                    lod.interests, lod.tier_count[0], lod.tier_count[1], lod.tier_count[2], lod.skipped);
     }
     std::printf("finished actions: %zu arrived, %zu failed; still moving %u\n", arrived, failed, s.stats().moving);
     std::size_t overlapping = 0;

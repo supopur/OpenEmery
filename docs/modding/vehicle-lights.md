@@ -153,6 +153,26 @@ its lamps from the stages), others 0. Patterns have up to 64 steps.
 A `wigwag` row drives a head or tail lamp. It lets go while that side's blinker is on, and a
 tail lamp also while the vehicle brakes: blinkers and brake lights always win.
 
+### Traffic advisors
+
+On a stationary ground vehicle, switch one of these groups with
+`OELights::SetGroup(&vehicle, "ta_left", true)`. The direction is the approaching
+driver's left or right when looking at the rear of the sign vehicle. The host can also
+select a vehicle and use **F12 → Lights → Selection → Traffic advisor** in the viewer.
+
+| Group | Driver response |
+|---|---|
+| `ta_left` | Pass on the left and rejoin the path. |
+| `ta_right` | Pass on the right and rejoin the path. |
+| `ta_center` | Split outward. Prefer the nearer side and try the other if blocked. |
+| `ta_closed` | Turn around and drive back along the return lane. |
+
+Turning one on switches the other three off. Pass `false` to release that group.
+The light sidecar controls the lamps. The server recognizes these names even without
+a sidecar. A legacy `EnableSpecialLights(true)` closes the road whenever no native
+advisor group is active. Switch it off as well to reopen the road. Helicopter
+searchlights have no traffic effect. A car already turning finishes its manoeuvre.
+
 ### Beacons
 
 A beacon shows a flare when it points at the camera, a faint beam in clear air and a strong

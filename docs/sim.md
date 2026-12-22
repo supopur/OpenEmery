@@ -18,7 +18,7 @@ What the original game does, as far as known: [legacy/engine.md](legacy/engine.m
 | Road graph | `road_graph.hpp` | The street network for vehicles, with A*. |
 | Persons | `persons.hpp` | Health, injuries, life, treatment and carrying of every person (`PersonSystem`; see "Casualties"). |
 | Nav grid | `nav_grid.hpp` | What ground each 64-unit cell is, and A* for people. |
-| LOD | `lod.hpp` | Tier of every object by distance to the players' cameras and units; lower tiers step less often and vehicles far away drive as a flow (see "Simulation LOD"). |
+| LOD | `lod.hpp` | Tier of every object by distance to the players' cameras and units; people and fires can step less often while vehicles drive every tick (see "Simulation LOD"). |
 
 ### Ticks and snapshots
 
@@ -699,11 +699,16 @@ person stops fleeing). Code: `src/sim/src/behaviour.cpp`.
 `cmd::PushOrder` queues `Action::Type::Order` (`OrderKind` in `commands.hpp`, code in `src/sim/src/orders.cpp`).
 All numbers are **likely**; the original's are unknown.
 
-- **Halt** (radius, HaltType) and **Redirect** (500 units, vehicles): long actions. Every tick they hold civilians
-  (persons) and non-squad vehicles in range for 0.5 s (`Mover::halted_time`; a held mover does not update). Held
-  vehicles get `Mover::stopped_by_roadblock` (`Vehicle::WasStoppedByRoadblock`; roadblock objects do not exist
-  in the sim yet). The Stop command ends them: it pushes a Tag with NEWLIST (confirmed from `stop.script`).
-- **RedirectCar**: clears the hold and the flag, drives 3000 units back the way it came; the two bools are unknown.
+- **Halt** lasts until replaced. `HALT_PERSONS` holds nearby civilians for 0.5 s at a time.
+  `HALT_VEHICLES` stops approaching civilian vehicles in front of the officer, measuring
+  the script radius to each front bumper. `HALT_BOTH` does both. Turning away or clearing
+  the order releases the vehicles and clears `Vehicle::WasStoppedByRoadblock()`.
+- **Redirect** turns oncoming traffic back within 500 units. **RedirectCar** orders a specific
+  vehicle to turn around. The two legacy flags remain uninterpreted. A vehicle without a map
+  path continues 3000 units in the return direction after turning.
+- `traffic_control.cpp` samples officers and stationary vehicle lights before movement.
+  A stop takes precedence over redirection. Player units, responders and chase vehicles
+  ignore these signals. See [traffic](#traffic) for vehicle-mounted controls.
 - **Negotiate** 8 s, **AskPerson** 3 s: timed. **SendPeople**: civilians within the radius get a Flee.
 - **Evacuate** (house, or none for everyone within 800) and **EvacuatePerson** (within 600): a unit with transport
   places takes civilians aboard (`put_in_transport`); squad members and animals stay.
@@ -1293,10 +1298,11 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   the end it parks instead. A vehicle circling
   its end point for 3 s parks. (This replaced driving in circles round such
   points.)
-- Vehicles collide: each body is a capsule (its centre line, `length − width`
-  long, and a clearance of 0.8 × the two half widths, so lanes of narrow streets
-  pass). A step that brings a vehicle closer to another one in its direction of
-  travel is not taken; keeping the distance or moving apart is. A step refused by a vehicle,
+- Vehicles check the full oriented rectangle against live vehicle and pedestrian positions
+  and individual solid shapes. Each step samples translation and rotation with at most
+  25 units of corner travel between samples. A vehicle spawned inside a shape can take a
+  step that reduces the overlap. This also applies during reverse moves and recovery.
+  A step refused by a vehicle,
   a building or a prop first tries a little more or less steering or a small sideways ease
   (`Simulation::slide_step`), only as much as the wheels allow in that step (extra turn up to
   the step over 0.4 of the length, sideways up to 0.3 of the step), so a grazed corner or kerb
@@ -1338,19 +1344,9 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   backs up for 1.5 s after 0.8 s blocked, and then gives way (`Mover::yield_time`, 4 s:
   it stays put while the first passes); the first waits 4 s before it backs off in turn. A
   vehicle against a wall backs off after 1.5 s (an evader: 0.6 s). A vehicle crossing in
-  front is waited for. Last resort against gridlock that giving way did not untangle: a
-  vehicle that has hardly moved for 20 s (backing up counts as not moving) passes through the
-  one driving vehicle in its way until clear of it (3–10 s); never through a parked one, one
-  in a chase or one with a pursuit trail. (Until 2026-12-21 this came after 6 s, and was most
-  of how jams cleared.)
-- A stalled player vehicle tries a local hybrid A* detour after 2 s, before passing
-  through traffic (see "Vehicles: leaving the road"). A player-owned vehicle still
-  barely moving after 15 s, not in a chase
-  (pinned against a parked car, wedged off the road) drives through every vehicle
-  (`Mover::phasing_time`) until it overlaps none and is back within max(150, the road's
-  half width) of its route, at most 30 s. A new route ends it. Both recovering
-  vehicles and spawned road traffic still test walls and solid props. NPC traffic does not do
-  this: it waits, or is removed when stuck (see "Traffic").
+  front is waited for. A stalled vehicle driving to a point can try local hybrid A*
+  after 2 seconds. Every recovery step still checks collisions. A blocked path can remain
+  blocked indefinitely, including when every camera moves away.
 - Waggons coupled behind a vehicle and what it carries are never in its way; vehicles
   loaded on or inside another are not in the collision index.
 - On the ground: a vehicle stands on the terrain under its wheels (4 points at 0.4 of
@@ -1373,13 +1369,14 @@ which are real here, so its `move.script` runs unchanged:
 
 - **`cmd::MoveToPoint`** (`GameObject::PushActionMoveToPoint`, action class
   `EActionMoveToPoint`): the unit glides in a straight line into the present place and
-  rotation of another object, through buildings, vehicles and water, at the given speed
+  rotation of another object at the given speed
   (script m/s × 62.5). Each tick covers the share of what is left that one tick is of the
   time left, so place and rotation arrive together and evenly; the rotation turns along the
   shortest way (quaternion slerp; tilted objects of the missions keep their tilt). A ground
   vehicle turns at most half a turn a second (`kGlideTurnRate`, **ours**), so a slow glide
   of a few units still turns smoothly. Speed 0: there at once. The target gone: the action
-  fails. Only the game sends it (scripts): a player's order may not glide through walls.
+  fails. Ground vehicles stop at the last clear pose and fail the glide if a solid object,
+  another vehicle, a person or open water blocks the way. Only scripts can order a glide.
   An installed ladder or connected hoses keep a vehicle put, as for `Move`.
 - **`Simulation::place_free` / `nearest_free_place`** (`Game::FindFreePosition` for a
   vehicle): a place is free when the unit's footprint (length × width, facing the given
@@ -1519,7 +1516,7 @@ what stands in it without bumping into it.
   max(look-ahead + 3 turning radii + 600, braking distance + 300).
 - **Choosing a sideways shift** (`choose_lane_shift`): the vehicle's footprint is moved along
   the lane, shifted sideways by a candidate amount, every 40–90 units (0.6 of its half length),
-  as far as max(350, min(1200, 1.6 × speed + its length)). Each sample is tested against the
+  as far as max(750, min(1200, 1.6 × speed + its length)). Each sample is tested against the
   walk grid (its four corners), buildings and props (`static_obstacles_`), standing vehicles,
   and in a chase moving vehicles too, where they will be at constant speed. A shift is
   eased in over distance, not time: at most 0.27 sideways per unit driven (about 15 degrees;
@@ -1533,12 +1530,9 @@ what stands in it without bumping into it.
   past its middle line (the whole road in a chase or with siren); a vehicle off the road ±80. The cost prefers
   a small shift, the current one, and the longest free way. A chosen shift is held 1.2 s
   (keeping it does not renew the hold), then the vehicle goes back to its lane as soon as that
-  is clear. Buildings and props the vehicle already overlaps do
-  not count, so it can drive out of them; the collision check still refuses a step that takes
-  the body deeper into one than `kGraze` (12 units, `oe/sim/obstacles.hpp`, `overlap_depth`).
-  Ignoring them altogether let a getaway that touched a hedge drive on through the whole hedge
-  (2026-12-21). A manoeuvre out of a corner may graze what the vehicle touches where it stands,
-  as its search allowed, to the same depth. Vehicles behind or beside it going the same way,
+  is clear. The local probe can disregard an initial contact to look for a way out.
+  The final collision check requires each overlapping shape to become less deeply embedded.
+  Vehicles behind or beside it going the same way,
   queued ones, its towed load and its quarry in a chase are left out.
 - **The free way** (`Mover::lane_free`): what the best shift leaves, counted down as the
   vehicle drives between checks. The vehicle is never faster than it can stop in it (25 units
@@ -1546,7 +1540,7 @@ what stands in it without bumping into it.
   recovery) decides at the last moment.
 - **Steering on road routes** (Stanley): the front axle, half a wheelbase ahead of the
   middle (wheelbase 0.6 of the length, at least 100), is held on the lane. The wheels point along the lane's heading 0.12 s ahead (10–120 units)
-  plus atan(2.5 × how far the axle is beside the lane / (speed + 120)), limited to the turning
+  plus a correction for the planned sideways shift and atan(2.5 × lateral error / (speed + 120)), limited to the turning
   circle. A car on a straight street therefore drives straight down its lane; pure pursuit
   (aiming at a point ahead) turned towards the point and overshot, which made getaway cars
   weave and hit the kerb.
@@ -1558,7 +1552,7 @@ what stands in it without bumping into it.
   For braking and arrival the remaining distance includes at least the lane visible
   ahead, so a patrol can leave its starting point even when its loop ends there.
 - **Counting** (`Simulation::driving_stats`, `DrivingStats`): steps refused at walls and props
-  and at vehicles, slides, lane shifts, yields, vehicles passed through and phasings.
+  and at vehicles, slides, lane shifts and yields. The old pass-through counters stay zero.
 
 Measured with `oe-sim drive-check` ("Debugging traffic") on KH Next Gen's free-play map, 8
 chases of 60 s from random streets, the Audi getaway against the FSTW police car (2026-12-21,
@@ -1709,20 +1703,19 @@ spawned earlier in the same tick. Spawned objects carry `kTraffic`, follow the p
 `Removed`) at its end. The snapshot lists the traffic alive with its prototype, so
 views create and drop what they draw.
 
-**Giving up near the goal**: a vehicle (any vehicle, players' too) that has hardly
-moved for 4 s within 1.5 of its lengths (400 to 800 units) of the end of its route
-counts as arrived: the spot is taken or a queue stands ahead. For path traffic that
-ends its path (and it is removed).
+**Blocked vehicles stay in the world.** A cancelled action, a long wait or a queue near
+the goal cannot retire a vehicle. Spawned traffic leaves on successful completion of
+its final non-repeating path. Explicit removal, path deletion flags and returns to base
+still work. The 30-second timeout remains for stuck pedestrian traffic. Spawners
+check the chosen vehicle's footprint in addition to the 500-unit spacing rule.
 
-**Stuck NPC vehicles are removed** (the maintainer: only NPC traffic, never one that
-belongs to a script): a vehicle that has not got 300 units from where it was for 30 s of
-game time (so shunting to and fro counts as standing), when it is still just traffic: no
-owner, its one action the path it was given, no path a script set (`SetObjectPath`).
-Spawned traffic, and placed vehicles driving the map's path when unnamed (scripts find
-placed objects by name). Never a player's units, never parked vehicles, never one a script
-ordered. In base `freeplay` most such removals are placed path
-vehicles queued at dead ends at the map's edge, behind one that has reached the end
-of its path and stays there (see the open questions).
+**Traffic advisors.** A stationary ground vehicle with legacy special lights closes the
+road. Native [advisor groups](modding/vehicle-lights.md#traffic-advisors) can direct
+drivers left, right, out from the center, or back. A closure or officer's redirect makes
+a car turn 180 degrees in an arc or a three-point turn and follow the opposite lane of
+its path. Arrows guide it past the vehicle and back to the remaining waypoints. The
+driver checks room before committing, waits and retries when blocked, and checks
+collisions while driving. Distances and manoeuvre geometry are OpenEmery choices.
 
 Vehicle sizes come from the prototypes' models (`codec::legacy::vehicle_sizes`: the
 model's x extent is the length, y the width), filled in by the apps into
@@ -1760,20 +1753,20 @@ radii are **values to tune**, chosen from the default camera and not measured ag
 
 **Tiers.** `Full` is exact. `Reduced` (distance up to the second radius) steps its objects every
 2nd tick with a 2-tick step. `Coarse` (beyond) steps them every 10th tick (0.5 s) with a 10-tick
-step; vehicles there follow their route as a *flow*. Tiers are recomputed every 10 ticks, with a
+step for eligible actions. Vehicles drive every tick in every tier. Tiers are recomputed every 10 ticks, with a
 15 % margin on the radius of the tier an object is in, so an object on a border does not
 flap. A step is staggered by the object's id so the cost spreads over the ticks. Everything is
 deterministic: tiers depend on the world and on the cameras players reported (a command).
 
 | System | Reduced | Coarse |
 |---|---|---|
-| Vehicles and people moving (`Move`, `FollowPath`, `Wait`, `ReturnToBase`) | the same `drive` / `walk` code, every 2nd tick, step 2 ticks | people: same `walk`, every 10th tick, step 0.5 s. Vehicles: the flow (below) |
+| Vehicles moving | exact | exact |
+| People moving or waiting | every 2nd tick | every 10th tick |
 | Everything else a mover does (treating, fighting, ladders, hoses, being chased, carrying, flying, a policeman's halt, scripted commands) | exact | exact |
 | Persons (health, injury, life drain, fire damage) | every 2nd tick, step 2 ticks | every 10th tick, step 0.5 s; one being treated stays exact |
 | Fire (`FireSystem::set_lod`) | each active fire steps every 2nd tick with a 2-tick step | every 10th tick, step 0.5 s |
 | Driving lights (`update_driving_lights`) | every tick | every 10th tick (nobody sees them) |
-| Vehicle index (what exact vehicles avoid) | in it | left out: a coarse vehicle is never within a cell of an exact one (the radii differ by more than that) |
-| Spatial index, snapshots | every tick | every tick (a coarse object changes only on its step, so deltas are thin) |
+| Vehicle index, spatial index, snapshots | every tick | every tick |
 | Callouts, timers, scripts, missions, events | every tick (they are clocked, not placed) | every tick |
 
 What a lower tier does **not** change: ignition dose, burn-down, fuel and life are integrals of a
@@ -1781,30 +1774,12 @@ rate over time, so a longer step gives the same result (a first-order step; a fi
 would burn out or a person who would die inside a step does so at the next one, at most 0.5 s
 late). The tests compare far and near runs.
 
-**The flow** (`Simulation::flow`, called by `drive` for a `Coarse` vehicle): it advances along the
-same `route` and the same index into it, at 80 % of its top speed (`flow_speed`: a stand-in for
-corners, junctions and queues), braking for the end, eased into its lane at 150 units/s from
-wherever it is (so it never jumps), the heading turned towards the segment by the turning limit.
-It ignores other vehicles, junction claims, overtaking and parked vehicles, and resets the jam
-timers. Cars far away therefore never jam, and two of them can drive through each other. That
-cannot be seen (no view is near) and is repaired when they come near: a vehicle that is inside
-another one is let out by the collision rule (a step that brings it closer is not taken, one that
-moves apart is), and the gridlock rules clear what is left.
+All tiers share the same position, route and action queue. Only a system taking a longer
+step sees a longer time interval. Moving vehicles remain in the collision index and
+continue to claim junctions, queue and obey traffic controls at any distance (D-148).
+Snapshots still include distant objects.
 
-**Changing tier keeps the state.** There is nothing to convert: every tier keeps the same
-position, heading, speed, route, index into it, action queue and timers; the lower tiers only
-step them less exactly. Coming back to `Full`, `drive` takes over from the flow's position and
-speed (pure pursuit finds the lane again). Junction claims record the stride of the vehicle
-that holds them (`Junction::stride`), so a `Reduced` vehicle's claim does not lapse between its
-steps. `Simulation::time()` and `dt()` stay the tick's; only code running a lower-tier step sees
-a longer `dt_` for the duration of that step.
-
-**Replication.** Positions are replicated as they are, and `Coarse` objects change only every
-10th tick, so deltas of far objects are already ten times thinner. Interest management of the
-snapshot (not sending far objects to a client at all) is not built ([multiplayer.md](multiplayer.md));
-LOD gives it the tiers to use.
-
-**Debugging.** `TickStats::lod` (interests, movers by tier, steps skipped, vehicles flowing, tier
+**Debugging.** `TickStats::lod` (interests, movers by tier, steps skipped, tier
 changes at the last refresh, fires by tier). `oe-sim lod-bench` compares LOD off and on on a
 large synthetic map; `oe-sim bench --lod-camera [--no-lod]` does it on a real map.
 
@@ -2463,8 +2438,7 @@ Facts to get from the maintainer or the original game (not to guess):
 - Traffic lights: which groups does the original show green together, what are the
   `<seconds>` in their names, and how long are yellow and all red?
 - How the original resolves gridlock: do vehicles pass through each other, wait, or
-  get removed? Today the lower priority gives way, and a vehicle jammed for 20 s passes
-  through the vehicle in its way.
+  get removed? OpenEmery keeps vehicles solid and lets the lower priority give way.
 - End of path: the official editor manual ([editor-manual.md](legacy/editor-manual.md))
   says objects on *Forward* and *Backward* paths are deleted at the end, while *Loop* and
   *PingPong* repeat. Placed vehicles should follow the same rule (today a placed vehicle
@@ -2480,7 +2454,7 @@ Facts to get from the maintainer or the original game (not to guess):
 - The radii (8,000 / 20,000 around a camera, 3,500 / 9,000 around a unit) come from the default camera
   (distance 6,000), not from play: how far do players zoom out and scroll while a call is going on far away?
 - **Confirmed by the maintainer (2026-12-17):** a callout's place is *not* an interest; callouts go by
-  distance only, like everything else. Coarse cars flowing without jams, queues or junctions is fine as it is.
+  distance only, like everything else.
 - Coarse spread of fire (once in 4 passes) is tested on two houses only; a burning city far from every
   player has not been measured or compared with exact spread.
 - Interest management of the replication (not sending far objects to a client at all) is the next

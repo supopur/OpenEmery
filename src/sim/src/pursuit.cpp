@@ -348,6 +348,10 @@ void Simulation::pursue_step(Mover& m, Action& a) {
             m.speed = ahead >= 0 ? -kBackOffSpeed : kBackOffSpeed;
             pos = pos + fwd * (m.speed * dt_);
             pos.z = ground_height(pos.x, pos.y);
+            if (collides(m, world_.position(m.slot), pos, m.heading)) {
+                end(true);
+                return;
+            }
             place(m, pos);
             return;
         }
