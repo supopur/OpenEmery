@@ -17,6 +17,7 @@ struct Preferences {
     std::uint32_t window_width = 1600, window_height = 900;
     bool show_viewport = true, show_outliner = true, show_inspector = true, show_assets = true,
          show_log = true, show_history = true, show_properties = false;
+    bool asset_folders = true; // the asset browser browses folders; off: it searches
     // The number row works as Blender's numpad (views); MacBooks have none.
 #ifdef __APPLE__
     bool emulate_numpad = true;

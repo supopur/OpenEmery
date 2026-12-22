@@ -401,6 +401,24 @@ def renaming(editor, root, flows, game):
                 and "oe_new.e4p" in chunks() and "oe_old.e4p" not in chunks())
 
 
+def new_prototype(editor, root, flows, game):
+    mod = root / "newproto_mod"
+    out = run(editor, root, "newproto-mod", [
+        "click menu.file", "click menu.new_mod", "wait dialog.folder", "click dialog.folder", f"type {mod}",
+        "click dialog.id", "type newproto", "click dialog.ok", "project newproto_mod", "loaded",
+    ], game)
+    flows.check("New prototype: a mod project", out is not None)
+    model = next(p for p in (pathlib.Path(game) / "Data" / "Models" / "Objects" / "Street").iterdir()
+                 if p.name.lower() == "hydrant01.v3o")
+    out = run(editor, root, "newproto", [
+        "log assets:", "key ctrl+n", "wait new.name", "click new.query", "type hydrant01", "frames 5",
+        f"click new.model.Models/Objects/Street/{model.name}", "click new.name", "type Red Pump",
+        "frames 3", "click new.create", "gone new.create", "loaded", "wait tool.Vehicle",
+    ], game, str(mod))
+    made = mod / "Prototypes" / "Objects" / "Red_Pump.oeproto.toml"
+    flows.check("New prototype from a model writes the file and opens it", out is not None and made.exists())
+
+
 def vehicle_parts(editor, root, flows, game):
     mod = root / "partsmod"
     out = run(editor, root, "parts-project", [
@@ -616,6 +634,7 @@ def main():
             editing(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             saving(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             renaming(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
+            new_prototype(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             vehicle_parts(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             prototype_types(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))
             lights(editor, root, flows, str(pathlib.Path(sys.argv[2]).resolve()))

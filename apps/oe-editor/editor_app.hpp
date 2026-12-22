@@ -161,6 +161,7 @@ class EditorApp {
     std::unordered_map<std::string, MarkerDraft> marker_drafts_;
     codec::native::Markers marker_clip_;
     std::function<void()> after_markers_;
+    std::string marker_file_of_view() const;
     const MarkerDraft* current_markers() const;
     bool markers_dirty() const;
     MarkerDraft* marker_draft(bool existing_only = false);
@@ -184,6 +185,9 @@ class EditorApp {
     void run_in_view(Action action); // run() for what the tools and the view have
     void view_action(Action action); // axis views, orbit steps and zoom
     void asset_panel();
+    void new_prototype(const NewPrefill& prefill);
+    void new_prototype_popup();
+    void edit_new_prototype(); // once the created one is shown
     void switch_workspace();
     // Runs `then` at once, or after asking what to do with unsaved changes that it would drop.
     void ask_before(std::function<void()> then);
@@ -306,6 +310,8 @@ class EditorApp {
     std::unique_ptr<editor::Project> next_project_; // becomes the workspace's at the next frame
     bool switch_pending_ = false;
     AssetBrowser browser_;
+    NewPrototypeDialog new_dialog_;
+    std::string edit_new_; // a prototype just created, to be edited when it is shown
     // The test document: the project's, or its own if it is outside one.
     editor::OpenDocument* document_ = nullptr;
     std::unique_ptr<editor::OpenDocument> own_document_;

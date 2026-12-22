@@ -1,13 +1,16 @@
 #pragma once
-// The asset browser panel: search and filters, a grid of thumbnails, and what the selected asset
-// uses and is used by.
+// The asset browser panel: browsing by folder (default) or searching everything, a grid of
+// thumbnails, and what the selected asset uses and is used by.
 
+#include "new_prototype_dialog.hpp"
 #include "workspace.hpp"
 
 #include "oe/codec/gltf/gltf.hpp"
+#include "oe/editor/asset_folders.hpp"
 #include "oe/editor/asset_index.hpp"
 
 #include <array>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -20,7 +23,12 @@ class AssetBrowser {
     void draw(Workspace* workspace);
     void set_query(const std::string& query);
     void set_kinds(unsigned mask) { kinds_ = mask, dirty_ = true; }
-    void select(std::string path) { selected_ = std::move(path), scroll_to_selected_ = true; }
+    void select(std::string path);
+    // Folder view or search view.
+    bool folder_mode() const { return folder_mode_; }
+    void set_folder_mode(bool on) { folder_mode_ = on; }
+    // "New", "Copy" or "Variant" asked for since the last call.
+    std::optional<NewPrefill> take_new() { return std::exchange(new_, std::nullopt); }
     // The map that was double-clicked or asked to be opened since the last call, as a path in the
     // open mod's files; else "".
     std::string take_open_map() { return std::exchange(open_map_, {}); }
@@ -39,7 +47,16 @@ class AssetBrowser {
 
   private:
     void toolbar(const Workspace& workspace);
+    void tree(float width);
+    void tree_node(std::uint32_t folder);
+    void breadcrumb();
     void grid(Workspace& workspace, float width);
+    void asset_cell(Workspace& workspace, std::uint32_t at, float picture, float pad);
+    void folder_cell(std::uint32_t folder, float picture, float pad);
+    void item_menu(const editor::Asset& asset);
+    void open_folder(const std::string& path) { folder_ = path, reveal_ = true, selected_.clear(); }
+    // "Prototypes/..." of the open folder, or "" outside them.
+    std::string prototype_folder() const;
     void details(Workspace& workspace);
     void links(const char* title, const editor::AssetIndex& index, const std::vector<std::uint32_t>& assets);
 
@@ -48,6 +65,11 @@ class AssetBrowser {
     editor::AssetFrom from_ = editor::AssetFrom::All;
     std::shared_ptr<const editor::AssetIndex> shown_; // what results_ indexes
     std::vector<std::uint32_t> results_;
+    editor::AssetFolders folders_;
+    std::string folder_;          // the open folder of the folder view
+    bool folder_mode_ = true;
+    bool reveal_ = true;          // open the tree down to folder_
+    std::optional<NewPrefill> new_;
     std::string selected_; // a path, so that it survives a new index
     std::string open_map_;
     std::string place_;

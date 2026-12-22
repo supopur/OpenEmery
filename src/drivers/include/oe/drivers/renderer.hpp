@@ -244,6 +244,11 @@ class Renderer {
     // take_chosen_folder() on a later frame (UTF-8).
     virtual void choose_folder(const std::string& start) { (void)start; }
     virtual std::optional<std::string> take_chosen_folder() { return std::nullopt; }
+    // The system's dialog for one file with `extension` ("glb"); the answer comes from
+    // take_chosen_folder() too. `kind` names the files in the dialog.
+    virtual void choose_file(const std::string& start, const char* kind, const char* extension) {
+        (void)start, (void)kind, (void)extension;
+    }
 
     // The terrain's heights, for the depth of the water (render::build_height_texture).
     // Without them water is drawn as if it were deep everywhere.

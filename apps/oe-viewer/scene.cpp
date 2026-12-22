@@ -4,6 +4,8 @@
 
 #include "map_surfaces.hpp"
 
+#include "oe/codec/native/prototype.hpp"
+#include "oe/codec/native/baked.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/render/daylight.hpp"
 #include "oe/render/math.hpp"
@@ -535,7 +537,9 @@ void Scene::apply_camera_option(const ViewOptions& view) {
 
 Result<void> load_model_view(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
                              const std::string& path, const ViewOptions& view, Scene& scene) {
-    if (!loader.vfs().exists(path)) {
+    // A prototype named ".e4p" may have only its native or baked file.
+    if (!loader.vfs().exists(path) && !loader.vfs().exists(codec::native::native_prototype_path(path)) &&
+        !loader.vfs().exists(codec::native::baked_prototype_path(path))) {
         return make_error("not found");
     }
     auto proto = loader.prototype(path);

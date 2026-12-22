@@ -28,6 +28,8 @@ struct Workspace {
     // Reads the folders again, for a file that was written into the mod. No view may be open: it
     // reads the files on threads of its own.
     void remount(drivers::Renderer& renderer);
+    // Lists the files again, for ones written since; the old index stays until the new one is there.
+    void rescan();
     // Takes what the background scan has found since the last call.
     bool refresh();
 
@@ -40,7 +42,7 @@ struct Workspace {
 
   private:
     void mount();
-    std::filesystem::path thumbnail_folder_;
+    std::filesystem::path thumbnail_folder_, index_cache_;
 };
 
 } // namespace oe::editor_app

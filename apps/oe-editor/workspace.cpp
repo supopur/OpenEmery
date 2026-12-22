@@ -24,7 +24,8 @@ Workspace::Workspace(drivers::Renderer& renderer, const WorkspaceSetup& setup,
     } else if (!setup.cache_root.empty()) {
         cache = setup.cache_root / "base";
     }
-    scan = std::make_unique<editor::AssetScan>(roots, cache.empty() ? cache : cache / "assets.bin");
+    index_cache_ = cache.empty() ? cache : cache / "assets.bin";
+    rescan();
     thumbnail_folder_ = cache.empty() ? cache : cache / "thumbnails";
     thumbnails = std::make_unique<Thumbnails>(renderer, files, editor::ThumbnailCache(thumbnail_folder_));
 }
@@ -42,6 +43,11 @@ void Workspace::remount(drivers::Renderer& renderer) {
     files = vfs::Vfs{};
     mount();
     thumbnails = std::make_unique<Thumbnails>(renderer, files, editor::ThumbnailCache(thumbnail_folder_));
+}
+
+void Workspace::rescan() {
+    scan.reset(); // the old one first: both write the cache file
+    scan = std::make_unique<editor::AssetScan>(roots, index_cache_);
 }
 
 bool Workspace::refresh() {

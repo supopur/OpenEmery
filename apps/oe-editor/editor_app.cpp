@@ -79,6 +79,7 @@ EditorApp::EditorApp(drivers::Renderer& renderer, editor::Preferences& preferenc
     style.ItemSpacing = {6 * s, 3 * s};
     style.ItemInnerSpacing = {4 * s, 3 * s};
     style.IndentSpacing = 14 * s;
+    browser_.set_folder_mode(preferences_.asset_folders);
 }
 
 std::string EditorApp::open_mod(const std::filesystem::path& folder, std::string map) {
@@ -118,6 +119,8 @@ void EditorApp::switch_workspace() {
     }
     name_active_ = false;
     browser_.reset();
+    new_dialog_.close();
+    edit_new_.clear();
     tools_.reset();
     lights_.reset();
     view_.reset(); // it reads the workspace's files
@@ -691,6 +694,7 @@ void EditorApp::frame(double time, float dt) {
     switch_workspace();
     rename_pending();
     load_view();
+    edit_new_prototype();
     reimport_pending();
     if (std::exchange(close_lights_, false)) {
         if (lights_) {
@@ -719,8 +723,10 @@ void EditorApp::frame(double time, float dt) {
         }
         workspace_->thumbnails->new_frame();
     }
-    if (auto chosen = renderer_.take_chosen_folder(); chosen && dialog_ != Dialog::None) {
-        std::snprintf(folder_edit_.data(), folder_edit_.size(), "%s", chosen->c_str());
+    if (dialog_ != Dialog::None) { // else the "New prototype" window's, if it asked
+        if (auto chosen = renderer_.take_chosen_folder()) {
+            std::snprintf(folder_edit_.data(), folder_edit_.size(), "%s", chosen->c_str());
+        }
     }
     // A map's tools come once it has loaded.
     if (!tools_ && view_ && view_->document() && view_->loaded()) {
@@ -822,6 +828,11 @@ void EditorApp::frame(double time, float dt) {
         ImGui::SetWindowFocus(kAssets);
     }
     mod_dialog();
+    if (const auto wanted = browser_.take_new()) {
+        new_prototype(*wanted);
+    }
+    new_prototype_popup();
+    preferences_.asset_folders = browser_.folder_mode();
     if (const std::string map = browser_.take_open_map(); !map.empty()) {
         open_map(map);
     }
@@ -909,6 +920,9 @@ bool EditorApp::view_settled() const {
 
 void EditorApp::run(Action action) {
     switch (action) {
+    case Action::NewPrototype:
+        new_prototype(NewPrefill{});
+        break;
     case Action::Save:
         if (auto* d = marker_draft(true); d && d->list != d->saved) {
             save_markers(*d); // a bad marker is logged, and does not hold the document back
@@ -1266,6 +1280,10 @@ void EditorApp::menu_bar() {
         mod_menu();
         ImGui::Separator();
         map_menu();
+        ImGui::Separator();
+        ImGui::BeginDisabled(!workspace_ || workspace_->roots.empty());
+        menu_item(Action::NewPrototype);
+        ImGui::EndDisabled();
         ImGui::Separator();
         const bool map = view_ && view_->document();
         auto* markers = marker_draft(true);
@@ -1700,6 +1718,54 @@ void EditorApp::asset_panel() {
         browser_.draw(workspace_.get());
     }
     ImGui::End();
+}
+
+void EditorApp::new_prototype(const NewPrefill& prefill) {
+    if (workspace_ && !workspace_->roots.empty()) {
+        new_dialog_.open(prefill);
+    }
+}
+
+void EditorApp::new_prototype_popup() {
+    if (!workspace_) {
+        return;
+    }
+    switch (new_dialog_.draw(*workspace_, renderer_)) {
+    case NewPrototypeDialog::Outcome::Created:
+        log_.add("created " + new_dialog_.created_file());
+        files_stale_ = true; // mounted again before it is shown
+        workspace_->rescan();
+        browser_.select(new_dialog_.created_file());
+        edit_new_ = new_dialog_.created();
+        show_model(edit_new_);
+        break;
+    case NewPrototypeDialog::Outcome::NewMod:
+        show_dialog(true);
+        break;
+    case NewPrototypeDialog::Outcome::OpenMod:
+        show_dialog(false);
+        break;
+    case NewPrototypeDialog::Outcome::None:
+        break;
+    }
+    if (new_dialog_.take_imported()) {
+        files_stale_ = true;
+        workspace_->rescan();
+    }
+}
+
+void EditorApp::edit_new_prototype() {
+    // It may still wait for the question about unsaved changes.
+    if (edit_new_.empty() || show_pending_ || !view_ || view_is_map_ || view_path_ != edit_new_) {
+        return;
+    }
+    edit_new_.clear();
+    if (!lights_) {
+        edit_lights();
+    }
+    if (lights_) {
+        lights_->vehicle_mode(true); // the whole prototype, not only its lights
+    }
 }
 
 void EditorApp::mod_menu() {
