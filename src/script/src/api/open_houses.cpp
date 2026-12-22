@@ -71,13 +71,15 @@ bool has_door(const sim::Simulation& s, sim::ObjectId house, int child) {
 }
 
 Vector door_position(const sim::Simulation& s, sim::ObjectId house, int child, bool front, float offset) {
-    const float gap = offset != 0 ? offset : (front ? kDoorGap : -kDoorGap);
-    return bridge::vec_to_legacy(s.house_door_point(house, child, gap).value_or(Vec3{}));
+    // `front` picks the side of the door, a positive offset the distance from it.
+    const float gap = offset > 0 ? offset : kDoorGap;
+    return bridge::vec_to_legacy(s.house_door_point(house, child, front ? gap : -gap).value_or(Vec3{}));
 }
 
 Vector entrance_position(const sim::Simulation& s, sim::ObjectId house, bool front, float offset) {
     const int child = entrance_door_id(s, house);
-    if (!child && offset == 0) return bridge::vec_to_legacy(s.world().position(s.world().slot(house)));
+    // Without an entrance the house itself, never the map's origin.
+    if (!child) return bridge::vec_to_legacy(s.world().position(s.world().slot(house)));
     return door_position(s, house, child, front, offset);
 }
 
@@ -221,7 +223,8 @@ void OpenHouse::OpenDoor(int door_id) {
     if (!s || !has_door(*s, id, door_id)) {
         return;
     }
-    if (!IsDoorLocked(door_id)) bridge::execute(sim::cmd::SetHouseState{id, door_id, true, false});
+    // Likely: a script opening a door also unlocks it (base mission 17 opens the lab this way).
+    bridge::execute(sim::cmd::SetHouseState{id, door_id, true, false});
 }
 
 void OpenHouse::CloseDoor(int child) {

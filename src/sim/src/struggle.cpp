@@ -287,6 +287,7 @@ void Simulation::arrest_step(Mover& m, Action& a) {
         tm->next = 0;
         tm->speed = 0;
         tm->house = m.house;
+        tm->walked_in = m.walked_in;
         Vec3 at = hold_point(m);
         at.z = held_z(*this, m, pos, at.x, at.y);
         world_.set_position(ts, at);

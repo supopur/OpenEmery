@@ -123,6 +123,7 @@ constexpr float kClimbRate = 300;        // flying units: height change per seco
 constexpr float kFlyTurnRate = 2;        // flying units: radians per second
 constexpr std::uint32_t kEntranceLocked = 1u << 1;
 constexpr float kPersonSpacing = 45;     // people getting out stand at least this far apart
+constexpr float kDoorwayWait = 5;        // seconds somebody waits for room behind a door
 constexpr float kPersonReach = 150;      // treating or lifting a person: from at most this far
 constexpr float kKeptActionWalk = 0.6f;  // share of its speed a person walks at while it keeps an action
 constexpr float kDogSearchRange = 4000; // a searching dog finds casualties this near (likely)
@@ -1395,15 +1396,26 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::ShowCeiling>) {
                 if (system_only() && check(c.object) &&
                     world_.kind(world_.slot(c.object)) == ObjectKind::OpenHouse) {
+                    // Squad members inside keep the roof off whatever a script releases or closes:
+                    // nothing would reopen it over them.
+                    const bool occupied = std::ranges::any_of(world_.movers(), [&](const Mover& m) {
+                        return m.house == c.object && reveals_house(m);
+                    });
                     if (c.op == cmd::CeilingOp::Show) {
                         world_.edit_house_state(c.object).ceiling_hidden = !c.show;
-                        if (!c.show || c.close_now) set_cutaway(c.object, !c.show, c.operate_entrance);
+                        std::erase_if(closing_houses_, [&](const auto& h) { return h.first == c.object; });
+                        if (!c.show) {
+                            set_cutaway(c.object, true, c.operate_entrance);
+                        } else if (!occupied) {
+                            if (c.close_now) {
+                                set_cutaway(c.object, false, c.operate_entrance);
+                            } else { // closes with the next roof update
+                                closing_houses_.emplace_back(c.object, c.operate_entrance);
+                            }
+                        }
                     } else if (c.op == cmd::CeilingOp::Close) {
-                        set_cutaway(c.object, false, true);
+                        if (!occupied) set_cutaway(c.object, false, true);
                     } else {
-                        const bool occupied = std::ranges::any_of(world_.movers(), [&](const Mover& m) {
-                            return m.house == c.object && reveals_house(m);
-                        });
                         set_cutaway(c.object, occupied || world_.house_state(c.object).ceiling_hidden, true);
                     }
                 }
@@ -2546,6 +2558,11 @@ void Simulation::update_roofs() {
     for (ObjectId house : occupied_houses_) {
         if (std::ranges::find(occupied, house) == occupied.end()) set_cutaway(house, false, true);
     }
+    // Releases a script asked not to close at once (ShowCeiling(true, ..., false)).
+    for (const auto& [house, operate_entrance] : closing_houses_) {
+        if (std::ranges::find(occupied, house) == occupied.end()) set_cutaway(house, false, operate_entrance);
+    }
+    closing_houses_.clear();
     occupied_houses_.swap(occupied);
 }
 
@@ -3041,10 +3058,12 @@ bool Simulation::start_action(Mover& m, Action& a) {
                    ls.install_target == a.other;
         }
         a.phase = 0;
+        a.timer = 0;    // cross_house: the wait at a crowded doorway
         return !inside; // cross_house also cancels dependent moves if the target vanished
     }
     case Action::Type::LeaveHouse:
         a.phase = 0;
+        a.timer = 0;
         if (!a.other) a.other = m.house;
         return !m.vehicle;
     case Action::Type::PutInVehicle: {
@@ -3736,8 +3755,11 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
             if (k + 1 < count && ++missed <= 3) {
                 continue;
             }
-            m.route.clear();
-            return;
+            // No way round: the path is authored, so walk it as drawn. Dropping the route
+            // left many of the base game's pedestrians standing where they start.
+            m.route.push_back({to, 0, false});
+            missed = 0;
+            continue;
         }
         missed = 0;
         for (auto point : walk_points_) {
@@ -5262,6 +5284,14 @@ bool Simulation::walk(Mover& m, float factor) {
 
 void Simulation::cross_house(Mover& m, Action& a) {
     const bool entering = a.type == Action::Type::EnterHouse;
+    if (!entering) {
+        if (!m.house) { // already outside: the rest of the order stands
+            m.speed = 0;
+            finish_action(m, false);
+            return;
+        }
+        a.other = m.house; // whichever house they are in
+    }
     const ObjectId house = a.other;
     const auto fail = [&] {
         // The rest of the route assumes the person reached the opposite side.
@@ -5272,26 +5302,45 @@ void Simulation::cross_house(Mover& m, Action& a) {
         }
         finish_action(m, false);
     };
-    if (!house || !world_.exists(house) || (entering ? bool(m.house) : m.house != house)) return fail();
+    if (!house || !world_.exists(house) || (entering && m.house)) return fail();
     const auto* u = unit(house);
     const auto* d = u ? u->entrance_door() : nullptr;
     const Vec3 here = world_.position(m.slot);
+    const auto done = [&] {
+        m.house = entering ? house : kNoObject;
+        m.walked_in = entering;
+        const auto flags = world_.flags(m.slot);
+        world_.set_flags(m.slot, entering ? flags | kInHouse : flags & ~kInHouse);
+        finish_action(m, true);
+    };
+    // Getting out never strands anybody: where there is no walking through the door (no ground
+    // entrance, put inside by a script far from it), they appear outside it at once.
+    const auto leave_at_once = [&] {
+        if (auto out = door_point(house, model::DoorUse::None, here, true)) {
+            out->z = ground_height(out->x, out->y);
+            world_.set_position(m.slot, *out);
+        }
+        done();
+    };
     if (entering && in_basket(m)) {
         leave_basket(m);
         if (const auto inside = door_point(house, model::DoorUse::None, here, true, -60))
             world_.set_position(m.slot, *inside);
+    } else if (!d) {
+        return done(); // nothing to walk through (a plain house): only the membership changes
     } else {
-        if (!d || !u->has_ground_entrance()) return fail();
+        if (!u->has_ground_entrance()) return entering ? fail() : leave_at_once();
         const auto& doors = world_.house_state(house).doors;
         const auto it = doors.find(d->id);
-        if (it != doors.end() && it->second.second) return fail();
+        const bool locked = it != doors.end() && it->second.second;
+        if (locked && entering) return fail(); // from inside, a locked door still lets people out
         const float gap = entering ? 60 : -60;
         const auto start = house_door_point(house, d->id, gap);
         const auto end = house_door_point(house, d->id, -gap);
-        if (!start || !end) return fail();
+        if (!start || !end) return entering ? fail() : leave_at_once();
         if (!a.phase) {
             const float reach = (entering ? 50 : 100) + world_.radius_xy(m.slot);
-            if (distance_xy(here, *start) > reach) return fail();
+            if (distance_xy(here, *start) > reach) return entering ? fail() : leave_at_once();
             // The exterior grid can mark the entire interior as a building obstacle.
             // Try nearby points on the same side, reserving each walker's destination.
             const Vec3 axis = *end - *start;
@@ -5316,26 +5365,32 @@ void Simulation::cross_house(Mover& m, Action& a) {
                 }
                 return true;
             };
-            for (int shift : {0, 1, -1, 2, -2}) {
-                Vec3 spot = *end + side * static_cast<float>(shift);
-                if (!free(spot)) continue;
+            const auto cross = [&](Vec3 spot) {
                 if (!entering) spot.z = ground_height(spot.x, spot.y);
                 m.route = {{here}, {spot}};
                 m.next = 1;
                 a.phase = 1;
                 a.timer = 0.25f;
-                set_house_door(house, d->id, true, false);
+                if (!locked) set_house_door(house, d->id, true, false);
+            };
+            for (int shift : {0, 1, -1, 2, -2}) {
+                const Vec3 spot = *end + side * static_cast<float>(shift);
+                if (!free(spot)) continue;
+                cross(spot);
                 break;
             }
-            if (!a.phase) return fail();
+            if (!a.phase) {
+                // Every spot is taken: wait for room, and rather stand close than drop the order.
+                m.speed = 0;
+                a.timer += dt_;
+                if (a.timer < kDoorwayWait) return;
+                cross(*end);
+            }
         }
         a.timer -= dt_;
         if (a.timer > 0 || !walk(m, 1)) return;
     }
-    m.house = entering ? house : kNoObject;
-    const auto flags = world_.flags(m.slot);
-    world_.set_flags(m.slot, entering ? flags | kInHouse : flags & ~kInHouse);
-    finish_action(m, true);
+    done();
 }
 
 void Simulation::update(Mover& m) {
@@ -6084,6 +6139,7 @@ void Simulation::lift_step(Mover& m, Action& a) {
         tm->next = 0;
         tm->speed = 0;
         tm->house = m.house;
+        tm->walked_in = m.walked_in;
     }
     world_.set_flags(ts, (world_.flags(ts) | kCarried) & ~kInHouse);
     world_.set_position(ts, world_.position(m.slot));
@@ -6850,9 +6906,13 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.id = m.id;
         s.flags = world_.flags(m.slot) | (m.actions.empty() ? 0u : static_cast<std::uint32_t>(kBusy)) |
                   (is_player_unit(m.id) ? static_cast<std::uint32_t>(kPlayerUnit) : 0u);
-        const auto house_slot = m.house ? world_.slot(m.house) : World::kNoSlot;
+        // Under a roof: only who walked in. A script's "virtual house" people stand out in the
+        // world, and a casualty stays in sight to be found.
+        const auto house_slot = m.house && m.walked_in ? world_.slot(m.house) : World::kNoSlot;
+        const PersonState* indoors = house_slot != World::kNoSlot ? persons_.find(m.id) : nullptr;
         if ((s.flags & kUnplaced) || (house_slot != World::kNoSlot &&
-            world_.kind(house_slot) == ObjectKind::OpenHouse && !(world_.flags(house_slot) & kRoofOff))) {
+            world_.kind(house_slot) == ObjectKind::OpenHouse && !(world_.flags(house_slot) & kRoofOff) &&
+            !(indoors && (indoors->injured || indoors->dead)))) {
             s.flags |= kHidden;
         }
         s.position = world_.position(m.slot);

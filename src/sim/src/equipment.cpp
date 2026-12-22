@@ -688,9 +688,13 @@ void Simulation::equipment_step(Mover& m, Action& a) {
             };
             const auto* entrance = u ? u->entrance_door() : nullptr;
             const int child = entrance && locked(entrance->id) ? entrance->id : a.child_id;
-            const auto point = house_door_point(a.other, child, 0);
-            ok = point && locked(child) && in_reach(a.other, *point);
-            if (ok) set_house_door(a.other, child, true, false);
+            // With nothing locked the axe work still succeeds: mods lock houses with commands of
+            // their own (KH's DummyIsLocked) and cut open houses with it.
+            if (locked(child)) {
+                const auto point = house_door_point(a.other, child, 0);
+                ok = point && in_reach(a.other, *point);
+                if (ok) set_house_door(a.other, child, true, false);
+            }
         }
         // The script supplies the cutting time. Recheck the wreck when the cut finishes:
         // it may have moved, or a second firefighter may already have freed the driver.

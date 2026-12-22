@@ -440,7 +440,7 @@ TEST_CASE("open house: placement lock, distance and removal prevent crossing and
     CHECK_FALSE(sim.world().mover(p)->house);
 }
 
-TEST_CASE("open house: occupied doorway blocks entry and the last squad departure hides civilians") {
+TEST_CASE("open house: a full doorway delays entry and the last squad departure closes the roof") {
     auto setup = unit_setup();
     setup.units["crew"].person.emplace();
     setup.units["crew"].person->role = static_cast<int>(PersonRole::Squad);
@@ -459,13 +459,12 @@ TEST_CASE("open house: occupied doorway blocks entry and the last squad departur
         if (i == 0) centre = civ;
     }
     sim.execute(cmd::EnterHouse{ff, h});
-    sim.tick();
-    CHECK(queue(sim, ff).empty());
+    for (int i = 0; i < 10; ++i) sim.tick();
+    CHECK_FALSE(queue(sim, ff).empty()); // waits for room, the order is kept
     CHECK_FALSE(sim.world().mover(ff)->house);
     sim.execute(cmd::Remove{centre});
-    sim.execute(cmd::EnterHouse{ff, h});
     sim.tick();
-    CHECK_FALSE(sim.world().mover(ff)->house);
+    CHECK_FALSE(sim.world().mover(ff)->house); // still walking through
     REQUIRE(run_until_idle(sim, ff, 5));
     REQUIRE(sim.world().mover(ff)->house == h);
     CHECK((sim.world().flags(sim.world().slot(h)) & kRoofOff) != 0);
@@ -484,4 +483,111 @@ TEST_CASE("open house: occupied doorway blocks entry and the last squad departur
     CHECK((sim.world().flags(sim.world().slot(h)) & kRoofOff) == 0);
     sim.write_snapshot(snapshot);
     CHECK_FALSE(snapshot.child_states.front().doors.front().open);
+}
+
+TEST_CASE("open house: a doorway that stays full lets the walker in after a wait") {
+    Simulation sim(unit_setup());
+    const auto h = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "house", {});
+    for (int i = -2; i <= 2; ++i) {
+        const auto civ = spawn(sim, ObjectKind::Person, "", "civ", {45.f * static_cast<float>(i), -240, 0});
+        sim.execute(cmd::SetPersonBehaviour{civ, cmd::BehaviourSetting::EnteredHouse,
+                                            static_cast<float>(h.value), false, {}});
+    }
+    const auto p = spawn(sim, ObjectKind::Person, "", "p", {0, -360, 0});
+    sim.execute(cmd::EnterHouse{p, h});
+    REQUIRE(run_until_idle(sim, p, 20));
+    CHECK(sim.world().mover(p)->house == h);
+}
+
+TEST_CASE("open house: getting out never strands anybody") {
+    auto setup = unit_setup();
+    setup.units["bare.e4p"] = model::UnitPrototype{};
+    setup.units["high.e4p"] = house();
+    setup.units["high.e4p"].doors.front().position.z = 300;
+    Simulation sim(setup);
+    const auto assign = [&](ObjectId person, ObjectId h) {
+        sim.execute(cmd::SetPersonBehaviour{person, cmd::BehaviourSetting::EnteredHouse,
+                                            static_cast<float>(h.value), false, {}});
+    };
+    const auto bare = spawn(sim, ObjectKind::OpenHouse, "bare.e4p", "bare", {});
+    const auto high = spawn(sim, ObjectKind::OpenHouse, "high.e4p", "high", {2000, 0, 0});
+    const auto locked = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "locked", {4000, 0, 0});
+    sim.execute(cmd::SetHouseState{locked, 7700, false, true});
+    for (const auto h : {bare, high, locked}) {
+        // Put inside by a script, far from any door.
+        const auto p = spawn(sim, ObjectKind::Person, "", "p", {0, 900, 0});
+        assign(p, h);
+        sim.execute(cmd::LeaveHouse{p, {}});
+        REQUIRE(run_until_idle(sim, p, 20));
+        CHECK_FALSE(sim.world().mover(p)->house);
+        CHECK((sim.world().flags(sim.world().slot(p)) & kInHouse) == 0);
+    }
+    CHECK(sim.world().house_state(locked).doors.at(7700).second); // the lock stays
+    const auto p = spawn(sim, ObjectKind::Person, "", "p", {0, 900, 0});
+    sim.execute(cmd::EnterHouse{p, bare});
+    REQUIRE(run_until_idle(sim, p, 5));
+    CHECK(sim.world().mover(p)->house == bare);
+}
+
+TEST_CASE("open house: only people who walked in are hidden under the roof") {
+    Simulation sim(unit_setup());
+    const auto h = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "house", {});
+    const auto walker = spawn(sim, ObjectKind::Person, "", "walker", {0, -360, 0});
+    const auto assigned = spawn(sim, ObjectKind::Person, "", "assigned", {900, 900, 500});
+    sim.execute(cmd::SetPersonBehaviour{assigned, cmd::BehaviourSetting::EnteredHouse,
+                                        static_cast<float>(h.value), false, {}});
+    sim.execute(cmd::EnterHouse{walker, h});
+    REQUIRE(run_until_idle(sim, walker, 5));
+    Snapshot snapshot;
+    sim.write_snapshot(snapshot);
+    REQUIRE(snapshot.find(walker));
+    REQUIRE(snapshot.find(assigned));
+    CHECK((snapshot.find(walker)->flags & kHidden) != 0);
+    CHECK((snapshot.find(assigned)->flags & kHidden) == 0);
+    sim.execute(cmd::InjurePerson{walker});
+    sim.tick();
+    sim.write_snapshot(snapshot);
+    CHECK((snapshot.find(walker)->flags & kHidden) == 0); // a casualty stays in sight
+}
+
+TEST_CASE("open house: a script cannot shut the roof over squad members") {
+    auto setup = unit_setup();
+    setup.units["crew"].person.emplace();
+    setup.units["crew"].person->role = static_cast<int>(PersonRole::Squad);
+    Simulation sim(setup);
+    const auto h = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "house", {});
+    const auto ff = spawn(sim, ObjectKind::Person, "crew", "ff", {0, -360, 0});
+    const auto roof_off = [&] { return (sim.world().flags(sim.world().slot(h)) & kRoofOff) != 0; };
+    sim.execute(cmd::EnterHouse{ff, h});
+    REQUIRE(run_until_idle(sim, ff, 5));
+    sim.execute(cmd::ShowCeiling{h, false});
+    sim.execute(cmd::ShowCeiling{h, true});
+    CHECK(roof_off());
+    sim.execute(cmd::ShowCeiling{h, true, true, true, cmd::CeilingOp::Close});
+    CHECK(roof_off());
+    sim.execute(cmd::LeaveHouse{ff, {}});
+    REQUIRE(run_until_idle(sim, ff, 5));
+    CHECK_FALSE(roof_off());
+    // Released without closing at once: an empty house still closes.
+    sim.execute(cmd::ShowCeiling{h, false});
+    sim.execute(cmd::ShowCeiling{h, true, true, false});
+    sim.tick();
+    CHECK_FALSE(roof_off());
+}
+
+TEST_CASE("open house: axe work succeeds where no door is locked") {
+    Simulation sim(unit_setup());
+    const auto h = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "house", {});
+    const auto p = spawn(sim, ObjectKind::Person, "", "p", {0, -360, 0});
+    sim.execute(cmd::SetEquipment{p, model::kEquipFireAxe});
+    sim.execute(cmd::UseEquipment{p, h, 0, {}, 0.1f});
+    bool succeeded = false;
+    for (int i = 0; i < 60 && !succeeded; ++i) {
+        sim.tick();
+        for (const auto& e : sim.events()) {
+            const auto* f = std::get_if<event::ActionFinished>(&e);
+            succeeded = succeeded || (f && f->object == p && f->action == Action::Type::UseEquipment && f->success);
+        }
+    }
+    CHECK(succeeded);
 }

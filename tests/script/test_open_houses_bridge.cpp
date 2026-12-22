@@ -27,6 +27,8 @@ SimSetup house_setup() {
     roof_only.doors = {{{0, -200, 300}, model::DoorUse::None, true, {}, {}, 42}};
     s.units["house_noground.e4p"] = roof_only;
 
+    s.units["house_bare.e4p"] = model::UnitPrototype{};
+
     model::UnitPrototype ff;
     model::PersonPrototype ffp;
     ffp.role = static_cast<std::int32_t>(PersonRole::Squad);
@@ -74,9 +76,15 @@ int TestHouseListAndDoors()
 
     Vector front = h->GetEntrancePosition(true);
     Vector back = h->GetEntrancePosition(false);
-    Vector backFar = h->GetEntrancePosition(true, -200.f);
+    Vector backFar = h->GetEntrancePosition(false, 200.f);
+    Vector frontFar = h->GetEntrancePosition(true, 200.f);
     // Door is at (0, -300, 0) on house at (1000, 1000, 0), so front is < 700 and back is > 700.
-    if (front.y < 650.f && back.y > 750.f && backFar.y > back.y) mask |= 32;
+    if (front.y < 650.f && back.y > 750.f && backFar.y > back.y && frontFar.y < front.y) mask |= 32;
+
+    OpenHouseList bareList("BareHouse");
+    OpenHouse *bare = bareList.GetOpenHouse(0);
+    Vector barePos = bare->GetEntrancePosition(true, 200.f);
+    if (barePos.x > 2999.f && barePos.x < 3001.f) mask |= 8192;
 
     float fx = 0, fy = 0, fz = 0;
     h->GetDoorPosition(eid, true, fx, fy, fz);
@@ -100,6 +108,17 @@ int TestHouseListAndDoors()
         OpenHouse *rh = noGroundList.GetOpenHouse(0);
         if (rh->IsValid() && !rh->HasGroundEntrance() && rh->GetEntranceDoorID() == 42) mask |= 4096;
     }
+    return mask;
+}
+
+int TestOpenLockedDoor()
+{
+    OpenHouseList list("TestHouse");
+    OpenHouse *h = list.GetOpenHouse(0);
+    int mask = 0;
+    if (h->IsDoorLocked(91)) mask |= 1;
+    h->OpenDoor(91);
+    if (!h->IsDoorLocked(91)) mask |= 2;
     return mask;
 }
 
@@ -144,6 +163,7 @@ TEST_CASE("OpenHouse list, doors, ceiling and persons inside bridge") {
     const ObjectId house = spawn(sim, ObjectKind::OpenHouse, "house_ground.e4p", "TestHouse", {1000, 1000, 0});
     const ObjectId roof_house =
         spawn(sim, ObjectKind::OpenHouse, "house_noground.e4p", "RoofHouse", {2000, 1000, 0});
+    spawn(sim, ObjectKind::OpenHouse, "house_bare.e4p", "BareHouse", {3000, 1000, 0});
     const ObjectId ff = spawn(sim, ObjectKind::Person, "firefighter.e4p", "FF", {1000, 640, 0});
     const ObjectId civ = spawn(sim, ObjectKind::Person, "civilian.e4p", "Civ", {1000, 640, 0});
     const ObjectId roof_civ = spawn(sim, ObjectKind::Person, "civilian.e4p", "RoofCiv", {2000, 800, 0});
@@ -156,7 +176,10 @@ TEST_CASE("OpenHouse list, doors, ceiling and persons inside bridge") {
     auto sid = host.load_source("Scripts/Game/Command/open_houses_test.script", kScript);
     REQUIRE(sid);
 
-    CHECK(call_int(host, *sid, "TestHouseListAndDoors") == 8191);
+    CHECK(call_int(host, *sid, "TestHouseListAndDoors") == 16383);
+    sim.execute(cmd::SetHouseState{house, 91, false, true});
+    CHECK(call_int(host, *sid, "TestOpenLockedDoor") == 3);
+    CHECK(sim.world().house_state(house).doors.at(91).first);
 
     // Put persons inside the houses via sim commands.
     sim.execute(cmd::EnterHouse{ff, house, ActionInsert::NewList});

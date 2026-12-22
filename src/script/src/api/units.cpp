@@ -722,11 +722,10 @@ MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int 
     }
     if (from) {
         const auto out_door = s->door_point(from, model::DoorUse::None, here, true, -kDoorGap);
-        if (!out_door || !s->unit(from)->has_ground_entrance()) {
-            mr.Mode = MOVE_ABORT;
-            return mr;
-        }
-        mr.Intermediate1 = bridge::vec_to_legacy(*out_door);
+        // Without a ground entrance to walk to, LeaveHouse lets them out from where they stand.
+        const auto* left = s->unit(from);
+        const bool walk_out = out_door && left && left->has_ground_entrance();
+        mr.Intermediate1 = bridge::vec_to_legacy(walk_out ? *out_door : here);
         mr.LeaveHouse = house_handle(from);
         if (into) {
             mr.Mode = MOVE_HOUSE_TO_HOUSE;

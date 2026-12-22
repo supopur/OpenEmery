@@ -26,21 +26,34 @@ describes the available door data.
   Front and back use +60 and −60 units. An explicit nonzero offset replaces
   that distance. The approximation does not correct for off-centre hinges.
 - The ground access test accepts a local entrance height below 100 units.
-  A missing entrance passes this height check but returns ID zero and cannot
-  be crossed. Entry from an installed, raised ladder bypasses the ground check.
-- Ground crossing checks the approach, lock and space on the far side. The
-  walker pauses briefly and walks through before changing membership. A
-  firefighter with an axe can force a locked door within reach. The simulation
-  tracks door state separately from roof visibility. The viewer swings
-  standard upright hinged doors and picks the moving mesh. Other door types
+  A house without an entrance door passes it and returns door ID zero. There is
+  nothing to walk through: entering and leaving only change membership, and
+  `GetEntrancePosition` returns the house's own position. Entry from an
+  installed, raised ladder bypasses the ground check.
+- `GetEntrancePosition(front, offset)`: `front` picks the side of the door and a
+  positive offset is the distance from it (default 60).
+- Ground entry checks the approach, lock and space on the far side. The walker
+  pauses briefly and walks through before changing membership. With every spot
+  behind the door taken, they wait up to 5 s and then go in anyway.
+- Leaving never strands anybody: a locked door lets people out and stays locked;
+  without a ground entrance, or far from the door (put inside by a script), the
+  person appears outside it at once.
+- A firefighter with an axe can force a locked door within reach. Where nothing is
+  locked the axe work still succeeds. `OpenDoor` unlocks and opens (**likely**).
+  The simulation tracks door state separately from roof visibility. The viewer
+  swings standard upright hinged doors and picks the moving mesh. Other door types
   keep their rest pose. Interior walking does not route around partitions.
 - The first active squad member reveals the house. The last leaving requests
-  closure. Civilians alone do not reveal it. Occupants are hidden in snapshots
-  when the roof is on. All players currently share the same view.
+  closure. Civilians alone do not reveal it. All players currently share the same
+  view.
+- With the roof on, snapshots hide only people who walked in and are not
+  casualties. People a script assigned (`SetEnteredHouseID`, "virtual houses")
+  stay visible where they stand.
 - `IsOpen()` and `IsCeilingOpen()` read the current view. `ShowCeiling(false)`
   forces it open until released with `ShowCeiling(true)`. The second argument
-  controls the entrance on a visibility change. A false third argument releases
-  the override without immediately closing. `Close()` respects a forced reveal.
+  controls the entrance on a visibility change. A false third argument closes with
+  the next simulation tick instead of at once. Neither a release nor `Close()`
+  shuts the roof over squad members. `Close()` respects a forced reveal.
   `UpdateOpenCloseState()` requests a fresh check against current occupants.
 
 ## Regression coverage

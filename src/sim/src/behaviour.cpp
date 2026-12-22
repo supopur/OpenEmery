@@ -113,6 +113,9 @@ void Simulation::apply_behaviour(const cmd::SetPersonBehaviour& c) {
         if (m && !m->vehicle) {
             const auto id = static_cast<std::uint32_t>(std::max(0.0f, c.value));
             const std::uint32_t hs = id ? world_.slot(ObjectId{id}) : World::kNoSlot;
+            if (m->house != ObjectId{id}) {
+                m->walked_in = false; // only assigned: they stay in sight
+            }
             if (hs != World::kNoSlot) {
                 m->house = ObjectId{id};
                 world_.set_flags(m->slot, world_.flags(m->slot) | kInHouse);

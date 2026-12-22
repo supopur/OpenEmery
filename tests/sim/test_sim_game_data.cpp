@@ -88,15 +88,14 @@ void drive_everyone(const Loaded& l, std::size_t min_streets) {
     }
     sim.tick();
     std::size_t failed = 0;
+    std::size_t walkers_failed = 0; // placed pedestrians start their map paths on this tick
     for (const auto& e : sim.events()) {
         if (const auto* f = std::get_if<event::ActionFinished>(&e)) {
-            // Placed pedestrians also start their map paths on this tick.
-            if (f->action == Action::Type::Move && !f->success &&
-                std::find(vehicles.begin(), vehicles.end(), f->object) != vehicles.end()) {
-                ++failed;
-            }
+            failed += !f->success;
+            walkers_failed += !f->success && std::find(vehicles.begin(), vehicles.end(), f->object) == vehicles.end();
         }
     }
+    CHECK(walkers_failed == 0);
     MESSAGE(vehicles.size(), " vehicles, ", failed, " found no route; first tick ", sim.stats().total_ms, " ms");
     CHECK(failed * 4 < vehicles.size());
     double worst = 0;

@@ -296,6 +296,7 @@ struct Mover {
     bool object_path_forward = true;
     bool path_paused = false;      // it stands where it is on the path it follows (SetPathPaused)
     ObjectId house;                   // people: the building they are in
+    bool walked_in = false;           // through its door (not a script's SetEnteredHouseID)
     ObjectId linked;                  // people: the person they lead or carry (PersonState::carrying)
     bool airborne = false;            // flying units: off the ground
     std::uint32_t animation = 0;      // last SwitchAnim (Simulation::animation_name); 0: none

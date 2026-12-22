@@ -1459,6 +1459,7 @@ class Simulation {
     bool reveals_house(const Mover& m) const;
     void cross_house(Mover& m, Action& a);
     std::vector<ObjectId> occupied_houses_;
+    std::vector<std::pair<ObjectId, bool>> closing_houses_; // (house, operate its entrance)
     // MoveToPoint (parking.cpp): glide towards the target's place and rotation.
     void glide_step(Mover& m, Action& a);
     // A rectangle on the ground: what parking keeps clear of (parking.cpp).
