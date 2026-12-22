@@ -96,10 +96,11 @@ Every placed entity in the main object array shares a common header (`124,243/12
 | `sub_ver` | 4 | `u32` | Subtype block version (`0x101`, `0x108`, or `0x10c`) | **confirmed** |
 
 All 211 IDs in these six-byte records on base maps match a `FireChild` on the placed
-prototype. The state bytes are `1,1` on 71 records and `0,0` on 140. **Likely** the
-first pair means initially burning. In `m02` it marks three tyre piles and one of the
-warehouse's four fire children. In `m01` it marks the barrel that the mission script
-explicitly allows to keep burning. The individual byte meanings are **unknown**.
+prototype. The state bytes are **likely** active and burning, respectively.
+OpenEmery starts the 71 children marked `1,1` burning and disables the 140 marked
+`0,0`. Unlisted children remain enabled and unlit. In `m02` the burning records
+mark three tyre piles and one of the warehouse's four fire children. In `m01`
+they mark the barrel that the mission script explicitly allows to keep burning.
 The codec keeps the raw records in `extra` for lossless writing.
 
 Subtype suffixes immediately follow `sub_ver`:

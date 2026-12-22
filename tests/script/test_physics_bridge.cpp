@@ -55,7 +55,8 @@ int Unfreeze()
     GameObject *o = Find("crate");
     if (!o->UnfreezePhysics()) return -1;
     if (o->IsPhysicsFreezed()) return -2;
-    o->ApplyForce(1, Vector(0.f, 100000.f, 0.f), Vector(0.f, 0.f, 0.f));
+    o->ApplyForce(1, o->GetPosition(), Vector(0.f, -500000.f, 0.f));
+    o->ApplyForce(0, o->GetPosition(), Vector(0.f, 100000.f, 0.f));
     return 1;
 }
 
@@ -89,7 +90,7 @@ int Plain()
     GameObject *o = Find("plain");
     if (o->FreezePhysics()) return -1;
     if (o->SetPhysicsPosition(Vector(0.f, 0.f, 0.f))) return -2;
-    return o->StartPhysicsEvent(1) ? 1 : -3;
+    return o->StartPhysicsEvent(1) ? -3 : 1;
 }
 )";
 
@@ -134,7 +135,7 @@ TEST_CASE("script: physics functions switch bodies on, move and query them") {
     for (int i = 0; i < 10; ++i) {
         sim.tick();
     }
-    CHECK(sim.world().position(sim.world().slot(crate)).y > 10); // the impulse pushed it sideways
+    CHECK(sim.world().position(sim.world().slot(crate)).y > 10); // the force pushed it sideways
 
     CHECK(call_int(host, sid, "Place") == 1);
     CHECK(call_int(host, sid, "Off") == 1);

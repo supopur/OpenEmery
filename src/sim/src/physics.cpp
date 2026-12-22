@@ -23,6 +23,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <mutex>
 #include <unordered_map>
 
@@ -398,6 +399,7 @@ bool PhysicsSystem::set(World& world, const model::Heightfield& terrain, ObjectI
         s.enabled = on;
         if (!on) {
             s.simulating = s.frozen = false;
+            s.event_steps = 0;
         }
         break;
     case PhysicsValue::Simulating:
@@ -434,7 +436,11 @@ bool PhysicsSystem::set(World& world, const model::Heightfield& terrain, ObjectI
         s.contact_callback = on;
         break;
     case PhysicsValue::StartEvent:
-        s.event_timer = std::max(value, 0.0f);
+        if (!s.enabled || value < 1 ||
+            value >= static_cast<float>(std::numeric_limits<std::uint32_t>::max())) {
+            return false;
+        }
+        s.event_steps = static_cast<std::uint32_t>(value);
         return true;
     case PhysicsValue::Velocity:
     case PhysicsValue::Position:
@@ -534,13 +540,6 @@ void PhysicsSystem::explode(World& world, ObjectId origin, float radius, float s
 
 void PhysicsSystem::update(World& world, const model::Heightfield& terrain, float dt, PhysicsEvents& events) {
     if (!impl_ || !(dt > 0)) {
-        // Timers still run without bodies.
-        for (auto& [id, s] : settings_) {
-            if (s.event_timer >= 0 && world.exists(id) && (s.event_timer -= dt) <= 0) {
-                s.event_timer = -1;
-                events.physics.push_back({id});
-            }
-        }
         return;
     }
     Impl& im = *impl_;
@@ -639,10 +638,9 @@ void PhysicsSystem::update(World& world, const model::Heightfield& terrain, floa
                                       }),
                           events.contacts.end());
     for (auto& [id, s] : settings_) {
-        if (s.event_timer >= 0 && (s.event_timer -= dt) <= 0) {
-            s.event_timer = -1;
-            events.physics.push_back({id});
-        }
+        if (s.event_steps == 0) continue;
+        s.event_steps -= std::min(s.event_steps, static_cast<std::uint32_t>(steps));
+        if (s.event_steps == 0) events.physics.push_back({id});
     }
 }
 

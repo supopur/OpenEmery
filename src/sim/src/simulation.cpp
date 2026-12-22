@@ -158,7 +158,6 @@ Simulation::Simulation(const SimSetup& setup) : setup_(setup), money_(setup.mone
     {
         const CombatRules& c = setup_.combat;
         WoundRules w;
-        w.resistance_scale = c.resistance_scale;
         w.bleed_life_factor = c.bleed_life_factor;
         w.max_bleeding = c.max_bleeding;
         w.vest_protection = c.vest_protection;
@@ -255,7 +254,8 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             spawn_points_.push_back({e.name, e.points.empty() ? Vec3{} : e.points.front()});
         }
         if (e.kind == model::MapEntityKind::Trigger && e.area && e.area->points.size() >= 3) {
-            triggers_.push_back({e.name, e.area->points, true, e.reference});
+            const auto filter = static_cast<std::uint32_t>(e.extra.get_int("flags").value_or(6));
+            triggers_.push_back({e.name, e.area->points, true, e.reference, filter, e.bounds});
         }
         if (e.kind == model::MapEntityKind::Path && !e.points.empty()) {
             paths_.push_back({e.name, e.points, static_cast<std::uint8_t>(std::min<std::uint32_t>(e.path_mode, 3))});
@@ -370,12 +370,16 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
         fire_.add_object(world_, world_.id(s));
     }
-    for (const auto& [placement, child] : setup.initial_fires) {
+    for (const auto& [placement, child, active, burning] : setup.initial_fires) {
         if (placement >= map_ids.size()) continue;
         const ObjectId id = map_ids[placement];
         // An empty fire ID would ignite an arbitrary child of the object.
         if (const FireId fire = fire_.fire_child(id, child)) {
-            execute(cmd::Ignite{id, fire});
+            if (!active) {
+                execute(cmd::SetFireValue{id, fire, FireValue::Active, 0});
+            } else if (burning) {
+                execute(cmd::Ignite{id, fire});
+            }
         }
     }
     if (!setup_.freeplay && !map.conditions.empty()) {

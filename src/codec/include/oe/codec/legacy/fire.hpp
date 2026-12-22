@@ -35,7 +35,7 @@ std::unordered_map<std::string, model::FirePrototype> fire_prototypes(const File
                                                                       const model::Map& map);
 
 // Resolve placed fire child IDs to (map object index, prototype child index).
-std::vector<std::pair<std::size_t, std::size_t>> initial_fires(
+std::vector<model::InitialFire> initial_fires(
     const model::Map& map, const std::unordered_map<std::string, model::FirePrototype>& prototypes);
 
 // The map's own FireObjects with their position and radii (from the record's

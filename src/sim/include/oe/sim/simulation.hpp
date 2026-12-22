@@ -163,8 +163,8 @@ struct SimSetup {
     // simulation thread, once per prototype; it must give the same answer every time, or
     // replays diverge. Unset: such units have no unit data and no commands.
     std::function<model::PrototypeData(const std::string& path)> load_prototype;
-    // Map object index and prototype fire child index for each initial ignition.
-    std::vector<std::pair<std::size_t, std::size_t>> initial_fires;
+    // Per-placement fire child overrides, applied before the first mission check.
+    std::vector<model::InitialFire> initial_fires;
     // Traits of a person placed on the map (health, injured, life, drains, gain); the app
     // fills it from the map (codec::legacy::person_traits). Unset or nullopt: defaults.
     std::function<std::optional<model::PersonTraits>(const model::MapObject&)> person_traits;
@@ -1790,9 +1790,11 @@ class Simulation {
         std::vector<Vec3> polygon;
         bool active = true;
         std::string target;
+        std::uint32_t filter = 6; // people and vehicles for maps without a filter
+        std::optional<Aabb> bounds;
     };
     std::vector<MapTrigger> triggers_;
-    std::vector<std::pair<std::uint32_t, ObjectId>> trigger_occupants_; // (trigger, object), sorted
+    bool overlaps_trigger(std::uint32_t slot, const MapTrigger& trigger) const;
     std::vector<model::MapCondition> conditions_;
     void check_conditions();
     MissionState mission_;

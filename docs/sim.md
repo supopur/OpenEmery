@@ -642,10 +642,11 @@ person this tick.
 - **Blood puddle** (`PersonState::blood_puddle`): set when a person goes down from a shot or
   from bleeding; the script's `SetBloodPuddle` still sets or clears it. Both are replicated
   (`bleeding` next to `blood_puddle`, docs/multiplayer.md).
-- **Resistance**: only the Shot resistance changes damage here (`PersonSystem::hurt`, "Violence");
-  fire resistance stays with the fire system.
+- **Resistance** absorbs a fixed amount from each `Hurt` hit of the corresponding type.
+  A hit that gets through records the reason even if the person stays on their feet.
+  Continuous heat exposure uses the fire system's material rules.
 
-Not yet: other resistances are read but not applied to damage; `GetPersonType` is a stub; persons a script spawns get prototype data only when their
+`GetPersonType` is a stub. Persons a script spawns get prototype data only when their
 prototype is in `SimSetup::units`.
 
 ## Behaviour and fleeing
@@ -933,10 +934,9 @@ legs 3 health per second) scaled by the power left after cover. Then, in order:
   (`OEVest`, formats/e4p.md) or a script (`OEPolice::SetVest`); a squad police prototype
   (SquadType 2) with at least 100 Shot resistance counts as wearing a 0.85 vest, and its Shot
   resistance then is not also applied.
-- **Shot resistance** (the prototype's, or `Person::SetResistance(INJUREREASON_SHOT)`): the hit
-  does `100 / (100 + resistance)` of its damage and bleeding (100 halves it; the scripts' 999999
-  makes a person all but immune). The original's formula is unknown; this one is a choice
-  (legacy/behaviour.md "Violence").
+- **Shot resistance** of 100 absorbs the first 100 damage of each shot. OpenEmery scales
+  new bleeding by the fraction of damage that gets through. A fully absorbed shot
+  causes no new bleeding.
 - `PersonSystem::wound` adds the bleeding (at most 40 per second) and hurts (reason Shot).
   Bleeding: see "Casualties".
 
@@ -1176,18 +1176,18 @@ back (position, rotation; `kUpright` is cleared once an object tips over).
 | `EnablePhysicsSimulation(..)` / `DisablePhysicsSimulation` / `IsPhysicsSimulationEnabled` | `Simulating` (dynamic; the bools are ignored: **unknown**) |
 | `FreezePhysics` / `UnfreezePhysics` / `IsPhysicsFreezed`, `SetPhysicsStatic` | `Frozen`, `Static` (static body) |
 | `SetPhysicsVelocity`, `GetPhysicsLinearVelocity(0, v)`, `SetPhysicsPosition`, `GetPhysicsPosition`, `GetPhysicsMass`, `SetPhysicsFriction` | `Velocity`, `Position`, `Friction`; world units per second, kilograms |
-| `ApplyForce(mode, force, point)` | `cmd::ApplyForce`; mode 0 a force over the step, else an impulse; 100 units per newton (**likely**) |
+| `ApplyForce(body, point, force)` | Applies a force at a world point for one update. Only body 0 is available. The native command also supports impulses. |
 | `AddExplosionForceField(name)` | `cmd::ExplosionForce`: 15 m radius, 15 m/s at the centre, any name (**likely**) |
 | `SetCollisionMode`, `DisableCollisionResponse` | layers: NOWORLD ignores the ground, NOEXTERNAL/NOINTERNAL bodies, NONE (-9) both; NORESPONSE and `DisableCollisionResponse` make the body a sensor |
 | `HasPhysicsCollision`, `ActivateOBBCollision`, `GetOBBCollision`, `EnableOnContactCallback` | contact flags of the last step; contacts become `event::Contact` |
-| `StartPhysicsEvent(n)` | `event::PhysicsEvent` after n seconds (**likely**: seconds) |
+| `StartPhysicsEvent(n)` | Schedules one event after n physics steps on an enabled body. Delivery is at the end of the tick containing the deadline. Disabling physics cancels it. |
 | `CheckCollision(pos)` | the object's shape at `pos` against the ground and other bodies |
 | `IsPhysicsObjectFloating` | simulated body over a water cell (**likely**) |
 
-Not done yet: calling the scripts' `OnPhysicsEvent`, `OnContact` and `OnCollision` from the events;
-`SetCollisionResponseByForces` only stores its threshold; no bodies for map objects, decks or
-houses; shapes are boxes (the prototypes' physics geometry, editor manual, is not read);
-`ReplacePhysicsObject`, `GetPhysicsAngularVelocity`. Sleeping bodies make no contacts, so
+Mission scripts receive `OnPhysicsEvent` from the simulation.
+`SetCollisionResponseByForces` only stores its threshold. Bodies use boxes and require
+explicit activation. Map scenery, decks and houses lack automatic collision bodies.
+`ReplacePhysicsObject` and `GetPhysicsAngularVelocity` are pending. Sleeping bodies make no contacts, so
 `HasPhysicsCollision` is false for a body at rest.
 
 ## Spatial queries
@@ -1833,8 +1833,8 @@ field: none means `Simulation::camera_player()`, the player a script named (belo
   (the same bits, **likely**) stop the player's input on the view; the view also takes no input during a
   cut-scene or a move (**confirmed** by the maintainer, 2026-12-17: the original locks the player's camera
   during a cut-scene). `Set/GetMin/MaxCamPitch` limit the pitch in degrees.
-- **Shake:** `StartCamShake(strength, seconds)` (**likely** this order; one strength unit is 10 world units
-  of sway, **unknown**) and `SetShakingEnabled`.
+- **Shake** uses `StartCamShake(seconds, strength)` and `SetShakingEnabled`.
+  OpenEmery maps one strength unit to 10 world units of sway.
 - **Cut-scene end:** `Mission::EndCutScene(true, seconds)` moves each view back to where it was when
   `StartCutScene` began (the view keeps that; **likely**); no `OnCameraTransitionFinished` for it.
 - **The view:** `render::ScriptCameraDriver` (`src/render`, tests without a window) applies it after the
@@ -2647,7 +2647,7 @@ running:
 | `GetMissionState` | 4 times a second; a result ends the mission with `GetFailReason`/`GetFailComment` or `GetSuccessComment`, and `GetRating` | rate **likely** |
 | `OnTimer(name, seconds)` | a named timer is due | |
 | `OnCountDownEnded` | the countdown reaches 0 | |
-| `OnTrigger(name, actor)` | a person or vehicle enters an active trigger, also one that is inside at the start | **likely** |
+| `OnTrigger(name, actor)` | each matching actor overlapping an active trigger on each running mission tick | |
 | `OnStartBurning`, `OnStopBurning`, `OnObjectFullburned`, `OnCollision`, `OnPhysicsEvent`, `OnHit`, `OnActionTag`, `OnPersonInjured`, `OnPersonKilled` | from the tick's events | |
 | `OnExplode(object)` | before a blast from an object, also in freeplay. Any explicit false answer suppresses the engine blast while keeping scripted effects. | |
 | `OnPreAction(name, data)` | Before an action starts or resumes. `ACTION_SKIP` drops it and `ACTION_CLEAR` empties its list. | |
@@ -2686,7 +2686,16 @@ lasts until the next tick (**likely**: base missions 8, 14 and 20 add the people
 waiting for rescue to `Injured Persons` before each check). `... injuries` and `... deaths`
 are running totals; they and the scripts' own counters keep what was added.
 
-**Map triggers** are the map's `Trigger` polygons, seen from above. Scripts ask
+**Burning Objects** counts ordinary objects only. **Burning Houses** includes houses
+and open houses. Burning people and vehicles contribute to neither count.
+
+**Map triggers** send repeated callbacks while occupied, including for a stationary
+person in smoke. Filters select objects (1), vehicles (2), people (4), squad vehicles
+(16) and squad personnel (32). Bit 8 adds a case-insensitive target name test or,
+alone, matches the trigger's own name. An explicit zero selects nobody. Missing
+filters default to people and vehicles. Actor queries approximate vertical overlap
+using the actor radius and trigger bounds. `IsInTrigger` checks the XY polygon
+even when callbacks are disabled. Scripts ask
 `IsInTrigger`, `CollectObstaclesOnTrigger`, `IsSquadInTrigger`, `IsCivilianInTrigger`,
 `Activate`/`DeactivateTrigger`; the virtual-object forms ask the same of a virtual
 object's area. `PushActionUse` walks a person to an object and does nothing more.

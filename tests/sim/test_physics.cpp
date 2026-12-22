@@ -148,13 +148,16 @@ TEST_CASE("physics: collision modes, contacts and events") {
     set(sim, low, PhysicsValue::Simulating);
     set(sim, high, PhysicsValue::Simulating);
     set(sim, high, PhysicsValue::ContactCallback);
-    set(sim, high, PhysicsValue::StartEvent, 1.0f);
+    set(sim, high, PhysicsValue::StartEvent, 4.0f);
     int contacts = 0, physics_events = 0;
     for (int i = 0; i < 100; ++i) {
         sim.tick();
         for (const auto& e : sim.events()) {
             contacts += std::holds_alternative<event::Contact>(e) ? 1 : 0;
-            physics_events += std::holds_alternative<event::PhysicsEvent>(e) ? 1 : 0;
+            if (std::holds_alternative<event::PhysicsEvent>(e)) {
+                CHECK(i == 1); // Three physics steps per tick at the default tick rate.
+                ++physics_events;
+            }
         }
     }
     CHECK(contacts > 0);

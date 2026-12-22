@@ -1116,6 +1116,31 @@ TEST_CASE("server: mission 02 starts with the tyre yard burning" *
     for (int i = 0; i < 60; ++i) s.tick();
     REQUIRE(s.has_mission_objective("EXTINGUISH_FIRES"));
     CHECK_FALSE(s.is_mission_objective_accomplished("EXTINGUISH_FIRES"));
+
+    // A stationary civilian in smoke keeps losing health until they leave.
+    const auto zone = s.trigger_polygon("chokingarea");
+    REQUIRE_FALSE(zone.empty());
+    Vec3 at{};
+    for (const auto& vertex : zone) {
+        at.x += vertex.x;
+        at.y += vertex.y;
+    }
+    at.x /= static_cast<float>(zone.size());
+    at.y /= static_cast<float>(zone.size());
+    at.z = s.ground_height(at.x, at.y);
+    REQUIRE(s.is_in_trigger("chokingarea", at));
+    const auto civilian = s.world().next_id();
+    s.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "", "smoke_test", at, 0, sim::kNoPlayer});
+    REQUIRE(s.persons().find(civilian));
+    const float health = s.persons().find(civilian)->health;
+    for (int i = 1; i <= 3; ++i) {
+        s.tick();
+        const auto* person = s.persons().find(civilian);
+        REQUIRE(person);
+        CHECK(person->health == doctest::Approx(health - static_cast<float>(i)));
+        CHECK(person->reason == sim::InjuryReason::Energy);
+    }
+    s.execute(sim::cmd::Remove{civilian});
     s.execute(sim::cmd::ExtinguishAll{});
     for (int i = 0; i < 60; ++i) s.tick();
     CHECK(s.is_mission_objective_accomplished("EXTINGUISH_FIRES"));

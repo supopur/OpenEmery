@@ -870,13 +870,20 @@ TEST_CASE("ballistics: Shot resistance lessens shots, as the original's prototyp
     const ObjectId p = person(sim, "", {0, 0, 0});
     sim.execute(cmd::SetPersonResistance{p, InjuryReason::Shot, 100});
     sim.execute(cmd::HurtPerson{p, InjuryReason::Shot, 100});
-    CHECK(health(sim, p) == doctest::Approx(950)); // 100 / (100 + 100)
+    CHECK(health(sim, p) == doctest::Approx(1000));
+    sim.execute(cmd::HurtPerson{p, InjuryReason::Shot, 150});
+    CHECK(health(sim, p) == doctest::Approx(950));
+    CHECK(state(sim, p).reason == InjuryReason::Shot);
     sim.execute(cmd::HurtPerson{p, InjuryReason::Unknown, 100});
     CHECK(health(sim, p) == doctest::Approx(850)); // other reasons as before
     // BFERF and KH make a person invulnerable with 999999.
     sim.execute(cmd::SetPersonResistance{p, InjuryReason::Shot, 999999});
     sim.execute(cmd::HurtPerson{p, InjuryReason::Shot, 1000});
-    CHECK(health(sim, p) > 849);
+    CHECK(health(sim, p) == doctest::Approx(850));
+    sim.execute(cmd::SetPersonResistance{p, InjuryReason::Energy, 0.5f});
+    sim.execute(cmd::HurtPerson{p, InjuryReason::Energy, 1});
+    CHECK(health(sim, p) == doctest::Approx(849.5f));
+    CHECK(state(sim, p).reason == InjuryReason::Energy);
     CHECK_FALSE(state(sim, p).injured);
 }
 

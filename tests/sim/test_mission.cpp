@@ -160,7 +160,7 @@ TEST_CASE("sim mission: counters, injuries and triggers") {
     sim.execute(cmd::SetPosition{person, {0, 0, 0}});
     ticks(sim, 3);
     const auto entered = calls.of(MissionCall::Kind::Trigger);
-    REQUIRE(entered.size() == 1); // on entering only
+    REQUIRE(entered.size() == 3);
     CHECK(entered[0].name == "alarm_zone");
     CHECK(entered[0].object == person);
     CHECK(sim.is_triggering(person, "alarm_zone"));
@@ -168,7 +168,36 @@ TEST_CASE("sim mission: counters, injuries and triggers") {
 
     sim.execute(cmd::SetTriggerActive{"alarm_zone", false});
     sim.tick();
-    CHECK_FALSE(sim.is_in_trigger("alarm_zone", {0, 0, 0}));
+    CHECK(sim.is_in_trigger("alarm_zone", {0, 0, 0}));
+    CHECK_FALSE(sim.is_triggering(person, "alarm_zone"));
+    CHECK(calls.of(MissionCall::Kind::Trigger).size() == 3);
+}
+
+TEST_CASE("sim mission: smoke filters occupants by kind, height and optional target name") {
+    auto map = trigger_map();
+    auto smoke = map.entities.back();
+    smoke.bounds = Aabb{{-50, -50, -50}, {50, 50, 50}};
+    smoke.extra.properties.push_back({"flags", std::int32_t{4}});
+    map.entities.back() = smoke;
+    smoke.name = "named";
+    smoke.reference = "visitor";
+    smoke.extra.properties.back().value = std::int32_t{12};
+    map.entities.push_back(smoke);
+    Simulation sim(map, SimSetup{});
+    Calls calls;
+    calls.attach(sim);
+    const auto visitor = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "Visitor", {}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "Other", {}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "v", "Visitor", {}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "Visitor", {0, 0, 500}, 0, kNoPlayer});
+    sim.tick();
+    const auto hits = calls.of(MissionCall::Kind::Trigger);
+    REQUIRE(hits.size() == 3);
+    CHECK(hits[0].name == "alarm_zone");
+    CHECK(hits[1].name == "alarm_zone");
+    CHECK(hits[2].name == "named");
+    CHECK(hits[2].object == visitor);
 }
 
 TEST_CASE("sim mission: actions can be skipped and are reported when done") {

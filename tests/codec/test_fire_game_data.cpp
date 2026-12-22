@@ -221,7 +221,13 @@ TEST_CASE("map fires resolve active child IDs per placement and ignore missing c
     shed.children[0].id = 1;
     shed.children[1].id = 65537;
     const auto fires = codec::legacy::initial_fires(map, {{"shed", shed}});
-    REQUIRE(fires.size() == 1);
-    CHECK(fires.front().first == 1);
-    CHECK(fires.front().second == 1);
+    REQUIRE(fires.size() == 2);
+    CHECK(fires[0].placement == 0);
+    CHECK(fires[0].child == 0);
+    CHECK_FALSE(fires[0].active);
+    CHECK_FALSE(fires[0].burning);
+    CHECK(fires[1].placement == 1);
+    CHECK(fires[1].child == 1);
+    CHECK(fires[1].active);
+    CHECK(fires[1].burning);
 }

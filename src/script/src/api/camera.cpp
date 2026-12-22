@@ -229,8 +229,7 @@ void Camera::SetShakingEnabled(bool enabled) {
     }
 }
 
-// **likely**: a strength and how long it lasts, in seconds.
-void Camera::StartCamShake(float strength, float seconds, bool) {
+void Camera::StartCamShake(float seconds, float strength, bool) {
     if (bridge::simulation() && std::isfinite(strength) && std::isfinite(seconds)) {
         bridge::execute(sim::cmd::CameraShake{strength, seconds, named_player()});
     }

@@ -306,7 +306,6 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
                 }
             }
             mission_.started_tick = tick_;
-            trigger_occupants_.clear();
             mission_calls_.clear();
         } else {
             mission_.status.active = false;
@@ -478,7 +477,9 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
             return key == "vehicles" || world_.owner(world_.slot(id)) != kNoPlayer;
         });
     } else if (key == "burning objects") {
-        count_objects([&](ObjectKind k, ObjectId id) { return !house(k) && fire_.is_burning(id); });
+        count_objects([&](ObjectKind k, ObjectId id) {
+            return k == ObjectKind::Object && fire_.is_burning(id);
+        });
     } else if (key == "burning houses") {
         count_objects([&](ObjectKind k, ObjectId id) { return house(k) && fire_.is_burning(id); });
     } else if (key == "burnt objects") {
@@ -521,7 +522,7 @@ std::span<const Vec3> Simulation::trigger_polygon(std::string_view name) const {
 
 bool Simulation::is_in_trigger(std::string_view name, Vec3 pos) const {
     return std::any_of(triggers_.begin(), triggers_.end(), [&](const MapTrigger& t) {
-        return t.active && same_ci(t.name, name) && point_in_area(t.polygon, pos);
+        return same_ci(t.name, name) && point_in_area(t.polygon, pos);
     });
 }
 
@@ -539,7 +540,7 @@ bool Simulation::is_triggering(ObjectId object, std::string_view name) const {
     const std::uint32_t s = world_.slot(object);
     return s != World::kNoSlot && (world_.flags(s) & kHidden) == 0 &&
            std::any_of(triggers_.begin(), triggers_.end(), [&](const MapTrigger& t) {
-               return t.active && same_ci(t.name, name) && touches_polygon(s, t.polygon);
+               return t.active && same_ci(t.name, name) && overlaps_trigger(s, t);
            });
 }
 
@@ -551,7 +552,7 @@ std::vector<ObjectId> Simulation::trigger_objects(std::string_view name, std::ui
         }
         for (std::uint32_t s = 0; s < world_.size(); ++s) {
             const std::uint32_t bit = 1u << static_cast<std::uint32_t>(world_.kind(s));
-            if ((kind_mask & bit) != 0 && (world_.flags(s) & kHidden) == 0 && touches_polygon(s, t.polygon)) {
+            if ((kind_mask & bit) != 0 && (world_.flags(s) & kHidden) == 0 && overlaps_trigger(s, t)) {
                 out.push_back(world_.id(s));
             }
         }
@@ -561,32 +562,66 @@ std::vector<ObjectId> Simulation::trigger_objects(std::string_view name, std::ui
     return out;
 }
 
-// Persons and vehicles entering an active trigger raise OnTrigger (**likely**: scenery
-// that stands in a trigger from the start does not).
-void Simulation::update_trigger_events() {
-    std::vector<std::pair<std::uint32_t, ObjectId>> current;
-    for (std::uint32_t i = 0; i < triggers_.size(); ++i) {
-        const MapTrigger& t = triggers_[i];
-        if (!t.active || t.polygon.empty()) {
-            continue;
-        }
-        for (const Mover& m : world_.movers()) {
-            if ((world_.flags(m.slot) & kHidden) == 0 && touches_polygon(m.slot, t.polygon)) {
-                current.emplace_back(i, m.id);
-            }
-        }
+bool Simulation::overlaps_trigger(std::uint32_t slot, const MapTrigger& trigger) const {
+    if (trigger.bounds && trigger.bounds->max.z > trigger.bounds->min.z) {
+        const float z = world_.position(slot).z;
+        const float radius = world_.radius(slot);
+        if (z + radius <= trigger.bounds->min.z || z - radius >= trigger.bounds->max.z) return false;
     }
-    std::sort(current.begin(), current.end());
-    std::vector<std::pair<std::uint32_t, ObjectId>> entered;
-    std::set_difference(current.begin(), current.end(), trigger_occupants_.begin(), trigger_occupants_.end(),
-                        std::back_inserter(entered));
-    trigger_occupants_ = std::move(current);
-    for (const auto& [index, id] : entered) {
-        MissionCall call;
-        call.kind = MissionCall::Kind::Trigger;
-        call.name = triggers_[index].name;
-        call.object = id;
-        queue_mission_call(std::move(call));
+    return touches_polygon(slot, trigger.polygon);
+}
+
+void Simulation::update_trigger_events() {
+    constexpr std::uint32_t kObject = 1, kVehicle = 2, kPerson = 4, kName = 8;
+    constexpr std::uint32_t kSquadVehicle = 16, kSquadPerson = 32;
+    constexpr auto kKnown = kObject | kVehicle | kPerson | kName | kSquadVehicle | kSquadPerson;
+    // Snapshot matches before dispatch. Occupants can receive damage on every mission tick.
+    std::vector<ObjectId> matches;
+    for (const MapTrigger& t : triggers_) {
+        const auto filter = t.filter & kKnown;
+        if (!t.active || !filter) continue;
+        matches.clear();
+        const auto consider = [&](std::uint32_t slot) {
+            if (world_.flags(slot) & (kHidden | kUnplaced)) return;
+            const ObjectId id = world_.id(slot);
+            if (filter != kName) {
+                switch (world_.kind(slot)) {
+                case ObjectKind::Object:
+                    if (!(filter & kObject)) return;
+                    break;
+                case ObjectKind::Vehicle:
+                    if (!(filter & kVehicle)) {
+                        if (!(filter & kSquadVehicle)) return;
+                        const auto type = vehicle_type(id);
+                        if (!type || (type >= 25 && type <= 29)) return;
+                    }
+                    break;
+                case ObjectKind::Person:
+                    if (!(filter & kPerson)) {
+                        if (!(filter & kSquadPerson)) return;
+                        const auto* person = persons_.find(id);
+                        if (!person || person->role != PersonRole::Squad) return;
+                    }
+                    break;
+                default: return;
+                }
+            }
+            if ((filter & kName) && !same_ci(world_.name(slot), filter == kName ? t.name : t.target)) return;
+            if (overlaps_trigger(slot, t)) matches.push_back(id);
+        };
+        if ((filter & kObject) || filter == kName) {
+            for (std::uint32_t s = 0; s < world_.size(); ++s) consider(s);
+        } else {
+            for (const Mover& m : world_.movers()) consider(m.slot);
+        }
+        std::sort(matches.begin(), matches.end());
+        for (const ObjectId id : matches) {
+            MissionCall call;
+            call.kind = MissionCall::Kind::Trigger;
+            call.name = t.name;
+            call.object = id;
+            queue_mission_call(std::move(call));
+        }
     }
 }
 

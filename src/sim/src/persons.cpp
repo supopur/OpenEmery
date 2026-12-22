@@ -159,12 +159,12 @@ void PersonSystem::set_dead(PersonState& p, InjuryReason reason, std::vector<Per
     events.push_back(event::PersonDied{p.id, p.reason});
 }
 
-float PersonSystem::shot_factor(const PersonState& p) const {
-    const float r = p.resistance[static_cast<std::size_t>(InjuryReason::Shot)];
-    if (p.vest_from_resistance || !(r > 0) || !(rules_.resistance_scale > 0)) {
-        return 1.0f;
+static float damage_after_resistance(const PersonState& p, InjuryReason reason, float amount) {
+    const auto index = static_cast<std::size_t>(reason);
+    if (index >= p.resistance.size() || (reason == InjuryReason::Shot && p.vest_from_resistance)) {
+        return amount;
     }
-    return std::isfinite(r) ? rules_.resistance_scale / (rules_.resistance_scale + r) : 0.0f;
+    return std::max(0.0f, amount - std::max(0.0f, p.resistance[index]));
 }
 
 void PersonSystem::hurt(ObjectId id, InjuryReason reason, float amount, std::vector<PersonEvent>& events) {
@@ -175,9 +175,9 @@ void PersonSystem::hurt(ObjectId id, InjuryReason reason, float amount, std::vec
     if (p->injured) {
         return; // the injured lose life by draining only
     }
-    if (reason == InjuryReason::Shot) {
-        amount *= shot_factor(*p);
-    }
+    amount = damage_after_resistance(*p, reason, amount);
+    if (!(amount > 0)) return;
+    p->reason = reason;
     p->health = std::max(0.0f, p->health - amount);
     if (p->health <= 0) {
         injure(id, reason, events);
@@ -189,8 +189,10 @@ void PersonSystem::wound(ObjectId id, float amount, float bleed, std::vector<Per
     if (!p || p->dead) {
         return;
     }
-    if (std::isfinite(bleed) && bleed > 0) {
-        p->bleeding = std::min(std::max(rules_.max_bleeding, 0.0f), p->bleeding + bleed * shot_factor(*p));
+    const float damage = damage_after_resistance(*p, InjuryReason::Shot, amount);
+    if (std::isfinite(bleed) && bleed > 0 && damage > 0 && std::isfinite(amount)) {
+        const float added = bleed * (damage / amount);
+        p->bleeding = std::min(std::max(rules_.max_bleeding, 0.0f), p->bleeding + added);
         p->stable = false; // a fresh wound: it drains again
     }
     hurt(id, InjuryReason::Shot, amount, events);

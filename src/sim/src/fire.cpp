@@ -1680,8 +1680,8 @@ void FireSystem::spread(const World& world, float dt) {
                 r_smoke_wu = std::sqrt((max_v - base_v) / std::max(0.01f, spread_v)) / mpu;
             }
         }
-        const bool authored = original_point(s);
-        const float reach = authored ? std::min(inner_[s] + outer_[s], 50000.0f) : 0.0f;
+        // The grid stores centres. A large receiving point can overlap the range at its edge.
+        const float reach = original_ ? std::min(max_inner_ + outer_[s], 50000.0f) : 0.0f;
         const float search = std::max({r_rad_wu, r_smoke_wu, reach});
 
         const Vec3 at = pos_[s];
@@ -1735,7 +1735,7 @@ void FireSystem::spread(const World& world, float dt) {
 
             if (original_point(t)) {
                 // Heat is in material temperature units per second, with squared falloff.
-                const float falloff = std::clamp(1.0f - (d_wu - inner_[s]) /
+                const float falloff = std::clamp(1.0f - (d_wu - inner_[t]) /
                                                   std::max(1.0f, outer_[s]), 0.0f, 1.0f);
                 flux = temperature_of(s) * falloff * falloff;
             }
@@ -1913,7 +1913,8 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
             // Convert the shared heat release back to the material scale for one step.
             const float suppression = declared_class_[i] ? suppr_mw * m.max_temp / std::max(peak_[i], 0.01f)
                                                          : suppr_mw;
-            const float input = ext_flux - suppression;
+            // Spread heats unlit targets. Once alight, the material drives its own growth.
+            const float input = (flags_[i] & kBurning) ? -suppression : ext_flux - suppression;
             const float net = input > 0 ? std::max(0.0f, input - m.heat_resistance) : input;
             float temp = temperature_of(i) + net * fdt;
             if (!(flags_[i] & kBurning)) {
@@ -1931,8 +1932,9 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
                 temp -= threshold;
                 start_burning(i, events);
                 if (!(flags_[i] & kBurning)) continue;
-            } else if (suppression > 0 && temp <= 0) {
+            } else if (suppression > 0 && temp < 0) {
                 put_out(i, events);
+                ignition_dose_[i] = -30000.0f; // Thermal extinguishing leaves a cold point.
                 continue;
             }
             const float fraction = std::clamp(temp / max_temp_of(i) + fdt / m.charge, 0.0f, 1.0f);

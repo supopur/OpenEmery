@@ -35,7 +35,7 @@ enum class PhysicsValue : std::uint8_t {
     NoResponse,       // 1: contacts are reported but do not push (DisableCollisionResponse)
     Obb,              // 1: oriented box contacts are tracked (ActivateOBBCollision)
     ContactCallback,  // 1: contacts become events (EnableOnContactCallback)
-    StartEvent,       // value: seconds until a PhysicsEvent (StartPhysicsEvent)
+    StartEvent,       // value: physics steps until a PhysicsEvent (StartPhysicsEvent)
     Velocity,         // vec: the linear velocity, world units per second (SetPhysicsVelocity)
     Position,         // vec: teleports the body and the object (SetPhysicsPosition)
 };
@@ -60,7 +60,7 @@ struct PhysicsSettings {
     bool no_response = false;
     bool obb = false;
     bool contact_callback = false;
-    float event_timer = -1;      // seconds until the PhysicsEvent; negative: none pending
+    std::uint32_t event_steps = 0; // physics steps remaining, zero when unscheduled
     // Results of the last step.
     bool touched = false;        // the body touched something (HasPhysicsCollision)
     bool obb_touched = false;    // ... and the OBB option was on (GetOBBCollision)

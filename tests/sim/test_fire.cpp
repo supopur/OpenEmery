@@ -242,6 +242,50 @@ TEST_CASE("fire: sudden exhaustion advances a stage per tick even after the last
     CHECK(w.fire().burn_status(crate) == BurnStatus::FullBurned);
 }
 
+TEST_CASE("fire: original heat falloff uses the receiving point's inner radius") {
+    const model::FireMaterials materials{{material("WoodCrate", 10000, 1000, 60, 10, 0)}};
+    auto setup = FireWorld::setup({}, &materials);
+    setup.fire.original = true;
+    setup.fire.prototypes["source"] = single_child_proto("WoodCrate", 5, 100);
+    setup.fire.prototypes["small"] = single_child_proto("WoodCrate", 10, 100);
+    setup.fire.prototypes["large"] = single_child_proto("WoodCrate", 40, 100);
+    Simulation sim(setup);
+    const auto spawn = [&](const char* proto, float x) {
+        const auto id = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Object, proto, "", {x, 0, 0}, 0, kNoPlayer});
+        return id;
+    };
+    const auto source = spawn("source", 0);
+    const auto small = spawn("small", -60);
+    const auto large = spawn("large", 60);
+    sim.execute(cmd::Ignite{source, {}});
+    for (int i = 0; i < 40; ++i) sim.tick();
+    const float received = sim.fire().temperature(small);
+    REQUIRE(received > 0);
+    CHECK(sim.fire().temperature(large) == doctest::Approx(received * 0.64f / 0.25f));
+
+    // The source is still hot, but it must not accelerate an already burning neighbour.
+    sim.execute(cmd::Ignite{large, {}});
+    sim.tick();
+    CHECK(sim.fire().temperature(large) == doctest::Approx(100.0f * sim.dt()));
+}
+
+TEST_CASE("fire: mission counts exclude burning people and vehicles") {
+    FireWorld w;
+    const auto object = w.spawn(ObjectKind::Object, "crate.e4p", {});
+    const auto house = w.spawn(ObjectKind::OpenHouse, "openhouse.e4p", {1000, 0, 0});
+    const auto vehicle = w.spawn(ObjectKind::Vehicle, "car.e4p", {2000, 0, 0});
+    const auto person = w.spawn(ObjectKind::Person, "person.e4p", {3000, 0, 0});
+    for (const auto id : {object, house, vehicle, person}) {
+        w.sim.execute(cmd::Ignite{id, {}});
+        REQUIRE(w.fire().is_burning(id));
+    }
+    CHECK(w.sim.mission_counter("Burning Objects") == 1);
+    CHECK(w.sim.mission_counter("Burning Houses") == 1);
+    w.sim.execute(cmd::StopBurning{object, {}});
+    CHECK(w.sim.mission_counter("Burning Objects") == 0);
+}
+
 TEST_CASE("fire: original material charge, fuel, stage and extinguishing") {
     const model::FireMaterials materials{{material("TreeLarge", 2500, 350, 270, 60, 40, 10)}};
     auto setup = FireWorld::setup({}, &materials);
@@ -280,6 +324,7 @@ TEST_CASE("fire: original material charge, fuel, stage and extinguishing") {
     sim.tick();
     CHECK_FALSE(sim.fire().is_burning(id));
     CHECK_FALSE(sim.fire().is_smouldering(id));
+    CHECK(sim.fire().fire(point)->temperature == doctest::Approx(-30000));
     sim.execute(cmd::StopBurning{id, point});
     CHECK(sim.fire().fire(point)->temperature == -3000);
     sim.tick();
@@ -943,10 +988,18 @@ TEST_CASE("fire: a map starts only the specified placement and fire child") {
     for (bool original : {false, true}) {
         SimSetup setup = FireWorld::setup({});
         setup.fire.original = original;
-        setup.initial_fires = {{0, 9}, {1, 1}, {2, 0}};
+        setup.initial_fires = {{0, 0, false, false}, {0, 9}, {1, 1}, {2, 0}};
         Simulation sim(map, setup);
         const auto& fire = sim.fire();
         CHECK_FALSE(fire.is_burning(ObjectId{42}));
+        const auto disabled = fire.fire_child(ObjectId{42}, 0);
+        REQUIRE(fire.fire(disabled));
+        CHECK_FALSE(fire.fire(disabled)->active);
+        sim.execute(cmd::Ignite{ObjectId{42}, disabled});
+        CHECK_FALSE(fire.is_burning(ObjectId{42}));
+        sim.execute(cmd::SetFireValue{ObjectId{42}, disabled, FireValue::Active, 1});
+        sim.execute(cmd::Ignite{ObjectId{42}, disabled});
+        CHECK(fire.is_burning(ObjectId{42}));
         const auto inside = fire.fire(fire.fire_child(ObjectId{87}, 0));
         const auto outside = fire.fire(fire.fire_child(ObjectId{87}, 1));
         REQUIRE(inside);

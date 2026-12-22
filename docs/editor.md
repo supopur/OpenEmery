@@ -246,7 +246,7 @@ for each kind with the same batch select, hide, lock and delete.
 
 | Kind | Draw | Fields in the Inspector |
 |---|---|---|
-| Trigger | F3 | name, target, height, flags (bits not decoded) |
+| Trigger | F3 | name, target, height, [trigger flags](sim.md#missions-and-triggers) |
 | Virtual object | F5 | name, terrain type (`Specs/terrain.xml`), height |
 | Liquid | F4 | effect (`Liquid0` to `Liquid8`, `River0`/`2`/`4`), level (flat at first; it keeps its level when moved) |
 | Ambient sound | Shift+F5 | sound file |

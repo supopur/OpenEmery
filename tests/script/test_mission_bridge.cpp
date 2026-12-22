@@ -154,7 +154,7 @@ int CheckTriggerAfterMove()
     if (list.GetNumObjects() != 1) return 0;
     if (!Game::IsSquadInTrigger("zone_1")) return 0;
     Game::DeactivateTrigger("zone_1");
-    if (Game::IsInTrigger("zone_1", Vector(0.0f, 0.0f, 0.0f))) return 0;
+    if (!Game::IsInTrigger("zone_1", Vector(0.0f, 0.0f, 0.0f))) return 0;
     Game::ActivateTrigger("zone_1");
     return Game::IsInTrigger("zone_1", Vector(0.0f, 0.0f, 0.0f)) ? 1 : 0;
 }
@@ -223,7 +223,7 @@ int Queries()
     CHECK(call_int(host, *sid, "Scenes") == 20);
     sim.execute(cmd::SetMissionCutscene{false});
     CHECK(call_int(host, *sid, "GetTimers") == 1);
-    CHECK(call_int(host, *sid, "GetTriggers") == 1);
+    CHECK(call_int(host, *sid, "GetTriggers") == 20);
     CHECK(call_int(host, *sid, "GetCountdowns") == 1);
     CHECK(call_int(host, *sid, "CheckTriggerAfterMove") == 1);
     CHECK(call_int(host, *sid, "Queries") == 1);
@@ -351,7 +351,8 @@ int Finished() { return g_finished; }
     CHECK((camera.locks & model::kCameraLockRotate) != 0);
     CHECK(camera.min_pitch == doctest::Approx(20.0f));
     CHECK(!camera.shake_enabled);
-    CHECK(camera.shake_seconds == doctest::Approx(2.0f));
+    CHECK(camera.shake_seconds == doctest::Approx(1.0f));
+    CHECK(camera.shake_strength == doctest::Approx(2.0f));
 
     CHECK(call_int(host, *sid, "Sound") == 1);
     CHECK(sim.script_audio().soundtrack == "7");

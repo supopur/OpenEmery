@@ -89,7 +89,6 @@ enum class LongGun : std::uint8_t { Rifle = 0, Smg = 1, Carbine = 2 };
 
 // How hits wound a person (from CombatRules; Simulation sets them).
 struct WoundRules {
-    float resistance_scale = 100;   // a Shot hit does scale / (scale + resistance) of its damage
     float bleed_life_factor = 0.5f; // the injured lose this share of their bleeding as life
     float max_bleeding = 40;        // health per second
     float vest_protection = 0.85f;  // of a vest a squad police prototype wears (see vest_resistance)
@@ -202,14 +201,11 @@ class PersonSystem {
 
     void set_rules(const WoundRules& rules) { rules_ = rules; }
     const WoundRules& rules() const { return rules_; }
-    // Takes `amount` health; at 0 the person is injured. A Shot is lessened by the Shot
-    // resistance (unless that is the person's vest) and puts the person down in a blood puddle.
+    // Matching resistance absorbs a fixed amount per hit. At zero health the person is injured.
     void hurt(ObjectId id, InjuryReason reason, float amount, std::vector<PersonEvent>& events);
     // A gunshot wound: hurt(Shot) and `bleed` more health per second of bleeding, both lessened
     // by the Shot resistance. The injured take no health but bleed.
     void wound(ObjectId id, float amount, float bleed, std::vector<PersonEvent>& events);
-    // Share of a Shot hit's damage that the person's Shot resistance lets through (0..1).
-    float shot_factor(const PersonState& p) const;
     // Injured now (health 0), life as it is. Nothing if already injured.
     void injure(ObjectId id, InjuryReason reason, std::vector<PersonEvent>& events);
     void kill(ObjectId id, InjuryReason reason, std::vector<PersonEvent>& events);

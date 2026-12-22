@@ -114,9 +114,6 @@ struct CombatRules {
     std::array<float, kHitZoneCount> zone_bleeding{{0.0f, 15.0f, 6.0f, 2.0f, 3.0f}};
     float max_bleeding = 40;        // health per second, at most
     float bleed_life_factor = 0.5f; // the injured lose this share of their bleeding as life, on top
-    // Shot resistance of the prototype or a script (legacy Person::SetResistance): a hit does
-    // resistance_scale / (resistance_scale + resistance) of its damage and bleeding.
-    float resistance_scale = 100;
     // Ballistic vests protect the torso. A squad police prototype (SquadType 2) with at least
     // `vest_resistance` Shot resistance wears one of `vest_protection`. A torso hit whose vest
     // protection (less the round's vest_piercing) is at least `vest_stop` is stopped: only that

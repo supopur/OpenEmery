@@ -7,6 +7,7 @@
 
 #include "oe/core/math.hpp"
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -14,6 +15,14 @@
 #include <vector>
 
 namespace oe::model {
+
+// Per-instance overrides refer to indices in the map and its object's fire prototype.
+struct InitialFire {
+    std::size_t placement = 0;
+    std::size_t child = 0;
+    bool active = true;
+    bool burning = true;
+};
 
 // Classes of fire by what burns, as the European fire classes (A, B, C, D, F) plus
 // electrical fires. The class decides which extinguishing agents work.

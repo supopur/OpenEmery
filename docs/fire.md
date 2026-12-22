@@ -14,7 +14,8 @@ and experiments still use the physical model by default.
 
 Both modes start [fires placed on map objects](formats/e4m.md)
 before mission scripts run. The codec resolves each marked fire child by prototype ID.
-The simulation issues an ignition for that child on that instance only. Missing children
+The simulation disables or ignites the selected child on that instance only.
+Disabled children ignore ignition and spread until reactivated. Missing children
 are skipped. Mission 2 therefore starts with three burning objects and one burning house
 when the script first checks the tyre yard.
 
@@ -39,9 +40,12 @@ with Realistic. The following material behaviour is confirmed for individual fir
   without changing the temperature.
 
 Spread and firefighting are approximations. The server applies squared heat falloff
-over the source's outer range beyond its inner radius. Script actions use their energy
+over the source's outer range, using the distance to the receiving point's inner radius.
+Script actions use their energy
 values through the common flow interface (base hand line 20, extinguisher 12.5,
-cannon 25). Cooling that brings a burning point to zero puts it out. Distribution
+cannon 25). Heat from neighbours only warms unlit points. Suppression must take a
+burning point below zero to extinguish it. This resets its temperature to −30000,
+so a neighbouring fire needs to heat it up again. Distribution
 among multiple targets, simultaneous heating and suppression, and the precise cutoff
 in the original remain unverified. Aircraft share the existing area delivery model.
 

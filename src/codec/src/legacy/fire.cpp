@@ -236,9 +236,9 @@ std::unordered_map<std::string, model::FirePrototype> fire_prototypes(const File
     return out;
 }
 
-std::vector<std::pair<std::size_t, std::size_t>> initial_fires(
+std::vector<model::InitialFire> initial_fires(
     const model::Map& map, const std::unordered_map<std::string, model::FirePrototype>& prototypes) {
-    std::vector<std::pair<std::size_t, std::size_t>> result;
+    std::vector<model::InitialFire> result;
     for (std::size_t i = 0; i < map.objects.size(); ++i) {
         const auto& object = map.objects[i];
         // Historical extra key retained for round trips and previously imported maps.
@@ -253,12 +253,13 @@ std::vector<std::pair<std::size_t, std::size_t>> initial_fires(
         const auto& children = proto->second.children;
         while (records.remaining() >= 6) {
             const auto id = *records.u32();
-            const auto first = *records.u8();
-            const auto second = *records.u8();
-            if (first != 1 || second != 1) continue;
+            const auto active = *records.u8();
+            const auto burning = *records.u8();
+            if (active > 1 || burning > 1) continue;
             const auto child = std::ranges::find(children, id, &model::FireChildSpec::id);
             if (child != children.end()) {
-                result.emplace_back(i, static_cast<std::size_t>(child - children.begin()));
+                result.push_back({i, static_cast<std::size_t>(child - children.begin()), active != 0,
+                                  active != 0 && burning != 0});
             }
         }
     }

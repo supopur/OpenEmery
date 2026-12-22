@@ -59,11 +59,11 @@ bool GameObject::IsPhysicsFreezed() const {
     return s && s->enabled && s->frozen;
 }
 
-// **likely**: the int is a mode, 0 a force over the step, anything else an impulse.
-void GameObject::ApplyForce(int mode, const Vector& force, const Vector& point) {
+void GameObject::ApplyForce(int body, const Vector& point, const Vector& force) {
+    if (body != 0) return; // Only the primary rigid body is represented.
     if (const sim::ObjectId id = bridge::as_object(*this)) {
         bridge::execute(sim::cmd::ApplyForce{id, bridge::vec_from_legacy(force), bridge::vec_from_legacy(point),
-                                             mode != 0});
+                                             false});
     }
 }
 // **likely**: the name picks a preset; every name gets a 15 m burst that gives 15 m/s at the centre.
@@ -126,13 +126,13 @@ bool GameObject::HasPhysicsCollision() {
     const auto* s = settings_of(*this);
     return s && s->enabled && s->touched;
 }
-// **likely**: the int is seconds; then the script's OnPhysicsEvent is due (event::PhysicsEvent).
-bool GameObject::StartPhysicsEvent(int seconds) {
+bool GameObject::StartPhysicsEvent(int steps) {
     const sim::ObjectId id = bridge::as_object(*this);
-    if (!id) {
+    const auto* settings = settings_of(*this);
+    if (!id || !settings || !settings->enabled || steps <= 0) {
         return false;
     }
-    bridge::execute(sim::cmd::SetPhysics{id, sim::PhysicsValue::StartEvent, static_cast<float>(seconds), {}});
+    bridge::execute(sim::cmd::SetPhysics{id, sim::PhysicsValue::StartEvent, static_cast<float>(steps), {}});
     return true;
 }
 void GameObject::SetCollisionMode(PhysicCollisionMode mode) {
