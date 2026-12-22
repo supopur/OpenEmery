@@ -256,6 +256,13 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
   3 = special (rear door, loading) (**likely**: matches where the doors sit on TLF, RTW,
   STW). `Entrance = 1` marks the doors of open houses (`*_floor.e4p`) that people walk
   through (**confirmed** on `OpenHouses/ruin10/ruin10_floor.e4p` and others).
+- **Confirmed** in the 369 base `Prototypes/OpenHouses` files. 58 prototypes have
+  at least one wall, door or ceiling child. Of these, 52 have ceiling children,
+  47 mark one entrance, ten mark two and one marks none. All 94 door child
+  `ID` values differ from their one-based list positions. 25 doors have nonzero
+  `Door.GroupId`. Nine first entrances have local `PosZ` at or above 100.
+  Keep `Rotation` and the child ID even for `Instantiate = 0` (ruin10's virtual
+  entrance is 7700). See [door points and ground entry](../legacy/open-houses.md).
 - Model space: x forward, +y to the left (**likely**: the passenger doors of the squad
   vehicles sit at -y, the right-hand side).
 - `Flags` on `<Prototype>` holds the legacy `ObjectFlag` bits (**confirmed**: the base

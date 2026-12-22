@@ -2745,6 +2745,9 @@ light are still missing. `SetDefaultMessageGroup` supplies the group read by
 
 ## Script-made units, building ranges, roofs
 
+These are the current approximations. See [open houses](legacy/open-houses.md)
+for script requirements, compatibility checks and known gaps.
+
 - A person or vehicle from `Game::CreatePerson` / `CreateVehicle` is not shown until the script
   places it (`SetPosition`, or it leaves a vehicle or house): mods keep "virtual" people such as
   dispatchers this way (**likely** what the original does). Scripts still find and select it.
