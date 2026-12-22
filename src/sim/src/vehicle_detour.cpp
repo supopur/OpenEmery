@@ -97,6 +97,10 @@ bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, co
     const float ground = ground_height(position.x, position.y);
     box.z_min = ground + 30;
     box.z_max = ground + 150;
+    // The boxes are far cheaper to ask than the ground.
+    if (static_obstacles_.blocked(box, &ignore) || standing.blocked(box, &ignore)) {
+        return false;
+    }
     if (!nav_mesh_.empty()) {
         if (!nav_mesh_.footprint_passable(m.params.mover_class,
                                          {box.x, box.y, box.half_length, box.half_width, heading})) {
@@ -114,7 +118,7 @@ bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, co
             }
         }
     }
-    return !static_obstacles_.blocked(box, &ignore) && !standing.blocked(box, &ignore);
+    return true;
 }
 
 bool Simulation::sweep_free(const Mover& m, Vec3 a, Vec3 b, const ObstacleSet& standing,
@@ -201,6 +205,7 @@ Simulation::PlanView Simulation::plan_view(const Mover& m) const {
     view.here = world_.position(m.slot);
     gather_standing(m, view.standing, true, &view.vehicles);
     view.touched = touching(m, view.standing);
+    view.may_pass = setup_.unstuck_player_vehicles && is_player_unit(m.id);
     return view;
 }
 
@@ -374,6 +379,7 @@ void Simulation::reset_after_recovery(Mover& m) {
     m.lane_free = 1e30f;
     m.blocker = {};
     m.queued = m.backing = false;
+    m.recovery_tries = 0;
 }
 
 // Replace just the next stretch. Measure along the route so a nearby parallel street

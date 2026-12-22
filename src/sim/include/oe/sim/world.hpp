@@ -247,7 +247,8 @@ struct Mover {
     ObjectId yield_to;       // vehicles: the vehicle given way to
     float jam_time = 0;      // vehicles: how long it has hardly moved (backing up included)
     float recovery_delay = 0; // seconds before another local vehicle search
-    float idle_time = 0;     // seconds without getting 300 units from idle_anchor (pedestrians only)
+    std::uint8_t recovery_tries = 0; // searches since the last new route or success: each waits longer
+    float idle_time = 0;     // seconds without getting 300 units from idle_anchor (traffic: stuck removal)
     Vec3 idle_anchor{};      // where the vehicle was when idle_time started
     ObjectId blocker;        // vehicles: the vehicle last in the way
     float blocked_time = 0;  // vehicles: seconds spent stopped behind another vehicle
@@ -263,6 +264,9 @@ struct Mover {
     float redirect_retry = 0;       // seconds before checking a blocked diversion again
     float redirect_clearance = 0;   // rear bumper gap needed on the next attempt at a U-turn
     bool traffic_arrived = false;   // the path actually finished, as opposed to a cancelled order
+    bool traffic_failed = false;    // the traffic path cannot be driven: the car is removed
+    bool walled = false;            // traffic cars: a building, prop or water refused the last blocked step
+    float phasing_time = -1;        // player vehicles: seconds driving through others to get unstuck; -1: not
     bool traffic = false;           // civilian traffic from a spawn point
     std::uint32_t planning = 0;     // vehicles: the route search it waits for (PlanJob::serial)
     ParkingSlot parking;

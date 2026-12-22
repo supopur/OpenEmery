@@ -3,6 +3,16 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-149 — 2026-12-22 — Unstuck player vehicles is a setting; failed traffic is removed
+
+Amends D-148. The host chooses "Unstuck Vehicles" (Options, Game tab; on by
+default, `oe-viewer --no-unstuck`): a player's vehicle jammed for 15 s drives
+through vehicles and people until it is clear, never through walls or water.
+Traffic cars are removed when their path fails, or when a building, prop or
+water has held them for 30 s. Behind vehicles and people they still wait.
+**Why.** The maintainer asked for both after D-148. Rejected: passing through
+for everyone (queues must stay solid).
+
 ## D-148 — 2026-12-22 — Persistent traffic and vehicle collisions
 
 Supersedes the vehicle timeout in D-024, distant vehicle flow in D-117 and

@@ -387,6 +387,9 @@ Simulation::Gap Simulation::gap_ahead(const Mover& m, const LanePath* lane) cons
         ++ways;
     }
     Gap gap;
+    if (m.phasing_time >= 0) {
+        return gap; // getting unstuck: nothing is in the way
+    }
     for_each_vehicle_near(p, [&](const Mover& o) {
         if (o.id == m.id || tows(m, o.id)) {
             return;

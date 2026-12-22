@@ -43,6 +43,7 @@ void preferences(codec::native::Table& table, Preferences& p, bool load) {
     toggle("audio", p.audio);
     toggle("original_fire", p.original_fire);
     toggle("traffic", p.traffic);
+    toggle("unstuck_vehicles", p.unstuck_vehicles);
     toggle("hud", p.hud);
     slider("ui_scale", p.scale, 0.5f, 2);
     slider("master", p.master);
@@ -288,6 +289,10 @@ void Menu::settings() {
             p.original_fire = !p.original_fire;
         if (option_stepper("traffic", "Civilian Traffic", p.traffic ? "On" : "Off") != 0)
             p.traffic = !p.traffic;
+        if (option_stepper("unstuck", "Unstuck Vehicles", p.unstuck_vehicles ? "On" : "Off", true,
+                           "Your jammed vehicle drives through vehicles and people after 15 s. The host "
+                           "chooses for everyone in multiplayer.") != 0)
+            p.unstuck_vehicles = !p.unstuck_vehicles;
         option_text("player", "Player Name", p.player, "Your name", 64);
         break;
     }
@@ -335,6 +340,7 @@ void Menu::settings() {
             p.scale = fresh.scale;
             p.original_fire = fresh.original_fire;
             p.traffic = fresh.traffic;
+            p.unstuck_vehicles = fresh.unstuck_vehicles;
             p.player = fresh.player;
         } else if (tab == 1) {
             p.graphics = fresh.graphics;

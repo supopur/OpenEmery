@@ -1716,8 +1716,9 @@ new route is planned, so vehicles that stay jammed do not search all the time.
 
 **Unstuck player vehicles** (`SimSetup::unstuck_player_vehicles`, D-149). The host's
 "Unstuck Vehicles" option, on by default (`oe-viewer --no-unstuck`). A player's vehicle
-jammed for 15 s, not in a chase, drives through vehicles and people until it overlaps no
-vehicle and is back on its route, for at most 30 s. Walls, props and water stay solid.
+jammed for 15 s, not in a chase, drives through vehicles and people for at least 3 s and
+until no vehicle is close and it is back on its route, at most 30 s. Walls, props and water
+stay solid. A move order of a shut-in vehicle is not refused for the vehicles around it.
 
 **Traffic advisors.** A stationary ground vehicle with legacy special lights closes the
 road. Native [advisor groups](modding/vehicle-lights.md#traffic-advisors) can direct

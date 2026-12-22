@@ -131,8 +131,50 @@ struct PolygonBounds {
     float min_x, min_y, max_x, max_y;
 };
 
+// A tile's polygons by place, so that a small query does not scan the whole tile (drivers'
+// searches ask tens of millions of times). A polygon is listed in every bucket it reaches.
+struct PolygonBuckets {
+    static constexpr int kAcross = 8;
+    float x = 0, y = 0;            // low corner of the tile's polygons
+    float per_x = 0, per_y = 0;    // buckets per world unit
+    std::array<std::vector<std::uint16_t>, kAcross * kAcross> items;
+
+    static int index(float v, float low, float per) {
+        return static_cast<int>(std::clamp((v - low) * per, 0.0f, static_cast<float>(kAcross - 1)));
+    }
+    int column(float v) const { return index(v, x, per_x); }
+    int row(float v) const { return index(v, y, per_y); }
+
+    void build(const std::vector<PolygonBounds>& bounds) {
+        for (auto& list : items) {
+            list.clear();
+        }
+        if (bounds.empty()) {
+            return;
+        }
+        PolygonBounds all = bounds.front();
+        for (const auto& b : bounds) {
+            all = {std::min(all.min_x, b.min_x), std::min(all.min_y, b.min_y), std::max(all.max_x, b.max_x),
+                   std::max(all.max_y, b.max_y)};
+        }
+        x = all.min_x;
+        y = all.min_y;
+        per_x = kAcross / std::max(1.0f, all.max_x - all.min_x);
+        per_y = kAcross / std::max(1.0f, all.max_y - all.min_y);
+        for (std::size_t i = 0; i < bounds.size(); ++i) {
+            const auto& b = bounds[i];
+            for (int r = row(b.min_y); r <= row(b.max_y); ++r) {
+                for (int c = column(b.min_x); c <= column(b.max_x); ++c) {
+                    items[r * kAcross + c].push_back(static_cast<std::uint16_t>(i));
+                }
+            }
+        }
+    }
+};
+
 struct TileInput {
     std::vector<PolygonBounds> bounds; // installed tile's polygon order, world XY
+    PolygonBuckets buckets;            // of `bounds`
     std::array<std::uint8_t, kSide * kSide> terrain{}, open{};
     std::vector<std::pair<int, float>> decks;
     std::map<NavMesh::WalkRect, unsigned> obstacles;
@@ -346,14 +388,26 @@ struct NavMesh::Impl : Builder {
                 if (!tile) {
                     continue;
                 }
-                const auto& bounds = inputs[y * nx + x].bounds;
-                for (int i = 0; i < tile->header->polyCount; ++i) {
-                    const auto& b = bounds[i];
-                    if (b.max_x < box.min_x || b.min_x > box.max_x ||
-                        b.max_y < box.min_y || b.min_y > box.max_y) {
-                        continue;
+                const auto& input = inputs[y * nx + x];
+                const auto& buckets = input.buckets;
+                const int c0 = buckets.column(box.min_x), c1 = buckets.column(box.max_x);
+                const int r0 = buckets.row(box.min_y), r1 = buckets.row(box.max_y);
+                for (int r = r0; r <= r1; ++r) {
+                    for (int c = c0; c <= c1; ++c) {
+                        for (const std::uint16_t i : buckets.items[r * PolygonBuckets::kAcross + c]) {
+                            const auto& b = input.bounds[i];
+                            if (b.max_x < box.min_x || b.min_x > box.max_x ||
+                                b.max_y < box.min_y || b.min_y > box.max_y) {
+                                continue;
+                            }
+                            // Once: in the first bucket the polygon and the box share.
+                            if (c != std::max(c0, buckets.column(b.min_x)) ||
+                                r != std::max(r0, buckets.row(b.min_y))) {
+                                continue;
+                            }
+                            visit(*tile, tile->polys[i]);
+                        }
                     }
-                    visit(*tile, tile->polys[i]);
                 }
             }
         }
@@ -424,6 +478,7 @@ struct NavMesh::Impl : Builder {
         }
         auto& bounds = inputs[y * nx + x].bounds;
         bounds.clear();
+        inputs[y * nx + x].buckets.build(bounds);
         if (tile.data) {
             if (dtStatusFailed(mesh.addTile(tile.data.get(), tile.size, DT_TILE_FREE_DATA, 0, nullptr))) {
                 return false;
@@ -448,6 +503,7 @@ struct NavMesh::Impl : Builder {
                 }
                 bounds.push_back(b);
             }
+            inputs[y * nx + x].buckets.build(bounds);
             ++count;
         }
         return true;

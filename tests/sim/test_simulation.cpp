@@ -1522,3 +1522,61 @@ TEST_CASE("traffic control: an offscreen queue survives timeouts and only retire
         CHECK(sim.world().exists(first));
     }
 }
+
+TEST_CASE("traffic: a car the world holds is removed, one behind a vehicle waits") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.name = "road";
+    path.kind = model::MapEntityKind::Path;
+    path.points = {{-1800, 0, 0}, {-1800, 2500, 0}};
+    map.entities.push_back(path);
+    model::MapEntity spawn;
+    spawn.name = "cars";
+    spawn.kind = model::MapEntityKind::SpawnPoint;
+    spawn.reference = path.name;
+    spawn.spawn.kind = 1;
+    spawn.spawn.interval = 1;
+    spawn.spawn.limit = 1;
+    spawn.spawns = {{"car", 1}};
+    map.entities.push_back(spawn);
+    bool water = false;
+    SUBCASE("water across the path") {
+        water = true;
+        test::set_area(map, 0, 160, 255, 175, 253);
+    }
+    SUBCASE("a parked vehicle across the path") {
+        map.objects.push_back(placed(model::MapObjectKind::Vehicle, 1, {-1800, 1800, 0}, 0));
+    }
+    SimSetup setup;
+    setup.traffic = true;
+    Simulation sim(map, setup);
+    std::size_t removed = 0;
+    for (int i = 0; i < 20 * 90; ++i) {
+        sim.tick();
+        removed += count_events<event::Removed>(sim);
+    }
+    CHECK((removed > 0) == water);
+}
+
+TEST_CASE("simulation: a boxed-in player vehicle drives through only with the unstuck setting") {
+    SimSetup setup;
+    bool unstuck = false;
+    SUBCASE("off") {}
+    SUBCASE("on") { unstuck = true; }
+    setup.unstuck_player_vehicles = unstuck;
+    Simulation sim(setup);
+    sim.submit(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "car", {0, 0, 0}, 0, kNoPlayer});
+    // Cars are 240 by 110: a box with no gap to leave by.
+    for (const Vec3 at : {Vec3{250, 0, 0}, Vec3{250, 120, 0}, Vec3{250, -120, 0}, Vec3{-250, 0, 0},
+                          Vec3{-250, 120, 0}, Vec3{-250, -120, 0}, Vec3{0, 120, 0}, Vec3{0, -120, 0}}) {
+        sim.submit(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "parked", at, 0, kNoPlayer});
+    }
+    sim.tick();
+    const ObjectId car = sim.world().find_by_name("CAR");
+    REQUIRE(car);
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::MoveTo{car, {3000, 0, 0}});
+    for (int i = 0; i < 20 * 90; ++i) sim.tick();
+    CHECK((position_of(sim, car).x > 2000) == unstuck);
+    CHECK((sim.driving_stats().phasings > 0) == unstuck);
+}

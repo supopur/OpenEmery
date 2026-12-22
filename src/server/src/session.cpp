@@ -731,6 +731,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     prepare_fire(vfs, *map, *session, setup);
     setup.fire.original = options.original_fire;
+    setup.unstuck_player_vehicles = options.unstuck_vehicles;
     // Units that the map does not place but that can be spawned (every vehicle of the
     // catalogue, the --squad crew) need their fire data too: scripts read a vehicle's
     // energy (EnterCar refuses a wreck), which comes from it.

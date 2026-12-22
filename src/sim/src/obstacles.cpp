@@ -177,9 +177,14 @@ Obstacle obstacle_of(const model::CollisionShape& shape, Vec3 position, const Ma
 }
 
 bool overlaps(const Obstacle& a, const Obstacle& b) {
+    const float dx = b.x - a.x, dy = b.y - a.y;
+    // Most pairs are far apart: a box lies within half_length + half_width of its centre.
+    const float apart = a.half_length + a.half_width + b.half_length + b.half_width;
+    if (dx * dx + dy * dy > apart * apart) {
+        return false;
+    }
     const float ac = std::cos(a.heading), as = std::sin(a.heading);
     const float bc = std::cos(b.heading), bs = std::sin(b.heading);
-    const float dx = b.x - a.x, dy = b.y - a.y;
     const float axes[4][2] = {{ac, as}, {-as, ac}, {bc, bs}, {-bs, bc}};
     for (const auto& n : axes) {
         const float ra = a.half_length * std::abs(ac * n[0] + as * n[1]) +

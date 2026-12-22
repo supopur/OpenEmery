@@ -38,6 +38,7 @@ struct Mod {
 
 struct Preferences {
     bool original_fire = true;
+    bool unstuck_vehicles = true;
     bool fullscreen = false, audio = true, traffic = true, hud = true, vsync = true;
     int width = 1280, height = 720;
     float scale = 1, master = 1, doppler = 1;

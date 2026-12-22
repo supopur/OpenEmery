@@ -177,6 +177,8 @@ void Game::play(std::string target, std::vector<std::string> extra) {
     launch = {"--graphics", "saved", "--ui-scale", std::to_string(prefs.scale), "--sim"};
     if (!prefs.original_fire)
         launch.push_back("--realistic-fire");
+    if (!prefs.unstuck_vehicles)
+        launch.push_back("--no-unstuck");
     if (prefs.traffic)
         launch.push_back("--traffic");
     if (prefs.audio)
