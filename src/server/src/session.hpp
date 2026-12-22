@@ -57,6 +57,7 @@ struct Session {
     using Replies = std::unordered_map<std::string, std::vector<sim::cmd::PlaySound>>;
     std::unordered_map<std::string, Replies> replies;
     std::vector<std::string> sirens;
+    std::string dispatch_siren(sim::ObjectId vehicle) const;
     Squad squad;
     std::optional<Entry> entry;
     std::vector<Entry> entries;

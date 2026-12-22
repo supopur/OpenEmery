@@ -75,7 +75,8 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     step();
     REQUIRE(world.exists(ambulance));
     CHECK(std::ranges::any_of(s.sounds(), [&](const auto& sound) {
-        return sound.loop && sound.positional && sound.object == ambulance;
+        return sound.loop && sound.positional && sound.object == ambulance &&
+               sound.path == "mod:Audio/FX/sirens/Emsiren04.wav";
     }));
     CHECK(s.mission_calls_made(Kind::SquadVehicleArrived) == 1);
     CHECK_FALSE(client.navigator().target_blink);
@@ -187,7 +188,8 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     step();
     REQUIRE(world.mover(rw));
     CHECK(std::ranges::any_of(s.sounds(), [&](const auto& sound) {
-        return sound.loop && sound.positional && sound.object == rw;
+        return sound.loop && sound.positional && sound.object == rw &&
+               sound.path == "mod:Audio/FX/sirens/Emsiren01.wav";
     }));
     REQUIRE_FALSE(world.mover(rw)->passengers.empty());
     const auto ff = world.mover(rw)->passengers.front();

@@ -154,11 +154,23 @@ Facts and quirks (**confirmed**):
   reply is missing it tries speaker zero of the same gender. For example, the
   RTW has gender 1 and sound 1, so it uses the only female speaker. The RW
   and the paramedic team use male speaker 2.
-- **Unknown** stock siren assignment. Vehicles including helicopters and boats
-  share the same 0–2 sound values. OpenEmery uses an explicit siren path when
-  supplied. For campaign dispatch of wheeled land vehicles without one, the
-  vehicle type modulo the number of available `Audio/FX/sirens/Emsiren01..05.wav`
-  files gives a stable fallback. The positional loop follows the vehicle until
-  its initial move orders end. Free-play mods keep their scripted sirens.
+- **Confirmed** stock dispatch sirens by vehicle type (`TaskType`). Mission 1
+  uses `Emsiren01.wav` for the RW (7) and `Emsiren04.wav` for the RTW (24).
+  The full set of verified groups is below. A positional loop follows the
+  vehicle until its initial move orders end. Free-play mods keep their scripted
+  sirens.
+- OpenEmery gives an active child's siren priority over the vehicle's explicit
+  path, then looks for the assigned file in `Audio/FX/sirens/`. A missing
+  assigned recording stays silent. For wheeled land vehicles with an **unknown**
+  assignment, the vehicle type modulo the number of available recordings still
+  gives a stable fallback.
 - The server sends these sounds through the existing sound commands and snapshots.
   The viewer resolves the paths from the player's mounts. No recordings are bundled.
+
+| Recording | Verified vehicle types |
+| --- | --- |
+| Emsiren01.wav | 5, 6, 7, 8, 11, 13 |
+| Emsiren02.wav | 14, 15 |
+| Emsiren03.wav | 1, 2, 3 |
+| Emsiren04.wav | 20, 21, 23, 24 |
+| Emsiren05.wav | 10 (fire boat) |

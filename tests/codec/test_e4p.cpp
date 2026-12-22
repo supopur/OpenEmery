@@ -245,6 +245,16 @@ TEST_CASE("hydrants are recognised by prototype name") {
     CHECK_FALSE(is_hydrant_name(""));
 }
 
+TEST_CASE("campaign sirens follow vehicle type") {
+    CHECK(campaign_siren(7).ends_with("Emsiren01.wav"));
+    CHECK(campaign_siren(14).ends_with("Emsiren02.wav"));
+    CHECK(campaign_siren(3).ends_with("Emsiren03.wav"));
+    CHECK(campaign_siren(24).ends_with("Emsiren04.wav"));
+    CHECK(campaign_siren(10).ends_with("Emsiren05.wav"));
+    CHECK(campaign_siren(22).empty()); // rescue helicopter
+    CHECK(campaign_siren(0).empty());
+}
+
 TEST_CASE("object prototypes retain their normal surface terrain") {
     PropertyDocument doc;
     doc.root.children.push_back(named("Prototype"));

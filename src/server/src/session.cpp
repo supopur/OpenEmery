@@ -56,6 +56,23 @@ void Session::acknowledge(sim::ObjectId unit, const std::string& command) {
     }
 }
 
+std::string Session::dispatch_siren(sim::ObjectId vehicle) const {
+    auto authored = simulation->siren_sound(vehicle);
+    if (!authored.empty() || sirens.empty()) return authored;
+    const auto* unit = simulation->unit(vehicle);
+    if (!unit) return {};
+    const auto stock = codec::legacy::campaign_siren(unit->type);
+    if (!stock.empty()) {
+        const auto file = std::find(sirens.begin(), sirens.end(), stock);
+        return file == sirens.end() ? std::string{} : *file;
+    }
+    // Preserve the fallback for wheeled land units without a known assignment.
+    using model::MoverClass;
+    if (unit->wheels <= 0 || unit->flying() || unit->mover_class == MoverClass::HeliLanding ||
+        unit->mover_class == MoverClass::Boat || unit->mover_class == MoverClass::Ship) return {};
+    return sirens[static_cast<std::uint32_t>(unit->type) % sirens.size()];
+}
+
 namespace {
 
 // Cache durations once. The server sends only a path and timing, as for script sounds.

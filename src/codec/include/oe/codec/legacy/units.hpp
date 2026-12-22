@@ -28,6 +28,9 @@ namespace oe::codec::legacy {
 // are signs (likely: docs/formats/e4p.md, "Unit data").
 bool is_hydrant_name(std::string_view name);
 
+// Stock campaign dispatch loop by VehicleType. Empty for unverified assignments.
+std::string_view campaign_siren(std::int32_t vehicle_type);
+
 // The object flag for a single equipment item, or zero if it has no locker flag.
 std::uint32_t equipment_flag(model::Equipment item);
 

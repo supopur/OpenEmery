@@ -236,6 +236,23 @@ std::span<const PrototypeFlag> prototype_flags() {
     return kFlags;
 }
 
+std::string_view campaign_siren(std::int32_t vehicle_type) {
+    switch (vehicle_type) {
+    case 5: case 6: case 7: case 8: case 11: case 13: // fire service, including RW
+        return "mod:Audio/FX/sirens/Emsiren01.wav";
+    case 14: case 15: // SW, MTW
+        return "mod:Audio/FX/sirens/Emsiren02.wav";
+    case 1: case 2: case 3: // technical assistance
+        return "mod:Audio/FX/sirens/Emsiren03.wav";
+    case 20: case 21: case 23: case 24: // medical service, including RTW
+        return "mod:Audio/FX/sirens/Emsiren04.wav";
+    case 10: // fire boat
+        return "mod:Audio/FX/sirens/Emsiren05.wav";
+    default:
+        return {};
+    }
+}
+
 model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
     model::UnitPrototype out;
     const model::PropertyNode* proto = doc.root.child("Prototype");

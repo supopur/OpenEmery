@@ -904,15 +904,7 @@ struct GameServer::Impl {
             s.execute(sim::cmd::MoveTo{id, goal, sim::ActionInsert::Append});
         }
         if (session->mission && it->vehicle && (chosen || m.to_target)) {
-            auto path = s.siren_sound(id);
-            const auto* prototype = s.unit(id);
-            if (path.empty() && prototype && prototype->wheels > 0 && !session->sirens.empty() &&
-                !prototype->flying() && prototype->mover_class != model::MoverClass::HeliLanding &&
-                prototype->mover_class != model::MoverClass::Boat &&
-                prototype->mover_class != model::MoverClass::Ship) {
-                // Keep the fallback consistent across dispatches of the same vehicle type.
-                path = session->sirens[static_cast<std::uint32_t>(prototype->type) % session->sirens.size()];
-            }
+            const auto path = session->dispatch_siren(id);
             if (!path.empty()) {
                 const auto sound = s.next_sound_id();
                 s.execute(sim::cmd::PlaySound{path, start, true, true, 0, id});
