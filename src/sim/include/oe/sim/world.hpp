@@ -158,6 +158,7 @@ struct Action {
                             // GetEquipment: the equipment (model::Equipment); Cool: ticks sprayed
     bool land = false;    // Fly: land at the target
     bool auto_extinguish = false; // yields to any new order
+    bool plain_order = false;     // Extinguish: cmd::ExtinguishAction::plain_order
     bool started = false; // the route is planned
     bool has_run = false; // remains true while interrupted, for OnAbortAction
     bool pre_checked = false; // the current turn at the front has passed OnPreAction

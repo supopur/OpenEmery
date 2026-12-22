@@ -2043,6 +2043,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     a.value = std::max(0.0f, c.rate);
                     a.agent = static_cast<std::uint8_t>(c.agent);
                     a.mode = static_cast<std::uint8_t>(c.mode);
+                    a.plain_order = c.plain_order;
                     push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::ReceivePersonEnergy>) {

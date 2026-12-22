@@ -184,6 +184,7 @@ void GameObject::PushActionExtinguish(ActionInsertMode mode, Actor* target, floa
     }
     const bool vehicle = bridge::is_kind(*this, sim::ObjectKind::Vehicle);
     set_water_delivery(cmd, s->fire().params(), vehicle, energy > 0.0f ? energy : 20.0f);
+    cmd.plain_order = true;
     cmd.insert = bridge::insert_mode(mode);
     bridge::execute(std::move(cmd));
 }

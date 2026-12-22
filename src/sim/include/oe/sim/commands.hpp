@@ -349,6 +349,9 @@ struct ExtinguishAction {
     ExtinguishMode mode = ExtinguishMode::Hand;
     float rate = 0;
     ActionInsert insert = ActionInsert::Append;
+    // PushActionExtinguish on a vehicle: the monitor delivers (mode Cannon), but scripts still
+    // see EActionExtinguish, not EActionCannonExtinguish.
+    bool plain_order = false;
 };
 // Applies fire heat or water cooling to a person (Person::ReceiveEnergy).
 struct ReceivePersonEnergy {

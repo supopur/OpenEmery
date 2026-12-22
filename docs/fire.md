@@ -316,7 +316,7 @@ empty. Every mutation dispatches an `oe::sim::Command`.
 | `GameObject::GetFireChild`/`SetFireObjectBurning`/`IsFireObjectBurning`/`HasFireChilds`/`GetNumFireChilds`/`GetNumActiveFireChilds` | `fire_child()`, `num_fire_children()`, `num_active_fire_children()` |
 | `GameObject::Explode()`, `Explode(float)` | `cmd::Explode` |
 | `Vehicle::CheckExtinguishDistance` | Compares horizontal distance with `cannon_range`. Extinguishing approach points use 70% of the caller’s range as the stand-off gap. |
-| `GameObject::PushActionExtinguish` | `cmd::ExtinguishAction` uses `Cannon` for vehicles and `Hand` for people (`energy * legacy_flow_per_energy` L/s) |
+| `GameObject::PushActionExtinguish` | `cmd::ExtinguishAction` uses `Cannon` for vehicles and `Hand` for people (`energy * legacy_flow_per_energy` L/s). Scripts see `EActionExtinguish` for both, as the game's and AUBMP's scripts expect; only `PushActionCannonExtinguish` reports `EActionCannonExtinguish` |
 | `GameObject::PushActionCannonExtinguish` | `cmd::ExtinguishAction{Cannon}`; accepts both SDK `0.25` and observed `25.0` scripts (`<= 1 ? v/0.25 : v/25` * `legacy_cannon_flow` `33.33 L/s`) |
 | `GameObject::PushActionAirExtinguish` | `cmd::ExtinguishAction{Air}` (`air_drop_litres`) |
 | `GameObject::PushActionCool` | `cmd::CoolAction` (`cannon_agent` and energy 25 for a vehicle, otherwise `hand_agent` and energy 12.5 with an extinguisher or 20 with a hose, × `legacy_flow_per_energy` L/s): `FireSystem::cool()` wets the target's places that do not burn (no ignition dose for `wetted_no_ignition_time`, gathered dose × e^(−litres / `cool_litres`)) and puts out the burning ones like `Extinguish`. Runs until another order. |

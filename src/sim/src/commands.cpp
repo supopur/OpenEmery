@@ -114,7 +114,7 @@ template <class A> void fields(A& a, cmd::SetFireParam& c) {
     a(c.name, c.value);
 }
 template <class A> void fields(A& a, cmd::ExtinguishAction& c) {
-    a(c.object, c.target, c.fire, c.point, c.agent, c.mode, c.rate, c.insert);
+    a(c.object, c.target, c.fire, c.point, c.agent, c.mode, c.rate, c.insert, c.plain_order);
 }
 template <class A> void fields(A& a, cmd::AssignCommand& c) {
     a(c.object, c.name);

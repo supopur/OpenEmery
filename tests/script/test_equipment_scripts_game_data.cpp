@@ -258,6 +258,10 @@ TEST_CASE("base game: GetFirehose, AttachFireHose, Extinguish and RemoveFirehose
         CHECK(sim.world().position(sim.world().slot(tlf)).y == 2400);
     };
     check_monitor();
+    // The monitor delivers, but scripts (emptycar, missions) still see a plain extinguish.
+    const Mover* monitor = sim.world().mover(tlf);
+    REQUIRE_FALSE(monitor->actions.empty());
+    CHECK(action_class_name(monitor->actions.front()) == "EActionExtinguish");
     order(cool, "Cool", tlf, crate);
     check_monitor();
     host.set_simulation(nullptr);

@@ -46,7 +46,8 @@ namespace oe::net {
 // 47: current vehicle type for selecting visible peers.
 // 48: host fire rules in Welcome and authored effect indices on fire emitters.
 // 49: optional local navigation triangles in PathDebug.
-inline constexpr std::uint32_t kProtocolVersion = 50;
+// 51: ExtinguishAction::plain_order.
+inline constexpr std::uint32_t kProtocolVersion = 51;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

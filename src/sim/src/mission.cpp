@@ -99,7 +99,7 @@ std::string_view action_class_name(const Action& action) {
     case T::Extinguish:
         switch (static_cast<ExtinguishMode>(action.mode)) {
         case ExtinguishMode::Hand: return "EActionExtinguish";
-        case ExtinguishMode::Cannon: return "EActionCannonExtinguish";
+        case ExtinguishMode::Cannon: return action.plain_order ? "EActionExtinguish" : "EActionCannonExtinguish";
         case ExtinguishMode::Air: return "EActionAirExtinguish";
         }
         return "";
