@@ -190,7 +190,10 @@ and base `base:Specs/materials.xml`. Each material gets relative multipliers (`b
 `growth_ratio`, `ignition_ratio`, `cooling_ratio`) equal to `mod_attr / base_attr` (or `base_median`
 of that category for mod-invented material names), clamped to `[mod_ratio_min, mod_ratio_max]`
 (`[0.25, 4.0]`). Materials with `combustion >= fireproof_combustion` (`1,000,000`) or `>= 999,999`
-with `heatres >= 99,999` (`Train`) never ignite from heat.
+with `heatres >= 99,999` (`Train`) never ignite from heat. An explicit `Burn()`
+(zero heat in `cmd::Ignite`) bypasses this threshold. Mission 1 uses this to
+ignite the wood pile (`heapm01`, combustion 10,000,000) only when the falling
+debris strikes a burning barrel. Disabled and burnt-out fire points stay off.
 
 ### Fuel by size
 

@@ -275,7 +275,49 @@ void SetCountDownColor(float r, float g, float b) {
 
 } // namespace Mission
 
+void GameObject::SetHighlighted(bool enabled) {
+    if (const auto id = bridge::as_object(*this)) command(sim::cmd::SetHighlight{id, enabled});
+}
+
+void GameObject::StartParticleEffect() {
+    // Make the emitter visible, even for effects without a native particle definition.
+    Show();
+    SetHighlighted(true);
+}
+
+const char* Person::GetMessageGroup() const {
+    const auto* s = bridge::simulation();
+    return s ? bridge::intern_name(s->default_message_group()) : "";
+}
+
 namespace Game {
+
+void SetDefaultMessageGroup(const char* group) {
+    command(sim::cmd::SetMessageGroup{group ? group : ""});
+}
+
+void CreateAreaLightsAroundTrigger(const char* trigger, const char* name, float spacing) {
+    auto* s = bridge::simulation();
+    if (!s || !named(trigger) || !named(name) || !std::isfinite(spacing) || spacing <= 0) return;
+    const auto polygon = s->trigger_polygon(trigger);
+    // Named marker objects let a script switch the whole boundary with Show / Hide.
+    int remaining = 128;
+    for (std::size_t i = 0; i < polygon.size() && remaining > 0; ++i) {
+        const auto a = polygon[i], b = polygon[(i + 1) % polygon.size()];
+        const float dx = b.x - a.x, dy = b.y - a.y;
+        const float length = std::hypot(dx, dy);
+        if (!std::isfinite(length) || length <= 0) continue;
+        const int steps = static_cast<int>(std::min(128.f, std::ceil(length / spacing)));
+        for (int j = 0; j < steps && remaining > 0; ++j, --remaining) {
+            const float t = static_cast<float>(j) / static_cast<float>(steps);
+            const float x = a.x + dx * t, y = a.y + dy * t;
+            const auto id = s->world().next_id();
+            command(sim::cmd::Spawn{sim::ObjectKind::Object, {}, name,
+                                    {x, y, s->ground_height(x, y)}, 0, sim::kNoPlayer});
+            if (s->world().exists(id)) command(sim::cmd::SetHighlight{id, true});
+        }
+    }
+}
 
 bool IsMission() {
     const auto* s = bridge::simulation();
@@ -554,6 +596,22 @@ int run_on(const Target& t, const sim::MissionCall& call) {
         }
         break;
     }
+    case Kind::BrowserOpened:
+    case Kind::BrowserClicked: {
+        const char* method = call.kind == Kind::BrowserOpened ? "OnVehicleBrowserOpened" : "OnVehicleBrowserClicked";
+        if (t.has(method)) {
+            const Value args[] = {static_cast<std::int64_t>(call.params[0])};
+            (void)t.call(method, args);
+        }
+        break;
+    }
+    case Kind::JumpToEntry: plain("OnJumpToEntryPoint"); break;
+    case Kind::UnitSelected:
+        if (t.has("OnUnitSelected")) {
+            const Value args[] = {ObjectRef{"GameObject", game_object(call.object)}};
+            return refused(t.call("OnUnitSelected", args)) ? 1 : 0;
+        }
+        break;
     case Kind::SquadVehicleArrived:
         if (t.has("OnSquadVehicleArrived")) {
             const Value args[] = {ObjectRef{"Vehicle", api::bridge::borrow_vehicle(call.object)}};

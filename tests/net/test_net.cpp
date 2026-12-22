@@ -121,7 +121,7 @@ TEST_CASE("net: client messages survive encoding") {
         CallUnit{"RTW", 2, true, false, {}, false, {}},
         CallUnit{"BFE_ALL", 0, false, true, {-700, -7200, 10}, true, {"DOCTOR", "PARAMEDICS"}},
         Control{ControlKind::TimeScale, 4.0},
-        NavigatorReport{true, false, "HLF", true, 12, true, true, true, false, 3, true, 40, 50, 17},
+        NavigatorReport{true, false, "HLF", true, 12, true, true, true, false, 3, true, 40, 50, 17, true, true, false},
         RequestTargets{7, {sim::ObjectId{4}, sim::ObjectId{9}}, "Extinguish", {100, -200, 30}, 6400, kLeftShift},
         RequestPathDebug{sim::ObjectId{6}, 12, true},
     };

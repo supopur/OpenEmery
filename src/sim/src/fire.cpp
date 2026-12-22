@@ -709,10 +709,8 @@ void FireSystem::ignite(const World& world, ObjectId object_id, FireId fire, flo
             }
             return true;
         }
-        if (m.fireproof) {
-            return false;
-        }
-        // Forced Burn() overrides temporary wetness/blanket if explicitly lit by script/user.
+        // The combustion threshold protects against heat and spread. A forced Burn()
+        // can still light a scripted fire (the wood pile after the church collapse).
         wetted_[i] = 0.0f;
         foam_blanket_[i] = 0.0f;
         start_burning(i, events);

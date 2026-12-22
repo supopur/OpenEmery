@@ -45,7 +45,7 @@ std::optional<CasualtyGroup> group_named(std::string_view word) {
 // object the action is on, [1] the person put somewhere, [2] the equipment).
 void fill_params(MissionCall& call, const Action& a, const Mover& m) {
     const auto id = [](ObjectId o) { return static_cast<std::int32_t>(o.value); };
-    const ObjectId target = a.other;
+    const ObjectId target = a.type == Action::Type::LeaveVehicle && !a.other ? m.vehicle : a.other;
     call.params[0] = id(target);
     call.params[1] = id(a.subject ? a.subject : m.linked);
     call.params[2] = a.type == Action::Type::GetEquipment ? static_cast<std::int32_t>(a.path)
@@ -159,7 +159,8 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         cmd::SetMissionCountdownColor, cmd::IncMissionCounter, cmd::SetMissionCounter, cmd::SetWaitingPointActive, cmd::SetTriggerActive,
         cmd::SetMissionCommentPlaying, cmd::SetMissionActive, cmd::ResetMissionCounters,
         cmd::PauseMissionCountdown, cmd::ModifyMissionTimer, cmd::SetMissionCutscene,
-        cmd::SetMissionBlackBars, cmd::EndMission, cmd::SetMissionUpdateOnPause, cmd::AnnounceSquadArrival>;
+        cmd::SetMissionBlackBars, cmd::EndMission, cmd::SetMissionUpdateOnPause, cmd::AnnounceSquadArrival,
+        cmd::MissionInput, cmd::SetHighlight, cmd::SetMessageGroup>;
     const bool ours = MissionCommands::holds(msg.command);
     if (!ours) {
         return false;
@@ -355,6 +356,25 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
                                             {}, false, false, 3.0f, kNoObject}});
     } else if (const auto* pause = msg.command.get_if<cmd::SetMissionUpdateOnPause>()) {
         mission_.update_on_pause = pause->enabled;
+    } else if (const auto* input = msg.command.get_if<cmd::MissionInput>()) {
+        const auto notify = [&](MissionCall::Kind kind, int value) {
+            MissionCall call;
+            call.kind = kind;
+            call.params[0] = value;
+            if (input->player.value <= kMaxPlayerId) call.player = input->player;
+            queue_mission_call(std::move(call));
+        };
+        if (input->service >= 0 && input->service < 4) notify(MissionCall::Kind::BrowserOpened, input->service);
+        if (input->vehicle_type >= 0) notify(MissionCall::Kind::BrowserClicked, input->vehicle_type);
+        if (input->jump) notify(MissionCall::Kind::JumpToEntry, 0);
+    } else if (const auto* group = msg.command.get_if<cmd::SetMessageGroup>()) {
+        mission_.message_group = group->group;
+    } else if (const auto* highlight = msg.command.get_if<cmd::SetHighlight>()) {
+        const auto slot = world_.slot(highlight->object);
+        if (slot != World::kNoSlot) {
+            const auto flags = world_.flags(slot);
+            world_.set_flags(slot, highlight->enabled ? flags | kHighlighted : flags & ~kHighlighted);
+        }
     } else if (const auto* arrived = msg.command.get_if<cmd::AnnounceSquadArrival>()) {
         const std::uint32_t slot = world_.slot(arrived->object);
         if (slot == World::kNoSlot) {
@@ -492,6 +512,13 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
 
 // --- Triggers --------------------------------------------------------------------
 
+std::span<const Vec3> Simulation::trigger_polygon(std::string_view name) const {
+    for (const auto& trigger : triggers_) {
+        if (same_ci(name, trigger.name)) return trigger.polygon;
+    }
+    return {};
+}
+
 bool Simulation::is_in_trigger(std::string_view name, Vec3 pos) const {
     return std::any_of(triggers_.begin(), triggers_.end(), [&](const MapTrigger& t) {
         return t.active && same_ci(t.name, name) && point_in_area(t.polygon, pos);
@@ -590,7 +617,11 @@ void Simulation::queue_action_call(MissionCall::Kind kind, const Mover& m, const
 
 int Simulation::call_mission(const MissionCall& call) {
     ++mission_calls_made_[static_cast<std::size_t>(call.kind)];
-    return mission_handler_(call);
+    const PlayerId previous = script_player_;
+    if (call.player != kNoPlayer) script_player_ = call.player;
+    const int result = mission_handler_(call);
+    script_player_ = previous;
+    return result;
 }
 
 void Simulation::dispatch_mission_calls() {

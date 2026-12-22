@@ -41,6 +41,7 @@
 #include <functional>
 #include <future>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -745,6 +746,7 @@ class Simulation {
         mission_handler_ = std::move(handler);
         fire_.defer_explosions(mission_handler_ && (is_freeplay() || mission_running()));
     }
+    const std::string& default_message_group() const { return mission_.message_group; }
     const MissionStatus& mission_status() const { return mission_.status; }
     const std::vector<MissionObjective>& mission_objectives() const { return mission_.objectives; }
     const MissionCountdown& mission_countdown() const { return mission_.countdown; }
@@ -762,6 +764,7 @@ class Simulation {
     std::int32_t mission_counter(std::string_view name) const;
     bool is_comment_playing() const { return mission_.comment_ticks > 0; }
     bool mission_update_on_pause() const { return mission_.update_on_pause; }
+    std::span<const Vec3> trigger_polygon(std::string_view name) const;
     bool is_in_trigger(std::string_view name, Vec3 pos) const;
     bool is_triggering(ObjectId object, std::string_view name) const;
     bool is_trigger_active(std::string_view name) const;

@@ -77,6 +77,7 @@ struct MissionState {
     std::array<std::int32_t, kCasualtyGroupCount> deaths{};
     std::uint32_t comment_ticks = 0;
     std::uint64_t started_tick = 0;
+    std::string message_group;
     bool update_on_pause = false; // Game::EnableUpdateMissionOnPause
     std::set<ObjectId> burning;   // objects OnStartBurning was raised for
 };
@@ -106,10 +107,15 @@ struct MissionCall {
         PathFinished,   // name (the path), object
         SquadArrived,   // object (a person a player called)
         SquadVehicleArrived,
+        BrowserOpened,  // params[0] is the service
+        BrowserClicked, // params[0] is the vehicle type
+        JumpToEntry,
+        UnitSelected,   // object, returns 1 to refuse selection
         MissionLeft,    // object: it leaves the map (it is removed right after)
         CameraTransitionFinished,
     };
     Kind kind = Kind::Update;
+    PlayerId player; // UI callbacks run for the reporting client
     std::string name;
     float value = 0.0f;
     ObjectId object;

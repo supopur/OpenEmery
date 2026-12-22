@@ -303,6 +303,7 @@ oe_add_tests(server
   LIBS oe::server oe::net oe::codec
   SOURCES
     server/test_server.cpp
+    script/test_mission01_game_data.cpp
     server/test_lan_game.cpp
     server/test_map_source.cpp
 )

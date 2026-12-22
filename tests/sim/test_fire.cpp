@@ -374,6 +374,8 @@ TEST_CASE("fire: fireproof materials and mod/base ratios") {
     CHECK(fp.fire().is_burning(crate));
     CHECK_FALSE(fp.fire().is_burning(concrete));
     CHECK_FALSE(fp.fire().is_burning(train));
+    fp.sim.execute(cmd::Ignite{concrete, {}, 0});
+    CHECK(fp.fire().is_burning(concrete));
 
     // Mod ratio clamping [0.25, 4.0]: mod chargetime 100x base 10 -> 4.0x growth time.
     model::FireMaterials mod_mats = test_materials();

@@ -466,6 +466,9 @@ template <class A> void fields(A& a, cmd::SetAtmosphere& c) {
     a(c.fog, c.color, c.hail);
 }
 template <class A> void fields(A&, cmd::FlashNow&) {}
+template <class A> void fields(A& a, cmd::MissionInput& c) { a(c.jump, c.service, c.vehicle_type, c.player); }
+template <class A> void fields(A& a, cmd::SetHighlight& c) { a(c.object, c.enabled); }
+template <class A> void fields(A& a, cmd::SetMessageGroup& c) { a(c.group); }
 template <class A> void fields(A& a, cmd::SetWeather& c) {
     a(c.state);
 }
@@ -1578,6 +1581,9 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::FinishFreeplayEvent& c) const {
             return "FinishFreeplayEvent #" + std::to_string(c.id) + (c.success ? " ok" : " fail");
         }
+        std::string operator()(const cmd::MissionInput&) const { return "MissionInput"; }
+        std::string operator()(const cmd::SetHighlight& c) const { return "SetHighlight " + id_text(c.object); }
+        std::string operator()(const cmd::SetMessageGroup& c) const { return "SetMessageGroup " + c.group; }
         std::string operator()(const cmd::FlashNow&) const { return "FlashNow"; }
         std::string operator()(const cmd::SetAtmosphere& c) const {
             return "SetAtmosphere " + vec_text(c.color);

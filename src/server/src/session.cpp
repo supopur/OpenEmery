@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
@@ -392,6 +393,43 @@ void start_free_play(const vfs::Vfs& vfs, Session& session, bool challenge) {
     session.notes.push_back(line);
 }
 
+// The simplified physics scene lacks the church surfaces deflecting the falling
+// pieces. Approximate their initial outward motion, then let Jolt and the mission
+// handle contacts, forces and ignition. Only the matching stock scene needs this.
+void prepare_church_scene(sim::Simulation& sim) {
+    const auto& world = sim.world();
+    const auto barrel = world.find_by_name("Barrel");
+    if (!barrel || lower_ascii(world.prototype(world.slot(barrel))).find("container02_m01") ==
+                       std::string::npos) return;
+    const auto worker = world.find_by_name("worker02");
+    using P = sim::PhysicsValue;
+    const auto body = [&](sim::ObjectId id, P field, float value, Vec3 vec = {}) {
+        sim.execute(sim::cmd::SetPhysics{id, field, value, vec});
+    };
+    if (worker) {
+        body(worker, P::Enabled, 1);
+        body(worker, P::NoResponse, 1);
+    }
+    for (std::uint32_t slot = 0; slot < world.size(); ++slot) {
+        if (world.name(slot) != "Debris" ||
+            lower_ascii(world.prototype(slot)).find("church02_falling_part") == std::string::npos) continue;
+        const auto id = world.id(slot);
+        const bool second = lower_ascii(world.prototype(slot)).find("part02") != std::string::npos;
+        const auto target = world.position(world.slot(second || !worker ? barrel : worker));
+        const auto start = world.position(slot);
+        const float fall = std::sqrt(2.f * std::max(1.f, start.z - target.z) / 981.f);
+        // Register changing transforms for interpolation on clients.
+        sim.execute(sim::cmd::SetPosition{id, start});
+        body(id, P::Simulating, 1);
+        body(id, P::Frozen, 1);
+        body(id, P::ContactCallback, 1);
+        body(id, P::Velocity, 0, {(target.x - start.x) / fall, (target.y - start.y) / fall, 0});
+    }
+    sim.execute(sim::cmd::SetPosition{barrel, world.position(world.slot(barrel))});
+    body(barrel, P::Simulating, 1);
+    sim.execute(sim::cmd::Ignite{barrel, {}, 0});
+}
+
 // The campaign's mission for the map, if it has one.
 std::optional<model::CampaignMission> campaign_mission(const vfs::Vfs& vfs, const std::string& map,
                                                        std::vector<std::string>& notes) {
@@ -709,6 +747,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
                 session->notes.push_back("mission script: " + started.error().message);
             } else {
                 session->mission = true;
+                if (mission->name == "MISSION01") prepare_church_scene(sim);
                 session->notes.push_back("mission " + mission->name + ": " + mission->script);
             }
         }

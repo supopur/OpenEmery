@@ -821,8 +821,10 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
             message_seq_ = m.seq;
             if (m.kind == sim::MessageKind::HintWindow) {
                 data.hint = m.text;
-                // Without a duration of its own a hint stays 5 seconds (**unknown**).
-                hint_until_ = time + (m.duration >= 0 ? m.duration : 5.0f);
+                // Zero-duration mission instructions stay until replaced or explicitly closed.
+                hint_until_ = m.duration == 0 && !m.text.empty()
+                                  ? std::numeric_limits<double>::infinity()
+                                  : time + (m.duration >= 0 ? m.duration : 5.0f);
             } else if (m.kind == sim::MessageKind::Video) {
                 if (supervisor_) supervisor_->play_movie(m.text);
             } else if (m.kind == sim::MessageKind::Supervisor) {
@@ -833,7 +835,8 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                 data.ticker.push_back(m.text);
             }
         }
-        if (time >= hint_until_) {
+        if (time >= hint_until_ || (snap.mission.active &&
+                                    snap.mission.result != sim::MissionResult::Running)) {
             data.hint.clear();
         }
         list_.clear();
@@ -1257,7 +1260,9 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                           !hud_->collapsed(ui::Hud::Part::Basewindow) && hud_->message_tab() == 0,
                           hud_->equipment_open(), sim.picking_call_target(),
                           static_cast<int>(hud_->info_crew().size()), hud_->ticker_open(),
-                          nav.mouse_requested ? input.mouse_x : 0, nav.mouse_requested ? input.mouse_y : 0});
+                          nav.mouse_requested ? input.mouse_x : 0, nav.mouse_requested ? input.mouse_y : 0,
+                          0, false, hud_->open_service() == model::Service::Police,
+                          hud_->open_service() == model::Service::Technical});
     // The command's cursor replaces the system's over the world.
     if (renderer_) {
         renderer_->show_cursor(!nav.cursor_hidden &&

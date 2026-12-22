@@ -1673,7 +1673,14 @@ void Simulation::apply(const CommandMessage& msg) {
                     if (selectable_by(msg.issuer == kSystemPlayer ? kSystemPlayer : player_of(msg.issuer),
                                       c.object)) {
                         const PlayerId p = player_of(msg.issuer);
-                        set_selected(slot, p, true);
+                        if (msg.issuer != kSystemPlayer && mission_running() && !is_selected(c.object, p)) {
+                            MissionCall call;
+                            call.kind = MissionCall::Kind::UnitSelected;
+                            call.player = p;
+                            call.object = c.object;
+                            if (call_mission(call) || !world_.exists(c.object)) return;
+                        }
+                        set_selected(world_.slot(c.object), p, true);
                         world_.events().raise(
                             {"Selected", c.object, {}, static_cast<std::int32_t>(p.value), 0, 0.0f, {}, 0});
                     }
@@ -3106,6 +3113,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         door = stand;
         door.z = ground_height(door.x, door.y);
         const ObjectId vehicle = m.vehicle;
+        a.other = vehicle; // EActionLeaveCar still needs the source after the person is outside.
         // A team getting out leaves its patient inside, and the other way round.
         if (PersonState* me = persons_.find(m.id)) {
             for (const ObjectId other : {me->carrying, me->carried_by}) {
@@ -6238,7 +6246,7 @@ void Simulation::tick() {
         if (mission_running() && mission_.update_on_pause) {
             MissionCall call;
             call.kind = MissionCall::Kind::Update;
-            (void)mission_handler_(call);
+            (void)call_mission(call);
         }
         mission_events();
         dispatch_mission_calls();

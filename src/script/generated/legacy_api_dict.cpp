@@ -8,6 +8,7 @@
 #include "oe/script/script_report.hpp"
 
 #include <cstdint>
+#include <cstring>
 #include <new>
 #include <string>
 
@@ -343,6 +344,9 @@ int oe_stub_16(OE_STUB_ARGS)
     oe::script::detail::report_call(16, libp);
     const ::oe::legacy_api::Actor* self = (const ::oe::legacy_api::Actor*) G__getstructoffset();
     if (no_object(self)) return null_object_error(result7, "Actor::IsValid");
+    std::uintptr_t table = 0;
+    std::memcpy(&table, static_cast<const void*>(self), sizeof(table));
+    if (!table) { G__letint(result7, 103, 0); return 1; }
     G__letint(result7, 103, (G__long) (self->IsValid()));
     return 1;
 }
@@ -1657,6 +1661,9 @@ int oe_stub_130(OE_STUB_ARGS)
     oe::script::detail::report_call(130, libp);
     const ::oe::legacy_api::FireObject* self = (const ::oe::legacy_api::FireObject*) G__getstructoffset();
     if (no_object(self)) return null_object_error(result7, "FireObject::IsValid");
+    std::uintptr_t table = 0;
+    std::memcpy(&table, static_cast<const void*>(self), sizeof(table));
+    if (!table) { G__letint(result7, 103, 0); return 1; }
     G__letint(result7, 103, (G__long) (self->IsValid()));
     return 1;
 }
@@ -3302,6 +3309,9 @@ int oe_stub_294(OE_STUB_ARGS)
     oe::script::detail::report_call(294, libp);
     const ::oe::legacy_api::GameObject* self = (const ::oe::legacy_api::GameObject*) G__getstructoffset();
     if (no_object(self)) return null_object_error(result7, "GameObject::IsValid");
+    std::uintptr_t table = 0;
+    std::memcpy(&table, static_cast<const void*>(self), sizeof(table));
+    if (!table) { G__letint(result7, 103, 0); return 1; }
     G__letint(result7, 103, (G__long) (self->IsValid()));
     return 1;
 }
@@ -10496,6 +10506,9 @@ int oe_stub_896(OE_STUB_ARGS)
     oe::script::detail::report_call(896, libp);
     const ::oe::legacy_api::OpenHouse* self = (const ::oe::legacy_api::OpenHouse*) G__getstructoffset();
     if (no_object(self)) return null_object_error(result7, "OpenHouse::IsValid");
+    std::uintptr_t table = 0;
+    std::memcpy(&table, static_cast<const void*>(self), sizeof(table));
+    if (!table) { G__letint(result7, 103, 0); return 1; }
     G__letint(result7, 103, (G__long) (self->IsValid()));
     return 1;
 }
@@ -10981,6 +10994,9 @@ int oe_stub_934(OE_STUB_ARGS)
     oe::script::detail::report_call(934, libp);
     const ::oe::legacy_api::Path* self = (const ::oe::legacy_api::Path*) G__getstructoffset();
     if (no_object(self)) return null_object_error(result7, "Path::IsValid");
+    std::uintptr_t table = 0;
+    std::memcpy(&table, static_cast<const void*>(self), sizeof(table));
+    if (!table) { G__letint(result7, 103, 0); return 1; }
     G__letint(result7, 103, (G__long) (self->IsValid()));
     return 1;
 }
@@ -11226,6 +11242,9 @@ int oe_stub_952(OE_STUB_ARGS)
     oe::script::detail::report_call(952, libp);
     const ::oe::legacy_api::Person* self = (const ::oe::legacy_api::Person*) G__getstructoffset();
     if (no_object(self)) return null_object_error(result7, "Person::IsValid");
+    std::uintptr_t table = 0;
+    std::memcpy(&table, static_cast<const void*>(self), sizeof(table));
+    if (!table) { G__letint(result7, 103, 0); return 1; }
     G__letint(result7, 103, (G__long) (self->IsValid()));
     return 1;
 }
@@ -13341,6 +13360,9 @@ int oe_stub_1143(OE_STUB_ARGS)
     oe::script::detail::report_call(1143, libp);
     const ::oe::legacy_api::SpawnPoint* self = (const ::oe::legacy_api::SpawnPoint*) G__getstructoffset();
     if (no_object(self)) return null_object_error(result7, "SpawnPoint::IsValid");
+    std::uintptr_t table = 0;
+    std::memcpy(&table, static_cast<const void*>(self), sizeof(table));
+    if (!table) { G__letint(result7, 103, 0); return 1; }
     G__letint(result7, 103, (G__long) (self->IsValid()));
     return 1;
 }
@@ -13740,6 +13762,9 @@ int oe_stub_1170(OE_STUB_ARGS)
     oe::script::detail::report_call(1170, libp);
     const ::oe::legacy_api::Vehicle* self = (const ::oe::legacy_api::Vehicle*) G__getstructoffset();
     if (no_object(self)) return null_object_error(result7, "Vehicle::IsValid");
+    std::uintptr_t table = 0;
+    std::memcpy(&table, static_cast<const void*>(self), sizeof(table));
+    if (!table) { G__letint(result7, 103, 0); return 1; }
     G__letint(result7, 103, (G__long) (self->IsValid()));
     return 1;
 }

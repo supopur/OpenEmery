@@ -764,6 +764,7 @@ def gen_dict(api, fns):
     w('#include "oe/script/script_report.hpp"')
     w("")
     w("#include <cstdint>")
+    w("#include <cstring>")
     w("#include <new>")
     w("#include <string>")
     w("")
@@ -871,6 +872,12 @@ def gen_dict(api, fns):
             cq = "const " if fn.const else ""
             w(f"    {cq}{cls}* self = ({cq}{cls}*) G__getstructoffset();")
             w(f"    if (no_object(self)) return null_object_error(result7, {c_str(fn.qualified)});")
+            # A zero-filled interpreted member can have an address but no C++ object.
+            # Do not dispatch IsValid through its missing virtual table.
+            if fn.virtual and fn.name == "IsValid":
+                w("    std::uintptr_t table = 0;")
+                w("    std::memcpy(&table, static_cast<const void*>(self), sizeof(table));")
+                w("    if (!table) { G__letint(result7, 103, 0); return 1; }")
             target = f"self->{fn.name}"
         elif s["kind"] == "namespace":
             target = f"{NS}::{s['name']}::{fn.name}"

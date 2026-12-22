@@ -1343,6 +1343,20 @@ struct SetAtmosphere {
     bool hail = false;
 };
 struct FlashNow {};
+// The server resolves catalogue entries before delivering browser events.
+struct MissionInput {
+    bool jump = false;
+    int service = -1;
+    int vehicle_type = -1;
+    PlayerId player;
+};
+struct SetHighlight {
+    ObjectId object;
+    bool enabled = false;
+};
+struct SetMessageGroup {
+    std::string group;
+};
 struct SetWeather {
     std::string state;
 };
@@ -1588,7 +1602,7 @@ using CommandTypes = detail::TypeList<
     cmd::SetDaySpeed, cmd::SetMoverClass, cmd::SetAreaTerrain, cmd::SetPathOnFinishDeleteObject,
     cmd::RemoveFromRouter, cmd::SetPathPaused,
     cmd::SetSpawnPointEnabled, cmd::WaterOrder, cmd::AerialOrder, cmd::RotateTarget, cmd::SetWaitingPointActive,
-    cmd::SetAtmosphere, cmd::FlashNow>;
+    cmd::SetAtmosphere, cmd::FlashNow, cmd::MissionInput, cmd::SetHighlight, cmd::SetMessageGroup>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

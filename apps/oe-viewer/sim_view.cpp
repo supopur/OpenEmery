@@ -1153,7 +1153,12 @@ void SimView::shortcuts(const drivers::InputFrame& input, const sim::Snapshot& l
             link_->watch(selected_.empty() ? sim::kNoObject : selected_.front());
         }
     }
-    if (pressed(C::Entry)) scene.focus_ground(entry_.x, entry_.y);
+    if (pressed(C::Entry)) {
+        scene.focus_ground(entry_.x, entry_.y);
+        auto report = reported_;
+        report.jump_to_entry = true;
+        link_->client().send(report);
+    }
     if (pressed(C::CenterCamZ)) scene.camera.look_along(scene.camera.yaw(), start_pitch_);
     const bool idle = pressed(C::JumpToIdleSquad);
     if (idle || pressed(C::JumpToSquad)) {
@@ -2210,6 +2215,25 @@ void SimView::update_route_overlay(drivers::Renderer& renderer, Scene& scene, co
         v[1] = {c + x - y, {0, 0, 1}, {1, 1}};
         v[2] = {c + x + y, {0, 0, 1}, {1, 0}};
         v[3] = {c - x + y, {0, 0, 1}, {0, 0}};
+    }
+    // Mission markers also work on scenery and script-created points without a pick box.
+    const auto guidance = [&](const auto& o) {
+        if (!(o.flags & sim::kHighlighted) || (o.flags & (sim::kHidden | sim::kInVehicle))) return;
+        if (used[0] >= kRings) return;
+        v = route_vertices_.data() + (kRouteSegments + used[0]++) * 4;
+        const Vec3 c = o.position + Vec3{0, 0, 12};
+        const float radius = 65.f + 10.f * std::sin(static_cast<float>(snapshot.time) * 5.f);
+        const Vec3 x = right * radius, y = up * radius;
+        v[0] = {c - x - y, {0, 0, 1}, {0, 1}};
+        v[1] = {c + x - y, {0, 0, 1}, {1, 1}};
+        v[2] = {c + x + y, {0, 0, 1}, {1, 0}};
+        v[3] = {c - x + y, {0, 0, 1}, {0, 0}};
+    };
+    if (snapshot.mission.active && snapshot.mission.result == sim::MissionResult::Running) {
+        for (const auto& o : snapshot.objects) guidance(o);
+        for (const auto& o : link_->client().objects()) {
+            if (!o.moves && (o.flags & sim::kHighlighted) && !snapshot.find(o.id)) guidance(o);
+        }
     }
     renderer.update_vertices(route_mesh_, route_vertices_);
 }

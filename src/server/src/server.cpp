@@ -49,6 +49,7 @@ struct Client {
     bool host = false;
     bool joined = false;
     bool needs_full = true;
+    int browser_service = -1;
     sim::PlayerId player = sim::kNoPlayer;
     std::string name;
     std::string identity;
@@ -487,6 +488,22 @@ struct GameServer::Impl {
             auto& ui = sim().script_presentation().player(c.player);
             ui.report_mouse(report->mouse_x, report->mouse_y);
             auto& state = ui.navigator;
+            const int service = report->fire_window_open ? 0 : report->police_window_open ? 1
+                              : report->ambulance_window_open ? 2 : report->technical_window_open ? 3 : -1;
+            sim::cmd::MissionInput input;
+            input.player = c.player;
+            input.jump = report->jump_to_entry;
+            if (service != c.browser_service) input.service = service;
+            c.browser_service = service;
+            if (service >= 0 && !report->selected_vehicle.empty() &&
+                (input.service >= 0 || state.selected_vehicle != report->selected_vehicle)) {
+                const auto* unit = session->catalog.find(report->selected_vehicle);
+                if (unit && unit->vehicle && static_cast<int>(unit->service) == service) {
+                    const auto role = session->unit_roles.find(lower_ascii(unit->prototype));
+                    if (role != session->unit_roles.end()) input.vehicle_type = role->second.second;
+                }
+            }
+            if (input.jump || input.service >= 0 || input.vehicle_type >= 0) sim().execute(input);
             state.window_open = report->window_open;
             state.fire_window_open = report->fire_window_open;
             state.objectives_open = report->objectives_open;

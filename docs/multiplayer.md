@@ -331,7 +331,7 @@ Earlier protocol changes
 | `Control` | pause, step, time scale | host |
 | `SpawnSquad`, `StartCallout`, `RequestDetails` | debug tools | host |
 | `RequestPathDebug` | the pathfinding debug view of one unit, answered with `PathDebug` including nearby navigation triangles only when requested (protocol 49) (docs/debug-hud.md "Pathfinding") | host |
-| `NavigatorReport` | state of the interface that scripts read | applied only to the sending player |
+| `NavigatorReport` | navigator state and entry jump (protocol 50). The server resolves the selected catalogue vehicle and sends browser changes and jumps to the mission via `cmd::MissionInput`. | applied for the sending player |
 
 | Server → client | Meaning |
 |---|---|

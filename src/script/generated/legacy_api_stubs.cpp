@@ -38,7 +38,6 @@ bool Game::LoadMap(const char*) { return false; }
 void Game::ScheduleMissionStart(int, bool) {}
 void Game::PlayEmitter(const char*, const Vector&) {}
 float Game::GetGameSpeed() { return 0; }
-void Game::SetDefaultMessageGroup(const char*) {}
 bool Game::CollectObstaclesOnPath(const char*, GameObjectList&) { return false; }
 bool Game::ExistsFreeDLKInstallPosition() { return false; }
 bool Game::ExistsCoolableobject() { return false; }
@@ -56,7 +55,6 @@ bool Game::ExistsFreeSquadVehicle(VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, VehicleType, VehicleType, int, int) { return false; }
-void Game::CreateAreaLightsAroundTrigger(const char*, const char*, float) {}
 bool Game::ActivateLiquid(const char*) { return false; }
 bool Game::DeactivateLiquid(const char*) { return false; }
 int Game::GetPhysicsStep() { return 0; }
@@ -91,7 +89,6 @@ void GameObject::GetFirehoseWaypoints(int, Vector&, Vector&) {}
 int GameObject::GetNumFirehoseWaypoints(float, float) { return 0; }
 int GameObject::GetFlags() const { return 0; }
 void GameObject::ToggleFlag(int) {}
-void GameObject::StartParticleEffect() {}
 void GameObject::StopParticleEffect() {}
 void GameObject::SetParticleEffectStrength(const float) {}
 void GameObject::SetParticleEffectDirection(const float, const float, const float) {}
@@ -113,7 +110,6 @@ void GameObject::SetChildTraceAccuracy_OBox(const char*) {}
 void GameObject::SetChildTraceAccuracy_Polygons(const char*) {}
 const char* GameObject::GetChildName(int) { return ""; }
 bool GameObject::OccludesSightLine(GameObject&) { return false; }
-void GameObject::SetHighlighted(bool) {}
 float GameObject::GetSpeedFactor(const Vector&) const { return 0; }
 float GameObject::GetTerrainSpeed(GameObject*) { return 0; }
 bool GameObject::IsBarricade() { return false; }
@@ -210,7 +206,6 @@ bool Person::IsShooter() const { return false; }
 void Person::SetFoundByDog(bool) {}
 void Person::SetDefaultMessageGroup() {}
 void Person::SetMessageGroup(const char*) {}
-const char* Person::GetMessageGroup() const { return ""; }
 bool Person::HasMsgGroup() const { return false; }
 bool Person::CanBeAsked() const { return false; }
 void Person::OnAskPerson(Person*) {}

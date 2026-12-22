@@ -205,6 +205,7 @@ struct PhysicsSystem::Impl {
         JPH::ObjectLayer layer = 0;
         bool sensor = false;
         float friction = -1;
+        Vec3 release_velocity{};
     };
 
     Impl()
@@ -345,7 +346,8 @@ struct PhysicsSystem::Impl {
                 // Starting to move: from where the object is now, at the speed a mover had.
                 bi.SetPositionAndRotation(r.body, to_jolt(world.position(slot)), to_quat(world.rotation(slot)),
                                           JPH::EActivation::DontActivate);
-                Vec3 v{};
+                Vec3 v = r.release_velocity;
+                r.release_velocity = {};
                 if (const Mover* m = world.mover(id); m && m->speed != 0) {
                     v = {std::cos(m->heading) * m->speed, std::sin(m->heading) * m->speed, 0};
                 }
@@ -462,7 +464,9 @@ bool PhysicsSystem::set(World& world, const model::Heightfield& terrain, ObjectI
     impl_->refresh(world, id, *rec, s);
     JPH::BodyInterface& bi = impl_->system.GetBodyInterface();
     if (what == PhysicsValue::Velocity) {
-        if (rec->motion == JPH::EMotionType::Dynamic) {
+        if (s.frozen) {
+            rec->release_velocity = vec;
+        } else if (rec->motion == JPH::EMotionType::Dynamic) {
             bi.SetLinearVelocity(rec->body, to_jolt(vec));
             bi.ActivateBody(rec->body);
         }

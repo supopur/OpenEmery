@@ -197,6 +197,29 @@ TEST_CASE("sim mission: actions can be skipped and are reported when done") {
     CHECK(after[0].object == person);
 }
 
+TEST_CASE("sim mission: leaving a vehicle reports its id before and after the exit") {
+    SimSetup setup;
+    setup.units["ambulance"].passengers = 2;
+    Simulation sim(test::flat_map(), setup);
+    Calls calls;
+    calls.attach(sim);
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "ambulance", "crew car", {}, 0, kHostPlayer});
+    const auto person = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "medic", "doctor", {}, 0, kHostPlayer});
+    sim.execute(cmd::AddPassenger{car, person});
+    REQUIRE(sim.world().mover(person)->vehicle == car);
+    sim.execute(cmd::LeaveVehicle{person});
+    ticks(sim, 3);
+    CHECK_FALSE(sim.world().mover(person)->vehicle);
+    for (auto kind : {MissionCall::Kind::PreAction, MissionCall::Kind::PostAction}) {
+        const auto actions = calls.of(kind);
+        REQUIRE(actions.size() == 1);
+        CHECK(actions.front().name == "EActionLeaveCar");
+        CHECK(actions.front().params[0] == static_cast<std::int32_t>(car.value));
+    }
+}
+
 TEST_CASE("sim mission: nothing is called without an active mission") {
     Simulation sim(trigger_map(), SimSetup{});
     int count = 0;

@@ -46,6 +46,7 @@ TEST_CASE("script: Mission:: API, triggers, and MissionScript callbacks") {
     sim.execute(cmd::SetMissionActive{true});
 
     const char* source = R"(
+int CheckPendingPerson(Person *p) { return p->IsValid() ? 1 : 0; }
 int g_scene_updates = 0;
 int Scenes() { return g_scene_updates; }
 int g_timers = 0;
@@ -58,6 +59,10 @@ bool g_finish = false;
 
 object TestMission : MissionScript
 {
+    bool OnUnitSelected(GameObject *candidate)
+    {
+        return !candidate->HasName("Unit1");
+    }
     void UpdateCutScene() { g_scene_updates++; }
     void OnTimer(const char *Name, float Time)
     {
@@ -183,8 +188,18 @@ int Queries()
 
     auto sid = host.load_source("mission_test.script", source);
     REQUIRE_MESSAGE(sid, sid.error().message);
+    // A mission may ask IsValid on zero-filled member storage before CINT
+    // has constructed the Person. The dictionary must not issue a virtual call.
+    std::uintptr_t pending[4]{};
+    const Value args[] = {ObjectRef{"Person", pending}};
+    const auto valid = host.call_function(*sid, "CheckPendingPerson", args);
+    REQUIRE(valid);
+    CHECK(std::get<std::int64_t>(*valid) == 0);
     CHECK(call_int(host, *sid, "Setup") == 1);
 
+    sim.execute({kHostPlayer, cmd::SetSelected{unit, true}});
+    CHECK(sim.mission_calls_made(MissionCall::Kind::UnitSelected) == 1);
+    CHECK_FALSE(sim.is_selected(unit, kHostPlayer));
     CHECK(sim.game_speed() == doctest::Approx(0.75));
     sim.execute(cmd::SetMissionCutscene{true});
 

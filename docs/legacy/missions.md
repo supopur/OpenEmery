@@ -124,6 +124,11 @@ Confidence markers:
 ## 5. Per-mission summaries (1–20 + tutorial)
 
 1. **`1.script` (`Mission01` — Church construction collapse):**
+   - *Collision details (confirmed in the installed script).* The timber pile ignites
+     only if the barrel is already burning when debris hits it. A debris contact
+     with a person can injure them, except for the first worker. See the
+     [simulation notes](../sim.md#missions-and-triggers) for the approximate
+     initial conditions and the installed-data rescue test.
    - *Mission::* `AddObjective`, `SetObjectiveAccomplished`, `HasObjective`, `IsObjectiveAccomplished`, `AllObjectivesAccomplished`, `GetCounter`, `StartSingleTimer`, `StartIntervalTimer`, `StopTimer`, `TimerIsStarted`, `StartCutScene`, `EndCutScene`, `ShowBlackBars`, `HideBlackBars`, `PlayHint`, `PlayComment`, `IsDefaultLogicPositive`, `IsDefaultLogicNegative`, `GetDefaultCommentForEfficiency`.
    - *Timers:* `CutDownRain` (5s interval), `HelpRTW`, `cs0` (20s), `cs1`–`cs3`, `Collapse`, `WorkersRun`, `t_endcs`, `t_wait_*`, `emptycar`, `help_plank`.
    - *Triggers/VOs:* `target_church`, `move_plank`, `target_place` (no VOs).

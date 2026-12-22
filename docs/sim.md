@@ -1793,7 +1793,10 @@ HUD draws them: ticker texts run from right to left along the top panel's messag
 one behind the other with "+" between them (`ui::Ticker`: a new one never moves what is
 on the line, and the speed goes by time, not frames; 75 layout units a second, the
 original's is **unknown**), and hints show in `HelpTextWindow.xml` over the navigator
-(5 s without a duration of their own, **unknown**).
+(5 s without a duration of their own, **unknown**). Zero keeps the instruction
+visible until the next one or an empty close message. Showing a hint by itself
+does not change game speed. During a simulation pause, UI callbacks continue and
+`EnableUpdateMissionOnPause(true)` also runs `Update` without advancing timers.
 
 ## Script camera and sound
 
@@ -2574,6 +2577,29 @@ error or empty run. It issues no player orders. The 120-second base run on 2026-
 left all 20 missions and the tutorial running without script errors. No win verified.
 The separate script survey supplies a nonempty integer interval to `GetRandomValue`.
 
+**Mission 1.** The server test in `tests/script/test_mission01_game_data.cpp`
+mounts the installed game and runs the unmodified campaign mission. Run it with
+`OE_GAME_DIR` set, target `oe_tests_server` and `ctest --preset check -R "Mission 01"`.
+A local client exercises navigator changes, dispatch, entry jump and selection.
+The test moves units directly between work sites, issues simulation actions and
+lets the ambulances drive home. The script decides both outcomes. This covers
+the rescue and the two-death failure, leaving individual guided detours and
+mouse picking for manual checks.
+
+The first ambulance check depends on `EActionLeaveCar`. Parameter 0 contains
+the vehicle ID both before and after exit, even once the passenger has left.
+The binding generator treats a zero virtual table in an interpreted actor
+member as invalid for `IsValid`, so checking a yet-unconstructed handle
+cannot dispatch through that null table.
+
+The server supplies a starting fire on the matching church scene's barrel.
+The two frozen pieces receive approximate horizontal velocities on release
+because the physics world lacks the church surfaces. One travels towards the
+barrel and the other towards the second worker. The worker has a contact sensor.
+Jolt reports the impacts and the script handles the injury, force, sparks and
+wood pile fire. The original deflection and initial fire setup are **unknown**.
+A velocity assigned to a frozen body takes effect once when it becomes dynamic.
+
 **Native maps.** Outside free play, a map with conditions starts a mission. The server
 checks at the first tick and every five ticks thereafter. All positive conditions must
 hold together, any matching negative wins ties and a map with only negative conditions
@@ -2603,6 +2629,9 @@ running:
 | `OnAbortAction` | On failure and for each previously running action when its list is cleared or replaced. | |
 | `OnPathFinished(path, object)` | a followed path ends; `PATH_DELETE` removes the object | |
 | `OnSquadArrived(person)`, `OnSquadVehicleArrived(vehicle)` | a unit bought through the server, with its crew (`cmd::AnnounceSquadArrival`) | **likely**: once per crew member too |
+| `OnVehicleBrowserOpened`, `OnVehicleBrowserClicked` | service opens or changes, then a different unit is picked | the server resolves the type from the catalogue |
+| `OnJumpToEntryPoint` | the player uses the entry camera control | |
+| `OnUnitSelected` | before a player selects a new object | an explicit false vetoes the selection |
 | `OnMissionLeft(object)` | a unit leaves the map (before it is removed) | |
 | `OnCheckCommand(cmd, caller, target)` | a command is checked or run; `false` refuses it | **likely**: asked on hover too |
 | `OnPreCommand` / `OnPostCommand` | around a command a player runs | |
@@ -2653,10 +2682,15 @@ Reverse travel is **unknown**. The base result strings contain five pairs of com
 at estimated thresholds of 90%, 80%, 70% and 60%. The original cutoffs are **unknown**.
 The mission end callback still receives a zero-initialized scoring record.
 
-**Not done:** `CreateAreaLightsAroundTrigger` and the callbacks `OnHalt`,
-`OnCheckMoveCollision`, `OnCheckSendToTarget`, `OnRedirectVehicle`, `OnUnitSelected`,
-`OnVehicleBrowserOpened`/`Clicked`, `OnJumpToEntryPoint`, `OnHeliHasReachedFollowTarget`,
-`SerializeTo`/`From`.
+**Guidance effects.** `CreateAreaLightsAroundTrigger` samples the trigger perimeter
+at the requested spacing (up to 128 named markers). Scripts can show or hide them
+as a group. The viewer uses pulsing ground rings for them and for `SetHighlighted`.
+`StartParticleEffect` reveals and marks the emitter. Particle playback and emitted
+light are still missing. `SetDefaultMessageGroup` supplies the group read by
+`Person::GetMessageGroup`. Per-person overrides and voice selection are open.
+
+**Remaining callbacks** include `OnHalt`, `OnCheckMoveCollision`, `OnCheckSendToTarget`,
+`OnRedirectVehicle`, `OnHeliHasReachedFollowTarget` and `SerializeTo`/`From`.
 
 ## Script-made units, building ranges, roofs
 

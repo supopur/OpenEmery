@@ -46,7 +46,7 @@ namespace oe::net {
 // 47: current vehicle type for selecting visible peers.
 // 48: host fire rules in Welcome and authored effect indices on fire emitters.
 // 49: optional local navigation triangles in PathDebug.
-inline constexpr std::uint32_t kProtocolVersion = 49;
+inline constexpr std::uint32_t kProtocolVersion = 50;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.
@@ -182,6 +182,8 @@ struct NavigatorReport {
     bool ticker_open = false;
     float mouse_x = 0, mouse_y = 0;
     std::uint32_t finished_screen = 0;
+    bool jump_to_entry = false;
+    bool police_window_open = false, technical_window_open = false;
     bool operator==(const NavigatorReport&) const = default;
 };
 // The target highlight (D-131, docs/multiplayer.md "Target highlight"): which objects near where
