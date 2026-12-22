@@ -29,8 +29,10 @@ Do **not** attach game or mod files.
 
 - **No original game data or mod files in the repo**, ever. Keep them in `reference/`, which
   git ignores.
-- **No decompiled or disassembled code** from `Em4.exe` or the Vision engine. Describing
-  file formats and observed behaviour in your own words is fine.
+- **Clean-room reimplementation, not a decompilation.** No decompiled or disassembled
+  code from `Em4.exe` or the Vision engine. We assume and infer function behavior from
+  observed behaviour, file formats, logs, and public SDK declarations; describing them
+  in your own words is fine.
 
 ## Making a change
 

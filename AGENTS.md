@@ -40,9 +40,11 @@ original game.
   Treat `reference/` as read-only: research tools read it and write their output
   elsewhere. Tests that need game data find it through the `OE_GAME_DIR`
   environment variable and skip when it is missing.
-- **Never paste decompiled or disassembled code from `Em4.exe` or the Vision
-  engine.** Describing file formats and observed behavior in our own words is
-  fine and expected. Implement from those descriptions.
+- **Clean-room reimplementation, not a decompilation.** Never decompile or paste
+  decompiled or disassembled code from `Em4.exe` or the Vision engine. We assume
+  and infer function behavior from observed gameplay, file formats, logs, and
+  public community SDK declarations; describing behavior in our own words is fine
+  and expected. Implement from those descriptions.
 - **UTF-8 everywhere inside the engine.** UTF-16, code pages and other legacy
   encodings exist only inside legacy codecs. See [docs/architecture.md](docs/architecture.md).
 - **Legacy formats are an edge concern.** Code outside `codec/legacy/` must

@@ -23,9 +23,11 @@ Emergency 4 is a 2006 game about running fire, police, ambulance and rescue unit
 modding community is still busy, but the engine is old: 32-bit, Windows only, and it runs
 out of memory with big mods.
 
-OpenEmery rebuilds that engine from scratch, the way
-[OpenTTD](https://www.openttd.org/) and [OpenMW](https://openmw.org/) did for their games.
-**You bring your own copy of the game**, this project contains none of its files.
+OpenEmery is a clean-room reimplementation (not a decompilation) that rebuilds that
+engine from scratch, the way [OpenTTD](https://www.openttd.org/) and
+[OpenMW](https://openmw.org/) did for their games. We infer and assume function
+behaviour from observed gameplay, file formats, and public SDK declarations. **You bring
+your own copy of the game**, this project contains none of its files.
 
 What we are aiming for:
 
