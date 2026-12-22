@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -1048,4 +1049,47 @@ TEST_CASE("server: FUBMP dispatch station belongs to the player calling the ante
     CHECK(s.may_command(host.client->player(), second_engine));
     CHECK_FALSE(s.may_command(guest.client->player(), second_engine));
     CHECK_FALSE(s.may_command(host.client->player(), engine));
+}
+
+TEST_CASE("server: mission dispatch drives in from outside the playable area" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    std::filesystem::path game = std::getenv("OE_GAME_DIR");
+    if (std::filesystem::is_directory(game / "Data")) game /= "Data";
+    vfs::Vfs vfs;
+    auto base = vfs::DirectoryMount::open(game);
+    REQUIRE(base);
+    vfs.add_mount("base", std::move(*base));
+    server::ServerOptions options;
+    options.map = "Maps/m01.e4m";
+    options.money = 100000;
+    options.log = [](const std::string&) {};
+    auto created = server::GameServer::create(vfs, std::move(options));
+    REQUIRE(created);
+    auto& server = **created;
+    Player host(server, "host", true);
+    step(server, {&host});
+    auto& s = server.simulation();
+    const auto& world = s.world();
+    net::CallUnit call;
+    call.unit = "RW";
+    SUBCASE("drive to the clicked destination") {
+        call.to_target = true;
+        call.target = {-2000, -407, 0};
+    }
+    SUBCASE("stop at the entry") {}
+    const auto id = world.next_id();
+    host.client->send(call);
+    step(server, {&host});
+    REQUIRE(world.exists(id));
+    const auto start = world.position(world.slot(id));
+    REQUIRE(world.mover(id));
+    CHECK(start.x < -6200);
+    // The RW enters from the west and drives 2500 units east before any onward order.
+    for (int i = 0; i < 500 && world.mover(id) && !world.mover(id)->actions.empty(); ++i) {
+        s.tick();
+    }
+    REQUIRE(world.exists(id));
+    const auto end = world.position(world.slot(id));
+    const Vec3 expected = call.to_target ? call.target : Vec3{start.x + 2500, start.y, 0};
+    CHECK(std::hypot(end.x - expected.x, end.y - expected.y) < 200);
 }

@@ -37,8 +37,6 @@ namespace oe::server {
 namespace {
 
 using Clock = std::chrono::steady_clock;
-using sim::operator+;
-using sim::operator*;
 
 // The server thread runs the mods' scripts, and CINT recurses deeply: a KH dispatch
 // overflowed the 512 KB macOS gives a secondary thread. std::thread cannot choose the size.
@@ -837,7 +835,6 @@ struct GameServer::Impl {
         const std::optional<Entry> chosen = session->entry_for(it->prototype);
         const Vec3 at = chosen ? chosen->position : session->centre;
         const Vec3 direction = chosen ? chosen->direction : Vec3{1, 0, 0};
-        const float distance = chosen ? chosen->distance : 0;
 
         const sim::ObjectId id = s.world().next_id();
         Vec3 start = at;
@@ -876,9 +873,9 @@ struct GameServer::Impl {
                 s.execute({c.player, sim::cmd::SetSelected{unit, false}});
             s.execute({c.player, sim::cmd::SetSelected{id, true}});
         }
-        // Clear the entry lane first. Routing directly from outside the walk grid can fail.
-        if (distance > 0) {
-            Vec3 goal = start + direction * distance;
+        // Clear the entry lane before routing to the player's target.
+        if (chosen) {
+            Vec3 goal = chosen->destination;
             goal.z = s.ground_height(goal.x, goal.y);
             s.execute(sim::cmd::MoveTo{id, goal});
         }

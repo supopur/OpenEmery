@@ -26,7 +26,7 @@ namespace oe::server {
 struct Entry {
     Vec3 position;
     Vec3 direction;
-    float distance = 0;
+    Vec3 destination; // end of the drive in
     std::uint32_t medium = 0;       // 0 = land, 1 = water, 2 = air
     std::uint32_t vehicle_type = 0; // VehicleType or 500 = any
 };

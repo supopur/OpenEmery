@@ -2194,10 +2194,15 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   drawing follows the list so far: the simulation still starts each child from `Instantiate`
   alone, and `SetChildEnabled` (KH turns the lid on when a standpipe is set) does not reach the
   viewer yet.
-- Units bought in the vehicle list pay their price (`AddMoney`, refused when money is
-  short) and appear at the map's entry point (the entry farthest from the map's
-  centre, [formats/e4m.md](formats/e4m.md)), driving its distance in, or, sent to a target
-  from the purchase panel (`net::CallUnit::to_target`), driving to the clicked point.
+- The server charges for the vehicle and its crew, then spawns them at the
+  [map entry](formats/e4m.md#entry-points-section-9) for their medium and vehicle type.
+  It prefers the entry farthest from the playable area's centre among equal matches.
+  For land entries outside the playable bounds, the server records the spawn and
+  the end of the drive in as a pair in `SimSetup::entry_lanes`. A vehicle move
+  matching both ends follows the lane as drawn, with collision checks. On base
+  mission 1 this takes the truck 2,500 units east across ground the route planner
+  rejects. The truck stops there unless the player picked a destination
+  (`net::CallUnit::to_target`), in which case a second move uses normal routing.
 
 Objects get their commands from their prototype's `<commands>` list, then the map's
 own list; spawned objects (traffic, bought units, `cmd::Spawn`) get their prototype's.

@@ -16,6 +16,7 @@
 #include "oe/core/text.hpp"
 #include "oe/server/map_source.hpp"
 #include "oe/server/mod_config.hpp"
+#include "oe/sim/vec.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -141,8 +142,11 @@ void choose_entries(const model::Map& map, Vec3 centre, sim::SimSetup& setup, Se
         if (length <= 0.5f) {
             continue;
         }
+        using sim::operator+;
+        using sim::operator*;
+        const Vec3 direction{p.direction.x / length, p.direction.y / length, 0};
         session.entries.push_back(
-            Entry{p.position, {p.direction.x / length, p.direction.y / length, 0}, p.distance, p.medium, p.vehicle_type});
+            {p.position, direction, p.position + direction * p.distance, p.medium, p.vehicle_type});
     }
     const auto pick_farthest = [&](auto pred) -> std::optional<Entry> {
         const Entry* best = nullptr;
@@ -612,6 +616,13 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     const auto bounds = playable_bounds(*map);
     session->centre = {(bounds[0] + bounds[2]) * 0.5f, (bounds[1] + bounds[3]) * 0.5f, 0};
     choose_entries(*map, session->centre, setup, *session);
+    for (const Entry& entry : session->entries) {
+        const Vec3 from = entry.position;
+        if (entry.medium == 0 && (from.x < bounds[0] || from.y < bounds[1] ||
+                                  from.x > bounds[2] || from.y > bounds[3])) {
+            setup.entry_lanes.emplace_back(from, entry.destination);
+        }
+    }
     prepare_fire(vfs, *map, *session, setup);
     setup.fire.original = options.original_fire;
     // Units that the map does not place but that can be spawned (every vehicle of the

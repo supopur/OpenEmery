@@ -1150,3 +1150,22 @@ TEST_CASE("simulation: a queued command defers clearing its own list to the last
     CHECK(run(ActionInsert::InsertBeforeLast) == std::vector<float>{3, 5, 4});
     CHECK(run(ActionInsert::NewList) == std::vector<float>{5});
 }
+
+TEST_CASE("simulation: a vehicle follows its off-map entry lane before joining the streets") {
+    auto map = test::cross_map();
+    const Vec3 spawn{-3200, -60, 0}, entry{-1400, -60, 0};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, spawn));
+    SimSetup setup;
+    setup.entry_lanes.emplace_back(spawn, entry);
+    Simulation sim(map, setup);
+    const ObjectId car{7};
+    sim.submit(cmd::MoveTo{car, entry});
+    sim.tick();
+    CHECK(position_of(sim, car).x < -2048); // drives in, without teleporting
+    REQUIRE(run_until_idle(sim, car, 15));
+    CHECK(distance_xy(position_of(sim, car), entry) < 60);
+
+    sim.submit(cmd::MoveTo{car, {800, 900, 0}});
+    sim.tick();
+    CHECK(sim.world().mover(car)->route.size() >= 3); // back on the road network
+}

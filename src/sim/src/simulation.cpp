@@ -110,6 +110,7 @@ constexpr float kGiveUpMin = 400;        // "near the goal": 1.5 vehicle lengths
 constexpr float kGiveUpMax = 800;        // and at most this
 constexpr float kGhostTime = 3;          // seconds of passing through
 constexpr float kMaxOffroad = 1500;      // vehicles leave the road for targets at most this far from it
+constexpr std::uint8_t kEntryLane = 1; // Move action mode for the map's approach from outside
 constexpr float kDirectDrive = 800;      // closer targets are driven to straight if the ground allows
 constexpr float kRoadReach = 4000;       // how far a vehicle looks for a road to join
 constexpr std::uint32_t kGridBudget = 150000; // cells a walk search may expand
@@ -2889,6 +2890,19 @@ bool Simulation::start_action(Mover& m, Action& a) {
                 return true;
             }
         }
+        // The map defines this whole approach, including the stretch outside navigation.
+        // Match both ends so an ordinary order cannot drive straight to an arbitrary target.
+        if (a.type == Action::Type::Move && m.vehicle_like()) {
+            a.mode = 0;
+            for (const auto& [from, to] : setup_.entry_lanes) {
+                if (distance_sq_xy(pos, from) < 1 && distance_sq_xy(a.target, to) < 1) {
+                    a.mode = kEntryLane;
+                    m.route = {{pos, 0, false}, {a.target, 0, false}};
+                    m.next = 1;
+                    return true;
+                }
+            }
+        }
         return plan_move(m, a.target);
     case Action::Type::Fly:
         return !inside && m.params.mover_class == MoverClass::Airplane;
@@ -4102,7 +4116,9 @@ bool Simulation::drive(Mover& m) {
     const float grip = chasing ? kChaseGrip : kGrip;
     // A vehicle following a map path (traffic) has no turning circle: it follows the path as
     // drawn (the maintainer). Others turn no tighter than the circle; a chase a little tighter.
-    const bool following_path = !m.actions.empty() && m.actions.front().type == Action::Type::FollowPath;
+    const bool following_path =
+        !m.actions.empty() && (m.actions.front().type == Action::Type::FollowPath ||
+                               (m.actions.front().type == Action::Type::Move && m.actions.front().mode == kEntryLane));
     const bool evading = chasing && !m.actions.empty() && m.actions.front().type == Action::Type::Evade;
     const float radius = std::isfinite(p.turn_radius) && p.turn_radius > 0 ? p.turn_radius : kTurnRadius;
     const float turn_radius = following_path ? 1.0f : radius * (evading ? 0.6f : chasing ? 0.75f : 1.0f);
