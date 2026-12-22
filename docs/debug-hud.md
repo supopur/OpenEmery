@@ -139,7 +139,8 @@ collapsed:
 | yellow | the unit's collision box (vehicles: footprint, the mark is the front; people: their circle and their fallback grid cell) |
 | blue | cells or road nodes the shown search expanded (a long search is thinned to 6000) |
 | orange | the search's own path, before line of sight shortened it (vehicles: the road route) |
-| violet | the route the unit was given; green: what is left of the current route |
+| violet | the planned waypoints, including street centres |
+| green | remaining route in the intended lane, with lane crossings at corners. Temporary sideways shifts and corner rounding are omitted |
 | red crosses | cells near the unit its mover class may not enter |
 | cyan | buildings and props a vehicle drives round (their collision shapes) |
 | grey / red boxes | vehicles near / the one in the way |

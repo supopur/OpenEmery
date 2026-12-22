@@ -568,7 +568,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
             const Vec3 right{(b.y - a.y) / length, -(b.x - a.x) / length, 0};
             const float heading = std::atan2(b.y - a.y, b.x - a.x);
             for (float s = 0; s < length; s += kStep) {
-                line.push_back({lerp(a, b, s / length) + right * (m.route[i].half_width * lane), heading, i,
+                line.push_back({lerp(a, b, s / length) + right * m.route[i].lane_distance(lane), heading, i,
                                 along + s});
             }
             along += length;
@@ -623,7 +623,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
         }
         const bool from_start = line[in].along < 1;
         VehiclePlanRequest request;
-        request.start = from_start ? m.route.front().position : line[in].at;
+        request.start = from_start ? view.here : line[in].at;
         request.heading = from_start ? m.heading : line[in].heading;
         request.goal = line[out].at;
         request.turn_radius = std::max(m.params.turn_radius, 120.0f);
@@ -647,13 +647,14 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
         if (!from_start) {
             route.push_back({line[in].at, 0, false});
         } else {
-            route.assign(1, m.route.front());
+            route.assign(1, Waypoint{view.here});
         }
         route.back().half_width = 0;
         append_plan(route, result, [&](float x, float y) { return ground_height(x, y); });
         // Back in the lane: the rest of the route from the segment the way round ends on.
         const std::size_t segment = line[out].segment;
         route.back().half_width = m.route[segment].half_width;
+        route.back().divided = m.route[segment].divided;
         route.back().ground = m.route[segment].ground;
         route.insert(route.end(), m.route.begin() + static_cast<std::ptrdiff_t>(segment) + 1, m.route.end());
         m.route = std::move(route);

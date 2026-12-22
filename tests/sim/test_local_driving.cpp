@@ -291,3 +291,110 @@ TEST_CASE("local driving: a car with its nose in a hedge backs out of it and nev
     CHECK(west > 880 - half_length); // never came out on the far side
     CHECK(std::abs(position_of(s, car).x - 890) > 200); // got away from the hedge
 }
+
+TEST_CASE("local driving: map traffic follows its lane through junction turns") {
+    for (float side : {-1.f, 1.f}) {
+        for (float offset : {0.f, 150.f, 250.f}) {
+            CAPTURE(side);
+            CAPTURE(offset);
+            auto map = test::flat_map();
+            const Vec3 start{-1800, 0, 0}, end{0, side * 1800, 0};
+            if (offset > 0) {
+                test::add_street(map, {start, {}, {1800, 0, 0}}, offset);
+                test::add_street(map, {{0, -1800, 0}, {}, {0, 1800, 0}}, offset, "cross");
+            }
+            auto& path = map.entities.emplace_back();
+            path.kind = model::MapEntityKind::Path;
+            path.name = "turn";
+            path.path_mode = 0;
+            path.points = {start, {}, end};
+            auto car = placed(model::MapObjectKind::Vehicle, 7, {-1800, -offset, 0});
+            car.path = "turn";
+            map.objects.push_back(car);
+            Simulation sim(map, {});
+            sim.trace_path(ObjectId{7});
+            float heading = 0, turned = 0, error = 0;
+            for (int i = 0; i < 300; ++i) {
+                sim.tick();
+                if (i == 0) {
+                    const auto live = sim.path_live();
+                    REQUIRE(live.route.size() == 3);
+                    CHECK(distance_xy(live.route[1], {side * offset, -offset, 0}) < 1);
+                }
+                const auto& m = *sim.world().mover(ObjectId{7});
+                const Vec3 pos = sim.world().position(m.slot);
+                const float dx = pos.x - side * offset, dy = pos.y + offset;
+                error = std::max(error, std::min(std::hypot(std::max(dx, 0.f), dy),
+                                                 std::hypot(dx, std::min(side * dy, 0.f))));
+                turned = std::max(turned, std::abs(wrap_angle(m.heading - heading)));
+                heading = m.heading;
+                if (m.actions.empty()) break;
+            }
+            CHECK(side * position_of(sim, ObjectId{7}).y > 1600);
+            CHECK(turned < 0.4f);
+            CHECK(error < 100);
+        }
+    }
+}
+
+TEST_CASE("local driving: a siren stays in the clear lane beside a planted median") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-2000, 0, 0}, {0, 0, 0}, {2000, 0, 0}}, 180);
+    map.objects.push_back(placed(model::MapObjectKind::House, 5, {-850, 0, 0}, {1100, 100, 0}));
+    auto car = placed(model::MapObjectKind::Vehicle, 7, {-1700, -180, 0});
+    bool patrol = false;
+    SUBCASE("dispatched unit") {}
+    SUBCASE("scripted path") {
+        patrol = true;
+        auto& path = map.entities.emplace_back();
+        path.kind = model::MapEntityKind::Path;
+        path.name = "road";
+        path.points = {{-1700, 0, 0}, {0, 0, 0}, {1700, 0, 0}};
+        path.path_mode = 0;
+    }
+    map.objects.push_back(car);
+    Simulation sim(map, {});
+    const ObjectId id{7};
+    sim.submit(cmd::SetOwner{id, PlayerId{1}});
+    sim.submit(cmd::SetResponse{id, Response::LightsAndSiren});
+    if (patrol) {
+        sim.submit(cmd::FollowPath{id, "road"});
+    } else {
+        sim.submit(cmd::MoveTo{id, {1700, -180, 0}});
+    }
+    float drift = 0;
+    for (int i = 0; i < 200; ++i) {
+        sim.tick();
+        const Vec3 at = position_of(sim, id);
+        if (at.x > 400) break;
+        drift = std::max(drift, std::abs(at.y + 180));
+    }
+    CHECK(position_of(sim, id).x > 400);
+    CHECK(drift < 40);
+    CHECK(sim.driving_stats().static_blocks == 0);
+}
+
+TEST_CASE("local driving: a lane width change cannot send a shallow bend past the next junction") {
+    auto map = test::flat_map();
+    const Vec3 start{-1800, 0, 0}, end{1800, 120, 0};
+    test::add_street(map, {start, {}, end}, 120);
+    map.entities.back().widths[1] = 270;
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "widening";
+    path.path_mode = 0;
+    path.points = {start, {}, end};
+    auto car = placed(model::MapObjectKind::Vehicle, 7, {-1800, -120, 0});
+    car.path = "widening";
+    map.objects.push_back(car);
+    Simulation sim(map, {});
+    sim.trace_path(ObjectId{7});
+    sim.tick();
+    const auto live = sim.path_live();
+    REQUIRE(live.route.size() == 3);
+    CHECK(std::abs(live.route[1].x) < 100);
+    CHECK(live.route[1].y < -150);
+    CHECK(live.route[1].y > -220);
+    CHECK(run_until_idle(sim, ObjectId{7}, 15));
+    CHECK(position_of(sim, ObjectId{7}).x > 1600);
+}

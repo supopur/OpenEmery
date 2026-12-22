@@ -1247,11 +1247,19 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
 - Following: progress along the route by projection (on to a later segment that is
   clearly nearer when a corner is cut; never backwards), then tracking a lane (below; before
   2026-12-21 pure pursuit, which cut across the road and weaved) offset into the right-hand lane (`+0.5 × half width`), the middle with
-  `Response::LightsAndSiren`, the left lane while overtaking. The lane ahead is a curve:
+  `Response::LightsAndSiren`, the left lane while overtaking. Road routes and map paths
+  check for a solid median when planned. If a vehicle-wide strip along the centre hits
+  static collision geometry and the parallel right lane is clear in that section
+  (up to 500 units), the leg keeps to the right even with a siren and excludes overtaking.
+  This is a heuristic. A single pole can also trigger it. A vehicle already in that lane
+  skips the sideways join to the blocked centre.
+  The lane ahead is a curve:
   at each corner the lane lines of the two legs meet where they cross (on a right turn
   before the junction's middle, on a left turn after it), rounded with the vehicle's
   turning circle (a quadratic curve through the crossing, its ends at most half the next
   leg and what is left of this one away), so the vehicle turns in before the corner.
+  When the intersection would put the corner more than three lane offsets along the
+  incoming line, the two offsets blend at the node. This avoids spikes at width changes.
   Before, each leg's lane ran on to the junction's middle, and right turns overshot by
   half a lane and swung back. The look-ahead is half the speed in units, 120 to 450
   (a chase: a quarter, 150 to 300). The aim must lie outside
@@ -1264,8 +1272,10 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   standing vehicle used to keep turning while it waited). The radius is 180 units for
   every vehicle (`kTurnRadius`, **ours**: the maintainer asked for one good-enough radius,
   not one per vehicle). A vehicle following a map path (`FollowPath`: traffic, a path a
-  script set) has none: it turns as the path turns. A chase
-  turns at 0.75 of it. Speed by the steering angle (an aim
+  script set) keeps the authored sharp bends. Its heading change per tick is limited
+  by the distance rolled on a radius of 0.6 wheelbases. Collision slides use the same
+  radius with a small allowance.
+  This keeps a right turn from flipping the car round in one tick. A pursuit uses 0.75 of the usual 180-unit radius. Speed by the steering angle (an aim
   nearly behind: 50 at most), the curves of the lane ahead by grip (below), the end of the
   route, the free way the local planner found, and the gap to the vehicle ahead, looked for
   along the lane curve so a vehicle just round a bend is seen (a
@@ -1296,7 +1306,8 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
 - Queued: a vehicle held back by what is ahead (the gap to the vehicle ahead, a
   junction, a collision) is `Mover::queued`. A vehicle standing for reasons of its own
   (parked, at work, arrived: not queued) is shifted past sideways within the road (and
-  80 units of its edge) when it stands partly in the way.
+  80 units of its edge) when it stands partly in the way. On authored paths the
+  sideways move must fit the body inside the road and stay on this side of a median.
 - Overtaking, in the left lane, only when no vehicle comes the other way within 1,200
   units (and nothing stands in that lane within 600; `oncoming_clear`), not within a
   length + 400 of the end: a vehicle standing for reasons of its own after 1.5 s; a slow
@@ -1542,7 +1553,7 @@ what stands in it without bumping into it.
 - **Speed for curves**: at each point of the lane the radius of its curve sets a speed,
   √(grip × radius), with grip 450 units/s² (a chase 900); the vehicle brakes in time to be at
   that speed there, and for route corners beyond the lane by the old angle rule.
-  Map paths and entry lanes use the angle rule throughout. Their one-unit steering
+  Map paths and entry lanes use the angle rule throughout. Their one-unit corner rounding
   radius would cap even a gentle bend at about 21 units/s and trip the jam timer.
   For braking and arrival the remaining distance includes at least the lane visible
   ahead, so a patrol can leave its starting point even when its loop ends there.

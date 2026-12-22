@@ -187,7 +187,7 @@ bool Simulation::flow(Mover& m) {
     const Vec3 centre = lerp(a0, b0, t);
     const Vec3 side = offset(seg);
     float lateral = (pos.x - centre.x) * side.x + (pos.y - centre.y) * side.y;
-    const float wanted = r[seg].half_width * lane;
+    const float wanted = r[seg].lane_distance(lane);
     lateral += std::clamp(wanted - lateral, -kFlowLane * dt, kFlowLane * dt);
 
     // Speed: a share of the top speed, braking for the end of the route.

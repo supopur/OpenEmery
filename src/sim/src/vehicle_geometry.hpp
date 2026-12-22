@@ -20,6 +20,30 @@ constexpr float kClearance = 0.8f;   // of the half widths: how close vehicles m
     return len > 0 ? Vec3{dy / len, -dx / len, 0} : Vec3{};
 }
 
+struct LaneCorner {
+    Vec3 point, incoming;
+    float angle;
+};
+
+// Intersect the two offset lane lines. At a width change on a slight bend
+// their intersection can be several streets away. Blend across the node there.
+[[maybe_unused]] LaneCorner lane_corner(const std::vector<Waypoint>& route, std::size_t k, float lane, float shift) {
+    const Vec3 node = route[k].position;
+    const Vec3 n = right_of(route[k - 1].position, node), t = right_of(node, route[k + 1].position);
+    const Vec3 incoming{-n.y, n.x, 0};
+    const float a = route[k - 1].lane_distance(lane) + shift, b = route[k].lane_distance(lane) + shift;
+    const Vec3 p = node + n * a, q = node + t * b;
+    const float cross = n.x * t.y - n.y * t.x, dot = n.x * t.x + n.y * t.y;
+    const float angle = std::atan2(cross, dot);
+    if (std::abs(angle) >= 0.05f && std::abs(cross) >= 1e-3f) {
+        const float along = (b - a * dot) / cross;
+        if (std::abs(along) <= 3 * std::max(std::abs(a), std::abs(b))) {
+            return {p + incoming * along, incoming, angle};
+        }
+    }
+    return {(p + q) * 0.5f, incoming, 0};
+}
+
 // How steeply a vehicle moves over to a new lane shift (Mover::lane_offset): sideways units per
 // unit driven, about 15 degrees (20 in a chase). The local planner tests the shift with the
 // yaw this gives. Moving over at a fixed sideways speed swung a slow car's body across the lane,

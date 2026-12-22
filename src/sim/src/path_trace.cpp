@@ -1,6 +1,7 @@
 // Recording the pathfinder's decisions for the debug view (oe/sim/path_trace.hpp).
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
+#include "vehicle_geometry.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -74,8 +75,23 @@ PathLive Simulation::path_live(bool polygons) {
     live.width = m->params.width;
     live.radius = world_.radius_xy(m->slot);
     live.next = m->next;
-    for (const Waypoint& w : m->route) {
-        live.route.push_back(w.position);
+    // The green line shows the intended lane. The plan retains the road graph
+    // coordinates for comparison. Keep one point per waypoint for live.next.
+    const auto& route = m->route;
+    const bool evading = !m->actions.empty() && m->actions.front().type == Action::Type::Evade;
+    const bool use_centre = (m->chasing && !evading) || m->response == Response::LightsAndSiren;
+    const float lane = m->overtake_time > 0 ? -0.5f : use_centre ? 0.0f : 0.5f;
+    const auto offset = [&](std::size_t k) {
+        return right_of(route[k].position, route[k + 1].position) * route[k].lane_distance(lane);
+    };
+    for (std::size_t i = 0; i < route.size(); ++i) {
+        Vec3 q = route[i].position;
+        if (i > 0 && i + 1 < route.size()) {
+            q = lane_corner(route, i, lane, 0).point;
+        } else if (route.size() > 1) {
+            q = q + offset(i == 0 ? 0 : i - 1);
+        }
+        live.route.push_back(q);
     }
     live.blocker = m->blocker;
     live.lane_offset = m->lane_offset;

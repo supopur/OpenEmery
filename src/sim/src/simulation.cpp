@@ -3486,6 +3486,34 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     return done(search_vehicle(m, from, target, direct_ok, plan, view, road_search_));
 }
 
+// A street can be drawn down a planted median. Check both strips in short
+// sections so the spatial query stays local and follows changes in deck height.
+static void mark_divided_roads(Mover& m, const ObstacleSet& obstacles) {
+    if (obstacles.empty()) return;
+    for (std::size_t i = 0; i + 1 < m.route.size(); ++i) {
+        auto& leg = m.route[i];
+        if (leg.half_width < m.params.width) continue;
+        const Vec3 a = leg.position, b = m.route[i + 1].position;
+        const float length = distance_xy(a, b);
+        if (length < 1) continue;
+        const Vec3 shift = right_of(a, b) * (leg.half_width * 0.5f);
+        const float heading = heading_to(a, b);
+        const int steps = static_cast<int>(std::min(1024.f, std::ceil(length / 500)));
+        for (int j = 0; j < steps; ++j) {
+            const Vec3 q = lerp(a, b, (static_cast<float>(j) + 0.5f) / static_cast<float>(steps));
+            Obstacle strip{q.x, q.y, length / (2 * static_cast<float>(steps)), m.params.width * 0.5f,
+                           heading, q.z + 30, q.z + 150, {}};
+            if (!obstacles.blocked(strip)) continue;
+            strip.x += shift.x;
+            strip.y += shift.y;
+            if (!obstacles.blocked(strip)) {
+                leg.divided = true;
+                break;
+            }
+        }
+    }
+}
+
 bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok, PathPlan* plan,
                                 const PlanView& view, RoadSearch& search) const {
     const MoverClass cls = m.params.mover_class;
@@ -3558,7 +3586,19 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
             }
             m.route.push_back({p.position, p.half_width, false});
         }
-        if (beside && join_ahead(m, view)) {
+        if (m.id && !water) mark_divided_roads(m, static_obstacles_);
+        const auto beside_median = [&] {
+            if (m.route.size() < 3 || !m.route[1].divided) return false;
+            const auto& road = m.route[1];
+            const Vec3 right = right_of(road.position, m.route[2].position);
+            const Vec3 delta = from - road.position;
+            const float across = delta.x * right.x + delta.y * right.y;
+            return across > 0 && across <= road.half_width && distance_xy(from, road.position) <= road.half_width;
+        };
+        if (beside && beside_median()) {
+            m.route.erase(m.route.begin());
+            note("Already in the lane beside a blocked centre line.");
+        } else if (beside && join_ahead(m, view)) {
             note("The road's nearest point is beside or behind: joins it further ahead.");
         }
         if (goal->distance > 30 && goal->distance <= kMaxOffroad && vehicle_line_passable(cls, goal->point, target)) {
@@ -3787,6 +3827,7 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
     m.next = 1;
     if (m.vehicle_like()) {
         set_path_lanes(m.route);
+        mark_divided_roads(m, static_obstacles_);
     }
     if (PathPlan* plan = begin_plan(m, PathPlanner::MapPath, pos, m.route.back().position)) {
         plan->log.push_back("Follows the map path \"" + path.name + "\" from its nearest point.");
@@ -4315,14 +4356,16 @@ bool Simulation::drive(Mover& m) {
     const float decel = p.deceleration * (chasing ? 1.4f : 1.0f);
     // Sideways grip: the speed a curve allows is sqrt(grip * radius). A chase drives harder.
     const float grip = chasing ? kChaseGrip : kGrip;
-    // A vehicle following a map path (traffic) has no turning circle: it follows the path as
-    // drawn (the maintainer). Others turn no tighter than the circle; a chase a little tighter.
+    // Keep map paths as drawn instead of rounding junctions by the usual turning circle.
     const bool following_path =
         !m.actions.empty() && (m.actions.front().type == Action::Type::FollowPath ||
                                (m.actions.front().type == Action::Type::Move && m.actions.front().mode == kEntryLane));
     const bool evading = chasing && !m.actions.empty() && m.actions.front().type == Action::Type::Evade;
     const float radius = std::isfinite(p.turn_radius) && p.turn_radius > 0 ? p.turn_radius : kTurnRadius;
     const float turn_radius = following_path ? 1.0f : radius * (evading ? 0.6f : chasing ? 0.75f : 1.0f);
+    const float wheelbase = std::max(p.length * 0.6f, 100.0f);
+    // Keep authored corners sharp but bound the yaw by the distance rolled.
+    const float steering_radius = following_path ? wheelbase * 0.6f : turn_radius;
     // The local planner keeps vehicles that drive by themselves clear of what is on the lane
     // (vehicle_local.cpp). Map-path traffic follows its path as drawn.
     const MoverClass cls = p.mover_class;
@@ -4350,7 +4393,7 @@ bool Simulation::drive(Mover& m) {
     auto offset_point = [&](std::size_t seg, float t) { // seg: index of the segment's first point
         const Vec3 a = r[seg].position, b = r[seg + 1].position;
         const Vec3 q = lerp(a, b, t);
-        return q + right_of(a, b) * (r[seg].half_width * lane + m.lane_offset);
+        return q + right_of(a, b) * (r[seg].lane_distance(lane) + m.lane_offset);
     };
     auto project_t = [&](std::size_t seg) {
         const Vec3 a = r[seg].position, b = r[seg + 1].position;
@@ -4399,12 +4442,6 @@ bool Simulation::drive(Mover& m) {
     std::size_t lane_last = seg; // the last route point the lane curve went round
     {
         auto put = [&](Vec3 q) { lane_path.put(q); };
-        const auto dir_of = [&](std::size_t k) {
-            const Vec3 a = r[k].position, b = r[k + 1].position;
-            const float len = std::max(distance_xy(a, b), 1e-3f);
-            return Vec3{(b.x - a.x) / len, (b.y - a.y) / len, 0};
-        };
-        const auto offset_of = [&](std::size_t k) { return r[k].half_width * lane + m.lane_offset; };
         Vec3 last = offset_point(seg, t_now);
         put(last);
         float along = 0;
@@ -4412,22 +4449,15 @@ bool Simulation::drive(Mover& m) {
              k + 1 < r.size() && along < lane_reach && lane_path.n + 12 < LanePath::kMax; ++k) {
             lane_last = k;
             const Vec3 node = r[k].position;
-            const Vec3 d1 = dir_of(k - 1), d2 = dir_of(k);
-            const Vec3 p1 = node + right_of(r[k - 1].position, node) * offset_of(k - 1);
-            const Vec3 p2 = node + right_of(node, r[k + 1].position) * offset_of(k);
-            const float cross = d1.x * d2.y - d1.y * d2.x, dot = d1.x * d2.x + d1.y * d2.y;
-            const float angle = std::atan2(cross, dot); // + left, - right
-            if (std::abs(angle) < 0.05f || std::abs(cross) < 1e-3f) {
-                const Vec3 q = (p1 + p2) * 0.5f;
-                along += distance_xy(last, q);
-                put(q);
-                last = q;
+            const auto [corner, d1, angle] = lane_corner(r, k, lane, m.lane_offset);
+            if (angle == 0) {
+                along += distance_xy(last, corner);
+                put(corner);
+                last = corner;
                 continue;
             }
-            // Where the two lane lines cross: p1 + d1 s = p2 + d2 u.
-            const Vec3 w = p2 - p1;
-            const float s1 = (w.x * d2.y - w.y * d2.x) / cross;
-            Vec3 corner = p1 + d1 * s1;
+            const Vec3 normal = right_of(node, r[k + 1].position);
+            const Vec3 d2{-normal.y, normal.x, 0};
             // The rounding: tangent points at turn_radius * tan(angle / 2) either side, no further
             // than what is left of the leg behind (from the last point) and half the leg ahead.
             const float next_len = distance_xy(node, r[k + 1].position);
@@ -4452,7 +4482,7 @@ bool Simulation::drive(Mover& m) {
         }
     }
 
-    // The one-unit steering radius on map paths would make even a gentle bend look
+    // The one-unit rounding radius on map paths would make even a gentle bend look
     // like a hairpin to the grip calculation. Use the authored angles below instead.
     float corner_limit = 1e30f;
     for (std::size_t i = 1; !following_path && i + 1 < lane_path.n; ++i) {
@@ -4590,7 +4620,6 @@ bool Simulation::drive(Mover& m) {
         // Following the lane: the heading of the lane a little ahead of the front axle, corrected
         // by how far the front is beside it (a Stanley controller), so the vehicle drives
         // straight on a straight road and round a curve on the curve, without cutting it.
-        const float wheelbase = std::max(p.length * 0.6f, 100.0f);
         const float v = std::abs(m.speed);
         float steer = err; // far off the lane, or the way behind: towards the aim
         if (lane_path.n >= 2) {
@@ -4607,9 +4636,9 @@ bool Simulation::drive(Mover& m) {
         }
         // A vehicle turns only as it rolls: never more than its turning circle allows, so it
         // never spins on the spot (it backs up instead, above).
-        const float max_steer = std::atan(wheelbase / turn_radius);
+        const float max_steer = std::atan(wheelbase / steering_radius);
         const float yaw_rate = std::clamp(v / wheelbase * std::tan(std::clamp(steer, -max_steer, max_steer)),
-                                          -v / turn_radius, v / turn_radius);
+                                          -v / steering_radius, v / steering_radius);
         new_heading = wrap_angle(m.heading + std::clamp(yaw_rate * dt, -std::abs(steer), std::abs(steer)));
 
         // Speed: top speed, less for sharp steering, corners, the end, and vehicles ahead.
@@ -4633,13 +4662,15 @@ bool Simulation::drive(Mover& m) {
         // road (and a little of its edge) allows, and keep the shift a while. Vehicles with the
         // local planner find the shift themselves, clear of kerbs and props too.
         const float needed = (p.width * 0.5f + gap.half_extent) * kClearance + 15;
-        const float room = r[seg].half_width + 80;
+        const float room = following_path ? std::max(0.f, r[seg].half_width - p.width * 0.5f)
+                                          : r[seg].half_width + 80;
         bool nudging = false;
         if (!local && standing && (gap.parked || !gap.queued) && std::abs(gap.side) > 15 &&
             std::abs(gap.side) < needed) {
             const float move = gap.side > 0 ? -(needed - gap.side) : needed + gap.side;
-            const float base = r[seg].half_width * lane;
-            const float want = std::clamp(m.lane_offset + move, -room - base, room - base);
+            const float base = r[seg].lane_distance(lane);
+            const float left = r[seg].divided ? base : -room;
+            const float want = std::clamp(m.lane_offset + move, left - base, room - base);
             if (std::abs(want - m.lane_offset) >= std::abs(move) - 1) { // there is room
                 m.lane_target = want;
                 m.lane_hold = 3;
@@ -4697,7 +4728,8 @@ bool Simulation::drive(Mover& m) {
             }
         }
         if (making_way) {
-            m.lane_target = r[seg].half_width * 0.35f;
+            const float spare = r[seg].half_width - r[seg].lane_distance(lane) - p.width * 0.5f;
+            m.lane_target = std::min(r[seg].half_width * 0.35f, std::max(0.f, spare));
             m.lane_hold = 1.5f;
             target = std::min(target, 60.0f);
         } else if (local) {
@@ -4708,10 +4740,11 @@ bool Simulation::drive(Mover& m) {
             const float body = p.width * 0.5f;
             float left = 80, right = 80; // off the road: a little either way
             if (hw > 0) {
-                const float centre = hw * lane; // the lane's place right of the road's middle
+                const float centre = r[seg].lane_distance(lane); // the lane's place right of the road's middle
                 // Up to the kerb, not over it: what stands on the pavement is no way round.
                 right = hw - centre - body;
-                left = (chasing || m.response == Response::LightsAndSiren ? hw : hw * 0.35f) + centre - body;
+                const float opposite = chasing || m.response == Response::LightsAndSiren ? hw : hw * 0.35f;
+                left = centre - body + (r[seg].divided ? 0 : opposite);
             }
             choose_lane_shift(m, lane_path, std::max(left, 10.0f), std::max(right, 10.0f), chasing);
             // Brake in time for what is on the lane and cannot be passed, then creep up to it:
@@ -4747,7 +4780,8 @@ bool Simulation::drive(Mover& m) {
                                    : std::max(0.0f, lead + spare * 3);
             // Go round slower traffic in the way (not the others in the chase; a car on the run
             // finds its way round with the local planner).
-            const Mover* ahead = !evading && gap.distance < 500 && lead < top * 0.5f ? gap_mover : nullptr;
+            const Mover* ahead =
+                !r[seg].divided && !evading && gap.distance < 500 && lead < top * 0.5f ? gap_mover : nullptr;
             if (ahead && !ahead->chasing && !ahead->gave_up && m.overtake_time <= 0 && r[seg].half_width > 0) {
                 m.overtake_time = 1.5f;
             }
@@ -4783,8 +4817,8 @@ bool Simulation::drive(Mover& m) {
         const bool slow = gap.distance < 300 && same_way && gap.speed > 5 && gap.speed < top * 0.6f && !gap.queued;
         m.follow_time = slow && held ? m.follow_time + dt : 0.0f;
         const bool siren = m.response == Response::LightsAndSiren && !approaching && !chasing;
-        const bool want = r[seg].half_width > 0 && m.overtake_time <= 0 && !nudging && gap.distance < 400 &&
-                          to_end > p.length + 400 && m.yield_time <= 0 &&
+        const bool want = !r[seg].divided && r[seg].half_width > 0 && m.overtake_time <= 0 && !nudging &&
+                          gap.distance < 400 && to_end > p.length + 400 && m.yield_time <= 0 &&
                           ((standing && !gap.queued && m.blocked_time > 1.5f) || m.follow_time > 3 ||
                            (siren && held && same_way && m.blocked_time > 0.5f));
         if (want && oncoming_clear(m, 1200, r[seg].half_width, gap.id)) {
@@ -4896,7 +4930,7 @@ bool Simulation::drive(Mover& m) {
     const float direction = m.speed > 0 ? 1.0f : -1.0f;
     ObjectId hit{};
     if (m.speed != 0 && collides(m, pos, next, new_heading, direction, &hit)) {
-        const float max_turn = std::abs(m.speed) / turn_radius * dt;
+        const float max_turn = std::abs(m.speed) / steering_radius * dt;
         if (slide_step(m, pos, new_heading, next, direction, max_turn)) {
             ++driving_stats_.slides;
         } else {

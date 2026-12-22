@@ -196,6 +196,9 @@ struct Waypoint {
     // Manoeuvring: the leg to the next point is driven exactly, forwards (1) or in reverse (-1);
     // 0: steered along the route as usual.
     std::int8_t gear = 0;
+    bool divided = false; // a solid centre strip separates the lanes
+
+    float lane_distance(float lane) const { return half_width * (divided ? 0.5f : lane); }
 };
 
 // Movement parameters (world units, seconds, radians).
