@@ -188,13 +188,17 @@ int Queries()
 
     auto sid = host.load_source("mission_test.script", source);
     REQUIRE_MESSAGE(sid, sid.error().message);
-    // A mission may ask IsValid on zero-filled member storage before CINT
+    // A mission may ask IsValid on zeroed or reused member storage before CINT
     // has constructed the Person. The dictionary must not issue a virtual call.
     std::uintptr_t pending[4]{};
     const Value args[] = {ObjectRef{"Person", pending}};
     const auto valid = host.call_function(*sid, "CheckPendingPerson", args);
     REQUIRE(valid);
     CHECK(std::get<std::int64_t>(*valid) == 0);
+    pending[0] = 0x41414141u;
+    const auto stale = host.call_function(*sid, "CheckPendingPerson", args);
+    REQUIRE(stale);
+    CHECK(std::get<std::int64_t>(*stale) == 0);
     CHECK(call_int(host, *sid, "Setup") == 1);
 
     sim.execute({kHostPlayer, cmd::SetSelected{unit, true}});

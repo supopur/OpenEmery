@@ -785,6 +785,13 @@ def gen_dict(api, fns):
     w("// never constructed (a script uses a variable whose declaration did not run).")
     w("inline bool no_object(const void* p) { return reinterpret_cast<std::uintptr_t>(p) < 4096; }")
     w("inline bool no_object(G__long p) { return static_cast<std::uintptr_t>(p) < 4096; }")
+    w("// Interpreted actor storage can contain stale bytes before construction. Compare")
+    w("// the first word with a live handle of each permitted type before virtual dispatch.")
+    w("template<class T> bool actor_table_matches(const void* storage) {")
+    w("    static const T sample{};")
+    w("    return std::memcmp(storage, static_cast<const void*>(&sample), sizeof(void*)) == 0;")
+    w("}")
+    w("")
     w("using oe::script::detail::format_cint_args;")
     w("")
     w("#define OE_STUB_ARGS G__value* result7, G__CONST char* funcname, struct G__param* libp, int hash")
@@ -872,12 +879,17 @@ def gen_dict(api, fns):
             cq = "const " if fn.const else ""
             w(f"    {cq}{cls}* self = ({cq}{cls}*) G__getstructoffset();")
             w(f"    if (no_object(self)) return null_object_error(result7, {c_str(fn.qualified)});")
-            # A zero-filled interpreted member can have an address but no C++ object.
-            # Do not dispatch IsValid through its missing virtual table.
             if fn.virtual and fn.name == "IsValid":
-                w("    std::uintptr_t table = 0;")
-                w("    std::memcpy(&table, static_cast<const void*>(self), sizeof(table));")
-                w("    if (!table) { G__letint(result7, 103, 0); return 1; }")
+                # A base pointer can also refer to any of its concrete descendants.
+                types = [s["name"]]
+                for name in api.order:
+                    if any(base in types for base in api.classes[name]["bases"]):
+                        types.append(name)
+                checks = [f"!actor_table_matches<{NS}::{name}>(self)" for name in types]
+                w("    if (" + " &&\n        ".join(checks) + ") {")
+                w("        G__letint(result7, 103, 0);")
+                w("        return 1;")
+                w("    }")
             target = f"self->{fn.name}"
         elif s["kind"] == "namespace":
             target = f"{NS}::{s['name']}::{fn.name}"
