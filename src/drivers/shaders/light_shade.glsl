@@ -13,7 +13,7 @@ layout(set = 2, binding = 0) uniform sampler2DArray lightmaps; // display space
 layout(set = 3, binding = 0) uniform LightPixel {
     vec4 eye;       // xyz
     vec4 fog_range; // x: start, y: end
-    vec4 screen;    // xy: 1 / target size; z: 1 for darkening polygons
+    vec4 screen;    // xy: 1 / target size; z: 1 for darkening polygons, w: emission strength
 };
 
 const uint kNoLayer = 0xffffffffu;

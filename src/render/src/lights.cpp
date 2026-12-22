@@ -838,10 +838,10 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
                    return !g.model.empty() && g.light == setup->lights[static_cast<std::size_t>(s.setup)].id;
                });
     };
-    const auto polygons = [&](bool darken) {
+    const auto polygons = [&](bool darken, bool emissive) {
         for (std::size_t i = 0; i < sources.size(); ++i) {
             const Source& s = sources[i];
-            if (modelled(s)) {
+            if ((!darken && (s.light->group == model::LightGroup::Blue) != emissive) || modelled(s)) {
                 continue;
             }
             for (const model::LitPolygon& poly : s.light->polygons) {
@@ -870,10 +870,12 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         }
     };
     set.brighten_first = static_cast<std::uint32_t>(vertices_.size());
-    polygons(false);
+    polygons(false, true);
+    set.emissive_count = static_cast<std::uint32_t>(vertices_.size()) - set.brighten_first;
+    polygons(false, false);
     set.brighten_count = static_cast<std::uint32_t>(vertices_.size()) - set.brighten_first;
     set.darken_first = static_cast<std::uint32_t>(vertices_.size());
-    polygons(true);
+    polygons(true, false);
     set.darken_count = static_cast<std::uint32_t>(vertices_.size()) - set.darken_first;
 
     // Radiation quads: corners to the image's top left, top right, bottom right, bottom left,

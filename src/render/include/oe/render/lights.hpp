@@ -116,6 +116,7 @@ struct LightSetRange {
     std::uint32_t first_record = 0, record_count = 0;
     std::uint32_t corona_count = 0; // the first records
     std::uint32_t brighten_first = 0, brighten_count = 0; // vertices of lit polygons
+    std::uint32_t emissive_count = 0; // blue-light prefix of brighten, additive in enhanced mode
     std::uint32_t darken_first = 0, darken_count = 0;
     std::uint32_t glow_first = 0, glow_count = 0; // vertices of radiation quads
     std::uint32_t glow_kept = 0; // of those, the first ones stay in the better look (static lamps)

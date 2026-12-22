@@ -26,7 +26,7 @@ struct PixelUniforms {
     float eye[4], fog_range[4], screen[4];
 };
 
-enum Kind { kBrighten, kDarken, kGlow };
+enum Kind { kBrighten, kEmissive, kDarken, kGlow };
 
 std::string sdl_error(const char* what) {
     return std::string(what) + ": " + SDL_GetError();
@@ -112,6 +112,10 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
     pi.target_info.depth_stencil_format = formats.depth;
     pi.target_info.has_depth_stencil_target = true;
     brighten_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
+    // Add the same flash directly to HDR, even over a completely black lens.
+    targets[0].blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
+    emissive_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
+    targets[0].blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_DST_COLOR;
     // result = source x what is there.
     targets[0].blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
     darken_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
@@ -124,7 +128,7 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
     pi.target_info.has_depth_stencil_target = false;
     glow_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
     release_shaders();
-    if (!brighten_ || !darken_ || !glow_) {
+    if (!brighten_ || !emissive_ || !darken_ || !glow_) {
         return make_error(sdl_error("SDL_CreateGPUGraphicsPipeline (lights)"));
     }
 
@@ -202,7 +206,7 @@ void GpuLights::release() {
         }
     }
     expand_ = bin_ = nullptr;
-    for (auto* p : {brighten_, darken_, glow_}) {
+    for (auto* p : {brighten_, emissive_, darken_, glow_}) {
         if (p) {
             SDL_ReleaseGPUGraphicsPipeline(device_, p);
         }
@@ -612,14 +616,15 @@ LightViewUniforms GpuLights::view_uniforms() const {
     return u;
 }
 
-void GpuLights::push_pixel(SDL_GPUCommandBuffer* cmd, bool darken) const {
+void GpuLights::push_pixel(SDL_GPUCommandBuffer* cmd, int kind) const {
     PixelUniforms u{};
     set3(u.eye, camera_.eye);
     u.fog_range[0] = camera_.fog_start;
     u.fog_range[1] = camera_.fog_end;
     u.screen[0] = 1.0f / static_cast<float>(std::max(camera_.width, 1u));
     u.screen[1] = 1.0f / static_cast<float>(std::max(camera_.height, 1u));
-    u.screen[2] = darken ? 1.0f : 0.0f;
+    u.screen[2] = kind == kDarken ? 1.0f : 0.0f;
+    u.screen[3] = kind == kEmissive ? 4.0f : 0.0f; // peak linear radiance
     SDL_PushGPUFragmentUniformData(cmd, 0, &u, sizeof(u));
 }
 
@@ -627,13 +632,16 @@ void GpuLights::push_pixel(SDL_GPUCommandBuffer* cmd, bool darken) const {
 void GpuLights::draw_ranges(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, int kind) {
     for (const render::LightDraw& d : frame_->draws) {
         const render::LightSetRange& s = library_->set(d.set);
-        const std::uint32_t first = kind == kBrighten ? s.brighten_first
-                                    : kind == kDarken ? s.darken_first
-                                                      : s.glow_first;
-        const std::uint32_t glow = frame_->enhanced ? s.glow_kept : s.glow_count;
-        const std::uint32_t count = kind == kBrighten ? s.brighten_count
-                                    : kind == kDarken ? s.darken_count
-                                                      : glow;
+        const std::uint32_t emit = frame_->enhanced ? s.emissive_count : 0;
+        const std::uint32_t first = kind == kBrighten   ? s.brighten_first + emit
+                                    : kind == kEmissive ? s.brighten_first
+                                    : kind == kDarken   ? s.darken_first
+                                                        : s.glow_first;
+        const std::uint32_t count = kind == kBrighten   ? s.brighten_count - emit
+                                    : kind == kEmissive ? emit
+                                    : kind == kDarken   ? s.darken_count
+                                    : frame_->enhanced  ? s.glow_kept
+                                                        : s.glow_count;
         const bool far = kind == kGlow && d.far && s.far_count > 0;
         if (count == 0 && !far) {
             continue;
@@ -655,19 +663,22 @@ void GpuLights::record_polygons(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pa
     if (!frame_ || !(frame_->parts & render::kLightPolygons)) {
         return;
     }
-    bool any[2] = {};
+    SDL_GPUGraphicsPipeline* pipelines[] = {brighten_, emissive_, darken_};
+    bool any[3] = {};
     for (const render::LightDraw& d : frame_->draws) {
         const render::LightSetRange& s = library_->set(d.set);
-        any[0] = any[0] || s.brighten_count > 0;
-        any[1] = any[1] || s.darken_count > 0;
+        const std::uint32_t emit = frame_->enhanced ? s.emissive_count : 0;
+        any[kBrighten] |= s.brighten_count > emit;
+        any[kEmissive] |= emit > 0;
+        any[kDarken] |= s.darken_count > 0;
     }
-    for (int kind : {kBrighten, kDarken}) {
+    for (int kind : {kBrighten, kEmissive, kDarken}) {
         if (!any[kind]) {
             continue;
         }
-        SDL_BindGPUGraphicsPipeline(pass, kind == kBrighten ? brighten_ : darken_);
+        SDL_BindGPUGraphicsPipeline(pass, pipelines[kind]);
         push_view(cmd);
-        push_pixel(cmd, kind == kDarken);
+        push_pixel(cmd, kind);
         const SDL_GPUBufferBinding vb{vertices_.buffer, 0};
         SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
         SDL_GPUBuffer* storage[3] = {objects_.buffer, records_.buffer, rules_.buffer};
@@ -699,7 +710,7 @@ void GpuLights::record_glow(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, SDL_
     SDL_SetGPUViewport(pass, &vp);
     SDL_BindGPUGraphicsPipeline(pass, glow_);
     push_view(cmd);
-    push_pixel(cmd, false);
+    push_pixel(cmd, kGlow);
     const SDL_GPUBufferBinding vb{vertices_.buffer, 0};
     SDL_BindGPUVertexBuffers(pass, 0, &vb, 1);
     SDL_GPUBuffer* storage[3] = {objects_.buffer, records_.buffer, rules_.buffer};

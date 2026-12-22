@@ -120,6 +120,26 @@ TEST_CASE("light library: coronas first, triangles, textures and bounds") {
     CHECK_FALSE(lib.add(none, kBox, textures));
 }
 
+TEST_CASE("light library: only bright blue-light polygons form the emissive prefix") {
+    std::vector<model::Light> lamps{lamp(model::LightGroup::Brake, {}, false, 1),
+                                    lamp(model::LightGroup::Blue, {}, false, 2)};
+    lamps[0].polygons.push_back(quad_polygon());
+    lamps[1].polygons.push_back(quad_polygon());
+    lamps[1].polygons.push_back(quad_polygon());
+    lamps[1].polygons.back().blend = model::PolygonBlend::Darken;
+    LightLibrary lib;
+    const PlacedLights placed[] = {{&lamps, Mat4{}}};
+    const auto set = lib.add(placed, kBox, textures);
+    REQUIRE(set);
+    const auto& s = lib.set(*set);
+    REQUIRE(s.brighten_count == 12);
+    REQUIRE(s.emissive_count == 6);
+    REQUIRE(s.darken_count == 6);
+    CHECK(s.ids[lib.vertices()[s.brighten_first].light] == 2);
+    CHECK(s.ids[lib.vertices()[s.brighten_first + s.emissive_count].light] == 1);
+    CHECK(s.ids[lib.vertices()[s.darken_first].light] == 2);
+}
+
 TEST_CASE("light frame: records, blocks, switches and culling") {
     std::vector<model::Light> part;
     for (std::uint32_t i = 0; i < kLightBlock + 3; ++i) {

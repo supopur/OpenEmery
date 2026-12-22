@@ -114,9 +114,10 @@ class GpuLights {
     LightViewUniforms view_uniforms() const;
     void draw_ranges(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, int kind);
     void push_view(SDL_GPUCommandBuffer* cmd) const;
-    void push_pixel(SDL_GPUCommandBuffer* cmd, bool darken) const;
+    void push_pixel(SDL_GPUCommandBuffer* cmd, int kind) const;
 
     SDL_GPUDevice* device_ = nullptr;
+    SDL_GPUGraphicsPipeline* emissive_ = nullptr;
     SDL_GPUGraphicsPipeline* brighten_ = nullptr;
     SDL_GPUGraphicsPipeline* darken_ = nullptr;
     SDL_GPUGraphicsPipeline* glow_ = nullptr;

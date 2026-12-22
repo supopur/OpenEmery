@@ -370,6 +370,12 @@ On by default (D-084). Coronas and lit polygons stay; radiation quads are replac
 switched and flashing lamps by surface lights, those of fixed lamps by the baked texture. The architecture below is the maintainer's choice
 (2026-12-15, D-083).
 
+Brightening polygons in the Blue group emit light even over a black lens. The bake puts
+them first in the brightening range. Enhanced mode draws that prefix additively into HDR
+(`ONE, ONE`) after the ordinary brightening polygons and before darkening. The shader keeps
+the authored colour, texture, flash and fog falloff. The result feeds bloom. Surface lights
+still handle illumination of nearby objects. Legacy mode multiplies the whole range as before.
+
 **Built (step 4):** compute passes `cluster_clear.comp` and `cluster_bin.comp`
 (`gpu_lights.cpp`), the loop in `lighting.glsl`, retroreflection, fire lights in the same
 lists. Differences from the text below:
@@ -810,8 +816,8 @@ radiation quads. Flashing lights are lit 5–25 % of the time.
 
 - **Coronas:** one draw, under 60k vertices; 8 px across with all 150 vehicles in view, so
   fill is negligible. Under 0.1 ms.
-- **Lit polygons:** about 65k triangles for the mix, one instanced draw per prototype in
-  view. About 0.2 ms.
+- **Lit polygons:** about 65k triangles for the mix, one instanced draw per visible prototype
+  per blend mode in use. About 0.2 ms.
 - **Radiation:** fill decides. A median box (22 m²) is about 6,000 px with all vehicles in
   view and 160,000 px close up (where only about 10 vehicles fit): up to 3 screens of
   single-sample blending at 1440p, about 0.3–0.8 ms. MSAA would multiply that, hence the
