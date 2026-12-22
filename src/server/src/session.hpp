@@ -53,7 +53,10 @@ struct Session {
     std::unique_ptr<sim::Simulation> simulation;
     std::unique_ptr<script::LegacyScriptHost> scripts; // may be null
     model::UnitCatalog catalog;
-    std::unordered_map<std::string, std::vector<sim::cmd::PlaySound>> replies;
+    void acknowledge(sim::ObjectId unit, const std::string& command);
+    using Replies = std::unordered_map<std::string, std::vector<sim::cmd::PlaySound>>;
+    std::unordered_map<std::string, Replies> replies;
+    std::vector<std::string> sirens;
     Squad squad;
     std::optional<Entry> entry;
     std::vector<Entry> entries;

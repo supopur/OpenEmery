@@ -107,11 +107,11 @@ struct Edit {
     std::string text;
 };
 
-std::uint32_t fnv1a(std::string_view s)
+std::uint32_t fnv1a(std::string_view s, bool ignore_case = false)
 {
     std::uint32_t h = 2166136261u;
     for (char c : s) {
-        h ^= static_cast<std::uint8_t>(std::tolower(static_cast<unsigned char>(c)));
+        h ^= static_cast<std::uint8_t>(ignore_case ? std::tolower(static_cast<unsigned char>(c)) : c);
         h *= 16777619u;
     }
     return h;
@@ -128,7 +128,7 @@ std::string namespace_for(std::string_view path)
         name += std::isalnum(static_cast<unsigned char>(c)) ? c : '_';
     }
     char hash[16];
-    std::snprintf(hash, sizeof hash, "_%08x", static_cast<unsigned>(fnv1a(path)));
+    std::snprintf(hash, sizeof hash, "_%08x", static_cast<unsigned>(fnv1a(path, true)));
     return name + hash;
 }
 
@@ -255,6 +255,13 @@ PreprocessedScript preprocess_legacy_script(std::string_view input, std::string_
         } else {
             text += input[i];
         }
+    }
+    // The stock first mission tests for a present doctor in its missing-crew branch.
+    // Negate only that count in this exact normalized revision. Leave mod scripts alone.
+    constexpr std::size_t kDoctorCount = 89752;
+    if (text.size() == 118220 && fnv1a(text) == 0x6707993au &&
+        text.compare(kDoctorCount, 7, "doctors") == 0) {
+        text.insert(kDoctorCount, 1, '!');
     }
     const std::string_view s = text;
 

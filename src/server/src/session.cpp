@@ -38,27 +38,52 @@ std::string lower_ascii(std::string s) {
     return s;
 }
 
+void Session::acknowledge(sim::ObjectId unit, const std::string& command) {
+    const auto* prototype = simulation->unit(unit);
+    if (!prototype || prototype->command_voice.empty()) return;
+    const auto& voice = prototype->command_voice;
+    const auto key = lower_ascii(command);
+    // The US game supplies one female speaker, even for drivers with Sound=1.
+    const std::string fallback = voice.starts_with("woman/") ? "woman/0" : "man/0";
+    for (const auto* bank : {&voice, &fallback}) {
+        const auto speaker = replies.find(*bank);
+        if (speaker == replies.end()) continue;
+        const auto reply = speaker->second.find(key);
+        if (reply == speaker->second.end()) continue;
+        const auto& choices = reply->second;
+        simulation->execute(choices[simulation->next_sound_id() % choices.size()]);
+        return;
+    }
+}
+
 namespace {
 
 // Cache durations once. The server sends only a path and timing, as for script sounds.
-void load_replies(const vfs::Vfs& vfs, Session& session) {
+void load_campaign_audio(const vfs::Vfs& vfs, Session& session) {
+    for (int i = 1; i <= 5; ++i) {
+        const auto path = "mod:Audio/FX/sirens/Emsiren0" + std::to_string(i) + ".wav";
+        if (vfs.exists(path)) session.sirens.push_back(path);
+    }
     const auto bytes = vfs.read("Specs/audiocommands.xml");
     if (!bytes) return;
     const auto samples = codec::legacy::read_command_samples(*bytes);
     if (!samples) return;
-    std::unordered_map<std::string, float> lengths;
-    for (const auto& [name, file] : *samples) {
-        const auto path = "mod:Lang/us/Audio/FX/voices/man/0/" + file;
-        auto [it, added] = lengths.try_emplace(path, 0.0f);
-        if (added) {
-            if (const auto data = vfs.read(path)) {
-                const auto info = codec::audio::probe_sound(*data);
-                if (info && info->sample_rate)
-                    it->second = static_cast<float>(info->frames) / static_cast<float>(info->sample_rate);
+    for (const std::string bank : {"man/0", "man/1", "man/2", "woman/0"}) {
+        auto& replies = session.replies[bank];
+        std::unordered_map<std::string, float> lengths;
+        for (const auto& [name, file] : *samples) {
+            const auto path = "mod:Lang/us/Audio/FX/voices/" + bank + "/" + file;
+            auto [it, added] = lengths.try_emplace(path, 0.0f);
+            if (added) {
+                if (const auto data = vfs.read(path)) {
+                    const auto info = codec::audio::probe_sound(*data);
+                    if (info && info->sample_rate)
+                        it->second = static_cast<float>(info->frames) / static_cast<float>(info->sample_rate);
+                }
             }
+            if (it->second > 0)
+                replies[lower_ascii(name)].push_back({path, {}, false, false, it->second, {}});
         }
-        if (it->second > 0)
-            session.replies[lower_ascii(name)].push_back({path, {}, false, false, it->second, {}});
     }
 }
 
@@ -771,7 +796,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
                 session->notes.push_back("mission script: " + started.error().message);
             } else {
                 session->mission = true;
-                load_replies(vfs, *session);
+                load_campaign_audio(vfs, *session);
                 if (mission->name == "MISSION01") prepare_church_scene(sim);
                 session->notes.push_back("mission " + mission->name + ": " + mission->script);
             }

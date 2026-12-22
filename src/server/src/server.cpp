@@ -717,6 +717,7 @@ struct GameServer::Impl {
                                                    : ""));
                 continue;
             }
+            if (!ran_any && !session->replies.empty()) session->acknowledge(unit, name);
             ran_any = true;
             if (std::getenv("OE_VIEWER_VERBOSE")) {
                 log("order: " + name + " ran for unit " + std::to_string(unit.value) + ", target " +
@@ -731,13 +732,6 @@ struct GameServer::Impl {
             drop = drop || (!command.empty() && !r.keep_current);
         }
         done_answering();
-        if (ran_any && !session->replies.empty()) {
-            const auto it = session->replies.find(lower_ascii(name));
-            if (it != session->replies.end()) {
-                const auto& choices = it->second;
-                s.execute(choices[s.next_sound_id() % choices.size()]);
-            }
-        }
         done.drop_current = drop && ran_any;
         c.connection->send(net::encode(done));
     }
@@ -910,7 +904,15 @@ struct GameServer::Impl {
             s.execute(sim::cmd::MoveTo{id, goal, sim::ActionInsert::Append});
         }
         if (session->mission && it->vehicle && (chosen || m.to_target)) {
-            const auto path = s.siren_sound(id);
+            auto path = s.siren_sound(id);
+            const auto* prototype = s.unit(id);
+            if (path.empty() && prototype && prototype->wheels > 0 && !session->sirens.empty() &&
+                !prototype->flying() && prototype->mover_class != model::MoverClass::HeliLanding &&
+                prototype->mover_class != model::MoverClass::Boat &&
+                prototype->mover_class != model::MoverClass::Ship) {
+                // Keep the fallback consistent across dispatches of the same vehicle type.
+                path = session->sirens[static_cast<std::uint32_t>(prototype->type) % session->sirens.size()];
+            }
             if (!path.empty()) {
                 const auto sound = s.next_sound_id();
                 s.execute(sim::cmd::PlaySound{path, start, true, true, 0, id});

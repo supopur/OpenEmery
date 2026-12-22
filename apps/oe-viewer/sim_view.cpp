@@ -697,9 +697,9 @@ SimView::Hovered SimView::hovered(const Scene& scene, const MapStream& stream, f
 }
 
 bool SimView::selectable(const sim::ObjectState* o) const {
-    if (!o || (o->flags & (sim::kHidden | sim::kNotSelectable | sim::kInVehicle)) != 0 ||
+    if (!o || (o->flags & (sim::kHidden | sim::kNotSelectable | sim::kInVehicle | sim::kCarried)) != 0 ||
         (o->pose.bits & sim::kPoseStretcher)) {
-        return false; // a casualty on a stretcher is part of the team (the original: not selectable)
+        return false; // pick the carrier when the two people overlap
     }
     if (!(o->flags & (sim::kPlayerUnit | sim::kInjured | sim::kDead)))
         return false;

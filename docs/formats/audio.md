@@ -92,7 +92,7 @@ is then about 120 m. The engine's speed of sound for Doppler is set from this
 | `Specs/freeplayparameters.xml`, `campaign_params.xml` | `<sound name="mod:Audio/Ambient/rain01.wav"/>`, `<sound2>` in weather states | VFS path | rain and thunder |
 | UI XML | `base:Audio/FX/misc/Buttonklick01.wav` | VFS path | button clicks |
 | `Audio/Soundtracks/soundtracks.xml` | `<music file="mod:Audio/Soundtracks/background_05.ogg" level next>` | VFS path | see below |
-| Prototypes (`.e4p`) | an int `Sound` (-1 on 1,218 base prototypes; 0, 1 or 2 on 32 emergency vehicles) and `Door` `OpenSound`/`CloseSound` strings | **unknown**: `Sound` probably picks a built-in vehicle sound (siren?); the door strings are empty in all 1,871 doors | — |
+| Prototypes (`.e4p`) | an int `Sound` (-1 on 1,218 base prototypes; 0, 1 or 2 on 32 emergency vehicles) and `Door` `OpenSound`/`CloseSound` strings | **likely**: `Sound` selects a driver voice (see Campaign audio); the door strings are empty in all 1,871 doors | — |
 
 Facts and quirks (**confirmed**):
 
@@ -146,13 +146,19 @@ Facts and quirks (**confirmed**):
   are text. The second hint argument's meaning is **unknown**.
 - **Confirmed** file layout. `Specs/audiocommands.xml` groups sample filenames by
   command. OpenEmery uses one reply per accepted campaign order, including group
-  orders. It currently uses `Lang/us/Audio/FX/voices/man/0/` for all units. The
-  original choice of voice and sample is **unknown**. Replies and spoken hints use
-  the Voice volume control. Missing recordings leave the text and command intact.
-- **Likely** mapping. For campaign dispatch, OpenEmery interprets prototype
-  `Sound` values 0–2 as sirens 01–03 in `Audio/FX/sirens/` when no explicit
-  siren path is present. A positional loop follows the vehicle through its initial
-  move orders and stops when they end. This does not change driving priority.
-  Free-play mods keep their scripted sirens.
+  orders. The US voice folders under `Lang/us/Audio/FX/voices/` are `man/0`,
+  `man/1`, `man/2` and `woman/0`. Replies and spoken hints use the Voice volume
+  control. Missing recordings leave the text and command intact.
+- **Likely** voice mapping. OpenEmery pairs `Gender` with `Voice` on people
+  and `Sound` on vehicles. The first unit to accept an order speaks. When a
+  reply is missing it tries speaker zero of the same gender. For example, the
+  RTW has gender 1 and sound 1, so it uses the only female speaker. The RW
+  and the paramedic team use male speaker 2.
+- **Unknown** stock siren assignment. Vehicles including helicopters and boats
+  share the same 0–2 sound values. OpenEmery uses an explicit siren path when
+  supplied. For campaign dispatch of wheeled land vehicles without one, the
+  vehicle type modulo the number of available `Audio/FX/sirens/Emsiren01..05.wav`
+  files gives a stable fallback. The positional loop follows the vehicle until
+  its initial move orders end. Free-play mods keep their scripted sirens.
 - The server sends these sounds through the existing sound commands and snapshots.
   The viewer resolves the paths from the player's mounts. No recordings are bundled.

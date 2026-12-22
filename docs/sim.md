@@ -2584,12 +2584,15 @@ left all 20 missions and the tutorial running without script errors. No win veri
 The separate script survey supplies a nonempty integer interval to `GetRandomValue`.
 
 **Mission 1.** The server test in `tests/script/test_mission01_game_data.cpp`
-mounts the installed game and runs the unmodified campaign mission. Run it with
+mounts the installed game and runs the campaign mission. Run it with
 `OE_GAME_DIR` set, targets `oe_tests_server oe_tests_audio` and
 `ctest --preset check -R "Mission 01"`. The audio test mixes the installed soundtrack.
 A local client exercises dispatch, entry jump, selection, the first patient's Lift and
 EnterCar orders, and the firefighter's Pull, MoveTo and StopPull orders. It checks the
 plank's replicated position, mission audio and the transition back to the doctor.
+It also reselects the firefighter carrying the freed patient, requests the command
+bar and pointer, and runs through the collapse. In the viewer, carried patients
+are excluded from selection so an overlapping patient cannot take the carrier's click.
 The test still shortens journeys by placing units near work sites and issues some
 simulation actions directly. The script decides both rescue and two-death failure.
 Mouse picking and other guided detours need manual checks.
@@ -2598,15 +2601,19 @@ The first patient's guidance checks for exactly one selected paramedic team unti
 patient is carried. Clearing selection immediately on Lift sent the tutorial back to
 team selection during the approach. OpenEmery keeps the team selected on Lift during
 missions unless the command specifies its own deselection rule. The original timing
-is **unknown**. A separate late mission check on the last ambulance can request another
-crew even when a doctor is present. That condition is in the installed script and
-remains unchanged.
+is **unknown**. The last ambulance has a separate post-action check that treats a
+present doctor as missing. For the known US revision only, the script preprocessor
+negates that count in memory so the check requests a crew when either the doctor
+or the paramedic team is absent. It checks the normalized file size, fingerprint
+and variable at the edit position. Revised scripts keep their own condition.
 
 The first ambulance check depends on `EActionLeaveCar`. Parameter 0 contains
 the vehicle ID both before and after exit, even once the passenger has left.
-The binding generator treats a zero virtual table in an interpreted actor
-member as invalid for `IsValid`, so checking a yet-unconstructed handle
-cannot dispatch through that null table.
+Interpreted actor members can hold zeros or stale bytes when a script asks
+`IsValid` before construction. On the supported C++ ABIs these handles have
+a virtual table pointer in their first word. The binding compares that word
+with live instances of the requested class and its subclasses. An unknown
+table returns false without an indirect call. This assumes readable storage.
 
 The server supplies a starting fire on the matching church scene's barrel.
 The two frozen pieces receive approximate horizontal velocities on release

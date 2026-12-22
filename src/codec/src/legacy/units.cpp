@@ -338,9 +338,12 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
         out.siren = *s;
     } else if (auto ss = proto->get_string("SirenSound"); ss && !ss->empty()) {
         out.siren = *ss;
-    } else if (const auto index = proto->get_int("Sound"); index && *index >= 0 && *index <= 2) {
-        // Likely a zero-based choice among the installed emergency sirens.
-        out.siren = "mod:Audio/FX/sirens/Emsiren0" + std::to_string(*index + 1) + ".wav";
+    }
+    // People name the voice directly. Vehicles pair Sound with Gender for the driver.
+    const auto voice = proto->get_int("Voice").value_or(proto->get_int("Sound").value_or(-1));
+    const auto gender = proto->get_int("Gender").value_or(0);
+    if (voice >= 0 && (gender == 0 || gender == 1)) {
+        out.command_voice = std::string(gender == 1 ? "woman/" : "man/") + std::to_string(voice);
     }
     out.hydrant = is_hydrant_name(proto->get_string("Name").value_or(""));
     out.surface_terrain = proto->get_string("TerrainNameN").value_or("");

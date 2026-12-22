@@ -117,6 +117,9 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     CHECK(std::ranges::none_of(s.sounds(), [&](const auto& sound) { return sound.object == ambulance; }));
     client.send(net::Order{{ambulance}, "EmptyCar", {}, true, 0});
     step();
+    CHECK(std::ranges::any_of(s.sounds(), [](const auto& sound) {
+        return sound.path.find("/voices/woman/0/") != std::string::npos;
+    }));
     REQUIRE(until([&] { return world.mover(ambulance)->passengers.empty(); }, 150));
     client.command(sim::cmd::SetSelected{ambulance, false});
     client.command(sim::cmd::SetSelected{first_crew.front(), true});
@@ -148,7 +151,7 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
         REQUIRE(replies.size() == 1);
         CHECK(replies.front().deselect.empty());
         CHECK(std::ranges::any_of(s.sounds(), [](const auto& sound) {
-            return !sound.positional && sound.path.find("/voices/man/") != std::string::npos;
+            return !sound.positional && sound.path.find("/voices/man/2/") != std::string::npos;
         }));
         REQUIRE(until([&] { return s.persons().find(patient)->carried_by == team; }, 300));
         for (int i = 0; i < 10; ++i) s.tick();
@@ -183,6 +186,9 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     client.send(engine);
     step();
     REQUIRE(world.mover(rw));
+    CHECK(std::ranges::any_of(s.sounds(), [&](const auto& sound) {
+        return sound.loop && sound.positional && sound.object == rw;
+    }));
     REQUIRE_FALSE(world.mover(rw)->passengers.empty());
     const auto ff = world.mover(rw)->passengers.front();
     // Shorten the journeys to each work site. The mission still receives normal action
@@ -210,6 +216,10 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
         return sound.path.ends_with("/HINT_M01_CAUTION.wav");
     }));
     CHECK(s.is_mission_timer_started("cs0"));
+    client.command(sim::cmd::SetSelected{first_crew.front(), false});
+    client.command(sim::cmd::SetSelected{ff, true});
+    step();
+    step();
     net::Click ground{};
     ground.position = {original.x + 450, original.y, original.z};
     const auto grabbed = at(plank);
@@ -222,6 +232,23 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     client.send(net::Order{{ff}, "StopPull", {}, true, 0});
     step();
     CHECK(until([&] { return !world.mover(ff)->pulling; }, 30));
+    const auto trapped = world.find_by_name("Injured");
+    REQUIRE(trapped);
+    place(ff, at(trapped));
+    net::Click victim{};
+    victim.target = trapped;
+    victim.position = at(trapped);
+    client.send(net::Order{{ff}, "Lift", victim});
+    step();
+    client.command(sim::cmd::SetSelected{ff, false});
+    step();
+    REQUIRE(until([&] { return s.persons().find(trapped)->carried_by == ff; }, 180));
+    client.command(sim::cmd::SetSelected{ff, true});
+    client.send(net::RequestCommandBar{{ff}});
+    client.send(net::RequestPointer{{ff}, {}, victim});
+    step();
+    REQUIRE(client.view().newest->find(ff));
+    CHECK(client.view().newest->find(ff)->patient == trapped);
     const auto heap = world.find_by_name("Heap");
     const auto barrel = world.find_by_name("Barrel");
     REQUIRE(heap);
@@ -239,6 +266,8 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     CHECK_FALSE(s.mission_status().cutscene);
     REQUIRE(until([&] { return s.mission_calls_made(Kind::StartBurning) > ignitions; }));
     REQUIRE(until([&] { return s.has_mission_objective("EXTINGUISH_FIRES"); }));
+    s.execute(sim::cmd::UnloadPerson{ff});
+    REQUIRE(until([&] { return !s.persons().find(trapped)->carried_by; }, 100));
     const auto hydrant = world.find_by_name("hydrant01");
     REQUIRE(s.is_hydrant(hydrant));
     place(ff, at(rw));

@@ -141,6 +141,8 @@ struct UnitPrototype {
     CombatStats combat;
     // Optional siren sound path authored on the prototype (or contributed by an active child).
     std::string siren;
+    // Relative voice bank for spoken orders. Empty for units without a voice.
+    std::string command_voice;
 
     bool flying() const { return mover_class == MoverClass::Airplane; }
     std::optional<AerialRig> aerial;

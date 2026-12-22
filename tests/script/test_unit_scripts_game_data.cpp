@@ -8,6 +8,7 @@
 #include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
+#include "oe/script/legacy_preprocess.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 #include "oe/vfs/vfs.hpp"
@@ -87,6 +88,10 @@ TEST_CASE("base game: unit data of prototypes and vehicles.xml" * doctest::skip(
     const auto& rhc = units.at("mod:prototypes/vehicles/ambulance/rhc.e4p");
     CHECK(rhc.type == 22); // VT_AMBULANCE_RHC
     CHECK(rhc.flying());
+    CHECK(rhc.siren.empty());
+    CHECK(rhc.command_voice == "man/2");
+    CHECK(units.at("mod:prototypes/vehicles/ambulance/rtw.e4p").command_voice == "woman/1");
+    CHECK(tlf.command_voice == "man/0");
     const auto& itw = units.at("mod:prototypes/vehicles/ambulance/itw.e4p");
     CHECK(itw.type == 20); // VT_AMBULANCE_ITW
     CHECK(itw.passengers == 4); // from the prototype itself
@@ -556,4 +561,27 @@ TEST_CASE("BFERF: Extinguish on a burning vehicle with the mod's scripts" *
     const CommandRun ext = run_command(host, sim, "Extinguish", ff, car, pos(sim, car));
     CAPTURE(std::string(ext.refused));
     CHECK(ext.ran);
+}
+
+TEST_CASE("campaign: Mission 01 doctor check is corrected only for the stock revision" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto mount = vfs::DirectoryMount::open(game_data());
+    REQUIRE(mount);
+    vfs::Vfs files;
+    files.add_mount("base", std::move(*mount));
+    constexpr auto path = "Scripts/Game/Mission/1.script";
+    auto bytes = files.read(path);
+    REQUIRE(bytes);
+    std::string input(bytes->begin(), bytes->end());
+    const auto stock = preprocess_legacy_script(input, path, 1);
+    // A changed file with the same path must retain its authored condition.
+    input += "\n";
+    const auto edited = preprocess_legacy_script(input, path, 1);
+    const auto difference = std::mismatch(stock.source.begin(), stock.source.end(),
+                                          edited.source.begin(), edited.source.end());
+    REQUIRE(difference.first != stock.source.end());
+    REQUIRE(difference.second != edited.source.end());
+    CHECK(*difference.first == '!');
+    CHECK(std::string_view(edited.source).substr(
+              static_cast<std::size_t>(difference.second - edited.source.begin())).starts_with("doctors"));
 }
