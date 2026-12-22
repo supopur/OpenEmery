@@ -10,6 +10,9 @@ not possible because the original's internals are unknown (fire maths, pathfindi
 we build something better that keeps what scripts and players observe, and each such
 feature can be switched between `legacy` and `enhanced` (D-026).
 
+See also [compatibility checks](compatibility-checks.md) for a
+comparison with OpenEmery and checks still needed on 911.
+
 ## Much of the game is in the scripts
 
 Most gameplay is not engine code: it lives in the `.script` files (base game and mods)

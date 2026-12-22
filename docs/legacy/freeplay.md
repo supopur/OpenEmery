@@ -100,7 +100,7 @@ All scalar tags under `<freeplayparameters>` use `value="..."`.
 | `TimeSpeedFactor` | `1.0` | `1.0` | `1.0` | `1.0` | `1.0` | `1.0` | Game-clock speed multiplier (**likely**). |
 | `StartBudget` | `75000` | `80000` | `75000` | `160000` | `4000000` | `4000000` | Starting money (**confirmed**). |
 | `MaxBudget` | `160000` | `450000` | `160000` | `300000` | `300000000` | `300000000` | Maximum money cap (**likely**). |
-| `Earnings` | `30000` | `45000` | `30000` | `90000` | `0` | `0` | Periodic/daily budget income (**likely**). |
+| `Earnings` | `30000` | `45000` | `30000` | `90000` | `0` | `0` | Paid at noon in one [Deluxe run](compatibility-checks.md#freeplay-clock-and-budget) (**likely** for 911). |
 | `SquadPriceGrowth` | `30.0` | `30.0` | `30.0` | `20.0` | `0.0` | `0.0` | Percentage/rate by which unit prices scale over time or per purchase (**unknown** exact formula). |
 | `MaxParkingSpace` | `35` | `35` | `35` | `50` | `140` | `140` | Maximum vehicles allowed in base/on map at once (**likely**). |
 | `InitialEventFrequencyBoost` | `100000.0` | `100000.0` | `100000.0` | `100000.0` | `1000.0` | `1000.0` | Multiplier applied to trigger the very first event quickly (**likely**). |
