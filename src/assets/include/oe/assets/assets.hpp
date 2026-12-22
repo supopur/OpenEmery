@@ -80,6 +80,7 @@ struct PrototypePart {
     // shows it only if it switches the child on (model::child_on_at_start). -1: not such a part.
     std::int64_t child = -1;
     bool child_instantiated = true;
+    std::int32_t door = 0; // root door for picking, independent of child switches
     bool ceiling = false; // an open house's roof (its Ceiling list): not drawn while kRoofOff
     std::string attachment{}; // folded root child name, empty for the main mesh
     std::shared_ptr<const std::vector<render::PartTrack>> tracks{};

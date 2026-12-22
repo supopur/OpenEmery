@@ -112,7 +112,7 @@ TEST_CASE("net: client messages survive encoding") {
         SendCommand{true, {sim::kSystemPlayer, sim::cmd::MoveTo{sim::ObjectId{5}, {1, 2, 3}}}},
         Order{{sim::ObjectId{1}, sim::ObjectId{2}},
               "MoveTo",
-              {sim::ObjectId{7}, {1, 2, 3}, true, {4, 5, 6}, {sim::ObjectId{8}, sim::ObjectId{3}}},
+              {sim::ObjectId{7}, {1, 2, 3}, true, {4, 5, 6}, {sim::ObjectId{8}, sim::ObjectId{3}}, 7700},
               false,
               kLeftCtrl},
         RequestCommandBar{{sim::ObjectId{4}, sim::ObjectId{9}}, kLeftCtrl | kRightShift},
@@ -143,6 +143,7 @@ TEST_CASE("net: client messages survive encoding") {
     REQUIRE(order);
     const Order* o = std::get_if<Order>(&*order);
     REQUIRE(o);
+    CHECK(o->click.door == 7700);
     CHECK(o->click.behind == std::vector<sim::ObjectId>{sim::ObjectId{8}, sim::ObjectId{3}});
 }
 

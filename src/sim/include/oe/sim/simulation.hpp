@@ -878,9 +878,11 @@ class Simulation {
 
     // Unit data of an object's prototype, or nullptr.
     const model::UnitPrototype* unit(ObjectId id) const;
+    std::optional<Vec3> house_door_point(ObjectId house, int child, float offset) const;
     // Where a person standing at `from` stands to use a door of `object`: `gap` units
     // in front of its nearest door of that use (any use if `use` is None; entrance doors
-    // only if `entrance`; a negative gap is behind the door, inside), on the ground.
+    // for `entrance`, use the first marked door at its own elevation instead).
+    // A negative gap is behind the door, inside.
     // nullopt if the object has no such door.
     std::optional<Vec3> door_point(ObjectId object, model::DoorUse use, Vec3 from, bool entrance = false,
                                    float gap = 60) const;
@@ -1452,7 +1454,11 @@ class Simulation {
     void place(Mover& m, Vec3 position);
     // Keeps kRoofOff on the open houses with a player's unit inside or a ceiling a script opened.
     void update_roofs();
-    std::vector<ObjectId> roofless_, ceilings_opened_;
+    void set_cutaway(ObjectId house, bool open, bool operate_entrance);
+    void set_house_door(ObjectId house, int child, bool open, bool locked);
+    bool reveals_house(const Mover& m) const;
+    void cross_house(Mover& m, Action& a);
+    std::vector<ObjectId> occupied_houses_;
     // MoveToPoint (parking.cpp): glide towards the target's place and rotation.
     void glide_step(Mover& m, Action& a);
     // A rectangle on the ground: what parking keeps clear of (parking.cpp).

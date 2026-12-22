@@ -260,6 +260,11 @@ with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses un
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
+Protocol 52 adds the foreground house door ID to `Click` for hover and orders.
+The server checks it against the target prototype before passing it to scripts.
+Objects behind the target receive no door ID. The system-only `ShowCeiling`
+command also carries its entrance and closing options and operation.
+
 Protocol 48 carries the host's [fire mode](fire.md#fire-simulation-setting) in
 `Welcome.original_fire`, including for late joins. The server simulates the selected
 rules. Each client resolves the snapshot's one-based effect index against its local

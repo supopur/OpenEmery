@@ -81,6 +81,8 @@ class Scene {
         std::string attachment{};
         std::shared_ptr<const std::vector<render::PartTrack>> tracks{};
         GpuAssets* morph_assets = nullptr;
+        float door_phase = 0;
+        Mat4 door_pose(const Mat4& rest) const;
     };
 
     // Poses are shared across vehicles of the same model.
@@ -224,6 +226,7 @@ class MapStream {
         return it == placed_index_.end() ? nullptr : &tracked_[it->second];
     }
     // A script animating an originally stationary object (doors, barriers).
+    void pose_door(Scene& scene, std::uint32_t id, const std::string& channel, float phase);
     void move_scenery(Scene& scene, std::uint32_t id, const Mat4& world);
     const std::vector<PlacedObject>& placed_objects() const { return tracked_; }
     // What is not drawn is never clicked: pick_scenery skips a hidden object, and the ceiling
@@ -237,8 +240,15 @@ class MapStream {
     // Shows one of placed_objects() with the models fire left of it (0, 1 or 2 as above). Called
     // with 0 while it only burns, this reads the burnt ones ahead on a loader thread.
     void show_burnt(const PlacedObject& object, std::uint8_t stage, Scene& scene);
-    // Append (ray distance, map object ID) for every visible scenery hit.
-    void pick_scenery(Vec3 origin, Vec3 direction, std::vector<std::pair<float, std::uint32_t>>& hits) const;
+    struct PickHit {
+        float distance;
+        std::uint32_t id;
+        std::int32_t door = 0;
+        bool operator<(const PickHit& other) const {
+            return distance == other.distance ? id < other.id : distance < other.distance;
+        }
+    };
+    void pick_scenery(Vec3 origin, Vec3 direction, std::vector<PickHit>& hits) const;
     // The boxes pick_scenery tests first (MapObject::id, world space), for the debug view.
     std::vector<std::pair<std::uint32_t, Aabb>> pick_boxes() const;
     // Placed map objects with lights that are not in placed_objects(): lamps, windows, signs.

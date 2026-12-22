@@ -4,6 +4,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 
@@ -53,5 +54,27 @@ TEST_CASE("AUBMP scales its firefighters independently of vehicles" *
     assets::AssetLoader loader(fs, 1);
     check_scale(loader, "mod:Prototypes/Persons/01 Feuerwehr Auenburg/FWM.e4p", 0.7f);
     check_scale(loader, "mod:Prototypes/Vehicles/Zivilfahrzeuge/BMW_X1_Schwarz.e4p", 1.0f);
+}
+
+TEST_CASE("open house: the door track leaves the hinge fixed while the leaf swings" *
+          doctest::skip(!std::getenv("OE_GAME_DIR"))) {
+    vfs::Vfs fs;
+    mount_game(fs);
+    assets::AssetLoader loader(fs, 1);
+    const auto house = loader.prototype("mod:Prototypes/OpenHouses/holidayhouse/holidayhouse_floor.e4p");
+    REQUIRE(house);
+    const auto door = std::ranges::find(house->parts, 6800, &assets::PrototypePart::door);
+    REQUIRE(door != house->parts.end());
+    REQUIRE(door->tracks);
+    REQUIRE_FALSE(door->tracks->empty());
+    const auto& track = door->tracks->front();
+    CHECK(track.channel == "house:6800");
+    const auto hinge = render::transform_point(door->transform, {});
+    const auto open = track.sample(1);
+    const auto fixed = render::transform_point(open, hinge);
+    CHECK(fixed.x == doctest::Approx(hinge.x).epsilon(0.001));
+    CHECK(fixed.y == doctest::Approx(hinge.y).epsilon(0.001));
+    const auto tip = render::transform_point(open, {hinge.x + 10, hinge.y, hinge.z});
+    CHECK(tip.y == doctest::Approx(hinge.y + 10));
 }
 } // namespace

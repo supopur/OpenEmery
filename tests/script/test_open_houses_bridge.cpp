@@ -19,11 +19,12 @@ namespace {
 SimSetup house_setup() {
     SimSetup s;
     model::UnitPrototype house;
-    house.doors = {{{0, -300, 0}, model::DoorUse::None, true}, {{200, 0, 0}, model::DoorUse::None, false}};
+    house.doors = {{{0, -300, 0}, model::DoorUse::None, true, {}, {}, 7700, 0, {0, -1, 0}},
+                   {{200, 0, 0}, model::DoorUse::None, false, {}, {}, 91, 4}};
     s.units["house_ground.e4p"] = house;
 
     model::UnitPrototype roof_only;
-    roof_only.doors = {{{0, -200, 300}, model::DoorUse::None, false}};
+    roof_only.doors = {{{0, -200, 300}, model::DoorUse::None, true, {}, {}, 42}};
     s.units["house_noground.e4p"] = roof_only;
 
     model::UnitPrototype ff;
@@ -68,11 +69,12 @@ int TestHouseListAndDoors()
 
     if (h->HasGroundEntrance()) mask |= 8;
     int eid = h->GetEntranceDoorID();
-    if (eid == 1 && h->IsDoor(eid) && h->IsDoor(2) && !h->IsDoor(0) && !h->IsDoor(9)) mask |= 16;
+    if (eid == 7700 && h->IsDoor(eid) && h->IsDoor(91) && !h->IsDoor(1)
+        && h->IsEntranceDoor(eid) && !h->IsEntranceDoor(91) && h->GetChildID(4) == 91) mask |= 16;
 
     Vector front = h->GetEntrancePosition(true);
     Vector back = h->GetEntrancePosition(false);
-    Vector backFar = h->GetEntrancePosition(false, 200.f);
+    Vector backFar = h->GetEntrancePosition(true, -200.f);
     // Door is at (0, -300, 0) on house at (1000, 1000, 0), so front is < 700 and back is > 700.
     if (front.y < 650.f && back.y > 750.f && backFar.y > back.y) mask |= 32;
 
@@ -82,18 +84,21 @@ int TestHouseListAndDoors()
 
     if (!h->IsOpen() && !h->IsLocked() && !h->IsDoorLocked(eid)) mask |= 128;
     h->OpenDoor(eid);
-    if (h->IsOpen()) mask |= 256;
+    if (!h->IsOpen()) mask |= 256;
+    h->CloseDoor(eid);
 
     if (!h->IsCeilingOpen()) mask |= 512;
-    h->ShowCeiling(false);
-    if (h->IsCeilingOpen()) mask |= 1024;
-    h->ShowCeiling(true);
+    h->ShowCeiling(false, false, false);
+    h->Close();
+    h->ShowCeiling(true, false, false);
+    if (h->IsCeilingOpen() && h->IsOpen()) mask |= 1024;
+    h->UpdateOpenCloseState();
     if (!h->IsCeilingOpen()) mask |= 2048;
 
     OpenHouseList noGroundList("RoofHouse");
     if (noGroundList.GetNumOpenHouses() == 1) {
         OpenHouse *rh = noGroundList.GetOpenHouse(0);
-        if (rh->IsValid() && !rh->HasGroundEntrance() && rh->GetEntranceDoorID() == 0) mask |= 4096;
+        if (rh->IsValid() && !rh->HasGroundEntrance() && rh->GetEntranceDoorID() == 42) mask |= 4096;
     }
     return mask;
 }
@@ -156,12 +161,16 @@ TEST_CASE("OpenHouse list, doors, ceiling and persons inside bridge") {
     // Put persons inside the houses via sim commands.
     sim.execute(cmd::EnterHouse{ff, house, ActionInsert::NewList});
     sim.execute(cmd::EnterHouse{civ, house, ActionInsert::NewList});
-    sim.execute(cmd::EnterHouse{roof_civ, roof_house, ActionInsert::NewList});
-    sim.tick();
+    sim.execute(cmd::SetPersonBehaviour{roof_civ, cmd::BehaviourSetting::EnteredHouse,
+                                        static_cast<float>(roof_house.value), false, {}});
+    for (int i = 0; i < 60; ++i) sim.tick();
+    CHECK((sim.world().flags(sim.world().slot(house)) & kRoofOff) != 0);
+    CHECK_FALSE((sim.world().flags(sim.world().slot(roof_house)) & kRoofOff) != 0);
 
     CHECK(call_int(host, *sid, "TestPersonsInside") == 127);
 
     sim.execute(cmd::LeaveHouse{ff, house, ActionInsert::NewList});
-    sim.tick();
+    for (int i = 0; i < 60; ++i) sim.tick();
+    CHECK_FALSE((sim.world().flags(sim.world().slot(house)) & kRoofOff) != 0);
     CHECK(sim.world().mover(ff)->house == kNoObject);
 }

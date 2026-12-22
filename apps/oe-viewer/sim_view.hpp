@@ -333,7 +333,7 @@ class SimView {
     std::optional<net::SelectionRect> selection_rect_;
     void pick(sim::ObjectId hit, const sim::Snapshot& snapshot, net::SelectClick mode, const Ray& ray,
               const MapStream& stream, const net::SelectionRect* drag = nullptr);
-    using PickHits = std::vector<std::pair<float, std::uint32_t>>;
+    using PickHits = std::vector<MapStream::PickHit>;
     sim::ObjectId unit_hits(const Ray& ray, const sim::Snapshot& snapshot, const Scene& scene,
                             const MapStream& stream, PickHits& hits) const;
     // Contextual candidates ranked by ray depth, with the ground as the fallback.
@@ -344,6 +344,7 @@ class SimView {
         std::vector<sim::ObjectId> behind; // further objects under the pointer
         sim::ObjectId unit{}; // left-click selection candidate
         bool has_ground = false;
+        std::int32_t door = 0;
     };
     bool vehicle_mesh_picking_ = true;
     std::unordered_map<std::uint32_t, PickBox> pick_boxes_;
@@ -355,7 +356,7 @@ class SimView {
     // `behind` it under the pointer.
     void order(const std::vector<sim::ObjectId>& units, const std::string& command, sim::ObjectId target,
                Vec3 position, bool on_self = false, const Vec3* floor = nullptr,
-               const std::vector<sim::ObjectId>& behind = {});
+               const std::vector<sim::ObjectId>& behind = {}, std::int32_t door = 0);
     void request_bar(double now);
     // What has arrived from the server since the last frame: objects, answers.
     void take_in();
@@ -367,7 +368,7 @@ class SimView {
     void apply_hidden(MapStream& stream, Scene& scene);
     void toggle_lights(const drivers::InputFrame& input, const sim::Snapshot& snapshot);
     void request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor = nullptr,
-                         const std::vector<sim::ObjectId>& behind = {});
+                         const std::vector<sim::ObjectId>& behind = {}, std::int32_t door = 0);
     // The target highlight: asks for the picked command's targets around the view when due, and
     // gathers the instances of those the last answer named.
     void request_targets(const Scene& scene, std::uint32_t width, std::uint32_t height, double now);

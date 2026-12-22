@@ -666,7 +666,7 @@ bool Input::LShiftPressed() {
 // of the buildings it leaves and enters. The target point is the clicked point
 // (Game::GetCommandPos); a click on an open house with an entrance means inside it. For a
 // person already inside, the point decides: within that house it stays, else it leaves.
-MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int) {
+MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int child) {
     MoveResult mr;
     mr.Mode = MOVE_ABORT;
     sim::Simulation* s = bridge::simulation();
@@ -701,9 +701,16 @@ MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int)
     sim::ObjectId into = tid && is_kind(*s, tid, sim::ObjectKind::OpenHouse) ? tid : sim::kNoObject;
     std::optional<oe::Vec3> into_door;
     if (into) {
+        const auto* u = s->unit(into);
+        if (!u || u->house_door(child) || (into != m->house &&
+            (!u->has_ground_entrance() || !(s->world().flags(s->world().slot(into)) & sim::kRoofOff)))) {
+            mr.Mode = MOVE_ABORT;
+            return mr;
+        }
         into_door = s->door_point(into, model::DoorUse::None, here, true, kDoorGap);
-        if (!into_door) {
-            into = sim::kNoObject; // no entrance: walk up to it
+        if (!into_door && into != m->house) {
+            mr.Mode = MOVE_ABORT;
+            return mr;
         }
     }
     const sim::ObjectId from = m->house;
@@ -715,7 +722,11 @@ MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int)
     }
     if (from) {
         const auto out_door = s->door_point(from, model::DoorUse::None, here, true, -kDoorGap);
-        mr.Intermediate1 = bridge::vec_to_legacy(out_door.value_or(here));
+        if (!out_door || !s->unit(from)->has_ground_entrance()) {
+            mr.Mode = MOVE_ABORT;
+            return mr;
+        }
+        mr.Intermediate1 = bridge::vec_to_legacy(*out_door);
         mr.LeaveHouse = house_handle(from);
         if (into) {
             mr.Mode = MOVE_HOUSE_TO_HOUSE;

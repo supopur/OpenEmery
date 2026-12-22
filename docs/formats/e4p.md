@@ -263,6 +263,9 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
   `Door.GroupId`. Nine first entrances have local `PosZ` at or above 100.
   Keep `Rotation` and the child ID even for `Instantiate = 0` (ruin10's virtual
   entrance is 7700). See [door points and ground entry](../legacy/open-houses.md).
+- **Confirmed** on those 94 doors. All have a vertical axis and an `OpenAngle`
+  of 90 or −90 degrees. 89 have `Door.Type` zero, five have type one. **Likely**
+  type zero swings about the child origin. Type one's motion is **unknown**.
 - Model space: x forward, +y to the left (**likely**: the passenger doors of the squad
   vehicles sit at -y, the right-hand side).
 - `Flags` on `<Prototype>` holds the legacy `ObjectFlag` bits (**confirmed**: the base

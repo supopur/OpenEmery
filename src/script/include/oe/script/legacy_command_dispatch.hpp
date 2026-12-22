@@ -140,7 +140,7 @@ std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::O
 using SceneryClick = CommandChoice;
 CommandChoice scenery_click(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
                             std::span<const sim::ObjectId> units, std::span<const sim::ObjectId> candidates,
-                            Vec3 position);
+                            Vec3 position, int door = 0);
 inline CommandChoice scenery_click(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
                                    sim::ObjectId unit, std::span<const sim::ObjectId> candidates, Vec3 position) {
     return scenery_click(host, sim, command, std::span{&unit, 1}, candidates, position);

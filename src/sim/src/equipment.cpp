@@ -549,6 +549,7 @@ bool Simulation::apply_equipment(const CommandMessage& msg) {
                 } else if constexpr (std::is_same_v<T, cmd::UseEquipment>) {
                     if (check_person(c.person)) {
                         Action a = action(Action::Type::UseEquipment);
+                        a.child_id = c.child;
                         a.other = c.target;
                         a.target = c.point;
                         a.value = std::max(0.0f, c.seconds);
@@ -590,6 +591,12 @@ bool Simulation::apply_equipment(const CommandMessage& msg) {
                         if (!allowed(msg.issuer, c.object, reason)) {
                             reject(reason);
                         } else {
+                            constexpr std::uint32_t locked = 1u << 1;
+                            if (((object_flags(c.object) ^ c.flags) & locked) &&
+                                world_.kind(world_.slot(c.object)) == ObjectKind::OpenHouse) {
+                                if (const auto* u = unit(c.object); u && u->entrance_door())
+                                    set_house_door(c.object, u->entrance_door()->id, false, (c.flags & locked) != 0);
+                            }
                             object_flags_[c.object] = c.flags;
                         }
                     }
@@ -671,6 +678,20 @@ void Simulation::equipment_step(Mover& m, Action& a) {
             break;
         }
         bool ok = true;
+        if (m.equipment == model::kEquipFireAxe && world_.exists(a.other) &&
+            world_.kind(world_.slot(a.other)) == ObjectKind::OpenHouse) {
+            const auto* u = unit(a.other);
+            const auto& doors = world_.house_state(a.other).doors;
+            const auto locked = [&](int id) {
+                const auto it = doors.find(id);
+                return it != doors.end() && it->second.second;
+            };
+            const auto* entrance = u ? u->entrance_door() : nullptr;
+            const int child = entrance && locked(entrance->id) ? entrance->id : a.child_id;
+            const auto point = house_door_point(a.other, child, 0);
+            ok = point && locked(child) && in_reach(a.other, *point);
+            if (ok) set_house_door(a.other, child, true, false);
+        }
         // The script supplies the cutting time. Recheck the wreck when the cut finishes:
         // it may have moved, or a second firefighter may already have freed the driver.
         if (m.equipment == model::kEquipShears) {

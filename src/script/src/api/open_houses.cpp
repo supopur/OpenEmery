@@ -17,10 +17,7 @@
 namespace oe::legacy_api {
 namespace {
 
-using sim::operator+;
-using sim::operator*;
-
-constexpr float kDoorGap = 60.0f; // likely: matches units.cpp kDoorGap
+constexpr float kDoorGap = 60.0f;
 constexpr std::size_t kHouseBorrowRingSize = 256;
 
 OpenHouse* borrow_open_house(sim::ObjectId id) {
@@ -62,57 +59,26 @@ sim::Simulation* bound_person(const Actor& a, sim::ObjectId& id) {
     return s;
 }
 
-// Likely: 1-based index into model::UnitPrototype::doors (0 means no entrance door,
-// because model::UnitDoor does not store legacy .e4p child IDs).
-int entrance_door_id(const sim::Simulation& s, sim::ObjectId house_id) {
-    const model::UnitPrototype* u = s.unit(house_id);
-    if (!u) {
-        return 0;
-    }
-    for (std::size_t i = 0; i < u->doors.size(); ++i) {
-        if (u->doors[i].entrance) {
-            return static_cast<int>(i + 1);
-        }
-    }
-    return 0;
+int entrance_door_id(const sim::Simulation& s, sim::ObjectId house) {
+    const auto* u = s.unit(house);
+    const auto* door = u ? u->entrance_door() : nullptr;
+    return door ? door->id : 0;
 }
 
-bool has_door(const sim::Simulation& s, sim::ObjectId house_id, int door_id) {
-    const model::UnitPrototype* u = s.unit(house_id);
-    return u && door_id >= 1 && static_cast<std::size_t>(door_id) <= u->doors.size();
+bool has_door(const sim::Simulation& s, sim::ObjectId house, int child) {
+    const auto* u = s.unit(house);
+    return u && u->house_door(child);
 }
 
-Vec3 rotate_vec(const Mat3& r, Vec3 v) {
-    return {r.m[0][0] * v.x + r.m[0][1] * v.y + r.m[0][2] * v.z,
-            r.m[1][0] * v.x + r.m[1][1] * v.y + r.m[1][2] * v.z,
-            r.m[2][0] * v.x + r.m[2][1] * v.y + r.m[2][2] * v.z};
+Vector door_position(const sim::Simulation& s, sim::ObjectId house, int child, bool front, float offset) {
+    const float gap = offset != 0 ? offset : (front ? kDoorGap : -kDoorGap);
+    return bridge::vec_to_legacy(s.house_door_point(house, child, gap).value_or(Vec3{}));
 }
 
-Vector door_position(const sim::Simulation& s, sim::ObjectId house_id, int door_id, bool front,
-                     float offset) {
-    const model::UnitPrototype* u = s.unit(house_id);
-    const std::uint32_t slot = s.world().slot(house_id);
-    if (!u || slot == sim::World::kNoSlot || door_id < 1 ||
-        static_cast<std::size_t>(door_id) > u->doors.size()) {
-        return {};
-    }
-    const model::UnitDoor& d = u->doors[static_cast<std::size_t>(door_id - 1)];
-    const Mat3& r = s.world().rotation(slot);
-    const Vec3 origin = s.world().position(slot);
-
-    Vec3 out{d.position.x, d.position.y, 0.0f};
-    if (const float len = sim::length_xy(out); len > 1.0f) {
-        out = out * (1.0f / len);
-    } else {
-        out = {1.0f, 0.0f, 0.0f};
-    }
-
-    // Likely: front = outside (+gap), back = inside (-gap); positive offset overrides default gap.
-    const float gap = offset > 0.0f ? offset : kDoorGap;
-    const float sign = front ? 1.0f : -1.0f;
-    Vec3 p = origin + rotate_vec(r, d.position) + rotate_vec(r, out) * (sign * gap);
-    p.z = s.ground_height(p.x, p.y);
-    return bridge::vec_to_legacy(p);
+Vector entrance_position(const sim::Simulation& s, sim::ObjectId house, bool front, float offset) {
+    const int child = entrance_door_id(s, house);
+    if (!child && offset == 0) return bridge::vec_to_legacy(s.world().position(s.world().slot(house)));
+    return door_position(s, house, child, front, offset);
 }
 
 bool is_squad_person(const sim::Simulation& s, sim::ObjectId id) {
@@ -175,7 +141,29 @@ bool OpenHouse::IsDoor(int door_id) const {
 }
 
 bool OpenHouse::HasGroundEntrance() const {
-    return GetEntranceDoorID() != 0;
+    sim::ObjectId id;
+    const auto* s = bound_house(*this, id);
+    const auto* u = s ? s->unit(id) : nullptr;
+    return s && (!u || u->has_ground_entrance());
+}
+
+bool OpenHouse::IsEntranceDoor(int child) const {
+    sim::ObjectId id;
+    const auto* s = bound_house(*this, id);
+    const auto* u = s ? s->unit(id) : nullptr;
+    const auto* d = u ? u->house_door(child) : nullptr;
+    return d && d->entrance;
+}
+
+int OpenHouse::GetChildID(int group) const {
+    sim::ObjectId id;
+    const auto* s = bound_house(*this, id);
+    if (const auto* u = s ? s->unit(id) : nullptr) {
+        for (const auto& d : u->doors) {
+            if (d.group == group && d.attachment.empty()) return d.id;
+        }
+    }
+    return -1;
 }
 
 Vector OpenHouse::GetDoorPosition(int door_id, bool front) const {
@@ -197,8 +185,7 @@ Vector OpenHouse::GetEntrancePosition(bool front, float offset) const {
     if (!s) {
         return {};
     }
-    const int door_id = entrance_door_id(*s, id);
-    return door_position(*s, id, door_id, front, offset);
+    return entrance_position(*s, id, front, offset);
 }
 
 void OpenHouse::GetEntrancePosition(bool front, float& x, float& y, float& z) const {
@@ -209,24 +196,7 @@ void OpenHouse::GetEntrancePosition(bool front, float& x, float& y, float& z) co
 }
 
 bool OpenHouse::IsOpen() const {
-    sim::ObjectId id;
-    sim::Simulation* s = bound_house(*this, id);
-    if (!s) {
-        return false;
-    }
-    const sim::HouseState& st = s->world().house_state(id);
-    const int eid = entrance_door_id(*s, id);
-    if (eid != 0) {
-        const auto it = st.doors.find(eid);
-        return it != st.doors.end() && it->second.first;
-    }
-    // Likely: without an entrance door, the house is open when any door is.
-    for (const auto& [door, flags] : st.doors) {
-        if (flags.first) {
-            return true;
-        }
-    }
-    return false;
+    return IsCeilingOpen();
 }
 
 bool OpenHouse::IsLocked() const {
@@ -251,24 +221,37 @@ void OpenHouse::OpenDoor(int door_id) {
     if (!s || !has_door(*s, id, door_id)) {
         return;
     }
-    // Likely: opening a door also unlocks it.
-    bridge::execute(sim::cmd::SetHouseState{id, door_id, true, false});
+    if (!IsDoorLocked(door_id)) bridge::execute(sim::cmd::SetHouseState{id, door_id, true, false});
+}
+
+void OpenHouse::CloseDoor(int child) {
+    sim::ObjectId id;
+    if (bound_house(*this, id) && IsDoor(child) && !IsDoorLocked(child))
+        bridge::execute(sim::cmd::SetHouseState{id, child, false, false});
 }
 
 bool OpenHouse::IsCeilingOpen() const {
     sim::ObjectId id;
-    sim::Simulation* s = bound_house(*this, id);
-    return s && s->world().house_state(id).ceiling_hidden;
+    const auto* s = bound_house(*this, id);
+    return s && (s->world().flags(s->world().slot(id)) & sim::kRoofOff);
 }
 
-void OpenHouse::ShowCeiling(bool show, bool, bool) const {
+void OpenHouse::ShowCeiling(bool show, bool operate_entrance, bool close_now) const {
     sim::ObjectId id;
-    sim::Simulation* s = bound_house(*this, id);
-    if (!s) {
-        return;
-    }
-    // Likely: ShowCeiling(false) hides ("opens") the ceiling; the other two flags are ignored.
-    bridge::execute(sim::cmd::ShowCeiling{id, show});
+    if (bound_house(*this, id))
+        bridge::execute(sim::cmd::ShowCeiling{id, show, operate_entrance, close_now});
+}
+
+void OpenHouse::Close() {
+    sim::ObjectId id;
+    if (bound_house(*this, id))
+        bridge::execute(sim::cmd::ShowCeiling{id, true, true, true, sim::cmd::CeilingOp::Close});
+}
+
+void OpenHouse::UpdateOpenCloseState() {
+    sim::ObjectId id;
+    if (bound_house(*this, id))
+        bridge::execute(sim::cmd::ShowCeiling{id, true, true, true, sim::cmd::CeilingOp::Refresh});
 }
 
 int OpenHouse::NumSquadPersonsInside() const {
@@ -347,7 +330,8 @@ bool Person::IsInHouseWithGroundEntrance() const {
     if (hslot == sim::World::kNoSlot || s->world().kind(hslot) != sim::ObjectKind::OpenHouse) {
         return false;
     }
-    return entrance_door_id(*s, m->house) != 0;
+    const auto* u = s->unit(m->house);
+    return !u || u->has_ground_entrance();
 }
 
 Vector Person::GetEnteredHouseEntrancePosition(bool front) const {
@@ -364,7 +348,7 @@ Vector Person::GetEnteredHouseEntrancePosition(bool front) const {
     if (hslot == sim::World::kNoSlot || s->world().kind(hslot) != sim::ObjectKind::OpenHouse) {
         return {};
     }
-    return door_position(*s, m->house, entrance_door_id(*s, m->house), front, 0.0f);
+    return entrance_position(*s, m->house, front, 0.0f);
 }
 
 void Person::GetEnteredHouseEntrancePosition(bool front, float& x, float& y, float& z) const {

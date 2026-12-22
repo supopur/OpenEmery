@@ -583,6 +583,11 @@ OpenHouse::IsLocked() const
 OpenHouse::IsOpen() const
 OpenHouse::IsDoorLocked(int) const
 OpenHouse::OpenDoor(int)
+OpenHouse::CloseDoor(int)
+OpenHouse::Close()
+OpenHouse::UpdateOpenCloseState()
+OpenHouse::IsEntranceDoor(int) const
+OpenHouse::GetChildID(int) const
 OpenHouse::IsCeilingOpen() const
 OpenHouse::ShowCeiling(bool,bool,bool) const
 OpenHouse::GetEntranceDoorID() const

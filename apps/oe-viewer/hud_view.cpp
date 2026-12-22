@@ -751,7 +751,7 @@ void HudView::draw_markers(const SimView& sim, const Scene& scene, const MapStre
             }
         }
     }
-    std::vector<std::pair<float, std::uint32_t>> hits;
+    std::vector<MapStream::PickHit> hits;
     for (const auto& peer : sim.camera_labels()) {
         const auto at = peer.position;
         const auto projected = project(at);
@@ -759,7 +759,7 @@ void HudView::draw_markers(const SimView& sim, const Scene& scene, const MapStre
         hits.clear();
         stream.pick_scenery(eye, normalize(at - eye), hits);
         const float distance = length(at - eye);
-        if (std::any_of(hits.begin(), hits.end(), [&](auto hit) { return hit.first < distance - 1; })) continue;
+        if (std::any_of(hits.begin(), hits.end(), [&](auto hit) { return hit.distance < distance - 1; })) continue;
         UiTextStyle style;
         style.font = resources_->font("mod:Fonts/arial_8");
         if (!style.font) continue;

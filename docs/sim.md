@@ -87,7 +87,7 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
 | Fly | `FlyTo` | Climbs to `kFlyHeight` (1000), turns and flies straight to the point; with `land` it descends and stands on the ground facing `heading` (radians 0..2π, negative: any). Without `land` it stays in the air. A unit in the air is `kAirborne`. |
 | Enter, leave a vehicle | `EnterVehicle`, `LeaveVehicle` | A person walks to the vehicle's person door and gets in if a seat is free (`max_passengers`). People leaving stand side by side along the vehicle at that door. Leaving fails while the vehicle is in the air. |
 | Put in a vehicle | `PutInVehicle` | A unit walks to the vehicle's door and puts the person it leads (or the given person) into a transport place (`max_transports`). Transports ride along like passengers. |
-| Enter, leave a house | `EnterHouse`, `LeaveHouse` | Marks the person inside the house (`kInHouse`, still drawn; see the open questions) or outside again, at the nearest entrance door. The scripts walk to the entrance door first (`GetTargetPoint` with the entrance door of the open house). Inside a house people walk straight lines. |
+| Enter, leave a house | `EnterHouse`, `LeaveHouse` | Walks through the first marked entrance after checking reach, lock and space, then updates membership and `kInHouse`. Ladder entry is separate. Inside, people walk straight lines. See [open houses](legacy/open-houses.md). |
 | Return to base | `ReturnToBase` | Drives, walks or flies to `SimSetup::base`, then leaves the game with its passengers (`Removed` events). Without a base (today: no map gives one) it leaves at once. |
 | Delete | `DeleteOwner` | Leaves the game when the action is reached; any object. |
 | Animation | `SwitchAnim` | Records the animation name (`Simulation::animation_name`); snapshots carry it with the held equipment and the current action (`ObjectState::animation`, `equipment`, `action`), from which the viewer picks the clip ([legacy/animations.md](legacy/animations.md)). With a `duration` over 0 it is the legacy `PushActionInterruptAnim` with a time: the clip shows while the action is at the front, for that many seconds, and the recorded name stays. `ObjectState::pose` (`PoseState`) adds the other person (target, opponent, leader, led), pose bits (led, leading, aiming, kneeling, hostage, panic, police, gangster), the front action's mode, agent and phase, and counters of shots, blows, hits, throws and animation switches, so the client plays each one-shot clip once even when it misses snapshots. |
@@ -148,7 +148,7 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   (`model::Equipment`; 0 = nothing). `Simulation::equipment()`.
 - **What an object carries:** `UnitPrototype::carries`, from the prototype's `OF_HAS_*`
   flags ([formats/e4p.md](formats/e4p.md#unit-data-vehicles-people-open-houses)); `carried_equipment()`. `object_flags()` gives the legacy `ObjectFlag` bits: the prototype's,
-  replaced by `SetObjectFlags` (game only; the scripts' `SetFlag`, `ClearFlag`).
+  overridden by nonzero placement flags for open houses and replaced by `SetObjectFlags` (game only; the scripts' `SetFlag`, `ClearFlag`).
 - **Hydrants:** `UnitPrototype::hydrant` (from the prototype name); in use while a hose is
   on it (`hydrant_in_use()`).
 - **Vehicle connectors:** `UnitPrototype::connectors`, the `connector0..N` children of the
@@ -2745,15 +2745,14 @@ light are still missing. `SetDefaultMessageGroup` supplies the group read by
 
 ## Script-made units, building ranges, roofs
 
-These are the current approximations. See [open houses](legacy/open-houses.md)
-for script requirements, compatibility checks and known gaps.
+See [open houses](legacy/open-houses.md) for entry, visibility and regression coverage.
 
 - A person or vehicle from `Game::CreatePerson` / `CreateVehicle` is not shown until the script
   places it (`SetPosition`, or it leaves a vehicle or house): mods keep "virtual" people such as
   dispatchers this way (**likely** what the original does). Scripts still find and select it.
 - Script closest-object searches measure to a building's footprint (0 inside it), not to its
   origin (**likely**: Montana searches 20 units for an open house around a point deep inside one).
-- An open house is drawn without its ceiling while a player's unit is inside or after
+- An open house is drawn without its ceiling while an active squad member is inside or after
   `ShowCeiling(false)`.
   Clicks pass through a ceiling that is not drawn.
 - MoveTo of a person inside an open house: a point within the house's footprint keeps them inside,

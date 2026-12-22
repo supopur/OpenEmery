@@ -16,6 +16,8 @@
 namespace oe::codec::legacy {
 namespace {
 
+Mat4 parse_child_transform(const model::PropertyNode& c);
+
 char lower_char(char c) {
     return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
 }
@@ -331,6 +333,10 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
             const int use = d->get_int("ActionType").value_or(0);
             door.use = use >= 1 && use <= 3 ? static_cast<model::DoorUse>(use) : model::DoorUse::None;
             door.entrance = d->get_int("Entrance").value_or(0) != 0;
+            door.id = c.get_int("ID").value_or(static_cast<int>(out.doors.size() + 1));
+            door.group = d->get_int("GroupId").value_or(0);
+            const auto xf = parse_child_transform(c);
+            door.front = {xf.m[0][0], xf.m[1][0], xf.m[2][0]};
             door.name = c.get_string("Name").value_or("");
             out.doors.push_back(std::move(door));
         }

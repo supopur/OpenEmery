@@ -39,7 +39,7 @@ model::UnitPrototype helicopter() {
 
 model::UnitPrototype house() {
     model::UnitPrototype u;
-    u.doors = {{{0, -300, 0}, model::DoorUse::None, true}};
+    u.doors = {{{0, -300, 0}, model::DoorUse::None, true, {}, {}, 7700, 0, {0, -1, 0}}};
     return u;
 }
 
@@ -255,9 +255,9 @@ TEST_CASE("unit actions: open house door and ceiling state") {
     CHECK(sim.world().house_state(h).ceiling_hidden);
     sim.execute(cmd::ShowCeiling{p, false}); // not a house
     CHECK_FALSE(sim.world().house_state(p).ceiling_hidden);
-    sim.execute(cmd::SetHouseState{h, 1, true, true});
-    CHECK(sim.world().house_state(h).doors.at(1) == std::pair{true, true});
-    sim.execute(cmd::SetHouseState{h, 0, true, true}); // doors are 1-based
+    sim.execute(cmd::SetHouseState{h, 7700, true, true});
+    CHECK(sim.world().house_state(h).doors.at(7700) == std::pair{true, true});
+    sim.execute(cmd::SetHouseState{h, 0, true, true}); // no such child
     sim.execute(cmd::SetHouseState{h, 99, true, true});
     CHECK(sim.world().house_state(h).doors.size() == 1);
     sim.execute(cmd::Remove{h});
@@ -376,4 +376,112 @@ TEST_CASE("unit actions: AddPassenger seats a person at once, until the vehicle 
     CHECK_FALSE(sim.world().mover(crew.back())->vehicle); // no seat left
     sim.execute(cmd::AddPassenger{rtw, crew.front()}); // already inside: nothing changes
     CHECK(sim.world().mover(rtw)->passengers.size() == seats);
+}
+
+TEST_CASE("open house: grouped leaves rotate with the building and share locks") {
+    auto setup = unit_setup();
+    auto& doors = setup.units.at("house.e4p").doors;
+    doors = {{{-10, 100, 25}, model::DoorUse::None, true, {}, {}, 42, 3, {0, 1, 0}},
+             {{10, 100, 25}, model::DoorUse::None, true, {}, {}, 88, 3, {0, 1, 0}},
+             {{200, 0, 0}, model::DoorUse::None, true, {}, {}, 77}};
+    Simulation sim(setup);
+    const auto h = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "house.e4p", "house", {10, 20, 30}, 1.5707963f, {}});
+    const auto front = sim.door_point(h, model::DoorUse::None, {10, 220, 30}, true);
+    REQUIRE(front);
+    CHECK(front->x == doctest::Approx(-150));
+    CHECK(front->y == doctest::Approx(20));
+    CHECK(front->z == doctest::Approx(55));
+    CHECK(sim.house_door_point(h, 88, 60) == front);
+    CHECK_FALSE(sim.house_door_point(h, 1, 60));
+    sim.execute(cmd::SetObjectFlags{h, 66});
+    CHECK(sim.world().house_state(h).doors.at(88).second);
+    sim.execute(cmd::ShowCeiling{h, false});
+    CHECK(sim.world().house_state(h).doors.at(42).second);
+    sim.execute(cmd::SetHouseState{h, 88, true, false});
+    CHECK(sim.object_flags(h) == 64);
+    CHECK(sim.world().house_state(h).doors.at(42).first);
+    CHECK_FALSE(sim.world().house_state(h).doors.contains(77));
+}
+
+TEST_CASE("open house: placement lock, distance and removal prevent crossing and dependent walks") {
+    model::Map map;
+    auto& o = map.objects.emplace_back();
+    o.id = 41;
+    o.kind = model::MapObjectKind::OpenHouse;
+    o.prototype = "house.e4p";
+    o.object_flags = 194;
+    o.rotation = rotation_z(0);
+    Simulation sim(map, unit_setup());
+    const ObjectId h{41};
+    const Vec3 front{0, -360, 0};
+    const ObjectId p = spawn(sim, ObjectKind::Person, "", "p", front);
+    const auto enter = [&] {
+        sim.execute(cmd::EnterHouse{p, h});
+        sim.execute(cmd::MoveTo{p, {0, 0, 0}, ActionInsert::Append});
+    };
+    enter();
+    sim.tick();
+    CHECK(queue(sim, p).empty());
+    CHECK(pos(sim, p) == front);
+    sim.execute(cmd::SetObjectFlags{h, 192});
+    sim.execute(cmd::SetPosition{p, {0, -900, 0}});
+    enter();
+    sim.tick();
+    CHECK(queue(sim, p).empty());
+    CHECK_FALSE(sim.world().mover(p)->house);
+    sim.execute(cmd::SetPosition{p, front});
+    enter();
+    sim.tick();
+    REQUIRE_FALSE(queue(sim, p).empty());
+    sim.execute(cmd::Remove{h});
+    sim.tick();
+    CHECK(queue(sim, p).empty());
+    CHECK_FALSE(sim.world().mover(p)->house);
+}
+
+TEST_CASE("open house: occupied doorway blocks entry and the last squad departure hides civilians") {
+    auto setup = unit_setup();
+    setup.units["crew"].person.emplace();
+    setup.units["crew"].person->role = static_cast<int>(PersonRole::Squad);
+    Simulation sim(setup);
+    const auto h = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "house", {});
+    const auto ff = spawn(sim, ObjectKind::Person, "crew", "ff", {0, -360, 0});
+    const auto other = spawn(sim, ObjectKind::Person, "crew", "other", {50, -360, 0});
+    const auto inside = [&](ObjectId person, bool enter) {
+        sim.execute(cmd::SetPersonBehaviour{person, cmd::BehaviourSetting::EnteredHouse,
+                                            enter ? static_cast<float>(h.value) : 0.f, false, {}});
+    };
+    ObjectId centre;
+    for (int i = -2; i <= 2; ++i) {
+        const auto civ = spawn(sim, ObjectKind::Person, "", "civ", {45.f * static_cast<float>(i), -240, 0});
+        inside(civ, true);
+        if (i == 0) centre = civ;
+    }
+    sim.execute(cmd::EnterHouse{ff, h});
+    sim.tick();
+    CHECK(queue(sim, ff).empty());
+    CHECK_FALSE(sim.world().mover(ff)->house);
+    sim.execute(cmd::Remove{centre});
+    sim.execute(cmd::EnterHouse{ff, h});
+    sim.tick();
+    CHECK_FALSE(sim.world().mover(ff)->house);
+    REQUIRE(run_until_idle(sim, ff, 5));
+    REQUIRE(sim.world().mover(ff)->house == h);
+    CHECK((sim.world().flags(sim.world().slot(h)) & kRoofOff) != 0);
+    Snapshot snapshot;
+    sim.write_snapshot(snapshot);
+    REQUIRE_FALSE(snapshot.child_states.empty());
+    REQUIRE_FALSE(snapshot.child_states.front().doors.empty());
+    CHECK(snapshot.child_states.front().doors.front().open);
+    inside(other, true);
+    sim.tick();
+    sim.execute(cmd::LeaveHouse{ff, {}});
+    REQUIRE(run_until_idle(sim, ff, 5));
+    CHECK((sim.world().flags(sim.world().slot(h)) & kRoofOff) != 0);
+    inside(other, false);
+    sim.tick();
+    CHECK((sim.world().flags(sim.world().slot(h)) & kRoofOff) == 0);
+    sim.write_snapshot(snapshot);
+    CHECK_FALSE(snapshot.child_states.front().doors.front().open);
 }

@@ -31,7 +31,7 @@ SimSetup unit_setup() {
     heli.passengers = 2;
     s.units["rhc.e4p"] = heli;
     model::UnitPrototype house;
-    house.doors = {{{0, -300, 0}, model::DoorUse::None, true}};
+    house.doors = {{{0, -300, 0}, model::DoorUse::None, true, {}, {}, 7700, 0, {0, -1, 0}}};
     s.units["house.e4p"] = house;
     return s;
 }
@@ -324,6 +324,15 @@ TEST_CASE("script: unit actions move units in the simulation") {
         REQUIRE(std::get<bool>(*ok));
         REQUIRE(host->call_method(*sid, "TestWalk", "PushActions", args));
     };
+    auto accepts = [&](int child) {
+        const Value args[] = {game_object_ref(medic), game_object_ref(house), std::int64_t{child}};
+        auto ok = host->call_method(*sid, "TestWalk", "CheckTarget", args);
+        REQUIRE(ok);
+        return std::get<bool>(*ok);
+    };
+    CHECK_FALSE(accepts(0));
+    sim.execute(cmd::ShowCeiling{house, false});
+    CHECK_FALSE(accepts(7700));
     walk_to({-3000, 50, 0}, house);
     CHECK(sim.world().mover(medic)->actions.size() == 3);
     REQUIRE(run_until_idle(sim, medic, 60));

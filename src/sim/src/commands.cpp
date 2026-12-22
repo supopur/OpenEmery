@@ -274,7 +274,7 @@ template <class A> void fields(A& a, cmd::Release& c) {
     a(c.object, c.insert, c.unfasten);
 }
 template <class A> void fields(A& a, cmd::ShowCeiling& c) {
-    a(c.object, c.show);
+    a(c.object, c.show, c.operate_entrance, c.close_now, c.op);
 }
 template <class A> void fields(A& a, cmd::SetPersonBehaviour& c) {
     a(c.person, c.what, c.value, c.flag, c.text);
@@ -682,6 +682,9 @@ constexpr std::uint8_t max_enum(ObjectiveKind) {
 }
 constexpr std::uint8_t max_enum(model::UiInputKind) {
     return model::kUiInputKindCount - 1;
+}
+constexpr std::uint8_t max_enum(cmd::CeilingOp) {
+    return static_cast<std::uint8_t>(cmd::CeilingOp::Refresh);
 }
 constexpr std::uint8_t max_enum(cmd::PathDirection) {
     return static_cast<std::uint8_t>(cmd::PathDirection::Backward);

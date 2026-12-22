@@ -103,6 +103,11 @@ mark three tyre piles and one of the warehouse's four fire children. In `m01`
 they mark the barrel that the mission script explicitly allows to keep burning.
 The codec keeps the raw records in `extra` for lossless writing.
 
+**Confirmed** across the 81 open-house placements surveyed in the base maps,
+five have bit 1 set in `tail_meta.flags`, including the holiday house in mission 9.
+**Likely** this is the entrance lock. OpenEmery uses nonzero placement flags
+for these buildings, including bit 6 for accessibility. See [open houses](../legacy/open-houses.md).
+
 Subtype suffixes immediately follow `sub_ver`:
 - **`0x2` Object / `0x4` House / `0x2000` OpenHouse** (`sub_ver == 0x101`): 0 additional bytes (**confirmed**).
 - **`0x8` Vehicle** (`sub_ver == 0x108`): `10B + lstr16 str1` (assigned path name, e.g. `"traffic_car04"`) `+ 6B + lstr16 str2` (paired object name, `MapObject::linked_object`, e.g. `"ccarp_10"`) `+ 8B` (**confirmed** `7,697/7,697`).

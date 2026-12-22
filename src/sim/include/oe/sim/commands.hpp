@@ -504,8 +504,7 @@ struct SetMoverClass {
     std::uint8_t mover_class = 0; // model::MoverClass
 };
 
-// --- Open houses (legacy OpenHouse::OpenDoor, ShowCeiling; the game only). Door IDs are
-// 1-based indexes into the house prototype's doors (**likely**). ---
+// --- Open houses (system only). Doors are addressed by prototype child ID. ---
 
 // Sets whether door `door` of an open house is open and locked (World::house_state).
 struct SetHouseState {
@@ -515,9 +514,13 @@ struct SetHouseState {
     bool locked = false;
 };
 // Shows or hides the ceiling of an open house (hidden = the legacy "ceiling open").
+enum class CeilingOp : std::uint8_t { Show, Close, Refresh };
 struct ShowCeiling {
     ObjectId object;
     bool show = true;
+    bool operate_entrance = true;
+    bool close_now = true;
+    CeilingOp op = CeilingOp::Show;
 };
 
 // --- Object animations and children (legacy GameObject::SetAnimation & co; the viewer reads

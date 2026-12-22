@@ -328,9 +328,9 @@ struct Mover {
 inline constexpr float kCraneReach = 1500;
 
 // What changes about an open house while playing (SetHouseState, ShowCeiling). Doors are
-// 1-based; a door not listed is closed and unlocked.
+// keyed by child ID; a door not listed is closed and unlocked.
 struct HouseState {
-    bool ceiling_hidden = false;
+    bool ceiling_hidden = false; // script override; kRoofOff is the actual visibility
     std::unordered_map<std::int32_t, std::pair<bool, bool>> doors; // door -> (open, locked)
 };
 

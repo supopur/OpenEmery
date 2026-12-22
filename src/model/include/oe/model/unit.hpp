@@ -56,6 +56,8 @@ struct UnitDoor {
     bool entrance = false; // the entrance of a building
     std::string name{};    // child name (scoped by attachment when from a child prototype)
     std::string attachment{}; // folded root child name when contributed by an attachment, else ""
+    std::int32_t id = 0, group = 0; // stable child ID, zero group means an independent leaf
+    Vec3 front{1, 0, 0}; // door-local forward axis in prototype space
     bool operator==(const UnitDoor&) const = default;
 };
 
@@ -110,6 +112,22 @@ struct UnitPrototype {
     std::int32_t passengers = -1;
     std::int32_t transports = -1;
     std::vector<UnitDoor> doors;
+    const UnitDoor* entrance_door() const {
+        for (const auto& d : doors) {
+            if (d.entrance && d.attachment.empty()) return &d;
+        }
+        return nullptr;
+    }
+    const UnitDoor* house_door(std::int32_t id) const {
+        for (const auto& d : doors) {
+            if (id > 0 && d.id == id && d.attachment.empty()) return &d;
+        }
+        return nullptr;
+    }
+    bool has_ground_entrance() const {
+        const auto* d = entrance_door();
+        return !d || d->position.z < 100;
+    }
     // Attached children in file order (Children, Wheels, Doors, Superstructures).
     std::vector<UnitChild> children;
     // The vehicle's wheels (`<Wheels>`): 0 for a thing that only counts as a vehicle (a standpipe,

@@ -116,6 +116,7 @@ constexpr float kRoadReach = 4000;       // how far a vehicle looks for a road t
 constexpr std::uint32_t kGridBudget = 150000; // cells a walk search may expand
 constexpr float kClimbRate = 300;        // flying units: height change per second
 constexpr float kFlyTurnRate = 2;        // flying units: radians per second
+constexpr std::uint32_t kEntranceLocked = 1u << 1;
 constexpr float kPersonSpacing = 45;     // people getting out stand at least this far apart
 constexpr float kPersonReach = 150;      // treating or lifting a person: from at most this far
 constexpr float kKeptActionWalk = 0.6f;  // share of its speed a person walks at while it keeps an action
@@ -297,6 +298,12 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             id = world_.create(spec);
         }
         map_ids.push_back(id);
+        if (id && spec.kind == ObjectKind::OpenHouse) {
+            // Map instances can change both accessibility and the entrance lock.
+            if (o.object_flags) object_flags_[id] = o.object_flags;
+            if (const auto* u = unit(id); u && u->entrance_door() && (object_flags(id) & kEntranceLocked))
+                set_house_door(id, u->entrance_door()->id, false, true);
+        }
         grant_child_commands(id);
         const std::vector<model::CollisionShape>* shapes = nullptr;
         if (const auto it = setup.collision.find(lower_ascii(o.prototype));
@@ -1383,16 +1390,22 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetHouseState>) {
                 if (system_only() && check(c.object) &&
                     world_.kind(world_.slot(c.object)) == ObjectKind::OpenHouse) {
-                    const model::UnitPrototype* u = unit(c.object);
-                    if (u && c.door >= 1 && static_cast<std::size_t>(c.door) <= u->doors.size()) {
-                        world_.edit_house_state(c.object).doors[c.door] = {c.open, c.locked};
-                    }
+                    set_house_door(c.object, c.door, c.open, c.locked);
                 }
             } else if constexpr (std::is_same_v<T, cmd::ShowCeiling>) {
                 if (system_only() && check(c.object) &&
                     world_.kind(world_.slot(c.object)) == ObjectKind::OpenHouse) {
-                    world_.edit_house_state(c.object).ceiling_hidden = !c.show;
-                    ceilings_opened_.push_back(c.object);
+                    if (c.op == cmd::CeilingOp::Show) {
+                        world_.edit_house_state(c.object).ceiling_hidden = !c.show;
+                        if (!c.show || c.close_now) set_cutaway(c.object, !c.show, c.operate_entrance);
+                    } else if (c.op == cmd::CeilingOp::Close) {
+                        set_cutaway(c.object, false, true);
+                    } else {
+                        const bool occupied = std::ranges::any_of(world_.movers(), [&](const Mover& m) {
+                            return m.house == c.object && reveals_house(m);
+                        });
+                        set_cutaway(c.object, occupied || world_.house_state(c.object).ceiling_hidden, true);
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetPersonBehaviour>) {
                 if (system_only() && check(c.person) && persons_.find(c.person)) {
@@ -1959,6 +1972,10 @@ void Simulation::apply(const CommandMessage& msg) {
                     }
                     assign_radii(spec, nullptr, is_mover ? &p : nullptr);
                     const ObjectId id = world_.create(spec);
+                    if (id && spec.kind == ObjectKind::OpenHouse && (object_flags(id) & kEntranceLocked)) {
+                        if (const auto* u = unit(id); u && u->entrance_door())
+                            set_house_door(id, u->entrance_door()->id, false, true);
+                    }
                     grant_child_commands(id);
                     if (is_mover) {
                         Mover& m = world_.ensure_mover(id, p);
@@ -2466,43 +2483,70 @@ void Simulation::dispatch_action_completions() {
     action_completions_.clear();
 }
 
+void Simulation::set_house_door(ObjectId house, int child, bool open, bool locked) {
+    const auto* u = unit(house);
+    const auto* door = u ? u->house_door(child) : nullptr;
+    if (!door) return;
+    const auto* entrance = u->entrance_door();
+    if (entrance && (entrance == door || (door->group && door->group == entrance->group))) {
+        const auto flags = object_flags(house);
+        object_flags_[house] = locked ? flags | kEntranceLocked : flags & ~kEntranceLocked;
+    }
+    auto& doors = world_.edit_house_state(house).doors;
+    for (const auto& leaf : u->doors) {
+        if (&leaf == door || (door->group && leaf.group == door->group && leaf.attachment.empty())) {
+            auto& state = doors[leaf.id];
+            if (state.first != open) {
+                auto& motion = world_.edit_anim_state(house).doors["house:" + std::to_string(leaf.id)];
+                const float t = motion.duration > 0
+                    ? std::clamp(static_cast<float>(time() - motion.started) / motion.duration, 0.f, 1.f)
+                    : 1.f;
+                const float pose = std::lerp(motion.start_pose, motion.open ? 1.f : 0.f, t);
+                motion = DoorAnimation{open, 0.25f, time(), {}, pose};
+            }
+            state = {open, locked};
+        }
+    }
+}
+
+void Simulation::set_cutaway(ObjectId house, bool open, bool operate_entrance) {
+    const auto slot = world_.slot(house);
+    if (slot == World::kNoSlot || world_.kind(slot) != ObjectKind::OpenHouse) return;
+    const auto flags = world_.flags(slot);
+    const auto& state = world_.house_state(house);
+    if (((flags & kRoofOff) != 0) == open || (!open && state.ceiling_hidden)) return;
+    world_.set_flags(slot, open ? flags | kRoofOff : flags & ~kRoofOff);
+    const auto* u = unit(house);
+    if (const auto* d = u ? u->entrance_door() : nullptr; operate_entrance && d) {
+        const auto it = state.doors.find(d->id);
+        if (it == state.doors.end() || !it->second.second) set_house_door(house, d->id, open, false);
+    }
+}
+
+bool Simulation::reveals_house(const Mover& m) const {
+    const auto* p = persons_.find(m.id);
+    return !m.vehicle && p && p->role == PersonRole::Squad && !p->injured && !p->dead;
+}
+
 void Simulation::update_roofs() {
+    // Reconcile on membership changes. Reapplying every tick would undo a script's
+    // explicit close or a release that deliberately leaves the interior visible.
     std::vector<ObjectId> occupied;
-    for (const Mover& m : world_.movers()) {
-        if (m.house && !m.vehicle && is_player_unit(m.id)) {
+    for (Mover& m : world_.movers()) {
+        if (!m.house) continue;
+        if (!world_.exists(m.house)) {
+            m.house = kNoObject;
+            world_.set_flags(m.slot, world_.flags(m.slot) & ~kInHouse);
+        } else if (reveals_house(m) && std::ranges::find(occupied, m.house) == occupied.end()) {
             occupied.push_back(m.house);
+            if (std::ranges::find(occupied_houses_, m.house) == occupied_houses_.end())
+                set_cutaway(m.house, true, true);
         }
     }
-    const auto set = [&](ObjectId house, bool off) {
-        const std::uint32_t s = world_.slot(house);
-        if (s == World::kNoSlot || world_.kind(s) != ObjectKind::OpenHouse) {
-            return false;
-        }
-        const std::uint32_t f = world_.flags(s);
-        if (((f & kRoofOff) != 0) != off) {
-            world_.set_flags(s, off ? f | kRoofOff : f & ~kRoofOff);
-        }
-        return off;
-    };
-    const auto wanted = [&](ObjectId house) {
-        return std::find(occupied.begin(), occupied.end(), house) != occupied.end() ||
-               (world_.exists(house) && world_.house_state(house).ceiling_hidden);
-    };
-    std::erase_if(roofless_, [&](ObjectId house) { return !set(house, wanted(house)); });
-    const auto add = [&](ObjectId house) {
-        if (std::find(roofless_.begin(), roofless_.end(), house) == roofless_.end() && set(house, true)) {
-            roofless_.push_back(house);
-        }
-    };
-    for (const ObjectId house : occupied) {
-        add(house);
+    for (ObjectId house : occupied_houses_) {
+        if (std::ranges::find(occupied, house) == occupied.end()) set_cutaway(house, false, true);
     }
-    for (const ObjectId house : ceilings_opened_) {
-        if (wanted(house)) {
-            add(house);
-        }
-    }
-    ceilings_opened_.clear();
+    occupied_houses_.swap(occupied);
 }
 
 bool Simulation::in_building(ObjectId building, Vec3 point, bool picked) const {
@@ -2639,12 +2683,35 @@ void Simulation::init_unit(Mover& m, const std::string& prototype) {
     }
 }
 
+std::optional<Vec3> Simulation::house_door_point(ObjectId house, int child, float offset) const {
+    const auto* u = unit(house);
+    const auto* door = u ? u->house_door(child) : nullptr;
+    if (!door) return std::nullopt;
+    Vec3 local{};
+    int count = 0;
+    for (const auto& leaf : u->doors) {
+        if (&leaf == door || (door->group && leaf.group == door->group && leaf.attachment.empty())) {
+            local = local + leaf.position + leaf.front * offset;
+            ++count;
+        }
+    }
+    const auto slot = world_.slot(house);
+    const Vec3 mean = local * (1.0f / static_cast<float>(count));
+    const Vec3 point = world_.position(slot) + rotate(world_.rotation(slot), mean);
+    if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) return std::nullopt;
+    return point;
+}
+
 std::optional<Vec3> Simulation::door_point(ObjectId object, model::DoorUse use, Vec3 from, bool entrance,
                                             float gap) const {
     const model::UnitPrototype* u = unit(object);
     const std::uint32_t s = world_.slot(object);
     if (!u || s == World::kNoSlot) {
         return std::nullopt;
+    }
+    if (entrance) {
+        const auto* d = u->entrance_door();
+        return d ? house_door_point(object, d->id, gap) : std::nullopt;
     }
     const Mover* mv = world_.mover(object);
     const float half_l = mv && mv->params.length > 0 ? mv->params.length * 0.5f : 0.0f;
@@ -2657,7 +2724,7 @@ std::optional<Vec3> Simulation::door_point(ObjectId object, model::DoorUse use, 
         if (!child_active(object, d.attachment)) {
             continue;
         }
-        if (entrance ? !d.entrance : (use != model::DoorUse::None && d.use != use)) {
+        if (use != model::DoorUse::None && d.use != use) {
             continue;
         }
         // Outward: across the side the door is on (vehicles: the side of the box it is
@@ -2973,10 +3040,13 @@ bool Simulation::start_action(Mover& m, Action& a) {
             return hs != World::kNoSlot && ls.installed && ls.basket_up && !ls.basket_moving &&
                    ls.install_target == a.other;
         }
-        return !inside && hs != World::kNoSlot;
+        a.phase = 0;
+        return !inside; // cross_house also cancels dependent moves if the target vanished
     }
     case Action::Type::LeaveHouse:
-        return !m.vehicle && static_cast<bool>(m.house);
+        a.phase = 0;
+        if (!a.other) a.other = m.house;
+        return !m.vehicle;
     case Action::Type::PutInVehicle: {
         const Mover* v = world_.mover(a.other);
         if (inside || !v || m.vehicle_like()) {
@@ -5159,6 +5229,84 @@ bool Simulation::walk(Mover& m, float factor) {
     return false;
 }
 
+void Simulation::cross_house(Mover& m, Action& a) {
+    const bool entering = a.type == Action::Type::EnterHouse;
+    const ObjectId house = a.other;
+    const auto fail = [&] {
+        // The rest of the route assumes the person reached the opposite side.
+        m.speed = 0;
+        while (m.actions.size() > 1 && (m.actions[1].type == Action::Type::Move ||
+               m.actions[1].type == Action::Type::EnterHouse || m.actions[1].type == Action::Type::LeaveHouse)) {
+            remove_finished_action(m, 1, false);
+        }
+        finish_action(m, false);
+    };
+    if (!house || !world_.exists(house) || (entering ? bool(m.house) : m.house != house)) return fail();
+    const auto* u = unit(house);
+    const auto* d = u ? u->entrance_door() : nullptr;
+    const Vec3 here = world_.position(m.slot);
+    if (entering && in_basket(m)) {
+        leave_basket(m);
+        if (const auto inside = door_point(house, model::DoorUse::None, here, true, -60))
+            world_.set_position(m.slot, *inside);
+    } else {
+        if (!d || !u->has_ground_entrance()) return fail();
+        const auto& doors = world_.house_state(house).doors;
+        const auto it = doors.find(d->id);
+        if (it != doors.end() && it->second.second) return fail();
+        const float gap = entering ? 60 : -60;
+        const auto start = house_door_point(house, d->id, gap);
+        const auto end = house_door_point(house, d->id, -gap);
+        if (!start || !end) return fail();
+        if (!a.phase) {
+            const float reach = (entering ? 50 : 100) + world_.radius_xy(m.slot);
+            if (distance_xy(here, *start) > reach) return fail();
+            // The exterior grid can mark the entire interior as a building obstacle.
+            // Try nearby points on the same side, reserving each walker's destination.
+            const Vec3 axis = *end - *start;
+            const Vec3 side = Vec3{-axis.y, axis.x, 0} * (kPersonSpacing / std::max(1.0f, length_xy(axis)));
+            const auto free = [&](Vec3 spot) {
+                if (!entering) {
+                    const auto cls = m.params.mover_class;
+                    if (nav_mesh_.empty()) {
+                        if (!grid_.empty() && !grid_.passable(cls, spot.x, spot.y)) return false;
+                    } else if (nav_mesh_.speed(cls, spot.x, spot.y, *nav_scratch_) <= 0) {
+                        return false;
+                    }
+                }
+                for (const Mover& o : world_.movers()) {
+                    if (o.id == m.id || o.id == m.linked || o.vehicle ||
+                        (world_.flags(o.slot) & (kHidden | kInVehicle | kCarried))) continue;
+                    const bool crossing = !o.actions.empty() && o.actions.front().type == a.type &&
+                                          o.actions.front().other == house && !o.route.empty();
+                    if (!crossing && o.house != (entering ? house : kNoObject)) continue;
+                    const Vec3 at = crossing ? o.route.back().position : world_.position(o.slot);
+                    if (distance_xy(at, spot) < kPersonSpacing) return false;
+                }
+                return true;
+            };
+            for (int shift : {0, 1, -1, 2, -2}) {
+                Vec3 spot = *end + side * static_cast<float>(shift);
+                if (!free(spot)) continue;
+                if (!entering) spot.z = ground_height(spot.x, spot.y);
+                m.route = {{here}, {spot}};
+                m.next = 1;
+                a.phase = 1;
+                a.timer = 0.25f;
+                set_house_door(house, d->id, true, false);
+                break;
+            }
+            if (!a.phase) return fail();
+        }
+        a.timer -= dt_;
+        if (a.timer > 0 || !walk(m, 1)) return;
+    }
+    m.house = entering ? house : kNoObject;
+    const auto flags = world_.flags(m.slot);
+    world_.set_flags(m.slot, entering ? flags | kInHouse : flags & ~kInHouse);
+    finish_action(m, true);
+}
+
 void Simulation::update(Mover& m) {
     // Objects picked up ride along with the carrier (a vehicle's load is placed in tick()).
     if (!m.vehicle_like()) {
@@ -5279,22 +5427,8 @@ void Simulation::update(Mover& m) {
         }
         break;
     case Action::Type::EnterHouse:
-        leave_basket(m);
-        if (const auto inside_door =
-                door_point(a.other, model::DoorUse::None, world_.position(m.slot), true, -60.0f)) {
-            world_.set_position(m.slot, *inside_door);
-        }
-        m.house = a.other;
-        world_.set_flags(m.slot, world_.flags(m.slot) | kInHouse);
-        finish_action(m, true);
-        break;
     case Action::Type::LeaveHouse:
-        if (const auto door = door_point(m.house, model::DoorUse::None, world_.position(m.slot), true)) {
-            world_.set_position(m.slot, *door);
-        }
-        m.house = kNoObject;
-        world_.set_flags(m.slot, world_.flags(m.slot) & ~kInHouse);
-        finish_action(m, true);
+        cross_house(m, a);
         break;
     case Action::Type::PutInVehicle: {
         if (!walk(m, 1)) {
@@ -6340,9 +6474,9 @@ void Simulation::tick() {
     stats_.commands = static_cast<std::uint32_t>(applying_.size());
     applying_.clear();
     stats_.commands_ms = ms_since(t0);
-    update_roofs();
     run_ui_inputs(); // clicks on script-made elements, paused or not
     if (game_speed_ <= 0 || menu_pause_) { // paused: commands apply, time stands still
+        update_roofs();
         // Events of commands applied now are still dispatched now, not lost to the next clear.
         if (mission_running() && mission_.update_on_pause) {
             MissionCall call;
@@ -6448,6 +6582,7 @@ void Simulation::tick() {
         }
     }
     follow_tow();
+    update_roofs();
     dispatch_action_completions();
     // OnMissionLeft while what leaves (and who is in it) can still be asked about.
     if (mission_running()) {
@@ -6680,7 +6815,9 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.id = m.id;
         s.flags = world_.flags(m.slot) | (m.actions.empty() ? 0u : static_cast<std::uint32_t>(kBusy)) |
                   (is_player_unit(m.id) ? static_cast<std::uint32_t>(kPlayerUnit) : 0u);
-        if (s.flags & kUnplaced) {
+        const auto house_slot = m.house ? world_.slot(m.house) : World::kNoSlot;
+        if ((s.flags & kUnplaced) || (house_slot != World::kNoSlot &&
+            world_.kind(house_slot) == ObjectKind::OpenHouse && !(world_.flags(house_slot) & kRoofOff))) {
             s.flags |= kHidden;
         }
         s.position = world_.position(m.slot);

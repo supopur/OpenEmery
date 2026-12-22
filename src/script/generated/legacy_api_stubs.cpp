@@ -179,9 +179,6 @@ SpawnPoint* SpawnPointList::GetSpawnPoint(int) const {
     return &neutral;
 }
 void Math::CrossProduct(float, float, float, float&, float&, float&) {}
-void OpenHouse::CloseDoor(int) {}
-void OpenHouse::Close() {}
-bool OpenHouse::IsEntranceDoor(int) const { return false; }
 void OpenHouse::SetDoorCollision(int, bool) {}
 bool OpenHouse::HasJumppadTarget() const { return false; }
 Vector OpenHouse::GetJumppadTarget() const { return {}; }
@@ -192,8 +189,6 @@ bool OpenHouse::IsJumppadInstalled() const { return false; }
 bool OpenHouse::IsJumppadDeinstalling() const { return false; }
 int OpenHouse::GetJumppadID() const { return 0; }
 void OpenHouse::SetCeilingCollision(bool) {}
-int OpenHouse::GetChildID(int) const { return 0; }
-void OpenHouse::UpdateOpenCloseState() {}
 bool Path::GetOnFinishDeleteObject() const { return false; }
 void Path::SetPathType(PathType) {}
 PathType Path::GetPathType() const { return static_cast<PathType>(0); }

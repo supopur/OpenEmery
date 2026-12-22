@@ -903,7 +903,7 @@ void MapStream::track(const std::vector<std::uint32_t>& ids) {
 }
 
 void MapStream::pick_scenery(Vec3 origin, Vec3 direction,
-                             std::vector<std::pair<float, std::uint32_t>>& hits) const {
+                             std::vector<PickHit>& hits) const {
     constexpr float limit = 1e9f;
     pick_grid_.visit(origin, direction, limit, [&](std::size_t index) {
         const Scenery& s = scenery_[index];
@@ -911,6 +911,7 @@ void MapStream::pick_scenery(Vec3 origin, Vec3 direction,
             return;
         }
         float nearest = limit;
+        std::int32_t door = 0;
         // The collision shapes where the prototype has them, else its triangles. An open house's
         // physics box only covers its floor, so test its drawn parts (walls, roof, floor) instead.
         const bool shaped = !s.open_house && !s.prototype->collision.empty();
@@ -934,11 +935,16 @@ void MapStream::pick_scenery(Vec3 origin, Vec3 direction,
             const auto* active = object && p < object->parts.size() ? &object->parts[p] : nullptr;
             if (active ? active->burn_visible : (part.burn_states & 1) != 0) {
                 const auto* model = active ? active->model : part.model.get();
-                nearest = render::ray_mesh(origin, direction, model->render, s.world * part.transform, nearest);
+                const auto local = active ? active->door_pose(part.transform) : part.transform;
+                const float hit = render::ray_mesh(origin, direction, model->render, s.world * local, nearest);
+                if (hit < nearest) {
+                    nearest = hit;
+                    door = s.open_house ? part.door : 0;
+                }
             }
         }
         if (nearest < limit) {
-            hits.emplace_back(nearest, s.id);
+            hits.emplace_back(nearest, s.id, door);
         }
     });
 }
@@ -1074,6 +1080,22 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
     return done();
 }
 
+Mat4 Scene::Part::door_pose(const Mat4& rest) const {
+    return door_phase > 0 && tracks ? tracks->front().sample(door_phase) * rest : rest;
+}
+
+void MapStream::pose_door(Scene& scene, std::uint32_t id, const std::string& channel, float phase) {
+    const auto it = placed_index_.find(id);
+    if (it == placed_index_.end()) return;
+    auto& placed = tracked_[it->second];
+    for (auto& part : placed.parts) {
+        if (part.door_phase == phase || !part.tracks || part.tracks->front().channel != channel) continue;
+        part.door_phase = phase;
+        if (!hidden_.contains(id))
+            scene.instances.set_transform(part.id, placed.world * part.door_pose(part.offset));
+    }
+}
+
 void MapStream::move_scenery(Scene& scene, std::uint32_t id, const Mat4& world) {
     auto it = stationary_.find(id);
     if (it == stationary_.end() || it->second.world == world) return;
@@ -1092,7 +1114,7 @@ void MapStream::move_scenery(Scene& scene, std::uint32_t id, const Mat4& world) 
         for (std::size_t i = 0; i < placed.parts.size(); ++i) {
             const auto& part = placed.parts[i];
             if (!hidden_.contains(id) && !(roofless_.contains(id) && placed.prototype->parts[i].ceiling)) {
-                scene.instances.set_transform(part.id, world * part.offset);
+                scene.instances.set_transform(part.id, world * part.door_pose(part.offset));
             }
         }
     } else if (fixed.first) {

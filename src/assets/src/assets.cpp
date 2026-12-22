@@ -21,7 +21,9 @@
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
+#include <numbers>
 #include <exception>
 #include <sstream>
 
@@ -784,6 +786,30 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             }
             if (depth == 0) {
                 auto motion = child_tracks(c);
+                if (vfs::fold_case(list.name) == "doors") {
+                    const auto child_id = c.get_int("ID").value_or(0);
+                    for (auto k = first_part; k < out.parts.size(); ++k)
+                        out.parts[k].door = child_id;
+                    // A hinged house door turns about the child origin. Keep authored tracks.
+                    const auto* d = c.child("Door");
+                    if (!out.movable && motion.empty() && child_id > 0 && d &&
+                        d->get_int("Type").value_or(0) == 0 && d->get_float("AxisZ").value_or(0) == 1) {
+                        const float angle = d->get_float("OpenAngle").value_or(0) *
+                                            (std::numbers::pi_v<float> / 180);
+                        if (std::isfinite(angle) && angle != 0) {
+                            const Vec3 hinge{c.get_float("PosX").value_or(0), c.get_float("PosY").value_or(0),
+                                             c.get_float("PosZ").value_or(0)};
+                            Mat3 turn;
+                            turn.m[0][0] = turn.m[1][1] = std::cos(angle);
+                            turn.m[1][0] = std::sin(angle);
+                            turn.m[0][1] = -turn.m[1][0];
+                            const Mat4 pivot = render::affine({}, hinge);
+                            motion.push_back({"house:" + std::to_string(child_id),
+                                              {{pivot}, {render::affine(turn, hinge)}},
+                                              render::inverse_rigid(pivot)});
+                        }
+                    }
+                }
                 if (!motion.empty()) {
                     auto tracks = std::make_shared<const std::vector<render::PartTrack>>(std::move(motion));
                     for (std::size_t k = first_part; k < out.parts.size(); ++k)

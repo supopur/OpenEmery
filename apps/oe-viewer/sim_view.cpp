@@ -443,9 +443,10 @@ void SimView::apply_hidden(MapStream& stream, Scene& scene) {
             for (std::size_t i = 0; i < o.parts.size(); ++i) {
                 const bool ceiling =
                     o.prototype && i < o.prototype->parts.size() && o.prototype->parts[i].ceiling;
-                scene.instances.set_transform(o.parts[i].id, hidden || (roof_off && ceiling)
-                                                                 ? kHidden
-                                                                 : o.world * o.parts[i].offset);
+                const auto& part = o.parts[i];
+                scene.instances.set_transform(part.id, hidden || (roof_off && ceiling)
+                                                           ? kHidden
+                                                           : o.world * part.door_pose(part.offset));
             }
         }
     };
@@ -698,10 +699,11 @@ SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, cons
         }
     }
     std::sort(hits.begin(), hits.end());
-    for (const auto& [distance, raw_id] : hits) {
+    for (const auto& [distance, raw_id, door] : hits) {
         const sim::ObjectId id{raw_id};
         if (!aim.id) {
             aim.id = id;
+            aim.door = door;
             aim.scenery = true; // resolve a contextual target, with ground as a fallback
             const auto* state = snapshot.find(id);
             aim.point = state ? state->position : ray.origin + ray.direction * distance;
@@ -716,7 +718,8 @@ SimView::Aim SimView::aim_at(const Ray& ray, const sim::Snapshot& snapshot, cons
 }
 
 bool SimView::pointer_matches(const Aim& aim) const {
-    return pointer_request_.click.target == aim.id && pointer_request_.click.behind == aim.behind &&
+    return pointer_request_.click.target == aim.id && pointer_request_.click.door == aim.door &&
+           pointer_request_.click.behind == aim.behind &&
            pointer_request_.units == selected_ && pointer_request_.command == current_ &&
            pointer_request_.keys == keys_;
 }
@@ -863,7 +866,8 @@ void SimView::sync_selection(const sim::Snapshot& latest) {
 }
 
 void SimView::order(const std::vector<sim::ObjectId>& units, const std::string& command, sim::ObjectId target,
-                    Vec3 position, bool on_self, const Vec3* floor, const std::vector<sim::ObjectId>& behind) {
+                    Vec3 position, bool on_self, const Vec3* floor, const std::vector<sim::ObjectId>& behind,
+                    std::int32_t door) {
     if (units.empty()) {
         return;
     }
@@ -871,7 +875,7 @@ void SimView::order(const std::vector<sim::ObjectId>& units, const std::string& 
     order.units = units;
     order.command = command;
     order.click = {target, position, floor != nullptr, floor ? *floor : position,
-                   floor ? behind : std::vector<sim::ObjectId>{}};
+                   floor ? behind : std::vector<sim::ObjectId>{}, door};
     order.on_self = on_self;
     order.keys = keys_;
     link_->client().send(order);
@@ -989,7 +993,7 @@ const render::TargetHighlightFrame* SimView::target_frame(const Scene& scene, fl
 }
 
 void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now, const Vec3* floor,
-                              const std::vector<sim::ObjectId>& behind) {
+                              const std::vector<sim::ObjectId>& behind, std::int32_t door) {
     if (selected_.empty()) {
         pointer_ = {};
         pointer_target_ = {};
@@ -1000,6 +1004,7 @@ void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now, c
         return;
     }
     Aim aim{target, floor != nullptr, position, floor ? *floor : position, behind};
+    aim.door = door;
     if (pointer_matches(aim)) {
         if (now - pointer_requested_ < 0.15) return;
     } else {
@@ -1011,7 +1016,7 @@ void SimView::request_pointer(sim::ObjectId target, Vec3 position, double now, c
     request.units = selected_;
     request.command = current_;
     request.click = {target, position, floor != nullptr, floor ? *floor : position,
-                     floor ? behind : std::vector<sim::ObjectId>{}};
+                     floor ? behind : std::vector<sim::ObjectId>{}, door};
     request.keys = keys_;
     link_->client().send(request);
 }
@@ -1343,13 +1348,13 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         order(selected_, "", unit_hovered, latest.find(unit_hovered)->position, true);
     } else if (in.left_clicked) {
         if (!current_.empty() && current_left_click_ && (hovered || ground)) {
-            order(selected_, current_, hovered, point, false, floor, aim.behind);
+            order(selected_, current_, hovered, point, false, floor, aim.behind, aim.door);
         } else {
             pick(unit_hovered, latest, mode, ray, stream);
         }
     }
     if (!targeting && in.right_clicked && !selected_.empty() && (hovered || ground)) {
-        order(selected_, current_, hovered, point, false, floor, aim.behind);
+        order(selected_, current_, hovered, point, false, floor, aim.behind, aim.door);
     }
     if (in.was_pressed(drivers::Key::Escape)) {
         drop_current_command();
@@ -1357,7 +1362,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     request_bar(now);
     request_targets(scene, width, height, now);
     if (!targeting && pointer_over_world_ && (hovered || ground)) {
-        request_pointer(hovered, point, now, floor, aim.behind);
+        request_pointer(hovered, point, now, floor, aim.behind, aim.door);
     }
     if (in.was_pressed(drivers::Key::G)) {
         show_roads(scene, !overlay_);
@@ -1419,6 +1424,17 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     fire_.apply_damage(latest, stream, scene);
     apply_hidden(stream, scene);
+    light_time_ = previous.time + (latest.time - previous.time) * view.alpha;
+    for (const auto& states : latest.child_states) {
+        for (const auto& door : states.doors) {
+            if (!door.attachment.starts_with("house:")) continue;
+            const float t = door.duration > 0
+                ? std::clamp(static_cast<float>(light_time_ - door.start) / door.duration, 0.f, 1.f)
+                : 1.f;
+            stream.pose_door(scene, states.id.value, door.attachment,
+                             std::lerp(door.start_pose, door.open ? 1.f : 0.f, t));
+        }
+    }
     // Slush follows the weather grids' rectangle; made again when the map (and so the grid) changes.
     const sim::WeatherGrids* grids = latest.weather_grids.get();
     const bool snow_lies = grids && !grids->empty() && !grids->snow.empty();
@@ -1432,7 +1448,6 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     const float frame_dt = static_cast<float>(anim_dt_ms / 1000.0);
     // The lights of what is drawn: the simulation's switches, on its clock.
-    light_time_ = previous.time + (latest.time - previous.time) * view.alpha;
     lights_.begin(*loader_, scene.camera,
                   static_cast<float>(width) / static_cast<float>(std::max(height, 1u)), height, light_time_,
                   anim_dt_ms / 1000.0, latest.night);

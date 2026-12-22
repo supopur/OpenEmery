@@ -487,7 +487,7 @@ namespace {
 // targets: it does not depend on the target, and building it runs scripts for every unit.
 CommandChoice choose(LegacyScriptHost& host, sim::Simulation& sim, std::span<const sim::ObjectId> units,
                      sim::ObjectId target, Vec3 position, bool double_click, std::string_view picked,
-                     std::optional<std::vector<CommandButton>>& shared) {
+                     std::optional<std::vector<CommandButton>>& shared, int child = 0) {
     const bool own = target && std::find(units.begin(), units.end(), target) != units.end();
     if (units.empty() || (double_click && (!own || units.size() != 1))) {
         return {};
@@ -495,7 +495,7 @@ CommandChoice choose(LegacyScriptHost& host, sim::Simulation& sim, std::span<con
     if (!picked.empty()) {
         CommandChoice active{target, std::string(picked), {}};
         for (const auto unit : units) {
-            active.check = check_target(host, sim, picked, unit, own ? unit : target, position);
+            active.check = check_target(host, sim, picked, unit, own ? unit : target, position, child);
             if (active.check.valid) {
                 return active;
             }
@@ -535,7 +535,7 @@ CommandChoice choose(LegacyScriptHost& host, sim::Simulation& sim, std::span<con
                 // Pick the tool. Its target check belongs to the subsequent click.
                 check = describe_target(*c, true);
             } else {
-                check = check_target(host, sim, c->name, unit, own ? unit : target, position);
+                check = check_target(host, sim, c->name, unit, own ? unit : target, position, child);
             }
             if (!check.valid) {
                 continue;
@@ -575,7 +575,7 @@ std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::O
 
 CommandChoice scenery_click(LegacyScriptHost& host, sim::Simulation& sim, std::string_view command,
                             std::span<const sim::ObjectId> units, std::span<const sim::ObjectId> candidates,
-                            Vec3 position) {
+                            Vec3 position, int door) {
     const sim::World& w = sim.world();
     std::optional<std::vector<CommandButton>> shared;
     for (const sim::ObjectId on : candidates) {
@@ -583,7 +583,8 @@ CommandChoice scenery_click(LegacyScriptHost& host, sim::Simulation& sim, std::s
         if (s == sim::World::kNoSlot || (w.flags(s) & sim::kHidden) != 0) {
             continue;
         }
-        auto choice = choose(host, sim, units, on, position, false, command, shared);
+        auto choice = choose(host, sim, units, on, position, false, command, shared,
+                             on == candidates.front() ? door : 0);
         if (!choice.check.valid) {
             continue;
         }

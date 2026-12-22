@@ -47,7 +47,8 @@ namespace oe::net {
 // 48: host fire rules in Welcome and authored effect indices on fire emitters.
 // 49: optional local navigation triangles in PathDebug.
 // 51: ExtinguishAction::plain_order.
-inline constexpr std::uint32_t kProtocolVersion = 51;
+// 52: Click::door and ShowCeiling options.
+inline constexpr std::uint32_t kProtocolVersion = 52;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.
@@ -91,6 +92,7 @@ struct Click {
     // the bush that is `target`); the server takes the first a command takes
     // (script::scenery_click).
     std::vector<sim::ObjectId> behind;
+    std::int32_t door = 0; // door child of the foreground house, validated by the server
 };
 // Keys that command scripts read while they answer.
 inline constexpr std::uint8_t kLeftShift = 1, kRightShift = 2, kLeftCtrl = 4, kRightCtrl = 8;

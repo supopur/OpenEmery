@@ -2,7 +2,10 @@
 // units in the simulation, with unit data read from the game's prototypes and
 // Specs/vehicles.xml. Needs OE_GAME_DIR; skipped otherwise.
 
+#include "oe/codec/legacy/collision.hpp"
+#include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
+#include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
@@ -11,6 +14,7 @@
 #include "oe/script/legacy_preprocess.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
+#include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 
 #include <doctest/doctest.h>
@@ -101,11 +105,11 @@ TEST_CASE("base game: unit data of prototypes and vehicles.xml" * doctest::skip(
     REQUIRE(floor);
     auto doc = codec::legacy::read_e4p(*floor);
     REQUIRE(doc);
-    bool entrance = false;
-    for (const auto& d : codec::legacy::unit_prototype(*doc).doors) {
-        entrance = entrance || d.entrance;
-    }
-    CHECK(entrance);
+    const auto building = codec::legacy::unit_prototype(*doc);
+    REQUIRE(building.entrance_door());
+    CHECK(building.entrance_door()->id == 7700);
+    CHECK(building.entrance_door()->front.x == doctest::Approx(-1));
+    CHECK(building.has_ground_entrance());
 }
 
 TEST_CASE("base game: MoveTo, EnterCar, EmptyCar, GoHome and FlyTo move units" *
@@ -561,4 +565,73 @@ TEST_CASE("BFERF: Extinguish on a burning vehicle with the mod's scripts" *
     const CommandRun ext = run_command(host, sim, "Extinguish", ff, car, pos(sim, car));
     CAPTURE(std::string(ext.refused));
     CHECK(ext.ran);
+}
+
+TEST_CASE("base game: a firefighter forces a locked entrance, enters and walks back out" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto mount = vfs::DirectoryMount::open(game_data());
+    REQUIRE(mount);
+    vfs::Vfs v;
+    v.add_mount("base", std::move(*mount));
+    auto level = v.read("Maps/m09.e4m");
+    REQUIRE(level);
+    auto map = codec::legacy::read_e4m(*level);
+    REQUIRE(map);
+    // Keep the mission's terrain, building transform and placement flags.
+    std::erase_if(map->objects, [](const auto& o) {
+        return o.kind != model::MapObjectKind::OpenHouse || !(o.object_flags & 2);
+    });
+    REQUIRE(map->objects.size() == 1);
+    const auto& placed = map->objects.front();
+    const ObjectId house{placed.id};
+    auto bytes = v.read(placed.prototype);
+    REQUIRE(bytes);
+    auto doc = codec::legacy::read_e4p(*bytes);
+    REQUIRE(doc);
+    auto terrain = v.read("Specs/terrain.xml");
+    REQUIRE(terrain);
+    auto types = codec::legacy::read_terrain_types(*terrain);
+    REQUIRE(types);
+    SimSetup setup;
+    setup.terrain_types = &*types;
+    const auto key = vfs::fold_case(placed.prototype);
+    setup.units[key] = codec::legacy::unit_prototype(*doc);
+    setup.collision[key] = codec::legacy::collision_shapes(*doc);
+    REQUIRE(setup.units[key].entrance_door());
+    const int child = setup.units[key].entrance_door()->id;
+    auto& crew = setup.units["crew"];
+    crew.person.emplace();
+    crew.person->role = static_cast<int>(PersonRole::Squad);
+    crew.commands = {"MoveTo", "EnterHouse", "UseAxe"};
+    Simulation sim(*map, setup);
+    const auto ff = sim.world().next_id();
+    const auto approach = sim.house_door_point(house, child, 350);
+    REQUIRE(approach);
+    Vec3 outside = *approach;
+    outside.z = sim.ground_height(outside.x, outside.y);
+    sim.execute(cmd::Spawn{ObjectKind::Person, "crew", "ff", outside, 0, PlayerId{1}});
+    auto host = LegacyScriptHost::create(v);
+    REQUIRE(host);
+    auto& scripts = **host;
+    scripts.set_simulation(&sim);
+    REQUIRE(scripts.load("Scripts/Game/Command/move.script"));
+    REQUIRE(scripts.load("Scripts/Game/Command/EnterHouse.script"));
+    REQUIRE(scripts.load("Scripts/Game/Command/UseAxe.script"));
+    REQUIRE(sim.world().house_state(house).doors.at(child).second);
+    sim.execute(cmd::SetEquipment{ff, model::kEquipFireAxe});
+    CHECK(default_command(scripts, sim, ff, house, placed.position) == "UseAxe");
+    const auto axe = run_command(scripts, sim, "UseAxe", ff, house, placed.position);
+    REQUIRE_MESSAGE(axe.ran, axe.refused);
+    REQUIRE(run_until_idle(sim, ff, 30));
+    REQUIRE_FALSE(sim.world().house_state(house).doors.at(child).second);
+    CHECK(default_command(scripts, sim, ff, house, placed.position) == "EnterHouse");
+    const auto enter = run_command(scripts, sim, "EnterHouse", ff, house, placed.position);
+    REQUIRE_MESSAGE(enter.ran, enter.refused);
+    REQUIRE(run_until_idle(sim, ff, 30));
+    REQUIRE(sim.world().mover(ff)->house == house);
+    CHECK(default_command(scripts, sim, ff, house, placed.position) == "MoveTo");
+    REQUIRE(run_command(scripts, sim, "MoveTo", ff, kNoObject, outside).ran);
+    REQUIRE(run_until_idle(sim, ff, 30));
+    CHECK_FALSE(sim.world().mover(ff)->house);
+    CHECK(distance_xy(pos(sim, ff), outside) < 1);
 }

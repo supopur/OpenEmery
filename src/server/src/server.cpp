@@ -624,6 +624,14 @@ struct GameServer::Impl {
     void done_answering() { sim().set_script_player(sim::kNoPlayer); }
 
     // Hover and execution resolve one command and one ray hit for the selection.
+    int clicked_door(const net::Click& click, sim::ObjectId target) {
+        if (!click.scenery || !target || target != click.target || click.door <= 0) return 0;
+        const auto& w = sim().world();
+        if (!w.exists(target) || w.kind(w.slot(target)) != sim::ObjectKind::OpenHouse) return 0;
+        const auto* u = sim().unit(target);
+        return u && u->house_door(click.door) ? click.door : 0;
+    }
+
     script::CommandChoice resolve_click(std::span<const sim::ObjectId> units, const net::Click& click,
                                         const std::string& command, bool double_click = false) {
         if (units.empty()) {
@@ -638,7 +646,7 @@ struct GameServer::Impl {
         auto target = click.target;
         if (click.scenery && target) {
             const auto candidates = click_candidates(click);
-            auto hit = script::scenery_click(host, s, command, units, candidates, at);
+            auto hit = script::scenery_click(host, s, command, units, candidates, at, clicked_door(click, target));
             if (hit.target) {
                 return hit;
             }
@@ -739,7 +747,8 @@ struct GameServer::Impl {
                 at = s.world().position(s.world().slot(unit));
             }
             const script::CommandRun r = press ? script::press_command(host, s, name, unit)
-                                               : script::run_command(host, s, name, unit, on, at);
+                                               : script::run_command(host, s, name, unit, on, at,
+                                                                     clicked_door(m.click, on));
             if (order_log) {
                 order_log->order(s, name, !command.empty(), unit, on, at,
                                  r.ran ? std::string_view{} : r.refused);
