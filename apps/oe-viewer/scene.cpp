@@ -402,7 +402,7 @@ void Scene::control(const drivers::InputFrame& in, float dt, bool simulating) {
         if (!rotate) camera.slide(horizontal * speed, vertical * speed);
         const float tilt = static_cast<float>(held(C::TiltCamDown) - held(C::TiltCamUp)) +
                            (rotate ? vertical : 0);
-        if (tilt || (rotate && horizontal))
+        if (tilt != 0 || (rotate && horizontal != 0))
             turn(rotate ? horizontal * 1.5f * dt : 0, tilt * dt);
     } else {
         camera.slide(

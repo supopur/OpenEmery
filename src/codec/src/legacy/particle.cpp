@@ -40,7 +40,7 @@ Result<model::ParticleEffect> read_particle_effect(ByteView data) {
             return out;
         };
         const auto* texture = layer.child("TexName");
-        if (!texture || !num("Enabled", "Enabled", 1)) continue;
+        if (!texture || num("Enabled", "Enabled", 1) == 0) continue;
         model::ParticleLayer p;
         p.texture = texture->get_string("TexName").value_or("");
         p.limit = static_cast<std::uint32_t>(std::clamp(num("maxparticles", "count"), 0.0f, 4096.0f));
