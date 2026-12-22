@@ -1715,7 +1715,17 @@ drivers left, right, out from the center, or back. A closure or officer's redire
 a car turn 180 degrees in an arc or a three-point turn and follow the opposite lane of
 its path. Arrows guide it past the vehicle and back to the remaining waypoints. The
 driver checks room before committing, waits and retries when blocked, and checks
-collisions while driving. Distances and manoeuvre geometry are OpenEmery choices.
+collisions while driving.
+
+If a closure goes up in front of a standing queue, the nearest driver tries
+progressively longer retreats before turning. If only the next car blocks a turn,
+the driver requests a gap. Each follower uses the space behind it and passes the
+remaining request back between nearby, aligned bumpers, even around a bend beyond
+the sign's range. A parked vehicle, a player unit or a police halt stops the
+request. Followers reverse a tick at a time with collision checks. The lead car
+rechecks the whole turn with everyone present before moving, and the next driver
+holds the gap until the turn is clear. The return route skips waypoints already
+passed while reversing. Distances and manoeuvre geometry are OpenEmery choices.
 
 Vehicle sizes come from the prototypes' models (`codec::legacy::vehicle_sizes`: the
 model's x extent is the length, y the width), filled in by the apps into

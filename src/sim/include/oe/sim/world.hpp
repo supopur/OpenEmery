@@ -261,6 +261,7 @@ struct Mover {
     std::int8_t path_direction = 1; // FollowPath: +1 forward, -1 backward
     ObjectId redirect_source;       // ignore this sign until clear of the manoeuvre
     float redirect_retry = 0;       // seconds before checking a blocked diversion again
+    float redirect_clearance = 0;   // rear bumper gap needed on the next attempt at a U-turn
     bool traffic_arrived = false;   // the path actually finished, as opposed to a cancelled order
     bool traffic = false;           // civilian traffic from a spawn point
     std::uint32_t planning = 0;     // vehicles: the route search it waits for (PlanJob::serial)

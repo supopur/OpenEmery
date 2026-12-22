@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <unordered_set>
 
 namespace oe::sim {
 
@@ -27,12 +28,66 @@ struct TrafficInstruction {
     float radius;
 };
 
+bool driving(const Mover& car) {
+    if (car.actions.empty() || car.path_paused || car.planning || !car.next ||
+        car.next >= car.route.size() || car.route[car.next - 1].gear != 0) return false;
+    const Action& a = car.actions.front();
+    return a.started && (a.type == Action::Type::FollowPath || a.type == Action::Type::Move);
+}
+
+struct Request {
+    Mover* car;
+    const TrafficInstruction* signal;
+    float ahead;
+};
+
+Request request_for(Mover& car, const World& world, const std::vector<TrafficInstruction>& signals) {
+    const Action* a = car.actions.empty() ? nullptr : &car.actions.front();
+    if (a && a->type == Action::Type::Order && a->mode == static_cast<unsigned>(OrderKind::RedirectCar))
+        return {};
+    const Vec3 pos = world.position(car.slot), fwd = forward_of(car);
+    const TrafficInstruction* best = nullptr;
+    float nearest = 0;
+    for (const TrafficInstruction& signal : signals) {
+        const Mover& source = *signal.source;
+        if (car.id == source.id) continue;
+        const Vec3 d = world.position(source.slot) - pos;
+        const float ahead = along(d, fwd);
+        if (ahead <= 0 || std::abs(d.z) > 150) continue;
+        const float side = std::abs(d.x * fwd.y - d.y * fwd.x);
+        const Vec3 face = forward_of(source);
+        const float alignment = along(face, fwd);
+        if (!source.vehicle_like()) {
+            // A constable faces the approaching traffic. Measure range to the front bumper.
+            if (alignment > -0.5f || along(d, face) >= 0 ||
+                std::hypot(std::max(0.f, ahead - car.params.length * 0.5f), side) > signal.radius)
+                continue;
+        } else {
+            const bool closure = signal.mode == TrafficControl::Closed;
+            const float reach = (source.params.length + car.params.length) * 0.5f;
+            if (ahead > reach + (closure ? 420.f : 680.f) ||
+                side > (source.params.width + car.params.width) * 0.5f + 150) continue;
+            // Arrows on the rear address following traffic. A closure may be parked across a road.
+            if (!closure && (alignment < 0.6f || along(d, face) <= 0)) continue;
+        }
+        if (signal.mode != TrafficControl::Stop && !driving(car)) continue;
+        if (!best || (signal.mode == TrafficControl::Stop && best->mode != TrafficControl::Stop) ||
+            ((signal.mode == TrafficControl::Stop) == (best->mode == TrafficControl::Stop) &&
+             (ahead < nearest || (ahead == nearest && source.id < best->source->id)))) {
+            best = &signal;
+            nearest = ahead;
+        }
+    }
+    return {&car, best, nearest};
+}
+
 } // namespace
 
 // Sample all signals before the first vehicle moves. A halt wins over an arrow and a
 // nearer sign wins over a more distant one, independent of the order movers were added.
 void Simulation::update_traffic_controls() {
     std::vector<TrafficInstruction> signals;
+    std::vector<const Mover*> turning;
     for (Mover& m : world_.movers()) {
         if (m.vehicle || m.house || m.loaded_on || (world_.flags(m.slot) & kHidden)) continue;
         if (!m.vehicle_like()) {
@@ -55,8 +110,9 @@ void Simulation::update_traffic_controls() {
         m.redirect_retry = std::max(0.f, m.redirect_retry - dt_);
         if (m.redirect_source) {
             const Mover* source = world_.mover(m.redirect_source);
-            const bool turning = m.next && m.next < m.route.size() && m.route[m.next - 1].gear != 0;
-            if (!source || !turning) m.redirect_source = {};
+            const bool in_turn = m.next && m.next < m.route.size() && m.route[m.next - 1].gear != 0;
+            if (!source || !in_turn) m.redirect_source = {};
+            else if (m.route.front().gear) turning.push_back(&m);
         }
         if (std::abs(m.speed) > 5) continue;
         const LightState& lights = world_.lights(m.id);
@@ -67,64 +123,113 @@ void Simulation::update_traffic_controls() {
         if (mode != TrafficControl::None) signals.push_back({&m, mode, 0});
     }
     if (signals.empty()) return;
+    const auto civilian = [&](const Mover& car) {
+        return car.ground_vehicle() && car.collides && !car.loaded_on && !car.vehicle && !car.chasing &&
+               car.response == Response::None && !is_player_unit(car.id) && !(world_.flags(car.slot) & kHidden);
+    };
+    const auto hold = [&](Mover& car) {
+        car.halted_time = dt_;
+        car.stopped_by_roadblock = car.queued = true;
+        car.speed = car.jam_time = car.blocked_time = car.reverse_time = 0;
+    };
+    std::vector<Request> requests;
     for (Mover& car : world_.movers()) {
-        if (!car.ground_vehicle() || !car.collides || car.loaded_on || car.vehicle || car.chasing ||
-            car.response != Response::None || is_player_unit(car.id) ||
-            (world_.flags(car.slot) & kHidden)) continue;
-        const Action* a = car.actions.empty() ? nullptr : &car.actions.front();
-        if (a && a->type == Action::Type::Order && a->mode == static_cast<unsigned>(OrderKind::RedirectCar))
-            continue;
-        const Vec3 pos = world_.position(car.slot), fwd = forward_of(car);
-        const TrafficInstruction* best = nullptr;
-        float nearest = 0;
-        for (const TrafficInstruction& signal : signals) {
-            const Mover& source = *signal.source;
-            if (car.id == source.id) continue;
-            const Vec3 d = world_.position(source.slot) - pos;
-            const float ahead = along(d, fwd);
-            if (ahead <= 0 || std::abs(d.z) > 150) continue;
-            const float side = std::abs(d.x * fwd.y - d.y * fwd.x);
-            const Vec3 face = forward_of(source);
-            const float alignment = along(face, fwd);
-            if (!source.vehicle_like()) {
-                // A constable faces the approaching traffic. Measure range to the front bumper.
-                if (alignment > -0.5f || along(d, face) >= 0 ||
-                    std::hypot(std::max(0.f, ahead - car.params.length * 0.5f), side) > signal.radius)
-                    continue;
+        if (!civilian(car)) continue;
+        const Request request = request_for(car, world_, signals);
+        if (!request.signal) continue;
+        if (request.signal->mode == TrafficControl::Stop) hold(car);
+        else requests.push_back(request);
+    }
+
+    // Work back from the first driver at each closure. A queue can extend beyond
+    // the sign's range and turn a corner, so compare neighbouring bumpers locally.
+    struct Following {
+        Mover* car = nullptr;
+        float gap = 0;
+    };
+    const auto behind = [&](const Mover& lead, Vec3 pos, Vec3 fwd) {
+        Following next;
+        const Vec3 rear = pos - fwd * (lead.params.length * 0.5f);
+        for_each_vehicle_near(rear, [&](const Mover& other) {
+            if (other.id == lead.id || !other.ground_vehicle()) return;
+            const Vec3 dir = forward_of(other);
+            if (along(dir, fwd) < 0.5f) return;
+            const Vec3 axis = (dir + fwd) * (1.f / length_xy(dir + fwd));
+            const Vec3 delta = rear - world_.position(other.slot) - dir * (other.params.length * 0.5f);
+            const float gap = along(delta, axis);
+            const float side = std::abs(delta.x * axis.y - delta.y * axis.x);
+            if (std::abs(delta.z) > 120 || gap < -60 || gap > 500 ||
+                side > (lead.params.width + other.params.width) * 0.35f) return;
+            if (!next.car || gap < next.gap || (gap == next.gap && other.id < next.car->id))
+                next = {world_.mover(other.id), gap};
+        });
+        if (next.car && (!civilian(*next.car) || !driving(*next.car) || next.car->halted_time > 0))
+            return Following{};
+        return next;
+    };
+    // A driver can see the sign and receive a request from the car ahead.
+    // Give each driver one instruction, even on a loop or at overlapping signs.
+    std::unordered_set<std::uint32_t> assigned;
+    const auto make_room = [&](Following next, float clearance, ObjectId leader) {
+        while (next.car && assigned.insert(next.car->id.value).second) {
+            Mover& car = *next.car;
+            const Vec3 pos = world_.position(car.slot), fwd = forward_of(car);
+            const float shortfall = clearance - next.gap;
+            // Keep the gap open until the turning driver has cleared the lane.
+            // Reverse only one tick at a time through the ordinary collision checks.
+            if (clearance <= 0 || shortfall <= 0) {
+                hold(car);
+                break;
+            }
+            if (collides(car, pos, pos - fwd * (150 * dt_ + 10), car.heading)) {
+                hold(car);
             } else {
-                const bool closure = signal.mode == TrafficControl::Closed;
-                const float reach = (source.params.length + car.params.length) * 0.5f;
-                if (ahead > reach + (closure ? 420.f : 680.f) ||
-                    side > (source.params.width + car.params.width) * 0.5f + 150) continue;
-                // Arrows on the rear address following traffic. A closure may be parked across a road.
-                if (!closure && (alignment < 0.6f || along(d, face) <= 0)) continue;
+                car.speed = std::min(car.speed, 0.f);
+                car.backing = false;
+                car.jam_time = car.blocked_time = 0;
+                car.yield_to = leader;
+                car.yield_time = car.reverse_time = dt_;
             }
-            if (signal.mode != TrafficControl::Stop &&
-                (!a || !a->started || car.path_paused || car.planning || car.redirect_source == source.id ||
-                 (a->type != Action::Type::FollowPath && a->type != Action::Type::Move) ||
-                 !car.next || car.next >= car.route.size() || car.route[car.next - 1].gear != 0)) continue;
-            if (!best || (signal.mode == TrafficControl::Stop && best->mode != TrafficControl::Stop) ||
-                ((signal.mode == TrafficControl::Stop) == (best->mode == TrafficControl::Stop) &&
-                 (ahead < nearest || (ahead == nearest && source.id < best->source->id)))) {
-                best = &signal;
-                nearest = ahead;
-            }
+            clearance = shortfall + 20;
+            next = behind(car, pos, fwd);
         }
-        if (!best) continue;
-        if (best->mode != TrafficControl::Stop && car.redirect_retry <= 0) {
-            if (redirect_vehicle(car, best->mode, best->source)) {
-                car.redirect_source = best->source->id;
+    };
+    // A turn is planned against the current positions of the queue. Protect its
+    // entrance even as the lead car rotates away from the original approach.
+    for (const Mover* m : turning) {
+        if (std::ranges::none_of(signals, [m](const auto& signal) {
+                return signal.source->id == m->redirect_source && signal.mode == TrafficControl::Closed;
+            })) continue;
+        const auto& start = m->route.front();
+        Vec3 dir = m->route[1].position - start.position;
+        dir = dir * (static_cast<float>(start.gear) / std::max(1.f, length_xy(dir)));
+        make_room(behind(*m, start.position, dir), 0, m->id);
+    }
+    std::sort(requests.begin(), requests.end(), [](const Request& a, const Request& b) {
+        return a.ahead == b.ahead ? a.car->id < b.car->id : a.ahead < b.ahead;
+    });
+    for (const Request& request : requests) {
+        Mover& car = *request.car;
+        if (!assigned.insert(car.id.value).second) continue;
+        const auto& signal = *request.signal;
+        const Following next = signal.mode == TrafficControl::Closed
+            ? behind(car, world_.position(car.slot), forward_of(car)) : Following{};
+        if (car.redirect_retry <= 0) {
+            const ObjectId follower = next.car ? next.car->id : ObjectId{};
+            if (redirect_vehicle(car, signal.mode, signal.source, follower)) {
+                car.redirect_source = signal.source->id;
+                make_room(next, 0, car.id);
                 continue;
             }
             car.redirect_retry = 0.75f;
         }
-        car.halted_time = dt_;
-        car.stopped_by_roadblock = car.queued = true;
-        car.speed = car.jam_time = car.blocked_time = car.reverse_time = 0;
+        hold(car);
+        make_room(next, car.redirect_clearance, car.id);
     }
 }
 
-bool Simulation::redirect_vehicle(Mover& m, TrafficControl mode, const Mover* source) {
+bool Simulation::redirect_vehicle(Mover& m, TrafficControl mode, const Mover* source, ObjectId follower) {
+    m.redirect_clearance = 0;
     const Vec3 pos = world_.position(m.slot), fwd = forward_of(m);
     const Vec3 right{fwd.y, -fwd.x, 0};
     ObstacleSet standing;
@@ -211,10 +316,25 @@ bool Simulation::redirect_vehicle(Mover& m, TrafficControl mode, const Mover* so
             angle = 0;
             return arc(split, 1) && arc(kPi - split, -1) && arc(kPi, 1);
         };
-        if (!turn()) {
-            // The light may have been switched on after the queue reached the sign.
-            route.resize(1);
-            if (!back_up(radius) || !turn()) return false;
+        // Try progressively longer retreats. If the driver behind is the only
+        // obstacle, measure the space needed with that car omitted. Never commit
+        // this trial route: retry with every obstacle present once the gap opens.
+        const auto try_turn = [&] {
+            for (int step = 0; step <= 6; ++step) {
+                route.resize(1);
+                const float retreat = radius * static_cast<float>(step) / 6;
+                if (!back_up(retreat)) break;
+                if (turn()) return retreat;
+            }
+            return -1.f;
+        };
+        if (try_turn() < 0) {
+            if (follower) {
+                standing.set_enabled(follower, false);
+                const float retreat = try_turn();
+                if (retreat >= 0) m.redirect_clearance = retreat + m.params.width * 0.5f + 20;
+            }
+            return false;
         }
         if (back.empty()) {
             back.push_back({route.back().position - fwd * 3000.f});
@@ -225,7 +345,18 @@ bool Simulation::redirect_vehicle(Mover& m, TrafficControl mode, const Mover* so
                                                                         : cmd::PathDirection::Backward);
             }
         }
-        route.insert(route.end(), back.begin(), back.end());
+        // A retreat can carry us past several closely spaced return waypoints.
+        // Join the opposite lane at the turn's exit, keeping the final destination.
+        auto join = back.begin();
+        if (route.front().gear < 0) {
+            const Vec3 exit = route.back().position;
+            while (join + 1 != back.end()) {
+                const Vec3 leg = (join + 1)->position - join->position;
+                if (along(leg, fwd) >= 0 || along(exit - join->position, leg) < 0) break;
+                ++join;
+            }
+        }
+        route.insert(route.end(), join, back.end());
     } else {
         // Ease out before the rear bumper, stay clear for both vehicle lengths and
         // merge onto the original lane beyond the front. Test the entire path first.

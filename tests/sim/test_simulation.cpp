@@ -1321,6 +1321,109 @@ TEST_CASE("traffic control: special lights, a closure or an officer turn traffic
     CHECK(distance_xy(position_of(sim, driver), {-1850, 150, 0}) < 50);
 }
 
+TEST_CASE("traffic control: a late closure gives the lead car room in a packed queue around a bend") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.name = "road";
+    path.kind = model::MapEntityKind::Path;
+    path.points = {{-720, 1850, 0}, {-720, 600, 0}};
+    for (int i = 3; i >= 0; --i) {
+        const float angle = static_cast<float>(i) * kPi / 8;
+        path.points.push_back({-120 - 600 * std::sin(angle), 600 - 600 * std::cos(angle), 0});
+    }
+    // The lead car must reverse past two path points before turning.
+    path.points.insert(path.points.end(), {{600, 0, 0}, {660, 0, 0}, {1850, 0, 0}});
+    path.widths.resize(path.points.size() - 1, 150);
+    map.entities.push_back(path);
+    SimSetup setup;
+    setup.vehicle_sizes["car"] = {240, 110};
+    setup.vehicle_sizes["van"] = {280, 120};
+    const ObjectId sign{8};
+    for (std::uint32_t i = 1; i <= 7; ++i) {
+        const float angle = i <= 4 ? 0.f : static_cast<float>(i - 4) * 0.37f;
+        const Vec3 at = i < 4 ? Vec3{700 - 280 * static_cast<float>(i - 1), -150, 0}
+                              : Vec3{-120 - 750 * std::sin(angle), 600 - 750 * std::cos(angle), 0};
+        auto car = placed(model::MapObjectKind::Vehicle, i, at, -angle);
+        car.prototype = i == 2 ? "van" : "car";
+        map.objects.push_back(car);
+    }
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, sign.value, {960, -90, 0}));
+    Simulation sim(map, setup);
+    for (std::uint32_t i = 1; i <= 7; ++i) sim.execute(cmd::FollowPath{ObjectId{i}, "road"});
+    for (int i = 0; i < 20; ++i) sim.tick();
+    sim.execute(cmd::SetLight{sign, LightKind::Special, 1});
+    const float tail_y = position_of(sim, ObjectId{7}).y;
+    bool tail_backed_up = false;
+    bool checked_exit = false;
+    std::vector<Obstacle> cars;
+    for (int tick = 0; tick < 1100; ++tick) {
+        sim.tick();
+        if (tick < 40) tail_backed_up |= position_of(sim, ObjectId{7}).y > tail_y + 50;
+        const Mover* lead = sim.world().mover(ObjectId{1});
+        REQUIRE(lead);
+        if (!checked_exit && lead->path_direction < 0 && !lead->redirect_source) {
+            REQUIRE(lead->next < lead->route.size());
+            CHECK(lead->route[lead->next].position.x < position_of(sim, lead->id).x);
+            checked_exit = true;
+        }
+        cars.clear();
+        for (const Mover& m : sim.world().movers()) {
+            const Vec3 p = position_of(sim, m.id);
+            const Obstacle box{p.x, p.y, m.params.length / 2, m.params.width / 2, m.heading, 0, 150, m.id};
+            for (const auto& other : cars) REQUIRE(overlap_depth(box, other) <= 0);
+            cars.push_back(box);
+        }
+        REQUIRE(cars.size() == 8);
+    }
+    CHECK(tail_backed_up);
+    CHECK(checked_exit);
+    for (std::uint32_t i = 1; i <= 7; ++i) {
+        CHECK(sim.world().mover(ObjectId{i})->path_direction == -1);
+        CHECK(position_of(sim, ObjectId{i}).y > 100);
+    }
+}
+
+TEST_CASE("traffic control: a boxed queue waits for room and releases on cancellation") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.name = "road";
+    path.kind = model::MapEntityKind::Path;
+    path.points = {{-1850, 0, 0}, {1850, 0, 0}};
+    path.widths = {150};
+    map.entities.push_back(path);
+    const ObjectId lead{3}, follower{2}, parked{1}, sign{4};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, parked.value, {-520, -150, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, follower.value, {-260, -150, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, lead.value, {0, -150, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, sign.value, {260, -90, 0}));
+    Simulation sim(map, {});
+    for (auto id : {lead, follower}) sim.execute(cmd::FollowPath{id, "road"});
+    for (int i = 0; i < 20; ++i) sim.tick();
+    sim.execute(cmd::SetLightGroup{sign, "ta_closed", true});
+    for (int tick = 0; tick < 200; ++tick) {
+        sim.tick();
+        REQUIRE(position_of(sim, parked).x == -520);
+        REQUIRE(position_of(sim, follower).x >= -280);
+        REQUIRE(position_of(sim, lead).x == 0);
+    }
+    sim.execute(cmd::Remove{parked});
+    for (int i = 0; i < 10; ++i) sim.tick();
+    REQUIRE(position_of(sim, follower).x < -300);
+    SUBCASE("cancel the closure while the follower is reversing") {
+        sim.execute(cmd::SetLightGroup{sign, "ta_closed", false});
+        sim.execute(cmd::Remove{sign});
+        for (int i = 0; i < 140; ++i) sim.tick();
+        CHECK(position_of(sim, follower).x > 500);
+        CHECK(sim.world().mover(follower)->path_direction == 1);
+    }
+    SUBCASE("keep the closure in place") {
+        for (int i = 0; i < 350; ++i) sim.tick();
+        CHECK(position_of(sim, lead).x < -500);
+        CHECK(position_of(sim, lead).y > 100);
+        CHECK(position_of(sim, follower).y > 100);
+    }
+}
+
 TEST_CASE("traffic control: arrows pass the sign on the indicated side then rejoin the path") {
     auto map = test::flat_map();
     model::MapEntity path;
@@ -1398,6 +1501,20 @@ TEST_CASE("traffic control: an offscreen queue survives timeouts and only retire
         for (int i = 0; i < 200 && sim.world().exists(first); ++i) sim.tick();
         CHECK_FALSE(sim.world().exists(first));
         CHECK(sim.stats().traffic_arrived == 1);
+    }
+    SUBCASE("turn both waiting cars back towards the spawn end") {
+        sim.execute(cmd::SetSpawnPointEnabled{"cars", false});
+        sim.execute(cmd::SetLight{ObjectId{1}, LightKind::Special, 1});
+        bool returning = false;
+        std::uint32_t arrivals = 0;
+        for (int i = 0; i < 600 && sim.traffic_alive(); ++i) {
+            sim.tick();
+            arrivals += sim.stats().traffic_arrived;
+            if (sim.world().exists(first)) returning |= position_of(sim, first).x < -1000;
+        }
+        CHECK(returning);
+        CHECK(sim.traffic_alive() == 0);
+        CHECK(arrivals == 2);
     }
     SUBCASE("cancel the path") {
         sim.execute(cmd::ClearActions{first});
