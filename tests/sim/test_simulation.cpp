@@ -285,6 +285,45 @@ TEST_CASE("simulation: a vehicle reverses around a new blockage and rejoins its 
     CHECK(distance_xy(position_of(sim, car), {goal.x, -150, 0}) < 40);
 }
 
+TEST_CASE("simulation: shared vehicle orders reserve a line and close a diverted unit's gap") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 150);
+    const ObjectId first{7}, middle{8}, last{9};
+    for (const auto id : {first, middle, last}) {
+        const float x = -700 - 500 * static_cast<float>(id.value - first.value);
+        map.objects.push_back(placed(model::MapObjectKind::Vehicle, id.value, {x, -150, 0}));
+    }
+    Simulation sim(map, {});
+    const Vec3 goal{1600, 0, 0};
+    SUBCASE("separate dispatches use the shoulder") {
+        for (const auto id : {first, middle, last}) sim.submit(cmd::MoveTo{id, goal});
+    }
+    SUBCASE("a group keeps its line with shoulders disabled") {
+        model::ConfigSetting option;
+        option.key = "oe.park_on_shoulders";
+        sim.declare_config({option});
+        sim.submit(cmd::MoveGroup{{first, middle, last}, goal});
+    }
+    sim.tick();
+    const auto slot = [&](ObjectId id) { return sim.world().mover(id)->parking.point; };
+    const Vec3 gap = slot(middle);
+    CHECK(slot(first).x > gap.x + 240);
+    CHECK(slot(last).x < gap.x - 240);
+    CHECK(slot(first).y == gap.y);
+    CHECK(slot(last).y == gap.y);
+    if (sim.world().config().empty()) CHECK(gap.y < -150);
+    else CHECK(gap.y == 0);
+    sim.submit(cmd::MoveTo{middle, {-1500, 1000, 0}});
+    for (int i = 0; i < 10; ++i) sim.tick();
+    CHECK(distance_xy(slot(last), gap) < 1);
+    for (int i = 0; i < 900; ++i) sim.tick();
+    CHECK(sim.world().mover(first)->actions.empty());
+    CHECK(sim.world().mover(last)->actions.empty());
+    CHECK(distance_xy(position_of(sim, first), position_of(sim, last)) > 240);
+    CHECK(std::abs(position_of(sim, last).x - gap.x) < 100);
+    if (sim.world().config().empty()) CHECK(position_of(sim, last).y < -170);
+}
+
 TEST_CASE("simulation: a vehicle stuck just short of its goal gives up there") {
     Simulation sim(SimSetup{});
     sim.submit(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "car", {0, 0, 0}, 0, kNoPlayer});

@@ -40,6 +40,14 @@ std::optional<std::string> read_text(const std::filesystem::path& path) {
 std::vector<model::ConfigSetting> load_mod_config(const vfs::Vfs& vfs, const std::filesystem::path& dir,
                                                   const ConfigLog& log) {
     std::vector<model::ConfigSetting> all;
+    model::ConfigSetting parking;
+    parking.mod = "OpenEmery";
+    parking.title = "OpenEmery";
+    parking.key = "oe.park_on_shoulders";
+    parking.label = "Park on road shoulders";
+    parking.tooltip = "Use the edge of the road when several vehicles share a destination.";
+    parking.value.integer = parking.def.integer = 1;
+    all.push_back(std::move(parking));
     for (const vfs::LayerFile& layer : vfs.read_layers(codec::native::kModConfigFile)) {
         const std::string where = layer.folder + "/" + std::string(codec::native::kModConfigFile);
         if (!layer.data) {

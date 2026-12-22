@@ -720,7 +720,11 @@ struct GameServer::Impl {
             const bool own = on_self || (target && (separately ? target == unit
                                                               : std::find(units.begin(), units.end(), target) !=
                                                                     units.end()));
-            Vec3 at = !own && !target ? spots[i] : position;
+            // Preserve the shared click through movement and dispatch scripts. Ground
+            // vehicles reserve their own places when the queued drive actually starts.
+            const auto* moving = s.world().mover(unit);
+            const Vec3 ground = moving && moving->ground_vehicle() ? below : spots[i];
+            Vec3 at = !own && !target ? ground : position;
             if (!scenery || !target || !s.aerial(unit) || !std::isfinite(at.z)) {
                 at.z = s.ground_height(at.x, at.y);
             }

@@ -1364,6 +1364,7 @@ class Simulation {
     mutable std::shared_ptr<const std::vector<std::string>> animation_names_; // snapshots' copy of animations_
     void finish_action(Mover& m, bool success);
     bool plan_move(Mover& m, Vec3 target);
+    ParkingSlot parking_slot(const Mover& m, const Action& move) const;
     // A person walking to a point where another person stands, or is already walking to, stands
     // beside them: the nearest free spot around the point. None when the point is free or there
     // is no room near it (docs/sim.md, "People: the nav grid").

@@ -410,8 +410,8 @@ TEST_CASE("server: every client gets the host's saved mod settings") {
     };
     const auto count = [](const Player& p) {
         REQUIRE(p.state().config);
-        REQUIRE(p.state().config->settings.size() == 1);
-        return p.state().config->settings[0].value.integer;
+        REQUIRE(p.state().config->settings.size() == 2);
+        return p.state().config->settings[1].value.integer;
     };
     {
         auto server = make();
@@ -425,13 +425,17 @@ TEST_CASE("server: every client gets the host's saved mod settings") {
     {
         // What the options page saves before the next game.
         auto settings = server::load_mod_config(vfs, temp / "saved", [](const std::string&) {});
-        REQUIRE(settings.size() == 1);
-        settings[0].value.integer = 7;
+        REQUIRE(settings.size() == 2);
+        CHECK(settings[0].key == "oe.park_on_shoulders");
+        CHECK(settings[0].value.integer == 1);
+        settings[0].value.integer = 0;
+        settings[1].value.integer = 7;
         server::save_mod_config(temp / "saved", settings, [](const std::string&) {});
         CHECK(fs::exists(temp / "saved" / "mymod.toml"));
         auto server = make();
         Player host(*server, "host", true), guest(*server, "guest", false);
         step(*server, {&host, &guest});
+        CHECK(host.state().config->settings[0].value.integer == 0);
         CHECK(count(host) == 7);
         CHECK(count(guest) == 7);
     }
@@ -900,7 +904,7 @@ TEST_CASE("server: a mod's siren command reaches every client as a looping sound
 
 namespace {
 
-std::unique_ptr<server::GameServer> multiplayer_mod(vfs::Vfs& vfs, const char* mod_dir) {
+std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_dir, bool multiplayer = true) {
     std::filesystem::path game = std::getenv("OE_GAME_DIR");
     if (std::filesystem::is_directory(game / "Data"))
         game /= "Data";
@@ -911,9 +915,9 @@ std::unique_ptr<server::GameServer> multiplayer_mod(vfs::Vfs& vfs, const char* m
     vfs.add_mount("base", std::move(*base));
     vfs.add_mount("mod", std::move(*mod));
     server::ServerOptions options;
-    options.map = "Maps/multiplayer.e4m";
-    options.multiplayer = true;
-    options.policy = sim::ControlPolicy::Owner;
+    options.map = multiplayer ? "Maps/multiplayer.e4m" : "Maps/freeplay.e4m";
+    options.multiplayer = multiplayer;
+    if (multiplayer) options.policy = sim::ControlPolicy::Owner;
     options.log = [](const std::string&) {};
     auto created = server::GameServer::create(vfs, std::move(options));
     REQUIRE(created);
@@ -925,7 +929,7 @@ std::unique_ptr<server::GameServer> multiplayer_mod(vfs::Vfs& vfs, const char* m
 TEST_CASE("server: AUBMP shift control accepts both selections and only the host order" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_AUBMP_DIR"))) {
     vfs::Vfs vfs;
-    auto game = multiplayer_mod(vfs, std::getenv("OE_AUBMP_DIR"));
+    auto game = freeplay_mod(vfs, std::getenv("OE_AUBMP_DIR"));
     auto& server = *game;
     auto& simulation = server.simulation();
     const auto& world = simulation.world();
@@ -969,10 +973,62 @@ TEST_CASE("server: AUBMP shift control accepts both selections and only the host
     CHECK_FALSE(world.find_command(world.slot(panel), "FOXCM_Schicht"));
 }
 
+TEST_CASE("server: AUBMP Shift Debug returns dispatched police and ambulance units to their stations" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_AUBMP_DIR"))) {
+    vfs::Vfs vfs;
+    auto game = freeplay_mod(vfs, std::getenv("OE_AUBMP_DIR"), false);
+    auto& simulation = game->simulation();
+    const auto& world = simulation.world();
+    Player host(*game, "host", true);
+    step(*game, {&host});
+    const auto panel = world.find_by_name("toggle");
+    REQUIRE(panel);
+    for (int i = 0; i < 1200 && !simulation.is_selected(panel, sim::kHostPlayer); ++i)
+        simulation.tick();
+    REQUIRE(simulation.is_selected(panel, sim::kHostPlayer));
+
+    for (const std::string name : {"FuSTW_1", "1_RTW_A"}) {
+        CAPTURE(name);
+        const auto car = world.find_by_name(name);
+        REQUIRE(car);
+        const auto station = world.position(world.slot(car));
+        net::Order alarm{{car}, "VCmdAlarm", {}, false, 0};
+        alarm.click.position = {station.x + 3000, station.y + 2500, station.z};
+        host.client->send(alarm);
+        step(*game, {&host});
+        for (int i = 0; i < 400; ++i) simulation.tick();
+        REQUIRE(world.mover(car));
+        const auto crew = world.mover(car)->passengers;
+        REQUIRE(crew.size() == 2);
+        CHECK(std::abs(world.position(world.slot(car)).x - station.x) > 100);
+        host.client->command(sim::cmd::SetSelected{car, true});
+        host.client->send(net::RequestCommandBar{{car}, net::kLeftShift});
+        step(*game, {&host});
+        const auto& buttons = host.client->command_bar().buttons;
+        REQUIRE(std::any_of(buttons.begin(), buttons.end(),
+                            [](const auto& b) { return b.enabled && b.name == "VCmdDebug"; }));
+        host.client->send(net::Order{{car}, "VCmdDebug", {}, true, net::kLeftShift});
+        step(*game, {&host});
+        for (int i = 0; i < 80; ++i) simulation.tick();
+        step(*game, {&host});
+        CHECK_FALSE(host.state().find(car));
+        CHECK_FALSE(world.exists(car));
+        for (auto id : crew) CHECK_FALSE(world.exists(id));
+        // VCmdInit itself creates the final vehicle and deletes its temporary caller.
+        const auto replacement = world.find_by_name(name);
+        REQUIRE(replacement);
+        REQUIRE(host.state().find(replacement));
+        const auto at = host.state().find(replacement)->position;
+        CHECK(at.x == doctest::Approx(station.x));
+        CHECK(at.y == doctest::Approx(station.y));
+        CHECK(world.find_command(world.slot(replacement), "VCmdAlarm"));
+    }
+}
+
 TEST_CASE("server: FUBMP dispatch station belongs to the player calling the antenna" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_FUBMP_DIR"))) {
     vfs::Vfs vfs;
-    auto game = multiplayer_mod(vfs, std::getenv("OE_FUBMP_DIR"));
+    auto game = freeplay_mod(vfs, std::getenv("OE_FUBMP_DIR"));
     auto& server = *game;
     auto& s = server.simulation();
     const auto& world = s.world();

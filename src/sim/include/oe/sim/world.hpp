@@ -209,6 +209,15 @@ struct MoverParams {
     float length = 0, width = 0; // vehicles: footprint on the ground
 };
 
+// A ground Move keeps the original click on the action. Its reserved endpoint can
+// change when a vehicle ahead gets another order, even while routing asynchronously.
+struct ParkingSlot {
+    Vec3 point{};
+    Vec3 direction{};
+    std::uint64_t serial = 0;
+    bool trailing = false;
+};
+
 struct Mover {
     ObjectId id;
     std::uint32_t slot = 0; // of the object
@@ -252,6 +261,7 @@ struct Mover {
     std::int8_t path_direction = 1; // FollowPath: +1 forward, -1 backward
     bool traffic = false;           // civilian traffic from a spawn point
     std::uint32_t planning = 0;     // vehicles: the route search it waits for (PlanJob::serial)
+    ParkingSlot parking;
     Vec3 plan_target{};             // where that search goes
     Vec3 avoid{};                   // people: the corner they make for, to get round a vehicle
     bool avoiding = false;
@@ -306,6 +316,10 @@ struct Mover {
     std::vector<ObjectId> waggons;    // trains: the waggons coupled behind, in order (SetTrainWaggon)
 
     bool vehicle_like() const { return params.turn_radius > 0; }
+    bool ground_vehicle() const {
+        const auto cls = params.mover_class;
+        return vehicle_like() && cls != MoverClass::Airplane && cls != MoverClass::Boat && cls != MoverClass::Ship;
+    }
     bool moving() const { return speed != 0 || !actions.empty(); }
 };
 

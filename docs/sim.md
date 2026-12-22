@@ -1444,9 +1444,15 @@ Without shapes the map bounds supply the footprint.
   takes its obstacles out of the router. Showing it restores them unless a script
   removed it from the router. A person standing on an obstacle starts its walk
   from the nearest free spot within 300.
-- `MoveGroup` gives each object its own spot on rings around the target (persons
-  90 units apart), nearest object to the nearest spot, so a group spreads out
-  instead of queueing for one point.
+- `MoveGroup` spreads people on rings 90 units apart. Ground vehicles keep the common
+  destination. When a drive starts, including a script move or the final leg after a purchase,
+  the simulation reserves a place in line behind vehicles already headed there. The line
+  follows the nearby street or the approach direction off road. Spacing accounts for vehicle
+  size. Followers check every ten ticks for places freed by redirected units. Map entry lanes
+  and scripted `MoveToPoint` manoeuvres keep their exact targets.
+- **Options → Mods → OpenEmery → Park on road shoulders** (`oe.park_on_shoulders`, on by
+  default) puts shared stops near the right edge of a wide enough road where the vehicle fits.
+  Turning it off keeps the line. The host sets this before loading the map.
 - A person whose walk (`Move`, `MoveWithHose`: script moves and orders alike) starts towards a
   point where another person stands, or where another person's walk ends, goes to the nearest
   free spot instead: rings 45 units apart around the point (up to six, the first free passable

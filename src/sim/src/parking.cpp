@@ -220,6 +220,92 @@ Simulation::Footprint Simulation::footprint_of(const Mover* m, std::uint32_t slo
     return f;
 }
 
+// Plan against live Move actions, including vehicles waiting for a worker route.
+// A replaced action immediately loses its reservation. Once parked, the physical
+// vehicle takes over from the reservation in place_free().
+ParkingSlot Simulation::parking_slot(const Mover& m, const Action& move) const {
+    const Vec3 from = world_.position(m.slot);
+    const Vec3 target = move.target;
+    const bool refresh = m.parking.serial == move.serial && m.parking.trailing;
+    const float approach = heading_to(from, target);
+    Vec3 direction = refresh ? m.parking.direction : Vec3{std::cos(approach), std::sin(approach), 0};
+    struct Occupant {
+        Vec3 point;
+        float clearance;
+    };
+    std::vector<Occupant> reserved;
+    const auto clearance = [&](const Mover& other) {
+        return 0.5f * (std::hypot(m.params.length, m.params.width) +
+                       std::hypot(other.params.length, other.params.width)) + 80;
+    };
+    bool shared = refresh;
+    for (const Mover& other : world_.movers()) {
+        if (other.id == m.id || !other.ground_vehicle() || other.traffic || other.loaded_on ||
+            (world_.flags(other.slot) & (kHidden | kInVehicle))) continue;
+        const auto* front = other.actions.empty() ? nullptr : &other.actions.front();
+        if (front && front->type == Action::Type::Move && front->mode == 0) {
+            const bool same = distance_sq_xy(front->target, target) < 1;
+            shared |= same;
+            if (front->started && other.parking.serial == front->serial) {
+                const float gap = clearance(other);
+                if (distance_xy(other.parking.point, target) < gap) shared = true;
+                reserved.push_back({other.parking.point, gap});
+                if (same && !refresh) direction = other.parking.direction;
+            }
+        } else if (other.collides && other.speed == 0) {
+            const Vec3 at = world_.position(other.slot);
+            // A stopped car beside a lone click can leave before we arrive.
+            // Only displace that click if it is actually inside the parked car.
+            const Vec3 delta = target - at;
+            if (distance_sq_xy(at, target) > 6000 * 6000) continue;
+            const float c = std::cos(other.heading), s = std::sin(other.heading);
+            if (std::abs(delta.x * c + delta.y * s) < other.params.length * 0.5f &&
+                std::abs(delta.y * c - delta.x * s) < other.params.width * 0.5f) shared = true;
+            reserved.push_back({at, clearance(other)});
+        }
+    }
+
+    Vec3 anchor = target;
+    if (const auto road = roads_.nearest(target, false, 500)) {
+        const auto& edge = roads_.edges()[road->edge];
+        if (road->distance <= edge.half_width && edge.length > 1) {
+            Vec3 along = roads_.nodes()[edge.b] - roads_.nodes()[edge.a];
+            along.z = 0;
+            const float dot = direction.x * along.x + direction.y * along.y;
+            direction = along * ((dot < 0 ? -1.0f : 1.0f) / edge.length);
+            const auto* shoulders = world_.config().find("oe.park_on_shoulders");
+            const float offset = edge.half_width - m.params.width * 0.5f;
+            if (shared && (!shoulders || shoulders->value.integer) && offset > 30) {
+                anchor = road->point + Vec3{direction.y, -direction.x, 0} * offset;
+            }
+        }
+    }
+    const auto available = [&](Vec3 p) {
+        return std::none_of(reserved.begin(), reserved.end(), [&](const Occupant& other) {
+            return distance_xy(p, other.point) < other.clearance;
+        });
+    };
+    if (!shared) return {target, direction, move.serial, false};
+
+    const float heading = heading_to({}, direction);
+    // Keep the head of the line at the click. Try the ordinary lane if the
+    // shoulder is blocked, then the opposite extension at a map boundary.
+    const float step = std::max(100.0f, m.params.length * 0.25f);
+    for (float sign : {-1.0f, 1.0f}) {
+        for (int i = 0; i < 96; ++i) {
+            const Vec3 shift = direction * (sign * step * static_cast<float>(i));
+            const Vec3 p = anchor + shift;
+            if (!available(p)) continue;
+            if (place_free(m.id, p, heading)) return {p, direction, move.serial, i != 0};
+            if (distance_sq_xy(anchor, target) > 1 && available(target + shift) &&
+                place_free(m.id, target + shift, heading)) {
+                return {target + shift, direction, move.serial, i != 0};
+            }
+        }
+    }
+    return refresh ? m.parking : ParkingSlot{target, direction, move.serial, false};
+}
+
 bool Simulation::place_free(ObjectId who, Vec3 pos, float heading) const {
     return nearest_free_place(who, pos, heading, 0).has_value();
 }

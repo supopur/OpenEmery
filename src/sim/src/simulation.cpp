@@ -899,6 +899,7 @@ bool protected_action(const Action& a) {
 }
 
 void reset_route(Mover& m) {
+    m.parking = {};
     m.route.clear();
     m.next = 0;
     m.planning = 0;
@@ -1005,7 +1006,7 @@ void Simulation::move_group(const cmd::MoveGroup& c) {
             }
             Action a;
             a.type = Action::Type::Move;
-            a.target = spot;
+            a.target = m->ground_vehicle() ? c.target : spot;
             push_action(order[index].second, a, c.insert);
         }
     }
@@ -2957,6 +2958,10 @@ bool Simulation::start_action(Mover& m, Action& a) {
                     return true;
                 }
             }
+            if (m.ground_vehicle() && !m.traffic) {
+                m.parking = parking_slot(m, a);
+                return plan_move(m, m.parking.point);
+            }
         }
         return plan_move(m, a.target);
     case Action::Type::Fly:
@@ -3468,6 +3473,18 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
             note("The road's nearest point is beside or behind: joins it further ahead.");
         }
         if (goal->distance > 30 && goal->distance <= kMaxOffroad && vehicle_line_passable(cls, goal->point, target)) {
+            // Turn onto a reserved shoulder gradually. A perpendicular last leg
+            // puts the spot inside the turning circle and the car stops in its lane.
+            if (m.parking.serial && distance_sq_xy(m.parking.point, target) < 1 &&
+                goal->distance <= roads_.edges()[goal->edge].half_width && m.route.size() >= 2) {
+                const auto& prev = m.route[m.route.size() - 2];
+                const float length = distance_xy(prev.position, goal->point);
+                if (prev.half_width > 0 && length > 250) {
+                    const float lead = std::min(length * 0.8f, std::max(500.0f, m.params.length * 2));
+                    const Vec3 entry = lerp(goal->point, prev.position, lead / length);
+                    if (vehicle_line_passable(cls, entry, target)) m.route.back().position = entry;
+                }
+            }
             m.route.back().ground = true;
             m.route.back().half_width = 0;
             m.route.push_back({target, 0, true});
@@ -5233,6 +5250,23 @@ void Simulation::update(Mover& m) {
         break;
     case Action::Type::Move:
     case Action::Type::MoveWithHose:
+        // Only followers need to check for a vacancy. Stagger the checks, and
+        // never restart a search merely because a passing car occupies the spot.
+        if (m.parking.trailing && m.parking.serial == a.serial && !m.planning &&
+            (tick_ + m.id.value) % 10 == 0) {
+            const auto next = parking_slot(m, a);
+            const auto along = [&](Vec3 p) {
+                const Vec3 delta = p - a.target;
+                return std::abs(delta.x * m.parking.direction.x + delta.y * m.parking.direction.y);
+            };
+            if (along(next.point) + 50 < along(m.parking.point)) {
+                m.parking = next;
+                if (!plan_move(m, next.point)) {
+                    finish_action(m, false);
+                    break;
+                }
+            }
+        }
         if (m.params.mover_class == MoverClass::Airplane ? fly(m, a)
             : m.vehicle_like()                          ? drive(m)
                                                         : walk(m, m.sustained ? kKeptActionWalk : 1.0f)) {

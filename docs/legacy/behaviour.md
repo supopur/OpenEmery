@@ -47,6 +47,11 @@ rules below (default actions, the active command, right-click on the map), is in
   `FOXCM_Schicht`. Its startup script selects it without assigning a player.
   The power button targets the caller itself, queues call generation when
   inactive and removes itself. See [OpenEmery's control rules](../multiplayer.md#placed-controls).
+- **AUBMP Left Shift + Debug** (`VCmdDebug`). In OpenEmery freeplay, dispatching
+  `FuSTW_1` or `1_RTW_A` and pressing Debug with the crew aboard removed the old vehicle
+  and its two crew. The script queues deletion and runs `VCmdInit` on a temporary vehicle.
+  The final replacement appears at the original station. The callsign message precedes
+  completion. The next dispatch supplies the crew.
 - **Original single-click picking** (checked in isolation with controlled projections and
   trace results). When no command consumes the click, the game projects all eight corners
   of each candidate person's current visual bounds. It tests the enclosing screen rectangle,
