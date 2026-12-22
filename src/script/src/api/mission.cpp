@@ -5,6 +5,7 @@
 #include "api/supervisor.hpp"
 #include "api/texts.hpp"
 #include "host_hooks.hpp"
+#include "oe/script/legacy_command_dispatch.hpp"
 
 #include "legacy_api.hpp"
 
@@ -681,3 +682,18 @@ int run_mission_call(const sim::MissionCall& call) {
 }
 
 } // namespace oe::script::detail
+
+namespace oe::script {
+
+bool check_send_to_target(Vec3 destination) {
+    constexpr auto method = "OnCheckSendToTarget";
+    for (const auto& [sid, object] : detail::mission_objects()) {
+        if (!detail::has_method(sid, object, method)) continue;
+        auto point = legacy_api::bridge::vec_to_legacy(destination);
+        const Value args[] = {ObjectRef{"Vector", &point}};
+        if (detail::refused(detail::call_method(sid, object, method, args))) return false;
+    }
+    return true;
+}
+
+} // namespace oe::script

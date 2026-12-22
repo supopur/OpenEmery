@@ -2546,9 +2546,12 @@ interface: docs/presentation.md "In-game interface".
   `cmd::DeployUnit`. A host's free unit (`free`) costs nothing and is not counted.
 - **Views:** `Snapshot::fleet`, the fleet with `deployed` filled, rebuilt only when it or a
   deployed count changed, and replicated whole when it changed (protocol 26). The viewer turns it
-  into `ui::HudFleet`. Send to target arms a crosshair. Click the world with either mouse
-  button or click the minimap to dispatch. Escape cancels. The vehicle clears its entry
-  lane before heading to the target.
+  into `ui::HudFleet`. Send to target holds the unit, crew and quantity locally until a
+  right-click on the ground. Escape cancels. Left-clicking the minimap moves the camera.
+  Each targeted call asks the mission's `OnCheckSendToTarget(Vector*)` about the ground
+  position before charging or spawning. A false result vetoes the call. The viewer
+  leaves targeting on submission and gets no rejection notification. An accepted vehicle
+  clears its entry lane before heading to the target.
 - **Not built:** `SquadPriceGrowth`, `MaxBudget` and earnings from the base; money per player in
   multiplayer; buying persons (the original buys only vehicles; persons are paid per deployment).
 - Tests: `tests/sim/test_fleet.cpp`, `tests/codec/test_freeplay_params.cpp` (freeplaybase),
@@ -2712,7 +2715,7 @@ as a group. The viewer uses pulsing ground rings for them and for `SetHighlighte
 light are still missing. `SetDefaultMessageGroup` supplies the group read by
 `Person::GetMessageGroup`. Per-person overrides and voice selection are open.
 
-**Remaining callbacks** include `OnHalt`, `OnCheckMoveCollision`, `OnCheckSendToTarget`,
+**Remaining callbacks** include `OnHalt`, `OnCheckMoveCollision`,
 `OnRedirectVehicle`, `OnHeliHasReachedFollowTarget` and `SerializeTo`/`From`.
 
 ## Script-made units, building ranges, roofs

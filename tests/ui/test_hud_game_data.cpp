@@ -299,7 +299,7 @@ TEST_CASE("hud: command buttons, script navigator state and the casualty box" *
     CHECK_FALSE(hud.collapsed(P::Navigator));
 
     // A command's cursor is drawn at the pointer over the world, not over the HUD.
-    data.cursor = "UI/Game/Icons/Commands/moveto_normal.dds";
+    data.cursor = "mod:UI/Game/Icons/Cursor/sendto.dds";
     in.mouse_x = 500;
     in.mouse_y = 400;
     hud.update(in, data, 1024, 768);
@@ -309,7 +309,10 @@ TEST_CASE("hud: command buttons, script navigator state and the casualty box" *
     data.cursor.clear();
     hud.update(in, data, 1024, 768);
     hud.draw(without, 0);
-    CHECK(with.vertices.size() > without.vertices.size());
+    REQUIRE(with.vertices.size() == without.vertices.size() + 4);
+    const auto& tip = with.vertices[without.vertices.size()];
+    CHECK(tip.x == in.mouse_x);
+    CHECK(tip.y == in.mouse_y);
 
     // The casualty box: drawn only while there is a casualty.
     render::UiDrawList none, casualty;

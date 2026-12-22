@@ -843,6 +843,12 @@ struct GameServer::Impl {
                 return;
             }
         }
+        Vec3 destination = m.target;
+        if (m.to_target) {
+            if (!std::isfinite(destination.x) || !std::isfinite(destination.y)) return;
+            destination.z = s.ground_height(destination.x, destination.y);
+            if (session->scripts && !script::check_send_to_target(destination)) return;
+        }
         const auto price = static_cast<std::int32_t>(cost);
         std::vector<std::string> crew;
         for (const std::string& member : crew_units) {
@@ -899,9 +905,7 @@ struct GameServer::Impl {
             s.execute(sim::cmd::MoveTo{id, goal});
         }
         if (m.to_target) {
-            Vec3 goal = m.target;
-            goal.z = s.ground_height(goal.x, goal.y);
-            s.execute(sim::cmd::MoveTo{id, goal, sim::ActionInsert::Append});
+            s.execute(sim::cmd::MoveTo{id, destination, sim::ActionInsert::Append});
         }
         if (session->mission && it->vehicle && (chosen || m.to_target)) {
             const auto path = session->dispatch_siren(id);

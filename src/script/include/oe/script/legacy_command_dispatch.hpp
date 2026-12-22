@@ -33,6 +33,9 @@ inline constexpr std::int32_t kGroupEquipment = 100;            // CGROUP_GETEQU
 
 using sim::CommandButton; // one button of the command bar
 
+// A mission can restrict the destination chosen in the vehicle browser.
+bool check_send_to_target(Vec3 destination);
+
 // Show commands shared by all selected units, in the first unit's order. Sort by
 // signed group number, preserving assignment order within a group. Groups 0 and
 // 100 show individual commands. Other groups show the first enabled member passing

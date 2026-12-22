@@ -602,7 +602,7 @@ void HudView::commands(SimView& sim) {
     if (data.selection) {
         const SimView::Pointer& p = sim.pointer();
         static const std::string kNoLabel;
-        const std::string& key = p.valid ? p.label : kNoLabel;
+        const std::string& key = p.valid && !sim.picking_call_target() ? p.label : kNoLabel;
         if (status_dirty_ || key != status_label_) {
             status_dirty_ = false;
             status_label_ = key;
@@ -614,8 +614,14 @@ void HudView::commands(SimView& sim) {
         }
     }
     // The pointer over the world: the cursor of the command a right click would run.
-    const SimView::Pointer p = sim.pointer();
-    data.cursor = p.valid && !p.cursor.empty() && !sim.selection().empty() ? cursor_image(p.cursor) : std::string();
+    const auto& pointer = sim.pointer();
+    if (sim.picking_call_target()) {
+        data.cursor = cursor_image("sendto");
+    } else if (pointer.valid && !pointer.cursor.empty() && !sim.selection().empty()) {
+        data.cursor = cursor_image(pointer.cursor);
+    } else {
+        data.cursor.clear();
+    }
     // Money that cannot pay blinks.
     data.money_blink = money_blink_until_ > 0 && last_time_ < money_blink_until_;
     // The navigator as scripts set it.
@@ -797,7 +803,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     data.injured = data.dead = 0;
     data.minimap_image = nav.radar_texture.empty() ? minimap_ : nav.radar_texture;
     data.ticker_speed = nav.ticker_speed;
-    data.browser_hidden = nav.browser_hidden;
+    data.browser_hidden = nav.browser_hidden || sim.picking_call_target();
     data.browser_disabled = nav.browser_disabled;
     data.radar_disabled = nav.radar_disabled;
     data.info_disabled = nav.info_disabled;
@@ -1209,9 +1215,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         const Vec3 place = o ? o->position : t.position;
         scene.focus_ground(place.x, place.y);
     }
-    if (ev.minimap_jump && sim.picking_call_target()) {
-        sim.dispatch_at({ev.minimap_jump->first, ev.minimap_jump->second, 0});
-    } else if (ev.minimap_jump) {
+    if (ev.minimap_jump) {
         scene.focus_ground(ev.minimap_jump->first, ev.minimap_jump->second);
     }
     if (ev.command >= 0 && static_cast<std::size_t>(ev.command) < command_buttons_.size()) {
@@ -1285,14 +1289,6 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     // The world gets the mouse only where the HUD is not.
     drivers::InputFrame world = input;
     if (!shortcuts) world.controls = {};
-    if (sim.picking_call_target() && !captured) {
-        const float x = input.mouse_x, y = input.mouse_y;
-        const render::UiRect screen{0, 0, static_cast<float>(width), static_cast<float>(height)};
-        for (const float sign : {-1.f, 1.f}) {
-            list_.line(x + sign * 5, y, x + sign * 16, y, 3, 0xff28eeff, screen);
-            list_.line(x, y + sign * 5, x, y + sign * 16, 3, 0xff28eeff, screen);
-        }
-    }
     if (captured || ev.call_to_target) {
         world.left_clicked = world.right_clicked = world.left_double_clicked = world.right_double_clicked = false;
         world.left_pressed = world.right_pressed = false;

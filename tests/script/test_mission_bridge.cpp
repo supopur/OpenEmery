@@ -2,6 +2,7 @@
 // and Game:: trigger queries against oe::sim::Simulation.
 #include "../sim/sim_test_maps.hpp"
 
+#include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/vfs/vfs.hpp"
@@ -59,6 +60,10 @@ bool g_finish = false;
 
 object TestMission : MissionScript
 {
+    bool OnCheckSendToTarget(Vector *point)
+    {
+        return point->x <= 150.0f;
+    }
     bool OnUnitSelected(GameObject *candidate)
     {
         return !candidate->HasName("Unit1");
@@ -188,6 +193,8 @@ int Queries()
 
     auto sid = host.load_source("mission_test.script", source);
     REQUIRE_MESSAGE(sid, sid.error().message);
+    CHECK(check_send_to_target({150, 0, 0}));
+    CHECK_FALSE(check_send_to_target({151, 0, 0}));
     // A mission may ask IsValid on zeroed or reused member storage before CINT
     // has constructed the Person. The dictionary must not issue a virtual call.
     std::uintptr_t pending[4]{};

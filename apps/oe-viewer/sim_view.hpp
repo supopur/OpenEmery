@@ -256,14 +256,13 @@ class SimView {
     bool call_unit(const std::string& id, model::Service service, std::int32_t price, bool free = false,
                    const std::vector<std::string>* crew = nullptr);
     // The purchase panel's "send to target": `count` of the unit wait for a destination.
-    // Either mouse button on the ground or a minimap click dispatches them. Escape cancels.
+    // Right-clicking the ground dispatches them. Escape cancels.
     // Refused (false) without enough money for one.
     bool call_unit_to_target(const std::string& id, model::Service service, std::int32_t price, int count,
                              const std::vector<std::string>* crew = nullptr);
     // Buys one vehicle for free play's fleet, or sells one at the base (sim::cmd::BuyUnit, SellUnit).
     void trade_unit(const std::string& id, bool sell);
     // A "send to target" waits for its click.
-    void dispatch_at(Vec3 target);
     bool picking_call_target() const { return pending_call_.has_value(); }
     // The units of the catalogue that can be called (the debug panel's list).
     struct CallableUnit {
@@ -502,7 +501,10 @@ class SimView {
         int count = 1;
         std::optional<std::vector<std::string>> crew; // as chosen on the purchase panel
     };
+    void dispatch_at(Vec3 target);
     std::optional<PendingCall> pending_call_;
+    Vec3 dispatch_point_{};
+    double dispatch_marker_until_ = 0;
     std::uint64_t messages_shown_ = 0;                      // seq of the last script message printed
     std::uint64_t bar_answered_ = 0, pointer_answered_ = 0; // the client's serials seen
     bool bar_pending_ = false, pointer_pending_ = false;

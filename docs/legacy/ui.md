@@ -203,6 +203,12 @@ than 150 map units from that marker in XY. This is a mission restriction. The tu
 also handles `OnSquadVehicleArrived` while waiting for the send button **or** arrival,
 so it does not establish when the engine spawns the vehicle or deducts money.
 
+**Cursor**. The executable names `mod:UI/Game/icons/cursor/sendto.dds` beside
+`ID_TOOLTIP_SEND_TARGET`. The base image is 64 × 32 with an arrow at the upper left
+and a destination symbol. The viewer uses that image at the pointer. The ground
+marker is an approximation based on the move order in `092305`. Its use specifically
+for dispatch, size and duration are unverified.
+
 **Unverified in original free play** are automatic panel closing or reopening, left-click
 and minimap targeting, cancellation, and what happens after a rejected destination.
 For the viewer's behavior see [Purchase](../sim.md#purchase).

@@ -32,6 +32,8 @@ namespace {
 using namespace oe::render; // vector operators
 
 constexpr std::size_t kRouteSegments = 512; // route line capacity
+constexpr std::size_t kDispatchSides = 32;
+constexpr std::size_t kOverlayQuads = kRouteSegments + 2 * kDispatchSides;
 constexpr std::size_t kRings = 64;          // selection markers
 constexpr std::size_t kSelectorVariants = 2; // normal and busy
 constexpr float kLift = 15; // overlay lines above the ground
@@ -1051,6 +1053,8 @@ bool SimView::call_unit(const std::string& id, model::Service service, std::int3
 
 void SimView::dispatch_at(Vec3 target) {
     if (!pending_call_ || !link_) return;
+    dispatch_point_ = target;
+    dispatch_marker_until_ = clock_seconds() + 0.8;
     last_called_ = pending_call_->id;
     for (int n = 0; n < pending_call_->count; ++n) { // the server checks the money of each
         net::CallUnit call;
@@ -1256,7 +1260,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     const sim::ObjectId hovered = aim.id;
     const sim::ObjectId unit_hovered = aim.unit;
     const Vec3* floor = aim.scenery ? &aim.floor : nullptr;
-    hovered_ = pointer_over_world_ ? effective_hover(aim, latest).id : sim::ObjectId{};
+    hovered_ = pointer_over_world_ && !pending_call_ ? effective_hover(aim, latest).id : sim::ObjectId{};
     const std::optional<Vec3> ground = aim.has_ground ? std::optional{aim.floor} : std::nullopt;
     const Vec3 point = aim.point;
     const bool targeting = pending_call_.has_value();
@@ -1285,7 +1289,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     } else if (targeting) {
         if (in.was_pressed(drivers::Key::Escape)) {
             pending_call_.reset();
-        } else if ((in.left_clicked || in.right_clicked) && ground) {
+        } else if (pointer_over_world_ && !in.debug_ui_mouse && in.right_clicked && ground) {
             dispatch_at(*ground);
         }
     } else if (in.left_double_clicked && unit_hovered && selectable(latest.find(unit_hovered))) {
@@ -1307,7 +1311,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     request_bar(now);
     request_targets(scene, width, height, now);
-    if (pointer_over_world_ && (hovered || ground)) {
+    if (!targeting && pointer_over_world_ && (hovered || ground)) {
         request_pointer(hovered, point, now, floor, aim.behind);
     }
     if (in.was_pressed(drivers::Key::G)) {
@@ -2096,9 +2100,9 @@ void SimView::build_road_overlay(drivers::Renderer& renderer, Scene& scene) {
     m.unlit = true;
     // Route and selection markers: one dynamic mesh, rewritten every frame.
     render::RenderMesh dyn;
-    const std::size_t quads = kRouteSegments + kSelectorVariants * kRings;
+    const std::size_t quads = kOverlayQuads + kSelectorVariants * kRings;
     dyn.vertices.assign(quads * 4, render::Vertex{});
-    quad_indices(dyn.indices, kRouteSegments);
+    quad_indices(dyn.indices, kOverlayQuads);
     dyn.materials.push_back(m);
     dyn.submeshes.push_back({0, static_cast<std::uint32_t>(dyn.indices.size()), 0});
 
@@ -2127,7 +2131,7 @@ void SimView::build_road_overlay(drivers::Renderer& renderer, Scene& scene) {
         if (handle == render::kNoTexture) continue;
         const auto start = static_cast<std::uint32_t>(dyn.indices.size());
         for (std::uint32_t i = 0; i < kRings; ++i) {
-            const auto v = static_cast<std::uint32_t>((kRouteSegments + (material - 1) * kRings + i) * 4);
+            const auto v = static_cast<std::uint32_t>((kOverlayQuads + (material - 1) * kRings + i) * 4);
             dyn.indices.insert(dyn.indices.end(), {v, v + 1, v + 2, v, v + 2, v + 3});
         }
         dyn.submeshes.push_back({start, static_cast<std::uint32_t>(kRings * 6), material});
@@ -2193,6 +2197,29 @@ void SimView::update_route_overlay(drivers::Renderer& renderer, Scene& scene, co
             v += 4;
         }
     }
+    // Local click feedback, independent of the debug route and the server's eventual decision.
+    // Approximate the red ring and centre dot in reference frame 092305.
+    if (dispatch_marker_until_ > clock_seconds()) {
+        v = route_vertices_.data() + kRouteSegments * 4;
+        const Vec3 centre = dispatch_point_ + Vec3{0, 0, kLift};
+        Vec3 prev{1, 0, 0};
+        for (std::size_t i = 1; i <= kDispatchSides; ++i) {
+            const float a = 2 * std::numbers::pi_v<float> * static_cast<float>(i) / kDispatchSides;
+            const Vec3 next{std::cos(a), std::sin(a), 0};
+            const auto vertex = [&](Vec3 offset) {
+                *v++ = {centre + offset, {0, 0, 1}, {}, rgba(255, 55, 55)};
+            };
+            vertex(prev * 42);
+            vertex(prev * 57);
+            vertex(next * 57);
+            vertex(next * 42);
+            vertex({});
+            vertex(prev * 18);
+            vertex(next * 18);
+            vertex({});
+            prev = next;
+        }
+    }
     // Rotate around the centre as in the selector material. Rotate the quad so that
     // the texture never wraps at the margins, including on custom square selectors.
     const float angle = static_cast<float>(std::fmod(snapshot.time, 72.0)) * (std::numbers::pi_v<float> / 36);
@@ -2205,7 +2232,7 @@ void SimView::update_route_overlay(drivers::Renderer& renderer, Scene& scene, co
         if (!o || !box || (o->flags & (sim::kHidden | sim::kInVehicle))) continue;
         const std::size_t variant = (o->flags & sim::kBusy) ? 1 : 0;
         if (used[variant] >= kRings) continue;
-        const auto quad = kRouteSegments + variant * kRings + used[variant]++;
+        const auto quad = kOverlayQuads + variant * kRings + used[variant]++;
         v = route_vertices_.data() + quad * 4;
         // The visible part of the stock 128-pixel selector spans about 104 pixels.
         const float h = (is_vehicle(id) ? 190.0f : 60.0f) * (128.0f / 104.0f);
@@ -2220,7 +2247,7 @@ void SimView::update_route_overlay(drivers::Renderer& renderer, Scene& scene, co
     const auto guidance = [&](const auto& o) {
         if (!(o.flags & sim::kHighlighted) || (o.flags & (sim::kHidden | sim::kInVehicle))) return;
         if (used[0] >= kRings) return;
-        v = route_vertices_.data() + (kRouteSegments + used[0]++) * 4;
+        v = route_vertices_.data() + (kOverlayQuads + used[0]++) * 4;
         const Vec3 c = o.position + Vec3{0, 0, 12};
         const float radius = 65.f + 10.f * std::sin(static_cast<float>(snapshot.time) * 5.f);
         const Vec3 x = right * radius, y = up * radius;
