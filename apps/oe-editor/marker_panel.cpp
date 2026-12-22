@@ -14,10 +14,26 @@
 
 namespace oe::editor_app {
 
+std::string EditorApp::marker_file_of_view() const {
+    std::string own = codec::native::marker_path(view_path_);
+    // A native prototype without a marker file of its own name uses the one of "x.e4p", the name
+    // maps refer to it by.
+    if (view_path_.ends_with(".oeproto.toml") && workspace_) {
+        std::error_code error;
+        const editor::Project* p = workspace_->project.get();
+        const bool there = workspace_->files.exists(own) ||
+                           (p && std::filesystem::exists(editor::file_in_folder(p->folder(), own), error));
+        if (!there) {
+            return codec::native::marker_path(view_path_.substr(0, view_path_.size() - 13) + ".e4p");
+        }
+    }
+    return own;
+}
+
 const EditorApp::MarkerDraft* EditorApp::current_markers() const {
     if (!view_ || !workspace_ || !workspace_->project || view_path_.empty() ||
         (!view_is_map_ && !(lights_ && lights_->vehicle()))) return nullptr;
-    const auto key = workspace_->project->folder().string() + ":" + codec::native::marker_path(view_path_);
+    const auto key = workspace_->project->folder().string() + ":" + marker_file_of_view();
     auto it = marker_drafts_.find(key);
     return it == marker_drafts_.end() ? nullptr : &it->second;
 }
@@ -30,7 +46,7 @@ bool EditorApp::markers_dirty() const {
 EditorApp::MarkerDraft* EditorApp::marker_draft(bool existing_only) {
     if (!view_ || !workspace_ || !workspace_->project ||
         view_path_.empty() || (!view_is_map_ && !(lights_ && lights_->vehicle()))) return nullptr;
-    const auto path = codec::native::marker_path(view_path_);
+    const auto path = marker_file_of_view();
     const auto key = workspace_->project->folder().string() + ":" + path;
     if (existing_only && !marker_drafts_.contains(key)) return nullptr;
     auto [it, fresh] = marker_drafts_.try_emplace(key);
@@ -54,7 +70,7 @@ EditorApp::MarkerDraft* EditorApp::marker_draft(bool existing_only) {
 }
 
 bool EditorApp::save_markers(MarkerDraft& d) {
-    const auto path = codec::native::marker_path(view_path_);
+    const auto path = marker_file_of_view();
     const auto file = editor::file_in_folder(workspace_->project->folder(), path);
     const auto text = codec::native::write_markers(d.list);
     if (auto parsed = codec::native::read_markers(text); !parsed) {

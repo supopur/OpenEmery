@@ -102,6 +102,7 @@ enum class Action {
     ZoomIn,
     ZoomOut,
     Fly,
+    NewPrototype,
     Palette
 };
 
@@ -209,6 +210,7 @@ inline constexpr KeyBinding kModernKeys[] = {
     {Action::ZoomOut, ImGuiKey_KeypadSubtract, "Zoom out"},
     {Action::Mirror, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_D, "Mirror"},
     {Action::Deselect, ImGuiKey_Escape, "Deselect"},
+    {Action::NewPrototype, ImGuiMod_Ctrl | ImGuiKey_N, "New prototype..."},
     {Action::Palette, ImGuiKey_Space, "Search..."},
     {Action::ResetLayout, ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_R, "Reset layout"},
     {Action::Quit, ImGuiMod_Ctrl | ImGuiKey_Q, "Quit"},

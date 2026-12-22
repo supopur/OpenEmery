@@ -1,6 +1,7 @@
 #include "oe/editor/asset_index.hpp"
 
 #include "oe/codec/legacy/asset_refs.hpp"
+#include "oe/codec/native/prototype.hpp"
 #include "oe/editor/file_io.hpp"
 #include "oe/editor/map_files.hpp"
 #include "oe/editor/serialize.hpp"
@@ -93,6 +94,14 @@ std::size_t AssetIndex::resolve(std::size_t from, std::string_view reference) co
         const std::size_t found = find(candidate);
         if (found != assets_.size()) {
             return found;
+        }
+        // A prototype that has only its native file is still referred to as ".e4p".
+        if (candidate.size() > 4 && vfs::fold_case(candidate).ends_with(".e4p")) {
+            const std::size_t native =
+                find(candidate.substr(0, candidate.size() - 4) + codec::native::kPrototypeExtension);
+            if (native != assets_.size()) {
+                return native;
+            }
         }
     }
     return assets_.size();

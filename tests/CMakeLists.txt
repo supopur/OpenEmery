@@ -331,6 +331,8 @@ oe_add_tests(editor
     editor/test_view_axes.cpp
     editor/test_viewport.cpp
     editor/test_modal.cpp
+    editor/test_new_prototype.cpp
+    editor/test_asset_folders.cpp
 )
 
 # doctest_discover only sees one executable, so duplicates between modules are checked here.

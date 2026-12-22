@@ -421,6 +421,10 @@ editor::ObjectState MapTools::new_object(const std::string& path, Vec3 at, float
     o.prototype = "mod:" + (path.starts_with("base:")  ? path.substr(5)
                             : path.starts_with("mod:") ? path.substr(4)
                                                        : path);
+    // Maps and scripts name a prototype as ".e4p"; the engine reads the native file for it.
+    if (o.prototype.ends_with(".oeproto.toml")) {
+        o.prototype.replace(o.prototype.size() - 13, 13, ".e4p");
+    }
     o.name = "Unnamed";
     o.position = at;
     o.rotation = editor::rotation_about({0, 0, 1}, heading);

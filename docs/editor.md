@@ -321,6 +321,32 @@ record in place and keep what they do not know. What the original's records hold
 shows (the trigger's flags, the virtual object's tail, the spawn point's unknown bytes) is kept
 and shown under **Record**.
 
+## New prototypes
+
+**+ New prototype** in the asset browser, **File > New prototype** (Ctrl+N, also in the Space search),
+**New here** in a folder, or right-click a prototype (**Copy as new**, **Variant**) or a model
+(**New prototype**). One window:
+
+| Part | Choices |
+|---|---|
+| Type | Object, Vehicle, Person, House, Open house |
+| Start from | **Copy**: everything of an existing one, then on its own. **Variant**: `extends` it, only the changes are stored. **A model**: working defaults around a model, with a collision box of its size |
+| Left | a searchable list with pictures: prototypes of the type (doors and wheels last, marked "part"), or models |
+| Right | name, file name (made from the name), folder (pick or type one below `Prototypes/`), and for Copy and Variant another model |
+
+**Import .glb** copies a model from the disk into the mod's `Models/` (only `.glb`: it holds its
+textures). Without an open mod the window says so and offers **New mod** and **Open mod**.
+
+**Create** writes `<folder>/<file>.oeproto.toml` into the mod, and the source's marker file beside it.
+An existing prototype of that path, the game's too, is never replaced. The marker file is
+`<file>.oemarkers.toml`, the one the `.e4p` name uses. The new prototype opens in
+[prototype editing](#prototype-editing). Maps refer to it as `<folder>/<file>.e4p`, which the engine
+reads from the native file.
+
+Not covered: a vehicle or person "from a model" gets no wheels, doors, equipment or animations
+(copy one that has them), and a new unit is not added to the mod's unit lists, so it cannot be
+bought in the game until a modder lists it there.
+
 ## Prototype editing
 
 Open a prototype from the browser and choose **Edit prototype**. Select the first Outliner row
@@ -589,6 +615,7 @@ works while flying. The navigation and view keys are above.
 |---|---|
 | Space | **search and run**: actions, maps, prototypes to place, objects to go to (Up, Down, Enter, Escape) |
 | Ctrl+S | save |
+| Ctrl+N | new prototype |
 | Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z | undo; redo |
 | G, R, S | grab, rotate, scale (then X Y Z, digits, Enter, Escape) |
 | Shift+D; Ctrl+D | duplicate and grab; duplicate beside |
@@ -639,10 +666,16 @@ between. A file of the mod hides the base game's file of the same path.
 
 ## Asset browser
 
-It lists the prototypes, models, textures, sounds and maps of the game and the mods.
+It lists the prototypes, models, textures, sounds and maps of the game and the mods, in two views
+(remembered):
 
-- **Search:** every word must be in the path, any case. Kind ticks and "Mod and base / Mod only /
-  Base only" narrow it. KH over the base game is 28,887 assets; a search takes a few milliseconds.
+- **Folders** (default): a folder tree, the open folder's subfolders and files, and the way to it
+  above them. The game's and the mods' folders of one name are one; what holds mod files is blue.
+- **Search:** every word must be in the path, any case.
+
+In both, kind ticks and "Mod and base / Mod only / Base only" narrow it. KH over the base game is
+28,887 assets; a search takes a few milliseconds.
+
 - **Thumbnails** for prototypes, models and textures, made only for what is on screen: textures are
   decoded on a worker thread; models load on worker threads and are drawn by the game's renderer, a
   few per frame. Sounds and maps have none yet.
@@ -740,6 +773,7 @@ water, bloom, fog light, wet roads of the viewport); a `--hidden` or `--config-d
 | `apps/oe-editor/ui_script.{hpp,cpp}` | `--ui-script`; `tools/editor_ui_test.py` uses it |
 | `apps/oe-editor/workspace.{hpp,cpp}` | what is open: file system, project, index, thumbnails |
 | `apps/oe-editor/asset_browser.{hpp,cpp}` | the asset browser panel |
+| `apps/oe-editor/new_prototype_dialog.{hpp,cpp}` | the "New prototype" window |
 | `apps/oe-editor/thumbnails.{hpp,cpp}` | loading, drawing and keeping thumbnails |
 | `apps/oe-editor/keymap.hpp` | the hotkey table |
 | `apps/oe-editor/crash_log.{hpp,cpp}` | the crash report |
@@ -774,6 +808,8 @@ In `src/editor` (headers in `include/oe/editor/`):
 | `transform.hpp` | rotation, scale, snapping, align and distribute math |
 | `gizmo.hpp` | the gizmos' handles, picking them and what a drag means |
 | `pick.hpp` | `PickShapes`: what is under the pointer |
+| `new_prototype.hpp` | making a prototype: defaults per kind, copy, variant, file names |
+| `asset_folders.hpp` | the asset index as folders, for the browser |
 | `asset_index.hpp` | `AssetIndex` (search, where used, cache) and `AssetScan` (on a thread) |
 | `thumbnail_cache.hpp` | thumbnail files and their names |
 

@@ -403,6 +403,7 @@ class SdlGpuRenderer final : public Renderer {
     Result<std::uint64_t> create_ui_image(const model::Image& image) override;
     void destroy_ui_image(std::uint64_t image) override;
     void choose_folder(const std::string& start) override;
+    void choose_file(const std::string& start, const char* kind, const char* extension) override;
     std::optional<std::string> take_chosen_folder() override;
     Result<std::uint32_t> create_texture(const model::Image& image, bool srgb) override;
     Result<std::uint32_t> create_mesh(const render::RenderMesh& mesh, bool dynamic) override;
@@ -2310,6 +2311,28 @@ void SdlGpuRenderer::choose_folder(const std::string& start) {
     };
     SDL_ShowOpenFolderDialog(answer, new std::shared_ptr<FolderChoice>(folder_), window_,
                              start.empty() ? nullptr : start.c_str(), false);
+}
+
+void SdlGpuRenderer::choose_file(const std::string& start, const char* kind, const char* extension) {
+    if (!window_) {
+        return;
+    }
+    const auto answer = [](void* userdata, const char* const* list, int) {
+        const std::unique_ptr<std::shared_ptr<FolderChoice>> choice(
+            static_cast<std::shared_ptr<FolderChoice>*>(userdata));
+        if (list && list[0]) {
+            std::lock_guard lock((*choice)->mutex);
+            (*choice)->path = list[0];
+        }
+    };
+    // The dialog may read the filter after this returns.
+    static std::string name, pattern;
+    static SDL_DialogFileFilter filter;
+    name = kind;
+    pattern = extension;
+    filter = {name.c_str(), pattern.c_str()};
+    SDL_ShowOpenFileDialog(answer, new std::shared_ptr<FolderChoice>(folder_), window_, &filter, 1,
+                           start.empty() ? nullptr : start.c_str(), false);
 }
 
 std::optional<std::string> SdlGpuRenderer::take_chosen_folder() {

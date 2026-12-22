@@ -41,7 +41,30 @@ const char* kind_name(model::AssetKind kind) {
 
 void AssetBrowser::set_query(const std::string& query) {
     std::snprintf(query_.data(), query_.size(), "%s", query.c_str());
+    if (!query.empty()) {
+        folder_mode_ = false;
+    }
     dirty_ = true;
+}
+
+void AssetBrowser::select(std::string path) {
+    selected_ = std::move(path);
+    scroll_to_selected_ = true;
+    std::string in(folder_of(selected_));
+    // A native map is one thing: it sits in the folder above its own.
+    if (vfs::fold_case(selected_).ends_with("/map.toml")) {
+        in = folder_of(in);
+    }
+    if (const auto colon = in.find(':'); colon != std::string::npos) {
+        in.erase(0, colon + 1);
+    }
+    folder_ = std::move(in);
+    reveal_ = true;
+}
+
+std::string AssetBrowser::prototype_folder() const {
+    const std::string folded = vfs::fold_case(folder_);
+    return folded == "prototypes" || folded.starts_with("prototypes/") ? folder_ : std::string();
 }
 
 void AssetBrowser::draw(Workspace* workspace) {
@@ -61,12 +84,20 @@ void AssetBrowser::draw(Workspace* workspace) {
         shown_->search(query_.data(), kinds_, from_, results_);
         search_ms_ =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - from).count();
+        folders_.build(*shown_, kinds_, from_);
         dirty_ = false;
     }
-    const float width = ImGui::GetContentRegionAvail().x;
-    const float side =
-        std::clamp(width * 0.3f, 180 * ImGui::GetStyle().FontScaleDpi, 420 * ImGui::GetStyle().FontScaleDpi);
-    grid(*workspace, width - side - ImGui::GetStyle().ItemSpacing.x);
+    const float scale = ImGui::GetStyle().FontScaleDpi;
+    const float spacing = ImGui::GetStyle().ItemSpacing.x;
+    float width = ImGui::GetContentRegionAvail().x;
+    const float side = std::clamp(width * 0.26f, 180 * scale, 380 * scale);
+    if (folder_mode_) {
+        const float left = std::clamp(width * 0.2f, 180 * scale, 300 * scale);
+        tree(left);
+        ImGui::SameLine();
+        width -= left + spacing;
+    }
+    grid(*workspace, width - side - spacing);
     ImGui::SameLine();
     if (ImGui::BeginChild("details", ImVec2(0, 0), ImGuiChildFlags_Borders)) {
         details(*workspace);
@@ -76,9 +107,37 @@ void AssetBrowser::draw(Workspace* workspace) {
 
 void AssetBrowser::toolbar(const Workspace& workspace) {
     const float em = ImGui::GetFontSize();
-    ImGui::SetNextItemWidth(std::min(14 * em, ImGui::GetContentRegionAvail().x));
-    if (ImGui::InputTextWithHint("##search", "Search", query_.data(), query_.size())) {
-        dirty_ = true;
+    const auto mode = [this](const char* label, bool folders, const char* hint) {
+        const bool on = folder_mode_ == folders;
+        if (on) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        }
+        if (ImGui::Button(label)) {
+            folder_mode_ = folders;
+            scroll_to_selected_ = true;
+        }
+        if (on) {
+            ImGui::PopStyleColor();
+        }
+        ui_mark(std::string("assets.mode.") + label);
+        tip(hint);
+    };
+    mode("Folders", true, "Browse the game's and the mod's folders");
+    ImGui::SameLine(0, 0);
+    mode("Search", false, "Search everything by words in the path");
+    ImGui::SameLine(0, em);
+    if (ImGui::Button("+ New prototype")) {
+        new_ = NewPrefill{};
+        new_->folder = folder_mode_ ? prototype_folder() : std::string();
+    }
+    ui_mark("assets.new");
+    tip("Make a new object, vehicle, person or house");
+    if (!folder_mode_) {
+        same_line_if_fits(14 * em);
+        ImGui::SetNextItemWidth(14 * em);
+        if (ImGui::InputTextWithHint("##search", "Search", query_.data(), query_.size())) {
+            dirty_ = true;
+        }
     }
     for (const Kind& k : kKinds) {
         same_line_if_fits(checkbox_width(k.many));
@@ -94,13 +153,105 @@ void AssetBrowser::toolbar(const Workspace& workspace) {
     if (!workspace.index) {
         return;
     }
-    same_line_if_fits(ImGui::CalcTextSize("00000 of 00000").x);
-    ImGui::TextDisabled("%zu of %zu", results_.size(), workspace.index->size());
-    ImGui::SetItemTooltip("search: %.1f ms", search_ms_);
+    if (!folder_mode_) {
+        same_line_if_fits(ImGui::CalcTextSize("00000 of 00000").x);
+        ImGui::TextDisabled("%zu of %zu", results_.size(), workspace.index->size());
+        ImGui::SetItemTooltip("search: %.1f ms", search_ms_);
+    }
     if (!workspace.scan->done()) {
         same_line_if_fits(ImGui::CalcTextSize("refs 00000/00000").x);
         ImGui::TextDisabled("refs %zu/%zu", workspace.scan->read(), workspace.scan->total());
         tip("Reading what every file uses");
+    }
+}
+
+void AssetBrowser::tree(float width) {
+    if (ImGui::BeginChild("tree", ImVec2(width, 0), ImGuiChildFlags_Borders,
+                          ImGuiWindowFlags_HorizontalScrollbar)) {
+        for (const std::uint32_t child : folders_.folders()[0].folders) {
+            tree_node(child);
+        }
+        reveal_ = false;
+    }
+    ImGui::EndChild();
+}
+
+void AssetBrowser::tree_node(std::uint32_t folder) {
+    const editor::AssetFolder& f = folders_.folders()[folder];
+    const std::uint32_t current = folders_.find(folder_);
+    ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick |
+                               ImGuiTreeNodeFlags_SpanAvailWidth;
+    if (f.folders.empty()) {
+        flags |= ImGuiTreeNodeFlags_Leaf;
+    }
+    if (folder == current) {
+        flags |= ImGuiTreeNodeFlags_Selected;
+    }
+    if (reveal_) {
+        for (std::uint32_t up = folders_.folders()[current].parent; up != 0; up = folders_.folders()[up].parent) {
+            if (up == folder) {
+                ImGui::SetNextItemOpen(true);
+            }
+        }
+    }
+    if (f.mod) { // the mod's own stand out from the game's
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.55f, 0.82f, 1.0f, 1.0f));
+    }
+    ImGui::PushID(static_cast<int>(folder));
+    const bool open = ImGui::TreeNodeEx("##folder", flags, "%s", f.name.c_str());
+    if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen()) {
+        open_folder(f.path);
+    }
+    if (reveal_ && folder == current) {
+        ImGui::SetScrollHereY();
+    }
+    ui_mark("assets.folder." + f.path);
+    if (f.mod) {
+        ImGui::PopStyleColor();
+    }
+    ImGui::SetItemTooltip("%s\n%zu files%s", f.path.c_str(), f.total, f.mod ? ", some from the mod" : "");
+    if (open) {
+        for (const std::uint32_t child : f.folders) {
+            tree_node(child);
+        }
+        ImGui::TreePop();
+    }
+    ImGui::PopID();
+}
+
+void AssetBrowser::breadcrumb() {
+    const std::uint32_t current = folders_.find(folder_);
+    std::vector<std::uint32_t> way;
+    for (std::uint32_t at = current;; at = folders_.folders()[at].parent) {
+        way.push_back(at);
+        if (at == 0) {
+            break;
+        }
+    }
+    for (auto i = way.size(); i-- > 0;) {
+        const editor::AssetFolder& f = folders_.folders()[way[i]];
+        const char* label = way[i] == 0 ? "All" : f.name.c_str();
+        if (i + 1 < way.size()) {
+            ImGui::SameLine(0, 2);
+            ImGui::TextDisabled("/");
+            ImGui::SameLine(0, 2);
+            same_line_if_fits(button_width(label));
+        }
+        ImGui::PushID(static_cast<int>(way[i]));
+        if (ImGui::SmallButton(label)) {
+            open_folder(f.path);
+        }
+        ui_mark("assets.crumb." + f.path);
+        ImGui::PopID();
+    }
+    if (!prototype_folder().empty()) {
+        same_line_if_fits(button_width("New here"));
+        if (ImGui::SmallButton("New here")) {
+            new_ = NewPrefill{};
+            new_->folder = prototype_folder();
+        }
+        ui_mark("assets.new_here");
+        tip("A new prototype in this folder");
     }
 }
 
@@ -113,9 +264,21 @@ void AssetBrowser::grid(Workspace& workspace, float width) {
     const float picture = 6 * em, pad = 0.4f * em;
     const ImVec2 cell(picture + 2 * pad, picture + ImGui::GetTextLineHeight() + 2 * pad);
     const ImVec2 spacing = ImGui::GetStyle().ItemSpacing;
+    if (folder_mode_) {
+        breadcrumb();
+        ImGui::Separator();
+    }
+    const editor::AssetFolder& open = folders_.folders()[folders_.find(folder_)];
+    const std::vector<std::uint32_t>& assets = folder_mode_ ? open.assets : results_;
+    const std::size_t subfolders = folder_mode_ ? open.folders.size() : 0;
+    const std::size_t count = subfolders + assets.size();
+    if (folder_mode_ && count == 0) {
+        ImGui::TextDisabled("Empty");
+        help("Nothing here passes the filters above.");
+    }
     const int columns =
         std::max(1, static_cast<int>((ImGui::GetContentRegionAvail().x + spacing.x) / (cell.x + spacing.x)));
-    const int rows = (static_cast<int>(results_.size()) + columns - 1) / columns;
+    const int rows = (static_cast<int>(count) + columns - 1) / columns;
     const editor::AssetIndex& index = *shown_;
 
     ImGuiListClipper clipper;
@@ -123,76 +286,170 @@ void AssetBrowser::grid(Workspace& workspace, float width) {
     int target = -1;
     if (scroll_to_selected_ && workspace.scan->done()) {
         const std::size_t asset = index.find(selected_);
-        const auto at = std::find(results_.begin(), results_.end(), asset);
-        if (at != results_.end()) {
-            target = static_cast<int>(at - results_.begin()) / columns;
+        const auto at = std::find(assets.begin(), assets.end(), asset);
+        if (at != assets.end()) {
+            target = static_cast<int>(subfolders + static_cast<std::size_t>(at - assets.begin())) / columns;
             clipper.IncludeItemByIndex(target);
         }
         scroll_to_selected_ = false;
     }
+    std::uint32_t go = 0; // opened after the list, which it changes
     while (clipper.Step()) {
         for (int row = clipper.DisplayStart; row < clipper.DisplayEnd; ++row) {
             for (int column = 0; column < columns; ++column) {
                 const std::size_t n = static_cast<std::size_t>(row) * static_cast<std::size_t>(columns) +
                                       static_cast<std::size_t>(column);
-                if (n >= results_.size()) {
+                if (n >= count) {
                     break;
                 }
-                const std::uint32_t at = results_[n];
-                const editor::Asset& a = index.assets()[at];
                 if (column > 0) {
                     ImGui::SameLine();
                 }
-                ImGui::PushID(static_cast<int>(at));
-                const ImVec2 from = ImGui::GetCursorScreenPos();
-                if (ImGui::Selectable("##cell", index.find(selected_) == at,
-                                      ImGuiSelectableFlags_AllowDoubleClick, cell)) {
-                    selected_ = a.path;
-                    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
-                        if (a.kind == model::AssetKind::Map) {
-                            open_map_ = editor::asset_vfs_path(a);
-                        } else if (a.kind == model::AssetKind::Prototype || a.kind == model::AssetKind::Model) {
-                            edit_ = editor::asset_vfs_path(a);
-                        }
+                if (n < subfolders) {
+                    const std::uint32_t folder = open.folders[n];
+                    ImGui::PushID(-1 - static_cast<int>(folder));
+                    folder_cell(folder, picture, pad);
+                    if (ImGui::IsItemClicked()) {
+                        go = folder;
                     }
+                    ImGui::PopID();
+                } else {
+                    const std::uint32_t at = assets[n - subfolders];
+                    ImGui::PushID(static_cast<int>(at));
+                    asset_cell(workspace, at, picture, pad);
+                    ImGui::PopID();
                 }
-                ui_mark("assets.cell." + a.path);
-                // A prototype can be dragged into the viewport.
-                if (a.kind == model::AssetKind::Prototype && ImGui::BeginDragDropSource()) {
-                    const std::string path = editor::asset_vfs_path(a);
-                    ImGui::SetDragDropPayload(kPrototypePayload, path.data(), path.size());
-                    ImGui::TextUnformatted(std::string(a.name()).c_str());
-                    ImGui::EndDragDropSource();
-                }
-                if (ImGui::IsItemVisible()) {
-                    ImDrawList* draw = ImGui::GetWindowDrawList();
-                    const ImVec2 a0(from.x + pad, from.y + pad), a1(a0.x + picture, a0.y + picture);
-                    if (const std::uint64_t image = workspace.thumbnails->get(index, at)) {
-                        draw->AddImage(ImTextureRef(static_cast<ImTextureID>(image)), a0, a1);
-                    } else {
-                        draw->AddRectFilled(a0, a1, ImGui::GetColorU32(ImGuiCol_FrameBg), pad);
-                        const char* label = kind_name(a.kind);
-                        const ImVec2 size = ImGui::CalcTextSize(label);
-                        draw->AddText(ImVec2(a0.x + (picture - size.x) / 2, a0.y + (picture - size.y) / 2),
-                                      ImGui::GetColorU32(ImGuiCol_TextDisabled), label);
-                    }
-                    const std::string name(a.name());
-                    ImGui::PushStyleColor(
-                        ImGuiCol_Text,
-                        ImGui::GetStyleColorVec4(a.broken ? ImGuiCol_TextDisabled : ImGuiCol_Text));
-                    ellipsis_text(a0.x, a1.y, a1.x, name.c_str());
-                    ImGui::PopStyleColor();
-                    ImGui::SetItemTooltip("%s\n%s, %s", a.path.c_str(), kind_name(a.kind),
-                                          a.mod ? "mod" : "base game");
-                }
-                ImGui::PopID();
             }
             if (row == target) {
                 ImGui::SetScrollHereY();
             }
         }
     }
+    if (go != 0) {
+        open_folder(folders_.folders()[go].path);
+        ImGui::SetScrollY(0);
+    }
     ImGui::EndChild();
+}
+
+void AssetBrowser::folder_cell(std::uint32_t folder, float picture, float pad) {
+    const editor::AssetFolder& f = folders_.folders()[folder];
+    const ImVec2 cell(picture + 2 * pad, picture + ImGui::GetTextLineHeight() + 2 * pad);
+    const ImVec2 from = ImGui::GetCursorScreenPos();
+    ImGui::Selectable("##cell", false, 0, cell);
+    ui_mark("assets.tile." + f.path);
+    if (ImGui::BeginPopupContextItem()) {
+        const std::string folded = vfs::fold_case(f.path);
+        if (ImGui::MenuItem("Open")) {
+            open_folder(f.path);
+        }
+        if ((folded == "prototypes" || folded.starts_with("prototypes/")) &&
+            ImGui::MenuItem("New prototype here...")) {
+            new_ = NewPrefill{};
+            new_->folder = f.path;
+        }
+        ImGui::EndPopup();
+    }
+    if (!ImGui::IsItemVisible()) {
+        return;
+    }
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImVec2 a0(from.x + pad, from.y + pad), a1(a0.x + picture, a0.y + picture);
+    const ImU32 color = f.mod ? IM_COL32(90, 150, 200, 255) : IM_COL32(170, 140, 80, 255);
+    // A folder: its tab and its body.
+    draw->AddRectFilled(ImVec2(a0.x + picture * 0.1f, a0.y + picture * 0.2f),
+                        ImVec2(a0.x + picture * 0.45f, a0.y + picture * 0.35f), color, pad * 0.5f);
+    draw->AddRectFilled(ImVec2(a0.x + picture * 0.1f, a0.y + picture * 0.3f),
+                        ImVec2(a1.x - picture * 0.1f, a1.y - picture * 0.18f), color, pad * 0.5f);
+    const std::string number = std::to_string(f.total);
+    const ImVec2 size = ImGui::CalcTextSize(number.c_str());
+    draw->AddText(ImVec2(a0.x + (picture - size.x) / 2, a0.y + picture * 0.55f - size.y / 2),
+                  IM_COL32(0, 0, 0, 210), number.c_str());
+    ellipsis_text(a0.x, a1.y, a1.x, f.name.c_str());
+    ImGui::SetItemTooltip("%s\n%zu files", f.path.c_str(), f.total);
+}
+
+void AssetBrowser::item_menu(const editor::Asset& a) {
+    if (!ImGui::BeginPopupContextItem()) {
+        return;
+    }
+    selected_ = a.path;
+    if (a.kind == model::AssetKind::Prototype) {
+        if (ImGui::MenuItem("Edit")) {
+            edit_ = editor::asset_vfs_path(a);
+        }
+        if (ImGui::MenuItem("Place")) {
+            place_ = editor::asset_vfs_path(a);
+        }
+        ImGui::Separator();
+        if (ImGui::MenuItem("Copy as new...")) {
+            new_ = NewPrefill{editor::PrototypeStart::Copy, editor::asset_vfs_path(a), {}, {}};
+        }
+        if (ImGui::MenuItem("Variant...")) {
+            new_ = NewPrefill{editor::PrototypeStart::Variant, editor::asset_vfs_path(a), {}, {}};
+        }
+    } else if (a.kind == model::AssetKind::Model) {
+        if (ImGui::MenuItem("Preview")) {
+            edit_ = editor::asset_vfs_path(a);
+        }
+        if (ImGui::MenuItem("New prototype...")) {
+            new_ = NewPrefill{editor::PrototypeStart::Model, {}, {}, editor::asset_vfs_path(a)};
+        }
+    } else if (a.kind == model::AssetKind::Map) {
+        if (ImGui::MenuItem("Open map")) {
+            open_map_ = editor::asset_vfs_path(a);
+        }
+    } else {
+        ImGui::TextDisabled("%s", kind_name(a.kind));
+    }
+    ImGui::EndPopup();
+}
+
+void AssetBrowser::asset_cell(Workspace& workspace, std::uint32_t at, float picture, float pad) {
+    const editor::AssetIndex& index = *shown_;
+    const editor::Asset& a = index.assets()[at];
+    const ImVec2 cell(picture + 2 * pad, picture + ImGui::GetTextLineHeight() + 2 * pad);
+    const ImVec2 from = ImGui::GetCursorScreenPos();
+    if (ImGui::Selectable("##cell", index.find(selected_) == at, ImGuiSelectableFlags_AllowDoubleClick,
+                          cell)) {
+        selected_ = a.path;
+        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)) {
+            if (a.kind == model::AssetKind::Map) {
+                open_map_ = editor::asset_vfs_path(a);
+            } else if (a.kind == model::AssetKind::Prototype || a.kind == model::AssetKind::Model) {
+                edit_ = editor::asset_vfs_path(a);
+            }
+        }
+    }
+    ui_mark("assets.cell." + a.path);
+    // A prototype can be dragged into the viewport.
+    if (a.kind == model::AssetKind::Prototype && ImGui::BeginDragDropSource()) {
+        const std::string path = editor::asset_vfs_path(a);
+        ImGui::SetDragDropPayload(kPrototypePayload, path.data(), path.size());
+        ImGui::TextUnformatted(std::string(a.name()).c_str());
+        ImGui::EndDragDropSource();
+    }
+    item_menu(a);
+    if (!ImGui::IsItemVisible()) {
+        return;
+    }
+    ImDrawList* draw = ImGui::GetWindowDrawList();
+    const ImVec2 a0(from.x + pad, from.y + pad), a1(a0.x + picture, a0.y + picture);
+    if (const std::uint64_t image = workspace.thumbnails->get(index, at)) {
+        draw->AddImage(ImTextureRef(static_cast<ImTextureID>(image)), a0, a1);
+    } else {
+        draw->AddRectFilled(a0, a1, ImGui::GetColorU32(ImGuiCol_FrameBg), pad);
+        const char* label = kind_name(a.kind);
+        const ImVec2 size = ImGui::CalcTextSize(label);
+        draw->AddText(ImVec2(a0.x + (picture - size.x) / 2, a0.y + (picture - size.y) / 2),
+                      ImGui::GetColorU32(ImGuiCol_TextDisabled), label);
+    }
+    const std::string name(a.name());
+    ImGui::PushStyleColor(ImGuiCol_Text,
+                          ImGui::GetStyleColorVec4(a.broken ? ImGuiCol_TextDisabled : ImGuiCol_Text));
+    ellipsis_text(a0.x, a1.y, a1.x, name.c_str());
+    ImGui::PopStyleColor();
+    ImGui::SetItemTooltip("%s\n%s, %s", a.path.c_str(), kind_name(a.kind), a.mod ? "mod" : "base game");
 }
 
 void AssetBrowser::links(const char* title, const editor::AssetIndex& index,
@@ -206,8 +463,7 @@ void AssetBrowser::links(const char* title, const editor::AssetIndex& index,
             const editor::Asset& a = index.assets()[assets[static_cast<std::size_t>(i)]];
             ImGui::PushID(i);
             if (ImGui::Selectable(std::string(a.name()).c_str())) {
-                selected_ = a.path;
-                scroll_to_selected_ = true;
+                select(a.path);
             }
             ImGui::SetItemTooltip("%s", a.path.c_str());
             // Which of several of one name: its folder, unless it is the selected asset's own.
@@ -304,6 +560,17 @@ void AssetBrowser::details(Workspace& workspace) {
         }
         ui_mark("assets.place");
         tip("Place it on the open map (P); or drag it into the viewport");
+        if (ImGui::Button("Copy as new")) {
+            new_ = NewPrefill{editor::PrototypeStart::Copy, editor::asset_vfs_path(a), {}, {}};
+        }
+        ui_mark("assets.copy");
+        tip("A new prototype that starts as this one");
+        same_line_if_fits(button_width("Variant"));
+        if (ImGui::Button("Variant")) {
+            new_ = NewPrefill{editor::PrototypeStart::Variant, editor::asset_vfs_path(a), {}, {}};
+        }
+        ui_mark("assets.variant");
+        tip("A new prototype that keeps following this one and stores only your changes");
     }
     // Only in a mod project: in a legacy mod its own maps would lose it.
     if (a.mod && a.kind != model::AssetKind::Map && workspace.project && !workspace.project->read_only()) {
