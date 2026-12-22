@@ -1642,7 +1642,10 @@ getaway car and its pursuers recover.
 
 ### Map paths
 
-Vehicles and persons placed on a map path follow it from the nearest point.
+Vehicles and persons placed on a map path follow it from the nearest point. A vehicle
+already level with that point or past it, and less than 600 units beside the path (traffic
+spawned in its lane), joins the line where it is instead: a leg sideways to the point was
+never passed, and the vehicle flipped to and fro on it at its spawner.
 Outdoor pedestrians keep clear segments and patrols wholly beyond a map edge as drawn. On the mesh they route around
 blocked segments. They can skip up to three consecutive unreachable intermediate
 points to rejoin a patrol. They must still reach the projected end or fail the action.

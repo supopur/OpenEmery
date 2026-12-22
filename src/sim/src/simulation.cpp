@@ -3736,8 +3736,24 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
     const bool loop = path.mode == 2;
     const bool forward = m.path_direction > 0;
     const auto count = loop ? n : (forward ? n - nearest : nearest + 1);
+    // A vehicle already level with the nearest point or past it, and beside the path (spawned
+    // in its lane), joins the line where it is. A leg sideways to that point is never passed:
+    // the vehicle flips to and fro on it where it stands.
+    std::size_t first = 0;
+    if (m.vehicle_like() && count > 1) {
+        const Vec3 a = path.points[nearest], b = path.points[(nearest + (forward ? 1 : n - 1)) % n];
+        const float dx = b.x - a.x, dy = b.y - a.y, len = std::hypot(dx, dy);
+        if (len > 1) {
+            const float along = ((pos.x - a.x) * dx + (pos.y - a.y) * dy) / len;
+            const float beside = std::abs((pos.x - a.x) * dy - (pos.y - a.y) * dx) / len;
+            if (along > -50 && along < len && beside < 600) {
+                m.route.front().position = lerp(a, b, std::max(along, 0.0f) / len);
+                first = loop ? 0 : 1; // a loop already starts with the point after the nearest
+            }
+        }
+    }
     unsigned missed = 0;
-    for (std::size_t k = 0; k < count; ++k) {
+    for (std::size_t k = first; k < count; ++k) {
         const auto offset = loop ? k + 1 : k;
         const Vec3 to = path.points[(nearest + (forward ? offset : n - offset)) % n];
         const Vec3 from = m.route.back().position;

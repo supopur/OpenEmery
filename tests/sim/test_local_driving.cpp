@@ -69,6 +69,44 @@ TEST_CASE("local driving: spawned traffic cannot drive through a wall on its pat
     CHECK(sim.driving_stats().static_blocks > 0);
 }
 
+TEST_CASE("local driving: traffic spawned in its lane drives off without flipping round") {
+    for (const std::uint32_t mode : {0u, 2u}) { // once forward, and a loop
+        CAPTURE(mode);
+        auto map = test::flat_map();
+        test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 125);
+        auto& path = map.entities.emplace_back();
+        path.kind = model::MapEntityKind::Path;
+        path.name = "road";
+        path.points = {{-1900, 0, 0}, {1900, 0, 0}};
+        path.path_mode = mode;
+        auto& spawn = map.entities.emplace_back();
+        spawn.kind = model::MapEntityKind::SpawnPoint;
+        spawn.reference = "road";
+        spawn.points = {{-1900, 0, 0}};
+        spawn.spawn.kind = 1;
+        spawn.spawn.limit = 1;
+        spawn.spawns = {{"car", 1}};
+        SimSetup setup;
+        setup.traffic = true;
+        setup.vehicle_sizes["car"] = {240, 110};
+        Simulation sim(map, setup);
+        float heading = 0, turned = 0, off_lane = 0, x = -1900;
+        for (int i = 0; i < 100; ++i) {
+            sim.tick();
+            for (const auto& m : sim.world().movers()) {
+                const Vec3 at = sim.world().position(m.slot);
+                turned = std::max(turned, std::abs(wrap_angle(m.heading - heading)));
+                off_lane = std::max(off_lane, std::abs(at.y + 125)); // half of the half width of 250
+                heading = m.heading;
+                x = at.x;
+            }
+        }
+        CHECK(x > -800);
+        CHECK(turned < 0.3f);
+        CHECK(off_lane < 40);
+    }
+}
+
 TEST_CASE("local driving: a right turn past a house corner poking into the road is taken without touching it") {
     // A street east, then south. The house's corner pokes into the inside of the bend, where
     // the rounded lane would graze it.
