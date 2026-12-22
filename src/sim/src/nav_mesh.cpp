@@ -79,7 +79,7 @@ bool serialize(rcPolyMesh& mesh, int tx, int ty, const Areas& areas, Tile& out) 
         mesh.flags[i] = areas.flags[mesh.areas[i]];
         if (blocked) {
             for (auto c : {MoverClass::Civilian, MoverClass::Squad, MoverClass::Animal}) {
-                mesh.flags[i] &= ~(1u << static_cast<unsigned>(c));
+                mesh.flags[i] &= static_cast<unsigned short>(~(1u << static_cast<unsigned>(c)));
             }
         }
     }
