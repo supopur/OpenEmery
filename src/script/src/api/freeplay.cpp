@@ -169,10 +169,15 @@ void Mission::PlayComment(const char* key) {
     }
 }
 
-// The second argument's meaning is **unknown**; only the hint's text is shown.
+// The second argument's meaning is **unknown**. Voice files use the hint key.
 void Mission::PlayHint(const char* hint, const char*) {
     if (bridge::simulation() && hint && *hint) {
         show_text(sim::MessageKind::HintWindow, hint);
+        const std::string_view key(hint);
+        if (key.size() <= 255 && key.find_first_of("/\\:") == std::string_view::npos) {
+            const std::string file = "mod:Lang/us/Audio/FX/voices/Hints/" + std::string(key) + ".wav";
+            Audio::PlaySample(file.c_str());
+        }
     }
 }
 

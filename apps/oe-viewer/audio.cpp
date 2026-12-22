@@ -208,6 +208,7 @@ public:
             audio::ScriptSoundState out;
             out.id = s.id;
             out.path = s.path;
+            if (s.path.find("/Audio/FX/voices/") != std::string::npos) out.bus = audio::Bus::Voice;
             out.position = s.position;
             out.positional = s.positional;
             out.loop = s.loop;

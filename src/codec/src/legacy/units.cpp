@@ -338,6 +338,9 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
         out.siren = *s;
     } else if (auto ss = proto->get_string("SirenSound"); ss && !ss->empty()) {
         out.siren = *ss;
+    } else if (const auto index = proto->get_int("Sound"); index && *index >= 0 && *index <= 2) {
+        // Likely a zero-based choice among the installed emergency sirens.
+        out.siren = "mod:Audio/FX/sirens/Emsiren0" + std::to_string(*index + 1) + ".wav";
     }
     out.hydrant = is_hydrant_name(proto->get_string("Name").value_or(""));
     out.surface_terrain = proto->get_string("TerrainNameN").value_or("");

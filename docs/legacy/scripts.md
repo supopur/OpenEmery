@@ -384,7 +384,9 @@ unknown, this is our reading of the data; each such point is in the
   state kept for `PushActions` is safe, since an order runs both back to back.
 - **Running.** `CheckTarget` and `PushActions` back to back with the same arguments, unit after
   unit. Afterwards the unit is deselected unless `SetDeselectCaller(false)`, and the current
-  command is dropped unless `SetKeepAsCurrentCommand(true)`.
+  command is dropped unless `SetKeepAsCurrentCommand(true)`. During missions a paramedic
+  team's Lift defaults to keeping selection for [patient guidance](../sim.md). An explicit
+  script setting still wins.
 - **Default.** With no command picked, use the selection's shared commands as in
   [default actions](#default-actions). Checked
   against the base game's own scripts: a doctor's right click on the ground walks (MoveTo), on

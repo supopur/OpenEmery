@@ -220,6 +220,7 @@ struct GameServer::Impl {
     ServerOptions options;
     std::unique_ptr<Session> session;
     std::unique_ptr<OrderLog> order_log;
+    std::vector<std::uint32_t> dispatch_sirens;
 
     std::vector<std::unique_ptr<Client>> clients;
     // A remote seat belongs to the TLS identity, never to the supplied display name.
@@ -730,6 +731,13 @@ struct GameServer::Impl {
             drop = drop || (!command.empty() && !r.keep_current);
         }
         done_answering();
+        if (ran_any && !session->replies.empty()) {
+            const auto it = session->replies.find(lower_ascii(name));
+            if (it != session->replies.end()) {
+                const auto& choices = it->second;
+                s.execute(choices[s.next_sound_id() % choices.size()]);
+            }
+        }
         done.drop_current = drop && ran_any;
         c.connection->send(net::encode(done));
     }
@@ -900,6 +908,14 @@ struct GameServer::Impl {
             Vec3 goal = m.target;
             goal.z = s.ground_height(goal.x, goal.y);
             s.execute(sim::cmd::MoveTo{id, goal, sim::ActionInsert::Append});
+        }
+        if (session->mission && it->vehicle && (chosen || m.to_target)) {
+            const auto path = s.siren_sound(id);
+            if (!path.empty()) {
+                const auto sound = s.next_sound_id();
+                s.execute(sim::cmd::PlaySound{path, start, true, true, 0, id});
+                if (s.find_sound(sound)) dispatch_sirens.push_back(sound);
+            }
         }
     }
 
@@ -1151,6 +1167,15 @@ struct GameServer::Impl {
         const auto t0 = Clock::now();
         update_menu_pause();
         sim().tick();
+        std::erase_if(dispatch_sirens, [&](std::uint32_t id) {
+            const auto* sound = sim().find_sound(id);
+            if (!sound) return true;
+            const auto* vehicle = sim().world().mover(sound->object);
+            if (vehicle && !vehicle->actions.empty() &&
+                vehicle->actions.front().type == sim::Action::Type::Move) return false;
+            sim().execute(sim::cmd::StopSound{id});
+            return true;
+        });
         const auto t1 = Clock::now();
         send_state(true);
         const auto t2 = Clock::now();

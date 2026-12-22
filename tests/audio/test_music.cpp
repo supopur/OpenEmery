@@ -1,5 +1,11 @@
 // The soundtrack player (model::ScriptAudio).
 #include "oe/audio/music.hpp"
+#include "oe/audio/library.hpp"
+#include "oe/codec/legacy/soundtracks.hpp"
+#include "oe/vfs/vfs.hpp"
+
+#include <cstdlib>
+#include <filesystem>
 
 #include <doctest/doctest.h>
 
@@ -103,4 +109,37 @@ TEST_CASE("audio music: levels choose pieces and ended ones follow their next") 
     music.update(wanted, 0.1f);
     CHECK(music.piece() == nullptr);
     CHECK(opened.size() == 4);
+}
+
+TEST_CASE("audio music: Mission 01 soundtrack reaches the mixer" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    std::filesystem::path game = std::getenv("OE_GAME_DIR");
+    if (std::filesystem::is_directory(game / "Data")) game /= "Data";
+    auto mount = vfs::DirectoryMount::open(game);
+    REQUIRE(mount);
+    vfs::Vfs files;
+    files.add_mount("base", std::move(*mount));
+    const auto bytes = files.read("Audio/Soundtracks/soundtracks.xml");
+    REQUIRE(bytes);
+    auto tracks = codec::legacy::read_soundtracks(*bytes);
+    REQUIRE(tracks);
+    EngineConfig config;
+    config.streaming_thread = false;
+    Engine engine(config);
+    SoundLibrary library(files);
+    MusicPlayer music(engine, [&](std::string_view path) { return library.stream(path); }, std::move(*tracks));
+    model::ScriptAudio wanted;
+    wanted.soundtrack_started = 1;
+    wanted.soundtrack = "1";
+    music.update(wanted, 0);
+    REQUIRE(music.piece());
+    std::vector<float> out(4096 * 2);
+    bool audible = false;
+    for (int i = 0; i < 36 && !audible; ++i) {
+        engine.pump_streams();
+        engine.render(out.data(), 4096);
+        engine.update();
+        audible = std::ranges::any_of(out, [](float sample) { return sample > 0.001f; });
+    }
+    CHECK(audible);
 }

@@ -137,3 +137,22 @@ Facts and quirks (**confirmed**):
   channels are errors (none occur).
 - The legacy lookup rule for map sounds (`Audio/Ambient/<name>`) lives in the
   viewer (`apps/oe-viewer/audio.cpp`) until an assets layer exists.
+
+## Campaign audio
+
+- **Confirmed** in the US installation. Mission 1 requests soundtrack `1`. Its four
+  spoken hint keys each have a matching WAV in `Lang/us/Audio/FX/voices/Hints/`.
+  `Mission::PlayHint` plays that file if available. Ordinary tutorial help windows
+  are text. The second hint argument's meaning is **unknown**.
+- **Confirmed** file layout. `Specs/audiocommands.xml` groups sample filenames by
+  command. OpenEmery uses one reply per accepted campaign order, including group
+  orders. It currently uses `Lang/us/Audio/FX/voices/man/0/` for all units. The
+  original choice of voice and sample is **unknown**. Replies and spoken hints use
+  the Voice volume control. Missing recordings leave the text and command intact.
+- **Likely** mapping. For campaign dispatch, OpenEmery interprets prototype
+  `Sound` values 0–2 as sirens 01–03 in `Audio/FX/sirens/` when no explicit
+  siren path is present. A positional loop follows the vehicle through its initial
+  move orders and stops when they end. This does not change driving priority.
+  Free-play mods keep their scripted sirens.
+- The server sends these sounds through the existing sound commands and snapshots.
+  The viewer resolves the paths from the player's mounts. No recordings are bundled.

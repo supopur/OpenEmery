@@ -458,7 +458,11 @@ CommandRun run_command(LegacyScriptHost& host, sim::Simulation& sim, std::string
     (void)detail::run_mission_command_hook("OnPostCommand", c->name, unit, target);
     out.ran = true;
     out.keep_current = c->settings.keep_as_current_command.value_or(false);
-    out.deselect = c->settings.deselect_caller.value_or(true);
+    // Guided missions check selection throughout the approach, before the lift
+    // completes. Keep the team ready for its next order unless the script opts out.
+    const bool guided_lift = sim.mission_status().active && same_command_name(c->name, "Lift") &&
+                             sim.persons().find(unit) && sim.persons().find(unit)->paramedic_team;
+    out.deselect = c->settings.deselect_caller.value_or(!guided_lift);
     return out;
 }
 

@@ -56,3 +56,16 @@ TEST_CASE("codec: map_cameras decodes the named cameras a map keeps") {
     CHECK(cameras[0].yaw == doctest::Approx(44.0f));
     CHECK(cameras[0].pitch == doctest::Approx(47.5f));
 }
+
+TEST_CASE("codec: command replies use only bare sample names") {
+    constexpr std::string_view xml = R"(<xml><command name="Test">
+        <sample file="one.wav"/><sample file="../escape.wav"/><sample file="base:other.wav"/>
+        <sample/><sample file="two.wav"/></command></xml>)";
+    const auto parsed = codec::legacy::read_command_samples(
+        {reinterpret_cast<const std::uint8_t*>(xml.data()), xml.size()});
+    REQUIRE(parsed);
+    REQUIRE(parsed->size() == 2);
+    CHECK(parsed->front().first == "Test");
+    CHECK(parsed->front().second == "one.wav");
+    CHECK(parsed->back().second == "two.wav");
+}

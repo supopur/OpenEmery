@@ -4,6 +4,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <vector>
@@ -36,6 +37,7 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     REQUIRE(s.mission_status().active);
     for (int i = 0; i < 30; ++i) s.tick();
     step();
+    CHECK(s.script_audio().soundtrack == "1");
     CHECK(client.navigator().ambulance_blink);
     REQUIRE_FALSE(s.messages().empty());
     CHECK(s.messages().back().kind == sim::MessageKind::HintWindow);
@@ -72,6 +74,9 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     client.send(call);
     step();
     REQUIRE(world.exists(ambulance));
+    CHECK(std::ranges::any_of(s.sounds(), [&](const auto& sound) {
+        return sound.loop && sound.positional && sound.object == ambulance;
+    }));
     CHECK(s.mission_calls_made(Kind::SquadVehicleArrived) == 1);
     CHECK_FALSE(client.navigator().target_blink);
     report.jump_to_entry = true;
@@ -86,8 +91,9 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
         while (!done() && ticks-- > 0) s.tick();
         return done();
     };
-    bool fail = false;
+    bool fail = false, medical = false;
     SUBCASE("two civilian deaths end the mission") { fail = true; }
+    SUBCASE("first patient guidance") { medical = true; }
     SUBCASE("rescue") {}
     if (fail) {
         s.execute(sim::cmd::KillPerson{world.find_by_name("Injured")});
@@ -108,6 +114,7 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     for (int i = 0; i < 10; ++i) s.tick();
     step();
     CHECK(client.navigator().action_name == "EmptyCar");
+    CHECK(std::ranges::none_of(s.sounds(), [&](const auto& sound) { return sound.object == ambulance; }));
     client.send(net::Order{{ambulance}, "EmptyCar", {}, true, 0});
     step();
     REQUIRE(until([&] { return world.mover(ambulance)->passengers.empty(); }, 150));
@@ -118,6 +125,49 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     step();
     CHECK_FALSE(client.navigator().ambulance_blink);
     CHECK((world.flags(world.slot(world.find_by_name("Injured2"))) & sim::kHighlighted) != 0);
+    if (medical) {
+        const auto patient = world.find_by_name("Injured2");
+        const auto doctor = first_crew.front(), team = first_crew.back();
+        place(doctor, at(patient));
+        s.execute(sim::cmd::Heal{doctor, patient});
+        REQUIRE(until([&] { return s.persons().find(patient)->stable; }, 2400));
+        client.command(sim::cmd::SetSelected{doctor, false});
+        client.command(sim::cmd::SetSelected{team, true});
+        step();
+        step();
+
+        CHECK(client.navigator().action_name == "Lift");
+        place(team, at(patient));
+        net::Click target{};
+        target.target = patient;
+        target.position = at(patient);
+        (void)client.take_order_results();
+        client.send(net::Order{{team}, "Lift", target});
+        step();
+        const auto replies = client.take_order_results();
+        REQUIRE(replies.size() == 1);
+        CHECK(replies.front().deselect.empty());
+        CHECK(std::ranges::any_of(s.sounds(), [](const auto& sound) {
+            return !sound.positional && sound.path.find("/voices/man/") != std::string::npos;
+        }));
+        REQUIRE(until([&] { return s.persons().find(patient)->carried_by == team; }, 300));
+        for (int i = 0; i < 10; ++i) s.tick();
+        place(team, at(ambulance));
+        target.target = ambulance;
+        target.position = at(ambulance);
+        client.send(net::Order{{team}, "EnterCar", target});
+        step();
+        REQUIRE(until([&] { return !world.mover(ambulance)->transports.empty(); }, 300));
+        for (int i = 0; i < 10; ++i) s.tick();
+        // The next instruction must react to selecting the doctor alone.
+        const auto seq = s.messages().back().seq;
+        client.command(sim::cmd::SetSelected{team, false});
+        client.command(sim::cmd::SetSelected{doctor, true});
+        step();
+        step();
+        CHECK(s.messages().back().seq > seq);
+        return;
+    }
     const auto plank = world.find_by_name("Plank");
     REQUIRE(plank);
     report = {};
@@ -140,17 +190,38 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     place(rw, {-900, 600, -780});
     s.execute(sim::cmd::LeaveVehicle{ff});
     for (int i = 0; i < 50; ++i) s.tick();
-    place(ff, at(plank));
-    sim::cmd::PushOrder pull;
-    pull.object = ff;
-    pull.kind = sim::OrderKind::Pull;
-    pull.target = plank;
-    s.execute(pull);
-    for (int i = 0; i < 5; ++i) s.tick();
-    CHECK(world.mover(ff)->pulling == plank);
+    const auto original = at(plank);
+    place(ff, {original.x + 450, original.y, original.z});
+    CHECK((s.object_flags(plank) & 32u) != 0);
+    net::Click click{};
+    click.target = plank;
+    click.position = at(plank);
+    click.scenery = true;
+    client.send(net::Order{{ff}, "Pull", click});
+    step();
+    REQUIRE(until([&] { return world.mover(ff)->pulling == plank; }, 240));
+    step();
+    const auto snap = client.view().newest;
+    REQUIRE(snap);
+    REQUIRE(snap->find(plank));
+    CHECK(snap->find(plank)->position != original);
+    CHECK(snap->script_audio.soundtrack == "1");
+    CHECK(std::ranges::any_of(snap->sounds, [](const auto& sound) {
+        return sound.path.ends_with("/HINT_M01_CAUTION.wav");
+    }));
     CHECK(s.is_mission_timer_started("cs0"));
-    pull.kind = sim::OrderKind::StopPull;
-    s.execute(pull);
+    net::Click ground{};
+    ground.position = {original.x + 450, original.y, original.z};
+    const auto grabbed = at(plank);
+    client.send(net::Order{{ff}, "MoveTo", ground});
+    step();
+    REQUIRE(until([&] { return at(ff).x > original.x + 250; }, 180));
+    step();
+    REQUIRE(client.view().newest->find(plank));
+    CHECK(client.view().newest->find(plank)->position != grabbed);
+    client.send(net::Order{{ff}, "StopPull", {}, true, 0});
+    step();
+    CHECK(until([&] { return !world.mover(ff)->pulling; }, 30));
     const auto heap = world.find_by_name("Heap");
     const auto barrel = world.find_by_name("Barrel");
     REQUIRE(heap);

@@ -1,6 +1,7 @@
 #include "session.hpp"
 #include "oe/script/script_report.hpp"
 
+#include "oe/codec/audio/sound.hpp"
 #include "oe/codec/legacy/collision.hpp"
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/campaign.hpp"
@@ -12,6 +13,7 @@
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/codec/legacy/vehicle_sizes.hpp"
+#include "oe/codec/legacy/soundtracks.hpp"
 #include "oe/codec/legacy/xml.hpp"
 #include "oe/core/text.hpp"
 #include "oe/server/map_source.hpp"
@@ -37,6 +39,28 @@ std::string lower_ascii(std::string s) {
 }
 
 namespace {
+
+// Cache durations once. The server sends only a path and timing, as for script sounds.
+void load_replies(const vfs::Vfs& vfs, Session& session) {
+    const auto bytes = vfs.read("Specs/audiocommands.xml");
+    if (!bytes) return;
+    const auto samples = codec::legacy::read_command_samples(*bytes);
+    if (!samples) return;
+    std::unordered_map<std::string, float> lengths;
+    for (const auto& [name, file] : *samples) {
+        const auto path = "mod:Lang/us/Audio/FX/voices/man/0/" + file;
+        auto [it, added] = lengths.try_emplace(path, 0.0f);
+        if (added) {
+            if (const auto data = vfs.read(path)) {
+                const auto info = codec::audio::probe_sound(*data);
+                if (info && info->sample_rate)
+                    it->second = static_cast<float>(info->frames) / static_cast<float>(info->sample_rate);
+            }
+        }
+        if (it->second > 0)
+            session.replies[lower_ascii(name)].push_back({path, {}, false, false, it->second, {}});
+    }
+}
 
 // --squad (base game prototypes).
 constexpr const char* kSquadTlf = "mod:Prototypes/Vehicles/Fire Department/tlf.e4p";
@@ -747,6 +771,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
                 session->notes.push_back("mission script: " + started.error().message);
             } else {
                 session->mission = true;
+                load_replies(vfs, *session);
                 if (mission->name == "MISSION01") prepare_church_scene(sim);
                 session->notes.push_back("mission " + mission->name + ": " + mission->script);
             }

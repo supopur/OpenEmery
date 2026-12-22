@@ -812,6 +812,9 @@ Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCr
 
 - Pull: a person within 300 of the object's edge sets `Mover::pulling`; the object trails behind it
   (position and heading copied every tick) until StopPull, or the person is hurt, held or in a vehicle.
+  The first successful grab turns static scenery into a mover so clients receive the transform.
+  Its walking obstacle and fire geometry follow it. `TARGET_OBJECTSURFACE` approaches from
+  the caller's side to avoid routing into solid debris.
 - A vehicle's load (crane, flatbed, trailer) is `Mover::carried_objects` of the carrier, with
   `Mover::loaded_on` on the load: visible, sitting on the carrier (60 up on a flatbed or trailer, 300 on
   a crane hook), and the load cannot act. One load at a time. Reach: `kCraneReach` (1500).
@@ -1987,7 +1990,8 @@ their commands. What the engine does for that (D-090):
   its start text calls it group 6). Queued script commands retain the initiating player for camera and group changes.
 - `Camera::SetMinCamZ` / `SetMaxCamZ` limit the eye's height (`cmd::SetCameraLimit`);
   before a script sets one there is no limit (**unknown** what the original's are).
-- `Game::ShowEvent` and `Mission::PlayHint` only write their text (ticker, hint window).
+- `Game::ShowEvent` writes to the ticker. `Mission::PlayHint` shows the hint and plays the
+  [matching voice recording](formats/audio.md#campaign-audio) when present.
 - `Mission::PlayComment(key)` puts the key's text (KH: the call's title) in the ticker and plays the
   key's clip in the supervisor window (`Lang/us/Supervisor/<key>.mpg`, or the file a path names: KH's
   callers in `Lang/de/Melder/*.mpg`), as a `TextMessage` of kind `Supervisor` with the key as the
@@ -2581,12 +2585,22 @@ The separate script survey supplies a nonempty integer interval to `GetRandomVal
 
 **Mission 1.** The server test in `tests/script/test_mission01_game_data.cpp`
 mounts the installed game and runs the unmodified campaign mission. Run it with
-`OE_GAME_DIR` set, target `oe_tests_server` and `ctest --preset check -R "Mission 01"`.
-A local client exercises navigator changes, dispatch, entry jump and selection.
-The test moves units directly between work sites, issues simulation actions and
-lets the ambulances drive home. The script decides both outcomes. This covers
-the rescue and the two-death failure, leaving individual guided detours and
-mouse picking for manual checks.
+`OE_GAME_DIR` set, targets `oe_tests_server oe_tests_audio` and
+`ctest --preset check -R "Mission 01"`. The audio test mixes the installed soundtrack.
+A local client exercises dispatch, entry jump, selection, the first patient's Lift and
+EnterCar orders, and the firefighter's Pull, MoveTo and StopPull orders. It checks the
+plank's replicated position, mission audio and the transition back to the doctor.
+The test still shortens journeys by placing units near work sites and issues some
+simulation actions directly. The script decides both rescue and two-death failure.
+Mouse picking and other guided detours need manual checks.
+
+The first patient's guidance checks for exactly one selected paramedic team until the
+patient is carried. Clearing selection immediately on Lift sent the tutorial back to
+team selection during the approach. OpenEmery keeps the team selected on Lift during
+missions unless the command specifies its own deselection rule. The original timing
+is **unknown**. A separate late mission check on the last ambulance can request another
+crew even when a doctor is present. That condition is in the installed script and
+remains unchanged.
 
 The first ambulance check depends on `EActionLeaveCar`. Parameter 0 contains
 the vehicle ID both before and after exit, even once the passenger has left.

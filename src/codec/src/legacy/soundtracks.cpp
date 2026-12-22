@@ -40,6 +40,26 @@ void collect(const model::PropertyNode& node, std::vector<model::Soundtrack>& ou
 
 } // namespace
 
+Result<std::vector<std::pair<std::string, std::string>>> read_command_samples(ByteView data) {
+    const auto doc = read_legacy_xml(data);
+    if (!doc) return doc.error();
+    std::vector<std::pair<std::string, std::string>> out;
+    for (const auto& root : doc->root.children) {
+        for (const auto& command : root.children) {
+            const auto name = command.get_string("name");
+            if (command.name != "command" || !name || name->empty()) continue;
+            for (const auto& sample : command.children) {
+                const auto file = sample.get_string("file");
+                if (sample.name == "sample" && file && !file->empty() && file->size() <= 255 &&
+                    file->find_first_of("/\\:") == std::string::npos) {
+                    out.emplace_back(*name, *file);
+                }
+            }
+        }
+    }
+    return out;
+}
+
 Result<std::vector<model::Soundtrack>> read_soundtracks(ByteView data) {
     const auto doc = read_legacy_xml(data);
     if (!doc) {

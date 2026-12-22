@@ -98,8 +98,9 @@ oe::Vec3 target_point(const sim::Simulation& s, sim::ObjectId target, oe::Vec3 f
     case TARGET_HOUSE_SAFE_DISTANCE:
         return s.approach_point(target, from, kHouseSafeGap);
     case TARGET_FLAME_EFFECT:
-    case TARGET_OBJECTSURFACE:
         return centre;
+    case TARGET_OBJECTSURFACE:
+        return s.approach_point(target, from, kAnyGap);
     case TARGET_FREE_CONNECTOR:
     case TARGET_FIREHOSE_HOOKUP:
         // A vehicle: the free connector nearest to the caller (or the one its hose is on).

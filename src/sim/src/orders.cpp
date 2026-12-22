@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace oe::sim {
 
@@ -192,6 +193,7 @@ void Simulation::couple_waggon(const cmd::SetTrainWaggon& c) {
 // Everything that follows something else: dragged objects trail their person, loads sit on
 // their vehicle, waggons line up behind their train.
 void Simulation::follow_tow() {
+    std::vector<ObjectId> moving_scenery;
     for (Mover& m : world_.movers()) {
         if (!m.pulling && m.waggons.empty() && m.carried_objects.empty()) {
             continue;
@@ -207,14 +209,21 @@ void Simulation::follow_tow() {
                 const float gap = std::max(world_.radius_xy(ts), 0.0f) + kPullGap;
                 Vec3 spot = at - dir * gap;
                 spot.z = ground_height(spot.x, spot.y);
-                world_.set_position(ts, spot);
-                world_.set_rotation(ts, rotation_z(m.heading));
+                const auto rotation = rotation_z(m.heading);
+                if (world_.position(ts) != spot || world_.rotation(ts) != rotation) {
+                    world_.set_position(ts, spot);
+                    world_.set_rotation(ts, rotation);
+                    move_walk_obstacle(m.pulling);
+                    fire_.relocate(world_, m.pulling);
+                }
                 if (Mover* t = world_.mover(m.pulling)) {
                     t->heading = m.heading;
                     t->speed = 0;
                     t->actions.clear();
                     t->route.clear();
                     t->next = 0;
+                } else {
+                    moving_scenery.push_back(m.pulling);
                 }
             }
         }
@@ -255,6 +264,11 @@ void Simulation::follow_tow() {
                 ++it;
             }
         }
+    }
+    // Include dragged scenery in snapshots from the first successful grab.
+    // Inserting into the sorted mover list invalidates references in the loop above.
+    for (const ObjectId id : moving_scenery) {
+        world_.ensure_mover(id, default_params(world_.kind(world_.slot(id))));
     }
 }
 

@@ -18,6 +18,7 @@ void ScriptSoundPlayer::update(std::span<const ScriptSoundState> sounds, bool pa
         it->second.seen = update_;
         if (added) {
             VoiceParams p;
+            p.bus = s.bus;
             p.volume = volume;
             p.priority = settings_.priority;
             p.loop = s.loop;

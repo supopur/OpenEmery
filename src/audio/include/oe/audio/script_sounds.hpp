@@ -24,6 +24,7 @@ struct ScriptSoundState {
     bool positional = true;
     bool loop = false;
     float volume = 1;
+    Bus bus = Bus::Effects;
 };
 
 struct ScriptSoundSettings {
