@@ -238,7 +238,7 @@ TEST_CASE("nav_mesh keeps positive terrain speeds distinct per class") {
     CHECK_FALSE(mesh.line_passable(MoverClass::Animal, west, east, scratch));
 }
 
-TEST_CASE("nav_mesh a walker stranded beyond the snap radius can walk straight out") {
+TEST_CASE("nav_mesh a stranded walker rejoins the mesh before continuing") {
     using namespace oe::sim;
     Simulation sim(flat_map(), SimSetup{});
     sim.submit(cmd::Spawn{ObjectKind::Person, "", "stranded", {-1500, 256, -32}, 0, kNoPlayer});
@@ -248,9 +248,77 @@ TEST_CASE("nav_mesh a walker stranded beyond the snap radius can walk straight o
     sim.tick();
     const auto* mover = sim.world().mover(id);
     REQUIRE(mover);
-    REQUIRE(mover->route.size() == 2);
+    REQUIRE(mover->route.size() == 3);
+    CHECK(mover->route[1].position.x == -1008); // first walkable edge, one cell inside the map
     CHECK(mover->route.back().position.x == west.x);
     CHECK(sim.world().position(mover->slot).x > -1500);
+}
+
+TEST_CASE("nav_mesh a stranded walker cannot cross a disconnected wall") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    auto& house = map.objects.emplace_back();
+    house.kind = oe::model::MapObjectKind::House;
+    house.position = {0, 256, -32};
+    house.bounds = {{-120, -500, -32}, {120, 1000, 200}};
+    Simulation sim(map, {});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "walker", {-1500, 256, -32}, 0, kNoPlayer});
+    const auto id = sim.world().find_by_name("walker");
+    sim.submit(cmd::MoveTo{id, east});
+    sim.tick();
+    CHECK(sim.world().mover(id)->route.empty());
+}
+
+TEST_CASE("nav_mesh walkers detour around narrow buildings and explicit prop shapes") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    auto& barrier = map.objects.emplace_back();
+    barrier.position = {0, 256, -32};
+    SimSetup setup;
+    SUBCASE("a narrow building on an authored path") {
+        barrier.kind = oe::model::MapObjectKind::House;
+        barrier.bounds = {{-24, 96, -32}, {24, 416, 200}};
+        auto& path = map.entities.emplace_back();
+        path.kind = oe::model::MapEntityKind::Path;
+        path.name = "cross";
+        path.points = {west, east};
+    }
+    SUBCASE("a patrol rejoins beyond an inaccessible courtyard") {
+        barrier.kind = oe::model::MapObjectKind::House;
+        barrier.prototype = "courtyard";
+        auto& walls = setup.collision[barrier.prototype];
+        for (float side : {-128.f, 128.f}) {
+            walls.push_back({oe::model::CollisionShape::Type::Box, {side, 0, 80}, {4, 132, 80}, {}});
+            walls.push_back({oe::model::CollisionShape::Type::Box, {0, side, 80}, {132, 4, 80}, {}});
+        }
+        auto& path = map.entities.emplace_back();
+        path.kind = oe::model::MapEntityKind::Path;
+        path.name = "cross";
+        path.points = {west, barrier.position, east};
+    }
+    SUBCASE("a prop with no bounds") {
+        barrier.kind = oe::model::MapObjectKind::Object;
+        barrier.prototype = "street/fence";
+        setup.collision[barrier.prototype].push_back(
+            {oe::model::CollisionShape::Type::Box, {0, 0, 80}, {4, 128, 80}, {}});
+    }
+    Simulation sim(map, setup);
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "walker", west, 0, kNoPlayer});
+    const auto id = sim.world().find_by_name("walker");
+    if (map.entities.empty()) {
+        sim.submit(cmd::MoveTo{id, east});
+    } else {
+        sim.submit(cmd::FollowPath{id, "cross"});
+    }
+    sim.tick();
+    const auto* walker = sim.world().mover(id);
+    REQUIRE(walker->route.size() > 2);
+    for (int i = 0; i < 600 && !walker->actions.empty(); ++i) {
+        sim.tick();
+        const auto p = sim.world().position(walker->slot);
+        REQUIRE((std::abs(p.x) >= 4 || std::abs(p.y - 256) >= 120));
+    }
+    CHECK(sim.world().position(walker->slot).x == east.x);
 }
 
 TEST_CASE("nav_mesh rebuilds only the obstructed corridor tile and counts overlapping buildings") {

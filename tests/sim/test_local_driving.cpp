@@ -39,6 +39,36 @@ bool run_until_idle(Simulation& sim, ObjectId id, float seconds) {
 
 } // namespace
 
+TEST_CASE("local driving: spawned traffic cannot drive through a wall on its path") {
+    auto map = test::flat_map();
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "road";
+    path.points = {{0, 0, 0}, {1800, 0, 0}};
+    auto& spawn = map.entities.emplace_back();
+    spawn.kind = model::MapEntityKind::SpawnPoint;
+    spawn.reference = "road";
+    spawn.points = {{0, 0, 0}};
+    spawn.spawn.kind = 1;
+    spawn.spawn.limit = 1;
+    spawn.spawns = {{"car", 1}};
+    map.objects.push_back(placed(model::MapObjectKind::House, 7, {900, 0, 0}, {24, 1500, 0}));
+    SimSetup setup;
+    setup.traffic = true;
+    setup.vehicle_sizes["car"] = {200, 80};
+    Simulation sim(map, setup);
+    float furthest = 0;
+    for (int i = 0; i < 300; ++i) {
+        sim.tick();
+        for (const auto& m : sim.world().movers()) {
+            furthest = std::max(furthest, sim.world().position(m.slot).x);
+        }
+    }
+    CHECK(furthest > 400);
+    CHECK(furthest < 900);
+    CHECK(sim.driving_stats().static_blocks > 0);
+}
+
 TEST_CASE("local driving: a right turn past a house corner poking into the road is taken without touching it") {
     // A street east, then south. The house's corner pokes into the inside of the bend, where
     // the rounded lane would graze it.

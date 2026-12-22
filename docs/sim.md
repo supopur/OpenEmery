@@ -1337,7 +1337,8 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   barely moving after 15 s, not in a chase
   (pinned against a parked car, wedged off the road) drives through every vehicle
   (`Mover::phasing_time`) until it overlaps none and is back within max(150, the road's
-  half width) of its route, at most 30 s. A new route ends it. NPC traffic does not do
+  half width) of its route, at most 30 s. A new route ends it. Both recovering
+  vehicles and spawned road traffic still test walls and solid props. NPC traffic does not do
   this: it waits, or is removed when stuck (see "Traffic").
 - Waggons coupled behind a vehicle and what it carries are never in its way; vehicles
   loaded on or inside another are not in the collision index.
@@ -1430,20 +1431,24 @@ Without shapes the map bounds supply the footprint.
   than 80 units above the terrain or over water (a bridge). Before, every street cell
   gave its one height, so people and vehicles stepped above and below the drawn ground.
 - Obstacles (`NavGrid::add_obstacle`, `Simulation::add_obstacles`): the land cells whose
-  centre lies in a building's footprint (40 units in from its bounds, so doors stay
-  reachable) or a solid prop's become the type "Obstacle": the land's speeds, but
+  centre lies in a building's footprint (inset by 40 units for doors, capped at a
+  quarter of each half-extent so narrow buildings stay solid) or a solid prop's become
+  the type "Obstacle" with the land's speeds, but
   Civilian, Squad and Animal may not enter. Vehicles, roads, water and areas are
-  unchanged. A prop counts when it is at least 80 units high, stands on the ground
+  unchanged by the grid. Ground vehicles use explicit shapes and fallback building
+  footprints. Prop bounds alone can include enough empty space to block street access.
+  Explicit body-height shapes take priority over folder and bounds heuristics. With
+  no shapes a prop counts when it is at least 80 units high, stands on the ground
   (bottom at most 80 above it), is at most 3,000 across, lies less than 20 % on street
   cells (bridges, road pieces), and its prototype folder is none of trees, bushes,
   plants, particles, children and vehicle parts, dummies, debris, street, highway,
   bridges, railway, signs, lanterns, traffic lights and equipment (**ours**: the
   prototypes' "router collision" flag of the original is not found yet; `collMode` is 4
-  on nearly all). Debris with explicit collision shapes can also block walkers.
+  on nearly all).
   Hiding an object (including pickup and hidden accident scenes) or removing it
   takes its obstacles out of the router. Showing it restores them unless a script
   removed it from the router. A person standing on an obstacle starts its walk
-  from the nearest free spot within 300.
+  from the nearest free spot within 1200 units. If none exists the walk fails.
 - `MoveGroup` spreads people on rings 90 units apart. Ground vehicles keep the common
   destination. When a drive starts, including a script move or the final leg after a purchase,
   the simulation reserves a place in line behind vehicles already headed there. The line
@@ -1459,8 +1464,10 @@ Without shapes the map bounds supply the footprint.
   spot of the nearest ring, nearest the walker). So people a script sends one by one to one
   place (KH's demonstration, `FOXDemo.script`) stand side by side, as in the original
   ([legacy/behaviour.md](legacy/behaviour.md) "Civilians"). People passing by, carried, led, in
-  a vehicle or a house do not count. A point with nobody near is kept exactly. Persons do not
-  avoid each other while walking yet.
+  a vehicle or a house do not count. A point with nobody near is kept exactly. When stepping aside for another
+  person or sliding around a vehicle, walkers check the step and the way back to
+  the route. Vehicle detours and skipping covered waypoints also check line of sight
+  on the mesh, falling back to the grid when necessary.
 
 ### Vehicles: joining the road
 
@@ -1631,8 +1638,11 @@ getaway car and its pursuers recover.
 
 ### Map paths
 
-Vehicles and persons placed on a map path follow it from the nearest point, blindly,
-as in the original (traffic and pedestrians). Path modes as the legacy `PathType`:
+Vehicles and persons placed on a map path follow it from the nearest point.
+Outdoor pedestrians keep clear segments and patrols wholly beyond a map edge as drawn. On the mesh they route around
+blocked segments. They can skip up to three consecutive unreachable intermediate
+points to rejoin a patrol. They must still reach the projected end or fail the action.
+Closing a gate across a path also triggers replanning. Path modes as the legacy `PathType`:
 0 forward, 1 backward, 2 loop, 3 ping-pong (**likely**; see the e4m doc). Paths run
 along the middle of the streets, so a vehicle keeps to the right-hand lane: a path
 segment that lies on a street's centre line (within 0.3 of its half width, roughly
@@ -2323,10 +2333,10 @@ the water network. The 64-unit grid retains `deck_height`, `shut_to_traffic`,
 - Each querying thread owns a `NavMeshScratch` with a Detour query, 16,384
   search nodes and reusable corridor and funnel buffers. Callers reuse output
   vector capacity. A raycast tests line of sight. Walking snaps endpoints within
-  300 units of the start and 600 of the goal in the ground plane. The funnel
+  1200 units of the start and 600 of the goal in the ground plane. The funnel
   omits the start and preserves the destination. A partial corridor fails.
-  Only a walker with no passable start within 300 units may walk straight
-  out of a blocked spot. An unreachable goal alone never enables this escape.
+  A stranded walker goes directly to the nearest passable start and then follows
+  the corridor. A failed search never authorizes a straight walk to the goal.
 - A lone outdoor Move or MoveWithHose order runs inline. For larger batches
   the simulation thread takes the first request and shares the rest with up
   to four persistent workers using an atomic index. Workers read copied

@@ -1753,6 +1753,7 @@ class Simulation {
     // People by area in the same way, so walkers can step past each other.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> people_cells_;
     // Where a walker at `pos` must head instead of its route point, to get round a vehicle.
+    bool walk_clear(const Mover& m, Vec3 from, Vec3 to) const;
     std::optional<Vec3> walk_aim(Mover& m, Vec3 pos);
     // `next`, a walker's next place, moved sideways off a person it would walk through.
     Vec3 past_people(const Mover& m, Vec3 pos, Vec3 next) const;

@@ -10,7 +10,8 @@ void WalkBatch::Job::search(const NavMesh& mesh, NavMeshScratch& scratch) {
     if (!goal) {
         return;
     }
-    const auto start = mesh.nearest_passable(cls, from, 300, scratch);
+    // A stranded spawn may walk to the nearest edge, never straight to the order.
+    const auto start = mesh.nearest_passable(cls, from, 1200, scratch);
     if (start && mesh.find_path(cls, *start, *goal, scratch, points) && distance_xy(*start, from) > 1) {
         points.insert(points.begin(), *start);
     }

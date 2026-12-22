@@ -90,7 +90,11 @@ void drive_everyone(const Loaded& l, std::size_t min_streets) {
     std::size_t failed = 0;
     for (const auto& e : sim.events()) {
         if (const auto* f = std::get_if<event::ActionFinished>(&e)) {
-            failed += !f->success;
+            // Placed pedestrians also start their map paths on this tick.
+            if (f->action == Action::Type::Move && !f->success &&
+                std::find(vehicles.begin(), vehicles.end(), f->object) != vehicles.end()) {
+                ++failed;
+            }
         }
     }
     MESSAGE(vehicles.size(), " vehicles, ", failed, " found no route; first tick ", sim.stats().total_ms, " ms");
