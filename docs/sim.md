@@ -1247,8 +1247,8 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
 - Following: progress along the route by projection (on to a later segment that is
   clearly nearer when a corner is cut; never backwards), then tracking a lane (below; before
   2026-12-21 pure pursuit, which cut across the road and weaved) offset into the right-hand lane (`+0.5 × half width`), the middle with
-  `Response::LightsAndSiren`, the left lane while overtaking. Road routes and map paths
-  check for a solid median when planned. If a vehicle-wide strip along the centre hits
+  `Response::LightsAndSiren`, the left lane while overtaking. Road routes and paths
+  using fallback street widths check for a solid median when planned. If a vehicle-wide strip along the centre hits
   static collision geometry and the parallel right lane is clear in that section
   (up to 500 units), the leg keeps to the right even with a siren and excludes overtaking.
   This is a heuristic. A single pole can also trigger it. A vehicle already in that lane
@@ -1265,7 +1265,7 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   (a chase: a quarter, 150 to 300). The aim must lie outside
   both turning circles: at a tight corner the vehicle looks further along the route
   (up to 3 turning radii more) until it does, so it takes the corner as tightly as it can
-  instead of shunting. The vehicle steers its front axle onto the lane curve (a Stanley
+  instead of shunting. On road routes the vehicle steers its front axle onto the lane curve (a Stanley
   controller, "Vehicles: local driving"); pure pursuit on the aim is kept for a lane more than
   400 units away or an aim more than 1.2 rad off the nose. Turning is limited by the turning radius: the yaw rate is the
   speed divided by it, so a vehicle turns only as it rolls and never on the spot (a
@@ -1544,8 +1544,8 @@ what stands in it without bumping into it.
   vehicle drives between checks. The vehicle is never faster than it can stop in it (25 units
   short), and creeps on at 60 when it is gone, so the collision check (sliding, backing off,
   recovery) decides at the last moment.
-- **Steering** (Stanley): the front axle (0.6 of the length ahead of the middle, at least 100)
-  is held on the lane. The wheels point along the lane's heading 0.12 s ahead (10–120 units)
+- **Steering on road routes** (Stanley): the front axle, half a wheelbase ahead of the
+  middle (wheelbase 0.6 of the length, at least 100), is held on the lane. The wheels point along the lane's heading 0.12 s ahead (10–120 units)
   plus atan(2.5 × how far the axle is beside the lane / (speed + 120)), limited to the turning
   circle. A car on a straight street therefore drives straight down its lane; pure pursuit
   (aiming at a point ahead) turned towards the point and overshot, which made getaway cars
@@ -1661,11 +1661,29 @@ Outdoor pedestrians keep clear segments and patrols wholly beyond a map edge as 
 blocked segments. They can skip up to three consecutive unreachable intermediate
 points to rejoin a patrol. They must still reach the projected end or fail the action.
 Closing a gate across a path also triggers replanning. Path modes as the legacy `PathType`:
-0 forward, 1 backward, 2 loop, 3 ping-pong (**likely**; see the e4m doc). Paths run
-along the middle of the streets, so a vehicle keeps to the right-hand lane: a path
-segment that lies on a street's centre line (within 0.3 of its half width, roughly
-parallel) gets the street's width, from which the lane offset follows; a path drawn
-off the centre is driven as drawn. Junction claims apply to path routes as well.
+0 forward, 1 backward, 2 loop, 3 ping-pong (**likely**; see the e4m doc).
+
+Vehicle paths have their own right-hand offsets (`MapEntity::widths`, one per
+segment, [layout and evidence](formats/e4m.md#streets-paths-and-the-area-grid)).
+A street can carry several paths with different offsets. At load time each path
+gets a displacement per vertex. Straight legs use the right normal, corners use
+the bisector with the average offset and a cap at sharp turns. The reverse
+direction subtracts the displacement. Spawn position, clearance, heading, route
+progress, steering, the coarse simulation and the HUD share that lane. No street
+offset is added to it, even with a siren. A zero offset means drive as drawn.
+Offsets outside 0–1024 units or nonfinite values are treated as zero.
+Pedestrians and script queries keep the original points.
+
+Only paths missing a complete set of offsets fall back to street widths. A
+roughly parallel segment within 0.3 street half widths of the centre gets the
+street's lane offset. Other segments stay as drawn. Junction claims still apply.
+
+On map paths and entry lanes, steering tracks the vehicle centre along a circular
+arc to a point ahead (pure pursuit, 0.22 seconds or 0.75 steering radii, whichever
+is farther). Steering from beyond the front axle cut across the lane on long
+vehicles. Speed still follows the turn angles and traffic ahead. The game-data
+test drives short and long vehicles along free-play paths in isolation so queues
+and signals cannot mask steering errors.
 
 `SetObjectPath` remembers the assignment. `HasObjectPath(NULL)` checks for any assigned,
 active or queued path (KH and Montana use this before cancelling patrols). A name
@@ -2434,7 +2452,7 @@ Facts to get from the maintainer or the original game (not to guess):
 - What exactly each response level allows: lights only vs lights and siren (lanes,
   red lights, speed). Today only `LightsAndSiren` drives in the middle.
 - The rule for leaving the road vs parking at the road's end.
-- Units of `Specs/vehicles.xml` `speed` and of the path tail floats.
+- Units of `Specs/vehicles.xml` `speed` and the precise interpretation of path offsets and speed.
 - What the stored street width is. A close top-down view of `m05` puts the stored
   value at the middle of each lane and the kerb at about twice it; parked cars along
   KH streets stand just outside twice the value. The engine now reads twice the

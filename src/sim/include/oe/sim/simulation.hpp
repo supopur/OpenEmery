@@ -833,6 +833,9 @@ class Simulation {
         std::vector<Vec3> points;
         std::uint8_t mode = 0; // 0 forward, 1 backward, 2 loop, 3 ping-pong (likely, docs/formats/e4m.md)
         bool on_finish_delete_object = false;
+        // Right-hand lane displacement at each point. Reversed travel subtracts it.
+        std::vector<Vec3> lane;
+        Vec3 vehicle_point(std::size_t i, bool forward) const;
     };
     const std::vector<MapPath>& paths() const { return paths_; }
     const World& world() const { return world_; }

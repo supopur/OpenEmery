@@ -18,7 +18,7 @@ The map is `Maps/<name>/` in a mod; its path is that of `map.toml`.
 | `chunks/x###_y###/height.png` | the chunk's terrain heights, 16-bit grey |
 | `floor/floor.toml` | the floor's tile grid: which tile each of 16 × 16 terrain chunks shows |
 | `floor/tile_NNN.dds` | the tiles, BC1, as many pixels as the map wants (the legacy `.eft` holds 512), with or without mip levels; see "Floor" below |
-| `network/streets.toml`, `network/paths.toml` | streets and paths |
+| `network/streets.toml`, `network/paths.toml` | streets and paths. Optional path `widths` give the right-hand vehicle offset per segment, including the closing leg of loops. |
 | `areas/{triggers,virtual,liquids,ambient,detail,waiting,volumes,stopping}.toml` | areas by kind |
 | `spawns.toml`, `fire_objects.toml` | spawn points, fire objects |
 | `meshes/<id>.mesh` | the triangles of one detail polygon or other surface (binary) |

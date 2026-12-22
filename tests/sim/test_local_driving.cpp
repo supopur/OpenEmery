@@ -398,3 +398,98 @@ TEST_CASE("local driving: a lane width change cannot send a shallow bend past th
     CHECK(run_until_idle(sim, ObjectId{7}, 15));
     CHECK(position_of(sim, ObjectId{7}).x > 1600);
 }
+
+TEST_CASE("local driving: spawned cars stay in the authored lane across street width changes") {
+    for (float offset : {0.f, 95.f, 210.f}) {
+        for (bool backward : {false, true}) {
+            CAPTURE(offset);
+            CAPTURE(backward);
+            auto map = test::flat_map();
+            test::add_street(map, {{-1900, 0, 0}, {-500, 0, 0}, {500, 0, 0}, {1900, 0, 0}}, 390);
+            map.entities.back().widths[1] = 100;
+            test::add_street(map, {{0, -1800, 0}, {0, 1800, 0}}, 170, "cross");
+            auto& path = map.entities.emplace_back();
+            path.kind = model::MapEntityKind::Path;
+            path.name = "lane";
+            path.path_mode = backward ? 1 : 0;
+            path.points = {{-1800, 0, 0}, {-400, 0, 0}, {400, 0, 0}, {1800, 0, 0}};
+            path.widths = {offset, offset, offset};
+            auto& spawn = map.entities.emplace_back();
+            spawn.kind = model::MapEntityKind::SpawnPoint;
+            spawn.reference = "lane";
+            spawn.spawn.kind = 1;
+            spawn.spawn.limit = 1;
+            spawn.spawns = {{"car", 1}};
+            SimSetup setup;
+            setup.traffic = true;
+            Simulation sim(map, setup);
+            float error = 0;
+            for (int i = 0; i < 400 && !sim.stats().traffic_arrived; ++i) {
+                sim.tick();
+                for (const Mover& m : sim.world().movers()) {
+                    const float y = sim.world().position(m.slot).y;
+                    error = std::max(error, std::abs(y - (backward ? offset : -offset)));
+                }
+            }
+            CHECK(sim.stats().traffic_arrived == 1);
+            CHECK(error < 1);
+        }
+    }
+}
+
+TEST_CASE("local driving: a loop offsets corners and keeps the closing lane on reversal") {
+    auto map = test::flat_map();
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "loop";
+    path.path_mode = 2;
+    path.points = {{0, 0, 0}, {1200, 0, 0}, {1200, 1200, 0}, {0, 1200, 0}};
+    path.widths = {150, 150, 150, 150};
+    Simulation sim(map, {});
+    const auto& loop = sim.paths().front();
+    CHECK(distance_xy(loop.vehicle_point(0, true), {-150, -150, 0}) < 1);
+    CHECK(distance_xy(loop.vehicle_point(0, false), {150, 150, 0}) < 1);
+    CHECK(distance_xy(loop.vehicle_point(2, true), {1350, 1350, 0}) < 1);
+}
+
+TEST_CASE("local driving: queued traffic stays in its own lane while the adjacent stream passes") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 420);
+    for (const float offset : {120.f, 320.f}) {
+        auto& path = map.entities.emplace_back();
+        path.kind = model::MapEntityKind::Path;
+        path.name = offset < 200 ? "inner" : "outer";
+        path.points = {{-1800, 0, 0}, {1800, 0, 0}};
+        path.widths = {offset};
+    }
+    const auto add = [&](std::uint32_t id, float x, bool outer) {
+        auto car = placed(model::MapObjectKind::Vehicle, id, {x, outer ? -320.f : -120.f, 0});
+        car.path = outer ? "outer" : "inner";
+        map.objects.push_back(car);
+    };
+    add(1, 500, true);
+    add(2, -500, true);
+    add(3, -1200, true);
+    add(4, -1500, false);
+    Simulation sim(map, {});
+    sim.submit(cmd::SetPathPaused{ObjectId{1}, true});
+    float error = 0;
+    for (int i = 0; i < 20 * 12; ++i) {
+        sim.tick();
+        for (const auto& m : sim.world().movers()) {
+            const float y = m.id == ObjectId{4} ? -120.f : -320.f;
+            error = std::max(error, std::abs(sim.world().position(m.slot).y - y));
+        }
+    }
+    CHECK(error < 1);
+    CHECK(position_of(sim, ObjectId{4}).x > 1600);
+    CHECK(position_of(sim, ObjectId{2}).x < 300);
+    CHECK(position_of(sim, ObjectId{3}).x < position_of(sim, ObjectId{2}).x - 200);
+    // Let cars leave at the end of the outer path instead of parking there.
+    sim.submit(cmd::SetPathOnFinishDeleteObject{1, true});
+    sim.submit(cmd::SetPathPaused{ObjectId{1}, false});
+    for (int i = 0; i < 20 * 15 && sim.world().exists(ObjectId{3}); ++i) {
+        sim.tick();
+    }
+    CHECK_FALSE(sim.world().exists(ObjectId{3}));
+}

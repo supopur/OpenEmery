@@ -998,10 +998,26 @@ template <class IO> void map_layout(IO& io, Map& m) {
         list(io, e.points, 12, [&](Vec3& v) { vec3(io, v); });
         x_bytes(io, e.extra, "b28", 28);
         io.u32(e.path_mode);
-        const std::uint32_t mode = e.path_mode;
-        const std::size_t n = e.points.size();
-        const std::size_t segments = mode == 2 ? n : (n == 0 ? 0 : n - 1);
-        x_bytes(io, e.extra, "tail", 4 * (segments + 1) + 1);
+        const std::size_t open = e.points.empty() ? 0 : e.points.size() - 1;
+        const bool closed = e.path_mode == 2 && !e.points.empty();
+        const std::size_t segments = open + (closed ? 1 : 0);
+        if constexpr (IO::kReading) {
+            e.widths.resize(segments);
+        } else if (e.widths.empty() && e.extra.find("tail")) {
+            // Native documents imported before path offsets were decoded.
+            x_bytes(io, e.extra, "tail", 4 * (segments + 1) + 1);
+            return;
+        } else if (e.widths.size() != segments) {
+            io.fail("a path needs one lane offset per segment");
+            return;
+        }
+        for (std::size_t i = 0; i < open; ++i) {
+            io.f32(e.widths[i]);
+        }
+        // On loops the closing offset follows the speed.
+        x_f32(io, e.extra, "speed");
+        if (closed) io.f32(e.widths.back());
+        x_u8(io, e.extra, "flag");
     });
     section(io, m, MapEntityKind::FireObject, [&](MapEntity& e) {
         actor_header(io, e);

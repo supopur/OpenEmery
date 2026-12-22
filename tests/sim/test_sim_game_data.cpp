@@ -10,6 +10,7 @@
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 #include "oe/vfs/vfs.hpp"
+#include "oe/vfs/path.hpp"
 
 #include <doctest/doctest.h>
 
@@ -274,4 +275,67 @@ TEST_CASE("sim freeplay: prepared accident layouts in base, BFERF and KH" *
     check(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data", 12, 20);
     check(mods_dir() / "BFERF v1.0.2", 28, 50);
     check(mods_dir() / "Kralovske Hradiste mod", 0, 0);
+}
+
+TEST_CASE("sim traffic: vehicle paths keep their own lanes without a street graph" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    // Isolate each traffic stream from queues, signals and parked vehicles. The
+    // path must give a car a continuous lane even when there are no streets.
+    for (const auto& dir : {std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data",
+                            mods_dir() / "Kralovske Hradiste Next Gen", mods_dir() / "BFERF v1.0.2"}) {
+        if (!std::filesystem::exists(dir)) continue;
+        CAPTURE(dir);
+        auto mounted = mount(dir);
+        REQUIRE(mounted);
+        auto data = load(*mounted, "Maps/freeplay.e4m");
+        REQUIRE(data);
+        std::size_t driven = 0;
+        for (const auto& source : data->map.entities) {
+            if (source.kind != model::MapEntityKind::SpawnPoint || source.spawn.kind != 1) continue;
+            const auto& entities = data->map.entities;
+            const auto path = std::find_if(entities.begin(), entities.end(), [&](const auto& e) {
+                return e.kind == model::MapEntityKind::Path &&
+                       vfs::fold_case(e.name) == vfs::fold_case(source.reference);
+            });
+            if (path == entities.end() || path->path_mode != 0 || path->points.size() < 2) continue;
+            CAPTURE(path->name);
+            REQUIRE(path->widths.size() + 1 == path->points.size());
+            model::Map map;
+            map.entities = {*path, source};
+            auto& sp = map.entities.back();
+            sp.spawn.active = 1;
+            sp.spawn.limit = 1;
+            sp.spawn.interval = 1;
+            sp.spawns = {{"car", 1}};
+            for (const float length : {240.f, 600.f}) {
+                CAPTURE(length);
+                SimSetup setup;
+                setup.traffic = true;
+                setup.vehicle_sizes["car"] = {length, 110};
+                Simulation sim(map, setup);
+                const auto& lane = sim.paths().front();
+                REQUIRE(lane.lane.size() == path->points.size());
+                float worst = 0;
+                for (int tick = 0; tick < 20 * 300; ++tick) {
+                    sim.tick();
+                    if (sim.stats().traffic_arrived || sim.stats().traffic_stuck) break;
+                    for (const Mover& m : sim.world().movers()) {
+                        const auto pos = sim.world().position(m.slot);
+                        float best = 1e9f;
+                        for (std::size_t i = 1; i < lane.points.size(); ++i) {
+                            const Vec3 a = lane.vehicle_point(i - 1, true), b = lane.vehicle_point(i, true);
+                            const Vec3 d = b - a, rel = pos - a;
+                            const float t = (d.x * rel.x + d.y * rel.y) / std::max(distance_sq_xy(a, b), 1.f);
+                            best = std::min(best, distance_xy(pos, lerp(a, b, std::clamp(t, 0.f, 1.f))));
+                        }
+                        worst = std::max(worst, best);
+                    }
+                }
+                CHECK(sim.stats().traffic_arrived == 1);
+                CHECK(worst < (length > 300 ? 100 : 55));
+            }
+            ++driven;
+        }
+        CHECK(driven > 0);
+    }
 }

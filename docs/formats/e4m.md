@@ -462,8 +462,25 @@ at the stored width on each side, the street edges.
 |---|---|---|
 | `32B` head | bbox (zeros) + `u32 0x105`, `u32 0x102` | **confirmed** |
 | `pm` | `0`/`2` in the files; `2` closes the path (one more segment, last point to first), so `pm` is most likely the legacy `PathType`: 0 forward, 1 backward, 2 loop, 3 ping-pong | **likely** |
-| tail floats | one `f32` per segment: around 100–150 on base traffic paths, lower at bends (**likely** a speed); about 0.2 on KH's two-point paths; about 2.7 on base "suicide" paths | **unknown** |
-| last `f32`, `u8` | values 5.0, 6.0, 2.0...; a flag | **unknown** |
+| offsets | `max(0, cnt-1)` floats, one for each consecutive pair of points. Likely lateral distance to the right of the line, in world units. Read into `MapEntity::widths` | **confirmed** count, **likely** meaning |
+| speed | one `f32` even on loops, before the closing offset. Stored in `extra.speed` | **likely** |
+| closing offset | one more `f32` for the last-to-first segment of a nonempty loop only | **likely** |
+| flag | final `u8`, stored in `extra.flag` | **unknown** |
+
+The editor manual says cars keep right on paths and distinguishes these from
+the streets used by the route finder. The offsets are independent. In KH Next
+Gen free play, a stretch of CivilCar4 stores about 193 where the matching street
+stores 410. Another stretch stays at 295 across changing street widths. Base
+traffic_car04 keeps 134 throughout. Paths drawn directly on a lane can have
+nearly zero offsets. This explains why borrowing the street width could put
+traffic over the kerb or make it swerve at a junction.
+
+Survey of 1,357 paths (base, KH Next Gen and BFERF maps, including multiplayer
+copies) with `tools/e4m_survey.py`: the likely speed matches the spawn speed
+within 0.001 for 252 of 292 matching path/spawner name pairs. The 53 loops
+include KH patrols with 5 in this slot followed by values around 166–410.
+The largest observed offset was about 559. Exact corner interpolation and
+the meaning of the final byte remain **unknown**.
 
 Placed vehicles and persons name the path they follow (`MapObject::path`). Base
 `freeplay` traffic and pedestrians use this; all 649 vehicles and 1,023 persons of KH
@@ -571,7 +588,7 @@ uses land exits (`u1 == 1`, `u2 == 0`) for the base return point.
   texture path, the two boundary polygons, precache list, placed objects (kind, id,
   name, category, prototype, bounds, position, rotation, children, animation,
   commands, vehicle/person path), the other entities (bounds, polygon, points,
-  street widths, path mode, spawn lists, a reference string per kind), decal and detail polygon geometry as
+  street widths, path offsets and mode, spawn lists, a reference string per kind), decal and detail polygon geometry as
   `Mesh` (detail colors in `Mesh::vertex_colors`), squad groups, freeplay regions,
   time gradient, preset, the 256×256 grid.
 - **Strict.** Unknown versions, types, person modes and post-grid flags fail; so do

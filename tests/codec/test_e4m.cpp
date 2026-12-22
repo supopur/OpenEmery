@@ -214,7 +214,9 @@ TEST_CASE("e4m: every record kind round-trips") {
     set_hex(path.extra, "b8", 8);
     set_hex(path.extra, "b28", 28);
     path.path_mode = 1;
-    set_hex(path.extra, "tail", 4 * 3 + 1);
+    path.widths = {125, 175};
+    path.extra.set("speed", 6.f);
+    path.extra.set("flag", 1);
     m.entities.push_back(path);
 
     MapEntity trigger = entity(MapEntityKind::Trigger, 21);
@@ -314,6 +316,31 @@ TEST_CASE("e4m: version 0x105 template map") {
     auto back = read_e4m(*bytes);
     REQUIRE(back.ok());
     CHECK(canonical(*back) == canonical(m));
+}
+
+TEST_CASE("e4m: the closing lane offset comes after the path speed") {
+    auto m = minimal_map();
+    auto path = entity(MapEntityKind::Path, 20);
+    path.bounds = Aabb{};
+    path.points = {{0, 0, 0}, {100, 0, 0}, {100, 100, 0}};
+    path.path_mode = 2;
+    set_hex(path.extra, "b8", 8);
+    set_hex(path.extra, "b28", 28);
+    // Previous imports kept the bytes together: 100, 0, speed 5, closing 200, flag 1.
+    path.extra.set("tail", std::string("0000c842000000000000a0400000484301"));
+    m.entities.push_back(path);
+    auto bytes = write_e4m(m);
+    REQUIRE(bytes.ok());
+    auto back = read_e4m(*bytes);
+    REQUIRE(back.ok());
+    auto& p = back->entities.front();
+    CHECK(p.widths == std::vector<float>{100, 0, 200});
+    CHECK(p.extra.get_float("speed") == 5.f);
+    auto written = write_e4m(*back);
+    REQUIRE(written.ok());
+    CHECK(*written == *bytes);
+    p.widths.pop_back();
+    CHECK_FALSE(write_e4m(*back).ok());
 }
 
 TEST_CASE("e4m: malformed input fails cleanly") {

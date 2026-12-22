@@ -162,6 +162,8 @@ struct MapEntity {
     // Street: one value per point as stored (one value if there are no points). Value i
     // is the width of the street from point i to point i + 1; the last one is unused
     // (usually 0). Whether it is the full or the half width: see docs/formats/e4m.md.
+    // Path: optional distance from the line to the right-hand vehicle lane, per
+    // segment in point order. A loop includes its closing segment. Zero is valid.
     std::vector<float> widths;
     // Path: how it is followed; likely the legacy PathType: 0 forward, 1 backward,
     // 2 loop (the last point joins the first), 3 ping-pong.

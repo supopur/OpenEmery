@@ -224,6 +224,23 @@ TEST_CASE("entity edit: points are inserted, moved and removed; a shape keeps it
     CHECK(s.widths.front() == 30);
 }
 
+TEST_CASE("entity edit: path lane offsets stay with their segments") {
+    const auto terrain = slope();
+    auto path = editor::new_entity(K::Path, {{0, 0, 0}, {100, 0, 0}, {200, 0, 0}}, 1, terrain);
+    path.widths = {50, 80};
+    REQUIRE(editor::insert_point(path, 1, {50, 0, 0}));
+    CHECK(path.widths == std::vector<float>{50, 50, 80});
+    CHECK(editor::remove_points(path, {1}) == 1);
+    path.path_mode = 2;
+    editor::finish_entity(path, terrain);
+    CHECK(path.widths == std::vector<float>{50, 80, 80});
+    editor::reverse_points(path);
+    CHECK(path.widths == std::vector<float>{80, 50, 80});
+    path.path_mode = 1;
+    editor::finish_entity(path, terrain);
+    CHECK(path.widths == std::vector<float>{80, 50});
+}
+
 TEST_CASE("entity edit: points snap to the terrain, off the terrain they stay") {
     const model::Heightfield terrain = slope();
     // The ground rises 10 per 64 units: x = -2048 + 10 * 64 = -1408 stands on sample column 10.

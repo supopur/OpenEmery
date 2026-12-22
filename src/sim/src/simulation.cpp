@@ -181,6 +181,41 @@ Simulation::Simulation(const SimSetup& setup) : setup_(setup), money_(setup.mone
     }
 }
 
+Vec3 Simulation::MapPath::vehicle_point(std::size_t i, bool forward) const {
+    return lane.empty() ? points[i] : points[i] + lane[i] * (forward ? 1.f : -1.f);
+}
+
+// Build the lane once. The path can cross, share or leave a street, and its own
+// offsets can put two traffic streams on different lanes of that same street.
+static std::vector<Vec3> path_lane(const model::MapEntity& path) {
+    const auto& points = path.points;
+    const auto& offsets = path.widths;
+    const std::size_t n = points.size();
+    const bool loop = path.path_mode == 2;
+    if (n < 2 || offsets.size() != (loop ? n : n - 1)) return {};
+    std::vector<Vec3> lane(n);
+    const auto width = [&](std::size_t i) {
+        const float w = offsets[i];
+        return w >= 0 && w <= 1024 ? w : 0.f;
+    };
+    for (std::size_t i = 0; i < n; ++i) {
+        const auto prev = i == 0 ? n - 1 : i - 1;
+        const Vec3 in = i == 0 && !loop ? Vec3{} : right_of(points[prev], points[i]);
+        const Vec3 out = i + 1 == n && !loop ? Vec3{} : right_of(points[i], points[(i + 1) % n]);
+        if (length_xy(in) == 0) {
+            if (i < offsets.size()) lane[i] = out * width(i);
+        } else if (length_xy(out) == 0) {
+            lane[i] = in * width(prev);
+        } else {
+            // Bisect the corner. Blend changes in width through the vertex and
+            // limit the extension at hairpins where the offset lines diverge.
+            const float dot = in.x * out.x + in.y * out.y;
+            lane[i] = (in + out) * ((width(prev) + width(i)) * 0.5f / std::max(0.5f, 1 + dot));
+        }
+    }
+    return lane;
+}
+
 MapGeometry MapGeometry::build(const model::Map& map, const model::TerrainTypes* terrain_types, float cell) {
     MapGeometry g;
     g.terrain = map.terrain;
@@ -265,7 +300,8 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             triggers_.push_back({e.name, e.area->points, true, e.reference, filter, e.bounds});
         }
         if (e.kind == model::MapEntityKind::Path && !e.points.empty()) {
-            paths_.push_back({e.name, e.points, static_cast<std::uint8_t>(std::min<std::uint32_t>(e.path_mode, 3))});
+            const auto mode = static_cast<std::uint8_t>(std::min<std::uint32_t>(e.path_mode, 3));
+            paths_.push_back({e.name, e.points, mode, false, path_lane(e)});
         }
     }
     std::vector<std::pair<ObjectId, std::uint32_t>> on_paths;
@@ -3757,9 +3793,14 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
 void Simulation::plan_path(Mover& m, const MapPath& path) {
     const Vec3 pos = world_.position(m.slot);
     const std::size_t n = path.points.size();
+    const bool forward = m.path_direction > 0;
+    const bool authored_lane = m.vehicle_like() && !path.lane.empty();
+    const auto point = [&](std::size_t i) {
+        return authored_lane ? path.vehicle_point(i, forward) : path.points[i];
+    };
     std::size_t nearest = 0;
     for (std::size_t i = 1; i < n; ++i) {
-        if (distance_sq_xy(pos, path.points[i]) < distance_sq_xy(pos, path.points[nearest])) {
+        if (distance_sq_xy(pos, point(i)) < distance_sq_xy(pos, point(nearest))) {
             nearest = i;
         }
     }
@@ -3774,14 +3815,13 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
                std::min(a.y, b.y) >= origin.y + static_cast<float>(grid_.height()) * grid_.cell_size();
     };
     const bool loop = path.mode == 2;
-    const bool forward = m.path_direction > 0;
     const auto count = loop ? n : (forward ? n - nearest : nearest + 1);
     // A vehicle already level with the nearest point or past it, and beside the path (spawned
     // in its lane), joins the line where it is. A leg sideways to that point is never passed:
     // the vehicle flips to and fro on it where it stands.
     std::size_t first = 0;
     if (m.vehicle_like() && count > 1) {
-        const Vec3 a = path.points[nearest], b = path.points[(nearest + (forward ? 1 : n - 1)) % n];
+        const Vec3 a = point(nearest), b = point((nearest + (forward ? 1 : n - 1)) % n);
         const float dx = b.x - a.x, dy = b.y - a.y, len = std::hypot(dx, dy);
         if (len > 1) {
             const float along = ((pos.x - a.x) * dx + (pos.y - a.y) * dy) / len;
@@ -3795,7 +3835,7 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
     unsigned missed = 0;
     for (std::size_t k = first; k < count; ++k) {
         const auto offset = loop ? k + 1 : k;
-        const Vec3 to = path.points[(nearest + (forward ? offset : n - offset)) % n];
+        const Vec3 to = point((nearest + (forward ? offset : n - offset)) % n);
         const Vec3 from = m.route.back().position;
         // Preserve authored points and heights on clear stretches. A path can join
         // from far away or cross a wall added since the path was drawn.
@@ -3818,14 +3858,14 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
             continue;
         }
         missed = 0;
-        for (auto point : walk_points_) {
+        for (auto walk_point : walk_points_) {
             m.route.back().ground = true;
-            point.z = ground_height(point.x, point.y);
-            m.route.push_back({point, 0, false});
+            walk_point.z = ground_height(walk_point.x, walk_point.y);
+            m.route.push_back({walk_point, 0, false});
         }
     }
     m.next = 1;
-    if (m.vehicle_like()) {
+    if (m.vehicle_like() && !authored_lane) {
         set_path_lanes(m.route);
         mark_divided_roads(m, static_obstacles_);
     }
@@ -3835,7 +3875,7 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
     }
 }
 
-// Map paths run along the middle of the streets; a vehicle keeps to its lane: a
+// Fallback for paths without authored offsets. A
 // segment that lies on a street's centre line gets the street's width (the lane
 // offset comes from it). A path drawn off the centre is followed as drawn.
 void Simulation::set_path_lanes(std::vector<Waypoint>& route) const {
@@ -4622,7 +4662,16 @@ bool Simulation::drive(Mover& m) {
         // straight on a straight road and round a curve on the curve, without cutting it.
         const float v = std::abs(m.speed);
         float steer = err; // far off the lane, or the way behind: towards the aim
-        if (lane_path.n >= 2) {
+        if (following_path && lane_path.n >= 2 && std::abs(err) < 1.2f) {
+            // Track the centre of the vehicle on the authored lane. Looking past
+            // the front axle sends long vehicles into the next lane on bends.
+            const Vec3 q = point_at(std::max(steering_radius * 0.75f, v * 0.22f));
+            const float distance = distance_xy(pos, q);
+            if (distance > 1) {
+                const float angle = wrap_angle(heading_to(pos, q) - m.heading);
+                steer = std::atan2(2 * wheelbase * std::sin(angle), distance);
+            }
+        } else if (lane_path.n >= 2) {
             const Vec3 front = pos + Vec3{std::cos(m.heading), std::sin(m.heading), 0} * (wheelbase * 0.5f);
             float along = 0;
             Vec3 tangent;
@@ -6280,10 +6329,13 @@ void Simulation::run_spawners() {
         const MapPath& path = paths_[sp.path];
         const bool backward = path.mode == 1;
         const std::size_t n = path.points.size();
-        const Vec3 start = backward ? path.points[n - 1] : path.points[0];
-        const Vec3 toward = backward ? path.points[n - 2] : path.points[1];
-        Vec3 at = start; // vehicles: in the right-hand lane
-        if (sp.vehicles) {
+        const auto point = [&](std::size_t index) {
+            return sp.vehicles ? path.vehicle_point(index, !backward) : path.points[index];
+        };
+        const Vec3 start = point(backward ? n - 1 : 0);
+        const Vec3 toward = point(backward ? n - 2 : 1);
+        Vec3 at = start;
+        if (sp.vehicles && path.lane.empty()) {
             if (const auto on = roads_.nearest(start, false, 400);
                 on && on->distance < roads_.edges()[on->edge].half_width * 0.3f) {
                 at = start + right_of(start, toward) * (roads_.edges()[on->edge].half_width * 0.5f);

@@ -454,6 +454,14 @@ bool insert_point(MapEntity& e, std::size_t index, Vec3 at) {
         return false;
     }
     p.insert(p.begin() + static_cast<std::ptrdiff_t>(index), at);
+    if (e.kind == K::Path && !e.widths.empty()) {
+        // Split the old leg, including the closing leg when inserting at a loop's start.
+        const auto source = index == 0 && e.path_mode == 2 ? e.widths.size() - 1
+                            : index == 0 ? 0 : std::min(index - 1, e.widths.size() - 1);
+        const float width = e.widths[source];
+        const auto at_width = static_cast<std::ptrdiff_t>(std::min(index, e.widths.size()));
+        e.widths.insert(e.widths.begin() + at_width, width);
+    }
     if (e.kind == K::Street) { // a width for every point: the new one has its neighbour's
         const float w = e.widths.empty() ? 100.0f : e.widths[std::min(index > 0 ? index - 1 : 0, e.widths.size() - 1)];
         e.widths.resize(p.size() - 1, w); // the count before this point
@@ -495,6 +503,10 @@ std::size_t remove_points(MapEntity& e, std::vector<std::size_t> indexes) {
             continue;
         }
         p.erase(p.begin() + static_cast<std::ptrdiff_t>(*it));
+        if (e.kind == K::Path && !e.widths.empty()) {
+            const auto leg = std::min(*it, e.widths.size() - 1);
+            e.widths.erase(e.widths.begin() + static_cast<std::ptrdiff_t>(leg));
+        }
         if (e.kind == K::Street && *it < e.widths.size() && e.widths.size() > 1) {
             e.widths.erase(e.widths.begin() + static_cast<std::ptrdiff_t>(*it));
         }
@@ -515,6 +527,10 @@ void move_points(MapEntity& e, std::span<const std::size_t> indexes, Vec3 by) {
 void reverse_points(MapEntity& e) {
     std::vector<Vec3>& p = entity_points(e);
     std::reverse(p.begin(), p.end());
+    if (e.kind == K::Path && !e.widths.empty()) {
+        // The last-to-first leg is still the closing leg.
+        std::reverse(e.widths.begin(), e.widths.end() - (e.path_mode == 2 ? 1 : 0));
+    }
     if (e.kind == K::Street && e.widths.size() == p.size()) {
         std::reverse(e.widths.begin(), e.widths.end());
     }
@@ -759,6 +775,12 @@ void finish_entity(MapEntity& e, const model::Heightfield& terrain, const MapEnt
         e.bounds = box;
     }
     switch (e.kind) {
+    case K::Path:
+        if (!e.widths.empty() && !e.points.empty()) {
+            const auto count = e.path_mode == 2 ? e.points.size() : e.points.size() - 1;
+            e.widths.resize(count, e.widths.back());
+        }
+        break;
     case K::Street: // a width for every point, one if there are none
         e.widths.resize(std::max<std::size_t>(1, e.points.size()), e.widths.empty() ? 2 * kUnit : e.widths.back());
         break;
