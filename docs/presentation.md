@@ -331,6 +331,11 @@ light), the radiation quads, and all corona textures in one 2D array.
 
 ### Legacy drawing
 
+Both lighting modes fill the closed outline of each lit polygon. At load time the renderer
+projects it onto the coordinate plane with the largest projected area. If a triangle from
+the first corner would fold back across a recessed edge, the renderer uses ear clipping
+on that projection. The triangles retain the original 3D positions and texture coordinates.
+
 | Part | Where | Blend and test |
 |---|---|---|
 | Lit polygons | MSAA scene pass, after opaque geometry | multiply, depth tested, depth bias, no depth or distance write |

@@ -2,6 +2,7 @@
 
 #include "oe/render/beacons.hpp"
 #include "oe/render/math.hpp"
+#include "oe/render/water.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -103,6 +104,47 @@ LightVertexGpu vertex(const Vec3& p, std::uint32_t light, const model::Color8& c
     out.uv[1] = v;
     out.layer = layer;
     return out;
+}
+
+// A lens can face any direction. Project onto the plane with the largest signed area,
+// keeping the original indices for the 3D positions and UVs. Keep the usual fan (and
+// the diagonal of textured quads) when none of its triangles folds back over the outline.
+template <class Emit>
+void polygon_triangles(std::span<const Vec3> points, std::vector<Vec3>& projected, Emit emit) {
+    if (points.size() == 3) {
+        emit(0);
+        emit(1);
+        emit(2);
+        return;
+    }
+    Vec3 normal{};
+    for (std::size_t k = 1; k + 1 < points.size(); ++k) {
+        normal = normal + cross(points[k] - points[0], points[k + 1] - points[0]);
+    }
+    const float x = std::abs(normal.x), y = std::abs(normal.y), z = std::abs(normal.z);
+    projected.clear();
+    for (const Vec3& p : points) {
+        if (z >= x && z >= y) {
+            projected.push_back(p);
+        } else {
+            projected.push_back({x > y ? p.y : p.x, p.z, 0});
+        }
+    }
+    const float area = z >= x && z >= y ? normal.z : x > y ? normal.x : -normal.y;
+    for (std::size_t k = 1; k + 1 < points.size(); ++k) {
+        const Vec3 a = projected[k] - projected[0], b = projected[k + 1] - projected[0];
+        if (cross(a, b).z * area <= 0) {
+            for (const auto index : triangulate_polygon(projected)) {
+                emit(index);
+            }
+            return;
+        }
+    }
+    for (std::size_t k = 1; k + 1 < points.size(); ++k) {
+        emit(0);
+        emit(k);
+        emit(k + 1);
+    }
 }
 
 // Texture coordinates of a polygon: a quad's corners go to the corners of the image, anything
@@ -820,7 +862,7 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
     }
 
     std::vector<Vec2> uvs;
-    std::vector<Vec3> points;
+    std::vector<Vec3> points, projected;
     const std::uint32_t glow_layer =
         std::any_of(sources.begin(), sources.end(),
                     [](const Source& s) {
@@ -861,11 +903,9 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
                 }
                 polygon_uvs(points, uvs);
                 const std::uint32_t light = set.first_record + static_cast<std::uint32_t>(i);
-                for (std::size_t k = 1; k + 1 < points.size(); ++k) { // a fan
-                    for (const std::size_t v : {std::size_t{0}, k, k + 1}) {
-                        vertices_.push_back(vertex(points[v], light, poly.color, uvs[v].x, uvs[v].y, layer));
-                    }
-                }
+                polygon_triangles(points, projected, [&](std::size_t v) {
+                    vertices_.push_back(vertex(points[v], light, poly.color, uvs[v].x, uvs[v].y, layer));
+                });
             }
         }
     };

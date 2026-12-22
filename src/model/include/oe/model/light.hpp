@@ -61,7 +61,7 @@ enum class PolygonBlend : std::uint8_t {
 };
 
 struct LitPolygon {
-    std::vector<Vec3> points; // prototype space, a fan from the first point
+    std::vector<Vec3> points; // prototype space, ordered around the closed outline
     Color8 color;
     std::string texture; // file name in Textures/Lightmaps/ when the polygon is textured, else ""
     PolygonBlend blend = PolygonBlend::Brighten;

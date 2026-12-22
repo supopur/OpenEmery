@@ -7,6 +7,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace oe;
@@ -138,6 +139,31 @@ TEST_CASE("light library: only bright blue-light polygons form the emissive pref
     CHECK(s.ids[lib.vertices()[s.brighten_first].light] == 2);
     CHECK(s.ids[lib.vertices()[s.brighten_first + s.emissive_count].light] == 1);
     CHECK(s.ids[lib.vertices()[s.darken_first].light] == 2);
+}
+
+TEST_CASE("light polygons follow a recessed edge on a vertical lens in either winding") {
+    std::vector<model::Light> lamps{lamp(model::LightGroup::Blue, {}, false)};
+    auto& points = lamps.front().polygons.emplace_back().points;
+    points = {{0, 5, 4}, {2, 5, 3}, {4, 5, 3}, {6, 5, 4}, {6, 5, 0}, {0, 5, 0}};
+    SUBCASE("opposite winding with the first point repeated") {
+        std::reverse(points.begin() + 1, points.end());
+        points.push_back(points.front());
+    }
+    LightLibrary lib;
+    const PlacedLights placed[] = {{&lamps, Mat4{}}};
+    const auto set = lib.add(placed, kBox, textures);
+    REQUIRE(set);
+    const auto& range = lib.set(*set);
+    REQUIRE(range.emissive_count == 12);
+    // A fan crosses the recess and draws the outside wedge twice. Absolute area counts both.
+    float area = 0;
+    for (std::size_t i = range.brighten_first; i < range.brighten_first + range.emissive_count; i += 3) {
+        const auto* a = lib.vertices()[i].position;
+        const auto* b = lib.vertices()[i + 1].position;
+        const auto* c = lib.vertices()[i + 2].position;
+        area += std::abs((b[0] - a[0]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[0] - a[0])) / 2;
+    }
+    CHECK(area == doctest::Approx(20));
 }
 
 TEST_CASE("light frame: records, blocks, switches and culling") {

@@ -104,13 +104,15 @@ up. Angles are degrees from the front, positive to the left. Ranges are in metre
 
 A lamp in the sidecar can bring its own lit polygons and radiation quad, in the vehicle's space.
 They replace those of the lamps it takes over and switch with the first of them.
+List the points around the outline in either direction. The last point connects to the first
+automatically. The outline can bend inward, but its edges should never cross.
 
 ```toml
 [[lights.light]]
 id = "scene"
 position = [0, 60, 150]
 
-[[lights.light.polygon]]                 # 3 to 16 points, a fan from the first; up to 16 polygons
+[[lights.light.polygon]]                 # 3 to 16 points in outline order; up to 16 polygons
 points = [[0, 60, 150], [20, 60, 150], [20, 60, 160]]
 color = "#ffffff"                        # or "#rrggbbaa"
 blend = "brighten"                       # or "glow", "darken"
