@@ -389,7 +389,7 @@ const FunctionInfo kFunctions[] = {
     {"GameObject", "SetFlag", "void GameObject::SetFlag(int)", true},
     {"GameObject", "ClearFlag", "void GameObject::ClearFlag(int)", true},
     {"GameObject", "ToggleFlag", "void GameObject::ToggleFlag(int)", false},
-    {"GameObject", "StartParticleEffect", "void GameObject::StartParticleEffect()", true},
+    {"GameObject", "StartParticleEffect", "void GameObject::StartParticleEffect()", false},
     {"GameObject", "StopParticleEffect", "void GameObject::StopParticleEffect()", false},
     {"GameObject", "SetParticleEffectStrength", "void GameObject::SetParticleEffectStrength(const float)", false},
     {"GameObject", "SetParticleEffectDirection", "void GameObject::SetParticleEffectDirection(const float, const float, const float)", false},

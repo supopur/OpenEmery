@@ -42,7 +42,9 @@ void normalize_text(Bytes& bytes) {
     if (text.find('\0') != text.npos)
         return;
 
-    std::size_t written = 0;
+    // Not in place: a last line without a line end makes the result one byte longer.
+    Bytes out;
+    out.reserve(bytes.size() + 1);
     for (std::size_t i = 0; i < text.size();) {
         const auto end = text.find_first_of("\r\n", i);
         auto line = text.substr(i, end == text.npos ? text.npos : end - i);
@@ -50,8 +52,8 @@ void normalize_text(Bytes& bytes) {
             line.remove_suffix(1);
         if (line.find_first_not_of(" \t") != line.npos) {
             for (const char c : line)
-                bytes[written++] = static_cast<std::uint8_t>(c);
-            bytes[written++] = '\n';
+                out.push_back(static_cast<std::uint8_t>(c));
+            out.push_back('\n');
         }
         if (end == text.npos)
             break;
@@ -59,7 +61,7 @@ void normalize_text(Bytes& bytes) {
         if (text[end] == '\r' && i < text.size() && text[i] == '\n')
             ++i;
     }
-    bytes.resize(written);
+    bytes = std::move(out);
 }
 
 // Only files that actually affect gameplay alignment between host and guest:

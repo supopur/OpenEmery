@@ -37,7 +37,14 @@ EditorApp::MarkerDraft* EditorApp::marker_draft(bool existing_only) {
     auto& d = it->second;
     if (fresh) {
         if (workspace_->project->read_only()) d.error = "Project is read only";
-        if (const auto bytes = workspace_->files.read(path)) {
+        // The disk first: the file system does not list a file saved since it was mounted.
+        const auto file = editor::file_in_folder(workspace_->project->folder(), path);
+        if (auto on_disk = editor::read_file(file)) {
+            d.base = std::move(*on_disk);
+        } else if (auto mounted = workspace_->files.read(path)) {
+            d.base = std::move(*mounted);
+        }
+        if (const auto& bytes = d.base) {
             auto result = codec::native::read_markers({reinterpret_cast<const char*>(bytes->data()), bytes->size()});
             if (!result) d.error = result.error().message;
             else d.saved = d.list = std::move(*result);
@@ -60,11 +67,16 @@ bool EditorApp::save_markers(MarkerDraft& d) {
         log_.add(error.message());
         return false;
     }
-    if (auto result = editor::write_file_atomic(file, ByteView(
-            reinterpret_cast<const std::uint8_t*>(text.data()), text.size())); !result) {
-        log_.add(result.error().message);
+    Bytes data(text.begin(), text.end());
+    const auto kept = editor::write_keeping_newer(file, d.base, data);
+    if (!kept) {
+        log_.add(kept.error().message);
         return false;
     }
+    if (*kept) {
+        log_.add(path + " had changed on disk: that version is kept as .bak");
+    }
+    d.base = std::move(data);
     d.saved = d.list;
     log_.add("Saved " + path);
     return true;
@@ -353,6 +365,11 @@ void EditorApp::marker_inspector(MarkerDraft& d) {
     };
     field("Name", m.name);
     ui_mark("markers.name");
+    if (m.name.empty() || std::count_if(d.list.begin(), d.list.end(),
+                                        [&](const Marker& other) { return other.name == m.name; }) > 1) {
+        ImGui::TextDisabled("Bad name");
+        help("Markers are not saved until every name is set and unique.");
+    }
     if (ImGui::Button("Focus")) pivot = m.position;
     ImGui::SameLine();
     if (ImGui::Button("Move here")) m.position = pivot;
@@ -404,9 +421,16 @@ void EditorApp::marker_inspector(MarkerDraft& d) {
     }
     ImGui::InputTextWithHint("##item", "Equipment ID", d.item, sizeof(d.item));
     ImGui::SameLine();
+    const bool taken = std::any_of(d.list.begin(), d.list.end(),
+                                   [&](const Marker& other) { return other.equipment.contains(d.item); });
+    ImGui::BeginDisabled(taken);
     if (ImGui::Button("Add item") && *d.item) {
         m.equipment.emplace(d.item, 1);
         *d.item = 0;
+    }
+    ImGui::EndDisabled();
+    if (taken) {
+        help("A marker already has this equipment ID.");
     }
     ImGui::PopID();
     if (old != m && !d.before) {

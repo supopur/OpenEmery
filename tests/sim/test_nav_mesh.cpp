@@ -271,6 +271,9 @@ TEST_CASE("nav_mesh rebuilds only the obstructed corridor tile and counts overla
     const auto rebuilt_tile_count = mesh.rebuild_dirty_tiles();
     CHECK(rebuilt_tile_count == 1);
     CHECK(rebuilt_tile_count < mesh.tile_count());
+    // Only routes through the rebuilt tile need another look.
+    CHECK(mesh.rebuilt_touches(west, east));
+    CHECK_FALSE(mesh.rebuilt_touches(east, {800, 256, -32}));
     CHECK_FALSE(mesh.find_path(squad, west, east, scratch, path));
     CHECK(mesh.find_path(MoverClass::Car, west, east, scratch, path));
     mesh.remove_obstacle(building);
@@ -485,4 +488,32 @@ TEST_CASE("nav_mesh dense tile car footprint timing") {
     CHECK(clear == queries);
     std::printf("nav_mesh dense tile: %.3f us/car footprint\n",
                 std::chrono::duration<double, std::micro>(elapsed).count() / queries);
+}
+
+TEST_CASE("nav_mesh a dragged object's footprint catches up where it comes to rest") {
+    using namespace oe::sim;
+    SimSetup setup;
+    setup.collision["plank"].push_back({oe::model::CollisionShape::Type::Box, {0, 0, 80}, {60, 60, 80}, {}});
+    Simulation sim(flat_map(), setup);
+    const auto person = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "puller", {-600, 256, -32}, 0, kNoPlayer});
+    const auto plank = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "plank", "plank", {-450, 256, -32}, 0, kNoPlayer});
+    cmd::PushOrder pull;
+    pull.object = person;
+    pull.kind = OrderKind::Pull;
+    pull.target = plank;
+    pull.insert = ActionInsert::NewList;
+    sim.execute(pull);
+    sim.tick();
+    REQUIRE(sim.world().mover(person)->pulling == plank);
+    sim.execute(cmd::MoveTo{person, {600, 256, -32}});
+    for (int i = 0; i < 600 && (i < 2 || !sim.world().mover(person)->actions.empty()); ++i) {
+        sim.tick();
+    }
+    sim.tick();
+    const Vec3 rest = sim.world().position(sim.world().slot(plank));
+    CHECK(rest.x > 300);
+    CHECK_FALSE(sim.grid().passable(squad, rest.x, rest.y));
+    CHECK(sim.grid().passable(squad, -450, 256));
 }

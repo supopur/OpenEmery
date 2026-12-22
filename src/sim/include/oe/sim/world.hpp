@@ -78,6 +78,7 @@ enum ObjectFlag : std::uint32_t {
 struct ObjectCommand {
     std::string name;
     bool enabled = true;
+    bool from_child = false; // granted by an attached child prototype, leaves with it
 };
 
 // ASCII case-insensitive equality of command names.
@@ -299,6 +300,7 @@ struct Mover {
     std::vector<ObjectId> carried_objects; // objects picked up (hidden, riding along); PickUp, Drop;
                                            // a vehicle's load (crane, flatbed, trailer): visible, on top of it
     ObjectId pulling;                 // people: the object they drag behind them (OrderKind::Pull)
+    bool auto_spray_held = false;     // a player's Stop: no automatic firefighting until something else
     ObjectId loaded_on;               // the vehicle carrying this object (it cannot act meanwhile)
     std::vector<ObjectId> waggons;    // trains: the waggons coupled behind, in order (SetTrainWaggon)
 

@@ -1,38 +1,35 @@
 ---
 name: Bug report
-about: Create a report to help us improve
+about: Something in the engine, game menu or editor does not work right
 title: ''
-labels: ''
+labels: bug
 assignees: ''
 
 ---
 
-**Describe the bug**
-A clear and concise description of what the bug is.
+**What happened**
+What you saw.
 
-**To Reproduce**
-Steps to reproduce the behavior:
-1. Go to '...'
-2. Click on '....'
-3. Scroll down to '....'
-4. See error
+**What should happen**
+If the original game behaves differently, describe what it does.
 
-**Expected behavior**
-A clear and concise description of what you expected to happen.
+**Steps to reproduce**
+1.
+2.
 
-**Screenshots**
-If applicable, add screenshots to help explain your problem.
+**Setup**
+- OpenEmery tag or commit:
+- Program: oe-game / oe-viewer / oe-editor / other
+- OS and version:
+- GPU and driver:
+- Game: Emergency 4 / 911: First Responders, language
+- Mods and versions, in load order:
+- Map:
+- Play: single player / LAN / internet (hosting or joining)
 
-**Desktop (please complete the following information):**
- - OS: [e.g. iOS]
- - Browser [e.g. chrome, safari]
- - Version [e.g. 22]
+**Does it also happen without mods?**
 
-**Smartphone (please complete the following information):**
- - Device: [e.g. iPhone6]
- - OS: [e.g. iOS8.1]
- - Browser [e.g. stock browser, safari]
- - Version [e.g. 22]
-
-**Additional context**
-Add any other context about the problem here.
+**Logs and pictures**
+Screenshots or a video help. For problems in play, attach `stub-log.txt` from
+`oe-viewer --sim --log-stubs`, and `OpenEmery.log` from the preferences folder on Windows.
+Do not attach original game files or mod files.

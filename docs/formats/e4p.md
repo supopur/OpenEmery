@@ -270,6 +270,11 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
   also read from `Children`, `Doors`, `Wheels`), whose `PosX/PosY/PosZ` is where a hose
   is screwed on (**likely**: four on `gtf.e4p` at its corners, 27–28 units up; two to four
   on many BFERF fire vehicles).
+- `Siren` or `SirenSound` (a sound path) on `<Prototype>`: provenance **unknown**. Neither has
+  been seen in the original's or a target mod's prototypes. OpenEmery reads them as an extension
+  for an attached part's siren ([audio.md](audio.md)).
+- Attached prototypes are read once per file, at most 1,024 per vehicle and four deep. A part that
+  is off at the start (`Instantiate` 0) adds no hose connector, even if it is switched on later.
 - Hydrants: no flag marks them, neither in the prototype nor on the map (map `flags` 0,
   category "Street"). OpenEmery takes a prototype whose `Name` starts with "Hydrant",
   followed by the end, a space or a digit, and does not contain "sign" (**likely**:

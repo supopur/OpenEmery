@@ -140,6 +140,14 @@ int QueuePatrol()
     return 1;
 }
 
+int CheckElsewhere()
+{
+    GameObjectList list("patrol");
+    // Still following road_a: another path's end does not count, however close.
+    if (list.GetObject(0)->HasArrived("Loop_Path", 1000.0f)) return -1;
+    return 1;
+}
+
 int CheckMath()
 {
     float m90[9];
@@ -283,6 +291,7 @@ TEST_CASE("script: assigned paths and queued patrols preserve identity, speed an
     CHECK(mover->path_direction == -1);
     REQUIRE_FALSE(mover->route.empty());
     CHECK(mover->route.back().position.x == doctest::Approx(500.0f));
+    CHECK(call_int(**host, *sid, "CheckElsewhere") == 1);
 }
 
 TEST_CASE("script: Path, PathList, Math matrices, Input modifiers, GFX strings and ScriptSerializer") {

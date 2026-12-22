@@ -1,13 +1,27 @@
 #include "oe/net/lan.hpp"
 #include "oe/net/lobby.hpp"
 #include "oe/net/protocol.hpp"
+// oe_net links the file system privately; these tests only need its public header.
+#include "oe/vfs/vfs.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <array>
+#include <chrono>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <future>
 #include <thread>
+#include <vector>
+
+#ifndef _WIN32
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <sys/socket.h>
+#include <unistd.h>
+#endif
 
 using namespace oe;
 using namespace oe::net;
@@ -88,13 +102,24 @@ TEST_CASE("LAN: setup rejects a wrong host, map or content before admission") {
     CHECK(other_map.error().message.starts_with("Different maps"));
     auto other_files = session("flat", "other")->join(endpoint);
     REQUIRE_FALSE(other_files);
-    CHECK(is_content_mismatch(other_files.error().message));
+    // The host has not opted in: the guest is refused and has nothing to accept.
+    CHECK(other_files.error().message.starts_with("The host does not admit"));
+    CHECK_FALSE(is_content_mismatch(other_files.error().message));
     CHECK_FALSE(session()->join("[::1"));
     CHECK_FALSE(session()->join("host:65536"));
     CHECK_FALSE(session()->join("host:0"));
     CHECK(accepted.load() == 0);
 
-    // Accepting the risk on the same guest session lets it connect and reconnect.
+    // The guest's flag alone never admits it, and the host is told.
+    auto insisting = session("flat", "other")->join(endpoint, {}, {}, /*allow_mismatch=*/true);
+    REQUIRE_FALSE(insisting);
+    CHECK_FALSE(is_content_mismatch(insisting.error().message));
+    REQUIRE(wait_until([&] { return !host->mismatches().empty(); }));
+    CHECK_FALSE(host->mismatches().back().admitted);
+    CHECK(accepted.load() == 0);
+
+    // With the host's opt-in, accepting the risk lets the guest connect and reconnect.
+    host->set_allow_mismatch(true);
     auto risking = session("flat", "other");
     auto denied = risking->join(endpoint);
     REQUIRE_FALSE(denied);
@@ -102,6 +127,145 @@ TEST_CASE("LAN: setup rejects a wrong host, map or content before admission") {
     auto allowed = risking->join(endpoint, {}, {}, /*allow_mismatch=*/true);
     REQUIRE_MESSAGE(allowed, (allowed ? "" : allowed.error().message));
     REQUIRE(wait_until([&] { return accepted.load() == 1; }));
+    REQUIRE_FALSE(host->mismatches().empty());
+    CHECK(host->mismatches().back().admitted);
+}
+
+#ifndef _WIN32
+TEST_CASE("LAN: idle connections do not lock players out") {
+    auto host = session();
+    auto port = host->listen(0, [](auto) {});
+    REQUIRE(port);
+    sockaddr_in target{};
+    target.sin_family = AF_INET;
+    target.sin_port = htons(*port);
+    target.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    std::vector<int> idle;
+    for (int i = 0; i < 40; ++i) {
+        const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+        REQUIRE(fd >= 0);
+        idle.push_back(fd);
+        REQUIRE(::connect(fd, reinterpret_cast<const sockaddr*>(&target), sizeof target) == 0);
+    }
+    auto joined = session()->join("127.0.0.1:" + std::to_string(*port));
+    CHECK_MESSAGE(joined, (joined ? "" : joined.error().message));
+    for (const int fd : idle) {
+        ::close(fd);
+    }
+}
+#endif
+
+namespace {
+// A second SHA-256, so that the content fingerprint is checked against its documented format and
+// not only against itself.
+std::string sha256(const std::string& input) {
+    constexpr std::array<std::uint32_t, 64> k{
+        0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+        0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+        0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+        0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+        0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+        0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+        0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+        0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2};
+    std::array<std::uint32_t, 8> h{0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a,
+                                   0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19};
+    const auto rotr = [](std::uint32_t x, int n) { return (x >> n) | (x << (32 - n)); };
+    std::string data = input;
+    const std::uint64_t bits = std::uint64_t{input.size()} * 8;
+    data += '\x80';
+    while (data.size() % 64 != 56) {
+        data += '\0';
+    }
+    for (int shift = 56; shift >= 0; shift -= 8) {
+        data += static_cast<char>((bits >> shift) & 0xff);
+    }
+    for (std::size_t block = 0; block < data.size(); block += 64) {
+        std::array<std::uint32_t, 64> w{};
+        for (std::size_t i = 0; i < 64; ++i) {
+            if (i < 16) {
+                for (std::size_t b = 0; b < 4; ++b) {
+                    w[i] = (w[i] << 8) | static_cast<unsigned char>(data[block + i * 4 + b]);
+                }
+            } else {
+                const auto s0 = rotr(w[i - 15], 7) ^ rotr(w[i - 15], 18) ^ (w[i - 15] >> 3);
+                const auto s1 = rotr(w[i - 2], 17) ^ rotr(w[i - 2], 19) ^ (w[i - 2] >> 10);
+                w[i] = w[i - 16] + s0 + w[i - 7] + s1;
+            }
+        }
+        auto v = h;
+        for (std::size_t i = 0; i < 64; ++i) {
+            const auto s1 = rotr(v[4], 6) ^ rotr(v[4], 11) ^ rotr(v[4], 25);
+            const auto choose = (v[4] & v[5]) ^ (~v[4] & v[6]);
+            const auto t1 = v[7] + s1 + choose + k[i] + w[i];
+            const auto s0 = rotr(v[0], 2) ^ rotr(v[0], 13) ^ rotr(v[0], 22);
+            const auto majority = (v[0] & v[1]) ^ (v[0] & v[2]) ^ (v[1] & v[2]);
+            v = {t1 + s0 + majority, v[0], v[1], v[2], v[3] + t1, v[4], v[5], v[6]};
+        }
+        for (std::size_t i = 0; i < 8; ++i) {
+            h[i] += v[i];
+        }
+    }
+    std::string out;
+    for (const auto word : h) {
+        for (int shift = 24; shift >= 0; shift -= 8) {
+            out += static_cast<char>((word >> shift) & 0xff);
+        }
+    }
+    return out;
+}
+
+std::string u64le(std::uint64_t n) {
+    std::string out;
+    for (int i = 0; i < 8; ++i, n >>= 8) {
+        out += static_cast<char>(n & 0xff);
+    }
+    return out;
+}
+
+std::string hashed_file(const std::string& key, const std::string& bytes) {
+    return sha256(u64le(key.size()) + key + u64le(bytes.size()) + bytes);
+}
+} // namespace
+
+TEST_CASE("LAN: the content fingerprint matches an independent computation of its format") {
+    // The reference implementation itself, against the published "abc" vector.
+    REQUIRE(sha256("abc").substr(0, 4) == std::string("\xba\x78\x16\xbf", 4));
+
+    const auto stamp = std::chrono::steady_clock::now().time_since_epoch().count();
+    const auto temp = std::filesystem::temp_directory_path() / ("oe-golden-" + std::to_string(stamp));
+    // Sorted by key: count, then each file's digest. Names are NFC with only ASCII lowered;
+    // text loses its BOM, CRs, trailing blanks and empty lines; maps are taken as they are.
+    const std::string expected = sha256(
+        u64le(3) + hashed_file("maps/hradi\xC5\xA1t\xC4\x9B.e4m", "map\r\ndata") +
+        hashed_file("prototypes/br\xC3\xBC" "cke.e4p", "proto\n") +
+        hashed_file("units/\xC3\x9A" "jezd/unit.xml", "<unit>\n  <id>RTW</id>\n</unit>\n"));
+    const auto check = [&](bool decomposed, const char* unit) {
+        const auto root = temp / (decomposed ? "nfd" : "nfc");
+        std::filesystem::create_directories(root / "Prototypes");
+        std::filesystem::create_directories(root / "Units" / (decomposed ? u8"U\u0301jezd" : u8"Újezd"));
+        std::filesystem::create_directories(root / "Maps");
+        std::ofstream(root / (decomposed ? u8"Prototypes/Bru\u0308cke.e4p" : u8"Prototypes/Brücke.e4p"),
+                      std::ios::binary)
+            << "proto";
+        std::ofstream(root / "Units" / (decomposed ? u8"U\u0301jezd" : u8"Újezd") / "unit.xml",
+                      std::ios::binary)
+            << unit;
+        std::ofstream(root / (decomposed ? u8"Maps/Hradis\u030cte\u030c.e4m" : u8"Maps/Hradiště.e4m"),
+                      std::ios::binary)
+            << "map\r\ndata";
+        auto mount = vfs::DirectoryMount::open(root);
+        REQUIRE(mount);
+        vfs::Vfs files;
+        files.add_mount("base", std::move(*mount));
+        auto game = lan_game(files, "Maps/Hradiště.e4m");
+        REQUIRE(game);
+        return game->content;
+    };
+    CHECK(check(false, "<unit>\n  <id>RTW</id>\n</unit>\n") == expected);
+    CHECK(check(true, "\xEF\xBB\xBF<unit>  \r\n\r\n  <id>RTW</id>\t\r\n</unit>\r\n") == expected);
+    std::error_code ec;
+    std::filesystem::remove_all(temp, ec);
 }
 
 TEST_CASE("LAN: a bounded mDNS scan finds the listener on a multicast network") {

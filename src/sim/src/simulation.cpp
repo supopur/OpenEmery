@@ -297,6 +297,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             id = world_.create(spec);
         }
         map_ids.push_back(id);
+        grant_child_commands(id);
         const std::vector<model::CollisionShape>* shapes = nullptr;
         if (const auto it = setup.collision.find(lower_ascii(o.prototype));
             it != setup.collision.end() && !is_mover && !it->second.empty()) {
@@ -919,7 +920,13 @@ void Simulation::push_action(ObjectId id, Action action, ActionInsert insert) {
     if (q.empty() && insert == ActionInsert::InsertBeforeLast) return;
     if (!q.empty() && q.front().auto_extinguish) insert = ActionInsert::ReplaceFirst;
     const bool replacing = insert == ActionInsert::NewList || insert == ActionInsert::ReplaceFirst;
-    if (replacing && !q.empty() && protected_action(q.front())) return;
+    if (replacing && !q.empty() && protected_action(q.front())) {
+        // A running script command that gives a unit a new list twice (BFERF's quick attack:
+        // "leave the engine, fetch the hose", then "walk to the outlet") would lose the second
+        // one: it goes after what the same command queued.
+        if (insert != ActionInsert::NewList || !executing_command_ || q.front().serial <= command_serial_) return;
+        insert = ActionInsert::Append;
+    }
 
     if (m->sustained && !walking_action(action.type)) {
         end_sustained(*m, false); // another order than walking: the kept action ends
@@ -929,6 +936,7 @@ void Simulation::push_action(ObjectId id, Action action, ActionInsert insert) {
         world_.events().raise({"ResponseInterrupted", id, {}, 0, 0, 0.0f, {}, 0});
     }
     action.serial = ++action_serial_;
+    m->auto_spray_held = false; // something else to do ends a Stop
     if (insert == ActionInsert::NewList) {
         if (water_jobs_.contains(id)) clear_water_job(id);
         abort_actions(*m);
@@ -1406,6 +1414,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     m->route.clear();
                     m->next = 0;
                     m->speed = 0;
+                    if (msg.issuer != kSystemPlayer || script_player_ != kNoPlayer) m->auto_spray_held = true;
                     if (PersonState* p = persons_.find(c.object)) {
                         p->fleeing = false; // a stopped person does not run on
                         p->resorting = false;
@@ -1585,6 +1594,8 @@ void Simulation::apply(const CommandMessage& msg) {
                     m->actions.clear();
                     reset_route(*m);
                     if (executing_command_ == c.object) deferred_list_ = 0;
+                    // A player's Stop, directly or through a command script.
+                    if (msg.issuer != kSystemPlayer || script_player_ != kNoPlayer) m->auto_spray_held = true;
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetPosition>) {
                 if (check(c.object)) {
@@ -1736,7 +1747,9 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::AssignCommand>) {
                 if (system_only() && check(c.object) && !c.name.empty()) {
                     const std::uint32_t s = world_.slot(c.object);
-                    if (world_.find_command(s, c.name) == nullptr) {
+                    if (ObjectCommand* o = world_.find_command(s, c.name)) {
+                        o->from_child = false;
+                    } else {
                         world_.commands(s).push_back({c.name, true});
                     }
                 }
@@ -1945,6 +1958,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     }
                     assign_radii(spec, nullptr, is_mover ? &p : nullptr);
                     const ObjectId id = world_.create(spec);
+                    grant_child_commands(id);
                     if (is_mover) {
                         Mover& m = world_.ensure_mover(id, p);
                         m.heading = wrap_angle(c.heading);
@@ -2240,7 +2254,7 @@ void Simulation::apply(const CommandMessage& msg) {
                                         return lower_ascii(oc.name) == lower_ascii(name);
                                     });
                                     if (!has) {
-                                        cmds.push_back({name, true});
+                                        cmds.push_back({name, true, true});
                                     }
                                 }
                             } else {
@@ -2269,7 +2283,7 @@ void Simulation::apply(const CommandMessage& msg) {
                                     }
                                     const std::string lo = lower_ascii(name);
                                     std::erase_if(cmds, [&](const ObjectCommand& oc) {
-                                        return lower_ascii(oc.name) == lo;
+                                        return oc.from_child && lower_ascii(oc.name) == lo;
                                     });
                                 }
                             }
@@ -2408,6 +2422,7 @@ void Simulation::dispatch_action_completions() {
             const ScriptCommandCall call{id, a.command, a.other, a.fire, a.target, a.has_pos, a.child_id,
                                          a.check_target, {static_cast<cmd::MapTarget::Kind>(a.mode), a.path}};
             executing_command_ = id;
+            command_serial_ = action_serial_;
             const PlayerId previous_player = std::exchange(script_player_, a.script_player);
             command_handler_(call);
             script_player_ = previous_player;
@@ -2554,6 +2569,25 @@ std::vector<std::string> Simulation::prototype_commands(const std::string& proto
     return it != setup_.units.end() ? it->second.commands : std::vector<std::string>{};
 }
 
+// The commands of the attached child prototypes that are active, beside the object's own.
+void Simulation::grant_child_commands(ObjectId id) {
+    const model::UnitPrototype* u = unit(id);
+    const std::uint32_t slot = world_.slot(id);
+    if (!u || slot == World::kNoSlot) {
+        return;
+    }
+    for (const model::UnitChild& child : u->children) {
+        if (child.name.empty() || !child_active(id, child.name)) {
+            continue;
+        }
+        for (const std::string& name : child.commands) {
+            if (!name.empty() && !world_.find_command(slot, name)) {
+                world_.commands(slot).push_back({name, true, true});
+            }
+        }
+    }
+}
+
 // The new prototype's commands replace all the old ones, assigned ones too (KH re-adds the one
 // it wants to keep), and a person takes its role: volunteers become crew, a crew member the
 // machinist. A prototype nothing is known about leaves both as they are.
@@ -2571,6 +2605,7 @@ void Simulation::adopt_prototype(ObjectId id, const std::string& prototype) {
             commands.push_back({name, true});
         }
     }
+    grant_child_commands(id);
     if (it->second.person) {
         persons_.change_prototype(id, *it->second.person);
     }
@@ -3810,16 +3845,21 @@ float Simulation::street_block_penalty(Vec3 from, Vec3 to, float half_width, Obj
     const Vec3 out = to - from;
     const float out_len = std::max(1.0f, std::hypot(out.x, out.y));
     const Vec3 out_dir{out.x / out_len, out.y / out_len, 0};
-    const Vec3 mid = (from + to) * 0.5f;
     const float hw = std::max(half_width, 100.0f);
     float penalty = 0;
-    for_each_vehicle_near(mid, [&](const Mover& o) {
+    // The vehicle index only reaches one cell around a point: walk along a long edge, each
+    // vehicle counting in the slice it stands in.
+    const int slices = std::max(1, static_cast<int>(std::ceil(out_len / kVehicleCell)));
+    const float slice = out_len / static_cast<float>(slices);
+    for (int i = 0; i < slices; ++i)
+    for_each_vehicle_near(from + out_dir * ((static_cast<float>(i) + 0.5f) * slice), [&](const Mover& o) {
         if (o.id == ignore) {
             return;
         }
         const Vec3 rel = world_.position(o.slot) - from;
         const float proj = rel.x * out_dir.x + rel.y * out_dir.y;
-        if (proj < -100 || proj > out_len + 100) {
+        if (proj < -100 || proj > out_len + 100 ||
+            std::clamp(static_cast<int>(std::floor(proj / slice)), 0, slices - 1) != i) {
             return;
         }
         const float perp = std::abs(rel.x * (-out_dir.y) + rel.y * out_dir.x);
@@ -5214,6 +5254,9 @@ void Simulation::update(Mover& m) {
         finish_action(m, true);
         break;
     case Action::Type::LeaveHouse:
+        if (const auto door = door_point(m.house, model::DoorUse::None, world_.position(m.slot), true)) {
+            world_.set_position(m.slot, *door);
+        }
         m.house = kNoObject;
         world_.set_flags(m.slot, world_.flags(m.slot) & ~kInHouse);
         finish_action(m, true);
@@ -5489,19 +5532,21 @@ void Simulation::update(Mover& m) {
 }
 
 void Simulation::extinguish_step(Mover& m, Action& a) {
-    if (water_attack(m, a)) return;
     if (a.auto_extinguish) {
+        const Hose* hose = hose_of(m.id);
+        const float reach = hose && hose->size != HoseSize::None ? nozzle_reach(*hose) : fire_.params().hand_range;
         const auto fire = fire_.fire(a.fire);
         const Vec3 at = world_.position(m.slot);
         if (!can_auto_extinguish(m) || !fire || !fire->burning || !world_.exists(a.other) ||
             (world_.flags(world_.slot(a.other)) & kHidden) ||
-            distance_xy(at, fire->position) > fire_.params().hand_range ||
+            distance_xy(at, fire->position) > reach ||
             !line_of_sight(world_, at, fire->position)) {
             finish_action(m, true);
             return;
         }
         a.target = fire->position;
     }
+    if (water_attack(m, a)) return;
     // Still on the way into reach.
     if (m.next < m.route.size()) {
         const bool there = m.vehicle_like() ? drive(m) : walk(m, 1);
@@ -5890,10 +5935,13 @@ void Simulation::update_stretchers() {
 
 void Simulation::execute(const CommandMessage& message) {
     // Events of commands applied between ticks go out with the next tick's events.
-    events_.swap(early_events_);
+    // A script callback inside apply() may execute() again: only the outermost call swaps.
+    const bool outer = execute_depth_++ == 0;
+    if (outer) events_.swap(early_events_);
     apply(message);
     take_fire_events(); // and the persons' events
-    events_.swap(early_events_);
+    if (outer) events_.swap(early_events_);
+    --execute_depth_;
 }
 
 // --- Traffic ----------------------------------------------------------------------
@@ -5971,6 +6019,7 @@ void Simulation::run_spawners() {
         if (!id) {
             continue;
         }
+        grant_child_commands(id);
         Mover& m = world_.ensure_mover(id, p);
         m.heading = heading;
         m.traffic = true;
@@ -6209,7 +6258,7 @@ void Simulation::refresh_walk_mesh() {
         nav_scratch_ = std::make_unique<NavMeshScratch>();
     }
     // A gate can close across a route already being walked. Restart only
-    // orders whose remaining segments have become impassable.
+    // orders whose remaining segments cross a rebuilt tile and have become impassable.
     for (auto& m : world_.movers()) {
         if (m.vehicle_like() || m.house || m.actions.empty() || !m.actions.front().started ||
             (m.actions.front().type != Action::Type::Move && m.actions.front().type != Action::Type::MoveWithHose)) {
@@ -6218,7 +6267,12 @@ void Simulation::refresh_walk_mesh() {
         auto from = world_.position(m.slot);
         for (auto i = m.next; i < m.route.size(); ++i) {
             const auto to = m.route[i].position;
-            if (!nav_mesh_.line_passable(m.params.mover_class, from, to, *nav_scratch_)) {
+            // Walkers stand a little off the mesh now and then: that alone is no reason.
+            if (nav_mesh_.rebuilt_touches(from, to) &&
+                !nav_mesh_.line_passable(
+                    m.params.mover_class,
+                    nav_mesh_.nearest_passable(m.params.mover_class, from, 32, *nav_scratch_).value_or(from), to,
+                    *nav_scratch_)) {
                 m.actions.front().started = false;
                 m.route.clear();
                 break;

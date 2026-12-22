@@ -89,7 +89,8 @@ void load_campaign_audio(const vfs::Vfs& vfs, Session& session) {
         auto& replies = session.replies[bank];
         std::unordered_map<std::string, float> lengths;
         for (const auto& [name, file] : *samples) {
-            const auto path = "mod:Lang/us/Audio/FX/voices/" + bank + "/" + file;
+            const auto path = script::voice_file(vfs, "Audio/FX/voices/" + bank + "/" + file);
+            if (path.empty()) continue;
             auto [it, added] = lengths.try_emplace(path, 0.0f);
             if (added) {
                 if (const auto data = vfs.read(path)) {

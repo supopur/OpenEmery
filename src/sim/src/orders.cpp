@@ -194,6 +194,7 @@ void Simulation::couple_waggon(const cmd::SetTrainWaggon& c) {
 // their vehicle, waggons line up behind their train.
 void Simulation::follow_tow() {
     std::vector<ObjectId> moving_scenery;
+    std::vector<ObjectId> dragged; // moved this tick
     for (Mover& m : world_.movers()) {
         if (!m.pulling && m.waggons.empty() && m.carried_objects.empty()) {
             continue;
@@ -213,7 +214,7 @@ void Simulation::follow_tow() {
                 if (world_.position(ts) != spot || world_.rotation(ts) != rotation) {
                     world_.set_position(ts, spot);
                     world_.set_rotation(ts, rotation);
-                    move_walk_obstacle(m.pulling);
+                    dragged.push_back(m.pulling);
                     fire_.relocate(world_, m.pulling);
                 }
                 if (Mover* t = world_.mover(m.pulling)) {
@@ -265,11 +266,39 @@ void Simulation::follow_tow() {
             }
         }
     }
+    refresh_dragged_obstacles(dragged);
     // Include dragged scenery in snapshots from the first successful grab.
     // Inserting into the sorted mover list invalidates references in the loop above.
     for (const ObjectId id : moving_scenery) {
         world_.ensure_mover(id, default_params(world_.kind(world_.slot(id))));
     }
+}
+
+// Rebuilding walk mesh tiles is far too slow to do every tick: a dragged object's obstacle
+// follows in steps, and catches up once the object rests or is let go.
+void Simulation::refresh_dragged_obstacles(const std::vector<ObjectId>& dragged) {
+    constexpr float kDistance = 64, kAngle = 0.35f;
+    for (const ObjectId id : dragged) {
+        const auto it = walk_obstacles_.find(id.value);
+        const std::uint32_t slot = world_.slot(id);
+        if (it == walk_obstacles_.end() || slot == World::kNoSlot) continue;
+        const Mat3& r = world_.rotation(slot);
+        if (distance_xy(it->second.position, world_.position(slot)) > kDistance ||
+            std::abs(wrap_angle(std::atan2(r.m[1][0], r.m[0][0]) - it->second.heading)) > kAngle) {
+            move_walk_obstacle(id);
+        }
+        if (std::ranges::find(stale_obstacles_, id) == stale_obstacles_.end()) stale_obstacles_.push_back(id);
+    }
+    std::erase_if(stale_obstacles_, [&](ObjectId id) {
+        if (std::ranges::find(dragged, id) != dragged.end()) return false;
+        const auto it = walk_obstacles_.find(id.value);
+        const std::uint32_t slot = world_.slot(id);
+        if (it != walk_obstacles_.end() && slot != World::kNoSlot &&
+            it->second.position != world_.position(slot)) {
+            move_walk_obstacle(id);
+        }
+        return true;
+    });
 }
 
 void Simulation::order_step(Mover& m, Action& a) {

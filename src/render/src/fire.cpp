@@ -768,13 +768,16 @@ void FireEffects::add_vent(const model::FireEmitter& f, const FireView& view, st
 
 void FireEffects::add_fire(const model::FireEmitter& f, const FireView& view, std::uint32_t group) {
     if (library_) {
-        const auto fallback = f.intensity <= 0 ? "smokingobj01" :
-            f.type == FireType::Vegetation ? (f.intensity >= 0.9f ? "burningtree01b" : "burningtree01a") :
-            f.type == FireType::Liquid ? "burningoil03" :
-            f.intensity >= 0.9f ? "burningobject03b" : "burningobject03a";
-        const bool found = f.effect.empty()
-            ? add_effect(fallback, f.id, f.position, f.heading, view, group)
-            : add_effect(f.effect, f.id, f.position, f.heading, view, group);
+        // Made once: a name over 15 characters would otherwise take a heap string per fire and frame.
+        static const std::string kSmoking = "smokingobj01", kTreeLarge = "burningtree01b",
+                                 kTreeSmall = "burningtree01a", kOil = "burningoil03",
+                                 kObjectLarge = "burningobject03b", kObjectSmall = "burningobject03a";
+        const std::string& fallback = f.intensity <= 0 ? kSmoking :
+            f.type == FireType::Vegetation ? (f.intensity >= 0.9f ? kTreeLarge : kTreeSmall) :
+            f.type == FireType::Liquid ? kOil :
+            f.intensity >= 0.9f ? kObjectLarge : kObjectSmall;
+        const bool found = add_effect(f.effect.empty() ? fallback : f.effect, f.id, f.position, f.heading,
+                                      view, group);
         if (found) {
             if (sphere_visible(view.frustum, f.position, 1300)) ++stats_.fires_visible;
             return;

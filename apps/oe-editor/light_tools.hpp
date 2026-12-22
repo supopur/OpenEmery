@@ -143,6 +143,7 @@ class LightTools {
     std::string choose_command();
     float turn_degrees_ = 15;
     std::vector<std::string> candidates_;
+    std::map<std::string, std::vector<std::string>> child_refs_; // of prototype files, for the cycle check
     std::vector<std::size_t> filtered_;
     std::string last_filter_;
     void load_commands();

@@ -41,7 +41,11 @@ inserted before the current action by default, so what the object was doing (e.g
 following its path) carries on afterwards.
 
 Every accepted `NewList` replaces the queue, even within the same `PushActions`.
-A protected front such as `LeaveVehicle` refuses both `NewList` and `ReplaceFirst`.
+A protected front such as `LeaveVehicle` refuses both `NewList` and `ReplaceFirst`,
+player orders included (whether the original does that to a player's click is
+**unknown**). One exception: a queued script command that gives a unit a new list twice
+gets the second one appended when the front is what that same command queued
+(BFERF's `Schnellangriff`: leave the engine and fetch the hose, then walk to the outlet).
 `ClearActions` bypasses protection. On an empty queue, `InsertBeforeLast` does
 nothing and `ReplaceFirst` safely enqueues one action.
 
@@ -83,7 +87,7 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
 | Fly | `FlyTo` | Climbs to `kFlyHeight` (1000), turns and flies straight to the point; with `land` it descends and stands on the ground facing `heading` (radians 0..2π, negative: any). Without `land` it stays in the air. A unit in the air is `kAirborne`. |
 | Enter, leave a vehicle | `EnterVehicle`, `LeaveVehicle` | A person walks to the vehicle's person door and gets in if a seat is free (`max_passengers`). People leaving stand side by side along the vehicle at that door. Leaving fails while the vehicle is in the air. |
 | Put in a vehicle | `PutInVehicle` | A unit walks to the vehicle's door and puts the person it leads (or the given person) into a transport place (`max_transports`). Transports ride along like passengers. |
-| Enter, leave a house | `EnterHouse`, `LeaveHouse` | Marks the person inside the house (`kInHouse`, still drawn; see the open questions) or outside again. The scripts walk to the entrance door first (`GetTargetPoint` with the entrance door of the open house). Inside a house people walk straight lines. |
+| Enter, leave a house | `EnterHouse`, `LeaveHouse` | Marks the person inside the house (`kInHouse`, still drawn; see the open questions) or outside again, at the nearest entrance door. The scripts walk to the entrance door first (`GetTargetPoint` with the entrance door of the open house). Inside a house people walk straight lines. |
 | Return to base | `ReturnToBase` | Drives, walks or flies to `SimSetup::base`, then leaves the game with its passengers (`Removed` events). Without a base (today: no map gives one) it leaves at once. |
 | Delete | `DeleteOwner` | Leaves the game when the action is reached; any object. |
 | Animation | `SwitchAnim` | Records the animation name (`Simulation::animation_name`); snapshots carry it with the held equipment and the current action (`ObjectState::animation`, `equipment`, `action`), from which the viewer picks the clip ([legacy/animations.md](legacy/animations.md)). With a `duration` over 0 it is the legacy `PushActionInterruptAnim` with a time: the clip shows while the action is at the front, for that many seconds, and the recorded name stays. `ObjectState::pose` (`PoseState`) adds the other person (target, opponent, leader, led), pose bits (led, leading, aiming, kneeling, hostage, panic, police, gangster), the front action's mode, agent and phase, and counters of shots, blows, hits, throws and animation switches, so the client plays each one-shot clip once even when it misses snapshots. |
@@ -136,6 +140,8 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   agent and flow. They stop when the flames go out, the target leaves reach or sight, or
   the supply runs out. The next scan can pick another fire. Any new order takes precedence,
   including an appended order. Manual extinguishing still includes cooling after knockdown.
+  A player's Stop (`ClearActions` or `StopMovement` from a player or a player's command
+  script) holds this back until the unit gets another order, a hose or other equipment.
   Fire targeting starts enabled. The script call `Person::EnableAutoTarget` switches both
   fire and weapon targeting. AUBMP and FUBMP use this switch in their hose attachment scripts.
 - **What a person holds:** `Mover::equipment`, one legacy `EQUIP_*` value
@@ -181,7 +187,7 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   | `extinguisher_seconds` | 0 | Seconds an extinguisher sprays before it is empty; 0: never. Taking a new one refills it. |
   | `vehicle_stock` | 0 | Items of each kind one object hands out; 0: unlimited. Items put away are not given back. |
   | `cool_seconds` | 0 | Cooling stops by itself after this long; 0: only on another order. |
-  | `enter_vehicle_with_equipment` | false | A person holding equipment cannot get into a vehicle (the maintainer); true: gets in and keeps it. |
+  | `enter_vehicle_with_equipment` | true | A person holding equipment gets in and keeps it (the maintainer's rule); false: cannot get in. Which equipment the original allows is **unknown**. |
   | `vehicle_drives_with_hoses` | false | A vehicle with hoses on its connectors cannot move (the maintainer); true: it drives and the hoses come off past `hose_pull_off`. |
 
 - A hose also comes off when holder or source leaves the game, or when the holder gets
@@ -2171,6 +2177,7 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   on the street); a self-executing one (`RESTRICT_SELFEXECUTE`: GoHome,
   EmptyCar, LightOn…) runs on the unit at once. **Esc** drops the picked command.
 - A right click runs the picked command or resolves one shared default for the selection.
+  With no command in common, each unit runs its own default.
   Each unit checks the target before running the command. Ground orders spread out around
   the point. Right-clicking a selected unit targets each caller itself and may pick a
   command for the next click. A double-click uses the first eligible double-clickable
@@ -2203,6 +2210,9 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   drawing follows the list so far: the simulation still starts each child from `Instantiate`
   alone, and `SetChildEnabled` (KH turns the lid on when a standpipe is set) does not reach the
   viewer yet.
+- **Commands of functional children:** an active child's commands are granted when the object
+  is made or changes prototype. Disabling the child takes back only those: a command the
+  prototype, the map or `AssignCommand` gave stays.
 - The server charges for the vehicle and its crew, then spawns them at the
   [map entry](formats/e4m.md#entry-points-section-9) for their medium and vehicle type.
   It prefers the entry farthest from the playable area's centre among equal matches.
@@ -2324,6 +2334,10 @@ the water network. The 64-unit grid retains `deck_height`, `shut_to_traffic`,
   tile's triangles and reuses the saved inputs.
 - Each tile counts identical oriented rectangles. A footprint splits Recast
   regions, then clears Civilian, Squad and Animal flags on the covered polygons.
+  Footprints are not widened by the walker's radius, so paths can graze walls; widening
+  by 16 units blocked the way in campaign Mission 1.
+  A dragged object's footprint follows in steps of 64 units (or 20 degrees) and catches
+  up when it comes to rest, so a drag does not rebuild tiles every tick.
   Other classes keep the underlying terrain costs. Spawning a non-mover with
   known collision shapes, repositioning or turning a tracked object, hiding,
   showing and deletion update footprints. A collapse removes the standing walls
@@ -2335,7 +2349,7 @@ the water network. The 64-unit grid retains `deck_height`, `shut_to_traffic`,
 - Before the tick's walking batch, `rebuild_dirty_tiles` replaces each affected
   tile at most once with Detour remove/add. Later edits wait for the next tick.
   Paused ticks flush after callbacks. Active outdoor Move and MoveWithHose orders
-  replan if a segment becomes blocked. Group spots for walkers, vehicle exits
+  replan if a segment crossing a rebuilt tile becomes blocked. Group spots for walkers, vehicle exits
   and standing spots use the mesh when available.
 - An empty mesh enables grid fallback, including after a build failure or
   exhaustion of the area table. A failed search on a valid mesh never retries
@@ -2604,11 +2618,7 @@ The first patient's guidance checks for exactly one selected paramedic team unti
 patient is carried. Clearing selection immediately on Lift sent the tutorial back to
 team selection during the approach. OpenEmery keeps the team selected on Lift during
 missions unless the command specifies its own deselection rule. The original timing
-is **unknown**. The last ambulance has a separate post-action check that treats a
-present doctor as missing. For the known US revision only, the script preprocessor
-negates that count in memory so the check requests a crew when either the doctor
-or the paramedic team is absent. It checks the normalized file size, fingerprint
-and variable at the edit position. Revised scripts keep their own condition.
+is **unknown**.
 
 The first ambulance check depends on `EActionLeaveCar`. Parameter 0 contains
 the vehicle ID both before and after exit, even once the passenger has left.

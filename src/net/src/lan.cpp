@@ -8,8 +8,11 @@
 #include <boost/beast/websocket.hpp>
 #include <boost/beast/websocket/ssl.hpp>
 
+#include <algorithm>
 #include <array>
+#include <atomic>
 #include <charconv>
+#include <cstdio>
 #include <deque>
 #include <future>
 #include <mutex>
@@ -29,11 +32,17 @@ constexpr std::size_t kMaxState = 16 << 20;
 constexpr std::size_t kMaxRequest = 64 << 10;
 constexpr std::size_t kMaxQueue = 32 << 20;
 constexpr std::size_t kMaxMessages = 1024;
-constexpr std::size_t kMaxHandshakes = 12;
+constexpr std::size_t kMaxHandshakes = 32;
+constexpr std::size_t kMaxHandshakesPerAddress = 4;
+constexpr std::size_t kMaxMismatchNotices = 16;
 constexpr std::size_t kMaxConnections = kMaxLobbySeats; // 15 guests plus one reconnect
 constexpr std::uint8_t kFlagAllowMismatch = 1;
 constexpr std::string_view kContentMismatchPrefix =
     "Gameplay files differ between your PC and the host.";
+// Must not start with the prefix above: the guest has nothing to accept here.
+constexpr std::string_view kMismatchRefused =
+    "The host does not admit different gameplay files. Use the host's game and mods, or ask the host "
+    "to admit different files.";
 
 std::string address_of(asio::ip::address ip) {
     if (ip.is_v6() && ip.to_v6().is_v4_mapped()) {
@@ -173,6 +182,8 @@ struct Peer : std::enable_shared_from_this<Peer> {
     asio::steady_timer timer;
     std::shared_ptr<Mailbox> box = std::make_shared<Mailbox>();
     std::size_t unacked = 0; // messages handed to the socket, including any write in progress
+    std::string source;      // host side: the TCP address the connection came from
+    bool mismatched = false; // the two sides' gameplay files differ
 
     Peer(tcp::socket stream, asio::ssl::context& tls)
         : socket(std::move(stream), tls), timer(socket.get_executor()) {}
@@ -263,7 +274,7 @@ struct Peer : std::enable_shared_from_this<Peer> {
 
     asio::awaitable<Result<void>> handshake(const LanGame& game, std::string endpoint,
                                             const std::filesystem::path& profile, std::string pin,
-                                            const OnlineBridge& bridge, bool allow_mismatch) {
+                                            const OnlineBridge& bridge, bool admit_mismatch) {
         const bool server = endpoint.empty();
         auto& stream = socket.next_layer();
         stream.next_layer().set_option(tcp::no_delay(true));
@@ -323,7 +334,8 @@ struct Peer : std::enable_shared_from_this<Peer> {
         // Catch mismatched gameplay installations before admission.
         Bytes hello, incoming;
         wire::Writer writer(hello);
-        const std::uint8_t flags = allow_mismatch ? kFlagAllowMismatch : 0;
+        // A guest's flag says it accepts the risk, a host's that it admits such guests.
+        const std::uint8_t flags = admit_mismatch ? kFlagAllowMismatch : 0;
         writer(std::string("OpenEmery/1"), kProtocolVersion, game.map, game.content, flags);
         co_await socket.async_write(asio::buffer(hello), use_awaitable);
         auto input = asio::dynamic_buffer(incoming, 4096);
@@ -344,11 +356,14 @@ struct Peer : std::enable_shared_from_this<Peer> {
             if (map != game.map)
                 co_return make_error("Different maps. Select the host's map.");
             if (content != game.content) {
-                const bool accepted = server ? ((peer_flags & kFlagAllowMismatch) != 0) : allow_mismatch;
-                if (!accepted) {
-                    co_return make_error(
-                        std::string(kContentMismatchPrefix) +
-                        " Some objects, units or map geometry may not match.");
+                mismatched = true;
+                // Both must agree, and the host's choice never comes from the guest.
+                if (!(peer_flags & kFlagAllowMismatch) && !server) {
+                    co_return make_error(std::string(kMismatchRefused));
+                }
+                if (!admit_mismatch || !(peer_flags & kFlagAllowMismatch)) {
+                    co_return make_error(std::string(kContentMismatchPrefix) +
+                                         " Some objects, units or map geometry may not match.");
                 }
             }
         }
@@ -402,13 +417,51 @@ struct Lan::Impl {
     std::mutex mutex;
     std::vector<std::weak_ptr<Mailbox>> guests;
     std::set<std::string> bans;
-    std::size_t handshakes = 0;
+    std::atomic<bool> admit_mismatched = false;
+    std::vector<LanMismatch> mismatches;
+    std::vector<std::weak_ptr<Peer>> handshakes; // oldest first; only the I/O thread uses it
 
     ~Impl() {
         io->stop();
         if (worker.joinable()) {
             worker.join();
         }
+    }
+
+    // Idle connections must not lock players out: at a limit the oldest unfinished handshake is
+    // dropped, first among those of the same address. Bridged connections all come from loopback
+    // and are limited by the helper.
+    void make_room(const std::string& ip) {
+        std::erase_if(handshakes, [](const auto& entry) { return entry.expired(); });
+        const auto drop = [&](auto it) {
+            if (auto peer = it->lock()) {
+                peer->stop();
+            }
+            handshakes.erase(it);
+        };
+        const auto same = [&](const std::weak_ptr<Peer>& entry) {
+            const auto peer = entry.lock();
+            return peer && peer->source == ip;
+        };
+        const auto from_ip =
+            static_cast<std::size_t>(std::count_if(handshakes.begin(), handshakes.end(), same));
+        if (bridge.key.empty() && from_ip >= kMaxHandshakesPerAddress) {
+            drop(std::find_if(handshakes.begin(), handshakes.end(), same));
+        }
+        if (handshakes.size() >= kMaxHandshakes) {
+            drop(handshakes.begin());
+        }
+    }
+
+    void note_mismatch(const std::string& address, bool admitted) {
+        std::fprintf(stderr, "LAN: %s a player with different gameplay files (%s)\n",
+                     admitted ? "admitted" : "refused", address.c_str());
+        std::lock_guard lock(mutex);
+        std::erase_if(mismatches, [&](const auto& notice) { return notice.address == address; });
+        if (mismatches.size() >= kMaxMismatchNotices) {
+            mismatches.erase(mismatches.begin());
+        }
+        mismatches.push_back({address, admitted});
     }
 
     asio::awaitable<void> serve(Accept accept) {
@@ -428,29 +481,39 @@ struct Lan::Impl {
             {
                 std::lock_guard lock(mutex);
                 std::erase_if(guests, [](const auto& guest) { return guest.expired(); });
-                if ((bridge.key.empty() && bans.contains(ip)) ||
-                    handshakes >= kMaxHandshakes || guests.size() + handshakes >= kMaxConnections) {
+                if ((bridge.key.empty() && bans.contains(ip)) || guests.size() >= kMaxConnections) {
                     continue;
                 }
             }
+            make_room(ip);
             auto peer = std::make_shared<Peer>(std::move(socket), tls);
             peer->box->address = ip;
-            ++handshakes;
-            asio::co_spawn(*io, peer->handshake(game, {}, profile, {}, bridge, false),
+            peer->source = ip;
+            handshakes.push_back(peer);
+            asio::co_spawn(*io,
+                           peer->handshake(game, {}, profile, {}, bridge, admit_mismatched.load()),
                            [this, accept, peer](std::exception_ptr error, Result<void> result) {
-                               --handshakes;
-                               if (error || !result) {
-                                   return;
-                               }
-                               auto connection = peer->start(io, true);
-                               {
+                               std::erase_if(handshakes, [&](const auto& entry) {
+                                   const auto other = entry.lock();
+                                   return !other || other == peer;
+                               });
+                               std::unique_ptr<Connection> connection;
+                               if (!error && result) {
+                                   connection = peer->start(io, true);
                                    std::lock_guard lock(mutex);
-                                   if (bans.contains(peer->box->address)) {
-                                       return;
+                                   if (bans.contains(peer->box->address) ||
+                                       guests.size() >= kMaxConnections) {
+                                       connection.reset();
+                                   } else {
+                                       guests.push_back(peer->box);
                                    }
-                                   guests.push_back(peer->box);
                                }
-                               accept(std::move(connection));
+                               if (peer->mismatched) {
+                                   note_mismatch(peer->box->address, connection != nullptr);
+                               }
+                               if (connection) {
+                                   accept(std::move(connection));
+                               }
                            });
         }
     }
@@ -532,6 +595,19 @@ Result<std::uint16_t> Lan::listen(std::uint16_t port, Accept accept) {
     } catch (const std::exception& e) {
         return make_error(e.what());
     }
+}
+
+void Lan::set_allow_mismatch(bool allow) {
+    impl_->admit_mismatched = allow;
+}
+
+bool Lan::allow_mismatch() const {
+    return impl_->admit_mismatched;
+}
+
+std::vector<LanMismatch> Lan::mismatches() const {
+    std::lock_guard lock(impl_->mutex);
+    return impl_->mismatches;
 }
 
 void Lan::stop_advertising() {

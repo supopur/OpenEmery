@@ -318,6 +318,7 @@ int start(int argc, char** argv) {
             game.message = session.error.empty() ? "Could not start. Check the game folder and settings."
                                                  : session.error;
         }
+        game.internet.drain = {}; // stop reading before the helper is destroyed
         game.internet = {};
         game.quit = game.quit || session.quit;
         if (std::find(game.launch.begin(), game.launch.end(), "--size") != game.launch.end())

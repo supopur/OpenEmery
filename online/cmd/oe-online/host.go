@@ -7,11 +7,79 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"sync"
 	"time"
 
 	"openemery.org/online/internal/link"
 	"openemery.org/online/internal/wire"
 )
+
+// Junk joins must not hold every slot, and passwords must not be guessed
+// freely. The helper sees only bytes, so a connection that ends before the
+// game's handshake and lobby deadlines have passed counts as a failure.
+const (
+	guestSettled  = 30 * time.Second
+	guestPending  = 2 // unsettled connections per source; leaves a slot for others
+	guestFailures = 8
+	guestLockout  = 5 * time.Minute
+	guestTracked  = 1024
+)
+
+type gate struct {
+	sync.Mutex
+	guests map[string]*guestRecord
+}
+type guestRecord struct {
+	pending, failures int
+	last, blocked     time.Time
+}
+
+func (g *gate) admit(source string, now time.Time) bool {
+	g.Lock()
+	defer g.Unlock()
+	if g.guests == nil {
+		g.guests = make(map[string]*guestRecord)
+	}
+	r := g.guests[source]
+	if r == nil {
+		if len(g.guests) >= guestTracked {
+			for key, old := range g.guests {
+				if old.pending == 0 && now.After(old.blocked) {
+					delete(g.guests, key)
+				}
+			}
+		}
+		r = &guestRecord{}
+		g.guests[source] = r
+	}
+	if now.Before(r.blocked) || r.pending >= guestPending {
+		return false
+	}
+	if now.Sub(r.last) > guestLockout {
+		r.failures = 0
+	}
+	r.pending++
+	r.last = now
+	return true
+}
+
+// Called once for every admitted connection.
+func (g *gate) done(source string, settled bool, now time.Time) {
+	g.Lock()
+	defer g.Unlock()
+	r := g.guests[source]
+	if r == nil {
+		return
+	}
+	r.pending--
+	r.last = now
+	if settled {
+		r.failures = 0
+	} else if r.failures++; r.failures >= guestFailures {
+		r.failures = 0
+		r.blocked = now.Add(guestLockout)
+	}
+}
 
 type host struct {
 	l       *launcher
@@ -19,6 +87,7 @@ type host struct {
 	slots   chan struct{}
 	rotate  chan struct{}
 	started chan struct{}
+	gate    gate
 }
 
 func newHost(l *launcher, local string) *host {
@@ -104,7 +173,11 @@ func (h *host) register(ctx context.Context, owner string, info wire.Room) error
 			}
 			select {
 			case h.slots <- struct{}{}:
-				go h.accept(invite)
+				if h.gate.admit(wire.Source(invite.IP), time.Now()) {
+					go h.accept(invite)
+				} else {
+					<-h.slots
+				}
 			default:
 			}
 		}
@@ -139,7 +212,14 @@ func (h *host) register(ctx context.Context, owner string, info wire.Room) error
 	}
 }
 func (h *host) accept(invite wire.Message) {
-	defer func() { <-h.slots }()
+	source := wire.Source(invite.IP)
+	settled := time.AfterFunc(guestSettled, func() { h.gate.done(source, true, time.Now()) })
+	defer func() {
+		if settled.Stop() {
+			h.gate.done(source, false, time.Now())
+		}
+		<-h.slots
+	}()
 	route, err := h.l.pair(wire.Message{Op: "accept", Ticket: invite.Ticket}, false)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "Introduction failed:", err)

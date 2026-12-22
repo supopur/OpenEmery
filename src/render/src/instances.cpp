@@ -198,6 +198,12 @@ void InstanceSet::set_burn(Id id, float burn, float heat) {
     }
 }
 
+void InstanceSet::set_heat(Id id, float heat) {
+    if (id < slot_of_id_.size()) {
+        gpu_[slot_of_id_[id]].heat = std::clamp(heat, 0.0f, 1.0f);
+    }
+}
+
 void InstanceSet::set_snow(Id id, float snow) {
     if (id < slot_of_id_.size()) {
         gpu_[slot_of_id_[id]].snow =

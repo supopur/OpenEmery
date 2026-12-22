@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <numbers>
 #include <set>
 
@@ -28,45 +29,53 @@ std::string prototype_key(std::string path) {
     return vfs::fold_case(editor::prototype_file_path(vfs::normalize(path)));
 }
 
+// The prototypes a prototype file attaches.
+std::vector<std::string> child_references(const vfs::Vfs& files, const std::string& path) {
+    const auto reader = [&](const std::string& p) -> std::optional<Bytes> {
+        auto d = files.read(p);
+        return d ? std::optional<Bytes>(std::move(*d)) : std::nullopt;
+    };
+    std::vector<std::string> out;
+    const auto doc = codec::legacy::read_prototype_tree(reader, path);
+    if (const auto* proto = doc ? doc->root.child("Prototype") : nullptr) {
+        for (const auto& list : proto->children) {
+            for (const auto& c : list.children) {
+                if (c.name != "Child") {
+                    continue;
+                }
+                if (std::string ref = c.get_string("Filename").value_or(""); !ref.empty()) {
+                    out.push_back(std::move(ref));
+                }
+            }
+        }
+    }
+    return out;
+}
+
 // Returns true if `candidate` is `self_key` or directly/indirectly attaches a child reaching `self_key`.
-bool would_create_cycle(const vfs::Vfs& files, const std::string& candidate, const std::string& self_key) {
+// `cache` keeps each file's references: the panels ask every frame.
+bool would_create_cycle(const vfs::Vfs& files, const std::string& candidate, const std::string& self_key,
+                        std::map<std::string, std::vector<std::string>>& cache) {
     const std::string start = prototype_key(candidate);
     if (start == self_key) {
         return true;
     }
     std::set<std::string> visited{start};
     std::vector<std::string> stack{candidate};
-    const auto reader = [&](const std::string& p) -> std::optional<Bytes> {
-        auto d = files.read(p);
-        return d ? std::optional<Bytes>(std::move(*d)) : std::nullopt;
-    };
     while (!stack.empty() && visited.size() < 256) {
         const std::string cur = std::move(stack.back());
         stack.pop_back();
-        const auto doc = codec::legacy::read_prototype_tree(reader, cur);
-        if (!doc) {
-            continue;
+        const auto [it, fresh] = cache.try_emplace(prototype_key(cur));
+        if (fresh) {
+            it->second = child_references(files, cur);
         }
-        const auto* proto = doc->root.child("Prototype");
-        if (!proto) {
-            continue;
-        }
-        for (const auto& list : proto->children) {
-            for (const auto& c : list.children) {
-                if (c.name != "Child") {
-                    continue;
-                }
-                const std::string ref = c.get_string("Filename").value_or("");
-                if (ref.empty()) {
-                    continue;
-                }
-                const std::string k = prototype_key(ref);
-                if (k == self_key) {
-                    return true;
-                }
-                if (visited.insert(k).second) {
-                    stack.push_back(ref);
-                }
+        for (const std::string& ref : it->second) {
+            const std::string k = prototype_key(ref);
+            if (k == self_key) {
+                return true;
+            }
+            if (visited.insert(k).second) {
+                stack.push_back(ref);
             }
         }
     }
@@ -220,7 +229,8 @@ void LightTools::assemble() {
             break;
         for (const auto& child : group.children) {
             const auto file = child.name == "Child" ? child.get_string("Filename").value_or("") : "";
-            if (file.empty() || would_create_cycle(view_.loader().vfs(), file, prototype_key(target_))) {
+            if (file.empty() ||
+                would_create_cycle(view_.loader().vfs(), file, prototype_key(target_), child_refs_)) {
                 continue;
             }
             const std::size_t ord = child_ord++;
@@ -265,11 +275,12 @@ void LightTools::assemble() {
 std::string LightTools::choose_prototype() {
     if (ImGui::IsWindowAppearing()) {
         candidates_.clear();
+        child_refs_.clear(); // files may have changed since
         part_search_.fill(0);
         const auto self = prototype_key(target_);
         for (const auto& path : view_.loader().vfs().list()) {
             if (codec::legacy::asset_kind(path) == model::AssetKind::Prototype &&
-                !would_create_cycle(view_.loader().vfs(), path, self)) {
+                !would_create_cycle(view_.loader().vfs(), path, self, child_refs_)) {
                 candidates_.push_back(path);
             }
         }
@@ -658,7 +669,7 @@ void LightTools::vehicle_inspector() {
     const auto& files = view_.loader().vfs();
     if (prototype_key(file_path) == prototype_key(target_)) {
         ImGui::TextDisabled("This part references its own prototype.");
-    } else if (would_create_cycle(files, file_path, prototype_key(target_))) {
+    } else if (would_create_cycle(files, file_path, prototype_key(target_), child_refs_)) {
         ImGui::TextDisabled("This part creates an indirect child cycle.");
     } else if (!files.exists(file_path) && !files.exists(editor::prototype_file_path(file_path))) {
         ImGui::TextDisabled("Missing prototype. Choose a replacement.");

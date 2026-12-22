@@ -245,6 +245,11 @@ The server uses `choose_command` for hover and for a default order. It chooses o
 command for the whole selection. Each caller still gets its own target check before
 `PushActions`. A caller that cannot take the target skips the order.
 
+When the selection has no command in common for a click (a vehicle that drives and one that
+flies), each unit runs its own default instead. A command picked by self-click activation is
+skipped then, since picking takes the whole selection. The hover asks at most the first 8
+units one by one. A unit list from a client is taken once per unit and at most 512 units.
+
 - **Movement.** With just one enabled movement mode (`MoveTo` or `FlyTo`), OpenEmery
   treats it as current while it accepts the target. A picked command gets the first
   target check. If a picked movement command refuses, context selection continues.
@@ -700,8 +705,9 @@ Choices where the original's meaning is not known:
 filename stem of the prototype path (**likely**), `GetSpeed` returns the set top speed, also
 standing ([sim.md](../sim.md#script-speeds), **likely**), and OpenEmery uses the action queue
 for `IsIdle` and `IsWaiting`. `GetDestination` can write coordinates even when
-it returns false. `HasArrived`, `HasChild`, and `GetChildPosition` remain
-stubs (pending `Simulation` path lookup and object child storage).
+it returns false. `HasArrived(path, radius)` is true within `radius` of the path's last point
+(ground plane), and false while the mover follows a different path; what the original tests
+is **unknown**. `HasChild` and `GetChildPosition` remain stubs (pending object child storage).
 
 **Gliding and free places** (`units.cpp`, `range_queries.cpp`): `PushActionMoveToPoint`
 (`sim::cmd::MoveToPoint`: a straight glide into another object's place and rotation, speed in
@@ -848,6 +854,10 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
 
 ## Questions for the maintainer
 
+- `HasArrived(path)`: must the object have followed that path, or is standing at its end enough?
+- A mod ships voices only in `Lang/de` while the game is US English: does the original play
+  them, or the US files? (OpenEmery plays the mod's own.)
+- `StartParticleEffect` does nothing here yet (no emitter rendering).
 - On a burning object, does a firefighter holding a hose extinguish or walk there?
 - Is a unit deselected after an order unless the command says otherwise?
 - What do `PushActionMove(…, true)` and `PushActionReturnToBase` do in the original?

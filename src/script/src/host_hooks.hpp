@@ -14,6 +14,9 @@
 
 namespace oe::script::detail {
 
+// script::voice_file in the host's files; empty without a host.
+std::string voice_file(std::string_view rest);
+
 // Unbound tools have their own presentation state for the lifetime of the host.
 sim::ScriptPresentation* presentation();
 

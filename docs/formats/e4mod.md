@@ -73,6 +73,13 @@ Each file at `offset` is stored as one or more contiguous chunks of at most
   can emit uncompressed chunks).
 - **4 GiB limit.** `offset` and `size` are `u32`, limiting archives to 4 GiB.
 
+## Limits of our reader
+
+The archive's numbers are not trusted (`e4mod.hpp`): a chunk of at most 16 MiB on either side and
+never past the file's declared size, a path of at most 4,096 bytes, 64 MiB of paths in all, 16 GiB
+unpacked in all. Names of Windows devices (`CON`, `NUL`, `COM1`, ..., with any extension) are
+refused like `..`. Extraction checks every path and the total before it writes anything.
+
 ## Implementation
 
 - Codec: [src/codec/include/oe/codec/legacy/e4mod.hpp](../../src/codec/include/oe/codec/legacy/e4mod.hpp),

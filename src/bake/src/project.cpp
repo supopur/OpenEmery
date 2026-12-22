@@ -12,6 +12,7 @@
 #include "oe/vfs/vfs.hpp"
 
 #include <algorithm>
+#include <exception>
 #include <map>
 #include <set>
 
@@ -296,9 +297,9 @@ struct Job {
 };
 } // namespace
 
-Report project(const fs::path& root, const std::vector<fs::path>& below) {
-    Job job;
-    job.root = root;
+namespace {
+void run(Job& job, const std::vector<fs::path>& below) {
+    const fs::path& root = job.root;
     std::set<std::string> inputs;
     auto layers = below;
     layers.push_back(root);
@@ -306,7 +307,7 @@ Report project(const fs::path& root, const std::vector<fs::path>& below) {
         auto mount = vfs::DirectoryMount::open(layers[i]);
         if (!mount) {
             job.error("mount", mount.error().message);
-            return job.report;
+            return;
         }
         if (i + 1 == layers.size()) {
             (*mount)->for_each([&](const std::string& path) {
@@ -324,27 +325,45 @@ Report project(const fs::path& root, const std::vector<fs::path>& below) {
     const auto cache = fs::path(".oe-bake");
     if (!safe_target(root, cache)) {
         job.error("project", "unsafe bake folder");
-        return job.report;
+        return;
     }
     if (inputs.empty()) {
         job.error("project", "no native maps, prototypes or models to bake");
-        return job.report;
+        return;
     }
     std::error_code ec;
     fs::create_directories(root / cache, ec);
     editor::FileLock lock;
     if (ec || !safe_target(root, cache / "lock") || !lock.try_lock(root / cache / "lock")) {
         job.error("project", "cannot lock the bake folder");
-        return job.report;
+        return;
+    }
+    // a.glb and a.gltf would both be a.oemesh: bake neither.
+    std::map<std::string, std::vector<std::string>> meshes;
+    for (const auto& path : inputs) {
+        const auto key = vfs::fold_case(path);
+        if (key.ends_with(".glb") || key.ends_with(".gltf")) {
+            meshes[vfs::fold_case(native::baked_mesh_path(path))].push_back(path);
+        }
     }
     for (const auto& path : inputs) {
         const auto key = vfs::fold_case(path);
-        if (key.ends_with("/map.toml")) {
-            job.map(path.substr(0, path.size() - 9));
-        } else if (key.ends_with(".glb") || key.ends_with(".gltf")) {
-            job.mesh(path);
-        } else {
-            job.prototype(path);
+        try {
+            if (key.ends_with("/map.toml")) {
+                job.map(path.substr(0, path.size() - 9));
+            } else if (key.ends_with(".glb") || key.ends_with(".gltf")) {
+                const auto target = native::baked_mesh_path(path);
+                const auto& sources = meshes[vfs::fold_case(target)];
+                if (sources.size() > 1) {
+                    job.error(path, "more than one model bakes to " + target + ", rename one");
+                } else {
+                    job.mesh(path);
+                }
+            } else {
+                job.prototype(path);
+            }
+        } catch (const std::exception& e) {
+            job.error(path, e.what());
         }
     }
     job.check_children();
@@ -360,6 +379,20 @@ Report project(const fs::path& root, const std::vector<fs::path>& below) {
         manifest.set("outputs", std::move(job.outputs));
         const auto text = native::write_toml(manifest);
         job.publish("manifest.toml", Bytes(text.begin(), text.end()), false);
+    }
+}
+} // namespace
+
+Report project(const fs::path& root, const std::vector<fs::path>& below) {
+    Job job;
+    // Callers run this on a worker: an escaped exception would end the editor.
+    try {
+        job.root = root;
+        run(job, below);
+    } catch (const std::exception& e) {
+        job.error("bake", e.what());
+    } catch (...) {
+        job.error("bake", "unexpected failure");
     }
     return job.report;
 }

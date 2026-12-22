@@ -775,6 +775,19 @@ void Hud::show(const HudData& data) {
                     n.image_y = crop ? img->opaque_y0 : 0;
                     n.image_width = crop ? img->opaque_x1 - img->opaque_x0 : img->width;
                     n.image_height = crop ? img->opaque_y1 - img->opaque_y0 : img->height;
+                    // Square textures fill the radar, as the original's. A rectangular one has
+                    // the map's own shape: keep it, centred. Symbols and drag input follow.
+                    if (!radar_map_full_) radar_map_full_ = radar.rect(radar_map_);
+                    UiRect fit = *radar_map_full_;
+                    if (img->width != img->height && *n.image_width > 0 && *n.image_height > 0) {
+                        const float scale = std::min(fit.width() / static_cast<float>(*n.image_width),
+                                                     fit.height() / static_cast<float>(*n.image_height));
+                        const float x = fit.x0 + (fit.width() - scale * static_cast<float>(*n.image_width)) * 0.5f;
+                        const float y = fit.y0 + (fit.height() - scale * static_cast<float>(*n.image_height)) * 0.5f;
+                        fit = {x, y, x + scale * static_cast<float>(*n.image_width),
+                               y + scale * static_cast<float>(*n.image_height)};
+                    }
+                    radar.set_rect(radar_map_, fit);
                 }
             }
         }

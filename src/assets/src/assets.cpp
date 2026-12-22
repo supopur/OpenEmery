@@ -463,6 +463,24 @@ bool carries_shine_mask(const CpuTexture& t) {
     }
 }
 
+bool use_baked_mesh(const vfs::Vfs& files, std::string_view source, std::string_view baked) {
+    // The layer a path comes from, counted from 1; 0: it is not there.
+    const auto layer = [&](std::string_view path) -> std::size_t {
+        if (!files.exists(path)) {
+            return 0;
+        }
+        const std::string key = vfs::fold_case(vfs::parse(path).path);
+        for (std::size_t i = files.mount_count(); i > 0; --i) {
+            if (files.mount(i - 1).find(key)) {
+                return i;
+            }
+        }
+        return 0;
+    };
+    const std::size_t from_baked = layer(baked);
+    return from_baked != 0 && from_baked >= layer(source);
+}
+
 std::shared_ptr<const CpuModel> AssetLoader::model(const std::string& path, bool reflective) {
     auto slot = models_.slot(asset_key(path) + (reflective ? "|reflective" : ""));
     std::call_once(slot->once, [&] { slot->value = load_model(path, reflective); });
@@ -482,7 +500,9 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
         // A glTF / .oemesh model's own images (a .glb carries them), per material.
         std::vector<std::shared_ptr<const CpuTexture>> embedded;
         bool loaded_from_baked = false;
-        if (!baked_path.empty() && vfs_.exists(baked_path)) {
+        const bool try_baked = is_baked ? vfs_.exists(baked_path)
+                                        : !baked_path.empty() && use_baked_mesh(vfs_, path, baked_path);
+        if (try_baked) {
             if (auto bdata = read(baked_path)) {
                 if (auto bm = codec::native::read_baked_mesh(*bdata)) {
                     embedded.resize(bm->mesh.materials.size());

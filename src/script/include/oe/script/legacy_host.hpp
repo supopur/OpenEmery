@@ -59,6 +59,10 @@ using Value = std::variant<std::monostate, bool, std::int64_t, double, std::stri
 
 using ScriptId = std::uint32_t;
 
+// A spoken line, `Lang/<language>/<rest>`: a mod's own file first (mods ship us, de or en), then
+// the game's, US English before the others. Empty if no language has it.
+std::string voice_file(const vfs::Vfs& vfs, std::string_view rest);
+
 class LegacyScriptHost {
 public:
     struct Options {

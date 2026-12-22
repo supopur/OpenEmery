@@ -146,9 +146,14 @@ works through an existing TCP tunnel. Hostnames and bracketed IPv6 addresses wor
   `Scripts/`, saves, tools and OS metadata never cause a mismatch. Compressed containers
   are unwrapped so packed and unpacked installs match; text/XML/TOML files normalize
   UTF-8 BOM, CRLF/CR/LF, trailing spaces and blank lines; paths are NFC-normalized and
-  ASCII case-folded so Windows, macOS and Linux match. If gameplay files still differ,
-  the guest sees a native notice dialog with an **Accept risk** button to accept the risk
-  and proceed anyway (or `--allow-mismatch` on the CLI).
+  ASCII case-folded so Windows, macOS and Linux match.
+- If gameplay files still differ, the host refuses the guest. The host can tick
+  **Admit different files** under **Host details** in the lobby (off by default). The guest
+  then joins again, sees a notice with an **Accept risk** button (or passes
+  `--allow-mismatch` on the CLI) and both must agree. The lobby and the log tell the host who
+  was admitted or refused. A viewer host started from the command line cannot admit them yet.
+- A host drops the oldest unfinished connection when one address has four, or there are 32
+  in all, so idle connections do not lock players out.
 
 For a quick check, replace the map on both machines with `flat` and add `--squad` on the
 host. Automated loopback tests use ephemeral TCP ports. Set `OE_TEST_MDNS=1` to include

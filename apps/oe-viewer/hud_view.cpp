@@ -1001,8 +1001,16 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                 h = patient;
             }
         }
+        // Without a patient, a damaged vehicle under the pointer. Hovering a person shows nothing.
+        if (!h) {
+            const sim::ObjectState* under = view.latest->find(sim.hovered());
+            const SimView::UnitInfo* info = under ? sim.unit(under->id) : nullptr;
+            if (info && info->vehicle && under->health < 1) h = under;
+        }
         const SimView::UnitInfo* u = h ? sim.unit(h->id) : nullptr;
-        if (h && (h->flags & (sim::kInjured | sim::kDead)) != 0) {
+        if (h && u && u->vehicle) {
+            if (h->health < 1) data.casualty = ui::HudData::Casualty{h->health, false, true};
+        } else if (h && (h->flags & (sim::kInjured | sim::kDead)) != 0) {
             const bool dead = (h->flags & sim::kDead) != 0;
             data.casualty = ui::HudData::Casualty{h->health, dead, false};
             // The helicopter takes any living casualty, the ambulance only a stabilised one
@@ -1010,8 +1018,6 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
             data.casualty->dying = (h->flags & sim::kDying) != 0;
             data.casualty->by_helicopter = !dead && !data.casualty->dying;
             data.casualty->by_ambulance = !dead && !data.casualty->dying && h->health >= 0.999f;
-        } else if (h && u && u->vehicle && h->health < 1) {
-            data.casualty = ui::HudData::Casualty{h->health, false, true};
         }
     }
 

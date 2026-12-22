@@ -36,6 +36,60 @@ func (s *sources) allow(ip string, perSec rate.Limit, burst int) bool {
 	return l.Allow()
 }
 
+// Concurrent use per source. Entries exist only while something is held.
+type shares struct {
+	sync.Mutex
+	held map[string]int
+}
+
+func (s *shares) take(source string, limit int) bool {
+	s.Lock()
+	defer s.Unlock()
+	if s.held == nil {
+		s.held = make(map[string]int)
+	}
+	if s.held[source] >= limit {
+		return false
+	}
+	s.held[source]++
+	return true
+}
+
+func (s *shares) release(source string) {
+	s.Lock()
+	defer s.Unlock()
+	if s.held[source]--; s.held[source] <= 0 {
+		delete(s.held, source)
+	}
+}
+
+// Bytes relayed per source and UTC day, so one client cannot spend the whole
+// daily budget. Held in memory; the persisted global budget still applies.
+type allowance struct {
+	sync.Mutex
+	day   string
+	used  map[string]int64
+	limit int64
+}
+
+func (a *allowance) take(source string, n int64) bool {
+	a.Lock()
+	defer a.Unlock()
+	if day := time.Now().UTC().Format("2006-01-02"); a.day != day || a.used == nil {
+		a.day = day
+		a.used = make(map[string]int64)
+	}
+	used, known := a.used[source]
+	if !known && len(a.used) >= 65536 {
+		return true // bounded memory; do not lock newcomers out
+	}
+	if used+n > a.limit {
+		return false
+	}
+	a.used[source] = used + n
+	return true
+}
+
 // Reserve in 16 MiB blocks before forwarding. Persist the high water mark so a
 // service restart cannot reset the daily allowance. Count both relay directions.
 type budget struct {

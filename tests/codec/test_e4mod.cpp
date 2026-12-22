@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <fstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -160,5 +161,65 @@ TEST_CASE("e4mod rejects bad magic and path traversal") {
         f.write(reinterpret_cast<const char*>(traversal.data()), static_cast<std::streamsize>(traversal.size()));
     }
     CHECK(!oe::codec::legacy::extract_e4mod(archive_path, tmp / "out"));
+    std::filesystem::remove_all(tmp, ec);
+}
+
+namespace {
+
+// One file "name" in the root, its single chunk claiming `chunk_size` uncompressed bytes.
+oe::Bytes one_file_archive(std::string_view name, std::uint32_t declared, std::uint32_t chunk_size) {
+    oe::Bytes a;
+    a.insert(a.end(), {'E', '4', 'M', 'P', 0, 1, 1, 0, 0});
+    put_lstr(a, "Mod");
+    put_u32(a, 0);
+    put_u32(a, 1);
+    put_lstr(a, name);
+    const std::size_t offset = a.size();
+    put_u32(a, 0);
+    put_u32(a, declared);
+    put_u32(a, 0);
+    patch_u32(a, offset, static_cast<std::uint32_t>(a.size()));
+    const oe::Bytes c = zlib_compress({});
+    put_u32(a, static_cast<std::uint32_t>(c.size()));
+    put_u32(a, chunk_size);
+    a.insert(a.end(), c.begin(), c.end());
+    return a;
+}
+
+} // namespace
+
+TEST_CASE("e4mod refuses sizes and names that ask for too much") {
+    using namespace oe::codec::legacy;
+    // A chunk or a file far beyond what is there is refused before it is allocated.
+    for (const auto& [declared, chunk] : {std::pair{0xffffffffu, 0xffffffffu}, std::pair{16u, 0x7fffffffu},
+                                         std::pair{0xffffffffu, 64u}}) {
+        const oe::Bytes a = one_file_archive("a.bin", declared, chunk);
+        const auto pkg = read_e4mod_index(a);
+        REQUIRE(pkg);
+        CHECK_FALSE(read_e4mod_file(a, pkg->files[0]));
+    }
+
+    CHECK_FALSE(read_e4mod_index(one_file_archive(std::string(kMaxE4modPath + 1, 'x'), 0, 0)));
+
+    const auto tmp = std::filesystem::temp_directory_path() / "oe_test_e4mod_limits";
+    std::error_code ec;
+    std::filesystem::remove_all(tmp, ec);
+    std::filesystem::create_directories(tmp, ec);
+    const auto extract = [&](const oe::Bytes& a, const E4modExtractOptions& options) {
+        const auto path = tmp / "a.e4mod";
+        {
+            std::ofstream f(path, std::ios::binary | std::ios::trunc);
+            f.write(reinterpret_cast<const char*>(a.data()), static_cast<std::streamsize>(a.size()));
+        }
+        return extract_e4mod(path, tmp / "out", options).ok();
+    };
+    for (const char* device : {"NUL", "con.txt", "Com1.xml", "lpt9", "aux .dds"}) {
+        CAPTURE(device);
+        CHECK_FALSE(extract(one_file_archive(device, 0, 0), {}));
+    }
+    CHECK(extract(one_file_archive("console.txt", 0, 0), {}));
+    E4modExtractOptions small;
+    small.max_total_bytes = 8;
+    CHECK_FALSE(extract(one_file_archive("a.bin", 9, 9), small));
     std::filesystem::remove_all(tmp, ec);
 }

@@ -1666,7 +1666,7 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
                 } else if (press_[b].down) {
                     press_[b].down = false;
                     const float dx = e.button.x - press_[b].x, dy = e.button.y - press_[b].y;
-                    if (dx * dx + dy * dy <= 25) {
+                    if (dx * dx + dy * dy <= kClickSlop * kClickSlop) {
                         (b == 0 ? input.left_clicked : input.right_clicked) = true;
                         if (e.button.clicks >= 2) {
                             (b == 0 ? input.left_double_clicked : input.right_double_clicked) = true;
@@ -1704,6 +1704,7 @@ void SdlGpuRenderer::poll_input(InputFrame& input) {
     const float density = window_ ? SDL_GetWindowPixelDensity(window_) : 1.0f;
     input.mouse_x = mx * (density > 0 ? density : 1.0f);
     input.mouse_y = my * (density > 0 ? density : 1.0f);
+    input.click_slop = kClickSlop * (density > 0 ? density : 1.0f);
     input.left_button = (buttons & SDL_BUTTON_LMASK) != 0;
     input.right_button = (buttons & SDL_BUTTON_RMASK) != 0;
     input.middle_button = (buttons & SDL_BUTTON_MMASK) != 0;

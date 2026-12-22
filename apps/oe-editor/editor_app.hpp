@@ -114,7 +114,8 @@ class EditorApp {
     void viewport_panel(double time, float dt);
     void show(const std::string& path, bool map);
     void load_view();
-    void reimport_model(const std::string& path);
+    void reimport_model(const std::string& path); // at the start of a frame, once nothing is unsaved
+    void reimport_pending();
     void poll_gltf_reimport(double time);
     void select(editor::ElementId id, bool toggle);
     void ask_before_map(std::function<void()> then);
@@ -139,6 +140,7 @@ class EditorApp {
     };
     struct MarkerDraft : MarkerState {
         codec::native::Markers saved;
+        std::optional<Bytes> base; // the marker file as read or written; none: there was none
         std::vector<MarkerState> undo, redo;
         std::optional<MarkerState> before;
         std::optional<editor::GizmoDrag> drag;
@@ -333,6 +335,8 @@ class EditorApp {
     editor::ScrollSource scroll_source_;
     float pinch_ = 1;
     Vec2 motion_;
+    std::string reimport_; // the model to load again; "" none
+    bool reimport_waits_ = false;
     double gltf_poll_time_ = 0;
     std::string gltf_watched_path_;
     std::filesystem::file_time_type gltf_watched_mtime_{};

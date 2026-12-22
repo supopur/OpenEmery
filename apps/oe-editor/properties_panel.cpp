@@ -533,7 +533,7 @@ void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& 
         }
     }
     ui_mark("properties.picture.render");
-    tip("Draw the terrain edge to edge at noon without lamps.");
+    tip("Draw the play area at noon without lamps.");
     const float import_width = button_width("Import") + ImGui::GetStyle().ItemSpacing.x;
     same_line_if_fits(import_width + ImGui::GetFontSize() * 6);
     ImGui::SetNextItemWidth(std::max(1.0f, ImGui::GetContentRegionAvail().x - import_width));

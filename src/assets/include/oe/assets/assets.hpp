@@ -34,6 +34,7 @@
 #include <mutex>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <unordered_map>
 #include <vector>
@@ -123,6 +124,10 @@ struct AssetStats {
     std::atomic<std::size_t> skinned_unposed{0}, skin_influences_truncated{0};
     std::atomic<std::size_t> no_cast_shadow{0}; // prototypes with CastShadow = 0
 };
+
+// Whether a model is read from its baked .oemesh: only if no layer above the baked file has its own
+// source, so that a mod's .glb beats a .oemesh of a mod or game below.
+bool use_baked_mesh(const vfs::Vfs& files, std::string_view source, std::string_view baked);
 
 class AssetLoader {
   public:

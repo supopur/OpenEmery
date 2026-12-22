@@ -14,7 +14,16 @@ import (
 	"openemery.org/online/internal/wire"
 )
 
+// Shares of the service's limits one source may use at once. A few players
+// behind one NAT must still fit.
+const (
+	sourceClients = 24
+	sourceRooms   = 4
+	sourcePairs   = 6
+)
+
 type room struct {
+	source  string
 	listing wire.Room
 	notify  chan wire.Message
 	joins   *rate.Limiter
@@ -33,6 +42,8 @@ type Server struct {
 	connections, attempts sources
 	bandwidth             *rate.Limiter
 	budget                budget
+	held, relaying        shares
+	relayed               allowance
 }
 
 func New(state string, daily int64) *Server {
@@ -40,6 +51,8 @@ func New(state string, daily int64) *Server {
 		rooms: make(map[string]*room), pending: make(map[string]*ticket),
 		clients: make(chan struct{}, 256), pairs: make(chan struct{}, 48),
 		bandwidth: rate.NewLimiter(6<<20, 1<<20), budget: budget{path: state, limit: daily},
+		// An eighth of the day per source, but never so little that one match cannot fit.
+		relayed: allowance{limit: min(daily, max(daily/8, 256<<20))},
 	}
 }
 
@@ -49,14 +62,16 @@ func (s *Server) Serve(l net.Listener) error {
 		if err != nil {
 			return err
 		}
-		if !s.connections.allow(remoteIP(c), 6, 48) {
+		source := wire.Source(remoteIP(c))
+		if !s.connections.allow(source, 6, 48) || !s.held.take(source, sourceClients) {
 			c.Close()
 			continue
 		}
 		select {
 		case s.clients <- struct{}{}:
-			go func() { defer func() { <-s.clients }(); s.handle(c) }()
+			go func() { defer func() { s.held.release(source); <-s.clients }(); s.handle(c) }()
 		default:
+			s.held.release(source)
 			c.Close()
 		}
 	}
@@ -99,7 +114,7 @@ func (s *Server) handle(c net.Conn) {
 	case "host":
 		s.host(c, m)
 	case "lookup", "join":
-		if !s.attempts.allow(remoteIP(c), 1, 12) {
+		if !s.attempts.allow(wire.Source(remoteIP(c)), 1, 12) {
 			deny(c, "too many attempts, try again shortly")
 			return
 		}
@@ -155,10 +170,16 @@ func (s *Server) host(c net.Conn, m wire.Message) {
 		deny(c, "invalid listing")
 		return
 	}
-	r := &room{listing: *m.Room, notify: make(chan wire.Message, 4), joins: rate.NewLimiter(2, 8)}
+	r := &room{source: wire.Source(remoteIP(c)), listing: *m.Room, notify: make(chan wire.Message, 4), joins: rate.NewLimiter(2, 8)}
 	id := r.listing.ID
 	s.mu.Lock()
-	if len(s.rooms) >= 128 || s.rooms[id] != nil {
+	owned := 0
+	for _, other := range s.rooms {
+		if other.source == r.source {
+			owned++
+		}
+	}
+	if len(s.rooms) >= 128 || owned >= sourceRooms || s.rooms[id] != nil {
 		s.mu.Unlock()
 		deny(c, "listing unavailable")
 		return
@@ -207,6 +228,12 @@ func (s *Server) host(c net.Conn, m wire.Message) {
 }
 
 func (s *Server) join(guest net.Conn, r *room) {
+	source := wire.Source(remoteIP(guest))
+	if !s.relaying.take(source, sourcePairs) {
+		deny(guest, "too many connections from your address")
+		return
+	}
+	defer s.relaying.release(source)
 	select {
 	case s.pairs <- struct{}{}:
 		defer func() { <-s.pairs }()
@@ -246,7 +273,8 @@ func (s *Server) join(guest net.Conn, r *room) {
 				src.SetReadDeadline(time.Now().Add(45 * time.Second))
 				n, err := src.Read(buf)
 				if n > 0 {
-					if limiter.WaitN(ctx, n) != nil || s.bandwidth.WaitN(ctx, n) != nil || !s.budget.take(int64(n)) {
+					if limiter.WaitN(ctx, n) != nil || s.bandwidth.WaitN(ctx, n) != nil ||
+						!s.relayed.take(source, int64(n)) || !s.budget.take(int64(n)) {
 						return
 					}
 					dst.SetWriteDeadline(time.Now().Add(15 * time.Second))

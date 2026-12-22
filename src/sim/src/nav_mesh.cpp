@@ -313,6 +313,7 @@ struct NavMesh::Impl : Builder {
     float width = 0, height = 0;
     model::TerrainTypes types;
     std::vector<int> dirty;
+    std::vector<int> rebuilt; // by the last rebuild
     std::array<dtQueryFilter, model::kMoverClassCount> filters;
     std::array<std::array<float, model::kMoverClassCount>, 256> speeds{};
     std::size_t count = 0;
@@ -647,6 +648,7 @@ std::size_t NavMesh::rebuild_dirty_tiles() {
         return 0;
     }
     std::size_t count = 0;
+    impl_->rebuilt.clear();
     for (int index : impl_->dirty) {
         const int x = index % impl_->nx, y = index / impl_->nx;
         auto& input = impl_->inputs[index];
@@ -668,6 +670,7 @@ std::size_t NavMesh::rebuild_dirty_tiles() {
             continue; // The polygon's bounds overlapped, but no terrain changed.
         }
         ++count;
+        impl_->rebuilt.push_back(index);
         Tile tile;
         if (!impl_->build_tile(x, y, tile) || !impl_->replace(x, y, tile)) {
             impl_.reset(); // A partial update cannot safely serve queries. Use grid fallback.
@@ -676,6 +679,32 @@ std::size_t NavMesh::rebuild_dirty_tiles() {
     }
     impl_->dirty.clear();
     return count;
+}
+
+bool NavMesh::rebuilt_touches(Vec3 a, Vec3 b) const noexcept {
+    if (!impl_) {
+        return false;
+    }
+    const auto origin = from_recast(impl_->origin.data());
+    const float dx = b.x - a.x, dy = b.y - a.y;
+    return std::ranges::any_of(impl_->rebuilt, [&](int index) {
+        const int x = index % impl_->nx, y = index / impl_->nx;
+        const float x0 = origin.x + static_cast<float>(x) * kSize - kCell;
+        const float y0 = origin.y - static_cast<float>(y + 1) * kSize - kCell;
+        // Clip the segment to the tile's box.
+        float t0 = 0, t1 = 1;
+        const auto clip = [&](float from, float delta, float low) {
+            const float high = low + kSize + 2 * kCell;
+            if (delta == 0) {
+                return from >= low && from <= high;
+            }
+            const float u = (low - from) / delta, v = (high - from) / delta;
+            t0 = std::max(t0, std::min(u, v));
+            t1 = std::min(t1, std::max(u, v));
+            return t0 <= t1;
+        };
+        return clip(a.x, dx, x0) && clip(a.y, dy, y0);
+    });
 }
 
 bool NavMesh::empty() const noexcept {

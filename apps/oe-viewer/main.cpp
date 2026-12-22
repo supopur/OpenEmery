@@ -1477,10 +1477,14 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
         }
         if (auto started = sim_view.start(loader, gpu, path, scene, opt.sim_traffic, stream, opt.lan);
             !started) {
+            if (sim_view.load_cancelled())
+                return 0;
             session.error = started.error().message;
             std::fprintf(stderr, "simulation: %s\n", started.error().message.c_str());
             return 1;
         }
+        if (opt.lan.host || joining)
+            gpu.set_debug_ui_visible(opt.debug_hud); // the loading screen showed it
         sim_view.show_roads(scene, opt.roads);
         sim_view.hoses().set_style(opt.hose_style);
         sim_view.hoses().stress(opt.hose_stress);

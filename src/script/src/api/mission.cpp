@@ -280,12 +280,6 @@ void GameObject::SetHighlighted(bool enabled) {
     if (const auto id = bridge::as_object(*this)) command(sim::cmd::SetHighlight{id, enabled});
 }
 
-void GameObject::StartParticleEffect() {
-    // Make the emitter visible, even for effects without a native particle definition.
-    Show();
-    SetHighlighted(true);
-}
-
 const char* Person::GetMessageGroup() const {
     const auto* s = bridge::simulation();
     return s ? bridge::intern_name(s->default_message_group()) : "";

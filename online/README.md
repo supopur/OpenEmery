@@ -156,6 +156,11 @@ with no capabilities and a writable state directory at `/var/lib/openemery`.
 A stop or restart interrupts relayed players. Existing direct games can continue.
 
 The defaults allow 128 rooms, 256 incoming sockets and 48 simultaneous pairs.
+One IPv4 address or IPv6 /64 may hold at most 4 rooms, 24 incoming sockets and 6 pairs
+as a guest, and may have an eighth of the daily allowance (at least 256 MiB) relayed
+as a guest per UTC day (kept in memory, so a restart resets it).
+The host's helper lets one address hold two connections younger than 30 seconds and
+ignores it for 5 minutes after 8 shorter ones in a row, which also limits password guesses.
 Forwarding is limited to 1 MiB/s per direction per pair and 6 MiB/s overall, with a
 20 GB decimal daily allowance (`-daily`). Both directions including paired signaling
 count. The service reserves 16 MiB blocks in `relay-budget`, logs at 80% and on the

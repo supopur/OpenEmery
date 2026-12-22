@@ -149,7 +149,7 @@ struct HudData {
     };
     std::optional<Selection> selection;
     int selected_count = 0;
-    // The casualty or damaged vehicle under the pointer (infobar's second box): a person
+    // The selected unit's casualty, or a damaged vehicle under the pointer (infobar's second box): a person
     // shows a heartbeat, a flat line when dead; a vehicle the repair picture.
     struct Casualty {
         float health = 1; // 0..1
@@ -541,6 +541,7 @@ class Hud {
     std::vector<HudData::Symbol> symbols_;
     float world_[4] = {0, 0, 1, 1};
     int radar_map_ = -1, radar_square_ = -1, radar_display_ = -1;
+    std::optional<render::UiRect> radar_map_full_; // the dialog's own map rectangle
 
     // The calls on the messages panel's first tab, laid out on the objectives' lines
     // (boxObjectives: ob_text, ob_score and ob_status columns) in layout pixels of the panel.

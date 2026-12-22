@@ -67,6 +67,8 @@ class NavMesh {
     bool has_dirty_tiles() const noexcept;
     // Exclusive with queries. Returns the number of tile locations rebuilt.
     std::size_t rebuild_dirty_tiles();
+    // Whether the segment crosses a tile the last rebuild replaced.
+    bool rebuilt_touches(Vec3 a, Vec3 b) const noexcept;
 
     // Strict endpoints. Reserve out for allocation-free reuse. Snap explicitly
     // with nearest_passable (horizontal distance) when off the mesh.

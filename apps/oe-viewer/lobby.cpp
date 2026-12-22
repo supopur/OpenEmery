@@ -279,6 +279,8 @@ Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& rend
                                     const std::string& map_path, const LanOptions& lan, bool window,
                                     Session& frontend) {
     online_ = lan.online;
+    session_ = &frontend;
+    load_window_ = window;
     std::string online_map;
     std::string endpoint = lan.endpoint;
     if (!lan.host && endpoint.empty())
@@ -439,6 +441,7 @@ Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& rend
                 return banned.error();
             }
         }
+        lan_->set_allow_mismatch(lan.allow_mismatch);
         auto port = lan_->listen(lan.port, [this](auto guest) { lobby_->accept(std::move(guest)); });
         if (!port) {
             return port.error();
@@ -522,5 +525,30 @@ Result<bool> SimView::prepare_lobby(AssetLoader& loader, drivers::Renderer& rend
     else
         std::fprintf(stderr, "Lobby: starting with %zu player(s)\n", lobby_->names().size());
     return true;
+}
+
+Result<bool> SimView::wait_loading(drivers::Renderer& renderer, const vfs::Vfs& files,
+                                   const std::function<bool(SetupProgress&)>& poll) {
+    renderer.set_debug_ui_visible(true);
+    if (session_->wait_setup) {
+        return Result<bool>{session_->wait_setup(renderer, poll)};
+    }
+    NativeLoadingArt art(files, renderer);
+    SetupProgress progress;
+    while (poll(progress)) {
+        drivers::InputFrame input;
+        renderer.poll_input(input);
+        renderer.debug_ui_begin();
+        bool cancel = false;
+        art.draw_setup(progress, cancel);
+        if (cancel || input.quit) {
+            session_->quit = input.quit;
+            return Result<bool>{false};
+        }
+        if (auto drawn = renderer.draw_ui(); !drawn) {
+            return drawn.error();
+        }
+    }
+    return Result<bool>{true};
 }
 } // namespace oe::viewer

@@ -597,6 +597,7 @@ class FireSystem {
         float force_radius = 0;
         bool explodes = false;
         bool fireproof = false;
+        bool script_burns = false; // fireproof against heat, but made to burn when told to
         float ignition = 0, duration = 0, charge = 0, cooling = 0;
         float burn_ratio = 1.0f;    // mod burntime / base
         float growth_ratio = 1.0f;  // mod chargetime / base

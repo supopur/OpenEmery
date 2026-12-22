@@ -175,8 +175,9 @@ void Mission::PlayHint(const char* hint, const char*) {
         show_text(sim::MessageKind::HintWindow, hint);
         const std::string_view key(hint);
         if (key.size() <= 255 && key.find_first_of("/\\:") == std::string_view::npos) {
-            const std::string file = "mod:Lang/us/Audio/FX/voices/Hints/" + std::string(key) + ".wav";
-            Audio::PlaySample(file.c_str());
+            const std::string file =
+                script::detail::voice_file("Audio/FX/voices/Hints/" + std::string(key) + ".wav");
+            if (!file.empty()) Audio::PlaySample(file.c_str());
         }
     }
 }

@@ -61,6 +61,7 @@ namespace oe::viewer {
 std::filesystem::path mod_settings_folder();
 
 struct Session;
+struct SetupProgress;
 struct LanOptions {
     bool original_fire = true;
     bool host = false, advertise = true, online = false;
@@ -89,6 +90,8 @@ class SimView {
     // `stream` keeps the instances of objects that can burn (for char).
     Result<void> start(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
                        Scene& scene, bool traffic, MapStream& stream, const LanOptions& lan);
+    // The player left the multiplayer loading screen: start() failed for no other reason.
+    bool load_cancelled() const { return load_cancelled_; }
     net::Lan* lan() const { return lan_.get(); }
     bool disconnected() const { return lost_; }
     bool online() const { return online_; }
@@ -460,6 +463,15 @@ class SimView {
     render::SlushMap slush_;
     std::uint32_t slush_grid_[2] = {0, 0}; // size of the weather grids it was made for
 
+    // A prototype's attached children (folded name, ID), read once.
+    const std::vector<std::pair<std::string, std::int32_t>>& child_ids(const std::string& prototype);
+    std::unordered_map<std::string, std::vector<std::pair<std::string, std::int32_t>>> child_ids_;
+    // Keeps events pumped and the loading screen drawn while poll() returns true. False: the
+    // player cancelled or closed the window.
+    Result<bool> wait_loading(drivers::Renderer& renderer, const vfs::Vfs& files,
+                              const std::function<bool(SetupProgress&)>& poll);
+    Session* session_ = nullptr; // set by prepare_lobby; outlives the view
+    bool load_window_ = false, load_cancelled_ = false;
     // Declared before the link: the client leaves first, then the server stops.
     std::unique_ptr<server::GameServer> server_;
     std::unique_ptr<net::Lobby> lobby_;
@@ -505,6 +517,9 @@ class SimView {
     std::optional<PendingCall> pending_call_;
     Vec3 dispatch_point_{};
     double dispatch_marker_until_ = 0;
+    // The click's marker waits for the server to send the unit: a refused call shows none.
+    std::string dispatch_prototype_; // model::unit_prototype_key of the unit called
+    double dispatch_wait_until_ = 0;
     std::uint64_t messages_shown_ = 0;                      // seq of the last script message printed
     std::uint64_t bar_answered_ = 0, pointer_answered_ = 0; // the client's serials seen
     bool bar_pending_ = false, pointer_pending_ = false;

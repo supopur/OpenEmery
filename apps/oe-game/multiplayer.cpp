@@ -380,6 +380,14 @@ bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan
         if(kick!=sim::kNoPlayer)send(Action::Kick,kick);
         ui.at(251, 373);
         ImGui::BeginChild("chat", {526 * ui.scale, 80 * ui.scale});
+        if (client.hosting()) {
+            ImGui::PushStyleColor(ImGuiCol_Text, kGold);
+            for (const auto& notice : lan.mismatches())
+                ImGui::TextWrapped("%s: %s", notice.address.c_str(),
+                                   notice.admitted ? "joined with different gameplay files"
+                                                   : "refused, gameplay files differ");
+            ImGui::PopStyleColor();
+        }
         for (auto& line : room.chat)
             ImGui::TextWrapped("%s", line.c_str());
         if (!room.chat.empty() && last != room.chat.back()) {
@@ -417,6 +425,12 @@ bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan
                     if (!internet.route.empty())
                         ImGui::Text("Last connection: %s", internet.route.c_str());
                 }
+                bool admit = lan.allow_mismatch();
+                if (ImGui::Checkbox("Admit different files", &admit))
+                    lan.set_allow_mismatch(admit);
+                if (ImGui::IsItemHovered())
+                    ImGui::SetTooltip("Let in players whose gameplay files differ from yours.\n"
+                                      "Units and maps may not match. They have to join again.");
                 ImGui::TextUnformatted("Certificate fingerprint");
                 ImGui::TextUnformatted(lan.fingerprint().c_str());
                 if (ImGui::Button("Copy fingerprint"))
@@ -434,6 +448,8 @@ bool lobby(Game& game, drivers::Renderer& gpu, net::Lobby& client, net::Lan& lan
     }
     ImGui::GetStyle() = saved_style;
     ImGui::GetIO().ConfigFlags = flags;
+    if (!game.quit && !leave)
+        game.internet.start_drain();
     return !game.quit && !leave;
 }
 

@@ -213,7 +213,7 @@ std::optional<Vec3> Simulation::hose_start(const Hose& hose) const {
 }
 
 bool Simulation::can_auto_extinguish(const Mover& m) const {
-    if (!(m.equipment & (model::kEquipFireHose | model::kEquipFireExtinguisher)) ||
+    if (m.auto_spray_held || !(m.equipment & (model::kEquipFireHose | model::kEquipFireExtinguisher)) ||
         m.vehicle_like() || m.vehicle || m.house || (world_.flags(m.slot) & kHidden) ||
         !world_.combat(m.id).auto_fire_target) {
         return false;
@@ -317,6 +317,7 @@ bool Simulation::connect_hose(ObjectId person, ObjectId source, std::int32_t con
         }
     }
     hoses_.push_back(std::move(h));
+    world_.mover(person)->auto_spray_held = false;
     return true;
 }
 
@@ -540,6 +541,7 @@ bool Simulation::apply_equipment(const CommandMessage& msg) {
                 } else if constexpr (std::is_same_v<T, cmd::SetEquipment>) {
                     if (system_only() && check_person(c.person)) {
                         world_.mover(c.person)->equipment = c.equipment;
+                        world_.mover(c.person)->auto_spray_held = false;
                         if ((c.equipment & model::kEquipFireHose) == 0) {
                             disconnect_hose(c.person);
                         }

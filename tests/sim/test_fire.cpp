@@ -419,8 +419,22 @@ TEST_CASE("fire: fireproof materials and mod/base ratios") {
     CHECK(fp.fire().is_burning(crate));
     CHECK_FALSE(fp.fire().is_burning(concrete));
     CHECK_FALSE(fp.fire().is_burning(train));
+    // Burn() does not light them either...
     fp.sim.execute(cmd::Ignite{concrete, {}, 0});
-    CHECK(fp.fire().is_burning(concrete));
+    CHECK_FALSE(fp.fire().is_burning(concrete));
+
+    // ...except a material made to be lit that way (mission 1's wood pile).
+    model::FireMaterials heap_mats = test_materials();
+    heap_mats.materials.push_back(material("heapm01", 10000000, 300, 180, 45, 0));
+    SimSetup heap_setup = FireWorld::setup({}, &heap_mats);
+    heap_setup.fire.prototypes["heap.e4p"] = single_child_proto("heapm01");
+    Simulation heap_sim(heap_setup);
+    const ObjectId heap = heap_sim.world().next_id();
+    heap_sim.execute(cmd::Spawn{ObjectKind::Object, "heap.e4p", "", {}, 0, kNoPlayer});
+    heap_sim.execute(cmd::Ignite{heap, {}, 50000});
+    CHECK_FALSE(heap_sim.fire().is_burning(heap));
+    heap_sim.execute(cmd::Ignite{heap, {}, 0});
+    CHECK(heap_sim.fire().is_burning(heap));
 
     // Mod ratio clamping [0.25, 4.0]: mod chargetime 100x base 10 -> 4.0x growth time.
     model::FireMaterials mod_mats = test_materials();

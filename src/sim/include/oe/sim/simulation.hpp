@@ -86,8 +86,9 @@ struct HoseRules {
     // Cooling stops by itself after this many seconds of spraying; 0: only on another
     // order, when the target is gone or the water stops.
     float cool_seconds = 0;
-    // A person holding equipment may get into a vehicle and keeps it (true), or cannot
-    // get in at all (false; the maintainer, 2026-12-15). A connected hose comes off.
+    // A person holding equipment may get into a vehicle and keeps it (true, the maintainer's
+    // rule), or cannot get in at all (false). A connected hose comes off. Which equipment the
+    // original lets in (a doctor's medibag? a firefighter's hose?) is unknown.
     bool enter_vehicle_with_equipment = true;
     // A vehicle with hoses on its connectors can drive (the hoses come off when it is
     // farther than hose_pull_off hose lengths) (true), or cannot move (false; the
@@ -1255,8 +1256,9 @@ class Simulation {
     std::vector<QueryHit> road_candidates_;
     void write_hoses(std::vector<Snapshot::HoseLine>& out) const;
     std::vector<Hose> hoses_;
-    std::unordered_map<ObjectId, WaterTank> water_tanks_;
-    std::unordered_map<ObjectId, cmd::WaterOrder> water_jobs_;
+    // Ordered: iterating them raises script events, whose order must not depend on the compiler.
+    std::map<ObjectId, WaterTank> water_tanks_;
+    std::map<ObjectId, cmd::WaterOrder> water_jobs_;
     std::shared_ptr<WaterWorker> water_worker_;
     std::vector<PumpWork> water_work_;
     bool water_pending_ = false;
@@ -1322,6 +1324,7 @@ class Simulation {
     std::vector<std::pair<ObjectId, std::uint64_t>> action_completions_;
     ObjectId executing_command_;
     std::uint64_t deferred_list_ = 0;
+    std::uint64_t command_serial_ = 0; // the last action queued before the running script command
     void move_group(const cmd::MoveGroup& c);
 
     void update(Mover& m);
@@ -1331,6 +1334,7 @@ class Simulation {
     // Gives a new mover of a vehicle its seats and how it moves from SimSetup::units.
     // The commands objects made from this prototype get (SimSetup::units).
     std::vector<std::string> prototype_commands(const std::string& prototype) const;
+    void grant_child_commands(ObjectId id);
     void ensure_prototype(const std::string& prototype);
     void init_unit(Mover& m, const std::string& prototype);
     // ChangePrototype: the new prototype's commands and person role.
@@ -1474,6 +1478,8 @@ class Simulation {
     void add_walk_obstacle(ObjectId object, WalkRect rect);
     void add_walk_shapes(ObjectId object, const std::vector<model::CollisionShape>& shapes);
     void move_walk_obstacle(ObjectId object);
+    void refresh_dragged_obstacles(const std::vector<ObjectId>& dragged);
+    std::vector<ObjectId> stale_obstacles_; // dragged objects whose walk obstacle lags behind
     void refresh_walk_mesh();
     std::unordered_map<std::uint32_t, WalkObstacle> walk_obstacles_; // by object id
     std::unordered_set<std::uint32_t> unrouted_;                     // cmd::RemoveFromRouter
@@ -1602,6 +1608,7 @@ class Simulation {
     std::string rejection_;
     std::map<std::pair<ObjectId, std::string>, double> moving_doors_;
     std::vector<Event> events_, early_events_; // early: from execute() between ticks
+    int execute_depth_ = 0;
     FireSystem fire_;
     PhysicsSystem physics_;
     PhysicsEvents physics_events_;

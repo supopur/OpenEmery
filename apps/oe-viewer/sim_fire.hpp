@@ -132,6 +132,7 @@ class SimFire {
     std::vector<render::FireVent> vents_;                     // scratch
     std::unordered_map<std::uint32_t, bool> damaged_; // present in this frame’s snapshot
     std::unordered_set<std::uint32_t> gated_;                 // objects whose instances show char
+    std::unordered_map<std::uint32_t, bool> hot_;             // burning objects: still burning this frame
     double last_time_ = -1, last_sim_time_ = -1;
     std::vector<model::FireEmitter> anchored_;            // scratch
     std::unordered_map<std::uint32_t, Body> bodies_; // objects that can burn and do not move

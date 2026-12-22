@@ -119,6 +119,19 @@ TEST_CASE("project bake resolves native variants and reports broken bases") {
     CHECK(cycle.written == 0);
 }
 
+TEST_CASE("project bake refuses two models that would bake to one .oemesh") {
+    BakeFolder dir;
+    const auto models = dir.root / "Models";
+    fs::create_directories(models);
+    REQUIRE(editor::write_file_atomic(models / "crate.glb", Bytes{1}).ok());
+    REQUIRE(editor::write_file_atomic(models / "crate.gltf", Bytes{1}).ok());
+    const auto report = bake::project(dir.root);
+    REQUIRE(report.errors.size() == 2);
+    CHECK(report.errors.front().find("crate.oemesh") != std::string::npos);
+    CHECK(report.written == 0);
+    CHECK_FALSE(fs::exists(dir.root / ".oe-bake/Models/crate.oemesh"));
+}
+
 TEST_CASE("project bake bakes glTF models to .oemesh with import settings and block reuse") {
     BakeFolder dir;
     const auto models = dir.root / "Models";

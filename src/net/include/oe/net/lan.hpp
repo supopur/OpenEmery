@@ -32,6 +32,12 @@ Result<LanGame> lan_game(const vfs::Vfs& vfs, std::string_view map,
 // True when a Lan::join error is a gameplay content mismatch that the player may choose to override.
 bool is_content_mismatch(std::string_view error);
 
+// A guest whose gameplay files differ from the host's, and whether it was let in.
+struct LanMismatch {
+    std::string address;
+    bool admitted = false;
+};
+
 struct LanListing {
     std::string endpoint;
     std::string map;
@@ -62,12 +68,19 @@ class Lan {
     Result<void> advertise();
     void stop_advertising();
     // Blocks the caller during setup only. Subsequent I/O is asynchronous.
-    // Set allow_mismatch to proceed even when gameplay content fingerprints differ.
+    // Set allow_mismatch to accept the risk of differing gameplay content fingerprints. The host
+    // must also admit such guests (set_allow_mismatch), otherwise the join fails.
     Result<std::unique_ptr<Connection>> join(std::string endpoint, std::string expected_fingerprint = {},
                                              std::stop_token stop = {}, bool allow_mismatch = false);
     // After losing a link, call each frame. Null means the dial is still in progress.
     // Always use the same endpoint, content and host certificate as the original join.
     Result<std::unique_ptr<Connection>> poll_reconnect();
+    // Host side: admit guests whose gameplay files differ. Off by default. Safe from any thread;
+    // applies to connections accepted afterwards.
+    void set_allow_mismatch(bool allow);
+    bool allow_mismatch() const;
+    // Host side: the latest such guests, oldest first, so the host can be told.
+    std::vector<LanMismatch> mismatches() const;
     // Ban the observed address for this session and close any open connections from it.
     Result<void> ban(std::string address);
     std::vector<std::string> guests() const;

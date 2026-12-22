@@ -1017,6 +1017,11 @@ std::optional<oe::Bytes> read_game_file(std::string_view path)
     return std::move(*data);
 }
 
+std::string voice_file(std::string_view rest)
+{
+    return g_host == nullptr ? std::string{} : script::voice_file(g_host->vfs, rest);
+}
+
 float sound_length(std::string_view path)
 {
     if (g_host == nullptr) return 0;
@@ -1066,5 +1071,18 @@ std::vector<std::pair<ScriptId, std::string>> mission_objects()
 }
 
 } // namespace detail
+
+std::string voice_file(const vfs::Vfs& vfs, std::string_view rest)
+{
+    std::string fallback;
+    for (const char* language : {"us", "de", "en"}) {
+        const std::string path = std::string("mod:Lang/") + language + "/" + std::string(rest);
+        if (!vfs.exists(path)) continue;
+        vfs::ReadInfo info;
+        if (vfs.read_raw(path, &info) && info.mount_name != "base") return path;
+        if (fallback.empty()) fallback = path;
+    }
+    return fallback;
+}
 
 } // namespace oe::script

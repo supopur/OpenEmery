@@ -7,7 +7,9 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <string>
+#include <variant>
 #include <vector>
 
 using namespace oe;
@@ -542,4 +544,25 @@ TEST_CASE("native mission conditions: require every positive and give a simultan
         CHECK(sim.mission_status().result == (lose ? MissionResult::Failed : MissionResult::Succeeded));
         if (lose) CHECK(sim.mission_status().fail_reason == "No buildings");
     }
+}
+
+TEST_CASE("sim mission: commands run from OnUnitSelected keep their events") {
+    Simulation sim(SimSetup{});
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "p", {}, 0, kHostPlayer});
+    sim.execute(cmd::SetSelectable{id, true});
+    sim.set_mission_handler([&](const MissionCall& call) {
+        if (call.kind == MissionCall::Kind::UnitSelected) {
+            sim.execute(cmd::Spawn{ObjectKind::Person, "", "inner", {}, 0, kNoPlayer});
+        }
+        return 0;
+    });
+    sim.execute(cmd::SetMissionActive{true});
+    sim.tick();
+    sim.execute(CommandMessage{kHostPlayer, cmd::SetSelected{id, true}});
+    sim.tick();
+    REQUIRE(sim.world().find_by_name("inner"));
+    CHECK(std::ranges::count_if(sim.events(), [](const Event& e) {
+              return std::holds_alternative<event::Spawned>(e);
+          }) == 1);
 }

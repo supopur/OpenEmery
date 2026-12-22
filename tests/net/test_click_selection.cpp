@@ -69,8 +69,8 @@ TEST_CASE("net: one projected person wins, overlapping people use the ray hit") 
 }
 
 TEST_CASE("net: rectangle selection tests projected edges in either drag direction") {
-    CHECK_FALSE(SelectionRect::between({2, 2}, {0, 0}).is_drag());
-    CHECK(SelectionRect::between({3, 0}, {0, 0}).is_drag());
+    CHECK_FALSE(SelectionRect::between({4, 3}, {0, 0}).is_drag(5));
+    CHECK(SelectionRect::between({6, 0}, {0, 0}).is_drag(5));
     const auto area = SelectionRect::between({7, 7}, {3, 3});
     CHECK(area.contains({3, 7}));
     CHECK_FALSE(area.contains({2, 4}));

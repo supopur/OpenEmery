@@ -311,6 +311,7 @@ void SimFire::anchor(const sim::Snapshot& latest, const MapStream& stream, float
         if (!object) {
             continue; // not drawn (yet): no flames in the air
         }
+        if (e.intensity > 0) hot_[e.object.value] = true;
         // Where the object is now: placed once, or moved by the simulation.
         Mat4 world = object->world;
         if (object->mover) {
@@ -448,6 +449,18 @@ void SimFire::anchor(const sim::Snapshot& latest, const MapStream& stream, float
         const float strength = std::clamp(0.2f + 0.8f * share, 0.0f, 1.0f);
         c.amount = std::min(1.0f, c.amount + sim_dt * (0.35f + 0.65f * strength) / 45.0f);
         c.heat = strength;
+    }
+    // After the char above: what burns melts its snow, and cold again it collects it.
+    for (auto it = hot_.begin(); it != hot_.end();) {
+        if (const auto* o = stream.placed_object(it->first)) {
+            for (const auto& part : o->parts) scene.instances.set_heat(part.id, it->second ? 1.0f : 0.0f);
+        }
+        if (!it->second) {
+            it = hot_.erase(it);
+            continue;
+        }
+        it->second = false;
+        ++it;
     }
     add_vents(scene, sim_dt);
     frame_.emitters.swap(anchored_);

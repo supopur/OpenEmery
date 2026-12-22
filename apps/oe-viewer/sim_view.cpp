@@ -1,6 +1,7 @@
 #include "sim_view.hpp"
 #include "pick_shapes.hpp"
 #include "flat_map.hpp"
+#include "session.hpp"
 
 #include "oe/codec/legacy/controls.hpp"
 #include "oe/codec/legacy/e4m.hpp"
@@ -213,19 +214,39 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
         }
     }
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(lobby_ ? 180 : 20);
-    while (!link_->client().joined()) {
+    Result<void> waiting;
+    const auto wait_for_state = [&](SetupProgress& progress) {
+        if (link_->client().joined()) return false;
+        progress.status = "Loading the game...";
+        progress.detail = map_path;
         if (server_)
             server_->poll();
         if (auto joined = link_->client().update(); !joined) {
-            return joined.error();
+            waiting = joined.error();
+            return false;
         }
+        if (link_->client().joined()) return false;
         if (std::chrono::steady_clock::now() >= deadline) {
-            return make_error("timed out waiting for the first game state");
+            waiting = make_error("timed out waiting for the first game state");
+            return false;
         }
-        if (!link_->client().joined()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        return true;
+    };
+    // Multiplayer can take minutes: the window stays alive and the player may leave.
+    if (lobby_ && load_window_) {
+        const auto stayed = wait_loading(renderer, loader.vfs(), wait_for_state);
+        if (!stayed) return stayed.error();
+        if (!*stayed) {
+            load_cancelled_ = true;
+            return make_error("loading cancelled");
+        }
+    } else {
+        SetupProgress unused;
+        while (wait_for_state(unused)) {
         }
     }
+    if (!waiting) return waiting.error();
     if (lan_) {
         std::fprintf(stderr, "%s: joined as player %u\n", lan.online ? "Online" : "LAN",
                      link_->client().player().value);
@@ -259,6 +280,19 @@ void SimView::start_callout(int id) {
     }
 }
 
+const std::vector<std::pair<std::string, std::int32_t>>& SimView::child_ids(const std::string& prototype) {
+    const auto [it, fresh] = child_ids_.try_emplace(prototype);
+    if (fresh) {
+        const codec::legacy::FileReader read = [this](const std::string& p) { return loader_->read(p); };
+        if (const auto data = codec::legacy::prototype_data(read, prototype, {}); data.unit) {
+            for (const auto& child : data.unit->children) {
+                it->second.emplace_back(vfs::fold_case(child.name), child.id);
+            }
+        }
+    }
+    return it->second;
+}
+
 void SimView::update_object(sim::ObjectId id) {
     const net::WorldObject* object = link_->client().object(id);
     const bool vehicle = object && object->moves && object->kind == sim::ObjectKind::Vehicle;
@@ -268,6 +302,12 @@ void SimView::update_object(sim::ObjectId id) {
         vehicle_ids_.insert(at, id.value);
     } else if (!vehicle && listed) {
         vehicle_ids_.erase(at);
+    }
+    if (object && object->moves && !units_.contains(id.value) && clock_seconds() < dispatch_wait_until_ &&
+        object->owner == link_->client().player() &&
+        model::unit_prototype_key(object->prototype) == dispatch_prototype_) {
+        dispatch_marker_until_ = clock_seconds() + 0.8;
+        dispatch_wait_until_ = 0;
     }
     if (object && object->moves) {
         units_[id.value] = {object->prototype, object->name, vehicle};
@@ -1054,7 +1094,12 @@ bool SimView::call_unit(const std::string& id, model::Service service, std::int3
 void SimView::dispatch_at(Vec3 target) {
     if (!pending_call_ || !link_) return;
     dispatch_point_ = target;
-    dispatch_marker_until_ = clock_seconds() + 0.8;
+    dispatch_marker_until_ = 0;
+    dispatch_prototype_.clear();
+    for (const auto& u : callable_) {
+        if (u.id == pending_call_->id) dispatch_prototype_ = model::unit_prototype_key(u.prototype);
+    }
+    dispatch_wait_until_ = clock_seconds() + 2;
     last_called_ = pending_call_->id;
     for (int n = 0; n < pending_call_->count; ++n) { // the server checks the money of each
         net::CallUnit call;
@@ -1278,7 +1323,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     }
     if (selection_start_) {
         const auto rect = net::SelectionRect::between(*selection_start_, ray.cursor);
-        if (rect.is_drag()) selection_rect_ = rect;
+        if (rect.is_drag(in.click_slop)) selection_rect_ = rect;
         if (!in.left_button) selection_start_.reset();
     }
     if (selection_rect_) {
@@ -1415,16 +1460,31 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             latest.child_states.begin(), latest.child_states.end(), id,
             [](const sim::ChildStates& c, sim::ObjectId v) { return c.id.value < v.value; });
         if (cit != latest.child_states.end() && cit->id == id && (!cit->on.empty() || !cit->off.empty())) {
+            const auto toggled = [&](std::int32_t child, const std::string& attachment) {
+                if (std::find(cit->on.begin(), cit->on.end(), child) != cit->on.end()) {
+                    enabled_atts.push_back(attachment);
+                }
+                if (std::find(cit->off.begin(), cit->off.end(), child) != cit->off.end()) {
+                    disabled_atts.push_back(attachment);
+                }
+            };
             for (const auto& part : o.prototype->parts) {
-                if (part.child < 0 || part.attachment.empty()) {
+                if (part.child >= 0 && !part.attachment.empty()) {
+                    toggled(static_cast<std::int32_t>(part.child), part.attachment);
+                }
+            }
+            // A child with lamps and no model has no part to carry its ID: found by name.
+            for (const auto& lamps : o.prototype->lights) {
+                const bool drawn = std::any_of(o.prototype->parts.begin(), o.prototype->parts.end(),
+                                               [&](const auto& part) { return part.attachment == lamps.attachment; });
+                if (lamps.attachment.empty() || drawn) {
                     continue;
                 }
-                const auto cid = static_cast<std::int32_t>(part.child);
-                if (std::find(cit->on.begin(), cit->on.end(), cid) != cit->on.end()) {
-                    enabled_atts.push_back(part.attachment);
-                }
-                if (std::find(cit->off.begin(), cit->off.end(), cid) != cit->off.end()) {
-                    disabled_atts.push_back(part.attachment);
+                for (const auto& [name, child] : child_ids(o.prototype->path)) {
+                    if (name == lamps.attachment) {
+                        toggled(child, lamps.attachment);
+                        break;
+                    }
                 }
             }
             switches.enabled_attachments = enabled_atts;
@@ -2201,7 +2261,7 @@ void SimView::update_route_overlay(drivers::Renderer& renderer, Scene& scene, co
             v += 4;
         }
     }
-    // Local click feedback, independent of the debug route and the server's eventual decision.
+    // Click feedback for a dispatch the server accepted, independent of the debug route.
     // Approximate the red ring and centre dot in reference frame 092305.
     if (dispatch_marker_until_ > clock_seconds()) {
         v = route_vertices_.data() + kRouteSegments * 4;

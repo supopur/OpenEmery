@@ -42,6 +42,17 @@ func ID(owner string) string {
 	h := sha256.Sum256([]byte("OpenEmery room v1 " + owner))
 	return hex.EncodeToString(h[:16])
 }
+
+// Source is the key for per-client limits: an IPv4 address, or an IPv6 /64,
+// which a single client usually controls as a whole.
+func Source(ip string) string {
+	parsed := net.ParseIP(ip)
+	if parsed == nil || parsed.To4() != nil {
+		return ip
+	}
+	return parsed.Mask(net.CIDRMask(64, 128)).String()
+}
+
 func Hex(s string, length int) bool {
 	if len(s) != length {
 		return false

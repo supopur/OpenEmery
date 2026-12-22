@@ -16,13 +16,16 @@ void Background::stop_video() {
 
 void Background::update() {
     auto& game = screen_.game;
-    if (game.page == Page::Setup)
+    if (game.page == Page::Setup) {
+        video_.reset(); // Setup may replace the files the worker reads
         return;
+    }
     using Player = codec::video::MpegPlayer;
     auto& gpu = screen_.gpu;
     if (!video_) {
-        auto data = std::make_shared<Result<Bytes>>(game.files.read("base:Video/video_background.mpg"));
-        video_ = std::make_unique<Player>([data] { return *data; }, false);
+        // Read on the player's thread. The menu stops the video before it replaces the files.
+        video_ = std::make_unique<Player>(
+            [&files = game.files] { return files.read("base:Video/video_background.mpg"); }, false);
         start_ = ImGui::GetTime();
         frame_ = 0;
     }

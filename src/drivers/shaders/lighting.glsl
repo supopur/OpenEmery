@@ -492,7 +492,7 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
         float amount = own ? surface_snow : cover.y;
         float facing = own ? smoothstep(0.78, 0.93, s.normal.z) : smoothstep(0.55, 0.85, s.normal.z);
         snow = smoothstep(0.0, 0.25, amount * 1.25 - nz.b * 0.9) * facing;
-        snow *= 1.0 - smoothstep(0.0, 0.15, surface_hot); // burnt or burning: it melts
+        snow *= 1.0 - smoothstep(0.0, 0.15, surface_hot); // burning: it melts
     }
 
     if (wet_on) {

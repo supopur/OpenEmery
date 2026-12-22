@@ -125,6 +125,20 @@ Result<void> Internet::update() {
     return {};
 }
 
+void Internet::start_drain() {
+    if (!helper || drain.joinable())
+        return;
+    drain = std::jthread([process = helper.get()](std::stop_token stop) {
+        while (!stop.stop_requested()) {
+            auto line = process->poll();
+            if (!line)
+                return;
+            if (!*line)
+                std::this_thread::sleep_for(std::chrono::milliseconds(100));
+        }
+    });
+}
+
 void Menu::browser() {
     if (sprite_button("##online_refresh", "Multiplayer/matchmaking_refresh", 660, 262, 109, 16, !pending,
                       false, "_off", "_ov", "_cl", "_off"))

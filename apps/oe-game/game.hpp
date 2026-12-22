@@ -17,6 +17,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace oe::game {
@@ -58,7 +59,12 @@ struct Internet {
     net::OnlineBridge bridge;
     std::string code, route;
     bool published = false, offline = false;
+    // Declared after helper, so it is joined before the helper goes away. Reset it before
+    // assigning a new Internet.
+    std::jthread drain;
     Result<void> update();
+    // Reads the helper's output while a match runs, so that it never blocks on a full pipe.
+    void start_drain();
 };
 struct Game {
     Internet internet;

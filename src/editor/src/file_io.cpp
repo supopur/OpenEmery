@@ -1,5 +1,6 @@
 #include "oe/editor/file_io.hpp"
 
+#include <algorithm>
 #include <string>
 #include <system_error>
 
@@ -55,6 +56,30 @@ Result<Bytes> read_file(const std::filesystem::path& file, std::size_t limit) {
         return make_error("cannot read " + name);
     }
     return data;
+}
+
+Result<bool> write_keeping_newer(const std::filesystem::path& file, const std::optional<Bytes>& base,
+                                 ByteView data) {
+    bool kept = false;
+    std::error_code error;
+    if (std::filesystem::exists(file, error)) {
+        const auto there = read_file(file);
+        if (!there) {
+            return there.error();
+        }
+        if ((!base || *there != *base) && !std::ranges::equal(*there, data)) {
+            std::filesystem::path copy = file;
+            copy += ".bak";
+            if (auto r = write_file_atomic(copy, *there); !r) {
+                return r.error();
+            }
+            kept = true;
+        }
+    }
+    if (auto r = write_file_atomic(file, data); !r) {
+        return r.error();
+    }
+    return kept;
 }
 
 Result<void> write_file_atomic(const std::filesystem::path& file, ByteView data) {

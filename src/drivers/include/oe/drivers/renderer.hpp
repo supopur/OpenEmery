@@ -40,6 +40,10 @@ namespace oe::drivers {
 
 using Key = model::InputKey;
 
+// How far the pointer may move with a button down and still click, in window points (the
+// system's logical units, so the same hand movement on every display density).
+inline constexpr float kClickSlop = 5;
+
 // Input gathered since the previous poll.
 struct InputFrame {
     bool quit = false;
@@ -48,7 +52,8 @@ struct InputFrame {
     float pinch = 1;                  // a touchpad's pinch: how much apart the fingers got
     bool left_button = false, right_button = false, middle_button = false;
     float mouse_x = 0, mouse_y = 0; // cursor in drawable pixels from the top left
-    // A button went down and up again without the mouse moving much (a click, not a drag).
+    // A button went down and up again within click_slop (a click, not a drag).
+    float click_slop = kClickSlop; // kClickSlop in drawable pixels
     bool left_clicked = false, right_clicked = false;
     // Second click of a double click (the matching clicked flag is set too).
     bool left_double_clicked = false, right_double_clicked = false;

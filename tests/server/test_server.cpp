@@ -532,6 +532,10 @@ TEST_CASE("server: the target highlight names exactly the objects the command's 
                "\tbool CheckTarget(GameObject *Caller, Actor *Target, int childID)\n\t{\n"
                "\t\tGameObject obj(Target);\n\t\treturn obj.HasCommand(\"Hurt\");\n\t}\n"
                "\tvoid PushActions(GameObject *Caller, Actor *Target, int childID) { Caller->AssignCommand(\"Treated\"); }\n};\n";
+        out << "object Poke : CommandScript\n{\n\tPoke() { SetValidTargets(ACTOR_PERSON); }\n"
+               "\tbool CheckTarget(GameObject *Caller, Actor *Target, int childID)\n\t{\n"
+               "\t\tGameObject obj(Target);\n\t\treturn obj.HasCommand(\"Hurt\");\n\t}\n"
+               "\tvoid PushActions(GameObject *Caller, Actor *Target, int childID) { Caller->AssignCommand(\"Poked\"); }\n};\n";
     }
     vfs::Vfs vfs;
     auto mount = vfs::DirectoryMount::open(mod);
@@ -593,22 +597,28 @@ TEST_CASE("server: the target highlight names exactly the objects the command's 
     CHECK(host.client->targets_serial() == 4);
     CHECK(host.client->targets().serial == 8);
     CHECK(host.client->targets().objects.empty());
-    // Only the medic has Treat. Neither the pointer nor an order should select it
-    // for a mixed selection. After assignment both clients of the resolver agree.
+    // Only the medic has Treat and only `fine` has Poke: nothing in common, so each unit runs
+    // its own default. Once both have Treat, pointer and order agree on the shared one.
     host.client->game_command(sim::cmd::SetCommandable{fine, true});
+    host.client->game_command(sim::cmd::AssignCommand{fine, "Poke"});
     step(server, {&host});
     const std::vector<sim::ObjectId> pair{medic, fine};
     const net::Click patient{hurt, {500, 0, 0}, false, {}, {}};
     host.client->send(net::RequestPointer{pair, "", patient, 0});
     host.client->send(net::Order{pair, "", patient, false, 0});
     step(server, {&host});
-    CHECK_FALSE(host.client->pointer().valid);
-    const auto treated = [&](sim::ObjectId id) {
+    CHECK(host.client->pointer().valid);
+    const auto marked = [&](sim::ObjectId id, const char* mark) {
         const auto& w = server.simulation().world();
-        return w.find_command(w.slot(id), "Treated") != nullptr;
+        return w.find_command(w.slot(id), mark) != nullptr;
     };
-    CHECK_FALSE(treated(medic));
+    const auto treated = [&](sim::ObjectId id) { return marked(id, "Treated"); };
+    CHECK(treated(medic));
+    CHECK(marked(fine, "Poked"));
+    CHECK_FALSE(treated(fine));
+    CHECK_FALSE(marked(medic, "Poked"));
     (void)host.client->take_order_results();
+    host.client->game_command(sim::cmd::RemoveCommand{medic, "Treated"});
     host.client->game_command(sim::cmd::AssignCommand{fine, "Treat"});
     step(server, {&host});
     const net::Click self{fine, {300, 0, 0}, false, {}, {}};
@@ -627,6 +637,13 @@ TEST_CASE("server: the target highlight names exactly the objects the command's 
     step(server, {&host});
     CHECK(treated(medic));
     CHECK(treated(fine));
+    // A unit named several times gets the order once.
+    (void)host.client->take_order_results();
+    host.client->send(net::Order{{medic, medic, medic}, "Treat", patient, false, 0});
+    step(server, {&host});
+    const auto once = host.client->take_order_results();
+    REQUIRE(once.size() == 1);
+    CHECK(once.front().deselect == std::vector<sim::ObjectId>{medic});
     fs::remove_all(temp);
 }
 

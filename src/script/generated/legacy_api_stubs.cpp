@@ -89,6 +89,7 @@ void GameObject::GetFirehoseWaypoints(int, Vector&, Vector&) {}
 int GameObject::GetNumFirehoseWaypoints(float, float) { return 0; }
 int GameObject::GetFlags() const { return 0; }
 void GameObject::ToggleFlag(int) {}
+void GameObject::StartParticleEffect() {}
 void GameObject::StopParticleEffect() {}
 void GameObject::SetParticleEffectStrength(const float) {}
 void GameObject::SetParticleEffectDirection(const float, const float, const float) {}

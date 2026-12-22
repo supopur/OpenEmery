@@ -609,11 +609,24 @@ void Simulation::update_trigger_events() {
             if ((filter & kName) && !same_ci(world_.name(slot), filter == kName ? t.name : t.target)) return;
             if (overlaps_trigger(slot, t)) matches.push_back(id);
         };
-        if ((filter & kObject) || filter == kName) {
-            for (std::uint32_t s = 0; s < world_.size(); ++s) consider(s);
-        } else {
-            for (const Mover& m : world_.movers()) consider(m.slot);
+        // Only what stands near the polygon: this runs for every trigger on every tick.
+        if (t.polygon.empty()) continue;
+        Vec3 low = t.polygon.front(), high = low;
+        for (const Vec3& p : t.polygon) {
+            low = {std::min(low.x, p.x), std::min(low.y, p.y), 0};
+            high = {std::max(high.x, p.x), std::max(high.y, p.y), 0};
         }
+        const auto scan = [&](SpatialGroup group, bool wanted) {
+            if (!wanted && filter != kName) return;
+            // Half the longest vehicle (vehicle_params clamps at 3000), or what the index knows.
+            const float reach = std::max(1600.0f, world_.spatial().max_reach(group));
+            world_.spatial().for_box(group, low.x - reach, low.y - reach, high.x + reach, high.y + reach,
+                                     [&](const SpatialIndex::Entry& e) { consider(e.slot); });
+        };
+        scan(SpatialGroup::Object, (filter & kObject) != 0);
+        scan(SpatialGroup::Vehicle, (filter & (kVehicle | kSquadVehicle)) != 0);
+        scan(SpatialGroup::Person, (filter & (kPerson | kSquadPerson)) != 0);
+        scan(SpatialGroup::House, false);
         std::sort(matches.begin(), matches.end());
         for (const ObjectId id : matches) {
             MissionCall call;

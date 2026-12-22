@@ -55,8 +55,20 @@ Result<std::string> read_lstr(std::istream& in) {
     return text::windows1252_to_utf8(raw);
 }
 
+// Counts one stored path against the limits: a long directory name repeats in every path below it.
+Result<void> count_path(std::size_t length, std::size_t& path_bytes) {
+    if (length > kMaxE4modPath) {
+        return make_error("path too long in archive");
+    }
+    path_bytes += length;
+    if (path_bytes > kMaxE4modPathBytes) {
+        return make_error("too many path bytes in archive");
+    }
+    return {};
+}
+
 Result<void> read_dir_node(std::istream& in, const std::string& prefix, bool is_root, E4modPackage& pkg,
-                           std::size_t depth) {
+                           std::size_t depth, std::size_t& path_bytes) {
     if (depth > 128) {
         return make_error("directory tree exceeds maximum depth");
     }
@@ -69,6 +81,9 @@ Result<void> read_dir_node(std::istream& in, const std::string& prefix, bool is_
         pkg.mod_name = *dir_name;
     } else {
         cur = prefix + *dir_name;
+        if (auto counted = count_path(cur.size(), path_bytes); !counted) {
+            return counted;
+        }
         pkg.dirs.push_back(cur);
         cur.push_back('/');
     }
@@ -107,6 +122,9 @@ Result<void> read_dir_node(std::istream& in, const std::string& prefix, bool is_
         if (!size) {
             return make_error(size.error().message);
         }
+        if (auto counted = count_path(cur.size() + fname->size(), path_bytes); !counted) {
+            return counted;
+        }
         pkg.files.push_back(E4modFileEntry{
             .path = cur + *fname,
             .offset = *offset,
@@ -115,7 +133,7 @@ Result<void> read_dir_node(std::istream& in, const std::string& prefix, bool is_
     }
 
     for (std::uint32_t i = 0; i < *num_subdirs; ++i) {
-        auto r = read_dir_node(in, cur, false, pkg, depth + 1);
+        auto r = read_dir_node(in, cur, false, pkg, depth + 1, path_bytes);
         if (!r) {
             return r;
         }
@@ -162,8 +180,28 @@ Result<Bytes> inflate_chunk(ByteView compressed, std::uint32_t expected_size) {
     return out;
 }
 
+// CON, NUL, COM1 and the like open a device on Windows, with any extension.
+bool is_device_name(std::string_view seg) noexcept {
+    std::string_view stem = seg.substr(0, seg.find('.'));
+    while (!stem.empty() && stem.back() == ' ') {
+        stem.remove_suffix(1);
+    }
+    if (stem.size() < 3 || stem.size() > 4) {
+        return false;
+    }
+    std::array<char, 3> name{};
+    for (std::size_t i = 0; i < name.size(); ++i) {
+        name[i] = static_cast<char>(stem[i] >= 'A' && stem[i] <= 'Z' ? stem[i] - 'A' + 'a' : stem[i]);
+    }
+    const std::string_view base(name.data(), name.size());
+    if (stem.size() == 3) {
+        return base == "con" || base == "prn" || base == "aux" || base == "nul";
+    }
+    return (base == "com" || base == "lpt") && stem[3] >= '1' && stem[3] <= '9';
+}
+
 bool is_safe_segment(std::string_view seg) noexcept {
-    if (seg.empty() || seg == "." || seg == "..") {
+    if (seg.empty() || seg == "." || seg == ".." || is_device_name(seg)) {
         return false;
     }
     for (const char c : seg) {
@@ -213,7 +251,8 @@ Result<E4modPackage> read_e4mod_index(std::istream& in) {
     }
 
     E4modPackage pkg;
-    auto r = read_dir_node(in, "", true, pkg, 0);
+    std::size_t path_bytes = 0;
+    auto r = read_dir_node(in, "", true, pkg, 0, path_bytes);
     if (!r) {
         return make_error(r.error().message);
     }
@@ -234,7 +273,7 @@ Result<Bytes> read_e4mod_file(std::istream& in, const E4modFileEntry& entry) {
     }
 
     Bytes out;
-    out.reserve(entry.size);
+    out.reserve(std::min(entry.size, kMaxE4modChunk)); // grows with what is really there
     std::uint64_t total = 0;
     Bytes cbuf;
 
@@ -247,8 +286,11 @@ Result<Bytes> read_e4mod_file(std::istream& in, const E4modFileEntry& entry) {
         if (!c_usize) {
             return make_error(entry.path + ": " + c_usize.error().message);
         }
-        if (*csize > 16u * 1024u * 1024u) {
-            return make_error(entry.path + ": chunk too large (" + std::to_string(*csize) + ")");
+        if (*csize > kMaxE4modChunk || *c_usize > kMaxE4modChunk) {
+            return make_error(entry.path + ": chunk too large (" + std::to_string(std::max(*csize, *c_usize)) + ")");
+        }
+        if (total + *c_usize > entry.size) {
+            return make_error(entry.path + ": chunks exceed the declared size " + std::to_string(entry.size));
         }
         if (entry.size > 0 && *c_usize == 0) {
             return make_error(entry.path + ": zero-sized chunk before end of file");
@@ -289,7 +331,9 @@ Result<E4modExtractStats> extract_e4mod(const std::filesystem::path& archive_pat
                                         const E4modExtractOptions& options) {
     std::ifstream in(archive_path, std::ios::binary);
     if (!in) {
-        return make_error("cannot open archive: " + archive_path.string());
+        const std::u8string name = archive_path.u8string();
+        return make_error("cannot open archive: " +
+                          std::string(reinterpret_cast<const char*>(name.data()), name.size()));
     }
     auto pkg = read_e4mod_index(in);
     if (!pkg) {
@@ -302,6 +346,24 @@ Result<E4modExtractStats> extract_e4mod(const std::filesystem::path& archive_pat
             return make_error("unsafe mod name in archive: " + pkg->mod_name);
         }
         root /= std::filesystem::path(std::u8string(pkg->mod_name.begin(), pkg->mod_name.end()));
+    }
+
+    // Everything the index asks for is checked before anything is written.
+    std::uint64_t declared = 0;
+    for (const auto& entry : pkg->files) {
+        if (auto rel = safe_relative_path(entry.path); !rel) {
+            return make_error(rel.error().message);
+        }
+        declared += entry.size;
+    }
+    for (const std::string& d : pkg->dirs) {
+        if (auto rel = safe_relative_path(d); !rel) {
+            return make_error(rel.error().message);
+        }
+    }
+    if (declared > options.max_total_bytes) {
+        return make_error("archive unpacks to " + std::to_string(declared) + " bytes, over the limit of " +
+                          std::to_string(options.max_total_bytes));
     }
 
     std::error_code ec;

@@ -89,6 +89,14 @@ TEST_CASE("unchanged meshes leave the shadow cache alone and movement keeps surf
     set.set_burn_stage(id, 0);
     CHECK(set.drawable(id)->gpu.burn == 0);
     CHECK(set.drawable(id)->gpu.heat == 0);
+
+    // Heat alone leaves the char as it is.
+    set.set_burn(id, 1.0f);
+    set.set_heat(id, 2.0f);
+    CHECK(set.drawable(id)->gpu.burn == 1.0f);
+    CHECK(set.drawable(id)->gpu.heat == 1.0f);
+    set.set_heat(id, 0);
+    CHECK(set.drawable(id)->gpu.heat == 0);
 }
 
 TEST_CASE("mesh LOD sizes the largest instance including scale and depth") {

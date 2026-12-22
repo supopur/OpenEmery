@@ -28,6 +28,11 @@ constexpr std::size_t kMaxImages = 4096;
 constexpr std::size_t kMaxBones = 256;
 constexpr std::size_t kMaxAnimations = 256;
 constexpr std::size_t kMaxAnimKeys = 4096;
+// The per-clip limits multiply: these bound a whole file.
+constexpr std::size_t kMaxAnimSamples = 4u << 20;    // input key times read
+constexpr std::size_t kMaxAnimTransforms = 4u << 20; // bone matrices made (256 MiB)
+// An accessor without a buffer view costs the file nothing, whatever count it claims.
+constexpr std::size_t kMaxUnbackedCount = 1u << 16;
 constexpr std::size_t kMaxWarnings = 100;
 constexpr int kMaxDepth = 64;
 
@@ -409,6 +414,7 @@ struct Importer {
         if (data.images_count > kMaxImages) {
             warn("more than " + std::to_string(kMaxImages) + " images: the rest are ignored");
         }
+        std::size_t embedded = 0; // many images may name the same bytes
         for (std::size_t i = 0; i < count; ++i) {
             const cgltf_image& src = data.images[i];
             Image image;
@@ -422,7 +428,10 @@ struct Importer {
                 }
             } else if (src.buffer_view && src.buffer_view->buffer && src.buffer_view->buffer->data) {
                 const cgltf_buffer_view& view = *src.buffer_view;
-                if (view.offset <= view.buffer->size && view.size <= view.buffer->size - view.offset) {
+                if (view.size > kMaxFileBytes - embedded) {
+                    warn("image " + std::to_string(i) + ": too much image data, ignored");
+                } else if (view.offset <= view.buffer->size && view.size <= view.buffer->size - view.offset) {
+                    embedded += view.size;
                     const auto* bytes = static_cast<const std::uint8_t*>(view.buffer->data) + view.offset;
                     image.data.assign(bytes, bytes + view.size);
                     const std::string ext = extension_of(src);
@@ -719,10 +728,15 @@ struct Importer {
         if (data.animations_count > kMaxAnimations) {
             warn("more than " + std::to_string(kMaxAnimations) + " animations: the rest are ignored");
         }
+        std::size_t samples_left = kMaxAnimSamples;
+        std::size_t transforms_left = kMaxAnimTransforms;
         for (std::size_t ai = 0; ai < anim_count; ++ai) {
             const cgltf_animation& anim = data.animations[ai];
             std::vector<const cgltf_animation_channel*> chans;
             std::vector<float> times;
+            std::set<std::pair<const cgltf_node*, int>> targets;
+            std::set<const cgltf_accessor*> inputs;
+            bool too_long = false;
             for (std::size_t ci = 0; ci < anim.channels_count; ++ci) {
                 const cgltf_animation_channel& ch = anim.channels[ci];
                 if (!ch.target_node || !ch.sampler || !ch.sampler->input || !relevant.contains(ch.target_node)) {
@@ -733,14 +747,29 @@ struct Importer {
                     ch.target_path != cgltf_animation_path_type_scale) {
                     continue;
                 }
+                if (!targets.insert({ch.target_node, static_cast<int>(ch.target_path)}).second) {
+                    continue; // a second channel for one target is not valid
+                }
                 chans.push_back(&ch);
                 const cgltf_accessor* in = ch.sampler->input;
+                if (!inputs.insert(in).second) {
+                    continue;
+                }
+                if (in->count > samples_left) {
+                    too_long = true;
+                    break;
+                }
+                samples_left -= in->count;
                 for (std::size_t k = 0; k < in->count; ++k) {
                     float t = 0;
                     if (cgltf_accessor_read_float(in, k, &t, 1) && std::isfinite(t) && t >= 0.0f) {
                         times.push_back(t);
                     }
                 }
+            }
+            if (too_long) {
+                warn("too much animation data: an animation is ignored");
+                continue;
             }
             if (chans.empty() || times.empty()) {
                 continue;
@@ -764,6 +793,13 @@ struct Importer {
                     unique_times[k] = duration * static_cast<float>(k) / static_cast<float>(kMaxAnimKeys - 1);
                 }
             }
+
+            const std::size_t transforms = unique_times.size() * bone_nodes.size();
+            if (transforms > transforms_left) {
+                warn("too much animation data: the remaining animations are ignored");
+                break;
+            }
+            transforms_left -= transforms;
 
             model::AnimationClip clip;
             clip.name = anim.name && *anim.name ? anim.name : "clip" + std::to_string(ai);
@@ -880,6 +916,13 @@ struct Importer {
             warn("a primitive with bad indices is ignored");
             return;
         }
+        const std::size_t triangle_count = p.type == cgltf_primitive_type_triangles
+                                               ? index_count / 3
+                                               : (index_count < 2 ? 0 : index_count - 2);
+        if (out.mesh.triangles.size() + triangle_count > kMaxTriangles) {
+            warn("the model has more than " + std::to_string(kMaxTriangles) + " triangles: the rest is left out");
+            return;
+        }
         list.reserve(index_count);
         for (std::size_t k = 0; k < index_count; ++k) {
             const std::size_t v = p.indices ? cgltf_accessor_read_index(p.indices, k) : k;
@@ -904,11 +947,6 @@ struct Importer {
                 triangles.push_back({list[0], list[k], list[k + 1]});
             }
         }
-        if (out.mesh.triangles.size() + triangles.size() > kMaxTriangles) {
-            warn("the model has more than " + std::to_string(kMaxTriangles) + " triangles: the rest is left out");
-            return;
-        }
-
         float determinant = 1;
         const auto cofactors = normal_matrix(world, determinant);
         const bool mirrored = !skinned_prim && determinant < 0;
@@ -1194,6 +1232,22 @@ Result<Import> read_gltf(ByteView bytes, const ImportSettings& settings, const E
         return make_error(describe(r));
     }
     DataPtr data(raw);
+    // cgltf allocates what a buffer claims before it decodes a data URI.
+    std::size_t buffer_bytes = 0;
+    for (std::size_t i = 0; i < data->buffers_count; ++i) {
+        if (data->buffers[i].size > kMaxFileBytes - buffer_bytes) {
+            return make_error("not valid glTF (the buffers are too big)");
+        }
+        buffer_bytes += data->buffers[i].size;
+    }
+    // Counts are checked before anything loops over or allocates them.
+    for (std::size_t i = 0; i < data->accessors_count; ++i) {
+        const cgltf_accessor& a = data->accessors[i];
+        const std::size_t limit = a.buffer_view ? 3 * kMaxTriangles : a.is_sparse ? kMaxVertices : kMaxUnbackedCount;
+        if (a.count > limit || (a.is_sparse && a.sparse.count > a.count)) {
+            return make_error("not valid glTF (an accessor is too big)");
+        }
+    }
     if (const cgltf_result r = cgltf_load_buffers(&options, data.get(), ""); r != cgltf_result_success) {
         return make_error(describe(r));
     }
@@ -1208,6 +1262,23 @@ Result<Import> read_gltf(ByteView bytes, const ImportSettings& settings, const E
             const auto base = reinterpret_cast<std::uintptr_t>(a.buffer_view->buffer ? a.buffer_view->buffer->data : nullptr);
             if ((base + off) % align != 0 || stride % align != 0) {
                 return make_error("not valid glTF (misaligned accessor)");
+            }
+        }
+        // cgltf_validate reads sparse indices too.
+        if (a.is_sparse) {
+            const auto misaligned = [](const cgltf_buffer_view* view, std::size_t offset,
+                                       cgltf_component_type type) {
+                const std::size_t size = cgltf_component_size(type);
+                if (size <= 1 || !view || !view->buffer) {
+                    return false;
+                }
+                const auto base = reinterpret_cast<std::uintptr_t>(view->buffer->data);
+                return (base + view->offset + offset) % size != 0;
+            };
+            if (misaligned(a.sparse.indices_buffer_view, a.sparse.indices_byte_offset,
+                           a.sparse.indices_component_type) ||
+                misaligned(a.sparse.values_buffer_view, a.sparse.values_byte_offset, a.component_type)) {
+                return make_error("not valid glTF (misaligned sparse accessor)");
             }
         }
     }

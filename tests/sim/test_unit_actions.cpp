@@ -236,6 +236,7 @@ TEST_CASE("unit actions: people go into a house and come out") {
     REQUIRE(run_until_idle(sim, p, 30));
     CHECK_FALSE(sim.world().mover(p)->house);
     CHECK((sim.world().flags(sim.world().slot(p)) & kInHouse) == 0);
+    CHECK(distance_xy(pos(sim, p), *entrance) < 1); // out of the door again
 
     // Only houses can be entered.
     sim.execute(cmd::EnterHouse{p, p});

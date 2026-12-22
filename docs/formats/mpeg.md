@@ -38,9 +38,9 @@ Surveyed with ffprobe on 2026-12-18 (base game: `Data/`, 307 files; mods in `ref
 
 - `probe_mpeg`, `MpegVideo` (pictures to RGBA, one after another), `open_mpeg_audio` (a
   `model::SoundStream` the audio engine's streaming thread reads), `read_mpeg_audio` (the whole sound).
-- The viewer reads the mounted file on its main thread. The decoder receives only the
-  shared read result. Looping screens retain the compressed data for the next pass.
-  `MpegPlayer` opens and decodes a few pictures ahead on a worker. The frame loop
+- `MpegPlayer` reads the mounted file, opens it and decodes a few pictures ahead on a
+  worker. The frame thread never reads a clip. Looping screens retain the compressed
+  data for the next pass. The frame loop
   takes the picture due at its clock and copies it to a
   streamed texture (`Renderer::create_stream_texture`). Nothing is allocated per picture.
 - Bad files: a file that is not an MPEG-1 stream, has no video, a picture larger than 1920 × 1088 or a

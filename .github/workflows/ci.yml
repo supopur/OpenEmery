@@ -103,7 +103,12 @@ jobs:
       - name: Run tests without proprietary data
         shell: bash
         run: |
-          if ctest --preset check --no-tests=error; then exit 0; fi
+          if ctest --preset check --no-tests=error; then
+            if [[ "$GITHUB_REF_NAME" == DevPreview* && -s .github/preview-failures.txt ]]; then
+              echo "::warning::All tests pass; empty .github/preview-failures.txt"
+            fi
+            exit 0
+          fi
           # All tests run. Only the known gameplay failures may accompany a preview.
           failures=build/check/Testing/Temporary/LastTestsFailed.log
           [[ "$GITHUB_REF_NAME" == DevPreview* && -s "$failures" ]] || exit 1
@@ -120,6 +125,13 @@ jobs:
             fi
             echo "::warning::Known preview failure: $test_name"
           done < "$failures"
+          # Point out entries that no longer fail, so the list only shrinks.
+          while IFS= read -r test_name; do
+            test_name=${test_name%$'\r'}
+            if ! sed 's/^[0-9]*://' "$failures" | tr -d '\r' | grep -Fxq -- "$test_name"; then
+              echo "::notice::Passes here, remove from preview-failures.txt once it passes on both: $test_name"
+            fi
+          done < .github/preview-failures.txt
 
       - name: Check silent installation with and without OpenEmery Editor
         if: runner.os == 'Windows'

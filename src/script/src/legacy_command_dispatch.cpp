@@ -481,9 +481,13 @@ CommandRun press_command(LegacyScriptHost& host, sim::Simulation& sim, std::stri
     return out;
 }
 
-CommandChoice choose_command(LegacyScriptHost& host, sim::Simulation& sim,
-                              std::span<const sim::ObjectId> units, sim::ObjectId target, Vec3 position,
-                              bool double_click, std::string_view picked) {
+namespace {
+
+// choose_command, keeping the selection's bar in `shared` for a caller that asks about several
+// targets: it does not depend on the target, and building it runs scripts for every unit.
+CommandChoice choose(LegacyScriptHost& host, sim::Simulation& sim, std::span<const sim::ObjectId> units,
+                     sim::ObjectId target, Vec3 position, bool double_click, std::string_view picked,
+                     std::optional<std::vector<CommandButton>>& shared) {
     const bool own = target && std::find(units.begin(), units.end(), target) != units.end();
     if (units.empty() || (double_click && (!own || units.size() != 1))) {
         return {};
@@ -501,7 +505,10 @@ CommandChoice choose_command(LegacyScriptHost& host, sim::Simulation& sim,
             return active;
         }
     }
-    auto bar = selection_bar(host, sim, units, false);
+    if (!shared) {
+        shared = selection_bar(host, sim, units, false);
+    }
+    auto bar = *shared;
     // The equipment row is evaluated after the main buttons.
     std::stable_partition(bar.begin(), bar.end(), [](const auto& button) { return !button.equipment; });
     const auto moves = std::count_if(bar.begin(), bar.end(), [](const auto& button) {
@@ -552,6 +559,15 @@ CommandChoice choose_command(LegacyScriptHost& host, sim::Simulation& sim,
     return best;
 }
 
+} // namespace
+
+CommandChoice choose_command(LegacyScriptHost& host, sim::Simulation& sim,
+                             std::span<const sim::ObjectId> units, sim::ObjectId target, Vec3 position,
+                             bool double_click, std::string_view picked) {
+    std::optional<std::vector<CommandButton>> shared;
+    return choose(host, sim, units, target, position, double_click, picked, shared);
+}
+
 std::string default_command(LegacyScriptHost& host, sim::Simulation& sim, sim::ObjectId unit, sim::ObjectId target,
                             Vec3 position) {
     return choose_command(host, sim, std::span{&unit, 1}, target, position).command;
@@ -561,12 +577,13 @@ CommandChoice scenery_click(LegacyScriptHost& host, sim::Simulation& sim, std::s
                             std::span<const sim::ObjectId> units, std::span<const sim::ObjectId> candidates,
                             Vec3 position) {
     const sim::World& w = sim.world();
+    std::optional<std::vector<CommandButton>> shared;
     for (const sim::ObjectId on : candidates) {
         const std::uint32_t s = on ? w.slot(on) : sim::World::kNoSlot;
         if (s == sim::World::kNoSlot || (w.flags(s) & sim::kHidden) != 0) {
             continue;
         }
-        auto choice = choose_command(host, sim, units, on, position, false, command);
+        auto choice = choose(host, sim, units, on, position, false, command, shared);
         if (!choice.check.valid) {
             continue;
         }

@@ -36,7 +36,9 @@ endfunction()
 if(TARGET oe_assets)
   oe_add_tests(assets
     LIBS oe::assets
-    SOURCES assets/test_person_scale.cpp
+    SOURCES
+      assets/test_person_scale.cpp
+      assets/test_baked_mesh.cpp
   )
 endif()
 
@@ -97,6 +99,7 @@ oe_add_tests(codec
     codec/test_audio_game_data.cpp
     codec/test_freeplay_params.cpp
     codec/test_campaign.cpp
+    codec/test_markers.cpp
     codec/test_soundtracks.cpp
     codec/test_terrain_types.cpp
     codec/test_animation_info.cpp
@@ -292,7 +295,7 @@ if(TARGET oe-game-online)
 endif()
 
 oe_add_tests(net
-  LIBS oe::net
+  LIBS oe::net oe::vfs
   SOURCES
     net/test_net.cpp
     net/test_lan.cpp

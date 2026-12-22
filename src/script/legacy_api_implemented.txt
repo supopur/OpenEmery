@@ -1493,7 +1493,6 @@ Audio::StopTextureVideo(const char*)
 GameObject::HasArrived(const char*,const float)
 Mission::GetDefaultCommentForEfficiency(float)
 
-GameObject::StartParticleEffect()
 GameObject::SetHighlighted(bool)
 Game::CreateAreaLightsAroundTrigger(const char*,const char*,float)
 Game::SetDefaultMessageGroup(const char*)

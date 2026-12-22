@@ -201,9 +201,11 @@ and base `base:Specs/materials.xml`. Each material gets relative multipliers (`b
 of that category for mod-invented material names), clamped to `[mod_ratio_min, mod_ratio_max]`
 (`[0.25, 4.0]`). Materials with `combustion >= fireproof_combustion` (`1,000,000`) or `>= 999,999`
 with `heatres >= 99,999` (`Train`) never ignite from heat. An explicit `Burn()`
-(zero heat in `cmd::Ignite`) bypasses this threshold. Mission 1 uses this to
-ignite the wood pile (`heapm01`, combustion 10,000,000) only when the falling
-debris strikes a burning barrel. Disabled and burnt-out fire points stay off.
+(zero heat in `cmd::Ignite`) does not light them either, with one exception: a material
+above the threshold that is authored as a fire (no heat resistance, not explosive, burn
+time and temperature above 1). In the base game that is only `heapm01`, the wood pile
+mission 1 ignites when the falling debris strikes a burning barrel (**likely** the reason
+for its values). Disabled and burnt-out fire points stay off.
 
 ### Fuel by size
 

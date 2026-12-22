@@ -389,9 +389,11 @@ TEST_CASE("sim equipment: the placeholder rules can be switched") {
     CHECK(sim.equipment(c) == model::kEquipFireHose);
 }
 
-// The maintainer's answers (docs/legacy/behaviour.md, "Equipment and hoses"): nobody gets
-// into a vehicle holding equipment, and a vehicle with hoses on its connectors cannot move.
-TEST_CASE("sim equipment: no entering with equipment, no driving with hoses") {
+// The maintainer's rules (docs/legacy/behaviour.md, "Equipment and hoses"): people board with
+// equipment (the default; the rule can be switched off), and a vehicle with hoses on its
+// connectors cannot move.
+TEST_CASE("sim equipment: entering with equipment switched off, no driving with hoses") {
+    CHECK(SimSetup{}.hoses.enter_vehicle_with_equipment);
     SimSetup s = setup();
     s.hoses.enter_vehicle_with_equipment = false;
     Simulation sim(s);
@@ -666,6 +668,15 @@ TEST_CASE("functional child prototypes: disabling a child stops its door, equipm
         return std::any_of(cmds.begin(), cmds.end(), [&](const ObjectCommand& oc) { return oc.name == name; });
     };
 
+    // An attached child's commands are there from the start; one assigned by hand stays
+    // when the child goes.
+    CHECK(has_cmd(a, "UseComp"));
+    CHECK(has_cmd(b, "UseComp"));
+    sim.execute(cmd::AssignCommand{b, "UseComp"});
+    sim.execute(cmd::SetChildEnabled{b, "comp", false});
+    CHECK(has_cmd(b, "UseComp"));
+    sim.execute(cmd::SetChildEnabled{b, "comp", true});
+
     // Open compartment door and start siren on vehicle A.
     sim.execute(cmd::PlayDoorAnimation{a, "comp/shutter", true, 0.5f, kNoObject});
     sim.execute(cmd::PlaySound{"mod:Audio/FX/siren_comp.wav", {}, true, true, 0.0f, a});
@@ -695,4 +706,28 @@ TEST_CASE("functional child prototypes: disabling a child stops its door, equipm
     sim.execute(cmd::PlayDoorAnimation{b, "comp/shutter", true, 0.5f, kNoObject});
     sim.tick();
     CHECK(sim.world().anim_state(b).doors.contains("comp/shutter"));
+}
+
+TEST_CASE("sim equipment: idle firefighters spray by themselves until a player stops them") {
+    SimSetup s = setup();
+    s.fire.params.fire_extinguish_time_scale = 0.001f; // the fire outlasts the test
+    Simulation sim(s);
+    const ObjectId crate = spawn(sim, ObjectKind::Object, "crate.e4p", {600, 0, 0});
+    const ObjectId ff = spawn(sim, ObjectKind::Person, "", {450, 0, 0});
+    sim.execute(cmd::SetCommandable{ff, true});
+    sim.execute(cmd::SetEquipment{ff, model::kEquipFireExtinguisher});
+    sim.execute(cmd::Ignite{crate, {}, 0});
+    const auto spraying = [&] {
+        const Mover* m = sim.world().mover(ff);
+        return !m->actions.empty() && m->actions.front().type == Action::Type::Extinguish;
+    };
+    run(sim, 2);
+    CHECK(spraying()); // on by default, with no order
+    sim.execute(CommandMessage{kHostPlayer, cmd::ClearActions{ff}});
+    run(sim, 2);
+    REQUIRE(sim.fire().is_burning(crate));
+    CHECK_FALSE(spraying());
+    sim.execute(cmd::Wait{ff, 0.5f});
+    run(sim, 3);
+    CHECK(spraying());
 }

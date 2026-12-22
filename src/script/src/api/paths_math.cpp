@@ -440,6 +440,14 @@ bool GameObject::HasArrived(const char* name, float radius) {
     const auto* m = s ? path_mover(*this) : nullptr;
     if (!m || !name || !*name || !std::isfinite(radius) || radius < 0) return false;
     const auto pos = s->world().position(m->slot);
+    // A mover following some other path has not arrived at this one, however close its end is.
+    bool following = false, following_this = false;
+    for (const auto& action : m->actions) {
+        if (action.type != sim::Action::Type::FollowPath || action.path >= s->paths().size()) continue;
+        following = true;
+        following_this = following_this || bridge::equal_ci(s->paths()[action.path].name, name);
+    }
+    if (following && !following_this) return false;
     // Mission 3 checks the endpoint after the action can already have left the queue.
     for (const auto& path : s->paths()) {
         if (path.points.empty() || !bridge::equal_ci(path.name, name)) continue;

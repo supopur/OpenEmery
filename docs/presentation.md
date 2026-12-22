@@ -911,6 +911,9 @@ carries the grid, the settings and the constants that replace it: `--wet` and `-
 wet and no snow anywhere the shader returns after reading a few uniforms (the renderer sets the
 flags from the grid's contents).
 
+**Melting.** Snow melts on a surface only while it burns: `GpuInstance::heat` (the viewer sets it
+on burning objects each frame). Char and damage stay dark after the fire and collect snow again.
+
 **Per instance.** `GpuInstance::snow` (render/instances.hpp, the old reserved word of the 64-byte
 instance; vertex attribute 7 is now `vec3 burn, heat, snow`): below 0 (the default) the instance is
 ground, road or building and takes the grid's snow where it stands; 0..1 is its own snow on its
@@ -1293,8 +1296,9 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
     [original tutorial](legacy/ui.md#buying-and-dispatching). Escape cancels. The minimap
     still moves the camera. The service list returns if `show_after_order` is set and
     the service is still open. Sending needs a vehicle at the base and enough money.
-    A red ring and centre dot mark the click for 0.8 seconds in the world. This is local
-    input feedback, including when a mission later rejects the request.
+    A red ring and centre dot mark the click for 0.8 seconds in the world, once the server
+    has made the unit (within 2 seconds of the click). A refused call shows no marker and,
+    so far, no message.
   - the **info panel** (`AddInfo.xml`, right of it; its **i** tab and close button toggle it):
     the vehicle or the person last picked, its picture, its own price, deployed count and its
     description (`ID_PURPOSE_<id>`), word-wrapped with the infotexts markup (`§(2)§` green key
@@ -1312,12 +1316,13 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
   health bar; the status line adds the command a click on the world under the pointer
   would run, picked or default ("FWM - Move"; over the HUD the last answer stays, and a
   hovered button only shows its tooltip, as in the original). Its
-  second box shows the casualty under the pointer: a scrolling EKG and life bar, a flat
-  line for the dead, the repair picture for a damaged vehicle.
+  second box shows the casualty the selected unit treats or carries (a scrolling EKG and life
+  bar, a flat line for the dead), or else the repair picture for a damaged vehicle under the
+  pointer. Hovering a person does not show their vitals.
 - **Minimap** (top right): the map's minimap picture with symbols for units by service,
   casualties, people and fires, four layer switches, the camera's view frame, click or
   drag to move the camera, three saved camera positions (click saves, then restores,
-  right click deletes). The visible texel bounds of the map image fill the radar rectangle.
+  right click deletes). The visible texel bounds of a square map image fill the radar rectangle; a rectangular one keeps its shape, centred in it.
   Symbols, the camera marker and drag input all use that rectangle and the playable bounds.
   The original radar camera image rotates about its centre with camera yaw.
   Smoking vehicles use the mission dot, and only emitters with

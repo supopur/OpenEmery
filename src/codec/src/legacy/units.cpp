@@ -9,7 +9,9 @@
 #include <bit>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <string_view>
+#include <unordered_map>
 
 namespace oe::codec::legacy {
 namespace {
@@ -351,6 +353,8 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
             out.carries |= equipment;
         }
     }
+    // Provenance unknown: neither field has been seen in the original's or a target mod's
+    // prototypes. OpenEmery reads them as an extension (docs/formats/e4p.md).
     if (auto s = proto->get_string("Siren"); s && !s->empty()) {
         out.siren = *s;
     } else if (auto ss = proto->get_string("SirenSound"); ss && !ss->empty()) {
@@ -570,9 +574,32 @@ Vec3 mul_point(const Mat4& m, Vec3 p) {
             m.m[2][0] * p.x + m.m[2][1] * p.y + m.m[2][2] * p.z + m.m[2][3]};
 }
 
+// An attached prototype, parsed once however many vehicles and places hold it (wheels).
+struct ChildProto {
+    model::PropertyDocument doc;
+    model::UnitPrototype unit;
+};
+using ChildCache = std::unordered_map<std::string, std::shared_ptr<const ChildProto>>; // null: unreadable
+// Attached prototypes one vehicle may hold: a few files that each list many could ask for millions.
+constexpr int kMaxAttached = 1024;
+
+const ChildProto* child_prototype(const FileReader& read, const std::string& file, const std::string& key,
+                                  ChildCache& cache) {
+    const auto [it, fresh] = cache.try_emplace(key);
+    if (fresh) {
+        if (auto doc = read_prototype_tree(read, file)) {
+            model::UnitPrototype unit = unit_prototype(*doc);
+            it->second = std::make_shared<const ChildProto>(ChildProto{std::move(*doc), std::move(unit)});
+        }
+    }
+    return it->second.get();
+}
+
+// `instantiated`: every attachment on the way here is on at the start.
 void merge_children_recursive(const FileReader& read, const model::PropertyNode& proto, const Mat4& parent_xf,
                               int depth, const std::string& root_attachment, model::UnitChild* root_child,
-                              model::UnitPrototype& out, std::vector<std::string>& visiting) {
+                              bool instantiated, model::UnitPrototype& out,
+                              std::vector<std::string>& visiting, ChildCache& cache, int& budget) {
     if (depth > 4) {
         return;
     }
@@ -595,11 +622,15 @@ void merge_children_recursive(const FileReader& read, const model::PropertyNode&
             if (std::find(visiting.begin(), visiting.end(), key) != visiting.end()) {
                 continue; // cycle guard
             }
-            const auto child_doc = read_prototype_tree(read, file);
-            if (!child_doc) {
+            if (budget <= 0) {
+                return;
+            }
+            --budget;
+            const ChildProto* parsed = child_prototype(read, file, key, cache);
+            if (!parsed) {
                 continue;
             }
-            const model::PropertyNode* child_proto = child_doc->root.child("Prototype");
+            const model::PropertyNode* child_proto = parsed->doc.root.child("Prototype");
             if (!child_proto) {
                 continue;
             }
@@ -612,7 +643,8 @@ void merge_children_recursive(const FileReader& read, const model::PropertyNode&
                     att = lower(target_child->name);
                 }
             }
-            const model::UnitPrototype cu = unit_prototype(*child_doc);
+            const model::UnitPrototype& cu = parsed->unit;
+            const bool on = instantiated && c.get_int("Instantiate").value_or(1) != 0;
             if (target_child) {
                 target_child->carries |= cu.carries;
                 for (const std::string& cmd : cu.commands) {
@@ -633,24 +665,29 @@ void merge_children_recursive(const FileReader& read, const model::PropertyNode&
                 d.attachment = att;
                 out.doors.push_back(std::move(d));
             }
-            for (const Vec3& conn : cu.connectors) {
-                out.connectors.push_back(mul_point(xf, conn));
+            // Connectors carry no attachment to switch them by: a part that is off adds none.
+            if (on) {
+                for (const Vec3& conn : cu.connectors) {
+                    out.connectors.push_back(mul_point(xf, conn));
+                }
             }
             visiting.push_back(key);
-            merge_children_recursive(read, *child_proto, xf, depth + 1, att, target_child, out, visiting);
+            merge_children_recursive(read, *child_proto, xf, depth + 1, att, target_child, on, out, visiting,
+                                     cache, budget);
             visiting.pop_back();
         }
     }
 }
 
 void merge_child_unit_prototypes(const FileReader& read, const model::PropertyDocument& doc, const std::string& path,
-                                 model::UnitPrototype& out) {
+                                 model::UnitPrototype& out, ChildCache& cache) {
     const model::PropertyNode* proto = doc.root.child("Prototype");
     if (!proto) {
         return;
     }
     std::vector<std::string> visiting{lower(path)};
-    merge_children_recursive(read, *proto, Mat4::identity(), 0, {}, nullptr, out, visiting);
+    int budget = kMaxAttached;
+    merge_children_recursive(read, *proto, Mat4::identity(), 0, {}, nullptr, true, out, visiting, cache, budget);
 }
 
 } // namespace
@@ -663,7 +700,8 @@ model::PrototypeData prototype_data(const FileReader& read, const std::string& p
         return out;
     }
     out.unit = unit_prototype(*doc);
-    merge_child_unit_prototypes(read, *doc, path, *out.unit);
+    ChildCache children;
+    merge_child_unit_prototypes(read, *doc, path, *out.unit, children);
     apply_seats(*out.unit, seats, lower(path));
     out.fire = fire_prototype(*doc);
     if (const auto b = prototype_model_bounds(read, path)) {
@@ -678,6 +716,7 @@ unit_prototypes(const FileReader& read, const model::Map& map,
                 const std::vector<std::string>& more) {
     std::unordered_map<std::string, model::UnitPrototype> out;
     std::unordered_map<std::string, bool> tried;
+    ChildCache children;
     const auto add = [&](const std::string& path, bool only_if_relevant = false) {
         if (path.empty()) {
             return;
@@ -691,7 +730,7 @@ unit_prototypes(const FileReader& read, const model::Map& map,
             return;
         }
         model::UnitPrototype u = unit_prototype(*doc);
-        merge_child_unit_prototypes(read, *doc, path, u);
+        merge_child_unit_prototypes(read, *doc, path, u, children);
         if (only_if_relevant && u.object_flags == 0 && !u.hydrant && u.connectors.empty() && u.doors.empty() &&
             u.animations.empty() && u.surface_terrain.empty()) {
             return; // plain scenery: nothing a unit uses

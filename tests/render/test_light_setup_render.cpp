@@ -230,6 +230,13 @@ TEST_CASE("sidecar bake: moved lamps, and polygons and quads of the sidecar's ow
     const auto other = replaced.add(placed, kBox, textures, &over);
     REQUIRE(other);
     CHECK(replaced.set(*other).brighten_count == 3);
+
+    // Lamps on an attached part (a light bar as a child prototype) are taken over all the same.
+    const PlacedLights attached[] = {{&part, translation({0, 0, 100}), "bar"}};
+    LightLibrary bar;
+    const auto third = bar.add(attached, kBox, textures, &over);
+    REQUIRE(third);
+    CHECK(bar.set(*third).brighten_count == 3);
 }
 
 TEST_CASE("sidecar frame: groups on, the blue switch, beacon angles and shadow candidates") {

@@ -23,7 +23,12 @@ struct SelectionRect {
         return {{std::min(a.x, b.x), std::min(a.y, b.y)}, {std::max(a.x, b.x), std::max(a.y, b.y)}};
     }
 
-    bool is_drag() const { return max.x - min.x > 2 || max.y - min.y > 2; }
+    // The complement of a click: the pointer moved farther than `slop` from where it went down
+    // (InputFrame::click_slop, in the rectangle's units).
+    bool is_drag(float slop) const {
+        const float w = max.x - min.x, h = max.y - min.y;
+        return w * w + h * h > slop * slop;
+    }
 
     bool contains(Vec2 p) const {
         return p.x >= min.x && p.x <= max.x && p.y >= min.y && p.y <= max.y;

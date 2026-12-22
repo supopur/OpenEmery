@@ -146,7 +146,8 @@ void main() {
 #ifdef ALPHA_TEST
     surface_puddles = 0.0; // foliage: wet, but no puddle on a canopy
 #endif
-    surface_hot = max(min(in_burn.x, 1.0), in_burn.y < 0.0 ? -1.0 - in_burn.y : in_burn.y);
+    // Only what burns now is hot: a cold, charred surface collects snow again.
+    surface_hot = in_burn.y < 0.0 ? -1.0 - in_burn.y : in_burn.y;
     Surface s = Surface(in_world, n, c.rgb);
     vec3 rgb = material_params.y > 0.5 ? c.rgb : shadow_debug_view(evaluate_lighting(s), s);
     rgb += glow;

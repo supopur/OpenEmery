@@ -187,6 +187,14 @@ std::string OpenDocument::recover() {
         if (!snapshot) {
             return "cannot open the autosave: " + snapshot.error().message;
         }
+        // The autosave does not say what it was made on: the file may be newer (a git pull).
+        std::string note = "recovered the last autosave without undo history";
+        if (options_.store->exists() && *snapshot != base_) {
+            if (auto r = write_file_atomic(recovery("file-before-recovery"), base_); !r) {
+                return "cannot keep a copy of the file, nothing was recovered: " + r.error().message;
+            }
+            note += "; a copy of the file is kept as file-before-recovery";
+        }
         if (auto r = document_->read(*snapshot); !r) {
             return "cannot recover the autosave: " + r.error().message;
         }
@@ -194,7 +202,7 @@ std::string OpenDocument::recover() {
         history_->mark_unsaved();
         // A second crash must recover this state even before the next edit.
         report(journal_.create(recovery(kJournal), document_->kind(), *snapshot, true));
-        return "recovered the last autosave without undo history";
+        return note;
     }
     if (!pending_) {
         return "nothing to recover";

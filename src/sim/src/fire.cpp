@@ -156,6 +156,10 @@ std::uint32_t FireSystem::material_index(const std::string& name) {
     out.explodes = m->explodes;
     out.fireproof = is_fireproof_material(*m, params_);
     out.declared_class = m->fire_class;
+    // Base mission 1's wood pile (heapm01): above the combustion threshold so that nothing
+    // spreads to it, yet a fire with a burn time, no resistance and no blast, lit by Burn().
+    out.script_burns = out.fireproof && !m->explodes && m->heat_resistance <= 0.0f && m->burn_time > 1.0f &&
+                       m->heat_output > 1.0f;
 
     const bool fp_base = bm ? is_fireproof_material(*bm, params_) : false;
     out.burn_ratio = ratio_of(m->burn_time, bm ? bm->burn_time : 0.0f, med.burn_time);
@@ -709,8 +713,10 @@ void FireSystem::ignite(const World& world, ObjectId object_id, FireId fire, flo
             }
             return true;
         }
-        // The combustion threshold protects against heat and spread. A forced Burn()
-        // can still light a scripted fire (the wood pile after the church collapse).
+        // Burn() does not light what is fireproof, except what is authored to be lit by it.
+        if (m.fireproof && !m.script_burns) {
+            return false;
+        }
         wetted_[i] = 0.0f;
         foam_blanket_[i] = 0.0f;
         start_burning(i, events);

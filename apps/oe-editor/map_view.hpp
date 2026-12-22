@@ -176,6 +176,7 @@ class MapView {
     void add_entity_shape(std::size_t slot);
     void refresh_entity(std::size_t slot);
     void refresh_surface(std::size_t slot);
+    void set_all_visible(bool all);
     void add_placed();
     void finish(Log& log);
     void take_loaded();

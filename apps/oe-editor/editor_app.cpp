@@ -133,15 +133,54 @@ void EditorApp::switch_workspace() {
 }
 
 void EditorApp::reimport_model(const std::string& path) {
-    if (!workspace_) {
+    reimport_ = path;
+    reimport_waits_ = false;
+}
+
+// Between frames: the view and the light editor, which holds it, are both made again.
+void EditorApp::reimport_pending() {
+    if (reimport_.empty() || !workspace_) {
         return;
     }
-    if (!view_path_.empty() && !view_is_map_) {
-        view_.reset();
-        workspace_->remount(renderer_);
-        load_view();
-    } else if (!view_) {
-        workspace_->remount(renderer_);
+    const bool shown = view_ && !view_path_.empty() && !view_is_map_;
+    if (shown && ((lights_ && (lights_->dirty() || lights_->modal())) || pending_recovery())) {
+        if (!std::exchange(reimport_waits_, true)) {
+            log_.add(reimport_ + " changed: save to reimport it");
+        }
+        return;
+    }
+    const std::string path = std::exchange(reimport_, {});
+    if (!shown) {
+        if (!view_) {
+            workspace_->remount(renderer_);
+        }
+        return;
+    }
+    // A file that is half written or broken leaves the old picture.
+    {
+        workspace_->remount(renderer_); // a new buffer or texture file; nothing is reading now
+        assets::AssetLoader probe(workspace_->files, 1);
+        if (!probe.model(path)) {
+            for (const auto& warning : probe.warnings()) {
+                log_.add("reimport: " + warning);
+            }
+            return;
+        }
+    }
+    const bool editing = lights_ != nullptr;
+    const bool vehicle = editing && lights_->vehicle();
+    const render::Camera camera = view_->scene().camera;
+    show_pending_ = true;
+    load_view();
+    if (!view_ || view_path_.empty()) {
+        return;
+    }
+    view_->scene().camera = camera;
+    if (editing) {
+        edit_lights();
+        if (lights_) {
+            lights_->vehicle_mode(vehicle);
+        }
     }
     log_.add("Reimported " + path);
 }
@@ -275,6 +314,8 @@ void EditorApp::load_view() {
         renderer_.capture_mouse(false);
     };
     fresh();
+    // Marker files are read again: they may have changed since. Unsaved drafts stay.
+    std::erase_if(marker_drafts_, [](const auto& entry) { return entry.second.list == entry.second.saved; });
     if (auto* d = marker_draft(true)) {
         d->finish(false);
         d->selected.clear();
@@ -650,6 +691,7 @@ void EditorApp::frame(double time, float dt) {
     switch_workspace();
     rename_pending();
     load_view();
+    reimport_pending();
     if (std::exchange(close_lights_, false)) {
         if (lights_) {
             lights_->restore_model();
@@ -869,7 +911,7 @@ void EditorApp::run(Action action) {
     switch (action) {
     case Action::Save:
         if (auto* d = marker_draft(true); d && d->list != d->saved) {
-            if (!save_markers(*d)) return;
+            save_markers(*d); // a bad marker is logged, and does not hold the document back
             if (!map_edited() && !(lights_ && lights_->dirty())) return;
         }
         if (!lights_ && view_ && view_->document()) {

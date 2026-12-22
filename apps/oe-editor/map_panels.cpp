@@ -157,12 +157,8 @@ void EditorApp::map_outliner(editor::MapDocument& document) {
             if (r.element < 0) {
                 const bool open = searching || outliner_open_[l];
                 bool shown = view_->shown(r.layer);
-                const char* tooltip =
-                    r.layer == editor::MapLayer::Liquids ? "Outlines and picking; water is always drawn"
-                    : r.layer == editor::MapLayer::Decals || r.layer == editor::MapLayer::DetailPolygons
-                        ? "Decals and detail polygons are shown together"
-                        : "Show in the viewport";
-                if (map_layer_header(editor::layer_name(r.layer), document.count(r.layer), open, shown, tooltip)
+                if (map_layer_header(editor::layer_name(r.layer), document.count(r.layer), open, shown,
+                                     "Show in the viewport")
                     && !searching) {
                     outliner_open_[l] = !open;
                     rows_change = true;

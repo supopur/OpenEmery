@@ -36,6 +36,7 @@ class TestResources final : public ui::UiResources {
         images_["padded"].set_alpha_from_rgba(pixels.data(), 16, 16);
         images_["padded"].texture = 42;
         add("infobg", 395, 173, 2);
+        add("wide", 20, 10, 43);
         add("tab", 8, 8, 3);
         add("mod:UI/Game/GameSpeedWindow/speed0.dds", 128, 64, kSpeedTexture);
         add(kSpeed1, 128, 64, kSpeedTexture);
@@ -455,6 +456,35 @@ TEST_CASE("hud minimap crops transparent margins and maps clicks across the visi
     CHECK(a.v == doctest::Approx(1.0 / 16));
     CHECK(b.u == doctest::Approx(12.0 / 16));
     CHECK(b.v == doctest::Approx(11.0 / 16));
+    ui::HudInput input;
+    input.mouse_x = a.x + (b.x - a.x) * 0.25f;
+    input.mouse_y = a.y + (b.y - a.y) * 0.75f;
+    input.left_down = input.left_pressed = true;
+    const auto click = hud.update(input, data, 1024, 768);
+    REQUIRE(click.minimap_jump.has_value());
+    CHECK(click.minimap_jump->first == doctest::Approx(-50));
+    CHECK(click.minimap_jump->second == doctest::Approx(-50));
+}
+
+TEST_CASE("hud minimap keeps the shape of a rectangular picture") {
+    TestResources res;
+    ui::HudDialogs dialogs;
+    dialogs.radar = read(R"(<?xml version="1.0"?>
+<dialog version="1" id="radar" width="250" height="205">
+  <button id="radar_map" x="18" y="4" width="210" height="150"/>
+</dialog>)");
+    ui::Hud hud(std::move(dialogs), res, nullptr);
+    ui::HudData data;
+    data.minimap_image = "wide";
+    data.world_x0 = data.world_y0 = -100;
+    data.world_x1 = data.world_y1 = 100;
+    hud.update({}, data, 1024, 768);
+    render::UiDrawList drawn;
+    hud.draw(drawn, 0);
+    REQUIRE(drawn.vertices.size() == 4);
+    const auto a = drawn.vertices[0];
+    const auto b = drawn.vertices[2];
+    CHECK((b.x - a.x) / (b.y - a.y) == doctest::Approx(2.0f));
     ui::HudInput input;
     input.mouse_x = a.x + (b.x - a.x) * 0.25f;
     input.mouse_y = a.y + (b.y - a.y) * 0.75f;

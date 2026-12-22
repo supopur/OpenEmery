@@ -237,6 +237,9 @@ Copies omit equipment keys already assigned in the destination.
 **Ctrl+S** saves marker changes to a [companion file](modding/openemery-api.md#position-markers-and-animated-attachments).
 Markers have their own undo and redo history while active. The editor prompts
 before leaving with unsaved changes. Marker files do not use map autosave.
+A marker file is read again when the view is opened again (unsaved markers stay). If it changed on
+disk since it was read, saving keeps that version as `<file>.bak`. An empty or repeated marker name
+stops only the marker file from being saved, not the map or prototype.
 
 ## Map areas, points and properties
 
@@ -297,8 +300,9 @@ camera cannot be deleted.
   ours ([formats/native-map.md](formats/native-map.md)); the later node editor of missions reads
   them as they are.
 - *Map picture* — Choose 256, 512, 1024 (default) or 2048 pixels for the longest edge.
-  **Render** draws north up at noon without lamps, filling the image with the terrain at
-  its original aspect ratio. **Import** keeps the dimensions of your own image up to
+  **Render** draws north up at noon without lamps, filling the image with the playable
+  boundary (else the terrain), the rectangle the game's minimap shows, at its aspect ratio.
+  Things hidden in the Outliner are in the picture. **Import** keeps the dimensions of your own image up to
   4096 pixels per side. Adjust brightness, contrast, colour and sharpening. The preview
   updates on the next frame so the renderer can finish drawing the previous texture.
   The image fits the panel while keeping its proportions. **Preview** opens a full-resolution
@@ -490,6 +494,12 @@ Recovery, autosave and "Save lights?" work as for other documents; the recovery 
 legacy mod is under the editor's cache, never in the mod's folder. A newly written file is seen by
 maps after the view changes (the editor then lists the mod's files again).
 
+**Live reimport.** A changed `.glb`, `.gltf` or `.import.toml` of the shown prototype is loaded
+again. It waits while the prototype has unsaved changes, the light editor's undo history starts over,
+and a file that cannot be read leaves the old picture. A baked `.oemesh` is used instead of the glTF
+file only if no mod above it has its own glTF file. Two files that bake to one `.oemesh` (`a.glb` and
+`a.gltf`) are a bake error.
+
 **glTF models.** A prototype's `ModelName` may be a `.glb` or `.gltf` (D-118): it is drawn like a
 `.v3o`, with `<model>.import.toml` (`scale`, `up`) beside it if the defaults (50 units per metre,
 Y up) do not fit. `oe-tool glb-export` writes a legacy static model as `.glb`, `oe-tool glb-check`
@@ -639,7 +649,7 @@ It lists the prototypes, models, textures, sounds and maps of the game and the m
 - **Details** of the selected asset: path, origin, size, **Used by** (prototypes, maps and models that
   refer to it), **Uses**, and references that were not found. A click in a list selects that asset.
 - **Rename** (a mod project's own prototype, model, texture or sound): the file gets a new name in
-  its folder, a prototype's light file with it, and the mod's native maps are rewritten to match.
+  its folder, a prototype's light and marker files with it, and the mod's native maps are rewritten to match.
   Files of the original formats that name it are counted in the dialog and not changed. What is open
   must be saved first. A native map is one asset; its files are not listed.
 
@@ -688,7 +698,8 @@ After a crash (or a kill) the next start asks to **Recover** (replay the journal
 back undo and redo) or **Discard**. When the journal is missing, its header is damaged or its first
 change was interrupted, the editor offers the last autosave if one exists. Recovering a snapshot
 restores the document without undo history and starts a new journal. A failed recovery leaves the
-prompt open and keeps the autosave until you explicitly discard it.
+prompt open and keeps the autosave until you explicitly discard it. If the file differs from the
+autosave, it is copied to `file-before-recovery` first.
 
 Saving is atomic (temporary file, sync, rename) and starts a new journal. A clean document leaves
 no journal. A `--hidden` run keeps the journal of unsaved changes.

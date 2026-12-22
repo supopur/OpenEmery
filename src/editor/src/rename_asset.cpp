@@ -2,6 +2,7 @@
 
 #include "oe/codec/legacy/asset_refs.hpp"
 #include "oe/codec/native/map.hpp"
+#include "oe/codec/native/markers.hpp"
 #include "oe/editor/prototype_document.hpp"
 #include "oe/editor/map_files.hpp"
 #include "oe/editor/project.hpp"
@@ -108,8 +109,12 @@ Result<Renamed> rename_asset(const fs::path& mod_folder, const AssetIndex& index
     // A prototype's other files are found by its name: the old light file and the native prototype.
     std::vector<std::pair<fs::path, fs::path>> companions;
     if (a.kind == model::AssetKind::Prototype) {
-        for (const auto& companion_name : {&light_sidecar_path, &prototype_file_path}) {
-            const std::string old_name = companion_name(a.path), new_name = companion_name(new_path);
+        const std::pair<std::string, std::string> names[] = {
+            {light_sidecar_path(a.path), light_sidecar_path(new_path)},
+            {prototype_file_path(a.path), prototype_file_path(new_path)},
+            {codec::native::marker_path(a.path), codec::native::marker_path(new_path)},
+        };
+        for (const auto& [old_name, new_name] : names) {
             const fs::path companion_from = file_in_folder(mod_folder, old_name);
             if (old_name == a.path || companion_from.empty() || !fs::is_regular_file(companion_from, error)) {
                 continue;

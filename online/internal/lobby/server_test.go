@@ -96,3 +96,33 @@ func TestBudget(t *testing.T) {
 		t.Fatal("quota reset after restart")
 	}
 }
+
+func TestSourceLimits(t *testing.T) {
+	listener, e := testdir.Listen(t)
+	go New("", 1<<24).Serve(listener)
+	for range sourceRooms {
+		register(t, e, false)
+	}
+	token := wire.Token()
+	info := wire.Room{ID: wire.ID(token), Name: "Room", Map: "flat", Protocol: 33, Pin: strings.Repeat("a", 64), Players: 1}
+	if _, err := e.Request(wire.Message{Op: "host", Owner: token, Room: &info}); err == nil {
+		t.Fatal("one address filled more than its share of rooms")
+	}
+
+	var held shares
+	if !held.take("a", 2) || !held.take("a", 2) || held.take("a", 2) || !held.take("b", 2) {
+		t.Fatal("bad share")
+	}
+	held.release("a")
+	if !held.take("a", 2) {
+		t.Fatal("share not returned")
+	}
+	daily := allowance{limit: 10}
+	if !daily.take("a", 8) || daily.take("a", 3) || !daily.take("b", 10) || !daily.take("a", 2) {
+		t.Fatal("bad relay allowance")
+	}
+	if wire.Source("2001:db8:1:2:3:4:5:6") != wire.Source("2001:db8:1:2::1") ||
+		wire.Source("192.0.2.1") == wire.Source("192.0.2.2") {
+		t.Fatal("bad source key")
+	}
+}

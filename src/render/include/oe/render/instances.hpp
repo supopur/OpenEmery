@@ -131,9 +131,11 @@ class InstanceSet {
     // A hidden instance is not drawn, casts nothing and is not picked (the editor's layers).
     void set_visible(Id id, bool visible);
     // How burned the instance looks: `burn` 0 (untouched) .. 1 (charred all over),
-    // `heat` 0 .. 1 (embers glowing along the char while it burns). Values are clamped.
+    // `heat` 0 .. 1 (burning now: melts snow; a cold burnt surface collects it). Values are clamped.
     void set_burn_stage(Id id, std::uint8_t stage);
     void set_burn(Id id, float burn, float heat = 0);
+    // `heat` alone: what burns now melts its snow, however charred it is.
+    void set_heat(Id id, float heat);
     // How the instance takes snow: `kSnowFromGround` (the default), `kSnowOnScenery`, or its own snow 0 .. 1 on
     // surfaces that face up (0: none). Kept when the instance moves. Values above 1 are clamped.
     void set_snow(Id id, float snow);

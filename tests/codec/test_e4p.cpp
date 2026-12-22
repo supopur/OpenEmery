@@ -285,3 +285,33 @@ TEST_CASE("person prototypes: Shot resistance and the OpenEmery vest") {
     doc.root.children[0].set("OEVest", 4.0f); // a share: at most 1
     CHECK(unit_prototype(doc).person->vest == doctest::Approx(1));
 }
+
+TEST_CASE("attached prototypes: parsed once, and one that is off adds no hose connector") {
+    const std::string part = "<Prototype Name=\"Coupling\">\n"
+                             "  <Superstructures><Child Name=\"connector0\" PosX=\"1\" /></Superstructures>\n"
+                             "</Prototype>\n";
+    const std::string vehicle =
+        "<Prototype Name=\"Tender\">\n"
+        "  <Children>\n"
+        "    <Child Name=\"front\" Filename=\"mod:part.e4p\" PosX=\"10\" />\n"
+        "    <Child Name=\"rear\" Filename=\"mod:part.e4p\" PosX=\"-10\" Instantiate=\"0\" />\n"
+        "  </Children>\n"
+        "</Prototype>\n";
+    int part_reads = 0;
+    const FileReader read = [&](const std::string& path) -> std::optional<Bytes> {
+        if (path == "mod:part.e4p") {
+            ++part_reads;
+            return utf16_file(part);
+        }
+        if (path == "mod:a.e4p" || path == "mod:b.e4p") {
+            return utf16_file(vehicle);
+        }
+        return std::nullopt;
+    };
+    const auto units = unit_prototypes(read, Map{}, {}, {"mod:a.e4p", "mod:b.e4p"});
+    CHECK(part_reads == 1);
+    REQUIRE(units.contains("mod:a.e4p"));
+    const auto& connectors = units.at("mod:a.e4p").connectors;
+    REQUIRE(connectors.size() == 1);
+    CHECK(connectors[0].x == doctest::Approx(11.0f));
+}

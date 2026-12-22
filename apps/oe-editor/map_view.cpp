@@ -6,6 +6,7 @@
 #include "oe/codec/legacy/units.hpp"
 #include "oe/editor/map_files.hpp"
 #include "oe/render/math.hpp"
+#include "oe/server/map_source.hpp"
 #include "oe/render/terrain.hpp"
 #include "oe/render/water.hpp"
 #include "oe/render/texture_decode.hpp"
@@ -1102,11 +1103,11 @@ Result<model::Image> MapView::render_overview(std::uint32_t longest) {
     if (t.width < 2 || t.height < 2 || t.heights.empty()) {
         return make_error("the map has no terrain");
     }
-    const float x1 = t.origin.x + t.spacing * static_cast<float>(t.width - 1);
-    const float y1 = t.origin.y + t.spacing * static_cast<float>(t.height - 1);
+    // The rectangle the game's minimap shows (sim.minimap_bounds): the playable boundary.
+    const auto [x0, y0, x1, y1] = server::playable_bounds(document_->map());
     const auto [low, high] = std::minmax_element(t.heights.begin(), t.heights.end());
-    const Aabb box{{t.origin.x, t.origin.y, *low}, {x1, y1, *high}};
-    const float aspect = (x1 - t.origin.x) / std::max(1.0f, y1 - t.origin.y);
+    const Aabb box{{x0, y0, *low}, {x1, y1, *high}};
+    const float aspect = (x1 - x0) / std::max(1.0f, y1 - y0);
     const auto side = static_cast<float>(longest);
     const auto width = static_cast<std::uint32_t>(aspect >= 1 ? side : std::max(16.0f, side * aspect));
     const auto height = static_cast<std::uint32_t>(aspect >= 1 ? std::max(16.0f, side / aspect) : side);
@@ -1116,17 +1117,36 @@ Result<model::Image> MapView::render_overview(std::uint32_t longest) {
     scene_.camera.set_orthographic(true);
     scene_.camera.look_along(0, 1.5707963f); // straight down, +Y up the picture
     scene_.camera.frame(box, aspect);
-    // frame() leaves a margin; the picture shows the terrain edge to edge. The view's half height is
+    // frame() leaves a margin; the picture shows the play area edge to edge. The view's half height is
     // distance * tan(fov / 2) in an orthographic view too, and the picture has the map's proportions.
-    scene_.camera.distance = std::max(1.0f, 0.5f * (y1 - t.origin.y) / std::tan(scene_.camera.fov / 2));
+    scene_.camera.distance = std::max(1.0f, 0.5f * (y1 - y0) / std::tan(scene_.camera.fov / 2));
     Environment noon;
     noon.time_of_day = 12 * 3600.0;
     noon.lights = false;
     const render::FrameParams params = frame_params(noon, aspect, height, 0, 0, false);
+    // Hiding in the Outliner is for editing: the picture has everything on the map.
+    set_all_visible(true);
     auto image = renderer_.draw_to_image(params, scene_.visible(aspect), width, height);
+    set_all_visible(false);
     scene_.camera = saved;
     aspect_ = saved_aspect;
     return image;
+}
+
+// `all`: every element that is on the map; else what the layers and the elements' own flags show.
+void MapView::set_all_visible(bool all) {
+    const auto& elements = document_->elements();
+    const auto on = [&](const editor::MapElement& e) { return all ? !e.removed : visible(e); };
+    for (std::size_t i = 0; i < std::min(elements.size(), visuals_.size()); ++i) {
+        for (const auto& part : visuals_[i].parts) {
+            scene_.instances.set_visible(part.id, on(elements[i]));
+        }
+    }
+    for (const auto& [slot, surface] : surfaces_) {
+        for (std::size_t i = 0; i < surface.handles.size(); ++i) {
+            scene_.instances.set_visible(surface.slots[i], on(elements[slot]));
+        }
+    }
 }
 
 std::size_t MapView::visible_surface_count() const {

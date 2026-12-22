@@ -264,7 +264,8 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     CAPTURE(s.mission_counter("Civil deaths"));
     REQUIRE(burning);
     REQUIRE(s.mission_calls_made(Kind::Collision) > 0);
-    CHECK((world.flags(world.slot(world.find_by_name("Sparks"))) & sim::kHighlighted) != 0);
+    // Particle effects are not drawn yet; starting one draws no mission ring in their place.
+    CHECK((world.flags(world.slot(world.find_by_name("Sparks"))) & sim::kHighlighted) == 0);
     CHECK_FALSE(s.mission_status().cutscene);
     REQUIRE(until([&] { return s.mission_calls_made(Kind::StartBurning) > ignitions; }));
     REQUIRE(until([&] { return s.has_mission_objective("EXTINGUISH_FIRES"); }));

@@ -140,18 +140,25 @@ bool Simulation::aerial_clear(ObjectId id, const AerialState& s, Pose pose) cons
     auto clear = [&](const Obstacle& box) {
         if (aerial_obstacles_.blocked(box))
             return false;
-        for (const auto& m : world_.movers()) {
-            if (m.id == id || world_.flags(m.slot) & (kHidden | kInVehicle | kInHouse | kUnplaced))
-                continue;
-            const auto p = world_.position(m.slot);
-            const float height = m.vehicle_like() ? 175.f : 90.f;
+        bool clear_of_movers = true;
+        const auto test = [&](const SpatialIndex::Entry& e) {
+            const auto* m = clear_of_movers ? world_.mover(world_.id(e.slot)) : nullptr;
+            if (!m || m->id == id || world_.flags(m->slot) & (kHidden | kInVehicle | kInHouse | kUnplaced))
+                return;
+            const auto p = world_.position(m->slot);
+            const float height = m->vehicle_like() ? 175.f : 90.f;
             if (p.z + height < box.z_min || p.z > box.z_max)
-                continue;
-            if (overlaps(box, {p.x, p.y, std::max(14.f, m.params.length / 2),
-                               std::max(14.f, m.params.width / 2), m.heading, p.z, p.z + height, m.id}))
-                return false;
+                return;
+            clear_of_movers = !overlaps(box, {p.x, p.y, std::max(14.f, m->params.length / 2),
+                                   std::max(14.f, m->params.width / 2), m->heading, p.z, p.z + height, m->id});
+        };
+        for (auto group : {SpatialGroup::Person, SpatialGroup::Vehicle, SpatialGroup::Object}) {
+            // Half the longest vehicle (vehicle_params clamps at 3000), or what the index knows.
+            const float reach = std::hypot(box.half_length, box.half_width) +
+                                std::max(1600.f, world_.spatial().max_reach(group));
+            world_.spatial().for_box(group, box.x - reach, box.y - reach, box.x + reach, box.y + reach, test);
         }
-        return true;
+        return clear_of_movers;
     };
     const Obstacle cage{basket.x, basket.y,      r.half_depth,  r.half_width,
                         heading,  basket.z - 21, basket.z + 75, id};

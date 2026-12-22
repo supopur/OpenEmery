@@ -28,7 +28,6 @@ constexpr Partial kPartial[] = {
     {"Game", "CreateAreaLightsAroundTrigger", "up to 128 named ground markers"},
     {"Game", "SetDefaultMessageGroup", "group stored, voice selection pending"},
     {"Person", "GetMessageGroup", "mission default only"},
-    {"GameObject", "StartParticleEffect", "reveals and marks the emitter"},
     {"GameObject", "SetHighlighted", "mission ground ring"},
     {"Mission", "GetDefaultCommentForEfficiency", "estimated score bands, first variant"},
     {"Audio", "PlayTextureVideo", "up to eight silent material videos per player"},

@@ -34,3 +34,4 @@ __pycache__/
 /.claude/worktrees/
 /.claude/agy/
 stub-log.txt
+call-log.txt

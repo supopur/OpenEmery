@@ -363,3 +363,35 @@ TEST_CASE("gltf: a cut off or damaged file is refused or imported, never a crash
         CHECK_FALSE(gltf::read_gltf(bytes_of(h.json.substr(0, n)), {}, reader_of(h)).ok());
     }
 }
+
+TEST_CASE("gltf: a small file cannot claim huge amounts of data") {
+    // One node, one primitive; `positions` is the count of an accessor with no buffer view.
+    const auto unbacked = [](const std::string& count) {
+        return R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0}],)"
+               R"("accessors":[{"componentType":5126,"type":"VEC3","count":)" +
+               count + R"(}],"meshes":[{"primitives":[{"attributes":{"POSITION":0}}]}]})";
+    };
+    const auto huge = gltf::read_gltf(bytes_of(unbacked("999999999")));
+    REQUIRE_FALSE(huge.ok());
+    CHECK(huge.error().message.find("accessor") != std::string::npos);
+
+    const std::string buffer =
+        R"({"asset":{"version":"2.0"},"buffers":[{"byteLength":3000000000,)"
+        R"("uri":"data:application/octet-stream;base64,AAAA"}]})";
+    const auto big = gltf::read_gltf(bytes_of(buffer));
+    REQUIRE_FALSE(big.ok());
+    CHECK(big.error().message.find("buffers") != std::string::npos);
+}
+
+TEST_CASE("gltf: a misaligned sparse accessor is refused") {
+    Handmade h = triangle(R"({"name":"hull","mesh":0})");
+    // Indices of 16 bits at an odd offset.
+    const std::string from = R"({"bufferView":0,"componentType":5126,)";
+    const std::size_t at = h.json.find(from);
+    REQUIRE(at != std::string::npos);
+    h.json.insert(at + 1, R"("sparse":{"count":1,"indices":{"bufferView":1,"byteOffset":1,"componentType":5123},)"
+                          R"("values":{"bufferView":0}},)");
+    const auto in = gltf::read_gltf(bytes_of(h.json), {}, reader_of(h));
+    REQUIRE_FALSE(in.ok());
+    CHECK(in.error().message.find("sparse") != std::string::npos);
+}

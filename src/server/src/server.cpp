@@ -19,6 +19,7 @@
 #include <mutex>
 #include <numbers>
 #include <thread>
+#include <unordered_set>
 
 #if defined(_WIN32)
 #ifndef NOMINMAX
@@ -205,6 +206,24 @@ void set_keys(std::uint8_t keys) {
 } // namespace
 
 namespace {
+
+// A client's unit list: each unit once, in its order, and no more than a selection can hold, so
+// that no message makes the scripts run without bound.
+constexpr std::size_t kMaxOrderUnits = 512;
+constexpr std::size_t kMaxPointerAlone = 8; // units asked one by one for a hover
+std::vector<sim::ObjectId> unit_list(const std::vector<sim::ObjectId>& units) {
+    std::vector<sim::ObjectId> out;
+    std::unordered_set<std::uint32_t> seen;
+    for (const sim::ObjectId unit : units) {
+        if (out.size() == kMaxOrderUnits) {
+            break;
+        }
+        if (seen.insert(unit.value).second) {
+            out.push_back(unit);
+        }
+    }
+    return out;
+}
 
 std::vector<sim::ObjectId> click_candidates(const net::Click& click) {
     std::vector<sim::ObjectId> candidates{click.target};
@@ -630,6 +649,17 @@ struct GameServer::Impl {
         return script::choose_command(host, s, units, target, at, double_click, command);
     }
 
+    // A unit's own default, for a selection with no command in common (a vehicle that drives
+    // and one that flies). A right click on a selected unit offers each unit itself.
+    script::CommandChoice resolve_alone(sim::ObjectId unit, std::span<const sim::ObjectId> units,
+                                        net::Click click) {
+        if (std::find(units.begin(), units.end(), click.target) != units.end()) {
+            click.target = unit;
+            click.scenery = false;
+        }
+        return resolve_click(std::span{&unit, 1}, click, {});
+    }
+
     void order(Client& c, const net::Order& m) {
         net::OrderDone done;
         if (!session->scripts) {
@@ -646,7 +676,7 @@ struct GameServer::Impl {
         // picked and waits for the player's target (script::press_command).
         const bool press = on_self && !command.empty();
         std::vector<sim::ObjectId> units;
-        for (const sim::ObjectId unit : m.units) {
+        for (const sim::ObjectId unit : unit_list(m.units)) {
             std::string reason;
             if (s.may_command(c.player, unit, &reason)) {
                 units.push_back(unit);
@@ -670,17 +700,27 @@ struct GameServer::Impl {
             c.connection->send(net::encode(done));
             return;
         }
-        const auto& name = choice.command;
-        const auto target = choice.target;
-        const bool own = on_self || (target && std::find(units.begin(), units.end(), target) != units.end());
-        const auto spots = !own && !target ? spread(below, units.size()) : std::vector<Vec3>(units.size(), position);
+        const bool separately = command.empty() && !on_self && choice.command.empty() && units.size() > 1;
+        const auto spots = spread(below, units.size());
         bool drop = false, ran_any = false;
         for (std::size_t i = 0; i < units.size(); ++i) {
             const sim::ObjectId unit = units[i];
             if (!s.world().exists(unit)) {
                 continue;
             }
-            Vec3 at = spots[i];
+            script::CommandChoice mine = choice;
+            if (separately) {
+                mine = resolve_alone(unit, units, m.click);
+                if (mine.activate) {
+                    mine = {}; // picking a command for the next click takes the whole selection
+                }
+            }
+            const auto& name = mine.command;
+            const auto target = mine.target;
+            const bool own = on_self || (target && (separately ? target == unit
+                                                              : std::find(units.begin(), units.end(), target) !=
+                                                                    units.end()));
+            Vec3 at = !own && !target ? spots[i] : position;
             if (!scenery || !target || !s.aerial(unit) || !std::isfinite(at.z)) {
                 at.z = s.ground_height(at.x, at.y);
             }
@@ -743,7 +783,8 @@ struct GameServer::Impl {
         net::CommandBar bar;
         bar.units = m.units;
         std::vector<sim::ObjectId> units;
-        for (const sim::ObjectId unit : m.units) {
+        const std::vector<sim::ObjectId> listed = unit_list(m.units);
+        for (const sim::ObjectId unit : listed) {
             if (sim().may_command(c.player, unit)) {
                 units.push_back(unit);
             }
@@ -755,7 +796,7 @@ struct GameServer::Impl {
         done_answering();
         c.bar_shown = bar.buttons;
         if (order_log) {
-            order_log->state(sim(), m.units, bar.buttons);
+            order_log->state(sim(), listed, bar.buttons);
         }
         c.connection->send(net::encode(bar));
     }
@@ -766,12 +807,22 @@ struct GameServer::Impl {
         if (session->scripts) {
             answer_for(c, m.keys);
             std::vector<sim::ObjectId> units;
-            for (const auto unit : m.units) {
+            for (const auto unit : unit_list(m.units)) {
                 if (s.may_command(c.player, unit)) {
                     units.push_back(unit);
                 }
             }
-            const auto choice = resolve_click(units, m.click, m.command);
+            auto choice = resolve_click(units, m.click, m.command);
+            if (m.command.empty() && choice.command.empty() && units.size() > 1) {
+                // As order(): each unit its own. The first few are enough for a cursor.
+                for (std::size_t i = 0; i < std::min(units.size(), kMaxPointerAlone); ++i) {
+                    auto mine = resolve_alone(units[i], units, m.click);
+                    if (mine.check.valid && !mine.activate) {
+                        choice = std::move(mine);
+                        break;
+                    }
+                }
+            }
             out = {choice.check.valid ? choice.target : sim::kNoObject, choice.check.cursor,
                    choice.check.valid, choice.check.label};
             done_answering();
@@ -788,7 +839,7 @@ struct GameServer::Impl {
         sim::Simulation& s = sim();
         if (session->scripts && !m.command.empty()) {
             std::vector<sim::ObjectId> units;
-            for (const sim::ObjectId unit : m.units) {
+            for (const sim::ObjectId unit : unit_list(m.units)) {
                 if (units.size() == net::kMaxTargetUnits) {
                     break;
                 }
@@ -1049,7 +1100,7 @@ struct GameServer::Impl {
                 return;
             }
         }
-        if (!session->scripts->find_command("FOXCMInsertCall")) {
+        if (!session->scripts || !session->scripts->find_command("FOXCMInsertCall")) {
             return;
         }
         // The command takes the call and a number that picks its place: id + 1000 * number. It

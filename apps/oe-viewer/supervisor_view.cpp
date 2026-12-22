@@ -4,6 +4,8 @@
 #include "oe/codec/legacy/ui.hpp"
 
 #include <algorithm>
+#include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 
@@ -19,12 +21,18 @@ constexpr const char* kLanguage = "us";
 constexpr double kOvertime = 3;
 constexpr double kLongest = 300;
 
-// Read on the viewer thread. A looping screen reuses its compressed bytes on every pass.
+// Reads on the player's thread: a clip is megabytes and must not stall a frame. The loader's VFS
+// outlives every player and its reads are const (the asset workers read it too). A looping screen
+// keeps the bytes of its first pass: each later player starts after the one before it has read.
 codec::video::MpegPlayer::Reader movie_reader(AssetLoader& loader, const std::string& path, bool loop = false) {
-    auto data = std::make_shared<Result<Bytes>>(loader.vfs().read(path));
-    return [data, loop]() -> Result<Bytes> {
-        if (loop) return *data;
-        return std::move(*data);
+    const vfs::Vfs* files = &loader.vfs();
+    if (!loop) {
+        return [files, path] { return files->read(path); };
+    }
+    auto kept = std::make_shared<std::optional<Result<Bytes>>>();
+    return [files, path, kept]() -> Result<Bytes> {
+        if (!*kept) kept->emplace(files->read(path));
+        return **kept;
     };
 }
 

@@ -296,6 +296,9 @@ TEST_CASE("editor recovery offers the autosave when the journal is missing or un
         d->recover();
         CHECK_FALSE(d->recovery_available());
         CHECK(markers(*d).write() == edited);
+        const auto copy = read_file(recovery / "file-before-recovery");
+        REQUIRE(copy.ok());
+        CHECK(*copy == saved);
         CHECK(d->dirty());
         CHECK_FALSE(d->history().can_undo());
     }
@@ -306,6 +309,33 @@ TEST_CASE("editor recovery offers the autosave when the journal is missing or un
     CHECK(markers(*d).write() == edited);
     REQUIRE(d->save());
     CHECK_FALSE(std::filesystem::exists(autosave));
+}
+
+TEST_CASE("editor saving over a file changed since it was read keeps that version") {
+    TempDir dir;
+    const auto file = dir.path / "a.toml";
+    auto copy = file;
+    copy += ".bak";
+    const Bytes first{1}, theirs{2}, ours{3};
+
+    auto kept = write_keeping_newer(file, std::nullopt, first);
+    REQUIRE(kept.ok());
+    CHECK_FALSE(*kept);
+    kept = write_keeping_newer(file, first, ours); // unchanged since
+    REQUIRE(kept.ok());
+    CHECK_FALSE(*kept);
+    CHECK_FALSE(std::filesystem::exists(copy));
+
+    REQUIRE(write_file_atomic(file, theirs).ok());
+    kept = write_keeping_newer(file, ours, first);
+    REQUIRE(kept.ok());
+    CHECK(*kept);
+    const auto saved = read_file(copy);
+    REQUIRE(saved.ok());
+    CHECK(*saved == theirs);
+    const auto now = read_file(file);
+    REQUIRE(now.ok());
+    CHECK(*now == first);
 }
 
 TEST_CASE("editor recovery keeps an unreadable autosave until explicitly discarded") {

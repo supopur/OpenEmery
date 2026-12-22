@@ -1169,3 +1169,28 @@ TEST_CASE("simulation: a vehicle follows its off-map entry lane before joining t
     sim.tick();
     CHECK(sim.world().mover(car)->route.size() >= 3); // back on the road network
 }
+
+TEST_CASE("simulation: a script command that replaces its own protected list appends instead") {
+    Simulation sim(SimSetup{});
+    const ObjectId engine = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "engine", {}, 0, kNoPlayer});
+    const ObjectId person = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "p", {}, 0, kNoPlayer});
+    // BFERF's quick attack: a new list with "leave the engine", then another with the walk.
+    sim.set_command_handler([&](const Simulation::ScriptCommandCall&) {
+        sim.execute(cmd::LeaveVehicle{person, ActionInsert::NewList});
+        sim.execute(cmd::MoveTo{person, {500, 0, 0}, ActionInsert::NewList});
+    });
+    cmd::ExecuteCommand queued;
+    queued.object = engine;
+    queued.command = "Schnellangriff";
+    sim.execute(queued);
+    sim.tick();
+    const auto& q = sim.world().mover(person)->actions;
+    REQUIRE(q.size() == 2);
+    CHECK(q[0].type == Action::Type::LeaveVehicle);
+    CHECK(q[1].type == Action::Type::Move);
+    // Outside that command the protected front still refuses a new list.
+    sim.execute(cmd::MoveTo{person, {0, 500, 0}, ActionInsert::NewList});
+    CHECK(q.size() == 2);
+}

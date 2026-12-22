@@ -164,7 +164,7 @@ top edge (**confirmed**).
    transport it needs (ambulance, helicopter). A status line shows the unit's name and the
    command under the mouse or in progress (e.g. "paramedic – enter vehicle").
    OpenEmery shows, beside a selected unit, the casualty it is treating or carrying
-   (`ObjectState::patient`), otherwise the casualty under the pointer, with the ambulance and
+   (`ObjectState::patient`), otherwise a damaged vehicle under the pointer (not a person), with the ambulance and
    helicopter icons on or off by the transport it may take ("Transport icons" below).
 
 **Top right: minimap**, collapsible. Below it, toggle buttons: three eye buttons for saved
@@ -295,8 +295,10 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
 - **A vehicle's equipment is unlimited** in the base game; mods' scripts limit it
   themselves (`vehicle_stock` = 0).
 - **Cool runs until another order** (`cool_seconds` = 0).
-- **Nobody can get into a vehicle while holding equipment**: put it away first
-  (`enter_vehicle_with_equipment` = false).
+- **People can get into a vehicle while holding equipment** and keep it
+  (`enter_vehicle_with_equipment` = true, the maintainer's rule, replacing the earlier
+  answer that nobody can). **Unknown:** which equipment the original lets into a vehicle
+  (a doctor's medibag, probably yes? a firefighter's hose, probably no?).
 
 **Fetching equipment (scripts, research of 2026-12-15).**
 - **Base game: always a click on a vehicle (confirmed).** The eight `Get*` commands
