@@ -191,8 +191,7 @@ bool Simulation::target_down(ObjectId target) const {
         return p->injured;
     }
     const std::uint32_t s = world_.slot(target);
-    return s != World::kNoSlot && world_.kind(s) == ObjectKind::Vehicle && fire_.max_energy(target) > 0 &&
-           fire_.energy(target) <= 0;
+    return s != World::kNoSlot && world_.kind(s) == ObjectKind::Vehicle && fire_.destroyed(target);
 }
 
 ObjectId Simulation::aim_target(ObjectId shooter) const {

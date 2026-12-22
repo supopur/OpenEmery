@@ -1,5 +1,6 @@
 #include "oe/sim/simulation.hpp"
 
+#include "oe/sim/queries.hpp"
 #include "oe/sim/vec.hpp"
 #include "vehicle_geometry.hpp"
 #include "walk_batch.hpp"
@@ -177,6 +178,8 @@ Simulation::Simulation(const SimSetup& setup) : setup_(setup), money_(setup.mone
         freeplay_.init(*setup_.freeplay_params, setup_.seed);
         if (setup_.freeplay) {
             time_of_day_ = setup_.freeplay_params->start_time_seconds;
+            const float factor = setup_.freeplay_params->time_speed_factor;
+            day_speed_ = std::isfinite(factor) ? std::clamp(24.0f * factor, 0.0f, 10000.0f) : 24.0f;
         }
     }
 }
@@ -1224,7 +1227,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetPersonValue>) {
                 if (system_only() && check(c.person)) {
-                    persons_.set_value(c.person, c.what, c.value, person_events_);
+                    persons_.set_value(c.person, c.what, c.value);
                 }
             } else if constexpr (std::is_same_v<T, cmd::Contaminate>) {
                 if (system_only() && check(c.person)) {
@@ -2017,7 +2020,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     spec.rotation = rotation_z(c.heading);
                     spec.owner = c.owner;
                     spec.flags = kUpright;
-                    if (c.unplaced && (c.kind == ObjectKind::Vehicle || c.kind == ObjectKind::Person)) {
+                    if (c.unplaced) {
                         spec.flags |= kUnplaced;
                     }
                     ensure_prototype(c.prototype);
@@ -3415,7 +3418,7 @@ std::optional<Vec3> Simulation::free_stand_spot(const Mover& m, Vec3 target) {
     for (const Mover& o : world_.movers()) {
         if (o.id == m.id || o.id == m.linked || o.vehicle_like() || o.vehicle || o.house || o.loaded_on ||
             world_.kind(o.slot) != ObjectKind::Person ||
-            (world_.flags(o.slot) & (kHidden | kInVehicle | kInHouse)) != 0) {
+            (world_.flags(o.slot) & (kHidden | kInVehicle | kInHouse | kUnplaced)) != 0) {
             continue;
         }
         if (const PersonState* p = persons_.find(o.id); p && (p->carried_by || p->led_by)) {
@@ -4065,6 +4068,7 @@ void Simulation::build_vehicle_index() {
     const auto& movers = world_.movers();
     for (std::uint32_t i = 0; i < movers.size(); ++i) {
         const Mover& v = movers[i];
+        if (world_.flags(v.slot) & kUnplaced) continue;
         // One that collides with nothing (a marker) is driven through.
         // A vehicle carried by another (on a flatbed, inside) moves with it.
         if (!v.vehicle_like() && !v.vehicle && !v.house &&
@@ -4149,7 +4153,7 @@ bool Simulation::collides(const Mover& m, Vec3 from, Vec3 to, float heading, Obj
         // A vehicle can cross a cell boundary earlier in this same tick. The live index
         // tracks this and lets a long vehicle be found even when its centre is far away.
         const auto check = [&](const SpatialIndex::Entry& e) {
-            if (world_.flags(e.slot) & (kHidden | kInVehicle | kInHouse)) return;
+            if (world_.flags(e.slot) & (kHidden | kInVehicle | kInHouse | kUnplaced)) return;
             const auto index = world_.mover_index(e.slot);
             if (index == World::kNoSlot) return;
             const Mover& other = world_.movers()[index];
@@ -6020,6 +6024,13 @@ void Simulation::add_person(ObjectId id, const std::string& prototype, const mod
     const model::PersonPrototype* proto =
         it != setup_.units.end() && it->second.person ? &*it->second.person : nullptr;
     persons_.add(id, proto, traits, squad);
+    if (proto && !proto->paramedic_team && !proto->rescue_dog &&
+        (it->second.type == 12 || world_.find_command(world_.slot(id), "Heal") ||
+         lower_ascii(prototype).find("doctor") != std::string::npos)) {
+        if (auto* p = persons_.find(id); p && p->role == PersonRole::Squad) {
+            p->auto_heal_distance = kPersonReach;
+        }
+    }
 }
 
 bool Simulation::being_treated(ObjectId person) const {
@@ -6129,6 +6140,40 @@ void Simulation::heal_step(Mover& m, Action& a) {
     world_.set_rotation(m.slot, rotation_z(m.heading));
     world_.set_flags(m.slot, world_.flags(m.slot) | kUpright);
     persons_.treat(*t, m.id, keep_alive, tick_);
+}
+
+void Simulation::update_idle_doctors() {
+    const auto interval = static_cast<std::uint32_t>(std::lround(12.0f / base_dt_));
+    QueryFilter filter;
+    filter.kinds = kQueryPersons;
+    filter.movers_only = true;
+    std::vector<QueryHit> nearby;
+    std::vector<ObjectId> assigned;
+    for (auto& doctor : persons_.all()) {
+        if (doctor.auto_heal_distance <= 0) continue;
+        const auto* mover = world_.mover(doctor.id);
+        if (!mover || doctor.injured || doctor.carried_by || doctor.carrying || doctor.led_by ||
+            doctor.arrested || mover->vehicle || !mover->actions.empty() ||
+            (world_.flags(mover->slot) & (kHidden | kUnplaced))) {
+            doctor.idle_ticks = 0;
+            continue;
+        }
+        if (++doctor.idle_ticks < interval) continue;
+        doctor.idle_ticks = 0;
+        if (const auto* heal = world_.find_command(mover->slot, "Heal"); heal && !heal->enabled) continue;
+        query_radius(world_, world_.position(mover->slot), doctor.auto_heal_distance, filter, nearby);
+        for (const auto& hit : nearby) {
+            const auto* p = persons_.find(hit.id);
+            if (!p || !p->injured || p->dead || p->stable || p->carried_by || p->led_by ||
+                persons_.being_treated(*p, tick_)) continue;
+            const auto* target = world_.mover(hit.id);
+            if (!target || target->vehicle || target->house != mover->house) continue;
+            if (std::find(assigned.begin(), assigned.end(), hit.id) != assigned.end()) continue;
+            apply(CommandMessage{kSystemPlayer, cmd::Heal{doctor.id, hit.id, false, ActionInsert::Append}});
+            assigned.push_back(hit.id);
+            break;
+        }
+    }
 }
 
 bool Simulation::dog_is_free(ObjectId dog) const {
@@ -6688,6 +6733,8 @@ void Simulation::tick() {
     run_timers();
     take(stats_.timers_ms);
     update_signals();
+    begin_mission_tick();
+    update_idle_doctors();
     dispatch_mission_calls(); // deliver replacement and abort notifications before the next pre
     mission_pre_actions();
     take(stats_.mission_ms);
@@ -6831,8 +6878,19 @@ void Simulation::tick() {
     take(stats_.fire_ms_unused);
     update_behaviour();
     take(stats_.behaviour_ms);
-    // **likely**: advances at 1 game second per sim second until time speed is modelled.
-    time_of_day_ = wrap_time_of_day(time_of_day_ + dt_ * day_speed_);
+    // Only natural clock advances pay earnings. Setting the time is a jump.
+    constexpr double noon = 12 * 3600;
+    const double next_time = time_of_day_ + static_cast<double>(dt_) * day_speed_;
+    if (setup_.freeplay && setup_.freeplay_params && !freeplay_.over && time_of_day_ < noon && next_time >= noon) {
+        const auto& params = *setup_.freeplay_params;
+        const auto room = params.max_budget > 0 ? static_cast<std::int64_t>(params.max_budget) - money_
+                                                : params.earnings;
+        if (params.earnings > 0 && room > 0) {
+            const auto income = static_cast<std::int32_t>(std::min<std::int64_t>(params.earnings, room));
+            apply(CommandMessage{kSystemPlayer, cmd::AddMoney{income}});
+        }
+    }
+    time_of_day_ = wrap_time_of_day(next_time);
     ++tick_;
     // Only unfinished animations need a tick. Finished poses remain in the snapshot.
     std::erase_if(moving_doors_, [&](const auto& entry) {
@@ -7033,7 +7091,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
                 s.flags |= kFleeingSuspect;
             if (p->dying > 0) {
                 s.flags |= kDying;
-                s.health = std::clamp(p->dying / std::max(persons_.rules().revive_seconds, 0.001f), 0.0f, 1.0f);
+                s.health = std::clamp(p->dying / WoundRules::revival_reserve, 0.0f, 1.0f);
             }
             s.flags |= p->carried_by ? kCarried : 0u;
             s.patient = p->carrying;
@@ -7052,6 +7110,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
         ObjectState& s = out.objects.emplace_back();
         s.id = id;
         s.flags = world_.flags(slot);
+        if (s.flags & kUnplaced) s.flags |= kHidden;
         s.position = world_.position(slot);
         s.rotation = world_.rotation(slot);
         s.health = 1;

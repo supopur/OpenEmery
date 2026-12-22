@@ -368,3 +368,14 @@ TEST_CASE("sim queries: turning a car can put a nearby target within reversing r
     sim.execute(cmd::SetHeading{car, 0});
     CHECK(sim.driving_distance(car, to) == forward);
 }
+
+TEST_CASE("sim queries: a newly created unit enters spatial searches on placement") {
+    Simulation sim(SimSetup{});
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "offmap", {}, 0, kNoPlayer, true});
+    QueryFilter filter;
+    filter.kinds = kQueryPersons | kQueryHidden;
+    CHECK(query_count(sim.world(), {}, 200, filter) == 0);
+    sim.execute(cmd::SetPosition{id, {100, 0, 0}});
+    CHECK(query_count(sim.world(), {}, 200, filter) == 1);
+}

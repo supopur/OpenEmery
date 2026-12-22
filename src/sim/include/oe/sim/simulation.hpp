@@ -1719,7 +1719,7 @@ class Simulation {
     void extinguish_step(Mover& m, Action& a);
     std::uint64_t tick_ = 0;
     double time_of_day_ = 0; // seconds since midnight [0, 86400)
-    float day_speed_ = 1;    // clock seconds per sim second; 1 until a script says (**likely**)
+    float day_speed_ = 1;    // clock seconds per sim second, overridden by freeplay or scripts
     std::optional<model::DayCycle> day_cycle_;
     float game_speed_ = 1;
     std::int32_t money_ = 0;
@@ -1842,6 +1842,8 @@ class Simulation {
     void resolve_explosions();
     void mission_pre_actions();
     void mission_events();
+    void update_idle_doctors();
+    void begin_mission_tick();
     void update_mission();
     void update_trigger_events();
     bool touches_polygon(std::uint32_t slot, const std::vector<Vec3>& polygon) const;

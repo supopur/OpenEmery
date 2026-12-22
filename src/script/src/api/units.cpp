@@ -508,7 +508,7 @@ bool free_vehicle(std::initializer_list<VehicleType> types, int crew, int transp
             (s->world().flags(m.slot) & (sim::kHidden | sim::kUnplaced))) continue;
         const auto* unit = s->unit(m.id);
         if (!unit || std::ranges::find(types, static_cast<VehicleType>(unit->type)) == types.end()) continue;
-        if (s->fire().max_energy(m.id) > 0 && s->fire().energy(m.id) <= 0) continue;
+        if (s->fire().destroyed(m.id)) continue;
         if (empty && (!m.passengers.empty() || !m.transports.empty() || !m.carried_objects.empty())) continue;
         if (m.passengers.size() + static_cast<std::size_t>(crew) <= m.max_passengers &&
             m.transports.size() + static_cast<std::size_t>(transport) <= m.max_transports) return true;

@@ -63,7 +63,7 @@ enum Contamination : std::uint8_t {
 enum class PersonValue : std::uint8_t {
     Health,
     MaxHealth,
-    Life,     // at 0: injured and dead
+    Life,     // assignment alone never injures a standing person
     MaxLife,
     InjuredLifeDrain,
     ContaminationLifeDrain,
@@ -93,16 +93,14 @@ struct WoundRules {
     float max_bleeding = 40;        // health per second
     float vest_protection = 0.85f;  // of a vest a squad police prototype wears (see vest_resistance)
     float vest_resistance = 100;    // Shot resistance from which a squad police prototype is vested
-    // A casualty whose life runs out is not dead yet: for this long a doctor can still revive it
-    // with an ordinary treatment (base game, maintainer: "about 20-30 s"; docs/sim.md "Casualties").
-    float revive_seconds = 25;
+    static constexpr float revival_reserve = 30; // life below zero before death
 };
 
 struct PersonState {
     ObjectId id;
     float health = 1000, max_health = 1000;
     float life = 1000, max_life = 1000;
-    float injured_drain = 2;      // life per second while injured and untreated
+    float injured_drain = 2;      // life per second while injured and unstable
     float contamination_drain = 2; // life per second while contaminated (health while not injured)
     float medical_gain = 10;      // life per second while treated
     std::array<float, kInjuryReasonCount> resistance{};
@@ -114,7 +112,7 @@ struct PersonState {
     bool classified = false; // triage done (a treatment started, or a script said so)
     bool gangster_symbol_disabled = false; // no gangster marker over the person (scripts set it)
     bool stable = false;     // treated until life was full: drains no more
-    float dying = 0;         // seconds left to revive it after its life ran out; 0: not dying
+    float dying = 0;         // remaining life reserve at or below zero; 0 otherwise
     bool keep_alive = false; // the current treatment only holds life (PushActionHeal's flag)
     bool paramedic_team = false, rescue_dog = false; // from the prototype
     bool blood_puddle = false;     // set when it goes down from a shot or bleeding (or by a script)
@@ -123,7 +121,9 @@ struct PersonState {
     bool vest_from_resistance = false; // the vest is the prototype's Shot resistance: not both
     LongGun long_gun = LongGun::Rifle; // what EQUIP_RIFLE is for this person
     int upgrade_level = 0;          // legacy SetUpgradeLevel (scripts' own progression, no engine effect)
-    float auto_heal_distance = 0;   // legacy SetAutoHealDistance; 0: none (stored for scripts and the AI)
+    float auto_heal_distance = 0; // zero disables automatic care
+    std::uint32_t idle_ticks = 0; // server only, until the next search
+    std::uint64_t treatment_start = 0; // first tick of uninterrupted care, server only
     ObjectId healer;               // who treated it last
     std::uint64_t treated_tick = 0; // 1 + the tick it was last treated in; 0: never
     std::uint8_t lod_period = 1;    // ticks between its updates: its LOD tier (docs/sim.md "Simulation LOD")
@@ -209,7 +209,7 @@ class PersonSystem {
     // Injured now (health 0), life as it is. Nothing if already injured.
     void injure(ObjectId id, InjuryReason reason, std::vector<PersonEvent>& events);
     void kill(ObjectId id, InjuryReason reason, std::vector<PersonEvent>& events);
-    void set_value(ObjectId id, PersonValue what, float value, std::vector<PersonEvent>& events);
+    void set_value(ObjectId id, PersonValue what, float value);
     void contaminate(ObjectId id, std::uint8_t bits, bool on);
     // Sets the resistance against one injury reason (legacy Person::SetResistance).
     void set_resistance(ObjectId id, InjuryReason reason, float value);
@@ -230,7 +230,6 @@ class PersonSystem {
 
   private:
     void set_dead(PersonState& p, InjuryReason reason, std::vector<PersonEvent>& events);
-    void start_dying(PersonState& p, std::vector<PersonEvent>& events);
     // Vest of a prototype: its own (OpenEmery), else one from a squad police Shot resistance.
     void take_vest(PersonState& p, const model::PersonPrototype& prototype) const;
     std::vector<PersonState> persons_; // sorted by id

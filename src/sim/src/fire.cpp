@@ -1201,23 +1201,27 @@ bool FireSystem::set_value(const World& world, ObjectId object_id, FireId fire, 
     ObjectFire* o = object(object_id);
     bool done = false;
     switch (what) {
-    case FireValue::Energy:
-        if (o) {
-            o->energy = std::clamp(value, 0.0f, o->max_energy);
-            if (o->energy > 0.0f) {
-                o->destroyed = false;
-            } else if (o->kind == ObjectKind::Vehicle && !o->destroyed) {
-                o->destroyed = true;
-                events.push_back(event::Destroyed{o->id});
-            }
+    case FireValue::DamageVehicle:
+        return damage_energy(object_id, value, events);
+    case FireValue::DestroyVehicle:
+        if (!o || o->kind != ObjectKind::Vehicle) return false;
+        if (!o->destroyed) {
+            o->energy = 0;
+            o->destroyed = true;
+            events.push_back(event::Destroyed{o->id});
             touch(*o);
-            return true;
         }
-        return false;
+        return true;
+    case FireValue::Energy:
+        if (!o) return false;
+        o->energy = std::max(0.0f, value);
+        o->damaged = false; // assignment supersedes damage pending this tick
+        if (o->energy > 0) o->destroyed = false;
+        touch(*o);
+        return true;
     case FireValue::MaxEnergy:
         if (o) {
             o->max_energy = std::max(0.0f, value);
-            o->energy = std::min(o->energy, o->max_energy);
             touch(*o);
             return true;
         }
@@ -2276,7 +2280,7 @@ void FireSystem::update_objects(const World& world, float dt, std::vector<FireEv
             continue;
         }
         if (o->kind == ObjectKind::Vehicle) {
-            if (o->energy <= 0.0f && !o->destroyed) {
+            if (o->damaged && o->energy <= 0.0f && !o->destroyed) {
                 o->destroyed = true;
                 events.push_back(event::Destroyed{o->id});
             }
@@ -2670,6 +2674,11 @@ FireCategory FireSystem::category(ObjectId id) const {
 
 bool FireSystem::is_live(ObjectId id) const {
     return any_fire(id, [&](std::uint32_t i) { return live_[i] != 0; });
+}
+
+bool FireSystem::destroyed(ObjectId id) const {
+    const auto* o = object(id);
+    return o && o->destroyed;
 }
 
 bool FireSystem::exploded(ObjectId id) const {

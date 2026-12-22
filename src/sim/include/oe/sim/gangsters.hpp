@@ -40,7 +40,7 @@ inline constexpr std::int32_t kBehaviourCivilianHostage = 2; // BEHAVIOUR_CIVILI
 struct GangsterRules {
     // false: the behaviours are only stored, as before 2026-12-17 (scripts do everything).
     bool enabled = true;
-    float scan_interval = 0.5f; // seconds between two looks of one gangster for a target
+    float scan_interval = 0.25f; // seconds between two looks of one gangster for a target
     // How far an attacking gangster sees (it needs a line of sight). Gunfights happen at any
     // distance it sees; this caps the search, for cost.
     float sight_range = 8000;
@@ -48,7 +48,7 @@ struct GangsterRules {
     float molotov_range = 2500; // ThrowMolotov
     float guard_range = 2000;   // GuardHostage, GuardPassage: intruders within this of the post
     float guard_leash = 400;    // a guard farther than this from its post walks back
-    float stone_interval = 4;   // seconds between two stones of one thrower
+    float stone_interval = 10.5f;   // seconds between two stones of one thrower
     float molotov_interval = 20;
     float smart_backoff_health = 0.5f; // AttackSquadSmart backs off below this share of its health
     // An attacking gangster (one that has a target) makes civilians within its civils flee range

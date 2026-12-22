@@ -203,8 +203,14 @@ TEST_CASE("gangsters: stones are thrown at the police, paced") {
             thrown += std::holds_alternative<event::ThingThrown>(e) ? 1 : 0;
         }
     }
-    CHECK(thrown >= 1);
-    CHECK(thrown <= 3); // one every stone_interval (4 s)
+    CHECK(thrown == 1);
+    for (int i = 0; i < static_cast<int>(std::lround(3 / sim.dt())); ++i) {
+        sim.tick();
+        for (const auto& e : sim.events()) {
+            if (std::holds_alternative<event::ThingThrown>(e)) ++thrown;
+        }
+    }
+    CHECK(thrown == 2);
     CHECK(sim.aim_target(g) == cop);
 }
 

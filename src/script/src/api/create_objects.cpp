@@ -15,8 +15,7 @@ Handle spawn_object(sim::ObjectKind kind, const char* prototype, const char* nam
     if (!s || !prototype || prototype[0] == '\0') {
         return {};
     }
-    // **likely**: Game::Create* spawns at the origin with default heading and no owner;
-    // scripts position and configure the returned handle afterwards.
+    // The bridge reports the off-map position while kUnplaced keeps this out of queries.
     const sim::ObjectId id = s->world().next_id();
     bridge::execute(sim::cmd::Spawn{
         kind,
@@ -59,13 +58,10 @@ void Game::RemoveGameObject(GameObject* obj) {
     }
 }
 
-// **likely**: Vehicle::Destroy marks the vehicle destroyed (energy = 0, emitting
-// event::Destroyed) without removing it from the world; scripts like mission 13 call
-// Hide() followed by Destroy().
 void Vehicle::Destroy() {
     if (const sim::ObjectId id = bridge::as_object(*this);
         id && bridge::is_kind(*this, sim::ObjectKind::Vehicle)) {
-        bridge::execute(sim::cmd::SetFireValue{id, {}, sim::FireValue::Energy, 0.0f});
+        bridge::execute(sim::cmd::SetFireValue{id, {}, sim::FireValue::DestroyVehicle, 0.0f});
     }
 }
 

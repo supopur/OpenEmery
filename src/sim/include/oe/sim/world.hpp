@@ -56,7 +56,7 @@ enum ObjectFlag : std::uint32_t {
     // (Simulation::is_player_unit).
     kPlayerUnit = 1u << 13,
     // In snapshots: an injured person whose life ran out, still to be revived by a doctor
-    // (PersonState::dying); ObjectState::health then holds the share of that countdown left.
+    // (PersonState::dying); ObjectState::health then holds the share of the life reserve left.
     kDying = 1u << 14,
     // An open house whose roof is not drawn: a script opened its ceiling, or a player's unit is inside.
     kRoofOff = 1u << 15,

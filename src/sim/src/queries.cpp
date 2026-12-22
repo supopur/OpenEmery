@@ -26,6 +26,7 @@ constexpr GroupKind kGroups[] = {{SpatialGroup::Person, kQueryPersons},
                                  {SpatialGroup::Object, kQueryObjects}};
 
 bool passes(const World& world, std::uint32_t slot, const QueryFilter& filter) {
+    if (world.flags(slot) & kUnplaced) return false;
     if ((filter.kinds & kQueryHidden) == 0 && (world.flags(slot) & kHidden) != 0) {
         return false;
     }
@@ -183,7 +184,7 @@ bool line_of_sight(const World& world, Vec3 a, Vec3 b) {
         world.spatial().for_box(
             group, std::min(a.x, b.x) - reach, std::min(a.y, b.y) - reach, std::max(a.x, b.x) + reach,
             std::max(a.y, b.y) + reach, [&](const SpatialIndex::Entry& e) {
-                if (blocked || (world.flags(e.slot) & kHidden) != 0) {
+                if (blocked || (world.flags(e.slot) & (kHidden | kUnplaced)) != 0) {
                     return;
                 }
                 const float across = world.radius_xy(e.slot);

@@ -214,7 +214,7 @@ int Queries()
     CHECK(sim.game_speed() == doctest::Approx(0.75));
     sim.execute(cmd::SetMissionCutscene{true});
 
-    // Move unit into trigger and advance 20 ticks (1s countdown + 0.1s timer).
+    // The countdown continues but the existing named timer waits for the scene to end.
     sim.execute(cmd::SetPosition{unit, {0, 0, 0}});
     for (int i = 0; i < 20; ++i) {
         sim.tick();
@@ -230,6 +230,10 @@ int Queries()
     CHECK(call_int(host, *sid, "GetTimers") == 1);
     CHECK(call_int(host, *sid, "GetCountdowns") == 1);
     CHECK(call_int(host, *sid, "CheckTriggerAfterMove") == 1);
+    for (int i = 22; i < 69; ++i) sim.tick();
+    CHECK(sim.is_comment_playing());
+    sim.tick();
+    CHECK_FALSE(sim.is_comment_playing());
     CHECK(call_int(host, *sid, "Queries") == 1);
 
     CHECK(call_int(host, *sid, "Order") == 1);

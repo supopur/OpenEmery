@@ -144,6 +144,10 @@ int TestFiresAndObjects()
     Vehicle v(vl.GetObject(0));
     if (!v.IsValid()) return -18;
     v.SetMaxEnergy(200.0f);
+    v.SetEnergy(250.0f);
+    if (v.GetEnergy() != 250.0f) return -80;
+    v.SetEnergy(0.0f);
+    if (v.IsDestroyed()) return -81;
     v.SetEnergy(150.0f);
     v.Damage(50.0f);
     if (v.GetEnergy() != 100.0f || v.GetMaxEnergy() != 200.0f) return -19;

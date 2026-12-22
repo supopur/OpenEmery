@@ -33,7 +33,15 @@ struct MissionTimer {
     std::uint32_t interval_ticks = 0; // 0 = single-shot
     std::uint64_t paused_remaining_ticks = 0;
     bool paused = false;
-    bool paused_by_cutscene = false;
+    bool held_by_scene = false;
+
+    bool suspended() const { return paused || held_by_scene; }
+    void suspend(bool& reason, bool on, std::uint64_t now) {
+        const bool was = suspended();
+        reason = on;
+        if (!was && suspended()) paused_remaining_ticks = due_tick > now ? due_tick - now : 1;
+        if (was && !suspended()) due_tick = now + paused_remaining_ticks;
+    }
 };
 
 struct MissionScoring {
@@ -96,7 +104,7 @@ struct MissionState {
 struct MissionCall {
     enum class Kind : std::uint8_t {
         Update,         // every tick
-        State,          // poll GetMissionState (a few times a second)
+        State,          // poll GetMissionState every running tick
         Timer,          // name, value (the timer's seconds)
         CountDownEnded,
         Trigger,        // name, object

@@ -194,7 +194,7 @@ void Simulation::check_water_jobs() {
         auto* m = world_.mover(c.person);
         auto* v = world_.mover(c.vehicle);
         auto* t = water_tank(c.vehicle);
-        bool valid = m && v && t && !(fire_.max_energy(c.vehicle) > 0 && fire_.energy(c.vehicle) <= 0) &&
+        bool valid = m && v && t && !fire_.destroyed(c.vehicle) &&
                      fit(persons_.find(c.person)) && !m->vehicle && !m->house && v->speed == 0 &&
                      !((world_.flags(m->slot) | world_.flags(v->slot)) & kHidden) &&
                      may_command(c.player, c.person) && may_command(c.player, c.vehicle);

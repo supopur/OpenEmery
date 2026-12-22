@@ -563,15 +563,13 @@ built, at `Spawn` and for traffic people:
 - **Health** (default 1000): damage lowers it (`HurtPerson`, fire, contamination). At 0
   the person is **injured**: lies down, drops what it carries, loses its actions, and
   accepts only `LeaveVehicle`, `Wait`, `DeleteOwner` and `SwitchAnim`.
-- **Life** (default 1000) counts only while injured: it drains at the injured life drain
-  (default 2 per second, so 500 s from full) and the contamination drain while
-  contaminated. At 0 the person is **dying**, not dead yet (`PersonState::dying`): for
-  `WoundRules::revive_seconds` (25 s) any treatment brings it back (life rises again, the doctor
-  carries on as with any casualty, also with `keep_alive`); then it is **dead**, for good. A
-  script's `SetLife(0)` on an injured person starts the countdown too, on a standing person it
-  kills. Snapshots mark a dying person `kDying`, its `health` the share of the countdown left; the
-  HUD's life bar blinks and shows it. A dead person is still injured (the scripts test
-  `IsInjured` before `IsDead`).
+- **Life** starts at 1000. An unstable casualty loses 2 per second by default.
+  Injury drain halves below zero. The ground reserve runs out at −30. A person
+  being carried dies below zero. Contamination and wound losses are additional.
+  At or below zero, snapshots set `kDying` and show the remaining fraction of
+  the 30-point reserve in the blinking health bar. A dead person still counts
+  as injured. Direct `SetHealth(0)` and `SetLife(0)` assignments on a standing
+  person cause neither injury nor death.
 - **Hidden casualties wait**: a person hidden by a script or by free play (`kHidden`, not inside
   a vehicle or a house) loses no life and does not bleed until it is shown (**likely**: free play
   hides the ready-made accident scenes `ccar*` with injured people until their event, and BFERF
@@ -581,12 +579,17 @@ built, at `Spawn` and for traffic people:
   (`patient_inside`) and treated without walking (BFERF's `heal.script`; maintainer: "the doctor
   must be inside the ambulance, then you click the ambulance"). From outside, a vehicle is no
   target. BFERF's ambulance energy bar during this is its own script's (`BehandelnRTW`).
-- **Treatment** (`Heal`): each tick a healer is next to the patient, life rises at the
-  patient's medical gain (default 10 per second) instead of draining. Full life makes the
-  patient **stable**: it no longer drains, stays injured (lying, to be carried off) and
-  `PersonTreated` is sent. With `keep_alive` (the script's `bool`) life only stops
-  draining. Treating a wounded squad member (not injured, health below full) raises
-  health. Treatment marks the patient **classified** (triage done).
+- **Treatment** (`Heal`) classifies the patient and stops bleeding immediately.
+  After 3.5 seconds of uninterrupted care the medical gain starts on top of
+  normal drain (default net gain 8 per second). A change of healer or an
+  interruption restarts the delay. Full life stabilizes the casualty and sends
+  `PersonTreated`. The casualty still needs transport. The `keep_alive` flag
+  holds ordinary drain without raising life. A wounded squad member still
+  standing receives health directly.
+- **Idle doctors** check for the nearest untreated casualty after 12 idle
+  seconds and issue a normal Heal order. The default reach is 150 units.
+  `SetAutoHealDistance` overrides it and zero disables it. The exact idle
+  delay and default reach are estimates. See [compatibility checks](legacy/compatibility-checks.md).
 - **Carrying** (`Lift`, `UnloadPerson`): a carrier next to an injured or drowning person
   picks it up; the carried person (`kCarried`) moves with the carrier. `UnloadPerson`
   puts it down 60 units in front. Entering a vehicle with a free transport place
@@ -624,7 +627,7 @@ built, at `Spawn` and for traffic people:
 |---|---|---|
 | `HurtPerson` | game | Lowers health (or the injured's life) by an amount, with a reason |
 | `InjurePerson`, `KillPerson` | game | Injures (life back to full if it was 0) or kills at once |
-| `SetPersonValue` | game | Sets health, max health, life, max life, the drains, the gain, the role or classified; life 0 kills |
+| `SetPersonValue` | game | Sets health, max health, life, max life, the drains, the gain, the role or classified |
 | `Contaminate` | game | Sets or clears one contamination kind |
 | `Heal` | unit | Walks within 150 of the patient, then treats it each tick until it is stable or healed; fails when the patient is dead, carried or in a vehicle |
 | `Lift` | unit | Walks within 150 of an injured or drowning person, picks it up; fails if the carrier already carries someone |
@@ -1104,7 +1107,7 @@ its effects (actions, shots, roles, aim targets).
   engine (rioters, free play) set. A gangster nobody set waits: behaviour 0 is ATTACKALL, and the
   base maps place gangsters that wait for their script (**likely**). CIVILARMED and CIVILUNARMED
   start nothing (the missions script them). The role civilian switches all of it off.
-- **The look:** every `scan_interval` (0.5 s), spread over the ticks, each looks for a target it
+- **The look:** every `scan_interval` (0.25 s), spread over the ticks, each looks for a target it
   sees (`line_of_sight`, at most 8 tests) among the 24 nearest persons, the primary target first,
   and pushes `Shoot`, `FistFight` or `Throw` before what it was doing (`ActionInsert::Insert`, so
   a walk or path resumes; a fight under way or a script's order that is not a walk, path, wait,
@@ -1119,7 +1122,7 @@ its effects (actions, shots, roles, aim targets).
 | ATTACKSQUAD_SMART (8) | squad | its shot range only; below `smart_backoff_health` (half) it flees from the target to its shot range |
 | GUARDHOSTAGE (2), GUARDPASSAGE (3) | squad | within `guard_range` (2000) of its post and its shot range; walks back to the post when farther than `guard_leash` (400) |
 | FISTFIGHT (7) | squad | `melee_range` (1500); drops its weapon |
-| THROWSTONES (6) | squad | `melee_range`; one stone per `stone_interval` (4 s) |
+| THROWSTONES (6) | squad | `melee_range`; one stone per `stone_interval` (10.5 s) |
 | THROWMOLOTOV (9) | squad vehicles first, then the squad | `molotov_range` (2500); one per `molotov_interval` (20 s) |
 
   The post is where the guard stood when it got the behaviour. A gangster that is fleeing
@@ -2549,7 +2552,7 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
 - **Script API:** `Game::ShowEvent` creates an active freeplay event and returns its id; `Game::SetEventFinished` closes an active event and updates score; `Game::Get/SetGlobalEventFrequencyFactor` read and update the simulation's frequency factor.
 - **Time of day (`<timezones>`, **likely**):** each block holds from its `starttime` until the next one; before the first of the day the day's last holds. A block's factor multiplies the event's `AverageFrequency` (pickpocketing, runningamok, murderer, shoplifting, bomber, rowdy, hostagetaking, arsonist, rabiddog, demonstration, bankrobbery; other events are not scaled), and `vehicletraffic` / `persontraffic` divide the wait between NPC spawns (0 stops them). The map's spawn limit stays.
 - **Weather (`<climate>`, **likely**):** starts in `initial`, stays a random `minduration`..`maxduration` seconds, then moves along a weighted `transition` (`cmd::SetWeather`, the game only). `Snapshot::weather` carries the target state (fog and its colour, rain, storm and wind speed, lightning factor, `changeduration` seconds). The viewer applies fog colour. Climate audio (`sound`, `sound2`) and coupling to fire remain open.
-- **Clean-up (`<cleanup>`, **likely**):** once a second, burnt-out vehicles (fire energy 0) and dead people that belong to no player are removed `wait min`..`max` seconds after they appear, once no player unit is within `deletewreck` / `killedperson` `safetyradius` (metres, 62.5 units; a huge value such as KH's 2000000000 means never). Occupied, towed, loaded and carried ones stay. `choppedtree`, `deleteobject`, `unburnobject`, `restoreposition` and `sliceablecar` are read or ignored but not applied.
+- **Clean-up (`<cleanup>`, **likely**):** once a second, destroyed vehicles and dead people that belong to no player are removed `wait min`..`max` seconds after they appear, once no player unit is within `deletewreck` / `killedperson` `safetyradius` (metres, 62.5 units; a huge value such as KH's 2000000000 means never). Occupied, towed, loaded and carried ones stay. `choppedtree`, `deleteobject`, `unburnobject`, `restoreposition` and `sliceablecar` are read or ignored but not applied.
 - **Challenge:** `ServerOptions::challenge` (`oe-viewer --challenge`), or a map with `challenge` in its name, loads `fp_params_challenge(_mp).xml`. The rating limits rise by `TimeFactor` each tick (the file's own comment). When the rating exceeds `UpperLimitHard` (risen) by `ChallengeAbortRatingDifference` (**likely**), `cmd::EndFreeplay` sets `Snapshot::freeplay_over`, shows a message of our own text and stops the director. The clock and the units keep running; there is no end screen.
 - **Specialized events (2026-12-21).** The following are approximations. Earthquakes shake the
   camera, ignite houses and injure civilians. The task tracks every selected house and casualty.
@@ -2613,7 +2616,12 @@ interface: docs/presentation.md "In-game interface".
   position before charging or spawning. A false result vetoes the call. The viewer
   leaves targeting on submission and gets no rejection notification. An accepted vehicle
   clears its entry lane before heading to the target.
-- **Not built:** `SquadPriceGrowth`, `MaxBudget` and earnings from the base; money per player in
+- **Freeplay income.** The clock starts at `starttime` and advances at 24 times
+  `TimeSpeedFactor` until a script overrides the speed. Crossing noon naturally
+  adds `Earnings` to the shared budget up to a positive `MaxBudget`. A higher existing balance
+  stays intact. A pause or script clock jump pays nothing. The cap and multiplier
+  for modes other than base endless are assumptions.
+- **Not built:** `SquadPriceGrowth`, money per player in
   multiplayer; buying persons (the original buys only vehicles; persons are paid per deployment).
 - Tests: `tests/sim/test_fleet.cpp`, `tests/codec/test_freeplay_params.cpp` (freeplaybase),
   `tests/net/test_net.cpp` (replication), `tests/ui/test_hud_purchase.cpp`.
@@ -2701,7 +2709,7 @@ running:
 | Callback | When | |
 |---|---|---|
 | `Update` | every tick | |
-| `GetMissionState` | 4 times a second; a result ends the mission with `GetFailReason`/`GetFailComment` or `GetSuccessComment`, and `GetRating` | rate **likely** |
+| `GetMissionState` | every running tick after Update; a result ends the mission with `GetFailReason`/`GetFailComment` or `GetSuccessComment`, and `GetRating` | rate **likely** |
 | `OnTimer(name, seconds)` | a named timer is due | |
 | `OnCountDownEnded` | the countdown reaches 0 | |
 | `OnTrigger(name, actor)` | each matching actor overlapping an active trigger on each running mission tick | |
@@ -2718,6 +2726,14 @@ running:
 | `OnMissionLeft(object)` | a unit leaves the map (before it is removed) | |
 | `OnCheckCommand(cmd, caller, target)` | a command is checked or run; `false` refuses it | **likely**: asked on hover too |
 | `OnPreCommand` / `OnPostCommand` | around a command a player runs | |
+
+Each running campaign tick starts with `Update`, `GetMissionState` and trigger
+checks. Action callbacks precede named timers. Timers due together run in bytewise
+name order and a callback can still cancel a later one. A cutscene holds timers
+already present until it ends, retaining any explicit pause. A new or restarted
+timer runs inside the scene. The countdown and `OETimer` are independent.
+`PlayComment` sets the script playback flag for 70 ticks, an approximation
+independent of client playback and clip length.
 
 With a mission handler in freeplay or an active campaign, object explosions wait for a
 safe point in the tick after commands, fire simulation or freeplay updates. This lets
@@ -2794,6 +2810,8 @@ See [open houses](legacy/open-houses.md) for entry, visibility and regression co
 - A person or vehicle from `Game::CreatePerson` / `CreateVehicle` is not shown until the script
   places it (`SetPosition`, or it leaves a vehicle or house): mods keep "virtual" people such as
   dispatchers this way (**likely** what the original does). Scripts still find and select it.
+  `GetPosition` reports `(-65500, 65500, -65500)` while unplaced. The simulation
+  excludes unplaced actors from spatial queries and movement avoidance.
 - Script closest-object searches measure to a building's footprint (0 inside it), not to its
   origin (**likely**: Montana searches 20 units for an open house around a point deep inside one).
 - An open house is drawn without its ceiling while an active squad member is inside or after

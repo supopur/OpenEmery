@@ -55,6 +55,8 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::Explode{ObjectId{27}, 3500},
         cmd::ExplodeAt{{1, 2, 3}, 1000, 700},
         cmd::SetFireValue{ObjectId{28}, FireId{9}, FireValue::Class, 2},
+        cmd::SetFireValue{ObjectId{28}, {}, FireValue::DestroyVehicle, 0},
+        cmd::SetFireValue{ObjectId{28}, {}, FireValue::DamageVehicle, 50},
         cmd::SetWind{{0, 1, 0}, 6.5f},
         cmd::SetFireParam{"agent.water_jet.solid", 0.9f},
         cmd::ExtinguishAction{ObjectId{29},

@@ -181,7 +181,7 @@ void Simulation::update_cleanup(const model::FreeplayParams& params) {
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
         const ObjectId id = world_.id(s);
         if (world_.kind(s) != ObjectKind::Vehicle || world_.owner(s) != kNoPlayer) continue;
-        if (!(fire_.max_energy(id) > 0.0f) || fire_.energy(id) > 0.0f || fire_.is_burning(id)) continue;
+        if (!fire_.destroyed(id) || fire_.is_burning(id)) continue;
         const Mover* m = world_.mover(id);
         if ((world_.flags(s) & kHidden) || freeplay_.wrecks.contains(id)) continue;
         if (m && (m->loaded_on || m->pulling)) continue;
@@ -385,22 +385,7 @@ void Simulation::update_freeplay() {
 
     update_climate(params);
     update_cleanup(params);
-    if (freeplay_.over) {
-        freeplay_.prev_time_of_day = time_of_day_;
-        return;
-    }
-    constexpr double kNoonSeconds = 12.0 * 3600.0;
-    if (freeplay_.prev_time_of_day >= 0.0 && freeplay_.prev_time_of_day < kNoonSeconds &&
-        time_of_day_ >= kNoonSeconds && params.earnings > 0) {
-        std::int32_t gain = params.earnings;
-        if (params.max_budget > 0) {
-            gain = money_ < params.max_budget ? std::min(gain, params.max_budget - money_) : 0;
-        }
-        if (gain > 0) {
-            apply(CommandMessage{kSystemPlayer, cmd::AddMoney{gain}});
-        }
-    }
-    freeplay_.prev_time_of_day = time_of_day_;
+    if (freeplay_.over) return;
     // The limits rise by TimeFactor each tick (the mode file's own comment).
     const float rise = params.rating.time_factor * static_cast<float>(tick_);
     const float limit = params.rating.upper_limit_hard + rise;
@@ -566,7 +551,7 @@ void Simulation::update_freeplay() {
                     const auto id = world_.id(slot);
                     if (world_.kind(slot) == ObjectKind::Person || world_.owner(slot) != kNoPlayer ||
                         (world_.flags(slot) & kHidden) || !fire_.has_fire(id) || fire_.is_burning(id) ||
-                        (fire_.max_energy(id) > 0 && fire_.energy(id) <= 0) ||
+                        fire_.destroyed(id) ||
                         freeplay_.wrecks.contains(id)) continue;
                     const float distance = range_distance_sq(slot, at);
                     if (distance <= nearest) {

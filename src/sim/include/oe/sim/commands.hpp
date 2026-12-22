@@ -256,7 +256,7 @@ struct Spawn {
     Vec3 position;
     float heading = 0;
     PlayerId owner;
-    bool unplaced = false; // a person or vehicle not shown until placed (kUnplaced)
+    bool unplaced = false; // an object not shown until placed (kUnplaced)
 };
 struct Remove {
     ObjectId object;

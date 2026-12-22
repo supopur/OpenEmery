@@ -608,3 +608,55 @@ TEST_CASE("sim mission: compute_mission_scoring evaluates legacy map scoring row
     CHECK(sc.budget_result == doctest::Approx(0.5f));
     CHECK(sc.efficiency == doctest::Approx(0.6f));
 }
+
+TEST_CASE("sim mission: state and triggers precede actions and named timer dispatch") {
+    using Kind = MissionCall::Kind;
+    Simulation sim(trigger_map(), SimSetup{});
+    std::vector<Kind> calls;
+    std::vector<std::string> timers;
+    sim.set_mission_handler([&](const MissionCall& call) {
+        calls.push_back(call.kind);
+        if (call.kind == Kind::Timer) {
+            timers.push_back(call.name);
+            if (call.name == "alpha") sim.execute(cmd::StopMissionTimer{"beta"});
+        }
+        return 0;
+    });
+    sim.execute(cmd::SetMissionActive{true});
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "p", "visitor", {}, 0, kHostPlayer});
+    sim.execute(cmd::Wait{id, 1});
+    for (const char* name : {"gamma", "beta", "alpha"}) {
+        sim.execute(cmd::StartMissionTimer{name, sim.dt()});
+    }
+    sim.tick();
+    const std::vector<Kind> expected{Kind::Update, Kind::State, Kind::Trigger, Kind::PreAction,
+                                     Kind::Timer, Kind::Timer};
+    CHECK(calls == expected);
+    const std::vector<std::string> fired{"alpha", "gamma"};
+    CHECK(timers == fired);
+    ticks(sim, 9);
+    CHECK(std::count(calls.begin(), calls.end(), Kind::State) == 10);
+}
+
+TEST_CASE("sim mission: cutscene holds prior timers independently of explicit pauses") {
+    Simulation sim(test::flat_map(), SimSetup{});
+    Calls calls;
+    calls.attach(sim);
+    sim.execute(cmd::StartMissionTimer{"old", 4 * sim.dt(), true});
+    sim.execute(cmd::StartMissionTimer{"paused", sim.dt(), false, true});
+    ticks(sim, 2);
+    sim.execute(cmd::SetMissionCutscene{true});
+    sim.execute(cmd::StartMissionTimer{"inside", 2 * sim.dt()});
+    ticks(sim, 6);
+    auto fired = calls.of(MissionCall::Kind::Timer);
+    REQUIRE(fired.size() == 1);
+    CHECK(fired.front().name == "inside");
+    CHECK(sim.mission_timer_left("old") == doctest::Approx(2 * sim.dt()));
+    sim.execute(cmd::SetMissionCutscene{false});
+    ticks(sim, 2);
+    fired = calls.of(MissionCall::Kind::Timer);
+    REQUIRE(fired.size() == 2);
+    CHECK(fired.back().name == "old");
+    CHECK(sim.is_mission_timer_started("paused"));
+}

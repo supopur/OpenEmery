@@ -126,21 +126,6 @@ const PersonState* PersonSystem::find(ObjectId id) const {
     return const_cast<PersonSystem*>(this)->find(id);
 }
 
-// Life ran out: an injured person has rules_.revive_seconds left for a doctor; one not lying
-// injured (a script setting life 0 on a standing person) and a zero countdown die at once.
-void PersonSystem::start_dying(PersonState& p, std::vector<PersonEvent>& events) {
-    if (p.dead || p.dying > 0) {
-        return;
-    }
-    p.life = 0;
-    p.stable = false;
-    if (!p.injured || rules_.revive_seconds <= 0) {
-        set_dead(p, p.reason, events);
-        return;
-    }
-    p.dying = rules_.revive_seconds;
-}
-
 void PersonSystem::set_dead(PersonState& p, InjuryReason reason, std::vector<PersonEvent>& events) {
     if (p.dead) {
         return;
@@ -222,7 +207,7 @@ void PersonSystem::kill(ObjectId id, InjuryReason reason, std::vector<PersonEven
     }
 }
 
-void PersonSystem::set_value(ObjectId id, PersonValue what, float value, std::vector<PersonEvent>& events) {
+void PersonSystem::set_value(ObjectId id, PersonValue what, float value) {
     PersonState* p = find(id);
     if (!p || !std::isfinite(value)) {
         return;
@@ -230,9 +215,6 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value, std::ve
     switch (what) {
     case PersonValue::Health:
         p->health = std::clamp(value, 0.0f, p->max_health);
-        if (p->health <= 0 && !p->injured) {
-            injure(id, p->reason, events);
-        }
         break;
     case PersonValue::MaxHealth:
         p->max_health = std::max(1.0f, value);
@@ -243,11 +225,8 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value, std::ve
             break; // the dead stay dead
         }
         p->life = std::clamp(value, 0.0f, p->max_life);
-        if (p->life <= 0) {
-            start_dying(*p, events);
-        } else {
-            p->dying = 0;
-        }
+        p->dying = p->injured && p->life == 0 ? WoundRules::revival_reserve : 0;
+        if (p->life < p->max_life) p->stable = false;
         break;
     case PersonValue::Revive:
         if (p->dead) {
@@ -277,7 +256,10 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value, std::ve
     case PersonValue::Classified: p->classified = value != 0; break;
     case PersonValue::BloodPuddle: p->blood_puddle = value != 0; break;
     case PersonValue::UpgradeLevel: p->upgrade_level = static_cast<int>(std::clamp(value, 0.0f, 1000.0f)); break;
-    case PersonValue::AutoHealDistance: p->auto_heal_distance = std::max(0.0f, value); break;
+    case PersonValue::AutoHealDistance:
+        p->auto_heal_distance = std::max(0.0f, value);
+        p->idle_ticks = 0;
+        break;
     case PersonValue::GangsterSymbolDisabled: p->gangster_symbol_disabled = value != 0; break;
     case PersonValue::Bleeding:
         p->bleeding = p->dead ? 0.0f : std::clamp(value, 0.0f, std::max(rules_.max_bleeding, 0.0f));
@@ -310,7 +292,12 @@ void PersonSystem::contaminate(ObjectId id, std::uint8_t bits, bool on) {
 }
 
 void PersonSystem::treat(PersonState& p, ObjectId by, bool keep_alive, std::uint64_t tick) {
+    // Two simultaneous orders must not keep restarting one another's treatment delay.
+    if (p.treated_tick == tick + 1) return;
     p.bleeding = 0; // the wound is dressed
+    if (!p.treated_tick || p.treated_tick < tick || p.healer != by || p.keep_alive != keep_alive) {
+        p.treatment_start = tick;
+    }
     p.healer = by;
     p.treated_tick = tick + 1;
     p.keep_alive = keep_alive;
@@ -384,36 +371,23 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
             }
         }
         if (p.injured) {
-            if (p.dying > 0) {
-                // Life ran out: a treatment now revives (also one that would only hold life),
-                // otherwise the countdown runs down to death.
-                if (treated) {
-                    p.life = std::min(p.max_life, p.life + p.medical_gain * dt);
-                    p.dying = 0;
-                } else {
-                    p.dying -= dt;
-                    if (p.dying <= 0) {
-                        set_dead(p, p.reason, events);
-                    }
-                }
-                continue;
-            }
-            float rate = 0;
-            if (treated) {
-                rate = p.keep_alive ? 0 : p.medical_gain;
-            } else if (!p.stable) {
-                rate = -p.injured_drain;
+            const bool helping = treated && !p.keep_alive &&
+                                 static_cast<double>(tick - p.treatment_start) * base_dt >= 3.5;
+            float rate = helping ? p.medical_gain : 0;
+            if (!p.stable && !p.keep_alive) {
+                rate -= p.injured_drain * (p.life < 0 ? 0.5f : 1.0f);
             }
             rate -= p.bleeding * std::max(rules_.bleed_life_factor, 0.0f);
             if (p.contamination) {
                 rate -= p.contamination_drain;
             }
-            p.life = std::clamp(p.life + rate * dt, 0.0f, p.max_life);
-            if (p.life <= 0) {
-                start_dying(p, events);
+            p.life = std::min(p.max_life, p.life + rate * dt);
+            if (p.life <= -WoundRules::revival_reserve || (p.carried_by && p.life < 0)) {
+                set_dead(p, p.reason, events);
                 continue;
             }
-            if (treated && !p.keep_alive && !p.stable && p.life >= p.max_life) {
+            p.dying = p.life <= 0 ? WoundRules::revival_reserve + p.life : 0;
+            if (helping && !p.stable && p.life >= p.max_life) {
                 p.stable = true;
                 events.push_back(event::PersonTreated{p.id, p.healer});
             }

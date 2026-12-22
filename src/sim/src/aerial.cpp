@@ -241,7 +241,7 @@ void Simulation::aerial_order(const cmd::AerialOrder& c) {
     auto* v = world_.mover(id);
     const auto* u = unit(id);
     if (!v || !v->vehicle_like() || !may_command(c.player, id) || !u || !u->aerial || v->speed != 0 ||
-        (world_.flags(v->slot) & kHidden) || (fire_.max_energy(id) > 0 && fire_.energy(id) <= 0))
+        (world_.flags(v->slot) & kHidden) || fire_.destroyed(id))
         return;
     auto& s = aerials_[id];
     world_.edit_anim_state(id);
@@ -458,7 +458,7 @@ void Simulation::update_aerials() {
     for (auto& [id, s] : aerials_) {
         auto* v = world_.mover(id);
         if (s.attendant && (!at_controls(*this, id, s.attendant, s.player) ||
-                            (fire_.max_energy(id) > 0 && fire_.energy(id) <= 0))) {
+                            fire_.destroyed(id))) {
             s.attendant = {};
             s.fire = {};
             s.route.clear();

@@ -471,7 +471,7 @@ FireObject Vehicle::GetFireObject() {
 bool Vehicle::IsDestroyed() const {
     sim::Simulation* s = bridge::simulation();
     const sim::ObjectId oid = bridge::as_object(*this);
-    return s && oid && s->fire().max_energy(oid) > 0.0f && s->fire().energy(oid) <= 0.0f;
+    return s && oid && s->fire().destroyed(oid);
 }
 
 void Vehicle::Damage(float amount) {
@@ -483,8 +483,7 @@ void Vehicle::Damage(float amount) {
     if (!s || !oid) {
         return;
     }
-    const float next = std::max(0.0f, s->fire().energy(oid) - amount);
-    bridge::execute(sim::cmd::SetFireValue{oid, {}, sim::FireValue::Energy, next});
+    bridge::execute(sim::cmd::SetFireValue{oid, {}, sim::FireValue::DamageVehicle, amount});
 }
 
 // --- Person ------------------------------------------------------------------

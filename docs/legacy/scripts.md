@@ -717,9 +717,10 @@ heading, against the ground, the map's houses and other vehicles
 ([sim.md](../sim.md#gliding-and-parking)).
 
 **Object lifecycle** (`src/script/src/api/create_objects.cpp`): `Game::CreateObject`,
-`Game::CreatePerson`, `Game::CreateVehicle` (`sim::cmd::Spawn` at the origin with no owner,
-**likely**), `Game::RemoveGameObject` (`sim::cmd::Remove`), and `Vehicle::Destroy`
-(`sim::cmd::SetFireValue` energy to 0 without removing the object, **likely**) are real.
+`Game::CreatePerson` and `Game::CreateVehicle` use `sim::cmd::Spawn` without an owner.
+Until placed they report an off-map position. `Game::RemoveGameObject` removes the
+object. `Vehicle::Destroy` marks it destroyed through `FireValue::DestroyVehicle`
+and leaves the handle valid.
 
 **5. Arresting** (Arrest, PutInCar, DriveAwayPerson, ReleaseArrested; BFERF adds custody and
 jail):

@@ -220,7 +220,9 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         timer.paused = t->start_paused;
         timer.due_tick = tick_ + ticks;
         timer.paused_remaining_ticks = t->start_paused ? ticks : 0;
-        mission_.timers.push_back(std::move(timer));
+        const auto at = std::lower_bound(mission_.timers.begin(), mission_.timers.end(), timer.name,
+                                         [](const MissionTimer& x, const auto& name) { return x.name < name; });
+        mission_.timers.insert(at, std::move(timer));
     } else if (const auto* st = msg.command.get_if<cmd::StopMissionTimer>()) {
         std::erase_if(mission_.timers, [&](const MissionTimer& x) { return x.name == st->name; });
     } else if (const auto* p = msg.command.get_if<cmd::SetMissionTimerPaused>()) {
@@ -228,14 +230,7 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
             if (x.name != p->name) {
                 continue;
             }
-            x.paused_by_cutscene = false;
-            if (p->paused && !x.paused) {
-                x.paused_remaining_ticks = x.due_tick > tick_ ? x.due_tick - tick_ : 1;
-                x.paused = true;
-            } else if (!p->paused && x.paused) {
-                x.due_tick = tick_ + std::max<std::uint64_t>(1, x.paused_remaining_ticks);
-                x.paused = false;
-            }
+            x.suspend(x.paused, p->paused, tick_);
         }
     } else if (const auto* m = msg.command.get_if<cmd::ModifyMissionTimer>()) {
         if (!std::isfinite(m->seconds)) {
@@ -251,7 +246,7 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
             if (x.name != m->name) {
                 continue;
             }
-            if (x.paused) {
+            if (x.suspended()) {
                 x.paused_remaining_ticks = add(x.paused_remaining_ticks);
             } else {
                 x.due_tick = tick_ + add(x.due_tick > tick_ ? x.due_tick - tick_ : 0);
@@ -316,24 +311,11 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         }
         fire_.defer_explosions(mission_handler_ && (is_freeplay() || mission_running()));
     } else if (const auto* scene = msg.command.get_if<cmd::SetMissionCutscene>()) {
-        const bool was_cutscene = mission_.status.cutscene;
-        mission_.status.cutscene = scene->running;
-        if (scene->running && !was_cutscene) {
-            for (MissionTimer& mt : mission_.timers) {
-                if (!mt.paused) {
-                    mt.paused_remaining_ticks = mt.due_tick > tick_ ? mt.due_tick - tick_ : 1;
-                    mt.paused = true;
-                    mt.paused_by_cutscene = true;
-                }
+        if (mission_.status.cutscene != scene->running) {
+            for (auto& timer : mission_.timers) {
+                timer.suspend(timer.held_by_scene, scene->running, tick_);
             }
-        } else if (!scene->running && was_cutscene) {
-            for (MissionTimer& mt : mission_.timers) {
-                if (mt.paused_by_cutscene) {
-                    mt.due_tick = tick_ + std::max<std::uint64_t>(1, mt.paused_remaining_ticks);
-                    mt.paused = false;
-                    mt.paused_by_cutscene = false;
-                }
-            }
+            mission_.status.cutscene = scene->running;
         }
         if (scene->running) {
             const PlayerId target = scene->player != kNoPlayer ? scene->player : camera_player();
@@ -434,7 +416,7 @@ float Simulation::mission_timer_left(std::string_view name) const {
     for (const MissionTimer& t : mission_.timers) {
         if (t.name == name) {
             const std::uint64_t left =
-                t.paused ? t.paused_remaining_ticks : (t.due_tick > tick_ ? t.due_tick - tick_ : 0);
+                t.suspended() ? t.paused_remaining_ticks : (t.due_tick > tick_ ? t.due_tick - tick_ : 0);
             return static_cast<float>(left) * dt_;
         }
     }
@@ -482,7 +464,7 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
         }
     };
     const auto house = [](ObjectKind k) { return k == ObjectKind::House || k == ObjectKind::OpenHouse; };
-    const auto burnt = [&](ObjectId id) { return fire_.max_energy(id) > 0.0f && fire_.energy(id) <= 0.0f; };
+    const auto burnt = [&](ObjectId id) { return fire_.destroyed(id); };
 
     if (key == "persons" || key == "squads" || key == "civilians" || key == "gangsters" || key == "animals") {
         count_persons(group_named(key), [](const PersonState&) { return true; });
@@ -835,7 +817,7 @@ void Simulation::mission_events() {
                         if (mission_.burning.erase(ev.object) > 0) {
                             call(MissionCall::Kind::StopBurning, ev.object);
                         }
-                        if (fire_.max_energy(ev.object) > 0.0f && fire_.energy(ev.object) <= 0.0f) {
+                        if (fire_.destroyed(ev.object)) {
                             call(MissionCall::Kind::FullBurned, ev.object);
                         }
                     }
@@ -866,7 +848,7 @@ void Simulation::mission_events() {
     }
 }
 
-// Timers, the countdown and Update(), after everything of the tick moved.
+// Map conditions, checked after movement.
 // Native map rules. A defeat takes priority over a simultaneous win. Scripted campaigns
 // with no map conditions continue to decide the result exclusively in GetMissionState.
 void Simulation::check_conditions() {
@@ -908,25 +890,44 @@ void Simulation::check_conditions() {
     }
 }
 
+void Simulation::begin_mission_tick() {
+    if (!mission_running()) return;
+    // Counters of what is there now are counted anew each tick, as the original does
+    // (**likely**): the scripts add the people still waiting for rescue to "Injured Persons"
+    // before every check, so what IncCounter added to them does not stay. Running totals
+    // ("... deaths", "... injuries") and the scripts' own counters keep theirs.
+    std::erase_if(mission_.counter_offsets, [](const auto& entry) {
+        const std::string_view key = entry.first;
+        return key.starts_with("burning") || key.starts_with("burnt") || key.starts_with("drowning") ||
+               key.starts_with("contaminated") || key.starts_with("injured") || key.starts_with("dead");
+    });
+    if (mission_running()) {
+        MissionCall call;
+        call.kind = MissionCall::Kind::Update;
+        (void)call_mission(call);
+    }
+    if (mission_running()) {
+        MissionCall call;
+        call.kind = MissionCall::Kind::State;
+        (void)call_mission(call);
+    }
+    if (mission_running()) update_trigger_events();
+}
+
 void Simulation::update_mission() {
-    if (!mission_.status.active) {
-        return;
-    }
-    if (mission_.comment_ticks > 0) {
-        --mission_.comment_ticks;
-    }
+    if (mission_.comment_ticks > 0) --mission_.comment_ticks;
+    if (!mission_.status.active) return;
     if (mission_.status.result != MissionResult::Running) return;
     if (mission_handler_ || !conditions_.empty()) mission_events();
     if (!conditions_.empty() && (tick_ == 1 || tick_ % 5 == 0)) check_conditions();
     if (!mission_running()) return;
-    update_trigger_events();
     dispatch_mission_calls();
 
     // Due timers one at a time, so that one stopping or restarting another takes effect. A
     // timer started now is due a later tick at the earliest, so this ends.
     for (;;) {
         const auto it = std::find_if(mission_.timers.begin(), mission_.timers.end(), [&](const MissionTimer& t) {
-            return !t.paused && tick_ >= t.due_tick;
+            return !t.suspended() && tick_ >= t.due_tick;
         });
         if (it == mission_.timers.end() || !mission_running()) {
             break;
@@ -955,27 +956,6 @@ void Simulation::update_mission() {
                 (void)call_mission(call);
             }
         }
-    }
-    // Counters of what is there now are counted anew each tick, as the original does
-    // (**likely**): the scripts add the people still waiting for rescue to "Injured Persons"
-    // before every check, so what IncCounter added to them does not stay. Running totals
-    // ("... deaths", "... injuries") and the scripts' own counters keep theirs.
-    std::erase_if(mission_.counter_offsets, [](const auto& entry) {
-        const std::string_view key = entry.first;
-        return key.starts_with("burning") || key.starts_with("burnt") || key.starts_with("drowning") ||
-               key.starts_with("contaminated") || key.starts_with("injured") || key.starts_with("dead");
-    });
-    if (mission_running()) {
-        MissionCall call;
-        call.kind = MissionCall::Kind::Update;
-        (void)call_mission(call);
-    }
-    // GetMissionState four times a second (**likely**: the original polls every frame).
-    const auto every = static_cast<std::uint64_t>(std::max(1.0f, std::round(0.25f / dt_)));
-    if (mission_running() && tick_ % every == 0) {
-        MissionCall call;
-        call.kind = MissionCall::Kind::State;
-        (void)call_mission(call);
     }
     dispatch_mission_calls();
 }

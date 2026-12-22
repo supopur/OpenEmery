@@ -232,7 +232,9 @@ says otherwise. There is no separate dead counter in the files (`survivors` only
   is dead for good. The countdown shows on the life bar or as an icon (which exactly is
   **unknown**; OpenEmery blinks the life bar showing the time left). In BFERF paramedics cannot
   revive, only the emergency doctor (whether its scripts or the engine stop them is **unknown**;
-  OpenEmery lets any treatment revive, which in the base game means a doctor).
+  OpenEmery lets ordinary treatment revive, which in the base game means a doctor).
+  The [simulation](../sim.md#casualties) models this as a 30-point reserve.
+  Its duration depends on injury drain and whether the patient is carried.
 
 Answered by the maintainer (2026-12-15) and how OpenEmery implements it
 ([sim.md](../sim.md), "Casualties"):
@@ -241,7 +243,7 @@ Answered by the maintainer (2026-12-15) and how OpenEmery implements it
   second, 500 s from full, as the data's defaults say. Health (1000) is the counter that
   takes the person down at 0.
 - **A fully treated casualty stays stable:** it no longer dies and waits to be carried off.
-  Treatment raises life at 10 per second; at full life the patient is stable.
+  The default medical gain is 10 per second. Injury drain continues during treatment.
 - **The dead are carried only to the hearse.** BFERF does this in its scripts (its lift
   command lets only the hearse crew, named `BSW`, or firefighters lift the dead), so the
   engine lets anyone lift the dead and leaves the rule to the scripts. The dead still

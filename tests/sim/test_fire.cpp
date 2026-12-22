@@ -1022,3 +1022,24 @@ TEST_CASE("fire: a map starts only the specified placement and fire child") {
         CHECK(outside->burning);
     }
 }
+
+TEST_CASE("fire: energy assignment and destruction have distinct effects across ticks") {
+    FireWorld w;
+    const auto car = w.spawn(ObjectKind::Vehicle, "car.e4p", {});
+    w.sim.execute(cmd::SetFireValue{car, {}, FireValue::DamageVehicle, 1});
+    w.sim.execute(cmd::SetFireValue{car, {}, FireValue::Energy, 0});
+    w.sim.tick();
+    CHECK_FALSE(w.fire().destroyed(car));
+    CHECK(w.fire().energy(car) == 0);
+    for (const auto& event : w.sim.events()) CHECK_FALSE(std::holds_alternative<event::Destroyed>(event));
+
+    w.sim.execute(cmd::SetFireValue{car, {}, FireValue::DestroyVehicle, 0});
+    w.sim.execute(cmd::SetFireValue{car, {}, FireValue::DestroyVehicle, 0});
+    w.sim.tick();
+    CHECK(w.fire().destroyed(car));
+    int count = 0;
+    for (const auto& event : w.sim.events()) {
+        if (std::holds_alternative<event::Destroyed>(event)) ++count;
+    }
+    CHECK(count == 1);
+}

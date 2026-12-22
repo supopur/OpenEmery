@@ -84,6 +84,8 @@ enum class FireValue : std::uint8_t {
     Category,           // fire (or every fire of the object): FireCategory as a number
     ClearReceivedEnergies, // object: a person's heat dose and smoke fed back to 0 (Person::ClearReceivedEnergies)
     Large,              // select the large effects of a burning fire point
+    DestroyVehicle,
+    DamageVehicle,
 };
 
 // --- Parameters --------------------------------------------------------------
@@ -400,7 +402,7 @@ struct FlaredUp {
     FireId fire;
     ObjectId object;
 };
-// A vehicle's energy reached 0.
+// A vehicle was destroyed by damage or an explicit command.
 struct Destroyed {
     ObjectId object;
 };
@@ -567,6 +569,7 @@ class FireSystem {
     FireClass fire_class(ObjectId object) const;
     FireCategory category(ObjectId object) const;
     bool is_live(ObjectId object) const;
+    bool destroyed(ObjectId object) const;
     bool exploded(ObjectId object) const;
     float heat_dose(ObjectId object) const;
     float smoke_fed(ObjectId object) const;

@@ -443,7 +443,8 @@ TEST_CASE("sim freeplay: accident needs extraction, patient transport and every 
 
     const auto medic = spawn(ObjectKind::Person, "", 80);
     sim.execute(cmd::Heal{medic, driver});
-    run(100);
+    // Drain 5 continues throughout treatment, leaving a net gain of 5 after 3.5 s.
+    for (int i = 0; i < 400 && !sim.persons().find(driver)->stable; ++i) sim.tick();
     CHECK(sim.persons().find(driver)->stable);
     const auto ambulance = spawn(ObjectKind::Vehicle, "rtw.e4p", -150);
     sim.execute(cmd::AddTransport{ambulance, driver});
@@ -832,4 +833,34 @@ TEST_CASE("sim freeplay: pays Earnings at noon capped by MaxBudget") {
     Simulation sim(setup);
     for (int i = 0; i < 40; ++i) sim.tick();
     CHECK(sim.money() == 90000);
+}
+
+TEST_CASE("sim freeplay: a natural noon pays earnings once up to the budget cap") {
+    SimSetup setup;
+    setup.freeplay = true;
+    setup.freeplay_params.emplace();
+    setup.money = 75000;
+    Simulation sim(setup);
+    CHECK(sim.day_speed() == 24);
+    sim.execute(cmd::SetTimeOfDay{43198});
+    sim.tick();
+    CHECK(sim.money() == 75000);
+    sim.execute(cmd::SetGameSpeed{0});
+    sim.tick();
+    CHECK(sim.money() == 75000);
+    sim.execute(cmd::SetGameSpeed{1});
+    sim.tick();
+    CHECK(sim.money() == 105000);
+    sim.tick();
+    sim.execute(cmd::SetTimeOfDay{86399});
+    sim.tick();
+    CHECK(sim.money() == 105000);
+    CHECK(sim.time_of_day() < 1);
+    sim.execute(cmd::SetTimeOfDay{43201});
+    sim.tick();
+    CHECK(sim.money() == 105000);
+    sim.execute(cmd::SetMoney{150000});
+    sim.execute(cmd::SetTimeOfDay{43199});
+    sim.tick();
+    CHECK(sim.money() == 160000);
 }

@@ -30,6 +30,8 @@ int TestCreateAndUse()
         StrCompare(obj.GetPrototypeFileName(), "mod:Prototypes/Objects/Misc/crate.e4p") == 0) {
         mask |= 1;
     }
+    Vector unplaced = obj.GetPosition();
+    if (unplaced.x != -65500.f || unplaced.y != 65500.f || unplaced.z != -65500.f) return -3;
     obj.SetPosition(Vector(100.0f, 200.0f, 5.0f));
     Vector op = obj.GetPosition();
     if (op.x > 99.0f && op.y > 199.0f) {
@@ -41,7 +43,11 @@ int TestCreateAndUse()
         per.HasName("ff_1")) {
         mask |= 4;
     }
+    Vector before = per.GetPosition();
+    if (before.x != -65500.f || before.y != 65500.f || before.z != -65500.f) return -1;
     per.SetPosition(Vector(300.0f, 400.0f, 0.0f));
+    Vector after = per.GetPosition();
+    if (after.x != 300.f || after.y != 400.f) return -2;
     per.PushActionMove(ACTION_NEWLIST, Vector(500.0f, 400.0f, 0.0f));
     if (!per.IsIdle()) {
         mask |= 8;

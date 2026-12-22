@@ -153,19 +153,20 @@ TEST_CASE("persons: hurt, injured, drain, death") {
     CHECK(sim.world().mover(p)->actions.empty());
     CHECK(pos(sim, p).x == doctest::Approx(0).epsilon(0.001));
 
-    // 2 life per second by default: 1000 life last 500 s.
+    // Reset the three ticks already drained so this crosses exactly zero.
+    sim.execute(cmd::SetPersonValue{p, PersonValue::Life, 1000});
     sim.execute(cmd::SetPersonValue{p, PersonValue::InjuredLifeDrain, 100});
     run(sim, 10.2f);
-    // Life ran out: a countdown in which a doctor can still revive it.
-    CHECK(person(sim, p).life == 0);
+    // One full step from zero, then three at half drain.
+    CHECK(person(sim, p).life == doctest::Approx(-12.5f));
     CHECK_FALSE(person(sim, p).dead);
     CHECK(person(sim, p).dying > 0);
     Snapshot snap;
     sim.write_snapshot(snap);
     CHECK((snap.find(p)->flags & kDying) != 0);
     CHECK((snap.find(p)->flags & kInjured) != 0);
-    CHECK(snap.find(p)->health > 0.9f); // the countdown's share left
-    run(sim, 24.5f);
+    CHECK(snap.find(p)->health == doctest::Approx(17.5f / 30));
+    run(sim, 0.3f);
     CHECK_FALSE(person(sim, p).dead);
     bool died = false;
     for (int i = 0; i < 60 && !died; ++i) {
@@ -201,7 +202,12 @@ TEST_CASE("persons: Injure, Kill, SetLife 0, contamination") {
     CHECK(person(sim, b).injured);
 
     sim.execute(cmd::SetPersonValue{c, PersonValue::Life, 0});
-    CHECK(person(sim, c).dead);
+    sim.execute(cmd::SetPersonValue{c, PersonValue::Health, 0});
+    CHECK_FALSE(person(sim, c).dead);
+    sim.tick();
+    CHECK_FALSE(person(sim, c).injured);
+    CHECK(person(sim, c).life == 0);
+    CHECK(person(sim, c).health == 0);
 
     // Contamination drains health, then (injured) life.
     sim.execute(cmd::Contaminate{d, cmd::ContaminationKind::Chemical, true});
@@ -227,7 +233,7 @@ TEST_CASE("persons: a doctor treats an injured person until life is full") {
 
     // Out of reach: the doctor walks up first, then treats.
     sim.execute(cmd::Heal{doc, pat, false, ActionInsert::NewList});
-    run(sim, 6);
+    run(sim, 10);
     CHECK(sim.being_treated(pat));
     CHECK(person(sim, pat).healer == doc);
     CHECK(person(sim, pat).classified);
@@ -242,7 +248,7 @@ TEST_CASE("persons: a doctor treats an injured person until life is full") {
     const float during = person(sim, pat).life;
     CHECK(during > 300);
 
-    // 10 life per second: full after about 70 s more.
+    // Gain 10 minus drain 2 per second once treatment takes effect.
     bool treated = false;
     for (int i = 0; i < 20 * 90 && !treated; ++i) {
         sim.tick();
@@ -514,7 +520,7 @@ TEST_CASE("persons: a hidden casualty waits, one inside a vehicle does not") {
     CHECK(person(sim, scene).life < 1000);
 }
 
-TEST_CASE("persons: a doctor revives a casualty whose life ran out, before its countdown ends") {
+TEST_CASE("persons: a doctor revives a casualty whose life ran out, before its reserve runs out") {
     Simulation sim(person_setup());
     const ObjectId doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {0, 0, 0}, PlayerId{1});
     const ObjectId pat = spawn(sim, ObjectKind::Person, "civil.e4p", {400, 0, 0});
@@ -525,7 +531,7 @@ TEST_CASE("persons: a doctor revives a casualty whose life ran out, before its c
     REQUIRE_FALSE(person(sim, pat).dead);
     // An ordinary treatment brings it back, and goes on as for any casualty.
     sim.execute(cmd::Heal{doc, pat, false, ActionInsert::NewList});
-    run(sim, 8);
+    run(sim, 10);
     CHECK_FALSE(person(sim, pat).dead);
     CHECK(person(sim, pat).dying == 0);
     CHECK(person(sim, pat).life > 0);
@@ -555,8 +561,56 @@ TEST_CASE("persons: a doctor inside the ambulance treats its patient by the vehi
 
     const float before = person(sim, pat).life;
     sim.execute(cmd::Heal{doc, rtw, false, ActionInsert::NewList});
-    run(sim, 3);
+    run(sim, 5);
     CHECK(sim.being_treated(pat));
     CHECK(person(sim, pat).life > before);
     CHECK(sim.world().mover(doc)->vehicle == rtw); // treats from where it sits
+}
+
+TEST_CASE("persons: treatment offsets drain only after uninterrupted care") {
+    Simulation sim(person_setup());
+    const auto doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {}, kHostPlayer);
+    const auto pat = spawn(sim, ObjectKind::Person, "civil.e4p", {50, 0, 0});
+    sim.execute(cmd::InjurePerson{pat});
+    sim.execute(cmd::SetPersonValue{pat, PersonValue::Life, 500});
+    sim.execute(cmd::Heal{doc, pat});
+    run(sim, 3.5f);
+    CHECK(person(sim, pat).life == doctest::Approx(493).epsilon(0.00001));
+    sim.tick();
+    CHECK(person(sim, pat).life == doctest::Approx(493.4).epsilon(0.00001));
+    sim.execute(cmd::ClearActions{doc});
+    sim.tick();
+    sim.execute(cmd::Heal{doc, pat});
+    run(sim, 1);
+    CHECK(person(sim, pat).life < 492);
+}
+
+TEST_CASE("persons: idle doctor picks the closest casualty in reach") {
+    Simulation sim(person_setup());
+    const auto doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {}, kHostPlayer);
+    const auto far = spawn(sim, ObjectKind::Person, "civil.e4p", {110, 0, 0});
+    const auto near = spawn(sim, ObjectKind::Person, "civil.e4p", {50, 0, 0});
+    sim.execute(cmd::InjurePerson{far});
+    sim.execute(cmd::InjurePerson{near});
+    run(sim, 11);
+    CHECK_FALSE(sim.being_treated(near));
+    run(sim, 2);
+    CHECK(sim.being_treated(near));
+    CHECK(person(sim, near).healer == doc);
+    CHECK_FALSE(sim.being_treated(far));
+}
+
+TEST_CASE("persons: carried casualties die below zero without the ground reserve") {
+    Simulation sim(person_setup());
+    const auto team = spawn(sim, ObjectKind::Person, "paramedic.e4p", {}, kHostPlayer);
+    const auto pat = spawn(sim, ObjectKind::Person, "civil.e4p", {50, 0, 0});
+    sim.execute(cmd::InjurePerson{pat});
+    sim.execute(cmd::Lift{team, pat});
+    run(sim, 2);
+    REQUIRE(person(sim, pat).carried_by == team);
+    sim.execute(cmd::SetPersonValue{pat, PersonValue::Life, 0});
+    CHECK_FALSE(person(sim, pat).dead);
+    sim.tick();
+    CHECK(person(sim, pat).dead);
+    CHECK(count_events<event::PersonDied>(sim, pat) == 1);
 }
