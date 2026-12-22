@@ -418,11 +418,11 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
     if (sniper || name == "EFPRunningAmok") {
         // A gunman: shoots at anybody it sees within ReactionRange, ahead within SightAngle.
         const CombatRules& cr = setup_.combat;
-        const float reaction = def.param_float("ReactionRange", sniper ? 80 : 25) * kUnitsPerMetre;
+        const float reaction = def.param_float("ReactionRange", sniper ? 80.0f : 25.0f) * kUnitsPerMetre;
         behaviour(cmd::BehaviourSetting::ActiveShooter, reaction, true);
         behaviour(cmd::BehaviourSetting::ShooterSightAngle, def.param_float("SightAngle", 0), false);
-        combat(CombatValue::Range, def.param_float("ShootRange", sniper ? 75 : 20) * kUnitsPerMetre);
-        const float spread = def.param_float("Spread", sniper ? 1 : 5) * (kPi / 180.0f);
+        combat(CombatValue::Range, def.param_float("ShootRange", sniper ? 75.0f : 20.0f) * kUnitsPerMetre);
+        const float spread = def.param_float("Spread", sniper ? 1.0f : 5.0f) * (kPi / 180.0f);
         combat(CombatValue::Accuracy,
                cr.max_spread > 0 ? std::clamp(1 - spread / cr.max_spread, 0.0f, 1.0f) : 1.0f);
         combat(CombatValue::Power, cr.power * def.param_float("ShootPower", 100) / 100.0f);
