@@ -930,3 +930,28 @@ TEST_CASE("fire: OnExplode can suppress gas cloud ignition and metal blasts") {
     CHECK(reaction);
     CHECK_FALSE(w.fire().is_burning(gas));
 }
+
+TEST_CASE("fire: a map starts only the specified placement and fire child") {
+    model::Map map;
+    model::MapObject house;
+    house.prototype = "openhouse.e4p";
+    house.kind = model::MapObjectKind::OpenHouse;
+    house.id = 42;
+    map.objects.push_back(house);
+    house.id = 87;
+    map.objects.push_back(house);
+    for (bool original : {false, true}) {
+        SimSetup setup = FireWorld::setup({});
+        setup.fire.original = original;
+        setup.initial_fires = {{0, 9}, {1, 1}, {2, 0}};
+        Simulation sim(map, setup);
+        const auto& fire = sim.fire();
+        CHECK_FALSE(fire.is_burning(ObjectId{42}));
+        const auto inside = fire.fire(fire.fire_child(ObjectId{87}, 0));
+        const auto outside = fire.fire(fire.fire_child(ObjectId{87}, 1));
+        REQUIRE(inside);
+        REQUIRE(outside);
+        CHECK_FALSE(inside->burning);
+        CHECK(outside->burning);
+    }
+}

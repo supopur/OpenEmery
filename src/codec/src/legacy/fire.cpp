@@ -236,6 +236,35 @@ std::unordered_map<std::string, model::FirePrototype> fire_prototypes(const File
     return out;
 }
 
+std::vector<std::pair<std::size_t, std::size_t>> initial_fires(
+    const model::Map& map, const std::unordered_map<std::string, model::FirePrototype>& prototypes) {
+    std::vector<std::pair<std::size_t, std::size_t>> result;
+    for (std::size_t i = 0; i < map.objects.size(); ++i) {
+        const auto& object = map.objects[i];
+        // Historical extra key retained for round trips and previously imported maps.
+        const auto* p = object.extra.find("lights");
+        const auto* hex = p ? std::get_if<std::string>(&p->value) : nullptr;
+        if (!hex || hex->empty()) continue;
+        const auto proto = prototypes.find(lower(object.prototype));
+        if (proto == prototypes.end()) continue;
+        const auto bytes = from_hex(*hex);
+        if (!bytes || bytes->size() % 6 != 0) continue;
+        ByteReader records(*bytes);
+        const auto& children = proto->second.children;
+        while (records.remaining() >= 6) {
+            const auto id = *records.u32();
+            const auto first = *records.u8();
+            const auto second = *records.u8();
+            if (first != 1 || second != 1) continue;
+            const auto child = std::ranges::find(children, id, &model::FireChildSpec::id);
+            if (child != children.end()) {
+                result.emplace_back(i, static_cast<std::size_t>(child - children.begin()));
+            }
+        }
+    }
+    return result;
+}
+
 std::vector<model::MapFireObject> map_fire_objects(const model::Map& map) {
     // The record's first 48 bytes (kept as "b48"): bounds (6 f32), u32 0x104, the
     // position (3 f32), the inner and outer radius (f32 each). Checked on the

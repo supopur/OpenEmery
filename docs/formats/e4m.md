@@ -91,9 +91,16 @@ Every placed entity in the main object array shares a common header (`124,243/12
 | `cmds` | var | `u32 + lstr8[]` | Assigned script command names (`n_cmds` × `lstr8`) | **confirmed** |
 | `m1`, `l1`, `u1`, `l2` | var | `i32, u32[], u32, u32[]` | `m1` (`-1`), `n_l1` + `u32[]`, `u1` (`1`), `n_l2` + `u32[]`: light ids of the object (prototype `<light id>`; [e4p.md](e4p.md#lights)). The rest of the group is unknown | `l2` holds prototype light ids: **confirmed** (base maps: 849 lists equal the prototype's ids, 52 are subsets, none disjoint, most are empty). What listing an id means is **unknown** ([lights](../legacy/vehicle-lights.md#which-switch-turns-a-light-on)) |
 | `tail_meta` | 10 | `u8, u32, i32, u8` | `b0 (0)`, `flags` (`MapObject::object_flags`, **likely** object flags, see below), `m2 (-1)`, `b_has_lights` | **unknown** |
-| `lights` | `4 + 6*nl` | `u32 + (u16,u16,u8,u8)[]` | Per-instance light state records | **likely** |
+| `lights` (historical extra key) | `4 + 6*n` | `u32 + (u32,u8,u8)[]` | Prototype fire child ID and two state bytes | ID **confirmed**, state **likely** |
 | `b1, b2, tname` | `2 + lstr16` | `u8, u8, lstr16` | Unknown 2 bytes + target/trait `lstr16` | **unknown** |
 | `sub_ver` | 4 | `u32` | Subtype block version (`0x101`, `0x108`, or `0x10c`) | **confirmed** |
+
+All 211 IDs in these six-byte records on base maps match a `FireChild` on the placed
+prototype. The state bytes are `1,1` on 71 records and `0,0` on 140. **Likely** the
+first pair means initially burning. In `m02` it marks three tyre piles and one of the
+warehouse's four fire children. In `m01` it marks the barrel that the mission script
+explicitly allows to keep burning. The individual byte meanings are **unknown**.
+The codec keeps the raw records in `extra` for lossless writing.
 
 Subtype suffixes immediately follow `sub_ver`:
 - **`0x2` Object / `0x4` House / `0x2000` OpenHouse** (`sub_ver == 0x101`): 0 additional bytes (**confirmed**).

@@ -163,6 +163,8 @@ struct SimSetup {
     // simulation thread, once per prototype; it must give the same answer every time, or
     // replays diverge. Unset: such units have no unit data and no commands.
     std::function<model::PrototypeData(const std::string& path)> load_prototype;
+    // Map object index and prototype fire child index for each initial ignition.
+    std::vector<std::pair<std::size_t, std::size_t>> initial_fires;
     // Traits of a person placed on the map (health, injured, life, drains, gain); the app
     // fills it from the map (codec::legacy::person_traits). Unset or nullopt: defaults.
     std::function<std::optional<model::PersonTraits>(const model::MapObject&)> person_traits;

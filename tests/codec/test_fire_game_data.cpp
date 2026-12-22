@@ -207,3 +207,21 @@ TEST_CASE("fire particles of the base game" * doctest::skip(std::getenv("OE_GAME
         }
     }
 }
+
+TEST_CASE("map fires resolve active child IDs per placement and ignore missing children") {
+    model::Map map;
+    model::MapObject object;
+    object.prototype = "Shed";
+    object.extra.properties.push_back({"lights", std::string("010000000000")});
+    map.objects.push_back(object);
+    object.extra.properties.front().value = std::string("030000000101010001000101");
+    map.objects.push_back(object);
+    model::FirePrototype shed;
+    shed.children.resize(2);
+    shed.children[0].id = 1;
+    shed.children[1].id = 65537;
+    const auto fires = codec::legacy::initial_fires(map, {{"shed", shed}});
+    REQUIRE(fires.size() == 1);
+    CHECK(fires.front().first == 1);
+    CHECK(fires.front().second == 1);
+}

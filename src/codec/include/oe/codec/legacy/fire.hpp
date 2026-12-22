@@ -12,6 +12,7 @@
 
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace oe::codec::legacy {
@@ -32,6 +33,10 @@ model::FirePrototype fire_prototype(const model::PropertyDocument& doc);
 // path in ASCII lower case. Prototypes that cannot be read are left out.
 std::unordered_map<std::string, model::FirePrototype> fire_prototypes(const FileReader& read,
                                                                       const model::Map& map);
+
+// Resolve placed fire child IDs to (map object index, prototype child index).
+std::vector<std::pair<std::size_t, std::size_t>> initial_fires(
+    const model::Map& map, const std::unordered_map<std::string, model::FirePrototype>& prototypes);
 
 // The map's own FireObjects with their position and radii (from the record's
 // header, docs/formats/e4m.md). Records whose header cannot be decoded are skipped.

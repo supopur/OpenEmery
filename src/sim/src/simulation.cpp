@@ -370,6 +370,14 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
         fire_.add_object(world_, world_.id(s));
     }
+    for (const auto& [placement, child] : setup.initial_fires) {
+        if (placement >= map_ids.size()) continue;
+        const ObjectId id = map_ids[placement];
+        // An empty fire ID would ignite an arbitrary child of the object.
+        if (const FireId fire = fire_.fire_child(id, child)) {
+            execute(cmd::Ignite{id, fire});
+        }
+    }
     if (!setup_.freeplay && !map.conditions.empty()) {
         conditions_ = map.conditions;
         execute(cmd::SetMissionActive{true});

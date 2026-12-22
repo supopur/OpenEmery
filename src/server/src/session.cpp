@@ -279,6 +279,7 @@ void prepare_fire(const vfs::Vfs& vfs, const model::Map& map, Session& session, 
     setup.fire.materials = session.materials ? &*session.materials : nullptr;
     setup.fire.base_materials = session.base_materials ? &*session.base_materials : nullptr;
     setup.fire.prototypes = codec::legacy::fire_prototypes(read, map);
+    setup.initial_fires = codec::legacy::initial_fires(map, setup.fire.prototypes);
     setup.fire.map_fires = codec::legacy::map_fire_objects(map);
     session.notes.push_back(
         "fire: " + std::to_string(session.materials ? session.materials->materials.size() : 0) +

@@ -1093,3 +1093,30 @@ TEST_CASE("server: mission dispatch drives in from outside the playable area" *
     const Vec3 expected = call.to_target ? call.target : Vec3{start.x + 2500, start.y, 0};
     CHECK(std::hypot(end.x - expected.x, end.y - expected.y) < 200);
 }
+
+TEST_CASE("server: mission 02 starts with the tyre yard burning" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    std::filesystem::path game = std::getenv("OE_GAME_DIR");
+    if (std::filesystem::is_directory(game / "Data")) game /= "Data";
+    vfs::Vfs vfs;
+    auto base = vfs::DirectoryMount::open(game);
+    REQUIRE(base);
+    vfs.add_mount("base", std::move(*base));
+    server::ServerOptions options;
+    options.map = "Maps/m02.e4m";
+    auto created = server::GameServer::create(vfs, std::move(options));
+    REQUIRE(created);
+    auto& server = **created;
+    auto& s = server.simulation();
+    CHECK(s.mission_counter("Burning Objects") == 3);
+    CHECK(s.mission_counter("Burning Houses") == 1);
+    CHECK(s.fire().is_burning(s.world().find_by_name("tireshall")));
+    Player host(server, "host", true);
+    step(server, {&host});
+    for (int i = 0; i < 60; ++i) s.tick();
+    REQUIRE(s.has_mission_objective("EXTINGUISH_FIRES"));
+    CHECK_FALSE(s.is_mission_objective_accomplished("EXTINGUISH_FIRES"));
+    s.execute(sim::cmd::ExtinguishAll{});
+    for (int i = 0; i < 60; ++i) s.tick();
+    CHECK(s.is_mission_objective_accomplished("EXTINGUISH_FIRES"));
+}

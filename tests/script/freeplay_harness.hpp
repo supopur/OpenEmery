@@ -144,6 +144,7 @@ struct FreePlay {
         setup.fire.materials = materials ? &*materials : nullptr;
         setup.fire.base_materials = base_materials ? &*base_materials : nullptr;
         setup.fire.prototypes = codec::legacy::fire_prototypes(read, map);
+        setup.initial_fires = codec::legacy::initial_fires(map, setup.fire.prototypes);
         setup.fire.map_fires = codec::legacy::map_fire_objects(map);
         sim = std::make_unique<Simulation>(map, setup);
 

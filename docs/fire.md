@@ -12,6 +12,12 @@ for the next game. The host chooses for everyone. Joining a server leaves the lo
 preference intact. The viewer accepts `--realistic-fire`. Standalone simulation tools
 and experiments still use the physical model by default.
 
+Both modes start [fires placed on map objects](formats/e4m.md)
+before mission scripts run. The codec resolves each marked fire child by prototype ID.
+The simulation issues an ignition for that child on that instance only. Missing children
+are skipped. Mission 2 therefore starts with three burning objects and one burning house
+when the script first checks the tyre yard.
+
 ### Original
 
 The server uses the mounted material values directly for map fires, fire children and

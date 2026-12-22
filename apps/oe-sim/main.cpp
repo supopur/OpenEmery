@@ -109,6 +109,7 @@ sim::SimSetup make_setup(const Loaded& l) {
     setup.fire.materials = l.materials ? &*l.materials : nullptr;
     setup.fire.base_materials = l.base_materials ? &*l.base_materials : nullptr;
     setup.fire.prototypes = l.fire_prototypes;
+    setup.initial_fires = codec::legacy::initial_fires(l.map, setup.fire.prototypes);
     setup.fire.map_fires = l.map_fires;
     setup.person_traits = codec::legacy::person_traits; // map casualties drain from the start
     setup.collision = l.collision;
