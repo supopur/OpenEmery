@@ -20,6 +20,16 @@ sim::Agent agent_from_param(float v, sim::Agent fallback) {
     return static_cast<sim::Agent>(idx);
 }
 
+// The generic orders also operate vehicle monitors. Keep the script's energy scale
+// while selecting the same reach and agent for both extinguishing and cooling.
+template <class Action>
+void set_water_delivery(Action& cmd, const sim::FireParams& fp, bool vehicle, float energy) {
+    cmd.mode = vehicle ? sim::ExtinguishMode::Cannon : sim::ExtinguishMode::Hand;
+    cmd.agent = vehicle ? agent_from_param(fp.cannon_agent, sim::Agent::WaterJet)
+                        : agent_from_param(fp.hand_agent, sim::Agent::WaterSpray);
+    cmd.rate = energy * fp.legacy_flow_per_energy;
+}
+
 } // namespace
 
 // --- GameObject fire & extinguishing -----------------------------------------
@@ -172,10 +182,26 @@ void GameObject::PushActionExtinguish(ActionInsertMode mode, Actor* target, floa
     } else {
         cmd.point = bridge::vec_from_legacy(target->GetPosition());
     }
-    const auto& fp = s->fire().params();
-    cmd.agent = agent_from_param(fp.hand_agent, sim::Agent::WaterSpray);
-    cmd.mode = sim::ExtinguishMode::Hand;
-    cmd.rate = energy > 0.0f ? energy * fp.legacy_flow_per_energy : 20.0f * fp.legacy_flow_per_energy;
+    const bool vehicle = bridge::is_kind(*this, sim::ObjectKind::Vehicle);
+    set_water_delivery(cmd, s->fire().params(), vehicle, energy > 0.0f ? energy : 20.0f);
+    cmd.insert = bridge::insert_mode(mode);
+    bridge::execute(std::move(cmd));
+}
+
+void GameObject::PushActionCool(ActionInsertMode mode, Actor* target) {
+    sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId caller = bridge::as_object(*this);
+    const sim::ObjectId tid = bridge::valid_ptr(target) ? bridge::as_object(*target) : sim::kNoObject;
+    if (!s || !caller || !s->world().exists(caller) || !tid) {
+        return;
+    }
+    const bool vehicle = bridge::is_kind(*this, sim::ObjectKind::Vehicle);
+    const float energy = vehicle ? 25.0f
+                                 : (s->equipment(caller) & model::kEquipFireExtinguisher ? 12.5f : 20.0f);
+    sim::cmd::CoolAction cmd;
+    cmd.object = caller;
+    cmd.target = tid;
+    set_water_delivery(cmd, s->fire().params(), vehicle, energy);
     cmd.insert = bridge::insert_mode(mode);
     bridge::execute(std::move(cmd));
 }

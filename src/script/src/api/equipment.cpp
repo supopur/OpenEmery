@@ -21,11 +21,6 @@ sim::Simulation* bound(const Actor& a, sim::ObjectId& id) {
     return s && id && s->world().exists(id) ? s : nullptr;
 }
 
-bool is_kind(const sim::Simulation& s, sim::ObjectId id, sim::ObjectKind k) {
-    const std::uint32_t slot = s.world().slot(id);
-    return slot != sim::World::kNoSlot && s.world().kind(slot) == k;
-}
-
 GameObject object_handle(sim::ObjectId id) {
     GameObject g;
     if (id) {
@@ -53,15 +48,6 @@ void set_flags(const Actor& a, std::uint32_t flags) {
     if (bound(a, id)) {
         push(sim::cmd::SetObjectFlags{id, flags});
     }
-}
-
-// Water per second (legacy extinguishing energy) for cooling: as Extinguish uses for a
-// hose (20), an extinguisher (12.5) and a vehicle (25).
-float cool_energy(const sim::Simulation& s, sim::ObjectId id) {
-    if (is_kind(s, id, sim::ObjectKind::Vehicle)) {
-        return 25;
-    }
-    return s.equipment(id) & model::kEquipFireExtinguisher ? 12.5f : 20.0f;
 }
 
 } // namespace
@@ -221,27 +207,7 @@ void GameObject::PushActionMoveWithHose(ActionInsertMode mode, const Vector& tar
     }
 }
 
-// --- GameObject: cooling and the ladder's base -------------------------------
-
-void GameObject::PushActionCool(ActionInsertMode mode, Actor* target) {
-    sim::ObjectId id;
-    sim::Simulation* s = bound(*this, id);
-    const sim::ObjectId tid = bridge::valid_ptr(target) ? bridge::as_object(*target) : sim::kNoObject;
-    if (!s || !tid) {
-        return;
-    }
-    const auto& fp = s->fire().params();
-    sim::cmd::CoolAction c;
-    c.object = id;
-    c.target = tid;
-    const long agent = std::lround(fp.hand_agent);
-    c.agent = agent >= 0 && agent < static_cast<long>(sim::kAgentCount) ? static_cast<sim::Agent>(agent)
-                                                                         : sim::Agent::WaterSpray;
-    c.mode = sim::ExtinguishMode::Hand;
-    c.rate = cool_energy(*s, id) * fp.legacy_flow_per_energy;
-    c.insert = bridge::insert_mode(mode);
-    push(std::move(c));
-}
+// --- GameObject: the ladder's base -------------------------------
 
 void GameObject::PushActionTurnBase(ActionInsertMode mode, Actor* target) {
     const sim::ObjectId id = bridge::as_object(*this);
@@ -271,7 +237,7 @@ bool Vehicle::CheckExtinguishDistance(const GameObject& target) {
         return false;
     }
     const auto& w = s->world();
-    return sim::distance_xy(w.position(w.slot(id)), w.position(w.slot(tid))) <= s->fire().params().hand_range;
+    return sim::distance_xy(w.position(w.slot(id)), w.position(w.slot(tid))) <= s->fire().params().cannon_range;
 }
 
 bool Vehicle::IsConnectorFree() const {

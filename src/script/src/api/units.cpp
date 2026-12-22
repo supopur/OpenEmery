@@ -51,7 +51,8 @@ bool is_kind(const sim::Simulation& s, sim::ObjectId id, sim::ObjectKind k) {
 }
 
 // The point a unit standing at `from` goes to for `tp` at the world object `target`.
-oe::Vec3 target_point(const sim::Simulation& s, sim::ObjectId target, oe::Vec3 from, TargetPoint tp) {
+oe::Vec3 target_point(const sim::Simulation& s, sim::ObjectId target, oe::Vec3 from, TargetPoint tp,
+                      float reach) {
     using model::DoorUse;
     const oe::Vec3 centre = world_pos(s, target);
     const sim::Mover* m = s.world().mover(target);
@@ -66,7 +67,6 @@ oe::Vec3 target_point(const sim::Simulation& s, sim::ObjectId target, oe::Vec3 f
         }
         return s.approach_point(target, fallback_from, kDoorGap);
     };
-    const float reach = s.fire().params().hand_range * 0.7f;
     switch (tp) {
     case TARGET_EQUIPMENTDOOR:
     case TARGET_SHEARSDOOR:
@@ -131,9 +131,11 @@ oe::Vec3 target_point_of(const Actor& target, const Actor* caller, TargetPoint t
     }
     const sim::ObjectId tid = bridge::as_object(target);
     const sim::ObjectId cid = bridge::valid_ptr(caller) ? bridge::as_object(*caller) : sim::kNoObject;
+    const auto& fp = s->fire().params();
+    const float reach = (is_kind(*s, cid, sim::ObjectKind::Vehicle) ? fp.cannon_range : fp.hand_range) * 0.7f;
     if (tid) {
         const oe::Vec3 from = cid ? world_pos(*s, cid) : world_pos(*s, tid);
-        return target_point(*s, tid, from, tp);
+        return target_point(*s, tid, from, tp, reach);
     }
     if (const sim::FireId fid = bridge::as_fire(target)) {
         const auto info = s->fire().fire(fid);
@@ -143,10 +145,9 @@ oe::Vec3 target_point_of(const Actor& target, const Actor* caller, TargetPoint t
         if (!cid || tp == TARGET_FLAME_EFFECT || tp == TARGET_OBJECTSURFACE) {
             return info->position;
         }
-        // In hand reach of the fire, on the caller's side.
+        // In reach of the fire, on the caller's side.
         const oe::Vec3 from = world_pos(*s, cid);
         const float d = sim::distance_xy(from, info->position);
-        const float reach = s->fire().params().hand_range * 0.7f;
         oe::Vec3 p = d > reach && d > 1 ? info->position + (from - info->position) * (reach / d) : from;
         p.z = s->ground_height(p.x, p.y);
         return p;

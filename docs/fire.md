@@ -313,10 +313,11 @@ empty. Every mutation dispatches an `oe::sim::Command`.
 | `GameObject::Burn`/`StopBurning`/`IsBurning*`/`GetBurningStatus` | `cmd::Ignite`, `cmd::StopBurning`, `burn_status()` |
 | `GameObject::GetFireChild`/`SetFireObjectBurning`/`IsFireObjectBurning`/`HasFireChilds`/`GetNumFireChilds`/`GetNumActiveFireChilds` | `fire_child()`, `num_fire_children()`, `num_active_fire_children()` |
 | `GameObject::Explode()`, `Explode(float)` | `cmd::Explode` |
-| `GameObject::PushActionExtinguish` | `cmd::ExtinguishAction{Hand}` (`energy * legacy_flow_per_energy` L/s) |
+| `Vehicle::CheckExtinguishDistance` | Compares horizontal distance with `cannon_range`. Extinguishing approach points use 70% of the caller’s range as the stand-off gap. |
+| `GameObject::PushActionExtinguish` | `cmd::ExtinguishAction` uses `Cannon` for vehicles and `Hand` for people (`energy * legacy_flow_per_energy` L/s) |
 | `GameObject::PushActionCannonExtinguish` | `cmd::ExtinguishAction{Cannon}`; accepts both SDK `0.25` and observed `25.0` scripts (`<= 1 ? v/0.25 : v/25` * `legacy_cannon_flow` `33.33 L/s`) |
 | `GameObject::PushActionAirExtinguish` | `cmd::ExtinguishAction{Air}` (`air_drop_litres`) |
-| `GameObject::PushActionCool` | `cmd::CoolAction` (`hand_agent`; energy 25 for a vehicle, 12.5 with an extinguisher, otherwise 20, × `legacy_flow_per_energy` L/s): `FireSystem::cool()` wets the target's places that do not burn (no ignition dose for `wetted_no_ignition_time`, gathered dose × e^(−litres / `cool_litres`)) and puts out the burning ones like `Extinguish`. Runs until another order. |
+| `GameObject::PushActionCool` | `cmd::CoolAction` (`cannon_agent` and energy 25 for a vehicle, otherwise `hand_agent` and energy 12.5 with an extinguisher or 20 with a hose, × `legacy_flow_per_energy` L/s): `FireSystem::cool()` wets the target's places that do not burn (no ignition dose for `wetted_no_ignition_time`, gathered dose × e^(−litres / `cool_litres`)) and puts out the burning ones like `Extinguish`. Runs until another order. |
 | Hoses and equipment (`GetEquipment`, `GetFirehoseID`, `IsHydrant`, …; [sim.md](sim.md#equipment-and-hoses)) | A person holding a hose that is not connected to a hydrant or a vehicle connector delivers no water: `ExtinguishAction` and `CoolAction` fail. Extinguishers, vehicles and `OEFire` calls are not limited. |
 | `FireObject` (`Burn`, `Stop`, `Large`, `SetTemperature`, `GetMaxMaterialTemperature`, `IsBurning`, `IsBurned`, `SetActive`, `Restart`, `GetEnergy`/`SetEnergy`) | Per-fire `cmd::Ignite`, `cmd::StopBurning`, `cmd::SetFireValue{Temperature/Large/Active/Fuel}` |
 | `Vehicle` (`Energy`, `MaxEnergy`, `Smoking`, `SmokeLevelDuration`, `GetFireObject`, `IsDestroyed`, `Damage`) | `ObjectFire` energy & smoking state via `cmd::SetFireValue` |
@@ -435,8 +436,8 @@ it the same way (**likely**). Before this, a firefighter could not put out a bur
 | `air_drop_litres` | 1500 | L | Default litres delivered by PushActionAirExtinguish. |
 | `legacy_flow_per_energy` | 0.16665 | L/(s*unit) | Litres/s per unit of legacy PushActionExtinguish energy. |
 | `legacy_cannon_flow` | 33.33 | L/s | Litres/s at legacy PushActionCannonExtinguish reference value (0.25 or 25). |
-| `hand_agent` | 1 | enum | Default Agent enum index for legacy PushActionExtinguish. |
-| `cannon_agent` | 0 | enum | Default Agent enum index for legacy PushActionCannonExtinguish. |
+| `hand_agent` | 1 | enum | Agent for hand extinguishing and cooling. |
+| `cannon_agent` | 0 | enum | Agent for monitors and cannon actions. |
 | `air_agent` | 1 | enum | Default Agent enum index for legacy PushActionAirExtinguish. |
 | `fryer_fireball_radius_m` | 4 | m | Fireball radius when water or foam hits cooking oil. |
 | `fryer_fireball_duration` | 2 | s | Duration of a cooking-oil boil-over fireball. |

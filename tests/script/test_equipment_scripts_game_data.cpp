@@ -237,5 +237,28 @@ TEST_CASE("base game: GetFirehose, AttachFireHose, Extinguish and RemoveFirehose
     order(get_extinguisher, "GetExtinguisher", ff, gtf);
     REQUIRE(run_until_idle(sim, ff, 30));
     CHECK(sim.equipment(ff) == model::kEquipFireExtinguisher);
+
+    // A monitor can cover the crate from here without driving into hand-hose range.
+    const ObjectId tlf = spawn(ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p",
+                               "tlf", {2400, 2400, 0});
+    sim.execute(cmd::Ignite{crate, {}, 0});
+    sim.tick();
+    REQUIRE(check(extinguish, "Extinguish", tlf, crate));
+    order(extinguish, "Extinguish", tlf, crate);
+    auto check_monitor = [&] {
+        sim.tick();
+        Snapshot frame;
+        sim.write_snapshot(frame);
+        REQUIRE(frame.agent_jets.size() == 1);
+        const auto& jet = frame.agent_jets.front();
+        CHECK(jet.source == tlf);
+        CHECK(jet.mode == ExtinguishMode::Cannon);
+        CHECK(jet.agent == Agent::WaterJet);
+        CHECK(jet.target.y == 0);
+        CHECK(sim.world().position(sim.world().slot(tlf)).y == 2400);
+    };
+    check_monitor();
+    order(cool, "Cool", tlf, crate);
+    check_monitor();
     host.set_simulation(nullptr);
 }

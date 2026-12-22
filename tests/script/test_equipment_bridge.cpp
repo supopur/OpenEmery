@@ -401,7 +401,16 @@ TEST_CASE("script: a hose from a vehicle to a hydrant puts a fire out") {
     CHECK(sim.equipment(ff) == 0);
 
     CHECK(call_int(host, sid, "Flags") == 1);
-    CHECK(call_int(host, sid, "ExtinguishDistance") == 0); // both far from the tender
+    CHECK(call_int(host, sid, "ExtinguishDistance") == 3); // both within monitor range
+    sim.execute(cmd::SetFireParam{"cannon_range", 1500.0f});
+    CHECK(call_int(host, sid, "ExtinguishDistance") == 1); // only the hydrant
+    order(host, sid, "TCool", gtf, crate);
+    const auto& actions = sim.world().mover(gtf)->actions;
+    REQUIRE_FALSE(actions.empty());
+    REQUIRE(actions.front().type == Action::Type::Move);
+    const float gap = distance_xy(actions.front().target, {2200, 0, 0});
+    CHECK(gap > sim.fire().params().hand_range);
+    CHECK(gap <= sim.fire().params().cannon_range);
     host.set_simulation(nullptr);
 }
 
