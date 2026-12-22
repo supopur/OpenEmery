@@ -26,6 +26,15 @@ ObjectState* state_of(Snapshot& out, ObjectId id) {
     return it != out.objects.end() && it->id == id ? &*it : nullptr;
 }
 
+// Keep a held person on the ground when the officer is on the ground, and at the officer's
+// height when inside a building or elevated (such as in a turntable ladder basket).
+float held_z(const Simulation& sim, const Mover& officer, Vec3 officer_pos, float at_x, float at_y) {
+    if (officer.house || std::abs(officer_pos.z - sim.ground_height(officer_pos.x, officer_pos.y)) > 10.0f) {
+        return officer_pos.z;
+    }
+    return sim.ground_height(at_x, at_y);
+}
+
 } // namespace
 
 // --- Commands ----------------------------------------------------------------------
@@ -279,7 +288,7 @@ void Simulation::arrest_step(Mover& m, Action& a) {
         tm->speed = 0;
         tm->house = m.house;
         Vec3 at = hold_point(m);
-        at.z = m.house ? pos.z : ground_height(at.x, at.y);
+        at.z = held_z(*this, m, pos, at.x, at.y);
         world_.set_position(ts, at);
         world_.set_rotation(ts, world_.rotation(m.slot));
         tm->heading = m.heading;
@@ -392,7 +401,7 @@ void Simulation::arrest_step(Mover& m, Action& a) {
         a.timer -= dt_;
         const float k = std::clamp(dt_ / std::max(a.timer + dt_, dt_), 0.0f, 1.0f);
         Vec3 goal = hold_point(m);
-        goal.z = m.house ? tp.z : ground_height(goal.x, goal.y);
+        goal.z = held_z(*this, m, pos, goal.x, goal.y);
         world_.set_position(ts, tp + (goal - tp) * k);
         if (a.timer > 0) {
             return;
@@ -599,7 +608,7 @@ void Simulation::update_struggles() {
             continue;
         }
         Vec3 at = hold_point(*om);
-        at.z = om->house ? world_.position(om->slot).z : ground_height(at.x, at.y);
+        at.z = held_z(*this, *om, world_.position(om->slot), at.x, at.y);
         world_.set_position(ps, at);
         world_.set_rotation(ps, world_.rotation(om->slot));
         pm->heading = om->heading;

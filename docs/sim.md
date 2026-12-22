@@ -1013,7 +1013,9 @@ Arrests, resisting and fist fights (`oe/sim/arrest.hpp`, `src/sim/src/struggle.c
    about 31 ahead (measured on the clips with the person skeleton) and a person's back is about 7
    behind its middle, so the hands are on the suspect's back; the views draw the held person at
    the same point. Before this the offset was 40 ahead and 45 to the left, and the suspect stood
-   beside the officer.
+   beside the officer. During pickup and escort, the suspect follows terrain at the hold
+   point. Indoors or when the officer is more than 10 units above or below the terrain,
+   the suspect follows the officer's height instead, including in a ladder basket.
 4. `Release`, `PutInVehicle` (putincar) and PutInBase work as before.
 
 A link (`link_only`, PushActionLinkPerson) takes hold at once and is never resisted. An injured

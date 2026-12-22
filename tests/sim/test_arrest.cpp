@@ -314,6 +314,22 @@ TEST_CASE("arrest: a hurt officer lets go of the suspect it is taking hold of") 
     CHECK(sim.struggle_of(crook) == Struggle::None);
 }
 
+TEST_CASE("arrest: an elevated officer holds the target at its height, not on the ground") {
+    SimSetup s = setup();
+    s.arrest.take_hold_time = 0.5f;
+    Simulation sim(s);
+    const ObjectId firefighter = person(sim, "cop.e4p", {0, 0, 350});
+    const ObjectId cat = person(sim, "", {20, 0, 350});
+    Seen seen;
+    sim.execute(cmd::Arrest{firefighter, cat, false, ActionInsert::NewList});
+    run(sim, seen, 1);
+    REQUIRE(state(sim, firefighter).leading == cat);
+    CHECK(sim.world().position(sim.world().slot(cat)).z == doctest::Approx(350.0f));
+    sim.execute(cmd::SetPosition{firefighter, {0, 0, 200}});
+    sim.tick();
+    CHECK(sim.world().position(sim.world().slot(cat)).z == doctest::Approx(200.0f));
+}
+
 TEST_CASE("fists: a gangster hit by another fights back; the beaten one gives up") {
     SimSetup s = setup();
     Simulation sim(s);
