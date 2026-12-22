@@ -46,6 +46,26 @@ model::AnimationClip clip_with_two_keys() {
 
 } // namespace
 
+TEST_CASE("vehicle monitor turns about its mount and returns by the shortest arc") {
+    const std::vector<Vertex> mesh{{{0, 0, 0}, {}, {}}, {{60, -3, 10}, {}, {}}, {{60, 3, 20}, {}, {}}};
+    const Vec3 tip = monitor_tip(mesh);
+    CHECK(near(tip, {60, 0, 15}));
+    const Vec3 pivot{23, 10, 126};
+    const Mat4 mount = translation(pivot);
+    float yaw = 0;
+    const auto side = pivot + Vec3{0, 2400, 0};
+    Mat4 pose = turn_monitor(mount, side, 0.125f, yaw);
+    CHECK(yaw == doctest::Approx(std::numbers::pi_v<float> / 4));
+    pose = turn_monitor(mount, side, 0.125f, yaw);
+    CHECK(near(transform_point(pose, {}), pivot));
+    CHECK(near(transform_point(pose, tip), {23, 70, 141}));
+    yaw = 3.1f;
+    pose = turn_monitor(mount, pivot + Vec3{-100, -5, 0}, 0.02f, yaw);
+    CHECK(transform_direction(pose, {1, 0, 0}).y < 0);
+    pose = turn_monitor(mount, std::nullopt, 0.5f, yaw);
+    CHECK(near(transform_point(pose, tip), pivot + tip));
+}
+
 TEST_CASE("tracks match bones by name, ignoring case") {
     const auto mesh = two_bone_mesh();
     const auto clip = clip_with_two_keys();

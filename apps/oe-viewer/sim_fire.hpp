@@ -49,6 +49,10 @@ class SimFire {
     // each), through the simulation like any other fire.
     void ignite_near(GameLink& game, Vec3 centre, std::uint32_t n);
 
+    // Pose the vehicle attachment before drawing its stream in update().
+    Mat4 pose_monitor(const sim::Snapshot& latest, sim::ObjectId id, const Mat4& world,
+                      const Mat4& mount, const render::RenderMesh& mesh, float dt);
+
     // Once per frame: the frame for the effects and the char of burning objects;
     // each event of the fire is given once.
     // `hands`: where hose holders' nozzles are, by person id; their jets start there.
@@ -63,6 +67,13 @@ class SimFire {
     std::string status() const;
 
   private:
+    struct Monitor {
+        float yaw = 0;
+        Vec3 tip{}, nozzle{};
+        bool seen = false;
+    };
+    std::unordered_map<std::uint32_t, Monitor> monitors_;
+
     struct Body {
         Vec3 position;
         float radius = 140;

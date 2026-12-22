@@ -1,5 +1,6 @@
 #include "sim_fire.hpp"
 
+#include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
 
 #include <algorithm>
@@ -532,6 +533,25 @@ void SimFire::apply_damage(const sim::Snapshot& latest, MapStream& stream, Scene
     }
 }
 
+Mat4 SimFire::pose_monitor(const sim::Snapshot& latest, sim::ObjectId id, const Mat4& world,
+                           const Mat4& mount, const render::RenderMesh& mesh, float dt) {
+    std::optional<Vec3> target;
+    for (const auto& jet : latest.agent_jets) {
+        if (jet.source == id && jet.mode == sim::ExtinguishMode::Cannon) {
+            target = render::transform_point(render::inverse_rigid(world), jet.target);
+            break;
+        }
+    }
+    if (!target && !monitors_.contains(id.value)) return mount;
+    auto [it, fresh] = monitors_.try_emplace(id.value);
+    Monitor& m = it->second;
+    if (fresh) m.tip = render::monitor_tip(mesh.vertices);
+    const Mat4 pose = render::turn_monitor(mount, target, dt, m.yaw);
+    m.nozzle = render::transform_point(world * pose, m.tip);
+    m.seen = target.has_value() || m.yaw != 0;
+    return pose;
+}
+
 void SimFire::update(const sim::Snapshot& latest, MapStream& stream, Scene& scene,
                      const std::unordered_map<std::uint32_t, Vec3>& hands) {
     const sim::PlaceOf place = [&](sim::ObjectId id) { return place_of(id, stream, scene); };
@@ -552,12 +572,27 @@ void SimFire::update(const sim::Snapshot& latest, MapStream& stream, Scene& scen
     anchor(latest, stream, dt, sim_dt, scene);
     fires_ = static_cast<std::uint32_t>(frame_.emitters.size());
     for (model::AgentStream& s : frame_.streams) {
-        const auto hand = s.monitor ? hands.end() : hands.find(static_cast<std::uint32_t>(s.id));
+        const auto id = static_cast<std::uint32_t>(s.id);
+        if (s.monitor) {
+            if (const auto it = monitors_.find(id); it != monitors_.end() && it->second.seen) {
+                s.nozzle = it->second.nozzle;
+            }
+            continue;
+        }
+        const auto hand = hands.find(id);
         if (hand != hands.end()) {
             const Vec3 to{s.target.x - hand->second.x, s.target.y - hand->second.y, s.target.z - hand->second.z};
             const float far = std::sqrt(to.x * to.x + to.y * to.y + to.z * to.z);
             const float out = far > 1 ? 35 / far : 0;
             s.nozzle = {hand->second.x + to.x * out, hand->second.y + to.y * out, hand->second.z + to.z * out};
+        }
+    }
+    for (auto it = monitors_.begin(); it != monitors_.end();) {
+        if (it->second.seen) {
+            it->second.seen = false;
+            ++it;
+        } else {
+            it = monitors_.erase(it);
         }
     }
     jets_ = static_cast<std::uint32_t>(frame_.streams.size());

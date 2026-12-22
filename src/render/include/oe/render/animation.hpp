@@ -12,6 +12,7 @@
 #include "oe/render/mesh.hpp"
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -31,6 +32,11 @@ struct PartTrack {
     Mat4 sample(float phase) const;
 };
 Mat4 sample_part(std::span<const PartKey> keys, float phase);
+
+// A roof monitor swivels around its mount. The target is in vehicle space, or
+// absent to return to the rest pose. Keep yaw (radians) between frames.
+Mat4 turn_monitor(const Mat4& mount, std::optional<Vec3> target, float dt, float& yaw);
+Vec3 monitor_tip(std::span<const Vertex> vertices);
 
 // For every bone of the skeleton, the index of the clip track with the same name
 // (ASCII case-insensitive), or -1.

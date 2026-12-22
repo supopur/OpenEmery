@@ -1641,6 +1641,10 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                     }
                 }
             }
+            if (shown && part.model && part.attachment == "cannon" && is_vehicle(id) &&
+                !(children && !children->joints.empty() && part.tracks)) {
+                local = fire_.pose_monitor(latest, id, world, local, part.model->render, frame_dt);
+            }
             scene.instances.set_transform(part.id, world * local);
             Aabb* part_bounds = update_box && shown && part.model ? &bounds : nullptr;
             if (part.model && part.model->skinned) {

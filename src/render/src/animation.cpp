@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
+#include <numbers>
 
 namespace oe::render {
 namespace {
@@ -32,6 +33,47 @@ Mat4 sample_part(std::span<const PartKey> keys, float phase) {
     const float t = frame - static_cast<float>(i);
     const Vec3 scale = a.scale + (b.scale - a.scale) * t;
     return interpolate_rigid(a.rigid, b.rigid, t) * scaled_affine({}, {}, scale);
+}
+
+Mat4 turn_monitor(const Mat4& mount, std::optional<Vec3> target, float dt, float& yaw) {
+    constexpr float tau = 2 * std::numbers::pi_v<float>;
+    float desired = 0;
+    if (target) {
+        const Vec3 d = *target - transform_point(mount, {});
+        if (d.x * d.x + d.y * d.y > 1) {
+            desired = std::atan2(d.y, d.x) - std::atan2(mount.m[1][0], mount.m[0][0]);
+        }
+    }
+    const float step = tau * std::max(0.f, dt);
+    const float delta = std::remainder(desired - yaw, tau);
+    yaw = std::abs(delta) <= step ? std::remainder(desired, tau)
+                                  : std::remainder(yaw + std::copysign(step, delta), tau);
+    // Rotate the basis only, leaving the mount at its authored position.
+    Mat4 pose = mount;
+    const float c = std::cos(yaw), s = std::sin(yaw);
+    for (int i = 0; i < 3; ++i) {
+        pose.m[0][i] = c * mount.m[0][i] - s * mount.m[1][i];
+        pose.m[1][i] = s * mount.m[0][i] + c * mount.m[1][i];
+    }
+    return pose;
+}
+
+Vec3 monitor_tip(std::span<const Vertex> vertices) {
+    if (vertices.empty()) return {};
+    // The outlet is the centre of the forward rim (+X in the attachment mesh).
+    Vec3 lo = vertices.front().position, hi = lo;
+    for (const auto& v : vertices) {
+        const Vec3 p = v.position;
+        if (p.x > hi.x) {
+            lo = hi = p;
+        } else if (p.x == hi.x) {
+            lo.y = std::min(lo.y, p.y);
+            lo.z = std::min(lo.z, p.z);
+            hi.y = std::max(hi.y, p.y);
+            hi.z = std::max(hi.z, p.z);
+        }
+    }
+    return (lo + hi) * 0.5f;
 }
 
 std::vector<int> match_tracks(const std::vector<model::MeshBone>& bones, const model::AnimationClip& clip) {

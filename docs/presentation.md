@@ -133,6 +133,15 @@ reflection data. Opaque LODs pack unchanged ranges after simplified ranges to ke
 each opaque caster in one shadow draw.
 See [performance](performance.md#aubmp-map-overview) for the fixed-camera measurement.
 
+## Vehicle water monitors
+
+The viewer turns the `cannon` attachment around its mount toward the replicated water
+jet target. It takes the shortest turn at up to one revolution per second and returns
+to its rest pose when the stream stops. The stream starts at the centre of the mesh’s
+forward (+X) rim. Models without a separate cannon keep the simulation’s nozzle position.
+Scripted aerial joint tracks take precedence. Turning is visual and adds no delay to
+the water delivered by the simulation.
+
 ## Wheels
 
 Wheels are the parts a vehicle prototype attaches through its `Wheels` list
