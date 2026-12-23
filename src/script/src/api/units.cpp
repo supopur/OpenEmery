@@ -250,7 +250,16 @@ void GameObject::PushActionMove(ActionInsertMode mode, int target_id, TargetPoin
             if (site.id != static_cast<std::uint32_t>(target_id)) continue;
             const auto bank = sim::distance_xy(truck, site.start) <= sim::distance_xy(truck, site.end)
                                   ? site.start : site.end;
-            const auto stand = s->grid().nearest_passable(sim::MoverClass::SquadCar, bank, 400);
+            // The end of the span can be on the last dry cell. Leave
+            // room for the truck's front without exceeding installation reach.
+            const float length = sim::distance_xy(bank, site.centre);
+            if (sim::distance_xy(truck, bank) <= 400) {
+                push_move(*this, mode, truck);
+                break;
+            }
+            const auto approach = length > 1 ? bank + (bank - site.centre) * (270.f / length) : bank;
+            auto stand = s->grid().nearest_passable(sim::MoverClass::SquadCar, approach, 150);
+            if (!stand) stand = s->grid().nearest_passable(sim::MoverClass::SquadCar, bank, 400);
             push_move(*this, mode, stand.value_or(bank));
             break;
         }

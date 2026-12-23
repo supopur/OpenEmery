@@ -627,6 +627,20 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
             }
             const Vec3 right{(b.y - a.y) / length, -(b.x - a.x) / length, 0};
             const float heading = std::atan2(b.y - a.y, b.x - a.x);
+            // A narrow pontoon can replace the full road. Centre the
+            // approach before steering a lane offset over the edge.
+            auto& leg = m.route[i];
+            if (leg.half_width > 0 && !grid_.empty()) {
+                for (float s = 0; s < length; s += kStep) {
+                    const auto mid = lerp(a, b, s / length);
+                    const auto at = mid + right * leg.lane_distance(lane);
+                    const auto cell = grid_.cell_at(at.x, at.y);
+                    if (cell && grid_.water_cell(*cell) && grid_.deck_height(mid.x, mid.y)) {
+                        leg.half_width = 0;
+                        break;
+                    }
+                }
+            }
             for (float s = 0; s < length; s += kStep) {
                 line.push_back({lerp(a, b, s / length) + right * m.route[i].lane_distance(lane), heading, i,
                                 along + s});
@@ -639,6 +653,11 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
             const Waypoint& leg = m.route[s.segment];
             if (leg.gear) {
                 return false; // the planner checked the actual heading, including turns in reverse
+            }
+            // The centre of a lane can run through flood water even if the
+            // street centreline is dry. Match the collision check in drive().
+            if (const auto cell = grid_.cell_at(s.at.x, s.at.y); cell && grid_.water_cell(*cell)) {
+                return true;
             }
             if (s.segment == 0 && leg.ground) {
                 return !footprint_free(m, s.at, s.heading, view.standing, ignore);

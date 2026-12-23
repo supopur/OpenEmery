@@ -30,3 +30,12 @@ approach for a cannon order is on land, the boat searches for water
 within cannon range of the target. On Mission 12 the installed dispatch
 test shuts off the oil supply, orders the ship to extinguish a fire
 on the rig and sends it back through the water exit.
+
+## Reaching a landing stage across a flood
+
+In Mission 8 the initial road to the ramps is flooded. Dispatch the bridge
+layer (FGRB) and use **Install** on the flooded gap. Clear the approach
+before sending the TFMB across. The bridge layer aims 270 units inland
+(an estimate) so its nose stays on dry ground. The road planner tests for
+water along the lane and centres the route on narrow decks when the normal
+lane would be underwater.
