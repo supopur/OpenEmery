@@ -518,6 +518,11 @@ int action_call(const Target& t, const char* method, const sim::MissionCall& cal
         for (std::size_t i = 0; i < call.params.size(); ++i) {
             data.Parameters[i].iValue = call.params[i];
         }
+        if (name == "EActionDive") {
+            data.Parameters[2].iValue = call.params[2] > 0
+                ? static_cast<int>(api::bridge::kAreaIdBase) + call.params[2]
+                : -1;
+        }
         const Value args[] = {name, ObjectRef{"ActionCallback", &data}};
         const int answer = static_cast<int>(returned_number(t.call(method, args)));
         if (answer == api::ACTION_CLEAR && call.kind == sim::MissionCall::Kind::PreAction) {

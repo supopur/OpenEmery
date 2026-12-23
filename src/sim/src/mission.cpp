@@ -720,6 +720,17 @@ MissionCall Simulation::action_call(MissionCall::Kind kind, const Mover& m, cons
     call.name = std::string(action_class_name(a));
     call.object = m.id;
     fill_params(call, a, m);
+    if (a.type == Action::Type::WaterAir && static_cast<WaterAirKind>(a.mode) == WaterAirKind::Dive) {
+        // The script compares slot 2 with the dive area's actor ID. A smaller
+        // Diver polygon can overlap a much larger body of Deep Water.
+        call.params[2] = 0;
+        for (std::size_t i = 0; i < virtual_areas_.size(); ++i) {
+            if (same_ci(virtual_areas_[i].terrain, "Diver") && is_in_virtual_object(i, world_.position(m.slot))) {
+                call.params[2] = static_cast<std::int32_t>(i + 1);
+                break;
+            }
+        }
+    }
     return call;
 }
 

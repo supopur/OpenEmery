@@ -11,3 +11,10 @@ a diver. A live drowning person therefore passes IsInjured while still able
 to drift. After a successful lift or boat pickup OpenEmery counts that person
 as an injured civilian requiring treatment and transport. The Drowning counter
 used by missions 12 and 13 falls immediately. This timing is inferred.
+
+Missions 8 and 20 compare parameter 2 of EActionDive with a virtual
+object's actor ID before revealing the victim and ordering a lift. The
+simulation resolves the containing Diver polygon at callback time, including
+terrain set by scripts in mission 20. A surrounding Deep Water polygon
+does not identify the search site. If several Diver polygons overlap, the
+first in map order wins (original precedence unknown).

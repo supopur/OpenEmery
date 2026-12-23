@@ -17,10 +17,21 @@ using namespace oe::sim;
 namespace {
 
 const char* kScript = R"(
+int dives = 0;
+int Dives() { return dives; }
 int arrivals = 0;
 int Arrivals() { return arrivals; }
 object AirMission : MissionScript
 {
+    void OnPostAction(const char *action, ActionCallback *data)
+    {
+        if (StrCompare(action, "EActionDive") == 0)
+        {
+            ActorList areas("search zone");
+            if (areas.GetActor(0)->GetID() == data->Parameters[2].iValue) dives++;
+        }
+    }
+
     void OnHeliHasReachedFollowTarget(GameObject *heli, GameObject *target)
     {
         if (heli->HasName("heli") && target->HasName("diver")) arrivals++;
@@ -133,6 +144,15 @@ TEST_CASE("script: water and air bridge") {
     br.name = "bridge_install_1";
     br.points = {{-800, 0, 0}};
     map.entities.push_back(br);
+    model::MapEntity zone;
+    zone.kind = model::MapEntityKind::VirtualObject;
+    zone.name = "lake";
+    zone.reference = "Deep Water";
+    zone.area = model::MapPolygon{{{-80, -80, 0}, {80, -80, 0}, {80, 80, 0}, {-80, 80, 0}}, {}, {}};
+    map.entities.push_back(zone);
+    zone.name = "search zone";
+    zone.reference = "Diver";
+    map.entities.push_back(zone);
 
     SimSetup setup;
     model::UnitPrototype person;
@@ -180,5 +200,6 @@ TEST_CASE("script: water and air bridge") {
     for (int i = 0; i < 300; ++i) sim.tick();
     CHECK(call_int(host, *sid, "Arrivals") == 1);
     CHECK(sim.follow_target(h) == diver);
+    CHECK(call_int(host, *sid, "Dives") == 1);
     host.set_simulation(nullptr);
 }
