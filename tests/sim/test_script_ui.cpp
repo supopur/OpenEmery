@@ -119,6 +119,12 @@ TEST_CASE("sim script ui: limits") {
         sim.execute(cmd::SetWidgetItem{list, model::WidgetItemOp::Add, 0, "row", "", 0});
     }
     CHECK(ui.find(list)->widget.items.size() == model::kMaxListItems);
+    const auto dialog = make(sim, 0, model::WidgetKind::Dialog, PlayerId{2});
+    REQUIRE(dialog);
+    for (std::size_t i = 0; i < model::kMaxDialogItems + 1; ++i) {
+        sim.execute(cmd::SetWidgetItem{dialog, model::WidgetItemOp::Add, 0, std::to_string(i), "", 1});
+    }
+    CHECK(ui.find(dialog)->widget.items.size() == model::kMaxDialogItems);
     // Long texts are cut without splitting a character.
     sim.execute(cmd::SetWidget{other, model::WidgetProperty::Text, 0, 0, std::string(255, 'a') + "\xC5\x99xx"});
     CHECK(ui.find(other)->widget.text == std::string(255, 'a'));

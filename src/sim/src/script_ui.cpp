@@ -461,7 +461,8 @@ bool Simulation::apply_script_ui(const CommandMessage& msg) {
                                cut(items->tooltip, model::kMaxWidgetTooltip), items->user};
         switch (static_cast<model::WidgetItemOp>(items->op)) {
         case model::WidgetItemOp::Add:
-            if (w.items.size() >= model::kMaxListItems) {
+            if (w.items.size() >= (w.kind == model::WidgetKind::Dialog ? model::kMaxDialogItems
+                                                                       : model::kMaxListItems)) {
                 return false;
             }
             w.items.push_back(std::move(item));

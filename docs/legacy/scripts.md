@@ -702,12 +702,14 @@ Choices where the original's meaning is not known:
 `DistanceXY`, `GetPrototypeName`, `GetPrototypeFileName`, `GetSpeed`, `SetSpeed`
 (`sim::cmd::SetMaxSpeed`), `IsIdle`, `IsWaiting`, `GetDestination`,
 `RelativeToWorldPosition`, and `GetLookatDir` are real. `GetPrototypeName` returns the
-filename stem of the prototype path (**likely**), `GetSpeed` returns the set top speed, also
+prototype's name with its filename stem as fallback. `GetModelFileName` returns the
+`ChangeModel` override or the prototype's model path, preserving its spelling.
+`GetSpeed` returns the set top speed, also
 standing ([sim.md](../sim.md#script-speeds), **likely**), and OpenEmery uses the action queue
 for `IsIdle` and `IsWaiting`. `GetDestination` can write coordinates even when
 it returns false. `HasArrived(path, radius)` is true within `radius` of the path's last point
 (ground plane), and false while the mover follows a different path; what the original tests
-is **unknown**. `HasChild` and `GetChildPosition` remain stubs (pending object child storage).
+is **unknown**. `HasChild` and `GetChildPosition` are also implemented.
 
 **Gliding and free places** (`units.cpp`, `range_queries.cpp`): `PushActionMoveToPoint`
 (`sim::cmd::MoveToPoint`: a straight glide into another object's place and rotation, speed in

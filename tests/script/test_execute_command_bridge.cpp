@@ -157,3 +157,38 @@ TEST_CASE("execute command: Game::ExecuteCommand and GameObject::PushActionExecu
         CHECK(user_data(sim, target) == 20);
     }
 }
+
+TEST_CASE("script: named spawn point lists retain distinct handles in map order") {
+    model::Map map;
+    model::MapEntity point;
+    point.kind = model::MapEntityKind::SpawnPoint;
+    for (const char* name : {"traffic", "other", "Traffic"}) {
+        point.name = name;
+        point.points = {{static_cast<float>(map.entities.size() + 1), 0, 0}};
+        map.entities.push_back(point);
+    }
+    sim::Simulation sim(map, sim::SimSetup{});
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    const auto id = host.load_source("spawn.script", R"(
+        int CheckPoints() {
+            SpawnPointList empty;
+            SpawnPointList points("TRAFFIC");
+            if (empty.GetNumSpawnPoints() || points.GetNumSpawnPoints() != 2) return -1;
+            SpawnPoint* first = points.GetSpawnPoint(0);
+            SpawnPoint* last = points.GetSpawnPoint(1);
+            if (points.GetSpawnPoint(2)->IsValid()) return -2;
+            Vector a = first->GetPosition();
+            Vector b = last->GetPosition();
+            return a.x == 1 && b.x == 3;
+        }
+    )");
+    REQUIRE(id);
+    const auto result = host.call_function(*id, "CheckPoints");
+    REQUIRE(result);
+    CHECK(std::get<std::int64_t>(*result) == 1);
+    host.set_simulation(nullptr);
+}

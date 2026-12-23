@@ -112,6 +112,8 @@ class ScriptUi {
         float x = 0, y = 0;           // the dialog's own position, layout pixels of 1024 x 768
         std::vector<render::UiRect> home; // the root's children as the file places them
         std::unordered_map<std::string, int> ids;
+        std::weak_ptr<const model::ScriptUiView> applied;
+        std::vector<int> changed;
     };
     void update_dialogs(const HudInput& input, std::vector<ScriptUiEvent>& out);
     void apply_dialog(Dialog& d, const model::Widget& w);

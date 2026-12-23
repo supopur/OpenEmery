@@ -87,7 +87,7 @@ const char* GameObject::GetPrototypeName() {
         return "";
     }
     const std::string& proto = s->world().prototype(slot);
-    if (const std::string name = script::detail::prototype_name(proto); !name.empty()) {
+    if (const auto& name = script::detail::prototype_names(proto).name; !name.empty()) {
         return bridge::intern_name(name);
     }
     const std::string_view stem = prototype_stem(proto);
@@ -101,7 +101,9 @@ const char* GameObject::GetModelFileName() {
         return "";
     }
     const std::string& model = s->world().model(slot);
-    return model.empty() ? "" : bridge::intern_name(model);
+    // World::model only stores a ChangeModel override.
+    if (!model.empty()) return bridge::intern_name(model);
+    return bridge::intern_name(script::detail::prototype_names(s->world().prototype(slot)).model);
 }
 
 const char* GameObject::GetPrototypeFileName() {

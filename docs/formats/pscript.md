@@ -28,14 +28,18 @@ All integers little-endian.
 The hash is hexadecimal, 5 or 6 digits in the files seen; how it is computed is
 **unknown**. Paths start with `mod:` in the base game too.
 
-### Short source length
+### Inconsistent source length
 
-The stored *c* can end inside the source. OpenEmery warns and reads through
-EOF only when the declared part already opens the named namespace and the
-extra text contains its matching close. The final `};` may be followed only
-by whitespace. Braces in comments and literals do not count. The reader
-rejects binary control bytes in this recovery path and never extends a
-closed namespace or reads past EOF.
+Some preprocessed scripts have a declared length *c* that is shorter or longer
+than the remaining bytes in the file. The reason is **unknown**.
+
+For either mismatch OpenEmery warns and uses the available source only if
+the header names the opening namespace and its matching `};` ends the file
+apart from whitespace. Comments and literals do not affect brace matching.
+The reader rejects binary control bytes. A short range must include the
+opening brace and exclude the closing one. A length past EOF also requires
+a generated `#line` with a decimal number immediately before the close and
+a final newline. The reader never allocates or reads past the available bytes.
 
 ## The preprocessed source
 

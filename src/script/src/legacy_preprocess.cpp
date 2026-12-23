@@ -1,5 +1,6 @@
 #include "oe/script/legacy_preprocess.hpp"
 
+#include "oe/core/bytes.hpp"
 #include "oe/core/text.hpp"
 
 #include <algorithm>
@@ -142,9 +143,9 @@ int line_of(std::string_view s, std::size_t pos)
     return 1 + static_cast<int>(std::count(s.begin(), s.begin() + static_cast<std::ptrdiff_t>(pos), '\n'));
 }
 
-// Some preprocessed scripts (Wegberg) declare a length that stops inside the
-// namespace. Accept extra text only if it completes that same namespace at EOF.
-bool completes_namespace(std::string_view source, std::size_t declared, std::string_view name)
+// Some preprocessed scripts ship short or long source lengths. Validate the entire
+// namespace before trusting the file boundary instead of the third length.
+bool complete_namespace(std::string_view source, std::size_t declared, std::string_view name)
 {
     for (unsigned char c : source) {
         if (c < 0x20 && c != '\t' && c != '\r' && c != '\n') return false;
@@ -155,15 +156,24 @@ bool completes_namespace(std::string_view source, std::size_t declared, std::str
     const Token id = sc.next();
     if (id.kind != Tok::Ident || source.substr(id.begin, id.end - id.begin) != name) return false;
     const Token open = sc.next();
-    if (open.begin >= declared || source[open.begin] != '{') return false;
+    if (open.kind != Tok::Punct || open.begin >= declared || source[open.begin] != '{') return false;
 
     std::size_t depth = 1;
     for (Token t = sc.next(); t.kind != Tok::End; t = sc.next()) {
         if (t.kind != Tok::Punct) continue;
         if (source[t.begin] == '{') ++depth;
         if (source[t.begin] == '}' && --depth == 0) {
-            return t.begin >= declared && source.substr(t.end).starts_with(';') &&
-                   source.find_first_not_of(" \t\r\n", t.end + 1) == std::string_view::npos;
+            if (!source.substr(t.end).starts_with(';') ||
+                source.find_first_not_of(" \t\r\n", t.end + 1) != std::string_view::npos) return false;
+            if (declared < source.size()) return t.begin >= declared;
+            // With a length past EOF, require a complete generated last line too.
+            const auto before = source.substr(0, t.begin);
+            const auto line = before.rfind("\n#line ");
+            if (!source.ends_with('\n') || line == std::string_view::npos) return false;
+            const auto tail = before.substr(line + 7);
+            const auto end = tail.find_first_not_of("0123456789");
+            return end != 0 && end != std::string_view::npos && tail[end] == '\n' &&
+                   tail.find_first_not_of(" \t\r\n", end) == std::string_view::npos;
         }
     }
     return false;
@@ -198,7 +208,7 @@ std::optional<PreprocessedScript> read_preprocessed_legacy_script(std::string_vi
     } else {
         ByteReader reader(ByteView(reinterpret_cast<const std::uint8_t*>(data.data()), data.size()));
         if (!reader.skip(4)) return std::nullopt;
-        std::string_view fields[3];
+        std::string_view fields[2];
         for (std::string_view& field : fields) {
             const auto len = reader.u32();
             if (!len || *len > reader.remaining()) return std::nullopt;
@@ -207,19 +217,22 @@ std::optional<PreprocessedScript> read_preprocessed_legacy_script(std::string_vi
         }
         original_path = fields[0];
         original_ns = fields[1];
-        body = fields[2];
+        const auto declared = reader.u32();
+        if (!declared) return std::nullopt;
+        body = data.substr(reader.position());
         if (original_path.empty() || original_ns.empty() || original_ns.front() != '_') return std::nullopt;
         for (char c : original_path) {
             if (static_cast<unsigned char>(c) < 0x20) return std::nullopt;
         }
         head = "namespace " + std::string(original_ns);
-        if (!body.starts_with(head)) return std::nullopt;
-        if (!reader.at_end()) {
-            const auto full = data.substr(reader.position() - body.size());
-            if (!completes_namespace(full, body.size(), original_ns)) return std::nullopt;
-            out.warnings.push_back("preprocessed source length was short by " +
-                                   std::to_string(reader.remaining()) + " bytes, read through namespace end");
-            body = full;
+        if (*declared < head.size() || !body.starts_with(head)) return std::nullopt;
+        if (*declared != body.size()) {
+            if (!complete_namespace(body, *declared, original_ns)) return std::nullopt;
+            const bool short_length = *declared < body.size();
+            out.warnings.push_back(std::string("preprocessed source length was ") +
+                                   (short_length ? "short" : "long") + " by " +
+                                   std::to_string(short_length ? body.size() - *declared : *declared - body.size()) +
+                                   " bytes, read through namespace end");
         }
     }
 

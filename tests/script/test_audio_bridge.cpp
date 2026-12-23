@@ -44,11 +44,15 @@ struct Files {
         model::PropertyNode proto;
         proto.name = "Prototype";
         proto.set("Name", std::string("AB_Test"));
+        proto.set("ModelName", std::string("mod:Models/Test Truck.v3o"));
         doc.root.children.push_back(proto);
         const auto e4p = codec::legacy::write_e4p_binary(doc);
         REQUIRE(e4p);
         write_file(root / "Prototypes" / "car.e4p", *e4p);
         std::ofstream(root / "tool.xml") << R"(<dialog><checkbox name="toggle" caption="Test"/></dialog>)";
+        std::ofstream(root / "options.xml") << R"(<dialog id="options"><box id="group">
+            <togglebutton id="*first"/><togglebutton id="second"/>
+            <statictext id="tip" text="original"/></box></dialog>)";
         auto mount = vfs::DirectoryMount::open(root);
         REQUIRE(mount);
         vfs.add_mount("base", std::move(*mount));
@@ -76,6 +80,9 @@ int Start()
         return -1;
     if (Audio::PlaySample3D("mod:Audio/none.wav", car->GetPosition(), true) != 0)
         return -2;
+    if (StrCompare(car->GetModelFileName(), "mod:Models/Test Truck.v3o") != 0) return -8;
+    car->ChangeModel("mod:Models/Open.v3o");
+    if (StrCompare(car->GetModelFileName(), "mod:Models/Open.v3o") != 0) return -9;
     gLoop = Audio::PlaySample3D("mod:Audio/one.wav", car->GetPosition(), true);
     gOnce = Audio::PlaySample("mod:Audio/one.wav");
     if (gLoop == 0 || gOnce == 0 || !Audio::IsPlaying(gLoop) || !Audio::IsPlaying(gOnce))
@@ -159,6 +166,64 @@ std::int64_t call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
 }
 
 } // namespace
+
+TEST_CASE("script: mission dialog toggles change before the callback and reset on reload") {
+    Files files;
+    Simulation sim(SimSetup{});
+    auto created = LegacyScriptHost::create(files.vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    const auto sid = host.load_source("setup.script", R"(
+        GameDialog settings;
+        object Setup : MissionScript {
+            void OnClickedElement(const char *dialog, const char *element) {
+                if (StrCompare(dialog, "options") != 0) return;
+                if (settings.Togglebutton_GetValue(element)) {
+                    settings.StaticText_SetText("tip", "changed");
+                    settings.Togglebutton_SetValue("second", false);
+                }
+            }
+        };
+        int Load() {
+            if (!settings.Load("base:options.xml")) return 0;
+            if (settings.Togglebutton_GetValue("*first")) return 0;
+            if (settings.Togglebutton_SetValue("tip", true)) return 0;
+            if (StrCompare(settings.StaticText_GetText("tip"), "original") != 0) return 0;
+            return settings.Togglebutton_SetValue("second", true) ? 1 : 0;
+        }
+        int Check() {
+            if (settings.Togglebutton_GetValue("second")) return 0;
+            if (StrCompare(settings.StaticText_GetText("tip"), "changed") != 0) return 0;
+            return settings.Togglebutton_GetValue("*first") ? 1 : 2;
+        }
+        int Hide() {
+            settings.Show("group", false);
+            return 1;
+        }
+    )");
+    REQUIRE(sid);
+    const auto& ui = sim.world().script_ui();
+    const auto id = ui.next_id();
+    REQUIRE(call_int(host, *sid, "Load") == 1);
+    const auto click = [&] {
+        sim.submit(CommandMessage{PlayerId{1}, cmd::UiInput{id, model::UiInputKind::Click, 2}});
+        sim.tick();
+    };
+    click();
+    CHECK(call_int(host, *sid, "Check") == 1);
+    click();
+    CHECK(call_int(host, *sid, "Check") == 2);
+    REQUIRE(call_int(host, *sid, "Hide") == 1);
+    click();
+    CHECK(call_int(host, *sid, "Check") == 2);
+    REQUIRE(call_int(host, *sid, "Load") == 1);
+    REQUIRE(ui.find(id));
+    CHECK(ui.size() == 1);
+    click();
+    CHECK(call_int(host, *sid, "Check") == 1);
+    host.set_simulation(nullptr);
+}
 
 TEST_CASE("script: deleting an editor dialog releases its panel before a host reset") {
     Files files;

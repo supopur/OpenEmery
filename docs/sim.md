@@ -308,7 +308,9 @@ similar). The legacy `GameObject::AssignCommand`, `RemoveCommand`, `EnableComman
 `IsCommandEnabled` read the list. `Actor::SetUserData` / `GetUserData` store a free
 integer per object through `SetUserData` (game only, default 0). Virtual objects keep
 the same integer in the native data store under an area owner. It lasts for the game
-and survives creating new script handles for the area. Every world object also has a
+and survives creating new script handles for the area. Fire children store independent
+integers under `oe.fire_user_data.<child index>` on their parent object. Setting zero
+removes the key and deleting the parent releases all its flags. Every world object also has a
 bounding radius and a ground (XY) radius (`World::radius`, `radius_xy`): from its map
 bounds, else a vehicle's length and width, 20 for a person, 0 otherwise
 (`Actor::GetBoundingRadius*`). Names compare without ASCII case, like every command
@@ -466,11 +468,16 @@ seconds pass per simulated second (**likely**). `Actor::SetTerrain` changes a mo
 object: onto the floor if within 200 units of it, tilted with the slope except for axis-aligned
 (**likely**).
 
-**A mod's own dialogs** (legacy `GameDialog`: `Load`, `Show`, `StaticText_SetText`; Montana's
-camera menu, dispatch buttons, water, air, clock and medical panels) are elements of kind
-`Dialog`: the path of the file and what scripts changed. The client reads the file and draws it;
-a click sends the element's index and the mission's `OnClickedElement(dialog id, element id)`
-runs. Not done: the other `GameDialog` methods, sounds of the buttons, text edits.
+**A mod's own dialogs** (legacy `GameDialog`) replicate their file path and up to 512
+element overrides per dialog. `Load` resets the overrides. `Show`, `StaticText_SetText`
+and `Togglebutton_SetValue` change visibility, text and checked state. Scripts can read
+the initial or changed text and the current toggle value. The client draws the layout and
+sends the clicked element's index. The server checks the button and its ancestors for
+visibility and flips a toggle before calling the mission's
+`OnClickedElement(dialog id, element id)`. This lets a dialog menu clear
+other choices in the same group. The client treats literal `\n` in text overrides
+as line breaks, preserving the original string for script reads. Button sounds and
+text edits remain open.
 
 Panels, buttons, lists and bars that scripts make (`namespace OEUI`,
 [modding/openemery-api.md](modding/openemery-api.md)). `ScriptUiTable` (`oe/sim/script_ui.hpp`)
@@ -2183,7 +2190,9 @@ objects touch nothing.
 The map's spawn points are script-visible actors too (`Game::GetActors(ACTOR_SPAWNPOINT)`,
 `SpawnPoint(const Actor*)`, `GetPosition`, `Actor::GetID` = `kSpawnIdBase` + index + 1).
 `Simulation::num_spawn_points`, `spawn_point_name` and `spawn_point_position` hold their name
-and position. `SpawnSingleObject` and `SetEnabled` are still stubs.
+and position. `SpawnPointList(name)` matches without ASCII case and keeps map order.
+`GetNumSpawnPoints` and `GetSpawnPoint` enumerate the matches. `SetEnabled` changes the
+spawn point's enabled state. `SpawnSingleObject` is still a stub.
 
 ## Free play start
 

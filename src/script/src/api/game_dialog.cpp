@@ -42,10 +42,18 @@ EditorDialog* editor_dialog(SDialog* dialog) {
     return it == editor_dialogs().end() ? nullptr : &it->second;
 }
 
+struct Element {
+    std::string id;
+    model::UiKind kind;
+    std::string text;
+    bool pickable;
+    int parent;
+};
+
 struct Dialog {
     std::uint32_t widget = 0;
-    std::string id;                    // of the dialog file, what OnClickedElement gets
-    std::vector<std::string> elements; // ids in document order, as the views count them
+    std::string id;                // of the dialog file, what OnClickedElement gets
+    std::vector<Element> elements; // ids in document order, as the views count them
 };
 
 std::unordered_map<const GameDialog*, Dialog>& dialogs() {
@@ -53,11 +61,33 @@ std::unordered_map<const GameDialog*, Dialog>& dialogs() {
     return values;
 }
 
-void collect(const model::UiElement& e, std::vector<std::string>& out) {
-    out.push_back(e.id);
+void collect(const model::UiElement& e, std::vector<Element>& out, int parent = -1) {
+    const auto index = static_cast<int>(out.size());
+    out.push_back({e.id, e.kind, e.look.text.value_or(""), e.pickable, parent});
     for (const model::UiElement& c : e.children) {
-        collect(c, out);
+        collect(c, out, index);
     }
+}
+
+const Element* find_element(const GameDialog* self, const char* id) {
+    const auto found = dialogs().find(self);
+    if (!id || found == dialogs().end()) return nullptr;
+    for (const Element& e : found->second.elements) {
+        if (e.id == id) return &e;
+    }
+    return nullptr;
+}
+
+const model::WidgetItem* item_for(const GameDialog* self, std::string_view id) {
+    const auto* s = bridge::simulation();
+    const auto found = dialogs().find(self);
+    if (!s || found == dialogs().end()) return nullptr;
+    const auto* w = s->world().script_ui().find(found->second.widget);
+    if (!w) return nullptr;
+    for (const auto& item : w->widget.items) {
+        if (item.text == id) return &item;
+    }
+    return nullptr;
 }
 
 // Changes what scripts made of one element.
@@ -89,9 +119,11 @@ bool change(const GameDialog* self, const char* element, F&& f) {
     const std::string tooltip = c.tooltip;
     const std::int32_t user = c.user;
     f(c.tooltip, c.user);
-    if (c.op == model::WidgetItemOp::Set && c.tooltip == tooltip && c.user == user) {
+    if (c.tooltip == tooltip && c.user == user) {
         return true; // timers set the same values again and again
     }
+    if (!c.user && c.tooltip.empty()) c.op = model::WidgetItemOp::Remove;
+    if (c.op == model::WidgetItemOp::Add && items.size() >= model::kMaxDialogItems) return false;
     bridge::execute(std::move(c));
     return true;
 }
@@ -186,29 +218,32 @@ bool GameDialog::Load(const char* path) {
     if (const std::size_t at = file.find(":/"); at != std::string::npos) {
         file.erase(at + 1, 1); // "mod:/Ui/..."
     }
-    const sim::ScriptUiTable& ui = s->world().script_ui();
-    if (const auto found = dialogs().find(this); found != dialogs().end()) {
-        const sim::ScriptWidget* w = ui.find(found->second.widget);
-        if (w && w->widget.icon == file) {
-            return true;
-        }
-    }
     const auto parsed = codec::load_dialog(file, script::detail::read_game_file);
-    if (!parsed) {
-        return false;
-    }
-    sim::cmd::CreateWidget c;
-    c.script = oe::script::detail::current_script();
-    c.callback = "OnClickedElement";
-    c.widget.kind = model::WidgetKind::Dialog;
-    c.widget.icon = file;
-    const std::uint32_t id = ui.next_id();
-    bridge::execute(std::move(c));
-    if (!ui.find(id)) {
-        return false;
-    }
+    if (!parsed) return false;
+
+    const sim::ScriptUiTable& ui = s->world().script_ui();
     Dialog& d = dialogs()[this];
-    d = {id, parsed->dialog.root.id, {}};
+    const auto* previous = ui.find(d.widget);
+    if (previous && previous->widget.icon == file) {
+        // Keep the widget's stacking order but restore all defaults.
+        sim::cmd::SetWidgetItem clear;
+        clear.widget = d.widget;
+        clear.op = model::WidgetItemOp::Clear;
+        bridge::execute(std::move(clear));
+    } else {
+        sim::cmd::CreateWidget c;
+        c.script = script::detail::current_script();
+        c.callback = "OnClickedElement";
+        c.widget.kind = model::WidgetKind::Dialog;
+        c.widget.icon = file;
+        const std::uint32_t id = ui.next_id();
+        bridge::execute(std::move(c));
+        if (!ui.find(id)) return false;
+        if (d.widget) bridge::execute(sim::cmd::DestroyWidget{d.widget});
+        d.widget = id;
+    }
+    d.id = parsed->dialog.root.id;
+    d.elements.clear();
     collect(parsed->dialog.root, d.elements);
     return true;
 }
@@ -220,6 +255,27 @@ void GameDialog::Show(bool on) {
 void GameDialog::Show(const char* element, bool on) {
     change(this, element, [&](std::string&, std::int32_t& bits) {
         bits = on ? bits & ~model::kDialogHidden : bits | model::kDialogHidden;
+    });
+}
+
+const char* GameDialog::StaticText_GetText(const char* element) {
+    if (!element) return "";
+    const auto* item = item_for(this, element);
+    if (item && (item->user & model::kDialogHasText)) return bridge::intern_name(item->tooltip);
+    const auto* e = find_element(this, element);
+    return e ? bridge::intern_name(e->text) : "";
+}
+
+bool GameDialog::Togglebutton_GetValue(const char* element) {
+    const auto* item = element ? item_for(this, element) : nullptr;
+    return item && (item->user & model::kDialogChecked);
+}
+
+bool GameDialog::Togglebutton_SetValue(const char* element, bool on) {
+    const auto* e = find_element(this, element);
+    if (!e || e->kind != model::UiKind::ToggleButton) return false;
+    return change(this, element, [on](std::string&, std::int32_t& bits) {
+        bits = on ? bits | model::kDialogChecked : bits & ~model::kDialogChecked;
     });
 }
 
@@ -251,9 +307,21 @@ bool run_dialog_click(const sim::WidgetInput& input) {
         if (input.value < 0 || static_cast<std::size_t>(input.value) >= d.elements.size()) {
             return true;
         }
+        const auto& clicked = d.elements[static_cast<std::size_t>(input.value)];
+        const bool toggle = clicked.kind == model::UiKind::ToggleButton;
+        if (!clicked.pickable || (!toggle && clicked.kind != model::UiKind::Button)) return true;
+        // A click can arrive after a timer hid the control or its parent.
+        for (int i = input.value; i >= 0; i = d.elements[static_cast<std::size_t>(i)].parent) {
+            const auto* item = legacy_api::item_for(self, i == 0 ? "" : d.elements[static_cast<std::size_t>(i)].id);
+            if (item && (item->user & model::kDialogHidden)) return true;
+        }
+        // OnClickedElement reads the new value and may immediately change other buttons.
+        if (toggle && !legacy_api::change(self, clicked.id.c_str(), [](std::string&, std::int32_t& bits) {
+                bits ^= model::kDialogChecked;
+            })) return true;
         // Copies: the script may load dialogs while it runs.
         const std::string dialog = d.id;
-        const std::string element = d.elements[static_cast<std::size_t>(input.value)];
+        const std::string element = clicked.id;
         sim::Simulation* s = bridge_simulation();
         const sim::PlayerId before = s->script_player();
         s->set_script_player(input.player);

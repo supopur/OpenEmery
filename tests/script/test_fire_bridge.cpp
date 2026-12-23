@@ -111,6 +111,11 @@ int TestFiresAndObjects()
     if (!f0->IsValid() || f0->GetType() != ACTOR_FIREOBJECT) return -7;
     Actor child = Game::GetActor(f0->GetID());
     if (child.GetType() != ACTOR_FIREOBJECT || !child.HasName("RoomFire")) return -70;
+    h->GetFireChild("RoofFire").SetUserData(7);
+    child.SetUserData(-42);
+    if (f0->GetUserData() != -42 || h->GetFireChild(1).GetUserData() != 7) return -73;
+    f0->SetUserData(0);
+    if (child.GetUserData() != 0 || h->GetUserData() != 0) return -74;
     f0->Burn();
     f0->SetTemperature(f0->GetMaxMaterialTemperature() * 0.5f);
     if (!h->IsBurning() || !h->IsBurningInside() || h->IsBurningOutside()) return -8;

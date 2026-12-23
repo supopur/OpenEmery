@@ -32,6 +32,7 @@ inline constexpr std::uint8_t kWidgetKindCount = 11;
 // WidgetItem::user of a Dialog. An element id of "" is the whole dialog.
 inline constexpr std::int32_t kDialogHidden = 1;
 inline constexpr std::int32_t kDialogHasText = 2;
+inline constexpr std::int32_t kDialogChecked = 4;
 
 // Where a panel sits: a corner, an edge or the middle of the screen.
 enum class UiAnchor : std::uint8_t {
@@ -56,6 +57,7 @@ inline constexpr std::size_t kMaxWidgetText = 256;
 inline constexpr std::size_t kMaxWidgetTooltip = 512;
 inline constexpr std::size_t kMaxWidgetPath = 256;
 inline constexpr std::size_t kMaxListItems = 128;
+inline constexpr std::size_t kMaxDialogItems = 512; // overrides across a whole dialog, including nested panels
 inline constexpr std::size_t kMaxWidgetDepth = 8; // the panel is depth 1
 inline constexpr int kMaxWidgetSize = 2048;       // width, height and offsets
 

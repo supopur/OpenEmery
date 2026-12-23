@@ -197,6 +197,25 @@ TEST_CASE("scripts the original engine preprocessed are recognized")
     CHECK_FALSE(read_preprocessed_legacy_script(blob.substr(0, blob.size() - 1), "a.script", 1).has_value());
 }
 
+TEST_CASE("overstated preprocessed lengths need a complete generated ending") {
+    const auto overstated = [](std::string body) {
+        auto blob = preprocessed_blob(body + std::string(55, ' '));
+        blob.resize(blob.size() - 55);
+        return read_preprocessed_legacy_script(blob, "x.script", 1);
+    };
+    const std::string head = "namespace _x1234 { const int PROCESS_ID=1;\n";
+    const auto pp = overstated(head + "#line 62\n\n};\n");
+    REQUIRE(pp);
+    CHECK(pp->source.ends_with("#line 62\n\n};\n"));
+    CHECK(pp->warnings.front().find("long by 55") != std::string::npos);
+    CHECK_FALSE(overstated("namespace _x1234"));
+    CHECK_FALSE(overstated(head + "#line 62\n}"));
+    CHECK_FALSE(overstated(head + "#line 62\n};\nother();\n"));
+    CHECK_FALSE(overstated(head + "/*\n#line 62\n*/\n};\n"));
+    CHECK_FALSE(overstated(head + "void f() {\n#line 62\n};\n"));
+    CHECK_FALSE(overstated(head + "};\n"));
+}
+
 TEST_CASE("a short preprocessed source length can end inside a mission method")
 {
     using namespace std::string_view_literals;

@@ -700,19 +700,37 @@ void ScriptUi::draw_node(render::UiDrawList& list, int i) const {
 
 void ScriptUi::apply_dialog(Dialog& d, const model::Widget& w) {
     Panel& p = *d.panel;
-    for (const model::WidgetItem& item : w.items) {
-        int node = 0; // "": the whole dialog
-        if (!item.text.empty()) {
-            const auto found = d.ids.find(item.text);
-            if (found == d.ids.end()) {
-                continue;
+    if (d.applied.lock() != view_) {
+        // A reload can remove overrides, including the visibility of the whole dialog.
+        for (const int index : d.changed) {
+            auto& n = p.node(index);
+            n.visible = n.element->kind != model::UiKind::Style;
+            n.checked = false;
+            n.text.reset();
+        }
+        d.changed.clear();
+        for (const model::WidgetItem& item : w.items) {
+            int node = 0; // "": the whole dialog
+            if (!item.text.empty()) {
+                const auto found = d.ids.find(item.text);
+                if (found == d.ids.end()) continue;
+                node = found->second;
             }
-            node = found->second;
+            d.changed.push_back(node);
+            auto& n = p.node(node);
+            n.visible = (item.user & model::kDialogHidden) == 0;
+            n.checked = (item.user & model::kDialogChecked) != 0;
+            if (item.user & model::kDialogHasText) {
+                n.text = item.tooltip;
+                // Localized instructions can contain literal backslash-n breaks.
+                // Keep the original value for scripts that read it back.
+                for (auto pos = n.text->find(R"(\n)"); pos != std::string::npos;
+                     pos = n.text->find(R"(\n)", pos + 1)) {
+                    n.text->replace(pos, 2, 1, '\n');
+                }
+            }
         }
-        p.node(node).visible = (item.user & model::kDialogHidden) == 0;
-        if (item.user & model::kDialogHasText) {
-            p.node(node).text = item.tooltip;
-        }
+        d.applied = view_;
     }
     // Parts in the window's outer thirds stay at that edge of a window of another shape.
     const float dx = layout_width_ - 1024.0f, dy = layout_height_ - 768.0f;
@@ -748,6 +766,14 @@ void ScriptUi::update_dialogs(const HudInput& input, std::vector<ScriptUiEvent>&
             if (auto file = dialog_loader_(w.icon)) {
                 d.x = static_cast<float>(file->root.x.value_or(0));
                 d.y = static_cast<float>(file->root.y.value_or(0));
+                // Mission instructions often span several lines without an explicit singleline flag.
+                const auto wrap_text = [](auto& visit, model::UiElement& element) -> void {
+                    if (element.kind == model::UiKind::Text && !element.look.single_line.has_value()) {
+                        element.look.single_line = false;
+                    }
+                    for (auto& child : element.children) visit(visit, child);
+                };
+                wrap_text(wrap_text, file->root);
                 d.panel = std::make_unique<Panel>(std::move(*file), *resources_);
                 for (const int c : d.panel->node(0).children) {
                     d.home.push_back(d.panel->node(c).rect);

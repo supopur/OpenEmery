@@ -314,3 +314,72 @@ TEST_CASE("script ui: font spacing cancels measured cell padding without negativ
     style.char_spacing = tight_font.natural_char_spacing(-6.0f);
     CHECK(render::text_width("AB", style) == doctest::Approx(10.0f));
 }
+
+TEST_CASE("script ui: a dialog click sends the node index and the server controls its checked look") {
+    TestResources res;
+    ui::ScriptUi ui(res);
+    ui.set_dialog_loader([](const std::string&) {
+        model::UiDialog d;
+        d.root.kind = model::UiKind::Dialog;
+        model::UiElement toggle;
+        toggle.id = "mode";
+        toggle.kind = model::UiKind::ToggleButton;
+        toggle.width = 100;
+        toggle.height = 40;
+        toggle.look.font = "test";
+        model::UiLook checked;
+        checked.text = "on";
+        toggle.states[static_cast<std::size_t>(model::UiState::Checked)] = checked;
+        d.root.children.push_back(toggle);
+        return d;
+    });
+    auto w = widget(7, 0, model::WidgetKind::Dialog);
+    w.icon = "setup";
+    const auto initial = view({w});
+    const auto clicks = click(ui, initial, {0, 0, 100, 40}, 1);
+    REQUIRE(clicks.size() == 1);
+    CHECK(clicks[0].widget == 7);
+    CHECK(clicks[0].kind == model::UiInputKind::Click);
+    CHECK(clicks[0].value == 1);
+    render::UiDrawList list;
+    ui.draw(list);
+    CHECK(list.empty());
+    std::vector<ui::ScriptUiEvent> out;
+    w.items.push_back({"mode", "", model::kDialogChecked});
+    ui.update(view({w}), at(-1, -1), 0, 1024, 768, 1, out);
+    ui.draw(list);
+    CHECK_FALSE(list.empty());
+    list.clear();
+    ui.update(initial, at(-1, -1), 0, 1024, 768, 1, out);
+    ui.draw(list);
+    CHECK(list.empty());
+}
+
+TEST_CASE("script ui: a dialog renders escaped line breaks in mission instructions") {
+    TestResources res;
+    ui::ScriptUi ui(res);
+    ui.set_dialog_loader([](const std::string&) {
+        model::UiDialog d;
+        d.root.kind = model::UiKind::Dialog;
+        model::UiElement label;
+        label.id = "help";
+        label.kind = model::UiKind::Text;
+        label.width = 100;
+        label.height = 80;
+        label.look.font = "test";
+        d.root.children.push_back(label);
+        return d;
+    });
+    auto w = widget(1, 0, model::WidgetKind::Dialog);
+    w.icon = "setup";
+    w.items.push_back({"help", R"(A\nB)", model::kDialogHasText});
+    std::vector<ui::ScriptUiEvent> out;
+    ui.update(view({w}), at(-1, -1), 0, 1024, 768, 1, out);
+    render::UiDrawList list;
+    ui.draw(list);
+    REQUIRE_FALSE(list.vertices.empty());
+    const auto& first = list.vertices.front();
+    const auto& second = list.vertices[list.vertices.size() / 2];
+    CHECK(second.x == first.x);
+    CHECK(second.y > first.y);
+}

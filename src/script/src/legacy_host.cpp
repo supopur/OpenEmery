@@ -89,7 +89,7 @@ struct LegacyScriptHost::Impl {
     std::function<std::optional<std::string>(std::string_view)> game_string;
     // By path, folded: what scripts asked about game files (sound_length, prototype_name).
     std::unordered_map<std::string, float> sound_lengths;
-    std::unordered_map<std::string, std::string> prototype_names;
+    std::unordered_map<std::string, detail::PrototypeNames> prototype_names;
     std::map<ScriptId, Script> scripts;
     ScriptId next_id = 1;
     ScriptId current = 0; // script being loaded or called
@@ -1037,9 +1037,10 @@ float sound_length(std::string_view path)
     return it->second;
 }
 
-std::string prototype_name(std::string_view path)
+const PrototypeNames& prototype_names(std::string_view path)
 {
-    if (g_host == nullptr || path.empty()) return {};
+    static const PrototypeNames empty;
+    if (g_host == nullptr || path.empty()) return empty;
     const auto [it, added] = g_host->prototype_names.try_emplace(vfs::fold_case(vfs::normalize(path)));
     if (added) {
         const auto doc = codec::legacy::read_prototype_tree(
@@ -1049,7 +1050,10 @@ std::string prototype_name(std::string_view path)
             },
             std::string(path));
         if (doc) {
-            it->second = codec::legacy::prototype_name(*doc);
+            it->second.name = codec::legacy::prototype_name(*doc);
+            if (const auto* proto = doc->root.child("Prototype")) {
+                it->second.model = proto->get_string("ModelName").value_or("");
+            }
         }
     }
     return it->second;

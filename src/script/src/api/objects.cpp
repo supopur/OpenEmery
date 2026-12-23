@@ -5,6 +5,7 @@
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <tuple>
@@ -14,7 +15,25 @@
 namespace oe::legacy_api {
 namespace {
 
-constexpr const char* kAreaUserData = "oe.user_data";
+// Store fire-child user data on the parent object so deleting it also releases all child flags.
+std::optional<std::pair<sim::DataOwner, std::string>> user_data_key(const Actor& actor) {
+    if (bridge::as_area(actor)) {
+        return std::pair{sim::DataOwner::area(actor.oe_id_), std::string{"oe.user_data"}};
+    }
+    if (const auto id = bridge::as_fire(actor)) {
+        const auto& fire = bridge::simulation()->fire();
+        const auto info = fire.fire(id);
+        if (!info || !info->object) return std::nullopt;
+        // Key names are interned for the whole game. Reuse them across temporary objects.
+        const auto count = fire.num_fire_children(info->object);
+        for (std::size_t i = 0; i < count; ++i) {
+            if (fire.fire_child(info->object, i) == id) {
+                return std::pair{sim::DataOwner::of(info->object), "oe.fire_user_data." + std::to_string(i)};
+            }
+        }
+    }
+    return std::nullopt;
+}
 
 std::vector<bridge::HandleItem> collect_actors(const char* name_filter, std::optional<ActorType> type_filter) {
     std::vector<bridge::HandleItem> out;
@@ -133,6 +152,33 @@ std::vector<bridge::HandleItem> collect_fire_objects(const char* name_filter) {
 
 // --- SpawnPoint ----------------------------------------------------------------
 
+SpawnPointList::SpawnPointList() = default;
+
+SpawnPointList::SpawnPointList(const char* name) {
+    if (name) std::tie(oe_list_id_, oe_list_gen_) = bridge::alloc_list(collect_actors(name, ACTOR_SPAWNPOINT));
+}
+
+SpawnPointList::~SpawnPointList() = default;
+
+int SpawnPointList::GetNumSpawnPoints() const {
+    const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
+    return items ? static_cast<int>(items->size()) : 0;
+}
+
+SpawnPoint* SpawnPointList::GetSpawnPoint(int index) const {
+    // As with PathList, CINT can retain several borrowed pointers in a single call.
+    static std::array<SpawnPoint, 1024> points;
+    static std::size_t cursor = 0;
+    SpawnPoint& point = points[cursor++ % points.size()];
+    point = SpawnPoint{};
+    const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
+    if (items && index >= 0 && static_cast<std::size_t>(index) < items->size()) {
+        point.oe_kind_ = bridge::kSpawn;
+        point.oe_id_ = (*items)[static_cast<std::size_t>(index)].id;
+    }
+    return &point;
+}
+
 SpawnPoint::SpawnPoint() = default;
 
 SpawnPoint::SpawnPoint(const Actor* other) {
@@ -244,12 +290,12 @@ bool Actor::HasNamePrefix(const char* prefix) {
 void Actor::SetUserData(int data) {
     if (const sim::ObjectId oid = bridge::as_object(*this)) {
         bridge::execute(sim::cmd::SetUserData{oid, data});
-    } else if (bridge::as_area(*this)) {
-        const auto owner = sim::DataOwner::area(oe_id_);
+    } else if (const auto entry = user_data_key(*this)) {
+        const auto& [owner, key] = *entry;
         if (data == 0) {
-            bridge::execute(sim::cmd::RemoveData{owner, kAreaUserData});
+            bridge::execute(sim::cmd::RemoveData{owner, key});
         } else {
-            bridge::execute(sim::cmd::SetData{owner, kAreaUserData, sim::data_int(data)});
+            bridge::execute(sim::cmd::SetData{owner, key, sim::data_int(data)});
         }
     }
 }
@@ -259,9 +305,9 @@ int Actor::GetUserData() const {
     if (!s) {
         return 0;
     }
-    if (bridge::as_area(*this)) {
+    if (const auto entry = user_data_key(*this)) {
         std::int32_t data = 0;
-        s->world().data().get_int(sim::DataOwner::area(oe_id_), kAreaUserData, data);
+        s->world().data().get_int(entry->first, entry->second, data);
         return data;
     }
     const sim::ObjectId oid = bridge::as_object(*this);

@@ -161,14 +161,6 @@ GameObjectList GameObjectList::GetGameObjects(const char*) { return {}; }
 GameObjectList GameObjectList::GetGameObjectsWithPrefix(const char*) { return {}; }
 GameObjectList GameObjectList::GetSelectedGameObjects() { return {}; }
 int GameObjectList::GetNumObjectsWithStatus(int) { return 0; }
-SpawnPointList::SpawnPointList() {}
-SpawnPointList::SpawnPointList(const char*) {}
-SpawnPointList::~SpawnPointList() = default;
-int SpawnPointList::GetNumSpawnPoints() const { return 0; }
-SpawnPoint* SpawnPointList::GetSpawnPoint(int) const {
-    static SpawnPoint neutral;
-    return &neutral;
-}
 void Math::CrossProduct(float, float, float, float&, float&, float&) {}
 void OpenHouse::SetDoorCollision(int, bool) {}
 bool OpenHouse::HasJumppadTarget() const { return false; }
@@ -224,11 +216,8 @@ void Vehicle::SetWaterStreamStartWidth(float) {}
 float Vehicle::GetWaterStreamStartWidth() const { return 0; }
 void Vehicle::SetWaterStreamEndWidth(float) {}
 float Vehicle::GetWaterStreamEndWidth() const { return 0; }
-const char* GameDialog::StaticText_GetText(const char*) { return ""; }
 const char* GameDialog::TextEdit_GetText(const char*) { return ""; }
 bool GameDialog::TextEdit_SetText(const char*, const char*) { return false; }
-bool GameDialog::Togglebutton_GetValue(const char*) { return false; }
-bool GameDialog::Togglebutton_SetValue(const char*, bool) { return false; }
 void System::Break() {}
 void System::Sleep(int) {}
 int System::GetEnvInt(const char*) { return 0; }
