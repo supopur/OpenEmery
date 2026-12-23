@@ -124,6 +124,12 @@ int Setup()
     Mission::SetMoney(5000);
     if (Mission::GetMoneyLeft() != 5000) return 0;
 
+    // No retreat is needed until a squad enters the forbidden area.
+    if (Mission::HasObjective("RETREAT") || !Mission::IsObjectiveAccomplished("RETREAT")) return 0;
+    Mission::AddObjective("RETREAT");
+    if (Mission::IsObjectiveAccomplished("RETREAT")) return 0;
+    Mission::RemoveObjective("RETREAT");
+    if (!Mission::IsObjectiveAccomplished("RETREAT")) return 0;
     Mission::AddObjective("OBJ1", "c1", "h1");
     if (!Mission::HasObjective("OBJ1") || Mission::AllObjectivesAccomplished()) return 0;
     Mission::SetObjectiveAccomplished("OBJ1", true);

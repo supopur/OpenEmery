@@ -41,3 +41,16 @@ factory owner and the rowdies, and `EActionFightPerson` for the blackout
 looters' fist fights. The exact original action sequence is **unknown**.
 The blackout's `EActionShowHide` checks the hide flag in parameter 0 so
 the engineer's hint comes when the engineer reappears.
+
+## Optional objectives (mission 3)
+
+The retreat objective is added when a squad enters the meeting square.
+At countdown expiry the script checks whether retreat is complete even
+when nobody entered. Treating an absent objective as unfinished failed
+this route and caused repeated requests for the retreat confirmation
+while the square stayed clear.
+
+The legacy `Mission::IsObjectiveAccomplished` therefore treats an absent
+named objective as already satisfied during an active mission (**likely**).
+`HasObjective` still reports absence and the mission display and counts
+include only explicitly added tasks. Adding a task makes it pending.

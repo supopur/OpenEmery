@@ -118,7 +118,11 @@ void SetObjectiveAccomplished(const char* key, bool accomplished) {
 
 bool IsObjectiveAccomplished(const char* key) {
     const sim::Simulation* s = bridge::simulation();
-    return s && named(key) && s->is_mission_objective_accomplished(key);
+    // Optional tasks impose no outstanding work until the script adds them.
+    // Mission 3 checks the retreat task even if police never entered the square.
+    return s && named(key) &&
+           (s->is_mission_objective_accomplished(key) ||
+            (s->mission_status().active && !s->has_mission_objective(key)));
 }
 
 bool AllObjectivesAccomplished() {
