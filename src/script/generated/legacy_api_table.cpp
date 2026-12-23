@@ -612,7 +612,7 @@ const FunctionInfo kFunctions[] = {
     {"GameObject", "PushActionEmptyBoat", "void GameObject::PushActionEmptyBoat(ActionInsertMode)", true},
     {"GameObject", "PushActionCrossBridge", "void GameObject::PushActionCrossBridge(ActionInsertMode, int)", false},
     {"GameObject", "PushActionExamineVehicle", "void GameObject::PushActionExamineVehicle(ActionInsertMode, Actor*)", false},
-    {"GameObject", "PushActionJump", "void GameObject::PushActionJump(ActionInsertMode, const Vector&, bool)", false},
+    {"GameObject", "PushActionJump", "void GameObject::PushActionJump(ActionInsertMode, const Vector&, bool)", true},
     {"GameObject", "PushActionWaterOn", "void GameObject::PushActionWaterOn(ActionInsertMode)", true},
     {"GameObject", "PushActionWaterOff", "void GameObject::PushActionWaterOff(ActionInsertMode)", true},
     {"GameObject", "PushActionWolfpackWait", "void GameObject::PushActionWolfpackWait(ActionInsertMode, Actor*, int)", false},

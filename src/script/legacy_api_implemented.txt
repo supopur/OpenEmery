@@ -803,6 +803,7 @@ Vehicle::HasEngineerOnBoard() const
 Vehicle::IsValidEngineerDropPosition(GameObject*,const Vector&) const
 Vehicle::IsFGRBEmpty()
 GameObject::PushActionDive(ActionInsertMode,float)
+GameObject::PushActionJump(ActionInsertMode,const Vector&,bool)
 GameObject::PushActionEmptyBoat(ActionInsertMode)
 GameObject::PushActionLiftWithRope(ActionInsertMode,Actor*)
 GameObject::PushActionLetDownEngineer(ActionInsertMode)

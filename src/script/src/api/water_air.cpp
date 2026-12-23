@@ -178,6 +178,17 @@ int GameObject::GetBridgeInstallPoint() {
     return -1;
 }
 
+void GameObject::PushActionJump(ActionInsertMode mode, const Vector& point, bool) {
+    if (const sim::ObjectId id = bridge::as_object(*this)) {
+        sim::cmd::PushOrder c;
+        c.object = id;
+        c.kind = sim::OrderKind::Jump;
+        c.point = bridge::vec_from_legacy(point);
+        c.insert = bridge::insert_mode(mode);
+        bridge::execute(std::move(c));
+    }
+}
+
 void GameObject::PushActionDive(ActionInsertMode mode, float seconds) {
     if (const sim::ObjectId id = bridge::as_object(*this)) {
         push({id, sim::WaterAirKind::Dive, sim::kNoObject, seconds, bridge::insert_mode(mode)});

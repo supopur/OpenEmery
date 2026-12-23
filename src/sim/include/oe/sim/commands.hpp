@@ -96,8 +96,9 @@ enum class OrderKind : std::uint8_t {
     PutInBase,      // delivers the held (arrested) person, or a vehicle's arrested passengers, to the base
     Follow,         // a person goes after a moving one; done once it is within `value`
     Use,            // a person walks to an object and uses it (a switch: legacy EActionUse)
+    Jump,           // a person jumps to point (mission 12)
 };
-inline constexpr std::uint8_t kOrderKindCount = 20;
+inline constexpr std::uint8_t kOrderKindCount = 21;
 
 // Where a new action goes in the queue. Values as the legacy ActionInsertMode.
 enum class ActionInsert : std::uint8_t {

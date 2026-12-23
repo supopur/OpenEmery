@@ -135,7 +135,6 @@ void GameObject::PushActionLetDownOnRope(ActionInsertMode, const Vector&) {}
 void GameObject::PushActionJumpOnPad(ActionInsertMode, Actor*) {}
 void GameObject::PushActionCrossBridge(ActionInsertMode, int) {}
 void GameObject::PushActionExamineVehicle(ActionInsertMode, Actor*) {}
-void GameObject::PushActionJump(ActionInsertMode, const Vector&, bool) {}
 void GameObject::PushActionWolfpackWait(ActionInsertMode, Actor*, int) {}
 void GameObject::PushActionUnloadTransEvac(ActionInsertMode) {}
 void GameObject::PushActionEquipmentToObject(ActionInsertMode, GameObject*) {}

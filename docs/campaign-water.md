@@ -18,3 +18,9 @@ simulation resolves the containing Diver polygon at callback time, including
 terrain set by scripts in mission 20. A surrounding Deep Water polygon
 does not identify the search site. If several Diver polygons overlap, the
 first in map order wins (original precedence unknown).
+
+Mission 12 sets panicking workers fleeing and supplies their escape sequence
+as a move, turn and jump to a marked spot in the water. As long as that jump
+is queued the simulation leaves their route alone. A civilian landing in
+water changes to the drowning role. Jump duration and height are estimates,
+and the optional boolean's meaning is unknown.

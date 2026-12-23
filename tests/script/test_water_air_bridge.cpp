@@ -111,6 +111,16 @@ int TestObjects()
     return mask;
 }
 
+int StartJump()
+{
+    GameObjectList people("worker");
+    Person p(people.GetObject(0));
+    p.SetFleeing(true);
+    p.PushActionJump(ACTION_NEWLIST, Vector(400, 0, -10));
+    p.SetObjectPath(NULL);
+    return p.IsCurrentAction("EActionJump") ? 1 : 0;
+}
+
 int TestFollowTarget()
 {
     GameObjectList lh("heli");
@@ -201,5 +211,17 @@ TEST_CASE("script: water and air bridge") {
     CHECK(call_int(host, *sid, "Arrivals") == 1);
     CHECK(sim.follow_target(h) == diver);
     CHECK(call_int(host, *sid, "Dives") == 1);
+    const ObjectId worker = spawn(ObjectKind::Person, "p.e4p", "worker", {400, 400, 0});
+    CHECK(call_int(host, *sid, "StartJump") == 1);
+    for (int i = 0; i < 10; ++i) sim.tick();
+    const auto mid = sim.world().position(sim.world().slot(worker));
+    CHECK(mid.z > 0);
+    CHECK(mid.y > 0);
+    CHECK(mid.y < 400);
+    CHECK_FALSE(sim.persons().find(worker)->drowning());
+    for (int i = 0; i < 15; ++i) sim.tick();
+    CHECK(sim.persons().find(worker)->drowning());
+    CHECK_FALSE(sim.persons().find(worker)->fleeing);
+    CHECK(sim.mission_counter("Drowning") == 1);
     host.set_simulation(nullptr);
 }

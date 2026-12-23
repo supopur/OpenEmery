@@ -63,6 +63,16 @@ bool Simulation::start_order(Mover& m, Action& a) {
         return m.vehicle_like() && !m.vehicle && m.max_transports > 0 && persons_.find(a.other);
     case OrderKind::Tag:
         return true;
+    case OrderKind::Jump: {
+        const auto* p = persons_.find(m.id);
+        if (inside || !p || p->injured || p->carried_by) return false;
+        const Vec3 from = world_.position(m.slot);
+        a.timer = 0;
+        a.value = std::clamp(distance_xy(from, a.target) / 400.0f, 0.5f, 2.0f);
+        a.power = from.z;
+        m.speed = 0;
+        return true;
+    }
     case OrderKind::Use: {
         const std::uint32_t ts = world_.slot(a.other);
         if (inside || m.vehicle_like() || ts == World::kNoSlot || a.other == m.id) {
@@ -429,6 +439,26 @@ void Simulation::order_step(Mover& m, Action& a) {
             m.next = 0;
             finish_action(m, true);
         }
+        break;
+    }
+    case OrderKind::Jump: {
+        const float remaining = a.value - a.timer;
+        a.timer += dt_;
+        if (a.timer < a.value) {
+            Vec3 at = pos + (a.target - pos) * (dt_ / remaining);
+            const float t = a.timer / a.value;
+            at.z = std::lerp(a.power, a.target.z, t) + 4.0f * 80.0f * t * (1.0f - t);
+            world_.set_position(m.slot, at);
+            break;
+        }
+        world_.set_position(m.slot, a.target);
+        if (auto* p = persons_.find(m.id)) {
+            p->fleeing = p->resorting = false;
+            if (p->role == PersonRole::Civilian && inside_water(m.id)) {
+                p->role = PersonRole::Drowning;
+            }
+        }
+        finish_action(m, true);
         break;
     }
     case OrderKind::Tag:

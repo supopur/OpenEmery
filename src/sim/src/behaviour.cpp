@@ -438,7 +438,12 @@ void Simulation::update_behaviour() {
                                       return a.type == Action::Type::FollowPath &&
                                              a.path == static_cast<std::uint32_t>(m->object_path);
                                   });
-            if (running || scripted) {
+            // The oil rig script sets Fleeing, then supplies a move, turn and
+            // jump. An automatic flight must not interrupt that sequence.
+            const bool jumping = std::ranges::any_of(m->actions, [](const Action& a) {
+                return a.type == Action::Type::Order && static_cast<OrderKind>(a.mode) == OrderKind::Jump;
+            });
+            if (running || scripted || jumping) {
                 continue;
             }
             const float d = distance_xy(world_.position(m->slot), p.flee_from);
