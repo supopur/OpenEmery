@@ -307,6 +307,16 @@ oe_add_tests(server
   SOURCES
     server/test_server.cpp
     script/test_mission01_game_data.cpp
+    script/test_mission02_game_data.cpp
+    script/test_mission03_game_data.cpp
+    script/test_mission04_game_data.cpp
+    script/test_mission05_game_data.cpp
+    script/test_mission06_game_data.cpp
+    script/test_mission10_game_data.cpp
+    script/test_mission16_game_data.cpp
+    script/test_mission18_game_data.cpp
+    script/test_mission_rescues_game_data.cpp
+    script/test_mission_disasters_game_data.cpp
     server/test_lan_game.cpp
     server/test_map_source.cpp
 )
