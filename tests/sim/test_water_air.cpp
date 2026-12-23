@@ -64,6 +64,14 @@ void run(Simulation& sim, float seconds) {
 
 } // namespace
 
+TEST_CASE("water air: a vehicle high above a river can still be cut open") {
+    Simulation sim(water_map(), setup());
+    const auto wreck = spawn(sim, ObjectKind::Vehicle, "wreck", {100, 0, 1200});
+    CHECK_FALSE(sim.inside_water(wreck));
+    sim.execute(cmd::SetWaterAir{wreck, WaterAirValue::InsideWater, 1});
+    CHECK(sim.inside_water(wreck));
+}
+
 TEST_CASE("water air: a completed dive marks the nearby occupied wreck for crane recovery") {
     Simulation sim(water_map(), setup());
     const auto diver = spawn(sim, ObjectKind::Person, "p.e4p", {});

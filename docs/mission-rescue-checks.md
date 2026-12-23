@@ -36,3 +36,9 @@ and gives its ID to the mission callback. That radius is an approximation.
 For a crane load with physics configured by a script, lowering it to the
 ground leaves the body at rest. In Mission 14 the script waits for this
 before revealing both sections of the sliding carriage for cutting.
+
+The hanging carriage in Mission 14 has its centre 1,215 units above the
+riverbed, past the edge of the road grid. Classifying it as submerged
+prevents the shears command. Until water surface heights are available,
+vehicles more than 800 units above terrain count as clear of the water.
+This threshold is an estimate. Explicit water state overrides it.

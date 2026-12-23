@@ -141,7 +141,10 @@ bool Simulation::inside_water(ObjectId object) const {
     }
     const Vec3 p = world_.position(s);
     const auto cell = grid_.cell_at(p.x, p.y);
-    return cell && grid_.water_cell(*cell) && !grid_.deck_height(p.x, p.y);
+    if (!cell || !grid_.water_cell(*cell) || grid_.deck_height(p.x, p.y)) return false;
+    // A wreck on a high trestle may overhang the river with no road deck
+    // under its centre. Allow for deep riverbeds until surface heights are known.
+    return world_.kind(s) != ObjectKind::Vehicle || p.z <= terrain_height(p.x, p.y) + 800;
 }
 
 std::int32_t Simulation::vehicle_type(ObjectId object) const {
