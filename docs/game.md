@@ -95,3 +95,12 @@ on the same window. A callback lets the front end draw the lobby with the connec
 before entering play. Each session releases its renderer, client, integrated server and
 workers before the next menu starts. The standalone `oe-viewer` executable is a small
 command-line entry point into the same library.
+
+### Mission briefings
+
+Select **Campaign**, choose an operation and press **Briefing**. The installation's
+film plays before the written orders. Use **Skip**, Space or Esc to go straight to
+the text. **Replay film** plays it again, **Back** returns to the list and **Start**
+deploys. Missing films do not prevent deployment. The simulation starts after the
+briefing, so reading the orders costs no mission time. Missions 17 and 18 currently
+use the deployment allowance for dispatch instead of a separate transport screen.

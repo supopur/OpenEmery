@@ -24,6 +24,13 @@ class Background {
     ~Background();
     void stop_video();
     void update();
+    // Call once per frame until the clip ends or the player skips it.
+    bool film(const std::string& path);
+
+  private:
+    std::string film_;
+    void reset();
+    void upload(double elapsed);
 };
 
 } // namespace oe::game

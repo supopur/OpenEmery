@@ -1,6 +1,8 @@
 #include "background.hpp"
 #include "oe/codec/audio/sound.hpp"
 
+#include <algorithm>
+
 namespace oe::game {
 
 Background::Background(Screen& screen) : screen_(screen) {}
@@ -14,7 +16,83 @@ void Background::stop_video() {
     video_.reset();
 }
 
+void Background::reset() {
+    device_.reset();
+    engine_.reset();
+    video_.reset();
+    if (texture_)
+        screen_.gpu.destroy_texture(texture_);
+    texture_ = 0;
+    frame_ = 0;
+    film_.clear();
+}
+
+void Background::upload(double elapsed) {
+    auto& gpu = screen_.gpu;
+    auto picture = video_->picture(elapsed);
+    if (picture.rgba && frame_ != picture.number + 1) {
+        if (!texture_) {
+            if (auto t = gpu.create_stream_texture(video_->width(), video_->height()))
+                texture_ = *t;
+        }
+        if (texture_)
+            gpu.update_stream_texture(
+                texture_, {picture.rgba, std::size_t{video_->width()} * video_->height() * 4});
+        frame_ = picture.number + 1;
+    }
+}
+
+bool Background::film(const std::string& path) {
+    using Player = codec::video::MpegPlayer;
+    const auto& prefs = screen_.game.prefs;
+    if (film_ != path) {
+        reset();
+        film_ = path;
+        video_ = std::make_unique<Player>(
+            [&files = screen_.game.files, path] { return files.read(path); }, prefs.audio);
+        start_ = -1;
+    }
+    const auto size = ImGui::GetIO().DisplaySize;
+    auto* draw = ImGui::GetWindowDrawList();
+    draw->AddRectFilled({}, size, IM_COL32_BLACK);
+    if (video_->state() == Player::State::Failed)
+        return true;
+    if (video_->state() == Player::State::Ready) {
+        if (start_ < 0) {
+            if (auto audio = video_->take_audio()) {
+                engine_ = std::make_unique<audio::Engine>();
+                audio::VoiceParams params;
+                params.bus = audio::Bus::Voice;
+                engine_->set_master_volume(prefs.master * prefs.volume[static_cast<std::size_t>(params.bus)]);
+                engine_->play_stream(std::move(audio), params);
+                auto device = drivers::AudioDevice::open(
+                    {}, [this](float* out, std::size_t n) { engine_->render(out, n); });
+                if (device)
+                    device_ = std::move(*device);
+            }
+            start_ = ImGui::GetTime();
+        }
+        if (engine_)
+            engine_->update();
+        const double elapsed = ImGui::GetTime() - start_;
+        upload(elapsed);
+        if (texture_) {
+            const float width = static_cast<float>(video_->width());
+            const float height = static_cast<float>(video_->height());
+            const float scale = std::min(size.x / width, size.y / height);
+            const ImVec2 pad{(size.x - width * scale) / 2, (size.y - height * scale) / 2};
+            draw->AddImage(screen_.gpu.stream_ui_image(texture_), pad, {size.x - pad.x, size.y - pad.y});
+        }
+        if (video_->finished(elapsed))
+            return true;
+    }
+    return ImGui::IsKeyPressed(ImGuiKey_Escape, false) || ImGui::IsKeyPressed(ImGuiKey_Space, false) ||
+           screen_.pda_button("Skip", 844, 618, 100, 30);
+}
+
 void Background::update() {
+    if (!film_.empty())
+        reset();
     auto& game = screen_.game;
     if (game.page == Page::Setup) {
         video_.reset(); // Setup may replace the files the worker reads
@@ -31,17 +109,7 @@ void Background::update() {
     }
     if (video_->state() == Player::State::Ready) {
         double elapsed = ImGui::GetTime() - start_;
-        auto picture = video_->picture(elapsed);
-        if (picture.rgba && frame_ != picture.number + 1) {
-            if (!texture_) {
-                if (auto t = gpu.create_stream_texture(video_->width(), video_->height()))
-                    texture_ = *t;
-            }
-            if (texture_)
-                gpu.update_stream_texture(
-                    texture_, {picture.rgba, std::size_t{video_->width()} * video_->height() * 4});
-            frame_ = picture.number + 1;
-        }
+        upload(elapsed);
         if (video_->finished(elapsed))
             video_.reset();
     }

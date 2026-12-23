@@ -48,7 +48,7 @@ struct Preferences {
     std::vector<model::ConfigSetting> mod;
 };
 
-enum class Page { Setup, Home, Mods, Campaign, Freeplay, Credits, Settings, Network, Host, Direct, Quit };
+enum class Page { Setup, Home, Mods, Campaign, Briefing, Freeplay, Credits, Settings, Network, Host, Direct, Quit };
 
 struct Room {
     std::string id, name, map, mods, pin;

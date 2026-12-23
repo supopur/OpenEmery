@@ -491,6 +491,9 @@ void Menu::previous() {
         return;
     }
     switch (game.page) {
+    case Page::Briefing:
+        game.page = Page::Campaign;
+        break;
     case Page::Home:
         game.page = Page::Quit;
         break;
@@ -602,6 +605,7 @@ void Menu::run() {
     }
     if (game.page == Page::Direct)
         join_mode = Joining::Direct;
+    bool playing_film = false;
     int shot_frame = 0;
     while (!game.quit && game.launch.empty()) {
         drivers::InputFrame frame;
@@ -635,6 +639,11 @@ void Menu::run() {
             continue;
         }
         begin();
+        if (playing_film) {
+            playing_film = !background.film(game.missions[mission].briefing_video);
+            end();
+            continue;
+        }
         if (game.screenshot.empty())
             background.update();
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive())
@@ -777,8 +786,33 @@ void Menu::run() {
                 ImGui::EndChild();
                 ImGui::PopStyleVar();
             }
-            if (ok("OK", !game.missions.empty()) || start)
-                game.play(game.missions[mission].map);
+            if (ok("Briefing", !game.missions.empty()) || start) {
+                game.page = Page::Briefing;
+                playing_film = !game.missions[mission].briefing_video.empty();
+            }
+            if (back())
+                previous();
+            break;
+        }
+        case Page::Briefing: {
+            const auto& m = game.missions[mission];
+            panel("MainMenu/Campaign/background", "Briefing");
+            label(game.strings.text(m.name), 245, 274, 530, 30, 15, kCyan);
+            at(250, 312);
+            ImGui::BeginChild("briefing", {524 * scale, 128 * scale});
+            const std::string id = "ID_" + std::string(m.index < 10 ? "0" : "") + std::to_string(m.index);
+            if (const auto* body = game.strings.find(id)) {
+                std::string text = *body;
+                for (std::size_t pos = 0; (pos = text.find("\n", pos)) != std::string::npos; ++pos)
+                    text.replace(pos, 2, 1, '\n');
+                ImGui::TextWrapped("%s", text.c_str());
+            }
+            ImGui::EndChild();
+            label("Budget  " + std::to_string(m.dispatch_budget()), 250, 449, 220, 25, 13, kGold, -1);
+            if (!m.briefing_video.empty() && pda_button("Replay film", 630, 448, 142, 25))
+                playing_film = true;
+            if (ok("Start"))
+                game.play(m.map);
             if (back())
                 previous();
             break;
@@ -873,7 +907,7 @@ void Menu::run() {
         }
         if (!game.launch.empty()) {
             std::string title = game.loading_map;
-            if (game.page == Page::Campaign)
+            if (game.page == Page::Briefing)
                 title = game.strings.text(game.missions[mission].name);
             if (game.page == Page::Freeplay)
                 title = challenge ? "Challenge" : "Endless Game";
