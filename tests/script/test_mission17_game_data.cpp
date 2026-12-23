@@ -10,6 +10,8 @@ TEST_CASE("campaign: Mission 17 secure the laboratory documents" *
         auto& s = scene.s;
         const auto& world = s.world();
         CHECK(s.money() == 25000);
+        REQUIRE(s.mission_counter("Contaminated Persons") > 0);
+        CHECK_FALSE(s.is_mission_objective_accomplished("M17_DECONTAMINATE"));
         REQUIRE(s.has_mission_objective("M17_SECURE_DOCUMENTS"));
         REQUIRE_FALSE(s.is_mission_objective_accomplished("M17_SECURE_DOCUMENTS"));
         sim::ObjectId aircraft;
@@ -78,7 +80,8 @@ TEST_CASE("campaign: Mission 17 secure the laboratory documents" *
                 entrant = hazmat;
             }
             scene.place(entrant, staging);
-            s.execute(sim::cmd::EnterVehicle{entrant, dekon});
+            if (entrant == hazmat) order(scene, hazmat, "EnterCar", dekon);
+            else s.execute(sim::cmd::EnterVehicle{entrant, dekon});
             REQUIRE(scene.until([&] { return world.mover(id)->vehicle == dekon; }, 200));
             REQUIRE(scene.until([&] { return world.mover(dekon)->transports.empty(); }, 320));
             CHECK_FALSE(s.persons().find(id)->contamination);

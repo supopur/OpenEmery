@@ -7287,6 +7287,17 @@ void Simulation::tick() {
     run_timers();
     take(stats_.timers_ms);
     update_signals();
+    // Evaluate persistent sources once before the mission reads its counters.
+    // Otherwise an initially exposed group looks clean for the first state check.
+    for (auto it = contamination_areas_.begin(); it != contamination_areas_.end();) {
+        if (!world_.exists(it->first)) {
+            it = contamination_areas_.erase(it);
+        } else {
+            expose_nearby(it->second);
+            ++it;
+        }
+    }
+
     begin_mission_tick();
     update_decontamination();
     update_idle_doctors();

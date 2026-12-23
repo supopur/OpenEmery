@@ -87,15 +87,6 @@ void Simulation::contamination_step(Mover& emitter, const Action& action) {
 }
 
 void Simulation::update_contamination() {
-    for (auto it = contamination_areas_.begin(); it != contamination_areas_.end();) {
-        if (!world_.exists(it->first)) {
-            it = contamination_areas_.erase(it);
-        } else {
-            expose_nearby(it->second);
-            ++it;
-        }
-    }
-
     // Person updates run in stable ID order. Only the first set kind spreads and
     // causes damage. Chemical contamination is not transmitted by proximity.
     QueryFilter filter;

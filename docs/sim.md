@@ -751,7 +751,9 @@ the sequence of individual rolls can differ from another engine or platform.
 
 - `SetContaminationArea` registers one source with a kind and a radius in world
   units. Setting it again replaces both values. Each running simulation tick
-  tests clean people at or inside the 3D radius. Carried people and vehicle
+  tests clean people at or inside the 3D radius before mission state checks.
+  This lets Mission 17 see the initial exposure before announcing a clean site.
+  Contact spread and damage still run after movement. Carried people and vehicle
   occupants are excluded. A person acting as a source can be exposed too.
   Removing the source or calling `RemoveContaminationArea` ends exposure without
   treating anyone. Zero radius still covers the centre.
