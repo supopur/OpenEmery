@@ -340,6 +340,42 @@ TEST_CASE("fire: a longer charge time does not make a one-second vehicle body bu
     CHECK(sim.fire().energy(car) < sim.fire().max_energy(car));
 }
 
+TEST_CASE("fire: a hand line works through fast charging original fire points") {
+    const model::FireMaterials materials{{material("Hall", 400000, 3000, 360, 120, 400)}};
+    auto setup = FireWorld::setup({}, &materials);
+    setup.fire.original = true;
+    auto hall = single_child_proto("Hall");
+    auto second = hall.children.front();
+    second.position = {200, 0, 0};
+    hall.children.push_back(second);
+    setup.fire.prototypes["hall"] = hall;
+    Simulation sim(setup);
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::House, "hall", "", {}, 0, kNoPlayer});
+    const auto ff = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {300, 0, 0}, 0, kHostPlayer});
+    const auto far_point = sim.fire().fire_child(id, 0), near_point = sim.fire().fire_child(id, 1);
+    REQUIRE(far_point);
+    REQUIRE(near_point);
+    for (const auto point : {far_point, near_point}) {
+        sim.execute(cmd::Ignite{id, point, 0});
+        sim.execute(cmd::SetFireValue{id, point, FireValue::Temperature, 10});
+    }
+    const auto spray = [&](float energy) {
+        const float amount = energy * sim.fire().params().legacy_flow_per_energy * sim.dt();
+        sim.execute(cmd::Extinguish{id, {}, Agent::WaterSpray, amount, ff});
+        sim.tick();
+    };
+    spray(5); // a weak stream is insufficient
+    CHECK(sim.fire().fire(near_point)->temperature > 10);
+    CHECK(sim.fire().fire(near_point)->temperature < sim.fire().fire(far_point)->temperature);
+    for (int i = 0; i < 15; ++i) spray(20);
+    CHECK_FALSE(sim.fire().fire(near_point)->burning);
+    CHECK(sim.fire().fire(far_point)->burning);
+    for (int i = 0; i < 40; ++i) spray(20);
+    CHECK_FALSE(sim.fire().is_burning(id));
+}
+
 TEST_CASE("fire: original material charge, fuel, stage and extinguishing") {
     const model::FireMaterials materials{{material("TreeLarge", 2500, 350, 270, 60, 40, 10)}};
     auto setup = FireWorld::setup({}, &materials);

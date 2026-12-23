@@ -43,7 +43,13 @@ Spread and firefighting are approximations. The server applies squared heat fall
 over the source's outer range, using the distance to the receiving point's inner radius.
 Script actions use their energy
 values through the common flow interface (base hand line 20, extinguisher 12.5,
-cannon 25). Heat from neighbours only warms unlit points. Suppression must take a
+cannon 25). A directed stream on an object without declared fire classes focuses
+on the nearest burning point, then the next as each goes out. In this approximation
+the full 20-unit hand line also arrests temperature growth at the point it hits.
+Weaker flow reduces growth proportionally. Without this, a material gaining 25
+units per second could never cool under even a 25-unit cannon. Additional hoses
+still cool faster, and unattended points keep heating and spreading.
+Heat from neighbours only warms unlit points. Suppression must take a
 burning point below zero to extinguish it. This resets its temperature to −30000,
 so a neighbouring fire needs to heat it up again. Distribution
 among multiple targets, simultaneous heating and suppression, and the precise cutoff

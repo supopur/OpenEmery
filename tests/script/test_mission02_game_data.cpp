@@ -1,4 +1,4 @@
-#include "rescue_mission.hpp"
+#include "patrol_mission.hpp"
 
 using namespace oe;
 
@@ -75,15 +75,24 @@ void tyre_yard(test_campaign::Scene& scene) {
     REQUIRE(fires.size() >= 4);
     const auto hall = world.find_by_name("tireshall");
     REQUIRE(hall);
-    for (const auto ff : crew) {
-        auto nozzle = scene.at(hall);
-        nozzle.y -= 365;
-        nozzle.z = s.ground_height(nozzle.x, nozzle.y);
-        scene.place(ff, nozzle);
-        order(ff, "Extinguish", hall);
+    // One team per fire, then reinforce the warehouse with the freed lines.
+    std::vector<sim::ObjectId> targets(crew.size());
+    for (int wave = 0; wave < 60 && !fires.empty(); ++wave) {
+        for (std::size_t n = 0; n < crew.size(); ++n) {
+            const auto ff = crew[n];
+            if (targets[n] && s.fire().is_burning(targets[n])) continue;
+            const auto id = wave && s.fire().is_burning(hall) ? hall : fires[n % fires.size()];
+            targets[n] = id;
+            auto nozzle = scene.at(id);
+            nozzle.y -= 365;
+            nozzle.z = s.ground_height(nozzle.x, nozzle.y);
+            scene.place(ff, nozzle);
+            order(ff, "Extinguish", id);
+        }
+        advance(20);
+        s.fire().burning_objects(fires);
     }
-    // Additional monitors keep the yard fires from spreading to the shelves.
-    suppress(scene, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p");
+    CAPTURE(fires.size());
     for (const auto ff : crew) CHECK_FALSE(s.persons().find(ff)->injured);
     REQUIRE(until([&] { return s.is_mission_objective_accomplished("EXTINGUISH_FIRES"); }, 50));
     std::vector<sim::ObjectId> patients;

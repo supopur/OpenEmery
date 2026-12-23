@@ -792,6 +792,19 @@ float FireSystem::extinguish(ObjectId object_id, FireId fire, Agent agent, float
         return 0.0f;
     }
 
+    // A directed stream can work through the burning points of a large building
+    // one at a time. Splitting one line between every room could leave all of
+    // them heating faster than the line cooled them. Keep area and class-specific
+    // attack rules unchanged.
+    if (original_ && at && scratch_.size() > 1 &&
+        std::ranges::all_of(scratch_, [&](auto i) { return original_point(i) && !declared_class_[i]; })) {
+        const auto nearest = std::ranges::min_element(scratch_, {}, [&](auto i) {
+            return distance3(*at, pos_[i]);
+        });
+        scratch_.front() = *nearest;
+        scratch_.resize(1);
+    }
+
     weights_.assign(scratch_.size(), 1.0f);
     float sum = 0.0f;
     if (at) {
@@ -1965,7 +1978,11 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
                 ignition_dose_[i] = -30000.0f; // Thermal extinguishing leaves a cold point.
                 continue;
             }
-            const float fraction = std::clamp(temp / max_temp_of(i) + fdt / m.charge, 0.0f, 1.0f);
+            // Approximation for script energy units: a full hand line arrests
+            // growth at the point it hits. Partial flow still allows some growth.
+            // Otherwise a material gaining 25 units/s defeats even a 25-unit cannon.
+            const float growth = declared_class_[i] ? 1.0f : std::clamp(1.0f - suppression / 20.0f, 0.0f, 1.0f);
+            const float fraction = std::clamp(temp / max_temp_of(i) + growth * fdt / m.charge, 0.0f, 1.0f);
             q_[i] = peak_[i] * fraction;
             fuel_[i] = std::max(0.0f, fuel_[i] - start_fuel_[i] * fraction * fdt / m.duration);
             smoke_[i] = fraction;
