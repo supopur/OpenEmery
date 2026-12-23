@@ -468,9 +468,10 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             const auto& wreck = map.objects[i];
             const auto id = map_ids[i];
             if (wreck.kind != model::MapObjectKind::Vehicle || !id) continue;
-            // LoadUp checks the transportable flag, even on empty collision vehicles.
+            // Tow trucks and cranes use separate placement flags, even on empty wrecks.
             // Only a resolved occupant below should set the enclosed-person flag.
-            if (wreck.object_flags & 16u) object_flags_[id] = object_flags(id) | 16u;
+            constexpr std::uint32_t kRecoveryFlags = 16u | 2048u;
+            if (const auto flags = wreck.object_flags & kRecoveryFlags) object_flags_[id] = object_flags(id) | flags;
             if (!(wreck.object_flags & 1u) || wreck.linked_object.empty()) continue;
             const auto patient = world_.find_by_name(wreck.linked_object);
             if (!patient || world_.kind(world_.slot(patient)) != ObjectKind::Person) continue;

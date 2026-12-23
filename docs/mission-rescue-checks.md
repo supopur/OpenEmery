@@ -24,3 +24,7 @@ Mission 15 collects window routes with `Game::GetActors(ACTOR_PATH)` and
 `HasNamePrefix`. Path actors have the same indices as `PathList` entries
 and a distinct ID range so that `Game::GetActor` can recover the same path.
 Actor position uses the path's starting point, including backward paths.
+
+Tow trucks use placement flag 16. Crane recovery uses 2048, including on
+the sliding wagon in Mission 14, which has no other placement flags. Both
+flags survive extraction of a trapped occupant.
