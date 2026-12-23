@@ -138,3 +138,11 @@ Each of the seven accident vehicles has the transportable bit (16)
 set on the map. Three also have an occupant. The `LoadUp` command needs
 the transportable bit and rejects vehicles with a trapped person. A
 vehicle remains transportable after the occupant is cut free.
+
+The installed Mission 9 test reaches script success. It arrests the hacker,
+releases trapped drivers, tows all seven vehicles, evacuates the first
+casualties, waits for the lift crash, evacuates again and takes all eight
+looters into custody. The crowd timer credits their arrests. The scenario
+then waits for the bank sequence and extinguishes the fires. It shortens
+journeys, uses simulation actions and skips treatment. It does not cover
+a delayed response, a looter escape or the window damage sequence.
