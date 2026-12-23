@@ -1428,6 +1428,10 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     apply_hidden(stream, scene);
     light_time_ = previous.time + (latest.time - previous.time) * view.alpha;
     for (const auto& states : latest.child_states) {
+        // Stationary racks and pallets have no mover to apply SetChildEnabled below.
+        if (!states.on.empty() || !states.off.empty()) {
+            stream.switch_scenery_children(scene, states.id.value, states.on, states.off);
+        }
         for (const auto& door : states.doors) {
             if (!door.attachment.starts_with("house:")) continue;
             stream.pose_door(scene, states.id.value, door.attachment, door.pose(light_time_));

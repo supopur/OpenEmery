@@ -130,7 +130,13 @@ void GameObject::SetCommandable(bool commandable) {
 }
 
 bool GameObject::IsCommandable() const {
-    return has_flag(*this, sim::kCommandable);
+    const auto* s = bridge::simulation();
+    const auto id = bridge::as_object(*this);
+    if (!s || !id) return false;
+    // Mission scripts expect squad units to be commandable until explicitly disabled.
+    // The separate permission check for raw player orders still requires kCommandable.
+    const auto flags = s->world().flags(s->world().slot(id));
+    return (flags & sim::kCommandable) || (!(flags & sim::kCommandabilitySet) && s->is_squad_unit(id));
 }
 
 // Hidden: treated as not drawn, not selectable, no collision (likely).

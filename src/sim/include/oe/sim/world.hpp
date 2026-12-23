@@ -70,6 +70,7 @@ enum ObjectFlag : std::uint32_t {
     // This affects selection only. Orders still require control of the unit.
     kPublicSelection = 1u << 19,
     kHighlighted = 1u << 20, // Mission guidance independent of the selected command
+    kCommandabilitySet = 1u << 21, // SetCommandable overrides the squad default, even when false
 };
 
 // A command an object offers (a command script's name, legacy GameObject::AssignCommand)

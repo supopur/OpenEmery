@@ -21,6 +21,7 @@
 
 #include <chrono>
 #include <optional>
+#include <span>
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
@@ -233,6 +234,9 @@ class MapStream {
     }
     // A script animating an originally stationary object (doors, barriers).
     void pose_door(Scene& scene, std::uint32_t id, const std::string& channel, float phase);
+    // Change the visibility of the attached meshes in place, including the picking mask.
+    void switch_scenery_children(Scene& scene, std::uint32_t id, std::span<const std::int32_t> on,
+                                 std::span<const std::int32_t> off);
     void move_scenery(Scene& scene, std::uint32_t id, const Mat4& world);
     const std::vector<PlacedObject>& placed_objects() const { return tracked_; }
     // What is not drawn is never clicked: pick_scenery skips a hidden object, and the ceiling

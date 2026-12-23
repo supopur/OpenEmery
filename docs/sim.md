@@ -292,7 +292,11 @@ Scripts that ask about "the selection" get that of `script_player()`, which the 
 around each call. The world indexes only selected objects, with a bit per player, and
 drops entries on last deselection or removal. Script lists retain world slot order and
 snapshots use object ID order. `may_command(player, object)` is the control policy alone (orders through
-command scripts); a raw command of a player also needs `kCommandable`.
+command scripts). A raw player command also needs `kCommandable`. The legacy
+`IsCommandable()` query defaults to true for squad people and squad vehicles.
+`SetCommandable` overrides this in either direction. A separate flag records
+that explicit choice so a disabled squad unit stays disabled. Ownership alone
+does not make a civilian commandable.
 In multiplayer, [placed controls](multiplayer.md#placed-controls) start with
 the host as owner. `kPublicSelection` allows other players to inspect them
 until the first explicit `SetOwner`. It grants no orders.
@@ -2468,8 +2472,10 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   hydrants (`hydrant02.e4p`) had shown their open lid (`hydrant02_open.e4p`, an opaque
   model whose texture has transparent corners) as a black-cornered square. Only the viewer's
   drawing follows the list so far: the simulation still starts each child from `Instantiate`
-  alone, and `SetChildEnabled` (KH turns the lid on when a standpipe is set) does not reach the
-  viewer yet.
+  alone for stationary objects. Once a script calls `SetChildEnabled`, the viewer
+  uses the replicated child IDs for both movers and scenery. Attached parts keep their
+  original transforms and the scenery triangle picker respects their visibility.
+  Examples include KH's hydrant lid and supply racks.
 - **Commands of functional children:** an active child's commands are granted when the object
   is made or changes prototype. Disabling the child takes back only those: a command the
   prototype, the map or `AssignCommand` gave stays.

@@ -834,6 +834,8 @@ class Simulation {
     // Orders through command scripts are checked with this alone (the scripts decide what a
     // unit can do); a raw command of a player also needs the object to be commandable.
     bool may_command(PlayerId player, ObjectId object, std::string* reason = nullptr) const;
+    // By role alone, independent of ownership and explicit command permissions.
+    bool is_squad_unit(ObjectId object) const;
     // One of the players' units: commandable, owned by a player, a squad person or a squad
     // vehicle (VehicleType 1-24, 100-102, 200, 300, 400, 500). Parked cars, traffic,
     // civilians, gangsters, animals and placed objects (a standpipe) are not.

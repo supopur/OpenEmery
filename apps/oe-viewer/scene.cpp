@@ -1102,6 +1102,31 @@ void MapStream::pose_door(Scene& scene, std::uint32_t id, const std::string& cha
     }
 }
 
+void MapStream::switch_scenery_children(Scene& scene, std::uint32_t id, std::span<const std::int32_t> on,
+                                         std::span<const std::int32_t> off) {
+    const auto it = stationary_.find(id);
+    if (it == stationary_.end() || !it->second.first) return;
+    const auto& fixed = it->second;
+    const auto& parts = fixed.prototype->parts;
+    const auto* placed = placed_object(id);
+    const auto burn = placed ? placed->burnt : 0;
+    for (std::size_t i = 0; i < parts.size(); ++i) {
+        const auto& part = parts[i];
+        if (part.child < 0) continue;
+        const bool enabled = std::ranges::find(on, part.child) != on.end();
+        if (!enabled && std::ranges::find(off, part.child) == off.end()) continue;
+        // The instance already carries the parent's world transform and the child's offset.
+        // Scene::place assigns contiguous IDs, even for unnamed scenery.
+        const auto instance = *fixed.first + static_cast<render::InstanceSet::Id>(i);
+        scene.instances.set_visible(instance, enabled && (part.burn_states & (1u << burn)));
+        if (fixed.scenery) {
+            auto& hidden = scenery_[*fixed.scenery].hidden_parts;
+            if (hidden.empty()) hidden.resize(parts.size(), false);
+            hidden[i] = !enabled;
+        }
+    }
+}
+
 void MapStream::move_scenery(Scene& scene, std::uint32_t id, const Mat4& world) {
     auto it = stationary_.find(id);
     if (it == stationary_.end() || it->second.world == world) return;

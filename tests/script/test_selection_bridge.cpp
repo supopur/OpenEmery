@@ -62,6 +62,11 @@ int TestSelection(GameObject *A, GameObject *B)
     return mask;
 }
 
+int CheckCommandable(GameObject *Obj)
+{
+    return Obj->IsCommandable() ? 1 : 0;
+}
+
 int TestVisibilityAndCommandable(GameObject *Obj)
 {
     int mask = 0;
@@ -179,6 +184,16 @@ TEST_CASE("script: selection, visibility, commandable, SetPosition and squad lis
 
     CHECK(call_int(host, sid, "WalkList", {game_object_ref(ff), game_object_ref(pol_v)}) == 1);
     CHECK(call_int(host, sid, "TestSelection", {game_object_ref(ff), game_object_ref(pol_v)}) == 255);
+    // Squad defaults are for the mission's selection callback. Raw player commands
+    // still require an explicit grant and scripts can disable a squad unit.
+    for (const auto id : {ff, pol_v}) {
+        CHECK(call_int(host, sid, "CheckCommandable", {game_object_ref(id)}) == 1);
+        CHECK((sim.world().flags(sim.world().slot(id)) & kCommandable) == 0);
+        sim.execute(cmd::SetCommandable{id, false});
+        CHECK(call_int(host, sid, "CheckCommandable", {game_object_ref(id)}) == 0);
+        sim.execute(cmd::SetCommandable{id, true});
+        CHECK(call_int(host, sid, "CheckCommandable", {game_object_ref(id)}) == 1);
+    }
     CHECK(call_int(host, sid, "TestVisibilityAndCommandable", {game_object_ref(civ)}) == 127);
 
     const std::vector<Value> move_args{game_object_ref(ff), game_object_ref(pol_p), std::string("map_fire")};

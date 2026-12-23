@@ -853,9 +853,12 @@ bool Simulation::is_player_unit(ObjectId object) const {
     if (s == World::kNoSlot) {
         return false;
     }
-    if ((world_.flags(s) & kCommandable) != 0 || world_.owner(s) != kNoPlayer) {
-        return true;
-    }
+    return (world_.flags(s) & kCommandable) || world_.owner(s) != kNoPlayer || is_squad_unit(object);
+}
+
+bool Simulation::is_squad_unit(ObjectId object) const {
+    const auto s = world_.slot(object);
+    if (s == World::kNoSlot) return false;
     switch (world_.kind(s)) {
     case ObjectKind::Person: {
         const PersonState* p = persons_.find(object);
@@ -1918,7 +1921,8 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetCommandable>) {
                 if (system_only() && check(c.object)) {
                     const std::uint32_t s = world_.slot(c.object);
-                    world_.set_flags(s, c.commandable ? world_.flags(s) | kCommandable : world_.flags(s) & ~kCommandable);
+                    const auto flags = world_.flags(s) | kCommandabilitySet;
+                    world_.set_flags(s, c.commandable ? flags | kCommandable : flags & ~kCommandable);
                 }
             } else if constexpr (std::is_same_v<T, cmd::AssignCommand>) {
                 if (system_only() && check(c.object) && !c.name.empty()) {
