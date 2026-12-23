@@ -1,4 +1,5 @@
 #include "patrol_rescue.hpp"
+#include "player_patrol.hpp"
 
 using namespace oe;
 
@@ -13,10 +14,10 @@ TEST_CASE("campaign: Mission 10 capture the fireworks factory owner" *
         REQUIRE(s.persons().find(owner)->behaviour == 5);
         // The first attempt unmasks the suspect. He refuses and starts to flee.
         const auto cop = responder(scene, "mod:Prototypes/Persons/Police/policeman_m.e4p", owner);
-        s.execute(sim::cmd::Arrest{cop, owner});
+        order(scene, cop, "Arrest", owner);
         REQUIRE(scene.until([&] { return s.persons().find(owner)->behaviour == 3; }, 60));
         CHECK_FALSE(s.persons().find(owner)->arrested);
-        scene.escort({owner});
+        player_escort(scene, owner);
         REQUIRE(scene.until([&] { return s.is_mission_objective_accomplished("M10_TRANSPORT_FACTORYOWNER"); }, 80));
         REQUIRE(s.has_mission_objective("M10_TRANSPORT_FACTORYOWNER"));
         release_patients(scene);
