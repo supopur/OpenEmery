@@ -92,3 +92,8 @@ arrest both dealers, treat the wounded informant and leave in an ambulance.
 Dispatch uses the local client. The scenario skips journeys by placing the
 responders, then runs the simulation actions and the actual mission checks.
 It does not cover player input or the retreat branch.
+
+`tests/script/patrol_rescue.hpp` lets the disaster and police scenarios
+free enclosed casualties together. It supplies a responder with shears
+at each visible wreck. The timed use action must release each trapped
+patient before the scenario can move on to transport.
