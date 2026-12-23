@@ -114,7 +114,12 @@ for these buildings, including bit 6 for accessibility. See [open houses](../leg
 
 Subtype suffixes immediately follow `sub_ver`:
 - **`0x2` Object / `0x4` House / `0x2000` OpenHouse** (`sub_ver == 0x101`): 0 additional bytes (**confirmed**).
-- **`0x8` Vehicle** (`sub_ver == 0x108`): `10B + lstr16 str1` (assigned path name, e.g. `"traffic_car04"`) `+ 6B + lstr16 str2` (paired object name, `MapObject::linked_object`, e.g. `"ccarp_10"`) `+ 8B` (**confirmed** `7,697/7,697`).
+- **`0x8` Vehicle** (`sub_ver == 0x108`): `10B + lstr16 str1` (assigned path name, e.g. `"traffic_car04"`) `+ lstr16 str2 + lstr16 str3` (paired object name, `MapObject::linked_object`, e.g. `"ccarp_10"`) `+ 8B` (**confirmed**).
+  The middle string is empty (six bytes) in the original survey, but some mods
+  populate it with a non-empty string. Its meaning is **unknown**. Treating it as
+  fixed padding makes the next length start inside the string. The codec
+  preserves it in `extra.vehicle_str2` and accepts the old six-byte
+  `vehicle_b` on export of earlier native imports.
   On the base and BFERF freeplay maps all 70 prepared accident vehicles with a named
   patient have bits 0 and 4 set in `tail_meta.flags`. All 70 names resolve to people
   in their respective layouts (**confirmed**). Bit 0 **likely** denotes an enclosed
@@ -616,7 +621,7 @@ totals against `tools/e4m_survey.py`, and the terrain orientation through m05.
 1. **`default/default.e4m` (`v2 = 0x105`) trailing 52 bytes**: Exact field meaning of the final 52 bytes (including `u32 12` and `u32 1`) cannot be confirmed from a single file.
 2. **Actor type `0x40000` (`Volume_0x40000`)**: appears only once each in base `m08`, `m13`, and `m14` (`"Unnamed"` with position, 3×3 rotation, AABB, and floats `82.0, 100.0`); its in-game class (flood/bridge/water or cutscene volume) is unconfirmed without editor/mission verification. (`0x1000` is the street network: see "Streets, paths and the area grid"; whether the width is the lane offset, the half or the full width is still to be confirmed in the original editor.)
 3. **Reserved slots `0x200` and `0x400`**: Always count `0` across all 32 modern maps; their element record layout cannot be inferred from existing files.
-4. **Opaque byte blocks inside placed objects & tail**: Several fixed-size regions in `0x8` Vehicle (`10B, 6B, 8B`), `0x10` Person (`120B` + `pmode` blocks), `0x10000` WaitingPoints (`77B`), section 18 (`125B` env/incident parameters and `256×256` cell byte meanings), section 19 (`m03`/`m04` post-grid entries), and the final `16B` EOF trailer (`v2`-dependent bitfields/checksums/timestamps) parse deterministically by length/branch, but individual field semantics inside those blocks remain to be mapped.
+4. **Opaque byte blocks inside placed objects & tail**: Several fixed-size regions in `0x8` Vehicle (`10B, 8B`), `0x10` Person (`120B` + `pmode` blocks), `0x10000` WaitingPoints (`77B`), section 18 (`125B` env/incident parameters and `256×256` cell byte meanings), section 19 (`m03`/`m04` post-grid entries), and the final `16B` EOF trailer (`v2`-dependent bitfields/checksums/timestamps) parse deterministically by length/branch, but individual field semantics inside those blocks remain to be mapped.
 5. ~~Rotation matrix convention~~: resolved, rows (see "Object placement").
 6. ~~Floor texture chunk order~~: resolved, same row order as the heightmap, +Y first (see "Chunk table and tile orientation").
 7. **`.lit` / `.v3d` variants**: Only one `.lit` (`empty.lit`) and one `.v3d` (`empty.v3d`) exist across all three corpora (`NUMEVENTAREAS=0`, `NUMENTITIES=0`, etc.), so non-empty `.lit` multi-page or `.v3d` sub-record syntax is unverified.

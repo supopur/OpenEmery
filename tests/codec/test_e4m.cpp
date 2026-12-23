@@ -172,6 +172,24 @@ TEST_CASE("e4m: the map's start time is written and read") {
     CHECK(*back->start_time == *m.start_time);
 }
 
+TEST_CASE("e4m: older native vehicle imports store an empty middle string as bytes") {
+    Map m = minimal_map();
+    MapObject car = object(MapObjectKind::Vehicle, 1);
+    set_ints(car.extra, {{"sub_ver", 0x108}});
+    set_hex(car.extra, "vehicle_a", 10);
+    set_hex(car.extra, "vehicle_b", 6);
+    set_hex(car.extra, "vehicle_c", 8);
+    car.linked_object = "patient";
+    m.objects.push_back(car);
+    const auto bytes = write_e4m(m);
+    REQUIRE(bytes);
+    const auto back = read_e4m(*bytes);
+    REQUIRE(back);
+    REQUIRE(back->objects.size() == 1);
+    CHECK(back->objects[0].extra.get_string("vehicle_str2") == "");
+    CHECK(back->objects[0].linked_object == "patient");
+}
+
 TEST_CASE("e4m: every record kind round-trips") {
     Map m = minimal_map();
     m.precache = {"mod:Prototypes/Objects/bench.e4p"};
@@ -183,7 +201,7 @@ TEST_CASE("e4m: every record kind round-trips") {
     car.path = "traffic_car04";
     set_ints(car.extra, {{"sub_ver", 0x108}});
     set_hex(car.extra, "vehicle_a", 10);
-    set_hex(car.extra, "vehicle_b", 6);
+    car.extra.set("vehicle_str2", std::string("second_path"));
     set_hex(car.extra, "vehicle_c", 8);
     car.linked_object = "ccarp_10";
     m.objects.push_back(car);

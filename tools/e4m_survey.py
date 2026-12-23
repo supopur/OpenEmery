@@ -271,7 +271,7 @@ def parse_e4m(data: bytes) -> dict:
                 raise ParseError(f"Unexpected vehicle sub_ver={sub_ver:#x} at {r.p - 4:#x}")
             veh_a = r.raw(10)
             obj_path = r.lstr16()
-            veh_b = r.raw(6)
+            veh_b = r.lstr16()
             veh_pair = r.lstr16()
             veh_c = r.raw(8)
             sub = {"a": veh_a, "b": veh_b, "pair": veh_pair, "c": veh_c}

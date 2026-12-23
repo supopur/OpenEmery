@@ -632,7 +632,12 @@ template <class IO> void object(IO& io, MapObject& o) {
         }
         x_bytes(io, o.extra, "vehicle_a", 10);
         io.lstr16(o.path);
-        x_bytes(io, o.extra, "vehicle_b", 6);
+        // Older native imports stored the empty middle string as six opaque bytes.
+        if (!IO::kReading && o.extra.find("vehicle_str2") == nullptr) {
+            x_bytes(io, o.extra, "vehicle_b", 6);
+        } else {
+            x_lstr16(io, o.extra, "vehicle_str2");
+        }
         io.lstr16(o.linked_object);
         x_bytes(io, o.extra, "vehicle_c", 8);
         return;
