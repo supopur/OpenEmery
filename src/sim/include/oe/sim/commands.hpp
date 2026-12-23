@@ -164,6 +164,10 @@ struct SetObjectPath {
 struct RemoveFromRouter {
     ObjectId object;
 };
+struct SetCurrentPathSpeed {
+    ObjectId object;
+    float speed = 0; // world units per second
+};
 // Holds an object where it is on its path, or lets it go on (GameObject::SetPausePath).
 struct SetPathPaused {
     ObjectId object;
@@ -689,6 +693,10 @@ struct Contaminate {
     ObjectId person;
     ContaminationKind kind = ContaminationKind::Atomic;
     bool on = true;
+};
+struct HealPerson {
+    ObjectId person;
+    float amount = 0; // immediate treatment, no action or healer
 };
 // `object` treats `target` (walks there first if it is not in reach) until the target's
 // life is full again; with `keep_alive` it only holds the life (no gain, no drain) until
@@ -1608,7 +1616,8 @@ using CommandTypes = detail::TypeList<
     cmd::SetDaySpeed, cmd::SetMoverClass, cmd::SetAreaTerrain, cmd::SetPathOnFinishDeleteObject,
     cmd::RemoveFromRouter, cmd::SetPathPaused,
     cmd::SetSpawnPointEnabled, cmd::WaterOrder, cmd::AerialOrder, cmd::RotateTarget, cmd::SetWaitingPointActive,
-    cmd::SetAtmosphere, cmd::FlashNow, cmd::MissionInput, cmd::SetHighlight, cmd::SetMessageGroup>;
+    cmd::SetAtmosphere, cmd::FlashNow, cmd::MissionInput, cmd::SetHighlight, cmd::SetMessageGroup,
+    cmd::HealPerson, cmd::SetCurrentPathSpeed>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

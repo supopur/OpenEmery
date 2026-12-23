@@ -89,6 +89,7 @@ int Before()
     if (Game::ExistsInjuredPerson()) return -8;
     if (!Game::ExistsNonInjuredPerson()) return -9;
     if (v.IsHealing() || v.IsClassified()) return -10;
+    if (!v.CanBeAsked() || d.CanBeAsked() || dog.CanBeAsked()) return -11;
     return 1;
 }
 
@@ -97,11 +98,13 @@ int Hurt()
     Person v(Find("victim"));
     v.Hurt(INJUREREASON_SHOT, 300.0f);
     if (v.IsInjured() || v.GetHealth() != 700.0f) return -1;
+    if (v.Heal(-5.0f) || !v.Heal(20.0f) || v.GetHealth() != 720.0f) return -8;
     v.Injure(INJUREREASON_SHOT);
     if (!v.IsInjured() || v.IsDead()) return -2;
     if (v.GetInjuryReason() != INJUREREASON_SHOT) return -3;
-    if (v.GetHealth() != 0.0f) return -4;
-    v.SetLife(400.0f);
+    if (v.GetHealth() != 0.0f || v.CanBeAsked()) return -4;
+    v.SetLife(391.0f);
+    if (!v.Heal(0.9f * v.GetMedicalLifeGain()) || v.GetHealth() != 0.0f) return -9;
     v.SetInjuredLifeDrain(5.0f);
     v.SetMedicalLifeGain(50.0f);
     if (v.GetLife() != 400.0f || v.GetInjuredLifeDrain() != 5.0f) return -5;
@@ -194,10 +197,19 @@ int Drown()
     return 1;
 }
 
-int Kill()
+int FinishTreatment()
+{
+    Person v(Find("victim"));
+    v.SetLife(990.0f);
+    if (!v.Heal(20.0f) || v.GetLife() != 1000.0f || v.Heal(1.0f)) return -3;
+    return 1;
+}
+
+int DeadPatient()
 {
     Person v(Find("victim"));
     v.Kill(INJUREREASON_FIRE);
+    if (v.Heal(100.0f)) return -4;
     if (!v.IsDead() || !v.IsInjured()) return -1;
     if (v.GetLife() != 0.0f) return -2;
     return 1;
@@ -249,5 +261,10 @@ TEST_CASE("script: casualties are injured, treated, lifted, carried and put down
     CHECK(call_int(*host, *sid, "Down") == 1);
 
     CHECK(call_int(*host, *sid, "Drown") == 1);
-    CHECK(call_int(*host, *sid, "Kill") == 1);
+    CHECK(call_int(*host, *sid, "FinishTreatment") == 1);
+    sim.tick();
+    REQUIRE(sim.persons().find(victim));
+    CHECK(sim.persons().find(victim)->stable);
+    CHECK(sim.persons().find(victim)->life == 1000.0f);
+    CHECK(call_int(*host, *sid, "DeadPatient") == 1);
 }

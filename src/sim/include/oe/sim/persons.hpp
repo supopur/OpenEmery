@@ -209,6 +209,7 @@ class PersonSystem {
     // Injured now (health 0), life as it is. Nothing if already injured.
     void injure(ObjectId id, InjuryReason reason, std::vector<PersonEvent>& events);
     void kill(ObjectId id, InjuryReason reason, std::vector<PersonEvent>& events);
+    void heal(ObjectId id, float amount, std::vector<PersonEvent>& events);
     void set_value(ObjectId id, PersonValue what, float value);
     void contaminate(ObjectId id, std::uint8_t bits, bool on);
     // Sets the resistance against one injury reason (legacy Person::SetResistance).

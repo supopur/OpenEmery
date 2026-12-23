@@ -103,6 +103,27 @@ float Person::GetMedicalLifeGain() {
     return p ? p->medical_gain : 0.0f;
 }
 
+bool Person::Heal(float amount) {
+    const auto* p = state_of(*this);
+    if (!p || p->dead || !std::isfinite(amount) || amount <= 0) return false;
+    const bool injured = p->injured;
+    const float before = injured ? p->life : p->health;
+    if (before >= (injured ? p->max_life : p->max_health)) return false;
+    bridge::execute(sim::cmd::HealPerson{p->id, amount});
+    return (injured ? GetLife() : GetHealth()) > before;
+}
+
+// Likely eligibility for AskPerson. Mission scripts can still veto the order.
+bool Person::CanBeAsked() const {
+    const auto* p = state_of(*this);
+    if (!p || p->role != sim::PersonRole::Civilian || p->rescue_dog || p->injured || p->dead ||
+        p->arrested || p->carried_by) {
+        return false;
+    }
+    const auto* m = mover_of(p->id);
+    return !m || !m->vehicle;
+}
+
 bool Person::IsInjured() const {
     const sim::PersonState* p = state_of(*this);
     return p && p->injured; // the dead too (BFERF lifts and covers the dead after IsInjured)

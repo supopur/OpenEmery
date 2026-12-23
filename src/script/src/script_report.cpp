@@ -25,12 +25,15 @@ struct Partial {
     const char* missing;
 };
 constexpr Partial kPartial[] = {
+    {"Person", "CanBeAsked", "civilian eligibility inferred, no mission witness flag"},
+    {"GameObject", "PushActionScoutArea", "timed scout action only, no mine detection"},
     {"Game", "CreateAreaLightsAroundTrigger", "up to 128 named ground markers"},
     {"Game", "SetDefaultMessageGroup", "group stored, voice selection pending"},
     {"Person", "GetMessageGroup", "mission default only"},
     {"GameObject", "SetHighlighted", "mission ground ring"},
     {"Mission", "GetDefaultCommentForEfficiency", "estimated score bands, first variant"},
     {"Audio", "PlayTextureVideo", "up to eight silent material videos per player"},
+    {"GameObject", "SetCurrentPathSpeed", "positive speed only, second argument ignored"},
     {"GameObject", "HasArrived", "forward path endpoint in the ground plane"},
     {"Weather", "SetHail", "uses snow particles"},
     {"ScriptInterface", "ShowTutorialInstruction", "latest text only, ignores mode, x and y"},

@@ -97,7 +97,6 @@ void GameObject::SetParticleEffectSpeed(const float) {}
 void GameObject::SetParticleEffectSize(const float) {}
 bool GameObject::HasParticleEffectEnded() { return false; }
 bool GameObject::IsPathPaused() const { return false; }
-void GameObject::SetCurrentPathSpeed(float, float) {}
 bool GameObject::GetPhysicsAngularVelocity(int, Vector&) { return false; }
 bool GameObject::ReplacePhysicsObject(const GameObject*) { return false; }
 bool GameObject::HasHadContact() const { return false; }
@@ -146,7 +145,6 @@ void GameObject::PushActionCrossBridge(ActionInsertMode, int) {}
 void GameObject::PushActionExamineVehicle(ActionInsertMode, Actor*) {}
 void GameObject::PushActionJump(ActionInsertMode, const Vector&, bool) {}
 void GameObject::PushActionWolfpackWait(ActionInsertMode, Actor*, int) {}
-void GameObject::PushActionScoutArea(ActionInsertMode) {}
 void GameObject::PushActionUnloadTransEvac(ActionInsertMode) {}
 void GameObject::PushActionEquipmentToObject(ActionInsertMode, GameObject*) {}
 void GameObject::PushActionContaminationByObject(ActionInsertMode, GameObject*, ContaminationType, float) {}
@@ -192,7 +190,6 @@ void OpenHouse::SetCeilingCollision(bool) {}
 bool Path::GetOnFinishDeleteObject() const { return false; }
 void Path::SetPathType(PathType) {}
 PathType Path::GetPathType() const { return static_cast<PathType>(0); }
-bool Person::Heal(float) { return false; }
 bool Person::IsGazing() const { return false; }
 bool Person::CanDive() const { return false; }
 void Person::Arrested(bool, GameObject*) {}
@@ -203,7 +200,6 @@ void Person::SetFoundByDog(bool) {}
 void Person::SetDefaultMessageGroup() {}
 void Person::SetMessageGroup(const char*) {}
 bool Person::HasMsgGroup() const { return false; }
-bool Person::CanBeAsked() const { return false; }
 void Person::OnAskPerson(Person*) {}
 bool Person::IsAutoTargetEnabled() const { return false; }
 bool Person::IsInSight(int) const { return false; }

@@ -113,6 +113,10 @@ void GameObject::PushActionMoveFollow(ActionInsertMode mode, Actor* target, floa
 
 // What the original shows about the house is **unknown**: the scout takes a while over it.
 void GameObject::PushActionScoutHouse(ActionInsertMode mode, Actor*) {
+    PushActionScoutArea(mode);
+}
+
+void GameObject::PushActionScoutArea(ActionInsertMode mode) {
     if (const sim::ObjectId id = bridge::as_object(*this)) {
         bridge::execute(sim::cmd::Wait{id, 5.0f, bridge::insert_mode(mode), sim::cmd::WaitKind::Scout});
     }

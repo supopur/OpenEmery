@@ -207,6 +207,20 @@ void PersonSystem::kill(ObjectId id, InjuryReason reason, std::vector<PersonEven
     }
 }
 
+void PersonSystem::heal(ObjectId id, float amount, std::vector<PersonEvent>& events) {
+    PersonState* p = find(id);
+    if (!p || p->dead || !std::isfinite(amount) || amount <= 0) return;
+    float& value = p->injured ? p->life : p->health;
+    const float limit = p->injured ? p->max_life : p->max_health;
+    if (value >= limit) return;
+    value = std::min(limit, value + amount);
+    if (p->injured) {
+        p->dying = value <= 0 ? WoundRules::revival_reserve + value : 0;
+        p->stable = value >= limit;
+    }
+    if (value >= limit) events.push_back(event::PersonTreated{id, {}});
+}
+
 void PersonSystem::set_value(ObjectId id, PersonValue what, float value) {
     PersonState* p = find(id);
     if (!p || !std::isfinite(value)) {
@@ -381,7 +395,10 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
             if (p.contamination) {
                 rate -= p.contamination_drain;
             }
-            p.life = std::min(p.max_life, p.life + rate * dt);
+            // Round the dose before adding it. A fused 5 - 100 * 0.05f leaves a tiny
+            // negative life and starts half drain one tick early on some targets.
+            const float delta = rate * dt;
+            p.life = std::min(p.max_life, p.life + delta);
             if (p.life <= -WoundRules::revival_reserve || (p.carried_by && p.life < 0)) {
                 set_dead(p, p.reason, events);
                 continue;

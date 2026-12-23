@@ -1225,6 +1225,10 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (system_only() && check(c.person)) {
                     persons_.kill(c.person, c.reason, person_events_);
                 }
+            } else if constexpr (std::is_same_v<T, cmd::HealPerson>) {
+                if (system_only() && check(c.person)) {
+                    persons_.heal(c.person, c.amount, person_events_);
+                }
             } else if constexpr (std::is_same_v<T, cmd::SetPersonValue>) {
                 if (system_only() && check(c.person)) {
                     persons_.set_value(c.person, c.what, c.value);
@@ -1574,6 +1578,17 @@ void Simulation::apply(const CommandMessage& msg) {
                         if (equal_ci(sp.name, c.name)) {
                             sp.enabled = c.enabled;
                         }
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::SetCurrentPathSpeed>) {
+                if (system_only() && check(c.object) && std::isfinite(c.speed) && c.speed > 0) {
+                    Mover* m = world_.mover(c.object);
+                    if (m && !m->actions.empty() && m->actions.front().type == Action::Type::FollowPath) {
+                        Action& path = m->actions.front();
+                        path.value = c.speed;
+                        if (path.started) m->params.max_speed = c.speed;
+                    } else if (m && m->object_path >= 0) {
+                        m->object_path_speed = c.speed;
                     }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetPathPaused>) {

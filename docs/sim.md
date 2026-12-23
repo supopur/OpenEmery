@@ -568,6 +568,14 @@ map's person records ([formats/e4m.md](formats/e4m.md), "Person traits"); how th
 over time is OpenEmery's reading of the scripts. What the original does where the scripts
 do not show it is in [legacy/behaviour.md](legacy/behaviour.md), "Units and casualties".
 
+`Person::Heal(amount)` sends `HealPerson` for one immediate dose. LA's
+`LAHeal` scales the patient's medical gain and checks health for standing
+responders and life for casualties. A positive finite dose restores the
+corresponding value up to its maximum. Full life stabilises a casualty
+without making them stand up. Reaching either maximum raises `PersonTreated`
+without a healer ID. Dead patients stay dead. The return value means the
+dose increased health or life (**likely**, LA ignores it).
+
 `PersonSystem` (`persons.hpp`) keeps one `PersonState` per person, added when the map is
 built, at `Spawn` and for traffic people:
 
@@ -575,7 +583,9 @@ built, at `Spawn` and for traffic people:
   the person is **injured**: lies down, drops what it carries, loses its actions, and
   accepts only `LeaveVehicle`, `Wait`, `DeleteOwner` and `SwitchAnim`.
 - **Life** starts at 1000. An unstable casualty loses 2 per second by default.
-  Injury drain halves below zero. The ground reserve runs out at −30. A person
+  Injury drain halves strictly below zero. The update rounds the tick's life
+  change to a float before adding it so a fused multiply-add cannot move an
+  exact zero crossing just below zero. The ground reserve runs out at −30. A person
   being carried dies below zero. Contamination and wound losses are additional.
   At or below zero, snapshots set `kDying` and show the remaining fraction of
   the 30-point reserve in the blinking health bar. A dead person still counts
@@ -723,7 +733,12 @@ All numbers are **likely**; the original's are unknown.
 - `traffic_control.cpp` samples officers and stationary vehicle lights before movement.
   A stop takes precedence over redirection. Player units, responders and chase vehicles
   ignore these signals. See [traffic](#traffic) for vehicle-mounted controls.
-- **Negotiate** 8 s, **AskPerson** 3 s: timed. **SendPeople**: civilians within the radius get a Flee.
+- **Negotiate** and **AskPerson** take 8 and 3 seconds respectively. For LA's
+  `AskPerson`, `CanBeAsked` accepts uninjured civilian people outside vehicles
+  who are neither arrested nor carried (**likely**, no witness flag modelled).
+  **SendPeople** makes civilians within the radius flee.
+- **ScoutArea** queues the same five-second `EActionScout` as house scouting.
+  The duration is an estimate. Mine detection is still missing.
 - **Evacuate** (house, or none for everyone within 800) and **EvacuatePerson** (within 600): a unit with transport
   places takes civilians aboard (`put_in_transport`); squad members and animals stay.
 - **Follow** (`PushActionMoveFollow` on a person): walks after the target until within the distance (at least
@@ -1692,6 +1707,13 @@ is farther). Steering from beyond the front axle cut across the lane on long
 vehicles. Speed still follows the turn angles and traffic ahead. The game-data
 test drives short and long vehicles along free-play paths in isolation so queues
 and signals cannot mask steering errors.
+
+`SetCurrentPathSpeed` sets a positive speed in m/s on the front path action,
+including a paused one, without changing its route or direction. Before the
+action starts it changes the speed to apply on start. With no path at the
+front it updates the stored assignment only. Assigning a path alone still
+does not start movement. The optional second argument is **unknown** and
+ignored (LA omits it or passes `false`, Montana passes 1 or 12).
 
 `SetObjectPath` remembers the assignment. `HasObjectPath(NULL)` checks for any assigned,
 active or queued path (KH and Montana use this before cancelling patrols). A name

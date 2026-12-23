@@ -37,9 +37,15 @@ Mod files are never committed. They live in the gitignored `reference/mods/` fol
 | `.e4p` binary grammar | 4293/4293 (+2 XML) | 3000/3000 (+1 XML) | 3118/3118 |
 | Script files surveyed | 146 | 96 | 151 |
 
-LA Mod is not installed locally, but 119 of its scripts (103 commands, 15
-missions, 1 library) are in the test folder of the em4-vscode repository and
-are included in the script API survey as corpus `LA`.
+The local `Los Angeles Mod v2.1/Scripts` tree contains 117 script files.
+The API survey's `LA` corpus uses 119 scripts from the em4-vscode test folder
+(103 commands, 15 missions, 1 library). Counts can differ between these sets.
+
+Static checks of v2.1 found six direct treatment calls in `LAHeal`. Mission 4
+changes the assigned race car path speed, and mission 6 increments the plane's
+speed while following a path. See [Casualties](sim.md#casualties) and the
+path speed notes in [simulation](sim.md). Mission 8 uses the existing
+`SetPausePath` binding for convoys. These checks do not establish playability.
 
 macOS copies can add `._*` AppleDouble files (magic `00 05 16 07`); they were
 removed from `reference/`. The VFS must ignore `._*` and `.DS_Store` when

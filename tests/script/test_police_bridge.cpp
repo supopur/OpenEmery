@@ -115,6 +115,10 @@ int TestPeople()
     if (Cop->IsCurrentAction("EActionNegotiate")) mask |= 1;
     Cop->PushActionAskPerson(ACTION_NEWLIST, G);
     if (Cop->IsCurrentAction("EActionAskPerson")) mask |= 2;
+    Cop->PushActionScoutArea(ACTION_APPEND);
+    if (!Cop->IsCurrentAction("EActionAskPerson")) return -1;
+    Cop->PushActionScoutArea(ACTION_NEWLIST);
+    if (!Cop->IsCurrentAction("EActionScout")) return -2;
     Cop->PushActionSendPeople(ACTION_NEWLIST, 250.0, Where);
     if (Cop->IsCurrentAction("EActionSendPeople")) mask |= 4;
     return mask;

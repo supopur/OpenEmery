@@ -479,6 +479,13 @@ bool Actor::RemoveFromRouter() {
     return true;
 }
 
+void GameObject::SetCurrentPathSpeed(float speed, float) {
+    const float units = speed * bridge::kUnitsPerScriptSpeed;
+    if (const auto id = bridge::as_object(*this); id && std::isfinite(units) && units > 0) {
+        bridge::execute(sim::cmd::SetCurrentPathSpeed{id, units});
+    }
+}
+
 void GameObject::SetPausePath(bool paused) {
     if (const sim::ObjectId id = bridge::as_object(*this); bridge::simulation() && id) {
         bridge::execute(sim::cmd::SetPathPaused{id, paused});

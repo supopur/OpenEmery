@@ -126,7 +126,11 @@ int QueuePatrol()
     unit->SetObjectPath("Road_A", 4.0f, false);
     if (!unit->HasObjectPath(NULL) || !unit->HasObjectPath("road_a")) return -2;
     if (unit->IsForwardOnPath() || !Near(unit->GetCurrentPathSpeed(), 4.0f)) return -3;
+    unit->SetCurrentPathSpeed(27.0f);
+    if (unit->IsForwardOnPath() || !Near(unit->GetCurrentPathSpeed(), 27.0f)) return -10;
     unit->RemoveObjectPath();
+    unit->SetCurrentPathSpeed(33.0f);
+    if (!Near(unit->GetCurrentPathSpeed(), 0.0f)) return -11;
     if (unit->HasObjectPath(NULL)) return -4;
     unit->SetSpeed(1.0f);
     unit->PushActionWait(ACTION_NEWLIST, 0.15f);
@@ -143,6 +147,10 @@ int QueuePatrol()
 int CheckElsewhere()
 {
     GameObjectList list("patrol");
+    GameObject *unit = list.GetObject(0);
+    unit->SetPausePath(true);
+    unit->SetCurrentPathSpeed(unit->GetCurrentPathSpeed() + 2.0f, false);
+    if (!Near(unit->GetCurrentPathSpeed(), 4.0f)) return -2;
     // Still following road_a: another path's end does not count, however close.
     if (list.GetObject(0)->HasArrived("Loop_Path", 1000.0f)) return -1;
     return 1;
@@ -292,6 +300,11 @@ TEST_CASE("script: assigned paths and queued patrols preserve identity, speed an
     REQUIRE_FALSE(mover->route.empty());
     CHECK(mover->route.back().position.x == doctest::Approx(500.0f));
     CHECK(call_int(**host, *sid, "CheckElsewhere") == 1);
+    CHECK(mover->params.max_speed == doctest::Approx(250.0f));
+    CHECK(mover->path_paused);
+    CHECK(mover->path_direction == -1);
+    REQUIRE_FALSE(mover->route.empty());
+    CHECK(mover->route.back().position.x == doctest::Approx(500.0f));
 }
 
 TEST_CASE("script: Path, PathList, Math matrices, Input modifiers, GFX strings and ScriptSerializer") {

@@ -348,6 +348,8 @@ Person::SetInjuredLifeDrain(float)
 Person::GetInjuredLifeDrain()
 Person::SetMedicalLifeGain(float)
 Person::GetMedicalLifeGain()
+Person::CanBeAsked() const
+Person::Heal(float)
 Person::IsInjured() const
 Person::IsDead() const
 Person::IsWoundedSquad() const
@@ -913,6 +915,7 @@ Game::ShowObjects(const GameObjectList&)
 GameObject::PushActionDisappear(ActionInsertMode,float,float,bool)
 GameObject::PushActionNOP(ActionInsertMode)
 GameObject::PushActionMoveFollow(ActionInsertMode,Actor*,float,float)
+GameObject::PushActionScoutArea(ActionInsertMode)
 GameObject::PushActionScoutHouse(ActionInsertMode,Actor*)
 Vehicle::SetVehicleRole(VehicleType)
 GameObject::SetObjectPath(const char*,float,bool)
@@ -1311,6 +1314,7 @@ Actor::RemoveFromRouter()
 GameObject::SetPausePath(bool)
 SpawnPoint::SetEnabled(bool)
 GameObject::RemoveRouterObject()
+GameObject::SetCurrentPathSpeed(float,float)
 GameObject::GetCurrentPathSpeed() const
 GameObject::IsForwardOnPath() const
 GameObject::GetModelFileName()

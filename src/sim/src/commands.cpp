@@ -348,6 +348,8 @@ template <class A> void fields(A& a, cmd::SetObjectPath& c) {
 template <class A> void fields(A& a, cmd::RemoveFromRouter& c) {
     a(c.object);
 }
+template <class A> void fields(A& a, cmd::HealPerson& c) { a(c.person, c.amount); }
+template <class A> void fields(A& a, cmd::SetCurrentPathSpeed& c) { a(c.object, c.speed); }
 template <class A> void fields(A& a, cmd::SetPathPaused& c) {
     a(c.object, c.paused);
 }
@@ -1444,6 +1446,12 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::RemoveFromRouter& c) const {
             return "RemoveFromRouter " + id_text(c.object);
+        }
+        std::string operator()(const cmd::HealPerson& c) const {
+            return "HealPerson " + id_text(c.person) + " " + std::to_string(c.amount);
+        }
+        std::string operator()(const cmd::SetCurrentPathSpeed& c) const {
+            return "SetCurrentPathSpeed " + id_text(c.object) + " " + std::to_string(c.speed);
         }
         std::string operator()(const cmd::SetPathPaused& c) const {
             return "SetPathPaused " + id_text(c.object) + (c.paused ? " true" : " false");
