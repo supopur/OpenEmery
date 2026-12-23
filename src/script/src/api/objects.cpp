@@ -77,6 +77,15 @@ std::vector<bridge::HandleItem> collect_actors(const char* name_filter, std::opt
             out.push_back({bridge::kObject, s->world().id(slot).value});
         }
     }
+    if (!type_filter || *type_filter == ACTOR_PATH) {
+        const auto& paths = s->paths();
+        for (std::size_t i = 0; i < paths.size(); ++i) {
+            if (check_name && !bridge::equal_ci(paths[i].name, name)) {
+                continue;
+            }
+            out.push_back({bridge::kPath, static_cast<std::uint32_t>(i + 1)});
+        }
+    }
     if (want_fires) {
         for (const sim::FireId fid : s->fire().map_fires()) {
             const auto info = s->fire().fire(fid);
@@ -217,7 +226,8 @@ void SpawnPoint::SetEnabled(bool enabled) {
 
 bool Actor::IsValid() const {
     return static_cast<bool>(bridge::as_object(*this)) || static_cast<bool>(bridge::as_fire(*this)) ||
-           bridge::as_area(*this).has_value() || bridge::as_spawn(*this).has_value();
+           bridge::as_area(*this).has_value() || bridge::as_spawn(*this).has_value() ||
+           bridge::as_path(*this).has_value();
 }
 
 int Actor::GetID() const {
@@ -229,6 +239,9 @@ int Actor::GetID() const {
     }
     if (bridge::as_fire(*this)) {
         return static_cast<int>(bridge::kFireIdBase + oe_id_);
+    }
+    if (bridge::as_path(*this)) {
+        return static_cast<int>(bridge::kPathIdBase + oe_id_);
     }
     return IsValid() ? static_cast<int>(oe_id_) : 0;
 }
@@ -258,6 +271,9 @@ ActorType Actor::GetType() const {
     }
     if (bridge::as_spawn(*this)) {
         return ACTOR_SPAWNPOINT;
+    }
+    if (bridge::as_path(*this)) {
+        return ACTOR_PATH;
     }
     return ACTOR_UNKNOWN;
 }

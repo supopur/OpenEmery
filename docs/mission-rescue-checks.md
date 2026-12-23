@@ -18,4 +18,9 @@ missions are playable within the available time, budget and command options.
 | 07 | Three wrecks, mine fires and transports | Moving obstructions, train evacuation and later escalation |
 | 13 | Eight wrecks, two swimmer rescues, bridge-layer installation and all three collapse phases | Crane recovery before cutting submerged cars, actual bridge placement and crossing |
 | 14 | Seven wrecks, scripted passenger placement and four swimmer rescues | Some placements report no free position, plus delayed train movement and the waterfall |
-| 15 | Water drops, police arrests and transport, two wrecks, fire and casualty objectives | Fire spread without immediate drops, window paths and later escape routes |
+| 15 | Two window paths, water drops, police arrests and transport, two wrecks, fire and casualty objectives | Fire spread without immediate drops, later escape routes |
+
+Mission 15 collects window routes with `Game::GetActors(ACTOR_PATH)` and
+`HasNamePrefix`. Path actors have the same indices as `PathList` entries
+and a distinct ID range so that `Game::GetActor` can recover the same path.
+Actor position uses the path's starting point, including backward paths.

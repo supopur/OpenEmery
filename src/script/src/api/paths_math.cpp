@@ -14,7 +14,6 @@
 namespace oe::legacy_api {
 namespace {
 
-constexpr std::uint32_t kPathKind = 3; // distinct from bridge::kNone/kObject/kFire
 constexpr std::size_t kPathBorrowRingSize = 1024;
 constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
 // Likely: default path speed when MapPath does not carry per-segment speeds from e4m (unknown field).
@@ -22,14 +21,8 @@ constexpr float kDefaultPathSpeed = 1.6f; // m/s, as SetSpeed takes it
 
 const sim::Simulation::MapPath* resolve_path(const Path& p)
 {
-    sim::Simulation* s = bridge::simulation();
-    if (!s || p.oe_kind_ != kPathKind || p.oe_id_ == 0)
-    {
-        return nullptr;
-    }
-    const std::size_t idx = static_cast<std::size_t>(p.oe_id_ - 1);
-    const auto& paths = s->paths();
-    return idx < paths.size() ? &paths[idx] : nullptr;
+    const auto idx = bridge::as_path(p);
+    return idx ? &bridge::simulation()->paths()[*idx] : nullptr;
 }
 
 Path* borrow_path(std::uint32_t id)
@@ -40,7 +33,7 @@ Path* borrow_path(std::uint32_t id)
     slot = Path{};
     if (id != 0)
     {
-        slot.oe_kind_ = kPathKind;
+        slot.oe_kind_ = bridge::kPath;
         slot.oe_id_ = id;
     }
     return &slot;
@@ -108,7 +101,7 @@ PathList::PathList(const char* name)
     {
         if (bridge::equal_ci(paths[i].name, name))
         {
-            items.push_back({kPathKind, static_cast<std::uint32_t>(i + 1)});
+            items.push_back({bridge::kPath, static_cast<std::uint32_t>(i + 1)});
         }
     }
     std::tie(oe_list_id_, oe_list_gen_) = bridge::alloc_list(std::move(items));
@@ -138,7 +131,7 @@ Path::Path() = default;
 
 Path::Path(const Actor* a)
 {
-    if (bridge::valid_ptr(a) && a->oe_kind_ == kPathKind)
+    if (bridge::valid_ptr(a) && a->oe_kind_ == bridge::kPath)
     {
         oe_kind_ = a->oe_kind_;
         oe_id_ = a->oe_id_;

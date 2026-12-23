@@ -66,6 +66,21 @@ bool Near(float a, float b)
 
 int CheckPaths()
 {
+    // Mission 15 gathers routes by prefix, then turns the matching actors into paths.
+    ActorList actors = Game::GetActors(ACTOR_PATH);
+    if (actors.GetNumActors() != 4) return -30;
+    Actor *route = actors.GetActor(1);
+    if (!route->IsValid() || route->GetType() != ACTOR_PATH) return -31;
+    if (!route->HasNamePrefix("road")) return -32;
+    Actor same = Game::GetActor(route->GetID());
+    if (!same.HasName("Road_Back")) return -33;
+    Vector origin = same.GetPosition();
+    if (!Near(origin.x, 90.0f)) return -34;
+    Path fromActor(route);
+    if (fromActor.GetNumPoints() != 3) return -35;
+    ActorList named = Game::GetActors("road_a");
+    if (named.GetNumActors() != 2) return -36;
+
     PathList empty;
     if (empty.GetNumPaths() != 0) return -1;
     if (empty.GetPath(0)->IsValid()) return -2;

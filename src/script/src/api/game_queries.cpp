@@ -81,6 +81,11 @@ Actor GetActor(int id) {
         return out;
     }
     const auto raw = static_cast<std::uint32_t>(id);
+    if (raw > bridge::kPathIdBase && raw - bridge::kPathIdBase <= s->paths().size()) {
+        out.oe_kind_ = bridge::kPath;
+        out.oe_id_ = raw - bridge::kPathIdBase;
+        return out;
+    }
     if (raw > bridge::kFireIdBase) {
         const sim::FireId fire{raw - bridge::kFireIdBase};
         if (s->fire().fire(fire)) {
