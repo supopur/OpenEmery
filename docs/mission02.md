@@ -13,9 +13,11 @@ With `OE_GAME_DIR` set, the server test `campaign: Mission 02 tyre yard`
 reaches the mission script's success result with both objectives complete and
 no civilian deaths. It checks the GTF selection prompts and four masked
 firefighters acquiring and connecting hoses. They attack one fire each,
-then reinforce the warehouse as lines become available. Three ambulance
-crews receive Heal, Lift, EnterCar and GoHome orders. All responders and
-vehicles come from paid dispatches. The test shortens travel by placing
-units near their targets and skips breaking into the office and the optional
-explosion sequence. The [fire model](fire.md) explains how a directed
+then reinforce the warehouse as lines become available. One firefighter
+returns the hose, collects an axe, enters the warehouse and forces the office
+door with a client click on the inner door. Three ambulance crews receive
+Heal, Lift, EnterCar and GoHome orders. Doctors withdraw from the smoke after
+stabilizing each patient. All responders and vehicles come from paid dispatches.
+The test shortens travel by placing units near their targets and skips the
+optional explosion sequence. The [fire model](fire.md) explains how a directed
 stream now works through the individual fire points on the building.

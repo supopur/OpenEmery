@@ -95,6 +95,41 @@ void tyre_yard(test_campaign::Scene& scene) {
     CAPTURE(fires.size());
     for (const auto ff : crew) CHECK_FALSE(s.persons().find(ff)->injured);
     REQUIRE(until([&] { return s.is_mission_objective_accomplished("EXTINGUISH_FIRES"); }, 50));
+    // Return the first hose and send that firefighter through the unlocked
+    // entrance. The office itself requires a click on its door child.
+    const auto fireman = crew.front();
+    const auto stand = s.connector_stand_point(gtf, 0, 40);
+    REQUIRE(stand);
+    scene.place(fireman, *stand);
+    order(fireman, "RemoveFirehose", gtf);
+    REQUIRE(until([&] { return !s.hose_of(fireman); }));
+    order(fireman, "GetAxe", gtf);
+    REQUIRE(until([&] { return s.equipment(fireman) == model::kEquipFireAxe; }));
+    const auto* building = s.unit(hall);
+    REQUIRE(building);
+    REQUIRE(building->entrance_door());
+    const auto front = s.house_door_point(hall, building->entrance_door()->id, 60);
+    REQUIRE(front);
+    const auto door = std::ranges::find(building->doors, "office_door", &model::UnitDoor::name);
+    REQUIRE(door != building->doors.end());
+    const int child = door->id;
+    REQUIRE(world.house_state(hall).doors.at(child).second);
+    scene.place(fireman, *front);
+    order(fireman, "EnterHouse", hall);
+    REQUIRE(until([&] { return world.mover(fireman)->house == hall; }));
+    const auto office = s.house_door_point(hall, child, 60);
+    REQUIRE(office);
+    scene.place(fireman, *office);
+    net::Click click{};
+    click.scenery = true;
+    click.position = click.floor = *office;
+    click.target = hall;
+    click.door = child;
+    client.send(net::Order{{fireman}, "UseAxe", click});
+    scene.step();
+    REQUIRE(until([&] { return !world.house_state(hall).doors.at(child).second; }));
+    CHECK(world.house_state(hall).doors.at(child).first);
+
     std::vector<sim::ObjectId> patients;
     for (const auto& person : s.persons().all()) {
         if (person.injured && !person.dead) patients.push_back(person.id);
@@ -116,6 +151,7 @@ void tyre_yard(test_campaign::Scene& scene) {
         scene.place(doctor, scene.at(patient));
         order(doctor, "Heal", patient);
         REQUIRE(until([&] { return s.persons().find(patient)->stable; }, 2400));
+        scene.place(doctor, parking);
         scene.place(team, scene.at(patient));
         order(team, "Lift", patient);
         REQUIRE(until([&] { return s.persons().find(patient)->carried_by == team; }));
