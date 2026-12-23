@@ -89,9 +89,9 @@ the full siege or all branches.
 Mission 03 has a headless success route in `test_mission03_game_data.cpp`.
 Keep the square clear, shorten the countdown, play the exchange to the end,
 arrest both dealers, treat the wounded informant and leave in an ambulance.
-Dispatch uses the local client. The scenario skips journeys by placing the
-responders, then runs the simulation actions and the actual mission checks.
-It does not cover player input or the retreat branch.
+The local client issues dispatch, arrest, loading, first aid, lifting,
+boarding and return orders. The scenario skips journeys by placing the
+responders. It does not cover picking or the retreat branch.
 
 `tests/script/patrol_rescue.hpp` lets the disaster and police scenarios
 free enclosed casualties together. It supplies a responder with shears
