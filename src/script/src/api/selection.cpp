@@ -295,7 +295,7 @@ void SetObjectsSelectable(bool selectable) {
 
 namespace oe::legacy_api {
 
-// Which terrain the mover may cross; only movers have a terrain class.
+// Mission 8 gives floating scenery boat terrain before assigning a current.
 bool Actor::SetTerrain(TerrainClass terrain) {
     sim::Simulation* s = bridge::simulation();
     const sim::ObjectId id = bridge::as_object(*this);
@@ -303,9 +303,10 @@ bool Actor::SetTerrain(TerrainClass terrain) {
         return false;
     }
     const std::uint32_t slot = s->world().slot(id);
-    if (slot == sim::World::kNoSlot || s->world().mover_index(slot) == sim::World::kNoSlot) {
-        return false;
-    }
+    if (slot == sim::World::kNoSlot) return false;
+    const bool debris = s->world().kind(slot) == sim::ObjectKind::Object &&
+                        (terrain == TERRAIN_BOAT || terrain == TERRAIN_SHIP);
+    if (!debris && s->world().mover_index(slot) == sim::World::kNoSlot) return false;
     bridge::execute(sim::cmd::SetMoverClass{id, static_cast<std::uint8_t>(terrain)});
     return true;
 }

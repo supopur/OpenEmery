@@ -231,3 +231,30 @@ TEST_CASE("water air: the move queued before a dive stays on the underwater sear
     CHECK(sim.world().water_air(diver).inside_water == 1);
     CHECK(sim.world().position(sim.world().slot(diver)).x == doctest::Approx(120));
 }
+
+TEST_CASE("water air: assigned currents carry swimmers and floating debris without rewinding") {
+    auto map = water_map();
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "current";
+    path.points = {{0, 0, 0}, {1000, 0, 0}};
+    Simulation sim(map, setup());
+    const auto swimmer = spawn(sim, ObjectKind::Person, "p.e4p", {});
+    sim.execute(cmd::SetPersonValue{swimmer, PersonValue::Role, static_cast<float>(PersonRole::Drowning)});
+    const auto debris = spawn(sim, ObjectKind::Object, "crate.e4p", {});
+    sim.execute(cmd::SetMoverClass{debris, static_cast<std::uint8_t>(MoverClass::Boat)});
+    for (const auto id : {swimmer, debris}) {
+        const cmd::SetObjectPath assign{id, "current", {100, cmd::PathDirection::Forward}};
+        sim.execute(assign);
+        run(sim, 1);
+        const float first = sim.world().position(sim.world().slot(id)).x;
+        CHECK(first > 50);
+        sim.execute(assign);
+        run(sim, 0.25f);
+        const auto stop = sim.world().position(sim.world().slot(id));
+        CHECK(stop.x > first);
+        sim.execute(cmd::SetObjectPath{id, ""});
+        run(sim, 0.5f);
+        CHECK(sim.world().position(sim.world().slot(id)) == stop);
+    }
+}

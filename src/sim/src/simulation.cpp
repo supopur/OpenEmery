@@ -1506,8 +1506,15 @@ void Simulation::apply(const CommandMessage& msg) {
                     day_speed_ = std::clamp(c.speed, 0.0f, 10000.0f);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetMoverClass>) {
-                if (system_only() && check_mover(c.object) && c.mover_class < model::kMoverClassCount) {
-                    world_.mover(c.object)->params.mover_class = static_cast<MoverClass>(c.mover_class);
+                if (system_only() && check(c.object) && c.mover_class < model::kMoverClassCount) {
+                    const auto terrain = static_cast<MoverClass>(c.mover_class);
+                    const auto kind = world_.kind(world_.slot(c.object));
+                    if (kind == ObjectKind::Object && (terrain == MoverClass::Boat || terrain == MoverClass::Ship)) {
+                        // Flood debris becomes movable before the script gives it a path.
+                        world_.ensure_mover(c.object, default_params(kind)).params.mover_class = terrain;
+                    } else if (check_mover(c.object)) {
+                        world_.mover(c.object)->params.mover_class = terrain;
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetAreaTerrain>) {
                 wait_for_routes();
@@ -1665,8 +1672,17 @@ void Simulation::apply(const CommandMessage& msg) {
                     m.object_path_forward = c.options.direction == cmd::PathDirection::Map
                                                 ? !path || paths_[*path].mode != 1
                                                 : c.options.direction == cmd::PathDirection::Forward;
-                    // Trains and actors staged by a cutscene run on the assignment
-                    // alone. Ordinary patrols separately queue a FollowPath action.
+                    // A flood current carries swimmers and floating objects. Reassigning
+                    // the current when a barrel starts smoking must not rewind its path.
+                    const auto* person = persons_.find(c.object);
+                    const bool drifting = world_.owner(s) == kNoPlayer &&
+                                          (m.params.mover_class == MoverClass::Boat ||
+                                           m.params.mover_class == MoverClass::Ship ||
+                                           (person && person->drowning()));
+                    if (drifting && path && !m.actions.empty() && m.actions.front().assigned_track &&
+                        m.actions.front().path == *path &&
+                        m.actions.front().mode == static_cast<std::uint8_t>(c.options.direction)) return;
+                    // Ordinary patrols separately queue a FollowPath action.
                     if (!m.actions.empty() && m.actions.front().assigned_track) {
                         reset_route(m);
                         m.speed = 0;
@@ -1674,7 +1690,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     std::erase_if(m.actions, [](const Action& a) { return a.assigned_track; });
                     const bool staged = mission_running() && mission_.status.cutscene && world_.owner(s) == kNoPlayer;
                     const bool train = m.vehicle_like() && m.params.mover_class == MoverClass::TrackVehicle;
-                    if (path && (staged || train)) {
+                    if (path && (staged || train || drifting)) {
                         Action a = action(Action::Type::FollowPath);
                         a.assigned_track = true;
                         a.path = *path;

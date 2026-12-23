@@ -36,3 +36,10 @@ Dive queues Move followed by Dive. The preceding leg uses the diver
 terrain grid when the destination is submergible. Squad terrain alone
 snapped swimmers onto shore at the second Mission 8 search site. This
 does not change the unit's normal movement class on land.
+
+Missions 8 and 20 assign paths directly to drifting people. Mission 8
+also gives debris boat terrain before assigning the current and repeats
+the barrel's path when it starts smoking. Unowned swimmers and objects
+with boat or ship terrain now drift along those paths. Repeating the
+active path preserves progress and clearing it stops the drift. The
+barrel's separate rise from underwater is still missing.
