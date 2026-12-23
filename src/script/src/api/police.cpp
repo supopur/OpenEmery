@@ -112,8 +112,10 @@ void GameObject::PushActionMoveFollow(ActionInsertMode mode, Actor* target, floa
 }
 
 // What the original shows about the house is **unknown**: the scout takes a while over it.
-void GameObject::PushActionScoutHouse(ActionInsertMode mode, Actor*) {
-    PushActionScoutArea(mode);
+void GameObject::PushActionScoutHouse(ActionInsertMode mode, Actor* house) {
+    if (const sim::ObjectId target = target_id(house)) {
+        push_order(*this, mode, OrderKind::ScoutHouse, target);
+    }
 }
 
 void GameObject::PushActionScoutArea(ActionInsertMode mode) {

@@ -20,3 +20,8 @@ When shears free a trapped person, mission 14 reads the wreck ID from
 slot 0 and the freed person's ID from slot 3. It hides the placeholder
 patient before placing the passengers. Repeating the wreck ID in both
 slots hid the train instead.
+
+Mission 18 also identifies its plane from slot 0 of EActionScout. The
+five-second scouting action now carries the building ID throughout, so
+the mission can issue its hint when the scout arrives. The duration
+remains an estimate.

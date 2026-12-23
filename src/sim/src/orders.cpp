@@ -50,6 +50,12 @@ bool Simulation::start_order(Mover& m, Action& a) {
         m.redirect_retry = 0;
         return true;
     }
+    case OrderKind::ScoutHouse: {
+        const auto slot = world_.slot(a.other);
+        if (inside || slot == World::kNoSlot || world_.kind(slot) != ObjectKind::OpenHouse) return false;
+        a.value = 5.0f;
+        return true;
+    }
     case OrderKind::Negotiate:
     case OrderKind::AskPerson: {
         const auto slot = world_.slot(a.other);
@@ -346,6 +352,7 @@ void Simulation::order_step(Mover& m, Action& a) {
             finish_action(m, true);
         }
         break;
+    case OrderKind::ScoutHouse:
     case OrderKind::Negotiate:
     case OrderKind::AskPerson:
         a.value -= dt_;

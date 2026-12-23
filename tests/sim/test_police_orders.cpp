@@ -275,8 +275,10 @@ TEST_CASE("orders: negotiation can target an occupied building while questioning
     sim.execute(action);
     run(sim, 0.3f);
     CHECK(sim.world().mover(officer)->actions.empty());
-    bool complete = false;
+    bool complete = false, scouted = false;
     sim.set_mission_handler([&](const MissionCall& call) {
+        if (call.kind == MissionCall::Kind::PreAction && call.name == "EActionScout" &&
+            call.params[0] == static_cast<int>(plane.value)) scouted = true;
         if (call.kind == MissionCall::Kind::PostAction && call.name == "EActionNegotiate" &&
             call.params[0] == static_cast<int>(plane.value)) complete = true;
         return 0;
@@ -288,4 +290,11 @@ TEST_CASE("orders: negotiation can target an occupied building while questioning
     CHECK_FALSE(complete);
     run(sim, 8);
     CHECK(complete);
+    action.kind = OrderKind::ScoutHouse;
+    sim.execute(action);
+    run(sim, 1);
+    CHECK(scouted);
+    CHECK_FALSE(sim.world().mover(officer)->actions.empty());
+    run(sim, 5);
+    CHECK(sim.world().mover(officer)->actions.empty());
 }

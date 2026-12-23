@@ -97,8 +97,9 @@ enum class OrderKind : std::uint8_t {
     Follow,         // a person goes after a moving one; done once it is within `value`
     Use,            // a person walks to an object and uses it (a switch: legacy EActionUse)
     Jump,           // a person jumps to point (mission 12)
+    ScoutHouse,     // inspect an open house for a few seconds
 };
-inline constexpr std::uint8_t kOrderKindCount = 21;
+inline constexpr std::uint8_t kOrderKindCount = 22;
 
 // Where a new action goes in the queue. Values as the legacy ActionInsertMode.
 enum class ActionInsert : std::uint8_t {
