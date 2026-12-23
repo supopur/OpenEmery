@@ -57,6 +57,8 @@ void fill_params(MissionCall& call, const Action& a, const Mover& m) {
                                                           : static_cast<std::int32_t>(m.equipment);
     // The first two campaign missions read the requested item in slot 1.
     if (a.type == Action::Type::GetEquipment) call.params[1] = call.params[2];
+    if (a.type == Action::Type::Arrest) call.params[1] = a.agent;
+    if (a.type == Action::Type::ShowHide) call.params[0] = a.value != 0 ? 1 : 0;
     call.params[3] = id(target);
 }
 

@@ -26,3 +26,18 @@ the movement loop so it can safely change the world. The answer applies from
 the next tick until the receiver leaves range or the officer changes orders.
 A false answer vetoes the signal. Gangsters still ignore a halt by default.
 Vehicle-mounted closures are separate. The original timing is **unknown**.
+
+## Arrest callbacks (missions 5, 9, 10, 16 and 20)
+
+In the raid, the first arrest attempt on a customer can be replaced with
+another arrest requesting a fight. `EActionArrestPerson` parameter 1 must
+carry that boolean request or the script keeps replacing the arrest.
+Parameter 0 identifies the suspect. The script reacts to taking a person
+into custody in `EActionLinkPerson` after the arrest. Blackout and the
+last mission respond to arrests of looters there too.
+
+OpenEmery also offers the pre-action name `EActionArrest` used for the
+factory owner and the rowdies, and `EActionFightPerson` for the blackout
+looters' fist fights. The exact original action sequence is **unknown**.
+The blackout's `EActionShowHide` checks the hide flag in parameter 0 so
+the engineer's hint comes when the engineer reappears.

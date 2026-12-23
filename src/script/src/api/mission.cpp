@@ -521,6 +521,10 @@ int action_call(const Target& t, const char* method, const sim::MissionCall& cal
         for (std::size_t i = 0; i < call.params.size(); ++i) {
             data.Parameters[i].iValue = call.params[i];
         }
+        if (name == "EActionArrestPerson" || name == "EActionArrest") {
+            data.Parameters[1].bValue = call.params[1] != 0;
+        }
+        if (name == "EActionShowHide") data.Parameters[0].bValue = call.params[0] != 0;
         if (name == "EActionDive") {
             data.Parameters[2].iValue = call.params[2] > 0
                 ? static_cast<int>(api::bridge::kAreaIdBase) + call.params[2]
@@ -537,6 +541,14 @@ int action_call(const Target& t, const char* method, const sim::MissionCall& cal
     run(call.name);
     // Walking and driving to a point also goes by EActionFindPath (mission 1 tests it).
     if (call.name == "EActionMove") run("EActionFindPath");
+    // A regular arrest includes taking hold of the person. The missions check
+    // either spelling before an arrest and react to the link on completion.
+    if (call.name == "EActionArrestPerson") {
+        if (call.kind == sim::MissionCall::Kind::PreAction && result == api::ACTION_CONTINUE)
+            run("EActionArrest");
+        if (call.kind == sim::MissionCall::Kind::PostAction) run("EActionLinkPerson");
+    }
+    if (call.name == "EActionFistFight" && result == api::ACTION_CONTINUE) run("EActionFightPerson");
     return result;
 }
 

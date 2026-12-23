@@ -215,3 +215,47 @@ object HaltMission : MissionScript
     CHECK(call_int(**host, *sid, "Count") == 6);
     (*host)->set_simulation(nullptr);
 }
+
+TEST_CASE("script: mission upgrades an arrest to a fight then observes the link") {
+    Simulation sim(SimSetup{});
+    const auto officer = spawn(sim, ObjectKind::Person, "cop", "cop", {});
+    const auto suspect = spawn(sim, ObjectKind::Person, "person", "customer", {10, 0, 0}, kNoPlayer);
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    sim.execute(cmd::SetMissionActive{true});
+    auto sid = (*host)->load_source("arrest_callback.script", R"(
+int attempts = 0;
+int links = 0;
+int Result() { return attempts * 10 + links; }
+object ArrestMission : MissionScript
+{
+    ActionCallbackResult OnPreAction(const char *action, ActionCallback *data)
+    {
+        if (action == "EActionArrestPerson") {
+            attempts++;
+            if (!data->Parameters[1].bValue) {
+                Actor target = Game::GetActor(data->Parameters[0].iValue);
+                data->Owner->PushActionArrest(ACTION_INSERTAFTERFIRST, &target, true);
+                return ACTION_SKIP;
+            }
+        }
+        return ACTION_CONTINUE;
+    }
+    void OnPostAction(const char *action, ActionCallback *data)
+    {
+        if (action == "EActionLinkPerson") {
+            Actor target = Game::GetActor(data->Parameters[0].iValue);
+            if (target.HasName("customer")) links++;
+        }
+    }
+};
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    sim.execute(cmd::Arrest{officer, suspect});
+    run(sim, 5);
+    CHECK(call_int(**host, *sid, "Result") == 21);
+    CHECK(sim.world().mover(officer)->linked == suspect);
+    (*host)->set_simulation(nullptr);
+}
