@@ -8,7 +8,7 @@ Each test requires the installed mission script to report success.
 The other four tests in `tests/script/test_mission_disasters_game_data.cpp`
 exercise mission callbacks and objective logic. They place responders beside
 targets and issue client orders for cutting occupied wrecks, lifting swimmers
-and putting them down on shore. Mission 14 still cuts directly. They use simulated vehicles and
+and putting them down on shore. They apply water using simulated vehicles and
 send dispatched ambulances to base. They skip most travel, treatment and
 stretcher work by loading patients directly. Extra responders and suppression
 equipment are spawned without charge. The tests do not establish that the
@@ -18,7 +18,7 @@ missions are playable within the available time, budget and command options.
 |---|---|---|
 | 07 | Signal switches, recovering the submerged truck by crane, three wrecks, fires and transports | Train evacuation and later escalation |
 | 13 | Two crane recoveries, eight wrecks, two swimmer rescues, client bridge installation at the map site, passable deck and all three collapse phases | Driving units across the new span from either bank |
-| 14 | Jump pad rescue, recovery of the sliding carriage and locomotive, cutting open carriages, passenger placement and four swimmer rescues | Delayed train movement and the waterfall |
+| 14 | Jump pad rescue, recovery of the sliding carriage and locomotive, cutting open carriages, passenger placement, four swimmer rescues and the falling carriage cutscene | Delayed train movement and the waterfall |
 | 15 | Two window paths, water drops, police arrests and transport, two wrecks, fire and casualty objectives | Fire spread without immediate drops, later escape routes |
 
 Mission 15 collects window routes with `Game::GetActors(ACTOR_PATH)` and

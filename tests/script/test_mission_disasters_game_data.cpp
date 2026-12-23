@@ -135,8 +135,10 @@ TEST_CASE("campaign: Mission 14 derailment rescue" * doctest::skip(std::getenv("
         const auto part = scene.world.find_by_name("waggon_slide_part1");
         REQUIRE(part);
         REQUIRE(scene.until([&] { return !(scene.world.flags(scene.world.slot(part)) & sim::kHidden); }, 100));
-        release_patients(scene);
+        release_patients(scene, true);
         rescue_swimmers(scene, 4);
+        REQUIRE(scene.until([&] { return scene.s.mission_status().cutscene; }, 300));
+        REQUIRE(scene.until([&] { return !scene.s.mission_status().cutscene; }, 800));
         clear_scene(scene);
     });
 }
