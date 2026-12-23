@@ -80,9 +80,9 @@ original scene are **unknown**.
 With `OE_GAME_DIR` set, the server tests for missions 5 and 6 start the
 installed scripts, call real patrol cars through a local client and
 exercise arrests, loading, returning to base and the script's victory
-condition. Mission 5 takes all five dealers into custody with direct server
-actions. Mission 6 uses player orders to disembark, arrest, load and
-take the informant off the map. The tests move responders near work
+condition. Both use player orders to disembark, arrest, load and
+return to base. Mission 5 takes all five dealers into custody. Mission 6
+escorts the informant off the map. The tests move responders near work
 sites and to the gate. They do not verify picking, road routing,
 the full siege or all branches.
 

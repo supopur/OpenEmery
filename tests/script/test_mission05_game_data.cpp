@@ -1,4 +1,4 @@
-#include "patrol_mission.hpp"
+#include "player_patrol.hpp"
 
 using namespace oe;
 
@@ -13,7 +13,10 @@ TEST_CASE("campaign: Mission 05 station raid" * doctest::skip(std::getenv("OE_GA
             if (name.starts_with("dealer") || name.starts_with("Dealer")) dealers.push_back(person.id);
         }
         REQUIRE(dealers.size() == 5);
-        scene.escort(dealers);
+        for (const auto dealer : dealers) {
+            CAPTURE(world.name(world.slot(dealer)));
+            player_escort(scene, dealer);
+        }
         REQUIRE(scene.until([&] { return s.mission_status().result == sim::MissionResult::Succeeded; }, 400));
         CHECK(s.is_mission_objective_accomplished("M05_TRANSPORT_DEALER"));
         CHECK(s.all_mission_objectives_accomplished());
