@@ -241,6 +241,21 @@ void GameObject::PushActionMove(ActionInsertMode mode, int target_id, TargetPoin
     if (target_id <= 0) {
         return;
     }
+    if (tp == TARGET_INSTALL_FGRB) {
+        sim::ObjectId id;
+        const auto* s = bound(*this, id);
+        if (!s) return;
+        const auto truck = s->world().position(s->world().slot(id));
+        for (const auto& site : s->bridge_points()) {
+            if (site.id != static_cast<std::uint32_t>(target_id)) continue;
+            const auto bank = sim::distance_xy(truck, site.start) <= sim::distance_xy(truck, site.end)
+                                  ? site.start : site.end;
+            const auto stand = s->grid().nearest_passable(sim::MoverClass::SquadCar, bank, 400);
+            push_move(*this, mode, stand.value_or(bank));
+            break;
+        }
+        return;
+    }
     Actor* target = bridge::borrow_actor(bridge::kObject, static_cast<std::uint32_t>(target_id));
     PushActionMove(mode, target, tp, flag);
 }

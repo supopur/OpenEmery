@@ -56,6 +56,8 @@ struct BridgePoint {
     std::uint32_t id = 0;
     std::string name;
     Vec3 centre;
+    Vec3 start{}, end{}; // banks when supplied by the map
+    bool installed = false;
 };
 
 } // namespace oe::sim

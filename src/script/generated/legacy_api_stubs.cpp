@@ -196,8 +196,6 @@ GameObject SpawnPoint::SpawnSingleObject(const char*) { return {}; }
 float Vehicle::IsValidLandingPosition(GameObject*, float, float, float) const { return 0; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, const Vector&) const { return false; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, float, float, float) const { return false; }
-int Vehicle::GetBridgeInstallPoint(Vector&) const { return 0; }
-int Vehicle::GetBridgeInstallPoint(float&, float&, float&) { return 0; }
 const char* Vehicle::GetStandardPath() { return ""; }
 void Vehicle::SetIgnoreUserData(int) {}
 bool Vehicle::IsDriveByShooting() const { return false; }

@@ -5,6 +5,7 @@
 
 #include "legacy_api.hpp"
 
+#include <algorithm>
 #include <cmath>
 
 namespace oe::legacy_api {
@@ -222,6 +223,42 @@ void GameObject::PushActionHeliFollow(ActionInsertMode mode, Actor* target) {
 }
 
 // --- Vehicle -----------------------------------------------------------------
+
+// A click on the span selects the site. Return the bank nearest the
+// truck, keeping this independent of the order of the stored endpoints.
+int Vehicle::GetBridgeInstallPoint(Vector& pos) const {
+    sim::ObjectId id;
+    const auto* s = sim_of(*this, id);
+    if (!s || s->bridge_layer_empty(id)) return -1;
+    const auto truck = s->world().position(s->world().slot(id));
+    const auto click = bridge::vec_from_legacy(pos);
+    const sim::BridgePoint* best = nullptr;
+    float distance = 300;
+    for (const auto& site : s->bridge_points()) {
+        const float dx = site.end.x - site.start.x, dy = site.end.y - site.start.y;
+        const float len = dx * dx + dy * dy;
+        const float x = click.x - site.start.x, y = click.y - site.start.y;
+        const float t = len > 0 ? std::clamp((x * dx + y * dy) / len, 0.f, 1.f) : 0;
+        const float d = std::hypot(x - dx * t, y - dy * t);
+        if (d < distance && s->bridge_point_free(site)) {
+            distance = d;
+            best = &site;
+        }
+    }
+    if (!best) return -1;
+    const auto reach = [&](Vec3 p) { return std::hypot(truck.x - p.x, truck.y - p.y); };
+    pos = bridge::vec_to_legacy(reach(best->start) <= reach(best->end) ? best->start : best->end);
+    return static_cast<int>(best->id);
+}
+
+int Vehicle::GetBridgeInstallPoint(float& x, float& y, float& z) {
+    Vector p{x, y, z};
+    const int id = GetBridgeInstallPoint(p);
+    x = p.x;
+    y = p.y;
+    z = p.z;
+    return id;
+}
 
 // likely: the bridge layer (FGRB) carries its bridge until it has laid it.
 bool Vehicle::IsFGRBEmpty() {

@@ -806,6 +806,8 @@ Vehicle::GetFollowTarget() const
 Vehicle::HasEngineerOnBoard() const
 Vehicle::IsValidEngineerDropPosition(GameObject*,const Vector&) const
 Vehicle::IsFGRBEmpty()
+Vehicle::GetBridgeInstallPoint(Vector&) const
+Vehicle::GetBridgeInstallPoint(float&,float&,float&)
 GameObject::PushActionDive(ActionInsertMode,float)
 GameObject::PushActionJump(ActionInsertMode,const Vector&,bool)
 GameObject::PushActionEmptyBoat(ActionInsertMode)

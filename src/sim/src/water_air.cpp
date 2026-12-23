@@ -52,8 +52,15 @@ void Simulation::build_water_air(const model::Map& map) {
             landing_stages_.push_back(std::move(s));
             continue;
         }
-        // unknown: the editor has bridge install points (docs/legacy/editor-manual.md) but the map
-        // format has no record we could identify; areas and points named like this count.
+        // An oriented installation volume gives both banks. Keep support
+        // for named point markers on maps without explicit bridge geometry.
+        if (e.kind == model::MapEntityKind::Volume && e.points.size() == 2) {
+            const auto a = e.points.front(), b = e.points.back();
+            if (distance_xy(a, b) > 0 && distance_xy(a, b) <= 200000) {
+                bridge_points_.push_back({e.id, e.name, (a + b) * 0.5f, a, b});
+            }
+            continue;
+        }
         if (e.kind == model::MapEntityKind::Decal || e.kind == model::MapEntityKind::Street ||
             e.kind == model::MapEntityKind::Path) {
             continue;
@@ -71,7 +78,7 @@ void Simulation::build_water_air(const model::Map& map) {
             } else if (e.bounds) {
                 c = (e.bounds->min + e.bounds->max) * 0.5f;
             }
-            bridge_points_.push_back({e.id, e.name, c});
+            bridge_points_.push_back({e.id, e.name, c, c, c});
         }
     }
     dive_area_ = false;
@@ -93,6 +100,7 @@ bool Simulation::landing_stage_free(const LandingStage& stage) const {
 }
 
 bool Simulation::bridge_point_free(const BridgePoint& point) const {
+    if (point.installed) return false;
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
         if (world_.water_air(world_.id(s)).is_bridge &&
             distance_xy(world_.position(s), point.centre) < kBridgePointRadius) {

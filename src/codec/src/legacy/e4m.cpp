@@ -758,8 +758,18 @@ void place_entities(model::Map& map) {
                 e.bounds = Aabb{{v[0], v[1], v[2]}, {v[3], v[4], v[5]}};
             }
         } else if (e.kind == model::MapEntityKind::Volume) {
-            if (floats(e.extra, "data", 0, v)) {
+            // Bridge installation volume: oriented half extents, centre,
+            // rotation matrix, then the world-space box. The first box in
+            // this record is zero in all three campaign placements.
+            if (floats(e.extra, "data", 84, v)) {
                 e.bounds = Aabb{{v[0], v[1], v[2]}, {v[3], v[4], v[5]}};
+            }
+            float span[15];
+            if (floats(e.extra, "data", 24, span) && span[0] > 0 && span[0] <= 100000 &&
+                std::abs(span[3]) <= 1e6f && std::abs(span[4]) <= 1e6f && std::abs(span[5]) <= 1e6f &&
+                std::abs(std::hypot(span[6], span[9]) - 1) < 0.01f) {
+                const float dx = span[0] * span[6], dy = span[0] * span[9];
+                e.points = {{span[3] - dx, span[4] - dy, span[5]}, {span[3] + dx, span[4] + dy, span[5]}};
             }
         }
     }

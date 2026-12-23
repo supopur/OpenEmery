@@ -134,6 +134,33 @@ std::uint32_t u32_at(const Bytes& b, std::size_t at) {
 
 } // namespace
 
+TEST_CASE("e4m: rotated bridge site exposes both banks and keeps its raw record") {
+    auto map = minimal_map();
+    auto site = entity(MapEntityKind::Volume, 84);
+    site.extra.set("sub_ver", 0x102);
+    std::string bytes(118 * 2, '0');
+    bytes.replace(24 * 2, 8, "0000c842"); // half-length 100
+    bytes.replace(36 * 2, 8, "00002041"); // centre (10,0,0)
+    bytes.replace(60 * 2, 8, "0000803f"); // rotated +Y
+    bytes.replace(84 * 2, 8, "000020c1"); // minimum x -10
+    site.extra.set("data", bytes);
+    map.entities.push_back(site);
+    const auto encoded = write_e4m(map);
+    REQUIRE(encoded);
+    const auto decoded = read_e4m(*encoded);
+    REQUIRE(decoded);
+    REQUIRE(decoded->entities.size() == 1);
+    const auto& bridge = decoded->entities[0];
+    REQUIRE(bridge.bounds);
+    CHECK(bridge.bounds->min.x == -10);
+    REQUIRE(bridge.points.size() == 2);
+    CHECK(bridge.points[0] == Vec3{10, -100, 0});
+    CHECK(bridge.points[1] == Vec3{10, 100, 0});
+    const auto saved = write_e4m(*decoded);
+    REQUIRE(saved);
+    CHECK(*saved == *encoded);
+}
+
 TEST_CASE("e4m: header and terrain layout") {
     const Map m = minimal_map();
     auto bytes = write_e4m(m);
