@@ -5,6 +5,7 @@
 #include "oe/model/unit.hpp"
 
 #include <initializer_list>
+#include <optional>
 #include <string>
 
 namespace oe::test_campaign {
@@ -58,6 +59,36 @@ inline void transport(Scene& scene, const char* type) {
         REQUIRE(world.mover(patient)->vehicle == ambulance);
         scene.depart(ambulance);
         REQUIRE_FALSE(world.exists(patient));
+    }
+}
+
+// Skip flight and refill time but use the simulation's normal drop volume and area.
+inline void water_drops(Scene& scene) {
+    auto& s = scene.s;
+    sim::ObjectId plane;
+    for (int pass = 0; pass < 30; ++pass) {
+        std::optional<Vec3> target;
+        s.fire().for_each_burning([&](sim::FireId, sim::ObjectId owner, Vec3 point) {
+            if (!target && scene.world.exists(owner) &&
+                scene.world.kind(scene.world.slot(owner)) != sim::ObjectKind::Person) target = point;
+        });
+        if (!target) return;
+        auto at = *target;
+        at.z += 1500;
+        if (!plane) {
+            plane = scene.world.next_id();
+            s.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle,
+                                      "mod:Prototypes/Vehicles/Fire Department/lf.e4p", "", at,
+                                      0, sim::kHostPlayer});
+            REQUIRE(scene.world.mover(plane));
+        }
+        scene.place(plane, at);
+        sim::cmd::ExtinguishAction drop;
+        drop.object = plane;
+        drop.point = *target;
+        drop.mode = sim::ExtinguishMode::Air;
+        s.execute(drop);
+        REQUIRE(scene.until([&] { return scene.world.mover(plane)->actions.empty(); }, 40));
     }
 }
 

@@ -42,3 +42,10 @@ uses four water cannons on the aircraft until the script awards a win.
 This checks mission progression. It skips dispatch and travel, uses
 AddTransport for patient loading and does not check every survivor's
 condition. The mission can award a win while individual people still burn.
+
+The Mission 11 server test opens the airport gates, pulls away the four
+debris objects, cuts the pilot free and dispatches ambulances for all
+visible patients. The script confirms victory after air drops extinguish
+the remaining fires and the ambulances leave. The test shortens travel,
+skips water refills, treatment and stretcher loading, and resolves the
+emergency before the late aircraft crash sequence.
