@@ -2845,7 +2845,10 @@ int hash;
       G__letint(result7,'C',(G__long)0);
       return(1);
     }
-    G__CHECKTYPE(0,'C','i');
+    /* The interpreter's NULL macro can be a long. Only zero continues a list. */
+    if (!((libp->para[0].type=='l' || libp->para[0].type=='i') && G__int(libp->para[0])==0)) {
+      G__CHECKTYPE(0,'C','C');
+    }
     G__CHECKNONULL(1,'C');
     G__letint(result7,'C',(G__long)strtok((char *)G__int(libp->para[0]),(char *)G__int(libp->para[1])));
     return(1);

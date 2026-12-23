@@ -28,6 +28,26 @@ Mod files are never committed. They live in the gitignored `reference/mods/` fol
 |---|---|---|---|---|
 | `reference/mods/BFERF v1.0.2/` | BFERF (Bieberfelde, by BFEMP-Team and Team-RetroFitting) | 1.0.2 Final | 1.3 (`e4mod.info`) | 2.7 GB, German |
 | `reference/mods/Kralovske Hradiste mod/` | Králové Hradiště, the maintainer's mod (authors: voj, Antiphon, OG Experience) | 0.1 | 1.3 | 4.5 GB; Czech; appears to build on BFERF (ships its FMS tool and `1_TOOLS_BY_BFEMP`, scripts reference `__ Bieberfelde` prototypes) |
+| `reference/mods/ROBMP/` | Rosenburg Modifikation | 1.1 | 1.3 | German, volunteer stations |
+
+### Rosenburg dispatch
+
+In free play, `FOXCMStart` enables automatic calls. `ROBRunCall` looks up the
+incident and the district's day or night response in `Strings/AAO.xml`.
+It splits the station list on `+`, then reads the support units. CINT used
+to reject the first `strtok(NULL, ...)` continuation, so only the first
+alarm ran. A direct station alarm bypasses that parsing step.
+
+In a headless run with map collision, incident 13 requested `21+31`. Before
+the fix only station 2 responded. After the fix both stations had volunteers
+with the `FFenc` command and the script processed the police request.
+To trace an arrival, follow `FFAD` from the hidden timer through the walk
+or car ride, then children 201 (station), 202 (after changing) and 205
+(equip and make commandable). Staffing and delays vary by time and random draw.
+
+A separate startup error remains in `ROBRollcontainer.script` near reported
+line 60. A vehicle list declaration lacks a semicolon before an `if`.
+The interpreter reports this repeatedly during roll-container setup.
 
 ### Corpus results
 

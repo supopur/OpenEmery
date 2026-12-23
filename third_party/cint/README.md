@@ -190,3 +190,8 @@ OpenEmery may change CINT wherever it helps (maintainer's decision); list the ch
   inside member functions, as for the related case in change 23.
   Regression test in `tests/script/test_mission_bridge.cpp`, "mission state
   survives a loop constructing each person from a list".
+
+- **Continue token lists with NULL** (`src/g__cfunc.c`). CINT can pass its
+  `NULL` macro as a long. The `strtok` binding accepts integer zero of type
+  int or long for continuation and rejects nonzero integers as addresses.
+  Rosenburg uses this to dispatch multiple stations and support units.

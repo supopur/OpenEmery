@@ -347,6 +347,26 @@ const char* Text() { return gText; }
         CHECK(host.call_function(*other, "OnLoad"));
     }
 
+    SUBCASE("strtok continues a dispatch list with NULL and reports its end")
+    {
+        const auto id = host.load_source("dispatch_list.script", R"(
+int Parse()
+{
+    char list[32];
+    snprintf(list, 32, "%s", "21+31+11");
+    int first = Math::atoi(strtok(list, "+"));
+    int second = Math::atoi(strtok(NULL, "+"));
+    int third = Math::atoi(strtok(NULL, "+"));
+    if (strtok(NULL, "+") != NULL) return -1;
+    return first * 10000 + second * 100 + third;
+}
+)");
+        REQUIRE(id);
+        const auto result = host.call_function(*id, "Parse");
+        REQUIRE(result);
+        CHECK(std::get<std::int64_t>(*result) == 213111);
+    }
+
     SUBCASE("script errors are reported and contained")
     {
         auto bad = host.load_source("bad.script", "int f() { return 1 }\n}}}");
