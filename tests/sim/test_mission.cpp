@@ -251,6 +251,29 @@ TEST_CASE("sim mission: leaving a vehicle reports its id before and after the ex
     }
 }
 
+TEST_CASE("sim mission: equipment callbacks report the source and item") {
+    SimSetup setup;
+    setup.units["engine"].carries = model::kEquipFireHose;
+    setup.units["engine"].object_flags = 1u << 19; // OF_HAS_HOSE
+    Simulation sim(test::flat_map(), setup);
+    Calls calls;
+    calls.attach(sim);
+    const auto engine = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "engine", "engine", {}, 0, kHostPlayer});
+    const auto person = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "firefighter", {}, 0, kHostPlayer});
+    sim.execute(cmd::GetEquipment{person, engine, model::kEquipFireHose});
+    ticks(sim, 3);
+    REQUIRE(sim.equipment(person) == model::kEquipFireHose);
+    for (auto kind : {MissionCall::Kind::PreAction, MissionCall::Kind::PostAction}) {
+        const auto actions = calls.of(kind);
+        REQUIRE(actions.size() == 1);
+        CHECK(actions.front().name == "EActionGetEquipment");
+        CHECK(actions.front().params[0] == static_cast<std::int32_t>(engine.value));
+        CHECK(actions.front().params[1] == static_cast<std::int32_t>(model::kEquipFireHose));
+    }
+}
+
 TEST_CASE("sim mission: nothing is called without an active mission") {
     Simulation sim(trigger_map(), SimSetup{});
     int count = 0;

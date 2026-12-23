@@ -50,6 +50,8 @@ void fill_params(MissionCall& call, const Action& a, const Mover& m) {
     call.params[1] = id(a.subject ? a.subject : m.linked);
     call.params[2] = a.type == Action::Type::GetEquipment ? static_cast<std::int32_t>(a.path)
                                                           : static_cast<std::int32_t>(m.equipment);
+    // The first two campaign missions read the requested item in slot 1.
+    if (a.type == Action::Type::GetEquipment) call.params[1] = call.params[2];
     call.params[3] = id(target);
 }
 
