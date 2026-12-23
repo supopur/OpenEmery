@@ -100,11 +100,7 @@ TEST_CASE("campaign: Mission 08 flood rescues by boat, divers and helicopter" *
             const auto person = world.find_by_name("drowning" + std::to_string(i));
             REQUIRE(person);
             scene.place(boat, scene.at(person));
-            sim::cmd::PushOrder pickup;
-            pickup.object = boat;
-            pickup.kind = sim::OrderKind::PickUp;
-            pickup.target = person;
-            s.execute(pickup);
+            order(scene, boat, "PickUp", person);
             REQUIRE(scene.until([&] { return world.mover(person)->vehicle == boat; }, 90));
             scene.place(boat, staging);
             s.execute(sim::cmd::WaterAirAction{boat, sim::WaterAirKind::EmptyBoat, {}, 0});
@@ -120,8 +116,11 @@ TEST_CASE("campaign: Mission 08 flood rescues by boat, divers and helicopter" *
                     scene.place(diver, s.virtual_object_position(n));
             }
             REQUIRE(s.is_submergible(scene.at(diver)));
-            s.execute(sim::cmd::WaterAirAction{diver, sim::WaterAirKind::Dive, {}, 2});
-            REQUIRE(scene.until([&] { return !(world.flags(world.slot(person)) & sim::kHidden); }, 80));
+            net::Click click{};
+            click.position = scene.at(diver);
+            scene.client.send(net::Order{{diver}, "Dive", click, false});
+            scene.step();
+            REQUIRE(scene.until([&] { return !(world.flags(world.slot(person)) & sim::kHidden); }, 160));
             REQUIRE(scene.until([&] { return s.persons().find(person)->carried_by == diver; }, 120));
             scene.place(diver, staging);
             s.execute(sim::cmd::UnloadPerson{diver});
@@ -135,8 +134,14 @@ TEST_CASE("campaign: Mission 08 flood rescues by boat, divers and helicopter" *
         REQUIRE_FALSE(roofs.empty());
         for (const auto person : roofs) {
             scene.place(rescue, scene.at(person));
-            s.execute(sim::cmd::WaterAirAction{rescue, sim::WaterAirKind::LiftWithRope, person, 0});
-            REQUIRE(scene.until([&] { return world.mover(person)->vehicle == rescue; }, 120));
+            const auto* expected = s.persons().find(person)->injured ? "LiftWithRope" : "EvacuatePerson";
+            const auto at = scene.at(person);
+            INFO("roof casualty " << person.value << " " << expected << " z=" << at.z
+                 << " ground=" << s.ground_height(at.x, at.y) << " water=" << s.inside_water(person)
+                 << " house=" << world.mover(person)->house.value);
+            order(scene, rescue, expected, person);
+            REQUIRE_FALSE(world.mover(rescue)->actions.empty());
+            REQUIRE(scene.until([&] { return world.mover(person)->vehicle == rescue; }, 240));
             scene.place(rescue, staging);
             s.execute(sim::cmd::RemoveTransport{rescue, person});
             scene.place(person, staging);

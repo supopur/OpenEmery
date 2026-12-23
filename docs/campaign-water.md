@@ -43,3 +43,8 @@ the barrel's path when it starts smoking. Unowned swimmers and objects
 with boat or ship terrain now drift along those paths. Repeating the
 active path preserves progress and clearing it stops the drift. The
 barrel's separate rise from underwater is still missing.
+
+The flood scenario issues PickUp, Dive and the roof rescue orders
+through a local player connection. Conscious evacuees use EvacuatePerson,
+while injured people use LiftWithRope. All three dive sites must reveal
+their own victims before the mission can finish.
