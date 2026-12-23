@@ -152,6 +152,19 @@ std::string_view action_class_name(const Action& action) {
 
 // --- Commands --------------------------------------------------------------------
 
+void Simulation::continue_mission_from(Simulation& previous) {
+    // Named timers use absolute ticks. Objects, queued actions, selections, triggers
+    // and pending callbacks belong to the old map and must stay there.
+    tick_ = previous.tick_;
+    time_of_day_ = previous.time_of_day_;
+    game_speed_ = previous.game_speed_;
+    money_ = previous.money_;
+    mission_ = std::move(previous.mission_);
+    mission_.burning.clear();
+    script_presentation_ = std::move(previous.script_presentation_);
+    world_.script_ui() = std::move(previous.world_.script_ui());
+}
+
 bool Simulation::apply_mission(const CommandMessage& msg) {
     using MissionCommands = CommandSet<
         cmd::AddMissionObjective, cmd::RemoveMissionObjective, cmd::RemoveAllMissionObjectives,

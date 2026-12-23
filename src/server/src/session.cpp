@@ -298,6 +298,7 @@ void prepare_fire(const vfs::Vfs& vfs, const model::Map& map, Session& session, 
 void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Session& session,
                           std::function<std::optional<std::string>(std::string_view)> game_string) {
     script::LegacyScriptHost::Options host_options;
+    host_options.map_exists = [&vfs](std::string_view path) { return map_exists(vfs, path); };
     // CINT reports some complaints about the API dictionary while it starts; those are
     // not about the command scripts, so only messages after the start are shown.
     auto started = std::make_shared<bool>(false);

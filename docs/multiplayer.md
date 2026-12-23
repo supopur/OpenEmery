@@ -13,6 +13,12 @@ oe-online   optional helper for internet discovery, direct channels and relay
 oe_gameplay shared client for oe-game and oe-viewer: GameLink (GameClient + its own copy of the map's ground), view, HUD, audio, input
 ```
 
+Single-player campaign scripts can request a [map change](sim.md#missions-and-triggers).
+The integrated server stops ticking at the transition. The client releases
+its scene and local connection, then `GameServer::advance_map` loads the next
+world. A fresh local client receives a new welcome, object table and full
+snapshot before ticking resumes. This path is disabled in multiplayer.
+
 ## Internet play
 
 Use matching builds and game files. In [oe-game](game.md), load the same mod on each PC

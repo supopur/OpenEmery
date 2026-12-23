@@ -53,7 +53,37 @@ Result<codec::native::NativeMap> read_folder(const vfs::Mount& mount, const std:
     return codec::native::read_map(files);
 }
 
+struct MapSource {
+    const vfs::Mount* mount;
+    std::array<std::string, 3> keys;
+    bool base;
+};
+
+Result<MapSource> find_map(const vfs::Vfs& vfs, std::string_view path) {
+    const auto parsed = vfs::parse(path);
+    if (!parsed.device.empty() && parsed.device != "base" && parsed.device != "mod") {
+        return make_error(std::string(path) + ": unsupported device");
+    }
+    auto stem = vfs::fold_case(parsed.path);
+    for (const std::string_view suffix : {".oemap", "/map.toml", ".e4m"}) {
+        if (stem.ends_with(suffix)) {
+            stem.resize(stem.size() - suffix.size());
+            break;
+        }
+    }
+    std::array keys{stem + ".oemap", stem + "/map.toml", stem + ".e4m"};
+    const auto* mount = vfs.find_mount(keys, parsed.device == "base");
+    if (!mount) {
+        return make_error(std::string(path) + ": not found");
+    }
+    return MapSource{mount, std::move(keys), parsed.device == "base"};
+}
+
 } // namespace
+
+bool map_exists(const vfs::Vfs& vfs, std::string_view path) {
+    return find_map(vfs, path).ok();
+}
 
 Result<model::Map> read_map(const vfs::Vfs& vfs, const std::string& path,
                             std::optional<model::TerrainTexture>* floor) {
@@ -63,25 +93,12 @@ Result<model::Map> read_map(const vfs::Vfs& vfs, const std::string& path,
     if (is_flat_map(path)) {
         return flat_map();
     }
-    const auto parsed = vfs::parse(path);
-    if (!parsed.device.empty() && parsed.device != "base" && parsed.device != "mod") {
-        return make_error(path + ": unsupported device");
-    }
-    auto stem = vfs::fold_case(parsed.path);
-    for (const std::string_view suffix : {".oemap", "/map.toml", ".e4m"}) {
-        if (stem.ends_with(suffix)) {
-            stem.resize(stem.size() - suffix.size());
-            break;
-        }
-    }
-    const std::array keys{stem + ".oemap", stem + "/map.toml", stem + ".e4m"};
-    const auto* mount = vfs.find_mount(keys, parsed.device == "base");
-    if (!mount) {
-        return make_error(path + ": not found");
-    }
+    auto source = find_map(vfs, path);
+    if (!source) return source.error();
+    const auto& [mount, keys, base] = *source;
     const bool baked = mount->find(keys[0]) != nullptr;
     if (!baked && !mount->find(keys[1])) {
-        auto data = vfs.read((parsed.device == "base" ? "base:" : "mod:") + keys[2]);
+        auto data = vfs.read((base ? "base:" : "mod:") + keys[2]);
         if (!data) {
             return data.error();
         }
@@ -89,7 +106,7 @@ Result<model::Map> read_map(const vfs::Vfs& vfs, const std::string& path,
     }
     auto native = [&]() -> Result<codec::native::NativeMap> {
         if (!baked) {
-            return read_folder(*mount, stem + "/");
+            return read_folder(*mount, keys[1].substr(0, keys[1].rfind('/') + 1));
         }
         auto data = mount->read_raw(keys[0]);
         if (!data) {

@@ -785,7 +785,19 @@ struct Options {
 
 } // namespace
 
-int oe::viewer::run(std::span<const std::string> argv, Session& session) {
+namespace oe::viewer {
+namespace {
+
+// The VFS backs the script host and its lazy asset lookups across every map.
+struct MapSequence {
+    vfs::Vfs files;
+    std::unique_ptr<server::GameServer> server;
+    std::string next_map;
+    InputScript script;
+    double input_elapsed = 0;
+};
+
+int run_scene(std::span<const std::string> argv, Session& session, MapSequence& sequence) {
     const auto argc = argv.size();
     Options opt;
     bool explicit_size = false;
@@ -1314,9 +1326,9 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
     }
 
     // Mount the game (its Data folder if given the install folder), then the mods.
-    oe::vfs::Vfs local_files;
+    const bool continuing = sequence.server != nullptr;
     const auto* mounted = (joining || opt.lan.host) ? session.mounts : nullptr;
-    for (std::size_t i = 0; !mounted && i + 1 < positional.size(); ++i) {
+    for (std::size_t i = 0; !continuing && !mounted && i + 1 < positional.size(); ++i) {
         std::filesystem::path dir = to_path(positional[i]);
         if (i == 0 && std::filesystem::is_directory(dir / "Data")) {
             dir /= "Data";
@@ -1326,15 +1338,15 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
             std::fprintf(stderr, "%s\n", mount.error().message.c_str());
             return 1;
         }
-        local_files.add_mount(i == 0 ? "base" : "mod" + std::to_string(i), std::move(*mount));
+        sequence.files.add_mount(i == 0 ? "base" : "mod" + std::to_string(i), std::move(*mount));
     }
-    const auto& vfs = mounted ? *mounted : local_files;
-    std::string path = positional.back();
+    const auto& vfs = mounted ? *mounted : sequence.files;
+    std::string path = continuing ? sequence.next_map : positional.back();
     // Use the logical map name for minimap and freeplay lookups as well as loading.
     if (ends_with_ci(path, "/map.toml") || ends_with_ci(path, "\\map.toml")) {
         path.replace(path.size() - 9, 9, ".oemap");
     }
-    const bool is_map = ends_with_ci(path, ".e4m") || ends_with_ci(path, ".oemap") ||
+    const bool is_map = continuing || ends_with_ci(path, ".e4m") || ends_with_ci(path, ".oemap") ||
                         oe::viewer::is_flat_map(path);
     if ((joining || opt.lan.host) && (!is_map || opt.lineup || opt.check_prototypes)) {
         std::fprintf(stderr, "LAN play needs a map or flat\n");
@@ -1478,7 +1490,8 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
         if (opt.log_orders) {
             sim_view.log_orders();
         }
-        if (auto started = sim_view.start(loader, gpu, path, scene, opt.sim_traffic, stream, opt.lan);
+        if (auto started = sim_view.start(loader, gpu, path, scene, opt.sim_traffic, stream, opt.lan,
+                                          std::move(sequence.server));
             !started) {
             if (sim_view.load_cancelled())
                 return 0;
@@ -2081,8 +2094,8 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
     long title_frames = 0;
     double title_ms = 0, title_cpu = 0;
     char title[512];
-    oe::viewer::InputScript script;
-    if (!opt.input.empty()) {
+    auto& script = sequence.script;
+    if (!continuing && !opt.input.empty()) {
         std::string error;
         if (!script.load(opt.input, error)) {
             std::fprintf(stderr, "--input: %s\n", error.c_str());
@@ -2134,6 +2147,12 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
         }
     };
     for (;;) {
+        if (auto changing = sim_view.take_map_change()) {
+            sequence.server = std::move(changing);
+            if (script_start)
+                sequence.input_elapsed += std::chrono::duration<double>(Clock::now() - *script_start).count();
+            return 0;
+        }
         if (load_reported && graphics_probe_wait >= 0 && graphics_probe_wait-- == 0) {
             graphics_probe.start(opt.measure_graphics);
         }
@@ -2155,7 +2174,8 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
             if (!opt.offscreen) {
                 gpu.drawable_size(sw, sh);
             }
-            const double t = std::chrono::duration<double>(Clock::now() - *script_start).count();
+            const double t = sequence.input_elapsed +
+                             std::chrono::duration<double>(Clock::now() - *script_start).count();
             bool quit = false;
             for (const auto& a : script.apply(in, t, static_cast<float>(sw), static_cast<float>(sh))) {
                 using Kind = oe::viewer::InputScript::Action::Kind;
@@ -2599,3 +2619,23 @@ int oe::viewer::run(std::span<const std::string> argv, Session& session) {
     }
     return 0;
 }
+
+} // namespace
+
+int run(std::span<const std::string> argv, Session& session) {
+    MapSequence sequence;
+    for (;;) {
+        const int result = run_scene(argv, session, sequence);
+        if (result != 0 || !sequence.server || !sequence.server->map_change_pending()) return result;
+        auto map = sequence.server->advance_map();
+        if (!map) {
+            session.error = map.error().message;
+            std::fprintf(stderr, "mission map change: %s\n", session.error.c_str());
+            return 1;
+        }
+        sequence.next_map = std::move(*map);
+        std::fprintf(stderr, "mission map change: %s\n", sequence.next_map.c_str());
+    }
+}
+
+} // namespace oe::viewer

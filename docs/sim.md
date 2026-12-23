@@ -2876,6 +2876,18 @@ Stage S3 of [script-roadmap.md](script-roadmap.md). State and rules: `oe/sim/mis
 (`ServerOptions::campaign`, on by default). `oe-tool scripts <game dir>` starts every
 mission of the campaign this way and runs it for 60 game seconds.
 
+**Changing maps.** In an active single-player campaign, `Game::LoadMap(path)`
+requests a change at the end of the tick. The server checks its mounted map
+layers before accepting one request. Missing maps, duplicate requests and
+multiplayer return false. A true result means the request was accepted.
+The server reports any decoding error when it loads the destination.
+
+The new simulation inherits the mission state, clock, speed, budget and
+script interface. Named timers keep their absolute deadlines. The same
+script host binds to the new simulation without calling `Start()` again.
+Map objects, actions, selections, triggers and pending object callbacks stay
+behind.
+
 <a id="campaign-checks"></a>
 
 **Checking startup.** `oe-tool missions <game dir> [<mod dir>...]` skips the neutral

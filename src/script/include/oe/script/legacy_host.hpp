@@ -77,6 +77,8 @@ public:
         bool log_missing_data_keys = false;
         // Receives System::Print/Log/Error output and script errors as they happen.
         std::function<void(const ScriptMessage&)> on_message;
+        // The server supplies its map resolver when it can handle Game::LoadMap.
+        std::function<bool(std::string_view)> map_exists = {};
     };
 
     // Fails if another host exists. `vfs` must outlive the host; script paths are
@@ -93,6 +95,10 @@ public:
     // Attaches or detaches the simulation the script API reads and commands. Callers
     // keep `sim` alive until detached with nullptr or this host is destroyed.
     void set_simulation(sim::Simulation* sim);
+    // A successful Game::LoadMap request takes effect between ticks. Rebinding
+    // the same mission keeps its CINT globals and dialog handles alive.
+    const std::string& pending_map() const;
+    void continue_mission(sim::Simulation& sim);
     // Looks up a localized string by key (legacy Game::GetGameString); nullopt if missing.
     void set_game_string(std::function<std::optional<std::string>(std::string_view key)> lookup);
     // Same, with the source given (UTF-8 or Windows-1252); `path` only names it.
@@ -149,6 +155,7 @@ public:
     struct Impl;
 
 private:
+    void bind_simulation(sim::Simulation* sim, bool continuing);
     explicit LegacyScriptHost(std::unique_ptr<Impl> impl);
     std::unique_ptr<Impl> impl_;
 };

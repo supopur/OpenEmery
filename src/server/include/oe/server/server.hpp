@@ -97,6 +97,12 @@ class GameServer {
     // The same and one tick in between.
     void step();
 
+    // Integrated single-player campaign. A request pauses at a tick boundary.
+    // advance_map joins the thread, rebuilds the world and returns its asset path.
+    // Connect a fresh local client before restarting the thread.
+    bool map_change_pending() const;
+    Result<std::string> advance_map();
+
     // How the tick loop is doing. Any thread.
     LoopStats loop_stats() const;
 

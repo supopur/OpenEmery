@@ -17,6 +17,10 @@ namespace oe::legacy_api {
 
 namespace Game {
 
+bool LoadMap(const char* path) {
+    return path && oe::script::detail::request_map(path);
+}
+
 bool IsFreeplay() {
     sim::Simulation* s = bridge::simulation();
     return s ? s->is_freeplay() : false;

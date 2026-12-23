@@ -241,6 +241,8 @@ std::vector<sim::ObjectId> click_candidates(const net::Click& click) {
 } // namespace
 
 struct GameServer::Impl {
+    const vfs::Vfs* files = nullptr;
+    std::atomic<bool> map_pending{false};
     ServerOptions options;
     std::unique_ptr<Session> session;
     std::unique_ptr<OrderLog> order_log;
@@ -1298,6 +1300,7 @@ struct GameServer::Impl {
         });
         const auto t1 = Clock::now();
         send_state(true);
+        if (session->scripts && !session->scripts->pending_map().empty()) map_pending = true;
         const auto t2 = Clock::now();
         last_tick_ms = ms_between(t0, t1);
         last_send_ms = ms_between(t1, t2);
@@ -1361,7 +1364,7 @@ struct GameServer::Impl {
         std::uint32_t burst = 0; // ticks since the last sleep
         Clock::time_point last_start{};
         bool have_last = false;
-        while (running.load()) {
+        while (running.load() && !map_pending.load()) {
             bool stepping = false;
             if (paused) {
                 receive();
@@ -1487,6 +1490,7 @@ Result<std::unique_ptr<GameServer>> GameServer::create(const vfs::Vfs& vfs, Serv
         return session.error();
     }
     auto impl = std::make_unique<Impl>();
+    impl->files = &vfs;
     impl->waiting_for_players = options.lobby.has_value();
     impl->options = std::move(options);
     impl->session = std::move(*session);
@@ -1565,8 +1569,39 @@ void GameServer::poll() {
 }
 
 void GameServer::step() {
-    if (impl_->receive())
+    if (!map_change_pending() && impl_->receive())
         impl_->tick();
+}
+
+bool GameServer::map_change_pending() const {
+    return impl_->map_pending.load();
+}
+
+Result<std::string> GameServer::advance_map() {
+    if (!map_change_pending()) return make_error("no mission map change pending");
+    stop();
+
+    // Load into a separate session before detaching anything. CINT is process-wide:
+    // keep the current host and never start the next map's campaign script.
+    auto& previous = *impl_->session;
+    auto options = impl_->options;
+    options.map = previous.scripts->pending_map();
+    options.scripts = false;
+    auto loaded = create(*impl_->files, std::move(options));
+    if (!loaded) return loaded.error();
+
+    auto& next = *(*loaded)->impl_->session;
+    next.simulation->continue_mission_from(*previous.simulation);
+    next.scripts = std::move(previous.scripts);
+    next.scripts->continue_mission(*next.simulation);
+    next.mission = true;
+    next.script_log = std::move(previous.script_log);
+    next.replies = std::move(previous.replies);
+    next.sirens = std::move(previous.sirens);
+    // The local client reconnects with a new object table, snapshot and command bar.
+    impl_.swap((*loaded)->impl_);
+    impl_->options.scripts = true;
+    return impl_->options.map;
 }
 
 const std::vector<std::string>& GameServer::notes() const {

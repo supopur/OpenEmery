@@ -122,8 +122,15 @@ SimView::~SimView() {
     lan_.reset(); // finish accept callbacks while the server is alive
 }
 
+std::unique_ptr<server::GameServer> SimView::take_map_change() {
+    if (!server_ || !server_->map_change_pending()) return {};
+    server_->stop();
+    return std::move(server_);
+}
+
 Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
-                            Scene& scene, bool traffic, MapStream& stream, const LanOptions& lan) {
+                            Scene& scene, bool traffic, MapStream& stream, const LanOptions& lan,
+                            std::unique_ptr<server::GameServer> continuing) {
     loader_ = &loader;
     bindings_ = codec::legacy::default_controls();
     if (auto xml = loader.read("Specs/keys.xml")) {
@@ -202,11 +209,13 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
             options.day_cycle = scene.day_cycle;
         }
         options.config_dir = mod_settings_folder();
-        auto server = server::GameServer::create(loader.vfs(), std::move(options));
-        if (!server) {
-            return server.error();
+        if (continuing) {
+            server_ = std::move(continuing);
+        } else {
+            auto server = server::GameServer::create(loader.vfs(), std::move(options));
+            if (!server) return server.error();
+            server_ = std::move(*server);
         }
-        server_ = std::move(*server);
         auto [client_end, server_end] = net::make_local_connection();
         server_->connect(std::move(server_end), true);
         link_ = std::make_unique<GameLink>(std::move(client_end), std::move(geometry), lan.player);

@@ -384,8 +384,8 @@ const char* intern_name(std::string_view name) {
 
 namespace oe::script::detail {
 
-void set_bridge_simulation(sim::Simulation* sim) {
-    reset_dialogs(); // remove panels from the previous simulation while still bound
+void set_bridge_simulation(sim::Simulation* sim, bool keep_dialogs) {
+    if (!keep_dialogs) reset_dialogs(); // remove panels from the previous simulation while still bound
     g_sim = sim;
     auto& st = oe::legacy_api::bridge::state();
     for (auto& slot : st.lists) {

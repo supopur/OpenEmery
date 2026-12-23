@@ -147,6 +147,7 @@ FireObjectList::FireObjectList(const char*)
 FireObjectList::~FireObjectList()
 FireObjectList::GetNumFireObjects() const
 FireObjectList::GetFireObject(int) const
+Game::LoadMap(const char*)
 Game::GetActors()
 Game::GetActors(const char*)
 Game::GetActors(ActorType)

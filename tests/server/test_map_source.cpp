@@ -72,6 +72,77 @@ TEST_CASE("server reads the highest map layer as a unit and preserves native pla
     CHECK_FALSE(server::read_map(vfs, "Maps/freeplay.oemap").ok());
 }
 
+TEST_CASE("server: a campaign timer changes maps and returns without restarting the mission") {
+    native::NativeMap map;
+    map.map.terrain = {3, 3, 64, {}, std::vector<float>(9, 0)};
+    auto files = native::write_map(map);
+    REQUIRE(files);
+    auto baked = native::bake_map(*files);
+    REQUIRE(baked);
+    auto base = std::make_unique<MapMount>();
+    base->files["maps/home.oemap"] = *baked;
+    base->files["maps/away.oemap"] = *baked;
+    const auto put = [&](const char* path, std::string_view text) {
+        base->files[path] = Bytes(text.begin(), text.end());
+    };
+    put("specs/campaign.xml", R"(<campaign><mission name="Travel" map="Maps/home.oemap"
+        script="mod:Scripts/Game/Mission/travel.script"/></campaign>)");
+    put("scripts/game/mission/travel.script", R"(
+        int stage = 0;
+        object Travel : MissionScript {
+            void Start() {
+                Mission::SetMoney(10);
+                Mission::StartSingleTimer("travel", 0.1f);
+            }
+            void OnTimer(const char *name, float time) {
+                if (stage == 0) {
+                    if (Game::LoadMap("Maps/missing.oemap")) return;
+                    if (Game::LoadMap("Specs/campaign.xml")) return;
+                    if (!Game::LoadMap("mod:Maps/Away.e4m")) return;
+                    if (Game::LoadMap("Maps/home.oemap")) return;
+                } else if (stage == 1) {
+                    if (!Game::LoadMap("Maps/home.oemap")) return;
+                }
+                stage++;
+                Mission::SetMoney(10 + stage);
+                if (stage < 3) Mission::StartSingleTimer("travel", 0.1f);
+            }
+        };
+    )");
+    vfs::Vfs mounted;
+    mounted.add_mount("base", std::move(base));
+    server::ServerOptions options;
+    options.map = "Maps/home.oemap";
+    SUBCASE("single player") {}
+    SUBCASE("multiplayer rejects map changes") { options.multiplayer = true; }
+    auto game = server::GameServer::create(mounted, options);
+    REQUIRE(game);
+    auto& server = **game;
+    REQUIRE(server.simulation().money() == 10);
+    for (int i = 0; i < 10; ++i) server.step();
+    if (options.multiplayer) {
+        CHECK_FALSE(server.map_change_pending());
+        CHECK(server.simulation().money() == 10);
+        return;
+    }
+    int stage = 0;
+    for (const auto* path : {"mod:Maps/Away.e4m", "Maps/home.oemap"}) {
+        REQUIRE(server.map_change_pending());
+        const auto tick = server.simulation().tick_count();
+        server.step();
+        auto next = server.advance_map();
+        REQUIRE(next);
+        CHECK(*next == path);
+        CHECK(server.simulation().map_asset() == path);
+        CHECK(server.simulation().tick_count() == tick);
+        ++stage;
+        CHECK(server.simulation().money() == 10 + stage);
+        for (int i = 0; i < 10; ++i) server.step();
+    }
+    CHECK_FALSE(server.map_change_pending());
+    CHECK(server.simulation().money() == 13);
+}
+
 TEST_CASE("LAN game: free play selects the multiplayer startup script before any guest arrives") {
     native::NativeMap map;
     map.map.terrain = {3, 3, 64, {}, std::vector<float>(9, 0)};

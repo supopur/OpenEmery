@@ -15,6 +15,8 @@ namespace oe::server {
 // "flat" instead of a map file: empty flat ground, for trying units, hoses and orders.
 bool is_flat_map(std::string_view path);
 model::Map flat_map();
+// Checks the same mounted map layers as read_map without decoding any data.
+bool map_exists(const vfs::Vfs& vfs, std::string_view path);
 // The map at `path` in the mounted files, or the flat one.
 Result<model::Map> read_map(const vfs::Vfs& vfs, const std::string& path,
                             std::optional<model::TerrainTexture>* floor = nullptr);

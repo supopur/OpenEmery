@@ -180,7 +180,7 @@ const FunctionInfo kFunctions[] = {
     {"Game", "MetersToUnits", "float Game::MetersToUnits(float)", false},
     {"Game", "UnitsToMeters", "float Game::UnitsToMeters(float)", false},
     {"Game", "PrintObjectText", "void Game::PrintObjectText(Actor&, const char*)", false},
-    {"Game", "LoadMap", "bool Game::LoadMap(const char*)", false},
+    {"Game", "LoadMap", "bool Game::LoadMap(const char*)", true},
     {"Game", "ScheduleMissionStart", "void Game::ScheduleMissionStart(int, bool)", false},
     {"Game", "PlayEmitter", "void Game::PlayEmitter(const char*, const Vector&)", false},
     {"Game", "GetGameSpeed", "float Game::GetGameSpeed()", false},

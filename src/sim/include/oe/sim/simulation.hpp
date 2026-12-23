@@ -769,6 +769,8 @@ class Simulation {
         fire_.defer_explosions(mission_handler_ && (is_freeplay() || mission_running()));
     }
     const std::string& default_message_group() const { return mission_.message_group; }
+    // During server setup only. Carry the running campaign into a fresh map.
+    void continue_mission_from(Simulation& previous);
     const MissionStatus& mission_status() const { return mission_.status; }
     const std::vector<MissionObjective>& mission_objectives() const { return mission_.objectives; }
     const MissionCountdown& mission_countdown() const { return mission_.countdown; }

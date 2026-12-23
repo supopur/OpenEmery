@@ -34,7 +34,6 @@ void FireObject::StopSmall() {}
 float Game::MetersToUnits(float) { return 0; }
 float Game::UnitsToMeters(float) { return 0; }
 void Game::PrintObjectText(Actor&, const char*) {}
-bool Game::LoadMap(const char*) { return false; }
 void Game::ScheduleMissionStart(int, bool) {}
 void Game::PlayEmitter(const char*, const Vector&) {}
 float Game::GetGameSpeed() { return 0; }

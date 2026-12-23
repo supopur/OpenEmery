@@ -90,6 +90,7 @@ struct LegacyScriptHost::Impl {
     // By path, folded: what scripts asked about game files (sound_length, prototype_name).
     std::unordered_map<std::string, float> sound_lengths;
     std::unordered_map<std::string, detail::PrototypeNames> prototype_names;
+    std::string pending_map;
     std::map<ScriptId, Script> scripts;
     ScriptId next_id = 1;
     ScriptId current = 0; // script being loaded or called
@@ -624,7 +625,19 @@ LegacyScriptHost::~LegacyScriptHost()
     g_host = nullptr;
 }
 
+const std::string& LegacyScriptHost::pending_map() const { return impl_->pending_map; }
+
 void LegacyScriptHost::set_simulation(sim::Simulation* sim)
+{
+    bind_simulation(sim, false);
+}
+
+void LegacyScriptHost::continue_mission(sim::Simulation& sim)
+{
+    bind_simulation(&sim, true);
+}
+
+void LegacyScriptHost::bind_simulation(sim::Simulation* sim, bool continuing)
 {
     if (sim::Simulation* prev = detail::bridge_simulation(); prev != nullptr && prev != sim) {
         prev->set_command_handler({});
@@ -634,7 +647,9 @@ void LegacyScriptHost::set_simulation(sim::Simulation* sim)
         prev->set_ui_handler({});
         prev->set_callout_handler({});
     }
-    detail::set_bridge_simulation(sim);
+    impl_->pending_map.clear();
+    impl_->current_command.clear();
+    detail::set_bridge_simulation(sim, continuing);
     if (sim != nullptr) {
         sim->set_command_handler([](const sim::Simulation::ScriptCommandCall& call) {
             detail::execute_queued_command(call);
@@ -1035,6 +1050,18 @@ float sound_length(std::string_view path)
         }
     }
     return it->second;
+}
+
+bool request_map(std::string_view path)
+{
+    const auto* sim = bridge_simulation();
+    if (!g_host || !sim || !sim->mission_status().active || sim->is_multiplayer() ||
+        !g_host->pending_map.empty() || path.empty() || !g_host->options.map_exists ||
+        !g_host->options.map_exists(path)) {
+        return false;
+    }
+    g_host->pending_map = path;
+    return true;
 }
 
 const PrototypeNames& prototype_names(std::string_view path)

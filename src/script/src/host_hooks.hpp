@@ -97,8 +97,9 @@ struct PrototypeNames {
 };
 const PrototypeNames& prototype_names(std::string_view path);
 
+bool request_map(std::string_view path);
 // Active simulation bound to the host (nullable). Implemented in api/bridge.cpp.
-void set_bridge_simulation(sim::Simulation* sim);
+void set_bridge_simulation(sim::Simulation* sim, bool keep_dialogs = false);
 sim::Simulation* bridge_simulation();
 
 } // namespace oe::script::detail

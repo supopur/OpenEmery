@@ -90,7 +90,10 @@ class SimView {
     // view's own picking. `traffic`: the map's spawn points make NPC vehicles and persons.
     // `stream` keeps the instances of objects that can burn (for char).
     Result<void> start(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
-                       Scene& scene, bool traffic, MapStream& stream, const LanOptions& lan);
+                       Scene& scene, bool traffic, MapStream& stream, const LanOptions& lan,
+                       std::unique_ptr<server::GameServer> continuing = {});
+    // Release only an integrated server that requested another mission map.
+    std::unique_ptr<server::GameServer> take_map_change();
     // The player left the multiplayer loading screen: start() failed for no other reason.
     bool load_cancelled() const { return load_cancelled_; }
     net::Lan* lan() const { return lan_.get(); }
