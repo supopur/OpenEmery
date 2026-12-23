@@ -30,3 +30,19 @@ TEST_CASE("texture streaming: mip chain, texture size on a surface, wanted level
     CHECK(render::wanted_texture_level(4096, 10) == 8); // 16 texels
     CHECK(render::wanted_texture_level(4096, 0) == 12);
 }
+
+TEST_CASE("translucency follows the cover UVs on a shared atlas") {
+    model::Texture atlas{model::PixelFormat::Rgba8, 3, 1, {0, 0, 0, 255, 0, 0, 0, 128, 0, 0, 0, 0}};
+    render::RenderMesh mesh;
+    mesh.vertices.resize(3);
+    mesh.vertices[0].uv = {0.1f, 0};
+    mesh.vertices[1].uv = {-0.5f, 0};
+    mesh.vertices[2].uv = {0.9f, 0};
+    mesh.indices = {0, 0, 0, 1, 1, 1, 2, 2, 2};
+    CHECK_FALSE(render::samples_translucency(mesh, {0, 3, 0}, atlas));
+    CHECK(render::samples_translucency(mesh, {3, 3, 1}, atlas));
+    CHECK_FALSE(render::samples_translucency(mesh, {6, 3, 2}, atlas));
+    CHECK_FALSE(render::samples_translucency(mesh, {0, 9, 0}, atlas));
+    atlas.data.pop_back();
+    CHECK_FALSE(render::samples_translucency(mesh, {3, 3, 1}, atlas));
+}

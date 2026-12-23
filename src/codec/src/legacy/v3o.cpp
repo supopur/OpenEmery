@@ -313,6 +313,12 @@ private:
                 m.extra.properties.push_back(model::Property{key, std::string(f[i])});
             }
         }
+        // Blender2v3o exports translucent covers with either the opaque or cutout
+        // setting. Let the loader check the part of the atlas used by each surface.
+        const auto mode = m.extra.get_int("srf7");
+        if ((mode == 0 || mode == 2) && mesh_.metadata.get_string("exporter") == "Exporter=Blender2v3o") {
+            m.extra.set("infer_opacity", 1);
+        }
         mesh_.materials.push_back(std::move(m));
         seen_record_ = true;
         return true;

@@ -45,13 +45,13 @@ inline constexpr std::uint32_t kNoTexture = 0xffffffff;
 enum class AlphaMode : std::uint8_t {
     Opaque, // alpha ignored
     Test,   // pixels with alpha below one half are discarded
-    Blend,  // an overlay on other surfaces (decals): blended over them, drawn after
-            // everything opaque, slightly towards the camera so it never fights them
+    Blend,  // drawn after opaque geometry, without writing depth
 };
 
 // How a surface is shaded.
 enum class Shading : std::uint8_t {
     Surface, // textured and lit (or unlit), lighting.glsl
+    Glass,   // Blend at the surface depth, independent of the decal setting
     Water,   // the water shader (water.frag): waves, Fresnel, sky, sun, depth from the terrain
     Detail,  // with AlphaMode::Blend: a detail texture multiplied onto what is under it, twice
              // the texture's color (mid grey changes nothing), faded by the vertex alpha

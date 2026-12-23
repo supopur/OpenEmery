@@ -16,7 +16,7 @@ layout(location = 7) in vec3 in_burn; // render::GpuInstance burn, heat, snow
 
 layout(set = 1, binding = 0) uniform Frame {
     mat4 view_projection;
-    vec4 frame_params; // x: overlay pull (fraction of the distance); y: least pull (world units)
+    vec4 frame_params; // x: overlay pull (fraction of the distance)
 };
 
 layout(location = 0) out vec3 out_world;
@@ -37,12 +37,9 @@ void main() {
     out_color = vec4(srgb_to_linear(in_color.rgb), in_color.a);
     gl_Position = view_projection * vec4(world, 1.0);
 #ifdef OVERLAY
-    // Reversed infinite projection: depth = near / distance, w = distance. The
-    // overlay is drawn as if it were closer by a small fraction of its distance
-    // (at least a few units), so it never fights the surface under it at any
-    // distance, yet stays hidden behind anything really in front of it.
-    float d = gl_Position.w;
-    float pulled = max(d - max(d * frame_params.x, frame_params.y), d * 0.5);
-    gl_Position.z *= d / pulled;
+    // Reversed depth = near / distance. Use one scale across the whole triangle.
+    // A vertex behind the eye can otherwise double z before clipping, pulling a
+    // large floor decal through objects even at pixels far from that vertex.
+    gl_Position.z /= 1.0 - frame_params.x;
 #endif
 }

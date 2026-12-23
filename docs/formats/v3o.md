@@ -242,6 +242,22 @@ trees and nets look right with that (**likely**). The muscle animations play as
 rest position + key offset, interpolated linearly between keys over each key's
 duration (**likely**: flags such as KH `advertflag06.V3O` wave smoothly).
 
+**Confirmed exception in KH.** The Blender2v3o model used by `HGrKW_01_2` has field 7
+set to zero even on its two translucent light covers. All 108 triangle centres on
+`century_cover` sample alpha 128. The base and lamps sample 255 on the same atlas.
+The prototype has `AlphaReflection` off.
+
+**Confirmed in KH Next Gen.** The Land Cruiser used by `MEK_01_1` has field 7
+set to 2 throughout. Both roof beacons share the `L41_cover` surface. Of 840
+triangle centres, 822 sample alpha 16–239. All 592 foot and 120 lamp samples
+are opaque. A half-alpha cutoff alone makes the covers look solid.
+
+**OpenEmery heuristic.** For Blender2v3o surfaces in mode 0 or 2 on unskinned models
+without alpha reflection, check the top RGBA8 level at each triangle's UV centre.
+Blend the submesh if a majority sample alpha 16–239. Otherwise keep the original mode,
+including the alpha test for binary cutouts. Compressed textures and mixed materials where
+only a minority of triangles use translucent pixels can still look opaque.
+
 ## Short payloads (3 base-game files)
 
 All 3 files listed in [container.md](container.md) decompress cleanly up to the truncation point and contain complete headers, `SRF`, `D`, `P`, `BOX`, `N`, `CBOX`, and most of the `M`/`A` muscle animation block, cutting off mid-`A` record near the end:

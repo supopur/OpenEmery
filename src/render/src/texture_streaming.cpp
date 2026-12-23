@@ -71,6 +71,37 @@ model::Texture with_mips(const model::Image& image) {
     return out;
 }
 
+bool samples_translucency(const RenderMesh& mesh, const Submesh& sm, const model::Texture& t) {
+    if (t.format != model::PixelFormat::Rgba8 || !t.width || !t.height ||
+        t.data.size() / 4 / t.width < t.height || sm.first_index > mesh.indices.size() ||
+        sm.index_count > mesh.indices.size() - sm.first_index) {
+        return false;
+    }
+    // Sample triangle centres, with repeat addressing. Ignore near-binary alpha
+    // and require a majority so padding and cutout edges don't turn a solid part into glass.
+    const auto texel = [](double uv, std::uint32_t size) {
+        return std::min(static_cast<std::uint32_t>((uv - std::floor(uv)) * size), size - 1);
+    };
+    const std::size_t count = sm.index_count / 3;
+    std::size_t translucent = 0;
+    for (std::size_t i = 0; i < count; ++i) {
+        double u = 0, v = 0;
+        for (std::size_t j = 0; j < 3; ++j) {
+            const auto index = mesh.indices[sm.first_index + 3 * i + j];
+            if (index >= mesh.vertices.size()) return false;
+            u += mesh.vertices[index].uv.x;
+            v += mesh.vertices[index].uv.y;
+        }
+        if (!std::isfinite(u) || !std::isfinite(v)) return false;
+        const std::size_t row = texel(v / 3, t.height);
+        const auto alpha = t.data[4 * (row * t.width + texel(u / 3, t.width)) + 3];
+        if (alpha >= 16 && alpha <= 239) ++translucent;
+        if (translucent > count / 2) return true;
+        if (translucent + (count - i - 1) <= count / 2) return false;
+    }
+    return false;
+}
+
 float texture_world_size(const RenderMesh& mesh, const Submesh& submesh) {
     double world = 0, uv = 0;
     const std::size_t end = std::min<std::size_t>(std::size_t{submesh.first_index} + submesh.index_count,

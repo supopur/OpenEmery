@@ -31,6 +31,14 @@ const std::string kQuad = "[VNUM=1.43]\r\n"
 
 } // namespace
 
+TEST_CASE("Blender cutout surfaces allow translucent covers without losing the cutout fallback") {
+    auto mesh = read_v3o(bytes("[Exporter=Blender2v3o]\n" + kQuad));
+    REQUIRE(mesh.ok());
+    const auto& extra = mesh->materials.at(0).extra;
+    CHECK(extra.get_int("srf7").value_or(-1) == 2);
+    CHECK(extra.get_int("infer_opacity").value_or(0) == 1);
+}
+
 TEST_CASE("rigid model: materials, vertices, triangles, bounds") {
     std::vector<std::string> warnings;
     auto mesh = read_v3o(bytes(kQuad), &warnings);
@@ -38,6 +46,7 @@ TEST_CASE("rigid model: materials, vertices, triangles, bounds") {
     CHECK(warnings.empty());
     REQUIRE(mesh->materials.size() == 1);
     CHECK(mesh->materials[0].name == "19 - Default");
+    CHECK_FALSE(mesh->materials[0].extra.get_int("infer_opacity").has_value());
     CHECK(mesh->materials[0].texture == "floor.dds");
     CHECK(*mesh->materials[0].extra.get_int("srf6") == 517);
     CHECK(*mesh->materials[0].extra.get_string("srf10") == "");
@@ -157,6 +166,7 @@ TEST_CASE("mod quirks are tolerated and reported") {
     CHECK(mesh->triangles.size() == 2);
     CHECK(mesh->triangles[1].material == 0);
     CHECK(mesh->bounds.min == Vec3{-1, 0, 0});
+    CHECK(mesh->materials.at(0).extra.get_int("infer_opacity").value_or(0) == 1);
     CHECK(*mesh->metadata.get_string("exporter") == "Exporter=Blender2v3o");
     CHECK(mesh->morph_animations.at(0).keys.at(0).vertices.empty());
 

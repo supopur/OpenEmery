@@ -993,7 +993,12 @@ edge is a world-space noise, so it swims while the vehicle drives (it is melting
 - Decals and detail polygons: built (D-031), batched by texture, blended (decals,
   lit and shadowed) or multiplied (detail polygons, as the original), pulled
   towards the camera by a fraction of their distance so they never fight the
-  surface under them.
+  surface under them. Use a constant scale on clip-space Z across each triangle.
+  The old minimum pull could double Z behind the eye, making large clipped floor
+  polygons appear over parked trucks as the camera turned.
+- [Translucent covers](formats/v3o.md) draw after decals at their own depth,
+  even with decals disabled. They test depth without writing it or casting solid
+  shadows. Overlapping covers use mesh submission order.
 - GPU particles: built for fire, smoke and water spray (see "Fire" below). Later:
   rain, dust, vehicle exhaust on the same emitters.
 - A **classic** mode that keeps the original look (mod authors tuned colors to

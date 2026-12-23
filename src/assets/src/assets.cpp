@@ -650,6 +650,22 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
             const auto& texture = out->textures[i];
             out->render.materials[i].reflective = reflective && texture && carries_shine_mask(*texture);
         }
+        if (!reflective && out->mesh.skin.empty()) {
+            for (const auto& sm : out->render.submeshes) {
+                const auto i = sm.material;
+                if (i >= out->mesh.materials.size() ||
+                    !out->mesh.materials[i].extra.get_int("infer_opacity").value_or(0)) {
+                    continue;
+                }
+                const auto& texture = out->textures[i];
+                if (texture && texture->texture &&
+                    render::samples_translucency(out->render, sm, *texture->texture)) {
+                    auto& material = out->render.materials[i];
+                    material.alpha = render::AlphaMode::Blend;
+                    material.shading = render::Shading::Glass;
+                }
+            }
+        }
         if (!out->mesh.skin.empty() && !out->mesh.bones.empty()) {
             std::size_t truncated = 0;
             out->render.skinned_vertices = render::build_skinned_vertices(out->mesh, &truncated);

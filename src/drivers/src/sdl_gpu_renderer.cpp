@@ -163,7 +163,7 @@ struct MaterialUniforms {
 };
 struct VertexFrameUniforms {
     Mat4 view_projection;
-    float params[4]; // x: overlay pull (fraction of the distance), y: least pull (units)
+    float params[4]; // x: overlay pull (fraction of the distance)
 };
 // target_highlight.frag's Highlight block (D-131).
 struct HighlightUniforms {
@@ -211,10 +211,8 @@ constexpr std::uint32_t kStagingBytes = 32u << 20;
 constexpr std::size_t kFlushBytes = std::size_t{256} << 20;
 constexpr float kAlphaCutoff = 0.5f;
 constexpr float kOverlayAlphaCutoff = 0.004f; // overlays: skip pixels that would not change anything
-// Overlays are drawn as if closer to the camera by this fraction of their distance,
-// and at least kOverlayPullUnits (see mesh_vertex.glsl).
+// Overlays are drawn as if closer to the camera by this fraction of their distance (see mesh_vertex.glsl).
 constexpr float kOverlayPull = 0.002f;
-constexpr float kOverlayPullUnits = 0.5f;
 constexpr float kUsualLens = 2.07f; // 1 / tan(fov / 2) of render::Camera::kDefaultFov
 constexpr std::uint32_t kWaveMapSize = 256;
 constexpr std::uint8_t kMaxOverlayLayers = 8;
@@ -280,6 +278,7 @@ struct GpuMesh {
     bool dynamic = false;
     // All submeshes opaque and contiguous: shadow passes draw the mesh in one call.
     bool shadow_whole = false;
+    bool has_glass = false;
     // The submeshes are contiguous in the index buffer, alpha-tested or not: with alpha tests ignored
     // (the dynamic layer at Low) the mesh is one draw.
     bool shadow_contiguous = false;
@@ -586,6 +585,7 @@ class SdlGpuRenderer final : public Renderer {
     void upload_ground(SDL_GPUCommandBuffer* cmd, const render::GroundWeatherFrame& ground);
     WaterUniforms water_{};
     SDL_GPUSampler* clamp_linear_ = nullptr;
+    std::vector<DrawItem> glass_items_;
     std::vector<DrawItem> overlay_items_;
     std::vector<DrawItem> detail_items_;
     std::vector<DrawItem> water_items_;
@@ -2455,7 +2455,10 @@ Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& mesh
                 sm.material < g.materials.size() && g.materials[sm.material].alpha == render::AlphaMode::Test;
             const bool contiguous = sm.first_index == g.shadow_first + g.shadow_count;
             g.shadow_contiguous = (i == 0 ? true : g.shadow_contiguous) && contiguous;
-            g.shadow_whole = g.shadow_whole && !alpha && contiguous;
+            if (sm.material < g.materials.size() && g.materials[sm.material].shading == render::Shading::Glass) {
+                g.has_glass = true;
+            }
+            g.shadow_whole = g.shadow_whole && !alpha && !g.has_glass && contiguous;
             g.shadow_count += sm.index_count;
         }
     }
@@ -2884,6 +2887,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     for (auto& b : buckets_) {
         b.clear();
     }
+    glass_items_.clear();
     overlay_items_.clear();
     detail_items_.clear();
     water_items_.clear();
@@ -2912,6 +2916,8 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
                     continue;
                 }
                 water_items_.push_back(item);
+            } else if (mat.shading == render::Shading::Glass && !m.skinned) {
+                glass_items_.push_back(item);
             } else if (mat.alpha == render::AlphaMode::Blend && !m.skinned) {
                 if (!frame.overlays) {
                     continue;
@@ -3014,7 +3020,6 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     // The pull is a fraction of the distance as the usual lens would have it: a very long lens (the
     // editor's orthographic views) stands far back and would otherwise draw decals through things.
     vfu.params[0] = kOverlayPull * std::min(1.0f, kUsualLens / std::max(frame.projection.m[1][1], 1e-3f));
-    vfu.params[1] = kOverlayPullUnits;
     LightingUniforms lu{};
     FireShapeUniforms fire{};
     set3(lu.eye, frame.eye);
@@ -3191,6 +3196,14 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             draw_items(pass, cmd, overlay_items_, true, kOverlayAlphaCutoff, layer);
         }
         stats_.overlay_draws += stats_.draws - before;
+    }
+
+    if (!glass_items_.empty()) {
+        SDL_BindGPUGraphicsPipeline(pass, overlay_pipeline_);
+        vfu.params[0] = 0; // glass has no decal bias
+        push_frame();
+        bind_shadow_maps(pass, shadows);
+        draw_items(pass, cmd, glass_items_, true, kOverlayAlphaCutoff);
     }
 
     // Lit polygons of lamps: they light what lies under them.
@@ -3644,7 +3657,7 @@ void SdlGpuRenderer::draw_casters(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer*
         const int skin = m.skinned ? 1 : 0;
         const unsigned level = caster_level(m);
         const auto& parts = m.parts(level);
-        if (m.shadow_whole || (!alpha_test && m.shadow_contiguous && level == 0)) {
+        if (m.shadow_whole || (!alpha_test && !m.has_glass && m.shadow_contiguous && level == 0)) {
             caster_buckets_[kStaticOpaque + skin].push_back(
                 {range.mesh, kWholeMesh, base + range.first, range.count});
             stats_.shadow_triangles += std::uint64_t{m.shadow_lod[level].index_count / 3} * range.count;
@@ -3652,6 +3665,9 @@ void SdlGpuRenderer::draw_casters(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer*
         }
         for (std::uint32_t s = 0; s < m.submeshes.size(); ++s) {
             const auto& sm = parts[s];
+            if (sm.material < m.materials.size() && m.materials[sm.material].shading == render::Shading::Glass) {
+                continue;
+            }
             const bool alpha = alpha_test && sm.material < m.materials.size() &&
                                m.materials[sm.material].alpha == render::AlphaMode::Test;
             caster_buckets_[(alpha ? kStaticAlpha : kStaticOpaque) + skin].push_back(
