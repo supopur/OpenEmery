@@ -772,7 +772,17 @@ TEST_CASE("equipment: the shears callback distinguishes the freed person from th
     const auto ff = spawn(sim, ObjectKind::Person, "ff", {100, 0, 0});
     const auto wreck = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {});
     const auto patient = spawn(sim, ObjectKind::Person, "person", {});
+    sim.execute(cmd::InjurePerson{patient, InjuryReason::Energy});
     sim.execute(cmd::SetEnclosedPerson{wreck, patient});
+    sim.execute(cmd::SetHidden{wreck, true});
+    const float life = sim.persons().find(patient)->life;
+    run(sim, 1);
+    CHECK(sim.persons().find(patient)->life == life);
+    CHECK(sim.mission_counter("Injured Persons") == 0);
+    sim.execute(cmd::SetHidden{wreck, false});
+    run(sim, 1);
+    CHECK(sim.persons().find(patient)->life < life);
+    CHECK(sim.mission_counter("Injured Persons") == 1);
     sim.execute(cmd::SetEquipment{ff, model::kEquipShears});
     bool reported = false;
     sim.set_mission_handler([&](const MissionCall& call) {

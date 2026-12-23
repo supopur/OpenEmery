@@ -2,6 +2,7 @@
 // functions to implement first", chain 3; docs/sim.md, "Casualties"). Queries read
 // sim::PersonSystem; changes and actions become sim commands.
 #include "api/bridge.hpp"
+#include "oe/sim/person_presence.hpp"
 
 #include "legacy_api.hpp"
 
@@ -407,10 +408,19 @@ int GetNumInjuredPersonNotOnTransport(bool with_dead) {
     }
     int n = 0;
     for (const sim::PersonState& p : s->persons().all()) {
-        const sim::Mover* m = mover_of(p.id);
-        if (p.injured && (with_dead || !p.dead) && !(m && m->vehicle)) {
-            ++n;
+        if (!p.injured || (!with_dead && p.dead)) continue;
+        const auto& world = s->world();
+        const auto slot = world.slot(p.id);
+        if (slot == sim::World::kNoSlot) continue;
+        const auto* m = world.mover(p.id);
+        if (m && m->vehicle) {
+            // Being trapped inside a wreck does not count as transport.
+            const auto* vehicle = world.mover(m->vehicle);
+            if (!vehicle || vehicle->enclosed_person != p.id || sim::in_hidden_wreck(world, *m)) continue;
+        } else if ((world.flags(slot) & sim::kHidden) && !p.carried_by && !(m && m->house)) {
+            continue;
         }
+        ++n;
     }
     return n;
 }

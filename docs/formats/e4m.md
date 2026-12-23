@@ -124,6 +124,11 @@ Subtype suffixes immediately follow `sub_ver`:
   patient have bits 0 and 4 set in `tail_meta.flags`. All 70 names resolve to people
   in their respective layouts (**confirmed**). Bit 0 **likely** denotes an enclosed
   person and bit 4 **likely** means transportable, matching the script flags.
+  Across the 20 base campaign maps, 43 vehicles in missions 4, 7, 9, 10, 11,
+  13, 14, 15, 19 and 20 have a nonempty third string. All 43 have bit 0
+  set and refer to injured people (**confirmed**). In mission 14 the names
+  `loc_person` and `waggon_fall_person` each match two people. The original
+  tie-break is **unknown**. OpenEmery uses the first match in map order.
 - **`0x10` Person** (`sub_ver == 0x10c`): `120B + lstr16 str1` (assigned path) `+ lstr16 str2 + u32 pver (0x101) + u32 pmode`:
   - `pmode in (1, 2, 5)`: `5B + u8 b_no_hall`; if `b_no_hall == 0` -> `lstr8 waiting_point + 9B`, else `14B` (**confirmed**).
   - `pmode == 3`: `48B` (**confirmed**).

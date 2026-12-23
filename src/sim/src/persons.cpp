@@ -1,6 +1,7 @@
 #include "oe/sim/persons.hpp"
 
 #include "oe/sim/fire.hpp"
+#include "oe/sim/person_presence.hpp"
 #include "oe/sim/world.hpp"
 
 #include <algorithm>
@@ -344,8 +345,9 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
         // with injured people until their event starts; docs/sim.md "Casualties").
         if (const std::uint32_t slot = world.slot(p.id); slot != World::kNoSlot) {
             const std::uint32_t f = world.flags(slot);
-            if ((f & kHidden) && !(f & (kInVehicle | kInHouse))) {
-                continue;
+            if (f & kHidden) {
+                if (!(f & (kInVehicle | kInHouse))) continue;
+                if (const Mover* m = world.mover(p.id); m && in_hidden_wreck(world, *m)) continue;
             }
         }
         // A person of a lower LOD tier is stepped every `lod_period` ticks with a longer step

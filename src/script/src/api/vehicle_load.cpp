@@ -157,7 +157,7 @@ bool Game::ExistsCarWithEnclosedPerson() {
         return false;
     }
     for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-        if (s->world().kind(slot) == sim::ObjectKind::Vehicle &&
+        if (s->world().kind(slot) == sim::ObjectKind::Vehicle && !(s->world().flags(slot) & sim::kHidden) &&
             (s->object_flags(s->world().id(slot)) & static_cast<std::uint32_t>(OF_PERSON_ENCLOSED)) != 0) {
             return true;
         }

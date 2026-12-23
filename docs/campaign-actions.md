@@ -25,3 +25,9 @@ Mission 18 also identifies its plane from slot 0 of EActionScout. The
 five-second scouting action now carries the building ID throughout, so
 the mission can issue its hint when the scout arrives. The duration
 remains an estimate.
+
+A casualty enclosed in a wreck still needs transport. The hospital
+transport query used by missions 4 and 18 counts them until evacuated.
+A hidden wreck and its occupant wait together without life drain or
+active casualty counts. This matters when mission 13 stages vehicles
+for the bridge collapse.

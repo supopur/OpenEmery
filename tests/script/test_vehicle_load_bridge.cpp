@@ -88,6 +88,12 @@ int TestEnclosedPerson()
     if (!Veh->SetEnclosedPerson("no_such_person")) mask |= 2;
     if (Veh->SetEnclosedPerson("victim")) mask |= 4;
     if (Veh->HasEnclosedPerson() && Game::ExistsCarWithEnclosedPerson()) mask |= 8;
+    PersonList victims("victim");
+    victims.GetPerson(0)->Injure(INJUREREASON_ENERGY);
+    if (Game::GetNumInjuredPersonNotOnTransport() != 1) return -1;
+    Veh->Hide();
+    if (Game::ExistsCarWithEnclosedPerson() || Game::GetNumInjuredPersonNotOnTransport() != 0) return -2;
+    Veh->Show();
     if (Veh->RemoveEnclosedPerson()) mask |= 16;
     if (!Veh->HasEnclosedPerson() && !Game::ExistsCarWithEnclosedPerson()) mask |= 32;
     if (!Veh->RemoveEnclosedPerson()) mask |= 64;

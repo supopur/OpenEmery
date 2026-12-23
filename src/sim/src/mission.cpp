@@ -1,6 +1,7 @@
 // Campaign missions: objectives, named timers, countdown, counters, cut-scene flags,
 // map triggers and the calls the MissionScript is asked for (docs/sim.md "Missions").
 #include "oe/sim/simulation.hpp"
+#include "oe/sim/person_presence.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -463,7 +464,7 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
             return true;
         }
         const Mover* m = world_.mover(world_.id(slot));
-        return m && (m->vehicle || m->house);
+        return m && (m->vehicle || m->house) && !in_hidden_wreck(world_, *m);
     };
     const auto count_persons = [&](std::optional<CasualtyGroup> group, auto&& test) {
         for (const PersonState& p : persons_.all()) {
