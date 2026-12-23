@@ -27,6 +27,28 @@ constexpr float kTerrainSample = 600; // sight lines look at the terrain this of
 constexpr int kMaxTerrainSamples = 16;
 constexpr std::size_t kSightChecks = 6;     // nearest enemies a scan looks at
 
+// An open house can have only its floor in the map bounds. A civilian
+// placed on it may have no house ID until an officer takes hold. Outside
+// shooters must not walk into the room to bypass the walls.
+bool sheltered(const Simulation& sim, const Mover& shooter, ObjectId target) {
+    const auto& world = sim.world();
+    const auto* person = world.mover(target);
+    if (!person || world.kind(person->slot) != ObjectKind::Person) return false;
+    const Vec3 at = world.position(person->slot);
+    const Vec3 from = world.position(shooter.slot);
+    const float r = world.spatial().max_reach(SpatialGroup::House);
+    bool covered = false;
+    world.spatial().for_box(SpatialGroup::House, at.x - r, at.y - r, at.x + r, at.y + r,
+                            [&](const SpatialIndex::Entry& e) {
+        if (covered || world.kind(e.slot) != ObjectKind::OpenHouse ||
+            (world.flags(e.slot) & (kHidden | kUnplaced))) return;
+        const ObjectId house = world.id(e.slot);
+        if (house == shooter.house || std::abs(at.z - world.position(e.slot).z) > 100) return;
+        covered = sim.in_building(house, at, false) && !sim.in_building(house, from, false);
+    });
+    return covered;
+}
+
 bool is_weapon(std::uint32_t equipment) {
     return equipment == model::kEquipPistol || equipment == model::kEquipRifle;
 }
@@ -373,7 +395,8 @@ bool Simulation::start_violence(Mover& m, Action& a) {
     case Action::Type::AimEnd: return true;
     case Action::Type::Shoot: {
         const std::uint32_t ts = world_.slot(a.other);
-        if (ts == World::kNoSlot || a.other == m.id || target_down(a.other)) {
+        if (ts == World::kNoSlot || a.other == m.id || target_down(a.other) ||
+            (!r.instant_hits && sheltered(*this, m, a.other))) {
             return false;
         }
         arm(m);
@@ -470,6 +493,10 @@ void Simulation::shoot_step(Mover& m, Action& a) {
     const CombatRules& r = setup_.combat;
     const std::uint32_t ts = world_.slot(a.other);
     if (ts == World::kNoSlot) {
+        finish_action(m, false);
+        return;
+    }
+    if (!r.instant_hits && sheltered(*this, m, a.other)) {
         finish_action(m, false);
         return;
     }

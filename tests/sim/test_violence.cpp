@@ -1069,3 +1069,19 @@ TEST_CASE("behaviour: an idle police officer draws and takes on a gangster who s
     CHECK_FALSE(civ_shot);
     CHECK(sim.equipment(cop) == model::kEquipPistol);
 }
+
+TEST_CASE("ballistics: a person on an open house floor has cover from outside shooters") {
+    auto map = test::flat_map();
+    auto floor = house_at(50, {0, 0, 0}, 250, 15);
+    floor.kind = model::MapObjectKind::OpenHouse;
+    map.objects.push_back(floor);
+    Simulation sim(map, setup());
+    const ObjectId shooter = person(sim, "gangster.e4p", {-800, 0, 0});
+    const ObjectId target = person(sim, "", {100, 0, 15});
+    sim.execute(cmd::Shoot{shooter, target});
+    CHECK(run(sim, 2).empty());
+    CHECK(pos(sim, shooter).x == -800);
+    sim.execute(cmd::SetPosition{target, {-400, 0, 0}});
+    sim.execute(cmd::Shoot{shooter, target});
+    CHECK_FALSE(run(sim, 1).empty());
+}

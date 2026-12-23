@@ -13,6 +13,9 @@ TEST_CASE("campaign: Mission 06 escort the informant to base" *
         REQUIRE(world.mover(informant));
         const auto house = world.find_by_name("safehouse");
         REQUIRE(house);
+        // The player needs time to dispatch units while the informant waits under cover.
+        for (int tick = 0; tick < 600; ++tick) s.tick();
+        REQUIRE_FALSE(s.persons().find(informant)->injured);
         // Secure both riflemen at once before leading the informant outside.
         std::vector<sim::ObjectId> snipers;
         for (std::uint32_t slot = 0; slot < world.size(); ++slot) {

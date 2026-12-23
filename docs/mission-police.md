@@ -48,6 +48,22 @@ a doorway together. Previously the ID alone could mark someone inside
 while the targeting system still saw them outside. The house escort
 scenarios verify the flag on both sides of the door.
 
+## Safehouse cover (mission 6)
+
+The map includes an open house whose bounds describe the low floor
+rather than the walls. The informant stands on it. Without cover,
+the two riflemen could wound him within the first few seconds, before
+the player could send a patrol. The delayed-start regression waits
+30 seconds before approaching the riflemen.
+
+For ordinary ballistic shooting, OpenEmery checks whether a target's
+feet are within 100 vertical units of an open house origin and inside
+its footprint. An outside shooter cannot fire directly at that person
+or move through the wall to chase them. An officer or attacker already
+inside can still act. The 100-unit tolerance is an approximation. This
+does not assign house IDs to nearby people or model windows or stray
+rounds. The optional instant-hit rules retain their existing behaviour.
+
 ## Optional objectives (mission 3)
 
 The retreat objective is added when a squad enters the meeting square.
