@@ -235,7 +235,13 @@ template <class A> void fields(A& a, cmd::Contaminate& c) {
     a(c.person, c.kind, c.on);
 }
 template <class A> void fields(A& a, cmd::ContaminationArea& c) {
-    a(c.source, c.kind, c.radius, c.once);
+    a(c.source, c.kind, c.radius, c.operation);
+}
+template <class A> void fields(A& a, cmd::Expose& c) {
+    a(c.person, c.kind);
+}
+template <class A> void fields(A& a, cmd::ContaminationByObject& c) {
+    a(c.emitter, c.source, c.kind, c.radius, c.insert);
 }
 template <class A> void fields(A& a, cmd::Heal& c) {
     a(c.object, c.target, c.keep_alive, c.insert);
@@ -735,6 +741,9 @@ constexpr std::uint8_t max_enum(PersonValue) {
 }
 constexpr std::uint8_t max_enum(cmd::BehaviourSetting) {
     return cmd::kBehaviourSettingCount - 1;
+}
+constexpr std::uint8_t max_enum(cmd::AreaOperation) {
+    return static_cast<std::uint8_t>(cmd::AreaOperation::Remove);
 }
 constexpr std::uint8_t max_enum(cmd::ContaminationKind) {
     return static_cast<std::uint8_t>(cmd::ContaminationKind::Biological);
@@ -1327,7 +1336,14 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::ContaminationArea& c) const {
             return "ContaminationArea " + id_text(c.source) + " " + std::to_string(static_cast<int>(c.kind)) +
-                   " radius " + std::to_string(c.radius) + (c.once ? " once" : "");
+                   " radius " + std::to_string(c.radius) + " op " + std::to_string(static_cast<int>(c.operation));
+        }
+        std::string operator()(const cmd::Expose& c) const {
+            return "Expose " + id_text(c.person) + " " + std::to_string(static_cast<int>(c.kind));
+        }
+        std::string operator()(const cmd::ContaminationByObject& c) const {
+            return "ContaminationByObject " + id_text(c.emitter) + " follows " + id_text(c.source) +
+                   " kind " + std::to_string(static_cast<int>(c.kind)) + " radius " + std::to_string(c.radius);
         }
         std::string operator()(const cmd::Heal& c) const {
             return "Heal " + id_text(c.object) + " treats " + id_text(c.target) + (c.keep_alive ? " (keep alive)" : "");

@@ -86,6 +86,7 @@ std::string_view action_class_name(const Action& action) {
         }
         return "";
     case T::RotateTarget: return "EActionRotateTarget";
+    case T::ContaminationByObject: return "EActionContaminationByObject";
     case T::TurnTo: return "EActionTurnTo";
     case T::OperatePump: return "EActionOperatePump";
     case T::CoupleHose: return "EActionCoupleHose";

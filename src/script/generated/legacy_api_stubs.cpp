@@ -141,7 +141,6 @@ void GameObject::PushActionJump(ActionInsertMode, const Vector&, bool) {}
 void GameObject::PushActionWolfpackWait(ActionInsertMode, Actor*, int) {}
 void GameObject::PushActionUnloadTransEvac(ActionInsertMode) {}
 void GameObject::PushActionEquipmentToObject(ActionInsertMode, GameObject*) {}
-void GameObject::PushActionContaminationByObject(ActionInsertMode, GameObject*, ContaminationType, float) {}
 void GameObject::PushActionLiftDown(ActionInsertMode, float, float, bool) {}
 void GameObject::PushActionAppear(ActionInsertMode, float) {}
 void GameObject::PauseParticleEffect() {}
@@ -209,7 +208,6 @@ ScriptSerializer::~ScriptSerializer() = default;
 bool ScriptSerializer::IsValid() const { return false; }
 unsigned int ScriptSerializer::GetVersion() const { return 0; }
 GameObject SpawnPoint::SpawnSingleObject(const char*) { return {}; }
-bool Vehicle::IsDecontaminating() const { return false; }
 float Vehicle::IsValidLandingPosition(GameObject*, float, float, float) const { return 0; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, const Vector&) const { return false; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, float, float, float) const { return false; }

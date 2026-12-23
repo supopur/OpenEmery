@@ -115,29 +115,21 @@ void Person::Carried(bool on, bool, GameObject* carrier) {
     bridge::execute(sim::cmd::SetCarried{id, cid, on});
 }
 
-// **likely**: a person can enter a decontamination vehicle (DekonP) while one has a free
-// seat, or a free transport place when the person carries someone.
+// Eligibility depends on the entrant and their companion. The boarding action
+// checks the target vehicle's remaining capacity when they arrive.
 bool Person::CanEnterDekonP() {
-    const sim::Simulation* s = bridge::simulation();
-    const sim::PersonState* p = state_of(*this);
-    if (!s || !p) {
-        return false;
-    }
-    for (const sim::Mover& v : s->world().movers()) {
-        const sim::World& w = s->world();
-        if (w.kind(v.slot) != sim::ObjectKind::Vehicle) {
-            continue;
-        }
-        const model::UnitPrototype* u = s->unit(v.id);
-        if (!u || u->type != VT_FIREFIGHTERS_DEKONP) {
-            continue;
-        }
-        if (v.passengers.size() < v.max_passengers &&
-            (!(p->carrying || p->carried_by) || v.transports.size() < v.max_transports)) {
-            return true;
-        }
-    }
-    return false;
+    const auto* s = bridge::simulation();
+    const auto* p = state_of(*this);
+    if (!s || !p) return false;
+    const auto slot = s->world().slot(p->id);
+    if (slot == sim::World::kNoSlot) return false;
+    const bool hose = s->world().find_command(slot, "AttachFireHose") != nullptr;
+    if (hose && !p->contamination) return false;
+    const auto companion = p->carrying ? p->carrying : p->leading;
+    if (!companion) return true;
+    if (hose || s->world().find_command(slot, "Arrest")) return false;
+    const auto* other = s->persons().find(companion);
+    return other && other->contamination;
 }
 
 // SetObjectToEquipmentLocation(object, true) attaches the object to the person (it goes where

@@ -465,6 +465,11 @@ int Vehicle::GetFreePassengers() const {
                : 0;
 }
 
+bool Vehicle::IsDecontaminating() const {
+    const auto* s = bridge::simulation();
+    return s && s->is_decontaminating(bridge::as_object(*this));
+}
+
 int Vehicle::GetNumTransported() const {
     const sim::Mover* m = mover_of(*this);
     return m ? static_cast<int>(m->transports.size()) : 0;

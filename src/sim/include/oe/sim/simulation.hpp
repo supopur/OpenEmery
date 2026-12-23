@@ -1069,6 +1069,7 @@ class Simulation {
     // The object's flags (legacy ObjectFlag bits of its prototype, or as SetObjectFlags set them).
     std::uint32_t object_flags(ObjectId object) const;
     bool has_blocked_person(ObjectId object) const;
+    bool is_decontaminating(ObjectId vehicle) const;
     // A rescue dog nobody leads and that can run: alive, not injured, carried or in a vehicle.
     bool exists_free_rescue_dog() const { return nearest_free_dog({}) != kNoObject; }
     // The person whose equipment location the object is attached to (none: unattached).
@@ -1869,7 +1870,14 @@ class Simulation {
     void mission_events();
     std::map<ObjectId, cmd::ContaminationArea> contamination_areas_;
     std::vector<QueryHit> exposure_hits_;
+    std::map<ObjectId, float> decontamination_elapsed_;
+    void expose(ObjectId person, cmd::ContaminationKind kind);
     void expose_nearby(const cmd::ContaminationArea& area);
+    void update_contamination();
+    void update_decontamination();
+    bool is_dekon(ObjectId vehicle) const;
+    bool board_dekon(Mover& vehicle, Mover& entrant, const PersonState& person);
+    void contamination_step(Mover& emitter, const Action& action);
     void update_idle_doctors();
     void begin_mission_tick();
     void update_mission();

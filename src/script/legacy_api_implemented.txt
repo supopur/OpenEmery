@@ -274,6 +274,7 @@ Vehicle::AddPassenger(Person&)
 Vehicle::GetFreePassengers() const
 Vehicle::GetNumTransported() const
 Vehicle::GetTransports() const
+Vehicle::IsDecontaminating() const
 Vehicle::GetFreeTransports() const
 PersonList::PersonList()
 PersonList::PersonList(const char*)
@@ -382,6 +383,7 @@ Person::Decontaminate(ContaminationType)
 Person::ExposeContamination(ContaminationType)
 GameObject::HasBlockedPerson()
 GameObject::CheckContamination(int,float)
+GameObject::PushActionContaminationByObject(ActionInsertMode,GameObject*,ContaminationType,float)
 GameObject::SetContaminationArea(ContaminationType,float)
 GameObject::RemoveContaminationArea()
 GameObject::PushActionHeal(ActionInsertMode,Actor*,bool)

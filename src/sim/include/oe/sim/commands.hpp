@@ -698,13 +698,26 @@ struct HealPerson {
     ObjectId person;
     float amount = 0; // immediate treatment, no action or healer
 };
+// Exposure tests the person's resistance. Contaminate explicitly overrides it.
+struct Expose {
+    ObjectId person;
+    ContaminationKind kind = ContaminationKind::Atomic;
+};
 // A persistent source follows its object. Radius zero removes it. A single check
 // exposes nearby people once without changing the persistent source.
+enum class AreaOperation : std::uint8_t { Set, Check, Remove };
 struct ContaminationArea {
     ObjectId source;
     ContaminationKind kind = ContaminationKind::Atomic;
     float radius = 0;
-    bool once = false;
+    AreaOperation operation = AreaOperation::Set;
+};
+struct ContaminationByObject {
+    ObjectId emitter;
+    ObjectId source;
+    ContaminationKind kind = ContaminationKind::Atomic;
+    float radius = 0;
+    ActionInsert insert = ActionInsert::Append;
 };
 // `object` treats `target` (walks there first if it is not in reach) until the target's
 // life is full again; with `keep_alive` it only holds the life (no gain, no drain) until
@@ -1625,7 +1638,7 @@ using CommandTypes = detail::TypeList<
     cmd::RemoveFromRouter, cmd::SetPathPaused,
     cmd::SetSpawnPointEnabled, cmd::WaterOrder, cmd::AerialOrder, cmd::RotateTarget, cmd::SetWaitingPointActive,
     cmd::SetAtmosphere, cmd::FlashNow, cmd::MissionInput, cmd::SetHighlight, cmd::SetMessageGroup,
-    cmd::HealPerson, cmd::SetCurrentPathSpeed, cmd::ContaminationArea>;
+    cmd::HealPerson, cmd::SetCurrentPathSpeed, cmd::ContaminationArea, cmd::Expose, cmd::ContaminationByObject>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

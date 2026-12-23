@@ -392,9 +392,6 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
                 rate -= p.injured_drain * (p.life < 0 ? 0.5f : 1.0f);
             }
             rate -= p.bleeding * std::max(rules_.bleed_life_factor, 0.0f);
-            if (p.contamination) {
-                rate -= p.contamination_drain;
-            }
             // Round the dose before adding it. A fused 5 - 100 * 0.05f leaves a tiny
             // negative life and starts half drain one tick early on some targets.
             const float delta = rate * dt;
@@ -413,15 +410,6 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
                 p.health = std::min(p.max_health, p.health + p.medical_gain * dt);
                 if (p.health >= p.max_health) {
                     events.push_back(event::PersonTreated{p.id, p.healer});
-                }
-            }
-            if (p.contamination && p.contamination_drain > 0) {
-                p.health = std::max(0.0f, p.health - p.contamination_drain * dt);
-                if (p.health <= 0) {
-                    const InjuryReason r = (p.contamination & kContamAtomic)     ? InjuryReason::ContamAtomic
-                                           : (p.contamination & kContamChemical) ? InjuryReason::ContamChemical
-                                                                                 : InjuryReason::ContamBiological;
-                    injure(p.id, r, events);
                 }
             }
         }

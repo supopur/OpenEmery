@@ -39,11 +39,11 @@ void contaminate(const Actor& a, ContaminationType type, bool on) {
     }
 }
 
-void contamination_area(const Actor& source, int kind, float radius, bool once) {
+void contamination_area(const Actor& source, int kind, float radius, sim::cmd::AreaOperation operation) {
     if (kind < 0 || kind > 2 || !std::isfinite(radius) || radius < 0) return;
     if (const auto id = bridge::as_object(source)) {
         bridge::execute(sim::cmd::ContaminationArea{id, static_cast<sim::cmd::ContaminationKind>(kind),
-                                                     radius, once});
+                                                     radius, operation});
     }
 }
 
@@ -63,15 +63,15 @@ bool GameObject::HasBlockedPerson() {
 }
 
 void GameObject::CheckContamination(int kind, float radius) {
-    contamination_area(*this, kind, radius, true);
+    contamination_area(*this, kind, radius, sim::cmd::AreaOperation::Check);
 }
 
 void GameObject::SetContaminationArea(ContaminationType kind, float radius) {
-    contamination_area(*this, static_cast<int>(kind), radius, false);
+    contamination_area(*this, static_cast<int>(kind), radius, sim::cmd::AreaOperation::Set);
 }
 
 void GameObject::RemoveContaminationArea() {
-    contamination_area(*this, 0, 0, false);
+    contamination_area(*this, 0, 0, sim::cmd::AreaOperation::Remove);
 }
 
 float Person::GetLife() const {
@@ -302,10 +302,24 @@ void Person::Decontaminate(ContaminationType type) {
 }
 
 void Person::ExposeContamination(ContaminationType type) {
-    contaminate(*this, type, true); // likely: exposure contaminates (protection not modelled)
+    const int kind = static_cast<int>(type);
+    if (const auto id = bridge::as_object(*this); id && kind >= 0 && kind <= 2) {
+        bridge::execute(sim::cmd::Expose{id, static_cast<sim::cmd::ContaminationKind>(kind)});
+    }
 }
 
 // --- Actions -----------------------------------------------------------------------
+
+void GameObject::PushActionContaminationByObject(ActionInsertMode mode, GameObject* source,
+                                                 ContaminationType type, float radius) {
+    const auto emitter = bridge::as_object(*this);
+    const int kind = static_cast<int>(type);
+    if (!emitter || kind < 0 || kind > 2 || !std::isfinite(radius) || radius < 0) return;
+    const auto id = bridge::valid_ptr(source) ? bridge::as_object(*source) : sim::kNoObject;
+    if (source && !id) return;
+    bridge::execute(sim::cmd::ContaminationByObject{emitter, id, static_cast<sim::cmd::ContaminationKind>(kind),
+                                                    radius, bridge::insert_mode(mode)});
+}
 
 void GameObject::PushActionHeal(ActionInsertMode mode, Actor* target, bool keep_alive) {
     const sim::ObjectId self = bridge::as_object(*this);

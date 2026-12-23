@@ -156,7 +156,7 @@ BFERF and KH, all 120 bytes with the layout below.
 | 39 | `u32` | Number of resistances (8) | **likely** |
 | 43 | 8 × (`u32`, `f32`) | Resistance per injury reason (index, value); 0 except index 1 (fire) at 3000 or 6000 on a few | **likely** |
 | 107 | `f32` | Injured life drain (2.0 on 2,833 base persons, the manual's default) | **likely** |
-| 111 | `f32` | Contamination life drain (2.0) | **likely** (order as in the editor dialog) |
+| 111 | `f32` | Contamination drain (2.0 health per second before per-hit resistance) | **likely** (order as in the editor dialog) |
 | 115 | `f32` | Medical life gain (10.0) | **likely** |
 | 119 | `u8` | Blood puddle under the injured | **likely** |
 

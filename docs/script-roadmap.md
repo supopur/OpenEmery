@@ -20,11 +20,11 @@ The survey counts generated neutral stubs. The 1,406 names in
 partial behaviour. The dynamic `oe-tool scripts` survey counts only the functions
 its calls exercise. Neither measure establishes gameplay compatibility.
 
-**2026-12-23.** The base static survey reports 47 called stubs. The generator
-reports 1,421 handwritten bindings and 236 neutral stubs across the entire API.
-The latest six bindings cover contamination areas, one-time exposure, blocked
-casualties and reading and toggling flags. See [casualties](sim.md#casualties)
-for the exposure and overlap approximations.
+**2026-12-23.** The base static survey reports 46 called stubs. The generator
+reports 1,423 handwritten bindings and 234 neutral stubs across the entire API.
+The [contamination rules](sim.md#contamination) cover resistance, exposure, spread,
+moving sources and DekonP treatment. The emitter action still lacks particle
+display. The blocked casualty check uses a bounds approximation.
 
 ### M5 verification (2026-12-21)
 

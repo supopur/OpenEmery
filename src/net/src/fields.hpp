@@ -18,7 +18,7 @@ template <class A> sim::Response enum_max(A&, sim::Response) {
     return sim::Response::LightsAndSiren;
 }
 template <class A> sim::Action::Type enum_max(A&, sim::Action::Type) {
-    return sim::Action::Type::RotateTarget;
+    return sim::Action::Type::ContaminationByObject;
 }
 template <class A> sim::HoseSize enum_max(A&, sim::HoseSize) {
     return sim::HoseSize::D;

@@ -212,7 +212,9 @@ int StartExposure()
     source->SetContaminationArea(CONTAMINATION_ATOMIC, 100.0f);
     source->CheckContamination(CONTAMINATION_CHEMICAL, 100.0f);
     Person b(Find("bystander"));
-    return b.IsContaminated(CONTAMINATION_CHEMICAL) && !b.IsContaminated(CONTAMINATION_ATOMIC);
+    if (!b.IsContaminated(CONTAMINATION_CHEMICAL) || b.IsContaminated(CONTAMINATION_ATOMIC)) return -2;
+    b.Decontaminate(CONTAMINATION_CHEMICAL);
+    return 1;
 }
 
 int StopExposure()
@@ -220,7 +222,10 @@ int StopExposure()
     Find("victim")->RemoveContaminationArea();
     Person b(Find("bystander"));
     if (!b.IsContaminated(CONTAMINATION_ATOMIC)) return -1;
+    Find("victim")->CheckContamination(CONTAMINATION_CHEMICAL, 100.0f);
     b.Decontaminate(CONTAMINATION_ATOMIC);
+    Person source(Find("victim"));
+    source.Decontaminate(CONTAMINATION_ATOMIC);
     return 1;
 }
 

@@ -635,3 +635,71 @@ TEST_CASE("base game: a firefighter forces a locked entrance, enters and walks b
     CHECK_FALSE(sim.world().mover(ff)->house);
     CHECK(distance_xy(pos(sim, ff), outside) < 1);
 }
+
+TEST_CASE("base game: ABC protection and DekonP EnterCar and GoHome" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto mount = vfs::DirectoryMount::open(game_data());
+    REQUIRE(mount);
+    vfs::Vfs v;
+    v.add_mount("base", std::move(*mount));
+    const codec::legacy::FileReader read = [&](const std::string& path) -> std::optional<Bytes> {
+        auto bytes = v.read(path);
+        return bytes ? std::optional<Bytes>(std::move(*bytes)) : std::nullopt;
+    };
+    constexpr const char* kTruck = "mod:prototypes/vehicles/fire department/dekonp.e4p";
+    constexpr const char* kABC = "mod:prototypes/persons/fire department/firefighterabc.e4p";
+    constexpr const char* kNormal = "mod:prototypes/persons/fire department/firefighternorm.e4p";
+    auto xml = v.read("Specs/vehicles.xml");
+    REQUIRE(xml);
+    auto seats = codec::legacy::read_vehicle_seats(*xml);
+    REQUIRE(seats);
+    SimSetup setup;
+    setup.units = codec::legacy::unit_prototypes(read, model::Map{}, *seats, {kABC, kNormal});
+    auto materials_xml = v.read("Specs/materials.xml");
+    REQUIRE(materials_xml);
+    auto materials = codec::legacy::read_fire_materials(*materials_xml);
+    REQUIRE(materials);
+    setup.fire.materials = &materials->materials;
+    auto bytes = read(kTruck);
+    REQUIRE(bytes);
+    auto doc = codec::legacy::read_e4p(*bytes);
+    REQUIRE(doc);
+    setup.fire.prototypes.emplace(kTruck, codec::legacy::fire_prototype(*doc));
+    Simulation sim(setup);
+    const auto truck = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, kTruck, "truck", {}, 0, PlayerId{1}});
+    const auto abc = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, kABC, "protected", {800, 0, 0}, 0, PlayerId{1}});
+    const auto normal = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, kNormal, "normal", {800, 200, 0}, 0, PlayerId{1}});
+    for (auto kind : {cmd::ContaminationKind::Atomic, cmd::ContaminationKind::Chemical,
+                      cmd::ContaminationKind::Biological}) {
+        sim.execute(cmd::Expose{abc, kind});
+    }
+    REQUIRE(sim.persons().find(abc));
+    CHECK(sim.persons().find(abc)->contamination == 0);
+    sim.execute(cmd::Expose{normal, cmd::ContaminationKind::Chemical});
+    REQUIRE(sim.persons().find(normal));
+    REQUIRE(sim.persons().find(normal)->contamination == kContamChemical);
+    auto host = LegacyScriptHost::create(v);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    REQUIRE((*host)->load("Scripts/Game/Command/entercar.script"));
+    const auto home = (*host)->load("Scripts/Game/Command/gohome.script");
+    REQUIRE(home);
+    REQUIRE(run_command(**host, sim, "EnterCar", normal, truck, pos(sim, truck)).ran);
+    REQUIRE(run_until_idle(sim, normal, 30));
+    REQUIRE(sim.is_decontaminating(truck));
+    CHECK(sim.world().mover(truck)->transports == std::vector<ObjectId>{normal});
+    const std::vector<Value> args{game_object_ref(truck)};
+    auto allowed = (*host)->call_method(*home, "GoHome", "CheckPossible", args);
+    REQUIRE(allowed);
+    CHECK_FALSE(std::get<bool>(*allowed));
+    for (int i = 0; i < 220; ++i) sim.tick();
+    CHECK_FALSE(sim.is_decontaminating(truck));
+    allowed = (*host)->call_method(*home, "GoHome", "CheckPossible", args);
+    REQUIRE(allowed);
+    CHECK(std::get<bool>(*allowed));
+    CHECK_FALSE(sim.world().mover(normal)->vehicle);
+    CHECK(sim.persons().find(normal)->contamination == 0);
+}

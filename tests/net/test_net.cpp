@@ -1151,7 +1151,8 @@ TEST_CASE("net: pooled deltas share unchanged lists and preserve previous frames
     ++second.snapshot.tick;
     second.snapshot.objects[0] = mover(3, 70);
     second.snapshot.events = {
-        sim::event::ActionFinished{sim::ObjectId{3}, sim::Action::Type::RotateTarget, true}};
+        sim::event::ActionFinished{sim::ObjectId{3}, sim::Action::Type::RotateTarget, true},
+        sim::event::ActionFinished{sim::ObjectId{3}, sim::Action::Type::ContaminationByObject, false}};
     auto third = second;
     ++third.snapshot.tick;
     third.snapshot.spawned.write().front().name = "new";
@@ -1168,7 +1169,7 @@ TEST_CASE("net: pooled deltas share unchanged lists and preserve previous frames
     CHECK(state.snapshot.objects.data() == pool);
     CHECK(previous.objects[0].position.x == 10);
     CHECK(state.snapshot.objects[0].position.x == 70);
-    REQUIRE(state.snapshot.events.size() == 1);
+    REQUIRE(state.snapshot.events.size() == second.snapshot.events.size());
     CHECK(whole(state) == whole(second));
     CHECK(&previous.spawned.front() == &state.snapshot.spawned.front());
     CHECK(&previous.hoses.front() == &state.snapshot.hoses.front());

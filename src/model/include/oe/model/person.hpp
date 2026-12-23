@@ -42,7 +42,7 @@ struct PersonTraits {
     bool injured = false;
     std::int32_t injury_reason = 0; // InjuryReason
     float injured_life_drain = 2;      // life per second while injured
-    float contamination_life_drain = 2; // life per second while contaminated
+    float contamination_life_drain = 2; // standing health damage per second before resistance
     float medical_life_gain = 10;      // life per second while treated
     std::array<float, kInjuryReasonCount> resistance{};
     bool blood_puddle = false; // likely: the injured lies in a puddle of blood

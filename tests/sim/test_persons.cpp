@@ -209,7 +209,7 @@ TEST_CASE("persons: Injure, Kill, SetLife 0, contamination") {
     CHECK(person(sim, c).life == 0);
     CHECK(person(sim, c).health == 0);
 
-    // Contamination drains health, then (injured) life.
+    // Contamination causes the injury. Only the injury drain continues once down.
     sim.execute(cmd::Contaminate{d, cmd::ContaminationKind::Chemical, true});
     sim.execute(cmd::SetPersonValue{d, PersonValue::ContaminationLifeDrain, 200});
     CHECK(person(sim, d).contamination == kContamChemical);
@@ -218,7 +218,7 @@ TEST_CASE("persons: Injure, Kill, SetLife 0, contamination") {
     CHECK(person(sim, d).reason == InjuryReason::ContamChemical);
     const float life = person(sim, d).life;
     run(sim, 1);
-    CHECK(person(sim, d).life < life - 150); // contamination plus injury drain
+    CHECK(person(sim, d).life == doctest::Approx(life - person(sim, d).injured_drain).epsilon(0.00001));
     sim.execute(cmd::Contaminate{d, cmd::ContaminationKind::Chemical, false});
     CHECK(person(sim, d).contamination == 0);
 }
@@ -672,7 +672,7 @@ TEST_CASE("persons: contamination sources move, replace their kind and stop when
     CHECK(person(sim, victim).contamination == 0);
     sim.execute(area);
     sim.tick();
-    CHECK(person(sim, source).contamination == 0);
+    CHECK(person(sim, source).contamination == kContamChemical);
     CHECK(person(sim, victim).contamination == kContamChemical);
     CHECK(person(sim, upstairs).contamination == 0);
     sim.execute(cmd::SetPosition{source, {510, 0, 0}});
@@ -684,4 +684,210 @@ TEST_CASE("persons: contamination sources move, replace their kind and stop when
     sim.execute(cmd::Contaminate{remote, Kind::Biological, false});
     sim.tick();
     CHECK(person(sim, remote).contamination == 0);
+}
+
+TEST_CASE("persons: exposure rolls once per eligible kind and respects immunity") {
+    auto setup = person_setup();
+    setup.units["animal"].person.emplace().role = static_cast<int>(PersonRole::Animal);
+    setup.units["dog"].person.emplace().rescue_dog = true;
+    auto& protected_person = setup.units["protected"].person.emplace();
+    protected_person.resistance[static_cast<std::size_t>(InjuryReason::ContamChemical)] = 100000;
+    Simulation sim(setup);
+    using Kind = cmd::ContaminationKind;
+    const auto pet = spawn(sim, ObjectKind::Person, "animal", {});
+    const auto dog = spawn(sim, ObjectKind::Person, "dog", {});
+    const auto abc = spawn(sim, ObjectKind::Person, "protected", {});
+    for (auto id : {pet, dog, abc}) {
+        sim.execute(cmd::Expose{id, Kind::Chemical});
+        CHECK(person(sim, id).contamination == 0);
+    }
+    sim.execute(cmd::Expose{abc, Kind::Atomic});
+    CHECK(person(sim, abc).contamination == kContamAtomic);
+    sim.execute(cmd::Contaminate{abc, Kind::Chemical});
+    CHECK(person(sim, abc).contamination == (kContamAtomic | kContamChemical));
+    sim.execute(cmd::Contaminate{abc, Kind::Atomic, false});
+    sim.tick();
+    CHECK(person(sim, abc).health == person(sim, abc).max_health);
+
+    // Repeated trials with the same seed must agree. Increasing resistance can
+    // only remove successes for the same sequence of random draws.
+    const auto trials = [&](float resistance, std::uint32_t seed) {
+        auto scenario = setup;
+        scenario.seed = seed;
+        Simulation trial(scenario);
+        const auto id = spawn(trial, ObjectKind::Person, "civil", {});
+        trial.execute(cmd::SetPersonResistance{id, InjuryReason::ContamBiological, resistance});
+        std::vector<bool> results;
+        for (int i = 0; i < 2048; ++i) {
+            trial.execute(cmd::Expose{id, Kind::Biological});
+            results.push_back(person(trial, id).contamination == kContamBiological);
+            trial.execute(cmd::Contaminate{id, Kind::Biological, false});
+        }
+        return results;
+    };
+    const auto half = trials(0.5f, 1);
+    CHECK(half == trials(0.5f, 1));
+    CHECK(half != trials(0.5f, 2));
+    const auto count = std::count(half.begin(), half.end(), true);
+    CHECK(count > 900);
+    CHECK(count < 1150);
+    const auto resistant = trials(0.75f, 1);
+    CHECK(std::count(resistant.begin(), resistant.end(), true) < count);
+    for (std::size_t i = 0; i < half.size(); ++i) {
+        if (resistant[i]) REQUIRE(half[i]);
+    }
+}
+
+TEST_CASE("persons: contaminated people spread their first kind within a strict three-dimensional radius") {
+    using Kind = cmd::ContaminationKind;
+    for (auto kind : {Kind::Atomic, Kind::Chemical, Kind::Biological}) {
+        Simulation sim(person_setup());
+        // Visit the exposed person first so secondary transmission waits a tick.
+        const auto near = spawn(sim, ObjectKind::Person, "civil", {0, 0, 124});
+        const auto edge = spawn(sim, ObjectKind::Person, "civil", {75, 100, 0});
+        const auto source = spawn(sim, ObjectKind::Person, "civil", {});
+        sim.execute(cmd::Contaminate{source, kind});
+        if (kind == Kind::Chemical) sim.execute(cmd::Contaminate{source, Kind::Biological});
+        if (kind == Kind::Atomic) sim.execute(cmd::KillPerson{source, InjuryReason::Energy});
+        sim.tick();
+        CHECK(person(sim, edge).contamination == 0);
+        const auto expected = kind == Kind::Atomic ? kContamAtomic : kind == Kind::Biological ? kContamBiological : 0;
+        CHECK(person(sim, near).contamination == expected);
+    }
+}
+
+TEST_CASE("persons: persistent sources retry each tick and skip already contaminated targets") {
+    Simulation sim(person_setup());
+    const auto source = spawn(sim, ObjectKind::Object, "source", {});
+    const auto id = spawn(sim, ObjectKind::Person, "civil", {10, 0, 0});
+    using Kind = cmd::ContaminationKind;
+    sim.execute(cmd::SetPersonResistance{id, InjuryReason::ContamChemical, 1});
+    sim.execute(cmd::ContaminationArea{source, Kind::Chemical, 10});
+    sim.tick();
+    CHECK(person(sim, id).contamination == 0);
+    sim.execute(cmd::SetPersonResistance{id, InjuryReason::ContamChemical, 0});
+    sim.tick();
+    CHECK(person(sim, id).contamination == kContamChemical);
+    sim.execute(cmd::ContaminationArea{source, Kind::Atomic, 10});
+    sim.tick();
+    CHECK(person(sim, id).contamination == kContamChemical);
+    sim.execute(cmd::ContaminationArea{source, Kind::Atomic, 10, cmd::AreaOperation::Check});
+    CHECK(person(sim, id).contamination == (kContamChemical | kContamAtomic));
+}
+
+TEST_CASE("persons: DekonP restarts treatment on arrival and releases only transport occupants") {
+    auto setup = person_setup();
+    setup.tick_rate = 4; // exact quarter seconds at the boundary
+    setup.units["truck"].type = 5;
+    setup.units["truck"].passengers = 1;
+    setup.units["truck"].transports = 2;
+    Simulation sim(setup);
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "truck", {});
+    const auto crew = spawn(sim, ObjectKind::Person, "civil", {});
+    sim.execute(cmd::AddPassenger{truck, crew});
+    using Kind = cmd::ContaminationKind;
+    sim.execute(cmd::Contaminate{crew, Kind::Chemical});
+    CHECK_FALSE(sim.is_decontaminating(truck));
+    const auto board = [&] {
+        const auto id = spawn(sim, ObjectKind::Person, "civil", {150, 0, 0});
+        for (auto kind : {Kind::Atomic, Kind::Chemical, Kind::Biological}) sim.execute(cmd::Contaminate{id, kind});
+        sim.execute(cmd::EnterVehicle{id, truck});
+        for (int i = 0; i < 40 && !sim.world().mover(id)->vehicle; ++i) sim.tick();
+        REQUIRE(sim.world().mover(id)->vehicle == truck);
+        REQUIRE(sim.is_decontaminating(truck));
+        return id;
+    };
+    const auto first = board();
+    run(sim, 4);
+    const auto second = board();
+    run(sim, 10);
+    CHECK(sim.is_decontaminating(truck));
+    CHECK(sim.world().mover(truck)->transports.size() == 2);
+    CHECK(person(sim, first).contamination == (kContamAtomic | kContamChemical | kContamBiological));
+    sim.tick();
+    CHECK_FALSE(sim.is_decontaminating(truck));
+    for (auto id : {first, second}) {
+        CHECK(person(sim, id).contamination == 0);
+        CHECK_FALSE(sim.world().mover(id)->vehicle);
+    }
+    CHECK(sim.world().mover(crew)->vehicle == truck);
+    CHECK(person(sim, crew).contamination == kContamChemical);
+}
+
+TEST_CASE("persons: DekonP reserves both transport slots before unloading a carrier") {
+    auto setup = person_setup();
+    setup.units["truck"].type = 5;
+    setup.units["truck"].transports = 1;
+    Simulation sim(setup);
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "truck", {});
+    const auto carrier = spawn(sim, ObjectKind::Person, "doctor.e4p", {100, 0, 0});
+    const auto patient = spawn(sim, ObjectKind::Person, "civil", {100, 0, 0});
+    sim.execute(cmd::InjurePerson{patient, InjuryReason::Fire});
+    sim.execute(cmd::Contaminate{patient, cmd::ContaminationKind::Chemical});
+    sim.execute(cmd::SetCarried{patient, carrier, true});
+    sim.execute(cmd::EnterVehicle{carrier, truck});
+    run(sim, 3);
+    CHECK_FALSE(sim.is_decontaminating(truck));
+    CHECK(person(sim, carrier).carrying == patient);
+    CHECK(sim.world().mover(truck)->transports.empty());
+    sim.execute(cmd::SetMaxTransports{truck, 2, true});
+    sim.execute(cmd::EnterVehicle{carrier, truck});
+    run(sim, 3);
+    REQUIRE(sim.is_decontaminating(truck));
+    CHECK(sim.world().mover(truck)->transports.size() == 2);
+    CHECK_FALSE(person(sim, patient).carried_by);
+    run(sim, 11);
+    CHECK_FALSE(sim.is_decontaminating(truck));
+    CHECK(sim.world().mover(truck)->transports.empty());
+    CHECK(person(sim, patient).contamination == 0);
+    CHECK(person(sim, patient).injured);
+}
+
+TEST_CASE("persons: a moving contamination emitter follows its source until removal") {
+    Simulation sim(person_setup());
+    const auto emitter = spawn(sim, ObjectKind::Object, "emitter", {});
+    const auto source = spawn(sim, ObjectKind::Object, "load", {500, 100, 25});
+    const auto id = spawn(sim, ObjectKind::Person, "civil", {750, 100, 75});
+    sim.execute(cmd::ContaminationByObject{emitter, source, cmd::ContaminationKind::Chemical, 35});
+    sim.tick();
+    CHECK(person(sim, id).contamination == 0);
+    CHECK(pos(sim, emitter).z == 75);
+    sim.execute(cmd::SetPosition{source, {750, 100, 25}});
+    sim.tick();
+    CHECK(person(sim, id).contamination == kContamChemical);
+    sim.execute(cmd::Remove{source});
+    sim.execute(cmd::Contaminate{id, cmd::ContaminationKind::Chemical, false});
+    sim.tick();
+    CHECK(sim.world().mover(emitter)->actions.empty());
+    CHECK(person(sim, id).contamination == 0);
+}
+
+TEST_CASE("persons: DekonP waits through a pause and finishes only after stopping") {
+    auto setup = person_setup();
+    setup.units["truck"].transports = 1;
+    Simulation sim(setup);
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "truck", {});
+    sim.execute(cmd::SetVehicleRole{truck, 5});
+    const auto id = spawn(sim, ObjectKind::Person, "civil", {100, 0, 0});
+    sim.execute(cmd::Contaminate{id, cmd::ContaminationKind::Chemical});
+    sim.execute(cmd::EnterVehicle{id, truck});
+    for (int i = 0; i < 100 && !sim.is_decontaminating(truck); ++i) sim.tick();
+    REQUIRE(sim.is_decontaminating(truck));
+    sim.execute(cmd::SetGameSpeed{0});
+    run(sim, 12);
+    CHECK(sim.is_decontaminating(truck));
+    sim.execute(cmd::SetGameSpeed{1});
+    run(sim, 8);
+    REQUIRE(sim.is_decontaminating(truck));
+    sim.execute(cmd::MoveTo{truck, {10000, 0, 0}});
+    run(sim, 4);
+    REQUIRE(sim.world().mover(truck)->speed != 0);
+    CHECK(sim.is_decontaminating(truck));
+    CHECK(person(sim, id).contamination == kContamChemical);
+    sim.execute(cmd::ClearActions{truck});
+    sim.tick();
+    sim.tick();
+    CHECK_FALSE(sim.is_decontaminating(truck));
+    CHECK(person(sim, id).contamination == 0);
+    CHECK_FALSE(sim.world().mover(id)->vehicle);
 }

@@ -29,6 +29,7 @@ SimSetup person_setup() {
     model::UnitPrototype dekon;
     dekon.type = 5; // VT_FIREFIGHTERS_DEKONP
     dekon.passengers = 2;
+    dekon.transports = 2;
     s.units["dekonp.e4p"] = dekon;
     s.vehicle_sizes["dekonp.e4p"] = {600, 120};
     model::UnitPrototype crate;
@@ -123,6 +124,28 @@ int Dekon()
     return p.CanEnterDekonP() ? 1 : 0;
 }
 
+int EnterDekon()
+{
+    Person p(Find("medic"));
+    p.AssignCommand("AttachFireHose");
+    if (p.CanEnterDekonP()) return -1;
+    p.SetResistance(INJUREREASON_CONTAM_CHEM, 1.0f);
+    p.ExposeContamination(CONTAMINATION_CHEMICAL);
+    if (p.IsContaminated()) return -2;
+    p.Contaminate(CONTAMINATION_CHEMICAL);
+    if (!p.CanEnterDekonP()) return -3;
+    Vehicle v(Find("dekon"));
+    if (v.IsDecontaminating()) return -4;
+    p.PushActionEnterCar(ACTION_NEWLIST, &v);
+    return 1;
+}
+
+int DekonRunning()
+{
+    Vehicle v(Find("dekon"));
+    return v.IsDecontaminating() ? 1 : 0;
+}
+
 int CarryOn()
 {
     Person v(Find("medic2"));
@@ -195,7 +218,7 @@ TEST_CASE("script: person state setters, flag counts and equipment location") {
     CHECK(distance_xy(pos(sim, crate), pos(sim, medic)) < 100);
 }
 
-TEST_CASE("script: Carried notes the link, CanEnterDekonP needs a free DekonP seat") {
+TEST_CASE("script: CanEnterDekonP checks commands and companions independently of the fleet") {
     Simulation sim(person_setup());
     const ObjectId medic = spawn(sim, ObjectKind::Person, "medic.e4p", "medic", {0, 0, 0});
     const ObjectId other = spawn(sim, ObjectKind::Person, "medic.e4p", "medic2", {200, 0, 0});
@@ -208,14 +231,12 @@ TEST_CASE("script: Carried notes the link, CanEnterDekonP needs a free DekonP se
     auto sid = host->load_source("Scripts/Game/Command/person_state_test2.script", kScript);
     REQUIRE(sid);
 
-    CHECK(call_int(*host, *sid, "Dekon") == 0);
-    const ObjectId dekon = spawn(sim, ObjectKind::Vehicle, "dekonp.e4p", "dekon", {800, 0, 0});
     CHECK(call_int(*host, *sid, "Dekon") == 1);
-    sim.execute(cmd::SetMaxPassengers{dekon, 0, true});
-    CHECK(call_int(*host, *sid, "Dekon") == 0);
-
     CHECK(call_int(*host, *sid, "CarryOn") == 1);
     CHECK(sim.persons().find(medic)->carrying == other);
+    CHECK(call_int(*host, *sid, "Dekon") == 0);
+    sim.execute(cmd::Contaminate{other, cmd::ContaminationKind::Chemical});
+    CHECK(call_int(*host, *sid, "Dekon") == 1);
     CHECK(call_int(*host, *sid, "CarryOff") == 0);
     CHECK(!sim.persons().find(medic)->carrying);
     CHECK(!sim.world().mover(medic)->linked);
@@ -251,4 +272,23 @@ TEST_CASE("script: a rescue dog is called, searches and digs") {
         sim.tick();
     }
     CHECK(distance_xy(pos(sim, dog), pos(sim, victim)) < 300);
+}
+
+TEST_CASE("script: resistance, forced contamination and a DekonP treatment cycle") {
+    Simulation sim(person_setup());
+    const auto medic = spawn(sim, ObjectKind::Person, "medic.e4p", "medic", {});
+    spawn(sim, ObjectKind::Vehicle, "dekonp.e4p", "dekon", {250, 0, 0});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("Scripts/Game/Command/dekon.script", kScript);
+    REQUIRE(sid);
+    REQUIRE(call_int(**host, *sid, "EnterDekon") == 1);
+    for (int i = 0; i < 100 && !sim.world().mover(medic)->vehicle; ++i) sim.tick();
+    REQUIRE(call_int(**host, *sid, "DekonRunning") == 1);
+    for (int i = 0; i < 220; ++i) sim.tick();
+    CHECK(call_int(**host, *sid, "DekonRunning") == 0);
+    CHECK(sim.persons().find(medic)->contamination == 0);
+    CHECK_FALSE(sim.world().mover(medic)->vehicle);
 }

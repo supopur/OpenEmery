@@ -9,6 +9,7 @@ add_library(oe_sim
   src/walk_batch.cpp
   src/road_graph.cpp
   src/simulation.cpp
+  src/contamination.cpp
   src/traffic_lights.cpp
   src/traffic_control.cpp
   src/parking.cpp

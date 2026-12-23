@@ -134,6 +134,7 @@ struct Action {
         MoveToPoint, // glide to the place and rotation of `other` at `value` units per second
         OperatePump, CoupleHose, UncoupleHose,
         RotateTarget, // other: actor, target: remaining radians, value: seconds left
+        ContaminationByObject, // other: source to follow, mode: contamination kind, radius: exposure range
     };
     Type type = Type::Move;
     Vec3 target;          // Move, MoveWithHose, TurnTo, TurnBase, Fly: the point; Flee: the danger;

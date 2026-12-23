@@ -2,8 +2,8 @@
 // Persons: health, injuries, life, treatment, carrying (docs/sim.md, "Casualties").
 //
 // A person has health. Damage (fire, shots, scripts) takes health; at 0 the person is
-// injured: it lies down and its life drains (InjuredLifeDrain per second, plus the
-// contamination drain while contaminated). Treatment adds MedicalLifeGain per second
+// injured: it lies down and its life drains (InjuredLifeDrain per second).
+// Contamination damages standing people. Treatment adds MedicalLifeGain per second
 // instead; once life is full again the person is stable and drains no more. At life 0
 // the person is dead (and still injured). This is the original's model as far as the
 // editor and the scripts show it (docs/legacy/behaviour.md, "Units and casualties").
@@ -101,7 +101,7 @@ struct PersonState {
     float health = 1000, max_health = 1000;
     float life = 1000, max_life = 1000;
     float injured_drain = 2;      // life per second while injured and unstable
-    float contamination_drain = 2; // life per second while contaminated (health while not injured)
+    float contamination_drain = 2; // health damage per second before per-hit resistance
     float medical_gain = 10;      // life per second while treated
     std::array<float, kInjuryReasonCount> resistance{};
     InjuryReason reason = InjuryReason::Unknown;

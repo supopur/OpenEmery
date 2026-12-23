@@ -261,6 +261,11 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
 
+Protocol 55 distinguishes setting, checking and removing a contamination area.
+It adds the game-only `Expose` and `ContaminationByObject` commands and the
+corresponding emitter action in completion events. Exposure rolls and DekonP
+treatment run on the server.
+
 Protocol 54 appends the game-only `ContaminationArea` command. The server owns
 the areas and applies exposure. Clients cannot create sources or request exposure.
 

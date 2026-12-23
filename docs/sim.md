@@ -614,7 +614,7 @@ built, at `Spawn` and for traffic people:
   Injury drain halves strictly below zero. The update rounds the tick's life
   change to a float before adding it so a fused multiply-add cannot move an
   exact zero crossing just below zero. The ground reserve runs out at −30. A person
-  being carried dies below zero. Contamination and wound losses are additional.
+  being carried dies below zero. Bleeding can cause additional life loss.
   At or below zero, snapshots set `kDying` and show the remaining fraction of
   the 30-point reserve in the blinking health bar. A dead person still counts
   as injured. Direct `SetHealth(0)` and `SetLife(0)` assignments on a standing
@@ -665,14 +665,8 @@ built, at `Spawn` and for traffic people:
   held person stands between the officer's hands with its rotation; its orders are refused.
   `Release` frees it. `PutInVehicle` of the held person ends the hold and keeps `arrested`. An
   injured officer, or one inside a vehicle, lets go.
-- **Contamination** (atomic, chemical, biological bits) drains health, then life.
-  `SetContaminationArea` replaces a source's type and radius. Each tick before health
-  updates, a visible, placed source exposes living people within its 3D radius.
-  The source itself, hidden or unplaced people and vehicle occupants are excluded.
-  `RemoveContaminationArea`, radius zero or deleting the source stops new exposure.
-  Existing contamination lasts until treated. `CheckContamination` performs a single
-  check immediately, leaving persistent areas alone. Exposure sets the bit directly.
-  Protection and exposure probability are not modelled.
+- **Contamination** can spread and cause injury. See [Contamination](#contamination)
+  for exposure, protection and vehicle treatment.
 - **Blocked casualties.** `HasBlockedPerson` looks for a person with `OF_BLOCKED`
   within the object's horizontal bounds radius and one bounding radius vertically.
   This approximates the debris footprint. Moving or hiding the debris ends the
@@ -687,11 +681,13 @@ built, at `Spawn` and for traffic people:
 
 | Command | Who | What it does |
 |---|---|---|
-| `HurtPerson` | game | Lowers health (or the injured's life) by an amount, with a reason |
+| `HurtPerson` | game | Damages a standing person after resistance, with an injury reason |
 | `InjurePerson`, `KillPerson` | game | Injures (life back to full if it was 0) or kills at once |
 | `SetPersonValue` | game | Sets health, max health, life, max life, the drains, the gain, the role or classified |
 | `Contaminate` | game | Sets or clears one contamination kind |
+| `Expose` | game | Tests one person's resistance to one kind of contamination |
 | `ContaminationArea` | game | Sets, removes or checks a source's exposure radius |
+| `ContaminationByObject` | game | Queues an emitter that follows a source |
 | `Heal` | unit | Walks within 150 of the patient, then treats it each tick until it is stable or healed; fails when the patient is dead, carried or in a vehicle |
 | `Lift` | unit | Walks within 150 of an injured or drowning person, picks it up; fails if the carrier already carries someone |
 | `UnloadPerson` | unit | Puts the carried person down |
@@ -718,8 +714,71 @@ person this tick.
   A hit that gets through records the reason even if the person stays on their feet.
   Continuous heat exposure uses the fire system's material rules.
 
-`GetPersonType` is a stub. Persons a script spawns get prototype data only when their
-prototype is in `SimSetup::units`.
+`GetPersonType` uses the squad role and prototype data, with fallbacks for
+prototypes missing a task type. Exposure uses the person's actual resistance
+values independently of this classification.
+
+### Contamination
+
+`Person::Contaminate` sets one kind directly and `Decontaminate` clears it.
+`ExposeContamination` and nearby sources instead test the corresponding resistance
+from the person's current state. The same test applies to script changes and
+prototype or map values. Animals, rescue dogs, people already carrying that kind
+and people with resistance at least 1 consume no random draw.
+
+| Kind | Resistance index and injury reason | Spreads by proximity |
+|---|---|---|
+| Atomic | 5 | Yes |
+| Chemical | 6 | No |
+| Biological | 7 | Yes |
+
+Each eligible exposure takes one uniform integer draw from 0 through 32,767.
+It succeeds when the draw times the single-precision reciprocal of 32,767
+strictly exceeds resistance. At 0 resistance only a zero draw fails. At 0.5
+half the draws succeed. OpenEmery uses its seeded simulation generator, so
+the sequence of individual rolls can differ from another engine or platform.
+
+- `SetContaminationArea` registers one source with a kind and a radius in world
+  units. Setting it again replaces both values. Each running simulation tick
+  tests clean people at or inside the 3D radius. Carried people and vehicle
+  occupants are excluded. A person acting as a source can be exposed too.
+  Removing the source or calling `RemoveContaminationArea` ends exposure without
+  treating anyone. Zero radius still covers the centre.
+- `CheckContamination` performs one immediate test, including people who already
+  have another kind. It leaves registered areas alone.
+- `PushActionContaminationByObject` moves the emitter 50 units above its
+  reference object, exposes people while the action runs and ends if the
+  reference disappears. Particle display remains separate.
+- A contaminated person's first active kind in the table determines both
+  transmission and damage. Contact requires a distance **below** 125 world units.
+  Living sources and recipients must be in the same house or both outside.
+  Comatose people stop spreading it. Dead people can still spread atomic or
+  biological contamination without the same-house check. OpenEmery processes
+  people in ID order and skips vehicle occupants for contact.
+- Each simulation tick a standing person takes the configured contamination
+  drain divided by ticks per second as a hit with the corresponding reason.
+  Ordinary resistance applies to each hit. Once injured, normal injury and
+  bleeding rules govern life loss. Contamination adds no second life drain.
+
+**DekonP.** `CanEnterDekonP` tests the entrant, independently of available
+vehicles. A clean entrant with `AttachFireHose` fails. With a carried or linked
+person, either `AttachFireHose` or `Arrest` prevents entry and the companion
+must be contaminated. The command script and boarding action check vehicle
+capacity separately.
+
+A contaminated entrant uses a transport place. A carrier or escort needs two
+available transport places before the pair can board. A clean handler with
+`SendDog` and a linked person takes a crew seat. Ordinary crew boarding leaves
+the treatment timer alone. A treatment arrival starts or restarts one shared
+timer. `IsDecontaminating` stays true while it runs, so the base game's
+`GoHome` refuses the vehicle. Time accrues during movement and freezes during
+pause. Once elapsed simulation time exceeds 10 seconds and the vehicle is
+stationary, all current transport occupants lose all three kinds and receive
+`LeaveVehicle`. Other injuries persist and crew seats are unaffected.
+
+The simulation and script tests cover these rules. With `OE_GAME_DIR`,
+the ABC protection test uses the game's two firefighter prototypes,
+vehicle catalogue and `EnterCar` and `GoHome` scripts.
 
 ## Behaviour and fleeing
 

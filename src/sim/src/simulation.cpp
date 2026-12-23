@@ -165,6 +165,7 @@ MoverParams Simulation::default_params(ObjectKind kind) {
 Simulation::Simulation(const SimSetup& setup) : setup_(setup), money_(setup.money) {
     dt_ = 1.0f / static_cast<float>(std::clamp(setup.tick_rate, 1, 1000));
     base_dt_ = dt_;
+    rng_ = setup.seed * 6364136223846793005ull + 1442695040888963407ull;
     fire_.build(world_, std::move(setup_.fire));
     {
         const CombatRules& c = setup_.combat;
@@ -420,7 +421,6 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         a.path = path;
         push_action(id, a, ActionInsert::NewList);
     }
-    rng_ = setup.seed * 6364136223846793005ull + 1442695040888963407ull;
     build_spawners(map);
     // Maps can seed a traffic stream with cars already partway along its path.
     // These have map IDs and consume no spawn slots.
@@ -1259,20 +1259,41 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::ContaminationArea>) {
                 if (system_only() && check(c.source)) {
-                    if (!std::isfinite(c.radius) || c.radius < 0 || c.kind > cmd::ContaminationKind::Biological) {
+                    if (!std::isfinite(c.radius) || c.radius < 0 || c.kind > cmd::ContaminationKind::Biological ||
+                        c.operation > cmd::AreaOperation::Remove) {
                         reject("invalid contamination area");
-                    } else if (c.once) {
+                    } else if (c.operation == cmd::AreaOperation::Check) {
                         expose_nearby(c);
-                    } else if (c.radius == 0) {
+                    } else if (c.operation == cmd::AreaOperation::Remove) {
                         contamination_areas_.erase(c.source);
                     } else {
                         contamination_areas_[c.source] = c;
                     }
                 }
-            } else if constexpr (std::is_same_v<T, cmd::Contaminate>) {
+            } else if constexpr (std::is_same_v<T, cmd::ContaminationByObject>) {
+                if (system_only() && check(c.emitter) && (!c.source || check(c.source))) {
+                    if (!std::isfinite(c.radius) || c.radius < 0 || c.kind > cmd::ContaminationKind::Biological ||
+                        c.insert > ActionInsert::ReplaceFirst) {
+                        reject("invalid contamination emitter");
+                    } else {
+                        world_.ensure_mover(c.emitter, default_params(world_.kind(world_.slot(c.emitter))));
+                        Action a = action(Action::Type::ContaminationByObject);
+                        a.other = c.source;
+                        a.mode = static_cast<std::uint8_t>(c.kind);
+                        a.radius = c.radius;
+                        push_action(c.emitter, a, c.insert);
+                    }
+                }
+            } else if constexpr (std::is_same_v<T, cmd::Contaminate> || std::is_same_v<T, cmd::Expose>) {
                 if (system_only() && check(c.person)) {
-                    persons_.contaminate(c.person, static_cast<std::uint8_t>(1u << static_cast<unsigned>(c.kind)),
-                                         c.on);
+                    if (c.kind > cmd::ContaminationKind::Biological) {
+                        reject("invalid contamination kind");
+                    } else if constexpr (std::is_same_v<T, cmd::Expose>) {
+                        expose(c.person, c.kind);
+                    } else {
+                        const auto bit = static_cast<std::uint8_t>(1u << static_cast<unsigned>(c.kind));
+                        persons_.contaminate(c.person, bit, c.on);
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::Heal> || std::is_same_v<T, cmd::Lift>) {
                 if (check_mover(c.object)) {
@@ -2000,6 +2021,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     world_.kind(world_.slot(c.vehicle)) == ObjectKind::Vehicle) {
                     const std::uint32_t vs = world_.slot(c.vehicle);
                     world_.ensure_mover(c.vehicle, vehicle_params(world_.prototype(vs))).role = c.type;
+                    if (!is_dekon(c.vehicle)) decontamination_elapsed_.erase(c.vehicle);
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetEnclosedPerson>) {
                 if (system_only() && check(c.vehicle) && check(c.person) &&
@@ -3403,7 +3425,11 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (m.equipment != 0 && !setup_.hoses.enter_vehicle_with_equipment) {
             return false; // put the equipment away first
         }
-        return plan_walk(m, pos, vehicle_door(*v, pos, uses_rear_door(m))) || plan_walk(m, pos, world_.position(vs));
+        const PersonState* person = persons_.find(m.id);
+        const bool treatment = is_dekon(v->id) && person &&
+                               (person->contamination || person->carrying || person->leading);
+        return plan_walk(m, pos, vehicle_door(*v, pos, treatment || uses_rear_door(m))) ||
+               plan_walk(m, pos, world_.position(vs));
     }
     case Action::Type::LeaveVehicle: {
         Mover* v = world_.mover(m.vehicle);
@@ -3477,6 +3503,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         events_.push_back(event::LeftVehicle{m.id, vehicle});
         return true;
     }
+    case Action::Type::ContaminationByObject:
     case Action::Type::Wait:
     case Action::Type::TurnTo:
         return true;
@@ -6022,6 +6049,9 @@ void Simulation::update(Mover& m) {
         }
         break;
     }
+    case Action::Type::ContaminationByObject:
+        contamination_step(m, a);
+        break;
     case Action::Type::Wait:
         a.value -= dt_;
         if (a.value <= 0) {
@@ -6099,6 +6129,11 @@ void Simulation::update(Mover& m) {
             break;
         }
         PersonState* me = persons_.find(m.id);
+        if (me && is_dekon(vehicle_id) && (me->contamination || me->carrying || me->leading)) {
+            const bool boarded = board_dekon(*v, m, *me);
+            finish_action(m, boarded);
+            break;
+        }
         const ObjectId carried = me ? me->carrying : kNoObject;
         if (v->passengers.size() >= v->max_passengers ||
             (carried && v->transports.size() >= v->max_transports)) {
@@ -6461,26 +6496,6 @@ bool Simulation::has_blocked_person(ObjectId object) const {
         }
     }
     return false;
-}
-
-void Simulation::expose_nearby(const cmd::ContaminationArea& area) {
-    const auto slot = world_.slot(area.source);
-    if (slot == World::kNoSlot || (world_.flags(slot) & (kHidden | kUnplaced))) return;
-    const auto center = world_.position(slot);
-    QueryFilter filter;
-    filter.kinds = kQueryPersons;
-    filter.exclude = area.source;
-    query_radius(world_, center, area.radius, filter, exposure_hits_);
-    const auto bit = static_cast<std::uint8_t>(1u << static_cast<unsigned>(area.kind));
-    for (const auto& hit : exposure_hits_) {
-        const auto* p = persons_.find(hit.id);
-        const auto* mover = world_.mover(hit.id);
-        if (!p || p->dead || (p->contamination & bit) || !mover || mover->vehicle) continue;
-        const float dz = world_.position(mover->slot).z - center.z;
-        if (hit.distance_sq + dz * dz <= area.radius * area.radius) {
-            persons_.contaminate(hit.id, bit, true);
-        }
-    }
 }
 
 void Simulation::update_idle_doctors() {
@@ -7134,6 +7149,7 @@ void Simulation::tick() {
     take(stats_.timers_ms);
     update_signals();
     begin_mission_tick();
+    update_decontamination();
     update_idle_doctors();
     dispatch_mission_calls(); // deliver replacement and abort notifications before the next pre
     mission_pre_actions();
@@ -7259,15 +7275,8 @@ void Simulation::tick() {
     take_fire_events();
     stats_.fire_ms = ms_since(t2);
     take(stats_.fire_ms_unused);
-    for (auto it = contamination_areas_.begin(); it != contamination_areas_.end();) {
-        if (!world_.exists(it->first)) {
-            it = contamination_areas_.erase(it);
-        } else {
-            expose_nearby(it->second);
-            ++it;
-        }
-    }
     persons_.update(world_, fire_, tick_, dt_, person_events_);
+    update_contamination(); // injury loss precedes exposure damage, so a new casualty drains next tick
     take_person_events();
     take(stats_.persons_ms);
     {
