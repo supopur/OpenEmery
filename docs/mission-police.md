@@ -104,3 +104,10 @@ The placed stage girders carry the flotsam bit (4096) in the map.
 The mission-specific shears command requires that flag and the script
 replaces it with pullable (32) after cutting. Static objects use their
 nonzero placement flags, falling back to prototype flags when zero.
+
+Mission 10 starts the factory owner in behaviour 5. The installed script
+refuses the first arrest and switches him to guard behaviour 3. The server
+scenario retries, takes him away, cuts out trapped patients, fights the
+fires and evacuates the casualties. The factory can reignite until the
+number of outstanding casualties drops. The scenario skips vehicle journeys,
+medical treatment and flight time and verifies the final mission result.
