@@ -1,6 +1,7 @@
 #include "oe/server/map_source.hpp"
 
 #include "oe/codec/legacy/e4m.hpp"
+#include "oe/codec/legacy/units.hpp"
 
 #include "oe/codec/native/baked.hpp"
 #include "oe/vfs/path.hpp"
@@ -85,7 +86,7 @@ bool map_exists(const vfs::Vfs& vfs, std::string_view path) {
     return find_map(vfs, path).ok();
 }
 
-Result<model::Map> read_map(const vfs::Vfs& vfs, const std::string& path,
+static Result<model::Map> read_placements(const vfs::Vfs& vfs, const std::string& path,
                             std::optional<model::TerrainTexture>* floor) {
     if (floor) {
         floor->reset();
@@ -130,6 +131,17 @@ Result<model::Map> read_map(const vfs::Vfs& vfs, const std::string& path,
         }
     }
     return std::move(native->map);
+}
+
+Result<model::Map> read_map(const vfs::Vfs& vfs, const std::string& path,
+                            std::optional<model::TerrainTexture>* floor) {
+    auto map = read_placements(vfs, path, floor);
+    if (!map) return map.error();
+    codec::legacy::place_house_controls([&](const std::string& file) -> std::optional<Bytes> {
+        auto data = vfs.read(file);
+        return data ? std::optional<Bytes>(std::move(*data)) : std::nullopt;
+    }, *map);
+    return map;
 }
 
 std::array<float, 4> playable_bounds(const model::Map& map) {

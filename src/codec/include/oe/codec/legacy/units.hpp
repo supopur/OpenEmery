@@ -22,6 +22,9 @@
 
 namespace oe::codec::legacy {
 
+// Runtime only. A named object inside an open house is a script target in its own right.
+void place_house_controls(const FileReader& read, model::Map& map);
+
 // Whether a prototype with this Name is a hydrant (legacy GameObject::IsHydrant). The
 // prototypes carry no flag for it; the hydrants of the base game and the mods are named
 // "Hydrant 1", "Hydrant 2", "Hydrant 2 open", while "Hydrant Sign" and "Hydrantenschild"

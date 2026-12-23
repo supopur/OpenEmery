@@ -315,3 +315,36 @@ TEST_CASE("attached prototypes: parsed once, and one that is off adds no hose co
     REQUIRE(connectors.size() == 1);
     CHECK(connectors[0].x == doctest::Approx(11.0f));
 }
+
+TEST_CASE("open house: enabled named controls have their own actor and world transform") {
+    const std::string floor = R"(<Prototype Name="Station">
+      <Children>
+        <Child ID="42" Name="panel" Filename="mod:panel.e4p" PosX="20" Instantiate="0" />
+        <Child ID="43" Name="off" Filename="mod:panel.e4p" Instantiate="0" />
+        <Child ID="44" Name="" Filename="mod:panel.e4p" />
+        <Child ID="45" Name="bed" Filename="mod:bed.e4p" />
+      </Children>
+    </Prototype>)";
+    Map map;
+    auto& house = map.objects.emplace_back();
+    house.id = 8;
+    house.prototype = "mod:house.e4p";
+    house.kind = MapObjectKind::OpenHouse;
+    house.position = {30, 70, 0};
+    house.rotation.m[0] = {0, -1, 0};
+    house.rotation.m[1] = {1, 0, 0};
+    house.children.push_back(42);
+    map.entities.emplace_back().id = 32;
+    place_house_controls([&](const std::string& path) -> std::optional<Bytes> {
+        if (path == "mod:house.e4p") return utf16_file(floor);
+        if (path == "mod:panel.e4p") return utf16_file(R"(<Prototype Name="panel" Flags="4" />)");
+        if (path == "mod:bed.e4p") return utf16_file(R"(<Prototype Name="bed" Flags="0" />)");
+        return std::nullopt;
+    }, map);
+    REQUIRE(map.objects.size() == 2);
+    const auto& panel = map.objects.back();
+    CHECK(panel.id == 33);
+    CHECK(panel.name == "panel");
+    CHECK(panel.prototype == "mod:panel.e4p");
+    CHECK(panel.position == Vec3{30, 90, 0});
+}

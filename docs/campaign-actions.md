@@ -53,3 +53,13 @@ emergency before the late aircraft crash sequence.
 Mission 19 deactivates the tunnel trigger and polls the area for civilians,
 responders and evacuees aboard vehicles. Deactivation suppresses trigger
 events. Occupancy queries still return visible objects in the area.
+
+Mission 12 names an oil shutoff console that exists only as a child of
+the control building's floor. The console prototype has the usable flag
+(bit 2). The map stores the activated child IDs on the open house. At
+runtime the server and viewer give each enabled, named, usable child a
+separate object ID after the existing object and entity IDs. Its position
+and orientation compose the floor and child transforms. A runtime marker
+on the floor tells the viewer which attached meshes to skip so the
+console has a single pick target. This leaves the editor's saved placements
+unchanged. Eligibility beyond named usable children is unknown.

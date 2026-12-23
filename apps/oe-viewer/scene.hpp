@@ -310,6 +310,7 @@ class MapStream {
         bool person = false;
         bool open_house = false;
         std::vector<std::uint32_t> children; // MapObject::children
+        std::vector<std::int32_t> separate_controls;
     };
     void place_spawn(std::uint32_t id, const Prototype& p, Scene& scene);
     struct Scenery {

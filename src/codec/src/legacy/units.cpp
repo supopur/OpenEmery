@@ -784,4 +784,56 @@ unit_prototypes(const FileReader& read, const model::Map& map,
     return out;
 }
 
+void place_house_controls(const FileReader& read, model::Map& map) {
+    std::uint32_t last = 0;
+    for (const auto& obj : map.objects) last = std::max(last, obj.id);
+    for (const auto& entity : map.entities) last = std::max(last, entity.id);
+
+    ChildCache cache;
+    std::vector<model::MapObject> controls;
+    for (auto& obj : map.objects) {
+        if (obj.kind != model::MapObjectKind::OpenHouse || obj.prototype.empty()) continue;
+        const auto* house = child_prototype(read, obj.prototype, lower(obj.prototype), cache);
+        const auto* proto = house ? house->doc.root.child("Prototype") : nullptr;
+        const auto* list = proto ? find_child_ci(*proto, "Children") : nullptr;
+        if (!list) continue;
+        Mat4 parent;
+        for (int i = 0; i < 3; ++i) {
+            for (int j = 0; j < 3; ++j) parent.m[i][j] = obj.rotation.m[i][j];
+        }
+        parent.m[0][3] = obj.position.x;
+        parent.m[1][3] = obj.position.y;
+        parent.m[2][3] = obj.position.z;
+        for (const auto& child : list->children) {
+            if (!equal_ci(child.name, "Child")) continue;
+            const auto name = child.get_string("Name");
+            const auto file = child.get_string("Filename");
+            const int id = child.get_int("ID").value_or(-1);
+            if (!name || name->empty() || equal_ci(*name, "Unnamed") || !file || file->empty() || id < 0 ||
+                !model::child_on_at_start(obj, static_cast<std::uint32_t>(id),
+                                          child.get_int("Instantiate").value_or(1) != 0)) continue;
+            // Other named attachments (fire effects, wheels, glass) must remain
+            // under the house's control when scripts toggle their visibility.
+            const auto* part = child_prototype(read, *file, lower(*file), cache);
+            constexpr std::uint32_t kUsable = 1u << 2;
+            if (!part || !(part->unit.object_flags & kUsable)) continue;
+            if (last == UINT32_MAX || controls.size() >= 65536) break;
+            auto& marker = obj.extra.children.emplace_back();
+            marker.name = "oe_separate_control";
+            marker.set("id", id);
+            auto& target = controls.emplace_back();
+            target.id = ++last;
+            target.name = *name;
+            target.prototype = *file;
+            const Mat4 world = mul_mat4(parent, parse_child_transform(child));
+            target.position = mul_point(world, {});
+            target.bounds = {target.position, target.position};
+            for (int i = 0; i < 3; ++i) {
+                for (int j = 0; j < 3; ++j) target.rotation.m[i][j] = world.m[i][j];
+            }
+        }
+    }
+    for (auto& target : controls) map.objects.push_back(std::move(target));
+}
+
 } // namespace oe::codec::legacy

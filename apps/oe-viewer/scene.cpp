@@ -871,7 +871,13 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
         objects_.push_back({obj.rotation, obj.position, obj.bounds, obj.id, mover,
                             mover || named || obj.kind == model::MapObjectKind::OpenHouse,
                             obj.kind == model::MapObjectKind::Person,
-                            obj.kind == model::MapObjectKind::OpenHouse, obj.children});
+                            obj.kind == model::MapObjectKind::OpenHouse, obj.children, {}});
+        if (objects_.back().open_house) {
+            for (const auto& marker : obj.extra.children) {
+                if (marker.name == "oe_separate_control")
+                    objects_.back().separate_controls.push_back(marker.get_int("id").value_or(-1));
+            }
+        }
         const std::string key = asset_key(obj.prototype);
         auto& list = waiting_[key];
         if (list.empty()) {
@@ -1036,9 +1042,13 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
                 const auto kind = obj.person ? model::MapObjectKind::Person : model::MapObjectKind::Object;
                 for (std::size_t i = 0; i < p.parts.size(); ++i) {
                     const PrototypePart& part = p.parts[i];
+                    // Named controls in open houses get their own placement for picking.
+                    const auto& controls = obj.separate_controls;
+                    const bool separate = std::find(controls.begin(), controls.end(), part.child) != controls.end();
                     if (part.child >= 0 &&
-                        !model::child_on_at_start(kind, obj.children, static_cast<std::uint32_t>(part.child),
-                                                  part.child_instantiated)) {
+                        (separate || !model::child_on_at_start(kind, obj.children,
+                                                              static_cast<std::uint32_t>(part.child),
+                                                              part.child_instantiated))) {
                         hidden.resize(p.parts.size(), false);
                         hidden[i] = true;
                     }
