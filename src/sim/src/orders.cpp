@@ -51,12 +51,16 @@ bool Simulation::start_order(Mover& m, Action& a) {
         return true;
     }
     case OrderKind::Negotiate:
-    case OrderKind::AskPerson:
-        if (inside || !persons_.find(a.other)) {
+    case OrderKind::AskPerson: {
+        const auto slot = world_.slot(a.other);
+        const bool building = kind == OrderKind::Negotiate && slot != World::kNoSlot &&
+                              world_.kind(slot) == ObjectKind::OpenHouse;
+        if (inside || (!building && !persons_.find(a.other))) {
             return false;
         }
         a.value = kind == OrderKind::Negotiate ? kNegotiateTime : kAskTime;
         return true;
+    }
     case OrderKind::Evacuate:
         return m.vehicle_like() && !m.vehicle && m.max_transports > 0;
     case OrderKind::EvacuatePerson:

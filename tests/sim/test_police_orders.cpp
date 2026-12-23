@@ -265,3 +265,27 @@ TEST_CASE("traffic control: a halt applies only to the approach the officer face
     sim.tick();
     CHECK_FALSE(sim.world().mover(behind)->stopped_by_roadblock);
 }
+
+TEST_CASE("orders: negotiation can target an occupied building while questioning needs a person") {
+    Simulation sim(order_setup());
+    const auto officer = spawn(sim, ObjectKind::Person, "cop.e4p", {}, PlayerId{1});
+    const auto plane = spawn(sim, ObjectKind::OpenHouse, "plane.e4p", {300, 0, 0});
+    auto action = order(officer, OrderKind::AskPerson);
+    action.target = plane;
+    sim.execute(action);
+    run(sim, 0.3f);
+    CHECK(sim.world().mover(officer)->actions.empty());
+    bool complete = false;
+    sim.set_mission_handler([&](const MissionCall& call) {
+        if (call.kind == MissionCall::Kind::PostAction && call.name == "EActionNegotiate" &&
+            call.params[0] == static_cast<int>(plane.value)) complete = true;
+        return 0;
+    });
+    sim.execute(cmd::SetMissionActive{true});
+    action.kind = OrderKind::Negotiate;
+    sim.execute(action);
+    run(sim, 1);
+    CHECK_FALSE(complete);
+    run(sim, 8);
+    CHECK(complete);
+}
