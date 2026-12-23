@@ -1302,13 +1302,24 @@ TEST_CASE("traffic control: special lights, a closure or an officer turn traffic
     const ObjectId driver{1}, sign{2};
     map.objects.push_back(placed(model::MapObjectKind::Vehicle, 1, {-1800, -150, 0}));
     bool officer = false, legacy = false, individual = false;
+    bool veto = false;
     SUBCASE("script redirects one car on the path") { individual = true; }
     SUBCASE("special lights") { legacy = true; }
     SUBCASE("native closure") {}
     SUBCASE("police redirect") { officer = true; }
+    SUBCASE("the mission refuses a police redirect") { officer = veto = true; }
     map.objects.push_back(placed(officer ? model::MapObjectKind::Person : model::MapObjectKind::Vehicle,
                                  2, {300, -150, 0}, officer ? kPi : 0));
     Simulation sim(map, {});
+    if (veto) {
+        sim.set_mission_handler([&](const MissionCall& call) {
+            if (call.kind != MissionCall::Kind::RedirectVehicle) return 0;
+            CHECK(call.object == sign);
+            CHECK(call.other == driver);
+            return 1;
+        });
+        sim.execute(cmd::SetMissionActive{true});
+    }
     if (officer) {
         cmd::PushOrder redirect;
         redirect.object = sign;
@@ -1334,11 +1345,22 @@ TEST_CASE("traffic control: special lights, a closure or an officer turn traffic
         sim.tick();
         const auto p = position_of(sim, driver);
         REQUIRE(distance_xy(before, p) < 40);
+        if (veto) {
+            if (sim.mission_calls_made(MissionCall::Kind::RedirectVehicle) > 0) {
+                for (int i = 0; i < 5; ++i) sim.tick();
+                CHECK(sim.mission_calls_made(MissionCall::Kind::RedirectVehicle) == 1);
+                CHECK_FALSE(sim.world().mover(driver)->redirect_source);
+                CHECK_FALSE(sim.world().mover(driver)->stopped_by_roadblock);
+                return;
+            }
+            continue;
+        }
         REQUIRE(p.x < 100);
         reached |= p.x > -500;
         turned |= reached && p.x < -1000 && p.y > 110;
         if (sim.world().mover(driver)->actions.empty()) break;
     }
+    CHECK_FALSE(veto);
     CHECK(turned);
     CHECK(sim.world().mover(driver)->path_direction == -1);
     CHECK(distance_xy(position_of(sim, driver), {-1850, 150, 0}) < 50);

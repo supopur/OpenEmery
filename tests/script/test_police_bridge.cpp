@@ -172,3 +172,46 @@ TEST_CASE("script: police and carrying actions bridge") {
     CHECK(call_int(host, *sid, "TestPeople") == 7);
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: mission vetoes a police halt per vehicle and pedestrian") {
+    Simulation sim(SimSetup{});
+    const auto cop = spawn(sim, ObjectKind::Person, "cop", "cop", {});
+    const auto car = spawn(sim, ObjectKind::Vehicle, "car", "car", {-100, 50, 0}, kNoPlayer);
+    const auto dealer = spawn(sim, ObjectKind::Person, "p", "dealer", {100, 0, 0}, kNoPlayer);
+    const auto witness = spawn(sim, ObjectKind::Person, "p", "witness", {200, 0, 0}, kNoPlayer);
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    sim.execute(cmd::SetMissionActive{true});
+    auto sid = (*host)->load_source("halt.script", R"(
+int calls = 0;
+int Count() { return calls; }
+object HaltMission : MissionScript
+{
+    bool OnHalt(Person *officer, GameObject *receiver)
+    {
+        if (officer->HasName("cop")) calls++;
+        return receiver->HasName("witness");
+    }
+};
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    sim.execute(cmd::SetHeading{cop, 3.14159265f});
+    cmd::PushOrder halt;
+    halt.object = cop;
+    halt.kind = OrderKind::Halt;
+    halt.value = 400;
+    halt.halt_type = 2;
+    halt.insert = ActionInsert::NewList;
+    sim.execute(halt);
+    run(sim, 0.5f);
+    CHECK(call_int(**host, *sid, "Count") == 3);
+    CHECK_FALSE(sim.world().mover(car)->stopped_by_roadblock);
+    CHECK(sim.world().mover(dealer)->halted_time <= 0);
+    CHECK(sim.world().mover(witness)->halted_time > 0);
+    sim.execute(halt);
+    run(sim, 0.5f);
+    CHECK(call_int(**host, *sid, "Count") == 6);
+    (*host)->set_simulation(nullptr);
+}
