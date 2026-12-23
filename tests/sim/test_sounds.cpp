@@ -123,3 +123,27 @@ TEST_CASE("virtual objects: touched by footprint, named without case") {
     sim.execute(cmd::SetHidden{inside, true});
     CHECK_FALSE(sim.colliding_with_virtual_object(inside, "KH_Back"));
 }
+
+TEST_CASE("sounds: closing a vehicle door plays CarDoorClose") {
+    model::UnitPrototype proto;
+    model::UnitDoor door;
+    door.name = "door1";
+    door.use = model::DoorUse::Equipment;
+    proto.doors.push_back(door);
+    SimSetup setup;
+    setup.units.emplace("car", proto);
+    Simulation sim(setup);
+    const ObjectId car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "car", {}, 0, PlayerId{1}});
+    sim.execute(cmd::PlayDoorAnimation{car, "door1", true, 0.05f, {}});
+    for (int i = 0; i < 4; ++i) sim.tick();
+    sim.execute(cmd::PlayDoorAnimation{car, "door1", false, 0.05f, {}});
+    bool played = false;
+    for (int i = 0; i < 4; ++i) {
+        sim.tick();
+        for (const ScriptSound& s : sim.sounds()) {
+            if (s.path == "mod:Audio/FX/Vehicles/CarDoorClose.wav") played = true;
+        }
+    }
+    CHECK(played);
+}

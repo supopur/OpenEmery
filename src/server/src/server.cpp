@@ -936,7 +936,13 @@ struct GameServer::Impl {
             s.execute(sim::cmd::AddMoney{price}); // could not be made: the money back
             return;
         }
-        if (it->vehicle) s.script_presentation().player(c.player).report_order(it->id, m.to_target);
+        if (it->vehicle) {
+            s.script_presentation().player(c.player).report_order(it->id, m.to_target);
+            const sim::Mover* mv = s.world().mover(id);
+            if (!mv || mv->params.mover_class != sim::MoverClass::Airplane) {
+                s.execute(sim::cmd::SetLight{id, sim::LightKind::Blue, 1});
+            }
+        }
         if (from_fleet) {
             s.execute(sim::cmd::DeployUnit{it->id, id});
         }

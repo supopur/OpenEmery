@@ -2173,6 +2173,9 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::ReturnToBase>) {
                 if (check_mover(c.object)) {
                     push_action(c.object, action(Action::Type::ReturnToBase), c.insert);
+                    if (world_.kind(world_.slot(c.object)) == ObjectKind::Vehicle) {
+                        apply(CommandMessage{kSystemPlayer, cmd::SetLight{c.object, LightKind::Blue, 0}});
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::DeleteOwner>) {
                 // Any object has an action list in the original (doors, barriers, props).
@@ -6923,6 +6926,7 @@ void Simulation::tick() {
     time_of_day_ = wrap_time_of_day(next_time);
     ++tick_;
     // Only unfinished animations need a tick. Finished poses remain in the snapshot.
+    std::vector<ObjectId> closed_vehicle_doors;
     std::erase_if(moving_doors_, [&](const auto& entry) {
         const auto& [id, name] = entry.first;
         if (!world_.exists(id)) return true;
@@ -6934,9 +6938,17 @@ void Simulation::tick() {
             const auto& d = it->second;
             const char* event = name.empty() ? "AnimationFinished" : (d.open ? "DoorOpened" : "DoorClosed");
             world_.events().raise({event, id, d.person, d.open ? 1 : 0, 0, d.duration, name, 0});
+            if (!name.empty() && !d.open && world_.kind(world_.slot(id)) == ObjectKind::Vehicle) {
+                closed_vehicle_doors.push_back(id);
+            }
         }
         return true;
     });
+    for (const ObjectId id : closed_vehicle_doors) {
+        apply(CommandMessage{kSystemPlayer,
+                             cmd::PlaySound{"mod:Audio/FX/Vehicles/CarDoorClose.wav",
+                                            world_.position(world_.slot(id)), true, false, 1.0f, id}});
+    }
     update_sounds(); // after everything moved
     update_area_events();
     update_script_camera(); // before the mission, which hears of a move that ended
