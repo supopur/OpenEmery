@@ -239,6 +239,10 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
 - `TaskType` on `<Prototype>` is the legacy `VehicleType` enum number (**confirmed** on
   the base squad: TLF 8, STW 17, MTW 15, PHC 16, ITW 20, NEF 21, RHC 22, RTW 24, ASF 4,
   cab 25; civil cars 0). `Vehicle::GetVehicleType` returns it.
+  **Confirmed** on base TLF, FLB and LPF: types 8, 10 and 11 respectively, each with
+  a `cannon` superstructure and an `Extinguish` command. BFERF’s three TLF_WERFER
+  helpers use 8, 8 and 11, and AUBMP’s DLK/FLB/TLF/TMF_WERFER helpers all use 8.
+  These helpers have a `CANNON` superstructure and empty command lists.
 - `TerrainClass` follows the order of the legacy terrain/mover classes; 8 is the
   airplane class (**confirmed** for LF, RHC and PHC, the flying ones in the base game).
   Mods do not always set it: KH's rescue helicopters (DRF, REGA, BMI, SAR) have

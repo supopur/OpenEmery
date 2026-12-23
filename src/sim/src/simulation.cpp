@@ -6348,8 +6348,10 @@ void Simulation::update(Mover& m) {
 
 void Simulation::extinguish_step(Mover& m, Action& a) {
     if (a.auto_extinguish) {
-        const Hose* hose = hose_of(m.id);
-        const float reach = hose && hose->size != HoseSize::None ? nozzle_reach(*hose) : fire_.params().hand_range;
+        const Hose* hose = m.vehicle_like() ? nullptr : hose_of(m.id);
+        const float reach = m.vehicle_like() ? fire_.params().cannon_range
+                            : hose && hose->size != HoseSize::None ? nozzle_reach(*hose)
+                                                                  : fire_.params().hand_range;
         const auto fire = fire_.fire(a.fire);
         const Vec3 at = world_.position(m.slot);
         if (!can_auto_extinguish(m) || !fire || !fire->burning || !world_.exists(a.other) ||

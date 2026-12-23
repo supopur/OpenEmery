@@ -213,8 +213,22 @@ std::optional<Vec3> Simulation::hose_start(const Hose& hose) const {
 }
 
 bool Simulation::can_auto_extinguish(const Mover& m) const {
-    if (m.auto_spray_held || !(m.equipment & (model::kEquipFireHose | model::kEquipFireExtinguisher)) ||
-        m.vehicle_like() || m.vehicle || m.house || (world_.flags(m.slot) & kHidden) ||
+    if (m.auto_spray_held || m.vehicle || m.house || (world_.flags(m.slot) & (kHidden | kUnplaced))) {
+        return false;
+    }
+    if (m.vehicle_like()) {
+        // Mods also spawn commandless TLF/LPF vehicles just for the roof monitor.
+        constexpr int kTlf = 8, kFlb = 10, kLpf = 11;
+        const int type = vehicle_type(m.id);
+        if (type != kTlf && type != kFlb && type != kLpf && !world_.ladder(m.id).water_on) {
+            return false;
+        }
+        const auto* u = unit(m.id);
+        const auto* command = world_.find_command(m.slot, "Extinguish");
+        return !(u && u->aerial) && (!command || command->enabled) && !fire_.destroyed(m.id) &&
+               world_.combat(m.id).auto_fire_target;
+    }
+    if (!(m.equipment & (model::kEquipFireHose | model::kEquipFireExtinguisher)) ||
         !world_.combat(m.id).auto_fire_target) {
         return false;
     }
@@ -235,8 +249,9 @@ void Simulation::auto_extinguish(Mover& m) {
     }
     const Vec3 at = world_.position(m.slot);
     const auto& params = fire_.params();
-    const auto* hose = hose_of(m.id);
-    float best = hose && hose->size != HoseSize::None ? nozzle_reach(*hose) : params.hand_range;
+    const auto* hose = m.vehicle_like() ? nullptr : hose_of(m.id);
+    float best = m.vehicle_like() ? params.cannon_range
+                 : hose && hose->size != HoseSize::None ? nozzle_reach(*hose) : params.hand_range;
     cmd::ExtinguishAction spray;
     spray.object = m.id;
     fire_.for_each_burning([&](FireId id, ObjectId owner, Vec3 point) {
@@ -254,8 +269,11 @@ void Simulation::auto_extinguish(Mover& m) {
     if (!spray.fire) {
         return;
     }
-    const float agent = std::round(params.hand_agent);
-    spray.agent = agent >= 0 && agent < kAgentCount ? static_cast<Agent>(static_cast<int>(agent)) : Agent::WaterSpray;
+    const bool cannon = m.vehicle_like();
+    spray.mode = cannon ? ExtinguishMode::Cannon : ExtinguishMode::Hand;
+    const float agent = std::round(cannon ? params.cannon_agent : params.hand_agent);
+    spray.agent = agent >= 0 && agent < kAgentCount ? static_cast<Agent>(static_cast<int>(agent))
+                                                   : (cannon ? Agent::WaterJet : Agent::WaterSpray);
     apply({kSystemPlayer, spray});
     if (!m.actions.empty()) {
         m.actions.front().auto_extinguish = true;

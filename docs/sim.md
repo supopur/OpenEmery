@@ -162,8 +162,12 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   including an appended order. Manual extinguishing still includes cooling after knockdown.
   A player's Stop (`ClearActions` or `StopMovement` from a player or a player's command
   script) holds this back until the unit gets another order, a hose or other equipment.
-  Fire targeting starts enabled. The script call `Person::EnableAutoTarget` switches both
-  fire and weapon targeting. AUBMP and FUBMP use this switch in their hose attachment scripts.
+  Idle TLF, FLB and LPF vehicles follow the same rules using cannon range, agent and flow.
+  This includes the separate monitor vehicles spawned by mods. An explicitly disabled
+  `Extinguish` command blocks automatic use. Other vehicles can target fires while their
+  water cannon is switched on. Dry aerials still need their own pump and monitor orders.
+  Fire targeting starts enabled. Both `Person::EnableAutoTarget` and `Vehicle::EnableAutoTarget`
+  switch fire and weapon targeting. AUBMP and FUBMP use this switch in their hose attachment scripts.
 - **What a person holds:** `Mover::equipment`, one legacy `EQUIP_*` value
   (`model::Equipment`; 0 = nothing). `Simulation::equipment()`.
 - **What an object carries:** `UnitPrototype::carries`, from the prototype's `OF_HAS_*`
@@ -2739,7 +2743,8 @@ Facts to get from the maintainer or the original game (not to guess):
   Mission 20 uses DriveAwayPerson at the installed window to attach the civilian.
   The civilian follows the basket down with the firefighter.
 - `cannon_in_use` is true while the basket person's front action is Extinguish or Cool. An interrupted move (action list replaced) settles where it is.
-- Not done yet: water cannon spraying (`water_on` is state only) and bucket effects.
+- With `water_on`, the cannon sprays ahead when it has no directed jet. An idle vehicle can
+  aim it at a fire automatically (see “Automatic firefighting” above). Bucket effects remain open.
 
 ## Freeplay
 

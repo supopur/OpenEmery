@@ -136,6 +136,71 @@ TEST_CASE("fire frame: cooling a place that does not burn is a jet that hits no 
     CHECK(s.agent_jets[0].source == ff);
 }
 
+TEST_CASE("fire frame: an idle vehicle monitor targets nearby fires without driving") {
+    auto options = setup();
+    options.units["monitor"].type = 8; // commandless TLF monitor
+    options.fire.params.fire_extinguish_time_scale = 0.001f;
+    options.fire.params.cannon_agent = static_cast<float>(Agent::WaterSpray);
+    Simulation sim(options);
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "monitor", {});
+    const auto far = spawn(sim, ObjectKind::Object, "crate.e4p", {1800, 0, 0});
+    const auto near = spawn(sim, ObjectKind::Object, "crate.e4p", {0, 900, 0});
+    const auto outside = spawn(sim, ObjectKind::Object, "crate.e4p", {-3000, 0, 0});
+    for (auto id : {far, near, outside}) {
+        sim.execute(cmd::Ignite{id, {}, 0});
+    }
+    run(sim, 1);
+    auto frame = snapshot(sim);
+    REQUIRE(frame.agent_jets.size() == 1);
+    CHECK(frame.agent_jets[0].source == truck);
+    CHECK(frame.agent_jets[0].mode == ExtinguishMode::Cannon);
+    CHECK(frame.agent_jets[0].agent == Agent::WaterSpray);
+    CHECK(frame.agent_jets[0].target.y == doctest::Approx(900));
+    CHECK(frame.agent_jets[0].hits_fire);
+
+    sim.execute(cmd::Wait{truck, 0.5f}); // even an appended order interrupts automatic spraying
+    sim.tick();
+    CHECK(snapshot(sim).agent_jets.empty());
+    sim.execute(cmd::SetHidden{near, true});
+    run(sim, 1);
+    frame = snapshot(sim);
+    REQUIRE(frame.agent_jets.size() == 1);
+    CHECK(frame.agent_jets[0].target.x == doctest::Approx(1800));
+    sim.execute(cmd::SetCombat{truck, CombatValue::AutoTarget, 0, {}});
+    run(sim, 1);
+    CHECK(snapshot(sim).agent_jets.empty());
+    sim.execute(cmd::SetHidden{far, true});
+    sim.execute(cmd::SetCombat{truck, CombatValue::AutoTarget, 1, {}});
+    run(sim, 1);
+    CHECK(snapshot(sim).agent_jets.empty());
+    CHECK(sim.world().mover(truck)->actions.empty());
+    CHECK(sim.world().position(sim.world().slot(truck)) == Vec3{});
+}
+
+TEST_CASE("fire frame: switching a water cannon on and off controls automatic fire targeting") {
+    auto options = setup();
+    options.fire.params.fire_extinguish_time_scale = 0.001f;
+    Simulation sim(options);
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "dlk.e4p", {});
+    const auto crate = spawn(sim, ObjectKind::Object, "crate.e4p", {0, 1200, 0});
+    sim.execute(cmd::Ignite{crate, {}, 0});
+    run(sim, 1);
+    CHECK(snapshot(sim).agent_jets.empty());
+    cmd::PushLadder toggle;
+    toggle.object = truck;
+    toggle.op = LadderOp::WaterOn;
+    sim.execute(toggle);
+    run(sim, 1);
+    const auto frame = snapshot(sim);
+    REQUIRE(frame.agent_jets.size() == 1);
+    CHECK(frame.agent_jets[0].target.y == doctest::Approx(1200));
+    CHECK(frame.agent_jets[0].hits_fire);
+    toggle.op = LadderOp::WaterOff;
+    sim.execute(toggle);
+    run(sim, 1);
+    CHECK(snapshot(sim).agent_jets.empty());
+}
+
 TEST_CASE("fire frame: a ladder's cannon that is switched on sprays ahead, as a monitor") {
     Simulation sim(setup());
     const ObjectId dlk = spawn(sim, ObjectKind::Vehicle, "dlk.e4p", {0, 0, 0});
