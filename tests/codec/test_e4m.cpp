@@ -519,7 +519,7 @@ TEST_CASE("e4m: person traits from the person record") {
     CHECK(t->medical_life_gain == 7);
     CHECK(t->blood_puddle);
     CHECK(t->role == 0);
-    p.extra.set("pmode", std::int64_t{3});
+    p.extra.set("pmode", std::int32_t{3});
     std::string block(96, '0');
     block[51] = '5'; // behaviour 5 at offset 25
     p.extra.set("person_b", block);
@@ -527,7 +527,7 @@ TEST_CASE("e4m: person traits from the person record") {
     REQUIRE(gangster);
     CHECK(gangster->role == 3);
     CHECK(gangster->behaviour == 5);
-    p.extra.set("pmode", std::int64_t{4});
+    p.extra.set("pmode", std::int32_t{4});
     p.extra.set("person_b", std::string(32, '0'));
     const auto swimmer = oe::codec::legacy::person_traits(p);
     REQUIRE(swimmer);
