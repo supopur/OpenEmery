@@ -491,6 +491,7 @@ void Menu::previous() {
         return;
     }
     switch (game.page) {
+    case Page::Debriefing:
     case Page::Briefing:
         game.page = Page::Campaign;
         break;
@@ -605,6 +606,19 @@ void Menu::run() {
     }
     if (game.page == Page::Direct)
         join_mode = Joining::Direct;
+    mission = game.operation;
+    const auto report_panel = [&](const char* title) {
+        panel("MainMenu/Campaign/background", title);
+        ImGui::GetWindowDrawList()->AddRectFilledMultiColor(
+            point(236, 252), point(788, 486), IM_COL32(19, 90, 142, 255), IM_COL32(14, 86, 139, 255),
+            IM_COL32(7, 45, 80, 255), IM_COL32(9, 54, 91, 255));
+    };
+    const auto paragraph = [](std::string text) {
+        for (std::size_t pos = 0; (pos = text.find(R"(\n)", pos)) != std::string::npos; ++pos)
+            text.replace(pos, 2, 1, '\n');
+        ImGui::TextWrapped("%s", text.c_str());
+    };
+    bool scroll_to_mission = true;
     bool playing_film = false;
     int shot_frame = 0;
     while (!game.quit && game.launch.empty()) {
@@ -752,6 +766,10 @@ void Menu::run() {
                     const float avail_w = ImGui::GetContentRegionAvail().x;
                     bool sel = (i == mission);
                     bool clicked = ImGui::InvisibleButton("##mrow", {avail_w, row_h});
+                    if (sel && scroll_to_mission) {
+                        ImGui::SetScrollHereY(0.5f);
+                        scroll_to_mission = false;
+                    }
                     bool over = ImGui::IsItemHovered();
                     if (clicked) {
                         mission = i;
@@ -778,7 +796,11 @@ void Menu::run() {
                         draw->AddText(font, px, tp, IM_COL32_WHITE, txt.c_str());
                         draw->PopClipRect();
                     };
-                    draw_col(std::to_string(m.index), p.x, 130 * scale, 0);
+                    std::string number = std::to_string(m.index);
+                    if (const auto score = game.best_scores.find(m.name);
+                        !game.active && score != game.best_scores.end())
+                        number += "   (" + std::to_string(score->second) + "%)";
+                    draw_col(number, p.x, 130 * scale, 0);
                     draw_col(game.strings.text(m.name), p.x + 140 * scale, 250 * scale, -1);
                     draw_col(std::to_string(m.dispatch_budget()), p.x + 395 * scale, 120 * scale, 0);
                     ImGui::PopID();
@@ -796,24 +818,60 @@ void Menu::run() {
         }
         case Page::Briefing: {
             const auto& m = game.missions[mission];
-            panel("MainMenu/Campaign/background", "Briefing");
+            report_panel("Briefing");
             label(game.strings.text(m.name), 245, 274, 530, 30, 15, kCyan);
             at(250, 312);
             ImGui::BeginChild("briefing", {524 * scale, 128 * scale});
             const std::string id = "ID_" + std::string(m.index < 10 ? "0" : "") + std::to_string(m.index);
-            if (const auto* body = game.strings.find(id)) {
-                std::string text = *body;
-                for (std::size_t pos = 0; (pos = text.find("\n", pos)) != std::string::npos; ++pos)
-                    text.replace(pos, 2, 1, '\n');
-                ImGui::TextWrapped("%s", text.c_str());
-            }
+            if (const auto* body = game.strings.find(id))
+                paragraph(*body);
             ImGui::EndChild();
             label("Budget  " + std::to_string(m.dispatch_budget()), 250, 449, 220, 25, 13, kGold, -1);
             if (!m.briefing_video.empty() && pda_button("Replay film", 630, 448, 142, 25))
                 playing_film = true;
-            if (ok("Start"))
+            if (ok("Start")) {
+                game.operation = mission;
                 game.play(m.map);
+            }
             if (back())
+                previous();
+            break;
+        }
+        case Page::Debriefing: {
+            const auto& m = game.missions[mission];
+            const auto& report = game.report;
+            const auto& status = report.status;
+            const bool won = status.result == sim::MissionResult::Succeeded;
+            report_panel("Results");
+            label(game.strings.text(m.name), 245, 270, 530, 30, 15, kCyan);
+            std::string verdict = won ? "Mission accomplished" : "Mission failed";
+            if (won) {
+                const auto percent = std::lround(std::clamp(status.rating, 0.f, 1.f) * 100.f);
+                verdict += "    " + std::to_string(percent) + "% efficiency";
+            }
+            label(verdict, 245, 300, 530, 24, 14, kGold);
+            at(250, 330);
+            ImGui::BeginChild("report", {524 * scale, 112 * scale});
+            for (const auto& text : {status.fail_reason, status.comment}) {
+                if (!text.empty())
+                    paragraph(game.strings.text(text));
+            }
+            for (const auto& goal : report.objectives) {
+                const char* state = goal.failed ? "Failed" : goal.accomplished ? "Done" : "Open";
+                paragraph(std::string(state) + "   " + game.strings.text(goal.key));
+            }
+            ImGui::EndChild();
+            label("Funds left  " + std::to_string(report.funds), 250, 449, 220, 25, 13, kGold, -1);
+            const bool next = won && !m.tutorial && !m.finale && mission + 1 < game.missions.size() &&
+                              !game.missions[mission + 1].tutorial;
+            if (next && ok("Next mission")) {
+                ++mission;
+                game.page = Page::Briefing;
+                playing_film = !game.missions[mission].briefing_video.empty();
+            }
+            if (pda_button(won ? "Replay" : "Retry", 445, 501, 136, 28))
+                game.page = Page::Briefing;
+            if (back("Missions"))
                 previous();
             break;
         }

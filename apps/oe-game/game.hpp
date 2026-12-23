@@ -48,7 +48,7 @@ struct Preferences {
     std::vector<model::ConfigSetting> mod;
 };
 
-enum class Page { Setup, Home, Mods, Campaign, Briefing, Freeplay, Credits, Settings, Network, Host, Direct, Quit };
+enum class Page { Setup, Home, Mods, Campaign, Briefing, Debriefing, Freeplay, Credits, Settings, Network, Host, Direct, Quit };
 
 struct Room {
     std::string id, name, map, mods, pin;
@@ -75,6 +75,9 @@ struct Game {
     std::vector<Mod> mods;
     std::size_t active = 0;
     std::vector<model::CampaignMission> missions;
+    std::size_t operation = 0;
+    viewer::CampaignReport report;
+    std::map<std::string, int> best_scores; // base campaign by mission name
     model::StringTable strings;
     std::vector<std::string> maps, assets, freeplay;
     std::string credits;

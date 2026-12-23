@@ -208,6 +208,15 @@ void Game::load_preferences() {
         if (auto parsed = codec::native::parse_toml(content)) {
             base = path_of(parsed->get_string("game"));
             preferences(*parsed, prefs, true);
+            if (const auto* scores = parsed->find("campaign")) {
+                if (const auto* table = std::get_if<codec::native::Table>(&scores->data)) {
+                    for (const auto& [key, value] : table->entries) {
+                        if (const auto* score = std::get_if<std::int64_t>(&value.data);
+                            score && *score >= 0 && *score <= 100)
+                            best_scores[key] = static_cast<int>(*score);
+                    }
+                }
+            }
         }
     }
 }
@@ -216,6 +225,12 @@ bool Game::save_preferences() {
     codec::native::Table table;
     table.set("game", utf8(base));
     preferences(table, prefs, false);
+    if (!best_scores.empty()) {
+        codec::native::Table campaign;
+        for (const auto& [key, score] : best_scores)
+            campaign.set(key, score);
+        table.set("campaign", std::move(campaign));
+    }
     if (file.empty()) {
         message = "No preferences folder available.";
         return false;

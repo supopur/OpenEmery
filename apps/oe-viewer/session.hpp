@@ -4,12 +4,14 @@
 #include "oe/drivers/renderer.hpp"
 #include "oe/net/lan.hpp"
 #include "oe/net/lobby.hpp"
+#include "oe/sim/mission.hpp"
 
 #include <array>
 #include <functional>
 #include <memory>
 #include <span>
 #include <string>
+#include <vector>
 
 namespace oe::viewer {
 
@@ -19,9 +21,18 @@ struct SetupProgress {
     float fraction = -1.f; // 0..1 progress, negative for indeterminate
 };
 
+struct CampaignReport {
+    sim::MissionStatus status;
+    std::vector<sim::MissionObjective> objectives;
+    std::int32_t funds = 0;
+};
+
 // A standalone run owns its window. A front end can lend one for a single session.
 // The server, client, renderer, script host and workers all die before run returns.
 struct Session {
+    // Set only by the single-player campaign menu. Copy the terminal snapshot
+    // before tearing down the client and the integrated server.
+    CampaignReport* campaign = nullptr;
     std::shared_ptr<drivers::Window> window;
     const vfs::Vfs* mounts = nullptr; // menu's read-only index, alive until run returns
     std::function<bool(drivers::Renderer&, net::Lobby&, net::Lan&)> lobby;

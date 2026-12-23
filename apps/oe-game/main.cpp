@@ -9,6 +9,7 @@
 #include "sim_view.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -134,6 +135,14 @@ bool Game::mount(std::size_t index) {
         }
     }
     std::stable_sort(missions.begin(), missions.end(), [](auto& a, auto& b) { return a.order < b.order; });
+    operation = 0;
+    if (index == 0) {
+        const auto next_mission = std::find_if(missions.begin(), missions.end(), [&](const auto& m) {
+            return !m.tutorial && !best_scores.contains(m.name);
+        });
+        if (next_mission != missions.end())
+            operation = static_cast<std::size_t>(next_mission - missions.begin());
+    }
     maps.clear();
     assets.clear();
     freeplay.clear();
@@ -294,6 +303,9 @@ int start(int argc, char** argv) {
         if (game.quit || game.launch.empty())
             continue;
         viewer::Session session;
+        game.report = {};
+        if (game.page == Page::Briefing)
+            session.campaign = &game.report;
         session.window = game.window;
         session.mounts = &game.files;
         session.master = game.prefs.master;
@@ -328,6 +340,16 @@ int start(int argc, char** argv) {
                                       game.prefs.height);
         game.launch.clear();
         game.page = Page::Home;
+        if (game.report.status.active) {
+            game.page = Page::Debriefing;
+            const auto& m = game.missions[game.operation];
+            if (!game.active && game.report.status.result == sim::MissionResult::Succeeded) {
+                auto& best = game.best_scores[m.name];
+                best = std::max(best, static_cast<int>(std::lround(
+                    std::clamp(game.report.status.rating, 0.f, 1.f) * 100.f)));
+                game.save_preferences();
+            }
+        }
         game.prefs.graphics = render::load_graphics_settings(game.graphics_file).settings;
     }
     return 0;

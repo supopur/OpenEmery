@@ -59,8 +59,8 @@ outside the installation.
   the active mod. Each launch of the program starts with the original game.
 - **Free Play** offers Endless Game and Challenge on installed free play maps.
 - **Campaign** lists missions with both a map and a script in campaign order. Each starts
-  independently. Mission scripting is incomplete, progression is unavailable and **Saved Games**
-  is disabled.
+  independently. On victory, **Next mission** follows campaign order. The tutorial is separate.
+  Mission scripting is incomplete and **Saved Games** is disabled.
 - **Multiplayer** opens the [LAN browser](multiplayer.md#lan-play). Use the arrows for
   direct IP, [public internet games and private codes](multiplayer.md#internet-play).
   Load the same mod on all machines before joining.
@@ -104,3 +104,15 @@ the text. **Replay film** plays it again, **Back** returns to the list and **Sta
 deploys. Missing films do not prevent deployment. The simulation starts after the
 briefing, so reading the orders costs no mission time. Missions 17 and 18 currently
 use the deployment allowance for dispatch instead of a separate transport screen.
+
+
+### Mission results
+
+When the server reports victory or failure, the campaign shows the mission's
+objectives, remaining funds and any result or failure message. **Retry** or
+**Replay** returns to the briefing. **Missions** goes back to the full list.
+After a win the base game stores the best efficiency percentage for each
+mission in the `[campaign]` section of `oe-game/game.toml`. A new launch selects
+the first unfinished operation. Mods do not change these scores. All operations
+remain available directly. Intervening city management and unit purchases
+between missions are not implemented.

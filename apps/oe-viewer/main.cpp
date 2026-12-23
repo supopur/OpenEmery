@@ -2153,6 +2153,14 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 sequence.input_elapsed += std::chrono::duration<double>(Clock::now() - *script_start).count();
             return 0;
         }
+        if (session.campaign && sim_view.game() && !sim_view.lan()) {
+            const auto snapshot = sim_view.game()->view().latest;
+            if (snapshot && snapshot->mission.active &&
+                snapshot->mission.result != sim::MissionResult::Running) {
+                *session.campaign = {snapshot->mission, snapshot->mission_objectives, snapshot->money};
+                return 0;
+            }
+        }
         if (load_reported && graphics_probe_wait >= 0 && graphics_probe_wait-- == 0) {
             graphics_probe.start(opt.measure_graphics);
         }
