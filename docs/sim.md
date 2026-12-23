@@ -59,7 +59,13 @@ for an unstarted head. Replacing an active head reuses its pre decision.
 Queued commands run after mover iteration. A command can still see itself
 in the list and push more actions. A `NewList` on its own unit appends a boundary
 entry and queues aborts. At completion the last such entry and everything after
-it survive. Commands targeting other units replace immediately. The simulation
+it survive. One compatibility exception covers a civilian released from hostage
+behaviour during a queued command. If the script schedules an unchecked command
+on that same civilian immediately before a replacement animation and waits, the
+civilian runs the command after the animation sequence. Montana's `AskPerson`
+uses this to send an interviewed witness back to a pedestrian path. A replacement
+that includes a new movement order still cancels the old command.
+Commands targeting other units replace immediately. The simulation
 uses action serials to find each entry again after callbacks, which can remove
 actors or change the list. Abort notifications from the queued command are
 delivered after the command returns and before its post.
@@ -830,6 +836,15 @@ design; the original's chasing was script-driven and every number here is a choi
   `#ifdef OPENEMERY` and still run in the original.
 - Scripts give escape paths with `SetObjectPath` / `GetObjectPath` / `RemoveObjectPath` and drive them with
   `PushActionUsePath`.
+- **Montana stolen vehicle.** In the carjacking variant, the person left at the scene
+  is the victim. The thief is already a passenger in a vehicle with the getaway role.
+  `DummyIsStolenCar` drives to the nearest point of one of four escape paths and follows
+  it immediately. Questioning the victim completes the investigation separately.
+  The remaining objectives are arrest and towing. Reaching the end of the escape
+  path with the thief aboard triggers mission failure for that callout.
+  An occupied getaway can use local recovery on the approach and the path itself,
+  including when it started as spawned traffic. A nearby junction alone does not
+  suppress recovery. A red light in front of the car or a police hold still stops it.
 - **KH**: its `FOXChase` command was changed (maintainer's mod) to use `PushActionMoveFollow` instead of
   repeated moves to where the car was; a missing `&&` in its `CheckTarget` was added. Its stolen car call
   (721) was rewritten in the same way (`CreateGetaway` in `FOXCallManager.script`, behind
@@ -1673,7 +1688,8 @@ gridlock timers intact.
 A blocked manoeuvre more than 1.5 vehicle lengths (clamped to 400–800 units) from
 the end keeps retrying instead of reporting arrival after 8 s.
 Searches are spaced at least 5 s apart on the same order and use the same worker as initial
-planning. Signal waits, map paths and NPC traffic do not trigger recovery; in a chase both the
+planning. Signal waits and ordinary map traffic do not trigger recovery. Occupied
+getaways can recover on scripted paths even before pursuit. In a chase both the
 getaway car and its pursuers recover.
 
 ### Map paths

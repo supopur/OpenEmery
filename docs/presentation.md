@@ -1345,6 +1345,9 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
   positive intensity use the fire symbol. Smoke-only, non-selectable vehicle markers
   omit the world plume. The mod controls blinking. Fleeing gangsters get both the radar
   symbol and the overhead icon described in [legacy/ui.md](legacy/ui.md).
+  The same markers follow occupied getaway vehicles and vehicles running an
+  escape action. Passengers stay hidden. After they bail out, fleeing suspects
+  on foot carry their own markers. The radar symbol uses the People layer.
 - **Messages panel** (top): starts collapsed (to its tab; to its message line while a message
   runs). Its first tab, **Tasks**, lists free play's tasks ("07:31 Vehicle on fire!", the
   points once over, STILL OPEN in yellow, COMPLETE in green, FAILED in red), then the calls;

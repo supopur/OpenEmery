@@ -824,6 +824,13 @@ bool squad_vehicle_type(std::int32_t t) {
            t == 500;
 }
 
+// A script can turn an ordinary traffic car into a getaway before police give chase.
+// After the occupants bail out, the marker belongs to the fleeing people instead.
+bool occupied_getaway(const Simulation& sim, const Mover& m) {
+    constexpr std::int32_t kGetawayType = 28; // VT_GANGSTER_GETAWAY
+    return (!m.passengers.empty() || !m.transports.empty()) && sim.vehicle_type(m.id) == kGetawayType;
+}
+
 } // namespace
 
 bool Simulation::is_player_unit(ObjectId object) const {
@@ -2545,7 +2552,11 @@ void Simulation::dispatch_action_completions() {
         const auto find = [&] { return std::ranges::find(m->actions, serial, &Action::serial); };
         const auto current = find();
         if (current == m->actions.end()) continue;
+        bool released_witness = false;
         if (current->type == Action::Type::ExecuteCommand && command_handler_) {
+            const auto* person = persons_.find(id);
+            const bool hostage = person && person->role == PersonRole::Civilian &&
+                                 person->behaviour == kBehaviourCivilianHostage;
             const Action& a = *current;
             const ScriptCommandCall call{id, a.command, a.other, a.fire, a.target, a.has_pos, a.child_id,
                                          a.check_target, {static_cast<cmd::MapTarget::Kind>(a.mode), a.path}};
@@ -2553,6 +2564,10 @@ void Simulation::dispatch_action_completions() {
             command_serial_ = action_serial_;
             const PlayerId previous_player = std::exchange(script_player_, a.script_player);
             command_handler_(call);
+            if (hostage) {
+                const auto* after = persons_.find(id);
+                released_witness = after && after->behaviour == 0;
+            }
             script_player_ = previous_player;
             executing_command_ = kNoObject;
             world_.events().raise({"CommandExecuted", id, call.target, call.child_id, 0, 0.0f,
@@ -2582,9 +2597,23 @@ void Simulation::dispatch_action_completions() {
             }
         }
         if (boundary) {
-            const auto first = std::ranges::find(m->actions, boundary, &Action::serial);
-            if (first != m->actions.end()) {
-                m->actions.erase(m->actions.begin(), first);
+            auto& q = m->actions;
+            auto first = std::ranges::find(q, boundary, &Action::serial);
+            if (first != q.end()) {
+                // Montana releases a witness and queues a self-command to resume walking,
+                // then starts a new talk/wait/idle list. Finish talking before walking away.
+                if (released_witness && first != q.begin() && first->type == Action::Type::SwitchAnim) {
+                    const auto prev = first - 1;
+                    if (prev->serial > command_serial_ && prev->type == Action::Type::ExecuteCommand &&
+                        prev->other == id && !prev->check_target &&
+                        std::all_of(first, q.end(), [](const Action& a) {
+                            return a.type == Action::Type::SwitchAnim || a.type == Action::Type::Wait;
+                        })) {
+                        std::rotate(prev, first, q.end());
+                        first = prev;
+                    }
+                }
+                q.erase(q.begin(), first);
                 reset_route(*m);
             }
         }
@@ -4361,9 +4390,11 @@ bool Simulation::recover_vehicle(Mover& m) {
     // vehicle even before anyone pursues it. Pursuers must keep following the trail.
     const bool evading = !m.actions.empty() && m.actions.front().type == Action::Type::Evade;
     const bool moving_to_point = !m.actions.empty() && m.actions.front().type == Action::Type::Move;
-    if (m.recovery_delay > 0 || m.phasing_time >= 0 || m.ghost_time > 0 || m.traffic || cls == MoverClass::Boat || cls == MoverClass::Ship ||
-        (!evading && !moving_to_point && !is_player_unit(m.id)) ||
-        (!m.actions.empty() && m.actions.front().type == Action::Type::FollowPath)) {
+    const bool following = !m.actions.empty() && m.actions.front().type == Action::Type::FollowPath;
+    const bool escaping = (moving_to_point || following) && !m.stopped_by_roadblock && occupied_getaway(*this, m);
+    if (m.recovery_delay > 0 || m.phasing_time >= 0 || m.ghost_time > 0 || cls == MoverClass::Boat ||
+        cls == MoverClass::Ship ||
+        (!escaping && (m.traffic || following || (!evading && !moving_to_point && !is_player_unit(m.id))))) {
         return false;
     }
     const auto start = Clock::now();
@@ -5014,9 +5045,11 @@ bool Simulation::drive(Mover& m) {
     } else {
         m.jam_time = std::max(0.0f, m.jam_time - 2 * dt);
     }
-    // Waiting at a light, behind who waits there, or giving way is no jam.
+    // A red light or yielding is no jam. Ordinary traffic also waits in the queue
+    // behind it. A getaway can work round a parked car near a green light.
     if (at_light || m.yield_time > 0 ||
-        (!chasing && m.queued && world_.owner(m.slot) == kNoPlayer && signal_wait_at(pos) > 0)) {
+        (!chasing && m.queued && world_.owner(m.slot) == kNoPlayer && signal_wait_at(pos) > 0 &&
+         !occupied_getaway(*this, m))) {
         m.jam_time = 0;
     }
     // Braking can stop us before a collision ever triggers the back-off below.
@@ -7269,6 +7302,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.vehicle_type = (s.flags & kPlayerUnit) && world_.kind(m.slot) == ObjectKind::Vehicle
                              ? vehicle_type(m.id)
                              : 0;
+        if (occupied_getaway(*this, m) || (!m.actions.empty() && m.actions.front().type == Action::Type::Evade))
+            s.flags |= kFleeingSuspect;
         s.animation = m.animation;
         s.hand_model = m.hand_model;
         s.action = m.actions.empty() ? 0 : static_cast<std::uint8_t>(static_cast<int>(m.actions.front().type) + 1);

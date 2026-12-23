@@ -1742,3 +1742,79 @@ TEST_CASE("simulation: a player unit bypasses a long queue that formed after dis
     CHECK(position_of(sim, id).x > 7500);
     CHECK(sim.driving_stats().phasings == 0);
 }
+
+TEST_CASE("simulation: a released witness finishes talking before resuming the civilian route") {
+    Simulation sim(SimSetup{});
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "witness", {}, 0, kNoPlayer});
+    bool release = true;
+    SUBCASE("interview") {}
+    SUBCASE("an ordinary animation replacement still cancels the command") { release = false; }
+    if (release) {
+        sim.execute(cmd::SetPersonBehaviour{
+            id, cmd::BehaviourSetting::Behaviour, kBehaviourCivilianHostage, false, {}});
+    }
+    int resumes = 0;
+    sim.set_command_handler([&](const Simulation::ScriptCommandCall& call) {
+        if (call.command == "resume") {
+            ++resumes;
+            sim.execute(cmd::MoveTo{id, {500, 0, 0}});
+            return;
+        }
+        sim.execute(cmd::SetPersonBehaviour{id, cmd::BehaviourSetting::Behaviour, 0, false, {}});
+        sim.execute(cmd::ExecuteCommand{id, "resume", id, {}, {}, false, 0, false});
+        sim.execute(cmd::SwitchAnim{id, "talk", ActionInsert::NewList});
+        sim.execute(cmd::Wait{id, 2});
+        sim.execute(cmd::SwitchAnim{id, "idle"});
+        sim.execute(cmd::SwitchAnim{id, "idle", ActionInsert::Insert});
+    });
+    sim.execute(cmd::ExecuteCommand{id, "question", id, {}, {}, false, 0, false});
+    for (int i = 0; i < 40; ++i) sim.tick();
+    CHECK(resumes == 0);
+    REQUIRE(run_until_idle(sim, id, 10));
+    CHECK(resumes == (release ? 1 : 0));
+    CHECK((position_of(sim, id).x > 400) == release);
+}
+
+TEST_CASE("simulation: a stolen car carries the radar marker and detours on its escape path") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.name = "escape";
+    path.kind = model::MapEntityKind::Path;
+    path.points = {{-1600, 0, 0}, {0, 0, 0}, {1600, 0, 0}};
+    map.entities.push_back(path);
+    // A nearby signal on a different street must not suppress recovery indefinitely.
+    for (int i = 0; i < 2; ++i) {
+        model::MapEntity line;
+        line.kind = model::MapEntityKind::VirtualObject;
+        line.name = "traffic_1_" + std::to_string(i);
+        line.area.emplace();
+        const float y = i == 0 ? 900.f : 1100.f;
+        line.area->points = {{-900, y, 0}, {-500, y, 0}, {-500, y + 20, 0}, {-900, y + 20, 0}};
+        map.entities.push_back(line);
+    }
+    Simulation sim(map, {});
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "car", path.points.front(), 0, kNoPlayer});
+    const auto thief = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "driver", path.points.front(), 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "parked", {-600, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::SetMaxPassengers{car, 1});
+    sim.execute(cmd::AddPassenger{car, thief});
+    Snapshot snap;
+    const auto marked = [&] {
+        sim.write_snapshot(snap);
+        return (snap.find(car)->flags & kFleeingSuspect) != 0;
+    };
+    CHECK_FALSE(marked());
+    sim.execute(cmd::SetVehicleRole{car, 28});
+    sim.execute(cmd::SetObjectPath{car, "escape"});
+    sim.execute(cmd::FollowPath{car, "escape"});
+    CHECK(marked());
+    CHECK((snap.find(thief)->flags & kInVehicle) != 0);
+    REQUIRE(run_until_idle(sim, car, 35));
+    CHECK(marked());
+    CHECK(snap.find(car)->position.x > 1300);
+    sim.execute(cmd::RemovePassenger{car, thief});
+    CHECK_FALSE(marked());
+}
