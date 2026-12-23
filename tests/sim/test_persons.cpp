@@ -891,3 +891,16 @@ TEST_CASE("persons: DekonP waits through a pause and finishes only after stoppin
     CHECK(person(sim, id).contamination == 0);
     CHECK_FALSE(sim.world().mover(id)->vehicle);
 }
+
+TEST_CASE("persons: placed gangster role and behaviour override the civilian prototype") {
+    PersonSystem persons;
+    const model::PersonPrototype civilian;
+    model::PersonTraits traits;
+    traits.role = 3;
+    traits.behaviour = 4;
+    persons.add(ObjectId{1}, &civilian, &traits, false);
+    const auto* dealer = persons.find(ObjectId{1});
+    REQUIRE(dealer);
+    CHECK(dealer->role == PersonRole::Gangster);
+    CHECK(dealer->behaviour == 4);
+}

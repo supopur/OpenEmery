@@ -518,6 +518,15 @@ TEST_CASE("e4m: person traits from the person record") {
     CHECK(t->contamination_life_drain == 2);
     CHECK(t->medical_life_gain == 7);
     CHECK(t->blood_puddle);
+    CHECK(t->role == 0);
+    p.extra.set("pmode", std::int64_t{3});
+    std::string block(96, '0');
+    block[51] = '5'; // behaviour 5 at offset 25
+    p.extra.set("person_b", block);
+    const auto gangster = oe::codec::legacy::person_traits(p);
+    REQUIRE(gangster);
+    CHECK(gangster->role == 3);
+    CHECK(gangster->behaviour == 5);
 
     // Not a person, or a broken record: nothing.
     MapObject o = object(MapObjectKind::Object, 6);

@@ -90,6 +90,10 @@ void PersonSystem::add(ObjectId id, const model::PersonPrototype* prototype, con
         p.behaviour = std::max(0, p.squad_type);
     }
     if (traits) {
+        if (traits->role > 0 && traits->role < kPersonRoleCount) {
+            p.role = static_cast<PersonRole>(traits->role);
+            if (traits->behaviour >= 0) p.behaviour = traits->behaviour;
+        }
         p.health = std::max(0.0f, traits->health);
         p.max_health = std::max(1000.0f, p.health);
         p.life = std::max(0.0f, traits->life);

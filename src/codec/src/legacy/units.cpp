@@ -193,6 +193,18 @@ std::optional<model::PersonTraits> person_traits(const model::MapObject& object)
     t.contamination_life_drain = std::max(0.0f, f32_at(b, 111, 2));
     t.medical_life_gain = std::max(0.0f, f32_at(b, 115, 10));
     t.blood_puddle = b[119] != 0;
+    // Gangsters often use civilian prototypes. The placed role and behaviour
+    // are what mission scripts inspect when the prisoner leaves the map.
+    if (object.extra.get_int("pmode") == 3) {
+        const auto block = hex_bytes(object.extra.get_string("person_b").value_or(""));
+        if (block && block->size() == 48) {
+            const auto behaviour = u32_at(*block, 25);
+            if (behaviour <= 9) {
+                t.role = 3;
+                t.behaviour = static_cast<std::int8_t>(behaviour);
+            }
+        }
+    }
     return t;
 }
 

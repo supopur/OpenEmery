@@ -133,6 +133,16 @@ Subtype suffixes immediately follow `sub_ver`:
   - `pmode in (1, 2, 5)`: `5B + u8 b_no_hall`; if `b_no_hall == 0` -> `lstr8 waiting_point + 9B`, else `14B` (**confirmed**).
   - `pmode == 3`: `48B` (**confirmed**).
   - `pmode == 4`: `16B` (**confirmed**).
+  - **Likely** mode 3 overrides the prototype with the gangster role. The
+    little-endian word at offset 25 of the 48-byte block is **likely** its
+    behaviour. Across all 20 campaign maps the 20 mode-3 people have values
+    1 (2), 3 (6), 4 (2), 5 (6) and 8 (4) (**confirmed**). Both dealers in
+    mission 3 have 4 (armed civilian behaviour). The five dealers in mission
+    5 and the factory owner in mission 10 have 5 (unarmed civilian behaviour).
+    The mission 3 script checks the gangster role at departure and mission
+    10 checks the factory owner's behaviour at arrest. OpenEmery reads this
+    override for mode 3 with a valid behaviour in 0–9. Other modes keep the
+    prototype role.
   - **Likely** the placed person role. Across 25 base, three old KH and four BFERF
     maps, all 58 people with mode 2 have `u_placed = 10`. The little-endian word at
     offset 1 in the five-byte `person_b` block matches squad behaviour values

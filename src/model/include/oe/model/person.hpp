@@ -46,6 +46,8 @@ struct PersonTraits {
     float medical_life_gain = 10;      // life per second while treated
     std::array<float, kInjuryReasonCount> resistance{};
     bool blood_puddle = false; // likely: the injured lies in a puddle of blood
+    std::uint8_t role = 0;      // placed override, 0 keeps the prototype role
+    std::int8_t behaviour = -1; // initial behaviour for that role, -1 keeps the default
     // Words whose meaning is unknown (offsets 0 and 4 of the record, injured bit removed).
     std::uint32_t flags = 0, state = 0;
 
