@@ -245,6 +245,7 @@ codec::native::NativeMap MapDocument::native() const {
     out.map.cell_grid = m.cell_grid;
     out.map.environment = m.environment;
     out.map.scoring = m.scoring;
+    out.map.legacy_scoring = m.legacy_scoring;
     out.map.conditions = m.conditions;
     out.map.extra = m.extra;
     if (header_edited_) { // otherwise the bytes read stay as they were
