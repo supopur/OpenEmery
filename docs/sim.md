@@ -3014,7 +3014,11 @@ Each running campaign tick starts with `Update`, `GetMissionState` and trigger
 checks. Action callbacks precede named timers. Timers due together run in bytewise
 name order and a callback can still cancel a later one. A cutscene holds timers
 already present until it ends, retaining any explicit pause. A new or restarted
-timer runs inside the scene. The countdown and `OETimer` are independent.
+timer runs inside the scene. In particular `Mission::StartSingleTimer` with
+a true third argument advances the next phase during a cutscene. Missions 08,
+14, 17, 19 and 20 use this form. Outside a scene the bridge still interprets
+this flag as an initial pause, which remains unconfirmed. The countdown and
+`OETimer` are independent.
 `PlayComment` sets the script playback flag for 70 ticks, an approximation
 independent of client playback and clip length.
 

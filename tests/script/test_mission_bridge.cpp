@@ -50,6 +50,7 @@ TEST_CASE("script: Mission:: API, triggers, and MissionScript callbacks") {
 int CheckPendingPerson(Person *p) { return p->IsValid() ? 1 : 0; }
 int g_scene_updates = 0;
 int Scenes() { return g_scene_updates; }
+int NextScenePhase() { return Mission::StartSingleTimer("phase", 0.1f, true) ? 1 : 0; }
 int g_timers = 0;
 int g_triggers = 0;
 int g_countdowns = 0;
@@ -140,6 +141,7 @@ int Setup()
     Mission::PlayHint("ID_HINT");
 
     Mission::StartSingleTimer("t1", 0.10f);
+    Mission::StartSingleTimer("paused", 0.10f, true);
     if (!Mission::TimerIsStarted("t1")) return 0;
 
     Mission::SetCountDownColor(1.0f, 0.5f, 0.0f);
@@ -229,7 +231,9 @@ int Queries()
     CHECK(sim.game_speed() == doctest::Approx(0.75));
     sim.execute(cmd::SetMissionCutscene{true});
 
-    // The countdown continues but the existing named timer waits for the scene to end.
+    // A one-shot started in the scene advances its next phase. Timers started
+    // before it keep their remaining time and any explicit pause.
+    REQUIRE(call_int(host, *sid, "NextScenePhase") == 1);
     sim.execute(cmd::SetPosition{unit, {0, 0, 0}});
     for (int i = 0; i < 20; ++i) {
         sim.tick();
@@ -237,12 +241,15 @@ int Queries()
 
     CHECK(call_int(host, *sid, "Scenes") == 20);
     sim.execute(cmd::SetMissionCutscene{false});
-    CHECK(call_int(host, *sid, "GetTimers") == 0);
+    CHECK_FALSE(sim.is_mission_timer_started("phase"));
+    CHECK(sim.is_mission_timer_started("t1"));
+    CHECK(call_int(host, *sid, "GetTimers") == 1);
     CHECK(call_int(host, *sid, "GetTriggers") == 20);
     for (int i = 0; i < 2; ++i) {
         sim.tick();
     }
-    CHECK(call_int(host, *sid, "GetTimers") == 1);
+    CHECK(call_int(host, *sid, "GetTimers") == 2);
+    CHECK(sim.is_mission_timer_started("paused"));
     CHECK(call_int(host, *sid, "GetCountdowns") == 1);
     CHECK(call_int(host, *sid, "CheckTriggerAfterMove") == 1);
     for (int i = 22; i < 69; ++i) sim.tick();

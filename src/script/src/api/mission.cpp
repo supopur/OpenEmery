@@ -154,7 +154,12 @@ bool IsDefaultLogicPositive() {
 bool IsDefaultLogicNegative() { return false; }
 
 bool StartSingleTimer(const char* name, float seconds, bool startPaused) {
-    return start_timer(name, seconds, false, startPaused);
+    // The railway cutscene chains its next two phases with this flag set,
+    // without ever unpausing those timers. Preserve the existing interpretation
+    // outside cutscenes, where the flag's meaning is uncertain.
+    const auto* s = bridge::simulation();
+    const bool paused = startPaused && s && !s->mission_status().cutscene;
+    return start_timer(name, seconds, false, paused);
 }
 
 bool StartIntervalTimer(const char* name, float seconds, bool startPaused) {
