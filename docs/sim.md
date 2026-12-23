@@ -3095,3 +3095,10 @@ but the installation supplies no usable patient capacity. On missions with
 a deployment allowance the server gives this type 32 transport places when
 no capacity is specified. The number is an OpenEmery fallback. The original
 capacity is unknown.
+
+The installed Mission 17 test dispatches fire and decontamination vehicles,
+enters the lab for the documents, treats the contaminated group one trip at a
+time and carries casualties into the aircraft. It checks all three objectives
+and the script's final result. It places responders at work sites and moves
+clean patients away from incoming casualties. It skips debris removal, long
+journeys and the command menu checks for those actions.

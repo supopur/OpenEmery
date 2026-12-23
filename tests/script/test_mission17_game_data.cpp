@@ -1,0 +1,100 @@
+#include "patrol_mission.hpp"
+
+#include "oe/model/unit.hpp"
+
+using namespace oe;
+
+TEST_CASE("campaign: Mission 17 secure the laboratory documents" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    test_campaign::run("Maps/m17.e4m", [](test_campaign::Scene& scene) {
+        auto& s = scene.s;
+        const auto& world = s.world();
+        CHECK(s.money() == 25000);
+        REQUIRE(s.has_mission_objective("M17_SECURE_DOCUMENTS"));
+        REQUIRE_FALSE(s.is_mission_objective_accomplished("M17_SECURE_DOCUMENTS"));
+        sim::ObjectId aircraft;
+        for (const auto& vehicle : world.movers()) {
+            if (vehicle.vehicle_like() && s.vehicle_type(vehicle.id) == 400)
+                aircraft = vehicle.id;
+        }
+        REQUIRE(aircraft);
+        REQUIRE(world.mover(aircraft)->max_transports >= 10);
+        const auto lab = world.find_by_name("lab");
+        REQUIRE(lab);
+        const auto door = s.door_point(lab, model::DoorUse::None, {}, true);
+        REQUIRE(door);
+        net::CallUnit call;
+        call.service = 0;
+        call.unit = "RW";
+        const auto truck = world.next_id();
+        scene.client.send(call);
+        scene.step();
+        REQUIRE(world.mover(truck));
+        auto station = scene.at(truck);
+        station.y -= 600;
+        scene.place(truck, station);
+        REQUIRE_FALSE(world.mover(truck)->passengers.empty());
+        const auto crew = world.mover(truck)->passengers.front();
+        s.execute(sim::cmd::ClearActions{truck});
+        s.execute(sim::cmd::LeaveVehicle{crew});
+        REQUIRE(scene.until([&] { return !world.mover(crew)->vehicle; }, 120));
+        s.execute(sim::cmd::SetPosition{crew, *door});
+        s.execute(sim::cmd::EnterHouse{crew, lab});
+        REQUIRE(scene.until([&] { return s.is_mission_objective_accomplished("M17_SECURE_DOCUMENTS"); }, 240));
+        std::vector<sim::ObjectId> contaminated;
+        for (const auto& person : s.persons().all()) {
+            if (person.contamination) contaminated.push_back(person.id);
+        }
+        REQUIRE_FALSE(contaminated.empty());
+        const auto dekon = world.next_id();
+        call.unit = "DEKON";
+        scene.client.send(call);
+        scene.step();
+        REQUIRE(world.mover(dekon));
+        REQUIRE_FALSE(world.mover(dekon)->passengers.empty());
+        const auto hazmat = world.mover(dekon)->passengers.front();
+        auto staging = scene.at(dekon);
+        staging.x += 1200;
+        scene.place(dekon, staging);
+        s.execute(sim::cmd::LeaveVehicle{hazmat});
+        REQUIRE(scene.until([&] { return !world.mover(hazmat)->vehicle; }, 120));
+        for (const auto id : contaminated) {
+            CAPTURE(id.value);
+            auto entrant = id;
+            if (s.persons().find(id)->injured) {
+                scene.place(hazmat, scene.at(id));
+                s.execute(sim::cmd::Lift{hazmat, id});
+                REQUIRE(scene.until([&] { return s.persons().find(hazmat)->carrying == id; }, 60));
+                entrant = hazmat;
+            }
+            scene.place(entrant, staging);
+            s.execute(sim::cmd::EnterVehicle{entrant, dekon});
+            REQUIRE(scene.until([&] { return world.mover(id)->vehicle == dekon; }, 200));
+            REQUIRE(scene.until([&] { return world.mover(dekon)->transports.empty(); }, 320));
+            CHECK_FALSE(s.persons().find(id)->contamination);
+            auto clean = staging;
+            clean.y += 1200;
+            scene.place(id, clean);
+        }
+        REQUIRE(scene.until([&] { return s.is_mission_objective_accomplished("M17_DECONTAMINATE"); }, 60));
+        std::vector<sim::ObjectId> injured;
+        for (const auto& p : s.persons().all()) {
+            if (p.injured && !p.dead) injured.push_back(p.id);
+        }
+        REQUIRE_FALSE(injured.empty());
+        // Shorten the journeys and bypass debris here. The aircraft is the one
+        // placed on the map, so it must have space without a scripted seat change.
+        for (const auto id : injured) {
+            CAPTURE(id.value);
+            scene.place(hazmat, scene.at(id));
+            s.execute(sim::cmd::Lift{hazmat, id});
+            REQUIRE(scene.until([&] { return s.persons().find(hazmat)->carrying == id; }, 60));
+            const auto loading = s.door_point(aircraft, model::DoorUse::Person, staging);
+            scene.place(hazmat, loading.value_or(scene.at(aircraft)));
+            s.execute(sim::cmd::PutInVehicle{hazmat, aircraft, {}});
+            REQUIRE(scene.until([&] { return world.mover(id)->vehicle == aircraft; }, 200));
+        }
+        REQUIRE(scene.until([&] { return s.is_mission_objective_accomplished("M17_PLACE_INJURED"); }, 60));
+        CHECK(s.mission_status().result == sim::MissionResult::Succeeded);
+    });
+}
