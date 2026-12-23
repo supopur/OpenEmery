@@ -1,3 +1,4 @@
+#include "player_patrol.hpp"
 #include "rescue_mission.hpp"
 
 using namespace oe;
@@ -27,12 +28,23 @@ TEST_CASE("campaign: Mission 16 free the drummer and rescue the festival crowd" 
         REQUIRE(world.mover(rw));
         REQUIRE_FALSE(world.mover(rw)->passengers.empty());
         const auto ff = world.mover(rw)->passengers.front();
-        s.execute(sim::cmd::LeaveVehicle{ff});
+        scene.place(rw, scene.at(pylon));
+        order(scene, rw, "EmptyCar", rw);
         REQUIRE(scene.until([&] { return !world.mover(ff)->vehicle; }, 120));
-        scene.place(ff, scene.at(pylon));
+        const auto pad = s.jumppad_target(pylon);
+        REQUIRE(pad);
+        scene.place(ff, *pad);
         s.execute(sim::cmd::SetEquipment{ff, model::kEquipJumppad});
-        s.execute(sim::cmd::UseEquipment{ff, pylon, 0, {}, 3});
-        for (int i = 0; i < 80; ++i) s.tick();
+        order(scene, ff, "UseJumppad", pylon);
+        REQUIRE(scene.until([&] {
+            const auto& actions = world.mover(ff)->actions;
+            return !actions.empty() && actions.front().type == sim::Action::Type::UseEquipment;
+        }, 150));
+        const auto man = world.find_by_name("pylonman");
+        REQUIRE(world.mover(man));
+        REQUIRE(world.mover(man)->house == pylon);
+        REQUIRE(scene.until([&] { return !world.mover(man)->house; }, 120));
+        REQUIRE(scene.until([&] { return scene.at(man) == *pad; }, 60));
 
         const std::uint32_t blocked = 1u << 31, pullable = 32, flotsam = 4096;
         CHECK((s.object_flags(drummer) & blocked) != 0);
@@ -41,27 +53,18 @@ TEST_CASE("campaign: Mission 16 free the drummer and rescue the festival crowd" 
             REQUIRE((s.object_flags(section) & flotsam) != 0);
             scene.place(ff, scene.at(section));
             s.execute(sim::cmd::SetEquipment{ff, model::kEquipShears});
-            net::Click click{};
-            click.target = section;
-            click.position = scene.at(section);
-            scene.client.send(net::Order{{ff}, "M16UseShears", click});
-            scene.step();
+            order(scene, ff, "M16UseShears", section);
             REQUIRE(scene.until([&] { return s.object_flags(section) & pullable; }, 260));
             CHECK((s.object_flags(section) & flotsam) == 0);
             scene.place(ff, scene.at(section));
             s.execute(sim::cmd::SetEquipment{ff, 0});
-            sim::cmd::PushOrder pull;
-            pull.object = ff;
-            pull.kind = sim::OrderKind::Pull;
-            pull.target = section;
-            s.execute(pull);
-            REQUIRE(scene.until([&] { return world.mover(ff)->pulling == section; }, 40));
+            order(scene, ff, "Pull", section);
+            REQUIRE(scene.until([&] { return world.mover(ff)->pulling == section; }, 160));
             auto away = scene.at(section);
             away.x += 500;
             s.execute(sim::cmd::SetPosition{ff, away});
             s.tick();
-            pull.kind = sim::OrderKind::StopPull;
-            s.execute(pull);
+            order(scene, ff, "StopPull", ff);
             s.tick();
         }
         CHECK((s.object_flags(drummer) & blocked) == 0);

@@ -799,3 +799,30 @@ TEST_CASE("equipment: the shears callback distinguishes the freed person from th
     CHECK(reported);
     CHECK_FALSE(sim.world().mover(wreck)->enclosed_person);
 }
+
+TEST_CASE("sim equipment: a jump pad evacuates a civilian assigned to the upper floor") {
+    auto options = setup();
+    options.units["house"].jumppad_target = Vec3{400, 0, -300};
+    Simulation sim(options);
+    const auto house = spawn(sim, ObjectKind::OpenHouse, "house", {100, 100, 300});
+    const auto ff = spawn(sim, ObjectKind::Person, "rescuer", {1800, 100, 0});
+    const auto victim = spawn(sim, ObjectKind::Person, "victim", {100, 100, 300});
+    cmd::SetPersonBehaviour inside;
+    inside.person = victim;
+    inside.what = cmd::BehaviourSetting::EnteredHouse;
+    inside.value = static_cast<float>(house.value);
+    sim.execute(inside);
+    sim.execute(cmd::SetEquipment{ff, model::kEquipJumppad});
+    sim.execute(cmd::UseEquipment{ff, house, 0, {}, 1});
+    run(sim, 2);
+    REQUIRE(sim.world().mover(victim)->house == house);
+    const auto pad = sim.jumppad_target(house);
+    REQUIRE(pad);
+    sim.execute(cmd::SetPosition{ff, *pad});
+    sim.execute(cmd::UseEquipment{ff, house, 0, {}, 1});
+    run(sim, 0.5f);
+    CHECK(sim.world().mover(victim)->house == house);
+    run(sim, 2);
+    CHECK_FALSE(sim.world().mover(victim)->house);
+    CHECK(pos(sim, victim) == *pad);
+}

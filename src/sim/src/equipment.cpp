@@ -696,6 +696,30 @@ void Simulation::equipment_step(Mover& m, Action& a) {
                 if (ok) set_house_door(a.other, child, true, false);
             }
         }
+        if (m.equipment == model::kEquipJumppad) {
+            const auto pad = jumppad_target(a.other);
+            ok = pad && in_reach(a.other, *pad);
+            if (ok) {
+                // Mission scripts assign stranded people to a virtual upper floor.
+                // Leave people who walked in through a door or need carrying alone.
+                for (const Mover& occupant : world_.movers()) {
+                    if (occupant.house != a.other || occupant.walked_in || occupant.vehicle ||
+                        occupant.id == m.id || (world_.flags(occupant.slot) & (kHidden | kUnplaced))) continue;
+                    const auto* p = persons_.find(occupant.id);
+                    if (!p || p->role != PersonRole::Civilian || p->injured || p->dead || p->carried_by ||
+                        p->led_by || p->arrested) continue;
+                    cmd::SetPersonBehaviour outside;
+                    outside.person = occupant.id;
+                    outside.what = cmd::BehaviourSetting::EnteredHouse;
+                    apply(CommandMessage{kSystemPlayer, outside});
+                    cmd::PushOrder jump;
+                    jump.object = occupant.id;
+                    jump.kind = OrderKind::Jump;
+                    jump.point = *pad;
+                    apply(CommandMessage{kSystemPlayer, jump});
+                }
+            }
+        }
         // The script supplies the cutting time. Recheck the wreck when the cut finishes:
         // it may have moved, or a second firefighter may already have freed the driver.
         if (m.equipment == model::kEquipShears) {

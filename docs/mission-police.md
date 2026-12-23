@@ -119,12 +119,20 @@ girder to release. `OrderKind::TurnToActor` carries both the position
 and the ID through the existing order command and becomes a normal turn
 on submission. Turning to coordinates alone still has no actor target.
 
-The installed Mission 16 server test reaches script success. It issues both
-`M16UseShears` orders through the client, checks the two flag transitions,
-pulls the sections away, uses the jump pad and arrests and transports the
-four rowdies. The test shortens travel and supplies the equipment, uses
-server actions for pulling and the jump pad, and skips treatment and
-stretcher loading. It does not check the visual effects or ladder route.
+Deploying the jump pad within reach of its target sends standing civilians
+assigned to the house by script to the landing point via a jump order.
+This excludes people who walked in through a door, injured people and
+people already being led or carried. The post-action callback reports
+both equipment use for the festival and inflation for the railway rescue.
+
+The installed Mission 16 server test reaches script success. It issues
+`UseJumppad`, `M16UseShears`, `Pull` and `StopPull` through the client,
+checks that the man on the pylon lands on the pad, verifies both girder
+flag transitions, pulls the sections away and arrests and transports the
+four rowdies. The test shortens travel, supplies the equipment and skips
+treatment and stretcher loading. Persistent pad placement and pickup
+remain unimplemented. The test does not check visual effects or the
+ladder route.
 
 ## Collision recovery (mission 9)
 

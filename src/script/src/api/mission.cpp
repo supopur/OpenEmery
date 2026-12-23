@@ -568,6 +568,9 @@ int action_call(const Target& t, const char* method, const sim::MissionCall& cal
         if (call.kind == sim::MissionCall::Kind::PostAction) run("EActionLinkPerson");
     }
     if (call.name == "EActionFistFight" && result == api::ACTION_CONTINUE) run("EActionFightPerson");
+    // The railway rescue credits inflation, the festival checks the equipment itself.
+    if (call.name == "EActionUseEquipment" && call.kind == sim::MissionCall::Kind::PostAction &&
+        call.params[2] == api::EQUIP_JUMPPAD) run("EActionJumppadBlowup");
     return result;
 }
 
