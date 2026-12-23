@@ -3654,7 +3654,8 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
         // Keep the action alive while drive() waits for the real route.
         m.route = {{from, 0, true}, {from, 0, true}};
         submit_plan(m, target, direct_ok, plan);
-        return done(true);
+        stats_.planning_ms += ms_since(t0);
+        return true;
     }
     // Distance probes skip detours, lane checks and joining ahead. No live obstacles needed.
     const PlanView view = m.id ? plan_view(m) : PlanView{};

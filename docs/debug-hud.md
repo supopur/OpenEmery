@@ -130,7 +130,11 @@ says what made it count as stuck (speed, time stood, blocked, jammed, by which v
 the server ten times a second (`net::RequestPathDebug` / `PathDebug`), and from then on the
 simulation records that unit's route searches, until another unit is asked for (`Simulation::trace_path`,
 `oe/sim/path_trace.hpp`, the last 8 on the server, 16 in the panel). Recording never changes the
-game. Drawn over the world with ImGui (so through buildings), while the panel is open and not
+game. The server publishes a background vehicle search only once its result is
+applied. The panel caches each serial once, so publishing the temporary pair of
+identical start points would hide the final route or failure. The reported search
+time for a background plan measures the worker's computation.
+Drawn over the world with ImGui (so through buildings), while the panel is open and not
 collapsed:
 
 | Colour | What |

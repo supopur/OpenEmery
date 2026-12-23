@@ -1953,3 +1953,43 @@ TEST_CASE("traffic: a mutual deadlock clears one civilian and lets the other fin
     CHECK(stuck == 1);
     CHECK(arrived == 1);
 }
+
+TEST_CASE("simulation: a vehicle straddling the playable edge can pull back onto a road") {
+    auto map = test::flat_map();
+    test::set_area(map, 224, 0, 256, 256, 255); // playable up to x = 1536
+    test::add_street(map, {{1900, 0, 0}, {-1900, 0, 0}}, 150);
+    SimSetup setup;
+    setup.async_planning = true;
+    setup.vehicle_sizes["truck"] = {285, 119};
+    bool blocked = false, reverse = false;
+    SUBCASE("rear outside") {}
+    SUBCASE("front outside") { reverse = true; }
+    SUBCASE("a parked car blocks the only way in") {
+        blocked = true;
+        map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {1200, 200, 0}));
+    }
+    Simulation sim(map, setup);
+    const Vec3 start{1480, 200, 0}, goal{-900, 0, 0};
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "truck", "unit", start, reverse ? 0.f : 3.141593f, PlayerId{1}});
+    sim.trace_path(car);
+    sim.execute(cmd::MoveTo{car, goal});
+    sim.tick();
+    REQUIRE(sim.world().mover(car)->planning != 0);
+    CHECK(sim.traced_plans().empty());
+    for (int tick = 0; tick < 10 && sim.world().mover(car)->planning; ++tick) sim.tick();
+    REQUIRE(sim.traced_plans().size() == 1);
+    const auto& plan = sim.traced_plans().front();
+    REQUIRE(plan.ok);
+    REQUIRE(plan.route.size() > 2);
+    CHECK(plan.route[1].x < start.x);
+    if (blocked) {
+        for (int tick = 0; tick < 80; ++tick) {
+            sim.tick();
+            REQUIRE(position_of(sim, car).x >= 1200 + 120 + 142.5f);
+        }
+        sim.execute(cmd::Remove{ObjectId{7}});
+    }
+    REQUIRE(run_until_idle(sim, car, 20));
+    CHECK(distance_xy(position_of(sim, car), goal) < 220);
+}

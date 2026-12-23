@@ -1673,6 +1673,14 @@ The search favours poses near its bends, with a penalty capped at 500.
 A blocked endpoint still permits a partial approach. A rejoin along a line
 keeps the distance field to all its possible goals. The vehicle follows the planned
 way exactly (`Waypoint::gear`, `manoeuvre`), slower in turns and in reverse.
+
+A vehicle at the playable boundary may have a clear centre line while part of
+its body still lies outside the navigation mesh. The first turn would fail the
+footprint check even halfway through the step. In this case the solver first
+looks straight ahead or behind for a pose fully on allowed terrain, up to one
+vehicle length away. With no rotation the two footprints cover that whole
+movement. The vehicle drives this short leg with normal collision checks before
+steering onto the planned route.
 The planner checks the whole footprint with 10 units of side clearance against
 passable mesh polygons, the collision shapes of buildings and props and
 stationary vehicles and people. Off the road costs 3 per unit and leaving the road

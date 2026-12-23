@@ -4,6 +4,7 @@
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -27,10 +28,51 @@ NavMeshScratch& vehicle_scratch() {
     return scratch;
 }
 
+// A unit entering at a map edge can have its rear (or nose) outside the
+// playable mesh. A normal first arc rejects even its midpoint. Roll straight
+// until the entire body fits, then let the ordinary search handle steering.
+// At most one length without rotation: the starting and ending boxes cover
+// the whole sweep, so every newly occupied strip must pass the final check.
+void enter_ground(const NavGrid& grid, const Mover& m, VehiclePlanRequest& request, PathPlan* plan) {
+    if (grid.empty()) return;
+    const Vec3 forward{std::cos(request.heading), std::sin(request.heading), 0};
+    const Vec3 side{-forward.y, forward.x, 0};
+    const float length = std::max(m.params.length, 100.f);
+    const float width = std::max(m.params.width, 60.f) * 0.5f + kMargin;
+    for (const float direction : {1.f, -1.f}) {
+        if (direction < 0 && !request.reverse) break;
+        const Vec3 trailing = request.start - forward * (direction * length * 0.5f);
+        const auto outside = [&](Vec3 p) {
+            const auto cell = grid.cell_at(p.x, p.y);
+            return !cell || grid.open_type(*cell) == NavGrid::kOutside;
+        };
+        if (!outside(trailing) && !outside(trailing + side * width) && !outside(trailing - side * width)) {
+            continue;
+        }
+        bool road = false;
+        if (request.ground(request.start, request.heading, road) >= 0) return;
+        for (int step = 1; step <= 8; ++step) {
+            const Vec3 at = request.start + forward * (direction * length * static_cast<float>(step) / 8);
+            if (request.ground(at, request.heading, road) < 0) continue;
+            request.start = at;
+            if (plan) plan->log.push_back(direction > 0 ? "Pulls forward onto playable ground."
+                                                        : "Reverses onto playable ground.");
+            return;
+        }
+    }
+}
+
 // Puts a plan's points after `route`. They are driven exactly (`manoeuvre`): steering along
 // them as along a road cut corners and started turns the plan did not have.
 template <typename Height>
-void append_plan(std::vector<Waypoint>& route, const VehiclePlanResult& plan, Height&& height) {
+void append_plan(std::vector<Waypoint>& route, const VehiclePlanRequest& request,
+                 const VehiclePlanResult& plan, Height&& height) {
+    const Vec3 entry = request.start - route.back().position;
+    if (distance_xy(route.back().position, request.start) > 1) {
+        const float along = entry.x * std::cos(request.heading) + entry.y * std::sin(request.heading);
+        route.back().gear = along < 0 ? -1 : 1;
+        route.push_back({request.start, 0, true});
+    }
     for (std::size_t i = 0; i < plan.points.size(); ++i) {
         route.back().gear = plan.backwards[i] ? std::int8_t{-1} : std::int8_t{1};
         Vec3 p = plan.points[i];
@@ -276,15 +318,28 @@ void Simulation::submit_plan(Mover& m, Vec3 target, bool direct_ok, const PathPl
     Mover copy = m;
     copy.actions.clear();
     PlanView view = plan_view(m);
+    // A client requests each serial only once. Keep the pending trace private
+    // until the worker has produced the real waypoints or a refusal.
+    PathPlan pending;
+    if (plan) {
+        pending = std::move(traced_plans_.back());
+        traced_plans_.pop_back();
+    }
     RouteWorker::Task task([this, copy = std::move(copy), view = std::move(view), target, direct_ok, recovery,
-                            traced = plan != nullptr](RoadSearch& search) mutable {
+                            pending = std::move(pending)](RoadSearch& search) mutable {
+        const auto start = std::chrono::steady_clock::now();
         PlanResult result;
-        PathPlan* trace = traced ? &result.log : nullptr;
+        result.log = std::move(pending);
+        PathPlan* trace = result.log.serial ? &result.log : nullptr;
         if (recovery) {
             result.ok = search_recovery(copy, trace, view);
         } else {
             copy.route.clear();
             result.ok = search_vehicle(copy, view.here, target, direct_ok, trace, view, search);
+        }
+        if (trace) {
+            const auto elapsed = std::chrono::steady_clock::now() - start;
+            trace->milliseconds = std::chrono::duration<float, std::milli>(elapsed).count();
         }
         result.route = std::move(copy.route);
         result.next = copy.next;
@@ -316,22 +371,15 @@ void Simulation::apply_plans() {
             })) {
             continue; // something else gave it a route meanwhile
         }
-        PathPlan* traced = nullptr;
-        for (PathPlan& p : traced_plans_) {
-            if (job.traced && p.serial == job.traced) {
-                traced = &p;
+        if (job.traced && traced_ == job.id) {
+            auto& trace = result.log;
+            trace.serial = ++plan_serial_;
+            trace.ok = result.ok;
+            if (result.ok) {
+                for (const Waypoint& w : result.route) trace.route.push_back(w.position);
             }
-        }
-        if (traced) {
-            traced->log.insert(traced->log.end(), result.log.log.begin(), result.log.log.end());
-            traced->explored.insert(traced->explored.end(), result.log.explored.begin(), result.log.explored.end());
-            traced->explored_total += result.log.explored_total;
-            traced->raw = std::move(result.log.raw);
-            traced->ok = result.ok;
-            traced->route.clear();
-            for (const Waypoint& w : result.route) {
-                traced->route.push_back(w.position);
-            }
+            if (traced_plans_.size() >= kMaxTracedPlans) traced_plans_.erase(traced_plans_.begin());
+            traced_plans_.push_back(std::move(trace));
         }
         if (job.recovery) {
             if (!result.ok) {
@@ -478,6 +526,7 @@ bool Simulation::search_recovery(Mover& m, PathPlan* plan, const PlanView& view)
         plan->log.push_back(why);
         plan->raw.push_back(request.goal);
     }
+    enter_ground(grid_, m, request, plan);
     VehiclePlanResult result;
     if (!search_manoeuvre(m.params.mover_class, request, result, plan) || !result.reached) {
         // If already wedged against a kerb, prop or vehicle, allow backing out of what it touches:
@@ -528,7 +577,7 @@ bool Simulation::search_recovery(Mover& m, PathPlan* plan, const PlanView& view)
         }
     }
     std::vector<Waypoint> route{{view.here, 0, true}};
-    append_plan(route, result, [&](float x, float y) { return ground_height(x, y); });
+    append_plan(route, request, result, [&](float x, float y) { return ground_height(x, y); });
     if (!line_index.empty() && result.goal_segment + 1 < line_index.size()) {
         // Joined the line on its segment to point goal_segment + 1: on from that waypoint.
         next = line_index[result.goal_segment + 1];
@@ -649,6 +698,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
             on_road = !grid_.empty() && grid_.deck_height(position.x, position.y).has_value();
             return on_road ? 1.0f : 3.0f;
         };
+        if (from_start) enter_ground(grid_, m, request, plan);
         VehiclePlanResult result;
         if (!search_manoeuvre(cls, request, result, plan) || !result.reached) {
             return where;
@@ -661,7 +711,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
             route.assign(1, Waypoint{view.here});
         }
         route.back().half_width = 0;
-        append_plan(route, result, [&](float x, float y) { return ground_height(x, y); });
+        append_plan(route, request, result, [&](float x, float y) { return ground_height(x, y); });
         // Back in the lane: the rest of the route from the segment the way round ends on.
         const std::size_t segment = line[out].segment;
         route.back().half_width = m.route[segment].half_width;
@@ -742,6 +792,7 @@ void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan, const PlanView& v
         }
         return on_road ? 1.0f : kOffRoadCost;
     };
+    if (!keep) enter_ground(grid_, m, request, plan);
     VehiclePlanResult result;
     const bool found = search_manoeuvre(m.params.mover_class, request, result, plan);
     if (!found || (clear && result.end_distance > distance_xy(end, target) - 100)) {
@@ -759,7 +810,7 @@ void Simulation::detour(Mover& m, Vec3 target, PathPlan* plan, const PlanView& v
     }
     m.route.back().half_width = 0;
     m.route.back().ground = true;
-    append_plan(m.route, result, [&](float x, float y) { return ground_height(x, y); });
+    append_plan(m.route, request, result, [&](float x, float y) { return ground_height(x, y); });
     m.next = 1;
     note(std::string(result.reached ? "Found a way round: " : "Gets as near as it can: ") +
          std::to_string(result.points.size()) + " points, " + std::to_string(plan ? plan->explored_total : 0) + " poses tried.");
