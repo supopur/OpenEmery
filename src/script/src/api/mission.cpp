@@ -646,6 +646,13 @@ int run_on(const Target& t, const sim::MissionCall& call) {
             (void)t.call("OnHit", args);
         }
         break;
+    case Kind::HeliReachedFollowTarget:
+        if (t.has("OnHeliHasReachedFollowTarget")) {
+            const Value args[] = {ObjectRef{"GameObject", game_object(call.object)},
+                                  ObjectRef{"GameObject", game_object(call.other)}};
+            (void)t.call("OnHeliHasReachedFollowTarget", args);
+        }
+        break;
     case Kind::Collision:
         if (t.has("OnCollision")) {
             const Value args[] = {ObjectRef{"GameObject", game_object(call.object)},

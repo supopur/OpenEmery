@@ -10,6 +10,7 @@
 #include <numbers>
 #include <string_view>
 #include <type_traits>
+#include <utility>
 
 namespace oe::sim {
 namespace {
@@ -362,6 +363,14 @@ void Simulation::water_air_step(Mover& m, Action& a) {
             fly(m, f);
         } else {
             m.speed = 0;
+            if (!a.phase) {
+                a.phase = 1;
+                MissionCall call;
+                call.kind = MissionCall::Kind::HeliReachedFollowTarget;
+                call.object = m.id;
+                call.other = a.other;
+                queue_mission_call(std::move(call));
+            }
         }
         break;
     }

@@ -130,6 +130,7 @@ struct MissionCall {
         JumpToEntry,
         UnitSelected,   // object, returns 1 to refuse selection
         MissionLeft,    // object: it leaves the map (it is removed right after)
+        HeliReachedFollowTarget, // object (helicopter), other (target)
         CameraTransitionFinished,
     };
     Kind kind = Kind::Update;

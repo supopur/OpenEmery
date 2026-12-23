@@ -17,6 +17,16 @@ using namespace oe::sim;
 namespace {
 
 const char* kScript = R"(
+int arrivals = 0;
+int Arrivals() { return arrivals; }
+object AirMission : MissionScript
+{
+    void OnHeliHasReachedFollowTarget(GameObject *heli, GameObject *target)
+    {
+        if (heli->HasName("heli") && target->HasName("diver")) arrivals++;
+    }
+};
+
 int TestGame()
 {
     int mask = 0;
@@ -160,10 +170,15 @@ TEST_CASE("script: water and air bridge") {
     }
     CHECK(call_int(host, *sid, "TestEngineerGone") == 1);
     CHECK(sim.world().water_air(h).engineer_down);
+    sim.execute(cmd::SetMissionActive{true});
     CHECK(call_int(host, *sid, "TestObjects") == 31);
     CHECK(sim.world().water_air(diver).inside_water == 0);
     CHECK(sim.world().water_air(diver).floatage == doctest::Approx(0.5f));
     sim.tick();
     CHECK(call_int(host, *sid, "TestFollowTarget") == 1);
+    CHECK(call_int(host, *sid, "Arrivals") == 0);
+    for (int i = 0; i < 300; ++i) sim.tick();
+    CHECK(call_int(host, *sid, "Arrivals") == 1);
+    CHECK(sim.follow_target(h) == diver);
     host.set_simulation(nullptr);
 }
