@@ -2352,10 +2352,7 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   then test triangles of visible parts at their rendered transforms for both selection
   and orders. **Settings → Graphics → Picking → Vehicle mesh picking** defaults to on.
   Switch it off to skip vehicle triangle tests and use the whole box, including empty
-  space beside a wreck. Placeholders always use boxes. While a selected person drags
-  an object (`kPulling` in snapshots), a ray through a gap in a selectable vehicle
-  also offers the nearest such vehicle to the server after exact hits. This lets a
-  script accept a drop-off without changing left-click selection. Person priority and drag
+  space beside a wreck. Placeholders always use boxes. Person priority and drag
   selection are the same in both modes.
   Drag starts beyond two drawable pixels on either axis. The client tests unit origins and
   projected physics box edges on release. HUD capture cancels the gesture.

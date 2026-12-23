@@ -634,16 +634,9 @@ const SimView::PickBox* SimView::pick_box(sim::ObjectId id) const {
 
 sim::ObjectId SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, const Scene& scene,
                                  const MapStream& stream, PickHits& hits) const {
-    constexpr float limit = 1e9f;
-    float nearest = limit;
+    float nearest = 1e9f;
     sim::ObjectId unit;
     net::PersonHit people;
-    const bool dragging = std::any_of(selected_.begin(), selected_.end(), [&](sim::ObjectId id) {
-        const auto* unit_state = snapshot.find(id);
-        return unit_state && (unit_state->flags & sim::kPulling);
-    });
-    sim::ObjectId load_target;
-    float load_distance = limit;
     for (const auto& o : snapshot.objects) {
         const bool can_select = selectable(&o);
         if ((o.flags & (sim::kHidden | sim::kInVehicle)) || (o.pose.bits & sim::kPoseStretcher) ||
@@ -660,17 +653,11 @@ sim::ObjectId SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, 
             const auto projected = ray.project_box(*box);
             if (projected && projected->bounds.contains(ray.cursor)) people.add(o.id);
         }
+        constexpr float limit = 1e9f;
         float t = ray_shapes(ray.origin, ray.direction, std::span{&box->shape, 1},
                              box->position, box->rotation, limit);
         if (vehicle_mesh_picking_ && t < limit && is_vehicle(o.id)) {
-            const float box_hit = t;
             t = vehicle_hit(scene, stream.placed_object(o.id.value), ray.origin, ray.direction, t, limit);
-            // A gap in a vehicle mesh (e.g. the open bed) should still offer a drop-off.
-            // Keep selection exact and let the server try all real hits first.
-            if (dragging && can_select && t == limit && box_hit < load_distance) {
-                load_target = o.id;
-                load_distance = box_hit;
-            }
         }
         if (t < nearest && can_select) { // snapshot order breaks ties by id
             nearest = t;
@@ -680,7 +667,6 @@ sim::ObjectId SimView::unit_hits(const Ray& ray, const sim::Snapshot& snapshot, 
             hits.emplace_back(t, o.id.value);
         }
     }
-    if (load_target) hits.emplace_back(limit, load_target.value); // sort behind all exact hits
     return people.resolve(unit);
 }
 

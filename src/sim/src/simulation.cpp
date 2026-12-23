@@ -7386,7 +7386,6 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.id = m.id;
         s.flags = world_.flags(m.slot) | (m.actions.empty() ? 0u : static_cast<std::uint32_t>(kBusy)) |
                   (is_player_unit(m.id) ? static_cast<std::uint32_t>(kPlayerUnit) : 0u);
-        if (m.pulling) s.flags |= kPulling;
         // Under a roof: only who walked in. A script's "virtual house" people stand out in the
         // world, and a casualty stays in sight to be found.
         const auto house_slot = m.house && m.walked_in ? world_.slot(m.house) : World::kNoSlot;

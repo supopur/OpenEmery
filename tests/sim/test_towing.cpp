@@ -73,10 +73,6 @@ TEST_CASE("towing: a person drags an object behind and lets go") {
     sim.execute(order(ff, OrderKind::Pull, plank));
     run(sim, 0.3f);
     REQUIRE(sim.world().mover(ff)->pulling == plank);
-    Snapshot snapshot;
-    sim.write_snapshot(snapshot);
-    REQUIRE(snapshot.find(ff));
-    CHECK((snapshot.find(ff)->flags & kPulling) != 0);
     sim.execute(cmd::MoveTo{ff, {1000, 500, 0}, ActionInsert::NewList});
     run(sim, 6);
     CHECK(pos(sim, ff).x > 500);
@@ -85,8 +81,6 @@ TEST_CASE("towing: a person drags an object behind and lets go") {
     sim.execute(order(ff, OrderKind::StopPull));
     run(sim, 0.3f);
     CHECK_FALSE(sim.world().mover(ff)->pulling);
-    sim.write_snapshot(snapshot);
-    CHECK((snapshot.find(ff)->flags & kPulling) == 0);
     const Vec3 left = pos(sim, plank);
     sim.execute(cmd::MoveTo{ff, {0, 0, 0}, ActionInsert::NewList});
     run(sim, 2);
