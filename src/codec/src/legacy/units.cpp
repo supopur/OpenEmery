@@ -195,7 +195,10 @@ std::optional<model::PersonTraits> person_traits(const model::MapObject& object)
     t.blood_puddle = b[119] != 0;
     // Gangsters often use civilian prototypes. The placed role and behaviour
     // are what mission scripts inspect when the prisoner leaves the map.
-    if (object.extra.get_int("pmode") == 3) {
+    const auto mode = object.extra.get_int("pmode");
+    if (mode == 4) {
+        t.role = 4; // Drowning. Injury reason alone also occurs on dry, staged civilians.
+    } else if (mode == 3) {
         const auto block = hex_bytes(object.extra.get_string("person_b").value_or(""));
         if (block && block->size() == 48) {
             const auto behaviour = u32_at(*block, 25);

@@ -527,6 +527,12 @@ TEST_CASE("e4m: person traits from the person record") {
     REQUIRE(gangster);
     CHECK(gangster->role == 3);
     CHECK(gangster->behaviour == 5);
+    p.extra.set("pmode", std::int64_t{4});
+    p.extra.set("person_b", std::string(32, '0'));
+    const auto swimmer = oe::codec::legacy::person_traits(p);
+    REQUIRE(swimmer);
+    CHECK(swimmer->role == 4);
+    CHECK(swimmer->behaviour == -1);
 
     // Not a person, or a broken record: nothing.
     MapObject o = object(MapObjectKind::Object, 6);

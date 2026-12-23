@@ -141,8 +141,13 @@ Subtype suffixes immediately follow `sub_ver`:
     5 and the factory owner in mission 10 have 5 (unarmed civilian behaviour).
     The mission 3 script checks the gangster role at departure and mission
     10 checks the factory owner's behaviour at arrest. OpenEmery reads this
-    override for mode 3 with a valid behaviour in 0–9. Other modes keep the
-    prototype role.
+    override for mode 3 with a valid behaviour in 0–9.
+  - **Likely** mode 4 overrides the prototype with the drowning role. Across
+    the 20 campaign maps all 11 placements in mode 4 (five in mission 12,
+    two in 13 and four in 14) are injured with drowning reason 4 (**confirmed**).
+    All six in missions 13 and 14 have assigned drowning paths. Reason 4 alone
+    also occurs on people in mode 1 in missions 8 and 20. OpenEmery keeps the
+    prototype role for modes other than 3 and 4.
   - **Likely** the placed person role. Across 25 base, three old KH and four BFERF
     maps, all 58 people with mode 2 have `u_placed = 10`. The little-endian word at
     offset 1 in the five-byte `person_b` block matches squad behaviour values
