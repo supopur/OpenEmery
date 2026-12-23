@@ -1655,7 +1655,7 @@ TEST_CASE("traffic: a stuck placed unnamed NPC vehicle is removed while a named 
     for (int i = 0; i < 20 * 90; ++i) {
         sim.tick();
         removed += count_events<event::Removed>(sim);
-        if (!water && i == 20 * 40) CHECK(removed == 0);
+        if (i == 20 * 40) CHECK(removed == 0);
     }
     CHECK((removed == 0) == named);
     CHECK(sim.world().exists(ObjectId{1}) == named);

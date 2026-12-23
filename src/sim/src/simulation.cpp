@@ -6968,7 +6968,7 @@ void Simulation::retire_traffic() {
             return false;
         }
         m.idle_time += dt_;
-        const float timeout = m.vehicle_like() && !m.walled ? 60.f : kTrafficStuck;
+        const float timeout = m.vehicle_like() && m.blocker ? 60.f : kTrafficStuck;
         return m.idle_time > timeout && m.idle_time > timeout + signal_wait_at(pos);
     };
     // Only NPC traffic that is still just that: no owner, and its one action the path it was

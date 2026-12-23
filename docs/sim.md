@@ -1913,8 +1913,9 @@ of newly spawned objects. A parked car or a unit on a separate patrol stays inde
 **Stuck traffic and gridlock recovery.** Spawned traffic leaves on successful completion
 of its final non-repeating path, or when its path fails. Untouched NPC traffic (spawned
 vehicles and pedestrians, plus placed unnamed NPC vehicles following a map path) that
-stays within 800 units (vehicles) or 300 units (pedestrians) for 30 s (plus any red-light
-wait) is removed as stuck (`traffic_stuck`), unless held by a police roadblock. Explicit
+stays within 800 units (vehicles) or 300 units (pedestrians) for 30 s is removed
+as stuck (`traffic_stuck`), unless held by a police roadblock. A vehicle queued behind
+another vehicle gets 60 s. Both limits include additional time for red lights. Explicit
 removal, path deletion flags and returns to base still work. Spawners check the chosen
 vehicle's footprint in addition to the 500-unit spacing rule.
 
