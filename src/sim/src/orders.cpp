@@ -112,9 +112,10 @@ bool Simulation::start_order(Mover& m, Action& a) {
                !(world_.flags(ts) & kHidden);
     }
     case OrderKind::Unload:
-        return m.vehicle_like() && !m.carried_objects.empty();
     case OrderKind::DropWithCrane:
-        return m.vehicle_like() && !m.carried_objects.empty();
+        if (!m.vehicle_like() || m.carried_objects.empty()) return false;
+        a.other = m.carried_objects.front(); // still needed after detach_load for OnPostAction
+        return true;
     case OrderKind::PutInBase:
         return true;
     }

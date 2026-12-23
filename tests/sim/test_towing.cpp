@@ -224,3 +224,28 @@ TEST_CASE("towing: put in base delivers the held prisoner") {
     CHECK_FALSE(sim.world().exists(crook));
     CHECK(sim.world().exists(cop));
 }
+
+TEST_CASE("towing: mission callbacks identify cargo before and after detaching it") {
+    for (const auto kind : {OrderKind::DropWithCrane, OrderKind::Unload}) {
+        Simulation sim(tow_setup());
+        const auto crane = spawn(sim, ObjectKind::Vehicle, "crane.e4p", {}, PlayerId{1});
+        const auto wreck = spawn(sim, ObjectKind::Vehicle, "wreck.e4p", {600, 0, 0});
+        sim.execute(order(crane, OrderKind::LiftWithCrane, wreck));
+        run(sim, 0.3f);
+        REQUIRE(sim.world().mover(wreck)->loaded_on == crane);
+        int before = 0, after = 0;
+        sim.set_mission_handler([&](const MissionCall& call) {
+            if (call.object == crane && call.params[0] == static_cast<int>(wreck.value)) {
+                if (call.kind == MissionCall::Kind::PreAction) ++before;
+                if (call.kind == MissionCall::Kind::PostAction) ++after;
+            }
+            return 0;
+        });
+        sim.execute(cmd::SetMissionActive{true});
+        sim.execute(order(crane, kind, kNoObject, {600, 0, 0}));
+        run(sim, 0.3f);
+        CHECK(before == 1);
+        CHECK(after == 1);
+        CHECK_FALSE(sim.world().mover(wreck)->loaded_on);
+    }
+}

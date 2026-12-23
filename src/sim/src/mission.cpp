@@ -45,7 +45,12 @@ std::optional<CasualtyGroup> group_named(std::string_view word) {
 // object the action is on, [1] the person put somewhere, [2] the equipment).
 void fill_params(MissionCall& call, const Action& a, const Mover& m) {
     const auto id = [](ObjectId o) { return static_cast<std::int32_t>(o.value); };
-    const ObjectId target = a.type == Action::Type::LeaveVehicle && !a.other ? m.vehicle : a.other;
+    ObjectId target = a.type == Action::Type::LeaveVehicle && !a.other ? m.vehicle : a.other;
+    if (a.type == Action::Type::Order && !m.carried_objects.empty() &&
+        (static_cast<OrderKind>(a.mode) == OrderKind::DropWithCrane ||
+         static_cast<OrderKind>(a.mode) == OrderKind::Unload)) {
+        target = m.carried_objects.front();
+    }
     call.params[0] = id(target);
     call.params[1] = id(a.subject ? a.subject : m.linked);
     call.params[2] = a.type == Action::Type::GetEquipment ? static_cast<std::int32_t>(a.path)
