@@ -350,6 +350,10 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         if (id && spec.kind == ObjectKind::Person && (o.object_flags & kBlockedPerson)) {
             object_flags_[id] = object_flags(id) | kBlockedPerson;
         }
+        if (id && spec.kind == ObjectKind::Object && o.object_flags) {
+            // Static props can have mission-specific interactions on individual placements.
+            object_flags_[id] = o.object_flags;
+        }
         if (id && spec.kind == ObjectKind::OpenHouse) {
             // Map instances can change both accessibility and the entrance lock.
             if (o.object_flags) object_flags_[id] = o.object_flags;

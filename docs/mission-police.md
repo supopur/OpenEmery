@@ -97,3 +97,10 @@ It does not cover player input or the retreat branch.
 free enclosed casualties together. It supplies a responder with shears
 at each visible wreck. The timed use action must release each trapped
 patient before the scenario can move on to transport.
+
+## Stage rescue (mission 16)
+
+The placed stage girders carry the flotsam bit (4096) in the map.
+The mission-specific shears command requires that flag and the script
+replaces it with pullable (32) after cutting. Static objects use their
+nonzero placement flags, falling back to prototype flags when zero.
