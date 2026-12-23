@@ -2884,7 +2884,8 @@ Stage S3 of [script-roadmap.md](script-roadmap.md). State and rules: `oe/sim/mis
 mission of the campaign this way and runs it for 60 game seconds.
 
 **Briefing order.** Mission 20 opens its second briefing before assigning the
-new mission text. An open briefing follows changes to that text. A dismissed
+new mission text. Showing the briefing restores the interface hidden for the
+scene transition, or the player cannot resume giving orders. An open briefing follows changes to that text. A dismissed
 briefing stays closed and a separate notice keeps its own text.
 
 **Changing maps.** In an active single-player campaign, `Game::LoadMap(path)`

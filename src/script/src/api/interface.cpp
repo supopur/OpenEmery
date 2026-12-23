@@ -320,8 +320,11 @@ void ScriptInterface::SetMission(const char* key) {
 
 void ScriptInterface::ShowBriefing() {
     ShowNotice(script::navigator_state().mission_text.c_str());
-    if (auto* ui = script::current_interface())
+    if (auto* ui = script::current_interface()) {
+        // A new briefing brings the interface back after the outgoing scene's fade.
+        ui->navigator.interface_hidden = false;
         ui->briefing_notice = ui->navigator.notice_id;
+    }
 }
 
 void ScriptInterface::HideBriefing() {

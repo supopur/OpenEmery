@@ -770,6 +770,7 @@ TEST_CASE("navigator: campaign scene opens briefing before setting the new order
     reset_navigator();
     const auto id = host.load_source("scene.script", R"(
         void Scene() {
+            ScriptInterface::HideInterface();
             ScriptInterface::ShowBriefing();
             ScriptInterface::SetMission("Second scene");
         }
@@ -786,6 +787,7 @@ TEST_CASE("navigator: campaign scene opens briefing before setting the new order
     REQUIRE(id);
     REQUIRE(host.call_function(*id, "Scene"));
     CHECK(navigator_state().notice == "Second scene");
+    CHECK_FALSE(navigator_state().interface_hidden);
     REQUIRE(host.call_function(*id, "Close"));
     CHECK(navigator_state().notice.empty());
     REQUIRE(host.call_function(*id, "Replace"));
