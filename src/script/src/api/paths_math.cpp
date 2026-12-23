@@ -525,6 +525,26 @@ Path GameObject::GetObjectPath() const {
     return {};
 }
 
+void GameObject::PushActionFlyTo(ActionInsertMode mode, Path* path, int first, int last) {
+    if (!bridge::simulation() || !bridge::valid_ptr(path) || !path_mover(*this)) return;
+    const int count = path->GetNumPoints();
+    if (first == -1) first = 0;
+    if (last == -1) last = count - 1;
+    if (first < 0 || last < 0 || first >= count || last >= count) return;
+    // Point IDs are indices. For front insertion, queue the last waypoint first
+    // so the helicopter visits the requested range in its original order.
+    const bool reverse = mode == ACTION_INSERT || mode == ACTION_INSERTAFTERFIRST ||
+                         mode == ACTION_REPLACEFIRST;
+    const int begin = reverse ? last : first;
+    const int end = reverse ? first : last;
+    for (int i = begin;; i += begin < end ? 1 : -1) {
+        PushActionFlyTo(mode, path->GetPoint(i), false, -1.0f);
+        if (i == end) break;
+        if (mode == ACTION_NEWLIST) mode = ACTION_APPEND;
+        if (mode == ACTION_REPLACEFIRST) mode = ACTION_INSERT;
+    }
+}
+
 void GameObject::PushActionUsePath(ActionInsertMode mode, Path* path, bool forward, float speed, bool) {
     if (const auto* p = bridge::valid_ptr(path) ? resolve_path(*path) : nullptr) {
         use_path(*this, mode, p->name.c_str(), path_options(speed, forward, path->oe_id_));

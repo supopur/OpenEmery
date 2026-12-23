@@ -395,3 +395,39 @@ int Speeds()
     CHECK(sim.world().position(sim.world().slot(id)).x == doctest::Approx(25));
     CHECK(call_int(**host, *sid, "Speeds") == 48);
 }
+
+TEST_CASE("script: helicopter flight joins two path segments in waypoint order") {
+    Simulation sim(make_path_map(), SimSetup{});
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "helicopter", {}, 0, kNoPlayer});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    const auto sid = (*host)->load_source("flight.script", R"(
+int Fly()
+{
+    VehicleList helicopters("helicopter");
+    Vehicle *v = helicopters.GetVehicle(0);
+    PathList routes("Road_A");
+    Path a = routes.GetPath(0);
+    Path b = routes.GetPath(1);
+    v->PushActionFlyTo(ACTION_NEWLIST, &a, a.GetPointID(1), a.GetPointID(2));
+    v->PushActionFlyTo(ACTION_APPEND, &b);
+    v->PushActionFlyTo(ACTION_NEWLIST, &b, 0, 3);
+    return 1;
+}
+)");
+    REQUIRE(sid);
+    REQUIRE(call_int(**host, *sid, "Fly") == 1);
+    const auto& actions = sim.world().mover(id)->actions;
+    REQUIRE(actions.size() == 4);
+    for (const auto& action : actions) {
+        CHECK(action.type == Action::Type::Fly);
+        CHECK_FALSE(action.land);
+    }
+    CHECK(actions[0].target == sim.paths()[0].points[1]);
+    CHECK(actions[1].target == sim.paths()[0].points[2]);
+    CHECK(actions[2].target == sim.paths()[3].points[0]);
+    CHECK(actions[3].target == sim.paths()[3].points[1]);
+}

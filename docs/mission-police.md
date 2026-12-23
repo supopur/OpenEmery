@@ -75,6 +75,14 @@ assignments for actors without a player owner on their authored points,
 including elevation. The exact movement and collision rules during the
 original scene are **unknown**.
 
+The Mission 3 helicopter joins two flight segments using the first two
+point IDs on each path. The tutorial uses the same `PushActionFlyTo`
+overload without endpoints. OpenEmery expands an inclusive point range
+into flight orders at normal cruising height. Omitted endpoints use the
+path ends. Invalid ranges leave the queue untouched. The bridge test
+checks both explicit and omitted endpoints and queue order. Exact flight
+height and turns through waypoints remain unverified.
+
 ## Installed campaign tests
 
 With `OE_GAME_DIR` set, the server tests for missions 5 and 6 start the
