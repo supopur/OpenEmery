@@ -73,8 +73,17 @@ oe::Vec3 target_point(const sim::Simulation& s, sim::ObjectId target, oe::Vec3 f
         return door(DoorUse::Equipment, from);
     case TARGET_PASSENGERDOOR:
         return door(DoorUse::Person, from);
+    case TARGET_LOADUP: {
+        // The flatbed works from beside the wreck. Driving up to the rear
+        // door can put the truck's centre inside the collision footprint.
+        const float distance = sim::distance_xy(from, centre);
+        const float stand_off = sim::kCraneReach * 0.65f;
+        if (distance <= stand_off) return from;
+        auto point = centre + (from - centre) * (stand_off / distance);
+        point.z = s.ground_height(point.x, point.y);
+        return point;
+    }
     case TARGET_REARDOOR:
-    case TARGET_LOADUP:
     case TARGET_UNLOAD:
         return door(DoorUse::Special, along(-1));
     case TARGET_ENTRANCEDOOR:

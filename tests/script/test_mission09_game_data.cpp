@@ -1,4 +1,5 @@
 #include "patrol_rescue.hpp"
+#include "player_patrol.hpp"
 
 using namespace oe;
 
@@ -19,11 +20,9 @@ TEST_CASE("campaign: Mission 09 clear the blackout collisions and arrest the loo
                 crashes.push_back(world.id(slot));
             if (world.name(slot) == "mobperson") looters.push_back(world.id(slot));
         }
-        REQUIRE_FALSE(crashes.empty());
-        REQUIRE_FALSE(looters.empty());
         REQUIRE(crashes.size() == 7);
         REQUIRE(looters.size() == 8);
-        scene.escort({hacker});
+        player_escort(scene, hacker);
         REQUIRE(s.is_mission_objective_accomplished("M09_TRANSPORT_HACKER"));
         release_patients(scene);
         water_drops(scene);
@@ -38,14 +37,14 @@ TEST_CASE("campaign: Mission 09 clear the blackout collisions and arrest the loo
             scene.step();
             REQUIRE(world.mover(truck));
             CHECK((s.object_flags(crash) & 16u) != 0);
-            scene.place(truck, scene.at(crash));
-            sim::cmd::PushOrder load;
-            load.object = truck;
-            load.target = crash;
-            load.kind = sim::OrderKind::LoadUp;
-            s.execute(load);
-            REQUIRE(scene.until([&] { return !world.mover(truck)->carried_objects.empty(); }, 120));
-            scene.depart(truck);
+            auto park = scene.at(crash);
+            park.x += 700;
+            scene.place(truck, park);
+            order(scene, truck, "LoadUp", crash);
+            REQUIRE(scene.until([&] { return !world.mover(truck)->carried_objects.empty(); }, 600));
+            scene.place(truck, *scene.exit);
+            order(scene, truck, "GoHome", truck);
+            REQUIRE(scene.until([&] { return !world.exists(truck); }, 80));
             REQUIRE_FALSE(world.exists(crash));
         }
         REQUIRE(scene.until([&] { return s.is_mission_objective_accomplished("REMOVE_VEHICLES"); }, 60));
@@ -57,7 +56,7 @@ TEST_CASE("campaign: Mission 09 clear the blackout collisions and arrest the loo
         // The script counts arrests directly on its periodic crowd update.
         for (const auto looter : looters) {
             const auto cop = responder(scene, "mod:Prototypes/Persons/Police/policeman_m.e4p", looter);
-            s.execute(sim::cmd::Arrest{cop, looter});
+            order(scene, cop, "Arrest", looter);
         }
         REQUIRE(scene.until([&] { return s.is_mission_objective_accomplished("M09_TRANSPORT_MARAUDER"); }, 180));
         for (const auto looter : looters) CHECK(s.persons().find(looter)->arrested);

@@ -148,7 +148,13 @@ set on the map. Three also have an occupant. The `LoadUp` command needs
 the transportable bit and rejects vehicles with a trapped person. A
 vehicle remains transportable after the occupant is cut free.
 
-The installed Mission 9 test reaches script success. It arrests the hacker,
+For `TARGET_LOADUP`, flatbeds stop on the near side of the wreck. The
+simulation uses 65% of the crane reach as a working distance and keeps
+a truck already within this distance in place. Routing to the rear door
+could drive the truck into the collision footprint and stall recovery.
+
+The installed Mission 9 test reaches script success. Client orders handle
+arrests, flatbed loading and return trips. It arrests the hacker,
 releases trapped drivers, tows all seven vehicles, evacuates the first
 casualties, waits for the lift crash, evacuates again and takes all eight
 looters into custody. The crowd timer credits their arrests. The scenario
