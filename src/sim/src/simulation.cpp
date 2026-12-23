@@ -20,6 +20,12 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
+std::optional<Vec3> departure_point(const SimSetup& setup, MoverClass cls) {
+    if (cls == MoverClass::Boat || cls == MoverClass::Ship) return setup.water_base;
+    if (cls == MoverClass::Airplane && setup.air_base) return setup.air_base;
+    return setup.base;
+}
+
 double ms_since(Clock::time_point t) {
     return std::chrono::duration<double, std::milli>(Clock::now() - t).count();
 }
@@ -3361,21 +3367,22 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (world_.kind(m.slot) == ObjectKind::Vehicle) {
             apply(CommandMessage{kSystemPlayer, cmd::SetLight{m.id, LightKind::Blue, 0}});
         }
-        if (inside || !setup_.base || m.params.mover_class == MoverClass::Airplane) {
+        const auto exit = departure_point(setup_, m.params.mover_class);
+        if (inside || !exit || m.params.mover_class == MoverClass::Airplane) {
             return !inside; // leaves at once, or flies there (update)
         }
         // An arrival lane and the adjacent exit form a gate. At the map edge
         // their endpoints can both be off the road grid. A vehicle already at
         // that gate need not plan an impossible U-turn across the two lanes.
-        const float to_exit = distance_xy(pos, *setup_.base);
+        const float to_exit = distance_xy(pos, *exit);
         const bool at_gate = to_exit <= 500 && std::ranges::any_of(setup_.entry_lanes, [&](const auto& lane) {
-            return distance_xy(lane.first, *setup_.base) <= 500 && distance_xy(pos, lane.first) <= 500;
+            return distance_xy(lane.first, *exit) <= 500 && distance_xy(pos, lane.first) <= 500;
         });
         if (m.ground_vehicle() && (to_exit <= 50 || at_gate)) {
             reset_route(m);
             return true;
         }
-        return plan_move(m, *setup_.base);
+        return plan_move(m, *exit);
     }
     case Action::Type::DeleteOwner:
     case Action::Type::SwitchAnim:
@@ -6126,10 +6133,10 @@ void Simulation::update(Mover& m) {
     }
     case Action::Type::ReturnToBase: {
         bool there = true;
-        if (setup_.base) {
+        if (const auto exit = departure_point(setup_, m.params.mover_class)) {
             if (m.params.mover_class == MoverClass::Airplane) {
                 Action fly_to = a;
-                fly_to.target = *setup_.base;
+                fly_to.target = *exit;
                 fly_to.land = false;
                 there = fly(m, fly_to);
             } else {

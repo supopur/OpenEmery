@@ -605,7 +605,8 @@ BFERF `freeplay` holds 11 at the map's edges, with `u10 = 500` and garbage dista
 KH's map has the same records moved. OpenEmery filters out exits (`u1 == 1`), matches the unit's
 medium (`Boat`/`Ship` → `1`, `Airplane`/`HeliLanding` → `2`, else `0`) and `VehicleType`
 (falling back to `500`/`0`, and never spawning land vehicles at water `u2 == 1` entries), and
-uses land exits (`u1 == 1`, `u2 == 0`) for the base return point.
+uses land exits (`u1 == 1`, `u2 == 0`) for the base return point. Ships and aircraft
+use exits of their own medium, falling back to the corresponding entry when absent.
 
 - **Lossless.** Values whose meaning is unknown go into the records' `extra`
   nodes, under the field names of this document (`aver`, `gover`, `u_placed`,

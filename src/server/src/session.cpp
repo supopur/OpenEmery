@@ -248,6 +248,15 @@ void choose_entries(const model::Map& map, Vec3 centre, sim::SimSetup& setup, Se
         }
         return best;
     };
+    const auto departure = [&](std::uint32_t medium) -> std::optional<Vec3> {
+        if (const auto* p = pick_exit([&](const auto& e) { return e.exit && e.medium == medium; }))
+            return p->position;
+        if (const auto e = pick_farthest([&](const Entry& entry) { return entry.medium == medium; }))
+            return e->position;
+        return std::nullopt;
+    };
+    setup.water_base = departure(1);
+    setup.air_base = departure(2);
     const model::MapEntryPoint* exit = pick_exit([](const auto& p) { return p.exit && p.medium == 0; });
     if (!exit) {
         exit = pick_exit([](const auto& p) { return p.distance <= 0 && p.medium == 0; });

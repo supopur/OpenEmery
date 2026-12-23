@@ -179,6 +179,8 @@ struct SimSetup {
     // Where units going back to base go before they leave the game (the map's exit).
     // Unset: they leave at once.
     std::optional<Vec3> base;
+    // Dedicated departure lanes for ships and aircraft. Use the entry when there is no exit.
+    std::optional<Vec3> water_base, air_base;
     // Land entries from spawn to the end of the drive in, including starts inside the playable area.
     std::vector<std::pair<Vec3, Vec3>> entry_lanes;
     // Equipment and hoses where the original is not known yet (placeholders).
