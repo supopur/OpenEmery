@@ -2940,10 +2940,9 @@ void Simulation::init_unit(Mover& m, const std::string& prototype) {
     if (u.transports >= 0) {
         m.max_transports = static_cast<std::uint32_t>(u.transports);
     }
-    // Only flying is taken from the prototype's terrain class for now: ground vehicles
-    // keep the class their movement parameters gave them.
-    if (u.flying()) {
-        m.params.mover_class = MoverClass::Airplane;
+    // Watercraft, like aircraft, must bypass parking and land vehicle planning.
+    if (u.flying() || u.mover_class == MoverClass::Boat || u.mover_class == MoverClass::Ship) {
+        m.params.mover_class = u.mover_class;
     }
 }
 
@@ -3750,7 +3749,7 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     ++stats_.routes_planned;
     const MoverClass cls = m.params.mover_class;
     const bool water = cls == MoverClass::Boat || cls == MoverClass::Ship;
-    target.z = ground_height(target.x, target.y);
+    target.z = water ? from.z : ground_height(target.x, target.y);
     m.route.clear();
     m.next = 1;
     m.ghost_time = 0;
@@ -3788,12 +3787,65 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
         return ok;
     };
     auto straight = [&] {
-        m.route = {{from, 0, true}, {target, 0, true}};
+        m.route = {{from, 0, !water}, {target, 0, !water}};
         return done(true);
     };
     if (plan) {
         note("Target " + std::to_string(static_cast<int>(distance_xy(from, target))) + " units away.");
         note(direct_ok ? "Straight line to it is passable." : "Straight line to it is blocked.");
+    }
+    if (water) {
+        // Flooded areas and rivers need not have an authored waterway. Use
+        // the class-specific grid, keeping the hull at its launch elevation.
+        if (direct_ok) return straight();
+        const auto goal = grid_.nearest_passable(cls, target, 600);
+        if (!goal) {
+            note("No navigable water near the target.");
+            return done(false);
+        }
+        expanded_.clear();
+        if (grid_.find_path(cls, from, *goal, grid_scratch_, walk_points_, kGridBudget,
+                            plan ? &expanded_ : nullptr)) {
+            if (plan) sample_explored(*plan, expanded_, true);
+            note("Follows navigable water to the target or its nearest bank.");
+            m.route.push_back({from, 0, false});
+            for (auto point : walk_points_) {
+                point.z = from.z;
+                m.route.push_back({point, 0, false});
+            }
+            return done(true);
+        }
+        // Bridge decks can interrupt water cells along an authored channel.
+        // Never invoke the land vehicle detour or unstuck planner on a failed search.
+        const auto start = roads_.nearest(from, true, kRoadReach, m.heading);
+        const auto end = roads_.nearest(*goal, true, kMaxOffroad);
+        if (!start || !end || !grid_.line_passable(cls, from, start->point) ||
+            !grid_.line_passable(cls, end->point, *goal) ||
+            !roads_.find_route(*start, *end, road_search_.scratch, road_search_.points, m.heading)) {
+            note("No connected water route.");
+            return done(false);
+        }
+        note("Follows a mapped waterway between navigable stretches.");
+        m.route.push_back({from, 0, false});
+        for (const auto& point : road_search_.points) {
+            // Waterways are shared by both classes, but ships cannot
+            // inherit a smaller boat's access to shallow water.
+            const Vec3 last = m.route.back().position;
+            const Vec3 next{point.position.x, point.position.y, from.z};
+            const float length = distance_xy(last, next);
+            const int steps = std::max(1, static_cast<int>(std::ceil(length / (grid_.cell_size() * 0.5f))));
+            for (int i = 1; i <= steps; ++i) {
+                const auto q = lerp(last, next, static_cast<float>(i) / static_cast<float>(steps));
+                if (!grid_.passable(cls, q.x, q.y) && !grid_.deck_height(q.x, q.y)) {
+                    m.route.clear();
+                    note("The channel crosses terrain this vessel cannot enter.");
+                    return done(false);
+                }
+            }
+            m.route.push_back({next, 0, false});
+        }
+        m.route.push_back({*goal, 0, false});
+        return done(true);
     }
     if (local && direct_ok) {
         note(reverse ? "Clear behind: back directly to the target." : "Nearby target: drive straight.");
@@ -4734,11 +4786,14 @@ bool Simulation::drive(Mover& m) {
         m.speed = 0;
         return true;
     }
-    if (!m.actions.empty() && m.actions.front().assigned_track) {
-        // The authored track defines steering and elevation for trains and
-        // scripted camera scenes, independent of junctions and traffic.
+    const bool track = !m.actions.empty() && m.actions.front().assigned_track;
+    const bool afloat = m.params.mover_class == MoverClass::Boat || m.params.mover_class == MoverClass::Ship;
+    if (track || afloat) {
+        // Follow the track or water corridor exactly. Car steering cuts
+        // across narrow banks and ground alignment sinks boats to the riverbed.
         Vec3 pos = world_.position(m.slot);
-        m.speed = m.object_path_speed > 0 ? m.object_path_speed : m.params.max_speed;
+        const float speed = m.object_path_speed > 0 ? m.object_path_speed : m.params.max_speed;
+        m.speed = track ? speed : std::min(speed, std::max(m.speed, 0.f) + m.params.acceleration * dt_);
         float remaining = m.speed * dt_;
         while (m.next < r.size()) {
             const Vec3 to = r[m.next].position;

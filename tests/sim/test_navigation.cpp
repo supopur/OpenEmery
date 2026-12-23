@@ -3,6 +3,7 @@
 #include "oe/sim/nav_grid.hpp"
 #include "oe/sim/obstacles.hpp"
 #include "oe/sim/road_graph.hpp"
+#include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <doctest/doctest.h>
@@ -283,4 +284,83 @@ TEST_CASE("vehicle planner: rejoins a route line where it meets it, facing along
         lowest = std::min(lowest, p.y);
     }
     CHECK(lowest > -250); // no loop south to reach it
+}
+
+TEST_CASE("water navigation: boats and ships move around an island at launch height") {
+    MoverClass cls = MoverClass::Boat;
+    SUBCASE("rescue boat") {}
+    SUBCASE("fire ship") { cls = MoverClass::Ship; }
+
+    auto map = test::flat_map();
+    test::set_area(map, 16, 16, 239, 239, 253);
+    test::set_area(map, 112, 96, 143, 159, 254);
+    model::MapObject vessel;
+    vessel.kind = model::MapObjectKind::Vehicle;
+    vessel.id = 7;
+    vessel.position = {-992, -32, 120};
+    vessel.prototype = "vessel";
+    map.objects.push_back(vessel);
+    SimSetup setup;
+    setup.units[vessel.prototype].mover_class = cls;
+    Simulation sim(map, setup);
+    const ObjectId id{7};
+    const auto* mover = sim.world().mover(id);
+    REQUIRE(mover);
+    REQUIRE(mover->params.mover_class == cls);
+    CHECK_FALSE(mover->ground_vehicle());
+    const Vec3 goal{992, -32, 0};
+    REQUIRE_FALSE(sim.grid().line_passable(cls, vessel.position, goal));
+    sim.submit(cmd::MoveTo{id, goal});
+    bool around = false;
+    for (int tick = 0; tick < 400; ++tick) {
+        sim.tick();
+        const auto pos = sim.world().position(mover->slot);
+        REQUIRE(sim.grid().passable(cls, pos.x, pos.y));
+        REQUIRE(pos.z == doctest::Approx(vessel.position.z));
+        if (pos.y <= -512 || pos.y >= 512) around = true;
+        if (mover->actions.empty()) break;
+    }
+    CHECK(around);
+    CHECK(mover->actions.empty());
+    CHECK(distance_xy(sim.world().position(mover->slot), goal) < 1);
+
+    // A shore click should stop in navigable water.
+    sim.execute(cmd::MoveTo{id, {2000, -32, 0}});
+    for (int tick = 0; tick < 200; ++tick) sim.tick();
+    const auto bank = sim.world().position(mover->slot);
+    CHECK(bank.x > 1600);
+    CHECK(sim.grid().passable(cls, bank.x, bank.y));
+    CHECK(bank.z == doctest::Approx(vessel.position.z));
+}
+
+TEST_CASE("water navigation: a mapped channel cannot take a ship through shallows") {
+    auto map = test::flat_map();
+    test::set_area(map, 0, 96, 255, 159, 253);
+    test::add_street(map, {{-1500, 0, 0}, {1500, 0, 0}}, 120, "channel");
+    model::MapEntity shallows;
+    shallows.kind = model::MapEntityKind::VirtualObject;
+    shallows.reference = "Shallow Water";
+    shallows.area = model::MapPolygon{{{-200, -600, 0}, {200, -600, 0}, {200, 600, 0}, {-200, 600, 0}}, {}, {}};
+    map.entities.push_back(shallows);
+    model::TerrainTypes types;
+    model::TerrainType shallow;
+    shallow.name = shallows.reference;
+    shallow.speed[static_cast<std::size_t>(MoverClass::Boat)] = 1;
+    types.types.push_back(shallow);
+    SimSetup setup;
+    setup.terrain_types = &types;
+    setup.units["ship"].mover_class = MoverClass::Ship;
+    model::MapObject ship;
+    ship.kind = model::MapObjectKind::Vehicle;
+    ship.id = 7;
+    ship.position = {-992, 0, 0};
+    ship.prototype = "ship";
+    map.objects.push_back(ship);
+    Simulation sim(map, setup);
+    const ObjectId id{7};
+    REQUIRE(sim.grid().passable(MoverClass::Boat, 0, 0));
+    REQUIRE_FALSE(sim.grid().passable(MoverClass::Ship, 0, 0));
+    sim.submit(cmd::MoveTo{id, {992, 0, 0}});
+    for (int tick = 0; tick < 200; ++tick) sim.tick();
+    CHECK(distance_xy(ship.position, sim.world().position(sim.world().slot(id))) < 1);
 }
