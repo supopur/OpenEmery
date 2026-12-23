@@ -3041,7 +3041,9 @@ using the actor radius and trigger bounds. `IsInTrigger` checks the XY polygon
 even when callbacks are disabled. Scripts ask
 `IsInTrigger`, `CollectObstaclesOnTrigger`, `IsSquadInTrigger`, `IsCivilianInTrigger`,
 `Activate`/`DeactivateTrigger`; the virtual-object forms ask the same of a virtual
-object's area. `PushActionUse` walks a person to an object and does nothing more.
+object's area. `PushActionUse` walks a person to an object and waits for
+the duration supplied by `OnPreAction` before reporting completion.
+See [mission parameters](mission-parameters.md) for the writable slots.
 
 During a cut scene the script host calls `UpdateCutScene` after the regular update.
 Mission scripts can set server speed and query actor counts, crew by profession and
@@ -3072,9 +3074,13 @@ as a group. The viewer uses pulsing ground rings for them and for `SetHighlighte
 light are still missing. `SetDefaultMessageGroup` supplies the group read by
 `Person::GetMessageGroup`. Per-person overrides and voice selection are open.
 
-**Remaining callbacks** include other collision types and the done/clear-list results
-of `OnCheckMoveCollision`, `OnHalt`,
-`OnRedirectVehicle`, `OnHeliHasReachedFollowTarget` and `SerializeTo`/`From`.
+**Police callbacks.** `OnHalt` and `OnRedirectVehicle` let missions reject an
+officer's signal for a particular receiver. `OnHeliHasReachedFollowTarget`
+runs once at the first approach during a follow order. See [police missions](mission-police.md)
+for the timing, arrest callbacks and client scenarios.
+
+**Remaining callbacks** include other collision types, the done/clear-list results
+of `OnCheckMoveCollision` and `SerializeTo`/`From`.
 
 ## Script-made units, building ranges, roofs
 
