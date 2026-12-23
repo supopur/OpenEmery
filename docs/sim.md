@@ -1923,7 +1923,8 @@ As a last resort against gridlock (`ghost_time`), an NPC vehicle jammed for 20 s
 another driving vehicle passes through that one vehicle for 3 s (extended up to 10 s while
 still overlapping). It never passes through people, parked vehicles or anything in a chase,
 not while the police hold it or the queue it is in, and players' vehicles never do it (they
-have "Unstuck vehicles" below).
+have "Unstuck vehicles" below). With that option disabled, a player vehicle can still
+plan a collision-free detour around parked cars and rejoin its route.
 
 **Failed way-around searches back off** (5, 10, 20, then 40 s) until a search succeeds or a
 new route is planned, so vehicles that stay jammed do not search all the time.

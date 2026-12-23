@@ -1578,11 +1578,7 @@ TEST_CASE("traffic control: an offscreen queue at a roadblock survives timeouts 
     }
 }
 
-<<<<<<< HEAD
 TEST_CASE("traffic: stuck NPC vehicles are removed unless held by a roadblock") {
-=======
-TEST_CASE("traffic: both scenery and persistent vehicle queues retire spawned cars") {
->>>>>>> 8ac269d (Run assigned rail paths, preserve helper-owned sound positions and recover from traffic jams)
     auto map = test::flat_map();
     model::MapEntity path;
     path.name = "road";
@@ -1706,10 +1702,26 @@ TEST_CASE("simulation: gridlocked driving vehicles pass through after jam timeou
     }
     sim.execute(cmd::FollowPath{a, "road_a"});
     sim.execute(cmd::FollowPath{b, "road_b"});
-    for (int i = 0; i < 20 * 40; ++i) sim.tick();
+    // A player patrol can plan a detour around the parked cars even with
+    // unstuck disabled. Check actual contact throughout the manoeuvre.
+    bool crossed_through = false;
+    const auto body = [&](ObjectId id) {
+        const auto& m = *sim.world().mover(id);
+        const auto p = position_of(sim, id);
+        return Obstacle{p.x, p.y, m.params.length / 2, m.params.width / 2, m.heading, 0, 150, id};
+    };
+    for (int i = 0; i < 20 * 40; ++i) {
+        sim.tick();
+        crossed_through |= overlaps(body(a), body(b));
+        for (std::uint32_t j = 10; j < wall_id; ++j) {
+            REQUIRE_FALSE(overlaps(body(a), body(ObjectId{j})));
+            REQUIRE_FALSE(overlaps(body(b), body(ObjectId{j})));
+        }
+    }
     CHECK((sim.driving_stats().ghosts > 0) == !players);
-    CHECK((position_of(sim, a).x > 800) == !players);
-    CHECK((position_of(sim, b).x < -800) == !players);
+    CHECK(crossed_through == !players);
+    CHECK(position_of(sim, a).x > 800);
+    CHECK(position_of(sim, b).x < -800);
 }
 
 TEST_CASE("simulation: a boxed-in player vehicle drives through only with the unstuck setting") {
