@@ -136,6 +136,12 @@ TEST_CASE("campaign: Mission 08 flood rescues by boat, divers and helicopter" *
             return id;
         };
         const auto boat = vehicle("mod:Prototypes/Vehicles/Fire Department/fmb.e4p");
+        const auto* stage = s.nearest_landing_stage(true, {2732, 2468, 0}, 100, false);
+        REQUIRE(stage);
+        const auto mooring = s.landing_point(*stage, 0.7f);
+        const auto bank = s.landing_point(*stage, -0.7f);
+        REQUIRE(mooring);
+        REQUIRE(bank);
         for (int i = 1; i <= 6; ++i) {
             CAPTURE(i);
             const auto person = world.find_by_name("drowning" + std::to_string(i));
@@ -143,8 +149,12 @@ TEST_CASE("campaign: Mission 08 flood rescues by boat, divers and helicopter" *
             scene.place(boat, scene.at(person));
             order(scene, boat, "PickUp", person);
             REQUIRE(scene.until([&] { return world.mover(person)->vehicle == boat; }, 90));
-            scene.place(boat, staging);
-            s.execute(sim::cmd::WaterAirAction{boat, sim::WaterAirKind::EmptyBoat, {}, 0});
+            scene.place(boat, *mooring);
+            net::Click click{};
+            click.position = *bank;
+            scene.client.send(net::Order{{boat}, "ShipAnchor", click});
+            scene.step();
+            REQUIRE_FALSE(world.mover(boat)->actions.empty());
             REQUIRE(scene.until([&] { return !world.mover(person)->vehicle; }, 60));
         }
         for (int i = 1; i <= 3; ++i) {

@@ -120,9 +120,24 @@ void GameObject::PushActionLoadUp(ActionInsertMode mode, Actor* target) {
     }
 }
 
-// **likely**: the point id of the original's landing stages is ignored; the load is set
-// down behind the vehicle.
-void GameObject::PushActionUnload(ActionInsertMode mode, int) {
+void GameObject::PushActionUnload(ActionInsertMode mode, int stage_id) {
+    if (stage_id >= 0 && type_of(*this) == kVtBoatTrailer) {
+        const auto* s = bridge::simulation();
+        for (const auto& stage : s->landing_stages()) {
+            if (!stage.trailer || stage.id != static_cast<std::uint32_t>(stage_id)) continue;
+            if (auto spot = s->landing_point(stage, 0.7f)) {
+                sim::cmd::PushOrder c;
+                c.object = bridge::as_object(*this);
+                c.kind = OrderKind::Unload;
+                c.point = *spot;
+                c.flag_a = true;
+                c.insert = bridge::insert_mode(mode);
+                bridge::execute(std::move(c));
+            }
+            return;
+        }
+        return;
+    }
     push_order(*this, mode, OrderKind::Unload);
 }
 

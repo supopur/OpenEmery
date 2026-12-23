@@ -106,3 +106,69 @@ TEST_CASE("dispatch: fireboat arrives by water and sails back to base" *
         REQUIRE(scene.until([&] { return !scene.world.exists(ship); }, 1600));
     });
 }
+
+TEST_CASE("dispatch: the rescue trailer launches and retrieves its boat at the flood" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    test_campaign::run("Maps/m08.e4m", [](Scene& scene) {
+        const auto& world = scene.world;
+        // A flooded road separates both launch ramps from the entry lane.
+        // Set up the bridge first, then drive the trailer from its normal entry.
+        REQUIRE(scene.s.bridge_points().size() == 1);
+        const auto& site = scene.s.bridge_points().front();
+        const auto bridge = world.next_id();
+        net::CallUnit layer;
+        layer.unit = "FGRB";
+        layer.service = 3;
+        scene.client.send(layer);
+        scene.step();
+        REQUIRE(world.mover(bridge));
+        REQUIRE(scene.until([&] { return world.mover(bridge)->actions.empty(); }, 600));
+        net::Click build{};
+        build.position = site.centre;
+        scene.client.send(net::Order{{bridge}, "Install", build});
+        scene.step();
+        REQUIRE(scene.until([&] { return world.mover(bridge)->actions.empty(); }, 800));
+        CAPTURE(scene.at(bridge).x);
+        CAPTURE(scene.at(bridge).y);
+        REQUIRE(scene.s.bridge_layer_empty(bridge));
+        order(scene, bridge, "GoHome", bridge);
+        REQUIRE(scene.until([&] { return !world.exists(bridge); }, 800));
+        const auto trailer = world.next_id();
+        net::CallUnit call;
+        call.unit = "TFMB";
+        scene.client.send(call);
+        scene.step();
+        REQUIRE(world.mover(trailer));
+        REQUIRE(world.mover(trailer)->carried_objects.size() == 1);
+        const auto boat = world.mover(trailer)->carried_objects.front();
+        REQUIRE(world.mover(boat));
+        CHECK(world.mover(boat)->loaded_on == trailer);
+        CHECK(world.mover(boat)->max_transports == 4);
+        CHECK(world.mover(boat)->params.mover_class == sim::MoverClass::Boat);
+        CHECK_FALSE(scene.s.selectable_by(sim::kHostPlayer, boat));
+        // Send the launch command while the trailer is still driving onto the map.
+        const auto entry = scene.at(trailer);
+        CAPTURE(entry.x);
+        CAPTURE(entry.y);
+        net::Click click{};
+        click.position = {2570, 2310, -530};
+        scene.client.send(net::Order{{trailer}, "ShipDropWater", click});
+        scene.step();
+        REQUIRE_FALSE(world.mover(trailer)->actions.empty());
+        scene.until([&] { return world.mover(trailer)->actions.empty(); }, 1200);
+        const bool launched = !world.mover(boat)->loaded_on;
+        const auto truck = scene.at(trailer);
+        const auto hull = scene.at(boat);
+        CAPTURE(truck.x);
+        CAPTURE(truck.y);
+        CAPTURE(hull.x);
+        CAPTURE(hull.y);
+        CAPTURE(hull.z);
+        REQUIRE(launched);
+        CHECK(scene.s.selectable_by(sim::kHostPlayer, boat));
+        CHECK(scene.s.inside_water(boat));
+        order(scene, trailer, "ShipUpWater", boat);
+        REQUIRE(scene.until([&] { return world.mover(boat)->loaded_on == trailer; }, 400));
+        CHECK_FALSE(scene.s.selectable_by(sim::kHostPlayer, boat));
+    });
+}

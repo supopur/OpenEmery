@@ -999,6 +999,8 @@ class Simulation {
     const std::vector<BridgePoint>& bridge_points() const { return bridge_points_; }
     // No vehicle stands on the stage / near the bridge point (and no laid bridge on the point).
     bool landing_stage_free(const LandingStage& stage) const;
+    // Negative offsets point inland. Positive offsets need navigable water.
+    std::optional<Vec3> landing_point(const LandingStage& stage, float factor) const;
     bool bridge_point_free(const BridgePoint& point) const;
     // The nearest stage of the kind to `p` (within its radius plus `reach`), or nullptr.
     const LandingStage* nearest_landing_stage(bool trailer, Vec3 p, float reach, bool free_only) const;

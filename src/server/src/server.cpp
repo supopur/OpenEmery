@@ -920,10 +920,11 @@ struct GameServer::Impl {
         }
         const auto role = session->unit_roles.find(lower_ascii(it->prototype));
         const int type = role == session->unit_roles.end() ? 0 : role->second.second;
-        constexpr int kWaterBomber = 9;
+        constexpr int kWaterBomber = 9, kRescueBoat = 12, kBoatTrailer = 13;
         const bool bomber = type == kWaterBomber && role->second.first == model::MoverClass::Airplane;
         if ((bomber || it->target_only) && !m.to_target) return std::nullopt;
         const bool free = m.free && c.host;
+        if (it->hidden && type == kRescueBoat && !free) return std::nullopt;
         std::vector<std::string> crew_units = catalog.default_crew(*it);
         if (m.crew_chosen) {
             if (m.crew.size() > net::kMaxCallCrew || !catalog.crew_fits(*it, m.crew)) {
@@ -975,6 +976,20 @@ struct GameServer::Impl {
         if (!s.world().exists(id)) {
             s.execute(sim::cmd::AddMoney{price}); // could not be made: the money back
             return std::nullopt;
+        }
+        // The rescue boat belongs to the trailer purchase, including in fleet mode.
+        if (const auto* boat = type == kBoatTrailer ? catalog.find("FMB") : nullptr;
+            boat && boat->hidden && boat->vehicle && !boat->prototype.empty()) {
+            const auto cargo = s.world().next_id();
+            s.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, boat->prototype, boat->id, start, heading, c.player});
+            s.execute(sim::cmd::PushOrder::initial_load(id, cargo));
+            const auto* hull = s.world().mover(cargo);
+            if (!hull || hull->loaded_on != id) {
+                if (s.world().exists(cargo)) s.execute(sim::cmd::Remove{cargo});
+                s.execute(sim::cmd::Remove{id});
+                s.execute(sim::cmd::AddMoney{price});
+                return std::nullopt;
+            }
         }
         if (it->vehicle) {
             s.script_presentation().player(c.player).report_order(it->id, m.to_target);

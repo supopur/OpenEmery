@@ -1465,6 +1465,17 @@ void Simulation::apply(const CommandMessage& msg) {
                     } else if (!std::isfinite(c.value) || !std::isfinite(c.point.x) || !std::isfinite(c.point.y) ||
                                !std::isfinite(c.point.z) || c.halt_type > 2 || c.text.size() > 255) {
                         reject("bad order");
+                    } else if (c.kind == OrderKind::LoadUp && c.flag_a) {
+                        if (system_only()) {
+                            Mover& carrier = *world_.mover(c.object);
+                            const auto slot = world_.slot(c.target);
+                            if (!is_transporter(c.object) || !world_.mover(c.target) ||
+                                world_.owner(carrier.slot) != world_.owner(slot) ||
+                                distance_xy(world_.position(carrier.slot), world_.position(slot)) > kCraneReach ||
+                                !attach_load(carrier, c.target)) {
+                                reject("cannot attach initial vehicle load");
+                            }
+                        }
                     } else if (c.kind == OrderKind::TurnToActor) {
                         Action a = action(Action::Type::TurnTo);
                         a.other = c.target;
@@ -2631,7 +2642,8 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
                 it->second.recovered = true;
             }
             // Campaign scripts count the wreck leaving via OnMissionLeft.
-            if (freeplay_.wrecks.contains(load) || mission_running()) {
+            if (freeplay_.wrecks.contains(load) || mission_running() ||
+                (vehicle_type(m.id) == 13 && vehicle_type(load) == 12)) { // rescue boat on its trailer
                 doomed_.push_back(load);
             }
         }

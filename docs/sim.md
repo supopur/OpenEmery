@@ -996,9 +996,9 @@ Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCr
   Its walk obstacle and fire geometry follow it through pickup, movement and drop.
 - LoadUp: if the target is a transporter (vehicle type 101 trailer, 13 boat trailer) and the caller is
   not, the caller is the load (a dozer driving onto its trailer); otherwise the caller takes the target
-  (crane, boat trailer loading a boat). Unload sets every load down behind the vehicle (the landing
-  point id is ignored); a vehicle that rolled off a transporter is commandable again. DropWithCrane puts
-  it at the point.
+  (crane, boat trailer loading a boat). Unload uses the water side of the requested
+  [boat launch](boat-launch.md) or sets the load down behind the vehicle. A vehicle
+  that rolled off a transporter is commandable again. DropWithCrane puts it at the point.
 - Trains: `SetTrainWaggon` couples waggons (`Mover::waggons`, one train each); they line up straight
   behind the train, spaced by their bounding radii.
 - PutInBase: a person removes the person it holds (arrest or link); a vehicle removes its arrested

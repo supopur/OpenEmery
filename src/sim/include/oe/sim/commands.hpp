@@ -960,6 +960,16 @@ struct SetCarried {
 // (radius); Negotiate, AskPerson, EvacuatePerson, PickUp: target; Evacuate: target (the house, or
 // none for everyone around); Tag: text; RedirectCar: flag_a, flag_b (kept; meaning unknown).
 struct PushOrder {
+    // System-only dispatch attachment. The vehicle can immediately receive a move order.
+    static PushOrder initial_load(ObjectId carrier, ObjectId cargo) {
+        PushOrder c;
+        c.object = carrier;
+        c.kind = OrderKind::LoadUp;
+        c.target = cargo;
+        c.flag_a = true;
+        return c;
+    }
+
     ObjectId object;
     OrderKind kind = OrderKind::Halt;
     ObjectId target;

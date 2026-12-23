@@ -135,6 +135,8 @@ TEST_CASE("water air: a boat puts everyone ashore") {
     run(sim, 0.5f);
     CHECK(!sim.world().mover(p)->vehicle);
     CHECK(sim.world().mover(boat)->passengers.empty());
+    const auto shore = sim.world().position(sim.world().slot(p));
+    CHECK(sim.grid().passable(MoverClass::Squad, shore.x, shore.y));
 }
 
 TEST_CASE("water air: a helicopter's special lights are its searchlight") {
@@ -347,4 +349,45 @@ TEST_CASE("water air: assigned currents carry swimmers and floating debris witho
         run(sim, 0.5f);
         CHECK(sim.world().position(sim.world().slot(id)) == stop);
     }
+}
+
+TEST_CASE("water air: a launch rechecks the stage and trailer before releasing the boat") {
+    auto map = water_map();
+    map.entities.front().waiting = model::MapWaitingPoint{{0, -1, 0}, {1000, 180, 35}, 250, 6};
+    auto units = setup();
+    units.units["trailer"].type = 13;
+    Simulation sim(map, units);
+    const auto trailer = spawn(sim, ObjectKind::Vehicle, "trailer", {1000, 355, 0});
+    const auto boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {1000, 355, 0});
+    sim.execute(cmd::PushOrder::initial_load(trailer, boat));
+    REQUIRE(sim.world().mover(boat)->loaded_on == trailer);
+    const auto& stage = sim.landing_stages().front();
+    const auto launch = sim.landing_point(stage, 0.7f);
+    REQUIRE(launch);
+    cmd::PushOrder drop;
+    drop.object = trailer;
+    drop.kind = OrderKind::Unload;
+    drop.point = *launch;
+    drop.flag_a = true;
+    sim.execute(drop);
+    sim.execute(cmd::SetWaitingPointActive{"tfmb1", false});
+    run(sim, 0.5f);
+    REQUIRE(sim.world().mover(boat)->loaded_on == trailer);
+    sim.execute(cmd::SetWaitingPointActive{"tfmb1", true});
+    sim.execute(drop);
+    run(sim, 0.5f);
+    CHECK_FALSE(sim.world().mover(boat)->loaded_on);
+    CHECK(sim.world().position(sim.world().slot(boat)) == *launch);
+    CHECK(sim.inside_water(boat));
+    CHECK((sim.world().flags(sim.world().slot(boat)) & kCommandable) != 0);
+    CHECK((sim.world().flags(sim.world().slot(boat)) & kNotSelectable) == 0);
+    cmd::PushOrder pickup;
+    pickup.object = trailer;
+    pickup.kind = OrderKind::LoadUp;
+    pickup.target = boat;
+    sim.execute(pickup);
+    run(sim, 0.5f);
+    CHECK(sim.world().mover(boat)->loaded_on == trailer);
+    CHECK((sim.world().flags(sim.world().slot(boat)) & kCommandable) == 0);
+    CHECK((sim.world().flags(sim.world().slot(boat)) & kNotSelectable) != 0);
 }

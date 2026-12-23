@@ -241,6 +241,17 @@ void GameObject::PushActionMove(ActionInsertMode mode, int target_id, TargetPoin
     if (target_id <= 0) {
         return;
     }
+    if (tp == TARGET_UNLOAD_TFMB) {
+        sim::ObjectId id;
+        const auto* s = bound(*this, id);
+        if (!s) return;
+        for (const auto& stage : s->landing_stages()) {
+            if (!stage.trailer || stage.id != static_cast<std::uint32_t>(target_id)) continue;
+            if (auto stand = s->landing_point(stage, -0.7f)) push_move(*this, mode, *stand);
+            break;
+        }
+        return;
+    }
     if (tp == TARGET_INSTALL_FGRB) {
         sim::ObjectId id;
         const auto* s = bound(*this, id);

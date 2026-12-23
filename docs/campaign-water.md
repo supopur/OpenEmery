@@ -26,7 +26,8 @@ water changes to the drowning role. Jump duration and height are estimates,
 and the optional boolean's meaning is unknown.
 
 The Mission 8 server test rescues the six people holding on to flotsam
-by boat, searches all three dive areas, hoists the people on roofs,
+by boat, uses ShipAnchor at the bank after each pickup, searches all
+three dive areas, hoists the people on roofs,
 and sends casualties to hospital until the script awards victory.
 It skips journeys, stages responders directly, and uses direct unloading
 from the helicopter and direct ambulance loading. It resolves the rescues

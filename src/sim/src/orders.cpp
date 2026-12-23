@@ -152,6 +152,11 @@ bool Simulation::attach_load(Mover& carrier, ObjectId load) {
     if (lm && lm->loaded_on) {
         return false;
     }
+    if (lm && vehicle_type(carrier.id) == kVehicleTypeBoatTrailer) {
+        if (!lm->passengers.empty() || !lm->transports.empty() || !lm->carried_objects.empty()) return false;
+        world_.set_flags(ls, (world_.flags(ls) | kNotSelectable) & ~kCommandable);
+        deselect_all(ls);
+    }
     carrier.carried_objects.push_back(load);
     if (lm) {
         lm->loaded_on = carrier.id;
@@ -170,7 +175,8 @@ void Simulation::detach_load(Mover& carrier, ObjectId load, Vec3 spot) {
     if (ls == World::kNoSlot) {
         return;
     }
-    spot.z = ground_height(spot.x, spot.y);
+    // A landing stage supplies the boat's waterline. The ground below is the riverbed.
+    if (vehicle_type(carrier.id) != kVehicleTypeBoatTrailer) spot.z = ground_height(spot.x, spot.y);
     world_.set_position(ls, spot);
     world_.set_rotation(ls, world_.rotation(carrier.slot));
     move_walk_obstacle(load);
@@ -181,7 +187,9 @@ void Simulation::detach_load(Mover& carrier, ObjectId load, Vec3 spot) {
         // **likely**: a vehicle that was put on a flatbed was made unusable by the script; it
         // is usable again when it rolls off.
         if (lm->vehicle_like() && is_transporter(carrier.id)) {
-            world_.set_flags(ls, world_.flags(ls) | kCommandable);
+            auto flags = world_.flags(ls) | kCommandable;
+            if (vehicle_type(carrier.id) == kVehicleTypeBoatTrailer) flags &= ~kNotSelectable;
+            world_.set_flags(ls, flags);
         }
     }
 }
@@ -581,6 +589,16 @@ void Simulation::order_step(Mover& m, Action& a) {
     case OrderKind::Unload:
     case OrderKind::DropWithCrane: {
         const bool at_point = kind == OrderKind::DropWithCrane;
+        const bool launch = kind == OrderKind::Unload && (a.path & 1u);
+        if (launch) {
+            const auto* stage = nearest_landing_stage(true, a.target, 0, false);
+            if (vehicle_type(m.id) != kVehicleTypeBoatTrailer || !stage ||
+                distance_xy(stage->centre, pos) > stage->radius + 150 ||
+                landing_point(*stage, 0.7f) != a.target) {
+                finish_action(m, false);
+                break;
+            }
+        }
         if (at_point && distance_xy(a.target, pos) > kCraneReach) {
             finish_action(m, false);
             break;
@@ -596,7 +614,7 @@ void Simulation::order_step(Mover& m, Action& a) {
                 continue;
             }
             const float theirs = world_.radius_xy(ls) > 0 ? world_.radius_xy(ls) : kDefaultHalfLength;
-            detach_load(m, id, at_point ? a.target : pos - dir * (mine + theirs + kDropGap));
+            detach_load(m, id, (at_point || launch) ? a.target : pos - dir * (mine + theirs + kDropGap));
             // Scripts can prepare a load's physics before recovery and wait
             // for the body to settle after a crane drop. We lower directly to
             // the ground, so the body starts at rest at the new location.

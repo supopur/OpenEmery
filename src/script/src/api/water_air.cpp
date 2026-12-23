@@ -54,15 +54,21 @@ int find_stage(const Vehicle& v, bool trailer, bool free_only, Vector& pos, floa
     if (!s) {
         return -1;
     }
-    const sim::LandingStage* st = s->nearest_landing_stage(trailer, bridge::vec_from_legacy(pos), kLandingReach, free_only);
+    const auto click = bridge::vec_from_legacy(pos);
+    const auto* st = s->nearest_landing_stage(trailer, click, kLandingReach, free_only);
+    if (!st && !trailer && !free_only) {
+        // Some maps (including M20) only have trailer stages. ShipAnchor accepts both types.
+        st = s->nearest_landing_stage(true, click, kLandingReach, false);
+        if (!st || !s->landing_point(*st, factor)) return -1;
+    }
     if (!st) {
         return -1;
     }
-    pos = bridge::vec_to_legacy(stage_point(*st, factor));
+    pos = bridge::vec_to_legacy(s->landing_point(*st, factor).value_or(stage_point(*st, factor)));
     return static_cast<int>(st->id);
 }
 
-int in_stage(const Vehicle& v, bool trailer) {
+int in_stage(const Vehicle& v, bool trailer, Vector& pos, float factor) {
     sim::ObjectId id;
     const sim::Simulation* s = sim_of(v, id);
     if (!s) {
@@ -71,6 +77,7 @@ int in_stage(const Vehicle& v, bool trailer) {
     const oe::Vec3 p = s->world().position(s->world().slot(id));
     for (const sim::LandingStage& st : s->landing_stages()) {
         if (st.active && st.trailer == trailer && std::hypot(p.x - st.centre.x, p.y - st.centre.y) <= st.radius) {
+            pos = bridge::vec_to_legacy(stage_point(st, factor));
             return static_cast<int>(st.id);
         }
     }
@@ -309,13 +316,17 @@ bool Vehicle::FindLandingStageFMB(float& x, float& y, float& z, float factor) {
     return r;
 }
 
-// likely: the id of the stage of the kind the vehicle stands in, -1 if none; `pos` is left alone.
-int Vehicle::IsInLandingStage(bool trailer, Vector&, float) const {
-    return in_stage(*this, trailer);
+int Vehicle::IsInLandingStage(bool trailer, Vector& pos, float factor) const {
+    return in_stage(*this, trailer, pos, factor);
 }
 
-int Vehicle::IsInLandingStage(bool trailer, float&, float&, float&, float) {
-    return in_stage(*this, trailer);
+int Vehicle::IsInLandingStage(bool trailer, float& x, float& y, float& z, float factor) {
+    Vector p(x, y, z);
+    const int result = in_stage(*this, trailer, p, factor);
+    x = p.x;
+    y = p.y;
+    z = p.z;
+    return result;
 }
 
 bool Vehicle::HasEngineerOnBoard() const {

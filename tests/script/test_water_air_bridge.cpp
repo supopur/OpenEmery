@@ -225,3 +225,48 @@ TEST_CASE("script: water and air bridge") {
     CHECK(sim.mission_counter("Drowning") == 1);
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: boat trailer resolves the map stage separately from actor IDs") {
+    auto map = sim::test::flat_map();
+    sim::test::set_area(map, 0, 120, 255, 135, 253);
+    model::MapEntity stage;
+    stage.kind = model::MapEntityKind::WaitingPoint;
+    stage.id = 77;
+    stage.waiting = model::MapWaitingPoint{{0, -1, 0}, {1000, 180, 35}, 250, 6};
+    map.entities.push_back(stage);
+    SimSetup setup;
+    setup.units["trailer"].type = 13;
+    setup.units["boat"].type = 12;
+    setup.units["boat"].mover_class = model::MoverClass::Boat;
+    Simulation sim(map, setup);
+    const auto trailer = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "trailer", "truck", {1000, 1400, 0}, 0, PlayerId{1}});
+    const auto boat = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "boat", "rescue", {1000, 1400, 0}, 0, PlayerId{1}});
+    sim.execute(cmd::PushOrder::initial_load(trailer, boat));
+
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("launch.script", R"(
+int Launch()
+{
+    GameObjectList fleet("truck");
+    Vehicle truck(fleet.GetObject(0));
+    Vector p(1000, 0, 0);
+    int dock = truck.FindLandingStage(true, p, -0.7);
+    if (!truck.HasBoatUploaded() || dock < 0) return 0;
+    truck.PushActionMove(ACTION_NEWLIST, dock, TARGET_UNLOAD_TFMB);
+    truck.PushActionUnload(ACTION_APPEND, dock);
+    return dock;
+}
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    CHECK(call_int(**host, *sid, "Launch") == 77);
+    const auto& queue = sim.world().mover(trailer)->actions;
+    REQUIRE(queue.size() == 2);
+    CHECK(queue.front().target.y == doctest::Approx(355));
+    CHECK(queue.back().target.y == doctest::Approx(5));
+    (*host)->set_simulation(nullptr);
+}

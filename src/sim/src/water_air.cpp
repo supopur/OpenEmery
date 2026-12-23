@@ -89,6 +89,20 @@ void Simulation::build_water_air(const model::Map& map) {
 
 // --- Queries ------------------------------------------------------------------------
 
+std::optional<Vec3> Simulation::landing_point(const LandingStage& stage, float factor) const {
+    if (!stage.active || !(stage.radius > 0) || !std::isfinite(factor)) return std::nullopt;
+    const float len = std::hypot(stage.direction.x, stage.direction.y);
+    Vec3 point = stage.centre;
+    if (len > 0.0001f) {
+        point.x += stage.direction.x / len * factor * stage.radius;
+        point.y += stage.direction.y / len * factor * stage.radius;
+    }
+    const auto cls = factor > 0 ? MoverClass::Boat : MoverClass::SquadCar;
+    auto stand = grid_.nearest_passable(cls, point, std::min(stage.radius, 600.f));
+    if (!stand || distance_xy(*stand, stage.centre) > stage.radius) return std::nullopt;
+    return stand;
+}
+
 bool Simulation::landing_stage_free(const LandingStage& stage) const {
     if (!stage.active) return false;
     for (std::uint32_t s = 0; s < world_.size(); ++s) {
@@ -314,6 +328,13 @@ void Simulation::water_air_step(Mover& m, Action& a) {
     case WaterAirKind::EmptyBoat: {
         std::vector<ObjectId> out = m.passengers;
         out.insert(out.end(), m.transports.begin(), m.transports.end());
+        // Find the bank before clearing either list. A failed approach must
+        // leave the people on board, even when the next queued action runs.
+        const auto shore = grid_.nearest_passable(MoverClass::Squad, pos, 800);
+        if (!shore) {
+            finish_action(m, false);
+            break;
+        }
         m.passengers.clear();
         m.transports.clear();
         float angle = 0;
@@ -324,7 +345,10 @@ void Simulation::water_air_step(Mover& m, Action& a) {
             }
             pm->vehicle = kNoObject;
             world_.set_flags(pm->slot, world_.flags(pm->slot) & ~(kHidden | kInVehicle | kUnplaced));
-            world_.set_position(pm->slot, pos + Vec3{std::cos(angle) * 200, std::sin(angle) * 200, 0});
+            const auto around = *shore + Vec3{std::cos(angle) * 100, std::sin(angle) * 100, 0};
+            Vec3 spot = grid_.nearest_passable(MoverClass::Squad, around, 150).value_or(*shore);
+            spot.z = ground_height(spot.x, spot.y);
+            world_.set_position(pm->slot, spot);
             angle += 1.0f;
             events_.push_back(event::LeftVehicle{p, m.id});
         }
