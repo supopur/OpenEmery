@@ -253,7 +253,9 @@ legacy vehicle type, the mover class, seats, transport places and doors
 ([formats/e4p.md](formats/e4p.md), "Unit data"). `codec::legacy::unit_prototypes()` fills
 it from the prototypes the map places or spawns and every vehicle of
 `Specs/vehicles.xml`, whose `space` / `loadspace` give the seats most squad prototypes
-leave at 0. Without data a vehicle has 4 seats and no transport places.
+leave at 0. For a vehicle missing from that list, the server uses the free play unit
+catalogue's crew and transport capacities. Scripts can still change either capacity.
+Without data a vehicle has 4 seats and no transport places.
 A typed vehicle with an explicit zero and no catalogue seats stays at zero
 ([prototype rules](formats/e4p.md)). The isolated BFERF siren test gives the
 police van one driver seat with `SetMaxPassengers` before boarding.
@@ -2350,7 +2352,10 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   then test triangles of visible parts at their rendered transforms for both selection
   and orders. **Settings → Graphics → Picking → Vehicle mesh picking** defaults to on.
   Switch it off to skip vehicle triangle tests and use the whole box, including empty
-  space beside a wreck. Placeholders always use boxes. Person priority and drag
+  space beside a wreck. Placeholders always use boxes. While a selected person drags
+  an object (`kPulling` in snapshots), a ray through a gap in a selectable vehicle
+  also offers the nearest such vehicle to the server after exact hits. This lets a
+  script accept a drop-off without changing left-click selection. Person priority and drag
   selection are the same in both modes.
   Drag starts beyond two drawable pixels on either axis. The client tests unit origins and
   projected physics box edges on release. HUD capture cancels the gesture.

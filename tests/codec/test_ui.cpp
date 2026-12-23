@@ -108,7 +108,7 @@ TEST_CASE("ui xml: the unit catalogue from the Units folders and portraits") {
     const auto read = files({
         {"mod:Units/Vehicles/Fire Department/02LF/unit.xml",
          R"(<unit id="LF"><freeplay><missions value="1"><prototype name="mod:Prototypes/Vehicles/lf.e4p"/>
-            <price value="2500"/><count value="3"/><space value="6"/><personnel><unit id="DOC">
+            <price value="2500"/><count value="3"/><space value="6"/><loadspace value="2"/><personnel><unit id="DOC">
             <defaultcount value="2"/></unit><unit id="DIVER"/></personnel></missions></freeplay></unit>)"},
         {"mod:Units/Vehicles/Fire Department/01ELW/unit.xml",
          R"(<unit id="ELW"><freeplay><missions value="1"><prototypes><prototype name="elw1.e4p" level="1"/>
@@ -132,6 +132,8 @@ TEST_CASE("ui xml: the unit catalogue from the Units folders and portraits") {
     CHECK(c.units[1].price == 2500);
     CHECK(c.units[1].count == 3);
     CHECK(c.units[1].space == 6);
+    CHECK(c.units[1].load_space == 2);
+    CHECK(c.units[0].load_space == 0);
     CHECK(c.units[1].crew == std::vector<model::UnitEntry::Crew>{{"DOC", 2}});
     CHECK(c.units[1].optional_crew == std::vector<std::string>{"DIVER"});
     CHECK(c.find("doc") == &c.units[2]);

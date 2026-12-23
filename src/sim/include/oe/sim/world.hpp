@@ -69,6 +69,7 @@ enum ObjectFlag : std::uint32_t {
     // A placed unit with map commands can be inspected by everyone until a script assigns it.
     // This affects selection only. Orders still require control of the unit.
     kPublicSelection = 1u << 19,
+    kPulling = 1u << 21, // snapshot only, dragging an object between orders
     kHighlighted = 1u << 20, // Mission guidance independent of the selected command
 };
 

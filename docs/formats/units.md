@@ -49,7 +49,8 @@ from the unit folders. **confirmed**
 | `freeplay/missions/prototype` | what is called in free play; a `<prototypes>` list has one per upgrade `level` (OpenEmery takes the first) | likely |
 | `price` | cost | likely |
 | `count` | how many can be called at once | likely |
-| `space` | seats | likely |
+| `space` | crew seats | likely |
+| `loadspace` | separate transport places for passengers such as patients, prisoners or animals | likely |
 | `campaign` | the same for the campaign | unknown |
 
 ## `Specs/portraits.xml`

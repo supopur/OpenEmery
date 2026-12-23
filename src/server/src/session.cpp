@@ -720,6 +720,11 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     for (const auto& u : session->catalog.units) {
         if (!u.prototype.empty()) {
             more.push_back(u.prototype);
+            // Mods can define capacities only in the unit catalogue. Preserve explicit
+            // vehicle specifications and the prototype overrides applied by unit_prototypes.
+            if (u.vehicle && (u.space > 0 || u.load_space > 0)) {
+                seats.try_emplace(lower_ascii(u.prototype), std::max(0, u.space), u.load_space);
+            }
         }
     }
     more.insert(more.end(), crew.begin(), crew.end());

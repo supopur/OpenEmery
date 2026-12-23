@@ -247,7 +247,9 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
   terrain class (**likely** what the engine does).
 - `NumPassengers` / `NumTransports`: mostly 0 on squad vehicles (**confirmed**; ITW 4 / 9
   is an exception). The seats then come from `Specs/vehicles.xml` `space` / `loadspace`
-  ([specs-xml.md](specs-xml.md)). A vehicle with a `TaskType`, 0 seats and no catalogue entry
+  ([specs-xml.md](specs-xml.md)). For vehicles absent there the server also reads
+  [unit.xml](units.md) capacities. Montana lists one crew seat and one transport place
+  for its purchasable ranger truck there (**confirmed**). A vehicle with a `TaskType`, 0 seats and no catalogue entry
   takes nobody until a script calls `SetMaxPassengers` (**likely**: AUBMP's fire alarm panel
   `BMA_01` is such a vehicle, and its `EnterCar` refuses only a vehicle without a free seat).
   A civil car (type 0) with 0 keeps OpenEmery's default of 4.
