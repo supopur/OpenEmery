@@ -317,6 +317,12 @@ privately links `oe::sim`). Engine handles live on C++ types invisible to script
 indexing a fixed 4,096-slot host ring buffer so copied lists share handles and stale handles read
 empty. Every mutation dispatches an `oe::sim::Command`.
 
+**Water bomber (LF).** The base LF prototype has an empty command list (**confirmed**).
+Dispatching it to a point currently queues movement only (`src/server/src/server.cpp`).
+The simulation supports an area drop, but dispatch does not issue it or schedule a return
+and refill. The mission tests’ `water_drops` helper (`tests/script/rescue_mission.hpp`)
+places the aircraft above each target and issues the drop directly, bypassing flight and refill.
+
 | Script API (`src/script/src/api/`) | Engine backing (`FireSystem` / `Simulation`) |
 |---|---|
 | `Actor`, `ActorList`, `GameObjectList`, `FireObjectList`, `Game::GetActors`/`GetGameObjects` | World slots & `map_fires()`, CI name/prefix matching, 4,096-slot ring handles |
