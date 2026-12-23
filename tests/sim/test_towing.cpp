@@ -87,6 +87,23 @@ TEST_CASE("towing: a person drags an object behind and lets go") {
     CHECK(pos(sim, plank).x == doctest::Approx(left.x));
 }
 
+TEST_CASE("towing: crews inside an open house can drag furniture") {
+    Simulation sim(tow_setup());
+    const auto room = spawn(sim, ObjectKind::OpenHouse, "room.e4p", {});
+    const auto seat = spawn(sim, ObjectKind::Object, "seat.e4p", {100, 0, 0});
+    const auto worker = spawn(sim, ObjectKind::Person, "ff.e4p", {}, kHostPlayer);
+    sim.execute(cmd::EnterHouse{worker, room});
+    run(sim, 0.3f);
+    REQUIRE(sim.world().mover(worker)->house == room);
+    sim.execute(order(worker, OrderKind::Pull, seat));
+    run(sim, 0.3f);
+    REQUIRE(sim.world().mover(worker)->pulling == seat);
+    sim.execute(order(worker, OrderKind::StopPull));
+    run(sim, 0.3f);
+    CHECK_FALSE(sim.world().mover(worker)->pulling);
+    CHECK(sim.world().mover(worker)->house == room);
+}
+
 TEST_CASE("towing: a person who is hurt stops dragging") {
     Simulation sim(tow_setup());
     const ObjectId ff = spawn(sim, ObjectKind::Person, "ff.e4p", {0, 0, 0}, PlayerId{1});

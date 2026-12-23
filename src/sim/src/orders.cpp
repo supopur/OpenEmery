@@ -112,7 +112,9 @@ bool Simulation::start_order(Mover& m, Action& a) {
         return !m.carried_objects.empty();
     case OrderKind::Pull: {
         const std::uint32_t ts = world_.slot(a.other);
-        return persons_.find(m.id) && !inside && !m.pulling && !m.linked && ts != World::kNoSlot &&
+        // Open houses can contain pullable furniture, such as the seat
+        // trapping a casualty in the wrecked aircraft in Mission 11.
+        return persons_.find(m.id) && !m.vehicle && !m.pulling && !m.linked && ts != World::kNoSlot &&
                a.other != m.id && !(world_.flags(ts) & kHidden);
     }
     case OrderKind::StopPull:

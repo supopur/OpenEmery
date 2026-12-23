@@ -87,3 +87,10 @@ even after deactivation, with a stable ID for Game::GetActor. The
 position uses the mean of the polygon vertices, an estimate that
 matches the rectangular entry areas. It may fall outside a concave
 polygon. Multiple triggers with the same name retain distinct IDs.
+
+Mission 11 assigns the trapped civilians to the terminal shop and the
+wrecked aircraft. Both are open houses. Responders on foot inside them
+can pull furniture to free the casualties. The person must still be in
+reach, unoccupied and outside any vehicle. In particular the fourth
+casualty is under an aircraft seat in the wreck, where approaching on
+the outdoor grid leaves firefighters beyond the seat's reach.
