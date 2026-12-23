@@ -5,6 +5,19 @@ The numbered missions use installed maps and scripts. Campaign order comes
 from the mission's `order` field. The unit list uses its `index`, so for
 example the fifth operation is Mission 13 and uses Mission 13's roster.
 
+## Playing a mission on Linux
+
+From a configured check build, launch the campaign list directly with
+
+```bash
+cmake --build --preset check --target oe-game
+./build/check/apps/oe-game/oe-game --page campaign "$PWD/reference/game/911 - First Responders"
+```
+
+Choose the operation, select **Briefing**, then **Start** after reading the orders.
+Missions 17 and 18 have a [deployment planner](game.md#overseas-deployment).
+Use **Next mission** on the results screen to continue in campaign order.
+
 ## Running the scenarios
 
 From the repository root with the game installed under `reference/game`:
@@ -38,15 +51,15 @@ difficulty or prove that every action is reachable with the mouse.
 | 03 | Shortened stakeout, exchange, arrests and medical evacuation |
 | 04 | [Stadium](mission04.md), shears, crane and ambulance crews |
 | 05 | Helicopter searchlight, pursuit and arrests at the station |
-| 06 | Informant escort to base |
+| 06 | Thirty seconds under cover, both sniper arrests and informant escort to base |
 | 07 | Mine switches, submerged truck recovery, wrecks and casualties |
 | 08 | Boat pickups, underwater searches and helicopter rescues |
 | 09 | Blackout collisions, towing, hacker, looters and bank fire |
 | 10 | Fireworks factory owner, resistance and arrest |
-| 11 | Airport switches, pilot extraction, debris and firefighting |
+| 11 | Airport switches, pilot extraction, ladder access, indoor debris and firefighting |
 | 12 | Oil shutoff, worker rescues and suppression |
 | 13 | Bridge installation, wreck recovery and swimmers during the collapse |
-| 14 | Jump pad, train wreck recovery and passenger rescue |
+| 14 | Jump pad, train wreck recovery, passenger rescue and all three falling carriage cutscene phases |
 | 15 | Summit fires, police response and transport |
 | 16 | Stage rescue, jump pad and crowd arrests |
 | 17 | Generator, lab access, documents, decontamination and evacuation aircraft |
