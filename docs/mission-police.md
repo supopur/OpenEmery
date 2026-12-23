@@ -192,6 +192,10 @@ simulation uses 65% of the crane reach as a working distance and keeps
 a truck already within this distance in place. Routing to the rear door
 could drive the truck into the collision footprint and stall recovery.
 
+When the flatbed already occupies the requested work position, the move
+finishes in place. Planning a trip out to the road and back could leave
+the truck stuck before the load order at the smoking wreck.
+
 The installed Mission 9 test reaches script success. Client orders handle
 arrests, flatbed loading and return trips. It arrests the hacker,
 releases trapped drivers, tows all seven vehicles, evacuates the first

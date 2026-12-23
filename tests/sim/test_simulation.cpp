@@ -2106,3 +2106,20 @@ TEST_CASE("simulation: a flood retains the active dive sites within it") {
     CHECK(placed.is_submergible({0, 0, 0}));
     CHECK_FALSE(placed.is_submergible({500, 0, 0}));
 }
+
+TEST_CASE("simulation: a vehicle already at its work position needs no road search") {
+    auto map = test::cross_map();
+    const ObjectId truck{7};
+    const Vec3 at{-1200, 400, 0};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, truck.value, at));
+    SimSetup setup;
+    setup.async_planning = true;
+    Simulation sim(map, setup);
+    sim.execute(cmd::MoveTo{truck, at});
+    sim.tick();
+    const auto* mover = sim.world().mover(truck);
+    REQUIRE(mover);
+    CHECK(mover->planning == 0);
+    CHECK(mover->actions.empty());
+    CHECK(distance_xy(position_of(sim, truck), at) < 1);
+}

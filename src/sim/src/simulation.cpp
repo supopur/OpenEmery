@@ -3334,6 +3334,12 @@ bool Simulation::start_action(Mover& m, Action& a) {
             }
             if (m.ground_vehicle() && !m.traffic) {
                 m.parking = parking_slot(m, a);
+                // A command already in reach can request the current position.
+                // Do not route a stationary vehicle out to the road and back.
+                if (distance_sq_xy(pos, m.parking.point) < 1) {
+                    reset_route(m);
+                    return true;
+                }
                 return plan_move(m, m.parking.point);
             }
         }
