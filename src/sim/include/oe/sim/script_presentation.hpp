@@ -23,6 +23,7 @@ struct PlayerInterface {
     float mouse_x = 0, mouse_y = 0;
     std::uint32_t next_screen_request = 0;
     std::string tutorial_message;
+    std::uint32_t briefing_notice = 0; // request whose text follows SetMission until dismissed
     double tutorial_end = 0;
 
     NavigatorState view(double now) const {

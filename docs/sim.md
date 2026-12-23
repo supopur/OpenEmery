@@ -2881,6 +2881,10 @@ Stage S3 of [script-roadmap.md](script-roadmap.md). State and rules: `oe/sim/mis
 (`ServerOptions::campaign`, on by default). `oe-tool scripts <game dir>` starts every
 mission of the campaign this way and runs it for 60 game seconds.
 
+**Briefing order.** Mission 20 opens its second briefing before assigning the
+new mission text. An open briefing follows changes to that text. A dismissed
+briefing stays closed and a separate notice keeps its own text.
+
 **Changing maps.** In an active single-player campaign, `Game::LoadMap(path)`
 requests a change at the end of the tick. The server checks its mounted map
 layers before accepting one request. Missing maps, duplicate requests and

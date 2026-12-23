@@ -554,6 +554,7 @@ struct GameServer::Impl {
             state.ambulance_window_open = report->ambulance_window_open;
             state.finish_screen(report->finished_screen);
             if (!state.notice.empty() && state.notice_id == report->answered_notice) {
+                ui.briefing_notice = 0;
                 state.notice_ok = report->accepted;
                 state.notice.clear();
             }

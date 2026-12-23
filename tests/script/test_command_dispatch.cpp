@@ -761,3 +761,34 @@ TEST_CASE("script presentation follows simulation binding and the calling player
     check(31, true);
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("navigator: campaign scene opens briefing before setting the new orders") {
+    vfs::Vfs files;
+    auto created = LegacyScriptHost::create(files);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    reset_navigator();
+    const auto id = host.load_source("scene.script", R"(
+        void Scene() {
+            ScriptInterface::ShowBriefing();
+            ScriptInterface::SetMission("Second scene");
+        }
+        void Close() {
+            ScriptInterface::HideBriefing();
+            ScriptInterface::SetMission("Closed");
+        }
+        void Replace() {
+            ScriptInterface::ShowBriefing();
+            ScriptInterface::ShowNotice("Continue?");
+            ScriptInterface::SetMission("Third scene");
+        }
+    )");
+    REQUIRE(id);
+    REQUIRE(host.call_function(*id, "Scene"));
+    CHECK(navigator_state().notice == "Second scene");
+    REQUIRE(host.call_function(*id, "Close"));
+    CHECK(navigator_state().notice.empty());
+    REQUIRE(host.call_function(*id, "Replace"));
+    CHECK(navigator_state().notice == "Continue?");
+    CHECK(navigator_state().mission_text == "Third scene");
+}

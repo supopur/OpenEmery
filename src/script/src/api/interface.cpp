@@ -170,7 +170,12 @@ void ScriptInterface::ShowNotice(const char* key) {
         s.notice_ok = false;
     });
 }
-void ScriptInterface::HideNotice() { change_navigator([](auto& s) { s.notice.clear(); }); }
+void ScriptInterface::HideNotice() {
+    if (auto* ui = script::current_interface()) {
+        ui->briefing_notice = 0;
+        ui->navigator.notice.clear();
+    }
+}
 bool ScriptInterface::NoticeIsHidden() { return script::navigator_state().notice.empty(); }
 bool ScriptInterface::DidUserHitOK() { return script::navigator_state().notice_ok; }
 
@@ -304,11 +309,19 @@ void ScriptInterface::BlinkCrewButton(const char* name, bool on) {
 
 void ScriptInterface::SetMission(const char* key) {
     const auto text = key ? texts::resolve(key) : std::string{};
-    change_navigator([&](NavigatorState& s) { s.mission_text = text; });
+    if (auto* ui = script::current_interface()) {
+        auto& nav = ui->navigator;
+        nav.mission_text = text;
+        // The second scene of mission 20 opens the briefing before giving it a text.
+        if (ui->briefing_notice && ui->briefing_notice == nav.notice_id)
+            nav.notice = text;
+    }
 }
 
 void ScriptInterface::ShowBriefing() {
     ShowNotice(script::navigator_state().mission_text.c_str());
+    if (auto* ui = script::current_interface())
+        ui->briefing_notice = ui->navigator.notice_id;
 }
 
 void ScriptInterface::HideBriefing() {
