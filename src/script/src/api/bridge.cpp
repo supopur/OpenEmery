@@ -192,6 +192,14 @@ std::optional<std::size_t> as_spawn(const Actor& a) {
     return a.oe_id_ - 1;
 }
 
+std::optional<std::size_t> as_trigger(const Actor& a) {
+    sim::Simulation* s = simulation();
+    if (!s || a.oe_kind_ != kTrigger || a.oe_id_ == 0 || a.oe_id_ > s->num_triggers()) {
+        return std::nullopt;
+    }
+    return a.oe_id_ - 1;
+}
+
 std::optional<std::size_t> as_path(const Actor& a) {
     sim::Simulation* s = simulation();
     if (!s || a.oe_kind_ != kPath || a.oe_id_ == 0 || a.oe_id_ > s->paths().size()) {
@@ -223,6 +231,9 @@ Vector position_of(const Actor& a) {
     if (const auto sp = as_spawn(a)) {
         return vec_to_legacy(s->spawn_point_position(*sp));
     }
+    if (const auto trigger = as_trigger(a)) {
+        return vec_to_legacy(s->trigger_position(*trigger));
+    }
     if (as_path(a)) {
         return Path(&a).GetStartPosition();
     }
@@ -248,6 +259,9 @@ std::string_view name_of(const Actor& a) {
     }
     if (const auto sp = as_spawn(a)) {
         return s->spawn_point_name(*sp);
+    }
+    if (const auto trigger = as_trigger(a)) {
+        return s->trigger_name(*trigger);
     }
     if (const auto path = as_path(a)) {
         return s->paths()[*path].name;

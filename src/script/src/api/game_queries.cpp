@@ -81,6 +81,11 @@ Actor GetActor(int id) {
         return out;
     }
     const auto raw = static_cast<std::uint32_t>(id);
+    if (raw > bridge::kTriggerIdBase && raw - bridge::kTriggerIdBase <= s->num_triggers()) {
+        out.oe_kind_ = bridge::kTrigger;
+        out.oe_id_ = raw - bridge::kTriggerIdBase;
+        return out;
+    }
     if (raw > bridge::kPathIdBase && raw - bridge::kPathIdBase <= s->paths().size()) {
         out.oe_kind_ = bridge::kPath;
         out.oe_id_ = raw - bridge::kPathIdBase;

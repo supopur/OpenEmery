@@ -160,6 +160,12 @@ int CheckTriggerAfterMove()
     if (list.GetNumObjects() != 1) return 0;
     if (!Game::IsSquadInTrigger("zone_1")) return 0;
     Game::DeactivateTrigger("zone_1");
+    ActorList gates = Game::GetActors("zone_1");
+    if (gates.GetNumActors() != 1 || Game::GetNumActors(ACTOR_TRIGGER) != 1) return 0;
+    Actor *gate = gates.GetActor(0);
+    if (!gate->IsValid() || gate->GetType() != ACTOR_TRIGGER) return 0;
+    Actor saved = Game::GetActor(gate->GetID());
+    if (!saved.HasName("zone_1") || !Game::IsInTrigger("zone_1", saved.GetPosition())) return 0;
     GameObjectList occupants;
     Game::CollectObstaclesOnTrigger("zone_1", occupants);
     if (occupants.GetNumObjects() != 1) return 0;

@@ -78,3 +78,10 @@ Missions 11, 12 and 19 now send the engineers' Use command through a
 local player connection. The engineers start at their targets. The
 installed command handles restrictions, approach and turning before
 the script receives the panel action.
+
+Mission 19's EnterTunnel command chooses the closest trigger named
+trigger_enter. Actor lists now expose each trigger as ACTOR_TRIGGER
+even after deactivation, with a stable ID for Game::GetActor. The
+position uses the mean of the polygon vertices, an estimate that
+matches the rectangular entry areas. It may fall outside a concave
+polygon. Multiple triggers with the same name retain distinct IDs.

@@ -32,9 +32,11 @@ enum HandleKind : std::uint32_t {
     // The Target of a player's click on bare ground: invalid (IsValid false, GetID 0), of type
     // ACTOR_FLOOR (BFERF's station buttons accept `Target->GetType()==ACTOR_FLOOR`).
     kGround = 8,
+    kTrigger = 32, // map trigger index + 1
     kSpawn = 16, // a spawn point of the map: id is its index + 1
 };
 
+inline constexpr std::uint32_t kTriggerIdBase = 0x30000000;
 // Actor::GetID of a virtual object is this plus its index plus 1.
 inline constexpr std::uint32_t kAreaIdBase = 0x40000000;
 // Actor::GetID of a spawn point is this plus its index plus 1.
@@ -71,6 +73,7 @@ std::optional<std::size_t> as_area(const Actor& a);
 bool is_kind(const Actor& a, sim::ObjectKind expected);
 // The index of a spawn-point actor, or nullopt.
 std::optional<std::size_t> as_spawn(const Actor& a);
+std::optional<std::size_t> as_trigger(const Actor& a);
 std::optional<std::size_t> as_path(const Actor& a);
 
 Vector vec_to_legacy(oe::Vec3 v);

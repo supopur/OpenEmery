@@ -588,6 +588,19 @@ MissionScoring Simulation::compute_mission_scoring(float rating_multiplier) cons
 
 // --- Triggers --------------------------------------------------------------------
 
+std::string_view Simulation::trigger_name(std::size_t index) const {
+    return index < triggers_.size() ? std::string_view(triggers_[index].name) : std::string_view{};
+}
+
+Vec3 Simulation::trigger_position(std::size_t index) const {
+    if (index >= triggers_.size()) return {};
+    const auto& trigger = triggers_[index];
+    if (trigger.polygon.empty()) return {};
+    Vec3 centre{};
+    for (const auto point : trigger.polygon) centre = centre + point;
+    return centre * (1.0f / static_cast<float>(trigger.polygon.size()));
+}
+
 std::span<const Vec3> Simulation::trigger_polygon(std::string_view name) const {
     for (const auto& trigger : triggers_) {
         if (same_ci(name, trigger.name)) return trigger.polygon;

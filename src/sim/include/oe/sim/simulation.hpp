@@ -794,12 +794,15 @@ class Simulation {
     MissionScoring compute_mission_scoring(float rating_multiplier = 1.0f) const;
     bool is_comment_playing() const { return mission_.comment_ticks > 0; }
     bool mission_update_on_pause() const { return mission_.update_on_pause; }
+    std::size_t num_triggers() const { return triggers_.size(); }
+    std::string_view trigger_name(std::size_t index) const;
+    Vec3 trigger_position(std::size_t index) const;
     std::span<const Vec3> trigger_polygon(std::string_view name) const;
     bool is_in_trigger(std::string_view name, Vec3 pos) const;
     bool is_triggering(ObjectId object, std::string_view name) const;
     bool is_trigger_active(std::string_view name) const;
     bool has_trigger(std::string_view name) const;
-    // Objects touching an active trigger; kind_mask bit i: ObjectKind i.
+    // Occupants even when trigger callbacks are disabled. Mask bit i selects ObjectKind i.
     std::vector<ObjectId> trigger_objects(std::string_view name, std::uint32_t kind_mask) const;
     float game_speed() const { return game_speed_; }
     std::int32_t money() const { return money_; }
