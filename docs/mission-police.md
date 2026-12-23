@@ -64,3 +64,13 @@ and strand everyone aboard. A ground vehicle within 500 horizontal units
 of both endpoints of such a gate may leave immediately on ReturnToBase.
 The endpoints themselves must also be within 500 units of each other.
 This is an OpenEmery tolerance. Other approaches still use the planner.
+
+## The exchange (mission 3)
+
+The script assigns paths to both cars with `SetObjectPath` and waits for
+`OnPathFinished` before revealing the people. The undercover officer
+finishing the walk to the meeting starts the exchange. No separate path
+orders are issued. During campaign cutscenes OpenEmery runs these path
+assignments for actors without a player owner on their authored points,
+including elevation. The exact movement and collision rules during the
+original scene are **unknown**.

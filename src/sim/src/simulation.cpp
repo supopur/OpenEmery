@@ -1643,14 +1643,16 @@ void Simulation::apply(const CommandMessage& msg) {
                     m.object_path_forward = c.options.direction == cmd::PathDirection::Map
                                                 ? !path || paths_[*path].mode != 1
                                                 : c.options.direction == cmd::PathDirection::Forward;
-                    // Track vehicles run on the assignment alone. Ordinary patrols separately
-                    // queue a move to the path and a FollowPath action.
+                    // Trains and actors staged by a cutscene run on the assignment
+                    // alone. Ordinary patrols separately queue a FollowPath action.
                     if (!m.actions.empty() && m.actions.front().assigned_track) {
                         reset_route(m);
                         m.speed = 0;
                     }
                     std::erase_if(m.actions, [](const Action& a) { return a.assigned_track; });
-                    if (path && m.vehicle_like() && m.params.mover_class == MoverClass::TrackVehicle) {
+                    const bool staged = mission_running() && mission_.status.cutscene && world_.owner(s) == kNoPlayer;
+                    const bool train = m.vehicle_like() && m.params.mover_class == MoverClass::TrackVehicle;
+                    if (path && (staged || train)) {
                         Action a = action(Action::Type::FollowPath);
                         a.assigned_track = true;
                         a.path = *path;
@@ -4646,8 +4648,8 @@ bool Simulation::drive(Mover& m) {
         return true;
     }
     if (!m.actions.empty() && m.actions.front().assigned_track) {
-        // Rails define both steering and elevation. Road junctions and the gate's
-        // closed traffic terrain cannot stop the train that closed it.
+        // The authored track defines steering and elevation for trains and
+        // scripted camera scenes, independent of junctions and traffic.
         Vec3 pos = world_.position(m.slot);
         m.speed = m.object_path_speed > 0 ? m.object_path_speed : m.params.max_speed;
         float remaining = m.speed * dt_;
@@ -6065,7 +6067,7 @@ void Simulation::update(Mover& m) {
         if (m.path_paused) {
             break;
         }
-        if (!(m.vehicle_like() ? drive(m) : walk(m, 1))) {
+        if (!((m.vehicle_like() || a.assigned_track) ? drive(m) : walk(m, 1))) {
             break;
         }
         const MapPath& path = paths_[a.path];

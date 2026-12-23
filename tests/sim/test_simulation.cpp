@@ -2038,3 +2038,25 @@ TEST_CASE("simulation: a vehicle straddling the playable edge can pull back onto
     REQUIRE(run_until_idle(sim, car, 20));
     CHECK(distance_xy(position_of(sim, car), goal) < 220);
 }
+
+TEST_CASE("simulation: a cutscene runs a car and a pedestrian along assigned paths") {
+    auto map = test::flat_map();
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "approach";
+    path.points = {{0, 0, 10}, {100, 0, 20}, {200, 0, 30}};
+    Simulation sim(map, {});
+    sim.set_mission_handler([](const MissionCall&) { return 0; });
+    sim.execute(cmd::SetMissionActive{true});
+    sim.execute(cmd::SetMissionCutscene{true});
+    for (const auto kind : {ObjectKind::Vehicle, ObjectKind::Person}) {
+        const auto id = sim.world().next_id();
+        sim.execute(cmd::Spawn{kind, "", "actor", {-900, 0, 0}, 0, kNoPlayer});
+        sim.execute(cmd::SetObjectPath{id, "approach", {100, cmd::PathDirection::Forward}});
+        for (int i = 0; i < 20; ++i) sim.tick();
+        CHECK(position_of(sim, id).x == doctest::Approx(100));
+        REQUIRE(run_until_idle(sim, id, 3));
+        CHECK(position_of(sim, id).x == doctest::Approx(200));
+    }
+    CHECK(sim.mission_calls_made(MissionCall::Kind::PathFinished) == 2);
+}
