@@ -6,7 +6,9 @@
 
 #include <cstdlib>
 #include <filesystem>
+#include <string>
 #include <string_view>
+#include <vector>
 
 using namespace oe;
 
@@ -79,4 +81,102 @@ TEST_CASE("campaign: Mission 18 stop refuelling and negotiate" * doctest::skip(s
     for (int i = 0; i < 175; ++i) s.tick();
     CHECK(s.mission_timer_left("t_kill") > left);
     CHECK(s.mission_status().result == sim::MissionResult::Running);
+
+    const auto until = [&](auto done, int ticks) {
+        while (!done() && ticks-- > 0) s.tick();
+        return done();
+    };
+    const auto officer = "mod:Prototypes/Persons/Police/policeman_m.e4p";
+    const auto arrest = [&](sim::ObjectId suspect) {
+        REQUIRE(suspect);
+        const auto cop = responder(officer, suspect);
+        s.execute(sim::cmd::SetPosition{cop, world.position(world.slot(suspect))});
+        s.execute(sim::cmd::Arrest{cop, suspect});
+    };
+    arrest(guard);
+    arrest(find("guard_outside2"));
+    const auto leader = find("colonel");
+    REQUIRE(leader);
+    const auto boarding = responder(officer, plane);
+    if (const auto* unit = s.unit(plane); unit && unit->entrance_door()) {
+        REQUIRE(unit->has_ground_entrance());
+        const auto entrance = s.house_door_point(plane, unit->entrance_door()->id, 60);
+        REQUIRE(entrance);
+        s.execute(sim::cmd::SetPosition{boarding, *entrance});
+    }
+    s.execute(sim::cmd::EnterHouse{boarding, plane});
+    REQUIRE(until([&] { return world.mover(boarding)->house == plane; }, 120));
+    REQUIRE_FALSE(s.is_mission_timer_started("t_kill"));
+    arrest(find("guard_storm"));
+    arrest(find("guard_entrance"));
+    REQUIRE(until([&] { return s.is_mission_timer_started("t_flight"); }, 90));
+    REQUIRE(until([&] { return !s.is_mission_timer_started("t_flight"); }, 90));
+    arrest(leader);
+    REQUIRE(until([&] { return s.is_mission_timer_started("t_bomb"); }, 120));
+    REQUIRE(until([&] { return s.mission_status().cutscene; }, 140));
+    REQUIRE(until([&] { return !s.mission_status().cutscene; }, 240));
+
+    for (const auto name : {"guard_outside1", "guard_outside2", "guard_storm", "guard_entrance", "colonel"}) {
+        CAPTURE(name);
+        const auto* p = s.persons().find(find(name));
+        REQUIRE(p);
+        CHECK((p->arrested || p->injured));
+    }
+    std::vector<sim::ObjectId> injured;
+    for (const auto& p : s.persons().all()) {
+        if (p.injured && !p.dead && !world.mover(p.id)->vehicle &&
+            !(world.flags(world.slot(p.id)) & sim::kHidden)) injured.push_back(p.id);
+    }
+    auto triage = world.position(world.slot(plane));
+    triage.y += 3000;
+    for (const auto id : injured) {
+        triage.x += 350;
+        const auto ambulance = world.next_id();
+        s.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Ambulance/rtw.e4p", "",
+                                  triage, 0, sim::kHostPlayer});
+        s.execute(sim::cmd::AddTransport{ambulance, id});
+        REQUIRE(world.mover(id)->vehicle == ambulance);
+    }
+    std::vector<sim::ObjectId> engines;
+    for (const float x : {-900.0f, -300.0f, 300.0f, 900.0f}) {
+        auto at = world.position(world.slot(plane));
+        at.x += x;
+        at.y += 900;
+        engines.push_back(world.next_id());
+        s.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p",
+                                  "", at, 0, sim::kHostPlayer});
+    }
+    for (int elapsed = 0; elapsed < 90 && s.mission_status().result == sim::MissionResult::Running; ++elapsed) {
+        std::vector<sim::FireId> targets;
+        s.fire().for_each_burning([&](sim::FireId fire, sim::ObjectId owner, Vec3) {
+            if (owner == plane) targets.push_back(fire);
+        });
+        if (!targets.empty()) {
+            for (std::size_t i = 0; i < engines.size(); ++i) {
+                if (!world.mover(engines[i])->actions.empty()) continue;
+                sim::cmd::ExtinguishAction spray;
+                spray.object = engines[i];
+                spray.target = plane;
+                spray.fire = targets[i % targets.size()];
+                spray.mode = sim::ExtinguishMode::Cannon;
+                s.execute(spray);
+            }
+        }
+        for (int i = 0; i < 20; ++i) s.tick();
+    }
+    std::string remaining;
+    s.fire().for_each_burning([&](sim::FireId, sim::ObjectId owner, Vec3) {
+        if (world.exists(owner)) {
+            remaining += " burning ";
+            remaining += world.prototype(world.slot(owner));
+        }
+    });
+    for (const auto& obj : s.mission_objectives()) {
+        if (!obj.accomplished) {
+            remaining += " pending ";
+            remaining += obj.key;
+        }
+    }
+    INFO(remaining);
+    CHECK(s.mission_status().result == sim::MissionResult::Succeeded);
 }
