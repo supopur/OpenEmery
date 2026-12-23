@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
+#include <optional>
 #include <vector>
 
 namespace oe::test_campaign {
@@ -17,6 +18,7 @@ struct Scene {
     net::GameClient& client;
     sim::Simulation& s;
     const sim::World& world;
+    std::optional<Vec3> exit = std::nullopt; // for maps whose departure lane is across town
 
     void step() {
         server.step();
@@ -36,6 +38,7 @@ struct Scene {
     }
 
     void depart(sim::ObjectId vehicle) {
+        if (exit) place(vehicle, *exit);
         s.execute(sim::cmd::ReturnToBase{vehicle});
         REQUIRE(until([&] { return !world.exists(vehicle); }, 900));
     }

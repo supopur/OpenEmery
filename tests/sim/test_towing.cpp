@@ -265,3 +265,25 @@ TEST_CASE("towing: lifting static debris promotes it to a replicated mover") {
     CHECK_FALSE(sim.world().mover(debris)->loaded_on);
     CHECK(pos(sim, debris).y == doctest::Approx(700));
 }
+
+TEST_CASE("towing: returning at a separate mission exit reports the loaded wreck leaving") {
+    auto setup = tow_setup();
+    setup.base = Vec3{1000, 1000, 0};
+    Simulation sim(setup);
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "crane.e4p", *setup.base, kHostPlayer);
+    const auto wreck = spawn(sim, ObjectKind::Vehicle, "wreck.e4p", {1100, 1000, 0});
+    sim.set_mission_handler([&](const MissionCall& call) {
+        if (call.kind == MissionCall::Kind::MissionLeft && call.object == wreck)
+            CHECK(sim.world().mover(wreck)->loaded_on == truck);
+        return 0;
+    });
+    sim.execute(cmd::SetMissionActive{true});
+    sim.execute(order(truck, OrderKind::LoadUp, wreck));
+    run(sim, 0.3f);
+    REQUIRE(sim.world().mover(wreck)->loaded_on == truck);
+    sim.execute(cmd::ReturnToBase{truck});
+    run(sim, 0.3f);
+    CHECK_FALSE(sim.world().exists(truck));
+    CHECK_FALSE(sim.world().exists(wreck));
+    CHECK(sim.mission_calls_made(MissionCall::Kind::MissionLeft) == 2);
+}

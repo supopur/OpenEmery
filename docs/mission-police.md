@@ -124,3 +124,12 @@ pulls the sections away, uses the jump pad and arrests and transports the
 four rowdies. The test shortens travel and supplies the equipment, uses
 server actions for pulling and the jump pad, and skips treatment and
 stretcher loading. It does not check the visual effects or ladder route.
+
+## Collision recovery (mission 9)
+
+The blackout map has separate inbound and outbound lanes about 6600 units
+apart. Ground vehicles at the exit (within 50 units) can leave even when
+the road planner cannot route to a point at the map edge. A returning
+campaign truck takes its cargo with it. `OnMissionLeft` runs for the wreck
+before deletion so the script can count all seven recoveries.
+The server fixture can shorten return journeys to a specific exit.

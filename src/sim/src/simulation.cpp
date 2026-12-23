@@ -2588,7 +2588,8 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
             if (auto it = freeplay_.breakdowns.find(load); it != freeplay_.breakdowns.end()) {
                 it->second.recovered = true;
             }
-            if (freeplay_.wrecks.contains(load)) {
+            // Campaign scripts count the wreck leaving via OnMissionLeft.
+            if (freeplay_.wrecks.contains(load) || mission_running()) {
                 doomed_.push_back(load);
             }
         }
@@ -3308,7 +3309,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         }
         return plan_walk(m, pos, vehicle_door(*v, pos)) || plan_walk(m, pos, world_.position(v->slot));
     }
-    case Action::Type::ReturnToBase:
+    case Action::Type::ReturnToBase: {
         if (world_.kind(m.slot) == ObjectKind::Vehicle) {
             apply(CommandMessage{kSystemPlayer, cmd::SetLight{m.id, LightKind::Blue, 0}});
         }
@@ -3318,14 +3319,16 @@ bool Simulation::start_action(Mover& m, Action& a) {
         // An arrival lane and the adjacent exit form a gate. At the map edge
         // their endpoints can both be off the road grid. A vehicle already at
         // that gate need not plan an impossible U-turn across the two lanes.
-        if (m.ground_vehicle() && distance_xy(pos, *setup_.base) <= 500 &&
-            std::ranges::any_of(setup_.entry_lanes, [&](const auto& lane) {
-                return distance_xy(lane.first, *setup_.base) <= 500 && distance_xy(pos, lane.first) <= 500;
-            })) {
+        const float to_exit = distance_xy(pos, *setup_.base);
+        const bool at_gate = to_exit <= 500 && std::ranges::any_of(setup_.entry_lanes, [&](const auto& lane) {
+            return distance_xy(lane.first, *setup_.base) <= 500 && distance_xy(pos, lane.first) <= 500;
+        });
+        if (m.ground_vehicle() && (to_exit <= 50 || at_gate)) {
             reset_route(m);
             return true;
         }
         return plan_move(m, *setup_.base);
+    }
     case Action::Type::DeleteOwner:
     case Action::Type::SwitchAnim:
     case Action::Type::LightOn:
