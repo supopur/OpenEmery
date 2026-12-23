@@ -74,3 +74,14 @@ orders are issued. During campaign cutscenes OpenEmery runs these path
 assignments for actors without a player owner on their authored points,
 including elevation. The exact movement and collision rules during the
 original scene are **unknown**.
+
+## Installed campaign tests
+
+With `OE_GAME_DIR` set, the server tests for missions 5 and 6 start the
+installed scripts, call real patrol cars through a local client and
+exercise arrests, loading, returning to base and the script's victory
+condition. Mission 5 takes all five dealers into custody. Mission 6 uses
+the police escort route to take the informant off the map. The tests
+move responders near work sites and to the gate, and use direct server
+actions for the escort. They do not verify player input, road routing,
+the full siege or all branches.
