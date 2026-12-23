@@ -312,10 +312,12 @@ oe_add_tests(server
     script/test_mission04_game_data.cpp
     script/test_mission05_game_data.cpp
     script/test_mission06_game_data.cpp
+    script/test_mission09_game_data.cpp
     script/test_mission10_game_data.cpp
     script/test_mission16_game_data.cpp
     script/test_mission17_game_data.cpp
     script/test_mission18_game_data.cpp
+    script/test_mission20_game_data.cpp
     script/test_mission_rescues_game_data.cpp
     script/test_mission_disasters_game_data.cpp
     server/test_lan_game.cpp
