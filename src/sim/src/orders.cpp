@@ -442,7 +442,9 @@ void Simulation::order_step(Mover& m, Action& a) {
             // Where the walk grid ends short of the object (a switch on a wall) it is used from there.
             m.route.clear();
             m.next = 0;
-            finish_action(m, true);
+            m.speed = 0;
+            a.timer -= dt_;
+            if (a.timer <= 0) finish_action(m, true);
         }
         break;
     }

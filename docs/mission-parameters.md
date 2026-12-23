@@ -16,3 +16,9 @@ A script must not retain these pointers beyond the call. Current simulation
 behaviour already matches the last three requested settings. Stones are
 active, rope rescues do not check house membership and attackers take no
 automatic self-damage. Other settings for these three fields are unsupported.
+
+For Use, the simulation copies the requested duration to the same action
+after the callback, checking the action serial in case the script replaced
+it. The clock starts on reaching the switch or other target. Durations up
+to a day are accepted. Missing, invalid and nonpositive values preserve
+immediate use on arrival.

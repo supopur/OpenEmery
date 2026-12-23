@@ -144,7 +144,7 @@ struct MissionCall {
     Kind kind = Kind::Update;
     PlayerId player; // UI callbacks run for the reporting client
     std::string name;
-    float value = 0.0f;
+    mutable float value = 0.0f; // timer seconds, or writable Use duration during PreAction
     ObjectId object;
     ObjectId other;
     Vec3 position;

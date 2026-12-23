@@ -546,5 +546,9 @@ object ParameterMission : MissionScript
     sim.execute(use);
     sim.tick();
     CHECK(call_int(**host, *sid, "Writes") == 15);
+    for (int i = 0; i < 50; ++i) sim.tick();
+    CHECK_FALSE(sim.world().mover(actor)->actions.empty());
+    for (int i = 0; i < 15; ++i) sim.tick();
+    CHECK(sim.world().mover(actor)->actions.empty());
     (*host)->set_simulation(nullptr);
 }

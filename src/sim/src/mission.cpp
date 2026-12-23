@@ -806,7 +806,8 @@ void Simulation::mission_pre_actions() {
         Mover* m = world_.mover(id);
         if (!m || !needs_pre(*m) || !mission_running()) continue;
         const auto serial = m->actions.front().serial;
-        const int result = call_mission(action_call(MissionCall::Kind::PreAction, *m, m->actions.front()));
+        const auto call = action_call(MissionCall::Kind::PreAction, *m, m->actions.front());
+        const int result = call_mission(call);
         m = world_.mover(id);
         if (!m || m->actions.empty() || m->actions.front().serial != serial) continue;
         if (result == 2) {
@@ -817,7 +818,12 @@ void Simulation::mission_pre_actions() {
             m->next = 0;
             m->speed = 0;
         } else {
-            m->actions.front().pre_checked = true;
+            Action& action = m->actions.front();
+            action.pre_checked = true;
+            if (action.type == Action::Type::Order && action.mode == static_cast<unsigned>(OrderKind::Use) &&
+                std::isfinite(call.value) && call.value > 0 && call.value <= 86400) {
+                action.timer = call.value;
+            }
         }
     }
 }
