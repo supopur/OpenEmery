@@ -45,6 +45,11 @@ void collect(const model::PropertyNode& node, model::Campaign& out) {
         m.index = node.get_int("index").value_or(0);
         m.order = node.get_int("order").value_or(0);
         m.budget = node.get_int("budget").value_or(0);
+        m.briefing_video = node.get_string("video").value_or("");
+        m.tutorial = node.name == "tutorial" || node.get_int("tutorial").value_or(0) == 1;
+        m.finale = node.get_int("final").value_or(0) == 1;
+        if (node.get_int("transevac").value_or(0) == 1)
+            m.deployment_budget = node.get_int("transevacBudget").value_or(0);
         if (!m.map.empty() && !m.script.empty()) {
             out.missions.push_back(std::move(m));
         }

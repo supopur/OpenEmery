@@ -771,7 +771,7 @@ void Menu::run() {
                     };
                     draw_col(std::to_string(m.index), p.x, 130 * scale, 0);
                     draw_col(game.strings.text(m.name), p.x + 140 * scale, 250 * scale, -1);
-                    draw_col(std::to_string(m.budget), p.x + 395 * scale, 120 * scale, 0);
+                    draw_col(std::to_string(m.dispatch_budget()), p.x + 395 * scale, 120 * scale, 0);
                     ImGui::PopID();
                 }
                 ImGui::EndChild();

@@ -15,6 +15,16 @@ struct CampaignMission {
     std::int32_t index = 0;
     std::int32_t order = 0; // the order it is played in
     std::int32_t budget = 0;
+    std::string briefing_video;
+    bool tutorial = false;
+    bool finale = false;
+    std::int32_t deployment_budget = 0;
+
+    // Until the separate transport screen is available, allow spending the deployment
+    // allowance on dispatch when the mission has no regular operations budget.
+    std::int32_t dispatch_budget() const {
+        return budget == 0 && deployment_budget > 0 ? deployment_budget : budget;
+    }
 };
 
 struct Campaign {

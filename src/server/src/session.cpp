@@ -740,7 +740,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     const std::optional<model::CampaignMission> mission =
         options.campaign && options.scripts ? campaign_mission(vfs, options.map, session->notes)
                                             : std::nullopt;
-    setup.money = options.money.value_or(mission                  ? mission->budget
+    setup.money = options.money.value_or(mission                  ? mission->dispatch_budget()
                                          : setup.freeplay_params ? setup.freeplay_params->start_budget
                                                                  : 0);
     const auto bounds = playable_bounds(*map);

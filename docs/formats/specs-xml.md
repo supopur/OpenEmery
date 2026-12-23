@@ -268,3 +268,14 @@ Added by review, 2026-12-14. `tools/specs_catalog.py --survey <dir>` over the wh
   community `BinaryPrototype` XML form (`str:`/`int:`/`float:` attribute prefixes, see e4p.md),
   leftovers of editing with that converter. The game reads the `.e4p`; these are not game data.
 - 1 BFERF file is Windows-1252 and 7 mod files are UTF-8 without BOM; all others are UTF-16LE with BOM.
+
+### Campaign deployment and films
+
+In the US installation, **confirmed** from the table, missions 17 and 18 have
+zero regular budget and a separate `transevacBudget` of 25000 and 22000.
+The loader keeps the two amounts separate. As an interim gameplay rule the
+menu and server use the deployment allowance for dispatch when `transevac`
+is set and the regular budget is zero. This does not reproduce advance
+transport selection or enforce the loadout restrictions in `transaid.xml`.
+The briefing film is the `video` path, including the suffix on the final
+mission. The tutorial is a mission with `tutorial="1"` and no film.
