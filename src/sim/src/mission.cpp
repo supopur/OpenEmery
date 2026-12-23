@@ -60,6 +60,9 @@ void fill_params(MissionCall& call, const Action& a, const Mover& m) {
     if (a.type == Action::Type::Arrest) call.params[1] = a.agent;
     if (a.type == Action::Type::ShowHide) call.params[0] = a.value != 0 ? 1 : 0;
     call.params[3] = id(target);
+    if (a.type == Action::Type::UseEquipment && m.equipment == model::kEquipShears) {
+        call.params[3] = id(a.subject);
+    }
 }
 
 } // namespace

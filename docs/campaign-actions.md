@@ -15,3 +15,8 @@ Mission 11 distinguishes stages of the plane's landing by the speed argument
 to MoveToPoint. Slot 0 is a float in script units. The airport evacuation
 command passes a null building to Evacuate. The script expects -1 in slot 0
 and replaces the generic evacuation with its own sequence.
+
+When shears free a trapped person, mission 14 reads the wreck ID from
+slot 0 and the freed person's ID from slot 3. It hides the placeholder
+patient before placing the passengers. Repeating the wreck ID in both
+slots hid the train instead.

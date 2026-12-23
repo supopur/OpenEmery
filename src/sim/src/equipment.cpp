@@ -705,6 +705,7 @@ void Simulation::equipment_step(Mover& m, Action& a) {
                 ok = world_.exists(patient) && !wreck->loaded_on && !(world_.flags(wreck->slot) & kHidden) &&
                      in_reach(a.other, world_.position(wreck->slot));
                 if (ok) {
+                    a.subject = patient; // EActionUseEquipment reports the freed person after cutting
                     apply(CommandMessage{kSystemPlayer, cmd::RemoveEnclosedPerson{a.other}});
                     apply(CommandMessage{kSystemPlayer, cmd::SetPosition{patient, pos}});
                     apply(CommandMessage{kSystemPlayer, cmd::SetHidden{patient, false}});

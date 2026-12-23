@@ -766,3 +766,26 @@ TEST_CASE("sim equipment: idle firefighters spray by themselves until a player s
     run(sim, 3);
     CHECK(spraying());
 }
+
+TEST_CASE("equipment: the shears callback distinguishes the freed person from the wreck") {
+    Simulation sim(setup());
+    const auto ff = spawn(sim, ObjectKind::Person, "ff", {100, 0, 0});
+    const auto wreck = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {});
+    const auto patient = spawn(sim, ObjectKind::Person, "person", {});
+    sim.execute(cmd::SetEnclosedPerson{wreck, patient});
+    sim.execute(cmd::SetEquipment{ff, model::kEquipShears});
+    bool reported = false;
+    sim.set_mission_handler([&](const MissionCall& call) {
+        if (call.kind == MissionCall::Kind::PostAction && call.name == "EActionUseEquipment") {
+            CHECK(call.params[0] == static_cast<int>(wreck.value));
+            CHECK(call.params[3] == static_cast<int>(patient.value));
+            reported = true;
+        }
+        return 0;
+    });
+    sim.execute(cmd::SetMissionActive{true});
+    sim.execute(cmd::UseEquipment{ff, wreck, 0, {}, 0.1f});
+    run(sim, 0.5f);
+    CHECK(reported);
+    CHECK_FALSE(sim.world().mover(wreck)->enclosed_person);
+}
