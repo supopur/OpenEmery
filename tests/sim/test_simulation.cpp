@@ -2060,3 +2060,30 @@ TEST_CASE("simulation: a cutscene runs a car and a pedestrian along assigned pat
     }
     CHECK(sim.mission_calls_made(MissionCall::Kind::PathFinished) == 2);
 }
+
+TEST_CASE("simulation: a flood retains the active dive sites within it") {
+    auto map = test::flat_map();
+    for (float r : {250.0f, 900.0f}) {
+        auto& area = map.entities.emplace_back();
+        area.kind = model::MapEntityKind::VirtualObject;
+        area.reference = "Open";
+        area.area.emplace().points = {{-r, -r, 0}, {r, -r, 0}, {r, r, 0}, {-r, r, 0}};
+    }
+    model::TerrainTypes types;
+    auto& open = types.types.emplace_back();
+    open.name = "Open";
+    open.speed.fill(1);
+    auto& dive = types.types.emplace_back();
+    dive.name = "Diver";
+    dive.speed[static_cast<std::size_t>(MoverClass::Diver)] = 1;
+    types.types.emplace_back().name = "Deep Water";
+    SimSetup setup;
+    setup.terrain_types = &types;
+    Simulation sim(map, setup);
+    sim.execute(cmd::SetAreaTerrain{0, "Diver"});
+    sim.execute(cmd::SetAreaTerrain{1, "Deep Water"});
+    CHECK(sim.is_submergible({0, 0, 0}));
+    CHECK_FALSE(sim.is_submergible({500, 0, 0}));
+    sim.execute(cmd::SetAreaTerrain{0, "Deep Water"});
+    CHECK_FALSE(sim.is_submergible({0, 0, 0}));
+}
