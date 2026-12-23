@@ -1042,6 +1042,17 @@ void Simulation::push_action(ObjectId id, Action action, ActionInsert insert) {
     m->auto_spray_held = false; // something else to do ends a Stop
     if (insert == ActionInsert::NewList) {
         if (water_jobs_.contains(id)) clear_water_job(id);
+        // Keep the map's entry lane when a player picks a destination
+        // while the vehicle is still outside the road network.
+        if (action.type == Action::Type::Move && !q.empty() && q.front().type == Action::Type::Move &&
+            q.front().started && q.front().mode == kEntryLane) {
+            for (std::size_t i = 1; i < q.size(); ++i) {
+                if (q[i].has_run) queue_action_call(MissionCall::Kind::AbortAction, *m, q[i]);
+            }
+            q.resize(1);
+            q.push_back(std::move(action));
+            return;
+        }
         abort_actions(*m);
         if (executing_command_ == id) {
             // The command can still inspect the old list. Further inserts may go before this

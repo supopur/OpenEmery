@@ -2878,7 +2878,10 @@ interface: docs/presentation.md "In-game interface".
   Each targeted call asks the mission's `OnCheckSendToTarget(Vector*)` about the ground
   position before charging or spawning. A false result vetoes the call. The viewer
   leaves targeting on submission and gets no rejection notification. An accepted vehicle
-  clears its entry lane before heading to the target.
+  clears its entry lane before heading to the target. Replacing a destination
+  while driving in keeps that approach and replaces the orders after it.
+  The LF requires a [drop point](fire.md). The TFMB arrives with a
+  [rescue boat](boat-launch.md).
 - **Busy land entries.** The server checks the incoming vehicle's oriented footprint against
   live ground vehicles, including those created earlier in the same tick, with 80 units of
   clearance along the lane. Each client can have up to 64 calls waiting. Every five ticks the

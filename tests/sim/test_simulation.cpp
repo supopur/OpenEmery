@@ -1258,6 +1258,19 @@ TEST_CASE("simulation: a vehicle follows its off-map entry lane before joining t
     sim.submit(cmd::MoveTo{car, entry});
     sim.tick();
     CHECK(position_of(sim, car).x < -2048); // drives in, without teleporting
+    SUBCASE("change the trailer destination while still entering") {
+        const Vec3 ramp{800, 900, 0};
+        sim.execute(cmd::MoveTo{car, {700, 0, 0}, ActionInsert::Append});
+        sim.execute(cmd::MoveTo{car, ramp});
+        const auto& orders = sim.world().mover(car)->actions;
+        REQUIRE(orders.size() == 2);
+        CHECK(orders.front().target == entry);
+        CHECK(orders.back().target == ramp);
+        REQUIRE(run_until_idle(sim, car, 30));
+        CHECK(distance_xy(position_of(sim, car), ramp) < 150);
+        return;
+    }
+    SUBCASE("choose a destination after arrival") {}
     REQUIRE(run_until_idle(sim, car, 15));
     CHECK(distance_xy(position_of(sim, car), entry) < 60);
 
