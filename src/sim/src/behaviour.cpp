@@ -430,7 +430,15 @@ void Simulation::update_behaviour() {
         }
         const bool running = !m->actions.empty() && m->actions.front().type == Action::Type::Flee;
         if (p.fleeing) {
-            if (running) {
+            // A script can start flight and supply both the approach and the escape
+            // path. Inserting a separate flight here sent suspects away, then back to
+            // the start, and cleared their radar marker when that first run ended.
+            const bool scripted = p.role == PersonRole::Gangster && m->object_path >= 0 &&
+                                  std::ranges::any_of(m->actions, [&](const Action& a) {
+                                      return a.type == Action::Type::FollowPath &&
+                                             a.path == static_cast<std::uint32_t>(m->object_path);
+                                  });
+            if (running || scripted) {
                 continue;
             }
             const float d = distance_xy(world_.position(m->slot), p.flee_from);

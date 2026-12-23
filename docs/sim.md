@@ -716,6 +716,12 @@ person stops fleeing). Code: `src/sim/src/behaviour.cpp`.
   (`legacy_escape_paths = true`): the person follows the escape path the script set and
   falls back to the safe spot without one. This is the maintainer's choice (2026-12-15): the
   original uses fixed escape paths, OpenEmery does better by default and keeps the legacy way.
+- Montana's `DummyEscapeOnFoot` sets the fleeing flag, assigns a map path, then
+  orders a move to the path and a run along it. While the matching path is in the
+  gangster's queue, that order drives the escape. Inserting a separate automatic
+  flight first sent the person away from the path and cleared the suspect marker
+  while they were still running. Once the path leaves the queue the normal flight
+  rules apply again.
 - **Calming down**: when beyond the range (or after the escape path, or three flights that
   did not get far enough) `fleeing` ends; unless `never_resort`, an idle person then
   follows its standard path (`resorting` until it is not on it).
@@ -1700,8 +1706,15 @@ spawned in its lane), joins the line where it is instead: a leg sideways to the 
 never passed, and the vehicle flipped to and fro on it at its spawner.
 Outdoor pedestrians keep clear segments and patrols wholly beyond a map edge as drawn. On the mesh they route around
 blocked segments. They can skip up to three consecutive unreachable intermediate
-points to rejoin a patrol. They must still reach the projected end or fail the action.
-Closing a gate across a path also triggers replanning. Path modes as the legacy `PathType`:
+points to rejoin a patrol. Ordinary pedestrian traffic can follow the authored
+line as a last resort. Gangsters and fleeing pedestrians instead fail the action
+if there is no walkable route. For a final point outside the playable area, the
+solver aims for the boundary on the last segment. Montana's four pedestrian
+escape routes lead out of town this way. A failed route does not fire
+`OnPathFinished`. A traffic pedestrian recruited as a gangster remains available
+for arrest when their orders fail or are interrupted. Successful path completion
+can still retire them.
+Closing a gate across a path also triggers replanning, including during flight. Path modes as the legacy `PathType`:
 0 forward, 1 backward, 2 loop, 3 ping-pong (**likely**; see the e4m doc).
 
 Vehicle paths have their own right-hand offsets (`MapEntity::widths`, one per

@@ -585,3 +585,82 @@ TEST_CASE("nav_mesh a dragged object's footprint catches up where it comes to re
     CHECK_FALSE(sim.grid().passable(squad, rest.x, rest.y));
     CHECK(sim.grid().passable(squad, -450, 256));
 }
+
+TEST_CASE("nav_mesh a traffic pedestrian turned suspect cannot escape through a sealed building") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    auto& house = map.objects.emplace_back();
+    house.kind = oe::model::MapObjectKind::House;
+    house.position = {0, 256, -32};
+    house.bounds = {{-120, -500, -32}, {120, 1000, 200}};
+    auto& path = map.entities.emplace_back();
+    path.kind = oe::model::MapEntityKind::Path;
+    path.name = "across";
+    path.points = {west, east};
+    auto& spawn = map.entities.emplace_back();
+    spawn.kind = oe::model::MapEntityKind::SpawnPoint;
+    spawn.name = "pedestrians";
+    spawn.reference = "across";
+    spawn.spawn.interval = 1;
+    spawn.spawn.limit = 1;
+    spawn.spawns = {{"walker", 1}};
+    SimSetup setup;
+    setup.traffic = true;
+    Simulation sim(map, setup);
+    for (int i = 0; i < 40 && !sim.traffic_alive(); ++i) sim.tick();
+    Snapshot snapshot;
+    sim.write_snapshot(snapshot);
+    REQUIRE(snapshot.spawned.size() == 1);
+    const auto id = snapshot.spawned.front().id;
+    sim.execute(cmd::SetPersonValue{id, PersonValue::Role, static_cast<float>(PersonRole::Gangster)});
+    sim.execute(cmd::SetObjectPath{id, "across"});
+    sim.execute(cmd::FollowPath{id, "across"});
+    for (int i = 0; i < 200; ++i) {
+        sim.tick();
+        REQUIRE(sim.world().exists(id));
+        CHECK(sim.world().position(sim.world().slot(id)).x < -120);
+    }
+    CHECK(sim.world().mover(id)->actions.empty());
+}
+
+TEST_CASE("nav_mesh scripted flight stays marked and takes a walkable route to the map edge") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    auto& house = map.objects.emplace_back();
+    house.kind = oe::model::MapObjectKind::House;
+    house.position = {0, 256, -32};
+    // Give the building a solid wall all the way to its bounds. Bounds alone
+    // reserve a strip for door approaches and do not describe the wall.
+    house.bounds = {{-90, 96, -32}, {90, 416, 200}};
+    house.prototype = "solid";
+    SimSetup setup;
+    setup.collision[house.prototype].push_back(
+        {oe::model::CollisionShape::Type::Box, {0, 0, 80}, {90, 160, 80}, {}});
+    auto& path = map.entities.emplace_back();
+    path.kind = oe::model::MapEntityKind::Path;
+    path.name = "exit";
+    path.points = {west, {3000, 256, -32}};
+    Simulation sim(map, setup);
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "runner", west, 0, kNoPlayer});
+    const auto id = sim.world().find_by_name("runner");
+    sim.execute(cmd::SetPersonValue{id, PersonValue::Role, static_cast<float>(PersonRole::Gangster)});
+    sim.execute(cmd::SetPersonBehaviour{id, cmd::BehaviourSetting::Fleeing, 0, true, {}});
+    sim.execute(cmd::SetObjectPath{id, "exit"});
+    sim.execute(cmd::MoveTo{id, west});
+    sim.execute(cmd::FollowPath{id, "exit", ActionInsert::Append});
+    Snapshot snapshot;
+    for (int i = 0; i < 400; ++i) {
+        sim.tick();
+        const auto* mover = sim.world().mover(id);
+        REQUIRE(mover);
+        const Vec3 at = sim.world().position(mover->slot);
+        CHECK_FALSE((std::abs(at.x) < 80 && std::abs(at.y - 256) < 150));
+        if (mover->actions.empty()) break;
+        CHECK(mover->actions.front().type != Action::Type::Flee);
+        sim.write_snapshot(snapshot);
+        CHECK((snapshot.find(id)->flags & kFleeingSuspect) != 0);
+    }
+    const auto end = sim.world().position(sim.world().slot(id));
+    CHECK(end.x > 950);
+    CHECK(end.x <= 1024);
+}

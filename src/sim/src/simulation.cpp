@@ -3974,24 +3974,54 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
             }
         }
     }
+    const auto* person = m.vehicle_like() ? nullptr : persons_.find(m.id);
+    const bool escape = (person && (person->role == PersonRole::Gangster || person->fleeing)) ||
+                        (!m.actions.empty() && m.actions.front().type == Action::Type::Flee);
     unsigned missed = 0;
     for (std::size_t k = first; k < count; ++k) {
         const auto offset = loop ? k + 1 : k;
-        const Vec3 to = point((nearest + (forward ? offset : n - offset)) % n);
+        Vec3 to = point((nearest + (forward ? offset : n - offset)) % n);
         const Vec3 from = m.route.back().position;
+        // Escape paths can end far beyond the playable area. Route to the exit
+        // on its boundary rather than drawing a straight line through the last block.
+        if (escape && !loop && k + 1 == count && !grid_.empty()) {
+            const auto inside = [&](Vec3 p) {
+                const auto cell = grid_.cell_at(p.x, p.y);
+                return cell && grid_.open_type(*cell) != NavGrid::kOutside;
+            };
+            if (inside(from) && !inside(to)) {
+                Vec3 end = from;
+                for (int step = 0; step < 20; ++step) {
+                    const Vec3 mid = lerp(end, to, 0.5f);
+                    if (inside(mid)) end = mid;
+                    else to = mid;
+                }
+                to = end;
+            }
+        }
         // Preserve authored points and heights on clear stretches. A path can join
         // from far away or cross a wall added since the path was drawn.
-        if (m.vehicle_like() || m.house || nav_mesh_.empty() || off_map(from, to) ||
+        if (m.vehicle_like() || m.house || (!escape && nav_mesh_.empty()) || off_map(from, to) ||
             walk_clear(m, from, to)) {
             m.route.push_back({to, 0, false});
             missed = 0;
             continue;
         }
-        if (!walk_batch_->route(nav_mesh_, m, from, to, *nav_scratch_, walk_points_)) {
+        const bool reached =
+            nav_mesh_.empty()
+                ? grid_.find_path(m.params.mover_class, from, to, grid_scratch_, walk_points_, kGridBudget)
+                : walk_batch_->route(nav_mesh_, m, from, to, *nav_scratch_, walk_points_);
+        if (!reached) {
             // A waypoint can project into a closed courtyard. Try rejoining
             // beyond it from the last reachable point, never skip the end.
             if (k + 1 < count && ++missed <= 3) {
                 continue;
+            }
+            if (escape) {
+                // A failed escape must not cross a wall or report a successful map exit.
+                m.route.clear();
+                m.next = 0;
+                return;
             }
             // No way round: the path is authored, so walk it as drawn. Dropping the route
             // left many of the base game's pedestrians standing where they start.
@@ -6663,6 +6693,15 @@ void Simulation::retire_traffic() {
             ++k; // stopped for recovery, not at the end of the traffic path
             continue;
         }
+        // A script may recruit a traffic pedestrian as a suspect. An interrupted or
+        // unreachable route is not an escape, even when the action queue is empty.
+        if (m && !m->vehicle_like() && !m->traffic_arrived) {
+            const auto* person = persons_.find(m->id);
+            if (person && person->role == PersonRole::Gangster) {
+                ++k;
+                continue;
+            }
+        }
         // A stopped event actor is still needed for arrest, rescue or pursuit resolution.
         if (m && m->actions.empty() && (!freeplay_.active_events.empty()) &&
             (std::ranges::any_of(freeplay_.active_events, [&](const auto& e) { return e.target == t.id; }) ||
@@ -6863,7 +6902,7 @@ void Simulation::refresh_walk_mesh() {
     for (auto& m : world_.movers()) {
         if (m.vehicle_like() || m.house || m.actions.empty() || !m.actions.front().started ||
             (m.actions.front().type != Action::Type::Move && m.actions.front().type != Action::Type::MoveWithHose &&
-             m.actions.front().type != Action::Type::FollowPath)) {
+             m.actions.front().type != Action::Type::FollowPath && m.actions.front().type != Action::Type::Flee)) {
             continue;
         }
         auto from = world_.position(m.slot);
