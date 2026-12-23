@@ -1437,7 +1437,8 @@ void Simulation::apply(const CommandMessage& msg) {
                 const bool needs_target = c.kind == OrderKind::Negotiate || c.kind == OrderKind::AskPerson ||
                                           c.kind == OrderKind::EvacuatePerson || c.kind == OrderKind::PickUp ||
                                           c.kind == OrderKind::Pull || c.kind == OrderKind::LoadUp ||
-                                          c.kind == OrderKind::LiftWithCrane || c.kind == OrderKind::Follow;
+                                          c.kind == OrderKind::LiftWithCrane || c.kind == OrderKind::Follow ||
+                                          c.kind == OrderKind::TurnToActor;
                 if ((c.kind != OrderKind::Jump || system_only()) && check_mover(c.object)) {
                     if (c.target && !check(c.target)) {
                         // rejected by check
@@ -1446,6 +1447,11 @@ void Simulation::apply(const CommandMessage& msg) {
                     } else if (!std::isfinite(c.value) || !std::isfinite(c.point.x) || !std::isfinite(c.point.y) ||
                                !std::isfinite(c.point.z) || c.halt_type > 2 || c.text.size() > 255) {
                         reject("bad order");
+                    } else if (c.kind == OrderKind::TurnToActor) {
+                        Action a = action(Action::Type::TurnTo);
+                        a.other = c.target;
+                        a.target = c.point;
+                        push_action(c.object, a, c.insert);
                     } else {
                         Action a = action(Action::Type::Order);
                         a.mode = static_cast<std::uint8_t>(c.kind);

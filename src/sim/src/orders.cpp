@@ -39,6 +39,8 @@ bool Simulation::start_order(Mover& m, Action& a) {
     const auto kind = static_cast<OrderKind>(a.mode);
     const bool inside = m.vehicle || m.house;
     switch (kind) {
+    case OrderKind::TurnToActor: // converted to Action::Type::TurnTo on submission
+        return false;
     case OrderKind::Halt:
     case OrderKind::Redirect:
     case OrderKind::SendPeople:
@@ -331,6 +333,9 @@ void Simulation::order_step(Mover& m, Action& a) {
     const auto kind = static_cast<OrderKind>(a.mode);
     const Vec3 pos = world_.position(m.slot);
     switch (kind) {
+    case OrderKind::TurnToActor: // converted to Action::Type::TurnTo on submission
+        finish_action(m, false);
+        break;
     case OrderKind::Halt:
         // Vehicles obey the officer before movement (traffic_control.cpp).
         if (a.agent != 1) {

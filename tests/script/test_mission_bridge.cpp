@@ -558,3 +558,47 @@ object ParameterMission : MissionScript
     CHECK(sim.world().mover(actor)->actions.empty());
     (*host)->set_simulation(nullptr);
 }
+
+TEST_CASE("script: mission turn callbacks keep the actor target only for actor turns") {
+    Simulation sim(SimSetup{});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "rescuer", {}, 0, kHostPlayer});
+    const auto beam = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "", "beam", {50, 0, 0}, 0, kNoPlayer});
+    vfs::Vfs files;
+    auto host = LegacyScriptHost::create(files);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    sim.execute(cmd::SetMissionActive{true});
+    auto sid = (*host)->load_source("turn.script", R"(
+int turns = 0;
+int seen = -1;
+int StartTurns()
+{
+    GameObjectList people = Game::GetGameObjects("rescuer");
+    GameObjectList beams = Game::GetGameObjects("beam");
+    people.GetObject(0)->PushActionTurnTo(ACTION_NEWLIST, beams.GetObject(0));
+    people.GetObject(0)->PushActionTurnTo(ACTION_APPEND, Vector(50.f, 0.f, 0.f));
+    return 0;
+}
+int Turns() { return turns; }
+int Seen() { return seen; }
+object TurnMission : MissionScript
+{
+    ActionCallbackResult OnPostAction(const char *action, ActionCallback *data)
+    {
+        if (action == "EActionTurnTo") {
+            if (turns == 0) seen = data->Parameters[3].iValue;
+            if (turns == 1 && data->Parameters[3].iValue != 0) seen = -1;
+            turns++;
+        }
+        return ACTION_CONTINUE;
+    }
+};
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    CHECK(call_int(**host, *sid, "StartTurns") == 0);
+    for (int i = 0; i < 40; ++i) sim.tick();
+    CHECK(call_int(**host, *sid, "Turns") == 2);
+    CHECK(call_int(**host, *sid, "Seen") == static_cast<int>(beam.value));
+    (*host)->set_simulation(nullptr);
+}

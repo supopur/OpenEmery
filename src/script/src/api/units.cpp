@@ -239,7 +239,16 @@ void GameObject::PushActionMove(ActionInsertMode mode, int target_id, TargetPoin
 // The float of PushActionTurnTo (1, 20, 0.4 in scripts) is unknown: ignored.
 void GameObject::PushActionTurnTo(ActionInsertMode mode, Actor* target, float) {
     const sim::ObjectId id = bridge::as_object(*this);
-    if (id && bridge::valid_ptr(target) && (bridge::as_object(*target) || bridge::as_fire(*target))) {
+    if (!id || !bridge::valid_ptr(target)) return;
+    if (const auto other = bridge::as_object(*target)) {
+        sim::cmd::PushOrder turn;
+        turn.object = id;
+        turn.kind = sim::OrderKind::TurnToActor;
+        turn.target = other;
+        turn.point = bridge::vec_from_legacy(target->GetPosition());
+        turn.insert = bridge::insert_mode(mode);
+        push(turn);
+    } else if (bridge::as_fire(*target)) {
         push(sim::cmd::TurnTo{id, bridge::vec_from_legacy(target->GetPosition()), bridge::insert_mode(mode)});
     }
 }

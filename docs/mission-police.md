@@ -111,3 +111,9 @@ scenario retries, takes him away, cuts out trapped patients, fights the
 fires and evacuates the casualties. The factory can reignite until the
 number of outstanding casualties drops. The scenario skips vehicle journeys,
 medical treatment and flight time and verifies the final mission result.
+
+The actor overload of `PushActionTurnTo` must preserve the target in
+`EActionTurnTo` callback parameter 3. That tells the festival script which
+girder to release. `OrderKind::TurnToActor` carries both the position
+and the ID through the existing order command and becomes a normal turn
+on submission. Turning to coordinates alone still has no actor target.
