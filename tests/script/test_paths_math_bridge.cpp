@@ -342,3 +342,41 @@ TEST_CASE("script: Path, PathList, Math matrices, Input modifiers, GFX strings a
 
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: a track vehicle starts from a Path handle and keeps its speed setting") {
+    Simulation sim(make_path_map(), SimSetup{});
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "engine", {}, 0, kNoPlayer});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    const auto sid = (*host)->load_source("rail.script", R"(
+int Launch()
+{
+    VehicleList engines("engine");
+    Vehicle *v = engines.GetVehicle(0);
+    v->SetTerrain(TERRAIN_TRACKVEHICLE);
+    v->SetSpeed(4.0f);
+    if ((int)v->GetSpeed() == 4)
+        PathList routes("Road_A");
+    else
+        PathList routes("Road_Back");
+    Path rail = routes.GetPath(0);
+    rail.SetOnFinishDeleteObject(false);
+    v->SetObjectPath(&rail, 8.0f, true);
+    return 1;
+}
+int Speeds()
+{
+    VehicleList engines("engine");
+    Vehicle *v = engines.GetVehicle(0);
+    return (int)v->GetSpeed() * 10 + (int)v->GetCurrentPathSpeed();
+}
+)");
+    REQUIRE(sid);
+    REQUIRE(call_int(**host, *sid, "Launch") == 1);
+    sim.tick();
+    CHECK(sim.world().position(sim.world().slot(id)).x == doctest::Approx(25));
+    CHECK(call_int(**host, *sid, "Speeds") == 48);
+}

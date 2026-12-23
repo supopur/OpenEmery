@@ -58,7 +58,7 @@ bool Simulation::apply_sounds(const CommandMessage& msg) {
                     s.start_tick = tick_;
                     if (const std::uint32_t slot = world_.slot(c.object); slot != World::kNoSlot) {
                         s.object = c.object;
-                        s.position = world_.position(slot);
+                        if (!(world_.flags(slot) & kUnplaced)) s.position = world_.position(slot);
                     }
                     sounds_.push_back(std::move(s));
                 } else if constexpr (std::is_same_v<T, cmd::ShowMessage>) {
@@ -87,7 +87,7 @@ bool Simulation::apply_sounds(const CommandMessage& msg) {
                             reject("no such object");
                         } else if (c.attach) {
                             it->object = c.object;
-                            it->position = world_.position(slot);
+                            if (!(world_.flags(slot) & kUnplaced)) it->position = world_.position(slot);
                         } else if (it->object == c.object) {
                             sounds_.erase(it);
                         }
@@ -103,7 +103,7 @@ void Simulation::update_sounds() {
     std::erase_if(sounds_, [&](ScriptSound& s) {
         if (s.object) {
             if (const std::uint32_t slot = world_.slot(s.object); slot != World::kNoSlot) {
-                s.position = world_.position(slot);
+                if (!(world_.flags(slot) & kUnplaced)) s.position = world_.position(slot);
             } else if (s.loop) {
                 return true; // nothing would ever stop it
             } else {

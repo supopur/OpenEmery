@@ -1407,6 +1407,7 @@ class Simulation {
         ObstacleSet standing;
         std::vector<ObjectId> touched;        // what the vehicle already touches
         ObstacleSet vehicles; // lane checks exclude pedestrians
+        bool player_unit = false;
         bool may_pass = false; // unstuck setting and a player's vehicle: others in the way do not refuse
     };
     PlanView plan_view(const Mover& m) const;

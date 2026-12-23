@@ -1657,10 +1657,11 @@ route beyond the obstruction. At most 60,000 poses for the final manoeuvre; if t
 as was found. Boats and ships do not do this. When a player vehicle stalls while steering or driving a
 manoeuvre, it takes a fresh obstacle snapshot and searches up to 12,000 poses, including
 reverse. The merge point is the first free place at least 1,000 units or three vehicle
-lengths along the remaining route, or the end if closer: 12 places 150 apart are tried on a
-leg, then the next leg, 48 in all ("no free place to rejoin the route ahead" in the debug log
-after that; until 2026-12-21 the search gave up after the first leg, which left a pursuer
-wedged beside props for good). If the vehicle already touches something, the second try lets
+lengths along the remaining route, or the end if closer. The solver tries up to 48 places
+150 units apart. Outside a chase, a player unit can spend all 48 on one long queue.
+It pays 100 to cross the kerb and 1.25 per unit off road during recovery, even when
+drive-through recovery is disabled. Other searches for a way out try 12 places per
+leg and pay 600 and 3 respectively. If the vehicle already touches something, the second try lets
 it move out of that only within 0.75 of its length of where it stands. The goal is not that one
 place but the route from there on, about 2,500 units of it (`VehiclePlanRequest::goal_line`): the
 search ends on any point of it, driving forwards and facing along it within 0.7 rad, and the route
@@ -1716,7 +1717,21 @@ front it updates the stored assignment only. Assigning a path alone still
 does not start movement. The optional second argument is **unknown** and
 ignored (LA omits it or passes `false`, Montana passes 1 or 12).
 
-`SetObjectPath` remembers the assignment. `HasObjectPath(NULL)` checks for any assigned,
+`SetObjectPath` remembers the assignment. For a vehicle set to `TrackVehicle`, it also
+queues a rail run from the selected end of the path (**likely**, inferred from Montana).
+The train follows the authored points and heights at path speed, independent of street
+lanes, junctions and closed crossing terrain. It retains its separate `GetSpeed` setting.
+Replacing or removing the assignment cancels that run. Pause and path completion
+use the usual path actions and mission callbacks.
+
+Montana's `DummyTrain` picks one of two tracks using the speed setting and never queues
+`PushActionUsePath`. In a command-only run on the mission map, the locomotive completed
+the track but had no wagons. The script looks up the wagon group by user data, initially
+zero, while the map groups are numbered 1–5. The siren command later writes a sound
+handle into the same field. The locomotive loop stays at its initial sample position
+unless the script updates it.
+
+`HasObjectPath(NULL)` checks for any assigned,
 active or queued path (KH and Montana use this before cancelling patrols). A name
 restricts the check, ignoring ASCII case. `GetObjectPath` prefers the assignment, then
 the first path in the action queue. Passing a `Path*` preserves its index even when
@@ -1886,7 +1901,9 @@ volume, length (from the file's header) and start tick. Commands `PlaySound`, `S
 - `IsPlaying`: a looping sound until it is stopped, a one-shot until its length has passed.
   An ended one-shot stays in the table half a second more, so a view lets it finish.
 - An attached sound follows its object; `UnattachSound` removes it. A looping sound ends
-  with its object.
+  with its object. An unplaced script helper controls the lifetime only. The snapshot
+  keeps the sample's own position and subsequent `UpdatePos` changes. Montana's
+  crossing bell uses this pattern.
 - At most 512 at once.
 
 `Game::ShowHelpTextWindow` and `ScriptInterface::ShowMessageTickerText…` become

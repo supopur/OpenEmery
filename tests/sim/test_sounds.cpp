@@ -154,3 +154,24 @@ TEST_CASE("sounds: closing a vehicle door plays CarDoorClose") {
     }
     CHECK(played);
 }
+
+TEST_CASE("sounds: an unplaced helper owns a loop without moving its source") {
+    Simulation sim(SimSetup{});
+    const auto helper = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "", "helper", {}, 0, kNoPlayer, true});
+    const auto id = play(sim, true, 1);
+    sim.execute(cmd::AttachSound{helper, id, true});
+    CHECK(sim.find_sound(id)->position.x == 10);
+    sim.tick();
+    Snapshot snapshot;
+    sim.write_snapshot(snapshot);
+    REQUIRE(snapshot.sounds.size() == 1);
+    CHECK_FALSE(snapshot.sounds.front().object);
+    CHECK(snapshot.sounds.front().position.y == 20);
+    sim.execute(cmd::MoveSound{id, {500, 300, 0}});
+    sim.tick();
+    CHECK(sim.find_sound(id)->position.x == 500);
+    sim.execute(cmd::Remove{helper});
+    sim.tick();
+    CHECK_FALSE(sim.find_sound(id));
+}

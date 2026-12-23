@@ -205,7 +205,8 @@ Simulation::PlanView Simulation::plan_view(const Mover& m) const {
     view.here = world_.position(m.slot);
     gather_standing(m, view.standing, true, &view.vehicles);
     view.touched = touching(m, view.standing);
-    view.may_pass = setup_.unstuck_player_vehicles && is_player_unit(m.id);
+    view.player_unit = is_player_unit(m.id);
+    view.may_pass = setup_.unstuck_player_vehicles && view.player_unit;
     return view;
 }
 
@@ -391,7 +392,11 @@ bool Simulation::search_recovery(Mover& m, PathPlan* plan, const PlanView& view)
     request.turn_radius = std::max(m.params.turn_radius, 120.0f);
     request.goal_radius = 100;
     request.budget = 12000;
-    request.kerb_cost = 600;
+    // A stranded unit can take a passable shoulder. Keep the ordinary road
+    // preference for its initial route and the full footprint checks in both searches.
+    const bool bypass = view.player_unit && !m.chasing;
+    const float ground_cost = bypass ? 1.25f : kOffRoadCost;
+    request.kerb_cost = bypass ? 100 : 600;
     // The parked car right under the nose may already touch the padded footprint.
     // Keep it in the search so the first move must take the vehicle clear of it.
     request.ground = [&](Vec3 position, float heading, bool& on_road) {
@@ -399,13 +404,13 @@ bool Simulation::search_recovery(Mover& m, PathPlan* plan, const PlanView& view)
             return -1.0f;
         }
         on_road = !grid_.empty() && grid_.deck_height(position.x, position.y).has_value();
-        return on_road ? 1.0f : kOffRoadCost;
+        return on_road ? 1.0f : ground_cost;
     };
 
     // Where to rejoin the route: the first free place at least this far along it. A leg that is
     // blocked all along (a straight leg across ground the vehicle cannot use, a long queue) is
-    // given 12 tries, then the search goes on along the next leg; 48 tries in all. (Giving up
-    // after the first leg left a pursuer wedged beside props for good.)
+    // given 12 tries before moving on to the next leg. A player unit can spend the
+    // whole 48-sample budget on a single queue.
     float ahead = std::max(1000.0f, 3 * m.params.length);
     int leg_samples = 12, samples = 48;
     Vec3 a = view.here;
@@ -428,7 +433,7 @@ bool Simulation::search_recovery(Mover& m, PathPlan* plan, const PlanView& view)
                 }
                 return false;
             }
-            if (--leg_samples == 0) {
+            if (!bypass && --leg_samples == 0) {
                 ahead = length; // on to the next leg
                 break;
             }
@@ -515,7 +520,7 @@ bool Simulation::search_recovery(Mover& m, PathPlan* plan, const PlanView& view)
                 }
             }
             on_road = !grid_.empty() && grid_.deck_height(position.x, position.y).has_value();
-            return on_road ? 1.0f : kOffRoadCost;
+            return on_road ? 1.0f : ground_cost;
         };
         result = {};
         if (!search_manoeuvre(m.params.mover_class, request, result, plan) || !result.reached) {

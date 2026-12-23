@@ -1533,7 +1533,11 @@ TEST_CASE("traffic control: an offscreen queue at a roadblock survives timeouts 
     }
 }
 
+<<<<<<< HEAD
 TEST_CASE("traffic: stuck NPC vehicles are removed unless held by a roadblock") {
+=======
+TEST_CASE("traffic: both scenery and persistent vehicle queues retire spawned cars") {
+>>>>>>> 8ac269d (Run assigned rail paths, preserve helper-owned sound positions and recover from traffic jams)
     auto map = test::flat_map();
     model::MapEntity path;
     path.name = "road";
@@ -1606,6 +1610,7 @@ TEST_CASE("traffic: a stuck placed unnamed NPC vehicle is removed while a named 
     for (int i = 0; i < 20 * 90; ++i) {
         sim.tick();
         removed += count_events<event::Removed>(sim);
+        if (!water && i == 20 * 40) CHECK(removed == 0);
     }
     CHECK((removed == 0) == named);
     CHECK(sim.world().exists(ObjectId{1}) == named);
@@ -1683,4 +1688,57 @@ TEST_CASE("simulation: a boxed-in player vehicle drives through only with the un
     for (int i = 0; i < 20 * 90; ++i) sim.tick();
     CHECK((position_of(sim, car).x > 2000) == unstuck);
     CHECK((sim.driving_stats().phasings > 0) == unstuck);
+}
+
+TEST_CASE("simulation: assigning a track runs the locomotive without a separate path action") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.name = "rail";
+    path.kind = model::MapEntityKind::Path;
+    path.points = {{0, 0, 10}, {1000, 0, 20}, {2000, 0, 30}};
+    map.entities.push_back(path);
+    Simulation sim(map, SimSetup{});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "engine", {1800, 300, 0}, 0, kNoPlayer});
+    const auto id = sim.world().find_by_name("engine");
+    sim.execute(cmd::SetMoverClass{id, static_cast<std::uint8_t>(MoverClass::TrackVehicle)});
+    sim.execute(cmd::SetMaxSpeed{id, 125});
+    sim.execute(cmd::SetObjectPath{id, "rail", {500, cmd::PathDirection::Forward}});
+    for (int i = 0; i < 20; ++i) sim.tick();
+    CHECK(position_of(sim, id).x == doctest::Approx(500));
+    CHECK(position_of(sim, id).z == doctest::Approx(15));
+    CHECK(sim.world().mover(id)->params.max_speed == 125);
+    sim.execute(cmd::SetPathPaused{id, true});
+    sim.tick();
+    CHECK(position_of(sim, id).x == doctest::Approx(500));
+    sim.execute(cmd::SetObjectPath{id, ""});
+    sim.execute(cmd::SetPathPaused{id, false});
+    sim.tick();
+    CHECK(position_of(sim, id).x == doctest::Approx(500));
+    sim.execute(cmd::SetObjectPath{id, "rail", {500, cmd::PathDirection::Backward}});
+    sim.tick();
+    CHECK(position_of(sim, id).x == doctest::Approx(1975));
+    REQUIRE(run_until_idle(sim, id, 5));
+    CHECK(position_of(sim, id).x == doctest::Approx(0));
+}
+
+TEST_CASE("simulation: a player unit bypasses a long queue that formed after dispatch") {
+    SimSetup setup;
+    setup.unstuck_player_vehicles = false;
+    setup.async_planning = true;
+    Simulation sim(setup);
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "unit", {}, 0, PlayerId{1}});
+    const auto id = sim.world().find_by_name("unit");
+    sim.execute(cmd::MoveTo{id, {8000, 0, 0}});
+    for (int i = 0; i < 20; ++i) sim.tick();
+    for (int i = 0; i < 12; ++i) {
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "queue", {800.f + 270.f * static_cast<float>(i), 0, 0}, 0, kNoPlayer});
+    }
+    float lateral = 0;
+    for (int i = 0; i < 20 * 45; ++i) {
+        sim.tick();
+        lateral = std::max(lateral, std::abs(position_of(sim, id).y));
+    }
+    CHECK(lateral > 110);
+    CHECK(position_of(sim, id).x > 7500);
+    CHECK(sim.driving_stats().phasings == 0);
 }

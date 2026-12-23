@@ -1568,6 +1568,21 @@ void Simulation::apply(const CommandMessage& msg) {
                     m.object_path_forward = c.options.direction == cmd::PathDirection::Map
                                                 ? !path || paths_[*path].mode != 1
                                                 : c.options.direction == cmd::PathDirection::Forward;
+                    // Track vehicles run on the assignment alone. Ordinary patrols separately
+                    // queue a move to the path and a FollowPath action.
+                    if (!m.actions.empty() && m.actions.front().assigned_track) {
+                        reset_route(m);
+                        m.speed = 0;
+                    }
+                    std::erase_if(m.actions, [](const Action& a) { return a.assigned_track; });
+                    if (path && m.vehicle_like() && m.params.mover_class == MoverClass::TrackVehicle) {
+                        Action a = action(Action::Type::FollowPath);
+                        a.assigned_track = true;
+                        a.path = *path;
+                        a.value = m.object_path_speed;
+                        a.mode = static_cast<std::uint8_t>(c.options.direction);
+                        push_action(c.object, a, ActionInsert::Append);
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::RemoveFromRouter>) {
                 if (system_only() && check(c.object)) {
@@ -3314,7 +3329,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         const bool backwards = direction == cmd::PathDirection::Map ? paths_[a.path].mode == 1
                                                                     : direction == cmd::PathDirection::Backward;
         m.path_direction = backwards ? -1 : 1;
-        if (a.value > 0 && std::isfinite(a.value)) {
+        if (!a.assigned_track && a.value > 0 && std::isfinite(a.value)) {
             m.params.max_speed = a.value;
         }
         plan_path(m, paths_[a.path]);
@@ -3881,6 +3896,17 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
     const Vec3 pos = world_.position(m.slot);
     const std::size_t n = path.points.size();
     const bool forward = m.path_direction > 0;
+    if (!m.actions.empty() && m.actions.front().assigned_track) {
+        // Start at the track entrance, even when stored off-map between runs.
+        m.route.clear();
+        for (std::size_t i = 0; i < n; ++i) {
+            m.route.push_back({path.points[forward ? i : n - 1 - i], 0, false});
+        }
+        if (n && path.mode == 2) m.route.push_back(m.route.front());
+        if (n) place(m, m.route.front().position);
+        m.next = 1;
+        return;
+    }
     const bool authored_lane = m.vehicle_like() && !path.lane.empty();
     const auto point = [&](std::size_t i) {
         return authored_lane ? path.vehicle_point(i, forward) : path.points[i];
@@ -4440,6 +4466,29 @@ bool Simulation::drive(Mover& m) {
     if (r.size() < 2 || m.next >= r.size()) {
         m.speed = 0;
         return true;
+    }
+    if (!m.actions.empty() && m.actions.front().assigned_track) {
+        // Rails define both steering and elevation. Road junctions and the gate's
+        // closed traffic terrain cannot stop the train that closed it.
+        Vec3 pos = world_.position(m.slot);
+        m.speed = m.object_path_speed > 0 ? m.object_path_speed : m.params.max_speed;
+        float remaining = m.speed * dt_;
+        while (m.next < r.size()) {
+            const Vec3 to = r[m.next].position;
+            const float length = distance_xy(pos, to);
+            if (length > 0) m.heading = heading_to(pos, to);
+            if (length > remaining) {
+                pos = lerp(pos, to, remaining / length);
+                break;
+            }
+            pos = to;
+            remaining -= length;
+            ++m.next;
+        }
+        place(m, pos);
+        world_.set_rotation(m.slot, rotation_z(m.heading));
+        if (m.next == r.size()) m.speed = 0;
+        return m.next == r.size();
     }
     m.recovery_delay = std::max(0.0f, m.recovery_delay - dt_);
     if (m.next > 0 && r[m.next - 1].gear != 0) {
@@ -6557,8 +6606,8 @@ void Simulation::retire_traffic() {
             return false;
         }
         m.idle_time += dt_;
-        // A wait at a red light is not being stuck.
-        return m.idle_time > kTrafficStuck && m.idle_time > kTrafficStuck + signal_wait_at(pos);
+        const float timeout = m.vehicle_like() && !m.walled ? 60.f : kTrafficStuck;
+        return m.idle_time > timeout && m.idle_time > timeout + signal_wait_at(pos);
     };
     // Only NPC traffic that is still just that: no owner, and its one action the path it was
     // given. A vehicle a script ordered, pathed or gave to a player is never removed.
@@ -7318,6 +7367,12 @@ void Simulation::write_snapshot(Snapshot& out) const {
     fire_.write_ignition_progress(out.ignition_progress);
     out.wind_direction = fire_.wind_direction();
     out.sounds.assign(sounds_.begin(), sounds_.end());
+    // An unplaced helper owns the lifetime only. Clients interpolate the sample's
+    // own positions instead of looking up the helper at the origin.
+    for (auto& sound : out.sounds) {
+        const auto slot = world_.slot(sound.object);
+        if (slot != World::kNoSlot && (world_.flags(slot) & kUnplaced)) sound.object = {};
+    }
     out.wind_speed = fire_.wind_speed();
     out.data = world_.data().view();
     out.tags = world_.tag_view();

@@ -501,6 +501,9 @@ float GameObject::GetCurrentPathSpeed() const {
     if (const auto* m = path_mover(*this)) {
         if (!m->actions.empty() && m->actions.front().started &&
             m->actions.front().type == sim::Action::Type::FollowPath) {
+            if (m->actions.front().assigned_track && m->object_path_speed > 0) {
+                return m->object_path_speed / bridge::kUnitsPerScriptSpeed;
+            }
             return m->params.max_speed / bridge::kUnitsPerScriptSpeed;
         }
         return m->object_path_speed / bridge::kUnitsPerScriptSpeed;
