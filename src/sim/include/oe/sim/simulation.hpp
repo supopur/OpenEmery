@@ -1726,6 +1726,7 @@ class Simulation {
     std::optional<Vec3> safe_spot(const Mover& m, Vec3 pos, Vec3 danger, float range) const;
     std::optional<std::uint32_t> find_path_index(const std::string& name, std::uint32_t id = 0) const;
     void heal_step(Mover& m, Action& a);
+    void rescue_from_water(PersonState& person);
     void lift_step(Mover& m, Action& a);
     void call_dog_step(Mover& m, Action& a);
     bool dog_is_free(ObjectId dog) const;

@@ -151,7 +151,8 @@ bool Person::CanBeAsked() const {
 
 bool Person::IsInjured() const {
     const sim::PersonState* p = state_of(*this);
-    return p && p->injured; // the dead too (BFERF lifts and covers the dead after IsInjured)
+    // Lift checks IsInjured before it asks whether a diver is needed.
+    return p && (p->injured || p->drowning());
 }
 
 bool Person::IsDead() const {

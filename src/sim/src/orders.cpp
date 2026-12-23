@@ -436,6 +436,19 @@ void Simulation::order_step(Mover& m, Action& a) {
             finish_action(m, false);
             break;
         }
+        constexpr std::int32_t kRescueBoat = 12; // VT_FIREFIGHTERS_FMB
+        if (PersonState* p = persons_.find(a.other); p && vehicle_type(m.id) == kRescueBoat) {
+            const Mover* target = world_.mover(a.other);
+            if (!target || target->vehicle || p->carried_by || (world_.flags(ts) & kHidden) ||
+                m.transports.size() >= m.max_transports) {
+                finish_action(m, false);
+                break;
+            }
+            rescue_from_water(*p);
+            put_in_transport(m, a.other);
+            finish_action(m, true);
+            break;
+        }
         if (Mover* t = world_.mover(a.other)) {
             t->actions.clear();
             t->route.clear();

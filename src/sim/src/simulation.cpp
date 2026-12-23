@@ -6615,6 +6615,20 @@ void Simulation::call_dog_step(Mover& m, Action& a) {
     }
 }
 
+// A drowning civilian can drift on a path until picked up. Once out of the
+// water the survivor needs normal treatment and transport.
+void Simulation::rescue_from_water(PersonState& person) {
+    constexpr std::uint32_t kFlotsam = 4096;
+    if (object_flags(person.id) & kFlotsam) {
+        object_flags_[person.id] = object_flags(person.id) & ~kFlotsam;
+    }
+    world_.edit_water_air(person.id).inside_water = 0;
+    if (person.drowning()) {
+        person.role = PersonRole::Civilian;
+        persons_.injure(person.id, InjuryReason::Drown, person_events_);
+    }
+}
+
 void Simulation::lift_step(Mover& m, Action& a) {
     if (m.next < m.route.size()) {
         if (!walk(m, 1)) {
@@ -6640,6 +6654,7 @@ void Simulation::lift_step(Mover& m, Action& a) {
         }
         return;
     }
+    if (t->drowning()) rescue_from_water(*t);
     me->carrying = a.other;
     t->carried_by = m.id;
     m.linked = a.other;

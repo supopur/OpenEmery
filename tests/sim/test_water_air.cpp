@@ -177,3 +177,47 @@ TEST_CASE("water air: bridges and empty transporters") {
     CHECK(sim.world().water_air(b).is_bridge);
     CHECK_FALSE(sim.exists_empty_vehicle_of_type(100));
 }
+
+TEST_CASE("water air: boat rescue uses transport seats and survivors can be treated ashore") {
+    Simulation sim(water_map(), setup());
+    const ObjectId boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {});
+    const ObjectId first = spawn(sim, ObjectKind::Person, "p.e4p", {40, 0, 0});
+    const ObjectId second = spawn(sim, ObjectKind::Person, "p.e4p", {80, 0, 0});
+    sim.execute(cmd::SetMaxTransports{boat, 1, true});
+    for (const ObjectId id : {first, second}) {
+        sim.execute(cmd::SetPersonValue{id, PersonValue::Role, static_cast<float>(PersonRole::Drowning)});
+        sim.execute(cmd::SetWaterAir{id, WaterAirValue::InsideWater, 1});
+    }
+    REQUIRE(sim.mission_counter("Drowning") == 2);
+    cmd::PushOrder pickup;
+    pickup.object = boat;
+    pickup.kind = OrderKind::PickUp;
+    for (const ObjectId id : {first, second}) {
+        pickup.target = id;
+        sim.execute(pickup);
+        run(sim, 0.5f);
+    }
+    CHECK(sim.world().mover(boat)->carried_objects.empty());
+    CHECK(sim.world().mover(first)->vehicle == boat);
+    CHECK(!sim.world().mover(second)->vehicle);
+    CHECK(sim.mission_counter("Drowning") == 1);
+    CHECK(sim.mission_counter("Injured Civils") == 1);
+    sim.execute(cmd::WaterAirAction{boat, WaterAirKind::EmptyBoat, kNoObject, 0, ActionInsert::NewList});
+    run(sim, 0.5f);
+    CHECK(!sim.world().mover(first)->vehicle);
+    CHECK_FALSE(sim.inside_water(first));
+    CHECK(sim.persons().find(first)->reason == InjuryReason::Drown);
+    CHECK(sim.persons().find(second)->drowning());
+}
+
+TEST_CASE("water air: lifting a drowning person ends drowning without ending medical care") {
+    Simulation sim(water_map(), setup());
+    const ObjectId diver = spawn(sim, ObjectKind::Person, "p.e4p", {0, 300, 0});
+    const ObjectId victim = spawn(sim, ObjectKind::Person, "p.e4p", {20, 300, 0});
+    sim.execute(cmd::SetPersonValue{victim, PersonValue::Role, static_cast<float>(PersonRole::Drowning)});
+    sim.execute(cmd::Lift{diver, victim, ActionInsert::NewList});
+    run(sim, 1);
+    REQUIRE(sim.persons().find(victim)->carried_by == diver);
+    CHECK(sim.mission_counter("Drowning") == 0);
+    CHECK(sim.mission_counter("Injured Persons") == 1);
+}
