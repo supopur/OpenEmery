@@ -249,3 +249,19 @@ TEST_CASE("towing: mission callbacks identify cargo before and after detaching i
         CHECK_FALSE(sim.world().mover(wreck)->loaded_on);
     }
 }
+
+TEST_CASE("towing: lifting static debris promotes it to a replicated mover") {
+    Simulation sim(tow_setup());
+    const auto crane = spawn(sim, ObjectKind::Vehicle, "crane.e4p", {}, PlayerId{1});
+    const auto debris = spawn(sim, ObjectKind::Object, "debris", {600, 0, 0});
+    REQUIRE_FALSE(sim.world().mover(debris));
+    sim.execute(order(crane, OrderKind::LiftWithCrane, debris));
+    run(sim, 0.3f);
+    REQUIRE(sim.world().mover(debris));
+    CHECK(sim.world().mover(debris)->loaded_on == crane);
+    CHECK(pos(sim, debris).z > pos(sim, crane).z);
+    sim.execute(order(crane, OrderKind::DropWithCrane, kNoObject, {0, 700, 0}));
+    run(sim, 0.3f);
+    CHECK_FALSE(sim.world().mover(debris)->loaded_on);
+    CHECK(pos(sim, debris).y == doctest::Approx(700));
+}

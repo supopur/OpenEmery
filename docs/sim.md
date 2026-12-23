@@ -986,6 +986,8 @@ Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCr
 - A vehicle's load (crane, flatbed, trailer) is `Mover::carried_objects` of the carrier, with
   `Mover::loaded_on` on the load: visible, sitting on the carrier (60 up on a flatbed or trailer, 300 on
   a crane hook), and the load cannot act. One load at a time. Reach: `kCraneReach` (1500).
+  Lifting static debris makes it a mover so clients receive its position and orientation.
+  Its walk obstacle and fire geometry follow it through pickup, movement and drop.
 - LoadUp: if the target is a transporter (vehicle type 101 trailer, 13 boat trailer) and the caller is
   not, the caller is the load (a dozer driving onto its trailer); otherwise the caller takes the target
   (crane, boat trailer loading a boat). Unload sets every load down behind the vehicle (the landing

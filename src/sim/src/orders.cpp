@@ -169,6 +169,8 @@ void Simulation::detach_load(Mover& carrier, ObjectId load, Vec3 spot) {
     spot.z = ground_height(spot.x, spot.y);
     world_.set_position(ls, spot);
     world_.set_rotation(ls, world_.rotation(carrier.slot));
+    move_walk_obstacle(load);
+    fire_.relocate(world_, load);
     if (Mover* lm = world_.mover(load)) {
         lm->loaded_on = kNoObject;
         lm->heading = carrier.heading;
@@ -208,7 +210,7 @@ void Simulation::couple_waggon(const cmd::SetTrainWaggon& c) {
 // Everything that follows something else: dragged objects trail their person, loads sit on
 // their vehicle, waggons line up behind their train.
 void Simulation::follow_tow() {
-    std::vector<ObjectId> moving_scenery;
+    std::vector<std::pair<ObjectId, ObjectId>> moving_scenery; // object and optional carrier
     std::vector<ObjectId> dragged; // moved this tick
     for (Mover& m : world_.movers()) {
         if (!m.pulling && m.waggons.empty() && m.carried_objects.empty()) {
@@ -239,7 +241,7 @@ void Simulation::follow_tow() {
                     t->route.clear();
                     t->next = 0;
                 } else {
-                    moving_scenery.push_back(m.pulling);
+                    moving_scenery.emplace_back(m.pulling, kNoObject);
                 }
             }
         }
@@ -272,20 +274,29 @@ void Simulation::follow_tow() {
                     it = m.carried_objects.erase(it);
                     continue;
                 }
-                world_.set_position(ls, at + Vec3{0, 0, lift});
-                world_.set_rotation(ls, world_.rotation(m.slot));
+                const Vec3 spot = at + Vec3{0, 0, lift};
+                const auto rotation = world_.rotation(m.slot);
+                if (world_.position(ls) != spot || world_.rotation(ls) != rotation) {
+                    world_.set_position(ls, spot);
+                    world_.set_rotation(ls, rotation);
+                    if (walk_obstacles_.contains(it->value)) dragged.push_back(*it);
+                    fire_.relocate(world_, *it);
+                }
                 if (Mover* l = world_.mover(*it)) {
                     l->heading = m.heading;
+                } else {
+                    moving_scenery.emplace_back(*it, m.id);
                 }
                 ++it;
             }
         }
     }
     refresh_dragged_obstacles(dragged);
-    // Include dragged scenery in snapshots from the first successful grab.
+    // Include dragged and lifted scenery in snapshots from the first successful grab.
     // Inserting into the sorted mover list invalidates references in the loop above.
-    for (const ObjectId id : moving_scenery) {
-        world_.ensure_mover(id, default_params(world_.kind(world_.slot(id))));
+    for (const auto& [id, carrier] : moving_scenery) {
+        auto& mover = world_.ensure_mover(id, default_params(world_.kind(world_.slot(id))));
+        mover.loaded_on = carrier;
     }
 }
 
