@@ -221,3 +221,13 @@ TEST_CASE("water air: lifting a drowning person ends drowning without ending med
     CHECK(sim.mission_counter("Drowning") == 0);
     CHECK(sim.mission_counter("Injured Persons") == 1);
 }
+
+TEST_CASE("water air: the move queued before a dive stays on the underwater search site") {
+    Simulation sim(water_map(), setup());
+    const ObjectId diver = spawn(sim, ObjectKind::Person, "p.e4p", {0, 0, 0});
+    sim.execute(cmd::MoveTo{diver, {120, 0, 0}});
+    sim.execute(cmd::WaterAirAction{diver, WaterAirKind::Dive, kNoObject, 5, ActionInsert::Append});
+    run(sim, 2);
+    CHECK(sim.world().water_air(diver).inside_water == 1);
+    CHECK(sim.world().position(sim.world().slot(diver)).x == doctest::Approx(120));
+}

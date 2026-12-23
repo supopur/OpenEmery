@@ -3970,7 +3970,13 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
 bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     const auto t0 = Clock::now();
     ++stats_.routes_planned;
-    const MoverClass cls = m.params.mover_class;
+    // Dive orders queue a normal move first. A diver on land uses the squad
+    // terrain class, which would otherwise snap this leg back onto the shore.
+    const bool dive = m.actions.size() > 1 && m.actions.front().type == Action::Type::Move &&
+                      m.actions[1].type == Action::Type::WaterAir &&
+                      m.actions[1].mode == static_cast<std::uint8_t>(WaterAirKind::Dive) &&
+                      is_submergible(target);
+    const MoverClass cls = dive ? MoverClass::Diver : m.params.mover_class;
     m.route.clear();
     m.next = 1;
     bool ok = false;
@@ -3983,7 +3989,7 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     expanded_.clear();
     // Inside a building the walk grid (which sees the building as an obstacle) does not
     // apply: walk straight (docs/sim.md, "Unit actions").
-    const bool use_grid = !m.house && nav_mesh_.empty();
+    const bool use_grid = !m.house && (dive || nav_mesh_.empty());
     auto goal = use_grid ? grid_.nearest_passable(cls, target, 600) : std::optional<Vec3>{};
     if (m.house) {
         walk_points_ = {target};

@@ -31,3 +31,8 @@ and sends casualties to hospital until the script awards victory.
 It skips journeys, stages responders directly, and uses direct unloading
 from the helicopter and direct ambulance loading. It resolves the rescues
 before later flooding and timed building collapses.
+
+Dive queues Move followed by Dive. The preceding leg uses the diver
+terrain grid when the destination is submergible. Squad terrain alone
+snapped swimmers onto shore at the second Mission 8 search site. This
+does not change the unit's normal movement class on land.
