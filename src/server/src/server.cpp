@@ -57,6 +57,11 @@ struct Client {
     Clock::time_point deadline = Clock::now() + std::chrono::seconds(10);
     std::string current_command;
     sim::ObjectId watched;
+    struct PendingCall {
+        Vec3 entry;
+        net::CallUnit request;
+    };
+    std::vector<PendingCall> pending_calls; // discarded on disconnect
     bool wants_fire_params = false;
     // The player's parts of the last state sent and of the next one (the rest empty).
     sim::Snapshot sent, next;
@@ -499,7 +504,9 @@ struct GameServer::Impl {
                 session->scripts->set_current_command(c.current_command);
             }
         } else if (const auto* call = std::get_if<net::CallUnit>(&message)) {
-            call_unit(c, *call);
+            if (c.pending_calls.size() < 64) {
+                if (auto entry = call_unit(c, *call, false)) c.pending_calls.push_back({*entry, *call});
+            }
         } else if (const auto* watch = std::get_if<net::Watch>(&message)) {
             c.watched = watch->object;
         } else if (std::holds_alternative<net::RequestFireParams>(message)) {
@@ -875,7 +882,8 @@ struct GameServer::Impl {
     // brings it in at the map's entry point, driving in (or to the player's target), with the crew
     // the player chose (else its default crew, unit.xml <personnel>) in its seats. In free play with
     // a fleet a vehicle must be owned and not on the map yet (docs/sim.md "Purchase").
-    void call_unit(const Client& c, const net::CallUnit& m) {
+    // Only a busy entry returns a position. A retry rechecks funds and fleet availability.
+    std::optional<Vec3> call_unit(const Client& c, const net::CallUnit& m, bool retry) {
         sim::Simulation& s = sim();
         const model::UnitCatalog& catalog = session->catalog;
         const auto it =
@@ -884,19 +892,19 @@ struct GameServer::Impl {
                        u.id == m.unit;
             });
         if (it == catalog.units.end()) {
-            return;
+            return std::nullopt;
         }
         const bool free = m.free && c.host;
         std::vector<std::string> crew_units = catalog.default_crew(*it);
         if (m.crew_chosen) {
             if (m.crew.size() > net::kMaxCallCrew || !catalog.crew_fits(*it, m.crew)) {
-                return;
+                return std::nullopt;
             }
             crew_units = m.crew;
         }
         const std::int64_t cost = free ? 0 : catalog.deployment_cost(*it, crew_units);
         if (s.money() < cost) {
-            return;
+            return std::nullopt;
         }
         // A vehicle of the fleet: one that is owned and at the base.
         const sim::Fleet& fleet = s.fleet();
@@ -904,15 +912,24 @@ struct GameServer::Impl {
         if (from_fleet) {
             const sim::FleetUnit* owned = fleet.find(it->id);
             if (!owned || s.fleet_deployed(it->id) >= owned->owned) {
-                return;
+                return std::nullopt;
             }
         }
         Vec3 destination = m.target;
         if (m.to_target) {
-            if (!std::isfinite(destination.x) || !std::isfinite(destination.y)) return;
+            if (!std::isfinite(destination.x) || !std::isfinite(destination.y)) return std::nullopt;
             destination.z = s.ground_height(destination.x, destination.y);
-            if (session->scripts && !script::check_send_to_target(destination)) return;
         }
+        const std::optional<Entry> chosen = session->entry_for(it->prototype);
+        Vec3 start = chosen ? chosen->position : session->centre;
+        start.z = s.ground_height(start.x, start.y);
+        const float heading = chosen ? std::atan2(chosen->direction.y, chosen->direction.x) : 0;
+        if (it->vehicle && chosen && chosen->medium == 0) {
+            const bool waiting = !retry && std::any_of(c.pending_calls.begin(), c.pending_calls.end(),
+                [&](const auto& pending) { return sim::distance_sq_xy(start, pending.entry) < 1; });
+            if (waiting || !s.entry_clear(it->prototype, start, heading)) return start;
+        }
+        if (m.to_target && session->scripts && !script::check_send_to_target(destination)) return std::nullopt;
         const auto price = static_cast<std::int32_t>(cost);
         std::vector<std::string> crew;
         for (const std::string& member : crew_units) {
@@ -921,20 +938,13 @@ struct GameServer::Impl {
                 crew.push_back(person->prototype);
             }
         }
-        const std::optional<Entry> chosen = session->entry_for(it->prototype);
-        const Vec3 at = chosen ? chosen->position : session->centre;
-        const Vec3 direction = chosen ? chosen->direction : Vec3{1, 0, 0};
-
         const sim::ObjectId id = s.world().next_id();
-        Vec3 start = at;
-        start.z = s.ground_height(start.x, start.y);
         s.execute(sim::cmd::AddMoney{-price});
         s.execute(sim::cmd::Spawn{it->vehicle ? sim::ObjectKind::Vehicle : sim::ObjectKind::Person,
-                                  it->prototype, it->id, start, std::atan2(direction.y, direction.x),
-                                  c.player});
+                                  it->prototype, it->id, start, heading, c.player});
         if (!s.world().exists(id)) {
             s.execute(sim::cmd::AddMoney{price}); // could not be made: the money back
-            return;
+            return std::nullopt;
         }
         if (it->vehicle) {
             s.script_presentation().player(c.player).report_order(it->id, m.to_target);
@@ -988,6 +998,20 @@ struct GameServer::Impl {
                 if (s.find_sound(sound)) dispatch_sirens.push_back(sound);
             }
         }
+        return std::nullopt;
+    }
+
+    void retry_calls(Client& c) {
+        // Preserve order within each lane without holding up other entrances.
+        std::vector<Vec3> blocked;
+        std::erase_if(c.pending_calls, [&](const Client::PendingCall& pending) {
+            if (std::any_of(blocked.begin(), blocked.end(), [&](Vec3 at) {
+                    return sim::distance_sq_xy(at, pending.entry) < 1;
+                })) return false;
+            if (!call_unit(c, pending.request, true)) return true;
+            blocked.push_back(pending.entry);
+            return false;
+        });
     }
 
     // --squad: a fire engine (TLF), an ambulance (RTW), a rescue helicopter (RHC), two
@@ -1237,6 +1261,10 @@ struct GameServer::Impl {
     void tick() {
         const auto t0 = Clock::now();
         update_menu_pause();
+        if (sim().tick_count() % 5 == 0) {
+            for (auto& c : clients)
+                if (!c->pending_calls.empty()) retry_calls(*c);
+        }
         sim().tick();
         std::erase_if(dispatch_sirens, [&](std::uint32_t id) {
             const auto* sound = sim().find_sound(id);

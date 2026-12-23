@@ -4285,6 +4285,20 @@ float Simulation::street_block_penalty(Vec3 from, Vec3 to, float half_width, Obj
     return penalty;
 }
 
+bool Simulation::entry_clear(const std::string& prototype, Vec3 position, float heading) {
+    ensure_prototype(prototype);
+    auto body = vehicle_box(position, heading, vehicle_params(prototype));
+    body.half_length += 80; // leave a starting gap behind the preceding vehicle
+    // The spatial index may not yet include another dispatch from this tick.
+    for (const Mover& other : world_.movers()) {
+        if (!other.ground_vehicle() || other.loaded_on || other.vehicle || other.house ||
+            (world_.flags(other.slot) & (kHidden | kInVehicle | kInHouse | kUnplaced))) continue;
+        const auto box = vehicle_box(world_.position(other.slot), other.heading, other.params);
+        if (box.z_max > body.z_min && box.z_min < body.z_max && overlaps(body, box)) return false;
+    }
+    return true;
+}
+
 bool Simulation::collides(const Mover& m, Vec3 from, Vec3 to, float heading, ObjectId* hit_by) const {
     const float turn = wrap_angle(heading - m.heading);
     Obstacle last = vehicle_box(from, m.heading, m.params);
@@ -5996,11 +6010,8 @@ void Simulation::update(Mover& m) {
         turn(1, 2, delta.x);
         turn(2, 0, delta.y);
         turn(0, 1, delta.z);
-        const Vec3 at = world_.position(target->slot);
-        if (target->ground_vehicle() && collides(*target, at, at, heading_of(r))) {
-            finish_action(m, false);
-            break;
-        }
+        // A scripted transform can orient a newly placed vehicle in a tight bay.
+        // Intermediate poses need not be driveable (unlike TurnTo).
         target->heading = heading_of(r);
         world_.set_rotation(target->slot, r);
         const auto flags = world_.flags(target->slot);

@@ -80,6 +80,9 @@ matched five placed doors. KH opens and closes doors with opposite 110-degree tu
 the second angle. Interpreting that angle as relative yaw is **likely**. The first and
 third angles are treated as pitch and roll, and the last argument as duration in seconds.
 These three meanings remain **unconfirmed**. A nonpositive duration finishes on the first step.
+Manhattan's station startup queues a −90° turn over 0.1 seconds on each ESU truck before
+placing it. The two vehicles start across their bays. Scripted rotation applies the transform
+even when an intermediate pose overlaps a neighbour. Driving and `TurnTo` still check collisions.
 
 ### Unit actions
 
@@ -2743,6 +2746,13 @@ interface: docs/presentation.md "In-game interface".
   position before charging or spawning. A false result vetoes the call. The viewer
   leaves targeting on submission and gets no rejection notification. An accepted vehicle
   clears its entry lane before heading to the target.
+- **Busy land entries.** The server checks the incoming vehicle's oriented footprint against
+  live ground vehicles, including those created earlier in the same tick, with 80 units of
+  clearance along the lane. Each client can have up to 64 calls waiting. Every five ticks the
+  server retries them in order at each entrance. Funds and fleet availability are checked
+  again at dispatch. Waiting calls reserve neither money nor vehicles and disappear on
+  disconnect. Set `OE_GAME_DIR` and `OE_MANHATTAN_DIR` to run the server regression for
+  two simultaneous ambulance calls and the ESU headings.
 - **Freeplay income.** The clock starts at `starttime` and advances at 24 times
   `TimeSpeedFactor` until a script overrides the speed. Crossing noon naturally
   adds `Earnings` to the shared budget up to a positive `MaxBudget`. A higher existing balance

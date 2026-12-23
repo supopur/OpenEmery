@@ -927,6 +927,47 @@ std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_
 
 } // namespace
 
+TEST_CASE("server: Manhattan station headings and simultaneous ambulance calls" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_MANHATTAN_DIR"))) {
+    vfs::Vfs vfs;
+    auto game = freeplay_mod(vfs, std::getenv("OE_MANHATTAN_DIR"), false);
+    auto& s = game->simulation();
+    const auto& world = s.world();
+    Player host(*game, "host", true);
+    step(*game, {&host});
+    for (int i = 0; i < 80; ++i) s.tick();
+    int trucks = 0;
+    for (const auto& m : world.movers()) {
+        if (world.prototype(m.slot).find("rescue_truck0") == std::string::npos) continue;
+        ++trucks;
+        CHECK(m.heading == doctest::Approx(-1.5707963f));
+    }
+    CHECK(trucks == 2);
+    net::CallUnit call;
+    call.unit = "AMBULANCE02";
+    call.service = static_cast<std::uint8_t>(model::Service::Ambulance);
+    REQUIRE(s.fleet().find(call.unit));
+    host.client->send(call);
+    host.client->send(call);
+    step(*game, {&host});
+    REQUIRE(s.fleet_deployed(call.unit) == 1);
+    const auto first = world.find_by_name(call.unit);
+    REQUIRE(first);
+    const auto start = world.position(world.slot(first));
+    for (int i = 0; i < 80 && s.fleet_deployed(call.unit) < 2; ++i) {
+        while (s.tick_count() % 5 != 0) s.tick();
+        step(*game, {&host});
+    }
+    REQUIRE(s.fleet_deployed(call.unit) == 2);
+    for (int i = 0; i < 400; ++i) s.tick();
+    for (const auto& m : world.movers()) {
+        if (world.name(m.slot) != call.unit) continue;
+        const auto p = world.position(m.slot);
+        CHECK(std::hypot(p.x - start.x, p.y - start.y) > 1500);
+        CHECK(m.actions.empty());
+    }
+}
+
 TEST_CASE("server: AUBMP shift control accepts both selections and only the host order" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_AUBMP_DIR"))) {
     vfs::Vfs vfs;

@@ -912,6 +912,9 @@ class Simulation {
     // The point `gap` units outside the object's footprint on the side facing `from`,
     // on the ground (vehicles: their length and width; other objects: a small circle).
     Vec3 approach_point(ObjectId object, Vec3 from, float gap) const;
+    // Can a ground vehicle enter without overlapping another vehicle? Map entries
+    // may lie outside navigation. Loads the prototype dimensions on first use.
+    bool entry_clear(const std::string& prototype, Vec3 position, float heading);
     // Parking (parking.cpp; docs/sim.md "Gliding and parking"). Whether `who` may stand at
     // `pos` facing `heading`: its footprint (a vehicle's length and width, else a square
     // around its radius) is on ground of the walk grid it may drive or walk on, and overlaps

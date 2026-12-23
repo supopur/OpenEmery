@@ -1224,6 +1224,29 @@ TEST_CASE("simulation: a queued command defers clearing its own list to the last
     CHECK(run(ActionInsert::NewList) == std::vector<float>{5});
 }
 
+TEST_CASE("simulation: dispatch checks both vehicle footprints before the first tick") {
+    SimSetup setup;
+    setup.vehicle_sizes["truck"] = {600, 150};
+    Simulation sim(setup);
+    CHECK(sim.entry_clear("truck", {}, 0));
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "", {440, 0, 0}, 0, kNoPlayer});
+    CHECK_FALSE(sim.entry_clear("truck", {}, 0));
+    CHECK(sim.entry_clear("truck", {}, 1.5707963f));
+    CHECK_FALSE(sim.entry_clear("", {440, 0, 0}, 0));
+}
+
+TEST_CASE("simulation: scripted rotation completes between adjacent station bays") {
+    Simulation sim(SimSetup{});
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "", {}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "", {180, 0, 0}, -1.5707963f, kNoPlayer});
+    sim.execute(cmd::RotateTarget{car, car, {0, 0, -1.5707963f}, 0.1f, ActionInsert::NewList});
+    sim.tick();
+    CHECK(sim.world().mover(car)->heading == doctest::Approx(-0.7853982f));
+    sim.tick();
+    CHECK(sim.world().mover(car)->heading == doctest::Approx(-1.5707963f));
+}
+
 TEST_CASE("simulation: a vehicle follows its off-map entry lane before joining the streets") {
     auto map = test::cross_map();
     const Vec3 spawn{-3200, -60, 0}, entry{-1400, -60, 0};
