@@ -1,4 +1,4 @@
-#include "rescue_mission.hpp"
+#include "patrol_rescue.hpp"
 
 using namespace oe;
 using test_campaign::Scene;
@@ -40,6 +40,131 @@ TEST_CASE("campaign: Mission 11 rescue the pilot and clear airport debris" *
         REQUIRE(scene.until([&] { return !world.mover(pilot)->vehicle; }, 180));
         water_drops(scene);
         transport(scene, "RTW");
+        victory(scene);
+    });
+}
+
+TEST_CASE("campaign: Mission 12 shut down the oil rig and rescue workers" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    test_campaign::run("Maps/m12.e4m", [](Scene& scene) {
+        auto& s = scene.s;
+        REQUIRE(s.is_mission_timer_started("treburn"));
+        use_switches(scene, {"switch1", "switch2", "switch3", "switch oil"});
+        REQUIRE(scene.until([&] { return !s.is_mission_timer_started("treburn"); }, 240));
+        REQUIRE(scene.until([&] { return !s.mission_status().cutscene; }, 240));
+        std::vector<sim::ObjectId> drowning;
+        for (const auto& person : s.persons().all()) {
+            if (person.drowning() && !(scene.world.flags(scene.world.slot(person.id)) & sim::kHidden))
+                drowning.push_back(person.id);
+        }
+        REQUIRE_FALSE(drowning.empty());
+        for (const auto victim : drowning) {
+            const auto diver = responder(scene, "mod:Prototypes/Persons/Fire Department/diver.e4p", victim);
+            s.execute(sim::cmd::Lift{diver, victim});
+            REQUIRE(scene.until([&] { return s.persons().find(victim)->carried_by == diver; }, 40));
+            scene.place(diver, scene.at(scene.world.find_by_name("switch oil")));
+            s.execute(sim::cmd::UnloadPerson{diver});
+            REQUIRE(scene.until([&] { return !s.persons().find(victim)->carried_by; }, 60));
+        }
+        transport(scene, "RHC");
+        suppress(scene, "mod:Prototypes/Vehicles/Fire Department/flb.e4p");
+        std::string burning;
+        s.fire().for_each_burning([&](sim::FireId id, sim::ObjectId owner, Vec3) {
+            if (const auto f = s.fire().fire(id); f && scene.world.exists(owner)) {
+                burning += " ";
+                burning += scene.world.name(scene.world.slot(owner));
+                burning += " " + f->name + "/" + f->material + " " + std::to_string(f->temperature);
+            }
+        });
+        INFO(burning);
+        victory(scene);
+    });
+}
+
+TEST_CASE("campaign: Mission 08 flood rescues by boat, divers and helicopter" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    test_campaign::run("Maps/m08.e4m", [](Scene& scene) {
+        auto& s = scene.s;
+        const auto& world = scene.world;
+        REQUIRE(s.has_mission_objective("M08_RESCUE_PERSONS"));
+        const Vec3 staging{0, 0, s.ground_height(0, 0)};
+        const auto vehicle = [&](const char* path) {
+            const auto id = world.next_id();
+            s.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, path, "", staging, 0, sim::kHostPlayer});
+            REQUIRE(world.mover(id));
+            return id;
+        };
+        const auto boat = vehicle("mod:Prototypes/Vehicles/Fire Department/fmb.e4p");
+        for (int i = 1; i <= 6; ++i) {
+            CAPTURE(i);
+            const auto person = world.find_by_name("drowning" + std::to_string(i));
+            REQUIRE(person);
+            scene.place(boat, scene.at(person));
+            sim::cmd::PushOrder pickup;
+            pickup.object = boat;
+            pickup.kind = sim::OrderKind::PickUp;
+            pickup.target = person;
+            s.execute(pickup);
+            REQUIRE(scene.until([&] { return world.mover(person)->vehicle == boat; }, 90));
+            scene.place(boat, staging);
+            s.execute(sim::cmd::WaterAirAction{boat, sim::WaterAirKind::EmptyBoat, {}, 0});
+            REQUIRE(scene.until([&] { return !world.mover(person)->vehicle; }, 60));
+        }
+        for (int i = 1; i <= 3; ++i) {
+            CAPTURE(i);
+            const auto person = world.find_by_name("p divearea" + std::to_string(i));
+            REQUIRE(person);
+            const auto diver = responder(scene, "mod:Prototypes/Persons/Fire Department/diver.e4p", person);
+            for (std::size_t n = 0; n < s.num_virtual_objects(); ++n) {
+                if (s.virtual_object_name(n) == "vo divearea" + std::to_string(i))
+                    scene.place(diver, s.virtual_object_position(n));
+            }
+            REQUIRE(s.is_submergible(scene.at(diver)));
+            s.execute(sim::cmd::WaterAirAction{diver, sim::WaterAirKind::Dive, {}, 2});
+            REQUIRE(scene.until([&] { return !(world.flags(world.slot(person)) & sim::kHidden); }, 80));
+            REQUIRE(scene.until([&] { return s.persons().find(person)->carried_by == diver; }, 120));
+            scene.place(diver, staging);
+            s.execute(sim::cmd::UnloadPerson{diver});
+            REQUIRE(scene.until([&] { return !s.persons().find(person)->carried_by; }, 60));
+        }
+        const auto rescue = vehicle("mod:Prototypes/Vehicles/TEC/fgr_t.e4p");
+        std::vector<sim::ObjectId> roofs;
+        for (const auto& p : s.persons().all()) {
+            if (world.name(world.slot(p.id)) == "onhouse") roofs.push_back(p.id);
+        }
+        REQUIRE_FALSE(roofs.empty());
+        for (const auto person : roofs) {
+            scene.place(rescue, scene.at(person));
+            s.execute(sim::cmd::WaterAirAction{rescue, sim::WaterAirKind::LiftWithRope, person, 0});
+            REQUIRE(scene.until([&] { return world.mover(person)->vehicle == rescue; }, 120));
+            scene.place(rescue, staging);
+            s.execute(sim::cmd::RemoveTransport{rescue, person});
+            scene.place(person, staging);
+        }
+        transport(scene, "RTW");
+        victory(scene);
+    });
+}
+
+TEST_CASE("campaign: Mission 19 ventilate and evacuate the tunnel" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    test_campaign::run("Maps/m19.e4m", [](Scene& scene) {
+        auto& s = scene.s;
+        scene.exit = Vec3{2308, -8264, s.ground_height(2308, -8264)};
+        REQUIRE(s.has_mission_objective("M19_EVACUATE_CIVILS"));
+        REQUIRE_FALSE(s.is_trigger_active("trigger_inside"));
+        const auto people = s.trigger_objects("trigger_inside", 1u << static_cast<int>(sim::ObjectKind::Person));
+        REQUIRE_FALSE(people.empty());
+        use_switches(scene, {"panel"});
+        for (const auto id : people) {
+            const auto* p = s.persons().find(id);
+            if (p && !p->injured && !p->dead && p->role == sim::PersonRole::Civilian) {
+                scene.place(id, *scene.exit);
+            }
+        }
+        release_patients(scene);
+        transport(scene, "RTW");
+        suppress(scene, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p");
         victory(scene);
     });
 }

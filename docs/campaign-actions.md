@@ -63,3 +63,11 @@ and orientation compose the floor and child transforms. A runtime marker
 on the floor tells the viewer which attached meshes to skip so the
 console has a single pick target. This leaves the editor's saved placements
 unchanged. Eligibility beyond named usable children is unknown.
+
+The Mission 12 server test checks all four switches, the rig shutoff
+timer, the cutscene, diver rescues, helicopter transport, and suppression
+by fireboats. Mission 19 checks the tunnel occupants even with the
+trigger deactivated. It uses the fan panel, moves walking civilians to
+a safe area and extracts trapped casualties. Both tests shorten travel
+and use direct loading for patient transport. They verify the mission's
+success decision, without testing pathfinding to each casualty.
