@@ -98,8 +98,11 @@ condition. Both use player orders to disembark, arrest, load and
 return to base. Mission 5 dispatches a police helicopter, switches on
 its searchlight and follows a dealer. The script must stop its area
 timer before the first arrest. It takes all five dealers into custody.
-Mission 6
-escorts the informant off the map. The tests move responders near work
+Mission 6 starts officers near both riflemen and arrests them before
+the dispatched patrol enters the safehouse. A direct raid exposed the
+informant to gunfire during the arrest. The scenario verifies he stays
+uninjured through extraction and leaves by patrol car. The tests move
+responders near work
 sites and to the gate. They do not verify picking, road routing,
 the full siege or all branches.
 

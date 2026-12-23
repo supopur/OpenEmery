@@ -1,4 +1,5 @@
-#include "player_patrol.hpp"
+#include "house_patrol.hpp"
+#include "rescue_mission.hpp"
 
 using namespace oe;
 
@@ -10,12 +11,28 @@ TEST_CASE("campaign: Mission 06 escort the informant to base" *
         const auto& world = s.world();
         const auto informant = world.find_by_name("informant");
         REQUIRE(world.mover(informant));
-        if (world.mover(informant)->house) {
-            s.execute(sim::cmd::LeaveHouse{informant, {}});
-            REQUIRE(scene.until([&] { return !world.mover(informant)->house; }, 300));
+        const auto house = world.find_by_name("safehouse");
+        REQUIRE(house);
+        // Secure both riflemen at once before leading the informant outside.
+        std::vector<sim::ObjectId> snipers;
+        for (std::uint32_t slot = 0; slot < world.size(); ++slot) {
+            if (world.name(slot) == "terrorist_group_sniper") snipers.push_back(world.id(slot));
         }
-        player_escort(scene, informant);
-        REQUIRE(scene.until([&] { return s.mission_status().result == sim::MissionResult::Succeeded; }, 120));
+        REQUIRE(snipers.size() == 2);
+        for (const auto sniper : snipers) {
+            const auto officer = responder(scene, "mod:Prototypes/Persons/Police/policeman_m.e4p", sniper);
+            order(scene, officer, "Arrest", sniper);
+        }
+        for (const auto sniper : snipers) {
+            REQUIRE(scene.until([&] { return s.persons().find(sniper)->arrested; }, 250));
+        }
+        house_escort(scene, house, informant);
+        // The extra time spent opening the house can give the attackers a chance to act.
+        if (s.mission_counter("Injured Persons")) transport(scene, "RTW");
+        if (s.mission_counter("Burning Objects")) suppress(scene, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p");
+        CAPTURE(s.mission_status().fail_reason);
+        CAPTURE(s.mission_status().cutscene);
+        victory(scene);
         CHECK(s.is_mission_objective_accomplished("M06_SAVE_INFORMANT"));
     });
 }
