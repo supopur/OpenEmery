@@ -724,8 +724,9 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     choose_entries(*map, session->centre, setup, *session);
     for (const Entry& entry : session->entries) {
         const Vec3 from = entry.position;
-        if (entry.medium == 0 && (from.x < bounds[0] || from.y < bounds[1] ||
-                                  from.x > bounds[2] || from.y > bounds[3])) {
+        // An entry can lie inside the playable rectangle but outside the road grid.
+        // LA's police approach starts on impassable terrain at the map edge.
+        if (entry.medium == 0) {
             setup.entry_lanes.emplace_back(from, entry.destination);
         }
     }

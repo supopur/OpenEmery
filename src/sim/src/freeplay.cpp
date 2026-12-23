@@ -27,6 +27,20 @@ bool is_hazmat_event(std::string_view type) {
     return type == "EFPBirdFlu" || type == "EFPRadioactiveCloud";
 }
 
+// Some rail vehicles use the ordinary car mover. The stock train folder also
+// holds uncoupled freight cars. Match whole components, never e.g. "training".
+bool rail_vehicle(const World& world, const Mover& m) {
+    if (!m.waggons.empty()) return true;
+    std::string_view path = world.prototype(m.slot);
+    while (true) {
+        const auto sep = path.find_first_of("/\\");
+        if (sep == path.npos) return false;
+        const auto part = path.substr(0, sep);
+        if (same_command_name(part, "train") || same_command_name(part, "trains")) return true;
+        path.remove_prefix(sep + 1);
+    }
+}
+
 constexpr std::string_view kBreakdown = "EFPEventCivilcarDefect";
 constexpr std::uint32_t kTransportable = 16u; // OF_TRANSPORTABLE
 constexpr std::string_view kAccident = "EFPEventCarAccident";
@@ -599,7 +613,13 @@ void Simulation::update_freeplay() {
         if (ev.name == kAccident && freeplay_.layouts.empty()) {
             continue;
         }
-        const float weight = ev.average_frequency * freeplay_time_factor(timezone_tag(ev.name));
+        // One open theft at a time. LA assigns it 50 attempts per ten minutes.
+        if (ev.name == "EFPEventCarTheft" && std::ranges::any_of(freeplay_.active_events,
+                [](const auto& event) { return event.type == "EFPEventCarTheft"; })) continue;
+        const float factor = ev.name == "EFPEventFlashStrike" && !params.climate.empty()
+                                 ? freeplay_.weather.flash
+                                 : freeplay_time_factor(timezone_tag(ev.name));
+        const float weight = ev.average_frequency * factor;
         if (ev.enabled && weight > 0.0f) {
             candidates.push_back(&ev);
             weights.push_back(static_cast<double>(weight));
@@ -621,7 +641,22 @@ void Simulation::update_freeplay() {
         }
     }
 
-    spawn_freeplay_event(*candidates[rng_weighted(freeplay_.rng, weights)], params);
+    const auto pick = rng_weighted(freeplay_.rng, weights);
+    // Give a different call first chance before repeating the last one. If it
+    // needs a scene this map lacks, the original draw can still go ahead.
+    if (!freeplay_.tasks.empty() && candidates[pick]->name == freeplay_.tasks.back().type) {
+        bool alternative = false;
+        for (std::size_t i = 0; i < candidates.size(); ++i) {
+            if (candidates[i]->name == candidates[pick]->name) weights[i] = 0;
+            else alternative = true;
+        }
+        if (alternative) {
+            const auto before = freeplay_.next_event_id;
+            spawn_freeplay_event(*candidates[rng_weighted(freeplay_.rng, weights)], params);
+            if (freeplay_.next_event_id != before) return;
+        }
+    }
+    spawn_freeplay_event(*candidates[pick], params);
 }
 
 // Prefer ordinary civilian traffic. A named parked vehicle may be a script's
@@ -637,6 +672,7 @@ ObjectId Simulation::start_breakdown(const model::FreeplayEventDef& def) {
             fire_.exploded(id)) {
             continue;
         }
+        if (rail_vehicle(world_, m)) continue;
         const auto type = vehicle_type(id);
         if (type != 0 && type != 25 && type != 26 && type != 27) {
             continue; // ordinary cars, taxis, buses and driver cars
@@ -975,6 +1011,8 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
                 m.chasing || m.gave_up || m.airborne || !m.passengers.empty() || !m.transports.empty() ||
                 !m.carried_objects.empty() || freeplay_.wrecks.contains(m.id) || fire_.is_burning(m.id) ||
                 fire_.exploded(m.id) || is_player_unit(m.id)) continue;
+            const auto type = vehicle_type(m.id);
+            if ((type != 0 && type != 25 && type != 27) || rail_vehicle(world_, m)) continue;
             const auto kind = m.params.mover_class;
             if (kind != MoverClass::Car && kind != MoverClass::Traffic && kind != MoverClass::Offroad) continue;
             const auto& name = world_.name(m.slot);

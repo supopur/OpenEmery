@@ -2303,9 +2303,11 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
 - The server charges for the vehicle and its crew, then spawns them at the
   [map entry](formats/e4m.md#entry-points-section-9) for their medium and vehicle type.
   It prefers the entry farthest from the playable area's centre among equal matches.
-  For land entries outside the playable bounds, the server records the spawn and
+  For every land entry, the server records the spawn and
   the end of the drive in as a pair in `SimSetup::entry_lanes`. A vehicle move
-  matching both ends follows the lane as drawn, with collision checks. On base
+  matching both ends follows the lane as drawn, with collision checks.
+  LA v2.1's CHP car starts inside the playable rectangle on terrain the
+  planner rejects. Its lane takes it 3,400 units onto the map. On base
   mission 1 this takes the truck 2,500 units east across ground the route planner
   rejects. The truck stops there unless the player picked a destination
   (`net::CallUnit::to_target`), in which case a second move uses normal routing.
@@ -2535,7 +2537,18 @@ Facts to get from the maintainer or the original game (not to guess):
 Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy::read_freeplay_params` into `model::FreeplayParams`, `src/sim/src/freeplay.cpp`, `src/sim/include/oe/sim/freeplay.hpp`).
 
 - **State (`FreeplayState`):** deterministic RNG (`std::mt19937` seeded from `FreeplayParams::seed`, falling back to `SimSetup::seed`), `event_frequency_factor` (initialized from `GlobalEventFrequencyFactor`, changed via `cmd::SetEventFrequency`), active `ActiveFreeplayEvent` list (`cmd::ShowFreeplayEvent`, `cmd::FinishFreeplayEvent`), and `freeplay_score` — all replicated in `Snapshot`, as are `freeplay_over` and `weather` (protocol version 10). The task list `FreeplayState::tasks` keeps every event shown (type, ticker key, start time of day, state open/complete/failed, points, and where it happens: the event's position and, for a director event, its target object, which a click on the task's row looks at), the oldest finished dropped past `kKeptTasks` (64); `Snapshot::freeplay_tasks` shares it (a new list only when it changes) and `Snapshot::freeplay` says the map is free play: the HUD's Tasks tab and score (protocol 26).
-- **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, rescued, or arrested (casualties: see "Free play casualties" below). Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. `EFPRunningAmok`, `EFPRowdy`, `EFPBecomingMurderer`, `EFPDemonstration`, `EFPRiotMob` and `EFPPunchFest` are played out ("Gangsters and crowds"); the other crime events turn an available civilian into an unarmed gangster who keeps fleeing while the event is open. The snapshot marks fleeing gangsters separately from panicking civilians. A crowd event ends when its crowd has gone, not when its first member is arrested. Player-owned units are never dispatched by the director.
+- **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, rescued, or arrested (casualties: see "Free play casualties" below). Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. `EFPRunningAmok`, `EFPRowdy`, `EFPBecomingMurderer`, `EFPDemonstration`, `EFPRiotMob` and `EFPPunchFest` are played out ("Gangsters and crowds"); the other crime events turn an available civilian into an unarmed gangster who keeps fleeing while the event is open. The snapshot marks fleeing gangsters and vehicles executing `Evade` with `kFleeingSuspect` for the running-person radar and overhead icons. Panicking civilians stay unmarked. A crowd event ends when its crowd has gone, not when its first member is arrested. Player-owned units are never dispatched by the director.
+- **Call variety** (OpenEmery rules). Only one car theft can be open at a
+  time. If a weighted draw repeats the latest task type, try one weighted
+  alternative first. Keep the original draw if the alternative has no scene.
+  Single-type scenarios still work. With a climate, lightning frequency
+  scales with the current weather's flash factor. LA v2.1 endless sets theft
+  to 50 and lightning to 90 per ten minutes, against 0.7 for each medical type.
+- **Runaway vehicles.** Theft and amok driving use ordinary civilian cars,
+  taxis and driver cars near roads. These calls and breakdowns exclude
+  vehicles pulling wagons and prototypes under `Train` or `Trains` (case
+  insensitive). This folder check is a heuristic for uncoupled rolling stock
+  that shares a mover class with road vehicles.
 - **Civilian breakdowns** (`EFPEventCivilcarDefect`). The director prefers civilian traffic
   and path followers, falling back to anonymous or parking cars. It stops the car and
   sets it on fire before announcing the call. Traffic retirement and wreck cleanup leave

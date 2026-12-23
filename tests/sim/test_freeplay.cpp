@@ -797,6 +797,7 @@ TEST_CASE("sim freeplay: a runaway car needs a road and cannot commandeer a squa
     test::add_street(map, {{-1500, 0, 0}, {1500, 0, 0}}, 150, "road");
     Simulation sim(map, setup);
     sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {}, 0, kHostPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "Vehicles/Train/dieselloc01", "", {-500, 0, 0}, 0, kNoPlayer});
     for (int i = 0; i < 30; ++i) sim.tick();
     CHECK(sim.freeplay_events().empty());
     const auto car = sim.world().next_id();
@@ -806,6 +807,61 @@ TEST_CASE("sim freeplay: a runaway car needs a road and cannot commandeer a squa
     CHECK(sim.freeplay_events().front().target == car);
     REQUIRE_FALSE(sim.world().mover(car)->actions.empty());
     CHECK(sim.world().mover(car)->actions.front().type == Action::Type::Evade);
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.find(car));
+    CHECK((snap.find(car)->flags & kFleeingSuspect) != 0);
+    sim.execute(cmd::ClearActions{car});
+    sim.write_snapshot(snap);
+    REQUIRE(snap.find(car));
+    CHECK((snap.find(car)->flags & kFleeingSuspect) == 0);
+}
+
+TEST_CASE("sim freeplay: a repeated draw gives another available call first chance") {
+    auto setup = make_freeplay_setup(21, 0, 100000);
+    auto& params = *setup.freeplay_params;
+    params.min_duration_between_events = 0;
+    auto& fall = params.events.front();
+    fall.name = "EFPEventFall";
+    fall.average_frequency = 50;
+    auto stroke = fall;
+    stroke.name = "EFPEventStroke";
+    stroke.average_frequency = 0.7f;
+    params.events.push_back(stroke);
+    Simulation sim(setup);
+    for (int i = 0; i < 5 && sim.freeplay_tasks().size() < 2; ++i) sim.tick();
+    REQUIRE(sim.freeplay_tasks().size() == 2);
+    CHECK(sim.freeplay_tasks()[0].type != sim.freeplay_tasks()[1].type);
+}
+
+TEST_CASE("sim freeplay: an open theft leaves room for medical calls in fair weather") {
+    auto setup = make_freeplay_setup(21, 0, 100000);
+    auto& params = *setup.freeplay_params;
+    params.min_duration_between_events = 0;
+    model::FreeplayWeather fair;
+    fair.name = "fair";
+    params.climate = {fair};
+    auto& theft = params.events.front();
+    theft.name = "EFPEventCarTheft";
+    theft.average_frequency = 50;
+    auto medical = theft;
+    medical.name = "EFPEventFall";
+    medical.average_frequency = 0.7f;
+    auto lightning = theft;
+    lightning.name = "EFPEventFlashStrike";
+    lightning.average_frequency = 90;
+    params.events.push_back(medical);
+    params.events.push_back(lightning);
+    auto map = test::flat_map();
+    test::add_street(map, {{-1500, 0, 0}, {1500, 0, 0}}, 150, "road");
+    Simulation sim(map, setup);
+    sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "crate", {}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {-500, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {500, 0, 0}, 0, kNoPlayer});
+    for (int i = 0; i < 5 && sim.freeplay_tasks().size() < 2; ++i) sim.tick();
+    REQUIRE(sim.freeplay_tasks().size() == 2);
+    CHECK(sim.freeplay_tasks()[0].type == "EFPEventCarTheft");
+    CHECK(sim.freeplay_tasks()[1].type == "EFPEventFall");
 }
 
 TEST_CASE("sim freeplay: arsonist ignites nearby fuel without targeting squad equipment") {

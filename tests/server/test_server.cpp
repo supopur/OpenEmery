@@ -1,5 +1,6 @@
 // The game server with clients over local connections (docs/multiplayer.md).
 
+#include "oe/model/ui.hpp"
 #include "oe/net/client.hpp"
 #include "oe/server/mod_config.hpp"
 #include "oe/server/server.hpp"
@@ -1218,4 +1219,34 @@ TEST_CASE("server: mission 02 starts with the tyre yard burning" *
     s.execute(sim::cmd::ExtinguishAll{});
     for (int i = 0; i < 60; ++i) s.tick();
     CHECK(s.is_mission_objective_accomplished("EXTINGUISH_FIRES"));
+}
+
+TEST_CASE("server: LA freeplay dispatches a CHP patrol car with its officer" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_LA_DIR"))) {
+    vfs::Vfs vfs;
+    auto game = freeplay_mod(vfs, std::getenv("OE_LA_DIR"), false);
+    auto& s = game->simulation();
+    const auto& world = s.world();
+    Player host(*game, "host", true);
+    step(*game, {&host});
+    REQUIRE(s.fleet().find("CV_CHP"));
+    REQUIRE(s.fleet().find("CV_CHP")->owned > 0);
+    net::CallUnit call;
+    call.unit = "CV_CHP";
+    call.service = static_cast<std::uint8_t>(model::Service::Police);
+    call.crew_chosen = true;
+    call.crew = {"CHP_OFFICER"};
+    const auto id = world.next_id();
+    host.client->send(call);
+    step(*game, {&host});
+    REQUIRE(world.exists(id));
+    REQUIRE(world.name(world.slot(id)) == call.unit);
+    REQUIRE(world.mover(id));
+    CHECK(world.mover(id)->passengers.size() == 1);
+    const auto start = world.position(world.slot(id));
+    for (int i = 0; i < 240 && world.mover(id) && !world.mover(id)->actions.empty(); ++i) s.tick();
+    REQUIRE(world.exists(id));
+    const auto end = world.position(world.slot(id));
+    INFO(start.x << "," << start.y << " to " << end.x << "," << end.y);
+    CHECK(std::hypot(end.x - start.x, end.y - start.y) == doctest::Approx(3400).epsilon(0.05));
 }

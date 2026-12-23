@@ -47,6 +47,11 @@ speed while following a path. See [Casualties](sim.md#casualties) and the
 path speed notes in [simulation](sim.md). Mission 8 uses the existing
 `SetPausePath` binding for convoys. These checks do not establish playability.
 
+Set `OE_GAME_DIR` and `OE_LA_DIR` (the LA v2.1 mod root) to run
+`ctest --preset check -R "server: LA freeplay"` after building
+`oe_tests_server`. It dispatches a CHP patrol car with an officer through
+the local client and checks the drive from the map entry.
+
 macOS copies can add `._*` AppleDouble files (magic `00 05 16 07`); they were
 removed from `reference/`. The VFS must ignore `._*` and `.DS_Store` when
 indexing, because players on macOS will have them too. Do not skip every name

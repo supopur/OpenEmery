@@ -7160,6 +7160,9 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.sustained = m.sustained ? static_cast<std::uint8_t>(static_cast<int>(m.sustained->type) + 1) : 0;
         write_pose(m, s);
         s.health = 1;
+        if (world_.kind(m.slot) == ObjectKind::Vehicle && !m.gave_up && !m.actions.empty() &&
+            m.actions.front().type == Action::Type::Evade)
+            s.flags |= kFleeingSuspect;
         if (world_.kind(m.slot) == ObjectKind::Vehicle && fire_.is_smoking(m.id) && !fire_.is_burning(m.id))
             s.flags |= kSmoking;
         if (const PersonState* p = persons_.find(m.id)) {
