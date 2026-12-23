@@ -242,6 +242,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::MissionInput{true, 2, 24, PlayerId{1}},
         cmd::SetHighlight{ObjectId{401}, true},
         cmd::SetMessageGroup{"second"},
+        cmd::ContaminationArea{ObjectId{402}, cmd::ContaminationKind::Biological, 175, true},
         cmd::SetTriggerActive{"alarm_terrorists", false},
         cmd::SetMissionCommentPlaying{40},
         cmd::SetMissionActive{false},

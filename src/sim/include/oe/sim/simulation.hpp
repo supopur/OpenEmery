@@ -1068,6 +1068,7 @@ class Simulation {
     std::string siren_sound(ObjectId object) const;
     // The object's flags (legacy ObjectFlag bits of its prototype, or as SetObjectFlags set them).
     std::uint32_t object_flags(ObjectId object) const;
+    bool has_blocked_person(ObjectId object) const;
     // A rescue dog nobody leads and that can run: alive, not injured, carried or in a vehicle.
     bool exists_free_rescue_dog() const { return nearest_free_dog({}) != kNoObject; }
     // The person whose equipment location the object is attached to (none: unattached).
@@ -1866,6 +1867,9 @@ class Simulation {
     void resolve_explosions();
     void mission_pre_actions();
     void mission_events();
+    std::map<ObjectId, cmd::ContaminationArea> contamination_areas_;
+    std::vector<QueryHit> exposure_hits_;
+    void expose_nearby(const cmd::ContaminationArea& area);
     void update_idle_doctors();
     void begin_mission_tick();
     void update_mission();

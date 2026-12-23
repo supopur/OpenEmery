@@ -266,6 +266,12 @@ int Flags()
     if (!crate->IsFlagSet(OF_COOLABLE) || !crate->IsFlagSet(OF_USABLE)) return -2;
     crate->ClearFlag(OF_USABLE);
     if (crate->IsFlagSet(OF_USABLE) || !crate->IsFlagSet(OF_COOLABLE)) return -3;
+    crate->ToggleFlag(OF_USABLE | OF_COOLABLE);
+    if ((crate->GetFlags() & (OF_USABLE | OF_COOLABLE)) != OF_USABLE) return -5;
+    crate->ToggleFlag(OF_HIDDEN);
+    if (!crate->IsFlagSet(OF_HIDDEN)) return -6;
+    crate->ToggleFlag(OF_HIDDEN);
+    if (crate->IsFlagSet(OF_HIDDEN)) return -7;
     crate->ClearFlags();
     if (crate->IsFlagSet(OF_COOLABLE)) return -4;
     return 1;

@@ -24,6 +24,7 @@ double ms_since(Clock::time_point t) {
     return std::chrono::duration<double, std::milli>(Clock::now() - t).count();
 }
 
+constexpr std::uint32_t kBlockedPerson = 1u << 31;
 constexpr double kSecondsPerDay = 86400.0;
 
 double wrap_time_of_day(double seconds) {
@@ -345,6 +346,9 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             id = world_.create(spec);
         }
         map_ids.push_back(id);
+        if (id && spec.kind == ObjectKind::Person && (o.object_flags & kBlockedPerson)) {
+            object_flags_[id] = object_flags(id) | kBlockedPerson;
+        }
         if (id && spec.kind == ObjectKind::OpenHouse) {
             // Map instances can change both accessibility and the entrance lock.
             if (o.object_flags) object_flags_[id] = o.object_flags;
@@ -1252,6 +1256,18 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::SetPersonValue>) {
                 if (system_only() && check(c.person)) {
                     persons_.set_value(c.person, c.what, c.value);
+                }
+            } else if constexpr (std::is_same_v<T, cmd::ContaminationArea>) {
+                if (system_only() && check(c.source)) {
+                    if (!std::isfinite(c.radius) || c.radius < 0 || c.kind > cmd::ContaminationKind::Biological) {
+                        reject("invalid contamination area");
+                    } else if (c.once) {
+                        expose_nearby(c);
+                    } else if (c.radius == 0) {
+                        contamination_areas_.erase(c.source);
+                    } else {
+                        contamination_areas_[c.source] = c;
+                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::Contaminate>) {
                 if (system_only() && check(c.person)) {
@@ -6424,6 +6440,49 @@ void Simulation::heal_step(Mover& m, Action& a) {
     persons_.treat(*t, m.id, keep_alive, tick_);
 }
 
+bool Simulation::has_blocked_person(ObjectId object) const {
+    const auto slot = world_.slot(object);
+    if (slot == World::kNoSlot || (world_.flags(slot) & (kHidden | kUnplaced))) return false;
+    const auto center = world_.position(slot);
+    const float radius = world_.radius_xy(slot);
+    if (radius <= 0) return false;
+    QueryFilter filter;
+    filter.kinds = kQueryPersons;
+    filter.exclude = object;
+    std::vector<QueryHit> hits;
+    query_radius(world_, center, radius, filter, hits);
+    for (const auto& hit : hits) {
+        if (!(object_flags(hit.id) & kBlockedPerson)) continue;
+        const auto* p = persons_.find(hit.id);
+        const auto* mover = world_.mover(hit.id);
+        if (p && !p->carried_by && mover && !mover->vehicle &&
+            std::abs(world_.position(mover->slot).z - center.z) <= world_.radius(slot)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+void Simulation::expose_nearby(const cmd::ContaminationArea& area) {
+    const auto slot = world_.slot(area.source);
+    if (slot == World::kNoSlot || (world_.flags(slot) & (kHidden | kUnplaced))) return;
+    const auto center = world_.position(slot);
+    QueryFilter filter;
+    filter.kinds = kQueryPersons;
+    filter.exclude = area.source;
+    query_radius(world_, center, area.radius, filter, exposure_hits_);
+    const auto bit = static_cast<std::uint8_t>(1u << static_cast<unsigned>(area.kind));
+    for (const auto& hit : exposure_hits_) {
+        const auto* p = persons_.find(hit.id);
+        const auto* mover = world_.mover(hit.id);
+        if (!p || p->dead || (p->contamination & bit) || !mover || mover->vehicle) continue;
+        const float dz = world_.position(mover->slot).z - center.z;
+        if (hit.distance_sq + dz * dz <= area.radius * area.radius) {
+            persons_.contaminate(hit.id, bit, true);
+        }
+    }
+}
+
 void Simulation::update_idle_doctors() {
     const auto interval = static_cast<std::uint32_t>(std::lround(12.0f / base_dt_));
     QueryFilter filter;
@@ -7200,6 +7259,14 @@ void Simulation::tick() {
     take_fire_events();
     stats_.fire_ms = ms_since(t2);
     take(stats_.fire_ms_unused);
+    for (auto it = contamination_areas_.begin(); it != contamination_areas_.end();) {
+        if (!world_.exists(it->first)) {
+            it = contamination_areas_.erase(it);
+        } else {
+            expose_nearby(it->second);
+            ++it;
+        }
+    }
     persons_.update(world_, fire_, tick_, dt_, person_events_);
     take_person_events();
     take(stats_.persons_ms);

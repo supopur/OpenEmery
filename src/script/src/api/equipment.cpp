@@ -127,6 +127,24 @@ bool GameObject::IsFlagSet(int flag) const {
     return s && flag != 0 && (flags_of(*s, id) & static_cast<std::uint32_t>(flag)) == static_cast<std::uint32_t>(flag);
 }
 
+int GameObject::GetFlags() const {
+    sim::ObjectId id;
+    const auto* s = bound(*this, id);
+    return s ? static_cast<int>(flags_of(*s, id)) : 0;
+}
+
+void GameObject::ToggleFlag(int flag) {
+    sim::ObjectId id;
+    if (const auto* s = bound(*this, id)) {
+        const auto mask = static_cast<std::uint32_t>(flag);
+        const auto flags = flags_of(*s, id) ^ mask;
+        set_flags(*this, (s->object_flags(id) & ~mask) | (flags & mask));
+        if (mask & kFlagHidden) {
+            bridge::execute(sim::cmd::SetHidden{id, (flags & kFlagHidden) != 0});
+        }
+    }
+}
+
 void GameObject::SetFlag(int flag) {
     sim::ObjectId id;
     if (const sim::Simulation* s = bound(*this, id)) {

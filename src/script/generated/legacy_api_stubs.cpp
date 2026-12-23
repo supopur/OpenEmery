@@ -87,8 +87,6 @@ bool GameObject::IsRoadblock() const { return false; }
 bool GameObject::IsShooted() const { return false; }
 void GameObject::GetFirehoseWaypoints(int, Vector&, Vector&) {}
 int GameObject::GetNumFirehoseWaypoints(float, float) { return 0; }
-int GameObject::GetFlags() const { return 0; }
-void GameObject::ToggleFlag(int) {}
 void GameObject::StartParticleEffect() {}
 void GameObject::StopParticleEffect() {}
 void GameObject::SetParticleEffectStrength(const float) {}
@@ -122,13 +120,9 @@ bool GameObject::HasWaitingPoint() const { return false; }
 bool GameObject::AddWaitingPoint() { return false; }
 bool GameObject::AddWaitingPoint(float, float) { return false; }
 bool GameObject::RemoveWaitingPoint() { return false; }
-void GameObject::CheckContamination(int, float) {}
 void GameObject::DumpObjectPositionAndRotation(const char*) {}
 int GameObject::GetContainerObjectID() const { return 0; }
 void GameObject::SetLinkedPersonID(int) {}
-bool GameObject::HasBlockedPerson() { return false; }
-void GameObject::SetContaminationArea(ContaminationType, float) {}
-void GameObject::RemoveContaminationArea() {}
 void GameObject::PushActionPush(ActionInsertMode, Actor*, float) {}
 void GameObject::PushActionPlanate(ActionInsertMode, Actor*) {}
 void GameObject::PushActionAim(ActionInsertMode, Actor*, float) {}

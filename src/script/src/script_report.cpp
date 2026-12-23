@@ -27,6 +27,9 @@ struct Partial {
 constexpr Partial kPartial[] = {
     {"Person", "CanBeAsked", "civilian eligibility inferred, no mission witness flag"},
     {"GameObject", "PushActionScoutArea", "timed scout action only, no mine detection"},
+    {"GameObject", "HasBlockedPerson", "bounds overlap with a flagged person"},
+    {"GameObject", "CheckContamination", "immediate exposure without protective equipment"},
+    {"GameObject", "SetContaminationArea", "immediate exposure on tick without protective equipment"},
     {"Game", "CreateAreaLightsAroundTrigger", "up to 128 named ground markers"},
     {"Game", "SetDefaultMessageGroup", "group stored, voice selection pending"},
     {"Person", "GetMessageGroup", "mission default only"},

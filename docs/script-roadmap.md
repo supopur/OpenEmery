@@ -20,6 +20,12 @@ The survey counts generated neutral stubs. The 1,406 names in
 partial behaviour. The dynamic `oe-tool scripts` survey counts only the functions
 its calls exercise. Neither measure establishes gameplay compatibility.
 
+**2026-12-23.** The base static survey reports 47 called stubs. The generator
+reports 1,421 handwritten bindings and 236 neutral stubs across the entire API.
+The latest six bindings cover contamination areas, one-time exposure, blocked
+casualties and reading and toggling flags. See [casualties](sim.md#casualties)
+for the exposure and overlap approximations.
+
 ### M5 verification (2026-12-21)
 
 `oe-tool missions` ran each mounted campaign for 60 game seconds per entry.

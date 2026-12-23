@@ -234,6 +234,9 @@ template <class A> void fields(A& a, cmd::SetPersonValue& c) {
 template <class A> void fields(A& a, cmd::Contaminate& c) {
     a(c.person, c.kind, c.on);
 }
+template <class A> void fields(A& a, cmd::ContaminationArea& c) {
+    a(c.source, c.kind, c.radius, c.once);
+}
 template <class A> void fields(A& a, cmd::Heal& c) {
     a(c.object, c.target, c.keep_alive, c.insert);
 }
@@ -1321,6 +1324,10 @@ std::string describe(const Command& command) {
         std::string operator()(const cmd::Contaminate& c) const {
             return "Contaminate " + id_text(c.person) + " " + std::to_string(static_cast<int>(c.kind)) +
                    (c.on ? " on" : " off");
+        }
+        std::string operator()(const cmd::ContaminationArea& c) const {
+            return "ContaminationArea " + id_text(c.source) + " " + std::to_string(static_cast<int>(c.kind)) +
+                   " radius " + std::to_string(c.radius) + (c.once ? " once" : "");
         }
         std::string operator()(const cmd::Heal& c) const {
             return "Heal " + id_text(c.object) + " treats " + id_text(c.target) + (c.keep_alive ? " (keep alive)" : "");

@@ -205,6 +205,25 @@ int FinishTreatment()
     return 1;
 }
 
+int StartExposure()
+{
+    GameObject *source = Find("victim");
+    if (source->HasBlockedPerson()) return -1;
+    source->SetContaminationArea(CONTAMINATION_ATOMIC, 100.0f);
+    source->CheckContamination(CONTAMINATION_CHEMICAL, 100.0f);
+    Person b(Find("bystander"));
+    return b.IsContaminated(CONTAMINATION_CHEMICAL) && !b.IsContaminated(CONTAMINATION_ATOMIC);
+}
+
+int StopExposure()
+{
+    Find("victim")->RemoveContaminationArea();
+    Person b(Find("bystander"));
+    if (!b.IsContaminated(CONTAMINATION_ATOMIC)) return -1;
+    b.Decontaminate(CONTAMINATION_ATOMIC);
+    return 1;
+}
+
 int DeadPatient()
 {
     Person v(Find("victim"));
@@ -267,4 +286,22 @@ TEST_CASE("script: casualties are injured, treated, lifted, carried and put down
     CHECK(sim.persons().find(victim)->stable);
     CHECK(sim.persons().find(victim)->life == 1000.0f);
     CHECK(call_int(*host, *sid, "DeadPatient") == 1);
+}
+
+TEST_CASE("script: one-time exposure leaves the persistent contamination area in place") {
+    Simulation sim(casualty_setup());
+    spawn(sim, "civil.e4p", "victim", {}, kNoPlayer);
+    const auto other = spawn(sim, "civil.e4p", "bystander", {50, 0, 0}, kNoPlayer);
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("Scripts/Game/Command/exposure.script", kScript);
+    REQUIRE(sid);
+    CHECK(call_int(**host, *sid, "StartExposure") == 1);
+    sim.tick();
+    CHECK(call_int(**host, *sid, "StopExposure") == 1);
+    sim.tick();
+    REQUIRE(sim.persons().find(other));
+    CHECK(sim.persons().find(other)->contamination == kContamChemical);
 }

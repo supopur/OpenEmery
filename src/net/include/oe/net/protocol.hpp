@@ -50,7 +50,8 @@ namespace oe::net {
 // 52: Click::door and ShowCeiling options.
 // 53: DoorMotion::hold (vehicle doors that swing and shut).
 // 54: selected vehicle seats and individual crew disembarkation.
-inline constexpr std::uint32_t kProtocolVersion = 54;
+// 55: contamination area command.
+inline constexpr std::uint32_t kProtocolVersion = 55;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

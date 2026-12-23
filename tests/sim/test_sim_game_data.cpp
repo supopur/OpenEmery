@@ -339,3 +339,26 @@ TEST_CASE("sim traffic: vehicle paths keep their own lanes without a street grap
         CHECK(driven > 0);
     }
 }
+
+TEST_CASE("sim: campaign debris covers flagged casualties in missions 4 and 17" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(v);
+    const auto check = [&](const char* path, const char* name, int expected) {
+        auto level = load(*v, path);
+        REQUIRE(level);
+        Simulation sim(level->map, SimSetup{});
+        int count = 0;
+        for (const auto& object : level->map.objects) {
+            if (object.name != name) continue;
+            const ObjectId id{object.id};
+            CHECK(sim.has_blocked_person(id));
+            sim.execute(cmd::SetHidden{id, true});
+            CHECK_FALSE(sim.has_blocked_person(id));
+            ++count;
+        }
+        CHECK(count == expected);
+    };
+    check("Maps/m04.e4m", "tire1", 1);
+    check("Maps/m17.e4m", "bi", 3);
+}

@@ -39,6 +39,14 @@ void contaminate(const Actor& a, ContaminationType type, bool on) {
     }
 }
 
+void contamination_area(const Actor& source, int kind, float radius, bool once) {
+    if (kind < 0 || kind > 2 || !std::isfinite(radius) || radius < 0) return;
+    if (const auto id = bridge::as_object(source)) {
+        bridge::execute(sim::cmd::ContaminationArea{id, static_cast<sim::cmd::ContaminationKind>(kind),
+                                                     radius, once});
+    }
+}
+
 // Injured persons scripts can still reach: not inside a vehicle and not carried.
 bool reachable_casualty(const sim::PersonState& p) {
     const sim::Mover* m = mover_of(p.id);
@@ -48,6 +56,23 @@ bool reachable_casualty(const sim::PersonState& p) {
 } // namespace
 
 // --- Person: state -------------------------------------------------------------
+
+bool GameObject::HasBlockedPerson() {
+    const auto* s = bridge::simulation();
+    return s && s->has_blocked_person(bridge::as_object(*this));
+}
+
+void GameObject::CheckContamination(int kind, float radius) {
+    contamination_area(*this, kind, radius, true);
+}
+
+void GameObject::SetContaminationArea(ContaminationType kind, float radius) {
+    contamination_area(*this, static_cast<int>(kind), radius, false);
+}
+
+void GameObject::RemoveContaminationArea() {
+    contamination_area(*this, 0, 0, false);
+}
 
 float Person::GetLife() const {
     const sim::PersonState* p = state_of(*this);

@@ -103,6 +103,10 @@ mark three tyre piles and one of the warehouse's four fire children. In `m01`
 they mark the barrel that the mission script explicitly allows to keep burning.
 The codec keeps the raw records in `extra` for lossless writing.
 
+**Likely** bit 31 of a person's `tail_meta.flags` is `OF_BLOCKED`. In base mission 4
+the person under the tire and in mission 17 the three people under the debris all
+have this bit set. The mission scripts query `HasBlockedPerson` on those four objects.
+
 **Confirmed** across the 81 open-house placements surveyed in the base maps,
 five have bit 1 set in `tail_meta.flags`, including the holiday house in mission 9.
 **Likely** this is the entrance lock. OpenEmery uses nonzero placement flags

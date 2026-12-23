@@ -261,6 +261,9 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
 
+Protocol 54 appends the game-only `ContaminationArea` command. The server owns
+the areas and applies exposure. Clients cannot create sources or request exposure.
+
 Protocol 53 adds `passengers` and `transports` to `CommandBar` for the first selected
 vehicle the player controls. If the first selected object is inaccessible or not a
 vehicle, both lists are empty. Each list has up to 12 object IDs in seat order, with

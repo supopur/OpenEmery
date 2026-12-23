@@ -168,7 +168,9 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   (`model::Equipment`; 0 = nothing). `Simulation::equipment()`.
 - **What an object carries:** `UnitPrototype::carries`, from the prototype's `OF_HAS_*`
   flags ([formats/e4p.md](formats/e4p.md#unit-data-vehicles-people-open-houses)); `carried_equipment()`. `object_flags()` gives the legacy `ObjectFlag` bits: the prototype's,
-  overridden by nonzero placement flags for open houses and replaced by `SetObjectFlags` (game only; the scripts' `SetFlag`, `ClearFlag`).
+  overridden by nonzero placement flags for open houses. People inherit the placement's
+  blocked bit. `SetObjectFlags` replaces the bits (game only). Script `GetFlags`
+  includes live visibility and `ToggleFlag` flips each requested bit independently.
 - **Hydrants:** `UnitPrototype::hydrant` (from the prototype name); in use while a hose is
   on it (`hydrant_in_use()`).
 - **Vehicle connectors:** `UnitPrototype::connectors`, the `connector0..N` children of the
@@ -663,7 +665,18 @@ built, at `Spawn` and for traffic people:
   held person stands between the officer's hands with its rotation; its orders are refused.
   `Release` frees it. `PutInVehicle` of the held person ends the hold and keeps `arrested`. An
   injured officer, or one inside a vehicle, lets go.
-- **Contamination** (atomic, chemical, biological bits): drains health, then life.
+- **Contamination** (atomic, chemical, biological bits) drains health, then life.
+  `SetContaminationArea` replaces a source's type and radius. Each tick before health
+  updates, a visible, placed source exposes living people within its 3D radius.
+  The source itself, hidden or unplaced people and vehicle occupants are excluded.
+  `RemoveContaminationArea`, radius zero or deleting the source stops new exposure.
+  Existing contamination lasts until treated. `CheckContamination` performs a single
+  check immediately, leaving persistent areas alone. Exposure sets the bit directly.
+  Protection and exposure probability are not modelled.
+- **Blocked casualties.** `HasBlockedPerson` looks for a person with `OF_BLOCKED`
+  within the object's horizontal bounds radius and one bounding radius vertically.
+  This approximates the debris footprint. Moving or hiding the debris ends the
+  overlap. Carried people and vehicle occupants do not count.
 - Role (civilian, squad, gangster, drowning, animal), injury reason, paramedic team and
   rescue dog come from the prototype (`model::PersonPrototype`, [formats/e4p.md](formats/e4p.md),
   "Person data") and the map (`SimSetup::person_traits`, read by
@@ -678,6 +691,7 @@ built, at `Spawn` and for traffic people:
 | `InjurePerson`, `KillPerson` | game | Injures (life back to full if it was 0) or kills at once |
 | `SetPersonValue` | game | Sets health, max health, life, max life, the drains, the gain, the role or classified |
 | `Contaminate` | game | Sets or clears one contamination kind |
+| `ContaminationArea` | game | Sets, removes or checks a source's exposure radius |
 | `Heal` | unit | Walks within 150 of the patient, then treats it each tick until it is stable or healed; fails when the patient is dead, carried or in a vehicle |
 | `Lift` | unit | Walks within 150 of an injured or drowning person, picks it up; fails if the carrier already carries someone |
 | `UnloadPerson` | unit | Puts the carried person down |

@@ -698,6 +698,14 @@ struct HealPerson {
     ObjectId person;
     float amount = 0; // immediate treatment, no action or healer
 };
+// A persistent source follows its object. Radius zero removes it. A single check
+// exposes nearby people once without changing the persistent source.
+struct ContaminationArea {
+    ObjectId source;
+    ContaminationKind kind = ContaminationKind::Atomic;
+    float radius = 0;
+    bool once = false;
+};
 // `object` treats `target` (walks there first if it is not in reach) until the target's
 // life is full again; with `keep_alive` it only holds the life (no gain, no drain) until
 // it is given something else to do.
@@ -1617,7 +1625,7 @@ using CommandTypes = detail::TypeList<
     cmd::RemoveFromRouter, cmd::SetPathPaused,
     cmd::SetSpawnPointEnabled, cmd::WaterOrder, cmd::AerialOrder, cmd::RotateTarget, cmd::SetWaitingPointActive,
     cmd::SetAtmosphere, cmd::FlashNow, cmd::MissionInput, cmd::SetHighlight, cmd::SetMessageGroup,
-    cmd::HealPerson, cmd::SetCurrentPathSpeed>;
+    cmd::HealPerson, cmd::SetCurrentPathSpeed, cmd::ContaminationArea>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

@@ -633,3 +633,55 @@ TEST_CASE("persons: carried casualties die below zero without the ground reserve
     CHECK(person(sim, pat).dead);
     CHECK(count_events<event::PersonDied>(sim, pat) == 1);
 }
+
+TEST_CASE("persons: debris covers only flagged people still underneath it") {
+    model::Map map = test::flat_map();
+    model::MapObject debris;
+    debris.id = 1;
+    debris.bounds = {{-50, -50, -20}, {50, 50, 20}};
+    model::MapObject patient;
+    patient.id = 2;
+    patient.kind = model::MapObjectKind::Person;
+    patient.position = {30, 0, 0};
+    patient.object_flags = 1u << 31;
+    map.objects = {debris, patient};
+    Simulation sim(map, person_setup());
+    const ObjectId cover{1}, victim{2};
+    CHECK(sim.has_blocked_person(cover));
+    CHECK_FALSE(sim.has_blocked_person(victim));
+    sim.execute(cmd::SetObjectFlags{victim, 0});
+    CHECK_FALSE(sim.has_blocked_person(cover));
+    sim.execute(cmd::SetObjectFlags{victim, patient.object_flags});
+    CHECK(sim.has_blocked_person(cover));
+    sim.execute(cmd::SetPosition{cover, {300, 0, 0}});
+    CHECK_FALSE(sim.has_blocked_person(cover));
+    sim.execute(cmd::Remove{cover});
+    CHECK_FALSE(sim.has_blocked_person(cover));
+}
+
+TEST_CASE("persons: contamination sources move, replace their kind and stop when removed") {
+    Simulation sim(person_setup());
+    const auto source = spawn(sim, ObjectKind::Person, "civil", {});
+    const auto victim = spawn(sim, ObjectKind::Person, "civil", {30, 40, 0});
+    const auto upstairs = spawn(sim, ObjectKind::Person, "civil", {0, 0, 60});
+    const auto remote = spawn(sim, ObjectKind::Person, "civil", {500, 0, 0});
+    using Kind = cmd::ContaminationKind;
+    const cmd::ContaminationArea area{source, Kind::Chemical, 50};
+    sim.execute(CommandMessage{PlayerId{1}, area});
+    sim.tick();
+    CHECK(person(sim, victim).contamination == 0);
+    sim.execute(area);
+    sim.tick();
+    CHECK(person(sim, source).contamination == 0);
+    CHECK(person(sim, victim).contamination == kContamChemical);
+    CHECK(person(sim, upstairs).contamination == 0);
+    sim.execute(cmd::SetPosition{source, {510, 0, 0}});
+    sim.execute(cmd::ContaminationArea{source, Kind::Biological, 50});
+    sim.tick();
+    CHECK(person(sim, remote).contamination == kContamBiological);
+    CHECK(person(sim, victim).contamination == kContamChemical);
+    sim.execute(cmd::Remove{source});
+    sim.execute(cmd::Contaminate{remote, Kind::Biological, false});
+    sim.tick();
+    CHECK(person(sim, remote).contamination == 0);
+}
