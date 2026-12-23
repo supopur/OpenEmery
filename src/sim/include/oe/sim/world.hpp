@@ -350,6 +350,7 @@ struct DoorAnimation {
     double started = 0; // Simulation::time() when it began
     ObjectId person;
     float start_pose = 0; // 0 closed, 1 open
+    float hold = -1;      // >= 0: stays open this long, then shuts by itself (somebody got in or out)
 };
 
 // What scripts did to an object's animation and children. The viewer plays the animation

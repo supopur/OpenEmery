@@ -87,6 +87,7 @@ class Scene {
         std::shared_ptr<const std::vector<render::PartTrack>> tracks{};
         GpuAssets* morph_assets = nullptr;
         float door_phase = 0;
+        std::int32_t door = 0; // PrototypePart::door
         Mat4 door_pose(const Mat4& rest) const;
     };
 

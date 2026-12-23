@@ -11,7 +11,7 @@ namespace oe::editor_app {
 // Icons drawn with lines: the editor ships no icon font.
 enum class Icon {
     Select, Move, Rotate, Scale, Measure, Add, Snap, Follow, Grid, Environment,
-    Eye, EyeOff, Lock, Unlock, Object, Map, History, Dropdown
+    Eye, EyeOff, Lock, Unlock, Object, Map, History, Dropdown, Terrain, Road
 };
 // A square button with an icon, highlighted while `on`. `size` 0: a frame's height.
 bool icon_button(const char* id, Icon icon, bool on = false, float size = 0);

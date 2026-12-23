@@ -74,7 +74,7 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
   Asset browser and Log (and in Lights mode the Sequencer, in front). Drag a tab to move a panel;
   panels have no close buttons (View menu). Reset layout restores every mode's default.
 - **Viewport:** the scene, drawn by the game's renderer. A settings row above it (on a map: axes,
-  snap with its steps, follow terrain, grid, Terrain, Road, Environment) and a column of tool buttons on its left
+  snap with its steps, follow terrain, grid, Environment) and a column of tool buttons on its left
   (Select, Move, Rotate, Scale; on a map also Measure and Add).
 - **Outliner:** what is on the open map or in the prototype; an eye and a lock instead of ticks.
 - **Properties:** one panel with a column of tabs: **Selection** (it comes to the front when
@@ -224,7 +224,7 @@ what the map attached to it along.
 
 ## Terrain
 
-Open a map and click **Terrain** above the viewport. The brush appears in **Properties → Selection**.
+Open a map and click the **Terrain** icon (two hills) in the tool column. The brush appears in **Properties → Selection**.
 Drag on the ground to preview a stroke, release to commit one undo step. Escape cancels a stroke,
 or leaves terrain mode when idle. **[** and **]** resize the brush. The rings show radius and
 the full-strength core. The outer band fades smoothly. A second pass in the same drag does
@@ -237,14 +237,18 @@ not accumulate height. Release and drag again to build up a hill.
   index, so the pattern stays in place as you move.
 - **Elevation and slope mask** limits sculpting to a band of starting elevations and a maximum
   starting slope. Strength controls how far a stroke moves towards the result.
-- **Paint texture** uses mounted textures. Search by path, choose a repeat value and drag.
-  The outlines show where the stamps will land. Release to place up to 128 editable detail
-  polygons per stroke. Painted ground and paving follow later height changes. These overlays
-  leave the floor tiles intact. Imported detail polygons, roads and placed objects keep their
-  heights. Drape streets or drop objects to the surface as needed.
+- **Paint texture** uses mounted textures. Search by path, choose a repeat value and drag. Release
+  to make one detail polygon around the stroke (at most 128 corners; the middle of a loop is
+  filled). Painted ground and paving are draped anew after later height changes. These overlays
+  leave the floor tiles intact.
+
+Whatever stands or lies on changed ground moves with it, in the same undo step: objects, streets,
+paths, areas, points, entry points, decals and imported detail polygons (each vertex by what the
+ground under it did). Water (liquids) and cameras stay where they are.
+
 - **Import heightmap** reads a PNG from the mounted assets (for example place it under the mod's
   Textures folder before opening the project). Set the heights for black and white and choose
-  which edge is north. **Replace all elevations** resamples the image bilinearly onto the existing
+  which edge is north. **Replace heights** resamples the image bilinearly onto the existing
   grid as one undo step. The native range is −40.64 to +41.27875 m in steps of 1.25 mm.
 
 The viewport updates the changed chunks and adjacent normals during a drag. On commit it refreshes
@@ -253,7 +257,7 @@ are still planned.
 
 ## Roads
 
-Click **Road** or press **Shift+F7**, click the centreline points and press Enter. The Streets
+Click the **Road** icon in the tool column or press **Shift+F7**, click the centreline points and press Enter. The Streets
 layer turns on. Select a street for **Properties → Selection → Road design**. The turquoise outline
 shows its width and gold lines preview the lane settings. The profile plots height by vertex.
 The inspector reports length, maximum grade, steep sections and nearly coincident points.
@@ -514,8 +518,8 @@ list with pictures, the same rows as the New prototype window (`asset_rows.cpp`)
 
 **Doors** (the shelf, while a vehicle has any) swings every door open or closed in the preview. A
 selected door has a **Preview open** slider. A door with its own motion or morph clip plays that; a
-plain hinge (`Door` with `AxisZ` 1) turns by its `OpenAngle`. Nothing of it is saved. The viewer and
-the game do not swing a vehicle's plain hinge yet.
+plain hinge (`Door` with `AxisZ` 1) turns by its `OpenAngle`, a vehicle's side door by at most 68
+degrees, as in the game (docs/sim.md "Vehicle doors"). Nothing of it is saved.
 
 ## Lights
 

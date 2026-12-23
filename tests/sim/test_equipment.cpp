@@ -389,6 +389,41 @@ TEST_CASE("sim equipment: the placeholder rules can be switched") {
     CHECK(sim.equipment(c) == model::kEquipFireHose);
 }
 
+TEST_CASE("sim vehicle doors: boarding swings the door, a script's door type reaches the leaf") {
+    SimSetup s = setup();
+    model::UnitDoor door{{0, -60, 50}, model::DoorUse::Person, false};
+    door.id = 7;
+    s.units["gtf.e4p"].doors = {door};
+    Simulation sim(s);
+    const ObjectId gtf = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {0, 0, 0});
+    const ObjectId ff = spawn(sim, ObjectKind::Person, "", {-60, -200, 0});
+    sim.execute(cmd::EnterVehicle{ff, gtf});
+    CHECK(run_until_idle(sim, ff, 120));
+    Snapshot snapshot;
+    const auto leaf = [&] {
+        sim.write_snapshot(snapshot);
+        for (const ChildStates& states : snapshot.child_states.read()) {
+            for (const DoorMotion& motion : states.doors) {
+                if (states.id == gtf && motion.attachment == "door:7") return std::optional(motion);
+            }
+        }
+        return std::optional<DoorMotion>();
+    };
+    auto swung = leaf();
+    REQUIRE(swung);
+    CHECK(swung->pose(swung->start) == 0.0f);
+    CHECK(swung->pose(swung->start + 0.4) == 1.0f);
+    CHECK(swung->pose(swung->start + 2.0) == 0.0f);
+
+    sim.execute(cmd::PlayDoorAnimation{gtf, "type:" + std::to_string(static_cast<int>(model::DoorUse::Person)),
+                                       true, 1.0f, {}});
+    sim.tick();
+    auto opened = leaf();
+    REQUIRE(opened);
+    CHECK(opened->pose(opened->start + 0.5) == 1.0f);
+    CHECK(opened->pose(opened->start + 5.0) == 1.0f);
+}
+
 // The maintainer's rules (docs/legacy/behaviour.md, "Equipment and hoses"): people board with
 // equipment (the default; the rule can be switched off), and a vehicle with hoses on its
 // connectors cannot move.

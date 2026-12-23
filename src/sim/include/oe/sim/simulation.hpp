@@ -34,6 +34,7 @@
 #include "oe/sim/weather.hpp"
 #include "oe/sim/world.hpp"
 
+#include <cmath>
 #include <algorithm>
 #include <array>
 #include <map>
@@ -361,7 +362,19 @@ struct DoorMotion {
     bool open = false;
     double start = 0;
     float duration = 0;
+    float hold = -1; // >= 0: stays open this long, then shuts by itself
     bool operator==(const DoorMotion&) const = default;
+    // How far open the door is at a simulation time, and whether it is on its opening way.
+    float pose(double now) const {
+        const auto part = [this](double since) {
+            return duration > 0 ? std::clamp(static_cast<float>(since) / duration, 0.0f, 1.0f) : 1.0f;
+        };
+        if (!opening(now)) {
+            return hold >= 0 ? 1.0f - part(now - start - duration - hold) : std::lerp(start_pose, 0.0f, part(now - start));
+        }
+        return std::lerp(start_pose, 1.0f, part(now - start));
+    }
+    bool opening(double now) const { return open && (hold < 0 || now <= start + duration + hold); }
 };
 
 // The prototype children a script switched on or off (GameObject::SetChildEnabled), by their
@@ -1354,6 +1367,8 @@ class Simulation {
     // Where a vehicle's person door is (for getting in and out), on the ground.
     // Where a person gets in or out; `rear`: the rear (Special) door where the vehicle has one,
     // for stretcher teams and the people on stretchers.
+    // Somebody got into or out of `v` at `at`: its nearest door there swings open and shuts.
+    void swing_door(const Mover& v, Vec3 at, bool rear);
     Vec3 vehicle_door(const Mover& v, Vec3 from, bool rear = false) const;
     bool uses_rear_door(const Mover& person) const;
     ObjectId patient_inside(const Mover& m, ObjectId target) const;

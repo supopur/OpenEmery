@@ -2886,6 +2886,34 @@ Vec3 Simulation::vehicle_door(const Mover& v, Vec3 from, bool rear) const {
     return door;
 }
 
+void Simulation::swing_door(const Mover& v, Vec3 at, bool rear) {
+    const auto* u = unit(v.id);
+    if (!u) return;
+    const Vec3 d = at - world_.position(v.slot);
+    const float c = std::cos(v.heading), s = std::sin(v.heading);
+    const Vec3 local{d.x * c + d.y * s, -d.x * s + d.y * c, 0};
+    const auto nearest = [&](model::DoorUse use) {
+        const model::UnitDoor* best = nullptr;
+        for (const model::UnitDoor& door : u->doors) {
+            if (door.use == use && (door.attachment.empty() || child_active(v.id, door.attachment)) &&
+                (!best || distance_xy(door.position, local) < distance_xy(best->position, local))) {
+                best = &door;
+            }
+        }
+        return best;
+    };
+    const model::UnitDoor* used = rear ? nearest(model::DoorUse::Special) : nullptr;
+    if (!used) used = nearest(model::DoorUse::Person);
+    if (!used) return;
+    auto& doors = world_.edit_anim_state(v.id).doors;
+    for (const model::UnitDoor& leaf : u->doors) {
+        if (&leaf == used || (used->group && leaf.group == used->group)) {
+            // No events: scripts did not ask for this, it is only what one sees.
+            doors["swing:" + std::to_string(leaf.id)] = DoorAnimation{true, 0.25f, time(), {}, 0, 0.45f};
+        }
+    }
+}
+
 // The injured person in the vehicle `m` sits in that a treatment ordered on `target` (the vehicle
 // or one of its people) is for: the named one, or the living injured one with the least life.
 ObjectId Simulation::patient_inside(const Mover& m, ObjectId target) const {
@@ -3311,6 +3339,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         }
         door = stand;
         door.z = ground_height(door.x, door.y);
+        swing_door(*v, door, uses_rear_door(m));
         const ObjectId vehicle = m.vehicle;
         a.other = vehicle; // EActionLeaveCar still needs the source after the person is outside.
         // A team getting out leaves its patient inside, and the other way round.
@@ -5820,6 +5849,7 @@ void Simulation::update(Mover& m) {
                 patient->carried_by = m.id;
             }
         }
+        swing_door(*v, world_.position(m.slot), uses_rear_door(m));
         v->passengers.push_back(m.id);
         m.vehicle = vehicle_id;
         m.speed = 0;
@@ -7196,7 +7226,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     auto& children = out.child_states.refill();
     children.clear();
     for (const auto& [id, anim] : world_.anim_states()) {
-        const model::UnitPrototype* u = anim.children.empty() ? nullptr : unit(id);
+        const model::UnitPrototype* u = anim.children.empty() && anim.doors.empty() ? nullptr : unit(id);
         const auto* rig = aerial(id);
         if (!u && anim.doors.empty() && !rig) continue;
         ChildStates states{id, {}, {}, {}};
@@ -7204,8 +7234,38 @@ void Simulation::write_snapshot(Snapshot& out) const {
             states.lift = rig->lift;
             states.joints = rig->joints();
         }
+        // A vehicle's doors go out one by one as "door:<child id>", whatever a script named them by.
+        const bool vehicle = world_.kind(world_.slot(id)) == ObjectKind::Vehicle;
+        for (const bool swings : {false, true})
         for (const auto& [key, d] : anim.doors) {
-            states.doors.push_back({key, d.start_pose, d.open, d.started, d.duration});
+            if (key.starts_with("swing:") != swings) continue;
+            const DoorMotion motion{key, d.start_pose, d.open, d.started, d.duration, d.hold};
+            if (key.starts_with("swing:")) {
+                const std::string door = "door:" + key.substr(6);
+                // Not over one that a script holds open; a script's shut door gives way.
+                const auto other = std::find_if(states.doors.begin(), states.doors.end(),
+                                                [&](const DoorMotion& o) { return o.attachment == door; });
+                DoorMotion swung = motion;
+                swung.attachment = door;
+                if (other == states.doors.end()) {
+                    states.doors.push_back(swung);
+                } else if (!other->open) {
+                    *other = swung;
+                }
+                continue;
+            }
+            states.doors.push_back(motion);
+            if (!vehicle || !u || key.empty()) continue;
+            for (const model::UnitDoor& leaf : u->doors) {
+                if (key == "type:" + std::to_string(static_cast<int>(leaf.use)) || key == lower_ascii(leaf.name)) {
+                    states.doors.push_back(motion);
+                    states.doors.back().attachment = "door:" + std::to_string(leaf.id);
+                    // Hinged doors swing briskly, whatever time the script gave; cargo ramps do not.
+                    if (leaf.use != model::DoorUse::Special) {
+                        states.doors.back().duration = std::min(d.duration, 0.35f);
+                    }
+                }
+            }
         }
         if (u) for (const model::UnitChild& c : u->children) {
             const auto it = anim.children.find(lower_ascii(c.name));

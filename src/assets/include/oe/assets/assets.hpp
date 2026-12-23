@@ -26,6 +26,7 @@
 #include "oe/vfs/vfs.hpp"
 #include "oe/model/fire_data.hpp"
 
+#include <span>
 #include <atomic>
 #include <condition_variable>
 #include <deque>
@@ -47,9 +48,6 @@ Vec3 child_scale(const model::PropertyNode& child);
 Mat4 child_transform(const model::PropertyNode& child);
 
 std::vector<render::PartTrack> child_tracks(const model::PropertyNode& child);
-// The swing of a house's door without authored motion (an entry of the "Doors" list with a plain
-// hinge about Z): from closed (phase 0) to its OpenAngle. Its channel is empty.
-std::optional<render::PartTrack> hinge_track(const model::PropertyNode& child);
 
 struct CpuTexture {
     std::string path;
@@ -90,6 +88,13 @@ struct PrototypePart {
     std::uint8_t burn_states = 7; // normal, half burnt, fully burnt
     bool wheel = false; // attached through the prototype's Wheels list: spins (and steers) when drawn
 };
+
+// The swing of a house's door without authored motion (an entry of the "Doors" list with a plain
+// hinge about Z): from closed (phase 0) to its OpenAngle. Its channel is empty.
+std::optional<render::PartTrack> hinge_track(const model::PropertyNode& child, float max_degrees = 180);
+// How far a vehicle's plain hinged door opens: `parts` are its models, placed in the vehicle's space.
+// A side door (it runs along the vehicle) stops at what a car door does; a rear one keeps its own.
+float door_swing_limit(std::span<const PrototypePart> parts);
 
 // The lights of the prototype or of one attached to it, placed like a part.
 struct PrototypeLights {

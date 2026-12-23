@@ -38,7 +38,7 @@ A sample is `z = (value - 32512) / 16`. A height that this cannot hold exactly i
 Sculpting, grading and heightmap import quantize edits to this range before recording undo.
 Paint and road paving use existing detail polygons. Their extra integer `oe_follow_ground = 1`
 tells the editor to drape the mesh again after a terrain edit. Other detail polygons keep
-their own mesh. There is no schema change.
+their own mesh, each vertex rising with the ground under it. There is no schema change.
 
 ## Floor
 

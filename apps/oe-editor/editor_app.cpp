@@ -1435,12 +1435,7 @@ void EditorApp::viewport_panel(double time, float dt) {
             if (map) {
                 ImGui::BeginDisabled(!tools_);
                 if (tools_) {
-                    const bool terrain = tools_->terrain_active();
                     tools_->header();
-                    if (!terrain && tools_->terrain_active()) {
-                        preferences_.show_inspector = true;
-                        sidebar_tab_ = SidebarTab::Object;
-                    }
                     ImGui::SameLine();
                 }
                 ImGui::EndDisabled();
@@ -1485,7 +1480,12 @@ void EditorApp::viewport_panel(double time, float dt) {
             ImGui::SetCursorScreenPos(ImVec2(from.x + 8, from.y + 8));
             ImGui::BeginGroup();
             if (map) {
+                const bool terrain = tools_->terrain_active();
                 tools_->shelf(add_marker, side);
+                if (!terrain && tools_->terrain_active()) { // its settings are there
+                    preferences_.show_inspector = true;
+                    sidebar_tab_ = SidebarTab::Object;
+                }
             } else {
                 lights_->shelf(side);
             }

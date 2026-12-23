@@ -1429,11 +1429,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     for (const auto& states : latest.child_states) {
         for (const auto& door : states.doors) {
             if (!door.attachment.starts_with("house:")) continue;
-            const float t = door.duration > 0
-                ? std::clamp(static_cast<float>(light_time_ - door.start) / door.duration, 0.f, 1.f)
-                : 1.f;
-            stream.pose_door(scene, states.id.value, door.attachment,
-                             std::lerp(door.start_pose, door.open ? 1.f : 0.f, t));
+            stream.pose_door(scene, states.id.value, door.attachment, door.pose(light_time_));
         }
     }
     // Slush follows the weather grids' rectangle; made again when the map (and so the grid) changes.
@@ -1676,12 +1672,10 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             }
             if (children && part.morph_assets) {
                 for (const auto& motion : children->doors) {
-                    if (part.attachment != motion.attachment) continue;
-                    const float t = motion.duration > 0
-                        ? std::clamp(static_cast<float>(light_time_ - motion.start) / motion.duration, 0.0f, 1.0f)
-                        : 1.0f;
-                    scene.door_pose(renderer, part, std::lerp(motion.start_pose, motion.open ? 1.f : 0.f, t),
-                                    motion.open);
+                    if (part.attachment != motion.attachment &&
+                        !(part.door && motion.attachment == "door:" + std::to_string(part.door)))
+                        continue;
+                    scene.door_pose(renderer, part, motion.pose(light_time_), motion.opening(light_time_));
                     break;
                 }
             }
@@ -1708,10 +1702,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                     for (const auto& motion : children->doors) {
                         if (track.channel != motion.attachment)
                             continue;
-                        const float t = motion.duration > 0
-                            ? std::clamp(static_cast<float>(light_time_ - motion.start) / motion.duration, 0.f, 1.f)
-                            : 1.f;
-                        const float phase = std::lerp(motion.start_pose, motion.open ? 1.f : 0.f, t);
+                        const float phase = motion.pose(light_time_);
                         local = track.sample(phase) * local;
                         break;
                     }

@@ -48,7 +48,8 @@ namespace oe::net {
 // 49: optional local navigation triangles in PathDebug.
 // 51: ExtinguishAction::plain_order.
 // 52: Click::door and ShowCeiling options.
-inline constexpr std::uint32_t kProtocolVersion = 52;
+// 53: DoorMotion::hold (vehicle doors that swing and shut).
+inline constexpr std::uint32_t kProtocolVersion = 53;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

@@ -723,20 +723,6 @@ void MapTools::header() {
     toggle("Follow", Icon::Follow, settings_.follow, "Follow terrain  B: moved objects keep their height above it");
     ImGui::SameLine();
     toggle("Grid", Icon::Grid, settings_.grid, "Show grid  Shift+G");
-    ImGui::SameLine();
-    if (ImGui::Button(sculpting_ ? "End terrain" : "Terrain")) {
-        const bool start = !sculpting_;
-        cancel();
-        area_.cancel();
-        settings_.measuring = false;
-        sculpting_ = start;
-    }
-    ui_mark("tool.Terrain");
-    tip("Sculpt or paint the ground. See Properties > Selection.");
-    ImGui::SameLine();
-    if (ImGui::Button("Road")) run(Action::DrawStreet);
-    ui_mark("tool.Road");
-    tip("Draw a street, then edit its profile and lanes in Properties. Shift+F7");
 }
 
 void MapTools::shelf(const std::function<void()>& add_marker, float size) {
@@ -754,6 +740,20 @@ void MapTools::shelf(const std::function<void()>& add_marker, float size) {
     }
     ui_mark("tool.Add");
     tip("Add a trigger, virtual object, path... Click points; Enter closes the shape");
+    if (icon_button("Terrain", Icon::Terrain, sculpting_, size)) {
+        const bool start = !sculpting_;
+        cancel();
+        area_.cancel();
+        settings_.measuring = false;
+        sculpting_ = start;
+    }
+    ui_mark("tool.Terrain");
+    tip("Terrain: sculpt or paint the ground");
+    if (icon_button("Road", Icon::Road, false, size)) {
+        run(Action::DrawStreet);
+    }
+    ui_mark("tool.Road");
+    tip("Road: draw a street, then shape it in Properties  Shift+F7");
     if (ImGui::BeginPopup("add_area")) {
         if (ImGui::MenuItem("Position marker", nullptr, false, bool(add_marker))) add_marker();
         ui_mark("tool.add.Position marker");

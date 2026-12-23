@@ -166,4 +166,48 @@ TEST_CASE("Painted ground follows a sculpted interior and reverts with it in one
     REQUIRE(stack.undo());
     CHECK(doc.map().terrain.heights[544] == 0);
     CHECK(*doc.map_entity(id) == original);
+}TEST_CASE("Objects and lines follow sculpted ground, water does not, in one undo step") {
+    MapDocument doc;
+    doc.set_map(ground());
+    CommandStack stack(doc, {});
+    MapEdit edit(doc, stack);
+    const auto path = edit.create_entity(K::Path, {{0, 0, 30}, {700, 700, 30}}, false, "path");
+    const auto water = edit.create_entity(K::Liquid, {{-50, -50, 5}, {50, -50, 5}, {0, 50, 5}}, false, "water");
+    model::MapObject object;
+    object.prototype = "base:Prototypes/x.e4p";
+    object.position = {0, 0, 10};
+    const auto placed = edit.place({{}, object}, "place");
+    Stroke stroke;
+    Brush brush;
+    brush.radius = 200;
+    brush.hardness = 1;
+    brush.amount = 100;
+    stroke.sweep(doc.map().terrain, {}, {}, brush);
+    apply_heights(edit, stroke.changes(), "Sculpt");
+    CHECK(doc.placement(placed)->position.z == 110);
+    CHECK(doc.map_entity(path)->points[0].z == 130);
+    CHECK(doc.map_entity(path)->points[1].z == 30);
+    CHECK(doc.map_entity(water)->area->points[0].z == 5);
+    REQUIRE(stack.undo());
+    CHECK(doc.placement(placed)->position.z == 10);
+    CHECK(doc.map_entity(path)->points[0].z == 30);
+    CHECK(doc.map().terrain == ground().terrain);
 }
+
+TEST_CASE("A paint stroke becomes one simple outline around its path") {
+    const std::vector<Vec3> bend{{0, 0, 0}, {1000, 0, 0}, {1000, 800, 0}};
+    const auto outline = stroke_outline(bend, 100);
+    REQUIRE(outline.size() >= 6);
+    CHECK(outline.size() <= 128);
+    CHECK_FALSE(self_intersects(outline));
+    Vec3 low = outline[0], high = outline[0];
+    for (const Vec3& p : outline) {
+        low = {std::min(low.x, p.x), std::min(low.y, p.y), 0};
+        high = {std::max(high.x, p.x), std::max(high.y, p.y), 0};
+    }
+    CHECK(low.x == doctest::Approx(-100).epsilon(0.3));
+    CHECK(high.x == doctest::Approx(1100).epsilon(0.05));
+    CHECK(high.y == doctest::Approx(900).epsilon(0.05));
+    CHECK(stroke_outline(std::vector<Vec3>{{0, 0, 0}}, 100).size() >= 6);
+}
+

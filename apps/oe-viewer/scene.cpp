@@ -160,6 +160,7 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
             Part placed{id, offset, part.model.get(), part.child, !off};
             placed.burn_visible = (part.burn_states & 1) != 0;
             placed.tracks = part.tracks;
+            placed.door = part.door;
             if (!part.model->mesh.morph_animations.empty() || part.attachment == "cannon") {
                 placed.attachment = part.attachment;
             }

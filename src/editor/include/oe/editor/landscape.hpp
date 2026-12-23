@@ -41,6 +41,9 @@ class Stroke {
     std::vector<Elevation> preview_;
 };
 
+// The outline of a round brush dragged along `path`: one polygon of at most `max_points` that does
+// not cross itself (a loop's middle is filled). Empty if there is nothing to outline.
+std::vector<Vec3> stroke_outline(std::span<const Vec3> path, float radius, std::size_t max_points = 128);
 std::vector<Elevation> heightmap_changes(const model::Heightfield& field, const codec::image::GrayImage& image,
                                          float low, float high, bool north_first);
 void apply_heights(MapEdit& edit, std::vector<Elevation> changes, std::string label);

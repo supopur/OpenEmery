@@ -106,6 +106,106 @@ std::vector<Elevation> Stroke::changes() const {
     return result;
 }
 
+namespace {
+void reduce(const std::vector<Vec3>& p, std::size_t from, std::size_t to, float tolerance,
+            std::vector<Vec3>& out) { // Douglas-Peucker: adds the points after `from` up to `to`
+    const Vec3 a = p[from % p.size()], b = p[to % p.size()];
+    const float dx = b.x - a.x, dy = b.y - a.y, run = std::max(0.001f, std::hypot(dx, dy));
+    float far = tolerance;
+    std::size_t at = 0;
+    for (std::size_t i = from + 1; i < to; ++i) {
+        const Vec3 v = p[i % p.size()];
+        const float off = std::abs((v.x - a.x) * dy - (v.y - a.y) * dx) / run;
+        if (off > far) far = off, at = i;
+    }
+    if (!at) {
+        out.push_back(b);
+        return;
+    }
+    reduce(p, from, at, tolerance, out);
+    reduce(p, at, to, tolerance, out);
+}
+} // namespace
+
+std::vector<Vec3> stroke_outline(std::span<const Vec3> path, float radius, std::size_t max_points) {
+    if (path.empty() || !(radius > 0) || max_points < 3) return {};
+    Vec3 low = path[0], high = path[0];
+    for (const Vec3& p : path) {
+        low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)};
+        high = {std::max(high.x, p.x), std::max(high.y, p.y), high.z};
+    }
+    const float extent = std::max(high.x - low.x, high.y - low.y) + 2 * radius;
+    if (!std::isfinite(extent)) return {};
+    // The stroke on a grid of cells, then the edge of the filled cells walked round.
+    const float cell = std::max(radius / 6, extent / 1024);
+    const Vec2 origin{low.x - radius - cell, low.y - radius - cell};
+    const int w = static_cast<int>((high.x - low.x + 2 * radius) / cell) + 3;
+    const int h = static_cast<int>((high.y - low.y + 2 * radius) / cell) + 3;
+    std::vector<std::uint8_t> filled(static_cast<std::size_t>(w) * static_cast<std::size_t>(h));
+    for (std::size_t s = 0; s < std::max<std::size_t>(1, path.size() - 1); ++s) {
+        const Vec3 a = path[s], b = path[std::min(s + 1, path.size() - 1)];
+        const auto index = [&](float v, float from, int count) {
+            return std::clamp(static_cast<int>((v - from) / cell), 0, count - 1);
+        };
+        const float dx = b.x - a.x, dy = b.y - a.y, squared = dx * dx + dy * dy;
+        for (int y = index(std::min(a.y, b.y) - radius, origin.y, h);
+             y <= index(std::max(a.y, b.y) + radius, origin.y, h); ++y) {
+            for (int x = index(std::min(a.x, b.x) - radius, origin.x, w);
+                 x <= index(std::max(a.x, b.x) + radius, origin.x, w); ++x) {
+                const float px = origin.x + (static_cast<float>(x) + 0.5f) * cell - a.x;
+                const float py = origin.y + (static_cast<float>(y) + 0.5f) * cell - a.y;
+                const float t = squared > 0 ? std::clamp((px * dx + py * dy) / squared, 0.f, 1.f) : 0;
+                if (std::hypot(px - t * dx, py - t * dy) <= radius) {
+                    filled[static_cast<std::size_t>(y * w + x)] = 1;
+                }
+            }
+        }
+    }
+    const auto is = [&](int x, int y) {
+        return x >= 0 && y >= 0 && x < w && y < h && filled[static_cast<std::size_t>(y * w + x)] != 0;
+    };
+    const auto first = std::ranges::find(filled, std::uint8_t{1});
+    if (first == filled.end()) return {};
+    const int start = static_cast<int>(first - filled.begin());
+    // Counter-clockwise along cell edges, the filled cells on the left: east, north, west, south.
+    constexpr int step[4][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+    constexpr int left_cell[4][2] = {{0, 0}, {-1, 0}, {-1, -1}, {0, -1}}; // ahead of a corner
+    constexpr int right_cell[4][2] = {{0, -1}, {0, 0}, {-1, 0}, {-1, -1}};
+    int x = start % w, y = start / w, heading = 0;
+    const int from_x = x, from_y = y;
+    std::vector<Vec3> ring;
+    const float z = path[0].z;
+    const auto corner = [&] {
+        ring.push_back({origin.x + static_cast<float>(x) * cell, origin.y + static_cast<float>(y) * cell, z});
+    };
+    corner();
+    for (std::size_t n = 0; n < filled.size() * 4; ++n) {
+        x += step[heading][0];
+        y += step[heading][1];
+        int next = heading;
+        if (is(x + right_cell[heading][0], y + right_cell[heading][1])) {
+            next = (heading + 3) % 4;
+        } else if (!is(x + left_cell[heading][0], y + left_cell[heading][1])) {
+            next = (heading + 1) % 4;
+        }
+        if (x == from_x && y == from_y && next == 0) break;
+        if (next != heading) corner();
+        heading = next;
+    }
+    if (ring.size() < 3) return {};
+    std::size_t far = 0;
+    for (std::size_t i = 1; i < ring.size(); ++i) {
+        if (length(ring[i], ring[0]) > length(ring[far], ring[0])) far = i;
+    }
+    for (float tolerance = cell * 0.8f; tolerance < extent; tolerance *= 1.35f) {
+        std::vector<Vec3> out;
+        reduce(ring, 0, far, tolerance, out);
+        reduce(ring, far, ring.size(), tolerance, out);
+        if (out.size() >= 3 && out.size() <= max_points && !self_intersects(out)) return out;
+    }
+    return {};
+}
+
 std::vector<Elevation> heightmap_changes(const model::Heightfield& f, const codec::image::GrayImage& image,
                                          float low, float high, bool north_first) {
     std::vector<Elevation> changes;

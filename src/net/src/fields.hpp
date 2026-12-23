@@ -332,7 +332,7 @@ template <class A> void fields(A& a, sim::BloodState& b) {
     a(b.id, b.bleeding, b.puddle);
 }
 template <class A> void fields(A& a, sim::DoorMotion& d) {
-    a(d.attachment, d.start_pose, d.open, d.start, d.duration);
+    a(d.attachment, d.start_pose, d.open, d.start, d.duration, d.hold);
 }
 template <class A> void fields(A& a, sim::JointPose& j) {
     a(j.channel, j.phase);

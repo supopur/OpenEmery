@@ -93,6 +93,17 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
 | Animation | `SwitchAnim` | Records the animation name (`Simulation::animation_name`); snapshots carry it with the held equipment and the current action (`ObjectState::animation`, `equipment`, `action`), from which the viewer picks the clip ([legacy/animations.md](legacy/animations.md)). With a `duration` over 0 it is the legacy `PushActionInterruptAnim` with a time: the clip shows while the action is at the front, for that many seconds, and the recorded name stays. `ObjectState::pose` (`PoseState`) adds the other person (target, opponent, leader, led), pose bits (led, leading, aiming, kneeling, hostage, panic, police, gangster), the front action's mode, agent and phase, and counters of shots, blows, hits, throws and animation switches, so the client plays each one-shot clip once even when it misses snapshots. |
 | Animation | `PlaceInRightHand` | A model shown in a person's right hand (`Person::PlaceObjectInRightHand`; empty takes it away); in `ObjectState::hand_model`. |
 
+### Vehicle doors
+
+- A person getting in or out swings the nearest passenger door (a paramedic team or a patient: the
+  rear door), with the other leaves of its `GroupId`: open in 0.25 s, held 0.45 s, shut. It raises no
+  script events. **OpenEmery's choice**; not checked against the original.
+- Scripts open doors by type or name (`Vehicle::PlayAnimOpenDoor`). The snapshot names each leaf
+  `door:<child id>`; hinged doors other than `Special` swing in at most 0.35 s. Script events keep the
+  script's time.
+- A plain hinge about Z (no morph clip, no `Motion`) turns by its `OpenAngle`. A side door stops at
+  68 degrees; a rear door keeps its angle. Hinges about Y (hatches) do not swing yet.
+
 People inside a vehicle accept only `LeaveVehicle`, `Wait`, `DeleteOwner` and
 `SwitchAnim`; other actions are rejected.
 

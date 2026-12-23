@@ -277,7 +277,11 @@ void LightTools::assemble() {
                 } else if (std::none_of(attached->parts.begin(), attached->parts.end(), [](const auto& part) {
                                return part.model && !part.model->mesh.morph_animations.empty();
                            })) {
-                    if (const auto swing = assets::hinge_track(placed)) {
+                    std::vector<assets::PrototypePart> leaf = attached->parts;
+                    const Mat4 at = assets::child_transform(placed);
+                    for (auto& part : leaf) part.transform = at * part.transform;
+                    const float limit = prototype_->movable ? assets::door_swing_limit(leaf) : 180.0f;
+                    if (const auto swing = assets::hinge_track(placed, limit)) {
                         local = swing->sample(open) * local;
                     }
                 }
@@ -345,7 +349,7 @@ void LightTools::set_doors(bool open) {
 }
 
 void LightTools::move_doors(double dt) {
-    constexpr double kSeconds = 0.6;
+    constexpr double kSeconds = 0.35;
     bool moved = false;
     for (auto& [name, phase] : door_phase_) {
         const float goal = door_goal_[name];

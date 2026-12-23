@@ -116,12 +116,13 @@ std::vector<render::PartTrack> child_tracks(const model::PropertyNode& child) {
     return tracks;
 }
 
-std::optional<render::PartTrack> hinge_track(const model::PropertyNode& child) {
+std::optional<render::PartTrack> hinge_track(const model::PropertyNode& child, float max_degrees) {
     const auto* d = child.child("Door");
     if (!d || d->get_int("Type").value_or(0) != 0 || d->get_float("AxisZ").value_or(0) != 1) {
         return std::nullopt;
     }
-    const float angle = d->get_float("OpenAngle").value_or(0) * (std::numbers::pi_v<float> / 180);
+    const float angle = std::clamp(d->get_float("OpenAngle").value_or(0), -max_degrees, max_degrees) *
+                        (std::numbers::pi_v<float> / 180);
     if (!std::isfinite(angle) || angle == 0) {
         return std::nullopt;
     }
@@ -133,6 +134,20 @@ std::optional<render::PartTrack> hinge_track(const model::PropertyNode& child) {
     turn.m[0][1] = -turn.m[1][0];
     const Mat4 pivot = render::affine({}, hinge);
     return render::PartTrack{{}, {{pivot}, {render::affine(turn, hinge)}}, render::inverse_rigid(pivot)};
+}
+
+float door_swing_limit(std::span<const PrototypePart> parts) {
+    constexpr float kCarDoor = 68; // degrees
+    Vec3 low{1e30f, 1e30f, 1e30f}, high{-1e30f, -1e30f, -1e30f};
+    for (const PrototypePart& part : parts) {
+        if (!part.model) continue;
+        for (const auto& vertex : part.model->render.vertices) {
+            const Vec3 p = render::transform_point(part.transform, vertex.position);
+            low = {std::min(low.x, p.x), std::min(low.y, p.y), std::min(low.z, p.z)};
+            high = {std::max(high.x, p.x), std::max(high.y, p.y), std::max(high.z, p.z)};
+        }
+    }
+    return high.x - low.x >= high.y - low.y ? kCarDoor : 180.0f;
 }
 
 std::string parent_path(const std::string& path) {
@@ -810,9 +825,14 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
                     for (auto k = first_part; k < out.parts.size(); ++k)
                         out.parts[k].door = child_id;
                     // A hinged house door turns about the child origin. Keep authored tracks.
-                    if (!out.movable && motion.empty() && child_id > 0) {
-                        if (auto swing = hinge_track(c)) {
-                            swing->channel = "house:" + std::to_string(child_id);
+                    const std::span<const PrototypePart> leaf(out.parts.data() + first_part,
+                                                              out.parts.size() - first_part);
+                    const bool morphs = std::any_of(leaf.begin(), leaf.end(), [](const PrototypePart& part) {
+                        return part.model && !part.model->mesh.morph_animations.empty();
+                    });
+                    if (motion.empty() && child_id > 0 && !(out.movable && morphs)) {
+                        if (auto swing = hinge_track(c, out.movable ? door_swing_limit(leaf) : 180.0f)) {
+                            swing->channel = (out.movable ? "door:" : "house:") + std::to_string(child_id);
                             motion.push_back(std::move(*swing));
                         }
                     }
