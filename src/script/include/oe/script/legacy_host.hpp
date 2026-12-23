@@ -63,6 +63,9 @@ using ScriptId = std::uint32_t;
 // the game's, US English before the others. Empty if no language has it.
 std::string voice_file(const vfs::Vfs& vfs, std::string_view rest);
 
+// Starts the scripts' random numbers (Math::rand() and plain rand()) from `seed`.
+void seed_script_random(std::uint32_t seed);
+
 class LegacyScriptHost {
 public:
     struct Options {

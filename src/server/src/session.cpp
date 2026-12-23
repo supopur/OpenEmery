@@ -27,6 +27,7 @@
 #include <cstdlib>
 #include <functional>
 #include <optional>
+#include <random>
 #include <string_view>
 #include <unordered_map>
 
@@ -358,6 +359,23 @@ void load_command_scripts(const vfs::Vfs& vfs, const ServerOptions& options, Ses
                   "loaded in %.0f ms",
                   files, *preprocessed, session.scripts->commands().size(), failed, ms);
     session.notes.push_back(line);
+}
+
+// ServerOptions::random_seed: what this game's random choices start from.
+std::uint32_t game_seed(const ServerOptions& options, const sim::SimSetup& setup) {
+    if (options.random_seed != 0) {
+        return options.random_seed;
+    }
+    if (const char* text = std::getenv("OE_SEED")) {
+        if (const auto value = static_cast<std::uint32_t>(std::strtoul(text, nullptr, 10))) {
+            return value;
+        }
+    }
+    if (setup.freeplay_params && setup.freeplay_params->seed != 0) {
+        return setup.freeplay_params->seed;
+    }
+    const std::uint32_t fresh = std::random_device{}();
+    return fresh != 0 ? fresh : 1u;
 }
 
 int callout_service(std::string_view cat) {
@@ -766,6 +784,10 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
             },
             path, seats);
     };
+    setup.seed = game_seed(options, setup);
+    session->random_seed = setup.seed;
+    session->notes.push_back("random seed: " + std::to_string(setup.seed) + " (OE_SEED repeats it)");
+    script::seed_script_random(setup.seed); // before any script runs
     session->simulation = std::make_unique<sim::Simulation>(*map, setup);
     sim::Simulation& sim = *session->simulation;
     sim.declare_config(load_mod_config(vfs, options.config_dir, [&](const std::string& text) {

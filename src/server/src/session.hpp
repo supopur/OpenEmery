@@ -51,6 +51,7 @@ struct Session {
     std::optional<model::TerrainTypes> terrain_types;
     std::optional<model::FireMaterials> materials, base_materials;
     std::unique_ptr<sim::Simulation> simulation;
+    std::uint32_t random_seed = 1; // ServerOptions::random_seed, resolved
     std::unique_ptr<script::LegacyScriptHost> scripts; // may be null
     model::UnitCatalog catalog;
     void acknowledge(sim::ObjectId unit, const std::string& command);

@@ -35,6 +35,9 @@ struct ServerOptions {
     // Free play as a challenge: its own parameter file, and too much chaos ends it.
     bool challenge = false;
     bool multiplayer = false; // explicit session mode for scripts
+    // The seed of this game's random choices (free play director, spawners, the scripts'
+    // rand()). 0: the OE_SEED environment variable, else the mod's <Seed>, else a new one.
+    std::uint32_t random_seed = 0;
     std::uint32_t max_players = 32;
     // Present for a closed lobby. TLS identities in seat order, excluding the host.
     std::optional<std::vector<std::string>> lobby;

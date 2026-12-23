@@ -1595,6 +1595,8 @@ class Simulation {
     void set_path_lanes(std::vector<Waypoint>& route) const;
     void run_spawners();
     void retire_traffic();
+    // A police roadblock holds `m`, or a vehicle somewhere ahead in the queue it waits in.
+    bool held_by_roadblock(const Mover& m) const;
     float random01();
     MoverParams vehicle_params(const std::string& prototype) const;
     std::vector<Spawner> spawners_;
@@ -1612,6 +1614,7 @@ class Simulation {
         std::uint32_t slot = 0;
     };
     std::vector<ShotCandidate> shot_scratch_;
+    std::vector<ObjectId> stuck_scratch_;
 
     static constexpr std::uint32_t kNoJunction = 0xffffffffu;
     void build_junctions();

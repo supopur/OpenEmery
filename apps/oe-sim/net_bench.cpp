@@ -53,6 +53,7 @@ int net_bench(const std::vector<std::string>& folders, const std::string& map, i
     options.map = map;
     options.traffic = true;
     options.money = 100000;
+    options.random_seed = 1; // the same work every run
     options.log = [](const std::string&) {};
     auto created = server::GameServer::create(vfs, std::move(options));
     if (!created) {

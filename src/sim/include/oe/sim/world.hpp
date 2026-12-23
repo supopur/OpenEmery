@@ -265,7 +265,9 @@ struct Mover {
     float redirect_clearance = 0;   // rear bumper gap needed on the next attempt at a U-turn
     bool traffic_arrived = false;   // the path actually finished, as opposed to a cancelled order
     bool traffic_failed = false;    // the traffic path cannot be driven: the car is removed
-    bool walled = false;            // traffic cars: a building, prop or water refused the last blocked step
+    ObjectId ghost_through;         // vehicles: the one vehicle it passes through while ghost_time > 0
+    float ghost_time = 0;           // vehicles: seconds left passing through a driving blocker (gridlock)
+    float ghost_total = 0;          // vehicles: total seconds spent in the current ghost pass
     float phasing_time = -1;        // player vehicles: seconds driving through others to get unstuck; -1: not
     bool traffic = false;           // civilian traffic from a spawn point
     std::uint32_t planning = 0;     // vehicles: the route search it waits for (PlanJob::serial)

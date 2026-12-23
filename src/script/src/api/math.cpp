@@ -1,6 +1,7 @@
 // Math and Vector: pure functions with an obvious meaning. Single precision, like the
 // original's float interface.
 #include "legacy_api.hpp"
+#include "oe/script/legacy_host.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -65,7 +66,7 @@ namespace Math {
 
 namespace {
 // The Microsoft C runtime's rand(): the original's scripts see this sequence shape
-// (0..32767). Seeded like the C runtime (1); the engine may reseed it later.
+// (0..32767). Starts like the C runtime (1) until seed_script_random().
 unsigned int g_rand_state = 1;
 } // namespace
 
@@ -136,3 +137,13 @@ float dist(float x1, float y1, float z1, float x2, float y2, float z2)
 } // namespace Math
 
 } // namespace oe::legacy_api
+
+namespace oe::script {
+
+void seed_script_random(std::uint32_t seed)
+{
+    oe::legacy_api::Math::g_rand_state = seed;
+    std::srand(seed); // CINT's own rand() is the C library's
+}
+
+} // namespace oe::script

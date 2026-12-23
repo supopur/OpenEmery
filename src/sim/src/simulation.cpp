@@ -101,8 +101,9 @@ std::string lower_ascii(std::string s) {
     return s;
 }
 
-constexpr float kTrafficStuck = 30;      // seconds standing before a stuck pedestrian is removed
+constexpr float kTrafficStuck = 30;      // seconds standing before stuck NPC traffic is removed
 constexpr float kSpawnClear = 500;       // a vehicle spawns only with no vehicle this close to the start
+constexpr float kJamTime = 20;           // seconds hardly moving before passing through (gridlock, last resort)
 constexpr float kPhaseTime = 15;         // seconds before a stuck player vehicle drives through others
 constexpr float kPhaseLeast = 3;         // at least this long, to get moving into what holds it
 constexpr float kPhaseLimit = 30;        // and for how long at most
@@ -115,6 +116,7 @@ constexpr float kTurnRadius = 180;      // every vehicle's turning circle (ours:
 constexpr float kGiveUpTime = 4;         // seconds hardly moving near the goal before giving up there
 constexpr float kGiveUpMin = 400;        // "near the goal": 1.5 vehicle lengths, at least this
 constexpr float kGiveUpMax = 800;        // and at most this
+constexpr float kGhostTime = 3;          // seconds of passing through a driving blocker
 constexpr float kMaxOffroad = 1500;      // vehicles leave the road for targets at most this far from it
 constexpr std::uint8_t kEntryLane = 1; // Move action mode for the map's approach from outside
 constexpr float kDirectDrive = 800;      // closer targets are driven to straight if the ground allows
@@ -3540,6 +3542,8 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     target.z = ground_height(target.x, target.y);
     m.route.clear();
     m.next = 1;
+    m.ghost_time = 0;
+    m.ghost_total = 0;
     m.phasing_time = -1;
     m.recovery_delay = 0;
     m.recovery_tries = 0;
@@ -4212,8 +4216,8 @@ bool Simulation::collides(const Mover& m, Vec3 from, Vec3 to, float heading, Obj
             const auto index = world_.mover_index(e.slot);
             if (index == World::kNoSlot) return;
             const Mover& other = world_.movers()[index];
-            if (other.id == m.id || other.loaded_on || other.vehicle || other.house || !other.collides ||
-                tows(m, other.id)) return;
+            if (other.id == m.id || (m.ghost_time > 0 && other.id == m.ghost_through) || other.loaded_on ||
+                other.vehicle || other.house || !other.collides || tows(m, other.id)) return;
             const Vec3 p = world_.position(other.slot);
             const auto box = other.vehicle_like() ? vehicle_box(p, other.heading, other.params)
                 : Obstacle{p.x, p.y, 18, 18, 0, p.z, p.z + 150, other.id};
@@ -4331,7 +4335,7 @@ bool Simulation::recover_vehicle(Mover& m) {
     // vehicle even before anyone pursues it. Pursuers must keep following the trail.
     const bool evading = !m.actions.empty() && m.actions.front().type == Action::Type::Evade;
     const bool moving_to_point = !m.actions.empty() && m.actions.front().type == Action::Type::Move;
-    if (m.recovery_delay > 0 || m.phasing_time >= 0 || m.traffic || cls == MoverClass::Boat || cls == MoverClass::Ship ||
+    if (m.recovery_delay > 0 || m.phasing_time >= 0 || m.ghost_time > 0 || m.traffic || cls == MoverClass::Boat || cls == MoverClass::Ship ||
         (!evading && !moving_to_point && !is_player_unit(m.id)) ||
         (!m.actions.empty() && m.actions.front().type == Action::Type::FollowPath)) {
         return false;
@@ -4395,7 +4399,6 @@ bool Simulation::manoeuvre(Mover& m) {
         heading = wrap_angle(heading + std::clamp(wrap_angle(want - heading), -yaw, yaw));
     }
     if (collides(m, pos, next, heading, &m.blocker)) {
-        m.walled = !m.blocker;
         m.speed = 0;
         m.blocked_time += dt;
         if (m.blocked_time >= 2 && recover_vehicle(m)) {
@@ -4657,7 +4660,7 @@ bool Simulation::drive(Mover& m) {
     }
     // Stuck just short of the goal (the spot is taken, a queue ahead): give up there,
     // it counts as arrived, rather than wait, shunt or push through.
-    if (!following_path && m.jam_time > kGiveUpTime &&
+    if (!following_path && m.jam_time > kGiveUpTime && m.ghost_time <= 0 &&
         to_end < std::clamp(p.length * 1.5f, kGiveUpMin, kGiveUpMax)) {
         m.speed = 0;
         m.reverse_time = 0;
@@ -4768,9 +4771,6 @@ bool Simulation::drive(Mover& m) {
         const Gap gap = gap_ahead(m, &lane_path);
         if (gap.distance < 300) {
             m.blocker = gap.id;
-        }
-        if (gap.distance < 100) {
-            m.walled = false; // queued behind a vehicle, not held by the world
         }
         const bool standing = gap.distance < 400 && std::abs(gap.speed) < 5;
         // Something standing partly in the way: shift sideways past it, as far as the
@@ -4901,7 +4901,7 @@ bool Simulation::drive(Mover& m) {
             }
         }
         bool held = false; // by what is ahead: then this vehicle is queued itself
-        if (gap_limit < target && !priority) {
+        if (gap_limit < target && !priority && !(m.ghost_time > 0 && gap.id == m.ghost_through)) {
             target = gap_limit;
             held = gap.distance < 600;
         }
@@ -4946,7 +4946,7 @@ bool Simulation::drive(Mover& m) {
             target = std::max(target, passing ? 120.0f : 60.0f); // creep on; the collision check has the last word
         }
         // Waiting at a light, it claims no junction: the others need it.
-        if (!chasing && !at_light) {
+        if (m.ghost_time <= 0 && !chasing && !at_light) {
             const float junction = junction_limit(m, pos, gap.distance);
             held = held || junction < target;
             target = std::min(target, junction);
@@ -5000,6 +5000,35 @@ bool Simulation::drive(Mover& m) {
         m.jam_time = 0;
         m.reverse_time = 0;
     }
+    if (m.ghost_time > 0) {
+        m.ghost_time = std::max(0.0f, m.ghost_time - dt);
+        m.ghost_total += dt;
+        // Go on until clear of the other vehicle (within reason).
+        if (const Mover* b = world_.mover(m.ghost_through); m.ghost_time <= 0 && b && m.ghost_total < 10) {
+            const Obstacle body = vehicle_box(pos, m.heading, p);
+            const Obstacle other = vehicle_box(world_.position(b->slot), b->heading, b->params);
+            if (overlaps(body, other)) {
+                m.ghost_time = dt;
+            }
+        }
+    } else if (m.blocker && m.jam_time > kJamTime && !chasing && !is_player_unit(m.id) &&
+               !held_by_roadblock(m)) {
+        // Last resort against gridlock that giving way did not untangle: an NPC vehicle jammed
+        // for long passes through the driving vehicle in its way (never through a person or a
+        // parked vehicle, nor in a chase). Players' vehicles have the unstuck setting instead.
+        const Mover* b = world_.mover(m.blocker);
+        if (!b || !b->vehicle_like() || b->actions.empty() || b->chasing || trails_.contains(b->id.value) ||
+            b->redirect_source || (b->queued && std::cos(b->heading - m.heading) > 0.7f)) {
+            m.jam_time = 0;
+        } else {
+            ++driving_stats_.ghosts;
+            m.ghost_through = b->id;
+            m.ghost_time = kGhostTime;
+            m.ghost_total = 0;
+            m.jam_time = 0;
+            m.reverse_time = 0;
+        }
+    }
 
     // A real vehicle must hold up the response. A red light or slow turn alone does not count.
     const auto traffic_hold = [&](ObjectId blocker) {
@@ -5017,7 +5046,6 @@ bool Simulation::drive(Mover& m) {
     const float direction = m.speed > 0 ? 1.0f : -1.0f;
     ObjectId hit{};
     if ((m.speed != 0 || new_heading != m.heading) && collides(m, pos, next, new_heading, &hit)) {
-        m.walled = !hit;
         const float max_turn = std::abs(m.speed) / steering_radius * dt;
         if (slide_step(m, pos, new_heading, next, direction, max_turn)) {
             ++driving_stats_.slides;
@@ -6507,26 +6535,44 @@ void Simulation::run_spawners() {
     }
 }
 
+bool Simulation::held_by_roadblock(const Mover& m) const {
+    const Mover* cur = &m;
+    // No queue is longer than all the movers; the bound also ends a ring of blockers.
+    for (std::size_t hop = 0; cur && hop < world_.movers().size(); ++hop) {
+        if (cur->stopped_by_roadblock) return true;
+        cur = cur->blocker != cur->id ? world_.mover(cur->blocker) : nullptr;
+    }
+    return false;
+}
+
 void Simulation::retire_traffic() {
-    // Pedestrians go when they stand too long; a car only when its path ends or fails, or a
-    // building, prop or water has held it that long.
+    // Stuck: not 800 units (vehicles) / 300 units (pedestrians) from where it was for
+    // kTrafficStuck seconds, so shunting to and fro in a junction counts as standing.
     const auto stuck = [&](Mover& m) {
         const Vec3 pos = world_.position(m.slot);
         // A car wedged against a wall backs off a few lengths now and then: more ground for one.
         if (m.idle_time <= 0 || distance_xy(pos, m.idle_anchor) > (m.vehicle_like() ? 800.f : 300.f)) {
             m.idle_anchor = pos;
             m.idle_time = dt_;
-            m.walled = false;
             return false;
         }
         m.idle_time += dt_;
         // A wait at a red light is not being stuck.
         return m.idle_time > kTrafficStuck && m.idle_time > kTrafficStuck + signal_wait_at(pos);
     };
-    // Keep what has been given a script order or an owner.
+    // Only NPC traffic that is still just that: no owner, and its one action the path it was
+    // given. A vehicle a script ordered, pathed or gave to a player is never removed.
     const auto untouched = [&](const Mover& m) {
         return world_.owner(m.slot) == kNoPlayer && m.actions.size() == 1 &&
                m.actions.front().type == Action::Type::FollowPath && m.object_path < 0;
+    };
+    // Waiting for the police is not being stuck: the time starts over once let go.
+    const auto hopeless = [&](Mover& m) {
+        if (std::abs(m.speed) < 50 && held_by_roadblock(m)) {
+            m.idle_time = 0;
+            return false;
+        }
+        return stuck(m);
     };
     for (std::size_t k = 0; k < traffic_.size();) {
         TrafficObject& t = traffic_[k];
@@ -6552,9 +6598,8 @@ void Simulation::retire_traffic() {
         } else if (m && m->actions.empty() && m->traffic_failed) {
             drop = true; // its path cannot be driven
             ++stats_.traffic_stuck;
-        } else if (m && untouched(*m) && stuck(*m) && (!m->vehicle_like() || (m->walled && !m->stopped_by_roadblock))) {
-            // Hopelessly stuck: NPC traffic only, never player units or a script's. A car
-            // only when the world itself holds it: behind vehicles or people it waits (D-148).
+        } else if (m && untouched(*m) && hopeless(*m)) {
+            // Hopelessly stuck: NPC traffic only, never player units, a script's, or held by a roadblock.
             drop = true;
             ++stats_.traffic_stuck;
         }
@@ -6571,6 +6616,27 @@ void Simulation::retire_traffic() {
             t = std::move(traffic_.back());
         }
         traffic_.pop_back();
+    }
+    // Placed NPC vehicles driving the map path the map gave them go too, when unnamed (a
+    // script finds a placed object by its name); never a player's units, never parked ones (no
+    // path to follow), never one a script ordered, never one held by a roadblock.
+    stuck_scratch_.clear();
+    for (auto& m : world_.movers()) {
+        if (!m.vehicle_like() || (world_.flags(m.slot) & kTraffic) || !untouched(m)) {
+            continue;
+        }
+        const std::string& name = world_.name(m.slot);
+        if (!name.empty() && !equal_ci(name, "Unnamed")) {
+            continue;
+        }
+        if (hopeless(m)) {
+            stuck_scratch_.push_back(m.id);
+        }
+    }
+    for (const ObjectId id : stuck_scratch_) {
+        world_.remove(id);
+        events_.push_back(event::Removed{id});
+        ++stats_.traffic_stuck;
     }
 }
 

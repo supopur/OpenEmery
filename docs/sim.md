@@ -1581,7 +1581,8 @@ what stands in it without bumping into it.
   For braking and arrival the remaining distance includes at least the lane visible
   ahead, so a patrol can leave its starting point even when its loop ends there.
 - **Counting** (`Simulation::driving_stats`, `DrivingStats`): steps refused at walls and props
-  and at vehicles, slides, lane shifts and yields. The old pass-through counters stay zero.
+  and at vehicles, slides, lane shifts and yields, and the two last resorts: `ghosts` (NPC
+  gridlock) and `phasings` (unstuck player vehicles).
 
 Measured with `oe-sim drive-check` ("Debugging traffic") on KH Next Gen's free-play map, 8
 chases of 60 s from random streets, the Audi getaway against the FSTW police car (2026-12-21,
@@ -1739,13 +1740,19 @@ spawned earlier in the same tick. Spawned objects carry `kTraffic`, follow the p
 `Removed`) at its end. The snapshot lists the traffic alive with its prototype, so
 views create and drop what they draw.
 
-**Blocked vehicles stay in the world.** A cancelled action, a long wait or a queue near
-the goal cannot retire a vehicle. Spawned traffic leaves on successful completion of
-its final non-repeating path. Explicit removal, path deletion flags and returns to base
-still work. A traffic car is also removed when its path fails, or when a building, prop
-or water has held it for 30 seconds (D-149); behind vehicles and people it waits. The
-30-second timeout remains for stuck pedestrian traffic. Spawners check the chosen
+**Stuck traffic and gridlock recovery.** Spawned traffic leaves on successful completion
+of its final non-repeating path, or when its path fails. Untouched NPC traffic (spawned
+vehicles and pedestrians, plus placed unnamed NPC vehicles following a map path) that
+stays within 800 units (vehicles) or 300 units (pedestrians) for 30 s (plus any red-light
+wait) is removed as stuck (`traffic_stuck`), unless held by a police roadblock. Explicit
+removal, path deletion flags and returns to base still work. Spawners check the chosen
 vehicle's footprint in addition to the 500-unit spacing rule.
+
+As a last resort against gridlock (`ghost_time`), an NPC vehicle jammed for 20 s behind
+another driving vehicle passes through that one vehicle for 3 s (extended up to 10 s while
+still overlapping). It never passes through people, parked vehicles or anything in a chase,
+not while the police hold it or the queue it is in, and players' vehicles never do it (they
+have "Unstuck vehicles" below).
 
 **Failed way-around searches back off** (5, 10, 20, then 40 s) until a search succeeds or a
 new route is planned, so vehicles that stay jammed do not search all the time.
@@ -2500,7 +2507,8 @@ Facts to get from the maintainer or the original game (not to guess):
 - Traffic lights: which groups does the original show green together, what are the
   `<seconds>` in their names, and how long are yellow and all red?
 - How the original resolves gridlock: do vehicles pass through each other, wait, or
-  get removed? OpenEmery keeps vehicles solid and lets the lower priority give way.
+  get removed? OpenEmery lets the lower priority give way, and only after 20 s does an NPC vehicle pass
+  through the driving one in its way (D-150).
 - End of path: the official editor manual ([editor-manual.md](legacy/editor-manual.md))
   says objects on *Forward* and *Backward* paths are deleted at the end, while *Loop* and
   *PingPong* repeat. Placed vehicles should follow the same rule (today a placed vehicle
@@ -2536,7 +2544,7 @@ Facts to get from the maintainer or the original game (not to guess):
 
 Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy::read_freeplay_params` into `model::FreeplayParams`, `src/sim/src/freeplay.cpp`, `src/sim/include/oe/sim/freeplay.hpp`).
 
-- **State (`FreeplayState`):** deterministic RNG (`std::mt19937` seeded from `FreeplayParams::seed`, falling back to `SimSetup::seed`), `event_frequency_factor` (initialized from `GlobalEventFrequencyFactor`, changed via `cmd::SetEventFrequency`), active `ActiveFreeplayEvent` list (`cmd::ShowFreeplayEvent`, `cmd::FinishFreeplayEvent`), and `freeplay_score` — all replicated in `Snapshot`, as are `freeplay_over` and `weather` (protocol version 10). The task list `FreeplayState::tasks` keeps every event shown (type, ticker key, start time of day, state open/complete/failed, points, and where it happens: the event's position and, for a director event, its target object, which a click on the task's row looks at), the oldest finished dropped past `kKeptTasks` (64); `Snapshot::freeplay_tasks` shares it (a new list only when it changes) and `Snapshot::freeplay` says the map is free play: the HUD's Tasks tab and score (protocol 26).
+- **State (`FreeplayState`):** deterministic RNG (`std::mt19937` seeded from `FreeplayParams::seed`, falling back to `SimSetup::seed`; the server sets that to a new number each game, `OE_SEED=<n>` repeats one, D-151), `event_frequency_factor` (initialized from `GlobalEventFrequencyFactor`, changed via `cmd::SetEventFrequency`), active `ActiveFreeplayEvent` list (`cmd::ShowFreeplayEvent`, `cmd::FinishFreeplayEvent`), and `freeplay_score` — all replicated in `Snapshot`, as are `freeplay_over` and `weather` (protocol version 10). The task list `FreeplayState::tasks` keeps every event shown (type, ticker key, start time of day, state open/complete/failed, points, and where it happens: the event's position and, for a director event, its target object, which a click on the task's row looks at), the oldest finished dropped past `kKeptTasks` (64); `Snapshot::freeplay_tasks` shares it (a new list only when it changes) and `Snapshot::freeplay` says the map is free play: the HUD's Tasks tab and score (protocol 26).
 - **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, rescued, or arrested (casualties: see "Free play casualties" below). Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. `EFPRunningAmok`, `EFPRowdy`, `EFPBecomingMurderer`, `EFPDemonstration`, `EFPRiotMob` and `EFPPunchFest` are played out ("Gangsters and crowds"); the other crime events turn an available civilian into an unarmed gangster who keeps fleeing while the event is open. The snapshot marks fleeing gangsters and vehicles executing `Evade` with `kFleeingSuspect` for the running-person radar and overhead icons. Panicking civilians stay unmarked. A crowd event ends when its crowd has gone, not when its first member is arrested. Player-owned units are never dispatched by the director.
 - **Call variety** (OpenEmery rules). Only one car theft can be open at a
   time. If a weighted draw repeats the latest task type, try one weighted

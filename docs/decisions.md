@@ -3,6 +3,30 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-151 — 2026-12-23 — Every game gets a fresh random seed
+
+Missions came in the same order every game: the mods' `<Seed value="0"/>` fell back to
+`SimSetup::seed` 1, and the scripts' `Math::rand()` and `rand()` started at 1 too. The server now
+picks one seed per game (`ServerOptions::random_seed`, else `OE_SEED`, else the mod's non-zero
+`<Seed>`, else `std::random_device`) for the director, the spawners and both script generators,
+and notes it in the log. `SimSetup` keeps the default 1, so tests of the simulation repeat.
+Reading `Seed 0` as "random" is an inference from how the original plays.
+
+## D-150 — 2026-12-23 — Restore stuck NPC vehicle recovery and deletion
+
+Amends D-148 and D-149. Restores the two stuck-vehicle safeguards removed in D-148:
+- **Stuck NPC deletion (`retire_traffic`)**: untouched spawned traffic vehicles and
+  placed unnamed NPC vehicles following a map path are removed after 30 s without
+  progress (plus any signal wait), unless held by a police roadblock
+  (`stopped_by_roadblock`).
+- **Gridlock pass-through (`ghost_time`)**: an NPC vehicle jammed for 20 s behind
+  another driving vehicle (not parked, chasing, or a pursuit trail) passes through
+  that one vehicle for 3 s (up to 10 s while overlapping), unless held by a roadblock.
+  Players' vehicles keep to the D-149 setting.
+**Why.** Without NPC stuck deletion and gridlock pass-through, jammed NPC traffic
+could deadlock indefinitely. This gives up D-148's rule that a timer never clears
+a queue, and D-149's solid queues for traffic; police roadblocks still hold.
+
 ## D-149 — 2026-12-22 — Unstuck player vehicles is a setting; failed traffic is removed
 
 Amends D-148. The host chooses "Unstuck Vehicles" (Options, Game tab; on by

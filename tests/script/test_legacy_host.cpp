@@ -142,6 +142,31 @@ object NsCmd : CommandScript
     CHECK(std::get<std::int64_t>(*result) == 2);
 }
 
+TEST_CASE("script random numbers follow the seed of the game")
+{
+    const oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    const auto id = host.load_source("Scripts/Game/Command/Random.script",
+                                     "int Ours() { return Math::rand(); }\nint Plain() { return rand(); }\n");
+    REQUIRE(id);
+    const auto draw = [&](std::uint32_t seed, const char* function) {
+        seed_script_random(seed);
+        std::vector<int> out;
+        for (int i = 0; i < 8; ++i) {
+            const auto value = host.call_function(*id, function);
+            REQUIRE(value);
+            out.push_back(static_cast<int>(std::get<std::int64_t>(*value)));
+        }
+        return out;
+    };
+    for (const char* function : {"Ours", "Plain"}) {
+        CHECK(draw(1234, function) == draw(1234, function));
+        CHECK(draw(1234, function) != draw(5678, function));
+    }
+}
+
 TEST_CASE("scripts the original engine preprocessed are recognized")
 {
     const std::string source = "namespace _x1234 { const int PROCESS_ID=99;\nclass CLASS_A :  public  CommandScript\n{\npublic:\n"

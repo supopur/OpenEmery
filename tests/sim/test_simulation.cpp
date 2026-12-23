@@ -1461,7 +1461,7 @@ TEST_CASE("traffic control: arrows pass the sign on the indicated side then rejo
     CHECK(distance_xy(position_of(sim, driver), {1850, 0, 0}) < 50);
 }
 
-TEST_CASE("traffic control: an offscreen queue survives timeouts and only retires at the exit") {
+TEST_CASE("traffic control: an offscreen queue at a roadblock survives timeouts and retires when released") {
     auto map = test::flat_map();
     model::MapEntity path;
     path.name = "road";
@@ -1477,10 +1477,16 @@ TEST_CASE("traffic control: an offscreen queue survives timeouts and only retire
     spawn.spawn.limit = 2;
     spawn.spawns = {{"car", 1}};
     map.entities.push_back(spawn);
-    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 1, {1400, 0, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::Person, 1, {1200, -100, 0}, kPi));
     SimSetup setup;
     setup.traffic = true;
     Simulation sim(map, setup);
+    cmd::PushOrder halt;
+    halt.object = ObjectId{1};
+    halt.kind = OrderKind::Halt;
+    halt.halt_type = 1; // vehicles
+    halt.value = 500;
+    sim.execute(halt);
     sim.submit({PlayerId{1}, cmd::ReportCamera{{50000, 0, 400}, {0, 0, -1}}});
     ObjectId first{};
     for (int i = 0; i < 20 * 60; ++i) {
@@ -1495,16 +1501,20 @@ TEST_CASE("traffic control: an offscreen queue survives timeouts and only retire
     REQUIRE(sim.traffic_alive() == 2);
     REQUIRE(sim.world().mover(first));
     CHECK(sim.world().mover(first)->lod == LodTier::Coarse);
-    CHECK(position_of(sim, first).x > 900);
-    SUBCASE("clear the obstruction") {
-        sim.execute(cmd::Remove{ObjectId{1}});
+    CHECK(position_of(sim, first).x > 500);
+    SUBCASE("clear the roadblock") {
+        sim.execute(cmd::ClearActions{ObjectId{1}});
         for (int i = 0; i < 200 && sim.world().exists(first); ++i) sim.tick();
         CHECK_FALSE(sim.world().exists(first));
         CHECK(sim.stats().traffic_arrived == 1);
     }
     SUBCASE("turn both waiting cars back towards the spawn end") {
         sim.execute(cmd::SetSpawnPointEnabled{"cars", false});
-        sim.execute(cmd::SetLight{ObjectId{1}, LightKind::Special, 1});
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "barrier", {1400, 0, 0}, 0, kNoPlayer});
+        const ObjectId barrier = sim.world().find_by_name("barrier");
+        REQUIRE(barrier);
+        sim.execute(cmd::SetLight{barrier, LightKind::Special, 1});
+        sim.execute(cmd::ClearActions{ObjectId{1}});
         bool returning = false;
         std::uint32_t arrivals = 0;
         for (int i = 0; i < 600 && sim.traffic_alive(); ++i) {
@@ -1523,7 +1533,7 @@ TEST_CASE("traffic control: an offscreen queue survives timeouts and only retire
     }
 }
 
-TEST_CASE("traffic: a car the world holds is removed, one behind a vehicle waits") {
+TEST_CASE("traffic: stuck NPC vehicles are removed unless held by a roadblock") {
     auto map = test::flat_map();
     model::MapEntity path;
     path.name = "road";
@@ -1539,23 +1549,117 @@ TEST_CASE("traffic: a car the world holds is removed, one behind a vehicle waits
     spawn.spawn.limit = 1;
     spawn.spawns = {{"car", 1}};
     map.entities.push_back(spawn);
-    bool water = false;
+    bool expect_removed = true;
+    bool roadblock = false;
     SUBCASE("water across the path") {
-        water = true;
         test::set_area(map, 0, 160, 255, 175, 253);
     }
     SUBCASE("a parked vehicle across the path") {
         map.objects.push_back(placed(model::MapObjectKind::Vehicle, 1, {-1800, 1800, 0}, 0));
     }
+    SUBCASE("a police roadblock across the path") {
+        expect_removed = false;
+        roadblock = true;
+        map.objects.push_back(placed(model::MapObjectKind::Person, 1, {-1800, 1800, 0}, -kPi / 2));
+    }
     SimSetup setup;
     setup.traffic = true;
     Simulation sim(map, setup);
+    if (roadblock) {
+        cmd::PushOrder halt;
+        halt.object = ObjectId{1};
+        halt.kind = OrderKind::Halt;
+        halt.halt_type = 1; // vehicles
+        halt.value = 500;
+        sim.execute(halt);
+    }
+    std::size_t removed = 0;
+    std::uint32_t stuck_count = 0;
+    for (int i = 0; i < 20 * 90; ++i) {
+        sim.tick();
+        removed += count_events<event::Removed>(sim);
+        stuck_count += sim.stats().traffic_stuck;
+    }
+    CHECK((removed > 0) == expect_removed);
+    CHECK((stuck_count > 0) == expect_removed);
+}
+
+TEST_CASE("traffic: a stuck placed unnamed NPC vehicle is removed while a named one stays") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.name = "road";
+    path.kind = model::MapEntityKind::Path;
+    path.points = {{-1800, 0, 0}, {-1800, 2500, 0}};
+    map.entities.push_back(path);
+    auto npc = placed(model::MapObjectKind::Vehicle, 1, {-1800, 0, 0}, kPi / 2);
+    bool named = false;
+    SUBCASE("unnamed") {}
+    SUBCASE("named") {
+        named = true;
+        npc.name = "mission_car";
+    }
+    map.objects.push_back(npc);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 2, {-1800, 1200, 0}, 0));
+    Simulation sim(map, {});
+    sim.execute(cmd::FollowPath{ObjectId{1}, "road"});
     std::size_t removed = 0;
     for (int i = 0; i < 20 * 90; ++i) {
         sim.tick();
         removed += count_events<event::Removed>(sim);
     }
-    CHECK((removed > 0) == water);
+    CHECK((removed == 0) == named);
+    CHECK(sim.world().exists(ObjectId{1}) == named);
+}
+
+TEST_CASE("simulation: gridlocked driving vehicles pass through after jam timeout") {
+    auto map = test::flat_map();
+    model::MapEntity path_a, path_b;
+    path_a.name = "road_a";
+    path_a.kind = model::MapEntityKind::Path;
+    path_a.points = {{-1800, 0, 0}, {1800, 0, 0}};
+    path_a.widths = {0};
+    path_b.name = "road_b";
+    path_b.kind = model::MapEntityKind::Path;
+    path_b.points = {{1800, 0, 0}, {-1800, 0, 0}};
+    path_b.widths = {0};
+    map.entities.push_back(path_a);
+    map.entities.push_back(path_b);
+    auto va = placed(model::MapObjectKind::Vehicle, 1, {-400, 0, 0}, 0);
+    va.name = "a";
+    va.prototype = "car";
+    auto vb = placed(model::MapObjectKind::Vehicle, 2, {400, 0, 0}, kPi);
+    vb.name = "b";
+    vb.prototype = "car";
+    map.objects.push_back(va);
+    map.objects.push_back(vb);
+    std::uint32_t wall_id = 10;
+    for (const float x : {-250.f, 0.f, 250.f}) {
+        for (const float y : {-150.f, 150.f}) {
+            auto w = placed(model::MapObjectKind::Vehicle, wall_id++, {x, y, 0}, 0);
+            w.prototype = "car";
+            map.objects.push_back(w);
+        }
+    }
+    SimSetup setup;
+    setup.vehicle_sizes["car"] = {240, 110};
+    bool players = false;
+    SUBCASE("traffic passes through") {}
+    SUBCASE("players' vehicles stay solid without the unstuck setting") {
+        players = true;
+        setup.unstuck_player_vehicles = false;
+    }
+    Simulation sim(map, setup);
+    const ObjectId a{1}, b{2};
+    if (players) {
+        sim.execute(cmd::SetOwner{a, PlayerId{1}});
+        sim.execute(cmd::SetOwner{b, PlayerId{1}});
+    }
+    sim.execute(cmd::FollowPath{a, "road_a"});
+    sim.execute(cmd::FollowPath{b, "road_b"});
+    for (int i = 0; i < 20 * 40; ++i) sim.tick();
+    CHECK((sim.driving_stats().ghosts > 0) == !players);
+    CHECK((position_of(sim, a).x > 800) == !players);
+    CHECK((position_of(sim, b).x < -800) == !players);
 }
 
 TEST_CASE("simulation: a boxed-in player vehicle drives through only with the unstuck setting") {

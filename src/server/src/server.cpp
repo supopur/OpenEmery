@@ -1304,6 +1304,8 @@ struct GameServer::Impl {
     // late is not followed by a burst to catch up (the clients play the ticks out at an even
     // pace, so a burst would only bunch their arrivals); game time is lost instead.
     void run() {
+        // MSVC keeps rand()'s state per thread; scripts run on this one from here on.
+        std::srand(session->random_seed ^ 0x5EEDu);
         auto next = Clock::now();
         LoopWindow window;
         window.start = next;
