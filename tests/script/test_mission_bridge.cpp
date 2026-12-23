@@ -480,3 +480,71 @@ object RatingMission : MissionScript
     CHECK(sim.mission_status().result == MissionResult::Succeeded);
     CHECK(sim.mission_status().rating == doctest::Approx(0.6f));
 }
+
+TEST_CASE("script: mission pre-actions can write through typed action parameters") {
+    Simulation sim(SimSetup{});
+    const auto actor = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "worker", "worker", {}, 0, kHostPlayer});
+    const auto target = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "target", "target", {50, 0, 0}, 0, kNoPlayer});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    sim.execute(cmd::SetMissionActive{true});
+    auto sid = (*host)->load_source("action_params.script", R"(
+int writes = 0;
+int Writes() { return writes; }
+object ParameterMission : MissionScript
+{
+    ActionCallbackResult OnPreAction(const char *action, ActionCallback *data)
+    {
+        if (action == "EActionUse") {
+            float *time = reinterpret_cast<float*>(data->Parameters[2].pValue);
+            if (time) {
+                *time = 3.f;
+                writes |= 1;
+            }
+            return ACTION_CONTINUE;
+        }
+        if (action == "EActionThrowStone") {
+            char *activate = reinterpret_cast<char*>(data->Parameters[4].pValue);
+            if (activate) {
+                *activate = (char)1;
+                writes |= 2;
+            }
+        }
+        if (action == "EActionFistFight") {
+            float *factor = reinterpret_cast<float*>(data->Parameters[1].pValue);
+            if (factor) {
+                *factor = 0.f;
+                writes |= 4;
+            }
+        }
+        if (action == "EActionLiftWithRope") {
+            int *ignoreHouse = reinterpret_cast<int*>(data->Parameters[1].pValue);
+            if (ignoreHouse) {
+                *ignoreHouse = 1;
+                writes |= 8;
+            }
+        }
+        return ACTION_SKIP;
+    }
+};
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    sim.execute(cmd::WaterAirAction{actor, WaterAirKind::LiftWithRope, target});
+    sim.tick();
+    sim.execute(cmd::ThrowAction{actor, {}, ThrowKind::Stone});
+    sim.tick();
+    sim.execute(cmd::FistFight{actor, target});
+    sim.tick();
+    cmd::PushOrder use;
+    use.object = actor;
+    use.kind = OrderKind::Use;
+    use.target = target;
+    sim.execute(use);
+    sim.tick();
+    CHECK(call_int(**host, *sid, "Writes") == 15);
+    (*host)->set_simulation(nullptr);
+}

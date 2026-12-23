@@ -521,6 +521,18 @@ int action_call(const Target& t, const char* method, const sim::MissionCall& cal
         for (std::size_t i = 0; i < call.params.size(); ++i) {
             data.Parameters[i].iValue = call.params[i];
         }
+        // The script may write through these pointers during OnPreAction. Never
+        // expose a mover's storage, as nested script commands can replace it.
+        float use_seconds = 0;
+        float self_damage = 0;
+        int ignore_house = 1;
+        char activate = 1;
+        if (call.kind == sim::MissionCall::Kind::PreAction) {
+            if (name == "EActionUse") data.Parameters[2].pValue = &use_seconds;
+            if (name == "EActionFistFight") data.Parameters[1].pValue = &self_damage;
+            if (name == "EActionLiftWithRope") data.Parameters[1].pValue = &ignore_house;
+            if (name == "EActionThrowStone") data.Parameters[4].pValue = &activate;
+        }
         if (name == "EActionArrestPerson" || name == "EActionArrest") {
             data.Parameters[1].bValue = call.params[1] != 0;
         }

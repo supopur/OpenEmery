@@ -1,0 +1,18 @@
+# Writable mission action parameters
+
+The installed scripts write through `ActionCallback::Parameters[i].pValue`
+in `OnPreAction`. Passing an object ID or equipment number in the union
+instead can cause an invalid memory access.
+
+| Action | Slot | Type | Observed use |
+|---|---:|---|---|
+| Use | 2 | float | Switches in missions 8 and 17, fuel vehicles in mission 18 and the tutorial panel set a duration |
+| ThrowStone | 4 | char | The blackout looter sets activation to 1 |
+| LiftWithRope | 1 | int | Mission 15 sets the ignore-house flag to 1 |
+| FistFight | 1 | float | Mission 17 sets the polar bear's self-damage factor to 0 |
+
+The bridge supplies temporary writable storage for each of these calls.
+A script must not retain these pointers beyond the call. Current simulation
+behaviour already matches the last three requested settings. Stones are
+active, rope rescues do not check house membership and attackers take no
+automatic self-damage. Other settings for these three fields are unsupported.
