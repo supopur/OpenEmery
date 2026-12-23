@@ -44,8 +44,9 @@ class MapTools {
     std::string take_edit() { return std::exchange(edit_prototype_, {}); }
 
     // --- The viewport ------------------------------------------------------------------------
-    // The row of tool buttons, above the picture.
-    void toolbar(const std::function<void()>& add_marker);
+    // The column of tools over the picture, with buttons of `size`, and the settings above it.
+    void shelf(const std::function<void()>& add_marker, float size);
+    void header();
     // Mouse input of the viewport item just submitted, at `from` on the screen.
     void viewport(Vec2 from, Vec2 size);
     // The left button is busy with a tool: the camera leaves it alone.

@@ -61,25 +61,37 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
 
 - **Menu bar:** File (New mod, Open mod, Recent mods, Close mod, Open map, Close map, Save, Quit),
   Edit (Undo and Redo with the step's name; with a map or lights also Grab, Rotate, Scale, Cut,
-  Copy, Paste, Duplicate, Delete, Select all, Hide and the rest), View (a tick per panel, Layers,
+  Copy, Paste, Duplicate, Delete, Select all, Hide and the rest), View (Outliner, Properties, Asset browser, Log, Problems, Layers,
   Camera, Frame selection, Frame all, Reset layout), Help (About). The open mod's name and the open document's
   name (with `*` when it has unsaved changes) are in the menu bar and the window title.
-- **Panels** dock into each other and into the window's edges; drag a tab to move one.
-  - **Viewport:** the scene, drawn by the game's renderer into a texture.
-  - **Log:** what the editor loaded and what went wrong (also on stderr).
-  - **Outliner** and **Inspector:** what is on the open map (below). Without a map they show the
-    test document's markers, where a dragged value is one undo step.
-  - **History:** every step, oldest first; "(saved)" marks what is on disk, undone steps are grey,
-    a click goes there. The footer shows the steps' memory use and how many are on disk.
-  - **Asset browser:** below. It is in front of the Log in the default layout.
+- **Mode tabs**, after the menus: **Map**, **Prototype**, **Lights**. The lit one is what is being
+  edited; a click on another goes there (the last map or prototype if none is shown, asking about
+  unsaved changes first), a click on the lit Prototype or Lights closes it. **Edit** in the asset
+  browser or on a map object opens the prototype in Prototype mode.
+- **Layouts.** Each mode (and the plain preview of a model) has its own docking, kept in
+  `layout.ini`: the viewport, the Outliner over Properties on the right, and a strip below with the
+  Asset browser and Log (and in Lights mode the Sequencer, in front). Drag a tab to move a panel;
+  panels have no close buttons (View menu). Reset layout restores every mode's default.
+- **Viewport:** the scene, drawn by the game's renderer. A settings row above it (on a map: axes,
+  snap with its steps, follow terrain, grid, Environment) and a column of tool buttons on its left
+  (Select, Move, Rotate, Scale; on a map also Measure and Add).
+- **Outliner:** what is on the open map or in the prototype; an eye and a lock instead of ticks.
+- **Properties:** one panel with a column of tabs: **Selection** (it comes to the front when
+  something is selected), **Map** (map properties, only in Map mode) and **History** (every step,
+  oldest first; "(saved)" marks what is on disk, undone steps are grey, a click goes there).
+- **Asset browser:** below. **Log:** what the editor loaded and what went wrong (also on stderr).
+
+**What is remembered** (`preferences.ini`): the mod, map and prototype that were open, the camera of
+the last 16 views, the tool, snap, grid and their steps, and the asset browser's mode, folder and
+filters. A start with a window and no `--map` or model path opens the last one again. A hidden run
+reopens nothing and leaves cameras alone; given `--config-dir` it keeps the tool and browser settings.
 
 **Small screens.** The editor is used on a 13-inch laptop (checked at 1470×956): labels are one to
-three words, explanations are in tooltips and "(?)" marks, toolbars wrap, names that do not fit end
+three words, explanations are in tooltips and "(?)" marks, rows wrap, names that do not fit end
 in "..." and show in full in the tooltip (rule: [editor-plan.md](editor-plan.md) section 4).
 
 Quitting (menu, Ctrl+Q or the window's close button) with unsaved changes asks to save them, drop
-them or cancel. A layout saved by phase 0a does not know the History panel: it floats until Reset
-layout.
+them or cancel.
 
 ## Maps
 
@@ -124,7 +136,7 @@ viewer and server can read the source folder and [baked maps](formats/baked.md).
   (within a few pixels), then meshes and boxes from the front, then areas. An object whose prototype
   has no model is picked at its mark.
 - **Inspector:** below ("Editing").
-- **Layers** (the tick in each Outliner group, or View > Layers) show or hide a kind, and only shown
+- **Layers** (the eye of each Outliner group, or View > Layers) show or hide a kind, and only shown
   things are picked. Placed objects, liquids, decals and detail polygons are on at first.
   Each layer switches independently. Hiding a liquid also hides its water surface.
 
@@ -164,7 +176,7 @@ holds the tools and their settings.
 - **Selecting:** click (Ctrl adds or removes), drag a box (Ctrl adds to the selection),
   A or Ctrl+A all, Alt+A none, `[` `]` the previous or next object of the Outliner. A click on one
   of a group takes the whole group (Alt-click only the one, as does the Outliner).
-- **Gizmos** (Q select only, W move, E rotate, Scale in the tool row): arrows and plane squares
+- **Gizmos** (Q select only, W move, E rotate, Scale in the tool column): arrows and plane squares
   move, rings turn, the boxes at the ends scale one axis, dragging in the middle scales evenly.
   Several objects turn and scale about the primary one and are scaled evenly. **Comma** switches
   between the world's axes and the primary object's (scale is always along the object's own).
@@ -189,7 +201,7 @@ holds the tools and their settings.
   `Engine_3`); a name several share (KH's hydrants are all `water`) is kept. Groups and attached
   objects stay among the copies. Paste puts them at the pointer.
 - **Groups** (Ctrl+G, Ctrl+Shift+G), **hide** (H; Alt+H shows all), **lock** (L). Hidden and locked
-  are also ticks of each Outliner row. A locked object cannot be picked in the viewport or changed.
+  are also the eye and lock of each Outliner row. A locked object cannot be picked in the viewport or changed.
   Legacy maps' own named groups are not these (they are shown in the Inspector's record).
 - **Align** (Edit menu or search): west, middle or east along X, the same along Y and Z, to the
   primary object's box. **Distribute:** middles, or the gaps between, evenly; needs three.
@@ -213,7 +225,7 @@ what the map attached to it along.
 
 On a map, choose **Add → Position marker** and click the terrain. Hold Shift to
 place several. Escape or a right-click ends placement. For a vehicle, building
-or other prototype, choose **Edit prototype** and click **+** beside **Position
+or other prototype, choose the **Prototype** tab and click **+** beside **Position
 markers** in the Outliner. This adds a marker at the camera pivot. The group is
 hidden in preview and light editing.
 
@@ -279,7 +291,7 @@ Entries, exits and cameras are not entities in the file but records of the map's
 lists them like the rest (ids from a separate range) and writes them back as they were. The start
 camera cannot be deleted.
 
-**Map properties** (Shift+F9, View menu): plain forms, as in the original.
+**Map properties** (Shift+F9, the Map tab of Properties): plain forms, as in the original.
 
 - *Time and light:* the light texture (`Timegradient`), the start time.
 - *Weather and shadows:* fog and its colour, rain, snow, storm and its speed and flashes, lightning,
@@ -349,8 +361,8 @@ bought in the game until a modder lists it there.
 
 ## Prototype editing
 
-Open a prototype from the browser and choose **Edit prototype**. Select the first Outliner row
-to edit the whole prototype. **Edit lights** shares the same document, undo stack, recovery and
+Open a prototype from the browser and choose the **Prototype** tab. Select the first Outliner row
+to edit the whole prototype. The **Lights** tab shares the same document, undo stack, recovery and
 native save. The inspector recognises standard folders and also looks for person, vehicle,
 open-house and particle data in custom folders. The Properties tree shows each key beside
 its value, or above it when the Inspector is narrow. Known switches such as CastShadow
@@ -361,7 +373,7 @@ The terrain names for each burn state are separate pickers.
 Equipment. Click the enabled count in the Properties tree for the same checkboxes in a popup.
 Unknown bits are displayed in hexadecimal and kept when a known flag changes.
 
-The viewport toolbar has independent preview switches. **Collisions** draws numbered green
+The viewport's settings row has independent preview switches. **Collisions** draws numbered green
 wireframes, including referenced person geometry. **Fire radii** shows source IDs and horizontal
 rings at source height (orange inner, yellow outer). **Part names** labels attachment origins.
 Turn off **Model** to isolate the overlays or **Handles** to hide the editing dots and gizmo.
@@ -400,7 +412,7 @@ These switches do not change the saved prototype. Switching to lights restores t
 
 ## Vehicle editing
 
-Open a vehicle prototype and click **Edit prototype**. Select **Vehicle** for name,
+Open a vehicle prototype and choose the **Prototype** tab. Select **Vehicle** for name,
 passenger and transport capacity, collision, locker equipment and ordered script
 commands. Choose **Add command** to search the list or press Enter for a custom name. The properties tree below
 keeps less common fields available. The vehicle catalogue can supply missing capacity.
@@ -410,7 +422,7 @@ Click a result to attach it. Click on the model to position it or right-click to
 placing it. Select a row or blue handle to change its name, prototype, XYZ in metres
 or rotation around the vehicle axes. The Inspector also offers door use and entrance,
 wheel steering metadata and a child's initial map state. Steering animation still uses
-axle positions. **Edit lights** switches panels without closing the vehicle.
+axle positions. The **Lights** tab switches panels without closing the vehicle.
 
 For a selected attachment use the [map transform controls](#grab-rotate-scale).
 **G** moves, **R** rotates and **S** scales. Follow with **X**, **Y** or **Z** and
@@ -437,9 +449,17 @@ Adding a door, wheel, superstructure or ordinary child creates its list if neede
 Duplicating copies nested settings and unknown fields and allocates an unused ID.
 Removing an attachment leaves neighbouring records such as fire sources intact.
 
+**Model**, **Half burned** and **Burned** are a row with the model's picture; a click opens a searchable
+list with pictures, the same rows as the New prototype window (`asset_rows.cpp`).
+
+**Doors** (the shelf, while a vehicle has any) swings every door open or closed in the preview. A
+selected door has a **Preview open** slider. A door with its own motion or morph clip plays that; a
+plain hinge (`Door` with `AxisZ` 1) turns by its `OpenAngle`. Nothing of it is saved. The viewer and
+the game do not swing a vehicle's plain hinge yet.
+
 ## Lights
 
-A prototype shown in the viewport has an **Edit lights** button. To show one on its own:
+For a prototype shown in the viewport, choose the **Lights** tab. To show one on its own:
 double-click it in the asset browser or press **Edit** there; for an object on the map, **Edit** in
 the Inspector or **Edit prototype** in its right-click menu. **File > Open map** goes back (the map
 is loaded again, after asking about unsaved changes).
@@ -623,10 +643,10 @@ works while flying. The navigation and view keys are above.
 | X, Delete, Backspace or Cmd+Backspace | delete the selection (while measuring, Backspace takes a point back) |
 | A or Ctrl+A; Alt+A | select all; deselect |
 | H, Alt+H | hide, show hidden |
-| N | the Inspector: exact values |
+| N | the Properties panel: exact values |
 | F3, F4, F5, F6, F7, F9 | draw a trigger, liquid, virtual object, burning object, path; place a spawn point |
 | Shift+F3, F4, F5, F7, F8 | place a waiting point; draw a detail polygon, ambient sound, street, stopping point |
-| Shift+F9 | the Map properties panel |
+| Shift+F9 | the Map tab of Properties |
 | Enter; Backspace | close the shape being drawn; take its last point back |
 | Ctrl+Shift+D | light editor: mirror to the other side |
 | `[` `]` | previous, next object |
@@ -640,7 +660,7 @@ works while flying. The navigation and view keys are above.
 | Shift+` or Shift+F | fly |
 | Escape | stop dragging, placing or measuring; else deselect |
 | Enter; R while placing | place in the middle of the view; turn the stand-in |
-| Ctrl+Shift+R | reset layout: default docking, every panel shown |
+| Ctrl+Shift+R | reset layout: every mode's default docking |
 | Ctrl+Q | quit |
 
 The keyboard alone is enough to open a map, find or step to objects, move, turn, scale, delete,
@@ -746,7 +766,7 @@ on Linux `~/.local/share/OpenEmery/oe-editor/`):
 | File | Content |
 |---|---|
 | `layout.ini` | Dear ImGui's window positions and docking; written every few seconds and at exit |
-| `preferences.ini` | window size, which panels are shown, the game folder, recent mods; `key = value` lines (a `writable_legacy_mod` line of an older editor is ignored) |
+| `preferences.ini` | window size, which panels are shown, the game folder, recent mods, the last session (above); `key = value` lines (a `writable_legacy_mod` line of an older editor is ignored) |
 | `cache/` | asset index and thumbnails of the base game and of legacy mods |
 | `crash.log` | after a crash: what happened, the last log lines and, on macOS and Linux, the call stack |
 
@@ -763,7 +783,8 @@ water, bloom, fog light, wet roads of the viewport); a `--hidden` or `--config-d
 | Path | Content |
 |---|---|
 | `apps/oe-editor/main.cpp` | arguments, mounting, renderer, main loop |
-| `apps/oe-editor/editor_app.{hpp,cpp}` | menu, mod dialogs, dock space, panels, viewport; hands the devices to the viewport controller |
+| `apps/oe-editor/editor_app.{hpp,cpp}` | menu, mod dialogs, panels, viewport; hands the devices to the viewport controller |
+| `apps/oe-editor/shell.cpp` | the layout of each mode, the mode tabs, the Properties panel, what is restored at start |
 | `apps/oe-editor/view_nav.{hpp,cpp}` | the navigation gizmo |
 | `apps/oe-editor/map_panels.cpp` | the map's Outliner and Inspector, the Environment popup, the search |
 | `apps/oe-editor/map_tools.{hpp,cpp}` | the tools on a map: selection, gizmos, placing, ruler, grid, what keys do |

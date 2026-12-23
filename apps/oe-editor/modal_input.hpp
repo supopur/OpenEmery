@@ -13,7 +13,9 @@ namespace oe::editor_app {
 // Shared by maps, vehicle attachments and lights.
 enum class Action;
 bool transform_action(Action action, editor::Tool& tool, bool& local);
-void transform_toolbar(editor::Tool& selected, bool& local, bool first);
+// The four tool buttons of the column over the viewport, and the axes' choice of its header.
+void transform_shelf(editor::Tool& selected, float size);
+void space_combo(bool& local);
 float transform_pixels();
 Mat3 transform_axes(const Mat3& rotation);
 void draw_world_line(ImDrawList& draw, Vec2 from, const editor::PickView& view,

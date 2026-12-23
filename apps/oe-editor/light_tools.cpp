@@ -40,6 +40,7 @@ Result<std::unique_ptr<LightTools>> LightTools::open(MapView& view, const Setup&
     }
     std::unique_ptr<LightTools> t(new LightTools(view, log));
     t->clip_ = setup.clip ? setup.clip : &t->own_clip_;
+    t->workspace_ = setup.workspace;
     t->prototype_ = prototype;
 
     // The prototype as our own: a legacy one is converted whole, every lamp a light of its own.

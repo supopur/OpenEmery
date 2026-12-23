@@ -11,7 +11,16 @@ TEST_CASE("editor preferences survive writing and reading") {
     p.window_width = 1920;
     p.window_height = 1080;
     p.show_outliner = false;
-    p.show_log = false;
+    p.show_log = true;
+    p.last_map = "mod:Maps/a b.e4m";
+    p.last_was_map = false;
+    p.tool = 2;
+    p.grid_m = 0.25f;
+    p.set_camera("mod:Maps/a b.e4m", "1 2 3 4 0 0 0 1 0 ");
+    p.set_camera("mod:Maps/a b.e4m", "5 2 3 4 0 0 0 1 0 ");
+    CHECK(p.cameras.size() == 1);
+    CHECK(p.camera("mod:Maps/a b.e4m") == "5 2 3 4 0 0 0 1 0 ");
+    CHECK(p.camera("b.e4m").empty());
     p.recent_mods = {"/mods/kh", "/mods/a = b"};
     CHECK(parse_preferences(write_preferences(p)) == p);
 }

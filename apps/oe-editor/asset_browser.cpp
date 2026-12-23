@@ -140,8 +140,12 @@ void AssetBrowser::toolbar(const Workspace& workspace) {
         }
     }
     for (const Kind& k : kKinds) {
-        same_line_if_fits(checkbox_width(k.many));
-        dirty_ |= ImGui::CheckboxFlags(k.many, &kinds_, editor::asset_kind_bit(k.kind));
+        same_line_if_fits(button_width(k.many));
+        const unsigned bit = editor::asset_kind_bit(k.kind);
+        if (toggle_button(k.many, (kinds_ & bit) != 0)) {
+            kinds_ ^= bit;
+            dirty_ = true;
+        }
     }
     same_line_if_fits(8 * em);
     ImGui::SetNextItemWidth(8 * em);

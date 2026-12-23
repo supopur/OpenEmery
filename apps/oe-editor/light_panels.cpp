@@ -1667,14 +1667,31 @@ void LightTools::sequencer(double time) {
 
 // --- The preview's switches --------------------------------------------------------------------
 
-void LightTools::toolbar() {
+void LightTools::shelf(float size) {
     if (vehicle_) {
-        transform_toolbar(part_tool_, part_local_, false);
+        transform_shelf(part_tool_, size);
+    }
+}
+
+void LightTools::header() {
+    if (vehicle_) {
+        space_combo(part_local_);
+        if (!door_names().empty()) {
+            const bool open = doors_open();
+            same_line_if_fits(button_width("Doors"));
+            if (toggle_button("Doors", open)) {
+                set_doors(!open);
+            }
+            ui_mark("preview.doors");
+            tip("Open or close every door in the preview. For one door, select it and drag Preview open.");
+        }
     }
     // They follow the button before them, on as many lines as the viewport needs.
     const auto box = [](const char* label, bool& value, const char* mark, const char* about) {
-        same_line_if_fits(checkbox_width(label));
-        ImGui::Checkbox(label, &value);
+        same_line_if_fits(button_width(label));
+        if (toggle_button(label, value)) {
+            value = !value;
+        }
         ui_mark(mark);
         tip(about);
     };

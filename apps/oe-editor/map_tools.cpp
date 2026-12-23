@@ -673,56 +673,64 @@ std::string MapTools::hint() const {
 
 // --- Toolbar -----------------------------------------------------------------------------------
 
-void MapTools::toolbar(const std::function<void()>& add_marker) {
-    transform_toolbar(settings_.tool, settings_.local, true);
-    // The row wraps in a narrow viewport: every item asks whether it still fits.
-    const auto toggle = [&](const char* name, bool& value, const char* about) {
-        same_line_if_fits(checkbox_width(name));
-        ImGui::Checkbox(name, &value);
+void MapTools::header() {
+    space_combo(settings_.local);
+    const auto toggle = [&](const char* name, Icon icon, bool& value, const char* about) {
+        if (icon_button(name, icon, value)) {
+            value = !value;
+        }
         ui_mark(std::string("tool.") + name);
         tip(about);
     };
-    toggle("Snap", settings_.snap, "Shift+Tab: to the grid and steps; Ctrl while moving turns it round");
-    const auto steps = [&](const char* id, float& value, const std::initializer_list<float> choices,
-                           const char* format, const char* about) {
-        same_line_if_fits(ImGui::GetFontSize() * 5);
-        char label[32];
-        std::snprintf(label, sizeof label, format, value);
-        ImGui::SetNextItemWidth(ImGui::GetFontSize() * 5);
-        if (ImGui::BeginCombo(id, label)) {
+    ImGui::SameLine();
+    toggle("Snap", Icon::Snap, settings_.snap, "Snap to grid and angle  Shift+Tab; Ctrl while moving turns it round");
+    ImGui::SameLine(0, 1);
+    if (icon_button("Steps", Icon::Dropdown)) {
+        ImGui::OpenPopup("snap_steps");
+    }
+    ui_mark("tool.Steps");
+    tip("Grid and angle steps");
+    if (ImGui::BeginPopup("snap_steps")) {
+        const auto steps = [](const char* title, float& value, const std::initializer_list<float> choices,
+                              const char* format) {
+            ImGui::TextDisabled("%s", title);
             for (const float c : choices) {
+                char label[32];
                 std::snprintf(label, sizeof label, format, c);
-                if (ImGui::Selectable(label, c == value)) {
+                if (ImGui::Selectable(label, c == value, ImGuiSelectableFlags_NoAutoClosePopups,
+                                      ImVec2(ImGui::GetFontSize() * 6, 0))) {
                     value = c;
                 }
             }
-            ImGui::EndCombo();
-        }
-        tip(about);
-    };
-    steps("##grid", settings_.grid_m, {0.1f, 0.25f, 0.5f, 1, 2, 5, 10}, "%g m", "Grid step");
-    steps("##angle", settings_.angle_degrees, {1, 5, 15, 45, 90}, "%g deg", "Angle step");
-    toggle("Follow", settings_.follow, "B: moved objects keep their height above the terrain");
-    toggle("Grid", settings_.grid, "Shift+G: draw the grid on the ground");
-    const bool measuring = settings_.measuring;
-    if (measuring) {
-        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive));
+        };
+        ImGui::BeginGroup();
+        steps("Grid", settings_.grid_m, {0.1f, 0.25f, 0.5f, 1, 2, 5, 10}, "%g m");
+        ImGui::EndGroup();
+        ImGui::SameLine();
+        ImGui::BeginGroup();
+        steps("Angle", settings_.angle_degrees, {1, 5, 15, 45, 90}, "%g deg");
+        ImGui::EndGroup();
+        ImGui::EndPopup();
     }
-    same_line_if_fits(button_width("Measure"));
-    if (ImGui::Button("Measure")) {
+    ImGui::SameLine();
+    toggle("Follow", Icon::Follow, settings_.follow, "Follow terrain  B: moved objects keep their height above it");
+    ImGui::SameLine();
+    toggle("Grid", Icon::Grid, settings_.grid, "Show grid  Shift+G");
+}
+
+void MapTools::shelf(const std::function<void()>& add_marker, float size) {
+    transform_shelf(settings_.tool, size);
+    ImGui::Dummy(ImVec2(size, size * 0.2f));
+    if (icon_button("Measure", Icon::Measure, settings_.measuring, size)) {
         run(Action::Measure);
     }
-    if (measuring) {
-        ImGui::PopStyleColor();
-    }
     ui_mark("tool.Measure");
-    tip("M: click points; Backspace takes the last back");
-    same_line_if_fits(button_width("Add"));
-    if (ImGui::Button("Add")) {
+    tip("Measure  M: click points; Backspace takes the last back");
+    if (icon_button("Add", Icon::Add, false, size)) {
         ImGui::OpenPopup("add_area");
     }
     ui_mark("tool.Add");
-    tip("Draw a trigger, virtual object, path... Click points; Enter closes the shape");
+    tip("Add a trigger, virtual object, path... Click points; Enter closes the shape");
     if (ImGui::BeginPopup("add_area")) {
         if (ImGui::MenuItem("Position marker", nullptr, false, bool(add_marker))) add_marker();
         ui_mark("tool.add.Position marker");
@@ -749,7 +757,6 @@ void MapTools::toolbar(const std::function<void()>& add_marker) {
         }
         ImGui::EndPopup();
     }
-    ImGui::SameLine();
 }
 
 // --- Commands ----------------------------------------------------------------------------------

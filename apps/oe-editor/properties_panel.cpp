@@ -65,19 +65,11 @@ struct TextBox {
 
 } // namespace
 
-void EditorApp::properties_panel() {
-    if (!preferences_.show_properties) {
-        return;
-    }
-    if (!ImGui::Begin(kPropertiesWindow, &preferences_.show_properties)) {
-        ImGui::End();
-        return;
-    }
+void EditorApp::properties_content() {
     editor::MapDocument* document = view_ ? view_->document() : nullptr;
     if (!document || !tools_) {
         ImGui::TextDisabled("No map");
         help("File > Open map shows its properties here.");
-        ImGui::End();
         return;
     }
     editor::MapEdit& edit = tools_->edit();
@@ -449,7 +441,6 @@ void EditorApp::properties_panel() {
     if (ImGui::CollapsingHeader("Map picture", ImGuiTreeNodeFlags_DefaultOpen)) {
         picture_section(*document, edit);
     }
-    ImGui::End();
 }
 
 void EditorApp::picture_section(editor::MapDocument& document, editor::MapEdit& edit) {

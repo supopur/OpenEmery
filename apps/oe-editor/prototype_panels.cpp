@@ -1,3 +1,4 @@
+#include "asset_rows.hpp"
 #include "light_tools.hpp"
 #include "ui_script.hpp"
 
@@ -318,7 +319,68 @@ void LightTools::choices(Choices source) {
     sorted_unique(candidates_);
 }
 
+bool LightTools::model_selector(const char* label, std::string& value) {
+    const auto index = workspace_->index;
+    const std::string relative = vfs::parse(value).path;
+    const std::size_t at = value.empty() ? index->size() : index->find(relative);
+    const std::size_t slash = relative.find_last_of('/');
+    const std::string name = value.empty() ? std::string("None") : relative.substr(slash + 1);
+    const std::string folder = slash == std::string::npos ? std::string() : relative.substr(0, slash);
+    bool changed = false;
+    ImGui::PushID(label);
+    ImGui::TextDisabled("%s", label);
+    if (asset_row(*workspace_->thumbnails, *index, at, name.c_str(), folder, true)) {
+        ImGui::OpenPopup("models");
+    }
+    ui_mark(std::string("prototype.select.") + label);
+    ImGui::SetItemTooltip("%s", value.empty() ? "Choose a model" : value.c_str());
+    const float em = ImGui::GetFontSize();
+    const ImVec2 screen = ImGui::GetIO().DisplaySize;
+    ImGui::SetNextWindowSize({std::min(34 * em, screen.x * 0.9f), std::min(32 * em, screen.y * 0.8f)});
+    if (ImGui::BeginPopup("models")) {
+        const bool appearing = ImGui::IsWindowAppearing();
+        if (appearing) {
+            model_query_.fill(0);
+            ImGui::SetKeyboardFocusHere();
+        }
+        ImGui::SetNextItemWidth(-1);
+        const bool typed =
+            ImGui::InputTextWithHint("##query", "Search models", model_query_.data(), model_query_.size());
+        if (appearing || typed || model_index_ != index) {
+            model_index_ = index;
+            index->search(model_query_.data(), editor::asset_kind_bit(model::AssetKind::Model),
+                          editor::AssetFrom::All, model_rows_);
+        }
+        if (ImGui::Selectable("None", value.empty())) {
+            value.clear();
+            changed = true;
+        }
+        if (ImGui::BeginChild("rows", ImVec2(0, 0), ImGuiChildFlags_Borders)) {
+            if (!model_rows_.empty()) {
+                const ImVec2 first = ImGui::GetCursorScreenPos();
+                ui_mark_at("prototype.result", first.x + 20, first.y + 6);
+            }
+            const std::int64_t picked =
+                asset_rows(*workspace_->thumbnails, *index, model_rows_, value, "prototype.model.");
+            if (picked >= 0) {
+                value = "mod:" + index->assets()[static_cast<std::size_t>(picked)].path;
+                changed = true;
+            }
+        }
+        ImGui::EndChild();
+        if (changed) {
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopID();
+    return changed;
+}
+
 bool LightTools::selector(const char* label, std::string& value, Choices source) {
+    if (source == Choices::Model && workspace_ && workspace_->index) {
+        return model_selector(label, value);
+    }
     bool changed = false;
     const auto short_name = value.substr(value.find_last_of("/\\:") + 1);
     ImGui::PushID(label);
@@ -430,6 +492,7 @@ std::string LightTools::choose_command() {
 }
 
 double LightTools::animation_time(double dt) {
+    move_doors(dt);
     const double duration = view_.scene().clip_duration();
     if (duration <= 0)
         return 0;

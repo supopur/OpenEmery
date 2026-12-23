@@ -4,7 +4,19 @@
 
 #include <cstddef>
 
+struct ImVec2;
+
 namespace oe::editor_app {
+
+// Icons drawn with lines: the editor ships no icon font.
+enum class Icon {
+    Select, Move, Rotate, Scale, Measure, Add, Snap, Follow, Grid, Environment,
+    Eye, EyeOff, Lock, Unlock, Object, Map, History, Dropdown
+};
+// A square button with an icon, highlighted while `on`. `size` 0: a frame's height.
+bool icon_button(const char* id, Icon icon, bool on = false, float size = 0);
+// A text button that stays highlighted while `on`: what a checkbox says, as a button.
+bool toggle_button(const char* label, bool on);
 
 bool map_layer_header(const char* label, std::size_t count, bool open, bool& shown, const char* tooltip);
 bool object_flags(bool& shown, bool& locked, bool primary);

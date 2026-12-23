@@ -60,25 +60,28 @@ bool transform_action(Action action, Tool& tool, bool& local) {
     return true;
 }
 
-void transform_toolbar(Tool& selected, bool& local, bool first) {
-    const auto tool = [&](const char* name, Tool t, const char* key) {
-        if (!first || t != Tool::Select) {
-            same_line_if_fits(checkbox_width(name));
-        }
-        if (ImGui::RadioButton(name, selected == t)) {
+void transform_shelf(Tool& selected, float size) {
+    const auto tool = [&](const char* name, Icon icon, Tool t, const char* about) {
+        if (icon_button(name, icon, selected == t, size)) {
             selected = t;
         }
         ui_mark(std::string("tool.") + name);
-        tip(key);
+        tip(about);
     };
-    tool("Select", Tool::Select, "Q");
-    tool("Move", Tool::Move, "W; G grabs at once");
-    tool("Rotate", Tool::Rotate, "E; R rotates at once");
-    tool("Scale", Tool::Scale, "S scales at once");
-    same_line_if_fits(checkbox_width("Local"));
-    ImGui::Checkbox("Local", &local);
+    tool("Select", Icon::Select, Tool::Select, "Select  Q");
+    tool("Move", Icon::Move, Tool::Move, "Move  W, or G to grab at once");
+    tool("Rotate", Icon::Rotate, Tool::Rotate, "Rotate  E, or R to rotate at once");
+    tool("Scale", Icon::Scale, Tool::Scale, "Scale  S scales at once");
+}
+
+void space_combo(bool& local) {
+    ImGui::SetNextItemWidth(ImGui::GetFontSize() * 6);
+    int value = local ? 1 : 0;
+    if (ImGui::Combo("##space", &value, "Global\0Local\0")) {
+        local = value != 0;
+    }
     ui_mark("tool.Local");
-    tip("Comma toggles the object's own axes");
+    tip("Axes of the world or of the object (Comma)");
 }
 
 void draw_world_line(ImDrawList& draw, Vec2 from, const editor::PickView& view, const std::vector<Vec3>& points,

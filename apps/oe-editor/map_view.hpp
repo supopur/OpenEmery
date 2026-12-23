@@ -58,6 +58,8 @@ class MapView {
             const render::GraphicsSettings& graphics = {});
 
     void preview_model(const viewer::Prototype& model, bool visible = true);
+    // After preview_model(): shows part `part`, a door with a morph clip, this far open.
+    void pose_preview_door(const viewer::Prototype& model, std::size_t part, float openness, bool opening);
     Result<void> show_model(const std::string& path);
     Result<void> open_map(const std::string& path);
     // A native map in the folder `folder` of the mod. With `options` it is opened as a document

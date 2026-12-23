@@ -22,15 +22,6 @@
 namespace oe::editor_app {
 namespace {
 
-// Window names are how the saved layout finds them: changing one loses its place.
-constexpr const char* kViewport = "Viewport";
-constexpr const char* kOutliner = "Outliner";
-constexpr const char* kInspector = "Inspector";
-constexpr const char* kAssets = "Asset browser";
-constexpr const char* kLog = "Log";
-constexpr const char* kHistory = "History";
-constexpr const char* kSequencer = "Sequencer";
-
 std::filesystem::path to_path(std::string_view utf8) {
     return std::filesystem::path(std::u8string(utf8.begin(), utf8.end()));
 }
@@ -38,29 +29,6 @@ std::filesystem::path to_path(std::string_view utf8) {
 std::string to_utf8(const std::filesystem::path& path) {
     const std::u8string s = path.u8string();
     return std::string(s.begin(), s.end());
-}
-
-// The panels of the default layout around the viewport, as parts of the window.
-void build_default_layout(ImGuiID dockspace, ImVec2 size) {
-    ImGui::DockBuilderRemoveNode(dockspace);
-    ImGui::DockBuilderAddNode(dockspace, ImGuiDockNodeFlags_DockSpace);
-    ImGui::DockBuilderSetNodeSize(dockspace, size);
-    ImGuiID center = dockspace;
-    const ImGuiID left = ImGui::DockBuilderSplitNode(center, ImGuiDir_Left, 0.18f, nullptr, &center);
-    const ImGuiID right = ImGui::DockBuilderSplitNode(center, ImGuiDir_Right, 0.25f, nullptr, &center);
-    const ImGuiID bottom = ImGui::DockBuilderSplitNode(center, ImGuiDir_Down, 0.3f, nullptr, &center);
-    ImGuiID upper_right = right;
-    const ImGuiID lower_right =
-        ImGui::DockBuilderSplitNode(upper_right, ImGuiDir_Down, 0.22f, nullptr, &upper_right);
-    ImGui::DockBuilderDockWindow(kOutliner, left);
-    ImGui::DockBuilderDockWindow(kInspector, upper_right);
-    ImGui::DockBuilderDockWindow(kPropertiesWindow, upper_right);
-    ImGui::DockBuilderDockWindow(kHistory, lower_right);
-    ImGui::DockBuilderDockWindow(kAssets, bottom);
-    ImGui::DockBuilderDockWindow(kLog, bottom);
-    ImGui::DockBuilderDockWindow(kSequencer, bottom);
-    ImGui::DockBuilderDockWindow(kViewport, center);
-    ImGui::DockBuilderFinish(dockspace);
 }
 
 } // namespace
@@ -80,6 +48,16 @@ EditorApp::EditorApp(drivers::Renderer& renderer, editor::Preferences& preferenc
     style.ItemInnerSpacing = {4 * s, 3 * s};
     style.IndentSpacing = 14 * s;
     browser_.set_folder_mode(preferences_.asset_folders);
+    browser_.set_kinds(preferences_.asset_kinds);
+    browser_.set_from(static_cast<editor::AssetFrom>(preferences_.asset_from));
+    browser_.set_folder(preferences_.asset_folder);
+    tool_settings_.tool = static_cast<editor::Tool>(preferences_.tool);
+    tool_settings_.local = preferences_.tool_local;
+    tool_settings_.snap = preferences_.tool_snap;
+    tool_settings_.follow = preferences_.tool_follow;
+    tool_settings_.grid = preferences_.tool_grid;
+    tool_settings_.grid_m = preferences_.grid_m;
+    tool_settings_.angle_degrees = preferences_.angle_degrees;
 }
 
 std::string EditorApp::open_mod(const std::filesystem::path& folder, std::string map) {
@@ -179,6 +157,7 @@ void EditorApp::reimport_pending() {
         return;
     }
     view_->scene().camera = camera;
+    camera_pending_ = false;
     if (editing) {
         edit_lights();
         if (lights_) {
@@ -243,6 +222,7 @@ void EditorApp::poll_gltf_reimport(double time) {
 
 void EditorApp::show(const std::string& path, bool map) {
     ask_before_map([this, path, map] {
+        remember_session(); // the camera of what is left
         view_path_ = path;
         view_is_map_ = map;
         show_pending_ = true;
@@ -333,6 +313,7 @@ void EditorApp::load_view() {
     if (view_path_.empty()) {
         return;
     }
+    camera_pending_ = remember_ && !preferences_.camera(view_path_).empty();
     Result<void> r;
     if (view_is_map_ && editor::is_native_map(view_path_)) {
         const std::filesystem::path folder = native_map_folder(view_path_);
@@ -776,6 +757,7 @@ void EditorApp::frame(double time, float dt) {
     if (tools_ && !(markers && markers->active) && !asking && !popup && !typing && !flying) {
         tools_->keys(dt);
     }
+    restore_camera();
     menu_bar(); // before the dock space, which fills what the bar leaves
     dock_space();
     if (bake_job_.valid() && bake_job_.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
@@ -818,21 +800,22 @@ void EditorApp::frame(double time, float dt) {
             markers->selected.clear();
         }
     }
-    inspector_panel();
-    history_panel();
+    properties_window();
     asset_panel();
     log_panel();
-    properties_panel();
     sequencer_panel();
     if (focus_assets_ > 0 && --focus_assets_ == 0 && preferences_.show_assets) {
-        ImGui::SetWindowFocus(kAssets);
+        ImGui::SetWindowFocus(window_name("Asset browser").c_str());
     }
     mod_dialog();
     if (const auto wanted = browser_.take_new()) {
         new_prototype(*wanted);
     }
     new_prototype_popup();
-    preferences_.asset_folders = browser_.folder_mode();
+    if (time - camera_kept_ > 1 || time < camera_kept_) { // not each frame: every change is written
+        camera_kept_ = time;
+        remember_session();
+    }
     if (const std::string map = browser_.take_open_map(); !map.empty()) {
         open_map(map);
     }
@@ -855,6 +838,8 @@ void EditorApp::frame(double time, float dt) {
         edited = tools_->take_edit();
     }
     if (!edited.empty()) {
+        edit_new_ = edited; // "Edit" goes straight into editing it
+        edit_new_lights_ = false;
         show_model(edited);
     }
     if (const std::string path = browser_.take_reimport(); !path.empty()) {
@@ -961,7 +946,9 @@ void EditorApp::run(Action action) {
         preferences_.show_inspector = !preferences_.show_inspector;
         return;
     case Action::MapProperties:
-        preferences_.show_properties = !preferences_.show_properties;
+        sidebar_tab_ = preferences_.show_inspector && sidebar_tab_ == SidebarTab::Map ? SidebarTab::Object
+                                                                                      : SidebarTab::Map;
+        preferences_.show_inspector = true;
         return;
     case Action::ViewFront:
     case Action::ViewBack:
@@ -1309,14 +1296,11 @@ void EditorApp::menu_bar() {
     }
     edit_menu();
     if (ImGui::BeginMenu("View")) {
-        ImGui::MenuItem(kViewport, nullptr, &preferences_.show_viewport);
-        ImGui::MenuItem(kOutliner, nullptr, &preferences_.show_outliner);
-        ImGui::MenuItem(kInspector, nullptr, &preferences_.show_inspector);
-        ImGui::MenuItem(kAssets, nullptr, &preferences_.show_assets);
-        ImGui::MenuItem(kLog, nullptr, &preferences_.show_log);
+        ImGui::MenuItem("Outliner", nullptr, &preferences_.show_outliner);
+        ImGui::MenuItem("Properties", "N", &preferences_.show_inspector);
+        ImGui::MenuItem("Asset browser", nullptr, &preferences_.show_assets);
+        ImGui::MenuItem("Log", nullptr, &preferences_.show_log);
         ImGui::MenuItem("Problems", nullptr, &show_problems_);
-        ImGui::MenuItem(kHistory, nullptr, &preferences_.show_history);
-        ImGui::MenuItem(kPropertiesWindow, "Shift+F9", &preferences_.show_properties);
         ImGui::Separator();
         layer_menu();
         ImGui::BeginDisabled(!view_);
@@ -1371,6 +1355,7 @@ void EditorApp::menu_bar() {
         }
         ImGui::EndMenu();
     }
+    workspace_tabs();
     if (const editor::Project* p = workspace_ ? workspace_->project.get() : nullptr) {
         ImGui::Separator();
         ImGui::TextDisabled("%s%s%s%s", p->info().name.c_str(), p->info().version.empty() ? "" : " ",
@@ -1418,31 +1403,12 @@ void EditorApp::update_title() {
     }
 }
 
-void EditorApp::dock_space() {
-    const ImGuiID id = ImHashStr("oe-editor dockspace 2");
-    const ImGuiViewport* window = ImGui::GetMainViewport();
-    if (reset_layout_) {
-        preferences_.show_viewport = preferences_.show_outliner = preferences_.show_inspector =
-            preferences_.show_assets = preferences_.show_log = preferences_.show_history = true;
-    }
-    // No saved layout: the first run, or a settings file without one.
-    if (reset_layout_ || !ImGui::DockBuilderGetNode(id)) {
-        build_default_layout(id, window->WorkSize);
-        reset_layout_ = false;
-        show_assets(); // of the tabs at the bottom, not the log
-    }
-    ImGui::DockSpaceOverViewport(id, window);
-}
-
 void EditorApp::viewport_panel(double time, float dt) {
     if (view_) {
         view_->pump(10, log_); // also while the panel is closed or covered
     }
-    if (!preferences_.show_viewport) {
-        return;
-    }
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-    const bool visible = ImGui::Begin(kViewport, &preferences_.show_viewport,
+    const bool visible = ImGui::Begin(window_name("Viewport").c_str(), nullptr,
                                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse);
     ImGui::PopStyleVar();
     const ImVec2 size = ImGui::GetContentRegionAvail();
@@ -1451,68 +1417,38 @@ void EditorApp::viewport_panel(double time, float dt) {
     const auto height = static_cast<std::uint32_t>(std::max(0.0f, size.y * scale.y));
     if (visible && view_ && width > 0 && height > 0) {
         viewer::Scene& scene = view_->scene();
-        if (view_->document()) { // the tool row above the picture
-            ImGui::BeginDisabled(!tools_);
-            if (tools_) {
-                std::function<void()> add_marker;
-                if (auto* d = marker_draft(); d && d->error.empty()) {
-                    add_marker = [this, d] {
-                        tools_->cancel();
-                        tools_->areas().cancel();
-                        tool_settings_.measuring = false;
-                        view_->document()->selection().clear();
-                        d->selected.clear();
-                        d->placing = d->visible = d->active = true;
-                    };
+        // The settings row above the picture.
+        std::function<void()> add_marker;
+        if (auto* d = marker_draft(); d && d->error.empty() && tools_) {
+            add_marker = [this, d] {
+                tools_->cancel();
+                tools_->areas().cancel();
+                tool_settings_.measuring = false;
+                view_->document()->selection().clear();
+                d->selected.clear();
+                d->placing = d->visible = d->active = true;
+            };
+        }
+        const bool map = view_->document() != nullptr;
+        if (map || lights_) {
+            ImGui::SetCursorPos(ImVec2(ImGui::GetCursorPosX() + 4, ImGui::GetCursorPosY() + 2));
+            if (map) {
+                ImGui::BeginDisabled(!tools_);
+                if (tools_) {
+                    tools_->header();
+                    ImGui::SameLine();
                 }
-                tools_->toolbar(add_marker);
+                ImGui::EndDisabled();
+            } else {
+                lights_->header();
+                same_line_if_fits(ImGui::GetFrameHeight());
             }
-            ImGui::EndDisabled();
-            if (ImGui::Button("Environment")) {
+            if (icon_button("Environment", Icon::Environment)) {
                 ImGui::OpenPopup("environment");
             }
             ui_mark("tool.Environment");
+            tip("Time of day and weather of the preview");
             environment_popup();
-        } else if (can_edit_lights()) {
-            const bool vehicle = lights_ && lights_->vehicle();
-            if (ImGui::Button(vehicle ? "Close prototype" : "Edit prototype")) {
-                if (vehicle) {
-                    ask_before_map([this] { close_lights_ = true; });
-                } else {
-                    if (!lights_) {
-                        edit_lights();
-                    }
-                    if (lights_) {
-                        lights_->vehicle_mode(true);
-                    }
-                }
-            }
-            ui_mark("tool.Vehicle");
-            ImGui::SameLine();
-            const bool editing = lights_ && !lights_->vehicle();
-            if (ImGui::Button(editing ? "Close lights" : "Edit lights")) {
-                if (editing) {
-                    ask_before_map([this] { close_lights_ = true; });
-                } else if (lights_) {
-                    if (auto* d = marker_draft(true); d && d->list != d->saved) {
-                        after_markers_ = [this] { lights_->vehicle_mode(false); };
-                    } else {
-                        lights_->vehicle_mode(false);
-                    }
-                } else {
-                    edit_lights();
-                }
-            }
-            ui_mark("tool.Lights");
-            if (lights_) {
-                ImGui::SameLine();
-                if (ImGui::Button("Environment")) {
-                    ImGui::OpenPopup("environment");
-                }
-                ui_mark("tool.Environment");
-                environment_popup();
-                lights_->toolbar();
-            }
         }
         const ImVec2 picture_size = ImGui::GetContentRegionAvail();
         const auto picture_width = static_cast<std::uint32_t>(std::max(1.0f, picture_size.x * scale.x));
@@ -1534,6 +1470,26 @@ void EditorApp::viewport_panel(double time, float dt) {
         const bool frame =
             nav_.controls(scene.camera, controls_, viewport_world(), from, picture_size, !view_->document());
         draw->ChannelsSetCurrent(0);
+        // The tool column, on the picture's left; submitted first, so that it gets the pointer.
+        if (map ? tools_ != nullptr : lights_ && lights_->vehicle()) {
+            draw->ChannelsSetCurrent(1);
+            const float side = ImGui::GetFrameHeight() * 1.6f;
+            const ImVec2 back = ImGui::GetCursorScreenPos();
+            ImGui::PushStyleColor(ImGuiCol_Button, IM_COL32(32, 33, 36, 225));
+            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0, 2));
+            ImGui::SetCursorScreenPos(ImVec2(from.x + 8, from.y + 8));
+            ImGui::BeginGroup();
+            if (map) {
+                tools_->shelf(add_marker, side);
+            } else {
+                lights_->shelf(side);
+            }
+            ImGui::EndGroup();
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor();
+            ImGui::SetCursorScreenPos(back);
+            draw->ChannelsSetCurrent(0);
+        }
         // A button over the whole picture keeps drags in the viewport (they would move the window).
         ImGui::InvisibleButton("view", ImVec2(std::max(1.0f, picture_size.x), std::max(1.0f, picture_size.y)),
                                ImGuiButtonFlags_MouseButtonLeft | ImGuiButtonFlags_MouseButtonRight |
@@ -1582,7 +1538,7 @@ void EditorApp::viewport_panel(double time, float dt) {
         draw->ChannelsSetCurrent(1);
         nav_.draw(*draw, scene.camera);
         draw->ChannelsSetCurrent(0);
-        const float pad = ImGui::GetStyle().ItemSpacing.x;
+        const float pad = ImGui::GetStyle().ItemSpacing.x + ImGui::GetFrameHeight() * 1.6f + 8;
         std::string text = view_path_;
         if (view_path_.empty()) {
             text = "Nothing open: File > Open map";
@@ -1714,7 +1670,7 @@ void EditorApp::asset_panel() {
     if (!preferences_.show_assets) {
         return;
     }
-    if (ImGui::Begin(kAssets, &preferences_.show_assets)) {
+    if (ImGui::Begin(window_name("Asset browser").c_str())) {
         browser_.draw(workspace_.get());
     }
     ImGui::End();
@@ -1737,6 +1693,7 @@ void EditorApp::new_prototype_popup() {
         workspace_->rescan();
         browser_.select(new_dialog_.created_file());
         edit_new_ = new_dialog_.created();
+        edit_new_lights_ = false;
         show_model(edit_new_);
         break;
     case NewPrototypeDialog::Outcome::NewMod:
@@ -1760,11 +1717,8 @@ void EditorApp::edit_new_prototype() {
         return;
     }
     edit_new_.clear();
-    if (!lights_) {
-        edit_lights();
-    }
-    if (lights_) {
-        lights_->vehicle_mode(true); // the whole prototype, not only its lights
+    if (can_edit_lights()) {
+        enter_prototype(edit_new_lights_); // false: the whole prototype, not only its lights
     }
 }
 
@@ -1932,7 +1886,7 @@ void EditorApp::outliner_panel() {
     if (!preferences_.show_outliner) {
         return;
     }
-    if (ImGui::Begin(kOutliner, &preferences_.show_outliner)) {
+    if (ImGui::Begin(window_name("Outliner").c_str())) {
         if (lights_) {
             lights_->outliner([this] { marker_outliner(); });
         } else if (editor::MapDocument* map = view_ ? view_->document() : nullptr) {
@@ -1964,74 +1918,62 @@ void EditorApp::outliner_panel() {
     ImGui::End();
 }
 
-void EditorApp::inspector_panel() {
-    if (!preferences_.show_inspector) {
+void EditorApp::inspector_content() {
+    if (auto* d = marker_draft(true); d && !d->selected.empty()) {
+        marker_inspector(*d);
         return;
     }
-    if (ImGui::Begin(kInspector, &preferences_.show_inspector)) {
-        if (auto* d = marker_draft(true); d && !d->selected.empty()) {
-            marker_inspector(*d);
-            ImGui::End();
-            return;
-        }
-        if (lights_) {
-            lights_->inspector();
-            ImGui::End();
-            return;
-        }
-        editor::MapDocument* map = view_ ? view_->document() : nullptr;
-        if (map) {
-            map_inspector(*map);
-        }
-        editor::TestDocument* d = map ? nullptr : editable();
-        const auto* marker = d ? d->find(d->selection().primary()) : nullptr;
-        // A name being typed is finished even when the click that ends it selects something else.
-        if (d && (marker || name_active_)) {
-            if (!name_active_) {
-                name_target_ = marker->id;
-                std::snprintf(name_edit_.data(), name_edit_.size(), "%s", marker->name.c_str());
-            }
-            editor::CommandStack& history = document_->history();
-            ImGui::InputText("Name", name_edit_.data(), name_edit_.size());
-            name_active_ = ImGui::IsItemActive();
-            if (ImGui::IsItemDeactivatedAfterEdit()) {
-                const auto* target = d->find(name_target_);
-                if (target && target->name != name_edit_.data()) {
-                    history.seal();
-                    history.push(editor::rename_marker(*d, name_target_, name_edit_.data()));
-                }
-            }
-            if (const auto* m = d->find(d->selection().primary())) {
-                float position[2] = {m->x, m->y};
-                const bool changed = ImGui::DragFloat2("Position", position);
-                if (ImGui::IsItemActivated()) {
-                    history.seal(); // every drag is a step of its own
-                }
-                if (changed) {
-                    history.push(editor::move_marker(*d, m->id, position[0], position[1]));
-                }
-                if (ImGui::IsItemDeactivated()) {
-                    history.seal();
-                }
-                ImGui::TextDisabled("id %s", editor::to_string(d->selection().primary()).c_str());
-                if (ImGui::Button("Delete")) {
-                    delete_selected();
-                }
-            }
-        } else if (!map) {
-            name_active_ = false;
-            ImGui::TextDisabled("No selection");
-        }
+    if (lights_) {
+        lights_->inspector();
+        return;
     }
-    ImGui::End();
+    editor::MapDocument* map = view_ ? view_->document() : nullptr;
+    if (map) {
+        map_inspector(*map);
+    }
+    editor::TestDocument* d = map ? nullptr : editable();
+    const auto* marker = d ? d->find(d->selection().primary()) : nullptr;
+    // A name being typed is finished even when the click that ends it selects something else.
+    if (d && (marker || name_active_)) {
+        if (!name_active_) {
+            name_target_ = marker->id;
+            std::snprintf(name_edit_.data(), name_edit_.size(), "%s", marker->name.c_str());
+        }
+        editor::CommandStack& history = document_->history();
+        ImGui::InputText("Name", name_edit_.data(), name_edit_.size());
+        name_active_ = ImGui::IsItemActive();
+        if (ImGui::IsItemDeactivatedAfterEdit()) {
+            const auto* target = d->find(name_target_);
+            if (target && target->name != name_edit_.data()) {
+                history.seal();
+                history.push(editor::rename_marker(*d, name_target_, name_edit_.data()));
+            }
+        }
+        if (const auto* m = d->find(d->selection().primary())) {
+            float position[2] = {m->x, m->y};
+            const bool changed = ImGui::DragFloat2("Position", position);
+            if (ImGui::IsItemActivated()) {
+                history.seal(); // every drag is a step of its own
+            }
+            if (changed) {
+                history.push(editor::move_marker(*d, m->id, position[0], position[1]));
+            }
+            if (ImGui::IsItemDeactivated()) {
+                history.seal();
+            }
+            ImGui::TextDisabled("id %s", editor::to_string(d->selection().primary()).c_str());
+            if (ImGui::Button("Delete")) {
+                delete_selected();
+            }
+        }
+    } else if (!map) {
+        name_active_ = false;
+        ImGui::TextDisabled("No selection");
+    }
 }
 
 // Every step, the present one highlighted and the undone ones grey; a click goes there.
-void EditorApp::history_panel() {
-    if (!preferences_.show_history) {
-        return;
-    }
-    if (ImGui::Begin(kHistory, &preferences_.show_history)) {
+void EditorApp::history_content() {
         if (auto* d = marker_draft(true); d && d->active) {
             ImGui::TextDisabled("Position markers%s", d->list != d->saved ? " *" : "");
             ImGui::BeginDisabled(d->undo.empty());
@@ -2042,7 +1984,6 @@ void EditorApp::history_panel() {
             if (ImGui::Button("Redo")) marker_action(Action::Redo);
             ImGui::EndDisabled();
             ImGui::TextDisabled("%zu of %zu edits", d->undo.size(), d->undo.size() + d->redo.size());
-            ImGui::End();
             return;
         }
         const bool map = view_ && view_->document();
@@ -2095,8 +2036,6 @@ void EditorApp::history_panel() {
         } else {
             ImGui::TextDisabled("No document");
         }
-    }
-    ImGui::End();
 }
 
 editor::OpenDocument* EditorApp::pending_recovery() {
@@ -2224,6 +2163,7 @@ void EditorApp::edit_lights() {
     setup.project = workspace_ ? workspace_->project.get() : nullptr;
     setup.cache_root = setup_.cache_root;
     setup.clip = &light_clip_;
+    setup.workspace = workspace_.get();
     auto opened = LightTools::open(*view_, setup, log_);
     if (!opened) {
         log_.add("lights: " + opened.error().message);
@@ -2248,19 +2188,15 @@ bool EditorApp::save_lights() {
 }
 
 void EditorApp::sequencer_panel() {
-    if (!lights_) {
+    if (context() != Context::Lights) {
         return;
     }
-    // Beside the asset browser, also in a layout saved before there was a sequencer.
-    if (const ImGuiWindow* assets = ImGui::FindWindowByName(kAssets); assets && assets->DockId != 0) {
-        ImGui::SetNextWindowDockID(assets->DockId, ImGuiCond_FirstUseEver);
-    }
-    if (ImGui::Begin(kSequencer)) {
+    if (ImGui::Begin(window_name("Sequencer").c_str())) {
         lights_->sequencer(ImGui::GetTime());
     }
     ImGui::End();
     if (focus_sequencer_ > 0 && --focus_sequencer_ == 0) {
-        ImGui::SetWindowFocus(kSequencer);
+        ImGui::SetWindowFocus(window_name("Sequencer").c_str());
     }
 }
 
@@ -2405,7 +2341,7 @@ void EditorApp::log_panel() {
     if (!preferences_.show_log) {
         return;
     }
-    if (ImGui::Begin(kLog, &preferences_.show_log)) {
+    if (ImGui::Begin(window_name("Log").c_str())) {
         const bool at_end = ImGui::GetScrollY() >= ImGui::GetScrollMaxY();
         // Wrapped lines differ in height, so no clipper: only the last lines are laid out.
         constexpr std::size_t kShown = 500;

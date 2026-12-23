@@ -141,8 +141,10 @@ void LightTools::vehicle_mode(bool enabled) {
     placing_ = Placing::None;
     owns_left_ = place_part_ = false;
     vehicle_ = enabled;
-    if (!enabled && (!show_model_ || hide_children_ || burn_preview_ != 0 || !motion_preview_.empty())) {
+    if (!enabled && (!show_model_ || hide_children_ || burn_preview_ != 0 || !motion_preview_.empty() || !door_phase_.empty())) {
         motion_preview_.clear();
+        door_phase_.clear();
+        door_goal_.clear();
         show_model_ = true;
         hide_children_ = false;
         burn_preview_ = 0;
@@ -192,6 +194,15 @@ bool LightTools::sync_vehicle_slots(int seat_count, std::uint32_t equip_flags) {
     return edit.commit(*document_, history(), "Sync vehicle slots from markers");
 }
 
+namespace {
+
+// A door's name may be empty or repeated; its ID is not.
+std::string door_key(const PropertyNode& child) {
+    return vfs::fold_case(child.get_string("Name").value_or("")) + "#" + std::to_string(child.get_int("ID").value_or(0));
+}
+
+} // namespace
+
 void LightTools::assemble() {
     const auto& tree = document_->definition().tree;
     shown_tree_ = tree;
@@ -224,6 +235,12 @@ void LightTools::assemble() {
     bool has_merged_setup = !merged_setup.empty() || !merged_setup.patterns.empty() || merged_setup.sync ||
                             !merged_setup.blue_switch.empty();
     std::size_t child_ord = 0;
+    struct DoorPose {
+        std::size_t part;
+        float phase;
+        bool opening;
+    };
+    std::vector<DoorPose> posed; // doors whose model itself moves: after the parts are placed
     for (const auto& group : root->children) {
         if (hide_children_)
             break;
@@ -244,8 +261,32 @@ void LightTools::assemble() {
                 if (const auto it = motion_preview_.find(track.channel); it != motion_preview_.end())
                     local = track.sample(it->second) * local;
             }
+            float open = 0;
+            bool opening = false;
+            if (vfs::fold_case(group.name) == "doors") {
+                const std::string name = door_key(placed);
+                if (const auto it = door_phase_.find(name); it != door_phase_.end()) {
+                    open = it->second;
+                    opening = door_goal_[name] >= open;
+                }
+            }
+            if (open > 0) {
+                const auto tracks = assets::child_tracks(placed);
+                if (!tracks.empty()) {
+                    local = tracks.front().sample(open) * local;
+                } else if (std::none_of(attached->parts.begin(), attached->parts.end(), [](const auto& part) {
+                               return part.model && !part.model->mesh.morph_animations.empty();
+                           })) {
+                    if (const auto swing = assets::hinge_track(placed)) {
+                        local = swing->sample(open) * local;
+                    }
+                }
+            }
             for (auto part : attached->parts) {
                 part.transform = local * part.transform;
+                if (open > 0) {
+                    posed.push_back({preview->parts.size(), open, opening});
+                }
                 preview->parts.push_back(std::move(part));
             }
             for (auto set : attached->lights) {
@@ -269,7 +310,55 @@ void LightTools::assemble() {
     }
     refresh_overlays();
     view_.preview_model(*preview, show_model_);
+    for (const DoorPose& door : posed) {
+        view_.pose_preview_door(*preview, door.part, door.phase, door.opening);
+    }
     assembled_ = std::move(preview);
+}
+
+std::vector<std::string> LightTools::door_names() const {
+    std::vector<std::string> names;
+    const auto* root = document_->definition().tree.root.child("Prototype");
+    if (const auto* doors = root ? root->child("Doors") : nullptr) {
+        for (const auto& child : doors->children) {
+            if (child.name == "Child") {
+                names.push_back(door_key(child));
+            }
+        }
+    }
+    return names;
+}
+
+bool LightTools::doors_open() const {
+    const auto names = door_names();
+    return !names.empty() && std::all_of(names.begin(), names.end(), [&](const std::string& name) {
+        const auto it = door_goal_.find(name);
+        return it != door_goal_.end() && it->second >= 1;
+    });
+}
+
+void LightTools::set_doors(bool open) {
+    for (const std::string& name : door_names()) {
+        door_phase_.try_emplace(name, 0.0f);
+        door_goal_[name] = open ? 1.0f : 0.0f;
+    }
+}
+
+void LightTools::move_doors(double dt) {
+    constexpr double kSeconds = 0.6;
+    bool moved = false;
+    for (auto& [name, phase] : door_phase_) {
+        const float goal = door_goal_[name];
+        if (phase == goal) {
+            continue;
+        }
+        const auto step = static_cast<float>(std::clamp(dt, 0.0, 0.1) / kSeconds);
+        phase = goal > phase ? std::min(goal, phase + step) : std::max(goal, phase - step);
+        moved = true;
+    }
+    if (moved) {
+        redraw_model();
+    }
 }
 
 std::string LightTools::choose_prototype() {
@@ -730,6 +819,15 @@ void LightTools::vehicle_inspector() {
             n.set(key, on ? 1 : 0);
         }
     };
+    if (part_group_ == "Doors") { // the preview only: nothing of it is saved
+        const std::string door = door_key(*node);
+        float open = door_phase_.contains(door) ? door_phase_[door] : 0.0f;
+        if (ImGui::SliderFloat("Preview open", &open, 0.0f, 1.0f, "%.2f")) {
+            door_phase_[door] = door_goal_[door] = open;
+            redraw_model();
+        }
+        ui_mark("vehicle.door_open");
+    }
     if (part_group_ == "Children") {
         flag(*node, "Instantiate", "Enabled on map by default", 1);
     }

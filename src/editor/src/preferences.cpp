@@ -3,6 +3,8 @@
 #include "oe/editor/file_io.hpp"
 
 #include <charconv>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <iterator>
 
@@ -30,13 +32,37 @@ struct FlagKey {
 };
 constexpr SizeKey kSizes[] = {{"window_width", &Preferences::window_width},
                               {"window_height", &Preferences::window_height}};
-constexpr FlagKey kFlags[] = {{"show_viewport", &Preferences::show_viewport},
+struct TextKey {
+    std::string_view name;
+    std::string Preferences::* member;
+};
+struct NumberKey {
+    std::string_view name;
+    std::uint32_t Preferences::* member;
+    std::uint32_t max;
+};
+struct RealKey {
+    std::string_view name;
+    float Preferences::* member;
+};
+constexpr TextKey kTexts[] = {{"game_dir", &Preferences::game_dir},
+                              {"last_project", &Preferences::last_project},
+                              {"last_map", &Preferences::last_map},
+                              {"last_prototype", &Preferences::last_prototype},
+                              {"asset_folder", &Preferences::asset_folder}};
+constexpr NumberKey kNumbers[] = {{"tool", &Preferences::tool, 3},
+                                  {"asset_kinds", &Preferences::asset_kinds, 31},
+                                  {"asset_from", &Preferences::asset_from, 2}};
+constexpr RealKey kReals[] = {{"grid_m", &Preferences::grid_m}, {"angle_degrees", &Preferences::angle_degrees}};
+constexpr FlagKey kFlags[] = {{"last_was_map", &Preferences::last_was_map},
+                              {"tool_local", &Preferences::tool_local},
+                              {"tool_snap", &Preferences::tool_snap},
+                              {"tool_follow", &Preferences::tool_follow},
+                              {"tool_grid", &Preferences::tool_grid},
                               {"show_outliner", &Preferences::show_outliner},
                               {"show_inspector", &Preferences::show_inspector},
                               {"show_assets", &Preferences::show_assets},
                               {"show_log", &Preferences::show_log},
-                              {"show_history", &Preferences::show_history},
-                              {"show_properties", &Preferences::show_properties},
                               {"asset_folders", &Preferences::asset_folders},
                               {"emulate_numpad", &Preferences::emulate_numpad},
                               {"orbit_trackball", &Preferences::orbit_trackball},
@@ -48,6 +74,30 @@ constexpr FlagKey kFlags[] = {{"show_viewport", &Preferences::show_viewport},
 constexpr std::string_view kNavigation[] = {"auto", "touchpad", "mouse"}; // as the enum
 
 } // namespace
+
+std::string Preferences::camera(const std::string& path) const {
+    for (const std::string& line : cameras) {
+        std::size_t at = 0;
+        for (int i = 0; i < 9 && at != std::string::npos; ++i) {
+            at = line.find(' ', at);
+            at = at == std::string::npos ? at : at + 1;
+        }
+        if (at != std::string::npos && line.compare(at, std::string::npos, path) == 0) {
+            return line.substr(0, at);
+        }
+    }
+    return {};
+}
+
+void Preferences::set_camera(const std::string& path, const std::string& numbers) {
+    if (const std::string old = camera(path); !old.empty()) {
+        std::erase(cameras, old + path);
+    }
+    cameras.insert(cameras.begin(), numbers + path);
+    if (cameras.size() > kCameras) {
+        cameras.resize(kCameras);
+    }
+}
 
 void Preferences::add_recent_mod(const std::string& folder) {
     std::erase(recent_mods, folder);
@@ -75,11 +125,32 @@ Preferences parse_preferences(std::string_view text) {
                     out.navigation = static_cast<Navigation>(i);
                 }
             }
-        } else if (key == "game_dir") {
-            out.game_dir = value;
+        } else if (key == "camera" && !value.empty() && out.cameras.size() < Preferences::kCameras) {
+            out.cameras.emplace_back(value);
         } else if (key == "recent_mod" && !value.empty() &&
                    out.recent_mods.size() < Preferences::kRecentMods) {
             out.recent_mods.emplace_back(value);
+        }
+        for (const auto& k : kTexts) {
+            if (key == k.name) {
+                out.*k.member = value;
+            }
+        }
+        for (const auto& k : kNumbers) {
+            std::uint32_t n = 0;
+            const auto r = std::from_chars(value.data(), value.data() + value.size(), n);
+            if (key == k.name && r.ec == std::errc{} && r.ptr == value.data() + value.size() && n <= k.max) {
+                out.*k.member = n;
+            }
+        }
+        for (const auto& k : kReals) {
+            // strtof: libc++ has no from_chars for floats.
+            const std::string digits(value);
+            char* stop = nullptr;
+            const float n = std::strtof(digits.c_str(), &stop);
+            if (key == k.name && !digits.empty() && stop == digits.c_str() + digits.size() && n > 0 && n <= 1000) {
+                out.*k.member = n;
+            }
         }
         for (const auto& k : kSizes) {
             std::uint32_t n = 0;
@@ -114,7 +185,20 @@ std::string write_preferences(const Preferences& preferences) {
             out += std::string(key) + " = " + value + "\n";
         }
     };
-    line("game_dir", preferences.game_dir);
+    for (const auto& k : kTexts) {
+        line(k.name, preferences.*k.member);
+    }
+    for (const auto& k : kNumbers) {
+        out += std::string(k.name) + " = " + std::to_string(preferences.*k.member) + "\n";
+    }
+    for (const auto& k : kReals) {
+        char text[32];
+        std::snprintf(text, sizeof text, "%g", static_cast<double>(preferences.*k.member));
+        out += std::string(k.name) + " = " + text + "\n";
+    }
+    for (const auto& saved : preferences.cameras) {
+        line("camera", saved);
+    }
     for (const auto& mod : preferences.recent_mods) {
         line("recent_mod", mod);
     }

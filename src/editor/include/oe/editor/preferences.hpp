@@ -15,8 +15,7 @@ namespace oe::editor {
 
 struct Preferences {
     std::uint32_t window_width = 1600, window_height = 900;
-    bool show_viewport = true, show_outliner = true, show_inspector = true, show_assets = true,
-         show_log = true, show_history = true, show_properties = false;
+    bool show_outliner = true, show_inspector = true, show_assets = true, show_log = false;
     bool asset_folders = true; // the asset browser browses folders; off: it searches
     // The number row works as Blender's numpad (views); MacBooks have none.
 #ifdef __APPLE__
@@ -30,6 +29,22 @@ struct Preferences {
          smooth_views = true;
     std::string game_dir;                 // the base game's folder, as last given (UTF-8)
     std::vector<std::string> recent_mods; // mod folders, the latest first (UTF-8)
+
+    // What was open last and how the tools and the asset browser were set.
+    std::string last_project, last_map, last_prototype; // UTF-8; the last two are vfs paths
+    bool last_was_map = true;
+    std::uint32_t tool = 1; // editor::Tool
+    bool tool_local = false, tool_snap = false, tool_follow = true, tool_grid = false;
+    float grid_m = 1, angle_degrees = 15;
+    std::uint32_t asset_kinds = 31, asset_from = 0;
+    std::string asset_folder;
+    // "<numbers> <path>", the latest first: where the camera was left in each view.
+    std::vector<std::string> cameras;
+
+    static constexpr std::size_t kCameras = 16;
+    // The numbers kept for `path`, or "". `numbers` is nine of them and a space.
+    std::string camera(const std::string& path) const;
+    void set_camera(const std::string& path, const std::string& numbers);
 
     static constexpr std::size_t kRecentMods = 8;
     void add_recent_mod(const std::string& folder);

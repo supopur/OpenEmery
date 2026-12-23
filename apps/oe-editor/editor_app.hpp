@@ -37,8 +37,6 @@
 
 namespace oe::editor_app {
 
-inline constexpr const char* kPropertiesWindow = "Map properties";
-
 class EditorApp {
   public:
     // The references must outlive the editor.
@@ -88,6 +86,12 @@ class EditorApp {
     std::string open_mod(const std::filesystem::path& folder, std::string map = {});
     // Once, after the first open_mod() if there is one: browses the game alone otherwise.
     void start();
+    // For a person at the window: before start(), opens the mod of the last run; restore_view()
+    // then shows what was shown last, and remember_session() keeps the camera too.
+    void restore_session();
+    void restore_view();
+    // Copies what is kept between runs into the preferences.
+    void remember_session();
     // A test document: under the project if it is inside it.
     void open_test_document(const std::filesystem::path& file);
     AssetBrowser& assets() { return browser_; }
@@ -107,6 +111,15 @@ class EditorApp {
     bool view_settled() const;
 
   private:
+    // What is being edited: each has a layout of its own.
+    enum class Context : std::uint8_t { Map, Prototype, Lights, Preview };
+    enum class SidebarTab : std::uint8_t { Object, Map, History };
+    Context context() const;
+    std::string window_name(const char* title) const;
+    void workspace_tabs();
+    void properties_window();
+    void enter_prototype(bool lights);
+    void restore_camera();
     void run(Action action);
     void menu_item(Action action);
     void menu_bar();
@@ -133,7 +146,7 @@ class EditorApp {
     void entity_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
     void header_fields(editor::MapDocument& document, editor::ElementId primary, bool several);
     // The panel of the map's properties (properties_panel.cpp) and its map picture.
-    void properties_panel();
+    void properties_content();
     struct MarkerState {
         codec::native::Markers list;
         std::vector<std::size_t> selected; // indices belong to this exact list, primary last
@@ -196,8 +209,8 @@ class EditorApp {
     void mod_dialog();
     std::string create_mod();
     void outliner_panel();
-    void inspector_panel();
-    void history_panel();
+    void inspector_content();
+    void history_content();
     void recovery_popup();
     void unsaved_popup();
     void update_title();
@@ -318,6 +331,11 @@ class EditorApp {
     std::function<void()> after_ask_;
     bool in_frame_ = false;
     int focus_assets_ = 0; // frames until the asset browser's tab is brought to the front
+    SidebarTab sidebar_tab_ = SidebarTab::Object;
+    editor::ElementId sidebar_selection_; // the one the panel last turned to
+    bool edit_new_lights_ = false;        // edit_new_ is opened for its lights
+    bool remember_ = false, camera_pending_ = false;
+    double camera_kept_ = 0; // when the session was last copied into the preferences
 
     enum class Dialog : std::uint8_t { None, NewMod, OpenMod };
     Dialog dialog_ = Dialog::None;

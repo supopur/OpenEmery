@@ -177,6 +177,19 @@ void MapView::preview_model(const viewer::Prototype& model, bool visible) {
     }
 }
 
+void MapView::pose_preview_door(const viewer::Prototype& model, std::size_t part, float openness,
+                                bool opening) {
+    if (part >= model.parts.size() || part >= model_slots_.size() || !model.parts[part].model ||
+        model.parts[part].model->mesh.morph_animations.empty()) {
+        return;
+    }
+    viewer::Scene::Part placed;
+    placed.id = model_slots_[part];
+    placed.model = model.parts[part].model.get();
+    placed.morph_assets = &assets_;
+    scene_.door_pose(renderer_, placed, openness, opening);
+}
+
 std::optional<Vec3> MapView::model_hit(Vec2 at, Vec2 size) const {
     const editor::Ray ray = editor::view_ray(view(size), at);
     const auto hits = model_shapes_.pick_ray(ray, {}, true);

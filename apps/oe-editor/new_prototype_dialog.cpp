@@ -1,5 +1,7 @@
 #include "new_prototype_dialog.hpp"
 
+#include "asset_rows.hpp"
+
 #include "ui_script.hpp"
 #include "widgets.hpp"
 
@@ -188,44 +190,13 @@ void NewPrototypeDialog::refresh(Workspace& workspace) {
 void NewPrototypeDialog::asset_list(Workspace& workspace, const std::vector<std::uint32_t>& list,
                                     std::string& chosen, float height, bool source) {
     if (ImGui::BeginChild(source ? "sources" : "models", ImVec2(0, height), ImGuiChildFlags_Borders)) {
-        const float em = ImGui::GetFontSize();
-        const float picture = 2.4f * em;
         const editor::AssetIndex& index = *index_;
-        ImGuiListClipper clipper;
-        clipper.Begin(static_cast<int>(list.size()), picture + ImGui::GetStyle().ItemSpacing.y);
-        while (clipper.Step()) {
-            for (int i = clipper.DisplayStart; i < clipper.DisplayEnd; ++i) {
-                const std::uint32_t at = list[static_cast<std::size_t>(i)];
-                const editor::Asset& a = index.assets()[at];
-                const std::string path = editor::asset_vfs_path(a);
-                ImGui::PushID(static_cast<int>(at));
-                const ImVec2 from = ImGui::GetCursorScreenPos();
-                const bool on = vfs::fold_case(relative(chosen)) == vfs::fold_case(a.path);
-                if (ImGui::Selectable("##row", on, ImGuiSelectableFlags_DontClosePopups, ImVec2(0, picture))) {
-                    source ? pick_source(path) : void(chosen = path);
-                }
-                ui_mark(std::string(source ? "new.source." : "new.model.") + a.path);
-                if (ImGui::IsItemVisible()) {
-                    ImDrawList* draw = ImGui::GetWindowDrawList();
-                    const ImVec2 a1(from.x + picture, from.y + picture);
-                    if (const std::uint64_t image = workspace.thumbnails->get(index, at)) {
-                        draw->AddImage(ImTextureRef(static_cast<ImTextureID>(image)), from, a1);
-                    } else {
-                        draw->AddRectFilled(from, a1, ImGui::GetColorU32(ImGuiCol_FrameBg));
-                    }
-                    const float x = a1.x + ImGui::GetStyle().ItemSpacing.x;
-                    const std::string name(a.name()), in(folder_of(a.path));
-                    draw->AddText(ImVec2(x, from.y + picture / 2 - ImGui::GetTextLineHeight()),
-                                  ImGui::GetColorU32(ImGuiCol_Text), name.c_str());
-                    draw->AddText(ImVec2(x, from.y + picture / 2), ImGui::GetColorU32(ImGuiCol_TextDisabled),
-                                  (in + (a.mod ? "  (mod)" : "") + (source && is_part(index, at) ? "  (part)" : "")).c_str());
-                    ImGui::SetItemTooltip("%s", a.path.c_str());
-                }
-                ImGui::PopID();
-            }
-        }
-        if (list.empty()) {
-            ImGui::TextDisabled("Nothing found");
+        const std::int64_t at = asset_rows(
+            *workspace.thumbnails, index, list, chosen, source ? "new.source." : "new.model.",
+            [&](std::uint32_t row) { return source && is_part(index, row) ? "  (part)" : ""; });
+        if (at >= 0) {
+            const std::string path = editor::asset_vfs_path(index.assets()[static_cast<std::size_t>(at)]);
+            source ? pick_source(path) : void(chosen = path);
         }
     }
     ImGui::EndChild();

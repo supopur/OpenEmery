@@ -8,6 +8,7 @@
 #include "keymap.hpp"
 #include "log.hpp"
 #include "map_view.hpp"
+#include "workspace.hpp"
 #include "modal_input.hpp"
 #include "view_lights.hpp"
 
@@ -46,6 +47,7 @@ class LightTools {
         const editor::Project* project = nullptr;      // where the sidecar is saved; null: nowhere
         std::filesystem::path cache_root;              // for recovery outside the project
         editor::LightClip* clip = nullptr;             // what was copied, kept between vehicles
+        Workspace* workspace = nullptr;                // for the pictures of what is chosen from
     };
     // `view` shows the prototype and outlives this.
     static Result<std::unique_ptr<LightTools>> open(MapView& view, const Setup& setup, Log& log);
@@ -90,7 +92,8 @@ class LightTools {
     void inspector();
     void sequencer(double time);
     // The preview's switches, above the picture.
-    void toolbar();
+    void shelf(float size); // the tools over the picture: of a prototype's parts
+    void header();          // what the preview shows
     // The handles: after the viewport's item, then over the picture.
     void viewport(Vec2 from, Vec2 size);
     bool owns_left() const { return owns_left_; }
@@ -118,6 +121,13 @@ class LightTools {
     std::array<char, 128> part_search_{}, command_name_{};
     bool show_model_ = true, show_fire_ = false, show_parts_ = false;
     bool show_collision_ = false, playing_ = true, backwards_ = false, hide_children_ = false;
+    // The door preview, by folded name: how far each is open, and where it is on its way to.
+    std::map<std::string, float> door_phase_, door_goal_;
+    std::vector<std::string> door_names() const; // of the prototype's "Doors" list, folded
+    bool doors_open() const; // all of them are, or are about to be
+    void set_doors(bool open);
+    void move_doors(double dt);
+    void redraw_model() { shown_tree_.reset(), preview_revision_ = ~std::uint64_t{0}; }
     double elapsed_ms_ = 0;
     float playback_rate_ = 1;
     std::map<std::string, float> motion_preview_;
@@ -127,6 +137,12 @@ class LightTools {
     enum class Choices { Model, Prototype, Material, Terrain, Emitter, Dirt, Smut, Corona, Lightmap, Clip };
     void choices(Choices source);
     bool selector(const char* label, std::string& value, Choices source);
+    // The model field: a row with its picture, which opens the models to choose from.
+    bool model_selector(const char* label, std::string& value);
+    Workspace* workspace_ = nullptr;
+    std::array<char, 128> model_query_{};
+    std::vector<std::uint32_t> model_rows_;
+    std::shared_ptr<const editor::AssetIndex> model_index_; // what model_rows_ indexes
     void prototype_fields(editor::VehicleEdit& edit, editor::PrototypeKind kind);
     void animation_fields(editor::VehicleEdit& edit);
     void physics_fields(editor::VehicleEdit& edit);

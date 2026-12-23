@@ -47,6 +47,9 @@ Vec3 child_scale(const model::PropertyNode& child);
 Mat4 child_transform(const model::PropertyNode& child);
 
 std::vector<render::PartTrack> child_tracks(const model::PropertyNode& child);
+// The swing of a house's door without authored motion (an entry of the "Doors" list with a plain
+// hinge about Z): from closed (phase 0) to its OpenAngle. Its channel is empty.
+std::optional<render::PartTrack> hinge_track(const model::PropertyNode& child);
 
 struct CpuTexture {
     std::string path;

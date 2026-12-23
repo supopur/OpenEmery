@@ -586,7 +586,15 @@ int main(int argc, char** argv) {
             log.add(to_utf8(project_folder) + ": " + error);
         }
     }
+    // A window a person uses opens what the last run had, unless the command line says otherwise.
+    const bool restore = !opt.hidden && opt.map.empty() && model_path.empty();
+    if (!opt.hidden) {
+        app.restore_session();
+    }
     app.start();
+    if (restore) {
+        app.restore_view();
+    }
     if (!model_path.empty()) {
         app.show_model(model_path);
     }
@@ -743,6 +751,7 @@ int main(int argc, char** argv) {
             break;
         }
     }
+    app.remember_session();
     save_preferences();
     return status;
 }

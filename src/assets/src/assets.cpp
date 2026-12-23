@@ -116,6 +116,25 @@ std::vector<render::PartTrack> child_tracks(const model::PropertyNode& child) {
     return tracks;
 }
 
+std::optional<render::PartTrack> hinge_track(const model::PropertyNode& child) {
+    const auto* d = child.child("Door");
+    if (!d || d->get_int("Type").value_or(0) != 0 || d->get_float("AxisZ").value_or(0) != 1) {
+        return std::nullopt;
+    }
+    const float angle = d->get_float("OpenAngle").value_or(0) * (std::numbers::pi_v<float> / 180);
+    if (!std::isfinite(angle) || angle == 0) {
+        return std::nullopt;
+    }
+    const Vec3 hinge{child.get_float("PosX").value_or(0), child.get_float("PosY").value_or(0),
+                     child.get_float("PosZ").value_or(0)};
+    Mat3 turn;
+    turn.m[0][0] = turn.m[1][1] = std::cos(angle);
+    turn.m[1][0] = std::sin(angle);
+    turn.m[0][1] = -turn.m[1][0];
+    const Mat4 pivot = render::affine({}, hinge);
+    return render::PartTrack{{}, {{pivot}, {render::affine(turn, hinge)}}, render::inverse_rigid(pivot)};
+}
+
 std::string parent_path(const std::string& path) {
     const auto slash = path.find_last_of("/\\");
     if (slash != std::string::npos) {
@@ -791,22 +810,10 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
                     for (auto k = first_part; k < out.parts.size(); ++k)
                         out.parts[k].door = child_id;
                     // A hinged house door turns about the child origin. Keep authored tracks.
-                    const auto* d = c.child("Door");
-                    if (!out.movable && motion.empty() && child_id > 0 && d &&
-                        d->get_int("Type").value_or(0) == 0 && d->get_float("AxisZ").value_or(0) == 1) {
-                        const float angle = d->get_float("OpenAngle").value_or(0) *
-                                            (std::numbers::pi_v<float> / 180);
-                        if (std::isfinite(angle) && angle != 0) {
-                            const Vec3 hinge{c.get_float("PosX").value_or(0), c.get_float("PosY").value_or(0),
-                                             c.get_float("PosZ").value_or(0)};
-                            Mat3 turn;
-                            turn.m[0][0] = turn.m[1][1] = std::cos(angle);
-                            turn.m[1][0] = std::sin(angle);
-                            turn.m[0][1] = -turn.m[1][0];
-                            const Mat4 pivot = render::affine({}, hinge);
-                            motion.push_back({"house:" + std::to_string(child_id),
-                                              {{pivot}, {render::affine(turn, hinge)}},
-                                              render::inverse_rigid(pivot)});
+                    if (!out.movable && motion.empty() && child_id > 0) {
+                        if (auto swing = hinge_track(c)) {
+                            swing->channel = "house:" + std::to_string(child_id);
+                            motion.push_back(std::move(*swing));
                         }
                     }
                 }

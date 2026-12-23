@@ -24,6 +24,12 @@ class AssetBrowser {
     void set_query(const std::string& query);
     void set_kinds(unsigned mask) { kinds_ = mask, dirty_ = true; }
     void select(std::string path);
+    // Kept between runs.
+    unsigned kinds() const { return kinds_; }
+    editor::AssetFrom from() const { return from_; }
+    void set_from(editor::AssetFrom from) { from_ = from, dirty_ = true; }
+    const std::string& folder() const { return folder_; }
+    void set_folder(std::string path) { folder_ = std::move(path), reveal_ = true; }
     // Folder view or search view.
     bool folder_mode() const { return folder_mode_; }
     void set_folder_mode(bool on) { folder_mode_ = on; }
