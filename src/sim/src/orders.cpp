@@ -595,6 +595,14 @@ void Simulation::order_step(Mover& m, Action& a) {
             }
             const float theirs = world_.radius_xy(ls) > 0 ? world_.radius_xy(ls) : kDefaultHalfLength;
             detach_load(m, id, at_point ? a.target : pos - dir * (mine + theirs + kDropGap));
+            // Scripts can prepare a load's physics before recovery and wait
+            // for the body to settle after a crane drop. We lower directly to
+            // the ground, so the body starts at rest at the new location.
+            if (at_point && physics_.find(id)) {
+                execute(cmd::SetPhysics{id, PhysicsValue::Simulating, 1, {}});
+                execute(cmd::SetPhysics{id, PhysicsValue::Position, 0, world_.position(ls)});
+                execute(cmd::SetPhysics{id, PhysicsValue::Frozen, 1, {}});
+            }
         }
         finish_action(m, true);
         break;

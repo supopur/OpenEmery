@@ -120,6 +120,9 @@ NavGrid NavGrid::build(const model::Map& map, const Options& options) {
     g.closed_.assign(g.types_.size(), false);
     // 2. Areas with a terrain type that restricts someone (rivers drawn as "Deep Water"...).
     if (types) {
+        const auto* dive = types->find("Diver");
+        const auto* deep = types->find("Deep Water");
+        const auto* shallow = types->find("Shallow Water");
         for (const auto& e : map.entities) {
             if (e.kind != model::MapEntityKind::VirtualObject || !e.area || e.area->points.size() < 3) {
                 continue;
@@ -132,6 +135,9 @@ NavGrid NavGrid::build(const model::Map& map, const Options& options) {
             if (type >= g.table_.size() || restricts_nobody(g.table_[type])) {
                 continue;
             }
+            // The maps can list a small dive site before the river around it.
+            // Retain that site when applying a broader water polygon.
+            const bool water = found == deep || found == shallow;
             const auto& poly = e.area->points;
             float x0 = 1e30f, y0 = 1e30f, x1 = -1e30f, y1 = -1e30f;
             for (const auto& p : poly) {
@@ -147,6 +153,8 @@ NavGrid NavGrid::build(const model::Map& map, const Options& options) {
             for (auto r = r0; r <= r1; ++r) {
                 for (auto c = c0; c <= c1; ++c) {
                     const auto cell = static_cast<std::size_t>(r) * g.width_ + static_cast<std::size_t>(c);
+                    if (water && dive && g.types_[cell] >= 4 &&
+                        &types->types[g.types_[cell] - 4] == dive) continue;
                     const Vec3 center = g.cell_center(static_cast<std::uint32_t>(cell));
                     if (point_in_polygon(poly, center.x, center.y)) {
                         g.types_[cell] = static_cast<std::uint8_t>(type);

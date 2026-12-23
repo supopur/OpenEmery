@@ -22,6 +22,51 @@ void rescue_swimmers(Scene& scene, std::size_t expected) {
     }
 }
 
+void recover_wrecks(Scene& scene, std::initializer_list<const char*> names) {
+    auto& s = scene.s;
+    auto& world = scene.world;
+    net::CallUnit call;
+    call.service = 3;
+    call.unit = "FGRR";
+    const auto crane = world.next_id();
+    scene.client.send(call);
+    scene.step();
+    REQUIRE(world.mover(crane));
+    for (const auto* name : names) {
+        CAPTURE(std::string(name));
+        const auto wreck = world.find_by_name(name);
+        REQUIRE(wreck);
+        const auto site = scene.at(wreck);
+        CAPTURE(s.inside_water(wreck));
+        CAPTURE(s.is_submergible(site));
+        if (s.is_submergible(site)) {
+            const auto diver = responder(scene, "mod:Prototypes/Persons/Fire Department/diver.e4p", wreck);
+            net::Click dive{};
+            dive.position = site;
+            scene.client.send(net::Order{{diver}, "Dive", dive, false});
+            scene.step();
+            REQUIRE_FALSE(world.mover(diver)->actions.empty());
+            REQUIRE(scene.until([&] { return world.mover(diver)->actions.empty(); }, 180));
+        }
+        REQUIRE((s.object_flags(wreck) & 2048) != 0);
+        const auto bank = s.grid().nearest_passable(sim::MoverClass::SquadCar, site, sim::kCraneReach);
+        REQUIRE(bank);
+        scene.place(crane, *bank);
+        order(scene, crane, "LiftWithCrane", wreck);
+        REQUIRE(scene.until([&] { return world.mover(wreck)->loaded_on == crane; }, 120));
+        net::Click drop{};
+        auto dest = *bank;
+        dest.y += 500;
+        const auto clear = s.grid().nearest_passable(sim::MoverClass::SquadCar, dest, 600);
+        REQUIRE(clear);
+        drop.position = *clear;
+        scene.client.send(net::Order{{crane}, "DropWithCrane", drop, false});
+        scene.step();
+        REQUIRE(scene.until([&] { return !world.mover(wreck)->loaded_on; }, 120));
+        CHECK_FALSE(s.inside_water(wreck));
+    }
+}
+
 void clear_scene(Scene& scene) {
     suppress(scene, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p");
     transport(scene, "RTW");
@@ -31,6 +76,8 @@ void clear_scene(Scene& scene) {
 
 TEST_CASE("campaign: Mission 07 mine rescue" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     test_campaign::run("Maps/m07.e4m", [](Scene& scene) {
+        use_switches(scene, {"signal1", "signal2", "signal3"});
+        recover_wrecks(scene, {"lorrySea"});
         release_patients(scene);
         clear_scene(scene);
     });
@@ -39,6 +86,7 @@ TEST_CASE("campaign: Mission 07 mine rescue" * doctest::skip(std::getenv("OE_GAM
 TEST_CASE("campaign: Mission 13 bridge rescue" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     test_campaign::run("Maps/m13.e4m", [](Scene& scene) {
         auto& s = scene.s;
+        recover_wrecks(scene, {"waterwreck3", "waterwreck4"});
         release_patients(scene);
         rescue_swimmers(scene, 2);
         net::CallUnit call;
@@ -62,6 +110,21 @@ TEST_CASE("campaign: Mission 13 bridge rescue" * doctest::skip(std::getenv("OE_G
 
 TEST_CASE("campaign: Mission 14 derailment rescue" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     test_campaign::run("Maps/m14.e4m", [](Scene& scene) {
+        const auto house = scene.world.find_by_name("virtual_house");
+        const auto person = scene.world.find_by_name("person_bridge");
+        REQUIRE(house);
+        REQUIRE(person);
+        const auto pad = scene.s.jumppad_target(house);
+        REQUIRE(pad);
+        const auto ff = responder(scene, "mod:Prototypes/Persons/Fire Department/firefightermask.e4p", house);
+        scene.place(ff, *pad);
+        scene.s.execute(sim::cmd::SetEquipment{ff, model::kEquipJumppad});
+        order(scene, ff, "UseJumppad", house);
+        REQUIRE(scene.until([&] { return !scene.world.mover(person)->house; }, 180));
+        recover_wrecks(scene, {"waggon_slide", "loc"});
+        const auto part = scene.world.find_by_name("waggon_slide_part1");
+        REQUIRE(part);
+        REQUIRE(scene.until([&] { return !(scene.world.flags(scene.world.slot(part)) & sim::kHidden); }, 100));
         release_patients(scene);
         rescue_swimmers(scene, 4);
         clear_scene(scene);

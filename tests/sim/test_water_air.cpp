@@ -64,6 +64,21 @@ void run(Simulation& sim, float seconds) {
 
 } // namespace
 
+TEST_CASE("water air: a completed dive marks the nearby occupied wreck for crane recovery") {
+    Simulation sim(water_map(), setup());
+    const auto diver = spawn(sim, ObjectKind::Person, "p.e4p", {});
+    const auto wreck = spawn(sim, ObjectKind::Vehicle, "wreck", {100, 0, 0});
+    const auto driver = spawn(sim, ObjectKind::Person, "p.e4p", {});
+    sim.execute(cmd::SetEnclosedPerson{wreck, driver});
+    REQUIRE(sim.inside_water(wreck));
+    sim.execute(cmd::WaterAirAction{diver, WaterAirKind::Dive, {}, 1, ActionInsert::NewList});
+    run(sim, 0.5f);
+    CHECK((sim.object_flags(wreck) & 2048) == 0);
+    run(sim, 1);
+    CHECK((sim.object_flags(wreck) & 2048) != 0);
+    CHECK(sim.world().mover(wreck)->enclosed_person == driver);
+}
+
 TEST_CASE("water air: landing stages come from typed waiting points and are free until a vehicle stands on them") {
     Simulation sim(water_map(), setup());
     REQUIRE(sim.landing_stages().size() == 1);

@@ -281,6 +281,22 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         a.value -= dt_;
         if (a.value <= 0) {
             world_.edit_water_air(m.id).inside_water = -1;
+            // A completed dive identifies the closest occupied wreck for the
+            // crane. Approximate the search by a small circle around the diver.
+            a.other = kNoObject;
+            float best = 250.0f;
+            for (const auto& wreck : world_.movers()) {
+                if (!wreck.enclosed_person || wreck.loaded_on || (world_.flags(wreck.slot) & kHidden)) continue;
+                const float distance = distance_xy(pos, world_.position(wreck.slot));
+                if (distance < best && inside_water(wreck.id)) {
+                    a.other = wreck.id;
+                    best = distance;
+                }
+            }
+            if (a.other) {
+                constexpr std::uint32_t kRecoverable = 2048;
+                object_flags_[a.other] = object_flags(a.other) | kRecoverable;
+            }
             finish_action(m, true);
         }
         break;

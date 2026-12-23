@@ -125,6 +125,7 @@ TEST_CASE("towing: a crane lifts a wreck, carries it and sets it down at a point
     run(sim, 10);
     CHECK(distance_xy(pos(sim, wreck), pos(sim, crane)) < 1);
 
+    sim.execute(cmd::SetPhysics{wreck, PhysicsValue::Friction, 10, {}});
     // Dropping beyond the reach fails, nearby works.
     const Vec3 here = pos(sim, crane);
     sim.execute(order(crane, OrderKind::DropWithCrane, kNoObject, {here.x + 9000, 0, 0}));
@@ -135,6 +136,9 @@ TEST_CASE("towing: a crane lifts a wreck, carries it and sets it down at a point
     CHECK(sim.world().mover(crane)->carried_objects.empty());
     CHECK_FALSE(sim.world().mover(wreck)->loaded_on);
     CHECK(pos(sim, wreck).y == doctest::Approx(here.y + 700).epsilon(0.01));
+    REQUIRE(sim.physics().find(wreck));
+    CHECK(sim.physics().find(wreck)->simulating);
+    CHECK(sim.physics().find(wreck)->frozen);
     // Nothing left to drop or unload.
     sim.execute(order(crane, OrderKind::Unload));
     run(sim, 0.2f);

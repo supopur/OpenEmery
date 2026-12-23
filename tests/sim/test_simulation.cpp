@@ -2086,4 +2086,11 @@ TEST_CASE("simulation: a flood retains the active dive sites within it") {
     CHECK_FALSE(sim.is_submergible({500, 0, 0}));
     sim.execute(cmd::SetAreaTerrain{0, "Deep Water"});
     CHECK_FALSE(sim.is_submergible({0, 0, 0}));
+
+    map.entities[0].reference = "Diver";
+    map.entities[1].reference = "Deep Water";
+    Simulation placed(map, setup);
+    CHECK(placed.exists_dive_area());
+    CHECK(placed.is_submergible({0, 0, 0}));
+    CHECK_FALSE(placed.is_submergible({500, 0, 0}));
 }

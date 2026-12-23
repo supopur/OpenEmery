@@ -15,9 +15,9 @@ missions are playable within the available time, budget and command options.
 
 | Mission | Exercised | Still to check |
 |---|---|---|
-| 07 | Three wrecks, mine fires and transports | Moving obstructions, train evacuation and later escalation |
-| 13 | Eight wrecks, two swimmer rescues, bridge-layer installation and all three collapse phases | Crane recovery before cutting submerged cars, actual bridge placement and crossing |
-| 14 | Seven wrecks, scripted passenger placement and four swimmer rescues | Some placements report no free position, plus delayed train movement and the waterfall |
+| 07 | Signal switches, recovering the submerged truck by crane, three wrecks, fires and transports | Train evacuation and later escalation |
+| 13 | Two crane recoveries, eight wrecks, two swimmer rescues, bridge-layer installation and all three collapse phases | Actual bridge placement and crossing |
+| 14 | Jump pad rescue, recovery of the sliding carriage and locomotive, cutting open carriages, passenger placement and four swimmer rescues | Delayed train movement and the waterfall |
 | 15 | Two window paths, water drops, police arrests and transport, two wrecks, fire and casualty objectives | Fire spread without immediate drops, later escape routes |
 
 Mission 15 collects window routes with `Game::GetActors(ACTOR_PATH)` and
@@ -28,3 +28,11 @@ Actor position uses the path's starting point, including backward paths.
 Tow trucks use placement flag 16. Crane recovery uses 2048, including on
 the sliding wagon in Mission 14, which has no other placement flags. Both
 flags survive extraction of a trapped occupant.
+
+Missions 13 and 14 list dive sites before the larger water areas around them.
+The terrain grid preserves these sites under deep or shallow water. A completed
+dive marks the nearest occupied submerged wreck within 250 units recoverable
+and gives its ID to the mission callback. That radius is an approximation.
+For a crane load with physics configured by a script, lowering it to the
+ground leaves the body at rest. In Mission 14 the script waits for this
+before revealing both sections of the sliding carriage for cutting.
