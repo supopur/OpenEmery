@@ -3046,6 +3046,8 @@ Reverse travel is **unknown**. The base result strings contain five pairs of com
 at estimated thresholds of 90%, 80%, 70% and 60%. On mission success, `GetSuccessComment`
 receives a `MissionScoring` computed from the map's legacy scoring table (injuries, deaths,
 burnt houses/vehicles/objects, minutes, budget) and `GetRating()` when defined.
+The replicated success rating is this weighted efficiency, including the script
+multiplier (default 1), even on maps that provide no success comment.
 `StartCutScene` pauses running mission timers while timers started during the cutscene
 continue to run, and `EndCutScene` resumes the paused timers.
 

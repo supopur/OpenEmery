@@ -455,3 +455,28 @@ object ActionMission : MissionScript
     CHECK(sim.world().mover(unit)->actions.empty());
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: mission success replicates weighted efficiency even without a result comment") {
+    model::Map map;
+    map.legacy_scoring.valid = true;
+    map.legacy_scoring.injuries = {0, 4, 1};
+    Simulation sim(map, SimSetup{});
+    vfs::Vfs files;
+    auto created = LegacyScriptHost::create(files);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+    sim.execute(cmd::SetMissionActive{true});
+    sim.execute(cmd::IncMissionCounter{"Person injuries", 1});
+    auto sid = host.load_source("rating.script", R"(
+object RatingMission : MissionScript
+{
+    MissionState GetMissionState() { return MISSION_SUCCEEDED; }
+    float GetRating() { return 0.8f; }
+};
+)");
+    REQUIRE(sid);
+    sim.tick();
+    CHECK(sim.mission_status().result == MissionResult::Succeeded);
+    CHECK(sim.mission_status().rating == doctest::Approx(0.6f));
+}

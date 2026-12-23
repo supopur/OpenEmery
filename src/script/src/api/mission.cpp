@@ -488,20 +488,23 @@ void end_mission(const Target& t, int state) {
     if (state == api::MISSION_FAILED) {
         end.fail_reason = t.string("GetFailReason");
         end.comment = t.string("GetFailComment");
-    } else if (t.has("GetSuccessComment")) {
+    } else {
         sim::Simulation* s = api::bridge::simulation();
         const sim::MissionScoring computed =
             s ? s->compute_mission_scoring(rating_multiplier) : sim::MissionScoring{};
-        api::Mission::MissionScoring scoring;
-        scoring.PersonResult = computed.person_result;
-        scoring.ThingsResult = computed.things_result;
-        scoring.BudgetResult = computed.budget_result;
-        scoring.TimeResult = computed.time_result;
-        scoring.Efficiency = computed.efficiency;
-        const Value args[] = {ObjectRef{"MissionScoring", &scoring}};
-        end.comment = returned_string(t.call("GetSuccessComment", args));
+        // Replicate the same final efficiency the script sees, even without a comment.
+        end.rating = computed.efficiency;
+        if (t.has("GetSuccessComment")) {
+            api::Mission::MissionScoring scoring;
+            scoring.PersonResult = computed.person_result;
+            scoring.ThingsResult = computed.things_result;
+            scoring.BudgetResult = computed.budget_result;
+            scoring.TimeResult = computed.time_result;
+            scoring.Efficiency = computed.efficiency;
+            const Value args[] = {ObjectRef{"MissionScoring", &scoring}};
+            end.comment = returned_string(t.call("GetSuccessComment", args));
+        }
     }
-    end.rating = t.has("GetRating") ? rating_multiplier : 0.0f;
     if (!end.comment.empty()) {
         end.comment = api::texts::resolve(end.comment);
     }
