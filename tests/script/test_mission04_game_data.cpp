@@ -1,4 +1,4 @@
-#include "patrol_mission.hpp"
+#include "player_patrol.hpp"
 
 #include "oe/model/unit.hpp"
 
@@ -18,9 +18,12 @@ TEST_CASE("campaign: Mission 04 rescue the stadium casualties" *
         REQUIRE(world.mover(rw));
         REQUIRE_FALSE(world.mover(rw)->passengers.empty());
         const auto firefighter = world.mover(rw)->passengers.front();
-        s.execute(sim::cmd::LeaveVehicle{firefighter});
+        scene.place(rw, {0, 0, s.ground_height(0, 0)});
+        order(scene, rw, "EmptyCar", rw);
         REQUIRE(scene.until([&] { return !world.mover(firefighter)->vehicle; }, 150));
-        s.execute(sim::cmd::SetEquipment{firefighter, model::kEquipShears});
+        scene.place(firefighter, scene.at(rw));
+        order(scene, firefighter, "GetShears", rw);
+        REQUIRE(scene.until([&] { return s.equipment(firefighter) == model::kEquipShears; }, 250));
         for (const auto* name : {"truck1", "truck2"}) {
             CAPTURE(name);
             const auto truck = world.find_by_name(name);
@@ -28,27 +31,32 @@ TEST_CASE("campaign: Mission 04 rescue the stadium casualties" *
             const auto racer = world.mover(truck)->enclosed_person;
             REQUIRE(racer);
             scene.place(firefighter, scene.at(truck));
-            s.execute(sim::cmd::UseEquipment{firefighter, truck, 0, {}, 6});
-            REQUIRE(scene.until([&] { return !world.mover(truck)->enclosed_person; }, 180));
+            order(scene, firefighter, "UseShears", truck);
+            REQUIRE(scene.until([&] { return !world.mover(truck)->enclosed_person; }, 350));
             CHECK(s.persons().find(racer)->injured);
         }
         const auto tire = world.find_by_name("tire1");
         REQUIRE(tire);
-        scene.place(firefighter, scene.at(tire));
-        s.execute(sim::cmd::SetEquipment{firefighter, 0});
-        sim::cmd::PushOrder pull;
-        pull.object = firefighter;
-        pull.kind = sim::OrderKind::Pull;
-        pull.target = tire;
-        s.execute(pull);
-        REQUIRE(scene.until([&] { return world.mover(firefighter)->pulling == tire; }, 40));
-        auto away = scene.at(tire);
-        away.x += 500;
-        s.execute(sim::cmd::SetPosition{firefighter, away});
-        s.tick();
-        pull.kind = sim::OrderKind::StopPull;
-        s.execute(pull);
-        s.tick();
+        REQUIRE(s.has_blocked_person(tire));
+        net::CallUnit technical;
+        technical.service = 3;
+        technical.unit = "FGRR";
+        const auto crane = world.next_id();
+        scene.client.send(technical);
+        scene.step();
+        CAPTURE(s.money());
+        REQUIRE(world.mover(crane));
+        auto location = scene.at(tire);
+        location.y += 700;
+        scene.place(crane, location);
+        order(scene, crane, "LiftWithCrane", tire);
+        REQUIRE(scene.until([&] { return !world.mover(crane)->carried_objects.empty(); }, 180));
+        net::Click drop{};
+        drop.position = location;
+        drop.position.x += 650;
+        scene.client.send(net::Order{{crane}, "DropWithCrane", drop});
+        scene.step();
+        REQUIRE(scene.until([&] { return world.mover(crane)->carried_objects.empty(); }, 180));
         CHECK_FALSE(s.has_blocked_person(tire));
 
         // Treat all patients concurrently so the last casualty also gets a doctor in time.
@@ -78,20 +86,26 @@ TEST_CASE("campaign: Mission 04 rescue the stadium casualties" *
             r.doctor = crew[0];
             r.team = crew[1];
             r.entry = scene.at(r.ambulance);
-            scene.place(r.ambulance, scene.at(r.patient));
-            s.execute(sim::cmd::LeaveVehicle{r.doctor});
-            s.execute(sim::cmd::LeaveVehicle{r.team});
+            auto park = scene.at(r.patient);
+            park.x += 500;
+            scene.place(r.ambulance, park);
+            order(scene, r.ambulance, "EmptyCar", r.ambulance);
         }
         for (const auto& r : rescues) {
             REQUIRE(scene.until([&] { return world.mover(r.ambulance)->passengers.empty(); }, 150));
-            scene.place(r.doctor, scene.at(r.patient));
-            s.execute(sim::cmd::Heal{r.doctor, r.patient});
+            auto approach = scene.at(r.patient);
+            approach.y += 90;
+            scene.place(r.doctor, approach);
+            order(scene, r.doctor, "Heal", r.patient);
         }
         for (const auto& r : rescues) {
             CAPTURE(r.patient.value);
             REQUIRE(scene.until([&] { return s.persons().find(r.patient)->stable; }, 2400));
-            scene.place(r.team, scene.at(r.patient));
-            s.execute(sim::cmd::Lift{r.team, r.patient});
+            scene.place(r.doctor, scene.at(r.ambulance));
+            auto approach = scene.at(r.patient);
+            approach.y += 90;
+            scene.place(r.team, approach);
+            order(scene, r.team, "Lift", r.patient);
         }
         for (const auto& r : rescues) {
             CAPTURE(r.patient.value);
@@ -102,10 +116,10 @@ TEST_CASE("campaign: Mission 04 rescue the stadium casualties" *
             parking.z = s.ground_height(0, 0);
             scene.place(r.ambulance, parking);
             scene.place(r.team, scene.at(r.ambulance));
-            s.execute(sim::cmd::EnterVehicle{r.team, r.ambulance});
+            order(scene, r.team, "EnterCar", r.ambulance);
             REQUIRE(scene.until([&] { return !world.mover(r.ambulance)->transports.empty(); }, 300));
             scene.place(r.ambulance, r.entry);
-            scene.depart(r.ambulance);
+            order(scene, r.ambulance, "GoHome", r.ambulance);
             REQUIRE(scene.until([&] { return !world.exists(r.patient); }, 900));
         }
         REQUIRE(scene.until([&] { return s.mission_status().result == sim::MissionResult::Succeeded; }, 60));
