@@ -278,6 +278,11 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
     if (!proto) {
         return out;
     }
+    if (const auto* pad = proto->child("JumppadTarget"); pad && pad->get_int("IsUsed").value_or(0)) {
+        const auto x = pad->get_float("PosX"), y = pad->get_float("PosY"), z = pad->get_float("PosZ");
+        if (x && y && z && std::isfinite(*x) && std::isfinite(*y) && std::isfinite(*z))
+            out.jumppad_target = Vec3{*x, *y, *z};
+    }
     if (const auto* rig = proto->child("Aerial")) {
         model::AerialRig a;
         bool valid = true;

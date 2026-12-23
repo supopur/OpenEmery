@@ -910,6 +910,7 @@ class Simulation {
 
     // Unit data of an object's prototype, or nullptr.
     const model::UnitPrototype* unit(ObjectId id) const;
+    std::optional<Vec3> jumppad_target(ObjectId house) const;
     std::optional<Vec3> house_door_point(ObjectId house, int child, float offset) const;
     // Where a person standing at `from` stands to use a door of `object`: `gap` units
     // in front of its nearest door of that use (any use if `use` is None; entrance doors

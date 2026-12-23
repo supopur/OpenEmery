@@ -264,6 +264,12 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
   axe hint near that office and checks for axe work inside the warehouse.
   Two entrances also use 17. Their initial lock still follows the building's
   placement flags. The meaning of 16 and 18 remains unknown.
+- **Confirmed** on the installed base open houses. 60 include a
+  `JumppadTarget` child, six with `IsUsed = 1`, including the virtual
+  floors in missions 15 and 16. The target's `PosX/PosY/PosZ` are **likely**
+  local to the floor. OpenEmery applies the house rotation and translation
+  to obtain the target for the jump pad command. Incomplete coordinates
+  and disabled targets are ignored.
 - **Confirmed** in the 369 base `Prototypes/OpenHouses` files. 58 prototypes have
   at least one wall, door or ceiling child. Of these, 52 have ceiling children,
   47 mark one entrance, ten mark two and one marks none. All 94 door child

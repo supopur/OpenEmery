@@ -2931,6 +2931,16 @@ void Simulation::init_unit(Mover& m, const std::string& prototype) {
     }
 }
 
+std::optional<Vec3> Simulation::jumppad_target(ObjectId house) const {
+    const auto slot = world_.slot(house);
+    if (slot == World::kNoSlot || world_.kind(slot) != ObjectKind::OpenHouse) return std::nullopt;
+    const auto* u = unit(house);
+    if (!u || !u->jumppad_target) return std::nullopt;
+    const Vec3 point = world_.position(slot) + rotate(world_.rotation(slot), *u->jumppad_target);
+    if (!std::isfinite(point.x) || !std::isfinite(point.y) || !std::isfinite(point.z)) return std::nullopt;
+    return point;
+}
+
 std::optional<Vec3> Simulation::house_door_point(ObjectId house, int child, float offset) const {
     const auto* u = unit(house);
     const auto* door = u ? u->house_door(child) : nullptr;

@@ -130,6 +130,36 @@ std::vector<bridge::HandleItem> collect_open_houses(const char* name_filter) {
 
 // --- OpenHouse ---------------------------------------------------------------
 
+bool OpenHouse::HasJumppadTarget() const {
+    sim::ObjectId id;
+    const auto* s = bound_house(*this, id);
+    return s && s->jumppad_target(id).has_value();
+}
+
+Vector OpenHouse::GetJumppadTarget() const {
+    sim::ObjectId id;
+    const auto* s = bound_house(*this, id);
+    return s ? bridge::vec_to_legacy(s->jumppad_target(id).value_or(Vec3{})) : Vector{};
+}
+
+void OpenHouse::GetJumppadTarget(float& x, float& y, float& z) const {
+    const Vector point = GetJumppadTarget();
+    x = point.x;
+    y = point.y;
+    z = point.z;
+}
+
+bool Game::ExistsHouseForJumpad() {
+    const auto* s = bridge::simulation();
+    if (!s) return false;
+    const auto& world = s->world();
+    for (std::uint32_t slot = 0; slot < world.size(); ++slot) {
+        if (world.kind(slot) == sim::ObjectKind::OpenHouse && !(world.flags(slot) & sim::kHidden) &&
+            s->jumppad_target(world.id(slot))) return true;
+    }
+    return false;
+}
+
 int OpenHouse::GetEntranceDoorID() const {
     sim::ObjectId id;
     sim::Simulation* s = bound_house(*this, id);

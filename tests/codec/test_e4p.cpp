@@ -276,6 +276,26 @@ TEST_CASE("door actions distinguish a locked inner door from the entrance") {
     CHECK_FALSE(unit.doors[2].initially_locked);
 }
 
+TEST_CASE("open houses retain only enabled and complete jump pad targets") {
+    PropertyDocument doc;
+    doc.root.children.push_back(named("Prototype"));
+    auto& proto = doc.root.children.back();
+    proto.children.push_back(named("JumppadTarget"));
+    auto& pad = proto.children.back();
+    pad.set("IsUsed", std::int32_t{1});
+    pad.set("PosX", 12.0f);
+    pad.set("PosY", -8.0f);
+    CHECK_FALSE(unit_prototype(doc).jumppad_target);
+    pad.set("PosZ", -50.0f);
+    const auto unit = unit_prototype(doc);
+    REQUIRE(unit.jumppad_target);
+    CHECK(unit.jumppad_target->x == 12.0f);
+    CHECK(unit.jumppad_target->y == -8.0f);
+    CHECK(unit.jumppad_target->z == -50.0f);
+    pad.set("IsUsed", std::int32_t{0});
+    CHECK_FALSE(unit_prototype(doc).jumppad_target);
+}
+
 TEST_CASE("object prototypes retain their normal surface terrain") {
     PropertyDocument doc;
     doc.root.children.push_back(named("Prototype"));

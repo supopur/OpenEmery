@@ -46,7 +46,6 @@ bool Game::ExistsLockedHouse() { return false; }
 bool Game::ExistsAskablePerson() { return false; }
 bool Game::ExistsFreeDLK() { return false; }
 bool Game::ExistsRepairableCar() { return false; }
-bool Game::ExistsHouseForJumpad() { return false; }
 bool Game::ExistsInstalledJumppad() { return false; }
 bool Game::ExistsInstalledRoadblock() { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, int, int) { return false; }
@@ -160,9 +159,6 @@ GameObjectList GameObjectList::GetSelectedGameObjects() { return {}; }
 int GameObjectList::GetNumObjectsWithStatus(int) { return 0; }
 void Math::CrossProduct(float, float, float, float&, float&, float&) {}
 void OpenHouse::SetDoorCollision(int, bool) {}
-bool OpenHouse::HasJumppadTarget() const { return false; }
-Vector OpenHouse::GetJumppadTarget() const { return {}; }
-void OpenHouse::GetJumppadTarget(float&, float&, float&) const {}
 bool OpenHouse::HasJumppad() const { return false; }
 bool OpenHouse::IsJumppadInstalling() const { return false; }
 bool OpenHouse::IsJumppadInstalled() const { return false; }

@@ -608,6 +608,10 @@ OpenHouse::GetDoorPosition(int,bool,float&,float&,float&) const
 OpenHouse::GetEntrancePosition(bool,float&,float&,float&) const
 OpenHouse::IsDoor(int) const
 OpenHouse::HasGroundEntrance() const
+OpenHouse::HasJumppadTarget() const
+OpenHouse::GetJumppadTarget() const
+OpenHouse::GetJumppadTarget(float&,float&,float&) const
+Game::ExistsHouseForJumpad()
 OpenHouse::NumSquadPersonsInside() const
 OpenHouse::NumNonSquadPersonsInside() const
 OpenHouse::GetSquadPersonsInside()

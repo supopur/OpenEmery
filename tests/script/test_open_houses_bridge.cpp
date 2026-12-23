@@ -21,6 +21,7 @@ SimSetup house_setup() {
     model::UnitPrototype house;
     house.doors = {{{0, -300, 0}, model::DoorUse::None, true, {}, {}, 7700, 0, {0, -1, 0}},
                    {{200, 0, 0}, model::DoorUse::None, false, {}, {}, 91, 4}};
+    house.jumppad_target = Vec3{100, -500, 35};
     s.units["house_ground.e4p"] = house;
 
     model::UnitPrototype roof_only;
@@ -85,6 +86,13 @@ int TestHouseListAndDoors()
     OpenHouse *bare = bareList.GetOpenHouse(0);
     Vector barePos = bare->GetEntrancePosition(true, 200.f);
     if (barePos.x > 2999.f && barePos.x < 3001.f) mask |= 8192;
+
+    Vector jump = h->GetJumppadTarget();
+    float jx = 0, jy = 0, jz = 0;
+    h->GetJumppadTarget(jx, jy, jz);
+    if (Game::ExistsHouseForJumpad() && h->HasJumppadTarget() && !bare->HasJumppadTarget()
+        && jump.x == 1100.f && jump.y == 500.f && jump.z == 35.f
+        && jx == jump.x && jy == jump.y && jz == jump.z) mask |= 16384;
 
     float fx = 0, fy = 0, fz = 0;
     h->GetDoorPosition(eid, true, fx, fy, fz);
@@ -176,7 +184,7 @@ TEST_CASE("OpenHouse list, doors, ceiling and persons inside bridge") {
     auto sid = host.load_source("Scripts/Game/Command/open_houses_test.script", kScript);
     REQUIRE(sid);
 
-    CHECK(call_int(host, *sid, "TestHouseListAndDoors") == 16383);
+    CHECK(call_int(host, *sid, "TestHouseListAndDoors") == 32767);
     sim.execute(cmd::SetHouseState{house, 91, false, true});
     CHECK(call_int(host, *sid, "TestOpenLockedDoor") == 3);
     CHECK(sim.world().house_state(house).doors.at(91).first);
