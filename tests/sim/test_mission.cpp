@@ -172,6 +172,7 @@ TEST_CASE("sim mission: counters, injuries and triggers") {
     sim.tick();
     CHECK(sim.is_in_trigger("alarm_zone", {0, 0, 0}));
     CHECK_FALSE(sim.is_triggering(person, "alarm_zone"));
+    CHECK(sim.trigger_objects("alarm_zone", 0xFFu).size() == 1);
     CHECK(calls.of(MissionCall::Kind::Trigger).size() == 3);
 }
 

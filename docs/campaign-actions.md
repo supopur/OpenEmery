@@ -49,3 +49,7 @@ visible patients. The script confirms victory after air drops extinguish
 the remaining fires and the ambulances leave. The test shortens travel,
 skips water refills, treatment and stretcher loading, and resolves the
 emergency before the late aircraft crash sequence.
+
+Mission 19 deactivates the tunnel trigger and polls the area for civilians,
+responders and evacuees aboard vehicles. Deactivation suppresses trigger
+events. Occupancy queries still return visible objects in the area.

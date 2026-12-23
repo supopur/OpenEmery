@@ -160,6 +160,9 @@ int CheckTriggerAfterMove()
     if (list.GetNumObjects() != 1) return 0;
     if (!Game::IsSquadInTrigger("zone_1")) return 0;
     Game::DeactivateTrigger("zone_1");
+    GameObjectList occupants;
+    Game::CollectObstaclesOnTrigger("zone_1", occupants);
+    if (occupants.GetNumObjects() != 1) return 0;
     if (!Game::IsInTrigger("zone_1", Vector(0.0f, 0.0f, 0.0f))) return 0;
     Game::ActivateTrigger("zone_1");
     return Game::IsInTrigger("zone_1", Vector(0.0f, 0.0f, 0.0f)) ? 1 : 0;

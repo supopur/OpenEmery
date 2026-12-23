@@ -621,8 +621,9 @@ bool Simulation::is_triggering(ObjectId object, std::string_view name) const {
 
 std::vector<ObjectId> Simulation::trigger_objects(std::string_view name, std::uint32_t kind_mask) const {
     std::vector<ObjectId> out;
+    // Mission 19 polls its tunnel after disabling enter/leave events.
     for (const MapTrigger& t : triggers_) {
-        if (!t.active || !same_ci(t.name, name)) {
+        if (!same_ci(t.name, name)) {
             continue;
         }
         for (std::uint32_t s = 0; s < world_.size(); ++s) {
