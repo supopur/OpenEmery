@@ -613,3 +613,18 @@ TEST_CASE("open house: axe work succeeds where no door is locked") {
     }
     CHECK(succeeded);
 }
+
+TEST_CASE("unit actions: a returning patrol at a two-lane map gate can leave with its passenger") {
+    SimSetup setup = unit_setup();
+    setup.base = Vec3{360, 20, 0};
+    setup.entry_lanes.emplace_back(Vec3{}, Vec3{0, -1500, 0});
+    Simulation sim(setup);
+    const auto car = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "car", {});
+    const auto person = spawn(sim, ObjectKind::Person, "", "passenger", {});
+    sim.execute(cmd::AddPassenger{car, person});
+    REQUIRE(sim.world().mover(person)->vehicle == car);
+    sim.execute(cmd::ReturnToBase{car});
+    sim.tick();
+    CHECK_FALSE(sim.world().exists(car));
+    CHECK_FALSE(sim.world().exists(person));
+}

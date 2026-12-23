@@ -3303,6 +3303,16 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (inside || !setup_.base || m.params.mover_class == MoverClass::Airplane) {
             return !inside; // leaves at once, or flies there (update)
         }
+        // An arrival lane and the adjacent exit form a gate. At the map edge
+        // their endpoints can both be off the road grid. A vehicle already at
+        // that gate need not plan an impossible U-turn across the two lanes.
+        if (m.ground_vehicle() && distance_xy(pos, *setup_.base) <= 500 &&
+            std::ranges::any_of(setup_.entry_lanes, [&](const auto& lane) {
+                return distance_xy(lane.first, *setup_.base) <= 500 && distance_xy(pos, lane.first) <= 500;
+            })) {
+            reset_route(m);
+            return true;
+        }
         return plan_move(m, *setup_.base);
     case Action::Type::DeleteOwner:
     case Action::Type::SwitchAnim:

@@ -54,3 +54,13 @@ The legacy `Mission::IsObjectiveAccomplished` therefore treats an absent
 named objective as already satisfied during an active mission (**likely**).
 `HasObjective` still reports absence and the mission display and counts
 include only explicitly added tasks. Adding a task makes it pending.
+
+## Returning through a two-lane map gate
+
+The installed stadium, station and safe-house maps have adjacent entry
+and exit points about 350–380 units apart. A car already at the entry
+could fail route planning while trying to cross to the neighbouring exit
+and strand everyone aboard. A ground vehicle within 500 horizontal units
+of both endpoints of such a gate may leave immediately on ReturnToBase.
+The endpoints themselves must also be within 500 units of each other.
+This is an OpenEmery tolerance. Other approaches still use the planner.
