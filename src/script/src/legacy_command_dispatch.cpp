@@ -511,9 +511,9 @@ CommandChoice choose(LegacyScriptHost& host, sim::Simulation& sim, std::span<con
     auto bar = *shared;
     // The equipment row is evaluated after the main buttons.
     std::stable_partition(bar.begin(), bar.end(), [](const auto& button) { return !button.equipment; });
-    const auto moves = std::count_if(bar.begin(), bar.end(), [](const auto& button) {
+    const bool auto_move = !target && std::count_if(bar.begin(), bar.end(), [](const auto& button) {
         return button.enabled && movement(button.name);
-    });
+    }) == 1;
     CommandChoice best;
     std::size_t count = 0;
     for (const auto& button : bar) {
@@ -541,9 +541,9 @@ CommandChoice choose(LegacyScriptHost& host, sim::Simulation& sim, std::span<con
                 continue;
             }
             CommandChoice choice{target, c->name, std::move(check), activate, button.left_click};
-            // A sole movement mode is automatically current while it accepts the target.
-            // A double-click instead takes the first double-clickable candidate.
-            if (double_click || (moves == 1 && movement(button.name))) {
+            // A single movement mode is the default on bare ground. On an actor, even
+            // a valid move must compete with actions such as entering the vehicle.
+            if (double_click || (auto_move && movement(button.name))) {
                 return choice;
             }
             ++count;

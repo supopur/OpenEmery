@@ -250,11 +250,13 @@ flies), each unit runs its own default instead. A command picked by self-click a
 skipped then, since picking takes the whole selection. The hover asks at most the first 8
 units one by one. A unit list from a client is taken once per unit and at most 512 units.
 
-- **Movement.** With just one enabled movement mode (`MoveTo` or `FlyTo`), OpenEmery
-  treats it as current while it accepts the target. A picked command gets the first
-  target check. If a picked movement command refuses, context selection continues.
-  A refused non-movement command does not fall back to another action. With both movement modes present, neither gets automatic preference.
-  A custom command competes by priority regardless of its position in the list.
+- **Movement.** On bare ground OpenEmery gives a single enabled movement mode
+  (`MoveTo` or `FlyTo`) first choice. With both modes enabled, neither gets that
+  preference. On an actor, movement competes by priority, even when the actor
+  accepts walking. For example, `EnterCar` (5000) beats `MoveTo` (350)
+  on a fire engine. An explicitly picked command always gets the first target
+  check. If a picked movement command refuses, context selection continues.
+  A refused non-movement command does not fall back to another action.
 - **Other candidates.** Ordinary groups supply their representative. Ungrouped commands
   and equipment commands compete individually, with equipment evaluated last. At least
   one caller must pass the availability and target checks. Read priority after the

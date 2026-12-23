@@ -115,8 +115,16 @@ TEST_CASE("command dispatch: bar, default actions, running commands") {
     SUBCASE("default actions") {
         // On the ground: no self-click command accepts it, so the first command (moving).
         CHECK(default_command(host, sim, doc, sim::kNoObject, {100, 100, 0}) == "MoveTo");
-        // On a vehicle: EnterCar (200) over moving.
-        CHECK(default_command(host, sim, doc, car, {0, 0, 0}) == "EnterCar");
+        // A vehicle can accept both. Only an explicit move overrides EnterCar (200).
+        REQUIRE(check_target(host, sim, "MoveTo", doc, car, {}).valid);
+        const sim::ObjectId units[] = {doc};
+        const auto board = choose_command(host, sim, units, car, {});
+        CHECK(board.command == "EnterCar");
+        CHECK(board.check.cursor == "entercar");
+        CHECK(choose_command(host, sim, units, car, {}, false, "MoveTo").command == "MoveTo");
+        sim.execute(sim::cmd::EnableCommand{doc, "EnterCar", false});
+        CHECK(default_command(host, sim, doc, car, {}) == "MoveTo");
+        sim.execute(sim::cmd::EnableCommand{doc, "EnterCar", true});
         // On a person: Heal (300); EnterCar's valid targets leave it out.
         CHECK(default_command(host, sim, doc, doc2, {600, 0, 0}) == "Heal");
         // On itself: the double-clickable commands; GoHome raises itself when loaded.
@@ -271,9 +279,10 @@ TEST_CASE("command dispatch: a click on map objects goes to the first one a comm
     CHECK(scenery_click(host, sim, "MoveTo", ff, under_bush, at).command == "UseStandpipe");
     CHECK_FALSE(scenery_click(host, sim, "EnterCar", ff, under_bush, at).target);
 
-    // The automatic MoveTo accepts a walkable point even when WalkTo ranks higher.
+    // Automatic movement takes bare ground. Even walkable objects use priority.
     sim.execute(sim::cmd::AssignCommand{ff, "WalkTo"});
-    CHECK(default_command(host, sim, ff, leaves, at) == "MoveTo");
+    CHECK(default_command(host, sim, ff, sim::kNoObject, at) == "MoveTo");
+    CHECK(default_command(host, sim, ff, leaves, at) == "WalkTo");
     CHECK(default_command(host, sim, ff, water, at) == "WalkTo");
     // A custom name does not get the automatic movement slot. Ordinary priority
     // puts WalkTo (200) ahead of the valid object command (0).

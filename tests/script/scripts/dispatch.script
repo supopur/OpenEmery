@@ -7,7 +7,7 @@ object MoveTo : CommandScript
 	MoveTo()
 	{
 		SetIcon("moveto");
-		SetValidTargets(ACTOR_FLOOR | ACTOR_OBJECT);
+		SetValidTargets(ACTOR_FLOOR | ACTOR_OBJECT | ACTOR_VEHICLE);
 		SetDeselectCaller(false);
 	}
 	bool CheckTarget(GameObject *Caller, Actor *Target, int childID)
