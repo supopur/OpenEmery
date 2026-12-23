@@ -1,0 +1,131 @@
+#include "rescue_mission.hpp"
+
+using namespace oe;
+
+namespace {
+
+void tyre_yard(test_campaign::Scene& scene) {
+    auto& s = scene.s;
+    const auto& world = scene.world;
+    auto& client = scene.client;
+    const auto until = [&](auto done, int ticks = 600) { return scene.until(done, ticks); };
+    const auto advance = [&](int ticks) {
+        while (ticks-- > 0) s.tick();
+        scene.step();
+    };
+    const auto order = [&](sim::ObjectId who, const char* command, sim::ObjectId target) {
+        net::Click click{};
+        click.target = target;
+        click.position = scene.at(target);
+        client.send(net::Order{{who}, command, click, who == target});
+        scene.step();
+    };
+    const auto dispatch = [&](net::CallUnit call) {
+        const auto id = world.next_id();
+        client.send(call);
+        scene.step();
+        REQUIRE(world.mover(id));
+        return id;
+    };
+    advance(20);
+    CHECK(s.script_audio().soundtrack == "2");
+    CHECK(client.navigator().fire_blink);
+    REQUIRE(s.has_mission_objective("EXTINGUISH_FIRES"));
+    REQUIRE(s.has_mission_objective("TRANSPORT_INJURED"));
+    net::NavigatorReport report;
+    report.window_open = report.fire_window_open = true;
+    client.send(report);
+    scene.step();
+    advance(12);
+    CHECK(!client.navigator().blinking_vehicles.empty());
+    report.selected_vehicle = "GTF";
+    client.send(report);
+    scene.step();
+    advance(12);
+    CHECK(client.navigator().blinking_vehicles.empty());
+    net::CallUnit engine;
+    engine.unit = "GTF";
+    engine.crew_chosen = true;
+    engine.crew.assign(4, "FIREFIGHTERMASK");
+    const auto gtf = dispatch(engine);
+    const auto crew = world.mover(gtf)->passengers;
+    REQUIRE(crew.size() == 4);
+    // Shorten the journeys between assignments. Dispatch, equipment, spraying,
+    // treatment, stretcher work, boarding and returns all use the client orders.
+    const Vec3 parking{-1600, -350, -782};
+    scene.place(gtf, {-2100, -250, -782});
+    order(gtf, "EmptyCar", gtf);
+    REQUIRE(until([&] { return world.mover(gtf)->passengers.empty(); }));
+    advance(20);
+    for (const auto ff : crew) order(ff, "GetFirehose", gtf);
+    for (const auto ff : crew) {
+        REQUIRE(until([&] { return s.equipment(ff) == model::kEquipFireHose; }));
+    }
+    advance(20);
+    CHECK_FALSE(s.is_mission_timer_started("CheckTutorialState"));
+    for (std::size_t n = 0; n < crew.size(); ++n) {
+        const auto stand = s.connector_stand_point(gtf, static_cast<int>(n), 40);
+        REQUIRE(stand);
+        scene.place(crew[n], *stand);
+        order(crew[n], "AttachFireHose", gtf);
+    }
+    for (const auto ff : crew) REQUIRE(until([&] { return s.hose_of(ff) != nullptr; }, 150));
+    std::vector<sim::ObjectId> fires;
+    s.fire().burning_objects(fires);
+    REQUIRE(fires.size() >= 4);
+    const auto hall = world.find_by_name("tireshall");
+    REQUIRE(hall);
+    for (const auto ff : crew) {
+        auto nozzle = scene.at(hall);
+        nozzle.y -= 365;
+        nozzle.z = s.ground_height(nozzle.x, nozzle.y);
+        scene.place(ff, nozzle);
+        order(ff, "Extinguish", hall);
+    }
+    // Additional monitors keep the yard fires from spreading to the shelves.
+    suppress(scene, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p");
+    for (const auto ff : crew) CHECK_FALSE(s.persons().find(ff)->injured);
+    REQUIRE(until([&] { return s.is_mission_objective_accomplished("EXTINGUISH_FIRES"); }, 50));
+    std::vector<sim::ObjectId> patients;
+    for (const auto& person : s.persons().all()) {
+        if (person.injured && !person.dead) patients.push_back(person.id);
+    }
+    REQUIRE(patients.size() == 3);
+    net::CallUnit ambulance;
+    ambulance.unit = "RTW";
+    ambulance.service = 2;
+    for (const auto patient : patients) {
+        CAPTURE(patient.value);
+        const auto rtw = dispatch(ambulance);
+        const auto entry = scene.at(rtw);
+        const auto medics = world.mover(rtw)->passengers;
+        REQUIRE(medics.size() == 2);
+        const auto doctor = medics.front(), team = medics.back();
+        scene.place(rtw, parking);
+        order(rtw, "EmptyCar", rtw);
+        REQUIRE(until([&] { return world.mover(rtw)->passengers.empty(); }));
+        scene.place(doctor, scene.at(patient));
+        order(doctor, "Heal", patient);
+        REQUIRE(until([&] { return s.persons().find(patient)->stable; }, 2400));
+        scene.place(team, scene.at(patient));
+        order(team, "Lift", patient);
+        REQUIRE(until([&] { return s.persons().find(patient)->carried_by == team; }));
+        scene.place(team, scene.at(rtw));
+        order(team, "EnterCar", rtw);
+        REQUIRE(until([&] { return !world.mover(rtw)->transports.empty(); }));
+        CHECK(world.mover(rtw)->transports.front() == patient);
+        scene.place(rtw, entry);
+        order(rtw, "GoHome", rtw);
+        REQUIRE(until([&] { return !world.exists(rtw); }, 1800));
+        CHECK_FALSE(world.exists(patient));
+    }
+    REQUIRE(until([&] { return s.mission_status().result == sim::MissionResult::Succeeded; }, 50));
+    CHECK(s.all_mission_objectives_accomplished());
+    CHECK(s.mission_counter("Civil deaths") == 0);
+}
+
+} // namespace
+
+TEST_CASE("campaign: Mission 02 tyre yard" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    test_campaign::run("Maps/m02.e4m", tyre_yard);
+}
