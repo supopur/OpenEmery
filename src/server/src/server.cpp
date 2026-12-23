@@ -938,8 +938,11 @@ struct GameServer::Impl {
         }
         if (it->vehicle) {
             s.script_presentation().player(c.player).report_order(it->id, m.to_target);
-            const sim::Mover* mv = s.world().mover(id);
-            if (!mv || mv->params.mover_class != sim::MoverClass::Airplane) {
+            if (const sim::Mover* mv = s.world().mover(id);
+                mv && mv->params.mover_class != sim::MoverClass::Airplane &&
+                mv->params.mover_class != sim::MoverClass::Boat &&
+                mv->params.mover_class != sim::MoverClass::Ship &&
+                mv->params.mover_class != sim::MoverClass::HeliLanding) {
                 s.execute(sim::cmd::SetLight{id, sim::LightKind::Blue, 1});
             }
         }

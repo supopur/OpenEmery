@@ -1,5 +1,18 @@
 # Playing OpenEmery
 
+## macOS developer preview
+
+On an Apple Silicon Mac running macOS 26 or later, open the DMG and drag
+**OpenEmery** and optionally **OpenEmery Editor** into **Applications**.
+Eject the disk image and launch each app from Applications. Choose your
+own Emergency 4 or 911: First Responders installation or its `Data` folder.
+The apps remember their choices separately. Allow local network access
+for LAN play. The game includes the internet multiplayer helper.
+
+The preview is ad-hoc signed and has no Apple notarization. If macOS blocks
+a downloaded copy, verify its source and checksum before using **Open Anyway**
+in **System Settings → Privacy & Security** for that app.
+
 ## Windows developer preview
 
 Run the x64 installer on Windows 10 or later with a Vulkan-capable graphics driver.

@@ -1154,6 +1154,7 @@ TEST_CASE("server: mission dispatch drives in from outside the playable area" *
     host.client->send(call);
     step(server, {&host});
     REQUIRE(world.exists(id));
+    CHECK(world.lights(id).blue);
     const auto start = world.position(world.slot(id));
     REQUIRE(world.mover(id));
     CHECK(start.x < -6200);

@@ -2173,9 +2173,6 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::ReturnToBase>) {
                 if (check_mover(c.object)) {
                     push_action(c.object, action(Action::Type::ReturnToBase), c.insert);
-                    if (world_.kind(world_.slot(c.object)) == ObjectKind::Vehicle) {
-                        apply(CommandMessage{kSystemPlayer, cmd::SetLight{c.object, LightKind::Blue, 0}});
-                    }
                 }
             } else if constexpr (std::is_same_v<T, cmd::DeleteOwner>) {
                 // Any object has an action list in the original (doors, barriers, props).
@@ -3162,6 +3159,9 @@ bool Simulation::start_action(Mover& m, Action& a) {
         return plan_walk(m, pos, vehicle_door(*v, pos)) || plan_walk(m, pos, world_.position(v->slot));
     }
     case Action::Type::ReturnToBase:
+        if (world_.kind(m.slot) == ObjectKind::Vehicle) {
+            apply(CommandMessage{kSystemPlayer, cmd::SetLight{m.id, LightKind::Blue, 0}});
+        }
         if (inside || !setup_.base || m.params.mover_class == MoverClass::Airplane) {
             return !inside; // leaves at once, or flies there (update)
         }
@@ -6939,7 +6939,19 @@ void Simulation::tick() {
             const char* event = name.empty() ? "AnimationFinished" : (d.open ? "DoorOpened" : "DoorClosed");
             world_.events().raise({event, id, d.person, d.open ? 1 : 0, 0, d.duration, name, 0});
             if (!name.empty() && !d.open && world_.kind(world_.slot(id)) == ObjectKind::Vehicle) {
-                closed_vehicle_doors.push_back(id);
+                const Mover* mv = world_.mover(id);
+                const bool road_vehicle = !mv || (mv->params.mover_class != MoverClass::Airplane &&
+                                                  mv->params.mover_class != MoverClass::Boat &&
+                                                  mv->params.mover_class != MoverClass::Ship &&
+                                                  mv->params.mover_class != MoverClass::HeliLanding);
+                const model::UnitPrototype* u = unit(id);
+                const bool is_door = name.rfind("type:", 0) == 0 ||
+                                     (u && std::any_of(u->doors.begin(), u->doors.end(), [&](const model::UnitDoor& door) {
+                                         return lower_ascii(door.name) == name;
+                                     }));
+                if (road_vehicle && is_door && std::ranges::find(closed_vehicle_doors, id) == closed_vehicle_doors.end()) {
+                    closed_vehicle_doors.push_back(id);
+                }
             }
         }
         return true;
@@ -6947,7 +6959,7 @@ void Simulation::tick() {
     for (const ObjectId id : closed_vehicle_doors) {
         apply(CommandMessage{kSystemPlayer,
                              cmd::PlaySound{"mod:Audio/FX/Vehicles/CarDoorClose.wav",
-                                            world_.position(world_.slot(id)), true, false, 1.0f, id}});
+                                            world_.position(world_.slot(id)), true, false, 0.3f, id}});
     }
     update_sounds(); // after everything moved
     update_area_events();

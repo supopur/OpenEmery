@@ -130,11 +130,18 @@ TEST_CASE("sounds: closing a vehicle door plays CarDoorClose") {
     door.name = "door1";
     door.use = model::DoorUse::Equipment;
     proto.doors.push_back(door);
+    proto.animations.push_back("ladder");
     SimSetup setup;
     setup.units.emplace("car", proto);
     Simulation sim(setup);
     const ObjectId car = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "car", {}, 0, PlayerId{1}});
+    sim.execute(cmd::PlayDoorAnimation{car, "ladder", false, 0.05f, {}});
+    for (int i = 0; i < 4; ++i) sim.tick();
+    for (const ScriptSound& s : sim.sounds()) {
+        CHECK(s.path != "mod:Audio/FX/Vehicles/CarDoorClose.wav");
+    }
+
     sim.execute(cmd::PlayDoorAnimation{car, "door1", true, 0.05f, {}});
     for (int i = 0; i < 4; ++i) sim.tick();
     sim.execute(cmd::PlayDoorAnimation{car, "door1", false, 0.05f, {}});

@@ -247,12 +247,17 @@ TEST_CASE("lights: players can switch blue lights only on vehicles they control"
     CHECK_FALSE(lit(sim.world().lights(car), model::LightGroup::Head));
 }
 
-TEST_CASE("lights: ReturnToBase turns blue lights off") {
+TEST_CASE("lights: ReturnToBase turns blue lights off when it starts") {
     Simulation sim(SimSetup{});
     const ObjectId car = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "rescue", {}, 0, kHostPlayer});
     sim.execute(cmd::SetLight{car, LightKind::Blue, 1});
     CHECK(lit(sim.world().lights(car), model::LightGroup::Blue));
-    sim.execute(cmd::ReturnToBase{car});
+    sim.execute(cmd::Wait{car, 0.1f});
+    sim.execute(cmd::ReturnToBase{car, ActionInsert::Append});
+    sim.tick();
+    // Wait is still running; ReturnToBase has not started yet.
+    CHECK(lit(sim.world().lights(car), model::LightGroup::Blue));
+    for (int i = 0; i < 4; ++i) sim.tick();
     CHECK_FALSE(lit(sim.world().lights(car), model::LightGroup::Blue));
 }

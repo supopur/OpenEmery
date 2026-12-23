@@ -34,6 +34,27 @@ xcode-select --install
 brew install cmake ninja ccache
 ```
 
+#### macOS developer preview
+
+On Apple Silicon, install Go with toolchain auto-selection enabled and use
+a fresh build directory. The preview targets macOS 26 because Apple libc++
+requires it for floating-point `std::from_chars`. Keep the check preset's
+warnings and build optimized binaries.
+
+```bash
+tools/heavy.sh cmake --preset check -B build-mac-preview -DCMAKE_BUILD_TYPE=Release \
+  -DCMAKE_OSX_DEPLOYMENT_TARGET=26.0 -DOE_MACOS_PREVIEW=ON -DOE_BUILD_TESTS=OFF
+tools/heavy.sh cmake --build build-mac-preview --target oe-game oe-editor
+python3 -I packaging/macos/dmg.py build-mac-preview
+```
+
+The script writes a compressed DMG and SHA-256 file under `out/DevPreview-<commit>/`.
+Build and package the same checkout. The script checks arm64 and system-only
+dynamic links, signs both apps and the internet helper ad hoc, verifies the
+signatures and checks the disk image. SDL resolves the helper through a link
+in the game's `Contents/Resources` to `Contents/MacOS/oe-online`.
+See [installation instructions](game.md#macos-developer-preview).
+
 ### Windows
 
 Install **Visual Studio 2022** (or its Build Tools) with the *Desktop development with C++*
