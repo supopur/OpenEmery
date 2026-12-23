@@ -164,3 +164,12 @@ looters into custody. The crowd timer credits their arrests. The scenario
 then waits for the bank sequence and extinguishes the fires. It shortens
 journeys, uses simulation actions and skips treatment. It does not cover
 a delayed response, a looter escape or the window damage sequence.
+
+The hacker is inside an unnamed building with a locked entrance. The
+test supplies a firefighter with an axe, then issues `UseAxe` on the
+house. Once the entrance unlocks, a dispatched officer enters, reveals
+the room, arrests the hacker, walks back outside and loads the patrol car.
+The test uses the location of the hacker to identify the building. A
+matching location alone does not establish a house ID on the map actor.
+The installed map has glass emitters but no game objects named `window`
+or `windowbroken`, so the script logs both missing objects on startup.

@@ -1,5 +1,5 @@
 #include "patrol_rescue.hpp"
-#include "player_patrol.hpp"
+#include "house_patrol.hpp"
 
 using namespace oe;
 
@@ -22,7 +22,26 @@ TEST_CASE("campaign: Mission 09 clear the blackout collisions and arrest the loo
         }
         REQUIRE(crashes.size() == 7);
         REQUIRE(looters.size() == 8);
-        player_escort(scene, hacker);
+        sim::ObjectId house;
+        for (std::uint32_t slot = 0; slot < world.size(); ++slot) {
+            if (world.kind(slot) == sim::ObjectKind::OpenHouse &&
+                s.in_building(world.id(slot), scene.at(hacker), false)) house = world.id(slot);
+        }
+        REQUIRE(house);
+        const auto* building = s.unit(house);
+        REQUIRE(building);
+        REQUIRE(building->entrance_door());
+        const int door = building->entrance_door()->id;
+        REQUIRE(world.house_state(house).doors.at(door).second);
+        const auto front = s.house_door_point(house, door, 60);
+        REQUIRE(front);
+        const auto ff = responder(scene, "mod:Prototypes/Persons/Fire Department/firefightermask.e4p", house);
+        scene.place(ff, *front);
+        s.execute(sim::cmd::SetEquipment{ff, model::kEquipFireAxe});
+        order(scene, ff, "UseAxe", house);
+        REQUIRE(scene.until([&] { return !world.house_state(house).doors.at(door).second; }, 260));
+        scene.place(ff, scene.at(house));
+        house_escort(scene, house, hacker);
         REQUIRE(s.is_mission_objective_accomplished("M09_TRANSPORT_HACKER"));
         release_patients(scene);
         water_drops(scene);
