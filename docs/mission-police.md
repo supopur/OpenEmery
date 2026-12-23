@@ -89,7 +89,10 @@ With `OE_GAME_DIR` set, the server tests for missions 5 and 6 start the
 installed scripts, call real patrol cars through a local client and
 exercise arrests, loading, returning to base and the script's victory
 condition. Both use player orders to disembark, arrest, load and
-return to base. Mission 5 takes all five dealers into custody. Mission 6
+return to base. Mission 5 dispatches a police helicopter, switches on
+its searchlight and follows a dealer. The script must stop its area
+timer before the first arrest. It takes all five dealers into custody.
+Mission 6
 escorts the informant off the map. The tests move responders near work
 sites and to the gate. They do not verify picking, road routing,
 the full siege or all branches.

@@ -13,6 +13,23 @@ TEST_CASE("campaign: Mission 05 station raid" * doctest::skip(std::getenv("OE_GA
             if (name.starts_with("dealer") || name.starts_with("Dealer")) dealers.push_back(person.id);
         }
         REQUIRE(dealers.size() == 5);
+        REQUIRE(s.is_mission_timer_started("t_areas"));
+        const auto heli = world.next_id();
+        net::CallUnit patrol;
+        patrol.service = 1;
+        patrol.unit = "PHC";
+        scene.client.send(patrol);
+        scene.step();
+        REQUIRE(world.mover(heli));
+        REQUIRE(scene.until([&] { return world.mover(heli)->airborne; }, 120));
+        order(scene, heli, "SearchLightOn", heli);
+        REQUIRE(world.lights(heli).searchlight);
+        auto above = scene.at(dealers.front());
+        above.z += 1500;
+        scene.place(heli, above);
+        order(scene, heli, "Follow", dealers.front());
+        REQUIRE(scene.until([&] { return s.follow_target(heli) == dealers.front(); }, 40));
+        REQUIRE(scene.until([&] { return !s.is_mission_timer_started("t_areas"); }, 40));
         for (const auto dealer : dealers) {
             CAPTURE(world.name(world.slot(dealer)));
             player_escort(scene, dealer);
