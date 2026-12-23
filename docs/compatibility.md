@@ -74,6 +74,15 @@ verification. The incident scripts also call
 unimplemented particle controls such as `StartParticleEffect`. Black bars
 currently switch without a fade.
 
+The broader `oe-tool scripts` probe includes both `Scripts/Game` and
+the bundled `Scripts/Source` copies. Its one load failure is the source
+copy of `ROBSchleifen` including `string.h`. Two calls with synthetic
+arguments fail in the game copy of `FOXBFE`. The accompanying source
+suggests why: `VCmdAlarm` calls a helper's `CheckTarget`, but the helper
+defines `CheckGroupTarget`. In `VCmdDebug` a passenger check uses a
+vehicle before its declaration. These paths need in-game reproduction.
+The successful station dispatch test does not exercise every alarm path.
+
 ### Corpus results
 
 | Check | Base game | BFERF 1.0.2 | Králové Hradiště 0.1 |
