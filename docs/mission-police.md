@@ -117,3 +117,10 @@ The actor overload of `PushActionTurnTo` must preserve the target in
 girder to release. `OrderKind::TurnToActor` carries both the position
 and the ID through the existing order command and becomes a normal turn
 on submission. Turning to coordinates alone still has no actor target.
+
+The installed Mission 16 server test reaches script success. It issues both
+`M16UseShears` orders through the client, checks the two flag transitions,
+pulls the sections away, uses the jump pad and arrests and transports the
+four rowdies. The test shortens travel and supplies the equipment, uses
+server actions for pulling and the jump pad, and skips treatment and
+stretcher loading. It does not check the visual effects or ladder route.
