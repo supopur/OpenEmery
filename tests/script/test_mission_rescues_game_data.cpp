@@ -17,25 +17,62 @@ TEST_CASE("campaign: Mission 11 rescue the pilot and clear airport debris" *
         const auto firefighter = "mod:Prototypes/Persons/Fire Department/firefightermask.e4p";
         const auto cutter = responder(scene, firefighter, wreck);
         s.execute(sim::cmd::SetEquipment{cutter, model::kEquipShears});
-        s.execute(sim::cmd::UseEquipment{cutter, wreck, 0, {}, 6});
+        order(scene, cutter, "UseShears", wreck);
+        REQUIRE_FALSE(world.mover(cutter)->actions.empty());
         water_drops(scene);
-        for (const auto* name : {"debris1", "debris2", "debris3", "debris4"}) {
-            CAPTURE(name);
-            const auto debris = world.find_by_name(name);
+        for (int i = 1; i <= 4; ++i) {
+            CAPTURE(i);
+            const auto debris = world.find_by_name("debris" + std::to_string(i));
+            const auto patient = world.find_by_name("blocked" + std::to_string(i));
             REQUIRE(debris);
-            sim::cmd::PushOrder pull;
-            pull.object = responder(scene, firefighter, debris);
-            pull.kind = sim::OrderKind::Pull;
-            pull.target = debris;
-            s.execute(pull);
-            REQUIRE(scene.until([&] { return world.mover(pull.object)->pulling == debris; }, 40));
+            REQUIRE(world.mover(patient));
+            constexpr auto blocked = 1u << 31;
+            REQUIRE((s.object_flags(patient) & blocked) != 0);
+            const auto worker = responder(scene, firefighter, debris);
+            const auto room = world.mover(patient)->house;
+            REQUIRE(room);
+            if (const auto* unit = s.unit(room); unit && !unit->has_ground_entrance()) {
+                const auto truck = world.next_id();
+                auto at = scene.at(debris);
+                at.y -= 900;
+                at.z = s.ground_height(at.x, at.y);
+                s.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle,
+                                          "mod:Prototypes/Vehicles/Fire Department/dlk.e4p",
+                                          "", at, 0, sim::kHostPlayer});
+                REQUIRE(world.mover(truck));
+                s.execute(sim::cmd::PushLadder{truck, sim::LadderOp::Install, room, {}});
+                REQUIRE(scene.until([&] { return world.ladder(truck).installed; }, 140));
+                scene.place(worker, s.basket_position(truck));
+                s.execute(sim::cmd::PushLadder{worker, sim::LadderOp::EnterBasket, truck, {}});
+                REQUIRE(scene.until([&] { return world.ladder(truck).basket_person == worker; }, 100));
+                order(scene, truck, "BasketUp", truck);
+                REQUIRE(scene.until([&] { return world.ladder(truck).basket_up; }, 180));
+                order(scene, worker, "EnterHouse", room);
+            } else {
+                if (unit && unit->entrance_door()) {
+                    const auto entry = s.house_door_point(room, unit->entrance_door()->id, 60);
+                    REQUIRE(entry);
+                    scene.place(worker, *entry);
+                }
+                s.execute(sim::cmd::EnterHouse{worker, room});
+            }
+            REQUIRE(scene.until([&] { return world.mover(worker)->house == room; }, 120));
+            auto stand = scene.at(debris);
+            stand.x += world.radius_xy(world.slot(debris)) + 40;
+            scene.place(worker, stand);
+            order(scene, worker, "Pull", debris);
+            INFO("flags " << s.object_flags(debris) << " actions " << world.mover(worker)->actions.size()
+                  << " position " << scene.at(worker).x << ", " << scene.at(worker).y << " target "
+                  << scene.at(debris).x << ", " << scene.at(debris).y);
+            REQUIRE_FALSE(world.mover(worker)->actions.empty());
+            REQUIRE(scene.until([&] { return world.mover(worker)->pulling == debris; }, 350));
+            CHECK((s.object_flags(patient) & blocked) == 0);
             auto away = scene.at(debris);
             away.x += 500;
-            s.execute(sim::cmd::SetPosition{pull.object, away});
+            s.execute(sim::cmd::SetPosition{worker, away});
             s.tick();
-            pull.kind = sim::OrderKind::StopPull;
-            s.execute(pull);
-            s.tick();
+            order(scene, worker, "StopPull", worker);
+            REQUIRE(scene.until([&] { return !world.mover(worker)->pulling; }, 60));
         }
         REQUIRE(scene.until([&] { return !world.mover(pilot)->vehicle; }, 180));
         water_drops(scene);

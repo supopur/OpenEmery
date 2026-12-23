@@ -94,3 +94,9 @@ can pull furniture to free the casualties. The person must still be in
 reach, unoccupied and outside any vehicle. In particular the fourth
 casualty is under an aircraft seat in the wreck, where approaching on
 the outdoor grid leaves firefighters beyond the seat's reach.
+
+The Mission 11 scenario now checks the blocked flag before and after each
+Pull. It uses player orders for shears, pulling, releasing debris, raising
+the ladder basket and entering the aircraft from it. Crews and equipment
+are staged directly. Ground-floor door entry, ladder installation and
+boarding the basket use simulation commands.
