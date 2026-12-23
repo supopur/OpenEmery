@@ -31,3 +31,10 @@ transport query used by missions 4 and 18 counts them until evacuated.
 A hidden wreck and its occupant wait together without life drain or
 active casualty counts. This matters when mission 13 stages vehicles
 for the bridge collapse.
+
+The Mission 18 server test uses the installed map and mission script. It
+places a profiler and two engineers beside the guards and fuel trucks,
+issues negotiation and use orders, checks the 15-second work interval
+and the cancellation of takeoff, then negotiates with the plane and
+checks the hostage deadline reset. Dispatch, movement and the subsequent
+assault are outside this check.
