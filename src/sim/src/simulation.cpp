@@ -458,6 +458,20 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     }
     if (setup_.freeplay) {
         hide_event_layouts(map, map_ids);
+    } else {
+        // Resolve forward references after every mover exists. Free play instead
+        // links each accident's occupants when it activates that layout.
+        for (std::size_t i = 0; i < map.objects.size(); ++i) {
+            const auto& wreck = map.objects[i];
+            if (wreck.kind != model::MapObjectKind::Vehicle || !(wreck.object_flags & 1u) ||
+                wreck.linked_object.empty() || !map_ids[i]) {
+                continue;
+            }
+            const auto id = map_ids[i];
+            const auto patient = world_.find_by_name(wreck.linked_object);
+            if (!patient || world_.kind(world_.slot(patient)) != ObjectKind::Person) continue;
+            execute(cmd::SetEnclosedPerson{id, patient});
+        }
     }
     std::vector<WalkRect> footprints;
     for (const auto& entry : walk_obstacles_) {
@@ -2033,14 +2047,11 @@ void Simulation::apply(const CommandMessage& msg) {
                     world_.kind(world_.slot(c.person)) == ObjectKind::Person) {
                     const std::uint32_t vs = world_.slot(c.vehicle);
                     Mover& v = world_.ensure_mover(c.vehicle, vehicle_params(world_.prototype(vs)));
-                    if (freeplay_.wrecks.contains(c.vehicle)) {
-                        Mover* patient = world_.mover(c.person);
-                        if (!patient || patient->vehicle || v.enclosed_person) {
-                            return;
-                        }
-                        patient->vehicle = c.vehicle;
-                        world_.set_flags(patient->slot, world_.flags(patient->slot) | kHidden | kInVehicle);
-                    }
+                    Mover* patient = world_.mover(c.person);
+                    if (!patient || patient->vehicle || v.enclosed_person) return;
+                    patient->vehicle = c.vehicle;
+                    world_.set_position(patient->slot, world_.position(vs));
+                    world_.set_flags(patient->slot, world_.flags(patient->slot) | kHidden | kInVehicle);
                     v.enclosed_person = c.person;
                     object_flags_[c.vehicle] = object_flags(c.vehicle) | 1u; // OF_PERSON_ENCLOSED
                 }
@@ -2049,7 +2060,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     world_.kind(world_.slot(c.vehicle)) == ObjectKind::Vehicle) {
                     if (Mover* v = world_.mover(c.vehicle)) {
                         Mover* patient = world_.mover(v->enclosed_person);
-                        if (patient && patient->vehicle == c.vehicle && freeplay_.wrecks.contains(c.vehicle)) {
+                        if (patient && patient->vehicle == c.vehicle) {
                             patient->vehicle = kNoObject;
                             world_.set_flags(patient->slot, world_.flags(patient->slot) & ~(kHidden | kInVehicle));
                         }

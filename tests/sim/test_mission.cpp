@@ -683,3 +683,42 @@ TEST_CASE("sim mission: cutscene holds prior timers independently of explicit pa
     CHECK(fired.back().name == "old");
     CHECK(sim.is_mission_timer_started("paused"));
 }
+
+TEST_CASE("sim mission: wrecks hold the named patient until freed") {
+    auto map = test::flat_map();
+    model::MapObject wreck;
+    wreck.kind = model::MapObjectKind::Vehicle;
+    wreck.id = 1;
+    wreck.object_flags = 1;
+    wreck.linked_object = "driver";
+    wreck.position = {300, 150, 0};
+    map.objects.push_back(wreck);
+    wreck.id = 2;
+    map.objects.push_back(wreck); // duplicate link must not steal the patient
+    wreck.id = 3;
+    wreck.linked_object = "missing";
+    map.objects.push_back(wreck);
+    model::MapObject driver;
+    driver.kind = model::MapObjectKind::Person;
+    driver.id = 4;
+    driver.name = "Driver";
+    map.objects.push_back(driver);
+
+    Simulation sim(map, SimSetup{});
+    const auto& world = sim.world();
+    const ObjectId car{1}, patient{4};
+    const auto slot = world.slot(patient);
+    REQUIRE(world.mover(patient));
+    REQUIRE(world.mover(car));
+    CHECK(world.mover(car)->enclosed_person == patient);
+    CHECK(world.mover(patient)->vehicle == car);
+    CHECK(world.position(slot) == wreck.position);
+    CHECK((world.flags(slot) & (kHidden | kInVehicle)) == (kHidden | kInVehicle));
+    CHECK_FALSE(world.mover(ObjectId{2})->enclosed_person);
+    CHECK_FALSE(world.mover(ObjectId{3})->enclosed_person);
+    sim.execute(cmd::RemoveEnclosedPerson{car});
+    CHECK_FALSE(world.mover(patient)->vehicle);
+    CHECK((world.flags(slot) & (kHidden | kInVehicle)) == 0);
+    sim.execute(cmd::SetEnclosedPerson{ObjectId{2}, patient});
+    CHECK(world.mover(patient)->vehicle == ObjectId{2});
+}
