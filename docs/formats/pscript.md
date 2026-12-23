@@ -28,6 +28,15 @@ All integers little-endian.
 The hash is hexadecimal, 5 or 6 digits in the files seen; how it is computed is
 **unknown**. Paths start with `mod:` in the base game too.
 
+### Short source length
+
+The stored *c* can end inside the source. OpenEmery warns and reads through
+EOF only when the declared part already opens the named namespace and the
+extra text contains its matching close. The final `};` may be followed only
+by whitespace. Braces in comments and literals do not count. The reader
+rejects binary control bytes in this recovery path and never extends a
+closed namespace or reads past EOF.
+
 ## The preprocessed source
 
 This is how the original engine rewrites a script before CINT sees it. The legacy

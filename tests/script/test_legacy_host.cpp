@@ -60,6 +60,20 @@ object VcmdTest : CommandScript
 };
 )";
 
+std::string preprocessed_blob(std::string_view source)
+{
+    auto put = [](std::string& out, std::string_view s) {
+        const auto n = static_cast<std::uint32_t>(s.size());
+        for (int i = 0; i < 4; ++i) out += static_cast<char>((n >> (8 * i)) & 0xFF);
+        out += s;
+    };
+    std::string blob = "\x01\x02\x03\x04";
+    put(blob, "mod:Scripts/x.script1234");
+    put(blob, "_x1234");
+    put(blob, source);
+    return blob;
+}
+
 } // namespace
 
 TEST_CASE("legacy preprocessing turns objects into classes and keeps line numbers")
@@ -171,15 +185,7 @@ TEST_CASE("scripts the original engine preprocessed are recognized")
 {
     const std::string source = "namespace _x1234 { const int PROCESS_ID=99;\nclass CLASS_A :  public  CommandScript\n{\npublic:\n"
                                "CLASS_A() : CommandScript(\"CLASS_A\", \"A\") {}\n};\nCLASS_A A;\n};\n";
-    auto put = [](std::string& out, std::string_view s) {
-        const auto n = static_cast<std::uint32_t>(s.size());
-        for (int i = 0; i < 4; ++i) out += static_cast<char>((n >> (8 * i)) & 0xFF);
-        out += s;
-    };
-    std::string blob = "\x01\x02\x03\x04";
-    put(blob, "mod:Scripts/x.script1234");
-    put(blob, "_x1234");
-    put(blob, source);
+    const std::string blob = preprocessed_blob(source);
     const auto pp = read_preprocessed_legacy_script(blob, "Scripts/Game/Command/A.script", 5);
     REQUIRE(pp.has_value());
     REQUIRE(pp->objects.size() == 1);
@@ -189,6 +195,53 @@ TEST_CASE("scripts the original engine preprocessed are recognized")
     CHECK(pp->source.find("PROCESS_ID=5;") != std::string::npos);
     CHECK_FALSE(read_preprocessed_legacy_script("object A : CommandScript {};", "a.script", 1).has_value());
     CHECK_FALSE(read_preprocessed_legacy_script(blob.substr(0, blob.size() - 1), "a.script", 1).has_value());
+}
+
+TEST_CASE("a short preprocessed source length can end inside a mission method")
+{
+    using namespace std::string_view_literals;
+    const auto prefix = "namespace _x1234 { const int PROCESS_ID=99;\n"
+                        "class CLASS_Demo : public MissionScript { public:\n"
+                        "CLASS_Demo() : MissionScript(\"CLASS_Demo\", \"Demo\") {}\n"
+                        "int Answer() { /* } */ const char *s = \"}\"; return 40"sv;
+    const auto suffix = " + 2; }\n};\nCLASS_Demo Demo;\n#line 7\n};\r\n"sv;
+    const auto path = "mod:Scripts/Game/Mission/Temporary.em4save"sv;
+    std::string blob = preprocessed_blob(prefix);
+    blob += suffix;
+
+    const auto pp = read_preprocessed_legacy_script(blob, path, 7);
+    REQUIRE(pp);
+    CHECK(pp->source.ends_with(suffix));
+    CHECK(pp->source.starts_with("namespace " + pp->namespace_name + " { const int PROCESS_ID=7;"));
+    REQUIRE(pp->objects.size() == 1);
+    CHECK(pp->objects[0].base == "MissionScript");
+    CHECK(pp->objects[0].name == "Demo");
+
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    const auto id = host.load_source(path, blob);
+    REQUIRE(id);
+    const auto answer = host.call_method(*id, "Demo", "Answer");
+    REQUIRE(answer);
+    CHECK(std::get<std::int64_t>(*answer) == 42);
+}
+
+TEST_CASE("preprocessed source recovery rejects unrelated trailers and incomplete namespaces")
+{
+    const std::string prefix = "namespace _x1234 { const int PROCESS_ID=99;\n";
+    const std::string blob = preprocessed_blob(prefix);
+    const auto rejected = [](std::string_view data) {
+        return !read_preprocessed_legacy_script(data, "x.script", 1);
+    };
+    CHECK(rejected(preprocessed_blob(prefix + "};") + "namespace other { };"));
+    CHECK(rejected(blob + "int x; // };"));
+    CHECK(rejected(blob + "class A { int x; };"));
+    CHECK(rejected(blob + "}; garbage"));
+    CHECK(rejected(blob + "}; namespace other { };"));
+    CHECK(rejected(blob + '\0' + "};"));
+    CHECK(rejected(preprocessed_blob("namespace _x12345 { ") + "int x; };"));
 }
 
 TEST_CASE("the legacy script host loads scripts and calls into them")

@@ -142,6 +142,33 @@ int line_of(std::string_view s, std::size_t pos)
     return 1 + static_cast<int>(std::count(s.begin(), s.begin() + static_cast<std::ptrdiff_t>(pos), '\n'));
 }
 
+// Some preprocessed scripts (Wegberg) declare a length that stops inside the
+// namespace. Accept extra text only if it completes that same namespace at EOF.
+bool completes_namespace(std::string_view source, std::size_t declared, std::string_view name)
+{
+    for (unsigned char c : source) {
+        if (c < 0x20 && c != '\t' && c != '\r' && c != '\n') return false;
+    }
+
+    Scanner sc(source);
+    sc.next(); // "namespace" was checked against the header
+    const Token id = sc.next();
+    if (id.kind != Tok::Ident || source.substr(id.begin, id.end - id.begin) != name) return false;
+    const Token open = sc.next();
+    if (open.begin >= declared || source[open.begin] != '{') return false;
+
+    std::size_t depth = 1;
+    for (Token t = sc.next(); t.kind != Tok::End; t = sc.next()) {
+        if (t.kind != Tok::Punct) continue;
+        if (source[t.begin] == '{') ++depth;
+        if (source[t.begin] == '}' && --depth == 0) {
+            return t.begin >= declared && source.substr(t.end).starts_with(';') &&
+                   source.find_first_not_of(" \t\r\n", t.end + 1) == std::string_view::npos;
+        }
+    }
+    return false;
+}
+
 } // namespace
 
 std::optional<PreprocessedScript> read_preprocessed_legacy_script(std::string_view data, std::string_view path,
@@ -150,12 +177,7 @@ std::optional<PreprocessedScript> read_preprocessed_legacy_script(std::string_vi
     // u32 (unknown, varies), then three strings, each a u32 length and its bytes: the
     // script's path with a hash appended, its namespace, and the preprocessed source,
     // which ends the file.
-    auto u32_at = [&](std::size_t pos) -> std::optional<std::size_t> {
-        if (pos + 4 > data.size()) return std::nullopt;
-        std::uint32_t v = 0;
-        for (int i = 3; i >= 0; --i) v = (v << 8) | static_cast<std::uint8_t>(data[pos + static_cast<std::size_t>(i)]);
-        return v;
-    };
+    PreprocessedScript out;
     std::string_view original_path;
     std::string_view original_ns;
     std::string_view body;
@@ -174,15 +196,15 @@ std::optional<PreprocessedScript> read_preprocessed_legacy_script(std::string_vi
         head = std::string(body.substr(0, end));
         original_path = "[longpath]";
     } else {
-        std::size_t pos = 4;
+        ByteReader reader(ByteView(reinterpret_cast<const std::uint8_t*>(data.data()), data.size()));
+        if (!reader.skip(4)) return std::nullopt;
         std::string_view fields[3];
         for (std::string_view& field : fields) {
-            const auto len = u32_at(pos);
-            if (!len || *len > data.size() - pos - 4) return std::nullopt;
-            field = data.substr(pos + 4, *len);
-            pos += 4 + *len;
+            const auto len = reader.u32();
+            if (!len || *len > reader.remaining()) return std::nullopt;
+            field = data.substr(reader.position(), *len);
+            reader.skip(*len);
         }
-        if (pos != data.size()) return std::nullopt;
         original_path = fields[0];
         original_ns = fields[1];
         body = fields[2];
@@ -191,10 +213,16 @@ std::optional<PreprocessedScript> read_preprocessed_legacy_script(std::string_vi
             if (static_cast<unsigned char>(c) < 0x20) return std::nullopt;
         }
         head = "namespace " + std::string(original_ns);
-        if (body.substr(0, head.size()) != head) return std::nullopt;
+        if (!body.starts_with(head)) return std::nullopt;
+        if (!reader.at_end()) {
+            const auto full = data.substr(reader.position() - body.size());
+            if (!completes_namespace(full, body.size(), original_ns)) return std::nullopt;
+            out.warnings.push_back("preprocessed source length was short by " +
+                                   std::to_string(reader.remaining()) + " bytes, read through namespace end");
+            body = full;
+        }
     }
 
-    PreprocessedScript out;
     out.namespace_name = namespace_for(path);
     std::string text = text::decode_legacy_text(
         ByteView(reinterpret_cast<const std::uint8_t*>(body.data()), body.size()));
