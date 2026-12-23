@@ -14,10 +14,12 @@ void rescue_swimmers(Scene& scene, std::size_t expected) {
     for (const auto id : people) {
         CAPTURE(scene.world.name(scene.world.slot(id)));
         const auto diver = responder(scene, "mod:Prototypes/Persons/Fire Department/diver.e4p", id);
-        scene.s.execute(sim::cmd::Lift{diver, id});
-        REQUIRE(scene.until([&] { return scene.s.persons().find(id)->carried_by == diver; }, 60));
-        scene.place(diver, {0, 0, scene.s.ground_height(0, 0)});
-        scene.s.execute(sim::cmd::UnloadPerson{diver});
+        order(scene, diver, "Lift", id);
+        REQUIRE(scene.until([&] { return scene.s.persons().find(id)->carried_by == diver; }, 180));
+        const auto shore = scene.s.grid().nearest_passable(sim::MoverClass::Squad, scene.at(diver), 4000);
+        REQUIRE(shore);
+        scene.place(diver, *shore);
+        order(scene, diver, "UnloadPerson", diver);
         REQUIRE(scene.until([&] { return !scene.s.persons().find(id)->carried_by; }, 60));
     }
 }
@@ -78,7 +80,7 @@ TEST_CASE("campaign: Mission 07 mine rescue" * doctest::skip(std::getenv("OE_GAM
     test_campaign::run("Maps/m07.e4m", [](Scene& scene) {
         use_switches(scene, {"signal1", "signal2", "signal3"});
         recover_wrecks(scene, {"lorrySea"});
-        release_patients(scene);
+        release_patients(scene, true);
         clear_scene(scene);
     });
 }
@@ -87,7 +89,7 @@ TEST_CASE("campaign: Mission 13 bridge rescue" * doctest::skip(std::getenv("OE_G
     test_campaign::run("Maps/m13.e4m", [](Scene& scene) {
         auto& s = scene.s;
         recover_wrecks(scene, {"waterwreck3", "waterwreck4"});
-        release_patients(scene);
+        release_patients(scene, true);
         rescue_swimmers(scene, 2);
         net::CallUnit call;
         call.service = 3;
@@ -148,7 +150,7 @@ TEST_CASE("campaign: Mission 15 summit rescue" * doctest::skip(std::getenv("OE_G
         REQUIRE_FALSE(suspects.empty());
         water_drops(scene);
         scene.escort(suspects);
-        release_patients(scene);
+        release_patients(scene, true);
         clear_scene(scene);
     });
 }
