@@ -545,3 +545,114 @@ TEST_CASE("KH Next Gen: police station vehicles finish turning into tight bays" 
     CHECK(checked == 10);
     CHECK(game.errors.empty());
 }
+
+TEST_CASE("Rosenburg: initialize the roll containers and load, unload and deploy a portable pump" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    game.load_collision = true;
+    if (!game.start("ROBMP")) return;
+    game.run(30);
+    auto& sim = *game.sim;
+    const auto& world = sim.world();
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    ObjectId pump_cart{}, truck{};
+    int carts = 0;
+    for (const auto& unit : snap.spawned) {
+        if (unit.name == "54_73_01" && unit.vehicle) truck = unit.id;
+        if (!unit.name.starts_with("RC_")) continue;
+        CAPTURE(unit.name);
+        ++carts;
+        CHECK(has_command(sim, unit.id, "VCmdDebug"));
+        const auto helper = std::find_if(game.map.objects.begin(), game.map.objects.end(),
+                                         [&](const auto& o) { return o.name == "P_" + unit.name; });
+        REQUIRE(helper != game.map.objects.end());
+        const Vec3 at = game.position(unit.id);
+        CHECK(at.x == doctest::Approx(helper->position.x));
+        CHECK(at.y == doctest::Approx(helper->position.y));
+        if (unit.name == "RC_TS_01") pump_cart = unit.id;
+    }
+    REQUIRE(carts == 10);
+    REQUIRE(pump_cart);
+    REQUIRE(truck);
+
+    // Stage a dispatched truck outside its bay. The lift refuses to load in the garage.
+    const ObjectId crew = game.spawn(ObjectKind::Person, "mod:Prototypes/Persons/__ Rosenburg/FWM.e4p",
+                                     "54_73_01", pump_cart, 80, 0);
+    sim.execute(cmd::SetPosition{truck, game.position(truck) + Vec3{1000, 0, 0}});
+    sim.execute(cmd::AssignCommand{truck, "ALARM_DUMMY"});
+    REQUIRE(game.order("DriveAwayPerson", crew, pump_cart));
+    REQUIRE(sim.persons().find(crew));
+    REQUIRE(sim.persons().find(crew)->leading == pump_cart);
+    REQUIRE(game.order("PutInCar", crew, truck));
+    game.run(25);
+    REQUIRE((world.flags(world.slot(pump_cart)) & kInVehicle) != 0);
+    REQUIRE(game.order("RCRemoveFromVehicle", truck, truck));
+    game.run(10);
+    REQUIRE((world.flags(world.slot(pump_cart)) & kInVehicle) == 0);
+    REQUIRE(game.order("RCPlaceTS", pump_cart, pump_cart));
+    game.run(5);
+    const auto pumps = game.with_command("FOXTSOpen");
+    REQUIRE(pumps.contains("TS"));
+    const ObjectId pump = pumps.at("TS");
+    REQUIRE(game.order("RCPlaceTS", pump_cart, pump));
+    CHECK_FALSE(world.exists(pump));
+    game.report();
+    CHECK(game.errors.empty());
+}
+
+TEST_CASE("Rosenburg: two stations answer a call and a staffed engine reaches the incident" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    game.load_collision = true;
+    // With this seed the installed 1.1 mod starts with incident 13, alarm list 21+31.
+    seed_script_random(1);
+    if (!game.start("ROBMP")) return;
+    game.run(30);
+    auto& sim = *game.sim;
+    const auto& world = sim.world();
+    for (int i = 1; i <= 6; ++i) {
+        CAPTURE(i);
+        REQUIRE(sim.group(i).size() == 1);
+    }
+    const auto desk = sim.group(6).front();
+    const auto board = sim.group(5).front();
+    const auto station = sim.group(2).front();
+    REQUIRE(has_command(sim, desk, "FOXCMStart"));
+    REQUIRE(game.order("FOXCMStart", desk, desk));
+    game.run(120);
+    REQUIRE(has_command(sim, board, "place_52_42_01"));
+    REQUIRE(has_command(sim, board, "place_53_42_01"));
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    ObjectId engine{}, incident{};
+    bool driver = false, second_station = false;
+    for (const auto& unit : snap.spawned) {
+        if (unit.name == "FOXCM WAIT OBJECT") incident = unit.id;
+        if (unit.name == "52_42_01" && unit.vehicle) engine = unit.id;
+        if (!unit.name.starts_with("FFPerson") || !has_command(sim, unit.id, "FFenc")) continue;
+        if (unit.name.starts_with("FFPerson2") && has_command(sim, unit.id, "FFencMA")) driver = true;
+        if (unit.name.starts_with("FFPerson3")) second_station = true;
+    }
+    REQUIRE(driver);
+    REQUIRE(second_station);
+    REQUIRE(incident);
+    REQUIRE(engine);
+    const auto destination = game.position(incident);
+    REQUIRE(game.order_ground("place_52_42_01", board, destination));
+    REQUIRE(game.order("ROBAusrucken", station, station));
+    game.run(180);
+    REQUIRE(world.mover(engine));
+    CHECK(distance_xy(game.position(engine), destination) < 300);
+    const auto crew = world.mover(engine)->passengers;
+    REQUIRE_FALSE(crew.empty());
+    REQUIRE(game.order("EmptyCar", engine, engine));
+    game.run(15);
+    CHECK(world.mover(engine)->passengers.empty());
+    for (const auto id : crew) {
+        REQUIRE(world.exists(id));
+        CHECK((world.flags(world.slot(id)) & (kHidden | kInVehicle)) == 0);
+    }
+    game.report();
+    CHECK(game.errors.empty());
+}

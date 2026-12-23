@@ -9,6 +9,7 @@
 #include "legacy_api.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -33,6 +34,44 @@ std::int32_t sim_group(int group) { return group >= 0 && group < sim::kGroupCoun
 
 // The text of a game string key, else the key itself (scripts also pass plain text); api/texts.hpp.
 std::string localized(const char* key) { return texts::resolve(key); }
+
+// A legacy multiplayer map can place one hidden command desk per seat. Some
+// scripts guard the group setup with a single global flag. On the shared
+// server only the first player would get the shortcut. Match unique copies
+// by name and prototype, leaving occupied groups and ordinary units alone.
+void group_panel_copies(sim::Simulation& sim, sim::ObjectId panel, std::int32_t group) {
+    const auto player = sim.script_player();
+    if (!sim.is_multiplayer() || player == sim::kNoPlayer || player.value > sim::kMaxPlayerId) return;
+    const auto& world = sim.world();
+    const auto slot = world.slot(panel);
+    constexpr auto mask = sim::kHidden | sim::kCommandable | sim::kNotSelectable;
+    constexpr auto panel_flags = sim::kHidden | sim::kCommandable;
+    if (slot == sim::World::kNoSlot || world.owner(slot) != player ||
+        world.kind(slot) != sim::ObjectKind::Vehicle || (world.flags(slot) & mask) != panel_flags ||
+        world.name(slot).empty() || world.prototype(slot).empty() || world.commands(slot).empty()) return;
+
+    std::array<sim::ObjectId, sim::kMaxPlayerId + 1> copies{};
+    for (const auto& m : world.movers()) {
+        const auto other = m.slot;
+        if ((world.flags(other) & mask) != panel_flags || world.kind(other) != sim::ObjectKind::Vehicle ||
+            world.name(other) != world.name(slot) || world.prototype(other) != world.prototype(slot)) continue;
+        const auto& commands = world.commands(slot);
+        const auto& candidate = world.commands(other);
+        if (!std::equal(commands.begin(), commands.end(), candidate.begin(), candidate.end(),
+                        [](const auto& a, const auto& b) { return a.name == b.name; })) continue;
+        const auto seat = world.owner(other).value;
+        if (seat == 0 || seat > sim::kMaxPlayerId) continue;
+        if (copies[seat]) return; // more than one candidate for a seat
+        copies[seat] = m.id;
+    }
+    for (std::uint32_t seat = 1; seat <= sim::kMaxPlayerId; ++seat) {
+        const auto copy = copies[seat];
+        if (!copy || seat == player.value || !sim.may_command({seat}, copy)) continue;
+        sim.set_script_player({seat});
+        if (sim.group(group).empty()) bridge::execute(sim::cmd::SetGroup{group, {copy}});
+        sim.set_script_player(player);
+    }
+}
 
 // A shown line of text; nothing is shown for an empty one (a media path with no title).
 void show_text(sim::MessageKind kind, const char* name) {
@@ -97,7 +136,9 @@ void Game::AddToGroup(GameObject* object, int group) {
         std::vector<sim::ObjectId> members = s->group(n);
         if (std::find(members.begin(), members.end(), id) == members.end()) {
             members.push_back(id);
+            const bool first = members.size() == 1;
             bridge::execute(sim::cmd::SetGroup{n, std::move(members)});
+            if (first) group_panel_copies(*s, id, n);
         }
     }
 }

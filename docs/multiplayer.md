@@ -176,6 +176,34 @@ The optional two-client server test uses `OE_GAME_DIR` and `OE_AUBMP_DIR` (the m
 root). It checks selection, the command bar and the result of pressing the button
 as a guest and as the host.
 
+### Rosenburg (ROBMP)
+
+Wait for vehicle initialization, send a dispatcher for the desired
+station and confirm it. Keep it selected for a second. The mod uses
+the next command bar refresh to assign shortcuts. Groups 1–4 open
+station controls, 5 sets vehicle destinations and 6 starts calls.
+
+The script guards groups 5 and 6 with two global booleans. On a shared
+script host the second player used to miss both. When a player's script
+puts a single hidden, commandable vehicle in an empty group, the legacy
+bridge also checks for other players' copies of that panel. Copies must
+match by name, prototype and command names in order, with at most one
+match per owner. Only an empty group gets a shortcut, and each player
+gets their own controllable copy. This is a compatibility heuristic.
+No ownership or control permissions change.
+
+Both Rosenburg and FUBMP sell stationary radio antennas as vehicles.
+For a multiplayer dispatch without a target or crew, the server recognizes
+a panel by its lack of wheels, collision and a MoveTo command, plus a
+nonempty command list. It places the antenna at the land entry destination
+without queuing a drive. A pending drive can block the mod's one-second
+deletion timer and hold up the next player's order.
+
+The [Rosenburg server test](compatibility.md#rosenburg-dispatch) starts
+the multiplayer map with two local clients, dispatches and confirms two
+antennas, checks that they expire and verifies group membership and
+ownership in both clients' snapshots.
+
 ### FUBMP
 
 In the game menu load **Fuchsburg Modifikation** on each PC. Select the multiplayer map

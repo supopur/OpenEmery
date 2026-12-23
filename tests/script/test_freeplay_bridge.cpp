@@ -78,3 +78,52 @@ int FinishGood()
 
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: multiplayer desk shortcuts preserve other players' groups and skip unrelated units") {
+    SimSetup setup;
+    setup.multiplayer = true;
+    setup.policy = ControlPolicy::Owner;
+    Simulation sim(setup);
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    const auto panel = [&](PlayerId player, bool hidden, const char* command) {
+        const auto id = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "desk", "radio", {}, 0, player});
+        sim.execute(cmd::SetHidden{id, hidden});
+        sim.execute(cmd::SetCommandable{id, true});
+        sim.execute(cmd::AssignCommand{id, command});
+        return id;
+    };
+    const auto first = panel({1}, true, "Dispatch");
+    const auto second = panel({2}, true, "Dispatch");
+    panel({3}, false, "Dispatch");
+    panel({4}, true, "Other");
+    panel({5}, true, "Dispatch");
+    const auto existing = panel({5}, false, "Other");
+    sim.set_script_player({5});
+    sim.execute(cmd::SetGroup{6, {existing}});
+    sim.set_script_player({1});
+    auto sid = (*host)->load_source("panels.script", R"(
+int Assign()
+{
+    VehicleList desks("radio");
+    Game::AddToGroup(desks.GetVehicle(0), 5);
+    return 1;
+}
+)");
+    REQUIRE(sid);
+    REQUIRE(call_int(**host, *sid, "Assign") == 1);
+    CHECK(sim.script_player() == PlayerId{1});
+    CHECK(sim.group(6) == std::vector<ObjectId>{first});
+    sim.set_script_player({2});
+    CHECK(sim.group(6) == std::vector<ObjectId>{second});
+    sim.set_script_player({3});
+    CHECK(sim.group(6).empty());
+    sim.set_script_player({4});
+    CHECK(sim.group(6).empty());
+    sim.set_script_player({5});
+    CHECK(sim.group(6) == std::vector<ObjectId>{existing});
+    (*host)->set_simulation(nullptr);
+}

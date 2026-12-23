@@ -540,7 +540,7 @@ struct GameServer::Impl {
                 const auto* unit = session->catalog.find(report->selected_vehicle);
                 if (unit && unit->vehicle && static_cast<int>(unit->service) == service) {
                     const auto role = session->unit_roles.find(lower_ascii(unit->prototype));
-                    if (role != session->unit_roles.end()) input.vehicle_type = role->second.second;
+                    if (role != session->unit_roles.end()) input.vehicle_type = role->second.type;
                 }
             }
             if (input.jump || input.service >= 0 || input.vehicle_type >= 0) sim().execute(input);
@@ -919,9 +919,9 @@ struct GameServer::Impl {
             return std::nullopt;
         }
         const auto role = session->unit_roles.find(lower_ascii(it->prototype));
-        const int type = role == session->unit_roles.end() ? 0 : role->second.second;
+        const int type = role == session->unit_roles.end() ? 0 : role->second.type;
         constexpr int kWaterBomber = 9, kRescueBoat = 12, kBoatTrailer = 13;
-        const bool bomber = type == kWaterBomber && role->second.first == model::MoverClass::Airplane;
+        const bool bomber = type == kWaterBomber && role->second.movement == model::MoverClass::Airplane;
         if ((bomber || it->target_only) && !m.to_target) return std::nullopt;
         const bool free = m.free && c.host;
         if (it->hidden && type == kRescueBoat && !free) return std::nullopt;
@@ -951,11 +951,17 @@ struct GameServer::Impl {
             destination.z = s.ground_height(destination.x, destination.y);
         }
         const std::optional<Entry> chosen = session->entry_for(it->prototype);
+        // A dispatcher must be ready for script actions immediately. A drive
+        // queued ahead of the confirmation timer can keep it alive indefinitely.
+        const bool panel = options.multiplayer && !m.to_target && !free && it->vehicle && crew_units.empty() &&
+                           chosen && chosen->medium == 0 && role != session->unit_roles.end() &&
+                           role->second.stationary_panel;
         Vec3 start = chosen ? chosen->position : session->centre;
+        if (panel) start = chosen->destination;
         if (!chosen || chosen->medium != 1) start.z = s.ground_height(start.x, start.y);
         if (bomber) start.z += sim::Simulation::kFlyHeight;
         const float heading = chosen ? std::atan2(chosen->direction.y, chosen->direction.x) : 0;
-        if (it->vehicle && chosen && chosen->medium == 0) {
+        if (!panel && it->vehicle && chosen && chosen->medium == 0) {
             const bool waiting = !retry && std::any_of(c.pending_calls.begin(), c.pending_calls.end(),
                 [&](const auto& pending) { return sim::distance_sq_xy(start, pending.entry) < 1; });
             if (waiting || !s.entry_clear(it->prototype, start, heading)) return start;
@@ -1039,6 +1045,7 @@ struct GameServer::Impl {
             s.execute(sim::cmd::ReturnToBase{id, sim::ActionInsert::Append});
             return std::nullopt;
         }
+        if (panel) return std::nullopt;
         // Clear the entry lane before routing to the player's target.
         if (chosen) {
             Vec3 goal = chosen->destination;

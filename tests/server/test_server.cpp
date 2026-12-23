@@ -1155,6 +1155,58 @@ TEST_CASE("server: AUBMP Shift Debug returns dispatched police and ambulance uni
     }
 }
 
+TEST_CASE("server: Rosenburg dispatchers activate separate station and alarm panels" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_ROBMP_DIR"))) {
+    vfs::Vfs vfs;
+    auto game = freeplay_mod(vfs, std::getenv("OE_ROBMP_DIR"));
+    auto& server = *game;
+    auto& sim = server.simulation();
+    const auto& world = sim.world();
+    Player host(server, "host", true), guest(server, "guest", false);
+    step(server, {&host, &guest});
+    for (int i = 0; i < 600; ++i) sim.tick();
+
+    const auto confirm = [&](Player& player, const char* unit) {
+        CAPTURE(unit);
+        net::CallUnit call;
+        call.unit = unit;
+        const auto antenna = world.next_id();
+        player.client->send(call);
+        step(server, {&host, &guest});
+        REQUIRE(world.exists(antenna));
+        REQUIRE(selected(player, antenna));
+        REQUIRE(world.mover(antenna));
+        CHECK(world.mover(antenna)->actions.empty());
+        player.client->send(net::Order{{antenna}, "VcmdConfirm", {}, true, 0});
+        step(server, {&host, &guest});
+        // CheckPossible assigns the panels before the temporary dispatcher expires.
+        player.client->send(net::RequestCommandBar{{antenna}, 0});
+        step(server, {&host, &guest});
+        for (int i = 0; i < 30; ++i) sim.tick();
+        step(server, {&host, &guest});
+        CHECK_FALSE(world.exists(antenna));
+    };
+    confirm(host, "Leitstand_Feuerwehr_FF01");
+    confirm(guest, "Leitstand_Feuerwehr_FF02");
+
+    const auto check = [&](Player& player, int station) {
+        for (int group : {station, 5, 6}) {
+            CAPTURE(group);
+            const auto& members = player.state().groups[static_cast<std::size_t>(group - 1)];
+            REQUIRE(members.size() == 1);
+            const auto panel = members.front();
+            REQUIRE(world.exists(panel));
+            const auto slot = world.slot(panel);
+            CHECK(world.owner(slot) == player.client->player());
+            CHECK(sim.selectable_by(player.client->player(), panel));
+            const auto command = group == 6 ? "FOXCMStart" : group == 5 ? "turnLast" : "ROBAusrucken";
+            CHECK(world.find_command(slot, command));
+        }
+    };
+    check(host, 1);
+    check(guest, 2);
+}
+
 TEST_CASE("server: FUBMP dispatch station belongs to the player calling the antenna" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_FUBMP_DIR"))) {
     vfs::Vfs vfs;

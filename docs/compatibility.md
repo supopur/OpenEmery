@@ -45,9 +45,34 @@ To trace an arrival, follow `FFAD` from the hidden timer through the walk
 or car ride, then children 201 (station), 202 (after changing) and 205
 (equip and make commandable). Staffing and delays vary by time and random draw.
 
-A separate startup error remains in `ROBRollcontainer.script` near reported
-line 60. A vehicle list declaration lacks a semicolon before an `if`.
-The interpreter reports this repeatedly during roll-container setup.
+In single player, wait for initialization, then use **Einsatzstart** in
+group 6. Groups 1–4 control stations and group 5 sets destinations. For
+automatic staffing, place a vehicle's destination first and use the
+station's dispatch command. A qualified driver must be available.
+The seeded free-play test follows a station 2 engine to the incident,
+then orders the crew out. The mod hides incidents until units approach.
+
+Rosenburg represents its ten roll containers as persons. A missing
+semicolon before an `if` in `RCInit` used to abort the script before it
+placed them at their helpers. The test stages the dispatched GW-L1 outside
+its bay and a firefighter near a pump cart. It checks pickup, loading via
+the tail lift, unloading, pump deployment and retrieval. The mod uses
+the person arrest link to move a cart.
+
+The [multiplayer test](multiplayer.md#rosenburg-robmp) checks station and
+alarm groups with two local clients. With the mod in `reference/mods/ROBMP`,
+run all three scenarios after building `oe_tests_script` and `oe_tests_server`.
+
+```bash
+OE_GAME_DIR="$PWD/reference/game/911 - First Responders" OE_ROBMP_DIR="$PWD/reference/mods/ROBMP" \
+  ctest --preset check -R Rosenburg
+```
+
+These headless checks cover simulation and scripts. Live network play,
+incident resolution, the next call, HUD and rendering need separate
+verification. The incident scripts also call
+unimplemented particle controls such as `StartParticleEffect`. Black bars
+currently switch without a fade.
 
 ### Corpus results
 

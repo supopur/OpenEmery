@@ -62,7 +62,12 @@ struct Session {
     Squad squad;
     std::optional<Entry> entry;
     std::vector<Entry> entries;
-    std::unordered_map<std::string, std::pair<model::MoverClass, std::int32_t>> unit_roles;
+    struct UnitRole {
+        model::MoverClass movement;
+        std::int32_t type;
+        bool stationary_panel;
+    };
+    std::unordered_map<std::string, UnitRole> unit_roles;
     Vec3 centre; // of the playable area
 
     // Best entry point for a prototype (by its medium and VehicleType, falling back to `entry`).

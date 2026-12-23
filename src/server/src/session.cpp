@@ -614,8 +614,8 @@ std::optional<Entry> Session::entry_for(const std::string& prototype) const {
     std::uint32_t target_medium = 0;
     std::int32_t target_type = 0;
     if (const auto it = unit_roles.find(lower_ascii(prototype)); it != unit_roles.end()) {
-        const auto [mc, vt] = it->second;
-        target_type = vt;
+        const auto mc = it->second.movement;
+        target_type = it->second.type;
         if (mc == model::MoverClass::Boat || mc == model::MoverClass::Ship) {
             target_medium = 1;
         } else if (mc == model::MoverClass::Airplane || mc == model::MoverClass::HeliLanding) {
@@ -745,7 +745,13 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     more.push_back(kSquadParamedic);
     setup.units = codec::legacy::unit_prototypes(read, *map, seats, more);
     for (const auto& [path, unit] : setup.units) {
-        session->unit_roles.emplace(path, std::pair{unit.mover_class, unit.type});
+        // Mods sell stationary dispatch antennas as vehicles. They have buttons
+        // but no wheels, collision or driving command.
+        const bool panel = !unit.collision && unit.wheels == 0 && !unit.commands.empty() &&
+            std::none_of(unit.commands.begin(), unit.commands.end(), [](const auto& command) {
+                return sim::same_command_name(command, "MoveTo");
+            });
+        session->unit_roles.emplace(path, Session::UnitRole{unit.mover_class, unit.type, panel});
     }
     session->squad = choose_squad(vfs, setup, session->catalog, crew);
     setup.freeplay_params = load_freeplay_params(vfs, mode, setup.challenge, session->notes);
