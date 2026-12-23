@@ -133,3 +133,8 @@ the road planner cannot route to a point at the map edge. A returning
 campaign truck takes its cargo with it. `OnMissionLeft` runs for the wreck
 before deletion so the script can count all seven recoveries.
 The server fixture can shorten return journeys to a specific exit.
+
+Each of the seven accident vehicles has the transportable bit (16)
+set on the map. Three also have an occupant. The `LoadUp` command needs
+the transportable bit and rejects vehicles with a trapped person. A
+vehicle remains transportable after the occupant is cut free.

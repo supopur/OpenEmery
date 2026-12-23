@@ -690,7 +690,7 @@ TEST_CASE("sim mission: wrecks hold the named patient until freed") {
     model::MapObject wreck;
     wreck.kind = model::MapObjectKind::Vehicle;
     wreck.id = 1;
-    wreck.object_flags = 1;
+    wreck.object_flags = 17; // enclosed and transportable
     wreck.linked_object = "driver";
     wreck.position = {300, 150, 0};
     map.objects.push_back(wreck);
@@ -717,7 +717,10 @@ TEST_CASE("sim mission: wrecks hold the named patient until freed") {
     CHECK((world.flags(slot) & (kHidden | kInVehicle)) == (kHidden | kInVehicle));
     CHECK_FALSE(world.mover(ObjectId{2})->enclosed_person);
     CHECK_FALSE(world.mover(ObjectId{3})->enclosed_person);
+    CHECK((sim.object_flags(ObjectId{3}) & 17u) == 16u);
+    CHECK((sim.object_flags(car) & 17u) == 17u);
     sim.execute(cmd::RemoveEnclosedPerson{car});
+    CHECK((sim.object_flags(car) & 17u) == 16u);
     CHECK_FALSE(world.mover(patient)->vehicle);
     CHECK((world.flags(slot) & (kHidden | kInVehicle)) == 0);
     sim.execute(cmd::SetEnclosedPerson{ObjectId{2}, patient});

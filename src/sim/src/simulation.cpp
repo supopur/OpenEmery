@@ -467,11 +467,12 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         // links each accident's occupants when it activates that layout.
         for (std::size_t i = 0; i < map.objects.size(); ++i) {
             const auto& wreck = map.objects[i];
-            if (wreck.kind != model::MapObjectKind::Vehicle || !(wreck.object_flags & 1u) ||
-                wreck.linked_object.empty() || !map_ids[i]) {
-                continue;
-            }
             const auto id = map_ids[i];
+            if (wreck.kind != model::MapObjectKind::Vehicle || !id) continue;
+            // LoadUp checks the transportable flag, even on empty collision vehicles.
+            // Only a resolved occupant below should set the enclosed-person flag.
+            if (wreck.object_flags & 16u) object_flags_[id] = object_flags(id) | 16u;
+            if (!(wreck.object_flags & 1u) || wreck.linked_object.empty()) continue;
             const auto patient = world_.find_by_name(wreck.linked_object);
             if (!patient || world_.kind(world_.slot(patient)) != ObjectKind::Person) continue;
             execute(cmd::SetEnclosedPerson{id, patient});
