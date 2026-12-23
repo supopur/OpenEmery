@@ -3084,3 +3084,13 @@ See [open houses](legacy/open-houses.md) for entry, visibility and regression co
   Clicks pass through a ceiling that is not drawn.
 - MoveTo of a person inside an open house: a point within the house's footprint keeps them inside,
   any other leads them out through the door.
+
+### Overseas evacuation
+
+Mission 17 takes a snapshot of vehicles at startup and credits injured,
+decontaminated people in their transport places. The map already has an
+evacuation aircraft (type 400). The installed PutInCar command accepts it,
+but the installation supplies no usable patient capacity. On missions with
+a deployment allowance the server gives this type 32 transport places when
+no capacity is specified. The number is an OpenEmery fallback. The original
+capacity is unknown.

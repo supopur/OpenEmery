@@ -740,6 +740,15 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     const std::optional<model::CampaignMission> mission =
         options.campaign && options.scripts ? campaign_mission(vfs, options.map, session->notes)
                                             : std::nullopt;
+    if (mission && mission->deployment_budget > 0) {
+        // PutInCar accepts patients on the evacuation aircraft, but the base
+        // prototype and seat table omit its capacity. Respect explicit mod limits.
+        constexpr int kEvacuationAircraft = 400;
+        for (auto& [path, unit] : setup.units) {
+            if (unit.type == kEvacuationAircraft && unit.transports < 0)
+                unit.transports = 32;
+        }
+    }
     setup.money = options.money.value_or(mission                  ? mission->dispatch_budget()
                                          : setup.freeplay_params ? setup.freeplay_params->start_budget
                                                                  : 0);
