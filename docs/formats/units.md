@@ -51,7 +51,7 @@ from the unit folders. **confirmed**
 | `count` | how many can be called at once | likely |
 | `space` | crew seats | likely |
 | `loadspace` | separate transport places for passengers such as patients, prisoners or animals | likely |
-| `campaign` | the same for the campaign | unknown |
+| `campaign/missions@value` | space-separated mission indices using `campaign.xml` index, independent of play order | likely |
 
 ## `Specs/portraits.xml`
 
@@ -63,3 +63,12 @@ from the unit folders. **confirmed**
 
 Maps a prototype to its unit, the person's picture variant (`big`) and a name text id.
 Used for the selected unit's portrait and name. **likely**
+
+## Campaign dispatch
+
+Both the HUD and the server use the first matching campaign entry for a positive
+mission index. An explicit empty list offers the unit in no mission. A unit with
+no campaign section keeps its free play entry for mod compatibility. The base
+water bomber has a different campaign price, and the vehicle and crew lists
+change between missions. The catalogue takes the first listed prototype until
+campaign upgrades are supported.

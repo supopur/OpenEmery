@@ -565,7 +565,7 @@ model::StringTable load_string_tables(const FileReader& read, const std::string&
 }
 
 Result<model::UnitEntry> read_unit(ByteView data, const std::string& folder, model::Service service,
-                                   bool vehicle) {
+                                   bool vehicle, int mission_index) {
     auto doc = read_legacy_xml(data);
     if (!doc) {
         return doc.error();
@@ -584,47 +584,68 @@ Result<model::UnitEntry> read_unit(ByteView data, const std::string& folder, mod
     e.service = service;
     e.vehicle = vehicle;
     e.id = std::string(trim(attr_ci(*unit, "id").value_or("")));
-    if (const auto* fp = child_ci(*unit, "freeplay")) {
-        if (const auto* m = child_ci(*fp, "missions")) {
-            if (const auto* p = child_ci(*m, "prototype")) {
-                e.prototype = std::string(trim(attr_ci(*p, "name").value_or("")));
-            } else if (const auto* ps = child_ci(*m, "prototypes")) {
-                if (const auto* first = child_ci(*ps, "prototype")) {
-                    e.prototype = std::string(trim(attr_ci(*first, "name").value_or("")));
+    const auto* campaign = mission_index > 0 ? child_ci(*unit, "campaign") : nullptr;
+    const auto* section = campaign ? campaign : child_ci(*unit, "freeplay");
+    if (!section) return e;
+    const auto wanted = std::to_string(mission_index);
+    for (const auto& entry : section->children) {
+        if (lower(entry.name) != "missions") continue;
+        if (campaign) {
+            // Match whole indices, so a list containing only 11 never enables mission 1.
+            const auto list = attr_ci(entry, "value").value_or("");
+            auto values = trim(list);
+            bool matches = false;
+            while (!values.empty()) {
+                const auto end = values.find_first_of(" \t\n\r");
+                if (values.substr(0, end) == wanted) {
+                    matches = true;
+                    break;
                 }
+                if (end == std::string_view::npos) break;
+                values = trim(values.substr(end + 1));
             }
-            e.price = value_int(*m, "price").value_or(0);
-            e.count = value_int(*m, "count").value_or(0);
-            e.space = value_int(*m, "space").value_or(0);
-            e.load_space = std::max(0, value_int(*m, "loadspace").value_or(0));
-            e.hidden = value_int(*m, "hidden").value_or(0) != 0;
-            if (const auto* equipment = child_ci(*m, "equipment")) {
-                for (const auto& u : equipment->children) {
-                    if (lower(u.name) == "unit") {
-                        std::string id(trim(attr_ci(u, "id").value_or("")));
-                        if (!id.empty()) {
-                            e.equipment.push_back(std::move(id));
-                        }
-                    }
-                }
+            if (!matches) continue;
+        }
+        const auto* m = &entry;
+        if (const auto* p = child_ci(*m, "prototype")) {
+            e.prototype = std::string(trim(attr_ci(*p, "name").value_or("")));
+        } else if (const auto* ps = child_ci(*m, "prototypes")) {
+            if (const auto* first = child_ci(*ps, "prototype")) {
+                e.prototype = std::string(trim(attr_ci(*first, "name").value_or("")));
             }
-            if (const auto* personnel = child_ci(*m, "personnel")) {
-                for (const auto& u : personnel->children) {
-                    if (lower(u.name) != "unit") {
-                        continue;
-                    }
+        }
+        e.price = value_int(*m, "price").value_or(0);
+        e.count = value_int(*m, "count").value_or(0);
+        e.space = value_int(*m, "space").value_or(0);
+        e.load_space = std::max(0, value_int(*m, "loadspace").value_or(0));
+        e.hidden = value_int(*m, "hidden").value_or(0) != 0;
+        if (const auto* equipment = child_ci(*m, "equipment")) {
+            for (const auto& u : equipment->children) {
+                if (lower(u.name) == "unit") {
                     std::string id(trim(attr_ci(u, "id").value_or("")));
-                    if (id.empty()) {
-                        continue;
-                    }
-                    if (const auto n = value_int(u, "defaultcount")) {
-                        e.crew.push_back({std::move(id), std::max(0, *n)});
-                    } else {
-                        e.optional_crew.push_back(std::move(id));
+                    if (!id.empty()) {
+                        e.equipment.push_back(std::move(id));
                     }
                 }
             }
         }
+        if (const auto* personnel = child_ci(*m, "personnel")) {
+            for (const auto& u : personnel->children) {
+                if (lower(u.name) != "unit") {
+                    continue;
+                }
+                std::string id(trim(attr_ci(u, "id").value_or("")));
+                if (id.empty()) {
+                    continue;
+                }
+                if (const auto n = value_int(u, "defaultcount")) {
+                    e.crew.push_back({std::move(id), std::max(0, *n)});
+                } else {
+                    e.optional_crew.push_back(std::move(id));
+                }
+            }
+        }
+        break;
     }
     return e;
 }
@@ -654,7 +675,7 @@ Result<void> read_portraits(ByteView data, model::UnitCatalog& catalog) {
 }
 
 model::UnitCatalog load_unit_catalog(const std::vector<std::string>& files, const FileReader& read,
-                                     std::vector<std::string>* warnings) {
+                                     std::vector<std::string>* warnings, int mission_index) {
     struct Found {
         std::string sort_key; // service, kind, folder name (lower case)
         std::string folder;   // as stored
@@ -716,13 +737,14 @@ model::UnitCatalog load_unit_catalog(const std::vector<std::string>& files, cons
         if (!bytes) {
             continue;
         }
-        auto unit = read_unit(*bytes, f.folder, f.service, f.vehicle);
+        auto unit = read_unit(*bytes, f.folder, f.service, f.vehicle, mission_index);
         if (!unit) {
             if (warnings) {
                 warnings->push_back(f.folder + "/unit.xml: " + unit.error().message);
             }
             continue;
         }
+        if (mission_index > 0 && unit->prototype.empty()) continue;
         const auto& pics = pictures[lower(f.folder)];
         auto picture = [&](const std::string& name) -> std::string {
             for (const auto& [file, path] : pics) {

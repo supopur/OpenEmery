@@ -150,3 +150,34 @@ TEST_CASE("ui xml: the unit catalogue from the Units folders and portraits") {
 TEST_CASE("ui: credits decode headings and retain incomplete markup") {
     CHECK(read_credits(bytes_of("\xc2\xa7(3)Studio\r\n\xc2\xa7(")) == "Studio\n\xc2\xa7(");
 }
+
+TEST_CASE("units: campaign dispatch selects exact mission indices and supports freeplay-only additions") {
+    const std::string first = "Units/Vehicles/Police/01Car/unit.xml";
+    const std::string second = "Units/Personnel/Police/02Officer/unit.xml";
+    const auto read = files({
+        {"mod:" + first, R"(<unit id="CAR">
+          <campaign>
+            <missions value="11 20"><prototype name="large"/><price value="340"/></missions>
+            <missions value=" 1  3 "><prototype name="small"/><price value="215"/></missions>
+          </campaign>
+          <freeplay><missions><prototype name="standard"/></missions></freeplay>
+        </unit>)"},
+        {"mod:" + second, R"(<unit id="OFFICER"><freeplay><missions>
+          <prototype name="officer"/></missions></freeplay></unit>)"},
+    });
+    const auto catalog = [&](int mission) { return load_unit_catalog({first, second}, read, nullptr, mission); };
+    const auto early = catalog(1);
+    REQUIRE(early.find("CAR"));
+    CHECK(early.find("CAR")->price == 215);
+    CHECK(early.find("CAR")->prototype == "small");
+    CHECK(early.find("OFFICER"));
+    const auto late = catalog(20);
+    REQUIRE(late.find("CAR"));
+    CHECK(late.find("CAR")->price == 340);
+    const auto other = catalog(2);
+    CHECK_FALSE(other.find("CAR"));
+    CHECK(other.find("OFFICER"));
+    const auto freeplay = catalog(0);
+    REQUIRE(freeplay.find("CAR"));
+    CHECK(freeplay.find("CAR")->prototype == "standard");
+}

@@ -715,7 +715,10 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
             session->notes.push_back("Specs/vehicles.xml: " + parsed.error().message);
         }
     }
-    session->catalog = codec::legacy::load_unit_catalog(vfs.list(), read, nullptr);
+    const std::optional<model::CampaignMission> mission =
+        options.campaign && options.scripts ? campaign_mission(vfs, options.map, session->notes)
+                                            : std::nullopt;
+    session->catalog = codec::legacy::load_unit_catalog(vfs.list(), read, nullptr, mission ? mission->index : 0);
     const std::vector<std::string> crew = mod_crew(vfs);
     std::vector<std::string> more;
     for (const auto& u : session->catalog.units) {
@@ -737,9 +740,6 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     session->squad = choose_squad(vfs, setup, session->catalog, crew);
     setup.freeplay_params = load_freeplay_params(vfs, mode, setup.challenge, session->notes);
-    const std::optional<model::CampaignMission> mission =
-        options.campaign && options.scripts ? campaign_mission(vfs, options.map, session->notes)
-                                            : std::nullopt;
     if (mission && mission->deployment_budget > 0) {
         // PutInCar accepts patients on the evacuation aircraft, but the base
         // prototype and seat table omit its capacity. Respect explicit mod limits.

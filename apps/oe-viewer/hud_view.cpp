@@ -6,6 +6,7 @@
 
 #include "oe/server/mod_config.hpp"
 
+#include "oe/codec/campaign.hpp"
 #include "oe/codec/legacy/fonts.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/xml.hpp"
@@ -411,8 +412,10 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     // Texts (US English: the only language of 911: First Responders).
     resources_->table() = codec::legacy::load_string_tables(read, "us", &warnings);
     // Units that can be called, for the vehicle list and the portraits.
-    catalog_ = std::make_unique<model::UnitCatalog>(codec::legacy::load_unit_catalog(loader.vfs().list(), read,
-                                                                                   &warnings));
+    const auto campaign = codec::load_campaign([&](std::string_view path) { return loader.vfs().read(path); });
+    const auto* mission = campaign && *campaign ? (*campaign)->find_by_map(map_path) : nullptr;
+    catalog_ = std::make_unique<model::UnitCatalog>(
+        codec::legacy::load_unit_catalog(loader.vfs().list(), read, &warnings, mission ? mission->index : 0));
     renderer_ = &renderer;
 
     // Dialogs; "mod:" so a mod's own copy wins.

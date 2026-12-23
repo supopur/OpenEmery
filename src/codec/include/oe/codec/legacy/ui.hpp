@@ -47,12 +47,13 @@ model::StringTable load_string_tables(const FileReader& read, const std::string&
 // and Units/Personnel/<service>/ are read through `read` and sorted by folder
 // name, as the original lists them. Specs/portraits.xml maps prototypes to units.
 model::UnitCatalog load_unit_catalog(const std::vector<std::string>& files, const FileReader& read,
-                                     std::vector<std::string>* warnings = nullptr);
+                                     std::vector<std::string>* warnings = nullptr, int mission_index = 0);
 
-// One unit.xml: id, and price, count, seats and prototype of its free play part.
+// A positive index selects the corresponding campaign roster. With no campaign
+// section the free play entry remains available for compatibility with mods.
 // `folder` and `service` are stored as given.
 Result<model::UnitEntry> read_unit(ByteView data, const std::string& folder, model::Service service,
-                                   bool vehicle);
+                                   bool vehicle, int mission_index = 0);
 
 // Specs/portraits.xml into `catalog.portraits`.
 Result<void> read_portraits(ByteView data, model::UnitCatalog& catalog);
