@@ -260,6 +260,14 @@ with their length (`oe/net/wire.hpp`). Decoding is bounds-checked and refuses un
 leftover bytes, out-of-range enums and, from clients, numbers that are not finite.
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
+
+Protocol 53 adds `passengers` and `transports` to `CommandBar` for the first selected
+vehicle the player controls. If the first selected object is inaccessible or not a
+vehicle, both lists are empty. Each list has up to 12 object IDs in seat order, with
+zero for an empty seat. The viewer takes health from the displayed snapshot and looks
+up icons locally. Seat membership refreshes with the command bar (every 0.3 seconds
+or on selection change), including when no command buttons change.
+
 Protocol 52 adds the foreground house door ID to `Click` for hover and orders.
 The server checks it against the target prototype before passing it to scripts.
 Objects behind the target receive no door ID. The system-only `ShowCeiling`
@@ -336,6 +344,7 @@ Earlier protocol changes
 | `RequestCommandBar`, `RequestPointer` | what `CheckPossible` / `CheckTarget` say | same |
 | `RequestTargets` | which objects near the view the picked command accepts (the target highlight, below) | same |
 | `PickCommand` | the command picked on the bar (scripts ask for it) | anyone |
+| `Disembark` | request that a named crew member leave a grounded vehicle. The server verifies crew membership and control before issuing `LeaveVehicle`. That action also takes out the person being carried, if present. | players controlling both the vehicle and person |
 | `CallUnit` | send a unit of the catalogue in, from the entry or to `target` (the purchase panel's send to target, protocol version 25), with the crew chosen in its seats (`crew_chosen`, `crew`, protocol 26), paying its deployment costs; in free play only an owned vehicle at the base ([sim.md](sim.md) "Purchase"); `free` is a debug tool | anyone (`free`: host) |
 | `Watch`, `RequestFireParams` | what the client's snapshots should carry (debug drawing) | anyone |
 | `Control` | pause, step, time scale | host |

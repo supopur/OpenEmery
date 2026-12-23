@@ -3428,21 +3428,36 @@ bool Simulation::start_action(Mover& m, Action& a) {
         swing_door(*v, door, uses_rear_door(m));
         const ObjectId vehicle = m.vehicle;
         a.other = vehicle; // EActionLeaveCar still needs the source after the person is outside.
-        // A team getting out leaves its patient inside, and the other way round.
+        // A carried person leaves in the same action, still carried. An escort
+        // link (an officer leading a suspect) is separate and ends at boarding.
         if (PersonState* me = persons_.find(m.id)) {
-            for (const ObjectId other : {me->carrying, me->carried_by}) {
-                if (PersonState* o = other ? persons_.find(other) : nullptr) {
-                    (o->carried_by == m.id ? o->carried_by : o->carrying) = kNoObject;
+            if (me->carrying) {
+                Mover* carried = world_.mover(me->carrying);
+                PersonState* other = persons_.find(me->carrying);
+                if (carried && other && other->carried_by == m.id && carried->vehicle == vehicle &&
+                    std::erase(v->transports, carried->id) > 0) {
+                    carried->vehicle = kNoObject;
+                    m.linked = carried->id;
+                    world_.set_position(carried->slot, door);
+                    const auto flags = world_.flags(carried->slot);
+                    world_.set_flags(carried->slot, (flags & ~(kHidden | kInVehicle | kUnplaced)) | kCarried);
+                    events_.push_back(event::LeftVehicle{carried->id, vehicle});
                 }
             }
-            me->carrying = kNoObject;
-            me->carried_by = kNoObject;
+            // A script may instead order the carried person out independently.
+            if (me->carried_by) {
+                auto* carrier = persons_.find(me->carried_by);
+                if (carrier && carrier->carrying == m.id) carrier->carrying = kNoObject;
+                if (auto* mover = world_.mover(me->carried_by); mover && mover->linked == m.id)
+                    mover->linked = kNoObject;
+                me->carried_by = kNoObject;
+            }
         }
         std::erase(v->passengers, m.id);
         std::erase(v->transports, m.id);
         m.vehicle = kNoObject;
         world_.set_position(m.slot, door);
-        world_.set_flags(m.slot, world_.flags(m.slot) & ~(kHidden | kInVehicle | kUnplaced));
+        world_.set_flags(m.slot, world_.flags(m.slot) & ~(kHidden | kInVehicle | kUnplaced | kCarried));
         events_.push_back(event::LeftVehicle{m.id, vehicle});
         return true;
     }
@@ -6078,7 +6093,7 @@ void Simulation::update(Mover& m) {
             put_in_transport(*v, carried);
             // A paramedic team still carries its patient on the stretcher inside: BFERF's
             // VCmdHospital asks a passenger IsCarryingPerson and reads its "...injured.e4p"
-            // (likely, docs/legacy/animations.md "Paramedic team"). It ends when either gets out.
+            // (likely, docs/legacy/animations.md "Paramedic team"). LeaveVehicle keeps the pair together.
             PersonState* team = persons_.find(m.id);
             PersonState* patient = persons_.find(carried);
             if (team && patient && team->paramedic_team) {

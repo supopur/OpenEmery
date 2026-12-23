@@ -563,7 +563,7 @@ void HudView::commands(SimView& sim) {
     // command changed (copied from the simulation view only then: no allocations per frame).
     if (sim.command_bar_serial() != bar_serial_ || sim.current_command() != bar_current_ ||
         bar_units_ != sim.selection()) {
-        const SimView::CommandBar bar = sim.command_bar();
+        const auto& bar = sim.command_bar();
         const bool for_selection = bar.units == sim.selection();
         bar_serial_ = bar.serial;
         bar_units_ = sim.selection();
@@ -989,6 +989,42 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
             data.selection->health = o->health;
             data.selection->injured = (o->flags & sim::kInjured) != 0;
         }
+        const auto& bar = sim.command_bar();
+        if (!o || bar.units != sel) {
+            data.passengers.clear();
+            data.transports.clear();
+        } else {
+            // Membership comes with the selection. Health follows the displayed snapshot.
+            const auto update_seats = [&](const auto& ids, std::vector<ui::HudData::Seat>& seats) {
+                seats.resize(std::min<std::size_t>(12, ids.size()));
+                for (std::size_t i = 0; i < seats.size(); ++i) {
+                    const auto id = ids[i];
+                    auto& seat = seats[i];
+                    const auto* person = id ? snap.find(id) : nullptr;
+                    if (!person || !(person->flags & sim::kInVehicle)) {
+                        if (seat.person) seat = {};
+                        continue;
+                    }
+                    if (seat.person != id.value) {
+                        seat = {};
+                        if (const auto* info = sim.unit(id)) {
+                            seat.person = id.value;
+                            seat.name = info->name;
+                            if (const auto* unit = catalog_->for_prototype(info->prototype)) {
+                                seat.images = unit->icon_images;
+                                if (seat.name.empty()) seat.name = unit->id;
+                            }
+                            const auto it = catalog_->portraits.find(model::unit_prototype_key(info->prototype));
+                            if (it != catalog_->portraits.end() && !it->second.text.empty())
+                                seat.name = it->second.text;
+                        }
+                    }
+                    seat.health = person->health;
+                }
+            };
+            update_seats(bar.passengers, data.passengers);
+            update_seats(bar.transports, data.transports);
+        }
     }
 
     // The casualty a selected paramedic or doctor is treating (or carrying)
@@ -1192,6 +1228,8 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     }
     const bool over_supervisor = supervisor_ && supervisor_->captures_mouse();
 
+    if (game && ev.disembark && selected_)
+        game->client().send(net::Disembark{selected_, sim::ObjectId{ev.disembark}});
     if (game && ev.set_speed) game->command(sim::cmd::SetGameSpeed{*ev.set_speed});
     if (game && ev.assign_group > 0) game->command(sim::cmd::SetGroup{ev.assign_group, sim.selection()});
     if (ev.select_group > 0 && view.latest) {

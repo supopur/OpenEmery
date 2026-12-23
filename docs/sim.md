@@ -259,6 +259,15 @@ it from the prototypes the map places or spawns and every vehicle of
 leave at 0. For a vehicle missing from that list, the server uses the free play unit
 catalogue's crew and transport capacities. Scripts can still change either capacity.
 Without data a vehicle has 4 seats and no transport places.
+
+The selected vehicle's info bar shows crew beside its portrait and transported people
+(patients or suspects) on the right. Empty seats remain visible up to each live capacity,
+with a maximum of 12 per grid. Hover over an occupant for their name. Left-click a crew
+portrait to have that person get out. A person they are carrying comes out with them.
+Other transported people, including an officer's detainees, remain aboard.
+The [server checks the request](multiplayer.md#messages). The casualty or repair
+display temporarily replaces the right grid when active.
+
 A typed vehicle with an explicit zero and no catalogue seats stays at zero
 ([prototype rules](formats/e4p.md)). The isolated BFERF siren test gives the
 police van one driver seat with `SetMaxPassengers` before boarding.
@@ -642,8 +651,10 @@ built, at `Spawn` and for traffic people:
   A paramedic team that gets into a vehicle with its patient **still carries it inside**
   (`IsCarryingPerson`, the `...injured.e4p` prototype): BFERF's `VCmdHospital` looks for such a
   passenger at the hospital and only then replaces the ambulance and its crew (**likely**, from that
-  script). The carry ends when either gets out or is taken out (`LeaveVehicle`; any other way is
-  noticed in the next tick). Stretcher teams and people in a transport place get in and out at the
+  script). `LeaveVehicle` checks the exiting person's carry link. If the person they carry
+  occupies a transport place in the same vehicle, both leave together and the carry continues.
+  A separate removal that puts them in different vehicles or leaves one inside breaks the link.
+  Stretcher teams and people in a transport place get in and out at the
   vehicle's rear (`Special`) door where it has one (`uses_rear_door`; **likely**: BFERF's `entercar`
   and `emptycar` send its teams to the rear point `POS_G2`).
 - **Arrest** (`Arrest`, `Release`): see "Arrests and fights". The officer walks up, takes hold

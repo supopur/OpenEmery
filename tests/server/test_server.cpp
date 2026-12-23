@@ -106,6 +106,78 @@ TEST_CASE("server: host selects the fire mode for every client, including late a
     }
 }
 
+TEST_CASE("server: vehicle seats separate crew and transports and validate disembarkation") {
+    const vfs::Vfs vfs;
+    auto game = flat_server(vfs, sim::ControlPolicy::Owner);
+    Player host(*game, "host", true), guest(*game, "guest", false);
+    step(*game, {&host, &guest});
+    auto& s = game->simulation();
+    const auto spawn = [&](sim::ObjectKind kind) {
+        const auto id = s.world().next_id();
+        s.execute(sim::cmd::Spawn{kind, "", "", {}, 0, guest.client->player()});
+        return id;
+    };
+    const auto van = spawn(sim::ObjectKind::Vehicle);
+    const auto crew = spawn(sim::ObjectKind::Person);
+    const auto suspect = spawn(sim::ObjectKind::Person);
+    s.execute(sim::cmd::SetMaxPassengers{van, 6});
+    s.execute(sim::cmd::SetMaxTransports{van, 4});
+    s.execute(sim::cmd::AddPassenger{van, crew});
+    s.execute(sim::cmd::AddTransport{van, suspect});
+    step(*game, {&host, &guest});
+    const net::RequestCommandBar request{{van}, 0};
+    host.client->send(request);
+    guest.client->send(request);
+    step(*game, {&host, &guest});
+    CHECK(host.client->command_bar().passengers.empty());
+    const auto& bar = guest.client->command_bar();
+    REQUIRE(bar.passengers.size() == 6);
+    REQUIRE(bar.transports.size() == 4);
+    CHECK(bar.passengers[0] == crew);
+    CHECK_FALSE(bar.passengers[1]);
+    CHECK(bar.transports[0] == suspect);
+    CHECK_FALSE(bar.transports[1]);
+    REQUIRE(guest.state().find(crew));
+    CHECK((guest.state().find(crew)->flags & sim::kInVehicle) != 0);
+    host.client->send(net::Disembark{van, crew});
+    guest.client->send(net::Disembark{van, suspect});
+    step(*game, {&host, &guest}, 30);
+    CHECK(s.world().mover(crew)->vehicle == van);
+    CHECK(s.world().mover(suspect)->vehicle == van);
+    guest.client->send(net::Disembark{van, crew});
+    step(*game, {&host, &guest}, 30);
+    guest.client->send(request);
+    step(*game, {&host, &guest});
+    REQUIRE(bar.passengers.size() == 6);
+    CHECK_FALSE(bar.passengers[0]);
+    REQUIRE(bar.transports.size() == 4);
+    CHECK(bar.transports[0] == suspect);
+
+    // A mod can establish a carry link without the usual boarding sequence.
+    // Only the linked occupant comes out, regardless of type or seat order.
+    const auto patient = spawn(sim::ObjectKind::Person);
+    s.execute(sim::cmd::AddPassenger{van, crew});
+    s.execute(sim::cmd::AddTransport{van, patient});
+    s.execute(sim::cmd::SetCarried{patient, crew, true});
+    SUBCASE("a scripted exit of the patient alone breaks the carry") {
+        s.execute(sim::cmd::LeaveVehicle{patient});
+        step(*game, {&host, &guest});
+        CHECK(s.world().mover(crew)->vehicle == van);
+        CHECK_FALSE(s.world().mover(crew)->linked);
+        CHECK_FALSE(s.world().mover(patient)->vehicle);
+        CHECK((s.world().flags(s.world().slot(patient)) & sim::kCarried) == 0);
+    }
+    SUBCASE("the carrier leaves with the patient") {
+        guest.client->send(net::Disembark{van, crew});
+        step(*game, {&host, &guest});
+        CHECK_FALSE(s.world().mover(crew)->vehicle);
+        CHECK_FALSE(s.world().mover(patient)->vehicle);
+        CHECK(s.world().mover(crew)->linked == patient);
+        CHECK(s.world().mover(van)->transports == std::vector{suspect});
+        CHECK(s.world().mover(suspect)->vehicle == van);
+    }
+}
+
 TEST_CASE("server: two clients join and stay in step with it") {
     const vfs::Vfs vfs;
     auto server = flat_server(vfs, sim::ControlPolicy::Shared);

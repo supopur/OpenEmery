@@ -35,6 +35,9 @@ template <class A> void fields(A& a, Click& c) {
 template <class A> void fields(A& a, Order& m) {
     a(m.units, m.command, m.click, m.on_self, m.keys);
 }
+template <class A> void fields(A& a, Disembark& m) {
+    a(m.vehicle, m.person);
+}
 template <class A> void fields(A& a, RequestCommandBar& m) {
     a(m.units, m.keys);
 }
@@ -128,7 +131,7 @@ template <class A> void fields(A& a, State& m) {
     a(m.full, m.paused, m.time_scale, m.stats, m.payload, m.cameras);
 }
 template <class A> void fields(A& a, CommandBar& m) {
-    a(m.units, m.buttons);
+    a(m.units, m.buttons, m.passengers, m.transports);
 }
 template <class A> void fields(A& a, Pointer& m) {
     a(m.target, m.cursor, m.valid, m.label);

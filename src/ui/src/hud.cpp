@@ -184,7 +184,20 @@ Hud::Hud(HudDialogs dialogs, UiResources& resources, const model::UnitCatalog* c
     }
     Panel& info = slot(Part::Infobar).panel;
     if (!info.empty()) {
-        for (const char* id : {"dlg/transports", "dlg/passengers", "dlg/selection/transrep",
+        auto init_grid = [&](SeatGrid& grid, const std::string& path) {
+            grid.box = info.find(path);
+            info.set_visible(grid.box, false);
+            for (std::size_t i = 0; i < grid.cells.size(); ++i) {
+                auto& cell = grid.cells[i];
+                const auto seat = path + "/seat" + std::to_string(i);
+                cell.button = info.find(seat);
+                cell.health = info.find(seat + "state");
+                if (cell.health >= 0) cell.bar = info.rect(cell.health);
+            }
+        };
+        init_grid(passengers_, "dlg/passengers");
+        init_grid(transports_, "dlg/transports");
+        for (const char* id : {"dlg/selection/transrep",
                                "dlg/selection/transrepon", "dlg/selection/transprtw", "dlg/selection/transprtwon",
                                "dlg/selection/transprtwoff", "dlg/selection/transprhc", "dlg/selection/transprhcon",
                                "dlg/selection/transprhcoff", "dlg/selection/contam"}) {
@@ -728,6 +741,42 @@ void Hud::show(const HudData& data) {
         }
     }
     if (!info.empty()) {
+        const auto show_seats = [&](const SeatGrid& grid, const std::vector<HudData::Seat>& seats,
+                                    bool crew) {
+            const bool show_grid = data.selection && !seats.empty() && (crew || !data.casualty);
+            info.set_visible(grid.box, show_grid);
+            if (!show_grid || grid.box < 0) return;
+            static const std::string empty = "mod:UI/Game/InfoBar/infoscreen_ico_leer.dds";
+            static const std::array<std::string, 3> civil = {"mod:UI/Game/InfoBar/icon_civil_on.dds",
+                                                            "mod:UI/Game/InfoBar/icon_civil_ov.dds",
+                                                            "mod:UI/Game/InfoBar/icon_civil_cl.dds"};
+            for (std::size_t i = 0; i < grid.cells.size(); ++i) {
+                const auto& cell = grid.cells[i];
+                const bool present = i < seats.size() && cell.button >= 0;
+                info.set_visible(cell.button, present);
+                info.set_visible(cell.health, present && seats[i].person && seats[i].health > 0);
+                if (!present) continue;
+                const auto& seat = seats[i];
+                const bool over = info.hover().node == cell.button;
+                const bool down = crew && held_part_ == Part::Infobar && held_.node == cell.button && !held_right_;
+                const std::size_t state = !over ? 0 : down ? 2 : 1;
+                const auto& icons = seat.images[0].empty() ? civil : seat.images;
+                const auto& icon = seat.person ? (icons[state].empty() ? icons[0] : icons[state]) : empty;
+                auto& image = info.node(cell.button).image;
+                if (!image || *image != icon) image = icon;
+                if (seat.person && cell.health >= 0) {
+                    auto bar = cell.bar;
+                    bar.y0 = bar.y1 - bar.height() * std::clamp(seat.health, 0.f, 1.f);
+                    info.node(cell.health).rect = bar;
+                }
+                if (over && seat.person && !seat.name.empty()) {
+                    seat_tip_ = seat.name;
+                    tooltip_ = &seat_tip_;
+                }
+            }
+        };
+        show_seats(passengers_, data.passengers, true);
+        show_seats(transports_, data.transports, false);
         info.set_visible(ids_.selection, data.selection.has_value());
         if (ids_.status >= 0) {
             auto& text = info.node(ids_.status).text;
@@ -1017,7 +1066,15 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
     }
     hover_part_ = hover_part;
 
+    // A seat can change occupants between mouse down and mouse up.
+    std::uint32_t crew_under = 0;
+    if (hover_part == Part::Infobar && data.selection && hover.node >= 0) {
+        for (std::size_t i = 0; i < std::min(passengers_.cells.size(), data.passengers.size()); ++i) {
+            if (passengers_.cells[i].button == hover.node) crew_under = data.passengers[i].person;
+        }
+    }
     if ((input.left_pressed || input.right_pressed) && held_part_ == Part::Count && hover_part != Part::Count) {
+        held_person_ = crew_under;
         held_part_ = hover_part;
         held_ = hover;
         held_right_ = !input.left_pressed;
@@ -1034,6 +1091,7 @@ HudEvents Hud::update(const HudInput& input, const HudData& data, float width, f
     const bool released = held_right_ ? input.right_released : input.left_released;
     if (held_part_ != Part::Count && released) {
         if (same) {
+            if (!held_right_ && held_person_ == crew_under) out.disembark = crew_under;
             clicked(held_part_, held_, held_right_, out, input);
         }
         held_part_ = Part::Count;

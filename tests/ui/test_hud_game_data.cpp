@@ -322,6 +322,50 @@ TEST_CASE("hud: command buttons, script navigator state and the casualty box" *
     hud.update(in, data, 1024, 768);
     hud.draw(casualty, 0);
     CHECK(casualty.vertices.size() > none.vertices.size());
+
+    // The personnel carrier has six crew seats and four places for detainees.
+    data.casualty.reset();
+    data.selection.emplace();
+    data.passengers.resize(6);
+    data.transports.resize(4);
+    auto& officer = data.passengers.front();
+    officer.person = 17;
+    officer.name = "Officer";
+    officer.health = 0.5f;
+    data.transports.front().person = 18;
+    data.transports.front().name = "Suspect";
+    hud.update(in, data, 1024, 768);
+    render::UiDrawList occupied, empty;
+    hud.draw(occupied, 0);
+    const auto info = hud.screen_rect(P::Infobar);
+    const auto click_seat = [&](float x) {
+        in.mouse_x = info.x0 + x;
+        in.mouse_y = info.y0 + 44;
+        in.left_down = in.left_pressed = true;
+        hud.update(in, data, 1024, 768);
+        in.left_down = in.left_pressed = false;
+        in.left_released = true;
+        const auto ev = hud.update(in, data, 1024, 768);
+        in.left_released = false;
+        return ev.disembark;
+    };
+    CHECK(click_seat(158) == 17);
+    CHECK(hud.tooltip() == "Officer");
+    CHECK(click_seat(276) == 0);
+    CHECK(hud.tooltip() == "Suspect");
+    CHECK(click_seat(195) == 0);
+    CHECK(hud.tooltip().empty());
+    officer = {};
+    data.transports.front() = {};
+    hud.update(in, data, 1024, 768);
+    hud.draw(empty, 0);
+    CHECK(occupied.vertices.size() == empty.vertices.size() + 8); // two health bars
+    data.passengers.clear();
+    data.transports.clear();
+    hud.update(in, data, 1024, 768);
+    render::UiDrawList no_seats;
+    hud.draw(no_seats, 0);
+    CHECK(empty.vertices.size() == no_seats.vertices.size() + 40);
 }
 
 TEST_CASE("hud: the collapsed message window leaves the middle of a wide screen to the world" *

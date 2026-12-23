@@ -148,6 +148,13 @@ struct HudData {
         bool injured = false;
     };
     std::optional<Selection> selection;
+    struct Seat {
+        std::uint32_t person = 0; // zero for an available seat
+        float health = 1;
+        std::array<std::string, 3> images; // normal, hover, pressed
+        std::string name;
+    };
+    std::vector<Seat> passengers, transports;
     int selected_count = 0;
     // The selected unit's casualty, or a damaged vehicle under the pointer (infobar's second box): a person
     // shows a heartbeat, a flat line when dead; a vehicle the repair picture.
@@ -246,6 +253,7 @@ struct HudData {
 };
 
 struct HudEvents {
+    std::uint32_t disembark = 0; // a crew portrait was clicked
     std::optional<float> set_speed;
     int select_group = 0; // 1..6: select the group
     int assign_group = 0; // 1..6: put the selection into the group
@@ -471,6 +479,16 @@ class Hud {
     std::int64_t shown_money_ = INT64_MIN;
     long long shown_minute_ = -1, shown_countdown_ = -1;
     int shown_injured_ = -1;
+    struct SeatGrid {
+        int box = -1;
+        struct Cell {
+            int button = -1, health = -1;
+            render::UiRect bar{};
+        };
+        std::array<Cell, 12> cells{};
+    } passengers_, transports_;
+    std::uint32_t held_person_ = 0;
+    std::string seat_tip_;
     struct InfoIds {
         int box = -1, flat = -1, pulse = -1, repair = -1, health = -1;
         int rtw_on = -1, rtw_off = -1, rhc_on = -1, rhc_off = -1;

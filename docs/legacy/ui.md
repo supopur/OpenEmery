@@ -103,7 +103,16 @@ the game stretches its own 4:3 layout or the monitor stretched a 5:4 picture is 
 - Middle box: the passengers, one icon per seat in a grid, each with a small health bar; the
   tooltip names the person ("Notarzt (BF)", `092346`). An ambulance shows its crew seats and,
   separately, the patient (green icon, `092346`).
-- Right box: the second unit (equipment the selected person holds: the hose picture in
+- Vehicle seats (**confirmed** on the personnel carrier): six crew places in the middle
+  and four transport places on the right, with one officer aboard. The base dialog has
+  two three-column grids, `passengers` and `transports`, each with `seat0` through
+  `seat11` and a matching `seatNstate` health bar. Empty places use the blue silhouette.
+  Clicking a crew seat queues an individual leave-car action on that person. The same
+  action handles scripted exits. It checks the departing person's carry link, so a
+  team brings its stretcher patient out. A police escort ends when the suspect boards.
+  The separate transport-seat click has additional eligibility checks and is still
+  display-only in OpenEmery.
+- For a person, the right box shows the second unit (equipment the selected person holds: the hose picture in
   `092206`), the EKG of a casualty.
 - Status line under the boxes: "<unit name> - <command>": the command under the pointer or in
   progress ("Police helicopter - Follow" `090801`, "Berufsfeuerwehrmann - Bewegen - Schlauch"

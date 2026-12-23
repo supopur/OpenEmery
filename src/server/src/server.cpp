@@ -492,6 +492,17 @@ struct GameServer::Impl {
             command(c, *m);
         } else if (auto* order_message = std::get_if<net::Order>(&message)) {
             order(c, *order_message);
+        } else if (const auto* leave = std::get_if<net::Disembark>(&message)) {
+            const auto* vehicle = sim().world().mover(leave->vehicle);
+            if (vehicle && !vehicle->airborne &&
+                sim().selectable_by(c.player, leave->vehicle) && sim().may_command(c.player, leave->vehicle) &&
+                sim().is_player_unit(leave->person) && sim().may_command(c.player, leave->person) &&
+                std::find(vehicle->passengers.begin(), vehicle->passengers.end(), leave->person) !=
+                    vehicle->passengers.end()) {
+                // Hidden crew need not accept raw player commands. Authorize the
+                // vehicle order above, then queue the same exit as a script.
+                sim().execute(sim::cmd::LeaveVehicle{leave->person});
+            }
         } else if (const auto* bar = std::get_if<net::RequestCommandBar>(&message)) {
             command_bar(c, *bar);
         } else if (const auto* pointer = std::get_if<net::RequestPointer>(&message)) {
@@ -797,9 +808,6 @@ struct GameServer::Impl {
     }
 
     void command_bar(Client& c, const net::RequestCommandBar& m) {
-        if (!session->scripts) {
-            return;
-        }
         net::CommandBar bar;
         bar.units = m.units;
         std::vector<sim::ObjectId> units;
@@ -809,11 +817,24 @@ struct GameServer::Impl {
                 units.push_back(unit);
             }
         }
-        answer_for(c, m.keys); // scripts show some commands only while Ctrl or Shift is held
-        if (!units.empty()) {
-            bar.buttons = script::settled_command_bar(*session->scripts, sim(), units, c.bar_shown);
+        if (!units.empty() && units.front() == listed.front()) {
+            const auto* vehicle = sim().world().mover(listed.front());
+            if (vehicle && sim().world().kind(vehicle->slot) == sim::ObjectKind::Vehicle) {
+                const auto seat_list = [](const std::vector<sim::ObjectId>& people, std::size_t capacity) {
+                    const auto n = std::min<std::size_t>(12, people.size());
+                    std::vector<sim::ObjectId> result(people.begin(), people.begin() + n);
+                    result.resize(std::clamp<std::size_t>(capacity, n, 12));
+                    return result;
+                };
+                bar.passengers = seat_list(vehicle->passengers, vehicle->max_passengers);
+                bar.transports = seat_list(vehicle->transports, vehicle->max_transports);
+            }
         }
-        done_answering();
+        if (session->scripts && !units.empty()) {
+            answer_for(c, m.keys); // scripts show some commands only while Ctrl or Shift is held
+            bar.buttons = script::settled_command_bar(*session->scripts, sim(), units, c.bar_shown);
+            done_answering();
+        }
         c.bar_shown = bar.buttons;
         if (order_log) {
             order_log->state(sim(), listed, bar.buttons);

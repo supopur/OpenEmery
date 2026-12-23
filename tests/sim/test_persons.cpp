@@ -351,12 +351,22 @@ TEST_CASE("persons: lift, carry, put down, load into an ambulance") {
     CHECK(person(sim, team).carrying == pat);
     CHECK(person(sim, pat).carried_by == team);
 
-    // The team gets out alone: the patient stays inside, the carry is over.
+    // Exiting as a team releases both places and preserves the carry until put down.
     sim.execute(cmd::LeaveVehicle{team});
     run(sim, 2);
-    CHECK_FALSE(person(sim, team).carrying);
+    CHECK(v->passengers.empty());
+    CHECK(v->transports.empty());
+    CHECK_FALSE(sim.world().mover(pat)->vehicle);
+    CHECK(person(sim, team).carrying == pat);
+    CHECK(person(sim, pat).carried_by == team);
+    CHECK(sim.world().mover(team)->linked == pat);
+    CHECK(distance_xy(pos(sim, pat), pos(sim, team)) < 1);
+    const auto flags = sim.world().flags(sim.world().slot(pat));
+    CHECK((flags & (kHidden | kInVehicle | kCarried)) == kCarried);
+    sim.execute(cmd::UnloadPerson{team});
+    sim.tick();
     CHECK_FALSE(person(sim, pat).carried_by);
-    CHECK(std::find(v->transports.begin(), v->transports.end(), pat) != v->transports.end());
+    CHECK(distance_xy(pos(sim, pat), pos(sim, team)) > 30);
 }
 
 TEST_CASE("persons: a paramedic team carries on its stretcher as its injured prototype") {
@@ -464,6 +474,15 @@ TEST_CASE("persons: an arrested person follows the officer, rides in the car and
     CHECK_FALSE(person(sim, cop).leading);
     CHECK_FALSE(person(sim, crook).led_by);
     CHECK(person(sim, crook).arrested);
+
+    sim.execute(cmd::AddPassenger{rtw, cop});
+    REQUIRE(sim.world().mover(cop)->vehicle == rtw);
+    sim.execute(cmd::LeaveVehicle{cop});
+    sim.tick();
+    CHECK_FALSE(sim.world().mover(cop)->vehicle);
+    CHECK(sim.world().mover(crook)->vehicle == rtw);
+    CHECK(person(sim, crook).arrested);
+    CHECK(v->transports == std::vector{crook});
 }
 
 TEST_CASE("persons: a hurt officer lets the arrested person go, a link does not arrest") {

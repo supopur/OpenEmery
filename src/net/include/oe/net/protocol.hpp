@@ -49,7 +49,8 @@ namespace oe::net {
 // 51: ExtinguishAction::plain_order.
 // 52: Click::door and ShowCeiling options.
 // 53: DoorMotion::hold (vehicle doors that swing and shut).
-inline constexpr std::uint32_t kProtocolVersion = 53;
+// 54: selected vehicle seats and individual crew disembarkation.
+inline constexpr std::uint32_t kProtocolVersion = 54;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.
@@ -207,11 +208,15 @@ struct RequestTargets {
     std::uint8_t keys = 0; // as for RequestPointer
 };
 
+struct Disembark {
+    sim::ObjectId vehicle, person;
+};
+
 // The order of the alternatives is part of the encoded form.
 using ClientMessage =
     std::variant<Hello, SendCommand, Order, RequestCommandBar, RequestPointer, PickCommand, CallUnit, Control,
                  Watch, RequestFireParams, SpawnSquad, StartCallout, RequestDetails, NavigatorReport,
-                 RequestTargets, RequestPathDebug, LobbyRequest>;
+                 RequestTargets, RequestPathDebug, LobbyRequest, Disembark>;
 
 // --- Server to client ------------------------------------------------------------
 
@@ -285,6 +290,7 @@ struct State {
 struct CommandBar {
     std::vector<sim::ObjectId> units;
     std::vector<sim::CommandButton> buttons;
+    std::vector<sim::ObjectId> passengers, transports; // first selected vehicle, empty seats are kNoObject
 };
 struct Pointer {
     sim::ObjectId target; // first object accepted by a selected unit, or ground

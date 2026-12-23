@@ -124,6 +124,7 @@ TEST_CASE("net: client messages survive encoding") {
         NavigatorReport{true, false, "HLF", true, 12, true, true, true, false, 3, true, 40, 50, 17, true, true, false},
         RequestTargets{7, {sim::ObjectId{4}, sim::ObjectId{9}}, "Extinguish", {100, -200, 30}, 6400, kLeftShift},
         RequestPathDebug{sim::ObjectId{6}, 12, true},
+        Disembark{sim::ObjectId{4}, sim::ObjectId{7}},
     };
     for (const ClientMessage& message : messages) {
         const Bytes bytes = encode(message);

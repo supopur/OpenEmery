@@ -377,8 +377,9 @@ void SimView::take_in() {
         bar_answered_ = client.command_bar_serial();
         bar_pending_ = false;
         const net::CommandBar& bar = client.command_bar();
-        if (bar.buttons != bar_.buttons || bar.units != bar_.units) {
-            bar_ = {bar.buttons, bar.units, bar_.serial + 1};
+        if (bar.buttons != bar_.buttons || bar.units != bar_.units ||
+            bar.passengers != bar_.passengers || bar.transports != bar_.transports) {
+            bar_ = {bar.buttons, bar.units, bar.passengers, bar.transports, bar_.serial + 1};
         }
     }
     if (client.pointer_serial() != pointer_answered_) {

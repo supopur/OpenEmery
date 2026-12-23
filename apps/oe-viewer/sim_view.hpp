@@ -220,6 +220,7 @@ class SimView {
     struct CommandBar {
         std::vector<sim::CommandButton> buttons;
         std::vector<sim::ObjectId> units; // the selection it was made for
+        std::vector<sim::ObjectId> passengers, transports;
         std::uint64_t serial = 0;
     };
     const CommandBar& command_bar() const { return bar_; }
