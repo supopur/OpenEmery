@@ -503,7 +503,7 @@ void Hud::clicked_info(const Panel::Hit& hit, bool right, HudEvents& out) {
     } else if (hit.node == info.send || hit.node == info.send_target) {
         out.call_unit = info.unit->id;
         out.call_count = info.count;
-        out.call_to_target = hit.node == info.send_target;
+        out.call_to_target = info.unit->target_only || hit.node == info.send_target;
         out.call_crew = info.seats;
         out.call_crew_chosen = true;
         info.unit = nullptr;

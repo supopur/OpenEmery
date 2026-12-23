@@ -246,3 +246,21 @@ TEST_CASE("hud purchase panel: without VehicleInfo.xml a unit of the list is bou
     CHECK_FALSE(ev.call_to_target);
     CHECK(hud.info_unit().empty());
 }
+
+TEST_CASE("hud purchase panel: ordinary send also requests a point for target-only units") {
+    TestResources res;
+    auto units = catalog();
+    units.units.front().target_only = true;
+    ui::HudDialogs dialogs;
+    dialogs.vehicle_browser = read(kBrowser);
+    dialogs.vehicle_info = read(kInfo);
+    ui::Hud hud(std::move(dialogs), res, &units);
+    ui::HudData data;
+    data.money = 10000;
+    hud.open_service(model::Service::Fire);
+    frame(hud, data);
+    click_row(hud, data, 0);
+    const auto ev = click(hud, data, hud.element_rect(Part::VehicleInfo, "btnOk"));
+    CHECK(ev.call_unit == "RW");
+    CHECK(ev.call_to_target);
+}

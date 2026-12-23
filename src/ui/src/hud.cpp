@@ -1016,6 +1016,7 @@ void Hud::clicked(Part p, const Panel::Hit& hit, bool right, HudEvents& out, con
                 const model::UnitEntry* u = units[static_cast<std::size_t>(hit.item)];
                 if (slot(Part::VehicleInfo).panel.empty()) {
                     out.call_unit = u->id;
+                    out.call_to_target = u->target_only;
                 } else {
                     open_info(u->id);
                 }

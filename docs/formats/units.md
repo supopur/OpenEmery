@@ -49,6 +49,7 @@ from the unit folders. **confirmed**
 | `freeplay/missions/prototype` | what is called in free play; a `<prototypes>` list has one per upgrade `level` (OpenEmery takes the first) | likely |
 | `price` | cost | likely |
 | `count` | how many can be called at once | likely |
+| `sendmode` | 2 on the LF in campaign and free play (confirmed). Both dispatch buttons request a target in OpenEmery. Other values keep ordinary dispatch. | likely |
 | `space` | crew seats | likely |
 | `loadspace` | separate transport places for passengers such as patients, prisoners or animals | likely |
 | `campaign/missions@value` | space-separated mission indices using `campaign.xml` index, independent of play order | likely |

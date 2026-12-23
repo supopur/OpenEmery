@@ -830,7 +830,7 @@ void Menu::run() {
                 at(250, 298);
                 ImGui::BeginChild("dispatch", {524 * scale, 140 * scale});
                 for (const auto& u : deployment->units) {
-                    if (!u.vehicle || u.hidden || u.prototype.empty()) continue;
+                    if (!u.vehicle || u.hidden || u.target_only || u.prototype.empty()) continue;
                     const auto crew = deployment->default_crew(u);
                     const auto price = deployment->deployment_cost(u, crew);
                     const auto selected = [&](const auto& item) {

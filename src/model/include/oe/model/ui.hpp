@@ -166,6 +166,7 @@ struct UnitEntry {
     std::vector<std::string> equipment;
     // Left out of the vehicle list (<hidden value="1"/>: the base game's FMB).
     bool hidden = false;
+    bool target_only = false; // dispatch requires a destination (water bomber)
     // Button pictures in the vehicle list: normal, highlighted, pressed, disabled.
     std::array<std::string, 4> button_images;
     // Its small icon (the crew of the purchase panel): normal, highlighted, pressed.
