@@ -16,7 +16,7 @@ missions are playable within the available time, budget and command options.
 | Mission | Exercised | Still to check |
 |---|---|---|
 | 07 | Signal switches, recovering the submerged truck by crane, three wrecks, fires and transports | Train evacuation and later escalation |
-| 13 | Two crane recoveries, eight wrecks, two swimmer rescues, bridge-layer installation and all three collapse phases | Actual bridge placement and crossing |
+| 13 | Two crane recoveries, eight wrecks, two swimmer rescues, client bridge installation at the map site, passable deck and all three collapse phases | Driving units across the new span from either bank |
 | 14 | Jump pad rescue, recovery of the sliding carriage and locomotive, cutting open carriages, passenger placement and four swimmer rescues | Delayed train movement and the waterfall |
 | 15 | Two window paths, water drops, police arrests and transport, two wrecks, fire and casualty objectives | Fire spread without immediate drops, later escape routes |
 
