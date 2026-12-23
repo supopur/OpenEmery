@@ -2,6 +2,7 @@
 
 #include "oe/audio/engine.hpp"
 #include "oe/drivers/renderer.hpp"
+#include "oe/model/ui.hpp"
 #include "oe/net/lan.hpp"
 #include "oe/net/lobby.hpp"
 #include "oe/sim/mission.hpp"
@@ -21,6 +22,12 @@ struct SetupProgress {
     float fraction = -1.f; // 0..1 progress, negative for indeterminate
 };
 
+struct DeploymentOrder {
+    std::string unit;
+    model::Service service;
+    std::int32_t cost;
+};
+
 struct CampaignReport {
     sim::MissionStatus status;
     std::vector<sim::MissionObjective> objectives;
@@ -33,6 +40,7 @@ struct Session {
     // Set only by the single-player campaign menu. Copy the terminal snapshot
     // before tearing down the client and the integrated server.
     CampaignReport* campaign = nullptr;
+    std::vector<DeploymentOrder> deployment;
     std::shared_ptr<drivers::Window> window;
     const vfs::Vfs* mounts = nullptr; // menu's read-only index, alive until run returns
     std::function<bool(drivers::Renderer&, net::Lobby&, net::Lan&)> lobby;

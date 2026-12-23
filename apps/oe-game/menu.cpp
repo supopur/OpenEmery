@@ -1,5 +1,6 @@
 #include "background.hpp"
 #include "game.hpp"
+#include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/vfs/path.hpp"
@@ -618,6 +619,7 @@ void Menu::run() {
             text.replace(pos, 2, 1, '\n');
         ImGui::TextWrapped("%s", text.c_str());
     };
+    std::optional<model::UnitCatalog> deployment;
     bool scroll_to_mission = true;
     bool playing_film = false;
     int shot_frame = 0;
@@ -660,8 +662,10 @@ void Menu::run() {
         }
         if (game.screenshot.empty())
             background.update();
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive())
-            previous();
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive()) {
+            if (deployment) deployment.reset();
+            else previous();
+        }
         switch (game.page) {
         case Page::Setup:
             label("OpenEmery", 200, 238, 624, 64, 38);
@@ -818,6 +822,58 @@ void Menu::run() {
         }
         case Page::Briefing: {
             const auto& m = game.missions[mission];
+            if (deployment) {
+                report_panel("Deployment");
+                std::int64_t left = m.dispatch_budget();
+                for (const auto& item : game.deployment) left -= item.cost;
+                label("Choose vehicles with their standard crews", 250, 262, 524, 30, 15, kCyan);
+                at(250, 298);
+                ImGui::BeginChild("dispatch", {524 * scale, 140 * scale});
+                for (const auto& u : deployment->units) {
+                    if (!u.vehicle || u.hidden || u.prototype.empty()) continue;
+                    const auto crew = deployment->default_crew(u);
+                    const auto price = deployment->deployment_cost(u, crew);
+                    const auto selected = [&](const auto& item) {
+                        return item.unit == u.id && item.service == u.service;
+                    };
+                    const auto count = std::count_if(game.deployment.begin(), game.deployment.end(), selected);
+                    ImGui::PushID(&u);
+                    ImGui::BeginDisabled(count == 0);
+                    if (ImGui::SmallButton("-") && count)
+                        game.deployment.erase(std::find_if(game.deployment.begin(), game.deployment.end(), selected));
+                    ImGui::EndDisabled();
+                    ImGui::SameLine(32 * scale);
+                    ImGui::Text("%d", static_cast<int>(count));
+                    ImGui::SameLine(64 * scale);
+                    ImGui::BeginDisabled(price < 0 || price > left || game.deployment.size() >= 64);
+                    if (ImGui::SmallButton("+"))
+                        game.deployment.push_back({u.id, u.service, static_cast<std::int32_t>(price)});
+                    ImGui::EndDisabled();
+                    ImGui::SameLine(102 * scale);
+                    ImGui::Text("%lld", static_cast<long long>(price));
+                    ImGui::SameLine(175 * scale);
+                    const auto* name = game.strings.find("ID_NAME_" + u.id);
+                    ImGui::TextUnformatted(name ? name->c_str() : u.id.c_str());
+                    if (ImGui::IsItemHovered() && !crew.empty()) {
+                        ImGui::BeginTooltip();
+                        for (const auto& member : crew) {
+                            const auto* title = game.strings.find("ID_NAME_" + member);
+                            ImGui::TextUnformatted(title ? title->c_str() : member.c_str());
+                        }
+                        ImGui::EndTooltip();
+                    }
+                    ImGui::PopID();
+                }
+                ImGui::EndChild();
+                label("Remaining  " + std::to_string(left), 250, 449, 220, 25, 13, kGold, -1);
+                label("You can dispatch more vehicles on site.", 467, 449, 305, 25, 12, kBlue, 1);
+                if (ok("Deploy")) {
+                    game.operation = mission;
+                    game.play(m.map);
+                }
+                if (back()) deployment.reset();
+                break;
+            }
             report_panel("Briefing");
             label(game.strings.text(m.name), 245, 274, 530, 30, 15, kCyan);
             at(250, 312);
@@ -829,9 +885,19 @@ void Menu::run() {
             label("Budget  " + std::to_string(m.dispatch_budget()), 250, 449, 220, 25, 13, kGold, -1);
             if (!m.briefing_video.empty() && pda_button("Replay film", 630, 448, 142, 25))
                 playing_film = true;
-            if (ok("Start")) {
-                game.operation = mission;
-                game.play(m.map);
+            if (ok(m.deployment_budget > 0 ? "Plan" : "Start")) {
+                game.deployment.clear();
+                if (m.deployment_budget > 0) {
+                    const auto read = [&](const std::string& path) -> std::optional<Bytes> {
+                        auto bytes = game.files.read(path);
+                        if (!bytes) return std::nullopt;
+                        return std::move(*bytes);
+                    };
+                    deployment = codec::legacy::load_unit_catalog(game.files.list(), read, nullptr, m.index);
+                } else {
+                    game.operation = mission;
+                    game.play(m.map);
+                }
             }
             if (back())
                 previous();

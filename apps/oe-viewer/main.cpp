@@ -1501,6 +1501,12 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         }
         if (opt.lan.host || joining)
             gpu.set_debug_ui_visible(opt.debug_hud); // the loading screen showed it
+        if (session.campaign && !sim_view.lan()) {
+            // Use the ordinary server dispatch queue, once even if the script changes maps.
+            for (const auto& order : session.deployment)
+                sim_view.call_unit(order.unit, order.service, order.cost);
+            session.deployment.clear();
+        }
         sim_view.show_roads(scene, opt.roads);
         sim_view.hoses().set_style(opt.hose_style);
         sim_view.hoses().stress(opt.hose_stress);

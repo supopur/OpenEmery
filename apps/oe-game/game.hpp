@@ -77,6 +77,7 @@ struct Game {
     std::vector<model::CampaignMission> missions;
     std::size_t operation = 0;
     viewer::CampaignReport report;
+    std::vector<viewer::DeploymentOrder> deployment;
     std::map<std::string, int> best_scores; // base campaign by mission name
     model::StringTable strings;
     std::vector<std::string> maps, assets, freeplay;

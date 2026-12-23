@@ -102,8 +102,22 @@ Select **Campaign**, choose an operation and press **Briefing**. The installatio
 film plays before the written orders. Use **Skip**, Space or Esc to go straight to
 the text. **Replay film** plays it again, **Back** returns to the list and **Start**
 deploys. Missing films do not prevent deployment. The simulation starts after the
-briefing, so reading the orders costs no mission time. Missions 17 and 18 currently
-use the deployment allowance for dispatch instead of a separate transport screen.
+briefing, so reading the orders costs no mission time.
+
+### Overseas deployment
+
+In Missions 17 and 18, **Plan** opens a vehicle list before launch. Use **+** and
+**−** to adjust the quantities. Prices include standard crews. Hover over the
+name to see the personnel and check the remaining funds at the bottom. **Deploy**
+starts the mission and issues the orders through the normal dispatch queue.
+An empty list is valid. The deployment allowance also pays for later orders
+from the HUD, where crews can be customised. **Back** returns to the briefing.
+Reopening the planner starts a fresh list.
+
+The planner uses the same vehicles and costs as the server. Units arrive from
+the map entries after startup, so a script inspecting its squads during initial
+setup cannot see the planned units yet. Aircraft loading and unloading at
+deployment are not simulated.
 
 
 ### Mission results

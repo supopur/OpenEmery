@@ -304,8 +304,10 @@ int start(int argc, char** argv) {
             continue;
         viewer::Session session;
         game.report = {};
-        if (game.page == Page::Briefing)
+        if (game.page == Page::Briefing) {
             session.campaign = &game.report;
+            session.deployment.swap(game.deployment);
+        }
         session.window = game.window;
         session.mounts = &game.files;
         session.master = game.prefs.master;
