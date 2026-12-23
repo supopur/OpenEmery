@@ -4007,7 +4007,22 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
                       m.actions[1].type == Action::Type::WaterAir &&
                       m.actions[1].mode == static_cast<std::uint8_t>(WaterAirKind::Dive) &&
                       is_submergible(target);
-    const MoverClass cls = dive ? MoverClass::Diver : m.params.mover_class;
+    // A diver swims on the surface for a drowning victim. Lift queues
+    // Move, TurnTo, Lift and can then replan as the casualty drifts.
+    // Deep water allows surface travel but only dive sites allow submerging.
+    const PersonState* swimmer = nullptr;
+    if (!m.actions.empty()) {
+        const auto& first = m.actions.front();
+        if (first.type == Action::Type::Lift) {
+            swimmer = persons_.find(first.other);
+        } else if (first.type == Action::Type::Move && m.actions.size() >= 3 &&
+                   m.actions[1].type == Action::Type::TurnTo && m.actions[2].type == Action::Type::Lift) {
+            swimmer = persons_.find(m.actions[2].other);
+        }
+    }
+    const auto casualty = swimmer && swimmer->drowning() ? world_.slot(swimmer->id) : World::kNoSlot;
+    const bool swim = casualty != World::kNoSlot && grid_.passable(MoverClass::Boat, target.x, target.y);
+    const MoverClass cls = dive ? MoverClass::Diver : swim ? MoverClass::Boat : m.params.mover_class;
     m.route.clear();
     m.next = 1;
     bool ok = false;
@@ -4020,7 +4035,7 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     expanded_.clear();
     // Inside a building the walk grid (which sees the building as an obstacle) does not
     // apply: walk straight (docs/sim.md, "Unit actions").
-    const bool use_grid = !m.house && (dive || nav_mesh_.empty());
+    const bool use_grid = !m.house && (dive || swim || nav_mesh_.empty());
     auto goal = use_grid ? grid_.nearest_passable(cls, target, 600) : std::optional<Vec3>{};
     if (m.house) {
         walk_points_ = {target};
@@ -4083,10 +4098,10 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
         note("No passable cell within 600 units of the target.");
     }
     if (ok) {
-        m.route.push_back({from, 0, true});
+        m.route.push_back({from, 0, !swim});
         for (Vec3 p : walk_points_) {
-            p.z = ground_height(p.x, p.y);
-            m.route.push_back({p, 0, true});
+            p.z = swim ? world_.position(casualty).z : ground_height(p.x, p.y);
+            m.route.push_back({p, 0, !swim});
         }
     }
     const double ms = ms_since(t0);

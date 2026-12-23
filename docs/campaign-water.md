@@ -48,3 +48,11 @@ The flood scenario issues PickUp, Dive and the roof rescue orders
 through a local player connection. Conscious evacuees use EvacuatePerson,
 while injured people use LiftWithRope. All three dive sites must reveal
 their own victims before the mission can finish.
+
+The Lift command for a drowning casualty queues Move, TurnTo and Lift.
+For the approach and any retry after the casualty drifts away, the
+diver can swim across surface water at the casualty's height. This uses
+boat terrain because both Deep Water and Shallow Water permit boats
+while only specific dive areas permit searching under water. The
+Mission 12 scenario stages divers by the casualties, issues Lift via
+the client and moves them to the rig for UnloadPerson.

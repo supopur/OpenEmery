@@ -237,6 +237,24 @@ TEST_CASE("water air: lifting a drowning person ends drowning without ending med
     CHECK(sim.mission_counter("Injured Persons") == 1);
 }
 
+TEST_CASE("water air: a diver swims to a drowning casualty without detouring onto shore") {
+    auto map = water_map();
+    test::set_area(map, 0, 64, 255, 191, 253);
+    Simulation sim(map, setup());
+    const auto diver = spawn(sim, ObjectKind::Person, "p.e4p", {-300, 0, 80});
+    const auto victim = spawn(sim, ObjectKind::Person, "p.e4p", {300, 0, 80});
+    sim.execute(cmd::SetPersonValue{victim, PersonValue::Role, static_cast<float>(PersonRole::Drowning)});
+    sim.execute(cmd::MoveTo{diver, {245, 0, 0}});
+    sim.execute(cmd::TurnTo{diver, {300, 0, 80}, ActionInsert::Append});
+    sim.execute(cmd::Lift{diver, victim, ActionInsert::Append});
+    run(sim, 1);
+    const auto underway = sim.world().position(sim.world().slot(diver));
+    CHECK(underway.x > -300);
+    CHECK(underway.z == doctest::Approx(80));
+    run(sim, 10);
+    CHECK(sim.persons().find(victim)->carried_by == diver);
+}
+
 TEST_CASE("water air: the move queued before a dive stays on the underwater search site") {
     Simulation sim(water_map(), setup());
     const ObjectId diver = spawn(sim, ObjectKind::Person, "p.e4p", {0, 0, 0});
