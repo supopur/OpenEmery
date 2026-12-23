@@ -2362,6 +2362,8 @@ call can already be burning.
 down), set only by the game through `cmd::SetWaterAir`. Map features: landing stages (waiting
 points of type 6 trailer / 7 boat, see formats/e4m.md), bridge points (**unknown** source: entities
 named `bridge_install*`), dive areas (terrain with a diver speed, no car speed; `is_submergible`).
+When a script activates Deep Water after a Diver zone, the local dive area remains active
+in both the grid and the navigation mesh. Mission 20 sets up its flooded harbour in this order.
 Actions (`cmd::WaterAirAction`, `Action::Type::WaterAir`), all **likely**: Dive (diver in a dive
 area, under for N seconds), EmptyBoat (everyone ashore around the boat), LiftWithRope (helicopter
 flies over the person, 3 s, then the person is a transport), LetDownEngineer (3 s, then
