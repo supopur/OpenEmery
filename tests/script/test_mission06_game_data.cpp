@@ -1,4 +1,4 @@
-#include "patrol_mission.hpp"
+#include "player_patrol.hpp"
 
 using namespace oe;
 
@@ -14,7 +14,7 @@ TEST_CASE("campaign: Mission 06 escort the informant to base" *
             s.execute(sim::cmd::LeaveHouse{informant, {}});
             REQUIRE(scene.until([&] { return !world.mover(informant)->house; }, 300));
         }
-        scene.escort({informant});
+        player_escort(scene, informant);
         REQUIRE(scene.until([&] { return s.mission_status().result == sim::MissionResult::Succeeded; }, 120));
         CHECK(s.is_mission_objective_accomplished("M06_SAVE_INFORMANT"));
     });

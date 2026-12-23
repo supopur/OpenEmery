@@ -80,10 +80,10 @@ original scene are **unknown**.
 With `OE_GAME_DIR` set, the server tests for missions 5 and 6 start the
 installed scripts, call real patrol cars through a local client and
 exercise arrests, loading, returning to base and the script's victory
-condition. Mission 5 takes all five dealers into custody. Mission 6 uses
-the police escort route to take the informant off the map. The tests
-move responders near work sites and to the gate, and use direct server
-actions for the escort. They do not verify player input, road routing,
+condition. Mission 5 takes all five dealers into custody with direct server
+actions. Mission 6 uses player orders to disembark, arrest, load and
+take the informant off the map. The tests move responders near work
+sites and to the gate. They do not verify picking, road routing,
 the full siege or all branches.
 
 Mission 03 has a headless success route in `test_mission03_game_data.cpp`.
