@@ -114,6 +114,7 @@ Result<model::BitmapFont> read_truetype(std::span<const std::uint8_t> ttf, const
         stbtt_FreeBitmap(pixels, nullptr);
     }
     font.atlas = std::move(atlas);
+    font.cell_padding = cells.padding;
     return font;
 }
 

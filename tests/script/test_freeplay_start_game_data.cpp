@@ -522,3 +522,26 @@ TEST_CASE("FUBMP: OnExplode vetoes vehicle explosions in freeplay" *
     REQUIRE(sim.mission_calls_made(MissionCall::Kind::Explode) == 1);
     for (const auto& event : sim.events()) CHECK_FALSE(std::holds_alternative<event::Exploded>(event));
 }
+
+TEST_CASE("KH Next Gen: police station vehicles finish turning into tight bays" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    FreePlay game;
+    game.load_collision = true;
+    if (!game.start("Kralovske Hradiste Next Gen")) return;
+    game.run(90);
+    const auto& world = game.sim->world();
+    int checked = 0;
+    for (std::uint32_t s = 0; s < world.size(); ++s) {
+        if (world.kind(s) != ObjectKind::Vehicle) continue;
+        const std::string_view name = world.name(s);
+        if (name.rfind("PP_10_", 0) != 0 || name == "PP_10_10") continue;
+        const float h = heading_of(world.rotation(s)) * 180.0f / kPi;
+        const float expected =
+            (name == "PP_10_01" || name == "PP_10_02" || name == "PP_10_03" || name == "PP_10_04") ? 0.0f : -90.0f;
+        CAPTURE(name);
+        CHECK(h == doctest::Approx(expected).epsilon(1.0f));
+        ++checked;
+    }
+    CHECK(checked == 10);
+    CHECK(game.errors.empty());
+}

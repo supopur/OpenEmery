@@ -72,6 +72,10 @@ class UiFont {
     float atlas_width() const { return atlas_w_; }
     float atlas_height() const { return atlas_h_; }
     float density() const { return density_; }
+    // Spacing in font pixels that cancels the glyph cell padding, or `fallback` if unknown.
+    float natural_char_spacing(float fallback = 0.0f) const {
+        return font_.cell_padding ? -*font_.cell_padding / density_ : fallback;
+    }
 
   private:
     model::BitmapFont font_;

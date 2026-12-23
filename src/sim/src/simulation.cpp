@@ -1616,6 +1616,11 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (check_mover(c.object)) {
                     Action a = action(Action::Type::TurnTo);
                     a.target = c.target;
+                    // KH queues the initial facing after placing a vehicle in a tight bay.
+                    // Keep the exemption on that action alone, even if it runs for many ticks.
+                    if (msg.issuer == kSystemPlayer && newly_placed_vehicles_.erase(c.object.value)) {
+                        a.mode = 1;
+                    }
                     push_action(c.object, a, c.insert);
                 }
             } else if constexpr (std::is_same_v<T, cmd::MoveToPoint>) {
@@ -1687,6 +1692,9 @@ void Simulation::apply(const CommandMessage& msg) {
                     move_walk_obstacle(c.object);
                     fire_.relocate(world_, c.object);
                     if (world_.flags(m.slot) & kUnplaced) {
+                        if (msg.issuer == kSystemPlayer && m.ground_vehicle()) {
+                            newly_placed_vehicles_.insert(c.object.value);
+                        }
                         world_.set_flags(m.slot, world_.flags(m.slot) & ~kUnplaced);
                     }
                 }
@@ -5801,7 +5809,7 @@ void Simulation::update(Mover& m) {
         const float rate = m.vehicle_like() ? 1.5f : m.params.turn_rate;
         const float heading = wrap_angle(m.heading + std::clamp(err, -rate * dt_, rate * dt_));
         const Vec3 at = world_.position(m.slot);
-        if (m.ground_vehicle() && collides(m, at, at, heading)) {
+        if (a.mode == 0 && m.ground_vehicle() && collides(m, at, at, heading)) {
             finish_action(m, false);
             break;
         }
@@ -6750,6 +6758,7 @@ void Simulation::tick() {
         queue_sim_events();
         dispatch_events();
         refresh_walk_mesh();
+        newly_placed_vehicles_.clear();
         stats_.total_ms = ms_since(t0);
         return;
     }
@@ -6924,6 +6933,7 @@ void Simulation::tick() {
         }
     }
     time_of_day_ = wrap_time_of_day(next_time);
+    newly_placed_vehicles_.clear();
     ++tick_;
     // Only unfinished animations need a tick. Finished poses remain in the snapshot.
     std::vector<ObjectId> closed_vehicle_doors;

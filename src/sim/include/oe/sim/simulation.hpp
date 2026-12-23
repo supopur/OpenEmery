@@ -1345,6 +1345,7 @@ class Simulation {
     void remove_finished_action(Mover& m, std::size_t index, bool success);
     void dispatch_action_completions();
     std::uint64_t action_serial_ = 0;
+    std::unordered_set<std::uint32_t> newly_placed_vehicles_; // first SetPosition this tick
     // Scripts can alter any queue or remove its owner. Retain identifiers, never references.
     std::vector<std::pair<ObjectId, std::uint64_t>> action_completions_;
     ObjectId executing_command_;

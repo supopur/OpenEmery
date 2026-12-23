@@ -41,7 +41,7 @@ inline render::UiTextStyle text_style(UiResources& resources, float scale, std::
     render::UiTextStyle s;
     s.font = resources.font(title ? kTitleFont : kFont);
     s.scale = scale;
-    s.char_spacing = kSpacing;
+    s.char_spacing = s.font ? s.font->natural_char_spacing(kSpacing) : kSpacing;
     s.color = color;
     s.valign = model::UiVAlign::Center;
     return s;

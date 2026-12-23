@@ -41,6 +41,8 @@ struct BitmapFont {
     std::optional<Image> atlas;
     // When `atlas` is empty: path (UTF-8) of the texture holding the glyph pixels.
     std::string atlas_reference;
+    // Extra width per glyph cell beyond the natural advance, in atlas pixels (if known).
+    std::optional<float> cell_padding;
 
     bool operator==(const BitmapFont&) const = default;
 

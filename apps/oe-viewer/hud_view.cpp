@@ -764,6 +764,7 @@ void HudView::draw_markers(const SimView& sim, const Scene& scene, const MapStre
         style.font = resources_->font("mod:Fonts/arial_8");
         if (!style.font) continue;
         style.scale = hud_->scale();
+        style.char_spacing = style.font->natural_char_spacing(-6.0f);
         style.color = peer.colour;
         const float x = projected->x, y = projected->y - 145 * focal / projected->z - 4;
         const float half = text_width(peer.name, style) * 0.5f;
@@ -857,7 +858,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                 render::UiTextStyle style;
                 style.font = resources_->font("mod:Fonts/arial_8");
                 style.scale = std::max(1.0f, screen_height / 520);
-                style.char_spacing = -6.0f; // same font metrics as the HUD panels
+                style.char_spacing = style.font ? style.font->natural_char_spacing(-6.0f) : -6.0f;
                 style.halign = model::UiHAlign::Center;
                 style.valign = model::UiVAlign::Center;
                 style.single_line = false;

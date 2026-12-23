@@ -85,6 +85,28 @@ std::vector<Action::Type> queue(const Simulation& sim, ObjectId id) {
 
 } // namespace
 
+TEST_CASE("unit actions: only the initial parking turn can swing through the adjacent bay") {
+    Simulation sim(unit_setup());
+    spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "parked", {0, 150, 0});
+    const ObjectId id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "rtw.e4p", "new", {}, 0, kNoPlayer, true});
+    sim.execute(cmd::SetPosition{id, {0, 0, 0}});
+    SUBCASE("script sets facing at placement") {
+        sim.execute(cmd::TurnTo{id, {-500, 0, 0}, ActionInsert::Append});
+        REQUIRE(run_until_idle(sim, id, 4));
+        CHECK(std::cos(sim.world().mover(id)->heading) < -0.999f);
+        sim.execute(cmd::TurnTo{id, {500, 0, 0}});
+        REQUIRE(run_until_idle(sim, id, 4));
+        CHECK(std::cos(sim.world().mover(id)->heading) < 0);
+    }
+    SUBCASE("unused placement expires") {
+        sim.tick();
+        sim.execute(cmd::TurnTo{id, {-500, 0, 0}});
+        REQUIRE(run_until_idle(sim, id, 4));
+        CHECK(std::cos(sim.world().mover(id)->heading) > 0);
+    }
+}
+
 TEST_CASE("unit actions: doors, seats and transport places come from the unit prototype") {
     Simulation sim(unit_setup());
     const ObjectId rtw = spawn(sim, ObjectKind::Vehicle, "RTW.e4p", "rtw", {0, 0, 0});

@@ -1185,7 +1185,7 @@ void Hud::draw_tooltip(render::UiDrawList& list) const {
         return;
     }
     look.scale = scale_;
-    look.char_spacing = kSmallSpacing;
+    look.char_spacing = look.font->natural_char_spacing(kSmallSpacing);
     look.color = 0xffffffffu;
     look.valign = model::UiVAlign::Center;
     // A dark box just below and right of the pointer's tip, one line of white text in it
@@ -1214,7 +1214,7 @@ void Hud::draw_debug(render::UiDrawList& list) const {
         return;
     }
     look.scale = scale_;
-    look.char_spacing = kSmallSpacing;
+    look.char_spacing = look.font->natural_char_spacing(kSmallSpacing);
     look.color = 0xffffffffu;
     const UiRect screen{-1e6f, -1e6f, 1e6f, 1e6f};
     // Frame rate and triangles at the top left, 13 layout pixels apart (`092119`).

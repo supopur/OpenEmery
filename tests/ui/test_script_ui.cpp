@@ -291,3 +291,26 @@ TEST_CASE("script ui: strips above the HUD, full-screen menus and labels in the 
     ui.draw(list);
     CHECK_FALSE(list.empty());
 }
+
+TEST_CASE("script ui: font spacing cancels measured cell padding without negative overlap") {
+    model::BitmapFont tight;
+    tight.cell_padding = 4.0f; // e.g. 2 font pixels of padding at density 2 (not 6)
+    for (char32_t c = 32; c < 127; ++c) {
+        tight.glyphs.push_back({c, 0, 0, 12, 24, 0}); // 6 font pixels wide at density 2
+    }
+    const render::UiFont tight_font(std::move(tight), 1, 64, 64, 2.0f);
+    CHECK(tight_font.natural_char_spacing(-6.0f) == doctest::Approx(-2.0f));
+
+    model::BitmapFont legacy;
+    for (char32_t c = 32; c < 127; ++c) {
+        legacy.glyphs.push_back({c, 0, 0, 12, 12, 0});
+    }
+    const render::UiFont legacy_font(std::move(legacy), 1, 64, 64);
+    CHECK(legacy_font.natural_char_spacing(-6.0f) == doctest::Approx(-6.0f));
+
+    // A 2-glyph label with tight_font advances by (6 - 2) = 4 px per glyph (never negative).
+    render::UiTextStyle style;
+    style.font = &tight_font;
+    style.char_spacing = tight_font.natural_char_spacing(-6.0f);
+    CHECK(render::text_width("AB", style) == doctest::Approx(10.0f));
+}

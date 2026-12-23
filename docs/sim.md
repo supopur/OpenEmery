@@ -2042,7 +2042,10 @@ their commands. What the engine does for that (D-090):
   ([legacy/freeplay.md](legacy/freeplay.md)).
 - Each new vehicle runs the mod's `VCmdInit`, which creates it again under its call sign,
   assigns its commands and moves it to the map's virtual object of that name or to a
-  `P_<name>` object.
+  `P_<name>` object. KH's `FOXBFEINIT` uses `SetPosition` followed by
+  `PushActionTurnTo` for virtual parking spots. For an initially unplaced ground vehicle,
+  the first system turn queued in the placement tick sets its facing at the usual rate
+  even if the body swings through adjacent bays. Later turns check collisions as usual.
 - **Prototypes named at run time** (from game strings) have no preloaded unit data:
   `SimSetup::load_prototype` reads commands, seats, doors, fire data and size when a unit
   is first made from one.
