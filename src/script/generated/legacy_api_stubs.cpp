@@ -123,7 +123,6 @@ void GameObject::SetLinkedPersonID(int) {}
 void GameObject::PushActionPush(ActionInsertMode, Actor*, float) {}
 void GameObject::PushActionPlanate(ActionInsertMode, Actor*) {}
 void GameObject::PushActionAim(ActionInsertMode, Actor*, float) {}
-void GameObject::PushActionRepair(ActionInsertMode, Actor*) {}
 void GameObject::PushActionEmitParticles(ActionInsertMode, const char*, float) {}
 void GameObject::PushActionMoveWithDog(ActionInsertMode, const Vector&) {}
 void GameObject::PushActionOpenDoor(ActionInsertMode, Actor*, int) {}

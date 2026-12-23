@@ -15,6 +15,8 @@ constexpr float kFollowReach = 150;    // a follower counts as there from this f
 constexpr float kFollowReplan = 200;   // the followed one moved this far: plan again
 constexpr float kHaltHold = 0.5f;      // seconds a unit stays held; renewed every tick
 constexpr float kNegotiateTime = 8;    // seconds of talking
+constexpr float kRepairTime = 5;       // seconds beside the vehicle
+constexpr float kRepairReach = 250;    // beyond the vehicle's footprint
 constexpr float kAskTime = 3;          // seconds of questioning
 constexpr float kEvacuateRadius = 800; // evacuating without a house: people this close to the unit
 constexpr float kHoistReach = 600;     // a flying unit takes one person aboard from this far
@@ -52,6 +54,10 @@ bool Simulation::start_order(Mover& m, Action& a) {
         m.redirect_retry = 0;
         return true;
     }
+    case OrderKind::Repair:
+        if (inside || !persons_.find(m.id)) return false;
+        a.value = kRepairTime;
+        return true;
     case OrderKind::ScoutHouse: {
         const auto slot = world_.slot(a.other);
         if (inside || slot == World::kNoSlot || world_.kind(slot) != ObjectKind::OpenHouse) return false;
@@ -378,6 +384,27 @@ void Simulation::order_step(Mover& m, Action& a) {
             finish_action(m, true);
         }
         break;
+    case OrderKind::Repair: {
+        // The script queues the approach. A departing or destroyed vehicle must
+        // not be restored by a repair that was already in the queue.
+        const auto slot = world_.slot(a.other);
+        const float maximum = fire_.max_energy(a.other);
+        if (slot == World::kNoSlot || world_.kind(slot) != ObjectKind::Vehicle ||
+            (world_.flags(slot) & (kHidden | kUnplaced)) || fire_.destroyed(a.other) ||
+            fire_.exploded(a.other) || fire_.energy(a.other) <= 0.1f * maximum ||
+            distance_xy(pos, world_.position(slot)) > world_.radius_xy(slot) + kRepairReach) {
+            finish_action(m, false);
+            break;
+        }
+        m.speed = 0;
+        a.value -= dt_;
+        if (a.value <= 0) {
+            const bool repaired = fire_.set_value(world_, a.other, {}, FireValue::Energy, maximum, fire_events_);
+            if (repaired) fire_.set_value(world_, a.other, {}, FireValue::Smoking, 0, fire_events_);
+            finish_action(m, repaired);
+        }
+        break;
+    }
     case OrderKind::ScoutHouse:
     case OrderKind::Negotiate:
     case OrderKind::AskPerson:

@@ -89,6 +89,12 @@ void GameObject::PushActionAskPerson(ActionInsertMode mode, Actor* target) {
     }
 }
 
+void GameObject::PushActionRepair(ActionInsertMode mode, Actor* target) {
+    if (const sim::ObjectId t = target_id(target)) {
+        push_order(*this, mode, OrderKind::Repair, t);
+    }
+}
+
 // A person walks up to the object and uses it (**likely**: nothing more happens by itself,
 // the mission script reacts to the action).
 void GameObject::PushActionUse(ActionInsertMode mode, Actor* target) {

@@ -1456,8 +1456,9 @@ void Simulation::apply(const CommandMessage& msg) {
                                           c.kind == OrderKind::EvacuatePerson || c.kind == OrderKind::PickUp ||
                                           c.kind == OrderKind::Pull || c.kind == OrderKind::LoadUp ||
                                           c.kind == OrderKind::LiftWithCrane || c.kind == OrderKind::Follow ||
-                                          c.kind == OrderKind::TurnToActor;
-                if ((c.kind != OrderKind::Jump || system_only()) && check_mover(c.object)) {
+                                          c.kind == OrderKind::TurnToActor || c.kind == OrderKind::Repair;
+                const bool scripted = c.kind == OrderKind::Jump || c.kind == OrderKind::Repair;
+                if ((!scripted || system_only()) && check_mover(c.object)) {
                     if (c.target && !check(c.target)) {
                         // rejected by check
                     } else if (needs_target && !c.target) {

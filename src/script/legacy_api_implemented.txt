@@ -677,6 +677,7 @@ Person::IsSquadCarInRange(float) const
 
 # Police, evacuation and carrying (api/police.cpp)
 GameObject::PushActionHalt(ActionInsertMode,float,HaltType)
+GameObject::PushActionRepair(ActionInsertMode,Actor*)
 GameObject::PushActionRedirect(ActionInsertMode)
 GameObject::PushActionRedirectCar(ActionInsertMode,bool,bool)
 GameObject::PushActionNegotiate(ActionInsertMode,Actor*)

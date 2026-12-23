@@ -566,7 +566,7 @@ const FunctionInfo kFunctions[] = {
     {"GameObject", "PushActionUsePath", "void GameObject::PushActionUsePath(ActionInsertMode, Path*, bool, float, bool)", true},
     {"GameObject", "PushActionFlyTo", "void GameObject::PushActionFlyTo(ActionInsertMode, const Vector&, bool, float)", true},
     {"GameObject", "PushActionFlyTo", "void GameObject::PushActionFlyTo(ActionInsertMode, Path*, int, int)", true},
-    {"GameObject", "PushActionRepair", "void GameObject::PushActionRepair(ActionInsertMode, Actor*)", false},
+    {"GameObject", "PushActionRepair", "void GameObject::PushActionRepair(ActionInsertMode, Actor*)", true},
     {"GameObject", "PushActionAirExtinguish", "void GameObject::PushActionAirExtinguish(ActionInsertMode, const Vector&)", true},
     {"GameObject", "PushActionInstall", "void GameObject::PushActionInstall(ActionInsertMode, Actor*)", true},
     {"GameObject", "PushActionInstall", "void GameObject::PushActionInstall(ActionInsertMode, int)", true},

@@ -99,8 +99,9 @@ enum class OrderKind : std::uint8_t {
     Jump,           // a person jumps to point (mission 12)
     ScoutHouse,     // inspect an open house for a few seconds
     TurnToActor,    // same turn as TurnTo, retaining the object for mission callbacks
+    Repair,         // restore a nearby vehicle's energy after working on it
 };
-inline constexpr std::uint8_t kOrderKindCount = 23;
+inline constexpr std::uint8_t kOrderKindCount = 24;
 
 // Where a new action goes in the queue. Values as the legacy ActionInsertMode.
 enum class ActionInsert : std::uint8_t {

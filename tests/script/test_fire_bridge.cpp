@@ -238,3 +238,53 @@ int CheckDetached()
     REQUIRE(det);
     CHECK(std::get<std::int64_t>(*det) == 0);
 }
+
+TEST_CASE("script: repair waits in the queue and needs a nearby surviving vehicle") {
+    Simulation sim(make_bridge_setup());
+    const ObjectId car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "engine", {100, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "ff.e4p", "mechanic", {}, 0, kNoPlayer});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    const auto sid = (*host)->load_source("repair.script", R"(
+void Start()
+{
+    VehicleList cars("engine");
+    PersonList people("mechanic");
+    Vehicle car(cars.GetVehicle(0));
+    Person worker(people.GetPerson(0));
+    car.SetMaxEnergy(200);
+    car.SetEnergy(100);
+    car.SetSmokeLevelDuration(60);
+    car.SetSmoking(true);
+    worker.PushActionWait(ACTION_NEWLIST, 2.0f);
+    worker.PushActionRepair(ACTION_APPEND, &car);
+}
+)");
+    REQUIRE(sid);
+    REQUIRE((*host)->call_function(*sid, "Start"));
+    const auto run = [&](float seconds) {
+        for (int i = 0; i < static_cast<int>(seconds / sim.dt()); ++i) sim.tick();
+    };
+    run(6);
+    CHECK(sim.fire().is_smoking(car));
+    CHECK(sim.fire().energy(car) == 100);
+    SUBCASE("complete") {
+        run(2);
+        CHECK(sim.fire().energy(car) == 200);
+        CHECK_FALSE(sim.fire().is_smoking(car));
+    }
+    SUBCASE("vehicle moved away") {
+        sim.execute(cmd::SetPosition{car, {2000, 0, 0}});
+        run(2);
+        CHECK(sim.fire().energy(car) == 100);
+    }
+    SUBCASE("vehicle lost its remaining energy") {
+        sim.execute(cmd::SetFireValue{car, {}, FireValue::Energy, 0});
+        run(2);
+        CHECK(sim.fire().energy(car) == 0);
+    }
+    (*host)->set_simulation(nullptr);
+}

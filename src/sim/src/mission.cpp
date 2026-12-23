@@ -78,7 +78,7 @@ std::string_view action_class_name(const Action& action) {
             "EActionTag",    "EActionPickUp",       "EActionDrop",
             "EActionPull",   "EActionStopPulling",  "EActionLoadUp",      "EActionUnload",
             "EActionLiftWithCrane", "EActionDropWithCrane", "EActionPutInBase", "EActionFindPath",
-            "EActionUse", "EActionJump", "EActionScout", "EActionTurnTo"};
+            "EActionUse", "EActionJump", "EActionScout", "EActionTurnTo", "EActionRepair"};
         return action.mode < kOrderKindCount ? kNames[action.mode] : "";
     }
     case T::Ladder: {

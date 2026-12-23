@@ -842,6 +842,16 @@ person stops fleeing). Code: `src/sim/src/behaviour.cpp`.
 - `IsSquadInRange`, `IsPoliceSquadInRange` (squad type 2), `IsSquadCarInRange` read the world:
   squad members outside vehicles, resp. commandable vehicles that are not traffic, within the
   range on the ground (**likely**).
+## Vehicle repair
+
+The base and Rosenburg repair scripts select damaged non-civilian vehicles
+above 10% energy. They queue a move and turn before `PushActionRepair`.
+The server queues the repair as a scripted order. The worker must stay
+within 250 units of the vehicle footprint for five seconds. These are
+provisional values. A hidden, destroyed, exploded or critically damaged
+target cancels the repair. Completion restores maximum energy and stops
+engine smoke. The mission action name is inferred as `EActionRepair`.
+
 ## Police orders
 
 `cmd::PushOrder` queues `Action::Type::Order` (`OrderKind` in `commands.hpp`, code in `src/sim/src/orders.cpp`).
