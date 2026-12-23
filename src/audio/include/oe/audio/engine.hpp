@@ -134,6 +134,8 @@ public:
     void stop_all(float fade_seconds = 0.02f);
     void set_position(VoiceId id, Vec3 position, Vec3 velocity = {});
     void set_volume(VoiceId id, float volume);
+    // Change a sample's loop flag in place, keeping its current frame. Ignores streams.
+    void set_loop(VoiceId id, bool loop);
     void set_pitch(VoiceId id, float pitch);
     void set_spread(VoiceId id, float spread);
     void set_listener(const Listener& listener);

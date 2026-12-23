@@ -192,7 +192,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::AerialOrder{ObjectId{415}, ObjectId{416}, PlayerId{3}, "aim", {100, 200, 300}},
         cmd::PlaySound{"mod:Audio/FX/a.wav", {1, 2, 3}, true, true, 2.5f, ObjectId{503}},
         cmd::StopSound{7},
-        cmd::MoveSound{7, {4, 5, 6}},
+        cmd::MoveSound{7, {4, 5, 6}, cmd::SoundLoop::Once},
         cmd::AttachSound{ObjectId{504}, 7, false},
         cmd::SetSoundVolume{7, 0.5f},
         cmd::ShowMessage{MessageKind::HintWindow, ObjectId{505}, "text", 3.0f, {1, 0.5f, 0}},

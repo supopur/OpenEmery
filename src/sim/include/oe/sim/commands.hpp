@@ -1150,9 +1150,11 @@ struct StopSound {
     std::uint32_t sound = 0;
 };
 // Moves a sound (Audio::UpdatePos). One attached to an object follows the object again.
+enum class SoundLoop : std::uint8_t { Keep, Once, Repeat };
 struct MoveSound {
     std::uint32_t sound = 0;
     Vec3 position;
+    SoundLoop loop = SoundLoop::Keep; // PlaySample3D(handle, ...) also changes looping
 };
 // GameObject::AttachSound (`attach`): the sound follows the object. UnattachSound: a sound
 // attached to this object stops (**likely**; every script also stops it).

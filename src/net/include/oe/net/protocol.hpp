@@ -52,7 +52,8 @@ namespace oe::net {
 // 54: selected vehicle seats and individual crew disembarkation.
 // 55: contamination area command.
 // 56: exposure, explicit area operations and the moving contamination emitter action.
-inline constexpr std::uint32_t kProtocolVersion = 56;
+// 57: scripted object animation clocks and loop controls on existing sound handles.
+inline constexpr std::uint32_t kProtocolVersion = 57;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

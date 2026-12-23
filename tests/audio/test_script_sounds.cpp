@@ -98,6 +98,31 @@ TEST_CASE("script sounds: start, follow their position and stop with the list") 
     CHECK(l + r < 0.001f);
 }
 
+TEST_CASE("script sounds: releasing a loop finishes the current pass on the same voice") {
+    Sounds files;
+    EngineConfig config;
+    config.sample_rate = 48000;
+    config.streaming_thread = false;
+    Engine engine(config);
+    SoundLibrary library(files.vfs, [](const std::string&) {});
+    ScriptSoundPlayer player(engine, library);
+    ScriptSoundState sound;
+    sound.id = 7;
+    sound.path = "mod:Audio/siren.wav";
+    sound.loop = true;
+    player.update({&sound, 1});
+    const auto voice = player.voice(7);
+    REQUIRE(voice.valid());
+    for (int i = 0; i < 16; ++i) level(engine);
+    sound.loop = false;
+    player.update({&sound, 1});
+    CHECK(player.voice(7) == voice);
+    level(engine);
+    CHECK(player.playing() == 1);
+    for (int i = 0; i < 5; ++i) level(engine);
+    CHECK(player.playing() == 0);
+}
+
 TEST_CASE("script sounds: a missing file plays nothing and is asked for once") {
     Sounds files;
     EngineConfig config;

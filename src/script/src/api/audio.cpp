@@ -59,6 +59,14 @@ int Audio::PlaySample3D(const char* file, const Vector& position, bool loop) {
     return finite(position) ? play(file, bridge::vec_from_legacy(position), true, loop) : 0;
 }
 
+void Audio::PlaySample3D(int id, const Vector& position, bool loop) {
+    if (known(id) && finite(position)) {
+        const auto mode = loop ? sim::cmd::SoundLoop::Repeat : sim::cmd::SoundLoop::Once;
+        bridge::execute(sim::cmd::MoveSound{static_cast<std::uint32_t>(id), bridge::vec_from_legacy(position),
+                                           mode});
+    }
+}
+
 void Audio::StopSample(int id) {
     if (known(id)) {
         bridge::execute(sim::cmd::StopSound{static_cast<std::uint32_t>(id)});

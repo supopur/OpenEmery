@@ -810,7 +810,7 @@ TEST_CASE("net: children a script switched reach the client, then only what chan
 
     // The sign changes from "doctor" to "doctor and police", another vehicle shows one.
     const SharedState second = state({{sim::ObjectId{4}, {28616}, {28614}, {}, 8, {{"boom", .55f}, {"slide", .2f}}},
-                                      {sim::ObjectId{7}, {28615}, {}, {}}});
+                                      {sim::ObjectId{7}, {28615}, {}, {}, 0, {}, "open", 0.5, 1.f, false}});
     REQUIRE(read_state(payload(&first, second, nullptr, {}, {}), false, client, navigator));
     CHECK(client.snapshot.child_states == second.snapshot.child_states);
     CHECK(whole(client) == whole(second));

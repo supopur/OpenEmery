@@ -267,6 +267,11 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
 
+Protocol 56 includes the object animation name, start time, offset and playback
+flag in `ChildStates`. A client can pose scenery even if it loaded the model
+after the action ended. The game-only `MoveSound` command now also specifies
+whether to preserve, enable or release looping on the existing sound handle.
+
 Protocol 55 distinguishes setting, checking and removing a contamination area.
 It adds the game-only `Expose` and `ContaminationByObject` commands and the
 corresponding emitter action in completion events. Exposure rolls and DekonP

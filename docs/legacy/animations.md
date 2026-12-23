@@ -133,6 +133,20 @@ does not have (BFERF's `standup`: the base `adult_anim.vmo` has 187 clips, all l
 the medic stands (`render::ScriptedClip`). The action itself ends at once, which is why scripts
 wait after it (KH's `FOXUseStandrohr`: `putobj03_b`, then a 1 s wait).
 
+## Scripted object animations
+
+`SetAnimation` starts a clip immediately. `PushActionSwitchAnim` starts it
+when the action reaches the front of the queue. For objects other than people,
+the server sends the clip name and clock in `Snapshot::child_states`, including
+objects placed as static scenery. `SetAnimationTime` can seek or freeze the
+clip. `StopAnimation` restores the mesh's rest pose.
+
+The viewer matches the main mesh's morph clip without regard to case,
+interpolates the vertex offsets and holds the last key. The last key's
+duration would interpolate back to the first key in a looping preview.
+The viewer shares 31 mesh poses per clip as needed, including both endpoints.
+This covers one-shot object clips such as gates and supply reels.
+
 ## Police and combat (research of 2026-12-17)
 
 From the clips' bone poses in `adult_anim.vmo` (`hand_r` and `pelvis` per frame) and

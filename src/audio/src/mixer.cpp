@@ -119,6 +119,7 @@ void Mixer::apply(const MixerCommand& c) noexcept {
         v.params.position = c.v[0];
         v.params.velocity = c.v[1];
         break;
+    case CommandType::Loop: v.params.loop = c.value != 0; break;
     case CommandType::Volume: v.params.volume = c.value; break;
     case CommandType::Pitch: v.params.pitch = c.value; break;
     case CommandType::Spread: v.params.spread = c.value; break;

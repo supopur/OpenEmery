@@ -103,6 +103,12 @@ int Later()
     return 1;
 }
 
+int Release()
+{
+    Audio::PlaySample3D(gLoop, Vector(1.0f, 2.0f, 3.0f), false);
+    return Audio::IsPlaying(gLoop) ? 1 : -1;
+}
+
 int Stop()
 {
     Find("car")->UnattachSound(gLoop);
@@ -287,6 +293,10 @@ TEST_CASE("script: sounds, messages, virtual objects and placement") {
     CHECK(call_int(host, *sid, "Later") == 1);
     REQUIRE(sim.sounds().size() == 1);
     CHECK(sim.sounds()[0].position.z == doctest::Approx(9.0f));
+    CHECK(call_int(host, *sid, "Release") == 1);
+    REQUIRE(sim.sounds().size() == 1);
+    CHECK_FALSE(sim.sounds()[0].loop);
+    CHECK(sim.sounds()[0].object == car);
     CHECK(call_int(host, *sid, "Stop") == 1);
     CHECK(sim.sounds().empty());
 

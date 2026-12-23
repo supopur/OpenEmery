@@ -40,7 +40,7 @@ const FunctionInfo kFunctions[] = {
     {"Actor", "GetPosition", "void Actor::GetPosition(float&, float&, float&) const", true},
     {"Audio", "PlaySample", "int Audio::PlaySample(const char*)", true},
     {"Audio", "PlaySample3D", "int Audio::PlaySample3D(const char*, const Vector&, bool)", true},
-    {"Audio", "PlaySample3D", "void Audio::PlaySample3D(int, const Vector&, bool)", false},
+    {"Audio", "PlaySample3D", "void Audio::PlaySample3D(int, const Vector&, bool)", true},
     {"Audio", "PlaySample3DAndReplace", "int Audio::PlaySample3DAndReplace(const char*, const char*, const Vector&)", false},
     {"Audio", "UpdatePos", "void Audio::UpdatePos(int, const Vector&, const bool)", true},
     {"Audio", "SetVolume", "void Audio::SetVolume(int, float)", true},

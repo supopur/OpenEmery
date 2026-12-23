@@ -364,6 +364,7 @@ struct DoorAnimation {
 // from here; children not listed are as the prototype makes them (UnitChild::instantiate).
 struct AnimState {
     std::string animation;       // SetAnimation: the playing one, "" none
+    double started = -1;        // simulation time of play/seek, negative until first change
     float time = 0;              // SetAnimationTime: seconds into it
     bool has_time = false;       // time was set
     bool playing = true;         // false: SetAnimationTime(t, false) froze it

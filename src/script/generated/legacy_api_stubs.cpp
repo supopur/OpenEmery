@@ -16,7 +16,6 @@ EditorScript::EditorScript() = default;
 
 void Actor::DrawBoundingBox(unsigned char, unsigned char, unsigned char) {}
 int Actor::AttachSound(const char*) { return 0; }
-void Audio::PlaySample3D(int, const Vector&, bool) {}
 int Audio::PlaySample3DAndReplace(const char*, const char*, const Vector&) { return 0; }
 void Camera::Move(const Vector&, const Vector&, float) {}
 void Camera::ZoomIn(const float) {}

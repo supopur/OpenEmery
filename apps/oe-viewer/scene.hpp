@@ -94,7 +94,9 @@ class Scene {
 
     // Poses are shared across vehicles of the same model.
     void door_pose(drivers::Renderer& renderer, const Part& part, float openness, bool opening);
-    std::unordered_map<const CpuModel*, std::unordered_map<int, std::uint32_t>> door_meshes;
+    void morph_pose(drivers::Renderer& renderer, GpuAssets& gpu, render::InstanceSet::Id id,
+                    const CpuModel& model, const model::MorphAnimation& clip, double phase);
+    std::unordered_map<const model::MorphAnimation*, std::unordered_map<int, std::uint32_t>> morph_meshes;
 
     // Water and overlays (map_surfaces.hpp); time animates the water.
     render::WaterQuality water = render::WaterQuality::High;
@@ -233,6 +235,8 @@ class MapStream {
         return it == placed_index_.end() ? nullptr : &tracked_[it->second];
     }
     // A script animating an originally stationary object (doors, barriers).
+    void pose_object(drivers::Renderer& renderer, Scene& scene, std::uint32_t id,
+                     const std::string& animation, double elapsed);
     void pose_door(Scene& scene, std::uint32_t id, const std::string& channel, float phase);
     // Change the visibility of the attached meshes in place, including the picking mask.
     void switch_scenery_children(Scene& scene, std::uint32_t id, std::span<const std::int32_t> on,

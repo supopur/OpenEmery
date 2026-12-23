@@ -2400,11 +2400,13 @@ void Simulation::apply(const CommandMessage& msg) {
                     Mover* m = world_.mover(c.object);
                     if (c.op == cmd::AnimOp::SetTime) {
                         if (std::isfinite(c.time) && !st.animation.empty()) {
+                            st.started = time();
                             st.time = std::max(0.0f, c.time);
                             st.has_time = true;
                             st.playing = c.flag;
                         }
                     } else {
+                        st.started = time();
                         st.animation = c.op == cmd::AnimOp::Play ? c.animation : std::string{};
                         st.time = 0;
                         st.has_time = false;
@@ -6002,6 +6004,14 @@ void Simulation::update(Mover& m) {
             break;
         }
         m.animation = a.path;
+        if (world_.kind(m.slot) != ObjectKind::Person) {
+            auto& st = world_.edit_anim_state(m.id);
+            st.animation = animation_name(a.path);
+            st.started = time();
+            st.time = 0;
+            st.has_time = false;
+            st.playing = true;
+        }
         ++m.anim_serial;
         finish_action(m, true);
         break;
@@ -7653,8 +7663,15 @@ void Simulation::write_snapshot(Snapshot& out) const {
     for (const auto& [id, anim] : world_.anim_states()) {
         const model::UnitPrototype* u = anim.children.empty() && anim.doors.empty() ? nullptr : unit(id);
         const auto* rig = aerial(id);
-        if (!u && anim.doors.empty() && !rig) continue;
+        const bool mesh = anim.started >= 0 && world_.kind(world_.slot(id)) != ObjectKind::Person;
+        if (!u && anim.doors.empty() && !rig && !mesh) continue;
         ChildStates states{id, {}, {}, {}};
+        if (mesh) {
+            states.animation = anim.animation;
+            states.started = anim.started;
+            states.offset = anim.time;
+            states.playing = anim.playing;
+        }
         if (rig && rig->active()) {
             states.lift = rig->lift;
             states.joints = rig->joints();
@@ -7698,7 +7715,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
                 (it->second ? states.on : states.off).push_back(c.id);
             }
         }
-        if (!states.on.empty() || !states.off.empty() || !states.doors.empty() || !states.joints.empty()) {
+        if (mesh || !states.on.empty() || !states.off.empty() || !states.doors.empty() ||
+            !states.joints.empty()) {
             children.push_back(std::move(states));
         }
     }

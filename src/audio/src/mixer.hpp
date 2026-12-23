@@ -31,6 +31,7 @@ enum class CommandType : std::uint8_t {
     StopAll,
     Position,
     Volume,
+    Loop,
     Pitch,
     Spread,
     SetListener,

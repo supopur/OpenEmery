@@ -30,6 +30,7 @@ void ScriptSoundPlayer::update(std::span<const ScriptSoundState> sounds, bool pa
             // that it is not looked up again every frame.
             it->second.id = engine_.play(library_.clip(s.path), p);
         } else if (it->second.id.valid()) {
+            engine_.set_loop(it->second.id, s.loop);
             engine_.set_volume(it->second.id, volume);
             if (s.positional) {
                 engine_.set_position(it->second.id, s.position, velocity);

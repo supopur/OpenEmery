@@ -133,6 +133,12 @@ TEST_CASE("script: an animation on a moving object shows as its current animatio
     sim.execute(cmd::SetObjectAnimation{plane, cmd::AnimOp::SetTime, "", 2.0f, false});
     CHECK(sim.world().anim_state(plane).time == 2.0f);
     CHECK_FALSE(sim.world().anim_state(plane).playing);
+    Snapshot frozen;
+    sim.write_snapshot(frozen);
+    REQUIRE(frozen.child_states.size() == 1);
+    CHECK(frozen.child_states[0].animation == "rotation");
+    CHECK(frozen.child_states[0].offset == 2);
+    CHECK_FALSE(frozen.child_states[0].playing);
     sim.execute(cmd::SetObjectAnimation{plane, cmd::AnimOp::Stop, "", 0, false});
     CHECK(m->animation == 0);
     // Unknown objects change nothing.

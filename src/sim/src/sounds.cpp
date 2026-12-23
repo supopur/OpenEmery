@@ -2,6 +2,7 @@
 #include "oe/sim/simulation.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <type_traits>
 
 namespace oe::sim {
@@ -79,6 +80,17 @@ bool Simulation::apply_sounds(const CommandMessage& msg) {
                         sounds_.erase(it);
                     } else if constexpr (std::is_same_v<T, cmd::MoveSound>) {
                         it->position = c.position;
+                        if (c.loop != cmd::SoundLoop::Keep && sound_playing(c.sound)) {
+                            // A siren finishes its current pass. Preserve the handle so
+                            // the script can poll IsPlaying before playing the tail.
+                            if (it->loop && c.loop == cmd::SoundLoop::Once && it->length > 0) {
+                                const auto ticks = tick_ - it->start_tick;
+                                const double elapsed = static_cast<double>(ticks) * base_dt_;
+                                const double phase = std::fmod(elapsed, it->length);
+                                it->start_tick = tick_ - static_cast<std::uint64_t>(phase / base_dt_);
+                            }
+                            it->loop = c.loop == cmd::SoundLoop::Repeat;
+                        }
                     } else if constexpr (std::is_same_v<T, cmd::SetSoundVolume>) {
                         it->volume = std::clamp(c.volume, 0.0f, 1.0f);
                     } else {

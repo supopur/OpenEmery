@@ -2049,6 +2049,11 @@ volume, length (from the file's header) and start tick. Commands `PlaySound`, `S
 `MoveSound`, `AttachSound`, `SetSoundVolume` (game only).
 
 - Ids start at 1 and are never reused. A missing or unreadable file gives 0 and no sound.
+- `PlaySample3D(handle, position, loop)` updates an existing sample. Switching
+  off looping lets the current pass finish, keeping the handle, volume and
+  attachment. The simulation computes the remaining time from the sample length
+  and elapsed ticks. The mixer changes the loop flag without seeking. Ordinary
+  `UpdatePos` leaves looping unchanged.
 - `IsPlaying`: a looping sound until it is stopped, a one-shot until its length has passed.
   An ended one-shot stays in the table half a second more, so a view lets it finish.
 - An attached sound follows its object; `UnattachSound` removes it. A looping sound ends

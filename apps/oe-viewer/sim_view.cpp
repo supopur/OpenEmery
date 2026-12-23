@@ -1437,6 +1437,11 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
     apply_hidden(stream, scene);
     light_time_ = previous.time + (latest.time - previous.time) * view.alpha;
     for (const auto& states : latest.child_states) {
+        if (states.started >= 0) {
+            double elapsed = states.offset;
+            if (states.playing) elapsed += std::max(0.0, light_time_ - states.started);
+            stream.pose_object(renderer, scene, states.id.value, vfs::fold_case(states.animation), elapsed);
+        }
         // Stationary racks and pallets have no mover to apply SetChildEnabled below.
         if (!states.on.empty() || !states.off.empty()) {
             stream.switch_scenery_children(scene, states.id.value, states.on, states.off);

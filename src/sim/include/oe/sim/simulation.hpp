@@ -387,6 +387,11 @@ struct ChildStates {
     std::vector<DoorMotion> doors;
     float lift = 0;
     std::vector<JointPose> joints{};
+    // Scripted mesh animation. A nonnegative start with an empty name restores the rest pose.
+    std::string animation{};
+    double started = -1;
+    float offset = 0;
+    bool playing = true;
     bool operator==(const ChildStates&) const = default;
 };
 

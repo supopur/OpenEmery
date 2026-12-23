@@ -54,6 +54,24 @@ TEST_CASE("sounds: a one-shot ends after its length, a loop plays until stopped"
     CHECK(play(sim, false, 1.0f) == loop + 1);
 }
 
+TEST_CASE("sounds: updating an existing loop preserves its position within the sample") {
+    Simulation sim(SimSetup{});
+    const auto id = play(sim, true, 1);
+    run(sim, 2.6f);
+    sim.execute(cmd::MoveSound{id, {10, 0, 0}});
+    REQUIRE(sim.find_sound(id)->loop);
+    sim.execute(cmd::MoveSound{id, {20, 0, 0}, cmd::SoundLoop::Once});
+    REQUIRE(sim.find_sound(id));
+    CHECK_FALSE(sim.find_sound(id)->loop);
+    CHECK(sim.find_sound(id)->position.x == 20);
+    run(sim, 0.3f);
+    CHECK(sim.sound_playing(id));
+    run(sim, 0.2f);
+    CHECK_FALSE(sim.sound_playing(id));
+    sim.execute(cmd::MoveSound{id, {}, cmd::SoundLoop::Repeat});
+    CHECK_FALSE(sim.sound_playing(id));
+}
+
 TEST_CASE("sounds: an attached sound follows its object and ends with it") {
     Simulation sim(SimSetup{});
     const ObjectId car = spawn(sim, ObjectKind::Vehicle, "car", {0, 0, 0});

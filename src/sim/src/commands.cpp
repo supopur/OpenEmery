@@ -316,7 +316,7 @@ template <class A> void fields(A& a, cmd::StopSound& c) {
     a(c.sound);
 }
 template <class A> void fields(A& a, cmd::MoveSound& c) {
-    a(c.sound, c.position);
+    a(c.sound, c.position, c.loop);
 }
 template <class A> void fields(A& a, cmd::AttachSound& c) {
     a(c.object, c.sound, c.attach);
@@ -781,6 +781,9 @@ constexpr std::uint8_t max_enum(ObjectKind) {
 
 constexpr std::uint8_t max_enum(MessageKind) {
     return static_cast<std::uint8_t>(MessageKind::Video);
+}
+constexpr std::uint8_t max_enum(cmd::SoundLoop) {
+    return static_cast<std::uint8_t>(cmd::SoundLoop::Repeat);
 }
 constexpr std::uint8_t max_enum(cmd::AnimOp) {
     return static_cast<std::uint8_t>(cmd::AnimOp::Stop);

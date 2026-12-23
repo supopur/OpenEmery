@@ -201,34 +201,40 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
 
 void Scene::door_pose(drivers::Renderer& renderer, const Part& part, float openness, bool opening) {
     const auto& model = *part.model;
-    constexpr int steps = 30;
-    const int frame = std::clamp(static_cast<int>(std::lround(steps * openness)), 0, steps);
-    const int key = opening ? frame : frame + steps + 1;
-    auto& poses = door_meshes[&model];
-    if (const auto it = poses.find(key); it != poses.end()) {
-        instances.set_mesh(part.id, it->second);
-        return;
-    }
     const auto clip = [&](std::string_view name) -> const model::MorphAnimation* {
         for (const auto& anim : model.mesh.morph_animations) {
             if (vfs::fold_case(anim.name) == name && !anim.keys.empty()) return &anim;
         }
         return nullptr;
     };
-    const auto* still = frame == 0 ? clip("closed") : frame == steps ? clip("opened") : nullptr;
+    const auto* still = openness <= 0 ? clip("closed") : openness >= 1 ? clip("opened") : nullptr;
     const auto* anim = still ? still : clip(opening ? "open" : "close");
-    if (!anim) return;
-    // The usual morph sampler loops from the last key to the first. Stop at the last key.
-    const double duration = render::morph_duration_ms(*anim) - anim->keys.back().duration_ms;
-    const double t = still ? 0 : duration * (opening ? frame : steps - frame) / steps;
+    if (anim) {
+        morph_pose(renderer, *part.morph_assets, part.id, model, *anim,
+                   still ? 0 : opening ? openness : 1 - openness);
+    }
+}
+
+// Quantize poses as for vehicle doors. All objects showing the same clip and
+// phase share one GPU mesh, including the final pose held after the clip ends.
+void Scene::morph_pose(drivers::Renderer& renderer, GpuAssets& gpu, render::InstanceSet::Id id,
+                       const CpuModel& model, const model::MorphAnimation& clip, double phase) {
+    constexpr int steps = 30;
+    const int frame = static_cast<int>(std::lround(steps * std::clamp(phase, 0.0, 1.0)));
+    auto& poses = morph_meshes[&clip];
+    if (const auto it = poses.find(frame); it != poses.end()) {
+        instances.set_mesh(id, it->second);
+        return;
+    }
+    const double duration = render::morph_duration_ms(clip) - clip.keys.back().duration_ms;
     render::RenderMesh mesh = model.render;
-    render::apply_morph(model.mesh, *anim, t, mesh.vertices);
+    render::apply_morph(model.mesh, clip, duration * frame / steps, mesh.vertices);
     for (std::size_t i = 0; i < mesh.materials.size() && i < model.textures.size(); ++i) {
-        mesh.materials[i].texture = part.morph_assets->texture(model.textures[i].get());
+        mesh.materials[i].texture = gpu.texture(model.textures[i].get());
     }
     if (auto result = renderer.create_mesh(mesh, false)) {
-        poses.emplace(key, *result);
-        instances.set_mesh(part.id, *result);
+        poses.emplace(frame, *result);
+        instances.set_mesh(id, *result);
     }
 }
 
@@ -1088,6 +1094,34 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
 
 Mat4 Scene::Part::door_pose(const Mat4& rest) const {
     return door_phase > 0 && tracks ? tracks->front().sample(door_phase) * rest : rest;
+}
+
+void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint32_t id,
+                            const std::string& animation, double elapsed) {
+    const auto pose = [&](render::InstanceSet::Id instance, const CpuModel& model) {
+        if (model.mesh.morph_animations.empty()) return;
+        for (const auto& clip : model.mesh.morph_animations) {
+            if (clip.keys.empty() || vfs::fold_case(clip.name) != animation) continue;
+            // The final key's duration belongs to the wrap back to key zero.
+            const double duration = render::morph_duration_ms(clip) - clip.keys.back().duration_ms;
+            const double phase = duration > 0 ? elapsed * 1000 / duration : 0;
+            scene.morph_pose(renderer, *gpu_, instance, model, clip, phase);
+            return;
+        }
+        scene.instances.set_mesh(instance, gpu_->model(model).mesh);
+    };
+    if (const auto* placed = placed_object(id)) {
+        for (const auto& part : placed->parts) {
+            if (part.morph_assets && part.attachment.empty()) pose(part.id, *part.model);
+        }
+    } else if (const auto it = stationary_.find(id); it != stationary_.end() && it->second.first) {
+        const auto& fixed = it->second;
+        const auto& parts = fixed.prototype->parts;
+        for (std::size_t i = 0; i < parts.size(); ++i) {
+            if (parts[i].attachment.empty())
+                pose(*fixed.first + static_cast<render::InstanceSet::Id>(i), *parts[i].model);
+        }
+    }
 }
 
 void MapStream::pose_door(Scene& scene, std::uint32_t id, const std::string& channel, float phase) {

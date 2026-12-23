@@ -299,6 +299,19 @@ void Engine::set_volume(VoiceId id, float volume) {
     send(c);
 }
 
+void Engine::set_loop(VoiceId id, bool loop) {
+    if (!playing(id)) return;
+    auto& slot = slots_[id.index];
+    if (slot.stream || slot.params.loop == loop) return;
+    slot.params.loop = loop;
+    Command c;
+    c.type = CommandType::Loop;
+    c.voice = id.index;
+    c.generation = id.generation;
+    c.value = loop ? 1.f : 0.f;
+    send(c);
+}
+
 void Engine::set_pitch(VoiceId id, float pitch) {
     if (!playing(id)) {
         return;
