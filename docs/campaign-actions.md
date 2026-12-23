@@ -34,11 +34,11 @@ for the bridge collapse.
 
 The Mission 18 server test uses the installed map and mission script. It
 places a profiler and two engineers beside the guards and fuel trucks,
-issues negotiation and use orders through the local client, checks the 15-second work interval
-and the cancellation of takeoff, then negotiates with the plane and
-checks the hostage deadline reset. It then sends EnterHouse through the
-client to board the plane, arrests the
-guards and leader, waits for the bomb sequence, loads casualties and
+issues negotiation and use orders through the local client, checks
+the 15-second work interval and the cancellation of takeoff, then
+negotiates with the plane and checks the hostage deadline reset.
+It sends EnterHouse through the client to board the plane, arrests
+the guards and leader, waits for the bomb sequence, loads casualties and
 uses four water cannons on the aircraft until the script awards a win.
 This checks mission progression. It skips dispatch and travel, stages
 prisoners outside the fire, uses direct arrest commands and uses
@@ -74,10 +74,12 @@ a safe area and extracts trapped casualties. Both tests shorten travel
 and use direct loading for patient transport. They verify the mission's
 success decision, without testing pathfinding to each casualty.
 
-Missions 11, 12 and 19 now send the engineers' Use command through a
-local player connection. The engineers start at their targets. The
-installed command handles restrictions, approach and turning before
-the script receives the panel action.
+Missions 11, 12 and 19 send the engineers' Use command through a
+local player connection. Mission 19 dispatches the technical van,
+checks that M19EnterTunnel sends it toward the entrance, then uses
+EmptyCar to deploy the engineer. The tests shorten travel to the
+panels. The installed command handles restrictions, approach and
+turning before the script receives the panel action.
 
 Mission 19's EnterTunnel command chooses the closest trigger named
 trigger_enter. Actor lists now expose each trigger as ACTOR_TRIGGER

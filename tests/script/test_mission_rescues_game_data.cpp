@@ -60,10 +60,14 @@ TEST_CASE("campaign: Mission 12 shut down the oil rig and rescue workers" *
         REQUIRE_FALSE(drowning.empty());
         for (const auto victim : drowning) {
             const auto diver = responder(scene, "mod:Prototypes/Persons/Fire Department/diver.e4p", victim);
-            s.execute(sim::cmd::Lift{diver, victim});
-            REQUIRE(scene.until([&] { return s.persons().find(victim)->carried_by == diver; }, 40));
+            order(scene, diver, "Lift", victim);
+            INFO("victim " << victim.value << " actions " << scene.world.mover(diver)->actions.size()
+                  << " position " << scene.at(diver).x << ", " << scene.at(diver).y << ", " << scene.at(diver).z
+                  << " target " << scene.at(victim).x << ", " << scene.at(victim).y << ", " << scene.at(victim).z);
+            REQUIRE_FALSE(scene.world.mover(diver)->actions.empty());
+            REQUIRE(scene.until([&] { return s.persons().find(victim)->carried_by == diver; }, 180));
             scene.place(diver, scene.at(scene.world.find_by_name("switch oil")));
-            s.execute(sim::cmd::UnloadPerson{diver});
+            order(scene, diver, "UnloadPerson", diver);
             REQUIRE(scene.until([&] { return !s.persons().find(victim)->carried_by; }, 60));
         }
         transport(scene, "RHC");
@@ -160,7 +164,30 @@ TEST_CASE("campaign: Mission 19 ventilate and evacuate the tunnel" *
         REQUIRE_FALSE(s.is_trigger_active("trigger_inside"));
         const auto people = s.trigger_objects("trigger_inside", 1u << static_cast<int>(sim::ObjectKind::Person));
         REQUIRE_FALSE(people.empty());
-        use_switches(scene, {"panel"});
+        net::CallUnit technical;
+        technical.service = 3;
+        technical.unit = "FGRI";
+        const auto van = scene.world.next_id();
+        scene.client.send(technical);
+        scene.step();
+        REQUIRE(scene.world.mover(van));
+        REQUIRE_FALSE(scene.world.mover(van)->passengers.empty());
+        const auto engineer = scene.world.mover(van)->passengers.front();
+        const auto roof = scene.world.find_by_name("s2");
+        REQUIRE(roof);
+        REQUIRE(scene.world.find_command(scene.world.slot(van), "M19EnterTunnel"));
+        scene.place(van, *scene.exit);
+        order(scene, van, "M19EnterTunnel", roof);
+        REQUIRE_FALSE(scene.world.mover(van)->actions.empty());
+        CHECK(s.is_in_trigger("trigger_enter", scene.world.mover(van)->actions.front().target));
+        scene.place(van, *scene.exit);
+        order(scene, van, "EmptyCar", van);
+        REQUIRE(scene.until([&] { return !scene.world.mover(engineer)->vehicle; }, 120));
+        const auto panel = scene.world.find_by_name("panel");
+        REQUIRE(panel);
+        scene.place(engineer, scene.at(panel));
+        order(scene, engineer, "Use", panel);
+        REQUIRE_FALSE(scene.world.mover(engineer)->actions.empty());
         for (const auto id : people) {
             const auto* p = s.persons().find(id);
             if (p && !p->injured && !p->dead && p->role == sim::PersonRole::Civilian) {
