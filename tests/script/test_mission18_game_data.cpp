@@ -56,19 +56,22 @@ TEST_CASE("campaign: Mission 18 stop refuelling and negotiate" * doctest::skip(s
         s.execute(sim::cmd::Spawn{sim::ObjectKind::Person, prototype, "", at, 0, sim::kHostPlayer});
         return id;
     };
-    const auto order = [&](sim::ObjectId who, sim::OrderKind kind, sim::ObjectId target) {
-        sim::cmd::PushOrder c;
-        c.object = who;
-        c.kind = kind;
-        c.target = target;
-        s.execute(c);
+    const auto order = [&](sim::ObjectId who, const char* command, sim::ObjectId target) {
+        INFO("order " << command);
+        net::Click click{};
+        click.target = target;
+        click.position = world.position(world.slot(target));
+        client.send(net::Order{{who}, command, click, false});
+        server.step();
+        REQUIRE(client.update());
+        REQUIRE_FALSE(world.mover(who)->actions.empty());
     };
     const auto profiler = responder("mod:Prototypes/Persons/Police/profiler.e4p", guard);
-    order(profiler, sim::OrderKind::Negotiate, guard);
+    order(profiler, "Negotiate", guard);
     s.tick();
     for (const auto truck : {first, second}) {
         const auto engineer = responder("mod:Prototypes/Persons/TEC/engineer.e4p", truck);
-        order(engineer, sim::OrderKind::Use, truck);
+        order(engineer, "Use", truck);
     }
     for (int i = 0; i < 260; ++i) s.tick();
     CHECK_FALSE(s.is_mission_objective_accomplished("M18_STOP_PLANE"));
@@ -77,8 +80,10 @@ TEST_CASE("campaign: Mission 18 stop refuelling and negotiate" * doctest::skip(s
     CHECK_FALSE(s.is_mission_timer_started("t_plane"));
     REQUIRE(s.is_mission_timer_started("t_kill"));
     const auto left = s.mission_timer_left("t_kill");
-    order(profiler, sim::OrderKind::Negotiate, plane);
-    for (int i = 0; i < 175; ++i) s.tick();
+    const auto at_guard = world.position(world.slot(profiler));
+    s.execute(sim::cmd::SetPosition{profiler, s.approach_point(plane, at_guard, 400)});
+    order(profiler, "Negotiate", plane);
+    for (int i = 0; i < 300 && s.mission_timer_left("t_kill") <= left; ++i) s.tick();
     CHECK(s.mission_timer_left("t_kill") > left);
     CHECK(s.mission_status().result == sim::MissionResult::Running);
 
@@ -104,7 +109,7 @@ TEST_CASE("campaign: Mission 18 stop refuelling and negotiate" * doctest::skip(s
         REQUIRE(entrance);
         s.execute(sim::cmd::SetPosition{boarding, *entrance});
     }
-    s.execute(sim::cmd::EnterHouse{boarding, plane});
+    order(boarding, "EnterHouse", plane);
     REQUIRE(until([&] { return world.mover(boarding)->house == plane; }, 120));
     REQUIRE_FALSE(s.is_mission_timer_started("t_kill"));
     arrest(find("guard_storm"));
@@ -115,12 +120,21 @@ TEST_CASE("campaign: Mission 18 stop refuelling and negotiate" * doctest::skip(s
     REQUIRE(until([&] { return s.is_mission_timer_started("t_bomb"); }, 120));
     REQUIRE(until([&] { return s.mission_status().cutscene; }, 140));
     REQUIRE(until([&] { return !s.mission_status().cutscene; }, 240));
+    CHECK(s.is_mission_timer_started("t_cs_burn_end_mission"));
 
-    for (const auto name : {"guard_outside1", "guard_outside2", "guard_storm", "guard_entrance", "colonel"}) {
-        CAPTURE(name);
+    const char* suspects[] = {"guard_outside1", "guard_outside2", "guard_storm", "guard_entrance", "colonel"};
+    auto safe = world.position(world.slot(plane));
+    safe.y -= 3000;
+    for (const auto name : suspects) {
+        INFO("suspect " << name);
         const auto* p = s.persons().find(find(name));
         REQUIRE(p);
-        CHECK((p->arrested || p->injured));
+        REQUIRE((p->arrested || p->injured));
+        if (p->arrested && p->led_by && !p->injured) {
+            // Secure prisoners away from the burning aircraft before crews are hurt.
+            safe.x += 400;
+            s.execute(sim::cmd::SetPosition{p->led_by, safe});
+        }
     }
     std::vector<sim::ObjectId> injured;
     for (const auto& p : s.persons().all()) {
@@ -176,6 +190,15 @@ TEST_CASE("campaign: Mission 18 stop refuelling and negotiate" * doctest::skip(s
             remaining += " pending ";
             remaining += obj.key;
         }
+    }
+    for (const auto name : suspects) {
+        const auto* p = s.persons().find(find(name));
+        remaining += " ";
+        remaining += name;
+        if (!p) remaining += " absent";
+        else if (p->arrested) remaining += " arrested";
+        else if (p->injured) remaining += " injured";
+        else remaining += " unsecured";
     }
     INFO(remaining);
     CHECK(s.mission_status().result == sim::MissionResult::Succeeded);

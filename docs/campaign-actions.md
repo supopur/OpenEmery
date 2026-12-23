@@ -34,12 +34,14 @@ for the bridge collapse.
 
 The Mission 18 server test uses the installed map and mission script. It
 places a profiler and two engineers beside the guards and fuel trucks,
-issues negotiation and use orders, checks the 15-second work interval
+issues negotiation and use orders through the local client, checks the 15-second work interval
 and the cancellation of takeoff, then negotiates with the plane and
-checks the hostage deadline reset. It then boards the plane, arrests the
+checks the hostage deadline reset. It then sends EnterHouse through the
+client to board the plane, arrests the
 guards and leader, waits for the bomb sequence, loads casualties and
 uses four water cannons on the aircraft until the script awards a win.
-This checks mission progression. It skips dispatch and travel, uses
+This checks mission progression. It skips dispatch and travel, stages
+prisoners outside the fire, uses direct arrest commands and uses
 AddTransport for patient loading and does not check every survivor's
 condition. The mission can award a win while individual people still burn.
 
