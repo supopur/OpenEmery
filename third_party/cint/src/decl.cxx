@@ -2167,7 +2167,22 @@ void G__define_var(int tagnum, int typenum)
                }
             }
             // skip until comma or semicolon
-            cin = G__fgetspace(); // G__fignorestream(",;");
+            // Some legacy scripts omit the terminator after a local constructor
+            // immediately before an if on the next line. Leave the if for the
+            // statement reader. Do not consume identifiers such as "ifdef".
+            const int constructor_line = G__ifile.line_number;
+            cin = G__fgetspace();
+            if (cin == 'i' && G__ifile.line_number > constructor_line && G__p_local) {
+               fpos_t after_i;
+               if (!fgetpos(G__ifile.fp, &after_i)) {
+                  const int second = fgetc(G__ifile.fp);
+                  const int next = fgetc(G__ifile.fp);
+                  fsetpos(G__ifile.fp, &after_i);
+                  if (second == 'f' && (next == '(' || isspace(next)) && !fseek(G__ifile.fp, -1, SEEK_CUR)) {
+                     cin = ';';
+                  }
+               }
+            }
             if (cin != ',' && cin != ';') {
                if (!G__xrefflag) {
                   G__fprinterr(G__serr, "Error: expected ‘,’ or ‘;’ before ‘%c’ ", cin);

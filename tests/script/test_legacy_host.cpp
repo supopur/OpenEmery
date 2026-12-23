@@ -263,6 +263,17 @@ TEST_CASE("preprocessed source recovery rejects unrelated trailers and incomplet
     CHECK(rejected(preprocessed_blob("namespace _x12345 { ") + "int x; };"));
 }
 
+TEST_CASE("the legacy API dictionary initializes without script errors")
+{
+    oe::vfs::Vfs vfs;
+    LegacyScriptHost::Options options;
+    options.on_message = [](const ScriptMessage& message) {
+        INFO(message.text);
+        CHECK(message.severity != ScriptMessage::Severity::Error);
+    };
+    REQUIRE(LegacyScriptHost::create(vfs, options));
+}
+
 TEST_CASE("the legacy script host loads scripts and calls into them")
 {
     oe::vfs::Vfs vfs;
@@ -345,6 +356,24 @@ const char* Text() { return gText; }
         auto other = host.load_source("Scripts/other.script", src);
         REQUIRE(other);
         CHECK(host.call_function(*other, "OnLoad"));
+    }
+
+    SUBCASE("an if on the next line can terminate a local constructor declaration")
+    {
+        const auto id = host.load_source("constructor.script", R"(
+int Count()
+{
+    VehicleList vehicles("absent")
+    if (vehicles.GetNumVehicles() > 0) return 1;
+    Vector offset(3, 0, 0)
+    if(offset.x == 3) return 2;
+    return 3;
+}
+)");
+        REQUIRE(id);
+        const auto result = host.call_function(*id, "Count");
+        REQUIRE(result);
+        CHECK(std::get<std::int64_t>(*result) == 2);
     }
 
     SUBCASE("strtok continues a dispatch list with NULL and reports its end")

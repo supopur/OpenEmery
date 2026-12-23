@@ -195,3 +195,9 @@ OpenEmery may change CINT wherever it helps (maintainer's decision); list the ch
   `NULL` macro as a long. The `strtok` binding accepts integer zero of type
   int or long for continuation and rejects nonzero integers as addresses.
   Rosenburg uses this to dispatch multiple stations and support units.
+
+- **Local constructor before an if** (`src/decl.cxx`). Rosenburg's roll
+  container setup omits the semicolon after a direct constructor call.
+  When the next token starts an `if` on a later line, finish the local
+  declaration and let the statement reader process the entire condition.
+  Other missing terminators still produce the usual diagnostic.

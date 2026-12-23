@@ -1121,9 +1121,13 @@ def gen_dict(api, fns):
     # tagtable
     w("void setup_tagtable()")
     w("{")
-    for s in api.scopes:
-        for e in s["enums"]:
+    def enum_tags(scope):
+        for e in scope["enums"]:
             w(f"    G__tagtable_setup(G__get_linked_tagnum_fwd(&{api.ln(e['name'])}), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);")
+
+    for s in api.scopes:
+        if s["kind"] != "namespace":
+            enum_tags(s)
     for name in api.order:
         s = api.classes[name]
         mine = [fn for fn in fns if fn.scope is s]
@@ -1142,6 +1146,10 @@ def gen_dict(api, fns):
         if s["kind"] == "namespace":
             w(f"    G__tagtable_setup(G__get_linked_tagnum_fwd(&{api.ln(s['name'])}), 0, -1, 0, (char*) NULL, "
               f"setup_memvar_ns_{s['name']}, setup_memfunc_ns_{s['name']});")
+    # CINT resolves the parent when creating a qualified enum tag.
+    for s in api.scopes:
+        if s["kind"] == "namespace":
+            enum_tags(s)
     w("}")
     w("")
     w("void setup_typetable()")

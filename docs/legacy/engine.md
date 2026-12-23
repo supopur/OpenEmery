@@ -90,6 +90,11 @@ and `tools/gen_api_doc.py` apply them. The exe also registers enums no script us
 such as `GAMEMODE_SINGLEPLAYER` 0 to `GAMEMODE_CMDRECORDER_PLAY` 10, the
 `BEHAVIOUR_*` values and `TERRAIN_*` movement classes.
 
+CINT resolves the parent of a qualified enum when the dictionary creates
+its tag. Register namespaces before their enums. Otherwise startup reports
+undefined types for `Process` and several OpenEmery namespaces before the
+first mod script loads.
+
 Readable reference with per-mod usage counts: [script-api.md](script-api.md).
 Coverage against 512 scripts (base game, BFERF, Králové Hradiště, LA Mod
 commands): 799 SDK function names are called; **no engine call was found that

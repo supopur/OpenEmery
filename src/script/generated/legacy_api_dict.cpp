@@ -23083,18 +23083,6 @@ void setup_tagtable()
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_ETEditMode), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_ScriptResult), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_SDialogEventId), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
-    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Process_ProcessPriority), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
-    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OECallout_Urgency), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
-    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEFire_FireClass), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
-    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEFire_Agent), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
-    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice_LongGun), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
-    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice_ArrestResist), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
-    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice_ArrestOutcome), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
-    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice_ArrestFail), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
-    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice_Struggle), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
-    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice_RiotKind), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
-    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEQuery_Kind), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
-    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEUI_Anchor), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Actor), sizeof(::oe::legacy_api::Actor), -1, 1024, (char*) NULL, setup_memvar_Actor, setup_memfunc_Actor);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_CommandScript), sizeof(::oe::legacy_api::CommandScript), -1, 33792, (char*) NULL, setup_memvar_CommandScript, setup_memfunc_CommandScript);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Vector), sizeof(::oe::legacy_api::Vector), -1, 33536, (char*) NULL, setup_memvar_Vector, setup_memfunc_Vector);
@@ -23151,6 +23139,18 @@ void setup_tagtable()
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEUI), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEUI, setup_memfunc_ns_OEUI);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEWater), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEWater, setup_memfunc_ns_OEWater);
     G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEWeather), 0, -1, 0, (char*) NULL, setup_memvar_ns_OEWeather, setup_memfunc_ns_OEWeather);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_Process_ProcessPriority), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OECallout_Urgency), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEFire_FireClass), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEFire_Agent), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice_LongGun), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice_ArrestResist), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice_ArrestOutcome), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice_ArrestFail), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice_Struggle), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEPolice_RiotKind), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEQuery_Kind), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
+    G__tagtable_setup(G__get_linked_tagnum_fwd(&G__LN_oe_OEUI_Anchor), sizeof(int), -1, 0, (char*) NULL, NULL, NULL);
 }
 
 void setup_typetable()
