@@ -71,3 +71,8 @@ trigger deactivated. It uses the fan panel, moves walking civilians to
 a safe area and extracts trapped casualties. Both tests shorten travel
 and use direct loading for patient transport. They verify the mission's
 success decision, without testing pathfinding to each casualty.
+
+Missions 11, 12 and 19 now send the engineers' Use command through a
+local player connection. The engineers start at their targets. The
+installed command handles restrictions, approach and turning before
+the script receives the panel action.

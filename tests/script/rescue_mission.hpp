@@ -1,6 +1,6 @@
 #pragma once
 
-#include "patrol_mission.hpp"
+#include "player_patrol.hpp"
 
 #include "oe/model/unit.hpp"
 
@@ -23,11 +23,9 @@ inline void use_switches(Scene& scene, std::initializer_list<const char*> names)
         INFO("switch " << name);
         const auto target = scene.world.find_by_name(name);
         REQUIRE(target);
-        sim::cmd::PushOrder use;
-        use.object = responder(scene, "mod:Prototypes/Persons/TEC/engineer.e4p", target);
-        use.kind = sim::OrderKind::Use;
-        use.target = target;
-        scene.s.execute(use);
+        const auto who = responder(scene, "mod:Prototypes/Persons/TEC/engineer.e4p", target);
+        order(scene, who, "Use", target);
+        REQUIRE_FALSE(scene.world.mover(who)->actions.empty());
     }
 }
 
