@@ -58,6 +58,7 @@ struct BridgePoint {
     Vec3 centre;
     Vec3 start{}, end{}; // banks when supplied by the map
     bool installed = false;
+    std::string segment_prototype{}; // optional visual model for each floating section
 };
 
 } // namespace oe::sim

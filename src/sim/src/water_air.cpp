@@ -57,7 +57,7 @@ void Simulation::build_water_air(const model::Map& map) {
         if (e.kind == model::MapEntityKind::Volume && e.points.size() == 2) {
             const auto a = e.points.front(), b = e.points.back();
             if (distance_xy(a, b) > 0 && distance_xy(a, b) <= 200000) {
-                bridge_points_.push_back({e.id, e.name, (a + b) * 0.5f, a, b});
+                bridge_points_.push_back({e.id, e.name, (a + b) * 0.5f, a, b, false, e.reference});
             }
             continue;
         }

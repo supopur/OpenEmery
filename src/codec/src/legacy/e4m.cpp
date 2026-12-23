@@ -770,6 +770,7 @@ void place_entities(model::Map& map) {
                 std::abs(std::hypot(span[6], span[9]) - 1) < 0.01f) {
                 const float dx = span[0] * span[6], dy = span[0] * span[9];
                 e.points = {{span[3] - dx, span[4] - dy, span[5]}, {span[3] + dx, span[4] + dy, span[5]}};
+                e.reference = "mod:Prototypes/Vehicles/TEC/fgrb_ponton_super.e4p";
             }
         }
     }

@@ -179,6 +179,55 @@ TEST_CASE("water air: a rescue helicopter hoists a person, lowers its engineer, 
     CHECK(sim.has_engineer_on_board(heli));
 }
 
+TEST_CASE("water air: one bridge layer opens a crossing and consumes its load") {
+    auto map = water_map();
+    auto& site = map.entities.back();
+    site.kind = model::MapEntityKind::Volume;
+    site.name = "Unnamed";
+    site.points = {{0, -250, 60}, {0, 250, 60}};
+    site.reference = "pontoon";
+    auto options = setup();
+    options.units["layer"].type = 2;
+    Simulation sim(map, options);
+    REQUIRE(sim.bridge_points().size() == 1);
+    const auto& point = sim.bridge_points().front();
+    REQUIRE(sim.bridge_point_free(point));
+    CHECK_FALSE(sim.grid().passable(MoverClass::SquadCar, 0, 0));
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "layer", {0, -350, 0});
+    const auto second = spawn(sim, ObjectKind::Vehicle, "layer", {0, 350, 0});
+    cmd::PushLadder install;
+    install.object = truck;
+    install.op = LadderOp::Install;
+    install.number = static_cast<int>(site.id);
+    sim.execute(install);
+    install.object = second;
+    sim.execute(install);
+    run(sim, 10);
+    CHECK_FALSE(sim.bridge_point_free(point));
+    CHECK(sim.bridge_layer_empty(truck) != sim.bridge_layer_empty(second));
+    CHECK(sim.grid().passable(MoverClass::SquadCar, 0, 0));
+    CHECK(sim.grid().deck_height(0, 0) == 60);
+    CHECK_FALSE(sim.grid().passable(MoverClass::SquadCar, 300, 0));
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    int sections = 0;
+    for (const auto& part : snap.spawned) {
+        if (part.prototype != "pontoon") continue;
+        ++sections;
+        CHECK(sim.world().water_air(part.id).is_bridge);
+        REQUIRE(snap.find(part.id));
+        CHECK(snap.find(part.id)->position.z == 26);
+    }
+    CHECK(sections == 3);
+
+    sim.execute(cmd::Remove{truck});
+    sim.execute(cmd::Remove{second});
+    const auto pedestrian = spawn(sim, ObjectKind::Person, "p.e4p", {0, -550, 0});
+    sim.execute(cmd::MoveTo{pedestrian, {0, 550, 0}});
+    run(sim, 30);
+    CHECK(sim.world().position(sim.world().slot(pedestrian)).y > 500);
+}
+
 TEST_CASE("water air: bridges and empty transporters") {
     Simulation sim(water_map(), setup());
     const ObjectId b = spawn(sim, ObjectKind::Object, "bridge_a.e4p", {-800, 0, 0});

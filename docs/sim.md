@@ -2361,9 +2361,21 @@ call can already be burning.
 
 `src/sim/src/water_air.cpp`, `water_air.hpp`. State per object in `World::water_air`
 (`WaterAirState`: inside-water override, floatage, bridge-layer empty, laid bridge, engineer let
-down), set only by the game through `cmd::SetWaterAir`. Map features: landing stages (waiting
-points of type 6 trailer / 7 boat, see formats/e4m.md), bridge points (**unknown** source: entities
-named `bridge_install*`), dive areas (terrain with a diver speed, no car speed; `is_submergible`).
+down), changed by `cmd::SetWaterAir` and bridge installation. Map features include landing
+stages (waiting points of type 6 trailer / 7 boat, see formats/e4m.md), bridge points and
+dive areas (terrain with a diver speed, no car speed, `is_submergible`).
+
+A bridge layer can install once at a [mapped span](formats/e4m.md). Clicking
+within 300 units selects the site and sends the truck to the nearer bank.
+The action requires the truck within 500 units of either bank and consumes
+one load. The first truck to finish claims the crossing. It stamps a road
+deck 164 units wide on the ground grid and updates pedestrian navigation.
+Replicated pontoon sections use the map site's prototype reference, with a
+225-unit length and 34-unit height inferred from the model. The number of
+sections rounds up, with slight overlap to avoid gaps. Deployment time,
+reach and deck height are approximations. Named `bridge_install*` markers
+without a span still accept an installation but supply no deck geometry.
+
 When a script activates Deep Water after a Diver zone, the local dive area remains active
 in both the grid and the navigation mesh. Mission 20 sets up its flooded harbour in this order.
 Actions (`cmd::WaterAirAction`, `Action::Type::WaterAir`), all **likely**: Dive (diver in a dive
@@ -2725,7 +2737,7 @@ Facts to get from the maintainer or the original game (not to guess):
   Mission 20 uses DriveAwayPerson at the installed window to attach the civilian.
   The civilian follows the basket down with the firefighter.
 - `cannon_in_use` is true while the basket person's front action is Extinguish or Cool. An interrupted move (action list replaced) settles where it is.
-- Not done yet: water cannon spraying (`water_on` is state only), bucket effects, bridge install points.
+- Not done yet: water cannon spraying (`water_on` is state only) and bucket effects.
 
 ## Freeplay
 

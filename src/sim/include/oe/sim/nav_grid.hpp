@@ -83,6 +83,8 @@ class NavGrid {
 
     // Height of the street surface in a road cell (bridges, ramps), or nullopt off the streets.
     std::optional<float> deck_height(float x, float y) const;
+    // Lay a road surface across water and stamp its height on the affected cells.
+    void install_bridge(Vec3 start, Vec3 end, float half_width);
 
     // Marks the land cells whose centre lies inside a rectangle (centre, half length along
     // `heading`, half width) as an obstacle for people (Civilian, Squad, Animal); vehicles,

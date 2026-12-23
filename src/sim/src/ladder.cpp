@@ -8,11 +8,14 @@
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 
 namespace oe::sim {
 
 namespace {
+
+constexpr std::int32_t kBridgeLayer = 2;
 
 bool is_house(ObjectKind k) {
     return k == ObjectKind::House || k == ObjectKind::OpenHouse;
@@ -200,6 +203,15 @@ bool Simulation::start_ladder(Mover& m, Action& a) {
         if (!m.vehicle_like() || ls.basket_moving || ls.busy) {
             return false;
         }
+        if (vehicle_type(m.id) == kBridgeLayer) {
+            const auto point = std::ranges::find(bridge_points_, static_cast<std::uint32_t>(a.rounds),
+                                                 &BridgePoint::id);
+            if (point == bridge_points_.end() || bridge_layer_empty(m.id) || !bridge_point_free(*point)) {
+                return false;
+            }
+            const auto truck = world_.position(m.slot);
+            if (std::min(distance_xy(truck, point->start), distance_xy(truck, point->end)) > 500) return false;
+        }
         ObjectId house;
         if (a.other && a.other != m.id) {
             const std::uint32_t hs = world_.slot(a.other);
@@ -329,6 +341,47 @@ void Simulation::ladder_step(Mover& m, Action& a) {
             break;
         }
         LadderState& ls = world_.edit_ladder(m.id);
+        if (op == LadderOp::Install && vehicle_type(m.id) == kBridgeLayer) {
+            // Another truck can finish on the same site during setup.
+            const auto point = std::ranges::find(bridge_points_, static_cast<std::uint32_t>(a.rounds),
+                                                 &BridgePoint::id);
+            ls.busy = false;
+            if (point == bridge_points_.end() || !bridge_point_free(*point) || bridge_layer_empty(m.id)) {
+                finish_action(m, false);
+                break;
+            }
+            point->installed = true;
+            world_.edit_water_air(m.id).bridge_empty = true;
+            const auto start = point->start, end = point->end;
+            const float length = distance_xy(start, end);
+            if (length > 0) {
+                constexpr float kHalfWidth = 82;
+                wait_for_routes();
+                grid_.install_bridge(start, end, kHalfWidth);
+                const auto side = Vec3{start.y - end.y, end.x - start.x, 0} * (kHalfWidth / length);
+                const std::array deck{start + side, end + side, end - side, start - side};
+                if (!nav_mesh_.empty() && !nav_mesh_.set_area_terrain(deck, "Road")) nav_mesh_ = {};
+                // Place ordinary replicated objects. Slight overlap at the joints
+                // keeps the deck continuous when the span is not an exact multiple.
+                if (!point->segment_prototype.empty()) {
+                    const int count = std::clamp(static_cast<int>(std::ceil(length / 225)), 1, 128);
+                    const float heading = std::atan2(end.y - start.y, end.x - start.x);
+                    for (int i = 0; i < count; ++i) {
+                        auto position = start + (end - start) * ((static_cast<float>(i) + 0.5f) / static_cast<float>(count));
+                        position.z -= 34;
+                        const auto segment = world_.next_id();
+                        execute(cmd::Spawn{ObjectKind::Object, point->segment_prototype, {}, position,
+                                           heading, kNoPlayer});
+                        if (world_.exists(segment)) {
+                            set_in_pathfinder(segment, false);
+                            execute(cmd::SetWaterAir{segment, WaterAirValue::IsBridge, 1});
+                        }
+                    }
+                }
+            }
+            finish_action(m, true);
+            break;
+        }
         if (op == LadderOp::Install) {
             ls.installed = true;
             ls.install_target = a.other;

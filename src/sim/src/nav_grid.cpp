@@ -182,41 +182,48 @@ NavGrid NavGrid::build(const model::Map& map, const Options& options) {
         for (std::size_t i = 0; i + 1 < e.points.size(); ++i) {
             const Vec3 a = e.points[i], b = e.points[i + 1];
             const float half = street_half_width(i < e.widths.size() ? e.widths[i] : 0);
-            const float x0 = std::min(a.x, b.x) - half, x1 = std::max(a.x, b.x) + half;
-            const float y0 = std::min(a.y, b.y) - half, y1 = std::max(a.y, b.y) + half;
-            const auto c0 = static_cast<std::int64_t>(std::floor((x0 - g.origin_.x) / g.cell_));
-            const auto c1 = static_cast<std::int64_t>(std::floor((x1 - g.origin_.x) / g.cell_));
-            const auto r0 = static_cast<std::int64_t>(std::floor((y0 - g.origin_.y) / g.cell_));
-            const auto r1 = static_cast<std::int64_t>(std::floor((y1 - g.origin_.y) / g.cell_));
-            for (auto r = std::max<std::int64_t>(r0, 0); r <= std::min<std::int64_t>(r1, g.height_ - 1); ++r) {
-                for (auto c = std::max<std::int64_t>(c0, 0); c <= std::min<std::int64_t>(c1, g.width_ - 1); ++c) {
-                    const auto cell = static_cast<std::size_t>(r) * g.width_ + static_cast<std::size_t>(c);
-                    const Vec3 center = g.cell_center(static_cast<std::uint32_t>(cell));
-                    // Over the area grid's ground and water, and over water areas (bridges);
-                    // not over areas that restrict the road (barricades, gates, "No vehicles").
-                    const std::uint8_t under = g.types_[cell];
-                    if (segment_distance_sq(center.x, center.y, a, b) <= half * half) {
-                        g.street_[cell] = true;
-                    }
-                    const bool replaceable = under == kLand || under == kWater || under == kRoad ||
-                                             (under != kOutside && g.water_cell(static_cast<std::uint32_t>(cell)));
-                    if (replaceable && segment_distance_sq(center.x, center.y, a, b) <= half * half) {
-                        g.types_[cell] = kRoad;
-                        const float dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
-                        const float t = len > 0 ? std::clamp(((center.x - a.x) * dx + (center.y - a.y) * dy) / len,
-                                                             0.0f, 1.0f)
-                                                : 0.0f;
-                        const float z = a.z + (b.z - a.z) * t;
-                        if (std::isnan(g.deck_[cell]) || z > g.deck_[cell]) {
-                            g.deck_[cell] = z;
-                        }
-                    }
-                }
-            }
+            g.install_bridge(a, b, half);
         }
     }
 
     return g;
+}
+
+void NavGrid::install_bridge(Vec3 a, Vec3 b, float half) {
+    if (empty() || !(half > 0 && half < 1e6f) ||
+        !(std::abs(a.x) <= 2e6f && std::abs(a.y) <= 2e6f && std::abs(a.z) <= 2e6f &&
+          std::abs(b.x) <= 2e6f && std::abs(b.y) <= 2e6f && std::abs(b.z) <= 2e6f)) return;
+    const float x0 = std::min(a.x, b.x) - half, x1 = std::max(a.x, b.x) + half;
+    const float y0 = std::min(a.y, b.y) - half, y1 = std::max(a.y, b.y) + half;
+    const auto c0 = static_cast<std::int64_t>(std::floor((x0 - origin_.x) / cell_));
+    const auto c1 = static_cast<std::int64_t>(std::floor((x1 - origin_.x) / cell_));
+    const auto r0 = static_cast<std::int64_t>(std::floor((y0 - origin_.y) / cell_));
+    const auto r1 = static_cast<std::int64_t>(std::floor((y1 - origin_.y) / cell_));
+    for (auto r = std::max<std::int64_t>(r0, 0); r <= std::min<std::int64_t>(r1, height_ - 1); ++r) {
+        for (auto c = std::max<std::int64_t>(c0, 0); c <= std::min<std::int64_t>(c1, width_ - 1); ++c) {
+            const auto cell = static_cast<std::size_t>(r) * width_ + static_cast<std::size_t>(c);
+            const Vec3 center = cell_center(static_cast<std::uint32_t>(cell));
+            // Over the area grid's ground and water, and over water areas (bridges);
+            // not over areas that restrict the road (barricades, gates, "No vehicles").
+            const std::uint8_t under = types_[cell];
+            if (segment_distance_sq(center.x, center.y, a, b) <= half * half) {
+                street_[cell] = true;
+            }
+            const bool replaceable = under == kLand || under == kWater || under == kRoad ||
+                                     (under != kOutside && water_cell(static_cast<std::uint32_t>(cell)));
+            if (replaceable && segment_distance_sq(center.x, center.y, a, b) <= half * half) {
+                types_[cell] = kRoad;
+                const float dx = b.x - a.x, dy = b.y - a.y, len = dx * dx + dy * dy;
+                const float t = len > 0 ? std::clamp(((center.x - a.x) * dx + (center.y - a.y) * dy) / len,
+                                                     0.0f, 1.0f)
+                                        : 0.0f;
+                const float z = a.z + (b.z - a.z) * t;
+                if (std::isnan(deck_[cell]) || z > deck_[cell]) {
+                    deck_[cell] = z;
+                }
+            }
+        }
+    }
 }
 
 std::optional<std::uint32_t> NavGrid::cell_at(float x, float y) const {
