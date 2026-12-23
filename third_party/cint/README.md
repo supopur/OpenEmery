@@ -181,3 +181,12 @@ OpenEmery may change CINT wherever it helps (maintainer's decision); list the ch
 - In `src/opr.cxx`, integer compound assignments `%=` and `/=` report zero
   divisors like the ordinary arithmetic operators. The script probe calls
   Mission10.GetRandomValue with a neutral zero argument.
+
+- **Direct initialization in a method's loop** (`src/decl.cxx`, `G__define_var`).
+  Loop bytecode for a precompiled class declared with arguments, such as
+  `Person member(crew.GetObject(i));`, could lose the enclosing object.
+  Mission 18 injured people in a loop and then failed to record that
+  it had checked the suspects. Interpret loops with this declaration
+  inside member functions, as for the related case in change 23.
+  Regression test in `tests/script/test_mission_bridge.cpp`, "mission state
+  survives a loop constructing each person from a list".

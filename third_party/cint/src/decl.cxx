@@ -2226,6 +2226,12 @@ void G__define_var(int tagnum, int typenum)
             G__static_alloc = 0;
             if (G__struct.iscpplink[tagnum] == G__CPPLINK) {
                // -- This is a precompiled class.
+               // OpenEmery: as with copy initialization below, a direct constructor such
+               // as Person member(list.GetObject(i)) can lose the enclosing method's
+               // object when replayed as loop bytecode. Keep this loop interpreted.
+               if (G__exec_memberfunc && G__asm_noverflow && (G__asm_wholefunction == G__ASM_FUNC_NOP)) {
+                  G__abortbytecode();
+               }
                // -- These has to be stored because G__getfunction can call the bytecode compiler.
                int bc_tagnum = G__tagnum;
                int bc_typenum = G__typenum;

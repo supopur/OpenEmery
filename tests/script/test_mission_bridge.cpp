@@ -605,3 +605,52 @@ object TurnMission : MissionScript
     CHECK(call_int(**host, *sid, "Seen") == static_cast<int>(beam.value));
     (*host)->set_simulation(nullptr);
 }
+
+TEST_CASE("script: mission state survives a loop constructing each person from a list") {
+    Simulation sim(SimSetup{});
+    for (int i = 0; i < 4; ++i) {
+        sim.execute(cmd::Spawn{ObjectKind::Person, "p", "crew", {}, 0, kNoPlayer});
+    }
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    host.set_simulation(&sim);
+    const auto sid = host.load_source("after_loop.script", R"(
+class Flight
+{
+public:
+    bool complete;
+    Flight() { complete = false; }
+
+    void MarkCrew()
+    {
+        GameObjectList crew("crew");
+        for (int i = 0; i < crew.GetNumObjects(); ++i)
+        {
+            Person member(crew.GetObject(i));
+            member.Injure(INJUREREASON_ENERGY);
+        }
+        complete = true;
+    }
+
+    bool AccountedFor(Person &candidate)
+    {
+        return candidate.IsInjured() || candidate.IsDead() || candidate.IsArrested();
+    }
+};
+
+int CheckCrew()
+{
+    Flight flight;
+    flight.MarkCrew();
+    if (!flight.complete) return -1;
+    GameObjectList group("crew");
+    Person first(group.GetObject(0));
+    if (flight.AccountedFor(first) && flight.complete && first.IsInjured()) return 1;
+    return -2;
+}
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    CHECK(call_int(host, *sid, "CheckCrew") == 1);
+}
