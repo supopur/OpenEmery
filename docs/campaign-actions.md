@@ -10,3 +10,8 @@ The base Negotiate command permits an open house with the megaphone
 flag as well as a person. Mission 18 represents the hijacked plane as
 an open house and advances negotiations on EActionNegotiate completion
 with the plane's ID. AskPerson still requires a person.
+
+Mission 11 distinguishes stages of the plane's landing by the speed argument
+to MoveToPoint. Slot 0 is a float in script units. The airport evacuation
+command passes a null building to Evacuate. The script expects -1 in slot 0
+and replaces the generic evacuation with its own sequence.

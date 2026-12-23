@@ -175,3 +175,49 @@ TEST_CASE("script: a stationary door swings relative to its placed pose and clos
     CHECK(sim.world().mover(id)->actions.empty());
     (*host)->set_simulation(nullptr);
 }
+
+TEST_CASE("script: airport mission gets glide speed and can intercept an untargeted evacuation") {
+    SimSetup setup;
+    setup.units["plane"] = unit_of(false);
+    Simulation sim(setup);
+    spawn(sim, "plane", "aircraft", {}, 0);
+    spawn(sim, "plane", "frame", {100, 0, 0}, 0);
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("airport_test.script", R"(
+int observed = 0;
+object Airport : MissionScript
+{
+    ActionCallbackResult OnPreAction(const char *action, ActionCallback *data)
+    {
+        if (action == "EActionEvacuate" && data->Parameters[0].iValue == -1) {
+            observed |= 2;
+            return ACTION_SKIP;
+        }
+        return ACTION_CONTINUE;
+    }
+    void OnPostAction(const char *action, ActionCallback *data)
+    {
+        if (action == "EActionMoveToPoint" && Math::fabs(data->Parameters[0].fValue - 65.0f) < 0.01f)
+            observed |= 1;
+    }
+};
+int Start()
+{
+    GameObjectList plane("aircraft");
+    GameObjectList frames("frame");
+    plane.GetObject(0)->PushActionMoveToPoint(ACTION_NEWLIST, frames.GetObject(0), 65.0f);
+    plane.GetObject(0)->PushActionEvacuate(ACTION_APPEND, NULL);
+    return 1;
+}
+int Seen() { return observed; }
+)");
+    REQUIRE(sid);
+    sim.execute(cmd::SetMissionActive{true});
+    CHECK(call_int(**host, *sid, "Start") == 1);
+    for (int i = 0; i < 10; ++i) sim.tick();
+    CHECK(call_int(**host, *sid, "Seen") == 3);
+    (*host)->set_simulation(nullptr);
+}

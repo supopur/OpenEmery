@@ -536,6 +536,10 @@ int action_call(const Target& t, const char* method, const sim::MissionCall& cal
             data.Parameters[1].bValue = call.params[1] != 0;
         }
         if (name == "EActionShowHide") data.Parameters[0].bValue = call.params[0] != 0;
+        if (name == "EActionMoveToPoint") {
+            data.Parameters[0].fValue = call.value / api::bridge::kUnitsPerScriptSpeed;
+        }
+        if (name == "EActionEvacuate" && !call.params[0]) data.Parameters[0].iValue = -1;
         if (name == "EActionDive") {
             data.Parameters[2].iValue = call.params[2] > 0
                 ? static_cast<int>(api::bridge::kAreaIdBase) + call.params[2]
