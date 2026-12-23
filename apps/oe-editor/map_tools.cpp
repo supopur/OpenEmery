@@ -489,6 +489,8 @@ void MapTools::commit_place(bool keep) {
 }
 
 void MapTools::cancel() {
+    finish_stroke(false);
+    sculpting_ = false;
     end_modal(false);
     end_handle(false);
     placing_.clear();
@@ -541,6 +543,10 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
         return;
     }
 
+    if (sculpting_) {
+        terrain_input(pressed, right_clicked);
+        return;
+    }
     if (area_.drawing()) {
         area_.draw_frame(mouse_, size, hovered_, clicked, right_clicked, io.KeyCtrl, io.KeyShift);
         if (io.MouseDown[ImGuiMouseButton_Left]) {
@@ -656,6 +662,7 @@ void MapTools::viewport(Vec2 from, Vec2 size) {
 }
 
 std::string MapTools::hint() const {
+    if (sculpting_) return "Drag to brush   Shift smooth   Ctrl sample height   [ ] radius   Esc cancel";
     if (area_.busy()) {
         return area_.hint();
     }
@@ -716,10 +723,26 @@ void MapTools::header() {
     toggle("Follow", Icon::Follow, settings_.follow, "Follow terrain  B: moved objects keep their height above it");
     ImGui::SameLine();
     toggle("Grid", Icon::Grid, settings_.grid, "Show grid  Shift+G");
+    ImGui::SameLine();
+    if (ImGui::Button(sculpting_ ? "End terrain" : "Terrain")) {
+        const bool start = !sculpting_;
+        cancel();
+        area_.cancel();
+        settings_.measuring = false;
+        sculpting_ = start;
+    }
+    ui_mark("tool.Terrain");
+    tip("Sculpt or paint the ground. See Properties > Selection.");
+    ImGui::SameLine();
+    if (ImGui::Button("Road")) run(Action::DrawStreet);
+    ui_mark("tool.Road");
+    tip("Draw a street, then edit its profile and lanes in Properties. Shift+F7");
 }
 
 void MapTools::shelf(const std::function<void()>& add_marker, float size) {
+    const auto previous_tool = settings_.tool;
     transform_shelf(settings_.tool, size);
+    if (sculpting_ && settings_.tool != previous_tool) cancel();
     ImGui::Dummy(ImVec2(size, size * 0.2f));
     if (icon_button("Measure", Icon::Measure, settings_.measuring, size)) {
         run(Action::Measure);
@@ -763,7 +786,7 @@ void MapTools::shelf(const std::function<void()>& add_marker, float size) {
 
 bool MapTools::run(Action action) {
     editor::MapDocument& d = *view_.document();
-    if (drag_) {
+    if (drag_ || stroke_) {
         return true; // nothing else happens in the middle of a drag
     }
     if (modal_ || area_.grabbing()) {
@@ -774,6 +797,7 @@ bool MapTools::run(Action action) {
             if (drawable(a.kind)) {
                 cancel();
                 settings_.measuring = false;
+                if (a.kind == model::MapEntityKind::Street) view_.set_shown(editor::MapLayer::Streets, true);
                 area_.begin_draw(a.kind);
             }
             return true;
@@ -788,8 +812,11 @@ bool MapTools::run(Action action) {
         }
     }
     if (transform_action(action, settings_.tool, settings_.local)) {
+        if (sculpting_) cancel();
         return true;
     }
+    if (sculpting_ && (action == Action::PreviousObject || action == Action::NextObject)) return true;
+    if (sculpting_ && action != Action::Undo && action != Action::Redo) cancel();
     const auto align = [&](int axis, editor::Align how) { edit_.align(axis, how); };
     switch (action) {
     case Action::ModalGrab:
@@ -969,6 +996,18 @@ void MapTools::nudge(Vec3 by, bool fresh) {
 void MapTools::keys(float dt) {
     const ImGuiIO& io = ImGui::GetIO();
     if (modal_) {
+        return;
+    }
+    if (sculpting_) {
+        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false)) {
+            if (stroke_) finish_stroke(false);
+            else cancel();
+        }
+        if (!stroke_) {
+            if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) brush_.radius /= 1.15f;
+            if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) brush_.radius *= 1.15f;
+            brush_.radius = std::clamp(brush_.radius, painting_ ? 100.f : 50.f, painting_ ? 750.f : 4000.f);
+        }
         return;
     }
     if (area_.busy()) {
@@ -1173,6 +1212,11 @@ void MapTools::draw(ImDrawList& draw, Vec2 from, Vec2 size) {
         if (const auto p = editor::project(view, *ghost_at_)) {
             draw.AddCircle(ImVec2(from.x + p->x, from.y + p->y), 8, IM_COL32(255, 230, 60, 255), 0, 2);
         }
+    }
+    landscape_overlay(draw, from, view);
+    if (sculpting_) {
+        draw.PopClipRect();
+        return;
     }
     if (modal_) {
         draw_modal_axes(draw, from, view, *modal_);

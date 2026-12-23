@@ -1,5 +1,8 @@
 #include "oe/editor/map_commands.hpp"
 
+#include "oe/editor/landscape.hpp"
+#include "oe/editor/entity_edit.hpp"
+
 #include <bit>
 #include <cmath>
 
@@ -1148,6 +1151,47 @@ class SetSettings final : public ChangeCommand<SettingsChange> {
     void revert_in(MapDocument& d) override { d.set_settings(changes_[0].before); }
 };
 
+class SetHeights final : public MapCommand {
+  public:
+    SetHeights(std::vector<Elevation> changes, std::string label)
+        : MapCommand(std::move(label)), changes_(std::move(changes)) {}
+    std::string_view type() const override { return "map.heights"; }
+    std::size_t bytes() const override { return sizeof(*this) + changes_.capacity() * sizeof(Elevation); }
+    void write(ByteWriter& out) const override {
+        out.text(label_);
+        out.u32(static_cast<std::uint32_t>(changes_.size()));
+        for (auto c : changes_) {
+            out.u32(c.index);
+            out.f32(c.before);
+            out.f32(c.after);
+        }
+    }
+    void apply_to(MapDocument& d) override {
+        for (auto c : changes_) d.set_height(c.index, c.after);
+    }
+    void revert_in(MapDocument& d) override {
+        for (auto c : changes_) d.set_height(c.index, c.before);
+    }
+  private:
+    std::vector<Elevation> changes_;
+};
+
+std::unique_ptr<Command> load_heights(ByteReader& in) {
+    auto label = read_text(in);
+    auto n = in.u32();
+    if (!label || !n || *n > 4097u * 4097u || *n > in.remaining() / 12) return {};
+    std::vector<Elevation> changes;
+    for (std::uint32_t i = 0; i < *n; ++i) {
+        auto index = in.u32();
+        auto a = in.f32(), b = in.f32();
+        if (!index || !a || !b || !std::isfinite(*a) || !std::isfinite(*b) ||
+            *index >= 4097u * 4097u || *b < -2032 || *b > 2063.9375f ||
+            std::round(*b * 16) != *b * 16) return {};
+        changes.push_back({*index, *a, *b});
+    }
+    return std::make_unique<SetHeights>(std::move(changes), std::move(*label));
+}
+
 // The map picture, a PNG: before and after.
 class SetPicture final : public MapCommand {
   public:
@@ -1451,6 +1495,7 @@ const CommandRegistry& map_commands() {
         r.add("map.set_entities", load_set_entities);
         r.add("map.set_header", load_set_header);
         r.add("map.set_settings", load_set_settings);
+        r.add("map.heights", load_heights);
         r.add("map.set_picture", load_set_picture);
         return r;
     }();
@@ -1459,6 +1504,42 @@ const CommandRegistry& map_commands() {
 
 const CommandRegistry& MapDocument::commands() const {
     return map_commands();
+}
+
+void apply_heights(MapEdit& edit, std::vector<Elevation> changes, std::string label) {
+    if (changes.empty()) return;
+    auto& doc = edit.document();
+    const auto& terrain = doc.map().terrain;
+    if (!terrain.width || terrain.spacing <= 0) return;
+    unsigned left = terrain.width, bottom = terrain.height, right = 0, top = 0;
+    for (auto c : changes) {
+        const auto x = c.index % terrain.width, y = c.index / terrain.width;
+        left = std::min(x, left);
+        right = std::max(x, right);
+        bottom = std::min(y, bottom);
+        top = std::max(y, top);
+    }
+    const auto world = [&](unsigned i) { return static_cast<float>(i) * terrain.spacing; };
+    std::vector<ElementId> surfaces;
+    for (const auto& e : doc.elements()) {
+        if (e.removed || e.layer != MapLayer::DetailPolygons || !e.bounds) continue;
+        const auto& b = *e.bounds;
+        if (b.max.x < terrain.origin.x + world(left) - terrain.spacing ||
+            b.min.x > terrain.origin.x + world(right + 1) ||
+            b.max.y < terrain.origin.y + world(bottom) - terrain.spacing ||
+            b.min.y > terrain.origin.y + world(top + 1)) continue;
+        const auto* entity = doc.map_entity(e.id);
+        if (entity && entity->area && entity->extra.get_int("oe_follow_ground") == 1) surfaces.push_back(e.id);
+    }
+    if (!surfaces.empty()) edit.history().begin(label);
+    edit.history().push(std::make_unique<SetHeights>(std::move(changes), std::move(label)));
+    if (!surfaces.empty()) {
+        edit.edit_entities(surfaces, [&](model::MapEntity& e) {
+            snap_to_terrain(e.area->points, terrain);
+            finish_entity(e, terrain);
+        }, "Drape painted surfaces");
+        edit.history().end();
+    }
 }
 
 } // namespace oe::editor

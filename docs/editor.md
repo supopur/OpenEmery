@@ -9,7 +9,8 @@ placing and editing objects on a map**. A map's placed objects can be selected, 
 turned, scaled, aligned, copied, grouped, hidden, locked, deleted and given values of their own, with
 full undo, and **phase 2 is built: maps are saved as [native maps](formats/native-map.md)**, with
 autosave and recovery. **Phase 3 has a first bake and runtime reader**. Streets,
-areas, paths, points and map properties are editable (phase 4). **Phase 8a is built: the light editor**
+areas, paths, points and map properties are editable (phase 4). [Terrain](#terrain) and [roads](#roads) have their first authoring tools (phases 9 and 11).
+**Phase 8a is built: the light editor**
 ([Lights](#lights)), and **phase 5 is built in part: native prototypes** (D-116): opening a legacy prototype converts it whole
 to [`.oeproto.toml`](formats/native-prototype.md), with a property inspector. Phases 6 and 7 have [prototype inspectors](#prototype-editing), animation preview and attachment tools. Earlier builds ran on
 macOS and Windows. The current bake and surface changes were checked on Linux (Vulkan, GCC).
@@ -73,7 +74,7 @@ run still needs a GPU and a desktop session (the window exists, it is only not s
   Asset browser and Log (and in Lights mode the Sequencer, in front). Drag a tab to move a panel;
   panels have no close buttons (View menu). Reset layout restores every mode's default.
 - **Viewport:** the scene, drawn by the game's renderer. A settings row above it (on a map: axes,
-  snap with its steps, follow terrain, grid, Environment) and a column of tool buttons on its left
+  snap with its steps, follow terrain, grid, Terrain, Road, Environment) and a column of tool buttons on its left
   (Select, Move, Rotate, Scale; on a map also Measure and Add).
 - **Outliner:** what is on the open map or in the prototype; an eye and a lock instead of ticks.
 - **Properties:** one panel with a column of tabs: **Selection** (it comes to the front when
@@ -220,6 +221,65 @@ Limits: the Outliner groups by kind (not by map group or chunk); the selection i
 over everything (the first 400, then one box around all); changing a prototype of placed objects,
 person traits, and objects carried by others are not edited; a moved person or vehicle does not take
 what the map attached to it along.
+
+## Terrain
+
+Open a map and click **Terrain** above the viewport. The brush appears in **Properties → Selection**.
+Drag on the ground to preview a stroke, release to commit one undo step. Escape cancels a stroke,
+or leaves terrain mode when idle. **[** and **]** resize the brush. The rings show radius and
+the full-strength core. The outer band fades smoothly. A second pass in the same drag does
+not accumulate height. Release and drag again to build up a hill.
+
+- **Raise / Lower** change elevation by the step in metres. **Smooth** filters the surrounding
+  nine samples. Hold Shift with a sculpt brush to smooth temporarily.
+- **Level** blends towards a fixed height. Ctrl-click the terrain to sample a height and switch to
+  Level. **Terrace** rounds to the nearest multiple of the step. **Noise** uses the seed and sample
+  index, so the pattern stays in place as you move.
+- **Elevation and slope mask** limits sculpting to a band of starting elevations and a maximum
+  starting slope. Strength controls how far a stroke moves towards the result.
+- **Paint texture** uses mounted textures. Search by path, choose a repeat value and drag.
+  The outlines show where the stamps will land. Release to place up to 128 editable detail
+  polygons per stroke. Painted ground and paving follow later height changes. These overlays
+  leave the floor tiles intact. Imported detail polygons, roads and placed objects keep their
+  heights. Drape streets or drop objects to the surface as needed.
+- **Import heightmap** reads a PNG from the mounted assets (for example place it under the mod's
+  Textures folder before opening the project). Set the heights for black and white and choose
+  which edge is north. **Replace all elevations** resamples the image bilinearly onto the existing
+  grid as one undo step. The native range is −40.64 to +41.27875 m in steps of 1.25 mm.
+
+The viewport updates the changed chunks and adjacent normals during a drag. On commit it refreshes
+the water height texture. Terrain holes, blended terrain material layers and resizing the grid
+are still planned.
+
+## Roads
+
+Click **Road** or press **Shift+F7**, click the centreline points and press Enter. The Streets
+layer turns on. Select a street for **Properties → Selection → Road design**. The turquoise outline
+shows its width and gold lines preview the lane settings. The profile plots height by vertex.
+The inspector reports length, maximum grade, steep sections and nearly coincident points.
+
+- **Alignment and junctions** can round bends, subdivide to a maximum spacing, straighten in plan,
+  drape vertices on the terrain, or give the street a constant grade between endpoint heights.
+  Subdivide before draping to sample more of the terrain. Connect ends projects onto the closest
+  other street within the horizontal and vertical limits. The simulation builds junctions at
+  same-level crossings when it loads the map. Select a vertex to change the full width of its
+  outgoing segment.
+- **Lanes and paths** sets one to four lanes per side. Apply the carriageway width, then create
+  parallel path entities. Choose opposing directions for two-way traffic. Select a vehicle
+  prototype to also generate a linked spawn point per lane with the specified interval.
+  Sidewalks follow the road edges plus the verge. Generated paths, spawns and paving are
+  independent copies. Finish the alignment first.
+- **Roadbed and paving** cuts or fills terrain to match the street profile, keeping a flat
+  shoulder and feathering the outer bank. Choose a texture and repeat to create a detail polygon
+  along the street. Paving needs a non-crossing outline and at most 64 centreline points.
+- **Crossings, signals and parking** uses distance along the street and a side relative to its
+  direction. The red strip previews a stop line, blue outlines preview parking spaces. A crossing
+  creates a pedestrian path. Parking creates named virtual objects for scripts, without assigning
+  cars. Check bays for overlap on tight curves.
+- To signal a junction, place a stop line on each incoming side. Use the same junction number
+  and at least two different groups. Optionally select a mast prototype and its green time.
+  Adjust the mast's orientation after placement if needed. The simulation uses the
+  [traffic light naming convention](sim.md) and derives phases at load.
 
 ## Position markers
 
@@ -787,6 +847,7 @@ water, bloom, fog light, wet roads of the viewport); a `--hidden` or `--config-d
 | `apps/oe-editor/shell.cpp` | the layout of each mode, the mode tabs, the Properties panel, what is restored at start |
 | `apps/oe-editor/view_nav.{hpp,cpp}` | the navigation gizmo |
 | `apps/oe-editor/map_panels.cpp` | the map's Outliner and Inspector, the Environment popup, the search |
+| `apps/oe-editor/landscape_tools.cpp`, `src/editor/src/landscape.cpp` | terrain brushes, import, road alignment, lane and roadside tools |
 | `apps/oe-editor/map_tools.{hpp,cpp}` | the tools on a map: selection, gizmos, placing, ruler, grid, what keys do |
 | `apps/oe-editor/map_view.{hpp,cpp}` | what the viewport shows (a model or a map): loading, following the document's changes, pick shapes, layers, lights, the lines and marks over the picture |
 | `apps/oe-editor/prototype_panels.cpp`, `vehicle_panels.cpp`, `src/editor/src/vehicle_edit.cpp` | Prototype forms, pickers, attachment transforms and structural edits |
@@ -867,6 +928,7 @@ blocks and wrote no outputs. These checks cover one map and camera, not all game
 | The camera and what drives it: pan in front, side and top views, the point under the pointer, zoom to it, axis views, framing, poles and zero distance | `tests/render/test_camera.cpp`, `tests/editor/test_viewport.cpp`; middle-button, Alt-drag, box-select and fly flows in the UI test; macOS (2026-12-17), not on Windows or Linux. A real middle button, pointer capture while flying and a real touchpad are untried by a script |
 | Every map opens and everything on it can be picked | `oe-editor --check-maps <game> [mod]`: base (26), BFERF (4) and KH (3) maps, 2026-12-16, Windows (Release) and macOS (Debug): all opened, nothing unpickable |
 | Mod dialogs, recent mods, recovery, "Save changes?", opening and picking on a map | `tools/heavy.sh python3 -I tools/editor_ui_test.py build/dev/apps/oe-editor/oe-editor "<game dir>"`, on Windows and macOS |
+| Terrain and roads | `tests/editor/test_landscape.cpp`, `tests/render/test_terrain.cpp`. Brush strokes, masks, height import, history, journal bytes, native saves, painted surfaces, road profiles, offsets, snapping and selective chunk rebuilds. The `landscape` flow in `tools/editor_ui_test.py` exercised a stroke, undo, redo, street creation and bend rounding on macOS with Metal |
 | Map areas and properties: the kinds and their fields, polygon operations, history, journal bytes, native save; boundaries, conditions, scoring, picture | `tests/editor/test_entity_edit.cpp`, `tests/editor/test_map_properties.cpp`; every area of KH `freeplay` through the editor's own forms (needs `OE_GAME_DIR`); passed on Linux (2026-12-19) |
 | Frame time (target: at most 10 ms) | KH `freeplay` turning, Release, `--benchmark 20`. Windows, GTX 1070, 1920x1080 window: mean 2.2 ms, 99th percentile 2.6 ms. macOS, M4, 2560x1440 pixels: mean 8.3 ms, 99th percentile 9.5 ms (looks held at 120 Hz by the system) |
 

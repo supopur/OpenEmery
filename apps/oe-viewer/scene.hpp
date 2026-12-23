@@ -53,6 +53,11 @@ class Scene {
     Aabb world_bounds;              // what the scene covers (for camera paths)
     std::vector<std::string> notes; // printed after loading
     render::InstanceSet instances;
+    struct GroundChunk {
+        render::InstanceSet::Id instance;
+        std::uint32_t mesh;
+    };
+    std::unordered_map<std::size_t, GroundChunk> editable_ground;
     std::optional<model::Heightfield> terrain; // maps: the ground's heights
     std::optional<render::WaterMask> water_mask; // maps with water: no snow or wet ground on it
     Aabb shadow_bounds{{-1, -1, -1}, {1, 1, 1}}; // what can cast or receive shadows

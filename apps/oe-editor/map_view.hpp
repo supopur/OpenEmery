@@ -94,6 +94,7 @@ class MapView {
     // Brings instances, pick shapes and outlines up to date with the document. pump() does it;
     // call it to see an edit in the same frame.
     void sync();
+    void refresh_ground(std::span<const std::uint32_t> samples, bool committed);
 
     // Layers: what is drawn over or in the picture and can be picked in it.
     bool shown(editor::MapLayer layer) const { return shown_[static_cast<std::size_t>(layer)]; }

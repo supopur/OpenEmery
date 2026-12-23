@@ -21,6 +21,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace oe::editor {
@@ -197,6 +198,16 @@ class MapDocument final : public Document {
     // The header's lists; an entry point or camera element's `index` is a place in them (a map's
     // start camera comes after the named ones).
     const HeaderState& header() const { return header_; }
+    // Terrain command samples awaiting viewport refresh.
+    void set_height(std::uint32_t index, float value) {
+        if (index < map_.terrain.heights.size()) {
+            map_.terrain.heights[index] = value;
+            changed_heights_.push_back(index);
+            ++revision_;
+        }
+    }
+    std::vector<std::uint32_t> take_heights() { return std::exchange(changed_heights_, {}); }
+
     // Sets the header and brings its elements up to date. The old ones that are gone are removed,
     // so that undo finds them where they were.
     void set_header(const HeaderState& header);
@@ -239,6 +250,7 @@ class MapDocument final : public Document {
     MapElement* placed(ElementId id); // a live placed object
     void touch(std::uint32_t slot);
 
+    std::vector<std::uint32_t> changed_heights_;
     model::Map map_;
     HeaderState header_;
     bool header_edited_ = false; // only then are entry points and cameras written anew

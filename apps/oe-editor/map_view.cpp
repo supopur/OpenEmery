@@ -732,10 +732,42 @@ void MapView::refresh(std::size_t slot) {
     lamp_revision_ += was_lit;
 }
 
+// Shared borders and central-difference normals require a halo of one sample.
+void MapView::refresh_ground(std::span<const std::uint32_t> samples, bool committed) {
+    if (!scene_.terrain || samples.empty()) return;
+    auto& field = *scene_.terrain;
+    std::array<std::uint8_t, 256> dirty{};
+    const auto w = (field.width - 1) / 16, h = (field.height - 1) / 16;
+    if (!w || !h) return;
+    for (auto index : samples) {
+        if (index >= field.heights.size()) continue;
+        if (committed) field.heights[index] = document_->map().terrain.heights[index];
+        const auto x = index % field.width, y = index / field.width;
+        for (auto j = (y > 1 ? y - 2 : 0) / h; j <= std::min(15u, (y + 1) / h); ++j) {
+            for (auto i = (x > 1 ? x - 2 : 0) / w; i <= std::min(15u, (x + 1) / w); ++i) {
+                dirty[(15 - j) * 16 + i] = 1;
+            }
+        }
+    }
+    if (auto chunks = render::build_terrain(field, 16, dirty)) {
+        for (const auto& [i, handle] : scene_.editable_ground) {
+            if (!dirty[i]) continue;
+            const auto& chunk = (*chunks)[i];
+            renderer_.update_vertices(handle.mesh, chunk.vertices);
+            scene_.instances.replace_geometry(handle.instance, handle.mesh, chunk.bounds);
+        }
+    }
+    if (committed) {
+        if (auto r = renderer_.set_terrain_heights(render::build_height_texture(field)); !r)
+            loader_.warn(r.error().message);
+    }
+}
+
 void MapView::sync() {
     if (!document_ || !loaded()) {
         return;
     }
+    refresh_ground(document_->take_heights(), true);
     document_->take_changes(changes_);
     defer_shapes_ = changes_.size() > kFewDragged;
     for (const std::uint32_t slot : changes_) {

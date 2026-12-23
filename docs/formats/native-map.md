@@ -34,7 +34,11 @@ object lies in the chunk of its position, a decal in that of its first point. Mo
 within a chunk changes one `chunk.toml`; across chunks, two.
 
 `height.png` holds only the samples whose position is in the chunk (row 0 = lowest Y).
-A sample is `z = (value - 32512) / 16`; a height that this cannot hold exactly is an error.
+A sample is `z = (value - 32512) / 16`. A height that this cannot hold exactly is an error.
+Sculpting, grading and heightmap import quantize edits to this range before recording undo.
+Paint and road paving use existing detail polygons. Their extra integer `oe_follow_ground = 1`
+tells the editor to drape the mesh again after a terrain edit. Other detail polygons keep
+their own mesh. There is no schema change.
 
 ## Floor
 

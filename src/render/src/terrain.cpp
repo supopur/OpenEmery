@@ -8,7 +8,8 @@
 namespace oe::render {
 
 std::optional<std::vector<RenderMesh>> build_terrain(const model::Heightfield& field,
-                                                     std::uint32_t chunks_per_side) {
+                                                     std::uint32_t chunks_per_side,
+                                                     std::span<const std::uint8_t> dirty) {
     const std::uint32_t w = field.width;
     const std::uint32_t h = field.height;
     if (w < 2 || h < 2 || chunks_per_side == 0 || field.heights.size() != std::size_t{w} * h ||
@@ -33,9 +34,11 @@ std::optional<std::vector<RenderMesh>> build_terrain(const model::Heightfield& f
     };
 
     const std::uint32_t n = chunks_per_side;
+    if (!dirty.empty() && dirty.size() != std::size_t{n} * n) return std::nullopt;
     std::vector<RenderMesh> chunks(std::size_t{n} * n);
     for (std::uint32_t crow = 0; crow < n; ++crow) {
         for (std::uint32_t ccol = 0; ccol < n; ++ccol) {
+            if (!dirty.empty() && !dirty[std::size_t{crow} * n + ccol]) continue;
             RenderMesh& mesh = chunks[std::size_t{crow} * n + ccol];
             mesh.materials.resize(1);
             // Chunk row 0 is at +Y: the highest sample rows of the heightfield.

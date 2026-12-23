@@ -304,6 +304,7 @@ void MapDocument::build(const std::vector<codec::native::NativeObject>& objects,
     haystack_.clear();
     folded_.clear();
     changed_.clear();
+    changed_heights_.clear();
     is_changed_.clear();
     counts_.fill(0);
     selection().clear();

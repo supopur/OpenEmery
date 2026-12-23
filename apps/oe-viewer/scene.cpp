@@ -813,8 +813,9 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
             static_cast<std::size_t>(chunk_tiles[c]) < tiles.size()) {
             chunk.materials[0].texture = tiles[static_cast<std::size_t>(chunk_tiles[c])];
         }
-        if (auto mesh = renderer.create_mesh(chunk)) {
-            scene.instances.add(*mesh, Mat4{}, chunk.bounds);
+        if (auto mesh = renderer.create_mesh(chunk, view.editable_surfaces)) {
+            const auto instance = scene.instances.add(*mesh, Mat4{}, chunk.bounds);
+            if (view.editable_surfaces) scene.editable_ground.emplace(c, Scene::GroundChunk{instance, *mesh});
         } else {
             loader.warn("terrain chunk: " + mesh.error().message);
         }

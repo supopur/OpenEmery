@@ -20,6 +20,13 @@ TEST_CASE("terrain chunks run from +Y down, columns from -X") {
     auto chunks = render::build_terrain(f, 2);
     REQUIRE(chunks.has_value());
     REQUIRE(chunks->size() == 4);
+    const std::uint8_t dirty[] = {0, 1, 0, 0};
+    const auto partial = render::build_terrain(f, 2, dirty);
+    REQUIRE(partial);
+    CHECK(partial->front().vertices.empty());
+    REQUIRE(partial->at(1).vertices.size() == 9);
+    CHECK(partial->at(1).vertices[0].normal == chunks->at(1).vertices[0].normal);
+    CHECK_FALSE(render::build_terrain(f, 1, dirty));
     for (const auto& c : *chunks) {
         CHECK(c.vertices.size() == 9);
         CHECK(c.submeshes.size() == 1);

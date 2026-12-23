@@ -609,7 +609,7 @@ bool EditorApp::marker_viewport(Vec2 from, Vec2 size) {
     auto* draft = marker_draft();
     if (!draft || !draft->error.empty()) return false;
     auto& d = *draft;
-    if ((tools_ && (tools_->modal() || tools_->placing() || tools_->areas().busy() || tool_settings_.measuring)) ||
+    if ((tools_ && (tools_->modal() || tools_->terrain_active() || tools_->placing() || tools_->areas().busy() || tool_settings_.measuring)) ||
         (lights_ && (lights_->modal() || lights_->placing()))) {
         d.placing = false;
         if (d.active && !d.drag && !d.modal) marker_action(Action::Deselect);

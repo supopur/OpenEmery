@@ -10,6 +10,8 @@
 #include "modal_input.hpp"
 
 #include "oe/editor/gizmo.hpp"
+#include "oe/editor/landscape.hpp"
+#include "oe/editor/asset_index.hpp"
 
 #include <functional>
 #include <optional>
@@ -47,13 +49,16 @@ class MapTools {
     // The column of tools over the picture, with buttons of `size`, and the settings above it.
     void shelf(const std::function<void()>& add_marker, float size);
     void header();
+    bool terrain_active() const { return sculpting_; }
+    bool terrain_panel(const editor::AssetIndex* assets);
+    bool road_panel(editor::ElementId id, const editor::AssetIndex* assets);
     // Mouse input of the viewport item just submitted, at `from` on the screen.
     void viewport(Vec2 from, Vec2 size);
     // The left button is busy with a tool: the camera leaves it alone.
     bool boxing() const { return box_.has_value(); }
     bool owns_left() const { return owns_left_; }
     // A G, R or S transform is running: the keys and buttons are its own.
-    bool modal() const { return modal_.has_value() || area_.grabbing(); }
+    bool modal() const { return modal_.has_value() || area_.grabbing() || stroke_.has_value(); }
     // The tool that draws areas, lines and points, and edits their points.
     AreaTool& areas() { return area_; }
     // Gizmo, grid, ruler and marks, over the picture.
@@ -99,6 +104,29 @@ class MapTools {
     void draw_grid(ImDrawList& draw, Vec2 from, const editor::PickView& view) const;
     void draw_ruler(ImDrawList& draw, Vec2 from, const editor::PickView& view) const;
     void draw_gizmo(ImDrawList& draw, Vec2 from, const editor::PickView& view) const;
+
+    void terrain_input(bool pressed, bool stop);
+    void finish_stroke(bool keep);
+    void landscape_overlay(ImDrawList& draw, Vec2 from, const editor::PickView& view);
+    void texture_picker(const editor::AssetIndex* assets);
+    void add_surface(std::vector<Vec3> outline);
+    bool sculpting_ = false, painting_ = false;
+    editor::Brush brush_;
+    std::optional<editor::Stroke> stroke_;
+    std::optional<Vec3> brush_at_, previous_;
+    std::vector<Vec3> stamps_;
+    std::uint64_t stroke_revision_ = 0;
+    float spacing_ = 4, shoulder_ = 0.5f, feather_ = 2, join_ = 3, clearance_ = 1;
+    float low_ = -5, high_ = 15, repeat_ = 8, lane_width_ = 3.5f, verge_ = 1.5f;
+    int lanes_ = 1, junction_ = 1, group_ = 1, green_ = 15, spaces_ = 4;
+    float station_ = 0.5f, bay_width_ = 2.5f, bay_length_ = 5, interval_ = 30;
+    bool left_side_ = false, section_preview_ = false;
+    std::string mast_, traffic_;
+    char mast_filter_[96] = "traffic", traffic_filter_[96]{};
+    bool roadside_panel(editor::ElementId id, const editor::AssetIndex* assets, float length);
+    bool reverse_lanes_ = true, flip_ = true;
+    std::string texture_, png_, feedback_;
+    char texture_filter_[96]{}, png_filter_[96]{};
 
     MapView& view_;
     ToolSettings& settings_;

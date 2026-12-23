@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace oe::render {
@@ -19,9 +20,11 @@ namespace oe::render {
 // at +Y to 1 at -Y, so texture row 0 lies at the chunk's +Y edge.
 //
 // The cell count along each axis (samples - 1) must divide by chunks_per_side;
-// otherwise the function returns nullopt.
+// otherwise the function returns nullopt. An optional byte per chunk selects
+// which meshes to rebuild. Unselected entries stay empty.
 std::optional<std::vector<RenderMesh>> build_terrain(const model::Heightfield& field,
-                                                     std::uint32_t chunks_per_side);
+                                                     std::uint32_t chunks_per_side,
+                                                     std::span<const std::uint8_t> dirty = {});
 
 // Height of the terrain at world (x, y), bilinear between samples; nullopt outside.
 std::optional<float> terrain_height(const model::Heightfield& field, float x, float y);

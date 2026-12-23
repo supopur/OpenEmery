@@ -220,6 +220,7 @@ void EditorApp::map_inspector(editor::MapDocument& document) {
     if (text_field_ != 0 && text_target_ != primary) {
         apply_text();
     }
+    if (tools_ && tools_->terrain_panel(workspace_->index.get())) return;
     const editor::MapElement* element = document.find(primary);
     if (!element) {
         ImGui::TextDisabled("No selection");
@@ -618,6 +619,9 @@ void EditorApp::entity_fields(editor::MapDocument& document, ElementId primary, 
         }
         ImGui::EndTable();
     }
+
+    if (!several && entity.kind == model::MapEntityKind::Street &&
+        tools_->road_panel(primary, workspace_->index.get())) return;
 
     // --- Where it is ---------------------------------------------------------------------------
     ImGui::SeparatorText(info->shape == editor::EntityShape::Point ? "Position" : "Points");

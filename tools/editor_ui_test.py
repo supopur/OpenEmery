@@ -217,6 +217,18 @@ def editing(editor, root, flows, game):
     flows.check("Areas: draw a trigger and a virtual object, set a field, G and Escape, undo it all",
                 out is not None)
 
+    landscape = open_map + [
+        "key 7", "log view: top", "frames 10",
+        "click tool.Terrain", "wait terrain.brush", "key rbracket", "wait terrain.brush",
+        "drag viewport 70 30", "edited yes", "key ctrl+z", "edited no",
+        "key ctrl+y", "edited yes", "key ctrl+z", "edited no",
+        "click tool.Road", "click viewport 0.4 0.4", "click viewport 0.6 0.4",
+        "click viewport 0.6 0.6", "key enter", "selected Street", "edited yes",
+        "click road.round", "key ctrl+z", "edited yes", "key ctrl+z", "edited no",
+    ]
+    out = run(editor, root, "landscape", landscape, "--size", "1280x1100", game)
+    flows.check("Terrain stroke, redo, street creation and bend rounding", out is not None)
+
     # Check live meshes, including removal and restoration, without saving or reloading.
     surfaces = open_map + ["key kp_7", "log view: top", "frames 10", "remember any"]
     for kind in ("Liquid", "Detail polygon", "Decal"):
