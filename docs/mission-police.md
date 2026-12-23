@@ -42,6 +42,12 @@ looters' fist fights. The exact original action sequence is **unknown**.
 The blackout's `EActionShowHide` checks the hide flag in parameter 0 so
 the engineer's hint comes when the engineer reappears.
 
+An officer taking hold inside a house transfers the building ID, interior
+flag and visibility state to the prisoner. The same applies on crossing
+a doorway together. Previously the ID alone could mark someone inside
+while the targeting system still saw them outside. The house escort
+scenarios verify the flag on both sides of the door.
+
 ## Optional objectives (mission 3)
 
 The retreat objective is added when a squad enters the meeting square.

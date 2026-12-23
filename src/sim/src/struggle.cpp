@@ -288,6 +288,8 @@ void Simulation::arrest_step(Mover& m, Action& a) {
         tm->speed = 0;
         tm->house = m.house;
         tm->walked_in = m.walked_in;
+        const auto flags = world_.flags(ts);
+        world_.set_flags(ts, m.house ? (flags | kInHouse) : (flags & ~kInHouse));
         Vec3 at = hold_point(m);
         at.z = held_z(*this, m, pos, at.x, at.y);
         world_.set_position(ts, at);
@@ -616,6 +618,7 @@ void Simulation::update_struggles() {
         pm->speed = om->speed; // walks as fast as it is led (views animate the legs)
         if (pm->house != om->house) { // through a door with its officer
             pm->house = om->house;
+            pm->walked_in = om->walked_in;
             const std::uint32_t f = world_.flags(ps);
             world_.set_flags(ps, om->house ? (f | kInHouse) : (f & ~kInHouse));
         }
