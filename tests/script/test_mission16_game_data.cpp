@@ -28,13 +28,15 @@ TEST_CASE("campaign: Mission 16 free the drummer and rescue the festival crowd" 
         REQUIRE(world.mover(rw));
         REQUIRE_FALSE(world.mover(rw)->passengers.empty());
         const auto ff = world.mover(rw)->passengers.front();
-        scene.place(rw, scene.at(pylon));
+        scene.place(rw, {0, 0, s.ground_height(0, 0)});
         order(scene, rw, "EmptyCar", rw);
         REQUIRE(scene.until([&] { return !world.mover(ff)->vehicle; }, 120));
         const auto pad = s.jumppad_target(pylon);
         REQUIRE(pad);
+        scene.place(ff, scene.at(rw));
+        order(scene, ff, "GetJumppad", rw);
+        REQUIRE(scene.until([&] { return s.equipment(ff) == model::kEquipJumppad; }, 250));
         scene.place(ff, *pad);
-        s.execute(sim::cmd::SetEquipment{ff, model::kEquipJumppad});
         order(scene, ff, "UseJumppad", pylon);
         REQUIRE(scene.until([&] {
             const auto& actions = world.mover(ff)->actions;
@@ -51,13 +53,16 @@ TEST_CASE("campaign: Mission 16 free the drummer and rescue the festival crowd" 
         for (const auto section : sections) {
             CAPTURE(section.value);
             REQUIRE((s.object_flags(section) & flotsam) != 0);
+            scene.place(ff, scene.at(rw));
+            order(scene, ff, "GetShears", rw);
+            REQUIRE(scene.until([&] { return s.equipment(ff) == model::kEquipShears; }, 250));
             scene.place(ff, scene.at(section));
-            s.execute(sim::cmd::SetEquipment{ff, model::kEquipShears});
             order(scene, ff, "M16UseShears", section);
             REQUIRE(scene.until([&] { return s.object_flags(section) & pullable; }, 260));
             CHECK((s.object_flags(section) & flotsam) == 0);
             scene.place(ff, scene.at(section));
-            s.execute(sim::cmd::SetEquipment{ff, 0});
+            order(scene, ff, "RemoveEquipment", ff);
+            REQUIRE(scene.until([&] { return !s.equipment(ff); }, 100));
             order(scene, ff, "Pull", section);
             REQUIRE(scene.until([&] { return world.mover(ff)->pulling == section; }, 160));
             auto away = scene.at(section);
@@ -68,7 +73,7 @@ TEST_CASE("campaign: Mission 16 free the drummer and rescue the festival crowd" 
             s.tick();
         }
         CHECK((s.object_flags(drummer) & blocked) == 0);
-        scene.escort(rowdies);
+        for (const auto rowdy : rowdies) player_escort(scene, rowdy);
         REQUIRE(s.has_mission_objective("M16_ROWDIES"));
         REQUIRE(scene.until([&] { return s.is_mission_objective_accomplished("M16_ROWDIES"); }, 40));
         suppress(scene, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p");

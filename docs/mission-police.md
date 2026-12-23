@@ -98,12 +98,7 @@ free enclosed casualties together. It supplies a responder with shears
 at each visible wreck. The timed use action must release each trapped
 patient before the scenario can move on to transport.
 
-## Stage rescue (mission 16)
-
-The placed stage girders carry the flotsam bit (4096) in the map.
-The mission-specific shears command requires that flag and the script
-replaces it with pullable (32) after cutting. Static objects use their
-nonzero placement flags, falling back to prototype flags when zero.
+## Factory owner (mission 10)
 
 Mission 10 starts the factory owner in behaviour 5. The installed script
 refuses the first arrest and switches him to guard behaviour 3. Client
@@ -112,6 +107,13 @@ server scenario also cuts out trapped patients, fights the
 fires and evacuates the casualties. The factory can reignite until the
 number of outstanding casualties drops. The scenario skips vehicle journeys,
 medical treatment and flight time and verifies the final mission result.
+
+## Stage rescue (mission 16)
+
+The placed stage girders carry the flotsam bit (4096) in the map.
+The mission-specific shears command requires that flag and the script
+replaces it with pullable (32) after cutting. Static objects use their
+nonzero placement flags, falling back to prototype flags when zero.
 
 The actor overload of `PushActionTurnTo` must preserve the target in
 `EActionTurnTo` callback parameter 3. That tells the festival script which
@@ -129,10 +131,11 @@ The installed Mission 16 server test reaches script success. It issues
 `UseJumppad`, `M16UseShears`, `Pull` and `StopPull` through the client,
 checks that the man on the pylon lands on the pad, verifies both girder
 flag transitions, pulls the sections away and arrests and transports the
-four rowdies. The test shortens travel, supplies the equipment and skips
-treatment and stretcher loading. Persistent pad placement and pickup
-remain unimplemented. The test does not check visual effects or the
-ladder route.
+four rowdies. Crews fetch equipment from the dispatched rescue vehicle
+and officers load each prisoner into a patrol car through player orders.
+The test shortens travel and skips treatment and stretcher loading.
+Persistent pad placement and retrieval after deployment remain unimplemented.
+The test does not check visual effects or the ladder route.
 
 ## Collision recovery (mission 9)
 
