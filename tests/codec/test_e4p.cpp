@@ -255,6 +255,27 @@ TEST_CASE("campaign sirens follow vehicle type") {
     CHECK(campaign_siren(0).empty());
 }
 
+TEST_CASE("door actions distinguish a locked inner door from the entrance") {
+    PropertyDocument doc;
+    auto proto = named("Prototype");
+    auto doors = named("Doors");
+    for (int i = 0; i < 3; ++i) {
+        auto child = named("Child");
+        auto door = named("Door");
+        door.set("ActionType", std::int32_t{i == 0 ? 16 : 17});
+        door.set("Entrance", std::int32_t{i == 2 ? 1 : 0});
+        child.children.push_back(door);
+        doors.children.push_back(child);
+    }
+    proto.children.push_back(doors);
+    doc.root.children.push_back(proto);
+    const auto unit = unit_prototype(doc);
+    REQUIRE(unit.doors.size() == 3);
+    CHECK_FALSE(unit.doors[0].initially_locked);
+    CHECK(unit.doors[1].initially_locked);
+    CHECK_FALSE(unit.doors[2].initially_locked);
+}
+
 TEST_CASE("object prototypes retain their normal surface terrain") {
     PropertyDocument doc;
     doc.root.children.push_back(named("Prototype"));

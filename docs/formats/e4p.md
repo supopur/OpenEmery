@@ -258,6 +258,12 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
   3 = special (rear door, loading) (**likely**: matches where the doors sit on TLF, RTW,
   STW). `Entrance = 1` marks the doors of open houses (`*_floor.e4p`) that people walk
   through (**confirmed** on `OpenHouses/ruin10/ruin10_floor.e4p` and others).
+- **Likely** a non-entrance door with `ActionType = 17` starts locked. Of 94
+  door children in the base open houses, eight inner doors use it, including
+  the two tyre warehouse variants' named office doors. Mission 02 gives an
+  axe hint near that office and checks for axe work inside the warehouse.
+  Two entrances also use 17. Their initial lock still follows the building's
+  placement flags. The meaning of 16 and 18 remains unknown.
 - **Confirmed** in the 369 base `Prototypes/OpenHouses` files. 58 prototypes have
   at least one wall, door or ceiling child. Of these, 52 have ceiling children,
   47 mark one entrance, ten mark two and one marks none. All 94 door child

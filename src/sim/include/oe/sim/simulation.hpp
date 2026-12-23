@@ -1500,6 +1500,7 @@ class Simulation {
     // Keeps kRoofOff on the open houses with a player's unit inside or a ceiling a script opened.
     void update_roofs();
     void set_cutaway(ObjectId house, bool open, bool operate_entrance);
+    void initialize_house_doors(ObjectId house);
     void set_house_door(ObjectId house, int child, bool open, bool locked);
     bool reveals_house(const Mover& m) const;
     void cross_house(Mover& m, Action& a);

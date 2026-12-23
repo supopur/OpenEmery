@@ -348,6 +348,9 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
             const int use = d->get_int("ActionType").value_or(0);
             door.use = use >= 1 && use <= 3 ? static_cast<model::DoorUse>(use) : model::DoorUse::None;
             door.entrance = d->get_int("Entrance").value_or(0) != 0;
+            // Likely a locked inner door, e.g. the tyre warehouse office.
+            // A placed house's entrance lock comes from its own flags.
+            door.initially_locked = !door.entrance && use == 17;
             door.id = c.get_int("ID").value_or(static_cast<int>(out.doors.size() + 1));
             door.group = d->get_int("GroupId").value_or(0);
             const auto xf = parse_child_transform(c);

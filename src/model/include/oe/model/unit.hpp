@@ -58,6 +58,7 @@ struct UnitDoor {
     std::string attachment{}; // folded root child name when contributed by an attachment, else ""
     std::int32_t id = 0, group = 0; // stable child ID, zero group means an independent leaf
     Vec3 front{1, 0, 0}; // door-local forward axis in prototype space
+    bool initially_locked = false; // interior door, independent of the building entrance flag
     bool operator==(const UnitDoor&) const = default;
 };
 

@@ -400,6 +400,21 @@ TEST_CASE("unit actions: AddPassenger seats a person at once, until the vehicle 
     CHECK(sim.world().mover(rtw)->passengers.size() == seats);
 }
 
+TEST_CASE("open house: an inner lock does not lock the entrance") {
+    auto setup = unit_setup();
+    auto& doors = setup.units.at("house.e4p").doors;
+    auto& inner = doors.emplace_back();
+    inner.id = 7720;
+    inner.initially_locked = true;
+    Simulation sim(setup);
+    const auto house = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "house", {});
+    REQUIRE(sim.world().house_state(house).doors.at(7720).second);
+    CHECK_FALSE(sim.world().house_state(house).doors.contains(7700));
+    CHECK((sim.object_flags(house) & 2) == 0);
+    sim.execute(cmd::SetHouseState{house, 7720, true, false});
+    CHECK_FALSE(sim.world().house_state(house).doors.at(7720).second);
+}
+
 TEST_CASE("open house: grouped leaves rotate with the building and share locks") {
     auto setup = unit_setup();
     auto& doors = setup.units.at("house.e4p").doors;

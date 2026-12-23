@@ -357,8 +357,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         if (id && spec.kind == ObjectKind::OpenHouse) {
             // Map instances can change both accessibility and the entrance lock.
             if (o.object_flags) object_flags_[id] = o.object_flags;
-            if (const auto* u = unit(id); u && u->entrance_door() && (object_flags(id) & kEntranceLocked))
-                set_house_door(id, u->entrance_door()->id, false, true);
+            initialize_house_doors(id);
         }
         grant_child_commands(id);
         const std::vector<model::CollisionShape>* shapes = nullptr;
@@ -2174,10 +2173,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     }
                     assign_radii(spec, nullptr, is_mover ? &p : nullptr);
                     const ObjectId id = world_.create(spec);
-                    if (id && spec.kind == ObjectKind::OpenHouse && (object_flags(id) & kEntranceLocked)) {
-                        if (const auto* u = unit(id); u && u->entrance_door())
-                            set_house_door(id, u->entrance_door()->id, false, true);
-                    }
+                    if (id && spec.kind == ObjectKind::OpenHouse) initialize_house_doors(id);
                     grant_child_commands(id);
                     if (is_mover) {
                         Mover& m = world_.ensure_mover(id, p);
@@ -2713,6 +2709,20 @@ void Simulation::dispatch_action_completions() {
         }
     }
     action_completions_.clear();
+}
+
+void Simulation::initialize_house_doors(ObjectId house) {
+    const auto* u = unit(house);
+    if (!u) return;
+    const auto* entrance = u->entrance_door();
+    if (entrance && (object_flags(house) & kEntranceLocked)) {
+        set_house_door(house, entrance->id, false, true);
+    }
+    for (const auto& leaf : u->doors) {
+        if (!leaf.initially_locked || leaf.entrance || !leaf.attachment.empty()) continue;
+        if (entrance && leaf.group && leaf.group == entrance->group) continue;
+        set_house_door(house, leaf.id, false, true);
+    }
 }
 
 void Simulation::set_house_door(ObjectId house, int child, bool open, bool locked) {
