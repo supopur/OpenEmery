@@ -927,7 +927,7 @@ std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_
 
 } // namespace
 
-TEST_CASE("server: Manhattan station headings and simultaneous ambulance calls" *
+TEST_CASE("server: Manhattan station headings and mixed vehicle dispatch" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_MANHATTAN_DIR"))) {
     vfs::Vfs vfs;
     auto game = freeplay_mod(vfs, std::getenv("OE_MANHATTAN_DIR"), false);
@@ -943,28 +943,44 @@ TEST_CASE("server: Manhattan station headings and simultaneous ambulance calls" 
         CHECK(m.heading == doctest::Approx(-1.5707963f));
     }
     CHECK(trucks == 2);
+    // The ladder used to turn across the following engine before either cleared the spawn.
     net::CallUnit call;
+    call.unit = "LADDER";
+    host.client->send(call);
+    call.unit = "FIRE_ENGINE2";
+    host.client->send(call);
     call.unit = "AMBULANCE02";
     call.service = static_cast<std::uint8_t>(model::Service::Ambulance);
-    REQUIRE(s.fleet().find(call.unit));
     host.client->send(call);
     host.client->send(call);
     step(*game, {&host});
-    REQUIRE(s.fleet_deployed(call.unit) == 1);
-    const auto first = world.find_by_name(call.unit);
+    REQUIRE(s.fleet_deployed("LADDER") == 1);
+    CHECK(s.fleet_deployed("FIRE_ENGINE2") == 0);
+    CHECK(s.fleet_deployed(call.unit) == 0);
+    const auto first = world.find_by_name("LADDER");
     REQUIRE(first);
     const auto start = world.position(world.slot(first));
     for (int i = 0; i < 80 && s.fleet_deployed(call.unit) < 2; ++i) {
         while (s.tick_count() % 5 != 0) s.tick();
         step(*game, {&host});
     }
+    REQUIRE(s.fleet_deployed("FIRE_ENGINE2") == 1);
     REQUIRE(s.fleet_deployed(call.unit) == 2);
-    for (int i = 0; i < 400; ++i) s.tick();
+    for (int i = 0; i < 300; ++i) s.tick();
+    std::vector<std::pair<float, float>> stops;
     for (const auto& m : world.movers()) {
-        if (world.name(m.slot) != call.unit) continue;
+        const auto& name = world.name(m.slot);
+        if (name != "LADDER" && name != "FIRE_ENGINE2" && name != call.unit) continue;
         const auto p = world.position(m.slot);
-        CHECK(std::hypot(p.x - start.x, p.y - start.y) > 1500);
+        CHECK(p.x > start.x + 900);
+        CHECK(std::abs(p.y - start.y) < 50);
         CHECK(m.actions.empty());
+        stops.emplace_back(p.x, m.params.length);
+    }
+    REQUIRE(stops.size() == 4);
+    std::sort(stops.begin(), stops.end());
+    for (std::size_t i = 1; i < stops.size(); ++i) {
+        CHECK(stops[i].first - stops[i - 1].first > (stops[i].second + stops[i - 1].second) * 0.5f);
     }
 }
 

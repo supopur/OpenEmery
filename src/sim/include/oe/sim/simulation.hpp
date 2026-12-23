@@ -179,7 +179,7 @@ struct SimSetup {
     // Where units going back to base go before they leave the game (the map's exit).
     // Unset: they leave at once.
     std::optional<Vec3> base;
-    // Map-defined land approaches, including entries inside the bounds on impassable terrain.
+    // Land entries from spawn to the end of the drive in, including starts inside the playable area.
     std::vector<std::pair<Vec3, Vec3>> entry_lanes;
     // Equipment and hoses where the original is not known yet (placeholders).
     HoseRules hoses;

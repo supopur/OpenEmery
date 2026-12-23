@@ -118,7 +118,7 @@ constexpr float kGiveUpMin = 400;        // "near the goal": 1.5 vehicle lengths
 constexpr float kGiveUpMax = 800;        // and at most this
 constexpr float kGhostTime = 3;          // seconds of passing through a driving blocker
 constexpr float kMaxOffroad = 1500;      // vehicles leave the road for targets at most this far from it
-constexpr std::uint8_t kEntryLane = 1; // Move action mode for the map's approach from outside
+constexpr std::uint8_t kEntryLane = 1; // Move action mode for the map's approach lane
 constexpr float kDirectDrive = 800;      // closer targets are driven to straight if the ground allows
 constexpr float kRoadReach = 4000;       // how far a vehicle looks for a road to join
 constexpr std::uint32_t kGridBudget = 150000; // cells a walk search may expand
@@ -4598,9 +4598,10 @@ bool Simulation::drive(Mover& m) {
     // Sideways grip: the speed a curve allows is sqrt(grip * radius). A chase drives harder.
     const float grip = chasing ? kChaseGrip : kGrip;
     // Keep map paths as drawn instead of rounding junctions by the usual turning circle.
+    const bool entering = !m.actions.empty() && m.actions.front().type == Action::Type::Move &&
+                          m.actions.front().mode == kEntryLane;
     const bool following_path =
-        !m.actions.empty() && (m.actions.front().type == Action::Type::FollowPath ||
-                               (m.actions.front().type == Action::Type::Move && m.actions.front().mode == kEntryLane));
+        entering || (!m.actions.empty() && m.actions.front().type == Action::Type::FollowPath);
     const bool evading = chasing && !m.actions.empty() && m.actions.front().type == Action::Type::Evade;
     const float radius = std::isfinite(p.turn_radius) && p.turn_radius > 0 ? p.turn_radius : kTurnRadius;
     const float turn_radius = following_path ? 1.0f : radius * (evading ? 0.6f : chasing ? 0.75f : 1.0f);
@@ -4912,6 +4913,14 @@ bool Simulation::drive(Mover& m) {
             target = std::min(target, std::sqrt(2 * decel * std::max(0.0f, to_end - 20)));
         }
         const Gap gap = gap_ahead(m, &lane_path);
+        // A previous arrival can be parked at the end of the lane. Finish behind
+        // it at following distance, so any onward order plans from here instead
+        // of trying to occupy the same stop or backing up towards the spawn.
+        if (entering && gap.parked && gap.distance <= 65 && std::abs(m.speed) < 20 &&
+            distance_xy(pos, r.front().position) > p.length) {
+            m.speed = 0;
+            return true;
+        }
         if (gap.distance < 300) {
             m.blocker = gap.id;
         }

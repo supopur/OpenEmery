@@ -1522,8 +1522,8 @@ Without shapes the map bounds supply the footprint.
   destination. When a drive starts, including a script move or the final leg after a purchase,
   the simulation reserves a place in line behind vehicles already headed there. The line
   follows the nearby street or the approach direction off road. Spacing accounts for vehicle
-  size. Followers check every ten ticks for places freed by redirected units. Map entry lanes
-  and scripted `MoveToPoint` manoeuvres keep their exact targets.
+  size. Followers check every ten ticks for places freed by redirected units. Entry lanes
+  use following distance instead. Scripted `MoveToPoint` manoeuvres keep their exact targets.
 - **Options → Mods → OpenEmery → Park on road shoulders** (`oe.park_on_shoulders`, on by
   default) puts shared stops near the right edge of a wide enough road where the vehicle fits.
   Turning it off keeps the line. The host sets this before loading the map.
@@ -2383,11 +2383,13 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
 - The server charges for the vehicle and its crew, then spawns them at the
   [map entry](formats/e4m.md#entry-points-section-9) for their medium and vehicle type.
   It prefers the entry farthest from the playable area's centre among equal matches.
-  For every land entry, the server records the spawn and
-  the end of the drive in as a pair in `SimSetup::entry_lanes`. A vehicle move
-  matching both ends follows the lane as drawn, with collision checks.
-  LA v2.1's CHP car starts inside the playable rectangle on terrain the
-  planner rejects. Its lane takes it 3,400 units onto the map. On base
+  The server records each land entry's spawn and destination in `SimSetup::entry_lanes`,
+  including lanes that start inside the playable bounds. A vehicle move matching both
+  ends follows the lane as drawn, with collision checks. LA v2.1's CHP car starts
+  inside the playable rectangle on terrain the planner rejects (3,400 units onto the map),
+  and Manhattan's ladder truck and engine share a 2,800-unit approach inside the map.
+  Once clear of the spawn, a vehicle that stops behind a parked one finishes its entry
+  there. On base
   mission 1 this takes the truck 2,500 units east across ground the route planner
   rejects. The truck stops there unless the player picked a destination
   (`net::CallUnit::to_target`), in which case a second move uses normal routing.
@@ -2752,7 +2754,7 @@ interface: docs/presentation.md "In-game interface".
   server retries them in order at each entrance. Funds and fleet availability are checked
   again at dispatch. Waiting calls reserve neither money nor vehicles and disappear on
   disconnect. Set `OE_GAME_DIR` and `OE_MANHATTAN_DIR` to run the server regression for
-  two simultaneous ambulance calls and the ESU headings.
+  a simultaneous ladder, engine and two ambulance dispatch and the ESU headings.
 - **Freeplay income.** The clock starts at `starttime` and advances at 24 times
   `TimeSpeedFactor` until a script overrides the speed. Crossing noon naturally
   adds `Earnings` to the shared budget up to a positive `MaxBudget`. A higher existing balance
