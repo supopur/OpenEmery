@@ -10,14 +10,35 @@ TEST_CASE("campaign: Mission 20 earthquake and flood" * doctest::skip(std::geten
         for (const auto* name : {"personA", "personB"}) {
             const auto person = world.find_by_name(name);
             REQUIRE(world.mover(person));
-            const auto rescuer = responder(scene, "mod:Prototypes/Persons/Fire Department/firefighter.e4p", person);
-            s.execute(sim::cmd::Arrest{rescuer, person, true});
+            const auto rescuer = responder(scene, "mod:Prototypes/Persons/Fire Department/firefighternorm.e4p", person);
+            const auto house = world.mover(person)->house;
+            REQUIRE(house);
+            const auto truck = world.next_id();
+            auto at = scene.at(person);
+            at.y -= 900;
+            at.z = s.ground_height(at.x, at.y);
+            s.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Fire Department/dlk.e4p",
+                                      "", at, 0, sim::kHostPlayer});
+            REQUIRE(world.mover(truck));
+            s.execute(sim::cmd::PushLadder{truck, sim::LadderOp::Install, house, {}});
+            REQUIRE(scene.until([&] { return world.ladder(truck).installed; }, 140));
+            scene.place(rescuer, s.basket_position(truck));
+            s.execute(sim::cmd::PushLadder{rescuer, sim::LadderOp::EnterBasket, truck, {}});
+            REQUIRE(scene.until([&] { return world.ladder(truck).basket_person == rescuer; }, 100));
+            order(scene, truck, "BasketUp", truck);
+            REQUIRE(scene.until([&] { return world.ladder(truck).basket_up; }, 180));
+            order(scene, rescuer, "DriveAwayPerson", person);
             REQUIRE(scene.until([&] { return world.mover(rescuer)->linked == person; }, 120));
+            order(scene, truck, "BasketDown", truck);
+            REQUIRE(scene.until([&] { return !world.ladder(truck).basket_up; }, 180));
+            CHECK(world.mover(rescuer)->linked == person);
         }
         release_patients(scene);
         water_drops(scene);
         transport(scene, "RTW");
-        REQUIRE(scene.until([&] { return s.script_presentation().player(sim::kHostPlayer).navigator.radar_texture != ""; }, 200));
+        REQUIRE(scene.until([&] {
+            return !s.script_presentation().player(sim::kHostPlayer).navigator.radar_texture.empty();
+        }, 200));
         const auto& nav = s.script_presentation().player(sim::kHostPlayer).navigator;
         CHECK_FALSE(nav.interface_hidden);
         CHECK_FALSE(nav.notice.empty());
@@ -35,7 +56,10 @@ TEST_CASE("campaign: Mission 20 earthquake and flood" * doctest::skip(std::geten
                 }
             }
             REQUIRE(s.is_submergible(scene.at(diver)));
-            s.execute(sim::cmd::WaterAirAction{diver, sim::WaterAirKind::Dive, {}, 1});
+            net::Click click{};
+            click.position = scene.at(diver);
+            scene.client.send(net::Order{{diver}, "Dive", click, false});
+            scene.step();
             REQUIRE(scene.until([&] { return s.persons().find(patient)->carried_by == diver; }, 240));
             scene.place(diver, *scene.exit);
             s.execute(sim::cmd::UnloadPerson{diver});
