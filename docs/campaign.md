@@ -1,0 +1,70 @@
+# Checking the base campaign
+
+For the player-facing flow see [Campaign in oe-game](game.md#mission-briefings).
+The numbered missions use installed maps and scripts. Campaign order comes
+from the mission's `order` field. The unit list uses its `index`, so for
+example the fifth operation is Mission 13 and uses Mission 13's roster.
+
+## Running the scenarios
+
+From the repository root with the game installed under `reference/game`:
+
+```bash
+cmake --preset check
+cmake --build --preset check --target oe_tests_server
+export OE_GAME_DIR="$PWD/reference/game/911 - First Responders"
+ctest --preset check -j 6 -R 'campaign: Mission [0-9][0-9]' --output-on-failure
+```
+
+Without the environment variable the scenarios skip. Match a single number
+such as `-R 'campaign: Mission 17'` to investigate one map. Each case runs
+in its own process with a local client and an integrated server. The mission
+script must report success. The first mission also checks a failure route.
+The separate [startup check](sim.md#campaign-checks) runs without orders.
+
+## What the scenarios cover
+
+These are accelerated gameplay tests. They exercise selected command scripts
+and simulation actions, skip journeys and sometimes supply extra responders
+or move casualties to a clear pickup point. Several use direct water drops
+or load patients straight into ambulances. They establish that an objective
+sequence can finish under those conditions. They do not measure real-time
+difficulty or prove that every action is reachable with the mouse.
+
+| Mission | Route checked |
+|---|---|
+| 01 | Guided dispatch, first aid, lifting, pulling the plank, collapse and evacuation |
+| 02 | [Tyre yard](mission02.md), locked office, suppression, treatment and transport |
+| 03 | Shortened stakeout, exchange, arrests and medical evacuation |
+| 04 | [Stadium](mission04.md), shears, crane and ambulance crews |
+| 05 | Helicopter searchlight, pursuit and arrests at the station |
+| 06 | Informant escort to base |
+| 07 | Mine switches, submerged truck recovery, wrecks and casualties |
+| 08 | Boat pickups, underwater searches and helicopter rescues |
+| 09 | Blackout collisions, towing, hacker, looters and bank fire |
+| 10 | Fireworks factory owner, resistance and arrest |
+| 11 | Airport switches, pilot extraction, debris and firefighting |
+| 12 | Oil shutoff, worker rescues and suppression |
+| 13 | Bridge installation, wreck recovery and swimmers during the collapse |
+| 14 | Jump pad, train wreck recovery and passenger rescue |
+| 15 | Summit fires, police response and transport |
+| 16 | Stage rescue, jump pad and crowd arrests |
+| 17 | Generator, lab access, documents, decontamination and evacuation aircraft |
+| 18 | Fuel supply, negotiation, boarding and capture of the hijackers |
+| 19 | Tunnel entry, ventilation and evacuation |
+| 20 | Ladder rescues, earthquake casualties, second briefing, flood dives and transports |
+
+More details are in [police missions](mission-police.md),
+[disaster rescues](mission-rescue-checks.md), [water rescues](campaign-water.md)
+and [campaign actions](campaign-actions.md).
+
+## Outstanding manual checks
+
+- Drive from entry points and back, especially after roads or bridges change.
+- Check command availability, targeting and visibility from the normal camera,
+  including window, roof and underwater rescues.
+- Play through delayed hazards, timed failures and alternative branches.
+- Check the film, camera, speech, objective text, result and efficiency against
+  each operation. Results are collected from the terminal server snapshot.
+- Test back-to-back play in campaign order. The menu records base best scores.
+  It does not simulate city management between operations.

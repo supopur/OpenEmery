@@ -2920,7 +2920,8 @@ failures and script errors fail this check. A running mission can pass.
 stops at a terminal result or the given time limit in game seconds (1–86400), lists
 pending and failed objectives and exits unsuccessfully for a timeout, loss, script
 error or empty run. It issues no player orders. The 120-second base run on 2026-12-21
-left all 20 missions and the tutorial running without script errors. No win verified.
+left all 20 missions and the tutorial running without script errors.
+The [installed campaign scenarios](campaign.md) issue orders and check for victories separately.
 The separate script survey supplies a nonempty integer interval to `GetRandomValue`.
 
 **Mission 1.** The server test in `tests/script/test_mission01_game_data.cpp`
