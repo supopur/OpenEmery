@@ -149,10 +149,11 @@ bool Person::IsInDLKBasket() {
     return basket_of(*this) != nullptr;
 }
 
-// **likely**: only while the basket stands on the ground.
+// A stationary basket can be left on the ground or at its installed window.
+// DriveAwayPerson checks this before comparing the two house IDs.
 bool Person::CanLeaveDLK() {
     const sim::LadderState* l = basket_of(*this);
-    return l && !l->basket_up && !l->basket_moving;
+    return l && !l->basket_moving && (!l->basket_up || (l->installed && l->install_target));
 }
 
 // Only where the basket is up at that very house.

@@ -3418,7 +3418,10 @@ bool Simulation::start_action(Mover& m, Action& a) {
         const PersonState* t = persons_.find(a.other);
         const PersonState* me = persons_.find(m.id);
         const Mover* tm = world_.mover(a.other);
-        if (inside || m.vehicle_like() || !me || !t || ts == World::kNoSlot || a.other == m.id || t->carried_by ||
+        const bool at_window = inside && a.type == Action::Type::Arrest && a.mode == 1 && in_basket(m) &&
+                               world_.ladder(m.vehicle).basket_up && !world_.ladder(m.vehicle).basket_moving;
+        if ((inside && !at_window) || m.vehicle_like() || !me || !t || ts == World::kNoSlot ||
+            a.other == m.id || t->carried_by ||
             t->led_by || (tm && tm->vehicle)) {
             return false;
         }
@@ -3433,6 +3436,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (a.type == Action::Type::Heal && (t->dead || !(t->injured || t->wounded_squad() || t->bleeding > 0))) {
             return false;
         }
+        if (at_window) return true; // never walk out of the basket
         // Out of reach: walk up to the person first (the scripts usually did).
         const Vec3 tp = world_.position(ts);
         const float reach = a.type == Action::Type::Arrest ? setup_.arrest.reach : kPersonReach;
@@ -5942,7 +5946,7 @@ void Simulation::update(Mover& m) {
     Action& a = m.actions.front();
     const bool basket_work = a.type == Action::Type::Ladder || a.type == Action::Type::Extinguish ||
                              a.type == Action::Type::Cool || a.type == Action::Type::TurnBase ||
-                             a.type == Action::Type::EnterHouse;
+                             a.type == Action::Type::EnterHouse || (a.type == Action::Type::Arrest && a.mode == 1);
     if (m.vehicle && a.type != Action::Type::LeaveVehicle && a.type != Action::Type::Wait &&
         a.type != Action::Type::DeleteOwner && a.type != Action::Type::SwitchAnim &&
         a.type != Action::Type::ExecuteCommand && a.type != Action::Type::ShowHide && a.type != Action::Type::Heal &&

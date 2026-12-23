@@ -595,7 +595,7 @@ void Simulation::update_struggles() {
         // officer is hurt, inside a vehicle or gone) is let go.
         Mover* om = world_.mover(p.led_by);
         const PersonState* op = persons_.find(p.led_by);
-        if (!om || !op || op->injured || om->vehicle) {
+        if (!om || !op || op->injured || (om->vehicle && !in_basket(*om))) {
             if (om) {
                 release_led(*om, false);
             } else {

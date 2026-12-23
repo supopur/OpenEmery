@@ -328,3 +328,22 @@ TEST_CASE("ladder: only the right kind of object takes a ladder action") {
     CHECK(rejected);
     CHECK(sc.sim.world().mover(sc.person)->actions.empty());
 }
+
+TEST_CASE("ladder: a rescuer can link a civilian from a stationary raised basket") {
+    Scene sc;
+    sc.install_at_house();
+    sc.enter_basket();
+    sc.sim.execute(push(sc.dlk, LadderOp::BasketUp));
+    run(sc.sim, 7);
+    REQUIRE(sc.ls().basket_up);
+    const auto person = spawn(sc.sim, ObjectKind::Person, "", pos(sc.sim, sc.person));
+    sc.sim.execute(cmd::Arrest{sc.person, person, true});
+    run(sc.sim, 1);
+    REQUIRE(sc.sim.world().mover(sc.person)->linked == person);
+    CHECK_FALSE(sc.sim.persons().find(person)->arrested);
+    sc.sim.execute(push(sc.dlk, LadderOp::BasketDown));
+    run(sc.sim, 7);
+    CHECK_FALSE(sc.ls().basket_up);
+    CHECK(sc.sim.world().mover(sc.person)->linked == person);
+    CHECK(pos(sc.sim, person).z < 50);
+}
