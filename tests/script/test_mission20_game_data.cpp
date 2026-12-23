@@ -43,6 +43,13 @@ TEST_CASE("campaign: Mission 20 earthquake and flood" * doctest::skip(std::geten
         CHECK_FALSE(nav.interface_hidden);
         CHECK_FALSE(nav.notice.empty());
         CHECK(nav.notice == nav.mission_text);
+        CHECK(nav.notice.find(R"(\n)") == std::string::npos);
+        net::NavigatorReport report;
+        report.answered_notice = nav.notice_id;
+        report.accepted = true;
+        scene.client.send(report);
+        scene.step();
+        CHECK(s.script_presentation().player(sim::kHostPlayer).navigator.notice.empty());
         REQUIRE(s.mission_status().result == sim::MissionResult::Running);
         for (int i = 1; i <= 2; ++i) {
             CAPTURE(i);

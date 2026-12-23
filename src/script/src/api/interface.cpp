@@ -308,7 +308,10 @@ void ScriptInterface::BlinkCrewButton(const char* name, bool on) {
 }
 
 void ScriptInterface::SetMission(const char* key) {
-    const auto text = key ? texts::resolve(key) : std::string{};
+    auto text = key ? texts::resolve(key) : std::string{};
+    // Briefing strings in the language table use literal backslash-n breaks.
+    for (std::size_t pos = 0; (pos = text.find(R"(\n)", pos)) != std::string::npos; ++pos)
+        text.replace(pos, 2, 1, '\n');
     if (auto* ui = script::current_interface()) {
         auto& nav = ui->navigator;
         nav.mission_text = text;

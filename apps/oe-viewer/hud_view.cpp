@@ -872,8 +872,10 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                 if (style.font) render::draw_text(list_, nav.notice, question, style, question);
                 const auto& strings = resources_->strings();
                 const auto* training = strings.find("ID_TUTORIAL_QUESTION");
+                const bool briefing = nav.notice == nav.mission_text;
                 for (bool ok : {true, false}) {
-                    const float x = w * (ok ? .30f : .52f);
+                    if (briefing && !ok) break;
+                    const float x = w * (briefing ? .41f : ok ? .30f : .52f);
                     const render::UiRect button{x, screen_height * .58f, x + w * .18f, screen_height * .66f};
                     const bool over = button.contains(input.mouse_x, input.mouse_y);
                     list_.quad(button, {}, 0, over ? 0xffa47439u : 0xff644525u, screen_rect);
