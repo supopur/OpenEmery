@@ -1488,6 +1488,7 @@ class Simulation {
     void update_lod();
     void step_mover(Mover& m);
     void update_traffic_controls();
+    bool accepts_signal(const Mover& officer, ObjectId receiver, MissionCall::Kind kind);
     bool redirect_vehicle(Mover& m, TrafficControl mode, const Mover* source, ObjectId follower = {});
     bool lod_steppable(const Mover& m) const;
     LodTier lod_tier_of(const Mover& m) const { return m.lod; }

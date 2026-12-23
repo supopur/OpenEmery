@@ -747,6 +747,10 @@ void Simulation::dispatch_mission_calls() {
                 return;
             }
             const int result = call_mission(call);
+            if (call.kind == MissionCall::Kind::Halt || call.kind == MissionCall::Kind::RedirectVehicle) {
+                const auto it = mission_.police_signals.find({call.object, call.other});
+                if (it != mission_.police_signals.end()) it->second.accepted = result != 1;
+            }
             if (call.kind == MissionCall::Kind::CheckMoveCollision && result == 1) {
                 // Script commands may have removed the vehicle or reallocated movers.
                 if (auto* m = world_.mover(call.object); m && m->waiting_area == static_cast<std::uint32_t>(call.params[0])) {
@@ -772,6 +776,7 @@ void Simulation::resolve_explosions() {
 // apply the answer only to the same entry, even when the script pushed another identical wait.
 void Simulation::mission_pre_actions() {
     if (!mission_running()) return;
+    std::erase_if(mission_.police_signals, [&](const auto& entry) { return entry.second.seen + 1 < tick_; });
     const auto needs_pre = [](const Mover& m) {
         return !m.actions.empty() && !m.actions.front().started && !m.actions.front().pre_checked;
     };

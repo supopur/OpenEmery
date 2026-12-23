@@ -304,8 +304,13 @@ void Simulation::order_step(Mover& m, Action& a) {
         if (a.agent != 1) {
             for (Mover& o : world_.movers()) {
                 if (!o.vehicle_like() && o.id != m.id && !o.vehicle && !(world_.flags(o.slot) & kHidden) &&
-                    distance_xy(world_.position(o.slot), pos) <= a.value && civilian(persons_, o.id)) {
-                    o.halted_time = kHaltHold;
+                    distance_xy(world_.position(o.slot), pos) <= a.value) {
+                    const auto* p = persons_.find(o.id);
+                    if (!p || p->dead || p->injured || p->carried_by) continue;
+                    // Mission 9 reacts to an attempted halt even when the looter refuses.
+                    if (p->role != PersonRole::Civilian && p->role != PersonRole::Gangster) continue;
+                    if (accepts_signal(m, o.id, MissionCall::Kind::Halt) && p->role == PersonRole::Civilian)
+                        o.halted_time = kHaltHold;
                 }
             }
         }

@@ -646,6 +646,20 @@ int run_on(const Target& t, const sim::MissionCall& call) {
             (void)t.call("OnHit", args);
         }
         break;
+    case Kind::Halt:
+        if (t.has("OnHalt")) {
+            const Value args[] = {ObjectRef{"Person", api::bridge::borrow_person(call.object)},
+                                  ObjectRef{"GameObject", game_object(call.other)}};
+            return refused(t.call("OnHalt", args)) ? 1 : 0;
+        }
+        break;
+    case Kind::RedirectVehicle:
+        if (t.has("OnRedirectVehicle")) {
+            const Value args[] = {ObjectRef{"Person", api::bridge::borrow_person(call.object)},
+                                  ObjectRef{"Vehicle", api::bridge::borrow_vehicle(call.other)}};
+            return refused(t.call("OnRedirectVehicle", args)) ? 1 : 0;
+        }
+        break;
     case Kind::HeliReachedFollowTarget:
         if (t.has("OnHeliHasReachedFollowTarget")) {
             const Value args[] = {ObjectRef{"GameObject", game_object(call.object)},

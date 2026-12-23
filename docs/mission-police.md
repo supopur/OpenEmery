@@ -12,3 +12,17 @@ within the existing 400-unit horizontal follow radius. The helicopter keeps
 following after arrival. The original radius and repeat behaviour are
 **unknown**. The script test `script: water and air bridge` checks the two
 actors, timing, continued follow and absence of duplicate notifications.
+
+## Police hand signals (missions 3 and 9)
+
+The sting mission refuses a police halt for the dealers and their car, and
+refuses redirection for the same car. The blackout mission changes looter
+behaviour when the officer tries to stop them. The receiver can disobey while
+still reacting to the officer.
+
+With an active mission, OpenEmery queues `OnHalt` or `OnRedirectVehicle` for
+each officer and receiver when a signal reaches them. The script runs outside
+the movement loop so it can safely change the world. The answer applies from
+the next tick until the receiver leaves range or the officer changes orders.
+A false answer vetoes the signal. Gangsters still ignore a halt by default.
+Vehicle-mounted closures are separate. The original timing is **unknown**.

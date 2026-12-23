@@ -96,6 +96,12 @@ struct MissionState {
     std::uint64_t started_tick = 0;
     std::string message_group;
     bool update_on_pause = false; // Game::EnableUpdateMissionOnPause
+    struct PoliceSignal {
+        std::uint64_t serial = 0; // the officer's action
+        std::uint64_t seen = 0;
+        bool accepted = false;
+    };
+    std::map<std::pair<ObjectId, ObjectId>, PoliceSignal> police_signals;
     std::set<ObjectId> burning;   // objects OnStartBurning was raised for
 };
 
@@ -130,6 +136,8 @@ struct MissionCall {
         JumpToEntry,
         UnitSelected,   // object, returns 1 to refuse selection
         MissionLeft,    // object: it leaves the map (it is removed right after)
+        Halt,           // object (officer), other (person or car), returns 1 to refuse
+        RedirectVehicle, // object (officer), other (car), returns 1 to refuse
         HeliReachedFollowTarget, // object (helicopter), other (target)
         CameraTransitionFinished,
     };

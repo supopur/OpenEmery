@@ -83,6 +83,25 @@ Request request_for(Mover& car, const World& world, const std::vector<TrafficIns
 
 } // namespace
 
+// A mission may change actions or spawn actors in response to a hand signal.
+// Ask once per encounter at the safe callback boundary and obey from the next tick.
+bool Simulation::accepts_signal(const Mover& officer, ObjectId receiver, MissionCall::Kind kind) {
+    if (!mission_running()) return true;
+    const auto serial = officer.actions.front().serial;
+    auto [it, inserted] = mission_.police_signals.try_emplace(std::pair{officer.id, receiver});
+    auto& signal = it->second;
+    if (inserted || signal.serial != serial) {
+        signal = {serial, tick_, false};
+        MissionCall call;
+        call.kind = kind;
+        call.object = officer.id;
+        call.other = receiver;
+        queue_mission_call(std::move(call));
+    }
+    signal.seen = tick_;
+    return signal.accepted;
+}
+
 // Sample all signals before the first vehicle moves. A halt wins over an arrow and a
 // nearer sign wins over a more distant one, independent of the order movers were added.
 void Simulation::update_traffic_controls() {
@@ -137,6 +156,10 @@ void Simulation::update_traffic_controls() {
         if (!civilian(car)) continue;
         const Request request = request_for(car, world_, signals);
         if (!request.signal) continue;
+        const Mover& source = *request.signal->source;
+        const auto kind = request.signal->mode == TrafficControl::Stop ? MissionCall::Kind::Halt
+                                                                      : MissionCall::Kind::RedirectVehicle;
+        if (!source.vehicle_like() && !accepts_signal(source, car.id, kind)) continue;
         if (request.signal->mode == TrafficControl::Stop) hold(car);
         else requests.push_back(request);
     }
