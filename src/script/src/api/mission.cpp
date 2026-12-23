@@ -569,6 +569,15 @@ int run_on(const Target& t, const sim::MissionCall& call) {
         }
         break;
     case Kind::CountDownEnded: plain("OnCountDownEnded"); break;
+    case Kind::CheckMoveCollision:
+        if (t.has("OnCheckMoveCollision")) {
+            const auto area = static_cast<std::uint32_t>(call.params[0]);
+            const Value args[] = {ObjectRef{"GameObject", game_object(call.object)},
+                                  ObjectRef{"Actor", api::bridge::borrow_actor(api::bridge::kArea, area)}};
+            const auto answer = static_cast<int>(returned_number(t.call("OnCheckMoveCollision", args)));
+            return answer == api::MCC_IGNORE_CONTINUE ? 1 : 0;
+        }
+        break;
     case Kind::Trigger:
         if (t.has("OnTrigger")) {
             const Value args[] = {call.name,

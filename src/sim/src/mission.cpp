@@ -730,7 +730,13 @@ void Simulation::dispatch_mission_calls() {
             if (!mission_running()) {
                 return;
             }
-            (void)call_mission(call);
+            const int result = call_mission(call);
+            if (call.kind == MissionCall::Kind::CheckMoveCollision && result == 1) {
+                // Script commands may have removed the vehicle or reallocated movers.
+                if (auto* m = world_.mover(call.object); m && m->waiting_area == static_cast<std::uint32_t>(call.params[0])) {
+                    m->ignore_area = true;
+                }
+            }
         }
     }
 }

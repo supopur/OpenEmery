@@ -295,7 +295,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     }
     for (const auto& e : map.entities) {
         if (e.kind == model::MapEntityKind::VirtualObject && e.area && e.area->points.size() >= 3) {
-            virtual_areas_.push_back({e.name, e.area->points});
+            virtual_areas_.push_back({e.name, e.area->points, e.reference});
         }
         if (e.kind == model::MapEntityKind::SpawnPoint) {
             spawn_points_.push_back({e.name, e.points.empty() ? Vec3{} : e.points.front()});
@@ -418,6 +418,17 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     }
     rng_ = setup.seed * 6364136223846793005ull + 1442695040888963407ull;
     build_spawners(map);
+    // Maps can seed a traffic stream with cars already partway along its path.
+    // These have map IDs and consume no spawn slots.
+    for (const auto& [id, path] : on_paths) {
+        Mover* m = world_.mover(id);
+        if (m && m->ground_vehicle() && !is_player_unit(id) &&
+            std::ranges::any_of(spawners_, [path](const Spawner& sp) { return sp.vehicles && sp.path == path; })) {
+            m->traffic = true;
+            world_.set_flags(m->slot, world_.flags(m->slot) | kTraffic);
+            traffic_.push_back({id, static_cast<std::uint32_t>(spawners_.size()), {}});
+        }
+    }
     build_signals(map);
     build_water_air(map);
     // The delegated constructor built fires for an empty world; now for the map's objects.
@@ -1439,10 +1450,13 @@ void Simulation::apply(const CommandMessage& msg) {
                     if (c.area >= virtual_areas_.size() ||
                         !grid_.set_area_terrain(virtual_areas_[c.area].polygon, c.terrain)) {
                         reject("no such area or terrain type '" + c.terrain + "'");
-                    } else if (!nav_mesh_.empty() &&
-                               !nav_mesh_.set_area_terrain(virtual_areas_[c.area].polygon, c.terrain)) {
-                        // Detour has a finite area table. Never serve stale paths on overflow.
-                        nav_mesh_ = {};
+                    } else {
+                        auto& area = virtual_areas_[c.area];
+                        area.terrain = c.terrain;
+                        if (!nav_mesh_.empty() && !nav_mesh_.set_area_terrain(area.polygon, c.terrain)) {
+                            // Detour has a finite area table. Never serve stale paths on overflow.
+                            nav_mesh_ = {};
+                        }
                     }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetDayCycle>) {
@@ -4421,10 +4435,13 @@ bool Simulation::recover_vehicle(Mover& m) {
     const bool evading = !m.actions.empty() && m.actions.front().type == Action::Type::Evade;
     const bool moving_to_point = !m.actions.empty() && m.actions.front().type == Action::Type::Move;
     const bool following = !m.actions.empty() && m.actions.front().type == Action::Type::FollowPath;
-    const bool escaping = (moving_to_point || following) && !m.stopped_by_roadblock && occupied_getaway(*this, m);
-    if (m.recovery_delay > 0 || m.phasing_time >= 0 || m.ghost_time > 0 || cls == MoverClass::Boat ||
-        cls == MoverClass::Ship ||
-        (!escaping && (m.traffic || following || (!evading && !moving_to_point && !is_player_unit(m.id))))) {
+    if (m.stopped_by_roadblock || m.recovery_delay > 0 || m.phasing_time >= 0 || m.ghost_time > 0 ||
+        cls == MoverClass::Boat || cls == MoverClass::Ship) {
+        return false;
+    }
+    const bool escaping = (moving_to_point || following) && occupied_getaway(*this, m);
+    const bool patrol = following && !m.traffic && !m.chasing && is_player_unit(m.id);
+    if (!escaping && !patrol && (m.traffic || following || (!evading && !moving_to_point && !is_player_unit(m.id)))) {
         return false;
     }
     const auto start = Clock::now();
@@ -4792,6 +4809,7 @@ bool Simulation::drive(Mover& m) {
     }
 
     float new_heading = m.heading;
+    m.blocker = {}; // a past encounter is not evidence of a current deadlock
     ObjectId traffic_blocker{};
     bool at_light = false; // waiting at a red traffic light
     if (m.backing) {
@@ -4924,6 +4942,7 @@ bool Simulation::drive(Mover& m) {
                                             std::cos(o.heading - m.heading) > 0.5f);
             });
         }
+        std::uint32_t waiting_area = 0;
         // Traffic stops before an area shut to it: red lights, stop signs, rail gates and
         // closed station exits. The vehicle keeps its place until the area reopens.
         if (!chasing && m.response == Response::None && world_.owner(m.slot) == kNoPlayer && !grid_.empty()) {
@@ -4933,12 +4952,42 @@ bool Simulation::drive(Mover& m) {
             if (!closed(nose)) { // one already inside drives out
                 const float reach = std::max(150.0f, m.speed * m.speed / (2 * std::max(decel, 1.0f)) + 100);
                 for (float d = 50; d <= reach; d += 50) {
-                    if (closed(nose + forward * d)) {
+                    const Vec3 probe = nose + forward * d;
+                    if (closed(probe)) {
+                        // Notify on contact, not every frame of the wait (that would restart
+                        // the script's timer). Match the painted cell, including thin strips.
+                        if (d <= 60 && mission_running()) {
+                            const auto cell = *grid_.cell_at(probe.x, probe.y);
+                            const Vec3 centre = grid_.cell_center(cell);
+                            const auto& terrain = grid_.types()[grid_.type_of_cell(cell)].name;
+                            const auto matches = [&](std::size_t i) {
+                                return is_in_virtual_object(i, centre) && equal_ci(virtual_areas_[i].terrain, terrain);
+                            };
+                            if (m.waiting_area && matches(m.waiting_area - 1)) {
+                                waiting_area = m.waiting_area;
+                            } else {
+                                for (auto i = virtual_areas_.size(); i > 0; --i) {
+                                    if (!matches(i - 1)) continue;
+                                    waiting_area = static_cast<std::uint32_t>(i);
+                                    MissionCall call;
+                                    call.kind = MissionCall::Kind::CheckMoveCollision;
+                                    call.object = m.id;
+                                    call.params[0] = static_cast<std::int32_t>(i);
+                                    queue_mission_call(call);
+                                    break;
+                                }
+                            }
+                        }
+                        if (waiting_area && waiting_area == m.waiting_area && m.ignore_area) break;
                         target = std::min(target, std::sqrt(2 * decel * std::max(0.0f, d - 60)));
                         break;
                     }
                 }
             }
+        }
+        if (m.waiting_area != waiting_area) {
+            m.waiting_area = waiting_area;
+            m.ignore_area = false;
         }
         // Traffic waits at a red light (traffic_lights.cpp).
         if (!signals_.empty() && !chasing && m.response == Response::None && world_.owner(m.slot) == kNoPlayer) {
@@ -5075,10 +5124,11 @@ bool Simulation::drive(Mover& m) {
     } else {
         m.jam_time = std::max(0.0f, m.jam_time - 2 * dt);
     }
-    // A red light or yielding is no jam. Ordinary traffic also waits in the queue
-    // behind it. A getaway can work round a parked car near a green light.
-    if (at_light || m.yield_time > 0 ||
-        (!chasing && m.queued && world_.owner(m.slot) == kNoPlayer && signal_wait_at(pos) > 0 &&
+    // Only the actual stop line holds a commandable unit. In single player a unit
+    // may have no owner and still need to manoeuvre around a queue on patrol.
+    const bool unit = ordered || (following_path && !m.traffic && is_player_unit(m.id));
+    if (at_light || (m.waiting_area && !m.ignore_area) || (m.yield_time > 0 && !unit) ||
+        (!chasing && m.queued && !unit && world_.owner(m.slot) == kNoPlayer && signal_wait_at(pos) > 0 &&
          !occupied_getaway(*this, m))) {
         m.jam_time = 0;
     }
@@ -6686,6 +6736,16 @@ void Simulation::retire_traffic() {
         }
         return stuck(m);
     };
+    // Two crossing streams can each see the other as the next car ahead. Once
+    // both have exhausted their chance to back out, remove just one of the pair.
+    const auto deadlocked = [&](const Mover& m) {
+        if (!m.blocker || m.blocked_time < 12 || m.waiting_area || m.halted_time > 0) return false;
+        const auto* other = world_.mover(m.blocker);
+        // The driver with priority may creep a few units every time it tries again.
+        return other && other->traffic && other->blocker == m.id && other->idle_time >= 12 &&
+               other->blocked_time >= 1 && !other->waiting_area && !other->path_paused && !other->stopped_by_roadblock &&
+               other->halted_time <= 0 && untouched(*other);
+    };
     for (std::size_t k = 0; k < traffic_.size();) {
         TrafficObject& t = traffic_[k];
         Mover* m = world_.mover(t.id);
@@ -6719,7 +6779,8 @@ void Simulation::retire_traffic() {
         } else if (m && m->actions.empty() && m->traffic_failed) {
             drop = true; // its path cannot be driven
             ++stats_.traffic_stuck;
-        } else if (m && untouched(*m) && hopeless(*m)) {
+        } else if (m && untouched(*m) &&
+                   ((!m->path_paused && !m->stopped_by_roadblock && deadlocked(*m)) || hopeless(*m))) {
             // Hopelessly stuck: NPC traffic only, never player units, a script's, or held by a roadblock.
             drop = true;
             ++stats_.traffic_stuck;
@@ -6732,7 +6793,7 @@ void Simulation::retire_traffic() {
             world_.remove(t.id);
             events_.push_back(event::Removed{t.id});
         }
-        --spawners_[t.spawner].alive;
+        if (t.spawner < spawners_.size()) --spawners_[t.spawner].alive;
         if (k + 1 < traffic_.size()) {
             t = std::move(traffic_.back());
         }
@@ -7424,6 +7485,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     auto& spawned = out.spawned.refill();
     spawned.clear();
     for (const auto& t : traffic_) {
+        if (t.spawner >= spawners_.size()) continue; // already placed on the map
         spawned.push_back({t.id, t.prototype, {}, world_.mover(t.id) && world_.mover(t.id)->vehicle_like()});
     }
     for (const ObjectId id : created_) {

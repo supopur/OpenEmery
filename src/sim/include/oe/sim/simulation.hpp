@@ -1224,6 +1224,7 @@ class Simulation {
     struct VirtualArea {
         std::string name;
         std::vector<Vec3> polygon;
+        std::string terrain;
     };
     std::vector<VirtualArea> virtual_areas_;
     struct SpawnPointInfo {

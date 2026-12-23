@@ -437,6 +437,12 @@ the event queue (`RaiseEvent` and engine events).
 object's grid cells; a type that restricts nobody puts the ground and streets back (other
 areas overlapping it are not repainted). Road traffic without an owner stops before cells a script
 closed to `Traffic` (`TLRed`, `Barricade`) and before the map's own `TLRed` areas.
+A running mission receives `OnCheckMoveCollision` once when a vehicle reaches a
+closed area. The engine matches the painted grid cell to the virtual object and
+delivers the callback after stepping the movers so scripts can safely issue commands.
+Montana uses this to start a three-second stop, check for crossing traffic and open
+the lane. Calling it every tick would restart the wait. `MCC_IGNORE_CONTINUE`
+lets this vehicle through while the area stays closed for others.
 
 **Legacy clock speed, terrain and placement.** `Game::SetTimeSpeed(n)` sets how many clock
 seconds pass per simulated second (**likely**). `Actor::SetTerrain` changes a mover's
@@ -1694,7 +1700,10 @@ gridlock timers intact.
 A blocked manoeuvre more than 1.5 vehicle lengths (clamped to 400–800 units) from
 the end keeps retrying instead of reporting arrival after 8 s.
 Searches are spaced at least 5 s apart on the same order and use the same worker as initial
-planning. Signal waits and ordinary map traffic do not trigger recovery. Occupied
+planning. Commandable units on scripted patrols can also reverse and rejoin their
+path. A nearby signal alone does not reset a unit's jam timer, even when the unit
+has no player owner. Actual red lights and scripted stops still hold the unit.
+Ordinary map traffic does not trigger recovery. Occupied
 getaways can recover on scripted paths even before pursuit. In a chase both the
 getaway car and its pursuers recover.
 
@@ -1783,6 +1792,11 @@ Spawn clearance uses the live spatial index after these removals, including vehi
 spawned earlier in the same tick. Spawned objects carry `kTraffic`, follow the path and are removed (event
 `Removed`) at its end. The snapshot lists the traffic alive with its prototype, so
 views create and drop what they draw.
+
+Maps can also place civilian cars partway along a vehicle spawn route. Montana's
+mission map does this on ten routes. These cars retire with the stream at the exit,
+retain their map IDs and use no spawn slots. The snapshot omits them from the list
+of newly spawned objects. A parked car or a unit on a separate patrol stays independent.
 
 **Stuck traffic and gridlock recovery.** Spawned traffic leaves on successful completion
 of its final non-repeating path, or when its path fails. Untouched NPC traffic (spawned
@@ -2816,6 +2830,7 @@ running:
 | `OnTimer(name, seconds)` | a named timer is due | |
 | `OnCountDownEnded` | the countdown reaches 0 | |
 | `OnTrigger(name, actor)` | each matching actor overlapping an active trigger on each running mission tick | |
+| `OnCheckMoveCollision` | a vehicle reaches a virtual area closed to traffic | halt or ignore and continue |
 | `OnStartBurning`, `OnStopBurning`, `OnObjectFullburned`, `OnCollision`, `OnPhysicsEvent`, `OnHit`, `OnActionTag`, `OnPersonInjured`, `OnPersonKilled` | from the tick's events | |
 | `OnExplode(object)` | before a blast from an object, also in freeplay. Any explicit false answer suppresses the engine blast while keeping scripted effects. | |
 | `OnPreAction(name, data)` | Before an action starts or resumes. `ACTION_SKIP` drops it and `ACTION_CLEAR` empties its list. | |
@@ -2903,7 +2918,8 @@ as a group. The viewer uses pulsing ground rings for them and for `SetHighlighte
 light are still missing. `SetDefaultMessageGroup` supplies the group read by
 `Person::GetMessageGroup`. Per-person overrides and voice selection are open.
 
-**Remaining callbacks** include `OnHalt`, `OnCheckMoveCollision`,
+**Remaining callbacks** include other collision types and the done/clear-list results
+of `OnCheckMoveCollision`, `OnHalt`,
 `OnRedirectVehicle`, `OnHeliHasReachedFollowTarget` and `SerializeTo`/`From`.
 
 ## Script-made units, building ranges, roofs

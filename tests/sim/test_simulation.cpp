@@ -1818,3 +1818,138 @@ TEST_CASE("simulation: a stolen car carries the radar marker and detours on its 
     sim.execute(cmd::RemovePassenger{car, thief});
     CHECK_FALSE(marked());
 }
+
+TEST_CASE("traffic: a map car on a spawn route waits once for a scripted stop and retires at the exit") {
+    auto map = test::flat_map();
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "through";
+    path.points = {{-1900, 0, 0}, {2000, 0, 0}};
+    auto& source = map.entities.emplace_back();
+    source.kind = model::MapEntityKind::SpawnPoint;
+    source.reference = "through";
+    source.spawn.kind = 1;
+    source.spawns = {{"car", 1}};
+    auto& gate = map.entities.emplace_back();
+    gate.kind = model::MapEntityKind::VirtualObject;
+    gate.reference = "closed";
+    gate.area.emplace().points = {{0, -200, 0}, {128, -200, 0}, {128, 200, 0}, {0, 200, 0}};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 1, {-1100, 0, 0}));
+    map.objects.back().path = "through";
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 2, {-1100, 600, 0}));
+    model::TerrainTypes types;
+    auto& closed = types.types.emplace_back();
+    closed.name = "closed";
+    closed.speed[static_cast<std::size_t>(MoverClass::Car)] = 1;
+    types.types.emplace_back().name = "open";
+    types.types.back().speed.fill(1);
+    SimSetup setup;
+    setup.terrain_types = &types;
+    Simulation sim(map, setup);
+    const ObjectId car{1};
+    int calls = 0;
+    bool ignore = false;
+    SUBCASE("the script reopens the lane") {}
+    SUBCASE("the script allows this car through") { ignore = true; }
+    sim.set_mission_handler([&](const MissionCall& call) {
+        if (call.kind != MissionCall::Kind::CheckMoveCollision) return 0;
+        CHECK(call.object == car);
+        CHECK(call.params[0] == 1);
+        ++calls;
+        return ignore ? 1 : 0;
+    });
+    sim.execute(cmd::SetMissionActive{true});
+    Snapshot snapshot;
+    sim.write_snapshot(snapshot);
+    CHECK(snapshot.spawned.empty());
+    for (int i = 0; i < 140; ++i) sim.tick();
+    REQUIRE(calls == 1);
+    if (!ignore) {
+        REQUIRE(sim.world().exists(car));
+        CHECK(position_of(sim, car).x < 0);
+        sim.execute(cmd::SetAreaTerrain{0, "open"});
+    }
+    for (int i = 0; i < 200 && sim.world().exists(car); ++i) sim.tick();
+    CHECK_FALSE(sim.world().exists(car));
+    CHECK(sim.world().exists(ObjectId{2}));
+    CHECK(calls == 1);
+}
+
+TEST_CASE("simulation: a commandable unit reverses out of a tight queue near an unrelated signal") {
+    auto map = test::flat_map();
+    for (int i = 0; i < 2; ++i) {
+        auto& line = map.entities.emplace_back();
+        line.kind = model::MapEntityKind::VirtualObject;
+        line.name = "traffic_1_" + std::to_string(i);
+        const float y = i == 0 ? 900.f : 1100.f;
+        line.area.emplace().points = {{-900, y, 0}, {-500, y, 0}, {-500, y + 20, 0}, {-900, y + 20, 0}};
+    }
+    SimSetup setup;
+    setup.unstuck_player_vehicles = false;
+    setup.async_planning = true;
+    setup.vehicle_sizes["car"] = {260, 110};
+    bool patrol = false;
+    SUBCASE("move order") {}
+    SUBCASE("scripted patrol") { patrol = true; }
+    auto& path = map.entities.emplace_back();
+    path.name = "patrol";
+    path.kind = model::MapEntityKind::Path;
+    path.points = {{-1000, 0, 0}, {1700, 0, 0}};
+    Simulation sim(map, setup);
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "unit", {-1000, 0, 0}, 0, kNoPlayer});
+    const auto id = sim.world().find_by_name("unit");
+    sim.execute(cmd::SetCommandable{id, true});
+    if (patrol) {
+        sim.execute(cmd::FollowPath{id, "patrol"});
+    } else {
+        sim.execute(cmd::MoveTo{id, {1700, 0, 0}});
+    }
+    for (int i = 0; i < 10; ++i) sim.tick();
+    const auto start = position_of(sim, id);
+    for (int i = 0; i < 5; ++i) {
+        const auto pos = start + Vec3{270 + 280.f * static_cast<float>(i), 0, 0};
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "queue", pos, 0, kNoPlayer});
+    }
+    bool reversed = false;
+    float lateral = 0;
+    for (int i = 0; i < 500; ++i) {
+        sim.tick();
+        reversed |= sim.world().mover(id)->speed < 0;
+        lateral = std::max(lateral, std::abs(position_of(sim, id).y));
+        if (sim.world().mover(id)->actions.empty()) break;
+    }
+    CHECK(reversed);
+    CHECK(lateral > 110);
+    CHECK(position_of(sim, id).x > 1450);
+    CHECK(sim.driving_stats().phasings == 0);
+}
+
+TEST_CASE("traffic: a mutual deadlock clears one civilian and lets the other finish") {
+    auto map = test::flat_map();
+    for (int i = 0; i < 2; ++i) {
+        const float side = i == 0 ? 1.f : -1.f;
+        auto& path = map.entities.emplace_back();
+        path.kind = model::MapEntityKind::Path;
+        path.name = std::to_string(i);
+        path.points = {{-1800 * side, 0, 0}, {1800 * side, 0, 0}};
+        auto& source = map.entities.emplace_back();
+        source.kind = model::MapEntityKind::SpawnPoint;
+        source.reference = std::to_string(i);
+        source.spawn.kind = 1;
+        source.spawns = {{"car", 1}};
+        auto& car = map.objects.emplace_back(placed(model::MapObjectKind::Vehicle,
+                                                    static_cast<std::uint32_t>(i + 1),
+                                                    {-135 * side, 0, 0}, i == 0 ? 0.f : 3.141593f));
+        car.path = std::to_string(i);
+    }
+    Simulation sim(map, {});
+    std::uint32_t stuck = 0, arrived = 0;
+    for (int i = 0; i < 500; ++i) {
+        sim.tick();
+        if (i == 100) CHECK(sim.traffic_alive() == 2);
+        stuck += sim.stats().traffic_stuck;
+        arrived += sim.stats().traffic_arrived;
+    }
+    CHECK(stuck == 1);
+    CHECK(arrived == 1);
+}

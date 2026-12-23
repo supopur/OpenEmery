@@ -107,6 +107,7 @@ struct MissionCall {
         State,          // poll GetMissionState every running tick
         Timer,          // name, value (the timer's seconds)
         CountDownEnded,
+        CheckMoveCollision, // object, params[0] is the one-based virtual area id
         Trigger,        // name, object
         StartBurning,   // object
         StopBurning,    // object

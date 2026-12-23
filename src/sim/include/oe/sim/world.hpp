@@ -246,6 +246,8 @@ struct Mover {
     float lane_free = 1e30f; // vehicles: free way along the chosen lane (local planner), units
     float yield_time = 0;    // vehicles: seconds left giving way to `yield_to` in a deadlock
     ObjectId yield_to;       // vehicles: the vehicle given way to
+    std::uint32_t waiting_area = 0; // one-based virtual area at the nose, notified once per stop
+    bool ignore_area = false;
     float jam_time = 0;      // vehicles: how long it has hardly moved (backing up included)
     float recovery_delay = 0; // seconds before another local vehicle search
     std::uint8_t recovery_tries = 0; // searches since the last new route or success: each waits longer
