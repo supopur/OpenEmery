@@ -50,7 +50,9 @@ among multiple targets, simultaneous heating and suppression, and the precise cu
 in the original remain unverified. Aircraft share the existing area delivery model.
 
 People, one-second placeholder body materials such as Car, and points missing usable
-timings keep the physical behaviour. Explicit OpenEmery fire classes retain agent
+timings keep the physical behaviour. A vehicle body with a one-second burn time stays
+on the physical model even with a longer charge time. Montana's three-second charge
+otherwise consumes all the fuel in about 2.45 seconds and bypasses vehicle energy loss. Explicit OpenEmery fire classes retain agent
 effectiveness and hazard rules. Smoke exposure, health and vehicle energy remain shared.
 See [presentation](presentation.md#fire) for the corresponding effects.
 
@@ -331,9 +333,19 @@ empty. Every mutation dispatches an `oe::sim::Command`.
 `GetNumActiveFireChilds` counts the fire children that are enabled and not burnt out,
 whether they burn or not (**likely**: KH's and the base game's scripts require it to be above
 0 before they set an object alight). It also counts an object's own fire as one active child
-when the object has no fire children and burns. The game's Extinguish (base and BFERF) refuses targets with
-0, and burning cars and trees can be put out in the original, so the original likely counts
-it the same way (**likely**). Before this, a firefighter could not put out a burning car.
+when no child is active and the object burns, or when it smokes and its own fire is
+enabled and still has fuel. Montana checks this count for both Cool and Extinguish.
+
+**Inferred from scripts.** Montana's Vehicle Fire incident calls `SetSmoking(true)`,
+sets `SmokeLevelDuration` to 40 seconds and requests towing immediately. The mission adds
+the fire objective in `OnStartBurning`. OpenEmery advances explicit vehicle smoke with a
+positive duration to ordinary ignition after that many simulation seconds. Repeating
+`SetSmoking(true)` leaves the countdown running. Zero duration leaves smoke under
+script control. Smoke from damage alone starts no countdown.
+
+`SetSmoking(false)` cancels the warning. As a gameplay choice, delivering
+`cool_litres` of cooling agent (default 20 L) during the warning also cancels it.
+The original cooling threshold is unknown.
 
 ## Balancing, calibration & benchmarks (`Release`, Apple M4)
 

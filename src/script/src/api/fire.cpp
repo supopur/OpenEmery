@@ -138,7 +138,14 @@ int GameObject::GetNumActiveFireChilds() const {
     // An object without fire children burns as a whole: its own fire counts as one. The
     // game's Extinguish refuses targets with none, yet burning cars and trees can be put
     // out in the original (likely; docs/fire.md "Script API").
-    return n == 0 && s->fire().is_burning(oid) ? 1 : n;
+    if (n != 0) return n;
+    if (s->fire().is_burning(oid)) return 1;
+    // Cool checks the same count before ignition on a smoking vehicle.
+    if (s->fire().is_smoking(oid)) {
+        const auto own = s->fire().fire(s->fire().own_fire(oid));
+        if (own && own->active && !own->burnt_out) return 1;
+    }
+    return 0;
 }
 
 bool GameObject::HasFireChilds() const {

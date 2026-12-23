@@ -165,6 +165,46 @@ template <class E> bool has_any_event(const std::vector<Event>& events) {
 
 } // namespace
 
+TEST_CASE("fire: scripted vehicle smoke gives time to cool before ignition") {
+    FireWorld w;
+    const auto car = w.spawn(ObjectKind::Vehicle, "car.e4p", {600, 0, 0});
+    w.sim.execute(cmd::SetFireValue{car, {}, FireValue::Smoking, 1});
+    w.sim.execute(cmd::SetFireValue{car, {}, FireValue::SmokeLevelDuration, 2});
+    REQUIRE(w.fire().is_smoking(car));
+    SUBCASE("a repeated smoke command does not postpone ignition or restart it after suppression") {
+        w.run(1);
+        w.sim.execute(cmd::SetFireValue{car, {}, FireValue::Smoking, 1});
+        w.run(0.95f);
+        CHECK_FALSE(w.fire().is_burning(car));
+        w.run(0.05f);
+        REQUIRE(w.fire().is_burning(car));
+        w.sim.execute(cmd::StopBurning{car, {}});
+        w.run(3);
+        CHECK_FALSE(w.fire().is_smoking(car));
+    }
+    SUBCASE("cooling cancels pending ignition") {
+        const auto ff = w.spawn(ObjectKind::Person, "firefighter.e4p", {300, 0, 0});
+        w.sim.execute(cmd::SetEquipment{ff, model::kEquipFireExtinguisher});
+        w.sim.execute(cmd::CoolAction{ff, car, Agent::WaterSpray, ExtinguishMode::Hand, 20, ActionInsert::NewList});
+        w.run(0.5f);
+        CHECK(w.fire().is_smoking(car));
+        w.run(1);
+        CHECK_FALSE(w.fire().is_smoking(car));
+        w.run(2);
+        CHECK_FALSE(w.fire().is_burning(car));
+    }
+    SUBCASE("zero duration leaves smoke under script control") {
+        w.sim.execute(cmd::SetFireValue{car, {}, FireValue::SmokeLevelDuration, 0});
+        w.run(3);
+        CHECK(w.fire().is_smoking(car));
+        CHECK_FALSE(w.fire().is_burning(car));
+        w.sim.execute(cmd::SetFireValue{car, {}, FireValue::Smoking, 0});
+        w.sim.execute(cmd::SetFireValue{car, {}, FireValue::SmokeLevelDuration, 1});
+        w.run(2);
+        CHECK_FALSE(w.fire().is_smoking(car));
+    }
+}
+
 TEST_CASE("fire: a bigger model holds more fuel") {
     model::Map map;
     for (int i = 0; i < 2; ++i) {
@@ -284,6 +324,20 @@ TEST_CASE("fire: mission counts exclude burning people and vehicles") {
     CHECK(w.sim.mission_counter("Burning Houses") == 1);
     w.sim.execute(cmd::StopBurning{object, {}});
     CHECK(w.sim.mission_counter("Burning Objects") == 0);
+}
+
+TEST_CASE("fire: a longer charge time does not make a one-second vehicle body burn out immediately") {
+    const model::FireMaterials materials{{material("Car", 32000, 7000, 1, 3, 450, 90)}};
+    auto setup = FireWorld::setup({}, &materials);
+    setup.fire.original = true;
+    setup.fire.prototypes["car.e4p"].material = "Car";
+    Simulation sim(setup);
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "", {}, 0, kNoPlayer});
+    sim.execute(cmd::Ignite{car, {}, 0});
+    for (int i = 0; i < 100; ++i) sim.tick();
+    CHECK(sim.fire().is_burning(car));
+    CHECK(sim.fire().energy(car) < sim.fire().max_energy(car));
 }
 
 TEST_CASE("fire: original material charge, fuel, stage and extinguishing") {

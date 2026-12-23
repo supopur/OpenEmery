@@ -490,7 +490,10 @@ bool FireSystem::original_point(std::uint32_t i) const {
     if (!original_ || m.duration <= 0 || m.charge <= 0 || (flags_[i] & kPersonFire)) {
         return false;
     }
-    return !(flags_[i] & kOwnFire) || m.duration > 1 || m.charge > 1;
+    if (!(flags_[i] & kOwnFire) || m.duration > 1) return true;
+    // A longer charge time alone does not give a one-second vehicle body usable fuel.
+    const auto* owner = object(owners_[i]);
+    return m.charge > 1 && (!owner || owner->kind != ObjectKind::Vehicle);
 }
 
 float FireSystem::time_to_peak_game(std::uint32_t i) const {
@@ -607,6 +610,10 @@ void FireSystem::start_burning(std::uint32_t i, std::vector<FireEvent>& events, 
     list(i);
     events.push_back(event::Ignited{ids_[i], owners_[i]});
     if (ObjectFire* o = object(owners_[i])) {
+        if (o->smoke_elapsed >= 0) {
+            o->smoke_elapsed = -1;
+            o->smoking = false; // combustion supplies the smoke now
+        }
         touch(*o);
     }
 }
@@ -941,6 +948,13 @@ float FireSystem::cool(ObjectId object_id, FireId fire, Agent agent, float amoun
                 ++places;
             }
         });
+        if (auto* o = object(object_id); places && o && o->smoke_elapsed >= 0 && o->smoke_level_duration > 0) {
+            o->smoke_cooling += amount;
+            if (o->smoke_cooling >= std::max(0.01f, params_.cool_litres)) {
+                o->smoke_elapsed = -1;
+                o->smoking = false;
+            }
+        }
         const float portion = places ? amount / static_cast<float>(places) : 0.0f;
         const float keep = std::exp(-portion / std::max(0.01f, params_.cool_litres));
         for_fires(object_id, fire, [&](std::uint32_t i) {
@@ -1321,8 +1335,12 @@ bool FireSystem::set_value(const World& world, ObjectId object_id, FireId fire, 
         return done;
     case FireValue::Smoking:
         if (o) {
-            o->smoking = value >= 0.5f;
-            // Smoke does not generate heat, so it never goes through start_burning().
+            const bool smoking = value >= 0.5f;
+            if (!smoking || o->smoke_elapsed < 0) {
+                o->smoke_elapsed = smoking && o->kind == ObjectKind::Vehicle && !is_burning(o->id) ? 0 : -1;
+                o->smoke_cooling = 0;
+            }
+            o->smoking = smoking;
             if (o->smoking && o->kind == ObjectKind::Vehicle) {
                 if (const auto i = index_of(o->own); i != kNone) list(i);
             }
@@ -2196,6 +2214,17 @@ void FireSystem::update_objects(const World& world, float dt, std::vector<FireEv
     const float mpu = std::max(1e-4f, params_.metres_per_unit);
 
     for (ObjectFire& o : objects_) {
+        // Scripted vehicle smoke is a warning phase. Advance once per vehicle,
+        // independent of fire point count, visibility and fire simulation LOD.
+        if (o.smoke_elapsed >= 0 && o.smoke_level_duration > 0 && world.exists(o.id)) {
+            o.smoke_elapsed += dt;
+            if (o.destroyed || o.exploded) {
+                o.smoke_elapsed = -1;
+            } else if (o.smoke_elapsed >= o.smoke_level_duration) {
+                ignite(world, o.id, {}, 0, events);
+                o.smoke_elapsed = -1; // a fireproof vehicle must not retry every tick
+            }
+        }
         if (o.kind != ObjectKind::Person || !world.exists(o.id) || o.injured) {
             continue;
         }

@@ -619,6 +619,8 @@ class FireSystem {
         float energy = 0, max_energy = 0, life = 0, max_life = 0;
         float heat_dose = 0, smoke_fed = 0;
         float smoke_level_duration = 0;
+        double smoke_elapsed = -1; // explicit script smoke only, negative when disarmed
+        float smoke_cooling = 0;   // litres delivered during this warning
         float burnt = 0; // share of its fuel burnt
         std::int32_t ignore_energy = 0;
         BurnStatus status = BurnStatus::Normal;

@@ -154,6 +154,7 @@ int TestFiresAndObjects()
     v.SetSmoking(true);
     v.SetSmokeLevelDuration(12.5f);
     if (!v.IsSmoking() || v.GetSmokeLevelDuration() != 12.5f) return -20;
+    if (v.IsBurning() || v.GetNumActiveFireChilds() != 1) return -82;
 
     // Person API
     GameObjectList pl = Game::GetGameObjects("civ_1");
