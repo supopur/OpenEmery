@@ -918,6 +918,11 @@ struct GameServer::Impl {
         if (it == catalog.units.end()) {
             return std::nullopt;
         }
+        const auto role = session->unit_roles.find(lower_ascii(it->prototype));
+        const int type = role == session->unit_roles.end() ? 0 : role->second.second;
+        constexpr int kWaterBomber = 9;
+        const bool bomber = type == kWaterBomber && role->second.first == model::MoverClass::Airplane;
+        if ((bomber || it->target_only) && !m.to_target) return std::nullopt;
         const bool free = m.free && c.host;
         std::vector<std::string> crew_units = catalog.default_crew(*it);
         if (m.crew_chosen) {
@@ -946,7 +951,8 @@ struct GameServer::Impl {
         }
         const std::optional<Entry> chosen = session->entry_for(it->prototype);
         Vec3 start = chosen ? chosen->position : session->centre;
-        start.z = s.ground_height(start.x, start.y);
+        if (!chosen || chosen->medium != 1) start.z = s.ground_height(start.x, start.y);
+        if (bomber) start.z += sim::Simulation::kFlyHeight;
         const float heading = chosen ? std::atan2(chosen->direction.y, chosen->direction.x) : 0;
         if (it->vehicle && chosen && chosen->medium == 0) {
             const bool waiting = !retry && std::any_of(c.pending_calls.begin(), c.pending_calls.end(),
@@ -1004,6 +1010,19 @@ struct GameServer::Impl {
             for (auto unit : previous)
                 s.execute({c.player, sim::cmd::SetSelected{unit, false}});
             s.execute({c.player, sim::cmd::SetSelected{id, true}});
+        }
+        if (bomber) {
+            sim::cmd::ExtinguishAction drop;
+            drop.object = id;
+            drop.point = destination;
+            drop.mode = sim::ExtinguishMode::Air;
+            const float agent = s.fire().params().air_agent;
+            drop.agent = agent >= 0 && agent < sim::kAgentCount - 0.5f
+                             ? static_cast<sim::Agent>(std::lround(agent))
+                             : sim::Agent::WaterSpray;
+            s.execute(drop);
+            s.execute(sim::cmd::ReturnToBase{id, sim::ActionInsert::Append});
+            return std::nullopt;
         }
         // Clear the entry lane before routing to the player's target.
         if (chosen) {

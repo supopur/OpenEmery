@@ -70,7 +70,7 @@ inline void water_drops(Scene& scene) {
             if (!target && scene.world.exists(owner) &&
                 scene.world.kind(scene.world.slot(owner)) != sim::ObjectKind::Person) target = point;
         });
-        if (!target) return;
+        if (!target) break;
         auto at = *target;
         at.z += 1500;
         if (!plane) {
@@ -88,6 +88,7 @@ inline void water_drops(Scene& scene) {
         s.execute(drop);
         REQUIRE(scene.until([&] { return scene.world.mover(plane)->actions.empty(); }, 40));
     }
+    if (plane) s.execute(sim::cmd::Remove{plane});
 }
 
 inline void suppress(Scene& scene, const char* prototype) {

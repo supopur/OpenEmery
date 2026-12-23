@@ -3647,22 +3647,25 @@ bool Simulation::start_action(Mover& m, Action& a) {
         }
         a.target = goal;
         const float reach = mode == ExtinguishMode::Cannon ? fire_.params().cannon_range
-                            : mode == ExtinguishMode::Air  ? 100.0f
                                                            : fire_.params().hand_range;
         if (basket) { // it cannot walk: the target must be in reach of the cannon
             return distance_xy(pos, goal) <= fire_.params().cannon_range;
         }
-        // Close enough: deliver from here; else move to a point within reach first.
-        if (mode == ExtinguishMode::Air || distance_xy(pos, goal) > reach) {
-            Vec3 spot = goal;
-            if (mode != ExtinguishMode::Air) {
-                const float d = distance_xy(pos, goal);
-                spot = d > 1 ? goal + (pos - goal) * ((reach * 0.8f) / d) : goal;
+        // The aircraft flies the approach itself. A ground route here would
+        // send it through vehicle steering and snap it to the terrain.
+        if (mode == ExtinguishMode::Air) return m.params.mover_class == MoverClass::Airplane;
+        const float d = distance_xy(pos, goal);
+        if (d > reach) {
+            const Vec3 spot = d > 1 ? goal + (pos - goal) * ((reach * 0.8f) / d) : goal;
+            const auto cls = m.params.mover_class;
+            if (cls == MoverClass::Ship || cls == MoverClass::Boat) {
+                // A shore fire can have an approach point deep on land. Pick
+                // navigable water in cannon range, never a spot across the bank.
+                if (grid_.passable(cls, spot.x, spot.y) && plan_move(m, spot)) return true;
+                const auto near = grid_.nearest_passable(cls, goal, reach);
+                return near && plan_move(m, *near);
             }
-            if (mode != ExtinguishMode::Air && distance_xy(pos, goal) <= reach) {
-                return true;
-            }
-            return plan_move(m, spot) || mode == ExtinguishMode::Air;
+            return plan_move(m, spot);
         }
         return true;
     }
@@ -6431,7 +6434,11 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
         }
         a.target = fire->position;
     }
-    if (water_attack(m, a)) return;
+    if (static_cast<ExtinguishMode>(a.mode) == ExtinguishMode::Air) {
+        if (!fly(m, a)) return;
+    } else if (water_attack(m, a)) {
+        return;
+    }
     // Still on the way into reach.
     if (m.next < m.route.size()) {
         const bool there = m.vehicle_like() ? drive(m) : walk(m, 1);
@@ -6445,7 +6452,7 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
     const auto agent = static_cast<Agent>(std::min<std::uint8_t>(a.agent, kAgentCount - 1));
     const Vec3 pos = world_.position(m.slot);
     if (mode == ExtinguishMode::Air) {
-        if (fire_.original()) events_.push_back(event::AirDrop{a.target});
+        events_.push_back(event::AirDrop{a.target});
         const float drop = a.value > 0.0f ? a.value : fire_.params().air_drop_litres;
         fire_.extinguish_area(a.target, fire_.params().air_radius, agent, drop, fire_events_);
         if (fire_.params().agents_enabled < 0.5f || fire_.params().agents[static_cast<std::size_t>(agent)].cools >= 0.5f) {

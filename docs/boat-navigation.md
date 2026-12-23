@@ -24,3 +24,9 @@ changing surface levels remain approximate.
 The simulation test `water navigation: boats and ships move around an
 island at launch height` checks both terrain classes on a synthetic map
 without waterways and a second order aimed at the shore.
+
+The fireboat keeps the water entry's elevation. When the shoreward
+approach for a cannon order is on land, the boat searches for water
+within cannon range of the target. On Mission 12 the installed dispatch
+test shuts off the oil supply, orders the ship to extinguish a fire
+on the rig and sends it back through the water exit.

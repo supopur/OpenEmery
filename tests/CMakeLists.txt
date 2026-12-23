@@ -306,6 +306,7 @@ oe_add_tests(server
   LIBS oe::server oe::net oe::codec
   SOURCES
     server/test_server.cpp
+    script/test_emergency_dispatch.cpp
     script/test_mission01_game_data.cpp
     script/test_mission02_game_data.cpp
     script/test_mission03_game_data.cpp

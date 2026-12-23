@@ -318,10 +318,13 @@ indexing a fixed 4,096-slot host ring buffer so copied lists share handles and s
 empty. Every mutation dispatches an `oe::sim::Command`.
 
 **Water bomber (LF).** The base LF prototype has an empty command list (**confirmed**).
-Dispatching it to a point currently queues movement only (`src/server/src/server.cpp`).
-The simulation supports an area drop, but dispatch does not issue it or schedule a return
-and refill. The mission tests’ `water_drops` helper (`tests/script/rescue_mission.hpp`)
-places the aircraft above each target and issues the drop directly, bypassing flight and refill.
+Both HUD send buttons request a point. The server checks the target before charging
+the deployment cost. The LF enters at flight height, flies to the point, releases one
+area drop with the configured agent and volume, then returns through the air exit.
+In fleet play the aircraft is available with a full load when it leaves the map.
+No extra refill delay is assumed. The dispatch check in
+`tests/script/test_emergency_dispatch.cpp` uses the airport map and a client order.
+The separate accelerated campaign scenarios still skip journeys between drops.
 
 | Script API (`src/script/src/api/`) | Engine backing (`FireSystem` / `Simulation`) |
 |---|---|
