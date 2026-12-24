@@ -33,7 +33,6 @@ constexpr Partial kPartial[] = {
     {"Game", "SetDefaultMessageGroup", "group stored, voice selection pending"},
     {"GameObject", "SetHighlighted", "mission ground ring"},
     {"Audio", "PlayTextureVideo", "up to eight silent material videos per player"},
-    {"GameObject", "HasArrived", "loop and ping-pong endpoints need validation"},
     {"Weather", "SetHail", "uses snow particles"},
     {"ScriptInterface", "ShowTutorialInstruction", "latest text only, ignores mode, x and y"},
     {"ScriptInterface", "ShowTutorialMessage", "timed player hint, audio shared"},

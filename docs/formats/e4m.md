@@ -492,7 +492,7 @@ at the stored width on each side, the street edges.
 | `32B` head | bbox (zeros) + `u32 0x105`, `u32 0x102` | **confirmed** |
 | `pm` | `0`/`2` in the files; `2` closes the path (one more segment, last point to first), so `pm` is most likely the legacy `PathType`: 0 forward, 1 backward, 2 loop, 3 ping-pong | **likely** |
 | offsets | `max(0, cnt-1)` floats, one for each consecutive pair of points. Likely lateral distance to the right of the line, in world units. Read into `MapEntity::widths` | **confirmed** count, **likely** meaning |
-| speed | one `f32` even on loops, before the closing offset. Stored in `extra.speed` | **likely** |
+| speed | one `f32` even on loops, before the closing offset. Stored in `extra.speed` | **confirmed** |
 | closing offset | one more `f32` for the last-to-first segment of a nonempty loop only | **likely** |
 | flag | final `u8`, stored in `extra.flag` | **unknown** |
 

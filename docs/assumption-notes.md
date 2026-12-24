@@ -277,13 +277,8 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/api/paths_math.cpp
 
-- [L171](../src/script/src/api/paths_math.cpp#L171) Likely: map paths have no separate per-point IDs in MapPath, so point index is the ID.
-- [L198](../src/script/src/api/paths_math.cpp#L198) Likely: shortest 3D Euclidean distance from pos to any segment of the path polyline (including the closing segment for loop paths, mode == 2).
-- [L229](../src/script/src/api/paths_math.cpp#L229) Likely: returns the path vertex matching GetNearestPointIndex.
-- [L236](../src/script/src/api/paths_math.cpp#L236) `Path::GetPathSpeed` — valid paths return 1.6 m/s, invalid paths return zero.
 - [L256](../src/script/src/api/paths_math.cpp#L256) Likely: degrees, intrinsic Z-Y-X (yaw around +Z, pitch around +Y, roll around +X), row-major 3x3 matching oe::sim::rotation_z and LADirectionalLights.script.
 - [L286](../src/script/src/api/paths_math.cpp#L286) Likely: row-major 3x3 in-place product a = a * b.
-- [L492](../src/script/src/api/paths_math.cpp#L492) `GameObject::GetCurrentPathSpeed` — likely as GameObject::PushActionUsePath takes it: metres per second; 0 off a path.
 
 ### src/api/person_state.cpp
 
@@ -642,7 +637,6 @@ The [runtime report](../src/script/src/script_report.cpp) identifies these imple
 | `Game::SetDefaultMessageGroup` | group stored, voice selection pending |
 | `GameObject::SetHighlighted` | mission ground ring |
 | `Audio::PlayTextureVideo` | up to eight silent material videos per player |
-| `GameObject::HasArrived` | loop and ping-pong endpoints need validation |
 | `Weather::SetHail` | uses snow particles |
 | `ScriptInterface::ShowTutorialInstruction` | latest text only, ignores mode, x and y |
 | `ScriptInterface::ShowTutorialMessage` | timed player hint, audio shared |

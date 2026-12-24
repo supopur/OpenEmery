@@ -319,7 +319,8 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         }
         if (e.kind == model::MapEntityKind::Path && !e.points.empty()) {
             const auto mode = static_cast<std::uint8_t>(std::min<std::uint32_t>(e.path_mode, 3));
-            paths_.push_back({e.name, e.points, mode, false, path_lane(e)});
+            const float speed = e.extra.get_float("speed").value_or(5.f);
+            paths_.push_back({e.name, e.points, mode, false, path_lane(e), std::isfinite(speed) ? speed : 0});
         }
     }
     std::vector<std::pair<ObjectId, std::uint32_t>> on_paths;
@@ -1760,7 +1761,7 @@ void Simulation::apply(const CommandMessage& msg) {
                             if (path.assigned_track) m->object_path_speed = c.speed;
                             else if (path.started && c.speed > 0) m->params.max_speed = c.speed;
                         }
-                    } else if (m && m->object_path >= 0 && c.step == 0) {
+                    } else if (m && c.step == 0) {
                         m->object_path_speed = c.speed;
                     }
                 }

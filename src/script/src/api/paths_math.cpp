@@ -16,8 +16,6 @@ namespace {
 
 constexpr std::size_t kPathBorrowRingSize = 1024;
 constexpr float kDegToRad = 3.14159265358979323846f / 180.0f;
-// Likely: default path speed when MapPath does not carry per-segment speeds from e4m (unknown field).
-constexpr float kDefaultPathSpeed = 1.6f; // m/s, as SetSpeed takes it
 
 const sim::Simulation::MapPath* resolve_path(const Path& p)
 {
@@ -47,19 +45,32 @@ float dist_sq_3d(oe::Vec3 a, oe::Vec3 b)
     return dx * dx + dy * dy + dz * dz;
 }
 
-float point_segment_dist_sq(oe::Vec3 p, oe::Vec3 a, oe::Vec3 b)
-{
-    const float vx = b.x - a.x;
-    const float vy = b.y - a.y;
-    const float vz = b.z - a.z;
-    const float len_sq = vx * vx + vy * vy + vz * vz;
-    if (len_sq <= 0.0f)
-    {
-        return dist_sq_3d(p, a);
-    }
-    const float t = std::clamp(((p.x - a.x) * vx + (p.y - a.y) * vy + (p.z - a.z) * vz) / len_sq, 0.0f, 1.0f);
-    const oe::Vec3 proj{a.x + vx * t, a.y + vy * t, a.z + vz * t};
-    return dist_sq_3d(p, proj);
+// Position queries use the authored centre line. The point and arrival
+// accessors below use the two directional lanes.
+struct Projection {
+    oe::Vec3 point{};
+    float distance_sq = std::numeric_limits<float>::max();
+};
+
+Projection project(const sim::Simulation::MapPath& path, oe::Vec3 target) {
+    using sim::operator-;
+    using sim::operator+;
+    using sim::operator*;
+    Projection best;
+    const auto& points = path.points;
+    const auto segment = [&](oe::Vec3 a, oe::Vec3 b) {
+        const auto v = b - a;
+        const auto w = target - a;
+        const float length_sq = dist_sq_3d(a, b);
+        const float dot = v.x * w.x + v.y * w.y + v.z * w.z;
+        const float t = length_sq > 0 ? std::clamp(dot / length_sq, 0.f, 1.f) : 0.f;
+        const auto point = a + v * t;
+        const float d = dist_sq_3d(point, target);
+        if (d < best.distance_sq) best = {point, d};
+    };
+    for (std::size_t i = 1; i < points.size(); ++i) segment(points[i - 1], points[i]);
+    if (path.mode == 2 && !points.empty()) segment(points.back(), points.front());
+    return best;
 }
 
 int nearest_vertex_index(const sim::Simulation::MapPath& path, oe::Vec3 target)
@@ -158,7 +169,7 @@ Vector Path::GetPoint(int index)
     {
         return {};
     }
-    return bridge::vec_to_legacy(p->points[static_cast<std::size_t>(index)]);
+    return bridge::vec_to_legacy(p->vehicle_point(static_cast<std::size_t>(index), true));
 }
 
 int Path::GetPointID(int index)
@@ -168,7 +179,7 @@ int Path::GetPointID(int index)
     {
         return -1;
     }
-    // Likely: map paths have no separate per-point IDs in MapPath, so point index is the ID.
+    // The forward list assigns consecutive IDs on construction.
     return index;
 }
 
@@ -180,7 +191,7 @@ Vector Path::GetStartPosition() const
         return {};
     }
     // Mode 1 is backward (docs/sim.md "Map paths"), where the path starts at the last point.
-    return bridge::vec_to_legacy(p->mode == 1 ? p->points.back() : p->points.front());
+    return bridge::vec_to_legacy(p->vehicle_point(p->mode == 1 ? p->points.size() - 1 : 0, p->mode != 1));
 }
 
 float Path::GetDistance(const Vector& pos) const
@@ -190,23 +201,8 @@ float Path::GetDistance(const Vector& pos) const
     {
         return 0.0f;
     }
-    const oe::Vec3 target = bridge::vec_from_legacy(pos);
-    if (p->points.size() == 1)
-    {
-        return std::sqrt(dist_sq_3d(target, p->points[0]));
-    }
-    // Likely: shortest 3D Euclidean distance from pos to any segment of the path polyline
-    // (including the closing segment for loop paths, mode == 2).
-    float best_d2 = std::numeric_limits<float>::max();
-    for (std::size_t i = 0; i + 1 < p->points.size(); ++i)
-    {
-        best_d2 = std::min(best_d2, point_segment_dist_sq(target, p->points[i], p->points[i + 1]));
-    }
-    if (p->mode == 2 && p->points.size() >= 3)
-    {
-        best_d2 = std::min(best_d2, point_segment_dist_sq(target, p->points.back(), p->points.front()));
-    }
-    return std::sqrt(best_d2);
+    if (p->points.size() == 1 && p->mode != 2) return 1.e30f;
+    return std::sqrt(project(*p, bridge::vec_from_legacy(pos)).distance_sq);
 }
 
 int Path::GetNearestPointIndex(const Vector& pos)
@@ -226,15 +222,13 @@ Vector Path::GetNearestPoint(const Vector& pos)
     {
         return {};
     }
-    // Likely: returns the path vertex matching GetNearestPointIndex.
-    const int idx = nearest_vertex_index(*p, bridge::vec_from_legacy(pos));
-    return idx >= 0 ? bridge::vec_to_legacy(p->points[static_cast<std::size_t>(idx)]) : Vector{};
+    return bridge::vec_to_legacy(project(*p, bridge::vec_from_legacy(pos)).point);
 }
 
 float Path::GetPathSpeed()
 {
-    // Likely: MapPath does not yet decode per-path speed from e4m; return a neutral nonzero default for valid paths.
-    return resolve_path(*this) ? kDefaultPathSpeed : 0.0f;
+    const auto* path = resolve_path(*this);
+    return path ? path->speed : 0.f;
 }
 
 void Path::SetOnFinishDeleteObject(bool delete_on_finish)
@@ -437,7 +431,7 @@ bool GameObject::HasArrived(const char* name, float radius) {
     for (const auto& path : s->paths()) {
         if (path.points.empty() || !bridge::equal_ci(path.name, name)) continue;
         const bool at_end = forward ? path.mode == 0 : path.mode == 1;
-        const auto& goal = at_end ? path.points.back() : path.points.front();
+        const auto goal = path.vehicle_point(at_end ? path.points.size() - 1 : 0, at_end);
         return std::hypot(pos.x - goal.x, pos.y - goal.y) <= radius;
     }
     return false;
@@ -474,6 +468,11 @@ void GameObject::SetCurrentPathSpeed(float speed, float step) {
     }
 }
 
+bool GameObject::IsPathPaused() const {
+    const auto* m = path_mover(*this);
+    return m && m->path_paused;
+}
+
 void GameObject::SetPausePath(bool paused) {
     if (const sim::ObjectId id = bridge::as_object(*this); bridge::simulation() && id) {
         bridge::execute(sim::cmd::SetPathPaused{id, paused});
@@ -484,7 +483,6 @@ void GameObject::RemoveRouterObject() {
     RemoveFromRouter();
 }
 
-// **likely** as GameObject::PushActionUsePath takes it: metres per second; 0 off a path.
 float GameObject::GetCurrentPathSpeed() const {
     if (const auto* m = path_mover(*this)) {
         if (!m->actions.empty() && m->actions.front().started &&

@@ -1878,7 +1878,10 @@ direction subtracts the displacement. Spawn position, clearance, heading, route
 progress, steering, the coarse simulation and the HUD share that lane. No street
 offset is added to it, even with a siren. A zero offset means drive as drawn.
 Offsets outside 0–1024 units or nonfinite values are treated as zero.
-Pedestrians and script queries keep the original points.
+Pedestrians use the original points. Script distance and nearest position use the
+3D centre line. The nearest index selects a vertex. Indexed points use the forward
+lane and backward paths start at the opposite end on the reverse lane.
+`GetPathSpeed` reads the authored speed, defaulting to 5 when absent.
 
 Only paths missing a complete set of offsets fall back to street widths. A
 roughly parallel segment within 0.3 street half widths of the centre gets the
@@ -3151,7 +3154,8 @@ the destination is inside. With a footprint its geometry decides.
 
 Mission 3 checks `HasArrived` after sending people along named paths. We test the
 ground distance to the first matching path's endpoint, even during another route.
-Direction and path mode select the endpoint. Loop and ping-pong cases need live checks. The base result strings contain five pairs of comments
+Direction and path mode select the endpoint. Loop and ping-pong paths use
+the reverse lane's end in either direction. The base result strings contain five pairs of comments
 (`SUPERV_RES01A/B` through `05A/B`). `GetDefaultCommentForEfficiency` uses
 inclusive cutoffs of 90%, 70%, 50% and 30%, chooses a variant with the script
 random generator and avoids repeating the previous key. On mission success, `GetSuccessComment`

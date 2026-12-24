@@ -407,7 +407,7 @@ const FunctionInfo kFunctions[] = {
     {"GameObject", "HasObjectPath", "bool GameObject::HasObjectPath(const char*)", true},
     {"GameObject", "IsForwardOnPath", "bool GameObject::IsForwardOnPath() const", true},
     {"GameObject", "GetObjectPath", "Path GameObject::GetObjectPath() const", true},
-    {"GameObject", "IsPathPaused", "bool GameObject::IsPathPaused() const", false},
+    {"GameObject", "IsPathPaused", "bool GameObject::IsPathPaused() const", true},
     {"GameObject", "SetPausePath", "void GameObject::SetPausePath(bool)", true},
     {"GameObject", "SetCurrentPathSpeed", "void GameObject::SetCurrentPathSpeed(float, float)", true},
     {"GameObject", "GetCurrentPathSpeed", "float GameObject::GetCurrentPathSpeed() const", true},

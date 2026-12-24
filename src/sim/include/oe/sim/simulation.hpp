@@ -871,6 +871,7 @@ class Simulation {
         bool on_finish_delete_object = false;
         // Right-hand lane displacement at each point. Reversed travel subtracts it.
         std::vector<Vec3> lane;
+        float speed = 5.f;
         Vec3 vehicle_point(std::size_t i, bool forward) const;
     };
     const std::vector<MapPath>& paths() const { return paths_; }

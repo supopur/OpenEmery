@@ -11,7 +11,7 @@ All distances are in world units unless labelled otherwise.
 - **Open** means the original's answer is missing. **Choice** marks an intentional OpenEmery rule where matching internals is outside the goal.
 
 The [source appendix](assumption-notes.md) indexes source comments and separately lists
-[42 partial script calls](assumption-notes.md#partial-script-calls) from the runtime reporter.
+[41 partial script calls](assumption-notes.md#partial-script-calls) from the runtime reporter.
 Some notes overlap. This is a working-tree review, not a count of distinct bugs.
 It covers explicit uncertainty and additional rules found by reading code and project research.
 Untagged assumptions can remain. The initial review was based on source notes. Follow-up [911 measurements](legacy/behaviour.md#911-compatibility-measurements)
@@ -66,7 +66,7 @@ An OpenEmery regression test establishes what we implement. Confirmation of pari
 | Status | Current rule and evidence | Discriminating check |
 |---|---|---|
 | Partial | [SetSpeed](../src/script/src/api/bridge.hpp) uses 50 world units per second per script unit. GetSpeed returns the configured maximum even at rest. [Shooting](../src/script/src/api/violence.cpp) uses 50. [Crowd ranges](../src/sim/src/crowds.cpp) and [physics](../src/sim/include/oe/sim/physics.hpp) use 100 units per metre. [glTF import](../src/codec/include/oe/codec/gltf/gltf.hpp) defaults to 50 units per metre. | [911](legacy/behaviour.md#movement-and-shooting-distances) uses 50 for two movement increments and 50 × range − 10 for gangster target selection. Measure steady travel. Read speed at rest, in motion and while braking. Calibrate each API separately. |
-| Inferred | [Paths](../src/script/src/api/paths_math.cpp) use indices as point IDs, closest vertices for point queries and 3D segment distance for distance queries. Valid paths default to 1.6 m/s. Modes 0–3 mean forward, backward, loop and ping-pong. HasArrived checks the first matching route in XY using its mode and the travel direction. | Query halfway along a sloped segment. Traverse both directions and check endpoints above and below the path. |
+| Measured | [Path queries](legacy/compatibility-checks.md#path-queries) distinguish projected positions, vertex indices and directional lane endpoints. | Check the frame when direction changes on a live ping-pong route. |
 | Choice | [Navigation](sim.md) combines road, mesh and grid routes. Street width is inferred from lane centres. Intersection grouping, signal timing, fallback vehicle dynamics, local passing and parking rotation are tuned. | Compare lane centres, queues, arrival heading and recovery on the same blocked junction. |
 | Partial | [Movement actions](../src/script/src/api/units.cpp) ignore the move boolean, turn float and final glide float. [911 position moves](legacy/scripts.md#command-checks-in-911) distinguish the boolean without a hose. Gliding goes straight through obstacles. | Vary one argument per run and compare collision, duration and completion. |
 | Estimate | [Response rules](../src/sim/include/oe/sim/lights.hpp) drop the siren and cap speed at 60% within 2500 of route end. Automatic brake lights use 25% braking and hold 0.4 s. Blinkers look 1500 ahead for a 0.95-radian turn over 500 and hold 1.5 s. | Approach the same bend and stop at two speeds with and without scripted lights. |

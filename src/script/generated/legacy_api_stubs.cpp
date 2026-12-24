@@ -89,7 +89,6 @@ void GameObject::SetParticleEffectDirection(const float, const float, const floa
 void GameObject::SetParticleEffectSpeed(const float) {}
 void GameObject::SetParticleEffectSize(const float) {}
 bool GameObject::HasParticleEffectEnded() { return false; }
-bool GameObject::IsPathPaused() const { return false; }
 bool GameObject::GetPhysicsAngularVelocity(int, Vector&) { return false; }
 bool GameObject::ReplacePhysicsObject(const GameObject*) { return false; }
 bool GameObject::HasHadContact() const { return false; }

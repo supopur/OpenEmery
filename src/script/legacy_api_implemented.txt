@@ -1340,6 +1340,7 @@ System::SetEnv(const char*,int)
 System::SetEnv(const char*,const char*)
 System::SetEnv(const char*,float)
 Actor::RemoveFromRouter()
+GameObject::IsPathPaused() const
 GameObject::SetPausePath(bool)
 SpawnPoint::SetEnabled(bool)
 GameObject::RemoveRouterObject()

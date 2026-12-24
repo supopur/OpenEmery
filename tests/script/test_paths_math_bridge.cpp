@@ -31,6 +31,7 @@ model::Map make_path_map() {
     fwd.name = "Road_A";
     fwd.points = {{0, 0, 0}, {100, 0, 0}, {100, 100, 0}};
     fwd.path_mode = 0;
+    fwd.extra.set("speed", 7.25f);
     m.entities.push_back(fwd);
 
     model::MapEntity back;
@@ -109,8 +110,9 @@ int CheckPaths()
     // Nearest vertex to (95, 10, 0) is index 1 at (100, 0, 0).
     if (p0->GetNearestPointIndex(Vector(95.0f, 10.0f, 0.0f)) != 1) return -12;
     Vector np = p0->GetNearestPoint(Vector(95.0f, 10.0f, 0.0f));
-    if (!Near(np.x, 100.0f) || !Near(np.y, 0.0f)) return -13;
-    if (!(p0->GetPathSpeed() > 0.0f)) return -14;
+    if (!Near(np.x, 100.0f) || !Near(np.y, 10.0f)) return -13;
+    if (!Near(p0->GetPathSpeed(), 7.25f)) return -14;
+    if (!Near(roads.GetPath(1)->GetPathSpeed(), 5.f)) return -22;
 
     // Out-of-bounds path is invalid.
     if (roads.GetPath(2)->IsValid()) return -15;
@@ -145,7 +147,7 @@ int QueuePatrol()
     if (unit->IsForwardOnPath() || !Near(unit->GetCurrentPathSpeed(), 27.0f)) return -10;
     unit->RemoveObjectPath();
     unit->SetCurrentPathSpeed(33.0f);
-    if (!Near(unit->GetCurrentPathSpeed(), 0.0f)) return -11;
+    if (!Near(unit->GetCurrentPathSpeed(), 33.0f)) return -11;
     if (unit->HasObjectPath(NULL)) return -4;
     unit->SetSpeed(1.0f);
     unit->PushActionWait(ACTION_NEWLIST, 0.15f);
@@ -163,10 +165,11 @@ int CheckElsewhere()
 {
     GameObjectList list("patrol");
     GameObject *unit = list.GetObject(0);
+    if (unit->IsPathPaused()) return -3;
     unit->SetPausePath(true);
+    if (!unit->IsPathPaused()) return -4;
     unit->SetCurrentPathSpeed(unit->GetCurrentPathSpeed() + 2.0f, false);
     if (!Near(unit->GetCurrentPathSpeed(), 4.0f)) return -2;
-    // Still following road_a: another path's end does not count, however close.
     if (!list.GetObject(0)->HasArrived("Loop_Path", 1000.0f)) return -1;
     return 1;
 }
@@ -453,4 +456,65 @@ int Fly()
     CHECK(actions[1].target == sim.paths()[0].points[2]);
     CHECK(actions[2].target == sim.paths()[3].points[0]);
     CHECK(actions[3].target == sim.paths()[3].points[1]);
+}
+
+TEST_CASE("script: arrival and start positions use directional lanes for all path modes") {
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    const auto sid = (*host)->load_source("lane.script", R"(
+int AtGoal()
+{
+    GameObjectList people("walker");
+    return people.GetObject(0)->HasArrived("lane", 5.f) ? 1 : 0;
+}
+int Inspect()
+{
+    PathList paths("lane");
+    Path *p = paths.GetPath(0);
+    Vector first = p->GetPoint(0);
+    Vector start = p->GetStartPosition();
+    Vector projection = p->GetNearestPoint(Vector(40.f, 3.f, 9.f));
+    if (first.y != -10.f || projection.x != 40.f || projection.y != 0.f) return -1;
+    return (int)start.x + (int)start.y;
+}
+int Reverse()
+{
+    GameObjectList people("walker");
+    people.GetObject(0)->SetObjectPath("lane", 2.f, false);
+    return 1;
+}
+)");
+    REQUIRE(sid);
+    for (unsigned mode : {0u, 1u, 2u, 3u}) {
+        auto map = make_path_map();
+        auto& lane = map.entities.front();
+        lane.name = "lane";
+        lane.path_mode = mode;
+        lane.points = {{0, 0, 0}, {100, 0, 0}};
+        lane.widths = {10};
+        if (mode == 2) {
+            // Keep the first corner straight so the same offsets apply.
+            lane.points.push_back({100, 100, 0});
+            lane.points.push_back({-100, 100, 0});
+            lane.points.push_back({-100, 0, 0});
+            lane.widths.resize(5, 10);
+        }
+        Simulation sim(map, SimSetup{});
+        (*host)->set_simulation(&sim);
+        const auto id = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "walker", {}, 0, kNoPlayer});
+        CHECK(call_int(**host, *sid, "Inspect") == (mode == 1 ? 110 : -10));
+        for (const bool forward : {true, false}) {
+            if (!forward) REQUIRE(call_int(**host, *sid, "Reverse") == 1);
+            const bool end = mode == (forward ? 0u : 1u);
+            const float x = end ? 100.f : 0.f;
+            const float y = end ? -10.f : 10.f;
+            sim.execute(cmd::SetPosition{id, {x + 5, y, 300}});
+            CHECK(call_int(**host, *sid, "AtGoal") == 1);
+            sim.execute(cmd::SetPosition{id, {x + 6, y, 300}});
+            CHECK(call_int(**host, *sid, "AtGoal") == 0);
+        }
+        (*host)->set_simulation(nullptr);
+    }
 }

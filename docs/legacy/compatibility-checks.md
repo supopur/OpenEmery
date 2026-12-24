@@ -166,10 +166,22 @@ In the [911 build](behaviour.md#911-compatibility-measurements), setting speed
 successive path updates. The final change stops at the target. This checks
 the speed update in isolation. Update frequency in a live session remains open.
 
-`HasArrived` resolves the first case-insensitive name match and compares XY
-distance inclusively, regardless of the current route. Endpoint selection
-depends on forward travel and path mode. Check loops and direction changes
-at a turning point separately.
+### Path queries
+
+In 32 checks on the 911 build, the four modes, two directions and two lane
+ends were each tested at radius 10 and one unit outside, with a height
+difference of 2000. `HasArrived` checks XY inclusively on the first matching
+name, regardless of the current route. Mode 0 going forward and mode 1
+going backward use the forward lane's last point. All other combinations
+use the reverse lane's last point. Of four start queries, only mode 1
+started at the reverse lane's first point. The timing of direction changes
+at a live turn remains open.
+
+For a straight segment from (0, 0) to (50, 0), querying (20, 15) gave
+(20, 0) and index 0. The position projects onto the centre line while
+the index picks the nearest vertex. An open one-point path has no segment
+and reports distance 1e30. The default path speed is 5. A direct speed
+assignment persists off the path. `IsPathPaused` reads the pause flag.
 
 ### Mission result comments and conditions
 
