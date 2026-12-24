@@ -7551,8 +7551,7 @@ void Simulation::tick() {
     const double next_time = time_of_day_ + static_cast<double>(dt_) * day_speed_;
     if (setup_.freeplay && setup_.freeplay_params && !freeplay_.over && time_of_day_ < noon && next_time >= noon) {
         const auto& params = *setup_.freeplay_params;
-        const auto room = params.max_budget > 0 ? static_cast<std::int64_t>(params.max_budget) - money_
-                                                : params.earnings;
+        const auto room = static_cast<std::int64_t>(params.max_budget) - money_;
         if (params.earnings > 0 && room > 0) {
             const auto income = static_cast<std::int32_t>(std::min<std::int64_t>(params.earnings, room));
             apply(CommandMessage{kSystemPlayer, cmd::AddMoney{income}});

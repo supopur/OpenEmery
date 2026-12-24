@@ -2911,7 +2911,7 @@ interface: docs/presentation.md "In-game interface".
   a simultaneous ladder, engine and two ambulance dispatch and the ESU headings.
 - **Freeplay income.** The clock starts at `starttime` and advances at 24 times
   `TimeSpeedFactor` until a script overrides the speed. Crossing noon naturally
-  adds `Earnings` to the shared budget up to a positive `MaxBudget`. A higher existing balance
+  adds `Earnings` to the shared budget up to `MaxBudget`, including zero. A higher existing balance
   stays intact. A pause or script clock jump pays nothing. The [911 payout checks](legacy/freeplay.md#noon-income-in-911)
   also found a cap at zero. Other modes and clock multipliers remain open.
 - **Not built:** `SquadPriceGrowth`, money per player in

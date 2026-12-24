@@ -919,4 +919,10 @@ TEST_CASE("sim freeplay: a natural noon pays earnings once up to the budget cap"
     sim.execute(cmd::SetTimeOfDay{43199});
     sim.tick();
     CHECK(sim.money() == 160000);
+
+    setup.freeplay_params->max_budget = 0;
+    Simulation capped(setup);
+    capped.execute(cmd::SetTimeOfDay{43199});
+    capped.tick();
+    CHECK(capped.money() == 75000);
 }
