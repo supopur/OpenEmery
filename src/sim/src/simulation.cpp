@@ -4309,14 +4309,33 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
     const std::size_t n = path.points.size();
     const bool forward = m.path_direction > 0;
     if (!m.actions.empty() && m.actions.front().assigned_track) {
-        // Start at the track entrance, even when stored off-map between runs.
         m.route.clear();
         for (std::size_t i = 0; i < n; ++i) {
             m.route.push_back({path.points[forward ? i : n - 1 - i], 0, false});
         }
         if (n && path.mode == 2) m.route.push_back(m.route.front());
-        if (n) place(m, m.route.front().position);
         m.next = 1;
+        Action& run = m.actions.front();
+        if (run.phase == 0) {
+            // Start at the track entrance, even when stored off-map between runs.
+            if (n) place(m, m.route.front().position);
+            run.phase = 1;
+        } else {
+            // Resumed after an inserted action: go on from the nearest stretch.
+            float best = std::numeric_limits<float>::max();
+            for (std::size_t i = 0; i + 1 < m.route.size(); ++i) {
+                const Vec3 a = m.route[i].position, d = m.route[i + 1].position - a;
+                const float length2 = d.x * d.x + d.y * d.y;
+                const float t = length2 > 0
+                    ? std::clamp(((pos.x - a.x) * d.x + (pos.y - a.y) * d.y) / length2, 0.0f, 1.0f)
+                    : 0.0f;
+                const float distance = distance_xy(pos, a + d * t);
+                if (distance < best) {
+                    best = distance;
+                    m.next = static_cast<std::uint32_t>(i + 1);
+                }
+            }
+        }
         return;
     }
     const bool authored_lane = m.vehicle_like() && !path.lane.empty();

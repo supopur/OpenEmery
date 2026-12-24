@@ -1023,7 +1023,8 @@ struct GameServer::Impl {
         for (const sim::ObjectId unit : arrived) {
             s.execute(sim::cmd::AnnounceSquadArrival{unit});
         }
-        if (options.multiplayer && !m.to_target && !free && s.selectable_by(c.player, id)) {
+        // A queued call arrives later: it must not take over what the player is doing now.
+        if (options.multiplayer && !retry && !m.to_target && !free && s.selectable_by(c.player, id)) {
             // A dispatched vehicle can itself be the player's command panel.
             // Show its buttons without having to find it at the map entry.
             std::vector<sim::ObjectId> previous;
@@ -1637,6 +1638,8 @@ Result<std::string> GameServer::advance_map() {
     next.scripts = std::move(previous.scripts);
     next.scripts->continue_mission(*next.simulation);
     next.mission = true;
+    // The mission's units and prices: `create` read the generic list, without scripts.
+    next.catalog = std::move(previous.catalog);
     next.script_log = std::move(previous.script_log);
     next.replies = std::move(previous.replies);
     next.sirens = std::move(previous.sirens);

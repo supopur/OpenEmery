@@ -1819,6 +1819,27 @@ TEST_CASE("simulation: assigning a track runs the locomotive without a separate 
     CHECK(position_of(sim, id).x == doctest::Approx(0));
 }
 
+TEST_CASE("simulation: an inserted action does not send a track run back to its start") {
+    auto map = test::flat_map();
+    model::MapEntity path;
+    path.name = "rail";
+    path.kind = model::MapEntityKind::Path;
+    path.points = {{0, 0, 10}, {1000, 0, 20}, {2000, 0, 30}};
+    map.entities.push_back(path);
+    Simulation sim(map, SimSetup{});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "engine", {0, 0, 0}, 0, kNoPlayer});
+    const auto id = sim.world().find_by_name("engine");
+    sim.execute(cmd::SetMoverClass{id, static_cast<std::uint8_t>(MoverClass::TrackVehicle)});
+    sim.execute(cmd::SetMaxSpeed{id, 500});
+    sim.execute(cmd::SetObjectPath{id, "rail", {500, cmd::PathDirection::Forward}});
+    for (int i = 0; i < 40; ++i) sim.tick();
+    const float before = position_of(sim, id).x;
+    REQUIRE(before > 500);
+    sim.execute(cmd::Wait{id, 0.2f, ActionInsert::Insert});
+    for (int i = 0; i < 20; ++i) sim.tick();
+    CHECK(position_of(sim, id).x >= before);
+}
+
 TEST_CASE("simulation: a player unit bypasses a long queue that formed after dispatch") {
     SimSetup setup;
     setup.unstuck_player_vehicles = false;
