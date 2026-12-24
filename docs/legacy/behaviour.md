@@ -356,9 +356,10 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
   weapon and no order (off in the legacy preset).
 - **Resistance (scripts and prototypes, 2026-12-17):** base missions 3 and 5 hurt people with
   `INJUREREASON_SHOT`; no base person prototype has Shot resistance; mods use 100 (KH federal
-  police), 9999 and the scripts' 999999 ("invulnerable" while holding a hose). What the original
-  does with a value between is **unknown**; OpenEmery does `100 / (100 + value)` of the damage
-  and counts squad police with 100 or more as wearing a vest (D-132).
+  police), 9999 and the scripts' 999999 ("invulnerable" while holding a hose). The
+  [nonlethal checks](#patient-state) show direct subtraction per hit. OpenEmery
+  treats squad police with 100 or more as wearing a vest (D-132) and avoids
+  applying the same resistance a second time.
 - **OpenEmery choices, not the original (D-132):** one `Shoot` order fires until the
   target is down (the legacy preset fires once per action; base mission 3 pushes a new
   `PushActionShoot` whenever the old one ended, which works with both), shots hit zones and make

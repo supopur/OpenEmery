@@ -253,12 +253,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/api/mission.cpp
 
-- [L145](../src/script/src/api/mission.cpp#L145) `IsDefaultLogicPositive` — The engine's own win and fail conditions. What they check is unknown (likely the map's conditions, which the base campaign's scripts replace): "positive" holds once the mission has had an objective and no cut-scene runs, so that a mission whose objectives appear later does not end at its start; "negative" never does. docs/sim.md "Missions".
-- [L157](../src/script/src/api/mission.cpp#L157) The railway cutscene chains its next two phases with this flag set, without ever unpausing those timers. Preserve the existing interpretation outside cutscenes, where the flag's meaning is uncertain.
-- [L187](../src/script/src/api/mission.cpp#L187) `ModifyTimeOut` — Adds seconds to what the timer has left and answers what is left (likely).
-- [L223](../src/script/src/api/mission.cpp#L223) `StartCutScene` — The argument's meaning is unknown.
-- [L226](../src/script/src/api/mission.cpp#L226) EndCutScene(true, 4.0f): likely the camera goes back to where the player had it, in that many seconds. StartCutScene's argument is unknown.
-- [L389](../src/script/src/api/mission.cpp#L389) `IsCivilianInTrigger` — What the last argument means is unknown.
+- [L226](../src/script/src/api/mission.cpp#L226) EndCutScene(true, 4.0f): likely the camera goes back to where the player had it, in that many seconds.
 
 ### src/api/object_animation.cpp
 
@@ -395,7 +390,6 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/api/violence.cpp
 
-- [L13](../src/script/src/api/violence.cpp#L13) Script distances are metres, the world is in centimetres (likely: SetShootRange(10) in mission 6 is a 10 m range, and a person walks 110 units per second).
 - [L53](../src/script/src/api/violence.cpp#L53) `GameObject::PushActionShoot` — The target by its ID (likely: what GetID returns).
 - [L62](../src/script/src/api/violence.cpp#L62) `GameObject::PushActionFistFight` — The bool: fight to the end, until the opponent is down (likely; without it a few rounds).
 - [L75](../src/script/src/api/violence.cpp#L75) `GameObject::PushActionThrowStone` — The float is the stone's damage (likely).
@@ -650,10 +644,8 @@ The [runtime report](../src/script/src/script_report.cpp) identifies these imple
 | `Game::SetDefaultMessageGroup` | group stored, voice selection pending |
 | `Person::GetMessageGroup` | mission default only |
 | `GameObject::SetHighlighted` | mission ground ring |
-| `Mission::GetDefaultCommentForEfficiency` | estimated score bands, first variant |
 | `Audio::PlayTextureVideo` | up to eight silent material videos per player |
-| `GameObject::SetCurrentPathSpeed` | positive speed only, second argument ignored |
-| `GameObject::HasArrived` | forward path endpoint in the ground plane |
+| `GameObject::HasArrived` | loop and ping-pong endpoints need validation |
 | `Weather::SetHail` | uses snow particles |
 | `ScriptInterface::ShowTutorialInstruction` | latest text only, ignores mode, x and y |
 | `ScriptInterface::ShowTutorialMessage` | timed player hint, audio shared |
@@ -687,4 +679,3 @@ The [runtime report](../src/script/src/script_report.cpp) identifies these imple
 | `Game::DeactivateWaitingPoint` | boat landing stages only |
 | `Weather::SetStormIntensity` | remembered, has no effect |
 | `Mission::ShowBlackBars` | no fade |
-| `Mission::StartCutScene` | the argument is ignored |

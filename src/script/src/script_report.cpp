@@ -34,10 +34,8 @@ constexpr Partial kPartial[] = {
     {"Game", "SetDefaultMessageGroup", "group stored, voice selection pending"},
     {"Person", "GetMessageGroup", "mission default only"},
     {"GameObject", "SetHighlighted", "mission ground ring"},
-    {"Mission", "GetDefaultCommentForEfficiency", "estimated score bands, first variant"},
     {"Audio", "PlayTextureVideo", "up to eight silent material videos per player"},
-    {"GameObject", "SetCurrentPathSpeed", "positive speed only, second argument ignored"},
-    {"GameObject", "HasArrived", "forward path endpoint in the ground plane"},
+    {"GameObject", "HasArrived", "loop and ping-pong endpoints need validation"},
     {"Weather", "SetHail", "uses snow particles"},
     {"ScriptInterface", "ShowTutorialInstruction", "latest text only, ignores mode, x and y"},
     {"ScriptInterface", "ShowTutorialMessage", "timed player hint, audio shared"},
@@ -71,7 +69,6 @@ constexpr Partial kPartial[] = {
     {"Game", "DeactivateWaitingPoint", "boat landing stages only"},
     {"Weather", "SetStormIntensity", "remembered, has no effect"},
     {"Mission", "ShowBlackBars", "no fade"},
-    {"Mission", "StartCutScene", "the argument is ignored"},
 };
 
 struct Report {
