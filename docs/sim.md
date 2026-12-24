@@ -2956,7 +2956,8 @@ interface: docs/presentation.md "In-game interface".
   clears its entry lane before heading to the target. Replacing a destination
   while driving in keeps that approach and replaces the orders after it.
   The LF requires a [drop point](fire.md). The TFMB arrives with a
-  [rescue boat](boat-launch.md).
+  [rescue boat](boat-launch.md): the unit with ID `FMB`, a name the original executable also
+  holds as a fixed string (with `TFMB`), so mods keep it.
 - **Busy land entries.** The server checks the incoming vehicle's oriented footprint against
   live ground vehicles, including those created earlier in the same tick, with 80 units of
   clearance along the lane. Each client can have up to 64 calls waiting. Every five ticks the

@@ -40,9 +40,10 @@ The separate [startup check](sim.md#campaign-checks) runs without orders.
 These are accelerated gameplay tests. They exercise selected command scripts
 and simulation actions, skip journeys and sometimes supply extra responders
 or move casualties to a clear pickup point. Several use direct water drops
-or load patients straight into ambulances. They establish that an objective
-sequence can finish under those conditions. They do not measure real-time
-difficulty or prove that every action is reachable with the mouse.
+or load patients straight into ambulances, and they teleport units and, in
+some missions, civilians. They show that the script's objective logic can be
+satisfied under those conditions. They do not show that a mission is playable,
+measure its difficulty or prove that every action is reachable with the mouse.
 
 | Mission | Route checked |
 |---|---|
@@ -64,7 +65,7 @@ difficulty or prove that every action is reachable with the mouse.
 | 16 | Stage rescue, jump pad and crowd arrests |
 | 17 | Generator, lab access, documents, decontamination and evacuation aircraft |
 | 18 | Fuel supply, negotiation, boarding and capture of the hijackers |
-| 19 | Tunnel entry, ventilation and evacuation |
+| 19 | Ventilation panel. The tunnel entry order is only checked as queued, then cancelled; civilians are teleported out |
 | 20 | Ladder rescues, earthquake casualties, second briefing, flood dives and transports |
 
 More details are in [police missions](mission-police.md),

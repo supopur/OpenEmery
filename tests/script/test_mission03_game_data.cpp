@@ -8,9 +8,8 @@ TEST_CASE("campaign: Mission 03 an unseen patrol can wait out the countdown" *
         auto& s = scene.s;
         REQUIRE(s.has_mission_objective("M03_PREPARE_ARREST"));
         REQUIRE_FALSE(s.has_mission_objective("M03_RETREAT"));
-        // Keep the square clear and shorten only the four-minute wait.
-        s.execute(sim::cmd::StartMissionCountdown{1});
-        REQUIRE(scene.until([&] { return s.has_mission_objective("M03_ARREST_GANGSTERS"); }, 40));
+        // Keep the square clear and wait out the script's four-minute countdown.
+        REQUIRE(scene.until([&] { return s.has_mission_objective("M03_ARREST_GANGSTERS"); }, 6000));
         REQUIRE(s.mission_status().cutscene);
         REQUIRE(scene.until([&] { return !s.mission_status().cutscene; }, 1800));
         REQUIRE(s.mission_status().result == sim::MissionResult::Running);

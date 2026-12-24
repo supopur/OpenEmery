@@ -19,7 +19,7 @@ missions are playable within the available time, budget and command options.
 | 07 | Signal switches, recovering the submerged truck by crane, three wrecks, fires and transports | Train evacuation and later escalation |
 | 13 | Two crane recoveries, eight wrecks, two swimmer rescues, client bridge installation at the map site, passable deck and all three collapse phases | Driving units across the new span from either bank |
 | 14 | Jump pad rescue, recovery of the sliding carriage and locomotive, cutting open carriages, passenger placement, four swimmer rescues and the falling carriage cutscene | Delayed train movement and the waterfall |
-| 15 | Two window paths, water drops, police arrests and transport, two wrecks, fire and casualty objectives | Fire spread without immediate drops, later escape routes |
+| 15 | Water drops, police arrests and transport, two wrecks, fire and casualty objectives | Fire spread without immediate drops, window and later escape routes |
 
 Mission 15 collects window routes with `Game::GetActors(ACTOR_PATH)` and
 `HasNamePrefix`. Path actors have the same indices as `PathList` entries

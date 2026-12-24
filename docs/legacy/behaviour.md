@@ -341,6 +341,8 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
   as a legacy option (`CombatRules::instant_hits`); its default is ballistic: shots can be blocked
   by objects, shooters miss by an aim spread, accuracy, damage and rate are per-unit stats that
   mods can define ([sim.md](../sim.md#violence), D-081).
+- **Fact (maintainer, 2026-12-23):** a person inside an open house can never be shot from
+  outside it.
 - **Likely, not confirmed:** `SetShootRange` is in metres (mission 6 uses 10), `SetShootFrequency`
   in milliseconds (2000), `SetShootPower` is health taken per hit (terrorists 100, health 1000);
   `PushActionFistFight`'s bool means "to the end"; `PushActionThrowStone`'s float is the damage;

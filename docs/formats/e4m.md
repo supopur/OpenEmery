@@ -543,8 +543,10 @@ the radius again. KH names them `LandingPoint` (helicopters); base has
 The byte at offset 57 of the 77 bytes is the type (**likely**, base and KH maps): 0 civil wait,
 6 landing stage of the boat trailer (`tfmb1`, `LandingStage1`), 7 of the fire boat (`fmb1`,
 `LandingPoint1`). `model::MapWaitingPoint` is a read-only view of direction, centre, radius and type.
-Bridge install points (editor manual) have no record we could identify: **unknown**. The engine
-treats entities named `bridge_install*` as such, as a stopgap.
+Bridge installation sites are the volume records above. They name no deck model: the original
+executable holds `mod:Prototypes/Vehicles/TEC/fgrb_ponton_super.e4p` as a fixed string, so the
+codec fills that path in (**likely** the only source). Entities named `bridge_install*` are also
+treated as sites, for maps without a volume.
 
 **Area grid (section 18, `256×256` bytes).** One byte per block of the map:
 the terrain extent divided into 256 × 256 (in base maps 128 × 128 world units).

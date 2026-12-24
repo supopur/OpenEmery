@@ -123,7 +123,7 @@ sites and to the gate. They do not verify picking, road routing,
 the full siege or all branches.
 
 Mission 03 has a headless success route in `test_mission03_game_data.cpp`.
-Keep the square clear, shorten the countdown, play the exchange to the end,
+Keep the square clear, wait out the countdown, play the exchange to the end,
 arrest both dealers, treat the wounded informant and leave in an ambulance.
 The local client issues dispatch, arrest, loading, first aid, lifting,
 boarding and return orders. The scenario skips journeys by placing the
