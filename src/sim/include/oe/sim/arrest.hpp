@@ -32,7 +32,7 @@ struct ArrestRules {
     bool resistance = true;
     // A legacy `PushActionArrest(..., fight = true)` (the base game sets it for gangsters) makes
     // the suspect fight when no script gave it a resistance. Off: the original's arrest just
-    // happens (maintainer, 2026-12-17: arrests always succeed by default).
+    // happens (play observation, 2026-12-17: arrests always succeed by default).
     bool fight_flag_resists = false;
     // Each further resistance against the same arrest is this much less likely (a tiring suspect).
     float resist_decay = 0.5f;

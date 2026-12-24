@@ -42,8 +42,8 @@ step; "fades" when one end is more than 12 dB below the file's average (a one-sh
   area uses them (no `.e4m` in any corpus names a fire sound) and no script does.
   **Likely:** the engine starts one of them for burning objects. **Unknown:**
   whether it is one per burning object, per fire child, or per cluster; how `%i` is
-  chosen (random, or by fire size); the volume and range. Ask the maintainer how it
-  sounds in the original.
+  chosen (random, or by fire size); the volume and range. Check in the original game how it
+  sounds.
 - **Confirmed:** neither mod adds or replaces a fire loop or an explosion. Both
   replace the base hose, water-cannon and extinguisher sounds with **quieter copies of
   the same recordings** (sample correlation 1.000, 15 to 35 dB down). Both mods'
@@ -204,7 +204,7 @@ Lengths and formats **confirmed** (read from the files). Level = RMS / peak dBFS
 - The original fire loops peak at 0 dBFS with an RMS of −4 to −10 dBFS: loud
   material, meant to be attenuated by distance (**likely**).
 
-## Open questions (ask the maintainer)
+## Open questions (check in the original game)
 
 - In the original, does every burning object crackle, or only some (the nearest,
   the largest)? Does a large burning house sound different from a burning bin?

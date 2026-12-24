@@ -8,8 +8,8 @@ including `.oemesh`), **phase 4 in part** (areas, map properties and live surfac
 export, `.oemesh` bake, `.import.toml` UI and live reimport, D-118) and **phase 6 done** (vehicle
 authoring, functional child prototypes with attachment-scoped lights/patterns/doors/equipment/sirens,
 indirect cycle checks, and 3D position-marker slot presets synced to legacy fields)
-([editor.md](editor.md), with what was checked where); the rest is plan. Decided by the
-maintainer on 2026-12-16 (section
+([editor.md](editor.md), with what was checked where); the rest is plan. Decided
+by the project on 2026-12-16 (section
 "Decisions"); logged as D-097. Facts about the original editor are in
 [legacy/editor-manual.md](legacy/editor-manual.md); numbers marked *target* are goals, not
 measurements.
@@ -18,7 +18,7 @@ measurements.
 
 ### Goals
 
-1. **Build the maintainer's own mods in it first** (Kralovske Hradiste "KH": maps, vehicles,
+1. **Build the project's own mods in it first** (Kralovske Hradiste "KH": maps, vehicles,
    lights, callouts). Polish for public modders comes later, but nothing is built that would
    block it (self-contained mod projects, packing, docs).
 2. **Beat the original editor** where it hurts: no undo, one picture for the whole floor, text
@@ -61,10 +61,10 @@ measurements.
 | Radar picture | Eight manual steps in an image program (screenshot, perspective, DXT1) | One button renders the in-game map picture |
 | Crash safety | Not mentioned | Autosave, recovery on restart, atomic writes |
 
-## 2. Decisions (maintainer, 2026-12-16)
+## 2. Decisions (2026-12-16)
 
 - **Shipping:** a separate executable `oe-editor` next to the game, sharing the engine
-  libraries. Windows, Linux and macOS. Built for the maintainer's own (KH) workflow first;
+  libraries. Windows, Linux and macOS. Built for the project's own (KH) workflow first;
   polish for public modders later.
 - **GUI:** Dear ImGui (already in the engine, D-086) in a modern dockable layout like Unity or
   Unreal: outliner, inspector, asset browser, viewports, hotkeys, dark theme.
@@ -102,7 +102,7 @@ measurements.
   and distribute, numeric transforms, gizmos.
 - **Timing:** start soon, in parallel with the script extensions (E3, E5, E6).
 
-Choices made by this plan (not by the maintainer; each can be reversed, see risks): TOML for
+Choices made by this plan (not project decisions; each can be reversed, see risks): TOML for
 the text format, cgltf for glTF, 2048-unit chunks, ImGui docking branch, own canonical TOML
 writer.
 
@@ -459,7 +459,7 @@ E4 OEQuery.)
 
 ## 4. UI design
 
-**Rule for every panel and dialog (maintainer, 2026-12-16): it must fit a 13-inch laptop.**
+**Rule for every panel and dialog (project decision, 2026-12-16): it must fit a 13-inch laptop.**
 
 - Labels, buttons and headers are **one to three words**. No sentences or explanations on screen.
 - Every explanation is a **hover tooltip**, or a small "(?)" mark with one.
@@ -468,9 +468,9 @@ E4 OEQuery.)
   and controls used often are above them.
 - Whatever can be removed has a visible **remove button** as well as the key and the right-click menu.
 - It works with a **touchpad** and without a forward-Delete key.
-- **Check:** a screenshot at 1470×956 (MacBook Air 13").
+- **Check:** a screenshot at 1470×956 (a 13-inch laptop).
 
-**Rule: Blender-like UX (maintainer, 2026-12-16), for every phase.** The maintainer knows Blender;
+**Rule: Blender-like UX (project decision, 2026-12-16), for every phase.** Users are expected to know Blender;
 where the editor and Blender differ, Blender wins. What is built is in [editor.md](editor.md).
 
 - A **navigation gizmo** at the viewport's top right: click an axis for its view (again: the other
@@ -582,7 +582,7 @@ log streams into the Console; close the game or press Shift+F5; edit; F5 again.
 
 ## 5. Phases
 
-Priority update (maintainer, 2026-12-19). Stabilize native saving and area editing, then
+Priority update (2026-12-19). Stabilize native saving and area editing, then
 finish native loading, validation and baking. **Vehicle authoring is in progress**. Play stays
 deferred. Unit, model, map and object creation take priority over launching the game.
 The numbers below are persistent references, not a strict implementation order.
@@ -634,9 +634,9 @@ Full child behaviour, placed crew and equipment slots, animated glTF and live ph
 | 3 ◐ | **Bake and load** ([version 1](formats/baked.md), 2026-12-19). File menu, worker, Problems panel, CLI, block reuse, manifest, native and baked maps and resolved prototypes. KH screenshot and roads match. Still planned: automatic source cache, flat runtime arrays, precomputed navigation, streaming and performance targets | The game plays the baked KH `freeplay` as the legacy one (screenshot and sim bench equal); load time at or under the legacy 2.4 s; one-chunk change rebakes in under 1 s | 2 |
 | 4 ◐ | **Map areas and properties (parity)** (built 2026-12-17, in four steps; unit tests passed on Linux, [editor.md](editor.md) "Map areas, points and properties", D-119): all kinds drawn Blender-style (click adds a point, Enter or the first point closes, G moves, X and Backspace delete, batch select), entries, exits and cameras, the properties panel, boundaries, scoring table and mission conditions as plain forms, the map picture (render, touch up, import). **Added 2026-12-19:** minimap DDS bake and live surface redraw. **Left:** verify the original scoring and weather fields; the node-graph mission editor reads the conditions later. Original text: triggers, virtual objects, liquids, ambient polygons, detail polygons, decals, waiting, stopping, bridge points, spawn points, burning objects, entries and exits, boundaries, scoring table, mission conditions, camera locations, map properties, in-game map picture generator | Every item the manual lists can be created, edited, saved and baked; a legacy map round-trips through import and the game with no change in behaviour (sim tests) | 3 |
 | 5 ✅ | **Native prototypes, inheritance and glTF import** (D-116, D-118). `.oeproto.toml` ([formats/native-prototype.md](formats/native-prototype.md)), `extends` with overrides and source labels, round-trip tests on base and KH; glTF 2.0 static and skinned meshes with skeletal animations (`codec/gltf`), `oe-tool glb-export` (static and skinned with `.vmo`) and `glb-check`, `.oemesh` bake and runtime load ([formats/baked.md](formats/baked.md)), `.import.toml` inspector and live reimport in `oe-editor`, byte-flip and truncation tests | A Blender model imports with materials and an animation and is placed in a map and played; a variant changes with its base; fuzzing of glTF input finds no crash | 3 (the prototype part needed only the loader) |
-| 6 ✅ | **Prototype editor, vehicles** (maintainer's answers, 2026-12-17): vehicle class inspector (model, doors, seats and crew, equipment, connectors, speed and physics, commands, upgrades), model attachment points, physics shape editor, functional child prototypes (scoped lights/patterns/beacons, doors, equipment, sirens and commands gated by `SetChildEnabled`), indirect cycle detection in the picker and inspector, and 3D Seat/Exit/Equipment marker presets synced to legacy vehicle fields | A KH vehicle is rebuilt as a native variant and drives, loads crew and uses its commands in the game like the legacy one | 5 |
+| 6 ✅ | **Prototype editor, vehicles** (project decisions, 2026-12-17): vehicle class inspector (model, doors, seats and crew, equipment, connectors, speed and physics, commands, upgrades), model attachment points, physics shape editor, functional child prototypes (scoped lights/patterns/beacons, doors, equipment, sirens and commands gated by `SetChildEnabled`), indirect cycle detection in the picker and inspector, and 3D Seat/Exit/Equipment marker presets synced to legacy vehicle fields | A KH vehicle is rebuilt as a native variant and drives, loads crew and uses its commands in the game like the legacy one | 5 |
 | 7 | **Prototype editor, persons, animations, fire and damage:** traits, clip assignment and preview, fire objects and materials, damage models | A person with a glTF model and clips and a house with fire objects behave in a map and a fire test (`oe-sim fire-line`) like the legacy ones | 5 |
-| 8a | **Light editor for current vehicles** (moved up, maintainer 2026-12-16: built right after phase 1, before phase 2): groups with priorities, step sequencer (steps per minute, step count, on/off per step, head and tail wig-wag rows), rotating beacons (speed, sweep, freeze angle, cone, colour, range, shape preset), placing and moving coronas, lit polygons, radiation and beacons on the model, always-running pattern preview, day, night and fog preview, one-click legacy conversion; reads and writes the vehicle's `.oelights.toml` (docs/presentation.md "Step 8 spec") with undo | A KH vehicle gets stage 1-3 and a traffic advisor with a beacon built visually, saved, and plays in the viewer identically to the preview; a vehicle without a sidecar is unchanged | 1; lights step 8 built |
+| 8a | **Light editor for current vehicles** (moved up, project decision 2026-12-16: built right after phase 1, before phase 2): groups with priorities, step sequencer (steps per minute, step count, on/off per step, head and tail wig-wag rows), rotating beacons (speed, sweep, freeze angle, cone, colour, range, shape preset), placing and moving coronas, lit polygons, radiation and beacons on the model, always-running pattern preview, day, night and fog preview, one-click legacy conversion; reads and writes the vehicle's `.oelights.toml` (docs/presentation.md "Step 8 spec") with undo | A KH vehicle gets stage 1-3 and a traffic advisor with a beacon built visually, saved, and plays in the viewer identically to the preview; a vehicle without a sidecar is unchanged | 1; lights step 8 built |
 | 8b | **Emissive surfaces:** pick meshes or materials of a glTF model or a separate light-head glTF as surfaces that follow a light (docs/presentation.md "Emissive surfaces from glTF models") | A KH light bar modelled in Blender glows with its pattern, hidden when off, its polygon hidden and corona kept | 5, 8a |
 | 9 ◐ | **Terrain:** [sculpt brushes, slope and elevation masks, PNG heightmaps and painting with detail polygons](editor.md#terrain) built. Remaining work includes splat layers, holes, LODs, a layer palette and legacy floor conversion with fallback to static mesh | A new map is sculpted and painted; terrain stays within the budgets (section 3.6) on KH-sized maps; sim walk grid follows holes and slopes | 3 |
 | 10 | **Chunk streaming and large maps:** residency ring, overview, budgets, editor overview mode, bake chunk table use | A map four times the original area flies at the *target* frame time, memory within budget, no hitches above 8 ms from loading | 9 |
@@ -653,7 +653,8 @@ as the project rules say. A "Modder guide for oe-editor" is written when 15 is d
 
 ## 6. Performance and stability targets (*targets*, to be measured and moved to performance.md)
 
-Machines: maintainer's MacBook (Apple M4, 16 GB, Metal) and Windows (Ryzen 7 5700X, GTX 1070).
+Machines: the reference laptop (integrated GPU, Metal) and the reference desktop (discrete GPU,
+Windows).
 
 | What | Target |
 |---|---|
@@ -703,7 +704,7 @@ Stability rules:
 | Original game data must never enter a pack | Import records `origin`; the packer excludes anything with origin `base` and warns on files with unknown origin |
 | Gizmo library (ImGuizmo, MIT) fit with docking | Evaluate in phase 1; an own gizmo is about 400 lines |
 
-### Maintainer answers (2026-12-16)
+### Project decisions (2026-12-16)
 
 These settle the former open questions and override the plan where they differ.
 

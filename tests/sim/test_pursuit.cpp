@@ -71,7 +71,7 @@ TEST_CASE("sim pursuit: cars follow a moving one in a line and stop behind it wh
 
 TEST_CASE("sim pursuit: a getaway runs on past two minutes: the chase alone never stops it") {
     // Until 2026-12-21 it gave itself up after two minutes once pursuers had been close for a
-    // while, and stopped in open road (maintainer: it should not).
+    // while, and stopped in open road (it should not).
     Simulation s(block_map(), {});
     const ObjectId getaway = add_car(s, {0, -1200, 0}, 500);
     s.submit(cmd::SetVehicleRole{getaway, 28});

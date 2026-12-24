@@ -172,7 +172,7 @@ void main() {
     // (lighting.glsl, the weather grid's wetness and the puddle mask). Nothing in the data says which
     // materials are glass or paint, so they are guessed: glass is very dark and not facing up (windows,
     // windscreens), paint is any other surface of a vehicle or prop (an instance with its own snow, which
-    // people share). Foliage, unlit and burning surfaces do not reflect. People never do (maintainer,
+    // people share). Foliage, unlit and burning surfaces do not reflect. People never do (decided
     // 2026-12-17: their dark clothes passed for glass and mirrored); a vehicle's or prop's glass and paint
     // only in heavy rain, when they are wet; buildings' windows always.
     vec3 reflect_normal = n;

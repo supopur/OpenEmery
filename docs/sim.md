@@ -153,7 +153,7 @@ it (`SimSetup::move_keeps_action`, on by default; `src/sim/src/sustained.cpp`):
 ### Equipment and hoses
 
 Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, script side
-`src/script/src/api/equipment.cpp`). Placeholders are marked; the maintainer's answers go to
+`src/script/src/api/equipment.cpp`). Placeholders are marked; answers from play observation go to
 [legacy/behaviour.md](legacy/behaviour.md#equipment-and-hoses).
 
 - **Automatic firefighting.** Idle people with a connected hose or a usable extinguisher
@@ -202,7 +202,7 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
 | Turn the base | `TurnBase` | Records the heading of a vehicle's turntable (`Mover::base_heading`); not drawn yet. |
 | | `SetEquipment`, `ConnectHose`, `DisconnectHose`, `SetObjectFlags` | Game only: set directly. |
 
-- **Placeholders:** every behaviour the maintainer has not confirmed is one field of
+- **Placeholders:** every behaviour play observation has not confirmed is one field of
   `SimSetup::hoses` (`HoseRules`), so an answer is a one-line change; each field works both
   ways and `tests/sim/test_equipment.cpp` switches them all:
 
@@ -215,8 +215,8 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   | `extinguisher_seconds` | 0 | Seconds an extinguisher sprays before it is empty; 0: never. Taking a new one refills it. |
   | `vehicle_stock` | 0 | Items of each kind one object hands out; 0: unlimited. Items put away are not given back. |
   | `cool_seconds` | 0 | Cooling stops by itself after this long; 0: only on another order. |
-  | `enter_vehicle_with_equipment` | true | A person holding equipment gets in and keeps it (the maintainer's rule); false: cannot get in. Which equipment the original allows is **unknown**. |
-  | `vehicle_drives_with_hoses` | false | A vehicle with hoses on its connectors cannot move (the maintainer); true: it drives and the hoses come off past `hose_pull_off`. |
+  | `enter_vehicle_with_equipment` | true | A person holding equipment gets in and keeps it (project decision); false: cannot get in. Which equipment the original allows is **unknown**. |
+  | `vehicle_drives_with_hoses` | false | A vehicle with hoses on its connectors cannot move (play observation); true: it drives and the hoses come off past `hose_pull_off`. |
 
 - A hose also comes off when holder or source leaves the game, or when the holder gets
   into a vehicle.
@@ -682,7 +682,7 @@ built, at `Spawn` and for traffic people:
   hides its own; they would otherwise be dead when it starts).
 - **Treatment inside a vehicle**: a doctor in an ambulance treats a patient in there when
   ordered onto the vehicle (or the patient); the worst off living casualty inside is picked
-  (`patient_inside`) and treated without walking (BFERF's `heal.script`; maintainer: "the doctor
+  (`patient_inside`) and treated without walking (BFERF's `heal.script`; play observation: "the doctor
   must be inside the ambulance, then you click the ambulance"). From outside, a vehicle is no
   target. BFERF's ambulance energy bar during this is its own script's (`BehandelnRTW`).
 - **Treatment** (`Heal`) classifies the patient and stops bleeding immediately.
@@ -875,7 +875,7 @@ person stops fleeing). Code: `src/sim/src/behaviour.cpp`.
   then 30 degrees to either side), reachable, beyond the range, preferring spots the
   danger has no open line to (grid line check) and near the person. Legacy option
   (`legacy_escape_paths = true`): the person follows the escape path the script set and
-  falls back to the safe spot without one. This is the maintainer's choice (2026-12-15): the
+  falls back to the safe spot without one. This is a project decision (2026-12-15): the
   original uses fixed escape paths, OpenEmery does better by default and keeps the legacy way.
 - Montana's `DummyEscapeOnFoot` sets the fleeing flag, assigns a map path, then
   orders a move to the path and a run along it. While the matching path is in the
@@ -977,7 +977,7 @@ design; the original's chasing was script-driven and every number here is a choi
   links each) are not joined up.
   On a network without a circuit it favours deeper branches and can turn back. Dynamic
   blockages and disconnected roads can still prevent movement.
-  **It runs until it is stopped** (maintainer, 2026-12-21). It is done for when it is boxed in
+  **It runs until it is stopped** (project decision, 2026-12-21). It is done for when it is boxed in
   (standing, blocked for over 2 s, a pursuer within 700) for 6 s, or when it has hardly moved for
   30 s with or without pursuers. Then everyone inside gets out at once and flees on foot. At a
   dead end it turns round, into its pursuers if they follow it in. (Until 2026-12-21 it also
@@ -1023,7 +1023,7 @@ design; the original's chasing was script-driven and every number here is a choi
   An occupied getaway can use local recovery on the approach and the path itself,
   including when it started as spawned traffic. A nearby junction alone does not
   suppress recovery. A red light in front of the car or a police hold still stops it.
-- **KH**: its `FOXChase` command was changed (maintainer's mod) to use `PushActionMoveFollow` instead of
+- **KH**: its `FOXChase` command was changed (in the project's copy of the mod) to use `PushActionMoveFollow` instead of
   repeated moves to where the car was; a missing `&&` in its `CheckTarget` was added. Its stolen car call
   (721) was rewritten in the same way (`CreateGetaway` in `FOXCallManager.script`, behind
   `#ifdef OPENEMERY`): the Audi starts at the scene with its thieves and drives off by itself. It is
@@ -1077,7 +1077,7 @@ D-132). Everything changes through commands (`cmd::Shoot`, `FistFight`, `ThrowAc
 
 Two rule sets (`SimSetup::combat`, `CombatRules`):
 
-- **`CombatRules::legacy()`, the original** (maintainer, 2026-12-15): `instant_hits`, every
+- **`CombatRules::legacy()`, the original** (play observation, 2026-12-15): `instant_hits`, every
   shot hits its target at once, nothing blocks it, one shot per `Shoot` action, no return fire,
   no hit zones (a person hit counts as a torso hit, power 1x), no bleeding.
 - **The default, OpenEmery's ballistic rules**, described below. **Every number below is an
@@ -1109,7 +1109,7 @@ Each has a `WeaponProfile`:
 
 Power factor and accuracy bonus only change the defaults (a script's or prototype's value wins).
 
-**Firing pattern** (maintainer, 2026-12-17: bursts, pauses, reloads). Each weapon fires bursts of
+**Firing pattern** (project decision, 2026-12-17: bursts, pauses, reloads). Each weapon fires bursts of
 `burst` rounds `burst_gap` apart (from 3, one more or less at random), then pauses for the
 shooter's interval (the rules' 1.5 s, the prototype's or `SetShootFrequency`'s; from 0.8 to 1.2
 times it, so shooters are no metronome); after `magazine` rounds it reloads for `reload` seconds.
@@ -1150,7 +1150,7 @@ houses, objects), nearest first:
   always hit in the torso.
 - **Houses**, **vehicles** (height 95 when unknown) and objects at least `big_object_radius`
   (300) wide stop the shot and take its damage (their height from the footprint as in line of
-  sight; a target is always as tall as a person). Cars are full cover (maintainer, 2026-12-17);
+  sight; a target is always as tall as a person). Cars are full cover (play observation, 2026-12-17);
   a `vehicle_pass` above 0 makes them thin cover like small objects.
 - **Thin cover** (smaller objects): the shot goes through with `object_pass` (0.6) of its
   power, damages the cover, and stops
@@ -1199,7 +1199,7 @@ power: a pistol hit 2 of 100; at 0 it is destroyed, `event::Destroyed`, through
   flash grenade: used up, no effect yet), `EquipWeapon` (draw: a pistol, a rifle stays;
   holster), `PrepareAim` / `AimEnd` (`CombatState::aiming`, reset by holstering).
 
-**By themselves:** only where a script enabled it, as in the original (maintainer, 2026-12-15):
+**By themselves:** only where a script enabled it, as in the original (play observation, 2026-12-15):
 `EnableAutoTarget(true)` (`CombatState::auto_target`) for people, `SetAutoShoot(true)` with a
 rifle for getaway cars; both are off by default. Every `scan_interval` (0.25 s) such people, if
 armed (pistol or rifle in hand, or a gangster without equipment) and idle, pick a target they can
@@ -1213,13 +1213,13 @@ fight by themselves without it ("Gangsters and crowds").
 `legacy()`): an armed person that is shot at (hit or missed) with an empty action queue (no
 order) shoots back at the shooter.
 
-**Police take on shooters** (`BehaviourRules::police_respond_range`, 3000; maintainer,
+**Police take on shooters** (`BehaviourRules::police_respond_range`, 3000; project decision,
 2026-12-17; off with `return_fire`): when someone who is not squad fires, idle squad people within
 the range who see the shooter (`sees_target`) and hold a gun, or have an enabled `DrawWeapon`
 command, draw and shoot at the shooter until it is down. Busy units (any queued action: a
 player's order, a treatment) keep to it.
 
-**Context-aware running** (`BehaviourRules::alert_running`; maintainer, 2026-12-17): a walking
+**Context-aware running** (`BehaviourRules::alert_running`; project decision, 2026-12-17): a walking
 person runs (`run_factor` 2 times its speed, so the run clip plays) while `PersonState::alert_until`
 lies ahead, or while its health is below `low_health` (0.4) of the most. `Simulation::update_alerts`
 sets it every tick: for `fight_memory` (60 s) the shooter, the target and the hit person of a shot
@@ -1238,7 +1238,7 @@ stats and the vest are not read from prototype files other than `OEVest`.
 Arrests, resisting and fist fights (`oe/sim/arrest.hpp`, `src/sim/src/struggle.cpp`;
 `SimSetup::arrest`, `ArrestRules`). Tests: `tests/sim/test_arrest.cpp`.
 
-**The arrest** (`cmd::Arrest`, legacy `PushActionArrest`), as the original plays it (maintainer):
+**The arrest** (`cmd::Arrest`, legacy `PushActionArrest`), as the original plays it (play observation):
 
 1. The officer walks up to the suspect (follows it if it walks off, gives up after `max_tries`
    = 4 arrivals out of reach: `ArrestFailed` Escaped) until it is within `reach` (150).
@@ -1503,7 +1503,7 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   400 units away or an aim more than 1.2 rad off the nose. Turning is limited by the turning radius: the yaw rate is the
   speed divided by it, so a vehicle turns only as it rolls and never on the spot (a
   standing vehicle used to keep turning while it waited). The radius is 180 units for
-  every vehicle (`kTurnRadius`, **ours**: the maintainer asked for one good-enough radius,
+  every vehicle (`kTurnRadius`, **ours**: project decision: one good-enough radius,
   not one per vehicle). A vehicle following a map path (`FollowPath`: traffic, a path a
   script set) keeps the authored sharp bends. Its heading change per tick is limited
   by the distance rolled on a radius of 0.6 wheelbases. Collision slides use the same
@@ -1513,7 +1513,7 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   route, the free way the local planner found, and the gap to the vehicle ahead, looked for
   along the lane curve so a vehicle just round a bend is seen (a
   spatial hash of vehicles, 1,024-unit cells). Speed is negative while backing up.
-- Reversing (the maintainer: vehicles must be able to go in reverse): a destination at most
+- Reversing (project decision: vehicles must be able to go in reverse): a destination at most
   1,200 units away and within 70 degrees of straight behind is driven to backwards
   (`Mover::backing`), the rear steering towards a point on the route behind it, at most
   250 units/s (0.4 of the top speed; 80 while steering hard), braking for the end. It
@@ -1587,8 +1587,8 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
 - Off the network: targets closer than 800 units are driven to straight if the
   ground allows. Otherwise the vehicle drives along the roads to the point nearest
   the target, then leaves the road if the target is at most 1,500 units away and the
-  straight line there is passable for its class, else parks on the road. (The
-  maintainer: "distance + terrain"; the exact rule of the original is **unknown**.)
+  straight line there is passable for its class, else parks on the road. (Play
+  observation: "distance + terrain"; the exact rule of the original is **unknown**.)
 - Aircraft (`MoverClass::Airplane`) fly straight and ignore the ground.
 
 ### Gliding and parking
@@ -1811,10 +1811,10 @@ before and after this change):
 One start of seed 5 is in a corner of the map with hardly a way out and accounts for most of
 its standing in both. Traffic on map paths is not measured by it.
 
-After the maintainer's play-test the same day (a getaway put its nose into the planters at the
+After a play test the same day (a getaway put its nose into the planters at the
 kerb) four more fixes went in: the gentle, yaw-tested shift above, the short departure check
 ("Pursuits"), the shift hold that never ran out, and the rejoin search of a stuck vehicle
-("Vehicles: leaving the road"). Measured on the Mac (its numbers differ from the Linux machine's
+("Vehicles: leaving the road"). Measured on the reference laptop (its numbers differ from the reference desktop's
 above) before and after them: seed 5 getaway standing 15.1% → 9.3%, police average speed
 187 → 257 units/s, police standing 43.6% → 23.8%, steps refused at walls and props 1,070 → 50;
 seed 9 getaway standing 16.5% → 7.8%, police 278 → 332 units/s, police standing
@@ -1988,7 +1988,7 @@ the `Path*` overload is still **unknown**.
 
 NPC traffic comes from the map's spawn points (`SimSetup::traffic`; the viewer's
 and `oe-sim bench`'s `--traffic`), never from parked vehicles: parked vehicles
-never start driving (the maintainer). Each active spawn point whose path exists
+never start driving (play observation). Each active spawn point whose path exists
 spawns, every `interval` seconds while fewer than `limit` of its objects are alive,
 a weighted random choice of its prototypes at the path's start (its end for a
 backward path), vehicles in the right-hand lane and only when no vehicle is within
@@ -2063,8 +2063,8 @@ stuck for good.
 
 ## Simulation LOD
 
-Level of detail by distance to the players (`lod.hpp`, `simulation_lod.cpp`; D-117). The rule from
-the maintainer (2026-12-17): bigger, streamed maps must keep simulating far-away areas at lower
+Level of detail by distance to the players (`lod.hpp`, `simulation_lod.cpp`; D-117). Project decision
+(2026-12-17): bigger, streamed maps must keep simulating far-away areas at lower
 detail, **never stop them**. Units keep moving, callouts progress and fires keep burning; only
 the logic runs there at a lower LOD. Measured costs: [performance.md](performance.md)
 "Simulation LOD".
@@ -2119,7 +2119,7 @@ large synthetic map; `oe-sim bench --lod-camera [--no-lod]` does it on a real ma
 
 Until the vehicle specs and prototypes are read for movement, defaults stand in:
 vehicles (class Car) 500 units/s top speed, 220 acceleration, 500 deceleration,
-turning radius 120 (300 at first: far too wide, the maintainer), footprint from the map's bounds; persons 110 units/s. These are
+turning radius 120 (300 at first: far too wide in a play test), footprint from the map's bounds; persons 110 units/s. These are
 guesses that look right in the viewer, not the original's values.
 `Specs/vehicles.xml` has a `speed` attribute (NEF 120, RTW 100, ITW 80, RHC 160)
 whose unit is **unknown**; a person in KH is about 113 units tall, so a unit is
@@ -2207,7 +2207,7 @@ field: none means `Simulation::camera_player()`, the player a script named (belo
   `Rotate(-10000, 0, 0, -10)`). A new move, `Camera::Set` or the end of a cut-scene lets go of all three.
 - **Locks:** `LockCameraMovement/Rotation/Zoom` and `Disable/EnableCameraXYMovement/ZMovement/Rotation`
   (the same bits, **likely**) stop the player's input on the view; the view also takes no input during a
-  cut-scene or a move (**confirmed** by the maintainer, 2026-12-17: the original locks the player's camera
+  cut-scene or a move (**confirmed** by play observation, 2026-12-17: the original locks the player's camera
   during a cut-scene). `Set/GetMin/MaxCamPitch` limit the pitch in degrees.
 - **Shake** uses `StartCamShake(seconds, strength)` and `SetShakingEnabled`.
   OpenEmery maps one strength unit to 10 world units of sway.
@@ -2229,7 +2229,7 @@ field: none means `Simulation::camera_player()`, the player a script named (belo
   `Game::SetMapBoundsBlockCamera` and the soundtrack of free play without
   a script. `oe-viewer` plays music only with `--audio`.
 
-**Multiplayer (maintainer, 2026-12-17; D-111):** a script's camera move affects only the player it targets;
+**Multiplayer (project decision, 2026-12-17; D-111):** a script's camera move affects only the player it targets;
 the others keep their cameras. A script names one with `OECamera::SetTargetPlayer(player)` (a player number,
 `ClearTargetPlayer()` goes back to the default, `GetTargetPlayer()` reads it; the choice is the host's, not
 replicated). `Camera::Get*`, `IsCameraTransitioning` and the other queries read the target's camera.
@@ -2289,7 +2289,7 @@ the viewer storm schedule.
 
 **Mission end:** `EndMission` writes the comment into the ticker (red for a failure) and plays
 `Audio/FX/misc/failed.wav` (failure) or `points.wav` (success), a non-positional `PlaySound`
-(**confirmed** by the maintainer, 2026-12-17). The original shows no statistics screen (maintainer, 2026-12-17).
+(**confirmed** by play observation, 2026-12-17). The original shows no statistics screen (play observation, 2026-12-17).
 
 ## Virtual objects
 
@@ -2345,7 +2345,7 @@ their commands. What the engine does for that (D-090):
 - **The car accident scenes are hidden.** Free play maps hold prepared accident layouts:
   wrecks `ccar_<n>`, debris, oil, props and people `ccard_<n>`, injured `ccarp_<n>` (BFERF also
   `ccars_<n>`), on both the base game's and BFERF's map. The original shows none of them at the
-  start (the maintainer, 2026-12-17); a traffic accident call brings one in. `Simulation`
+  start (play observation, 2026-12-17); a traffic accident call brings one in. `Simulation`
   hides every object whose name starts with `ccar` (ASCII case ignored) when
   `SimSetup::freeplay` is set (`hide_event_layouts`). Em4.exe names `ccar`, `ccard` and `ccars`
   in one list with the other free play event prefixes (`bomb`, `hostages`, `demotarget_`,
@@ -2428,7 +2428,7 @@ writes as script objects with a few methods (docs/modding/openemery-api.md).
   injured times `speed` (restored on arrival).
 - **Views:** `Snapshot::callouts` (`CalloutList`: id, name, place, report time, casualties,
   fires, urgency, revealed), rebuilt twice a second, the same for every player.
-- **The client's list** (decided by the maintainer): the **first tab** of the original's
+- **The client's list** (project decision): the **first tab** of the original's
   messages panel (`basewindow.xml`, left of the minimap), labelled "Calls"; the other four tabs
   are empty for now. The viewer fills `HudData::callouts` (`ui::CalloutRow`) from the snapshot;
   `ui::Hud` draws a row per call on the lines of the original's objectives list
@@ -2498,7 +2498,7 @@ Landing angle: degrees, negative if the helicopter-landing terrain class is not 
 ## Cost
 
 With `--traffic` (spawn points only, nothing sent, 300 simulated seconds, Release,
-Apple M4):
+reference laptop):
 
 | Map | Spawn points | Per tick: average | p99 | max | Spawned | Reached the end | Removed stuck |
 |---|---|---|---|---|---|---|---|
@@ -2510,7 +2510,7 @@ for a half width of 374).
 
 Sending everyone (the older load test):
 
-Measured with `oe-sim bench --hide-named` (Release, Apple M4): named objects hidden
+Measured with `oe-sim bench --hide-named` (Release, reference laptop): named objects hidden
 by the explicit benchmark flag, every other vehicle within 600 units of a street sent to
 a random road node and every other person to a random point up to 1,500 units
 away, 60 simulated seconds:
@@ -2531,7 +2531,7 @@ should be spread over ticks (a per-tick budget) or moved to worker threads.
 
 ### Fire (`oe-sim fire-bench` / `oe-sim fire-line`)
 
-See [fire.md](fire.md). Measured on KH `freeplay` (7,697 fires, Release, Apple M4):
+See [fire.md](fire.md). Measured on KH `freeplay` (7,697 fires, Release, reference laptop):
 120 houses set burning (up to 470 burning, 1,941 active) costs **0.1802 ms** avg
 (p99 `0.3228 ms`, max `0.3904 ms`); 400 houses (up to 1,270 burning, 4,201 active)
 costs **0.4337 ms** avg (p99 `0.8327 ms`, max `1.1513 ms`).
@@ -2804,7 +2804,7 @@ Next steps for navigation:
    and bounds, accounting for doors and projected render meshes.
 2. **Local avoidance** for people and vehicles (velocity obstacles such as ORCA),
    so units walk past each other instead of through each other (the original lets
-   people overlap; the maintainer wants better).
+   people overlap; the project wants better).
 3. **Formations for groups**: ordered spots around the target (started with
    `MoveGroup`), several lanes of movement instead of one queue, slots kept while
    walking.
@@ -2813,7 +2813,7 @@ Next steps for navigation:
 
 ## Open questions
 
-Facts to get from the maintainer or the original game (not to guess):
+Facts to get from play observation of the original game (not to guess):
 
 - Units: where a squad vehicle comes from and goes back to (`ReturnToBase`; no map field
   for it is known), whether people inside open houses can be seen, which door the
@@ -2850,7 +2850,7 @@ Facts to get from the maintainer or the original game (not to guess):
 
 - The radii (8,000 / 20,000 around a camera, 3,500 / 9,000 around a unit) come from the default camera
   (distance 6,000), not from play: how far do players zoom out and scroll while a call is going on far away?
-- **Confirmed by the maintainer (2026-12-17):** a callout's place is *not* an interest; callouts go by
+- **Confirmed by play observation (2026-12-17):** a callout's place is *not* an interest; callouts go by
   distance only, like everything else.
 - Coarse spread of fire (once in 4 passes) is tested on two houses only; a burning city far from every
   player has not been measured or compared with exact spread.
@@ -2913,7 +2913,7 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
     losing life (`LifeDrain` in life per second, **likely**), until a firefighter finishes
     `UseEquipment` with shears within reach. The patient appears beside the firefighter.
     A broken link leaves the casualty outside. Unflagged scenery vehicles need no tow.
-  - **Confirmed by the maintainer:** transport the patients and remove the wrecks to finish.
+  - **Confirmed by play observation:** transport the patients and remove the wrecks to finish.
     A loaded wreck leaves with its carrier on `ReturnToBase`. The usual automatic wreck
     cleanup skips active accident wrecks.
     **OpenEmery rule:** as with medical calls, losing more than half the patients fails
@@ -2922,7 +2922,7 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   - Tests in `test_freeplay.cpp` cover timed extraction, treatment, transport, towing,
     safety distance, a broken link and reuse after success and failure. `test_sim_game_data.cpp`
     cycles the installed maps three times, checking the trapped patients and object counts.
-- **Free play casualties** (maintainer, 2026-12-17; `FreeplayState::casualties`, `rescued`, `died`):
+- **Free play casualties** (play observation, 2026-12-17; `FreeplayState::casualties`, `rescued`, `died`):
   a medical or hazmat event (`EFPEventHeartAttack`, ..., `EFPBirdFlu`) keeps the people it must
   get rescued (today one: the event's target). A casualty is **rescued** when a vehicle sent
   home (`ReturnToBase`) reaches the base and leaves the map with it in a transport place, alive
@@ -2933,7 +2933,7 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   decontaminated and not injured). Deaths in fire and police events never fail them. A finished
   director event adds its `Score<Name>` from `Specs/freeplayparameters.xml` to the money on
   success and takes it on failure (`ScoreHeartAttack` 1000 for `EFPEventHeartAttack`; **likely**,
-  the maintainer does not know the amounts), besides the event's `Worth` to the score.
+  the amounts are not known from play observation), besides the event's `Worth` to the score.
   `MaxBudget` is not applied to this money (**unknown** whether it caps it).
 - **A call closes only when it is over (2026-12-18).** A play test saw a demonstration complete on its own within seconds. Rules now (`Simulation::update_freeplay`): *fire* — over when the fire is out **after it burned** (seen burning, or burning at the start); a thing that never caught within 15 s is called off, and a car with no fire data is never picked. *Crowds* (demonstration, riot mob, brawl) — over when the crowd has gone **after it had two members**, whatever happens to its first person; a crowd that ended before it gathered, or is still one person after 120 s, is called off. A demonstration with a unit of ours near goes home after `CalmDownTime` seconds of it, not at once (its mood starts at 0, which used to count as "calmed down"). *Casualties* — as above. *Crime* — arrested, dead or gone. **Called off** means the task is Failed with 0 points and no money. *No scene, no call:* an event that finds no target (nobody to be the perpetrator, nothing that burns) is not shown at all, and the director draws again next tick; the kinds it does not play out (for example `EFPZombie`) therefore never appear (they would stay in the list for ever). Tests: `tests/sim/test_gangsters.cpp` (lone demonstration, calm after `CalmDownTime`), `BFERF: calls of the director are still open half a minute after they came in`. The exact cause of the observed instant close is **not known** (it could not be run); these rules remove every path that could close a call before its scene existed, and the BFERF test lists a call that still closes early.
 - **Loading:** the server reads `Specs/fp_params_endless.xml` of the mod (else the game's); a file that does not load gives a note and **no director at all** (no calls, weather, clean-up or start budget). Comments end at their first `-->` ([formats/specs-xml.md](formats/specs-xml.md)): counting nested `<!--` made BFERF's and KH's files fail (BFERF free play had no calls; fixed 2026-12-17). Tests: `tests/codec/test_freeplay_params.cpp`, and `BFERF: the engine's director sends calls...` in `tests/script/test_freeplay_start_game_data.cpp` (the harness loads the params only with `start(mod, true)`).

@@ -248,7 +248,7 @@ void Hud::update_callouts(const HudInput& input, HudEvents& out) {
         const int line = static_cast<int>((input.mouse_y - area.y0) / std::max(area.height(), 1.0f) *
                                           static_cast<float>(callout_lines()));
         // A task's row and a call's both answer the pointer: a click looks at the place (as the
-        // original's task rows do, maintainer 2026-12-18).
+        // original's task rows do, play observation 2026-12-18).
         if (line >= 0 && line < callouts_listed()) {
             hover_call_ = line;
         }

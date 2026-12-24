@@ -1,8 +1,8 @@
 # The original's interface and flow (from recordings)
 
 What the original game's screens look like, where each panel sits and how a free-play session
-flows, read from two recordings the maintainer made on 2026-12-18 (Windows, GTX 1070, US 1.3f,
-debug overlay switched on in `em4.cfg`), with the maintainer's notes. The goal is a 1:1 copy of
+flows, read from two recordings of the original made on 2026-12-18 (Windows, reference desktop, US 1.3f,
+debug overlay switched on in `em4.cfg`), with notes from play observation. The goal is a 1:1 copy of
 the base game; BFERF and KH are mods that work once the base game is copied exactly.
 
 **Screenshots** are local only (copyrighted game footage, gitignored): full size in
@@ -56,7 +56,7 @@ and sit flush with the screen edges. Measured on shot `090718` (positions in 102
 navigator picture 0–629 at the bottom (629 ✓), info bar 629–1024 (395 ✓), minimap 774–1024
 at the top right (250 ✓), vehicle list 0–165 (✓), bottom bar height about 165 of 768 (✓ with
 the 173-high info bar and its tab), game-speed sign at x ≈ 160, y ≈ 150 (`GameSpeedWindow.xml`:
-`x="160" y="150"` ✓). **OpenEmery does not copy the stretch** (maintainer, 2026-12-18): the original was made for
+`x="160" y="150"` ✓). **OpenEmery does not copy the stretch** (project decision, 2026-12-18): the original was made for
 4:3, and stretching distorts it on other screens. OpenEmery keeps the panels' proportions with
 one uniform scale and anchors each panel to the screen edge or corner the original puts it at,
 so a wider screen shows more of the world. What is copied is which panels exist, their order
@@ -64,7 +64,7 @@ and alignment, and what they show ([../formats/ui-xml.md](../formats/ui-xml.md) 
 
 **Open:** the options page of recording A says *1280 × 1024*, but the picture is 16:9. Whether
 the game stretches its own 4:3 layout or the monitor stretched a 5:4 picture is **unknown**
-(ask the maintainer). Either way the player sees a full-screen, stretched interface.
+(open question). Either way the player sees a full-screen, stretched interface.
 
 | Part | Where (1024 × 768 units) | Shots |
 |---|---|---|
@@ -91,7 +91,7 @@ the game stretches its own 4:3 layout or the monitor stretched a 5:4 picture is 
     free play's `starttime`: 7:30 base, 6:00 BFERF);
   - casualties (`survivors`, a lying-person icon) and the **score** (`countdown`): Endless Game
     starts at 100 and adds each task's points (100 → 1600 after a 1500-point task, `090718` →
-    `090734`); the number **flashes red when it changes** (maintainer). In missions the same
+    `090734`); the number **flashes red when it changes** (play observation). In missions the same
     field is the countdown.
 - **Command grid**: 5 columns × 4 rows. Buttons have normal, hover, pressed and disabled
   pictures. A tooltip with the command's name shows on hover (`092119` "Fahrzeuge
@@ -128,7 +128,7 @@ texture. **Likely** the visible image corresponds to the playable area. The view
 it to the radar control using the image alpha bounds.
 
 The map picture with symbols by service, the HQ marker in the base game, fleeing suspects shown
-too (maintainer). BFERF's minimap picture has compass letters N/W/O/S. The row under it: three
+too (play observation). BFERF's minimap picture has compass letters N/W/O/S. The row under it: three
 eye buttons (saved cameras) and layer buttons.
 
 OpenEmery prefers the catalogue service for a unit's current prototype.
@@ -143,7 +143,7 @@ layer buttons still apply. Hidden units and passengers are omitted.
 - Open (`090708`): tabs *Tasks* and *Tips*. Each task row: the time it started ("07:31"), its
   name ("Vehicle on fire!"), its points once done ("1500") and its state (yellow
   *STILL OPEN*, green *COMPLETE*, `090734`).
-- A click on a task row moves the camera to where that task happens (maintainer, 2026-12-18;
+- A click on a task row moves the camera to where that task happens (play observation, 2026-12-18;
   OpenEmery: `HudEvents::show_task`, the event's object where it is now, else its place).
 - The ticker line at its bottom scrolls the event's text ("Vehicle on fire! +++ Vehicle fire,
   caused by a technical defect! Extinguish the fire …") and results ("You receive 1500 points
@@ -160,7 +160,7 @@ event starts (`090708`). The clip is the event's `SupervisorStart` key as a file
 `Lang/us/supervevents.xml`, which is what the ticker shows). 279 clips in the US version
 (events, sub-objectives, awards, campaign intros, results and failures). BFERF plays a green
 pager screen there ("RTW/NA Notfall 3-001 (Abdomen akut): Bieberfelde", `092213`), also a video
-(maintainer: the original only shows videos there). OpenEmery may also allow pictures.
+(play observation: the original only shows videos there). OpenEmery may also allow pictures.
 
 ### Vehicle list and purchase panel (Endless Game)
 
@@ -170,7 +170,7 @@ Base game (`090612`, `090718`, `090747`):
   prefix, `010RW`, `020GTF`…): picture, price at the top right, and at the bottom right the
   **number the player owns**.
 - **Unit panel** (`VehicleInfo.xml`): title, picture; *Deployment costs*; *Deployed n/m*
-  (**n on the map, m owned**, maintainer); a **buy (+)** and a **sell (−)** button; *Places*
+  (**n on the map, m owned**, play observation); a **buy (+)** and a **sell (−)** button; *Places*
   (the seats, filled with personnel icons); *Equipment*; *Available Personnel* (the person
   types that can sit in it; tooltip with the name, "Left-click: Enter. Right-click: Info" in
   the status line); *Deploy: Number* (+ n −); *Free Spaces* (11/35, free / total parking spaces
@@ -245,15 +245,15 @@ For the viewer's behavior see [Purchase](../sim.md#purchase).
   multiplayer colours relative to busy markers remain **unverified**.
 
 - A fleeing suspect carries a black square with a white running man above his head (`090813`)
-  and shows on the minimap (maintainer). The matching overhead asset is
+  and shows on the minimap (play observation). The matching overhead asset is
   `Textures/escape_person.dds`. The radar dialog's `gangster` style uses
   `UI/Game/radar/e3gui_radar_map_fleeing_nos3tc.tga`.
 - **Confirmed** in the old Hradecko scripts, `FOXCMSHOW` toggles `Vehicle::SetSmoking`
-  with a one-second wait and removes the indicator on reveal. The maintainer reports a
+  with a one-second wait and removes the indicator on reveal. Play observation reports a
   yellow radar dot for smoke. The radar dialog defines `missionspot` with a yellow-orange
   tint on `e3gui_radar_map_point_nos3tc.tga`. Its use for smoke is **likely**.
 - A **selected** helicopter is drawn tinted blue and see-through, rotor disc included
-  (`090753`, maintainer).
+  (`090753`, play observation).
 - A move order leaves a red ring on the ground at the target (`092305`).
 - A hose is drawn as a thick bright-yellow line from the vehicle to the firefighter (`092206`).
 
@@ -283,7 +283,7 @@ RTW, `092134`); selecting the "Rettungsdienst-Leitstelle" shows 11 alarm buttons
 
 ## Command behaviour seen
 
-- **Commands without a target run on the click** (maintainer): *Fahrzeuge initialisieren*
+- **Commands without a target run on the click** (play observation): *Fahrzeuge initialisieren*
   (`092119`) and *Fahrzeug alarmbereit machen* (`092142`, `092451`: the police car drove out of
   its garage by itself) need no click in the world. The same goes for KH's firefighter
   *get hose* in the original: the script finds the vehicle itself, the player only clicks the

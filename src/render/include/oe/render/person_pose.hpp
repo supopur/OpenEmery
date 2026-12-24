@@ -84,7 +84,7 @@ public:
     // person does something of its own (walks, works). Returns what to pass as
     // PersonPoseInput::scripted. A looping clip plays whenever the person is idle. A one-shot clip
     // plays once and holds its last frame (BFERF's medic stays kneeling until its script plays
-    // "standup"; maintainer, 2026-12-17) until the person does something else, which ends it. A
+    // "standup"; play observation, 2026-12-17) until the person does something else, which ends it. A
     // clip the model lacks gives "" (the person's own clips). `serial`
     // (sim::PoseState::anim_serial) restarts the same clip when a script sets it again.
     std::string_view update(std::string_view scripted, bool loops, double duration_ms, double dt_ms,

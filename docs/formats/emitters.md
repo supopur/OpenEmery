@@ -340,7 +340,7 @@ non-zero (`m18` `explosionbig01`, −37.9°, first component). 39 of the 58 (all
 ## Open questions
 
 - `Shape` values, `alignment` 2/3, `Collision` 1/3, `flipTex`, `blending` 2, `worldspace`
-  2/4: need a look at the original (ask the maintainer).
+  2/4: need a look at the original (open question).
 - Whether `size` is a radius or a full edge length; whether curve points are interpolated
   linearly; how `birthrate`, `maxparticles` and `Type` interact exactly.
 - Which coordinate frame `SmallFire`/`LargeFire` positions use (most fit prototype space,

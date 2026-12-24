@@ -345,14 +345,6 @@ func (l *launcher) configure() error {
 	if err != nil {
 		return err
 	}
-	// Negative DNS cache entries can outlive a new record. Only the built-in
-	// deployment has a known alternate address and a dedicated trust anchor.
-	if l.endpoint.Address == wire.Default && l.endpoint.Connect == "" && l.endpoint.CA == "" {
-		if _, err := net.LookupHost(host); err != nil {
-			l.endpoint.Connect = wire.Address
-			host, _, _ = net.SplitHostPort(wire.Address)
-		}
-	}
 	if l.endpoint.STUN == "auto" {
 		l.endpoint.STUN = net.JoinHostPort(host, "3478")
 	}

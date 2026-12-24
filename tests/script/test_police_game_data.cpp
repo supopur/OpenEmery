@@ -338,7 +338,7 @@ TEST_CASE("KH: callouts from the debug panel spawn" * doctest::skip(std::getenv(
     CHECK(game.errors.empty());
 }
 
-// The maintainer's KH rewrite of the stolen car, on OECallout: the call is listed and its scene is
+// The KH rewrite of the stolen car, on OECallout: the call is listed and its scene is
 // hidden until a unit comes near. The car stands there with its thieves inside; when the first unit
 // arrives it drives off, and a police car can chase it.
 TEST_CASE("KH: the stolen car call is at the scene and can be chased" *

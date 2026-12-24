@@ -102,7 +102,7 @@ the pictures) and to which screen edge OpenEmery anchors it (`ui::Hud::place`, "
 
 - **Scale:** the original was made for 4:3 and stretches the whole 1024 × 768 layout to the
   window, distorting it on other shapes ([legacy/ui.md](../legacy/ui.md)). That is a fact about the
-  original only. OpenEmery does not copy it (maintainer, 2026-12-18): it copies which panels
+  original only. OpenEmery does not copy it (project decision, 2026-12-18): it copies which panels
   exist, their order, alignment and contents, and adapts the layout to the screen.
   - One even scale for every panel, `min(width / 1024, height / 768)` times the player's UI scale
     (`Hud::set_ui_scale`, 0.5 to 2, `oe-viewer --ui-scale`), so nothing is distorted. On 4:3 the
@@ -163,8 +163,8 @@ the pictures) and to which screen edge OpenEmery anchors it (`ui::Hud::place`, "
 - **Vehicle list:** one row per unit of the open service from `Units/`
   ([units.md](units.md)); row texts `textPrice`, `textCount`, `textRemainingTime`; the
   button `btnSelect` takes the unit's `browser_on/ov/cl/dis.dds`. **likely**
-- **Purchase panel (`VehicleInfo.xml`):** a click on a unit of the list opens it (the
-  maintainer: the original shows the unit's information, price and two send buttons there).
+- **Purchase panel (`VehicleInfo.xml`):** a click on a unit of the list opens it (play
+  observation: the original shows the unit's information, price and two send buttons there).
   Ids: `btnIcon` (150 × 125; OpenEmery shows the unit's `big.dds` there),
   `v_bitmap_p` (`modelpreview`, the 3D model over it), `v_name_p` (name), `textPrice`,
   `textVehicleCounter` (how many are in play, "active"), `bntActCrewp0`–`5` (the crew it comes
@@ -187,9 +187,9 @@ the pictures) and to which screen edge OpenEmery anchors it (`ui::Hud::place`, "
 - **Free play values:** start money (`StartBudget`) and the clock's start (`starttime`,
   e.g. `7:30`) from `Specs/fp_params_endless.xml`; `timeofday` shows `h:mm`. **likely**
 
-## Open questions (for the maintainer)
+## Open questions
 
-- The maintainer remembers four collapsible bottom panels; the files have two tabs on
+- Recollection from play is of four collapsible bottom panels; the files have two tabs on
   the bottom bar (navigator: service tabs, game controls and commands in one picture;
   info bar: the selected unit). Which parts collapse separately?
 - The budget's number format (OpenEmery: `75,000`), whether dead people are shown next to

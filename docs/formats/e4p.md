@@ -175,7 +175,7 @@ children. A geom's centre is modelTrans + body + its own `x y z`, in prototype s
 | `radius`, `length` | sphere, cylinder | likely |
 | `Yaw`, `Pitch`, `Roll` | radians about X, Y, Z: `R = Rz(Roll) Ry(Pitch) Rx(Yaw)` (**Roll is the vertical axis**) | likely; the signs are not checked against the game |
 
-The editor offers four shapes (**confirmed**, maintainer screenshot). The class 3/4
+The editor offers four shapes (**confirmed**, screenshot of the original editor). The class 3/4
 distinction is **likely** from the base files. The 102 class 3 shapes include barrels and
 round tables. The 14 class 4 shapes include broken branches, a grenade and rounded tanks.
 OpenEmery currently picks both as cylinders. The sibling `RouterCollisions` list contains
@@ -204,7 +204,7 @@ geom, so pointer picking in `oe-viewer` tests an open house's drawn triangles in
   `Filename` (the attached `.e4p`), `PosX/PosY/PosZ`, `Rotation`, `Instantiate`,
   `BurnStatus` and a type-specific node (`VehicleWheel`, `Door`, `VehicleSuperstructure`).
   `VehicleWheel Steering` is 1 on the front wheels and 0 on the rear ones of the base
-  vehicles looked at, but the maintainer says the engine does not really define front wheels,
+  vehicles looked at, but play observation indicates the engine does not really define front wheels,
   so OpenEmery ignores it: the viewer finds the front axle from where the wheels are
   (docs/presentation.md "Wheels").
 - `Instantiate` of a `Children` entry: 1, always there; 0, there on a map object only if the

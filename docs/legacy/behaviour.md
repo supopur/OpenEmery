@@ -1,7 +1,7 @@
-# How the original plays: facts from the maintainer
+# How the original plays: facts from play observation
 
 Facts about the original game's behaviour that cannot be read from the data files,
-given by the maintainer from playing it (2026-12-15). Treat them as **confirmed**
+gathered by play observation (2026-12-15). Treat them as **confirmed**
 behaviour to reproduce unless a point says we do better. Movement facts from
 2026-12-14 are in [engine.md](engine.md#movement-and-navigation).
 
@@ -17,7 +17,7 @@ comparison with OpenEmery and checks still needed on 911.
 
 Most gameplay is not engine code: it lives in the `.script` files (base game and mods)
 and their XML and prototypes. The engine's job is to run those scripts faithfully. The
-maintainer named these as script-driven:
+following were identified as script-driven:
 
 - **Moving units.** Right-clicking the map with a unit selected runs the active command
   script, which is the move command by default. Movement is a script, not engine logic.
@@ -78,7 +78,7 @@ rules below (default actions, the active command, right-click on the map), is in
 - **Original drag** starts when the projected endpoints differ by more than two units
   on either screen axis. Ctrl preserves the previous selection, otherwise it clears first.
   The rectangle tests projected object origins and can also catch projected physics box
-  edges crossing the rectangle. The maintainer recalls standing people taking priority
+  edges crossing the rectangle. Recollection from play is that standing people take priority
   over downed people in mixed groups. That filtering remains **unverified**.
 - **OpenEmery** follows those click and modifier rules, with Cmd as another Ctrl on macOS.
   Shift uses the camera picture for visibility. The client filters out ineligible units before
@@ -91,14 +91,14 @@ rules below (default actions, the active command, right-click on the map), is in
   `src/net/include/oe/net/click_selection.hpp` and `tests/net/test_click_selection.cpp`.
 - **Downed people** (own units or civilians) can be selected with a left click, to see their
   health in the interface.
-- **Only the players' units are selectable** (maintainer, 2026-12-17): not parked or passing
+- **Only the players' units are selectable** (play observation, 2026-12-17): not parked or passing
   cars, placed objects (a standpipe), civilians, gangsters or animals. OpenEmery's rule
   (`Simulation::is_player_unit`, `selectable_by`): commandable, owned by a player, a squad person
   (`PersonRole::Squad`) or a squad vehicle (VehicleType 1-24 without 19, the getaway car, and
   100-102, 200, 300, 400, 500) that the player controls or can inspect via
   `kPublicSelection`, plus downed persons. KH uses type 100 or 200 vehicles without wheels
   for its standpipe, hydrant, splitter (`verteiler`) and BMA alarm panels. These are unselectable
-  (maintainer); the base game's vehicles of those types all have wheels. KH's dispatch desks
+  (play observation); the base game's vehicles of those types all have wheels. KH's dispatch desks
   (`FOXAZ`, types 7, 17, 21, no wheels) stay selectable. Not selectable only means not
   selectable: a right-click order still targets the object (a hose to a standpipe). The server checks every
   `SetSelected` from a player. Snapshots identify player units with `kPlayerUnit` and
@@ -115,7 +115,7 @@ rules below (default actions, the active command, right-click on the map), is in
 
 ## Parking (Ctrl + right click)
 
-The maintainer's recollection (2026-12-17; **likely**, not confirmed): ordering a vehicle to
+Recollection from play (2026-12-17; **likely**, not confirmed): ordering a vehicle to
 park at a spot with a rotation, the parking script
 
 1. drives the vehicle there as far as the way goes;
@@ -136,7 +136,7 @@ script of theirs reads Ctrl for moving, **confirmed** by search). KH's `move.scr
 Where each panel sits, what it shows and how a free-play session flows, from recordings of the
 original: [ui.md](ui.md).
 
-From the maintainer and a screenshot of the base game (2026-12-15). Layout and graphics
+From play observation and a screenshot of the base game (2026-12-15). Layout and graphics
 come from the UI XML and its textures; which script functions drive each part is listed
 per panel (names from [script-api.md](script-api.md)).
 
@@ -163,7 +163,7 @@ top edge (**confirmed**).
      logic. Script side: `IsInGroup` and related functions.
 3. **Commands.** The command buttons of the selected unit, or the commands that all selected
    units share, in a grid (5 per row), sorted by the commands' group number (**likely**, the
-   maintainer's memory, 2026-12-17; ungrouped commands first is OpenEmery's reading). Picking one makes it the active command (right-click
+   recollection from play, 2026-12-17; ungrouped commands first is OpenEmery's reading). Picking one makes it the active command (right-click
    then runs it). Script side: `EnableCommand`, `IsCommandEnabled`, `SetCurrentCommand`,
    `IsCurrentCommand`, `SetCommandable`, `BlinkPopupMenuCommand`. How OpenEmery fills and
    runs the bar, and what is still a guess: [scripts.md](scripts.md#as-openemery-runs-them).
@@ -188,9 +188,9 @@ the map's entry point) and the script navigator functions work in `oe-viewer --s
 infobar's second box (`info`: EKG strip `puls1.dds` scrolling, flat line `puls0.dds` for
 the dead, `repair.dds` for a vehicle, a life bar) shows the casualty or damaged vehicle
 under the pointer; which unit the original shows there is **unknown**
-([questions](scripts.md#questions-for-the-maintainer)).
+([questions](scripts.md#open-questions)).
 
-**The Equip button (confirmed** from the maintainer's screenshots of the base game and BFERF and
+**The Equip button (confirmed** from screenshots of the base game and BFERF and
 the navigator layout**).** Commands of group `CGROUP_GETEQUIPMENT` (GetFirehose, GetExtinguisher,
 GetAxe, …; mods add their own) never show in the command bar themselves. When a unit has any,
 the bar's first cell is an Equip button (label `GetEquipment`, "Equip"/"Ausrüsten"; pictures
@@ -219,14 +219,14 @@ the bottom bar is two dialogs with one collapse tab each: `navigator.xml` holds 
 `infobar.xml` panel 4. Whether the original collapses parts of the navigator separately is
 open. The time field is named `timeofday` and free play starts it at
 `fp_params_endless.xml`'s `starttime` (7:30 base, 6:00 BFERF), so it **likely** shows the
-time of day rather than elapsed time; OpenEmery shows the time of day until the maintainer
-says otherwise. There is no separate dead counter in the files (`survivors` only).
+time of day rather than elapsed time; OpenEmery shows the time of day until play observation
+shows otherwise. There is no separate dead counter in the files (`survivors` only).
 
 ## Units and casualties (scripts)
 
 - Own units can be injured and killed. People have a health counter; below 0 they are
   downed and their life drains.
-- **Resuscitation is the base game's (maintainer, 2026-12-17):** when a casualty's life reaches
+- **Resuscitation is the base game's (play observation, 2026-12-17):** when a casualty's life reaches
   0 a brief countdown of about 20-30 s starts, in which a doctor's ordinary treatment (the normal
   Heal command) revives it; it then goes back to normal treatment. When the countdown runs out it
   is dead for good. The countdown shows on the life bar or as an icon (which exactly is
@@ -236,7 +236,7 @@ says otherwise. There is no separate dead counter in the files (`survivors` only
   The [simulation](../sim.md#casualties) models this as a 30-point reserve.
   Ground coma drains one point per second. Carrying remains a separate case.
 
-Answered by the maintainer (2026-12-15) and how OpenEmery implements it
+Answered by play observation (2026-12-15) and how OpenEmery implements it
 ([sim.md](../sim.md), "Casualties"):
 
 - **Time to death: about 8 minutes.** A downed person's life (1000) drains at 2 per
@@ -248,33 +248,33 @@ Answered by the maintainer (2026-12-15) and how OpenEmery implements it
   command lets only the hearse crew, named `BSW`, or firefighters lift the dead), so the
   engine lets anyone lift the dead and leaves the rule to the scripts. The dead still
   count as injured (the scripts test `IsInjured` before `IsDead`).
-- **Back to base with a patient** (maintainer, 2026-12-17): an ambulance sent home
+- **Back to base with a patient** (play observation, 2026-12-17): an ambulance sent home
   (`GoHome`, `PushActionReturnToBase`) drives to the edge of the map and vanishes there; the
   patient it carries counts as rescued. There is no hospital on base maps. It drives to the
   point where bought units arrive on the map.
-- **Transport icons** (infobar `transprtw` / `transprhc`, on and off pictures; maintainer,
+- **Transport icons** (infobar `transprtw` / `transprhc`, on and off pictures; play observation,
   2026-12-17): an icon that is on says the casualty may be transported by that vehicle. A
   casualty at about half its condition may go only by rescue helicopter (RHC on, RTW off); from
   90% of max life by ambulance too (both on). Whether the engine also refuses to load a
   casualty into the wrong vehicle is **unknown**.
 - **A free-play casualty event ends when its patient has left the map** in an ambulance, not
-  when it is treated or loaded (maintainer, 2026-12-17).
-- **Money in free play** (maintainer, 2026-12-17): a rescued patient earns money and a death
+  when it is treated or loaded (play observation, 2026-12-17).
+- **Money in free play** (play observation, 2026-12-17): a rescued patient earns money and a death
   costs money. The amounts are to be found in the game data (**unknown** so far).
 - **Injury grades** (which casualty needs a doctor, which a paramedic team): the
-  maintainer does not know. OpenEmery treats doctors and paramedics alike and leaves it
+  **unknown** (play observation does not settle it). OpenEmery treats doctors and paramedics alike and leaves it
   to the scripts (BFERF's triage colours read life: under 100, 400 and 900).
 
 ## Arrest
 
-Answered by the maintainer (2026-12-15); the numbers are **likely** (not measured):
+Answered by play observation (2026-12-15); the numbers are **likely** (not measured):
 
 - While an arrested person is led away, the officer **holds** the suspect: the suspect
   copies the officer's position and rotation at a fixed offset (maybe with an animation).
   OpenEmery: between the officer's hands, 38 units straight ahead (measured on the
   `arrest` clip, [animations.md](animations.md); it was 40 ahead and 45 left before), same
   rotation, ground height from the terrain; the suspect cannot take orders while held.
-- The arrest is a timed action (maintainer, 2026-12-17): the officer walks up, faces the
+- The arrest is a timed action (play observation, 2026-12-17): the officer walks up, faces the
   suspect, plays `arrest` (about one second) and then holds and leads it. OpenEmery takes hold
   for that second ([sim.md](../sim.md) "Arrests and fights").
 - The base `Arrest` script moves the officer to the suspect (`TARGET_FOLLOW`) and then
@@ -291,10 +291,10 @@ Answered by the maintainer (2026-12-15); the numbers are **likely** (not measure
 
 ## Equipment and hoses
 
-Answered by the maintainer 2026-12-15. Each rule is one field of `sim::HoseRules` (in
+Answered by play observation 2026-12-15. Each rule is one field of `sim::HoseRules` (in
 brackets, [sim.md](../sim.md#equipment-and-hoses)):
 
-- **Hose length:** unknown (the maintainer does not know). Placeholder: 3000 units,
+- **Hose length:** unknown (not settled by play observation). Placeholder: 3000 units,
   straight line; the walk stops at the end (`hose_length`, `hose_stops_walk`).
 - **An equipment tender with hoses on its connectors cannot drive** (`vehicle_drives_with_hoses`
   = false).
@@ -305,7 +305,7 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
   themselves (`vehicle_stock` = 0).
 - **Cool runs until another order** (`cool_seconds` = 0).
 - **People can get into a vehicle while holding equipment** and keep it
-  (`enter_vehicle_with_equipment` = true, the maintainer's rule, replacing the earlier
+  (`enter_vehicle_with_equipment` = true, a project decision, replacing the earlier
   answer that nobody can). **Unknown:** which equipment the original lets into a vehicle
   (a doctor's medibag, probably yes? a firefighter's hose, probably no?).
 
@@ -314,7 +314,7 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
   (axe, chainsaw, extinguisher, hose, flash grenade, jump pad, road block, shears) take
   a vehicle or object with the matching `OF_HAS_*` flag as target. The person walks to its
   equipment door, turns and takes it. Any person may take from any vehicle, and nothing
-  limits the stock. The maintainer remembers some equipment being fetched without
+  limits the stock. Recollection from play is that some equipment is being fetched without
   clicking a vehicle; the base scripts do not do that, so it is either engine behaviour
   or a mod (**open question**).
 - **BFERF:** `GetEmcase` and `GetEKoffer` run at once and use the person's own vehicle,
@@ -337,11 +337,11 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
 
 ## Violence
 
-- **Original (maintainer, 2026-12-15):** shots are instant and always hit. OpenEmery keeps that
+- **Original (play observation, 2026-12-15):** shots are instant and always hit. OpenEmery keeps that
   as a legacy option (`CombatRules::instant_hits`); its default is ballistic: shots can be blocked
   by objects, shooters miss by an aim spread, accuracy, damage and rate are per-unit stats that
   mods can define ([sim.md](../sim.md#violence), D-081).
-- **Fact (maintainer, 2026-12-23):** a person inside an open house can never be shot from
+- **Fact (play observation, 2026-12-23):** a person inside an open house can never be shot from
   outside it.
 - **Likely, not confirmed:** `SetShootRange` is in metres (mission 6 uses 10), `SetShootFrequency`
   in milliseconds (2000), `SetShootPower` is health taken per hit (terrorists 100, health 1000);
@@ -350,8 +350,8 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
   the held flash grenade; `PushActionShoot(mode, int)` takes an object ID; `SetAutoShoot` returns
   whether the car has a rifle; persons with auto target enabled and a weapon in hand shoot the other side
   (gangsters and the squad), gangsters count as armed without equipment; `GetAimTargetID` is -1 when
-  the unit aims at nothing. Ask the maintainer: what stones and flash grenades do to people.
-- **Fact (maintainer, 2026-12-15):** in the base game armed units do not pick targets by
+  the unit aims at nothing. Open question: what stones and flash grenades do to people.
+- **Fact (play observation, 2026-12-15):** in the base game armed units do not pick targets by
   themselves; the player orders them. Some mods make units fire automatically
   (`EnableAutoTarget`, `SetAutoShoot`). OpenEmery keeps that opt-in (both default off) and adds
   its own improvement, `CombatRules::return_fire`: a unit that is shot at shoots back if it has a
@@ -365,8 +365,8 @@ brackets, [sim.md](../sim.md#equipment-and-hoses)):
 - **OpenEmery choices, not the original (D-132):** one `Shoot` order fires until the
   target is down (the legacy preset fires once per action; base mission 3 pushes a new
   `PushActionShoot` whenever the old one ended, which works with both), shots hit zones and make
-  people bleed, vehicles and small objects are thin cover, range is line of sight. Ask the
-  maintainer: does one Shoot order in the original fire once or keep firing; do units shoot
+  people bleed, vehicles and small objects are thin cover, range is line of sight. Open questions to check in
+  the original game: does one Shoot order in the original fire once or keep firing; do units shoot
   through cars; is the blood puddle the engine's or only the scripts'?
 
 ## Gangsters (research, 2026-12-17)
@@ -395,8 +395,8 @@ The number means something only with the role: gangster 0 ATTACKALL, 1 ATTACKSQU
 - **ATTACKSQUAD attacks the squad (confirmed)**: mission 3's dealers barricaded in the house
   (turned to the entrance), mission 5's dealers, mission 20's armed marauders. **SMART** is the
   careful variant (mission 6, 15, 18): **likely** it keeps its distance and takes cover where
-  ATTACKSQUAD charges. Gangsters with an attacking behaviour act by themselves (the maintainer's
-  brief, 2026-12-17: "shoot police on sight"); the note under "Violence" that armed units pick no
+  ATTACKSQUAD charges. Gangsters with an attacking behaviour act by themselves (project
+  decision, 2026-12-17: "shoot police on sight"); the note under "Violence" that armed units pick no
   targets is about `EnableAutoTarget`, which stays opt-in.
 - **ATTACKALL** is used by KH's traffic check ("Verkehrskontrolle"); seven base scripts name it.
   By its name it attacks everybody, civilians too (**likely**).
@@ -437,7 +437,7 @@ game (**likely**, from the names and values).
 - **Onlookers** gather at incidents in the original. That logic is wanted, but the
   original's version was basic: it made circles of people who died because they stood in a
   dangerous place. OpenEmery keeps onlookers and places them sensibly (enhanced).
-- **People sent to one place stand apart** (maintainer, 2026-12-17): KH's demonstration
+- **People sent to one place stand apart** (play observation, 2026-12-17): KH's demonstration
   (`FOXDemo.script`) sends 12 to 34 people one by one with `PushActionMove` to random points
   within ±200 units of one spot, and in the original they stand side by side, never inside each
   other. Whether the original moves the end of the walk to a free spot or keeps people apart
@@ -446,7 +446,7 @@ game (**likely**, from the names and values).
 
 ### Fleeing (OpenEmery choice)
 
-The original makes fleeing civilians run along a fixed escape path (maintainer, 2026-12-15).
+The original makes fleeing civilians run along a fixed escape path (play observation, 2026-12-15).
 OpenEmery does that only as the legacy option (`BehaviourRules::legacy_escape_paths`, with a
 path set by `SetEscapePath`); by default they run to a safe spot found with the nav grid and
 calm down, see docs/sim.md "Behaviour and fleeing". What triggers fleeing, the
@@ -455,7 +455,7 @@ range flee from it) are **likely**, not confirmed.
 
 ## Traffic
 
-- **Civilian cars do not react to sirens or lights** in the original. The maintainer wants
+- **Civilian cars do not react to sirens or lights** in the original. The project wants
   this as an enhanced feature (pulling over, stopping), switchable (D-026).
 - **Blocked vehicles:** in the original they get stuck and cause large traffic jams.
   OpenEmery: civilian (NPC) vehicles that are stuck despawn; player vehicles try to find a
@@ -511,26 +511,26 @@ The omitted bindings stay unassigned.
   not list WASD or Q, E, R and F.
 - Edge scrolling on by default; adjustable and switchable in the settings.
 - Zoom: yes.
-- Rotation: the original's limits annoyed the maintainer. OpenEmery allows free rotation,
+- Rotation: the original's limits are restrictive. OpenEmery allows free rotation,
   limited only so the camera never looks into the sky or under the map.
 
 ### Script camera (2026-12-17)
 
 - **In multiplayer** a script's camera move affects only the player it targets; the others keep their
-  own cameras (**confirmed**, maintainer). The target is, by default, the player who caused it or the
+  own cameras (**confirmed**, play observation). The target is, by default, the player who caused it or the
   mission's player; the script can name one (OpenEmery: `OECamera::SetTargetPlayer`;
   [sim.md](../sim.md) "Script camera and sound", D-111).
 - **Player input while a script has the camera:** the original locks the player's camera during a
-  cut-scene (**confirmed**, maintainer, 2026-12-17). OpenEmery locks the camera input of the targeted
+  cut-scene (**confirmed**, play observation, 2026-12-17). OpenEmery locks the camera input of the targeted
   player during a cut-scene and during a move, and until the script lets go (during a move: **likely**).
 
 ## Missions (2026-12-17)
 
 - **End of a mission:** on success or failure the original only shows a message in the sliding text
   bar (the HUD message ticker) and plays a sound, `failed.wav` or `points.wav` (**confirmed**). There is no statistics screen (**confirmed**,
-  maintainer).
+  play observation).
 - **Money:** every mission has a budget. Ordering units during a mission costs money from it, and
-  running out of money blocks ordering (**confirmed**, maintainer). The campaign budget comes from
+  running out of money blocks ordering (**confirmed**, play observation). The campaign budget comes from
   `Specs/campaign.xml` (the server starts with it); what an order costs is the unit's price in the
   vehicle list ([sim.md](../sim.md) "Missions and triggers").
 
@@ -551,7 +551,7 @@ The omitted bindings stay unassigned.
 
 ## Responding and vehicle lights
 
-Maintainer, 2026-12-15 (**confirmed**): `EnableBreakLights` is `EnableBrakeLights`; a blinker
+Play observation, 2026-12-15 (**confirmed**): `EnableBreakLights` is `EnableBrakeLights`; a blinker
 or traffic light value outside the enum switches the light off; `TLT_NONE` is a dark
 traffic light; blue lights on mean the vehicle is responding (emergency driving) and the
 siren raises the response level further.
@@ -563,7 +563,7 @@ siren raises the response level further.
   speed (both **likely** values). Faster driving and right of way while responding are not
   implemented yet.
 
-Sirens with BFERF and KH (maintainer, 2026-12-15, **confirmed**): the sound ends when the
+Sirens with BFERF and KH (play observation, 2026-12-15, **confirmed**): the sound ends when the
 vehicle arrives or stops moving, the blue lights stay; nothing turns it off on the
 approach. Turning it off and slowing down near the destination is wanted for later (the
 engine's `kResponseRules` above already slows a responding vehicle there). Only the mod's
@@ -572,7 +572,7 @@ siren is heard, no built-in one beside it. All of this is the mods' own scripts
 
 ## Station vehicles in KH and BFERF free play
 
-Maintainer, 2026-12-16 (**confirmed**): KH creates an invisible unit at load that carries
+Play observation, 2026-12-16 (**confirmed**): KH creates an invisible unit at load that carries
 the start command. That is also how units are split in multiplayer: each player calls a
 dispatch desk and initialises their units from it. The unit group keys (1..6) are the base
 game's; a script only puts units into a group.
@@ -601,7 +601,7 @@ The official editor manual answers several map and data questions:
   answered yet.
 - Whether any mod relies on an original quirk: unknown.
 - The base game's Evacuate command looks unusable (its two checks want a person and a
-  vehicle). The maintainer does not know whether it works in the original; BFERF has its
+  vehicle). It is **unknown** whether it works in the original; BFERF has its
   own Evacuate command, **likely** its own script. Reproduce the script as it is.
 - How the original keeps people apart: does a person's walk end on the nearest free spot (as
   OpenEmery does), do people push each other aside while standing, or do they walk around each

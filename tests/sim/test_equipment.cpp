@@ -311,7 +311,7 @@ TEST_CASE("sim equipment: cooling keeps an object from catching fire") {
 }
 
 // Each placeholder of HoseRules switched away from its default (docs/legacy/behaviour.md,
-// "Equipment and hoses"): an answer from the maintainer is a one-line change.
+// "Equipment and hoses"): an answer about the original is a one-line change.
 TEST_CASE("sim equipment: the placeholder rules can be switched") {
     SimSetup s = setup();
     s.hoses.hose_stops_walk = false;
@@ -424,7 +424,7 @@ TEST_CASE("sim vehicle doors: boarding swings the door, a script's door type rea
     CHECK(opened->pose(opened->start + 5.0) == 1.0f);
 }
 
-// The maintainer's rules (docs/legacy/behaviour.md, "Equipment and hoses"): people board with
+// The rules (docs/legacy/behaviour.md, "Equipment and hoses"): people board with
 // equipment (the default; the rule can be switched off), and a vehicle with hoses on its
 // connectors cannot move.
 TEST_CASE("sim equipment: entering with equipment switched off, no driving with hoses") {

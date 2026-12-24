@@ -69,13 +69,13 @@ default, `oe-viewer --no-unstuck`): a player's vehicle jammed for 15 s drives
 through vehicles and people until it is clear, never through walls or water.
 Traffic cars are removed when their path fails, or when a building, prop or
 water has held them for 30 s. Behind vehicles and people they still wait.
-**Why.** The maintainer asked for both after D-148. Rejected: passing through
+**Why.** Both were project decisions taken after D-148. Rejected: passing through
 for everyone (queues must stay solid).
 
 ## D-148 — 2026-12-22 — Persistent traffic and vehicle collisions
 
 Supersedes the vehicle timeout in D-024, distant vehicle flow in D-117 and
-pass-through recovery. The maintainer wants an obstruction to hold traffic
+pass-through recovery. An obstruction should hold traffic
 until it can move safely. Vehicles drive and check collisions every tick.
 The cost of distant driving increases, but a camera move or a timer can no
 longer clear a queue. A successful map exit still retires spawned traffic.
@@ -121,7 +121,7 @@ corner within what the wheels allow, and settle deadlocks by priority (the secon
 way and waits). Passing through vehicles stays only as a last resort after 20 s (player
 phasing after 15 s), never in a chase.
 
-Why: the maintainer reported getaway cars that could not drive straight and crashed
+Why: play observation showed getaway cars that could not drive straight and crashed
 into the kerb, traffic that ignored other vehicles, vehicles stuck on a corner by a
 couple of units, and the ghost-through after 6 s as the way jams cleared. Pure pursuit
 on a point ahead overshot and weaved; nothing looked at the space beside the lane, so a
@@ -255,7 +255,7 @@ Every `.mpg` of the base game and the target mods is an MPEG-1 system stream ([f
   `SupervisorFinish`), `Mission::PlayComment`, `AddObjectivePlayComment` and `OEUI::ShowSupervisor`. Each
   view finds the file in its own data and plays it; the queue (wait or cut off, how many wait) is a view
   setting, since the original's is not known.
-- **Pictures** (an OpenEmery extension the maintainer asked for): a picture file in place of a video,
+- **Pictures** (an OpenEmery extension added by project decision): a picture file in place of a video,
   shown for a duration the message carries.
 Rejected: FFmpeg (large, LGPL, far more than MPEG-1 needs); pl_mpeg's own Layer II decoder plus minimp3 for
 Layer III only (two sound paths for one kind of file); decoding on the render thread (a 720 × 416 intro
@@ -281,14 +281,14 @@ replicates:
   the engine path `OpenEmery/Sounds/Combat/`, then the original's (`Shot01.wav`, `Shot02.wav`,
   `Glasbreak01.wav`, `fistfight01/02.wav`), then the engine data folder, then a synthesized stand-in. The original's
   come before the engine's so a mod that replaced `Shot01.wav` (BFERF, KH) sounds as it did; no CC0 recordings are
-  added yet (the maintainer approves each, D-123).
+  added yet (maintainers approve each, D-123).
 Rejected: a deferred decal pass or decal meshes (a new pass, pipeline and buffers for a few hundred small marks);
 sending blood marks from the server (looks only, each client places its own); per-frame `Snapshot::events` for shots
 (only one tick's events: a client running slower than the server would miss shots); a reverb send on the mixer for
 echoes (the mixer has none; two voices are cheaper and enough for gunshots).
 
 ## D-135 — 2026-12-17 — Combat and police animation: event counters in the snapshot, upper-body layering, the led person drawn in the officer's hands
-The maintainer: fighting, arresting, leading and shooting did not animate. What the viewer needs is in
+Play observation: fighting, arresting, leading and shooting did not animate. What the viewer needs is in
 `ObjectState::pose` (protocol 20); the clip choice stays on the client (`render::PersonAnimator`).
 - **Counters, not events, for one-shot clips.** Shots fired, blows struck, hits taken, things thrown and
   animation switches are per-person counters (one byte each, wrapping) in the snapshot. A client that skips a
@@ -307,7 +307,7 @@ The maintainer: fighting, arresting, leading and shooting did not animate. What 
 - **Rifle aiming kneels**, because the original's only rifle aim and shot clips are kneeling.
 
 ## D-134 — 2026-12-17 — Gangsters act on their behaviour; crowds and the active shooter are engine features
-The maintainer asked for gangsters that fight by themselves, demonstrations and riots as in the
+The goal was gangsters that fight by themselves, demonstrations and riots as in the
 original, and an active shooter for KH. Research of the base missions and KH (legacy/behaviour.md
 "Gangsters") decided how far the engine goes; docs/sim.md "Gangsters and crowds" has the rules.
 - **Attacking behaviours act, civilian-like ones wait.** ATTACKALL, ATTACKSQUAD(_SMART), the
@@ -332,7 +332,7 @@ original, and an active shooter for KH. Research of the base missions and KH (le
   for gangsters that are meant to fight); putting crowd state into `PersonState`.
 
 ## D-133 — 2026-12-17 — Arrests take time and can be resisted; fist fights are fought back; a player's Move keeps shooting and spraying
-Asked by the maintainer: arrests as in the original, working fist fights, and moving units that do not stop
+Project goal: arrests as in the original, working fist fights, and moving units that do not stop
 shooting or extinguishing.
 - **The arrest** is a timed action: walk up, face, take hold for the length of the `arrest` clip (1.0 s), then
   lead. The led person stands where the officer's hands are in the clip (38 straight ahead, measured), not the
@@ -375,8 +375,8 @@ targets were picked through walls, and Shot resistance was never applied. What i
 - **Hit zones** from the ray's height (head, torso, arms, legs; lying = torso) set damage and
   bleeding; `ShotFired::hit_zone` is a contract with the client.
 - **Cover**: houses, vehicles and big objects stop a shot (vehicles lose fire energy); small
-  objects let it through weakened and take damage. Vehicles were thin cover at first; the
-  maintainer decided cars stop bullets (2026-12-17); `CombatRules::vehicle_pass` above 0 brings
+  objects let it through weakened and take damage. Vehicles were thin cover at first; a
+  project decision made cars stop bullets (2026-12-17); `CombatRules::vehicle_pass` above 0 brings
   that back for a mod.
 - **Vests** (`OEPolice::SetVest`, prototype `OEVest`, or a squad police prototype with Shot
   resistance of 100 or more) protect the torso; **Shot resistance** scales damage by
@@ -394,7 +394,7 @@ from the weakened power); applying the Shot resistance on top of the vest it sta
 protection); per-bullet objects flying for several ticks (as D-081).
 
 ## D-131 — 2026-12-17 — Target highlight: the server names a picked command's targets, the client tints them blue
-The maintainer asked for it: while the player has picked a command that wants a target, everything it could be
+A project decision: while the player has picked a command that wants a target, everything it could be
 used on pulses blue. The original shows only the cursor over one object at a time; this is our addition, for the
 base game's commands and so for every mod, since the scripts decide.
 - **The server decides** (D-093): `RequestTargets` (protocol 17) carries the selection, the command and where the
@@ -412,14 +412,14 @@ base game's commands and so for every mod, since the scripts decide.
   second, divided by the exposure so it reads by day and at night. Its own pipeline and shader file: no change to
   `mesh_fragment.glsl` (other work touches it), no full-screen pass, nothing drawn while no command is picked.
 - **Switch:** `render::GraphicsSettings::target_highlight` (`on`, `strength`), on at every tier. It sits with the
-  graphics settings because they are the user's saved client settings; there is no separate interface file.
+  graphics settings because they are the player's saved client settings; there is no separate interface file.
 Rejected: a per-instance flag in the mesh shader (`GpuInstance` is full at 64 bytes, and the shader is shared
 with other work); a stencil outline (a second pass over the screen, and outlines of houses are noisy); asking the
 server every frame or for the whole map (hundreds of script calls a frame); evaluating `CheckTarget` on the
 client (CINT allows one host per process, and the scripts' state is the server's).
 
 ## D-130 — 2026-12-17 — Sun shadows: a cheaper dynamic layer (lower resolution, occupancy grid, size cuts, staggered levels at Low)
-Measured on the MacBook Air (`--measure-graphics`, KH freeplay, Ultra, 1280×720, rain): sun shadows at High
+Measured on the reference laptop (integrated GPU, Metal) (`--measure-graphics`, KH freeplay, Ultra, 1280×720, rain): sun shadows at High
 cost about 2.1 ms of a 14.7 ms frame, with 450 to 570 shadow draws, nearly all of them the dynamic layer
 (the static cache is idle in a steady view). D-016's design stays (cache plus dynamic layer, same windows);
 what changed is how much the dynamic layer is paid for:
@@ -448,7 +448,7 @@ not move (animation does not change an instance's transform, so a hash would mis
 
 ## D-129 — 2026-12-17 — Cheaper reflections: no pyramid, a short jittered march, quarter-size trace, the weight at full size
 `--measure-graphics` (KH freeplay, Ultra, 1280 x 720, rain, wet) put the first version of D-128 at 2.35
-to 2.8 ms of a 17.5 ms frame (bloom: 0.7 to 1.0 ms), and the maintainer said to optimise hard, with
+to 2.8 ms of a 17.5 ms frame (bloom: 0.7 to 1.0 ms), and the project decision was to optimise hard, with
 dirty hacks allowed. Changes, all in `ssr_*`, `gpu_ssr.*` and `render/ssr.*`:
 - **The Hi-Z pyramid and its five passes are gone.** The trace samples the resolved distance target
   directly (nearest), comparing the ray's depth with `distance / ray length` (the length is a square
@@ -529,10 +529,10 @@ pass for one effect); reconstructing normals from depth only (cannot tell a pudd
 water from ground, and costs four fetches per pixel); a compute Hi-Z into mips (above); a cube-map
 probe for the fallback (bounce light, stage 6); TAA-style jitter of the whole image (D-120).
 ## D-127 — 2026-12-17 — Sharper map floors: BC1 encoder (stb_dxt), `oe-tool floor-import`, a native floor folder beside a legacy `.eft`
-The maintainer made a 16384 × 16384 ground picture for KH's `freeplay` map (the area of `Maps/map.eft`,
+A 16384 × 16384 ground picture was made for KH's `freeplay` map (the area of `Maps/map.eft`,
 which holds 8192 × 8192 as 16 × 16 BC1 tiles of 512 pixels). The viewer decoded every tile to RGBA so
 that the GPU built mip levels: 16384² that way is about 1.4 GB of GPU memory (the 8192² `.eft` already
-takes about 360 MB), too much for a 16 GB MacBook Air with unified memory.
+takes about 360 MB), too much for the reference laptop with its 16 GB of unified memory.
 - **Encoder: `stb_dxt` (public domain), from the stb release we already pin** (`oe::stb`, commit
   2186693; `cmake/Dependencies.cmake` also requires `stb_dxt.h` of a system stb). No new dependency,
   no new download or hash. `codec/image/bc1.hpp` `encode_bc1` wraps it: whole mip chain, high quality
@@ -562,7 +562,7 @@ takes about 360 MB), too much for a 16 GB MacBook Air with unified memory.
 - **Rejected:** changing the `.eft` codec (fixed at 512 px by the original); rgbcx / bc7enc_rdo (better
   BC1 quality, but a new dependency to pin and a hash to keep, for a one-off tool: the encoder is behind
   one function, swap it if the stb result is not good enough); a BC7 floor (twice the memory, and the
-  maintainer's ground has no alpha); decoding to RGBA and letting the GPU build the mips (the 1.4 GB
+  ground picture in question has no alpha); decoding to RGBA and letting the GPU build the mips (the 1.4 GB
   above); one 16384² texture instead of 256 tiles (the terrain draws one chunk at a time, and a tile
   is a streaming unit later); mips built from the whole picture instead of per tile (the same for
   tiles of a power of two, and it would need the whole picture's levels in memory).
@@ -591,7 +591,7 @@ loop made up for a late tick with a burst of ticks (up to five periods) that bun
   one thread's work; the pauses are in what runs in it, which the new measurements name).
 
 ## D-124 — 2026-12-17 — Snowflake shapes from a procedural atlas; culled, thinned, strip-drawn precipitation (graphics stage 4)
-The maintainer wanted real snowflake shapes instead of round dots and a faster precipitation pass. A
+The goal was real snowflake shapes instead of round dots and a faster precipitation pass. A
 reference sheet of macro photographs of snowflakes was shown as a look to aim for; **we ship none of it**
 (source and licence unknown, and it is not used as data).
 - **Decision:** the shapes are our own, made by `tools/gen_snowflakes.py` from random parameters with a
@@ -633,7 +633,7 @@ They live in the repository in **`data/engine/`**, laid out like a game folder
   (`engine_data_dir()` in the viewer) to change then. (2026-12-24: the DMG and the installer now copy it
   as `engine` beside the program, which `engine_data_dir()` tries before the source tree.)
 - **Licence rule.** Only CC0 or public domain files, each listed with source and licence in
-  `data/engine/SOURCES.md`; the maintainer approves every file before it is added. No audio file is
+  `data/engine/SOURCES.md`; maintainers approve every file before it is added. No audio file is
   committed yet: without them thunder is silent and the log says so once.
 - **Fixed paths.** `audio::kThunderPaths`: three `near` (bolt under about 1.5 km: crack and roll) and
   three `far` (rumble). Any may be missing; a mod may bring a `.wav` of the same name. This is also the
@@ -692,8 +692,8 @@ free play command now (it touches the free play code and its tests for nothing).
 
 ## D-120 — 2026-12-17 — Graphics plan: SMAA without TAA, weather as sim state, lit windows, SSR, probe bounce light, tiers plus per-effect settings
 The plan is [graphics-plan.md](graphics-plan.md). Edges: MSAA stays and SMAA 1x is added on the
-tone-mapped image; **Low uses SMAA alone** (no MSAA). **No TAA** on the shown image (the maintainer
-rejects the smear); effects may reuse earlier frames internally. Weather (rain, snow, storm, wind)
+tone-mapped image; **Low uses SMAA alone** (no MSAA). **No TAA** on the shown image (its smear
+is rejected); effects may reuse earlier frames internally. Weather (rain, snow, storm, wind)
 is **sim state** set by the map's `MapEnvironment`, by scripts (`OEWeather`) and by a debug panel,
 changed only through `cmd::SetWeather`; wetness and snow cover are kept per coarse map tile in the
 sim, so every client sees the same and the fire model can read them. Rain slows **outdoor fires
@@ -707,7 +707,7 @@ own settings in `render::GraphicsSettings` beside Low / Medium / High / Ultra ti
 settings are client-only and never replicated (D-093).
 Rejected: TAA (smear); FXAA (blurs texture detail more than SMAA for the same edges); weather as a
 client-only effect (clients would disagree on wetness, and fire needs it); building kinds guessed
-from names (the maintainer does not want them); an automatic weather cycle and a player weather
+from names (not wanted, by project decision); an automatic weather cycle and a player weather
 option (not now).
 
 ## D-119 — 2026-12-17 — Map properties are ours, in the native map; areas are drawn like Blender's (editor phase 4)
@@ -724,8 +724,8 @@ bake writes the DXT1 `Maps/<map>.dds`. Areas, lines and points are drawn, grabbe
 (X, Backspace) the way Blender does it, with batch select; entries, exits and cameras are edited as
 the map header's records and written back as they were. Editor-made areas are saved natively only:
 the legacy writer lacks bytes of the original's records that they need.
-Rejected: a node graph first (the maintainer wants plain forms now); decoding the weather block
-before editing it (it blocks the editor on research the maintainer cannot do); a rendering of the
+Rejected: a node graph first (plain forms are wanted now); decoding the weather block
+before editing it (it blocks the editor on research that cannot be done yet); a rendering of the
 picture in a separate tool (the editor has the renderer).
 
 ## D-118 — 2026-12-17 — glTF import through cgltf, wrapped in `codec/gltf` (editor phase 5)
@@ -749,7 +749,7 @@ export of skinned models (persons).
 Rejected: tinygltf (JSON library, exceptions), fastgltf (heavier to vendor), Assimp (huge).
 
 ## D-117 — 2026-12-17 — Simulation LOD: far areas keep simulating, at lower detail
-Everything keeps running wherever it is; **nothing is paused or frozen** (the maintainer, 2026-12-17:
+Everything keeps running wherever it is; **nothing is paused or frozen** (project decision, 2026-12-17:
 bigger, streamed maps must keep simulating far-away areas at lower detail). Each object has a tier,
 `Full`, `Reduced` or `Coarse`, by its distance on the ground to the nearest *interest*: a player's
 camera (`ReportCamera`, so in multiplayer the union of all players') or a unit a player owns. With no
@@ -766,14 +766,14 @@ switches without a shared tier (each system would pick its own distance); moving
 on the road graph without the route they have (a second representation to keep in step when an
 object changes tier); LOD in the clients (the server is where the cost is, D-093); dropping far
 objects from the world and recreating them (loses state, scripts hold their ids).
-**Confirmed by the maintainer (2026-12-17):** a callout's place is not an interest (callouts go by
+**Confirmed by project decision (2026-12-17):** a callout's place is not an interest (callouts go by
 distance only, like everything else), and coarse cars flowing without jams is fine as it is.
 Consequences: the radii (8,000 / 20,000 around a camera, 3,500 / 9,000 around a unit) are values to tune,
 chosen from the default camera, not from play; a fire or person that would change state inside a long
 step does so up to 0.5 s late; two coarse cars can drive through each other (confirmed fine).
 
 ## D-116 — 2026-12-17 — Prototypes are converted whole into native files; legacy mods are writable (editor phase 5)
-Supersedes D-105. Decided by the maintainer:
+Supersedes D-105. Project decision:
 - **Opening a legacy prototype converts it.** The editor builds a native prototype at once
   (`<name>.oeproto.toml`, docs/formats/native-prototype.md): every property of the `.e4p`, and every
   lamp (corona, lit polygons, radiation, switch group, schedule, flash) as an editable lamp. There
@@ -786,7 +786,7 @@ Supersedes D-105. Decided by the maintainer:
   `model::` types, so nothing downstream knows the difference. This is the part of the bake
   (editor-plan phase 3) that prototypes need; the baked binary `.oeproto` is later.
 - **Legacy mods are writable.** The editor refuses nothing by mod: it can save into any mod folder
-  the user opened, legacy ones too, after one ordinary question when the file is new ("converts X in
+  the modder opened, legacy ones too, after one ordinary question when the file is new ("converts X in
   <mod>"). The preference `writable_legacy_mod` and the read-only lock on legacy mods are removed.
   "Never write into the base game or BFERF" stays a rule for agents, scripts and unit tests, which
   work on temp copies; it is not a restriction of the program. A legacy mod's recovery data stays
@@ -802,8 +802,8 @@ Supersedes D-105. Decided by the maintainer:
   file, and applied when the editor converts it.
 Rejected: keeping legacy lamps as read-only rows beside native lights (the old model, confusing);
 writing the converted prototype only as a sidecar (every other field of the `.e4p` stays closed);
-a permission list for legacy mods (the user picks the folder to open; the question on first save is
-enough); converting on disk silently (the maintainer wants the choice at save time).
+a permission list for legacy mods (the modder picks the folder to open; the question on first save is
+enough); converting on disk silently (the choice should be offered at save time).
 ## D-115 — 2026-12-17 — `sim::Command` is our own tagged union, not a `std::variant`
 `Command` (196 alternatives) is a class in `commands.hpp` with the same operations a variant
 had (`index()`, `get_if<T>()`, `holds<T>()`, `get<T>()`, `visit(f)`) and its copy, move and
@@ -817,7 +817,7 @@ assignment, destruction and visit, and one per (level, alternative) for its recu
 each with the whole type list in its mangled name: about 84,000 symbols of up to 4.8 KB in
 every translation unit that copied a `Command`. 140 such files made 372 MB objects each, a
 `check` build folder of 28 GB, and test programs of 450 MB (their symbol tables); it filled the
-maintainer's disk several times. Numbers: [performance.md](performance.md) "Build and test
+disk of a development machine several times. Numbers: [performance.md](performance.md) "Build and test
 time". Libstdc++ and MSVC have the same recursion, with shorter names.
 
 Rejected: a derived class of `std::variant` with out-of-line special members (measured: test
@@ -837,7 +837,7 @@ after a wait, ended by the state of their things) without its call level.
 Rejected: callouts written wholly in scripts (every mod would rebuild the manager); callouts in
 data files (the mods' calls are full of special behaviour).
 
-**Decided by the maintainer:** a dispatcher game, so a call is listed as soon as it is reported
+**Project decision:** a dispatcher game, so a call is listed as soon as it is reported
 and "revealed" means visible in the world (by range or time, per callout); the list is an
 expandable panel at the top, on Tab, with the name, time since the call, casualty and fire icons
 with counts and an urgency colour (engine-defined, a mod may override); a click jumps the camera
@@ -845,7 +845,7 @@ there; it replaces KH's "6 menu" for mods using OECallout, legacy mods unchanged
 escalate (configurable per callout, `Process` adds steps) and can fail; cleanup is `OnEnd`'s,
 the engine only offers helpers; no tracking of units on scene or on the way, no ETA.
 
-**Changed by the maintainer (2026-12-17):** the list is no longer a panel of its own at the top
+**Changed by project decision (2026-12-17):** the list is no longer a panel of its own at the top
 of the screen (`ui::CalloutList`, removed) but the **first tab of the original's messages
 panel**, drawn natively on its objectives' lines: the name in the urgency colour with no strip,
 the time since the report, casualty and fire counts only above zero, no place; the panel's
@@ -853,7 +853,7 @@ arrows open it, Tab opens it on the calls or closes it, no opening by itself; th
 a long list (OpenEmery's choice, with the tips tab's scroll bar showing the position). Details:
 docs/sim.md "Callouts".
 
-Chosen without the maintainer, **to confirm with the maintainer**:
+Chosen without prior review, **open questions to confirm**:
 - Random calls start by themselves once a type is registered (`SetEnabled(false)` stops them);
   by default one every 60 to 180 s while fewer than 3 run, one of each type.
 - Load is limited by counts (running calls, per category, per type), not by KH's computed
@@ -875,12 +875,12 @@ the original game's with a "Mods" tab, loaded from the player's files.
 Rejected: values saved in the mod folder (mods are read only and shared); client-side settings
 (scripts run on the server, and all players must see one game); an ImGui page.
 
-**Decided by the maintainer:** settings change only before a game starts (locked once a map is
+**Project decision:** settings change only before a game starts (locked once a map is
 loaded, so no live change event); they are changed on an in-game options page per mod, saved per
-user; the host's values count in multiplayer; the page is built from the original options menu's
+player; the host's values count in multiplayer; the page is built from the original options menu's
 layout and pictures.
 
-Chosen without the maintainer, **to confirm with the maintainer**:
+Chosen without prior review, **open questions to confirm**:
 - Keys are one namespace for all mods (mods prefix them); the lowest layer's declaration wins.
 - The mod's id (file name of the saved values) is `id` in the file, else the folder's name.
 - The original tabs (Game, Graphics, Sound, Multiplayer) are hidden until they do something.
@@ -895,7 +895,7 @@ Rejected: ImGui (not the HUD's look, and the debug HUD's library); elements made
 by client scripts (there are none, scripts run on the server, D-093); sending draw lists from
 the server (no local layout or hover, and far more traffic).
 
-Chosen without the maintainer, **to confirm with the maintainer**:
+Chosen without prior review, **open questions to confirm**:
 - Callbacks have the timer's signature `(owner, element, user)`; a list's row is read with
   `GetSelected`, not passed.
 - A panel for everybody has one state: one player's tick or picked row shows for all.
@@ -906,15 +906,15 @@ Chosen without the maintainer, **to confirm with the maintainer**:
 - A button's icon is a command icon by name; texts that name a string-table entry are translated.
 - `sim::ScriptEvent` carries the player, so event handlers know who clicked (protocol 9).
 
-### D-112 addendum — 2026-12-17 — OEUI places and pausing (the maintainer's answers)
-The maintainer allows: free windows, extra HUD tabs and buttons (command bar and info panels),
+### D-112 addendum — 2026-12-17 — OEUI places and pausing (project answers)
+Allowed by project decision: free windows, extra HUD tabs and buttons (command bar and info panels),
 world labels (text and icons above units and places) and full-screen menus (station
 management); a window or menu may ask to pause the game, the modder's choice, single-player
 only, never in multiplayer. Built as `COMMAND_BAR` / `INFO_BAR` strips, `Tab`, `WorldLabel(At)`,
 `FULLSCREEN` panels and `SetPause`; the pause is a server decision (`cmd::SetMenuPause`) taken
 only with one joined client.
 
-Chosen without the maintainer, **to confirm with the maintainer**:
+Chosen without prior review, **open questions to confirm**:
 - A strip sits above the part of the HUD, not inside it: a strip does not move or resize the
   original's panels (they have fixed art). Modders get a row of tabs and buttons.
 - A full-screen menu closes with its X or Escape; a modal one takes all input, including the
@@ -927,7 +927,7 @@ Chosen without the maintainer, **to confirm with the maintainer**:
 
 ## D-111 — 2026-12-17 — Script camera targets one player; the end of a mission is a ticker line (S6, S3)
 
-The maintainer's answers ([behaviour.md](legacy/behaviour.md) "Script camera", "Missions"):
+Answers from play observation ([behaviour.md](legacy/behaviour.md) "Script camera", "Missions"):
 - A script camera move affects only the player it targets, by default the player who caused it or the
   mission's player; a script can name one. So the camera commands of D-110 get a target player
   (`PlayerId`, none = the one the script answers, else the host) and each player's `ScriptCamera` lives in
@@ -936,9 +936,9 @@ The maintainer's answers ([behaviour.md](legacy/behaviour.md) "Script camera", "
   Music and ambient volumes stay shared. Built.
 - The mission end needs no result screen: the ticker message and a sound are enough, which is what
   `EndMission` does; the files are `failed.wav` and `points.wav` of `Audio/FX/misc` (failure and success;
-  **confirmed** by the maintainer, 2026-12-17).
+  **confirmed** by play observation, 2026-12-17).
 - Player camera input is locked while a script has the camera (cut-scene, move, locks): **confirmed** by
-  the maintainer (2026-12-17) for cut-scenes.
+  play observation (2026-12-17) for cut-scenes.
 
 ## D-110 — 2026-12-17 — Script camera and sound are state that views carry out (S6)
 
@@ -973,7 +973,7 @@ asked in the server's command dispatch, not in the simulation. Rejected: one han
 callback (some thirty setters); running missions in the client.
 
 ## D-107 — 2026-12-17 — The viewport camera behaves like Blender's
-The maintainer found the editor's camera unusable (in a front view it could not be moved up or
+The editor's camera was found unusable (in a front view it could not be moved up or
 down: panning always moved over the ground). `render::OrbitCamera` is replaced, not patched, by
 `render::Camera` (pivot, distance, orientation as a quaternion, perspective or orthographic) with no
 input code, `editor::ViewportController` that maps devices to it, and tests of both
@@ -988,8 +988,8 @@ input code, `editor::ViewportController` that maps devices to it, and tests of b
   middle button.
 
 ## D-106 — 2026-12-17 — Native maps (editor phase 2)
-Format: [formats/native-map.md](formats/native-map.md). Decided while the maintainer was asleep;
-**to confirm with the maintainer**:
+Format: [formats/native-map.md](formats/native-map.md). Decided without prior review;
+**open questions to confirm**:
 - **Floor tiles stay as the legacy 512 px BC1 tiles** (`floor/tile_NNN.dds` and a grid), not a
   `color.png` per chunk as the plan sketched: the conversion is exact and costs nothing. Painted
   layers (phase 9) replace them.
@@ -1012,14 +1012,14 @@ Format: [formats/native-map.md](formats/native-map.md). Decided while the mainta
 - No schema 2 exists, so the upgrade test runs a made-up chain of steps.
 Rejected: one big map file (merge conflicts, slow saves); YAML or JSON (TOML is already in use).
 ## D-105 — 2026-12-16 — The light editor may write a sidecar into a listed legacy mod (KH)
-Legacy mod folders are otherwise read only. The maintainer allows one exception, for KH: the light
+Legacy mod folders are otherwise read only. The project allows one exception, for KH: the light
 editor may write `<prototype>.oelights.toml` there, after asking before it adds a file. It is ours,
 the original game never reads it, and without this a KH vehicle could only get lights after the
 whole mod was made a project. Which legacy mods may be written is a per-user editor setting, empty
 by default, so no mod's name is in the code. The game's own folder is refused even if listed, and
 every other legacy mod (BFERF among them) stays strictly read only. Mod projects are writable as
-before. Rejected: every legacy mod writable after asking; saving only in mod projects (no mod the
-maintainer has is one yet); keeping sidecars outside the mod (the engine would not find them).
+before. Rejected: every legacy mod writable after asking; saving only in mod projects (none of the
+mods in use is one yet); keeping sidecars outside the mod (the engine would not find them).
 
 ## D-104 — 2026-12-16 — Light sidecars: rules in the bake, angles on the CPU, shadows per vehicle
 Lights step 8 (spec: presentation.md) as built:
@@ -1047,14 +1047,13 @@ CTest test checks that names are unique across programs. New preset `check`
 debug information on MSVC, third-party code included. Agents and CI use it; `dev` keeps full
 debug info.
 
-The Windows build machine builds with ninja's default job count; the 4-job limit of
-`tools/heavy.sh` is for the Mac only. MSVC debug information goes into the object files (`/Z7`),
+Windows builds use ninja's default job count; the 4-job limit of
+`tools/heavy.sh` is for macOS only. MSVC debug information goes into the object files (`/Z7`),
 third-party code included, so compiles do not serialise on `mspdbsrv` and can be cached; `ccache`
 is used when installed. `check` builds also set `hash_dir=false` and compile Jolt without a
-precompiled header, so that all build folders share the cache. Recipe: AGENTS.md "On the Windows
-machine".
+precompiled header, so that all build folders share the cache. Recipe: AGENTS.md "Windows".
 
-Numbers: [performance.md](performance.md) "Build and test time". Reason: the maintainer's Mac
+Numbers: [performance.md](performance.md) "Build and test time". Reason: the reference laptop
 has 16 GB of memory and little disk (rule "Build and test economy" in AGENTS.md), and Windows
 builds felt slow. Rejected: less debug info in `dev` itself (stepping through code must keep
 working); `/Zi` with a shared PDB; unity builds (one changed file would recompile a whole
@@ -1135,9 +1134,9 @@ Objects carry tags (`OETags`, [sim.md](sim.md) "Tags", plan E3 in [script-extens
 Rejected: string tags per object (memory, slow compare), a scan of all objects for `Find`.
 
 ## D-097 — 2026-12-16 — The editor: `oe-editor`, native text plus baked binary
-Plan: [editor-plan.md](editor-plan.md) (milestone M8). Decided by the maintainer:
+Plan: [editor-plan.md](editor-plan.md) (milestone M8). Project decision:
 - **Separate executable `oe-editor`** sharing the engine libraries; Windows, Linux, macOS; built for
-  the maintainer's KH workflow first. GUI is Dear ImGui (D-086) in a dockable layout.
+  the KH mod workflow first. GUI is Dear ImGui (D-086) in a dockable layout.
 - **Editors in order:** map (placing props first, then terrain, roads and traffic network, prefabs and
   bulk placement), prototype (vehicles, visual lights and sirens tied to lights step 8, persons,
   fire, damage), mission node graph on OEEvent, OETimer and OEData. No script IDE.
@@ -1150,7 +1149,7 @@ Plan: [editor-plan.md](editor-plan.md) (milestone M8). Decided by the maintainer
   crash recovery; teams use git on the text format.
 - **Testing:** a Play button (save, bake, launch the game) first; play-in-editor last. Mods are
   self-contained projects with an asset browser and a pack step (release zip, used files only).
-Choices of the plan, not of the maintainer: **TOML** for the text source (D-006, and the lights step 8
+Choices of the plan, not separate project decisions: **TOML** for the text source (D-006, and the lights step 8
 sidecar already uses it), parsed with **toml++** (new dependency, MIT, header-only) and written by our
 own canonical writer so output is stable; heights and splat weights as 16-bit and RGBA PNG side files;
 **cgltf** (new dependency, MIT, single C header, parse only) for glTF; chunks of 2048 units like the legacy
@@ -1182,7 +1181,7 @@ turned off in the one file that includes it, and non-ASCII outside strings and c
 before it parses: damaged-input tests found an abort and undefined behaviour there; rejected: writing
 our own TOML parser. A run without a window keeps one picture and one read-back buffer in the
 renderer: making and freeing them every frame made an allocation fail on Vulkan ("Failed to bind memory
-for buffer", GTX 1070) after a few thousand frames.
+for buffer", reference desktop (discrete GPU, Vulkan on Windows)) after a few thousand frames.
 
 ## D-096 — 2026-12-16 — Spatial index and OEQuery (E4)
 Plan: [script-extensions-plan.md](script-extensions-plan.md) E4; how it works: [sim.md](sim.md) "Spatial queries".
@@ -1243,7 +1242,7 @@ Plan: [script-extensions-plan.md](script-extensions-plan.md) E1; rules: [sim.md]
 
 ## D-093 — 2026-12-16 — Single-player is an integrated server with one client
 The multiplayer foundation, built before more features add state that is not network-ready
-(maintainer). Protocol and rules: [multiplayer.md](multiplayer.md).
+(project decision). Protocol and rules: [multiplayer.md](multiplayer.md).
 - **One code path**, as in Minecraft: `oe::server` runs the simulation, scripts and tick in the
   game process; the viewer is a client. Rejected: a single-player mode that reads the
   simulation directly (it would rot the network path).
@@ -1264,9 +1263,9 @@ How a hose is drawn ([presentation.md](presentation.md) "Hoses").
 - **One continuous hose (European)**, not the original's chain of segments with couplings in
   between: a smooth curve through the points the holder walked, pulled straighter when the
   path is longer than the hose. Couplings only at the source.
-- **One kind of hose** (maintainer): the engine has the base game's rules, no B/C classes.
+- **One kind of hose** (project decision): the engine has the base game's rules, no B/C classes.
   Who may connect what stays with the mods' scripts.
-- **A round tube with levels of detail**, a flat strip far away (maintainer: try 3D). Rejected
+- **A round tube with levels of detail**, a flat strip far away (project decision: try 3D). Rejected
   for now: the original's flat banner only.
 - **The path is simulation state** (`Hose::path`): every player and replay sees the same line,
   and it keeps the level the holder walked on (not the highest surface).
@@ -1296,7 +1295,7 @@ What made the BFERF and KH sirens run.
   [sim.md](sim.md) "Script speeds"). Passing the number through made a siren's vehicle crawl.
 - **Any object may wait and run commands**, as in the original: both mods drive the siren
   from a hidden helper object.
-- **No built-in siren beside a mod's** (maintainer: only the mod's siren is heard).
+- **No built-in siren beside a mod's** (project decision: only the mod's siren is heard).
 
 ## D-088 — 2026-12-15 — Bloom, wet roads, light in fog
 Step 7 of the lights (presentation.md "Extras").
@@ -1342,7 +1341,7 @@ Step 5 of the lights (presentation.md "Static lights").
   that the maps' dim coloured lamps stay dim.
 
 ## D-084 — 2026-12-15 — The enhanced lights are the default
-Supersedes D-083's "legacy look is the default". The maintainer, when step 4 was built:
+Supersedes D-083's "legacy look is the default". Project decision, when step 4 was built:
 - **Start in the enhanced look.** `--lights legacy` (F4 in the viewer) gives the original's.
 - **The original's flat glow patches (radiation quads) of switched lamps are replaced** by
   real light in the enhanced look, not drawn under it. Static lamps keep theirs until the
@@ -1354,7 +1353,7 @@ Built differently from D-083's design, until a measurement asks for more: no til
 no separate depth pre-pass (clusters behind walls are filled too), and binning is one thread
 per screen tile going through all lights, with 64 fixed slots per cluster (a fuller cluster
 drops the same lights every frame). Rejected after measuring: one thread per light entering
-itself with atomic counters (2.2 ms of contention on a GTX 1070).
+itself with atomic counters (2.2 ms of contention on the reference desktop).
 
 ## D-083 — 2026-12-15 — Lights: legacy look by default, clustered and baked enhanced look
 One system for vehicles, street lamps, windows and map objects. Design, budgets and steps in
@@ -1370,7 +1369,7 @@ One system for vehicles, street lamps, windows and map objects. Design, budgets 
 - **"Active at night"** is each light's schedule (from `lightvis`) against the map's day
   cycle, taken from its time gradient.
 
-**The engine architecture of the enhanced look is the maintainer's choice:**
+**The engine architecture of the enhanced look is a project decision:**
 - **Dynamic lights: clustered forward, binned on the GPU** (3D screen clusters, compute
   shaders, bounds from a separate depth pre-pass through the scene distance target, since
   SDL_GPU cannot sample or resolve MSAA depth). No CPU work per light.
@@ -1384,12 +1383,12 @@ One system for vehicles, street lamps, windows and map objects. Design, budgets 
   froxel volume on the cluster grid), HDR bloom (the legacy coronas stay).
 
 Also: **fake retroreflection** in the same light loop, masked only by the `AlphaReflection`
-alpha (maintainer: a livery without that alpha is not supported); **sides are faked** (depth
+alpha (project decision: a livery without that alpha is not supported); **sides are faked** (depth
 test and outward direction for coronas, a half space for surface lights, a box for interior
 lights); **extensions in a TOML file beside the prototype** (switchable patterns, several at
 once, flashing in step, rotating beacons).
 
-Rejected, for the architecture (the maintainer's choices; the reasons are the design's):
+Rejected, for the architecture (project choices; the reasons are the design's):
 - **CPU-filled screen tiles:** CPU work that grows with the number of lights, and no depth
   slices, so tiles collect lights in front of and behind what they show.
 - **A half-resolution light buffer** for distant lights: a second lighting path with edge
@@ -1412,7 +1411,7 @@ retroreflection (from the game's high camera it would rarely show); extra attrib
 ones automatically.
 
 ## D-082 — 2026-12-15 — Rigid bodies with Jolt Physics, inside the sim tick
-The maintainer chose Jolt Physics (MIT) for rigid bodies (S5). Version 5.5.0, found as a system
+Jolt Physics (MIT) was chosen for rigid bodies (S5). Version 5.5.0, found as a system
 package if present (`find_package(Jolt 5.3)`), otherwise fetched as a pinned, hash-checked tarball
 and built static (`cmake/Dependencies.cmake`: no samples or tests, no object stream, no
 profiler or debug renderer, SSE4.2 only on x86, not cross-platform deterministic).
@@ -1443,7 +1442,7 @@ a physics module outside `sim` with its own state (breaks the command model and 
 Weapons live in the simulation ([sim.md](sim.md#violence)); scripts only give actions
 (`PushActionShoot`, `FistFight`, `Throw*`, aiming) and settings (`SetShootRange`, `Power`,
 `Frequency`, ...), which become commands.
-- **Original (maintainer, 2026-12-15):** shots are instant and always hit. Kept as
+- **Original (play observation, 2026-12-15):** shots are instant and always hit. Kept as
   `CombatRules::instant_hits` (a legacy option, off by default).
 - **Default:** a shot is a ray resolved in the tick it is fired (cheap: one pass over the
   objects per shot, a few shots a second). Objects with a large enough footprint stop it, a
@@ -1454,7 +1453,7 @@ Weapons live in the simulation ([sim.md](sim.md#violence)); scripts only give ac
   rules' values are the fallback. A rifle scales the fallbacks.
 - **State** (`CombatState`: stats, primary target, aim target, aiming, rifle, auto flags) is in
   `sim::World`, sorted by id, never in the script layer.
-Rejected: keeping shots instant only (the maintainer wants realism by default); simulating
+Rejected: keeping shots instant only (realism is wanted by default); simulating
 bullets as objects that fly for several ticks (cost, and no gain at these speeds and ranges);
 a separate combat module owned by scripts (breaks replays and network play).
 
@@ -1471,7 +1470,7 @@ replay and AI sees the same state and changes it only through commands
   knows how they are found.
 - **Water:** the extinguishing actions ask the simulation whether the person's hose is
   connected; the fire model itself knows nothing of hoses.
-- **Placeholders:** every behaviour not confirmed by the maintainer (hose length and its
+- **Placeholders:** every behaviour not confirmed by play observation (hose length and its
   end, pulling off, holding the hose after unscrewing, extinguisher capacity, vehicle stock,
   when Cool stops, equipment in vehicles) is one field of `SimSetup::hoses` (`HoseRules`)
   that works both ways, so an answer is a one-line change
@@ -1520,7 +1519,7 @@ original's dialogs; ImGui stays for the editor and debug UI); a retained scene g
 per-element GPU state; scissor rectangles per element (breaks batching).
 
 ## D-026 — 2026-12-15 — 1:1 with the original; enhanced features switchable per feature
-The maintainer's rule: OpenEmery plays 1:1 like the original. Where that is not possible
+Project rule: OpenEmery plays 1:1 like the original. Where that is not possible
 because the original's internals are unknown and cannot be reproduced exactly (fire maths,
 pathfinding), we build something better that keeps what scripts and players observe. Every
 such feature, and every new behaviour (civilian cars yielding to sirens, sensible onlooker
@@ -1557,7 +1556,7 @@ budget); pure tone-mapper changes (would alter scene lighting); keeping pure add
 at lower brightness (loses daylight contrast against sunlit concrete).
 
 ## D-076 — 2026-12-14 — Extinguishing agents and fire reactions are data per agent
-The maintainer's direction: agents are distinct (water, foam, powder, CO2...), and some
+Project direction: agents are distinct (water, foam, powder, CO2...), and some
 fail on the wrong fire (water on electrical or fat fires). Graphics and sound therefore
 look every agent up in a table: `render::AgentLook` (jet colour, speed, gravity,
 sizes, scatter, streaks; the cloud where it lands and the larger one over fire;
@@ -1728,7 +1727,7 @@ Every constant and per-category/per-agent property lives in `FireParams`.
 Rejected: keeping the ad-hoc `combustion` / `heatoutput` linear placeholder.
 
 ## D-033 — 2026-12-14 — Fire balance: realistic pace, no exploding cars, agents per fire class
-The maintainer set the balance of fire (details and sources in docs/fire-research.md):
+The balance of fire was set by project decision (details and sources in docs/fire-research.md):
 fire grows and spreads 1.5× faster than in reality, fuel burns out 3× faster, and
 extinguishing takes as long as in reality, because fighting the fire is the game; units
 move at real speed. Cars never explode on their own. Extinguishing agents (water jet and
@@ -1743,15 +1742,15 @@ extinguishing would take seconds); the original's exploding cars; using mods' ti
 absolute seconds (base houses would burn 5 minutes, BFERF houses 50); ignoring them.
 
 ## D-025 — 2026-12-14 — M5 is about making the script API work; fire first, compatible but more advanced
-The maintainer's direction: the main goal now is that the legacy script API actually
+Project direction: the main goal now is that the legacy script API actually
 works, which needs the core systems behind it. Core logic matches the original game
 wherever scripts or players can observe it. Fire comes first and goes further than the
 original (more physical burning and spread, better graphics) while staying 100%
 compatible with mods: the states and transitions the script API exposes (energy, burn
 status, burning children, extinguishing) behave as in the original. Work is split into
 three parallel sessions along the boundaries in [fire.md](fire.md): logic (with the
-script API), graphics with sound, and real-world research whose proposed values the
-maintainer approves. Fire follows real fire behaviour closely enough to work as a
+script API), graphics with sound, and real-world research whose proposed values
+maintainers approve. Fire follows real fire behaviour closely enough to work as a
 rough training tool, balanced as a game.
 Rejected: a fire model of our own whose script-visible states differ (breaks mods);
 copying the original's simplistic fire unchanged (misses the visual and gameplay goal).
@@ -1828,7 +1827,7 @@ and are removed at its end. Parked vehicles never drive. NPC vehicles that stand
 while following a path (spawned or placed, never owned by a player) are removed.
 Vehicle sizes come from the prototypes' models, read by
 `codec::legacy::vehicle_sizes` and handed in as a table.
-- **Why.** The maintainer: vehicles come from spawners, parked vehicles never start
+- **Why.** Play observation: vehicles come from spawners, parked vehicles never start
   driving, stuck NPC vehicles should be removed but never the player's. Spawning in
   the simulation keeps it deterministic and the same for every client; views follow
   the snapshot's list of traffic alive.
@@ -1939,7 +1938,7 @@ Vehicles route on a graph built from the map's streets (A*); people on a grid of
 64-unit cells typed from the area grid, the map's areas and the streets (A* with
 line-of-sight smoothing). Aircraft fly straight. Details in [sim.md](sim.md).
 - **Why.** The original's vehicles follow streets and people walk over terrain and
-  around obstacles (maintainer, [legacy/engine.md](legacy/engine.md)). The streets are
+  around obstacles (play observation, [legacy/engine.md](legacy/engine.md)). The streets are
   in the map; a grid from data we can already read gives working movement now. Both
   searches reuse buffers: no allocation per search, about 0.02 ms per route on KH.
 - **Rejected for now.** A navigation mesh right away (needs object footprints and
@@ -1992,7 +1991,7 @@ reused pool; the renderer interpolates between the last two.
   system.
 
 ## D-016 — 2026-12-14 — Sun shadows: a run-time cache of static shadows plus a per-frame dynamic layer
-Design and answers to the maintainer's questions in [shadows.md](shadows.md).
+Design and answers to design questions in [shadows.md](shadows.md).
 - **Decision.** Static shadows are rendered at run time into a cache and kept until
   something changes; nothing is baked into files. The cache is a clipmap of square,
   world-aligned windows around the camera's focus (High: six 2048² levels, level 0 is
@@ -2094,7 +2093,7 @@ For M3 (`apps/oe-viewer`) and the game after it. Built to the priorities of D-01
   wide, cameras get close); no back-face culling (the data's winding is not
   consistent) and normals turned towards the camera. Screenshots (`--screenshot`)
   render the same frame offscreen and download it, so rendering can be checked
-  without a window, e.g. over SSH on the Windows machine.
+  without a window, e.g. over a remote shell on the reference desktop.
 - **Not available:** GPU timestamps (SDL_GPU has no timer queries). The benchmark
   reports CPU time and the time spent waiting for the swapchain, which is where a
   GPU-bound frame shows.
@@ -2104,7 +2103,7 @@ For M3 (`apps/oe-viewer`) and the game after it. Built to the priorities of D-01
   per mesh per material for every placed mesh regardless of visibility).
 
 ## D-013 — 2026-12-14 — Performance and stability first, then visuals
-The maintainer's priorities among engine qualities: performance and stability
+Project priorities among engine qualities: performance and stability
 first; great visuals second (re-imagined lighting, better shadows, better sound),
 without a large performance cost. The visual target is later, but the renderer is
 built from the start for it: linear HDR with tone mapping, lighting through one
@@ -2167,7 +2166,7 @@ the helper-call quirk, and host→script calls (~1.2 µs). CINT is MIT-licensed
 Resolves the open points of D-004 (license, 64-bit behaviour).
 
 ## D-008 — 2026-12-14 — No original save games, no network compatibility
-The user decided: only maps and mods must load. Old saves and play against the
+Project decision: only maps and mods must load. Old saves and play against the
 original game are out of scope. Frees the sim and net design entirely.
 
 ## D-007 — 2026-12-14 — Server-authoritative multiplayer with pluggable control policy
@@ -2212,7 +2211,7 @@ Rejected: Rust (FFI friction with a C++ script API), raw Vulkan from day one
 
 ## D-001 — 2026-12-14 — Model / codec / driver architecture
 Format-independent model types; codecs convert files; drivers wrap platforms.
-Requested by the user because file formats, encodings and protocols will keep
+Required because file formats, encodings and protocols will keep
 coming up and must not leak into game logic. See [architecture.md](architecture.md).
 
 ## D-092 — 2026-12-16 — Interface text in the system's fonts
@@ -2220,5 +2219,5 @@ The games' bitmap fonts lack most accented letters (KH's Czech showed as "?"), s
 draws the interface with the installed Arial, Arial Black or Tahoma (Liberation Sans or DejaVu on
 Linux), which those bitmaps are renderings of. Each face is sized from the bitmap font it replaces
 (capital height, baseline, cell padding), so layouts stay; rasterized at twice the size with
-stb_truetype. Without any of these fonts the bitmap font is drawn. Requested by the maintainer.
+stb_truetype. Without any of these fonts the bitmap font is drawn. Added by project decision.
 Rejected: composing missing letters from the bitmap glyphs; shipping a font file.

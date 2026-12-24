@@ -214,7 +214,7 @@ void Hud::fill_vehicle_list() {
         item.button_images = u->button_images;
         item.texts.emplace_back("textPrice", dotted(u->price));
         item.texts.emplace_back("textRemainingTime", "");
-        // With a fleet: how many the players own (**confirmed**, maintainer). Without one: how
+        // With a fleet: how many the players own (**confirmed**, play observation). Without one: how
         // many can be sent at once, where the file says.
         if (fleet) {
             const HudFleetUnit* f = fleet_unit(*u);

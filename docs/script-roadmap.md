@@ -139,20 +139,20 @@ and one test file each) so several helper agents can work in parallel without co
 | S7 | Freeplay engine and editor | The base game's script-less freeplay events (`EFP*`, `Specs/fp_params_*.xml`), `Game::ShowEvent/SetEventFinished`; `EditorScript::` with M8 | base freeplay spawns events; BFERF freeplay plays | **partial**. Director, tasks, scoring, climate, accidents, breakdowns, crowds, earthquakes, lightning, pursuits, hostage scenes and other events. The traffic option preserves named objects. See sim.md “Freeplay” for outstanding scenarios. |
 | S8 | Uncalled rest | Every remaining stub, real or a documented default | 0 stubs | planned |
 
-**Order** (maintainer, 2026-12-15): freeplay first. After S2 come S4 and S5 (police,
+**Order** (project decision, 2026-12-15): freeplay first. After S2 come S4 and S5 (police,
 civilians, technical vehicles) and the BFERF/KH part of S7, then S3 (campaign missions),
 then S6 and S8.
 
-Rules for every stage: what the original does is asked from the maintainer when unknown
+Rules for every stage: what the original does is checked in the original game when unknown
 (docs/legacy/behaviour.md), never guessed as fact; a choice is marked **likely** in the
 docs. State changes go through sim commands (AGENTS.md).
 
-## Maintainer answers (2026-12-15)
+## Project decisions (2026-12-15)
 
 - Physics: Jolt Physics for rigid bodies (S5).
 - A hidden object does not collide, burn or count by default; an optional OpenEmery
   argument may keep it simulated.
 
-## Open questions for the maintainer
+## Open questions
 
 - Own save games through `ScriptSerializer` now, or a no-op until later?

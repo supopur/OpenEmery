@@ -209,7 +209,7 @@ TEST_CASE("local driving: the speed for a bend is set by grip, braking before it
 }
 
 TEST_CASE("local driving: a car on the run moves over round a parked car without swinging its nose to the kerb") {
-    // The maintainer's play-test (2026-12-21): the getaway turned its nose into the planters at
+    // A play-test (2026-12-21): the getaway turned its nose into the planters at
     // the kerb. Moving over at a fixed sideways speed swung a car's body across the lane, and
     // the lane check tested the footprint parallel to the lane, so the corner it swung into
     // was never seen.
@@ -246,7 +246,7 @@ TEST_CASE("local driving: a car on the run moves over round a parked car without
 }
 
 TEST_CASE("local driving: a car with its nose in a hedge backs out of it and never drives deeper in") {
-    // The maintainer's play-test (2026-12-21): a getaway stood nose first in a hedge, and what a
+    // A play-test (2026-12-21): a getaway stood nose first in a hedge, and what a
     // car already overlaps was ignored altogether, so it drove on through the whole hedge into
     // the car park behind. Now it may only move out of it.
     model::Map map = test::flat_map();

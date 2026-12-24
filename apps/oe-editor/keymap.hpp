@@ -124,7 +124,7 @@ inline constexpr KeyBinding kModernKeys[] = {
     {Action::Duplicate, ImGuiMod_Ctrl | ImGuiKey_D, "Duplicate"},
     {Action::Delete, ImGuiKey_X, "Delete"},
     {Action::Delete, ImGuiKey_Delete, "Delete"},
-    {Action::Delete, ImGuiKey_Backspace, "Delete"}, // the Delete key of a MacBook
+    {Action::Delete, ImGuiKey_Backspace, "Delete"}, // the Delete key of Mac laptops
     {Action::Delete, ImGuiMod_Ctrl | ImGuiKey_Backspace, "Delete"},
     {Action::SelectAll, ImGuiKey_A, "Select all"},
     {Action::SelectAll, ImGuiMod_Ctrl | ImGuiKey_A, "Select all"},

@@ -4,7 +4,7 @@
 # Sends the committed files of the current HEAD; it does not pull.
 set -eu
 vm="${OE_WIN_VM:?set OE_WIN_VM=user@host}"
-out="${1:-$HOME/Desktop/vm}"
+out="${1:-build/installer}"
 cd "$(dirname "$0")/.."
 git archive HEAD | ssh "$vm" 'tar -xmf - -C oe\installer'
 ssh "$vm" 'call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" && cd oe\installer && cmake --preset check && cmake --build --preset check --target oe-windows-installer'

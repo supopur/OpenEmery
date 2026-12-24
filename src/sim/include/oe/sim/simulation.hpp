@@ -67,11 +67,11 @@ enum class ControlPolicy : std::uint8_t {
 };
 
 // How equipment and hoses behave where the original's behaviour is not known yet: one field
-// per open question to the maintainer (docs/legacy/behaviour.md, "Equipment and hoses").
+// per open question about the original (docs/legacy/behaviour.md, "Equipment and hoses").
 // Each default is a placeholder; an answer changes one line here.
 struct HoseRules {
     // How far (world units, straight line on the ground) a person can take a connected hose
-    // from its hydrant or connector. Still a placeholder: the maintainer does not know.
+    // from its hydrant or connector. Still a placeholder: it is not known.
     float hose_length = 3000;
     // At the end of the hose a walking holder stops there and its action fails (true), or
     // the hose comes off and the walk goes on (false).
@@ -91,13 +91,13 @@ struct HoseRules {
     // Cooling stops by itself after this many seconds of spraying; 0: only on another
     // order, when the target is gone or the water stops.
     float cool_seconds = 0;
-    // A person holding equipment may get into a vehicle and keeps it (true, the maintainer's
+    // A person holding equipment may get into a vehicle and keeps it (true, the project's
     // rule), or cannot get in at all (false). A connected hose comes off. Which equipment the
     // original lets in (a doctor's medibag? a firefighter's hose?) is unknown.
     bool enter_vehicle_with_equipment = true;
     // A vehicle with hoses on its connectors can drive (the hoses come off when it is
-    // farther than hose_pull_off hose lengths) (true), or cannot move (false; the
-    // maintainer, 2026-12-15).
+    // farther than hose_pull_off hose lengths) (true), or cannot move (false; play
+    // observation, 2026-12-15).
     bool vehicle_drives_with_hoses = false;
 };
 
@@ -113,7 +113,7 @@ struct BehaviourRules {
     float flee_range = 1500;
     // Extra distance beyond the range before a fleeing person counts as safe.
     float safe_margin = 150;
-    // Context-aware running (maintainer, 2026-12-17): units and NPCs run instead of walk when
+    // Context-aware running (decided 2026-12-17): units and NPCs run instead of walk when
     // they fought (shot, were shot at, fist fight) in the last `fight_memory` seconds, when a
     // shot was fired within `shot_alert_range` in the last `shot_alert_time` seconds, when their
     // health is below `low_health` of the most, or near an armed hostile (`danger_range`).

@@ -22,7 +22,6 @@ import (
 )
 
 const Default = "play.nazev.eu:8443"
-const Address = "82.70.237.49:8443"
 const Version = "oe/1"
 const MaxFrame = 64 * 1024
 
@@ -125,7 +124,7 @@ type Endpoint struct{ Address, CA, STUN, Connect string }
 
 func (e Endpoint) Dial(m Message) (net.Conn, error) {
 	cfg := &tls.Config{MinVersion: tls.VersionTLS13, NextProtos: []string{Version}}
-	if e.CA != "" || e.Address == Default || e.Address == Address {
+	if e.CA != "" || e.Address == Default {
 		data := official
 		if e.CA != "" {
 			var err error

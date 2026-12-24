@@ -12,7 +12,7 @@ commands and the BFE/FOX framework: `FOXBFE*`, `FOXUTILS`, alarm menus, call man
 personnel, stations, FMS). It is written for OpenEmery's script APIs, is fast on them, and is
 released under a fully open licence that needs no credit.
 
-Sources: [kh-plan.md](kh-plan.md) (especially section 8, the maintainer's answers),
+Sources: [kh-plan.md](kh-plan.md) (especially section 8, the project decisions),
 [script-extensions-plan.md](script-extensions-plan.md) (E1-E6), [legacy/mod-hacks.md](legacy/mod-hacks.md)
 (the hack survey), [legacy/scripts.md](legacy/scripts.md), [legacy/scripts-bferf.md](legacy/scripts-bferf.md),
 [legacy/scripts-base.md](legacy/scripts-base.md), [multiplayer.md](multiplayer.md),
@@ -20,7 +20,7 @@ Sources: [kh-plan.md](kh-plan.md) (especially section 8, the maintainer's answer
 D-089 in [decisions.md](decisions.md) (script sound table). Line counts are from the directory
 listing of KH's `Scripts/Game/Command` (2026-12-16, `wc -l`).
 
-## Maintainer answers (2026-12-16, second round)
+## Project decisions (2026-12-16, second round)
 
 These override anything below that disagrees, in particular "Clean-room process" and "Licence".
 
@@ -30,7 +30,7 @@ These override anything below that disagrees, in particular "Clean-room process"
   implementer, and no hidden `reference/`. One writer agent reads the original source,
   understands what it does, and writes its own fresh code that gives the same behaviour.
   It does not copy structure or text. A parity test checks the behaviour. Provenance is
-  one line per module (which originals it replaces). The maintainer has permission from the
+  one line per module (which originals it replaces). The project has permission from the
   creators of the LA mod and of Fuchsburg (which KH is based on), so legal process and
   telling the original authors are not needed.
 - **Base-command replacements (module 12):** wanted if worth it; keep it optional and last.
@@ -40,13 +40,13 @@ These override anything below that disagrees, in particular "Clean-room process"
   (kh-plan.md "Progress").
 - **Water, ladder and boat:** go into the bundle (later phases).
 - **Language:** the bundle starts in English; KH is fully Czech.
-- **No `#include`:** dropped (maintainer, 2026-12-16). A mod creator copies the bundle's script
+- **No `#include`:** dropped (project decision, 2026-12-16). A mod creator copies the bundle's script
   files into their mod's scripts; nothing is imported. Each command stays a self-contained
   script file, and shared helpers are copied into the scripts that use them.
 
-## Decided (maintainer, 2026-12-16)
+## Decided (2026-12-16)
 
-- **Feasible and wanted.** KH (the maintainer's bleeding-edge mod) is the first user. KH drops
+- **Feasible and wanted.** KH (the project's bleeding-edge mod) is the first user. KH drops
   compatibility with the original engine. BFERF stays untouched on the legacy path and keeps
   running unchanged.
 - **Separate project, not part of the engine.** The bundle is **not shipped with the engine**. It
@@ -64,7 +64,7 @@ These override anything below that disagrees, in particular "Clean-room process"
   the lights switches, the script sound table, multiplayer (server-authoritative, per-player
   functions), and later an HUD API for buttons and panels. Heavy logic goes native in the
   engine where it is a hot path; the bundle keeps commands readable and editable.
-- **Game rules (maintainer) for anything dispatch-related:** units respond only when the player
+- **Game rules (project decision) for anything dispatch-related:** units respond only when the player
   dispatches them, never on their own. The game loop stays as it is. Callouts are only ever
   added or improved. Player text is Czech and/or English, in string tables, not in code; code,
   identifiers, comments and file names are 100% English.
@@ -91,7 +91,7 @@ These override anything below that disagrees, in particular "Clean-room process"
 - Not compatible with the original engine. A mod that must still run in the original keeps
   its legacy scripts (BFERF does).
 - Not a game-design change: no automatic dispatch, no removed callouts, same loop pace by
-  default (maintainer rules above).
+  default (the game rules above).
 - Does not touch BFERF, base game files or `reference/`.
 
 ## 2. Layout, distribution, import and upgrades
@@ -257,7 +257,7 @@ Engine order of E-features: E1 (built), E2, E4, E3, E5, E6.
   (`core.siren`, `core.blue`), not in dummy commands or `UserData` (kh-plan S7 "siren id in
   UserData"). Settings: siren sample per vehicle class (table), civil and emergency speed per
   class (table), whether blue lights imply siren.
-- **Rules (maintainer):** only the mod's siren is heard, no built-in siren beside it (D-089);
+- **Rules (project decision):** only the mod's siren is heard, no built-in siren beside it (D-089);
   siren off on arrival or when the vehicle stops; slow down and siren off near the destination
   (behaviour.md, listed as wanted).
 - **No helper object, no `UpdatePos` loop:** the sound is attached to the vehicle (the sound
@@ -319,7 +319,7 @@ Engine order of E-features: E1 (built), E2, E4, E3, E5, E6.
   radio status codes (the FMS, German status messaging 1-9) as data and events, the free-play
   start that spawns every station's vehicles (sim.md "Free play start"), and the clock and loop
   that run the day.
-- **The loop:** stays as it is (maintainer): same 1 s pace, same clock factor, as defaults in
+- **The loop:** stays as it is (project decision): same 1 s pace, same clock factor, as defaults in
   settings; it becomes an `OETimer::Every` on the server with a documented extension point. The
   pass over vehicles touches only stations whose crew changed (kh-plan section 3).
 - **Public:** `OECore::Station::Find(id)`, `Vehicles(station)`, `Status(vehicle)`,
@@ -336,7 +336,7 @@ Engine order of E-features: E1 (built), E2, E4, E3, E5, E6.
 - **Purpose:** callouts (incidents), the call board, the alarm menu, alarm chains (several vehicles
   for one call), call states, call abort, and the generator. Data-driven: a callout template is a
   config row (name, trigger, location rule by tag, required units, end condition), so
-  **callouts can only be added or improved** (maintainer), not removed, and existing ones keep
+  **callouts can only be added or improved** (project decision), not removed, and existing ones keep
   their behaviour.
 - **Rule:** nothing in this module sends a unit anywhere by itself. A unit moves because a player
   dispatched it (alarm button, order). A test enforces it (section 5).
@@ -402,7 +402,7 @@ Engine order of E-features: E1 (built), E2, E4, E3, E5, E6.
 
 - **Purpose:** open implementations of base commands (move, enter car, extinguish, ...) so a mod
   can run without any original script. About 125 base scripts exist; most are 50-200 lines.
-- **Not scheduled** until the maintainer wants it (open question). Specs would come from
+- **Not scheduled** until the maintainers want it (open question). Specs would come from
   [legacy/scripts-base.md](legacy/scripts-base.md); the same process; each command is a separate
   optional file so a mod takes only what it needs.
 - **Size:** about 10,000 lines (rough: 100 commands x 100 lines); not estimated further.
@@ -437,8 +437,8 @@ no duplicate copies. These are estimates, not measurements.
 
 Each phase is **one implementation session**, preceded by its **spec session** (specs only read,
 so they can be written ahead, in parallel, long before the E-features they depend on land).
-After each phase KH switches the matching commands in KH's own repository (`main`, maintainer
-answer) and stays playable: its old scripts for that module are removed only after the parity
+After each phase KH switches the matching commands in KH's own repository (`main`, project
+decision) and stays playable: its old scripts for that module are removed only after the parity
 tests pass (git history is the backup).
 
 | Phase | Content | Prerequisites |
@@ -453,7 +453,7 @@ tests pass (git history is the backup).
 | **7** | Hospital and beds | phase 6; E2, E6 |
 | **8** | Police and traffic | phase 6; E4-E6; `OEPolice` |
 | **9** | HUD buttons | an HUD API design and build (not planned yet) |
-| **10** | Optional base-command replacements | maintainer decision |
+| **10** | Optional base-command replacements | maintainers' decision |
 
 Phases 1 and 2 can run now or soon (E1 is built); the rest follow the engine order E2, E4, E3,
 E5, E6, so the plan lines up with the engine work and nothing in a module waits for a feature
@@ -470,7 +470,7 @@ that is not scheduled. Phases 7 and 8 are independent of each other.
   (same lights, same sample, same orders, same data) as the old scripts. **Parity tests** run the
   old KH scripts as a black box (running them is not reading them) and the new module on the same
   seed and compare the observable result, as kh-plan section 7 does for its steps.
-- Rule tests: a test that no unit receives an order without a dispatch by a player (maintainer
+- Rule tests: a test that no unit receives an order without a dispatch by a player (project
   rule); a test that `CheckPossible` and `CheckTarget` write nothing.
 - Engine-side: the engine's `tests/script` keeps a thin job that points at a pinned bundle
   release through `OE_CORE_DIR` and checks the engine still runs it; BFERF's unchanged-run tests
@@ -517,9 +517,9 @@ repo holds the shipped docs.
 Goal: nothing in the bundle is a copy or a close paraphrase of code (or comments, texts, structure)
 of VCmd, FOX, BFE or base-game scripts. Ideas, observable behaviour and interface facts are free
 (copyright does not cover them); expression is not. This is a working discipline, not legal advice;
-the maintainer may want a lawyer's look before the first release.
+the maintainers may want a lawyer's look before the first release.
 
-**Roles.** A session (an agent or the maintainer) holds one role per module.
+**Roles.** A session (an agent or a contributor) holds one role per module.
 
 | Role | May read | May not read | Produces |
 |---|---|---|---|
@@ -539,12 +539,12 @@ in the provenance record and a different session continues the module.
 2. Inputs and outputs in the engine's terms: which events occur, which orders are given, which data
    the thing reads and leaves behind. Observable timing as numbers with units where they affect play.
 3. Calibrated numbers (ranges, delays, speeds, counts) as a table of facts with how they were
-   observed ("measured in the viewer", "read from the data", "maintainer"), never as code.
+   observed ("measured in the viewer", "read from the data", "play observation"), never as code.
 4. Edge cases and failure behaviour (deleted object, no crew, full hospital).
 5. Which facts are **interface facts** that must match to work with existing mod data: command
    names a prototype lists, string keys, prototype names, animation names, sound file names, data
    formats the maps use. Those are recorded as identifiers, because they are facts, not expression.
-6. Known bugs of the original, and the decided behaviour (fix, keep, or maintainer's call).
+6. Known bugs of the original, and the decided behaviour (fix, keep, or the maintainers' call).
 7. What the spec writer did not understand: **unknown**, never a guess (AGENTS.md rule).
 
 A spec **must not** contain: code or pseudo-code that follows the original's control flow line by
@@ -573,11 +573,11 @@ The failing test's text goes to the implementer, the original's source never doe
 - deviations from the original (decided changes, bug fixes) with the spec line that allows them;
 - the similarity check result (below).
 
-**Mechanical check** (`tools/core_provenance_check.py`, run on the maintainer's machine because it
+**Mechanical check** (`tools/core_provenance_check.py`, run on a contributor's machine because it
 needs `reference/`): every core file has a provenance entry; every core file has the SPDX header;
 and a similarity scan compares normalized token shingles (identifiers lower-cased and
 renamed to a placeholder, comments and whitespace dropped, 8-token windows) of each core file
-with every original script and fails above a threshold the maintainer sets; it prints scores and
+with every original script and fails above a threshold the maintainers set; it prints scores and
 the file pair, never the matching text. Matching command and string names are expected and are
 excluded by an allow-list built from the interface facts of the specs. Run it in phase 0 on a
 sample to set the threshold, and again before each release.
@@ -597,7 +597,7 @@ where a dedication is not possible). Reasons:
   need to mix: the bundle is a separate repository, not shipped with or linked into the engine, and
   the scripts it holds run inside the engine's host as data. The GPL of the engine does not reach
   scripts a mod copies; the bundle's CC0 does not reach the engine.
-- Fallback: if the maintainer prefers a licence that the OSI approves as a software licence (CC0
+- Fallback: if the maintainers prefer a licence that the OSI approves as a software licence (CC0
   is not on its list), **MIT-0** (MIT without the attribution clause) or **0BSD** do the same for
   code; the data then needs the same licence written for it. The bundle's `LICENSE` is the only
   place that says which, plus the SPDX identifier (`CC0-1.0`, `MIT-0`) at the top of each file.
@@ -616,17 +616,17 @@ and its own release cycle. A mod that copies the bundle owns its copy.
 |---|---|---|
 | **Clean-room discipline** breaks (an agent reads originals while writing code, or a spec is code in prose) | the bundle could not be released openly; the whole point is lost | physical separation by worktree; implementer briefs with forbidden paths; spec review; provenance files; the similarity scan; a stop-and-restart rule |
 | **Scope creep** | 20,000 lines are a lot; modules 8 and 12 can eat the project | phases are small; module 12 is not scheduled; a module is released only with its tests and docs; the optional parts stay optional |
-| **Behaviour drift** from what players know (alarm order, timing, button layout) | the maintainer's KH players expect their game | parity tests on observable behaviour; the loop and callout rules from the maintainer are tests; changes are listed in the changelog, never silent |
+| **Behaviour drift** from what players know (alarm order, timing, button layout) | KH players expect their game | parity tests on observable behaviour; the loop and callout rules of the project are tests; changes are listed in the changelog, never silent |
 | **Dependency on E1-E6 and the HUD API** | modules 4-11 are blocked by engine work; modules 8, 9 and 11 are the most dependent | start with modules that need only E1 (1, 3); specs can run ahead; the interim paths (`OECore::Ui`, one internal 2 s check) keep the public surface stable |
 | **`#include` cost and CINT limits** | every file that includes a helper compiles it again in its own namespace; CINT may hit limits | small helper layer, mostly native calls; measure load time in phase 0; fall back to a pre-build step in the bundle repo (kh-plan option C) |
 | **Edited copies diverge** from the release, upgrades get hard | the scene works by copying and changing | config before code, hooks, small files, manifest and diff tool, "pin a module" advice (section 2) |
 | **Author expectations** (the original authors may not like a free reimplementation) | community goodwill | no code reused; the bundle's README states it is a new work from behaviour specs; crediting is voluntary and not required, but a thanks to the community is allowed in docs; offering the authors a look at the process |
-| **Maintainer capacity** | one person, mostly AI sessions | each phase leaves KH playable; the plan is useful even if it stops after phase 1 |
+| **Contributor capacity** | few contributors, mostly AI sessions | each phase leaves KH playable; the plan is useful even if it stops after phase 1 |
 | **Case-insensitive command names** (scripts.md: names match without case) | `OECoreSiren` and `OECORESiren` clash silently | the lint rejects names that differ only in case |
 
-## Open questions for the maintainer
+## Open questions
 
-Answered on 2026-12-16; see "Maintainer answers" at the top.
+Answered on 2026-12-16; see "Project decisions" at the top.
 
 
 1. **Name.** "OpenEmery Core" with script prefix `OECore`, or something shorter or friendlier for

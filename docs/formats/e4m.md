@@ -218,7 +218,7 @@ child), so persons are taken to keep all their children (**likely**). `Instantia
 does not mean hidden: it is the majority (base game: 3,157 `Children`, 713 `Wheels`, 323
 `Doors` and 118 `Superstructures` entries). The viewer follows this
 (`model::child_on_at_start`). A vehicle created during the game (a script's `CreateVehicle`,
-bought units) has no map list and starts with all its children on (**likely**, maintainer,
+bought units) has no map list and starts with all its children on (**likely**, play observation,
 2026-12-19): AUBMP creates every vehicle by script, its ladder trucks' folded ladder is an
 `Instantiate 0` child (`Leiterpark`), and it switches off the ones it does not want. BFERF's
 ambulance signs, seen off on 2026-12-17, are presumably switched off by its scripts. A script switches

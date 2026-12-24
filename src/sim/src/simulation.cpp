@@ -935,7 +935,7 @@ bool Simulation::is_squad_unit(ObjectId object) const {
     case ObjectKind::Vehicle: {
         // Types 100 (THW recovery) and 200 (GTF) without wheels are things a mod made a vehicle of
         // so that scripts can treat them so: KH's standpipe, hydrant, splitter and alarm panels.
-        // They are not units (maintainer, 2026-12-17); the base game's vehicles of those types
+        // They are not units (play observation, 2026-12-17); the base game's vehicles of those types
         // all have wheels.
         const std::string& prototype = world_.prototype(s);
         auto it = unit_type_cache_.find(prototype);
@@ -5390,7 +5390,7 @@ bool Simulation::drive(Mover& m) {
     }
     const float err = wrap_angle(heading_to(pos, aim) - m.heading);
     // Reversing: a point close behind (within 70 degrees of straight back) is driven to
-    // backwards, steering by the rear, rather than looped round to (the maintainer).
+    // backwards, steering by the rear, rather than looped round to (play observation).
     const float rear_to_end = wrap_angle(heading_to(pos, end) - (m.heading + kPi));
     if (chasing || following_path || to_end <= 40) {
         m.backing = false;

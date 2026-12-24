@@ -77,11 +77,9 @@ a password as well. Guests omit `--room` and paste the code at the hidden prompt
   Add `--ca /path/to/cert.pem` for a privately distributed trust anchor. The STUN
   host defaults to the directory host and UDP port 3478. Override with `--stun host:port`
   or disable with `--stun ''`. Only use deployments you trust.
-- The built-in endpoint is `play.nazev.eu:8443`. The pilot uses a dedicated public
-  certificate in [official.pem](internal/wire/official.pem), also valid for
-  `82.70.237.49`. A DNS failure on the built-in endpoint uses that IP and still
-  verifies the hostname. `--connect host:port` overrides just the TCP destination
-  for diagnostics. A failed certificate check always aborts.
+- The built-in endpoint is `play.nazev.eu:8443`. It uses a dedicated public certificate in
+  [official.pem](internal/wire/official.pem). `--connect host:port` overrides just the TCP
+  destination for diagnostics. A failed certificate check always aborts.
 
 ## How a connection works
 

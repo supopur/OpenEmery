@@ -34,5 +34,5 @@ tree (`OE_ENGINE_DATA_DIR`), and `OE_ENGINE_DATA=<dir>` names another one. Desig
 other kind, and with none at all thunder is silent and the log says so once. Combat: the original game's own file is
 used first where it has one (pistol and rifle shots, glass, fists: docs/presentation.md "Combat"; a mod's file at
 the path above beats it), else the file here, else a synthesized stand-in, and the log says once how many are
-stand-ins. The far, low-passed version of a shot and its echo are made from these; no separate files. No recordings are in the repository yet: the maintainer approves each one before
+stand-ins. The far, low-passed version of a shot and its echo are made from these; no separate files. No recordings are in the repository yet: the maintainers approve each one before
 it is added.

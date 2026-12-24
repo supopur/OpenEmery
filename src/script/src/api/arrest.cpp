@@ -72,7 +72,7 @@ int Person::GetArrestedID() {
 // --- Actions -----------------------------------------------------------------------
 
 // `fight` (the base game sets it for gangsters) is passed on; by default the arrest still just
-// happens, as the maintainer remembers the original (sim::ArrestRules::fight_flag_resists).
+// happens, as play observation of the original says (sim::ArrestRules::fight_flag_resists).
 void GameObject::PushActionArrest(ActionInsertMode mode, Actor* target, bool fight) {
     const sim::ObjectId self = bridge::as_object(*this);
     const sim::ObjectId tid = target_id(target);

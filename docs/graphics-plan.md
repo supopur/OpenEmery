@@ -1,14 +1,14 @@
 # Graphics plan: edges, weather, night city, reflections, bounce light
 
-Status: written 2026-12-17 from the maintainer's answers (D-120). **Stages 0a, 0b, 1, 2, 3, 4 and 5
+Status: written 2026-12-17 from the project decisions (D-120). **Stages 0a, 0b, 1, 2, 3, 4 and 5
 are merged into main (2026-12-17)**, with an optimisation pass over all of them (far rain at half size,
 cheaper bloom, SSR without a pyramid D-129, cheaper wet ground, cheaper sun shadows D-130). They build
 with the `check` preset; the module tests pass (707 run; three KH call tests fail because the KH mod's
 call manager was being changed by another session at the time). KH freeplay at Ultra, 1280 x 720, in
 rain, by day: 17.5 ms of GPU time before the optimisation pass, 13.4 ms after (`--measure-graphics`).
 Not yet done: the Release benchmark (Low against the cost before the plan; the wait-for-GPU probe cannot
-compare tiers on the MacBook Air, whose GPU lowers its clock under a light load), a Windows run, and
-thunder recordings (stage 3 plays none until the maintainer approves the CC0 downloads). Stage 6 is not
+compare tiers on the reference laptop, whose GPU lowers its clock under a light load), a Windows run, and
+thunder recordings (stage 3 plays none until the maintainers approve the CC0 downloads). Stage 6 is not
 started. The shared settings header
 `src/render/include/oe/render/graphics_settings.hpp` is on main as the stages' common interface.
 The next coordinator hands each stage to a session; sessions write code, tests and docs, and only
@@ -24,11 +24,11 @@ What already exists and is reused (docs/presentation.md "Lights"):
 - the time of day (`render/daylight.hpp`);
 - `model::MapEnvironment` (fog, rain, snow, storm, lightning; native maps only).
 
-## 1. Decisions (maintainer, 2026-12-17)
+## 1. Decisions (2026-12-17)
 
 | Topic | Decision |
 |---|---|
-| Edges | **MSAA stays, SMAA 1x is added** for texture edges (fences, leaves, wires). **Low uses SMAA alone** (no MSAA); Medium and up use MSAA plus SMAA. **No TAA** on the final image: the maintainer rejects the smear. Effects may reuse earlier frames internally (AO, SSR, GI), never the image that is shown. |
+| Edges | **MSAA stays, SMAA 1x is added** for texture edges (fences, leaves, wires). **Low uses SMAA alone** (no MSAA); Medium and up use MSAA plus SMAA. **No TAA** on the final image: the project rejects the smear. Effects may reuse earlier frames internally (AO, SSR, GI), never the image that is shown. |
 | Rain | Falling rain with splashes; wetness and puddles that build up over minutes and dry slowly (firefighting water wets the ground too); thunderstorm (flashes, thunder, heavier rain). Lightning is **looks and sound only**. Thunder: OpenEmery **ships a few CC0 thunder recordings** as engine assets (the base game has none); a mod replaces them with a file at the same path. |
 | Rain and fire | **Rain slows outdoor fires only**: spread and growth of fires outdoors (vehicles, trees, roofs) are slower; indoor fires are unaffected. **A burning building's roof counts as outdoor** (rain slows it); fire in its rooms does not. Tunable values in the fire model (docs/fire.md, `oe-sim fire-params`). Nothing else in the sim changes with weather for now. |
 | Snow | Falling snow; a **fake overlay** (GTA style) on roads and ground, building roofs and **vehicle roofs**; snow on a vehicle melts when it drives or burns. **Any vehicle standing still for a while** collects it (parked or waiting at a scene). Vehicles, props and people get no other snow. |
@@ -36,14 +36,14 @@ What already exists and is reused (docs/presentation.md "Lights"):
 | Night city | Lit house windows on a **schedule with randomness**: most lit in the evening, going dark one by one through the night, some stay on. **One schedule for every building:** the engine does not tell homes, offices and shops apart. They reuse the window finder that fire uses (`FireVent`). **Nothing else**: no shop signs, flicker or interiors. |
 | Reflections | SSR on wet roads and puddles, water, windows and glass, and car paint. |
 | Bounce light (GI) | The cheap version now: a coarse probe grid updated over several frames, sources **sun and sky** and **street lamps** (fires and emergency lights do not bounce). |
-| Cost | **Quality tiers** Low / Medium / High / Ultra: Low keeps today's cost (the MacBook Air holds 60 fps), Ultra may spend about 4 ms more. **Every effect has its own user settings** (on/off and its quality knobs), beside the tiers. |
+| Cost | **Quality tiers** Low / Medium / High / Ultra: Low keeps today's cost (the reference laptop holds 60 fps), Ultra may spend about 4 ms more. **Every effect has its own user settings** (on/off and its quality knobs), beside the tiers. |
 | Plan shape | This one document, in stages. |
 
 Logged as **D-120** in docs/decisions.md.
 
 ## 2. Settings (every stage)
 
-The maintainer wants extensive user settings. Every effect stage adds its own settings and
+The project wants extensive user settings. Every effect stage adds its own settings and
 does not hard-code a quality level.
 - **A settings model:** `render::GraphicsSettings`, a plain struct in `src/render`, with one sub-struct per effect. Stage 0 builds it with the existing switches (MSAA samples, bloom, fog light, light shadows, emergency shadows, beacons).
 - **Tiers set every field;** the user can then change any single field ("Custom").
@@ -96,7 +96,7 @@ side is `apps/oe-viewer/night_windows.{hpp,cpp}`. Flags: `--night-windows`, `--w
 debug HUD controls, the editor viewport. The original's "random at night" window lights are dark while
 the night windows run.
 - **Which windows:** reuse the facade-opening finder behind `FireVent` (render/src/fire.cpp and its caller) to list every building's windows once per map load, cached. Doors stay dark.
-- **One schedule for every building** (maintainer: the engine does not care whether it is a home, office or shop).
+- **One schedule for every building** (project decision: the engine does not care whether it is a home, office or shop).
 - **Schedule:** per window, a seeded random "on from" / "off at" time:
   - on from dusk (spread over about an hour), most off by 23:00–01:00, a few all night, a few on again before dawn;
   - the seed is the map and the window index, so every client and every run shows the same city.
@@ -115,7 +115,7 @@ the night windows run.
   nearest lamps and fires make streaks glow. Left for the coordinator: build, shader compile, night and day
   screenshots, the cost (performance.md "Rain and snow"). Not done: rain sound, the drops lit by the cluster
   grid or shadowed, a map's own `MapEnvironment` rain.
-  **Fix 2026-12-17 (maintainer's play):** drops moved with the camera and snow flakes glowed as huge orbs. Now
+  **Fix 2026-12-17 (from playtesting):** drops moved with the camera and snow flakes glowed as huge orbs. Now
   world-stable cells (16 m, hashed per cell, only time and wind move them), flakes 1 to 2 cm and at most 4 px
   on screen, a near fade within 3 m, colour capped under the bloom threshold and a rare glint.
   **Next 2026-12-17 (D-124):** procedural snowflake shapes (atlas from `tools/gen_snowflakes.py`), CPU frustum
@@ -158,7 +158,7 @@ Flags: `--snow-cover`, `--wet`. The particles and the storm are other sessions.
 - **Nothing else gets snow:** props, people and the sides of vehicles stay as they are.
 - **Settings:** particle count, snow cover on/off, vehicle-roof snow on/off.
 
-### Stage 5: screen-space reflections (medium, under ~2000 lines; the maintainer's limit)
+### Stage 5: screen-space reflections (medium, under ~2000 lines; a project limit)
 - **Reflection pass:** a hierarchical depth trace (Hi-Z) at half resolution on surfaces that ask for it, through a reflectivity value per material:
   - wet road and puddle, from the wetness;
   - water;
@@ -190,7 +190,7 @@ Flags: `--snow-cover`, `--wet`. The particles and the storm are other sessions.
 
 ## 4. Order and parallel work
 
-- **Stage 0a, 0b, 1 and 2 run side by side** (maintainer, 2026-12-17: speed). The shared `graphics_settings.hpp` is on main first, with the sub-structs of stages 0–2, so stage 1 and 2 add their fields to their own sub-struct and read it without waiting for 0a. Files each owns:
+- **Stage 0a, 0b, 1 and 2 run side by side** (project decision, 2026-12-17: speed). The shared `graphics_settings.hpp` is on main first, with the sub-structs of stages 0–2, so stage 1 and 2 add their fields to their own sub-struct and read it without waiting for 0a. Files each owns:
   - 0a: `graphics_settings.{hpp,cpp}`, the viewer's flags and a View/Graphics HUD panel, the editor viewport;
   - 0b: `src/sim` (weather, wetness, fire coupling), `src/net`, `src/script` + `api/openemery/weather.json`, a Weather HUD panel; no shaders;
   - 1: new SMAA shaders and the post pass in `src/drivers`; does not touch `lighting.glsl`;
@@ -199,7 +199,7 @@ Flags: `--snow-cover`, `--wet`. The particles and the storm are other sessions.
 - **Stages 3 and 4 share the particle system;** 4 builds on 3. **Run instead as three side-by-side sessions (2026-12-17)**, split by files, with their settings sub-structs (`PrecipitationSettings`, `GroundWeatherSettings`, `StormSettings`) already on main:
   - *precipitation*: falling rain and snow, splashes, wind tilt; new particle shaders only;
   - *ground*: wet ground and puddles, the snow overlay, slush, snow on vehicle roofs (a replicated per-vehicle sim value); owns `lighting.glsl`;
-  - *storm*: lightning flash, sky darkening, thunder sound (`src/audio`); no shader changes beyond frame parameters. **Status (2026-12-17): written, not built or tested** (render/storm, audio/thunder, viewer `--storm`; presentation.md "Weather"). The engine data folder `data/engine` exists (D-123) but holds **no recordings yet**: thunder is silent until the maintainer approves CC0 files (candidates in the session report).
+  - *storm*: lightning flash, sky darkening, thunder sound (`src/audio`); no shader changes beyond frame parameters. **Status (2026-12-17): written, not built or tested** (render/storm, audio/thunder, viewer `--storm`; presentation.md "Weather"). The engine data folder `data/engine` exists (D-123) but holds **no recordings yet**: thunder is silent until the maintainers approve CC0 files (candidates in the session report).
 - **Stages 5 and 6 come last;** 5 uses the wetness of stage 3.
 - **Shaders:** every stage changes `lighting.glsl` or adds passes. Never run two shader-changing sessions at once on the same files. The coordinator regenerates `shaders.generated.hpp` after each merge; sessions do not commit it.
 
@@ -211,9 +211,9 @@ Flags: `--snow-cover`, `--wet`. The particles and the storm are other sessions.
   - with the stage's effect at Low and at Ultra;
   - put the pictures in the session's report.
 - `oe-viewer --benchmark 20` (Release) at Low and Ultra. Low must not cost more than before; record the numbers in docs/performance.md.
-- A Windows run (MSVC, D3D12 or Vulkan) before a stage is called done, when the PC is on.
+- A Windows run (MSVC, D3D12 or Vulkan) before a stage is called done, when a Windows machine is available.
 
-## 6. Answers of the maintainer (2026-12-17)
+## 6. Answers to open questions (2026-12-17)
 
 1. Snow on vehicle roofs: **any vehicle standing still for a while**, parked or not.
 2. Window schedules: **no kinds of building at all**; one schedule with randomness for every building.

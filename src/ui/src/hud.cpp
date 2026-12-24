@@ -379,7 +379,7 @@ void Hud::set_ui_scale(float s) {
 
 void Hud::place(float width, float height) {
     // The original was made for 1024 x 768 and stretches that over any screen. OpenEmery scales it
-    // evenly instead (maintainer, 2026-12-18): the panels keep their proportions and each sits at
+    // evenly instead (decided 2026-12-18): the panels keep their proportions and each sits at
     // the screen edge or corner the original puts it at, so a wider screen shows more of the
     // world (docs/formats/ui-xml.md "Scale"). The even scale fits the 1024 x 768 layout into the
     // screen: on 4:3 it fills it as the original's; on 16:10, 16:9 and 21:9 the panels are as high

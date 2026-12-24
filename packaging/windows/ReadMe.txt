@@ -33,7 +33,7 @@ Playing together on a trusted network (up to four players)
    Wait for the lobby. Checking game files can take a while.
 3. On the other PC, open Multiplayer and click Refresh. Select the host
    and click Join. If the room is missing, switch LAN to Direct IP using
-   the arrows. Enter the host's address and port (e.g. 192.168.1.20:42140)
+   the arrows. Enter the host's address and port (host-address:42140)
    and select the same map. For host verification, copy the fingerprint
    from Host details on the host and enter it in Pin before joining.
 4. Guests click Ready. The host clicks Start. Esc opens the in-game menu.

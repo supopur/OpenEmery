@@ -219,7 +219,7 @@ list.GetNumObjects()` and the like, with a stub that returns 0 objects. These go
 with real implementations (on a map without such objects they fail in the original
 too; the mods do not check for an empty list).
 
-**Bugs in the mods.** The maintainer allowed fixing them in the local test copies
+**Bugs in the mods.** It was decided that they may be fixed in local test copies
 (`reference/mods/`; originals kept in `reference/backup-originals-2026-12-14/`). They
 are bugs in any engine; mod authors may want them:
 - **BFERF `VCmdChange.script`**, object `ChangePA`: `CheckGroupVisibility(GameObject
@@ -265,10 +265,10 @@ with the game's scripts; the whole-function bytecode compiler is off, D-022).
 
 ## Movement and navigation
 
-More facts from the maintainer (selection, orders, casualties, traffic, camera):
+More facts from play observation (selection, orders, casualties, traffic, camera):
 [behaviour.md](behaviour.md).
 
-Facts given by the maintainer from playing the original (2026-12-14); they cannot
+Facts from play observation of the original (2026-12-14); they cannot
 be read from the data files. Treat them as **confirmed** behaviour to reproduce,
 except where a point says we deliberately do better.
 

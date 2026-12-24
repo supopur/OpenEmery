@@ -2,7 +2,7 @@
 
 Fire is the first core system built behind the script API (D-025). This file documents the
 physical fire model (D-033, D-060–D-065), the legacy script bridge, calibration results,
-every named parameter, and open questions for the maintainer. Facts about the original game
+every named parameter, and open questions. Facts about the original game
 data are marked **confirmed**, **likely** or **unknown** as in the format docs.
 
 ## Fire Simulation setting
@@ -136,9 +136,9 @@ separate direct assignments from later damage, ignition and cleanup.
   training tool, balanced so that a fire neither takes over the whole map nor goes out from one
   extinguisher in seconds. How a fire develops may differ from the original; which states exist
   and what a script reads back at a transition do not.
-- **Only approved values become defaults:** research proposes, the maintainer approves
+- **Only approved values become defaults:** research proposes, the maintainers approve
   ([Research results](#research-results), [fire-research.md](fire-research.md)).
-- **Maintainer balance control:** every constant, category property and agent multiplier lives in
+- **Balance control:** every constant, category property and agent multiplier lives in
   `oe::sim::FireParams`, loadable via `Specs` overrides / `OEFire::SetFireParam` / `--param`.
 
 ## Inputs from the original data
@@ -161,7 +161,7 @@ separate direct assignments from later damage, ignition and cleanup.
 |---|---|---|
 | **Logic** | Physical combustion, spread, smoke, damage, agents, script bridge, `OEFire` API | `src/model` (`fire_data.*`), `src/codec/legacy` (`fire.*`), `src/sim` (`fire*`, `commands*`, `simulation*`), `src/script`, `api/openemery/fire.json` |
 | **Graphics + sound** | Flames, smoke, embers, light from fire, heat haze, burn marks, explosions, fire/hose audio | `src/render`, `src/drivers`, shaders, `src/audio`, viewer visual/audio consumers |
-| **Research** | Real-world fire behaviour; balance values proposed to and approved by the maintainer | `docs/fire-research.md` |
+| **Research** | Real-world fire behaviour; balance values proposed to and approved by the maintainers | `docs/fire-research.md` |
 
 - **Logic → graphics and sound (`oe::sim::Snapshot`):**
   `fire_emitters` (`FireEmitter`: `fire`, `object`, `position`, `size`, `intensity`, `smoke`,
@@ -179,8 +179,8 @@ and sounds: [formats/emitters.md](formats/emitters.md),
 ## Research results
 
 Summary of [fire-research.md](fire-research.md), which has the sources, the model in full,
-the per-category and per-agent tables and the open questions. Decisions by the maintainer
-on 2026-12-14:
+the per-category and per-agent tables and the open questions. Project decisions
+of 2026-12-14:
 
 - Realistic but a bit forgiving; wildfires that get out of hand take 30–60 minutes.
 - **Cars never explode on their own** (`explode` is ignored for vehicle materials; a
@@ -296,7 +296,7 @@ the status to normal restores the original geometry and removes the damage layer
   `max(wind_min_factor, 1 + wind_spread * wind_kmh * cos(theta))` (`SetWind` speed is in `m/s`,
   converted via `* 3.6`). Above `critical_flux`, `ignition_dose` accumulates `(q - q_crit) *
   fire_growth_time_scale * dt`; below `critical_flux`, it decays with half-life `60 / cooling_ratio` s.
-- **Rain (D-120, [graphics-plan.md](graphics-plan.md)):** rain slows fires **outdoors only** (maintainer,
+- **Rain (D-120, [graphics-plan.md](graphics-plan.md)):** rain slows fires **outdoors only** (project decision,
   2026-12-17). Outdoors is every fire that is not `inside` and not a person's: vehicles, trees, other
   things in the open and a building's exterior child, its roof and walls (a burning building's roof
   counts as outdoor). A building's room fires (`inside`) and fires on persons are not slowed.
@@ -402,7 +402,7 @@ script control. Smoke from damage alone starts no countdown.
 `cool_litres` of cooling agent (default 20 L) during the warning also cancels it.
 The original cooling threshold is unknown.
 
-## Balancing, calibration & benchmarks (`Release`, Apple M4)
+## Balancing, calibration & benchmarks (`Release`, reference laptop)
 
 - **Detached open house** (`oe-sim fire-line --prototype "mod:Prototypes/OpenHouses/one_family_house_i_01/one_family_house_i_01_floor.e4p"` on base game, `burn_ignites_all=0`):
   - Unfought: room 1 flashover `180 s`, spreads across exterior wall (`whole`) `225 s`, peaks `41.56 MW`,
@@ -421,7 +421,7 @@ The original cooling threshold is unknown.
 - **Viewer debug (`oe-viewer --sim`)**: press **numpad 5** to ignite the burnable object/map fire under the cursor
   and **F6** to toggle the 3D fire debug overlay (heat release pillars, ignition dose progress rings, burn status).
 
-## Open questions for the maintainer
+## Open questions
 
 1. Should `wall_factor` stay `0.35` (calibrated so flashover breaks out of single rooms across exterior
    partition walls in ~45–120 s before room fuel exhaustion) or revert to `0.25` with lower `Building::ignition_energy`?
@@ -430,10 +430,10 @@ The original cooling threshold is unknown.
 3. Confirm whether legacy `PushActionCannonExtinguish` values (`0.25` in docs vs `25.0` in base/KH scripts)
    should stay dual-normalized (`<= 1 ? v/0.25 : v/25`) or fixed once mod scripts are audited.
 4. Placeholder categories (`Explosion`, `Person`, and `Gas`/`Fryer` critical flux defaults) await
-   maintainer review before tuning campaign mission balance.
-5. **Agents off, water on non-ordinary fires:** the research section records the maintainer's
+   review by the maintainers before tuning campaign mission balance.
+5. **Agents off, water on non-ordinary fires:** the research section records the
    approval of water at half power outside class A (`agents_off_water_factor` = 0.5); the logic
-   implements full water power with agents off (D-065). The maintainer to decide which stands.
+   implements full water power with agents off (D-065). It is open which stands.
 6. **What `heatres` means.** The official editor manual ([editor-manual.md](legacy/editor-manual.md))
    calls it a threshold: a neighbour radiating a temperature below it has no effect at all. It also
    says `cooling` is the energy an unignited object loses once its heat source stops (`0` keeps it),

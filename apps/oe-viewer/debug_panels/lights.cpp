@@ -427,7 +427,7 @@ void draw_measure_section(DebugContext& ctx) {
     }
     help_marker("Draws 720 frames, all features on and each one off in turn, waiting for the GPU after "
                 "each, and compares the medians. Hold the camera still; off features read as about 0. "
-                "The budgets are for the GTX 1070.");
+                "The budgets are for the reference desktop GPU.");
 }
 
 void draw_lamp_map_section(DebugContext& ctx, ViewLights& vl) {

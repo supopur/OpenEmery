@@ -66,7 +66,7 @@ struct WaterSettings {
     WaterQuality quality = WaterQuality::High;
 };
 
-// Lit house windows at night (stage 2). One schedule for every building (the maintainer: the
+// Lit house windows at night (stage 2). One schedule for every building (a project decision: the
 // engine does not tell homes, offices and shops apart).
 struct NightWindowSettings {
     bool on = true;
@@ -139,7 +139,7 @@ struct GraphicsSettings {
     // Later stages add: bounce light (6).
 
     // Every field as the tier says (docs/graphics-plan.md section 2). Low keeps today's cost on
-    // the MacBook Air; Ultra may spend about 4 ms more.
+    // the reference laptop; Ultra may spend about 4 ms more.
     static GraphicsSettings for_tier(GraphicsTier tier);
 
     // Whether some field differs from `for_tier(tier)`: the settings are "Custom".

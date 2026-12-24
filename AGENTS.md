@@ -5,8 +5,7 @@ OpenEmery is an open-source, cross-platform reimplementation of the engine of
 OpenTTD and OpenMW. Players supply their own copy of the original game; we ship
 only our engine, tools and docs.
 
-The project is maintained by one person and is developed mostly with AI agents.
-These docs are the shared memory of the project: **keep them correct and up to date
+Contributors often work with AI agents. These docs are the shared memory of the project: **keep them correct and up to date
 as part of every change.** If you learn something about a format or the original
 engine, write it down in `docs/` in the same change.
 
@@ -92,7 +91,7 @@ original game.
 | [docs/legacy/light-survey.md](docs/legacy/light-survey.md) | Generated (`tools/light_survey.py`): light counts and field values, lights placed on maps and reflective textures of base, BFERF and KH |
 | [docs/legacy/animations.md](docs/legacy/animations.md) | Person clips (adult_anim.vmo), which one fits what, equipment in the right hand; what the viewer plays |
 | [docs/assumptions.md](docs/assumptions.md) | Behaviour assumptions, partial script calls, source notes and comparisons to run on the original |
-| [docs/legacy/behaviour.md](docs/legacy/behaviour.md) | How the original plays (selection, orders, casualties, traffic, camera): facts from the maintainer; what is script-driven |
+| [docs/legacy/behaviour.md](docs/legacy/behaviour.md) | How the original plays (selection, orders, casualties, traffic, camera): facts from play observation; what is script-driven |
 | [docs/legacy/ui.md](docs/legacy/ui.md) | The original's interface and free-play flow from recordings: screen layout (stretched 1024 × 768), every HUD panel, purchase panel and buy dialog, supervisor window, menus; screenshots in `reference/screenshots/` |
 | [docs/legacy/scripts.md](docs/legacy/scripts.md) | What every base game and BFERF `.script` does ([base](docs/legacy/scripts-base.md), [BFERF](docs/legacy/scripts-bferf.md)), how the engine calls commands and missions (CheckPossible, CheckTarget, PushActions, default actions), what OpenEmery needs, engine functions to implement first |
 | [docs/legacy/script-api.md](docs/legacy/script-api.md) | Generated: the full legacy script API (every class, namespace, function, enum) with per-mod usage counts |
@@ -151,7 +150,7 @@ Self-test: `python3 -I tests/tools/test_rename_commands.py`.
 | `src/server/` | `GameServer`: loads the game, owns the simulation and scripts, ticks on its own thread. Single-player runs it inside the game (D-093) |
 | `src/drivers/` | Platform backends; the only code that includes SDL. Shaders in `src/drivers/shaders` (all lighting in `lighting.glsl`), compiled by `tools/compile_shaders.py`. **A uniform block is at most 4096 bytes** (docs/presentation.md "Uniform blocks") |
 | `src/script/` | Legacy script host (`LegacyScriptHost::set_simulation(sim::Simulation*)`): CINT, script preprocessing, the legacy API + `OEFire`, command scripts by name without case and their settings (`find_command`, `legacy_commands.hpp`). `generated/` is written by `tools/gen_legacy_bindings.py` (do not edit); real API implementations in `src/api/`, listed in `legacy_api_implemented.txt` |
-| `third_party/cint/` | CINT 5.18, vendored and patched; its README lists every change. Only `src/script` includes it. **Changing CINT is welcome** (maintainer): when it is the problem (speed, a bug, a dialect gap), fix it there instead of working around it, and add the change to its README |
+| `third_party/cint/` | CINT 5.18, vendored and patched; its README lists every change. Only `src/script` includes it. **Changing CINT is welcome**: when it is the problem (speed, a bug, a dialect gap), fix it there instead of working around it, and add the change to its README |
 | `data/engine/` | The engine's own CC0 data (thunder recordings, ...), looked up after the game's and mods' files so a mod can replace them (D-123, [data/engine/README.md](data/engine/README.md)) |
 | `apps/` | Executables (`oe-tool`, `oe-viewer`, `oe-editor`, `oe-sound`, `oe-sim` now; `openemery`, `oe-server` later) |
 | `tests/` | Unit tests (doctest), one folder per module |
@@ -173,9 +172,8 @@ OE_GAME_DIR="$PWD/reference/game/911 - First Responders" ctest --preset check   
 to step through code in a debugger. The other commands in this file say `build/dev`; with
 `check` the same programs are in `build/check`.
 
-**Build and test economy (maintainer, 2026-12-16): builds and tests are expensive, run as few as
-the change needs.** A full debug build with all tests takes many GB and minutes; the maintainer's
-Mac has little disk and 16 GB of memory.
+**Build and test economy: builds and tests are expensive, run as few as the change needs.**
+A full debug build with all tests takes many GB and minutes.
 - **Docs-only or script-data-only change:** no build, no tests.
 - **Small code change:** build only the test program of the module you touched and run only
   its tests. No full suite for a few lines:
@@ -200,57 +198,34 @@ Mac has little disk and 16 GB of memory.
   - **No tests for it** (`apps/`, `src/drivers` except the online helper, `src/assets`): build the program alone,
     for example `--target oe-viewer`. To only see that a library compiles: `--target oe_sim`.
 - **Full suite:** once at the end of a phase or before a merge into `main`, never after each fix.
-- **Where:** on the Windows machine over SSH; the Mac builds only when the maintainer allows it
-  or once at the end to show the work. Never run benchmarks unless the task asks for numbers.
 - **One preset:** use `check`, not `dev` plus `check`.
 - **Clean up:** delete your build folder when the task is done; never keep two build presets
   around at once.
 
-**Only the coordinator builds and tests (maintainer, 2026-12-17).** Sub-agents and child sessions
-(sessions started by another session, Antigravity agents, subagents) **never** configure, build, run
-tests, benchmark or profile. They write code, tests and docs, check their work by reading it, and
-report: the changed files, what they are unsure would compile, and which tests and checks the
-coordinator should run. The coordinator (the session the maintainer talks to) builds and tests once,
-when all the pieces of a step are finished, fixes or hands back what fails, and only then merges.
-Profiling and benchmarks follow the same rule. Code generators that need no build
-(`tools/gen_legacy_bindings.py`) may still be run by anyone. A session working alone for the
-maintainer, with no coordinator, follows "Build and test economy" above.
+**Only the coordinating agent builds and tests.** When one AI session hands work to others,
+the sub-agents and child sessions **never** configure, build, run tests, benchmark or profile.
+They write code, tests and docs, check their work by reading it, and report: the changed files,
+what they are unsure would compile, and which tests and checks the coordinator should run. The
+coordinator builds and tests once, when all the pieces of a step are finished, fixes or hands
+back what fails, and only then merges. Code generators that need no build
+(`tools/gen_legacy_bindings.py`) may still be run by anyone. A session working alone follows
+"Build and test economy" above.
 
-**Parallel agents, on the Mac only:** wrap every build, test run and benchmark in `tools/heavy.sh` (for example
-`tools/heavy.sh cmake --build --preset check`, `tools/heavy.sh ctest --preset check`). It is a
-machine-wide lock, so only one heavy job runs at a time, with at most `OE_HEAVY_JOBS` (default 4)
-parallel jobs; the maintainer's Mac runs out of memory otherwise. Builds go through ccache when it is
-installed (`OE_USE_CCACHE`); give it `ccache --set-config base_dir=<repository folder>` so every
-worktree reuses the others' object files.
+**Parallel agents on a machine with little memory:** wrap every build, test run and benchmark
+in `tools/heavy.sh` (for example `tools/heavy.sh cmake --build --preset check`). It is a
+machine-wide lock, so only one heavy job runs at a time, with at most `OE_HEAVY_JOBS`
+(default 4) parallel jobs. Builds go through ccache when it is installed (`OE_USE_CCACHE`); give
+it `ccache --set-config base_dir=<repository folder>` so every worktree reuses the others'
+object files.
 
-#### On the Windows machine
+#### Windows
 
-16 logical cores and 32 GB: **build at full parallelism.** No `-j`, no
-`CMAKE_BUILD_PARALLEL_LEVEL` and no `tools/heavy.sh`; its 4-job limit is for the Mac's memory.
-Ninja and the test presets then use every core. MSVC writes debug information into the object
-files (`/Z7`, `cmake/DebugInfo.cmake`), so parallel compiles do not queue on one PDB. A `ccache`
-on the `PATH` is used automatically (`OE_USE_CCACHE`): ccache 4.14 is installed for the user (winget,
-2026-12-16), cache in `%LOCALAPPDATA%\ccache`, 20 GB, `base_dir=C:\Users\mat`. A new ssh shell
-finds it on the `PATH`. **With `check`, every build folder shares the cache** (a second folder
-hits 100%); `dev` only hits when the same folder is rebuilt, because its debug info holds paths.
-A folder configured before the install needs `cmake --preset check` again. `ccache -s` shows the
-totals. Windows Defender skips `%USERPROFILE%\oe` and `%LOCALAPPDATA%\ccache`
-(exclusions added 2026-12-17), so keep build folders under `oe\`.
-
-Over SSH from your worktree (`WIN=<user>@<address>`: ask the maintainer; `<folder>`: your own,
-under `%USERPROFILE%\oe`; the shell there is `cmd`):
-
-```bash
-ssh $WIN 'tasklist | findstr /i "cl.exe ninja.exe"'       # lines: someone is building, wait
-ssh $WIN 'mkdir oe\<folder>'
-git archive HEAD | ssh $WIN 'tar -xmf - -C oe\<folder>'    # committed files; -m: its clock is behind
-ssh $WIN 'call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat" && cd oe\<folder> && cmake --preset check && cmake --build --preset check --target oe_tests_sim && ctest --preset check -L sim'
-ssh $WIN 'rmdir /s /q oe\<folder>'                        # when the task is done
-```
-
-That line builds and tests the `sim` module; use your module's names. For the game-data tests put
-`set "OE_GAME_DIR=%USERPROFILE%\Documents\911 - First Responders" &&` before `ctest`. After
-removing or renaming files, delete the folder before the next `git archive`.
+MSVC writes debug information into the object files (`/Z7`, `cmake/DebugInfo.cmake`), so
+parallel compiles do not queue on one PDB. A `ccache` on the `PATH` is used automatically
+(`OE_USE_CCACHE`); a folder configured before it was installed needs `cmake --preset check`
+again. **With `check`, every build folder shares the cache**; `dev` only hits when the same
+folder is rebuilt, because its debug info holds paths. For the game-data tests set
+`OE_GAME_DIR` to your installed game before `ctest`.
 
 Every test case is its own CTest test and `ctest --preset <name>` runs them in parallel on
 all cores (`cmake/DiscoverDoctest.cmake`; one program alone:
@@ -283,7 +258,7 @@ buttons and each connected hose's water marks, for explaining a missing order fr
 `--log-stubs` (with `--sim`) writes `stub-log.txt` in the current folder: each stub or half-done
 script function on first call, script errors, commands the game refused, and counts at exit
 (half-done ones are the list in `src/script/src/script_report.cpp`; add to it). Read it after the
-maintainer's play session.
+play session.
 `--log-calls` (with `--sim`) writes `call-log.txt` live: script API calls that break the pattern
 (a new place in a script, its first few different arguments, or a rare one coming back after
 10 s), with the running script functions, file and line. `--log-all-calls` writes every call.
@@ -330,9 +305,9 @@ device), `oe-sound check <dir>...` decodes every sound of a corpus, and
 Fire: `oe-viewer --fire-demo 60 <map>` lights 60 fires (`--fire off|low|high`; keys X,
 M, C, U, see docs/presentation.md "Fire"); add `--audio` to hear them.
 
-Before committing, build and test on all three compilers: Clang (macOS),
-MSVC (Windows) and GCC (Linux). The maintainer's Windows machine is reached
-over SSH. GitHub Actions (`.github/workflows/ci.yml`) builds Windows and Linux only when
+The supported compilers are Clang (macOS), MSVC (Windows) and GCC (Linux). Check a change on
+those you have and say in the pull request which you did not. GitHub Actions
+(`.github/workflows/ci.yml`) builds Windows and Linux only when
 a [preview or version tag](docs/building.md#tagged-builds) is created. macOS CI is deferred. Dependencies come
 from the system when present, otherwise CMake fetches a pinned version
 (`cmake/Dependencies.cmake`). Adding a dependency is a decision: log it in docs/decisions.md.

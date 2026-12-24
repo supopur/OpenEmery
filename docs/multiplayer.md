@@ -125,7 +125,7 @@ If several games match, or multicast is blocked, give the address directly. This
 works through an existing TCP tunnel. Hostnames and bracketed IPv6 addresses work too.
 
 ```bash
-./oe-viewer --join 192.168.1.20:42140 --player Kim "/path/to/911 - First Responders" Maps/freeplay.e4m
+./oe-viewer --join <host address>:42140 --player Kim "/path/to/911 - First Responders" Maps/freeplay.e4m
 ```
 
 - Hosting and joining imply `--sim`. Use `--port N` on the host to change TCP 42140.
@@ -642,7 +642,7 @@ selections and groups of players who lack control. A script calling `Select()`
 does not grant command rights.
 
 Old Hradecko's multiplayer map gives the shift manager a command, distinguishing
-him from eight other people with the same prototype. The maintainer reports that
+him from eight other people with the same prototype. Play observation is that
 any player can select him in the original. OpenEmery still uses the prototype
 role for all nine ([person placement fields](formats/e4m.md)).
 

@@ -3,7 +3,7 @@
 Goal: prove that the original game's script interpreter, CINT, can run EM4-style
 scripts inside a modern 64-bit host before we build on it (decision D-004).
 
-**Result: works.** Tested on an Apple M4, macOS, Apple clang 21.
+**Result: works.** Tested on the reference laptop (arm64), macOS, Apple clang 21.
 
 | Check | Result |
 |---|---|

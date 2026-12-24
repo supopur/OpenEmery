@@ -343,7 +343,7 @@ TEST_CASE("hud callouts: the first task opens the panel on the Tasks tab, before
     // The whole row in the open colour: the label and the state, four corners a glyph.
     CHECK(vertices_coloured(drawn, ui::task_colour(ui::TaskStatus::Open)) >= 20 * 4);
 
-    // A click on a task's row looks at the task, as on a call's (the maintainer, 2026-12-18).
+    // A click on a task's row looks at the task, as on a call's (2026-12-18).
     ui::HudInput in = at(task);
     CHECK_FALSE(frame(hud, data, in).show_task);
     CHECK(hud.captures_mouse());

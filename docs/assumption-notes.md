@@ -1,6 +1,6 @@
 # Implementation notes on uncertain behaviour
 
-Companion to the [behaviour register](assumptions.md). These are leads from source comments, grouped by file. A comment describes the author’s reasoning at the time. It can lag behind the implementation or a later observation. In particular, the maintainer confirmed the brake-light alias and several equipment defaults in [behaviour.md](legacy/behaviour.md).
+Companion to the [behaviour register](assumptions.md). These are leads from source comments, grouped by file. A comment describes the author’s reasoning at the time. It can lag behind the implementation or a later observation. In particular, play observation confirmed the brake-light alias and several equipment defaults in [behaviour.md](legacy/behaviour.md).
 
 This snapshot covers comments marked likely, assumed, approximate, inferred, uncertain, unconfirmed, unverified, estimated, not measured or not known, plus selected unknowns and placeholders. It excludes generated code, third-party code and engineering notes unrelated to game behaviour. Links point to the first line of the comment block at review time. Search by file and wording after edits.
 
@@ -58,7 +58,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### include/oe/sim/lights.hpp
 
-- [L46](../src/sim/include/oe/sim/lights.hpp#L46) How a responding vehicle (blue lights on, Mover::response) drives. All values likely: the maintainer only described the behaviour (docs/legacy/behaviour.md "Responding").
+- [L46](../src/sim/include/oe/sim/lights.hpp#L46) How a responding vehicle (blue lights on, Mover::response) drives. All values likely: the behaviour is only known from a description of play (docs/legacy/behaviour.md "Responding").
 - [L59](../src/sim/include/oe/sim/lights.hpp#L59) Rules the driving applies without a script (docs/sim.md, "Lights"). All values likely.
 
 ### include/oe/sim/persons.hpp
@@ -75,9 +75,9 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### include/oe/sim/simulation.hpp
 
-- [L68](../src/sim/include/oe/sim/simulation.hpp#L68) How equipment and hoses behave where the original's behaviour is not known yet: one field per open question to the maintainer (docs/legacy/behaviour.md, "Equipment and hoses"). Each default is a placeholder; an answer changes one line here.
-- [L72](../src/sim/include/oe/sim/simulation.hpp#L72) How far (world units, straight line on the ground) a person can take a connected hose from its hydrant or connector. Still a placeholder: the maintainer does not know.
-- [L93](../src/sim/include/oe/sim/simulation.hpp#L93) A person holding equipment may get into a vehicle and keeps it (true, the maintainer's rule), or cannot get in at all (false). A connected hose comes off. Which equipment the original lets in (a doctor's medibag? a firefighter's hose?) is unknown.
+- [L68](../src/sim/include/oe/sim/simulation.hpp#L68) How equipment and hoses behave where the original's behaviour is not known yet: one field per open question about the original (docs/legacy/behaviour.md, "Equipment and hoses"). Each default is a placeholder; an answer changes one line here.
+- [L72](../src/sim/include/oe/sim/simulation.hpp#L72) How far (world units, straight line on the ground) a person can take a connected hose from its hydrant or connector. Still a placeholder: it is not known.
+- [L93](../src/sim/include/oe/sim/simulation.hpp#L93) A person holding equipment may get into a vehicle and keeps it (true, a project decision), or cannot get in at all (false). A connected hose comes off. Which equipment the original lets in (a doctor's medibag? a firefighter's hose?) is unknown.
 - [L103](../src/sim/include/oe/sim/simulation.hpp#L103) How people behave where the original is not known or can be done better (docs/sim.md, "Behaviour and fleeing").
 - [L111](../src/sim/include/oe/sim/simulation.hpp#L111) How far a person flees when nothing says (world units; likely).
 - [L868](../src/sim/include/oe/sim/simulation.hpp#L868) `std::uint8_t mode = 0;` — 0 forward, 1 backward, 2 loop, 3 ping-pong (likely, docs/formats/e4m.md)
@@ -117,7 +117,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 ### src/mission.cpp
 
 - [L45](../src/sim/src/mission.cpp#L45) `fill_params` — A mission action's parameters (ActionCallback::Parameters; likely: [0] and [3] the object the action is on, [1] the person put somewhere, [2] the equipment).
-- [L372](../src/sim/src/mission.cpp#L372) The original only writes a line into the ticker and plays a sound (maintainer, 2026-12-17); which file is likely: the engine names failed.wav and points.wav (docs/legacy/behaviour.md).
+- [L372](../src/sim/src/mission.cpp#L372) The original only writes a line into the ticker and plays a sound (play observation, 2026-12-17); which file is likely: the engine names failed.wav and points.wav (docs/legacy/behaviour.md).
 - [L965](../src/sim/src/mission.cpp#L965) Counters of what is there now are counted anew each tick, as the original does (likely): the scripts add the people still waiting for rescue to "Injured Persons" before every check, so what IncCounter added to them does not stay. Running totals ("... deaths", "... injuries") and the scripts' own counters keep theirs.
 
 ### src/orders.cpp
@@ -552,7 +552,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### shaders/mesh_fragment.glsl
 
-- [L171](../src/drivers/shaders/mesh_fragment.glsl#L171) Reflections (docs/presentation.md "Reflections"). Wet ground and puddles come from the lighting (lighting.glsl, the weather grid's wetness and the puddle mask). Nothing in the data says which materials are glass or paint, so they are guessed: glass is very dark and not facing up (windows, windscreens), paint is any other surface of a vehicle or prop (an instance with its own snow, which people share). Foliage, unlit and burning surfaces do not reflect. People never do (maintainer, 2026-12-17: their dark clothes passed for glass and mirrored); a vehicle's or prop's glass and paint only in heavy rain, when they are wet; buildings' windows always.
+- [L171](../src/drivers/shaders/mesh_fragment.glsl#L171) Reflections (docs/presentation.md "Reflections"). Wet ground and puddles come from the lighting (lighting.glsl, the weather grid's wetness and the puddle mask). Nothing in the data says which materials are glass or paint, so they are guessed: glass is very dark and not facing up (windows, windscreens), paint is any other surface of a vehicle or prop (an instance with its own snow, which people share). Foliage, unlit and burning surfaces do not reflect. People never do (project decision, 2026-12-17: their dark clothes passed for glass and mirrored); a vehicle's or prop's glass and paint only in heavy rain, when they are wet; buildings' windows always.
 
 ## src/ui
 

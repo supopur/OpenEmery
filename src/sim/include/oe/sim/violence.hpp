@@ -122,7 +122,7 @@ struct CombatRules {
     float vest_resistance = 100;
     float vest_stop = 0.5f;
     // Cover. Houses, vehicles and objects at least `big_object_radius` wide (footprint radius)
-    // stop a shot (maintainer, 2026-12-17: cars are full cover). Smaller objects are thin: the
+    // stop a shot (decided 2026-12-17: cars are full cover). Smaller objects are thin: the
     // shot goes through with this share of its power and damages them; a shot below
     // `min_power_share` of its power stops. A `vehicle_pass` above 0 makes vehicles thin too.
     float big_object_radius = 300;

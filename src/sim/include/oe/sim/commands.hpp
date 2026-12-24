@@ -1670,7 +1670,7 @@ using CommandTypes = detail::TypeList<
 // (level, alternative): about 80,000 functions, each with the whole type list in its mangled
 // name (5 KB). A translation unit that only copied a Command was 620 MB of object file and took
 // 25 s to compile; with every test file and source file doing it the build folder reached
-// 28 GB and filled the maintainer's disk. Here copy, move and destroy are one table of tiny
+// 28 GB and filled the disk. Here copy, move and destroy are one table of tiny
 // functions in commands.cpp (docs/performance.md "Build and test time").
 //
 // What to know when writing code with it:

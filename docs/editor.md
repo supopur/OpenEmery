@@ -123,7 +123,7 @@ to is still looked up in the mod first, as the game does.
   way, noon).
 
 `oe-tool map-import` converts a legacy map on the command line. KH `freeplay` (9305 objects, 1463
-other things; Release, M4, 2026-12-17): 1597 files, 103 MB, written in 0.4 s, read in 0.3 s. The
+other things; Release, reference laptop, 2026-12-17): 1597 files, 103 MB, written in 0.4 s, read in 0.3 s. The
 viewer and server can read the source folder and [baked maps](formats/baked.md).
 
 - **Outliner:** everything on the map in groups: Objects, Houses, Open houses, Vehicles, Persons,
@@ -628,7 +628,7 @@ lights and the property tree (a `.v3o`) are not editable here.
 
 ## Viewport: navigation, views, transforms
 
-The viewport behaves like **Blender's** (maintainer, 2026-12-16 and 2026-12-17, D-107). The view
+The viewport behaves like **Blender's** (project decision, 2026-12-16 and 2026-12-17, D-107). The view
 turns around a **pivot**, its middle, at a distance. There is no ground clamp: you can look from
 below, and orbit on over the poles.
 
@@ -940,9 +940,9 @@ blocks and wrote no outputs. These checks cover one map and camera, not all game
 | Mod dialogs, recent mods, recovery, "Save changes?", opening and picking on a map | `tools/heavy.sh python3 -I tools/editor_ui_test.py build/dev/apps/oe-editor/oe-editor "<game dir>"`, on Windows and macOS |
 | Terrain and roads | `tests/editor/test_landscape.cpp`, `tests/render/test_terrain.cpp`. Brush strokes, masks, height import, history, journal bytes, native saves, painted surfaces, road profiles, offsets, snapping and selective chunk rebuilds. The `landscape` flow in `tools/editor_ui_test.py` exercised a stroke, undo, redo, street creation and bend rounding on macOS with Metal |
 | Map areas and properties: the kinds and their fields, polygon operations, history, journal bytes, native save; boundaries, conditions, scoring, picture | `tests/editor/test_entity_edit.cpp`, `tests/editor/test_map_properties.cpp`; every area of KH `freeplay` through the editor's own forms (needs `OE_GAME_DIR`); passed on Linux (2026-12-19) |
-| Frame time (target: at most 10 ms) | KH `freeplay` turning, Release, `--benchmark 20`. Windows, GTX 1070, 1920x1080 window: mean 2.2 ms, 99th percentile 2.6 ms. macOS, M4, 2560x1440 pixels: mean 8.3 ms, 99th percentile 9.5 ms (looks held at 120 Hz by the system) |
+| Frame time (target: at most 10 ms) | KH `freeplay` turning, Release, `--benchmark 20`. Reference desktop (Windows), 1920x1080 window: mean 2.2 ms, 99th percentile 2.6 ms. Reference laptop (macOS), 2560x1440 pixels: mean 8.3 ms, 99th percentile 9.5 ms (looks held at 120 Hz by the system) |
 
-Editing on KH `freeplay` (9305 placed objects), `--benchmark-edit`, Release, Windows, GTX 1070,
+Editing on KH `freeplay` (9305 placed objects), `--benchmark-edit`, Release, on the reference desktop (Windows),
 1920x1080 window, 2026-12-16, three runs on an otherwise idle machine. The target is at most 10 ms a
 frame and 2 ms for an edit. A drag's frames include the one that takes hold and the one that lets go.
 

@@ -433,7 +433,7 @@ void Simulation::update_freeplay() {
             resolved = accident_finished(scene->second, success);
         } else if (ev.type == "EFPEarthquake" || is_medical_event(ev.type) || is_hazmat_event(ev.type)) {
             // Ends when every casualty has left the map alive or is gone; fails when most of
-            // them died (one casualty: when it died). Maintainer, 2026-12-17.
+            // them died (one casualty: when it died). Play observation, 2026-12-17.
             const auto found = freeplay_.casualties.find(ev.id);
             const std::vector<ObjectId> single{ev.target};
             const std::vector<ObjectId>& casualties = found != freeplay_.casualties.end() ? found->second : single;

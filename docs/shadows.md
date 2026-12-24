@@ -6,7 +6,7 @@ plus a small layer for moving things drawn every frame. Decision D-016; code in
 `src/drivers/shaders/shadows.glsl` (sampling). Measurements are in
 [performance.md](performance.md).
 
-## The maintainer's idea, answered
+## The proposed idea, answered
 
 > Shadows are not baked into textures. At run time all static shadows get
 > baked/cached, and the cache is changed when lights or the time of day change.
@@ -62,10 +62,10 @@ blended. Screenshots: `oe-viewer --screenshot` (see the debug view below).
 **Is it worth it?** Yes for the passes, and that part is settled. Drawing every
 caster in view into every level each frame measured about 4M shadow triangles and
 1,500 draws per frame on KH freeplay. The cached design draws about 0.2M triangles
-in about 200 draws, and its passes cost about 0.05 ms on a GTX 1070. A sun re-bake
+in about 200 draws, and its passes cost about 0.05 ms on the reference desktop. A sun re-bake
 is bounded by the tile budget.
 Not yet within budget: *sampling* the shadows costs 1.3 ms (Low) to 1.7 ms (High)
-at 1440p on the GTX 1070, against a ~1 ms target. That cost exists for any shadow
+at 1440p on the reference desktop, against a ~1 ms target. That cost exists for any shadow
 technique and comes from per-pixel work times overdraw. The fixes are a depth
 pre-pass and a screen-space shadow mask; see [performance.md](performance.md).
 
@@ -199,7 +199,7 @@ layer at any quality; `budget=<tiles>` is the cache's tile budget, `taps=4|9` th
   quality, but they need GPU-driven culling, sparse or atlas paging and
   indirect drawing that SDL_GPU and the renderer do not have yet. The clipmap
   cache is a step toward them: tiles are pages with a fixed layout.
-- **Baked lightmaps / shadow textures.** Ruled out by the maintainer: they cannot
+- **Baked lightmaps / shadow textures.** Ruled out by project decision: they cannot
   follow time of day, they need a bake step per map, and mods would ship them.
 - **Copying the cache into the dynamic map every frame** (one shadow map to
   sample). Saves a texture read but costs a full-resolution copy per level per

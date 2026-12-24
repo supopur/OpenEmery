@@ -56,7 +56,7 @@ in the header, which saving, "Custom", clamping and the debug HUD's panel all re
 
 - **Tiers.** `GraphicsSettings::for_tier` sets every field. Low is SMAA alone (`msaa_samples` 1) with
   Low sun shadows, no light shadows, Low water and fire and a smaller bloom and fog pass: it costs
-  no more than the viewer did before the plan (MacBook Air, 60 fps). Medium adds MSAA 2; High (what
+  no more than the viewer did before the plan (reference laptop, 60 fps). Medium adds MSAA 2; High (what
   a default-built struct holds) is MSAA 4 with everything on; Ultra is MSAA 8, all emergency lamps
   casting shadows, a finer fog pass and bigger fire budgets (about 4 ms more). The exact values are
   in `graphics_settings.cpp`; `tier` is the last tier applied, and `is_custom()` says whether any
@@ -284,7 +284,7 @@ struct DayCycle { float night_from, night_to; };          // seconds since midni
 ```
 
 The legacy rate unit and the meaning of `lightvis` on switched lights are not confirmed
-([open questions](legacy/vehicle-lights.md#open-questions-for-the-maintainer)); the codec is
+([open questions](legacy/vehicle-lights.md#open-questions)); the codec is
 the one place that converts them.
 
 **Sim.** Switches only; nothing flashes in the sim, and every change is a command.
@@ -372,7 +372,7 @@ Cheap fakes, in both looks; real shadows are only the two cases under "Shadows" 
 ### Better look (`lights: legacy | enhanced`)
 
 On by default (D-084). Coronas and lit polygons stay; radiation quads are replaced, those of
-switched and flashing lamps by surface lights, those of fixed lamps by the baked texture. The architecture below is the maintainer's choice
+switched and flashing lamps by surface lights, those of fixed lamps by the baked texture. The architecture below is a project decision
 (2026-12-15, D-083).
 
 Brightening polygons in the Blue group emit light even over a black lens. The bake puts
@@ -468,7 +468,7 @@ Built, in the better look (`--lights enhanced`, the default) with `--night-windo
   whose sill is within 0.8 m of the building's foot and which is more than 1.2 m tall is a door
   (`render::window_is_door`). Fire and windows run the same `find_object_openings`, so they see the
   same openings.
-- **One schedule for every building** (maintainer: the engine does not tell homes, offices and shops
+- **One schedule for every building** (project decision: the engine does not tell homes, offices and shops
   apart). `render::plan_window` draws, per window, from a seed of the map's name (file name without
   folder, case or extension), the building's map id and the window's index in the building: integer
   SplitMix64 only, no `std::` distribution, so every client and run shows the same city. Times are
@@ -548,7 +548,7 @@ about a quarter of that by day. Baked street lamps feed it through the light tex
 **Where the mask comes from:** only the original's way, the alpha of the diffuse textures of a
 prototype flagged `AlphaReflection`. Each attached part (doors, superstructures) is its own
 prototype with its own flag. A livery without such an alpha channel does not reflect, and no
-mask is guessed (maintainer). A texture that is opaque everywhere (JPEG, a PNG without alpha,
+mask is guessed (project decision). A texture that is opaque everywhere (JPEG, a PNG without alpha,
 DXT1, or an alpha of 255 throughout) counts as unmasked, so that one flagged prototype with a
 painted livery and plain detail textures does not light up whole. The target mods' liveries carry none (flag on 1 BFERF and 3 KH
 vehicle prototypes); new liveries made with it also shine in the original.
@@ -614,8 +614,8 @@ and fog are switched on in the viewer: `--wet <0..1>`, `--fog <amount>` (1: a li
 
 ### Step 8 spec: rotating lights, light shapes, step patterns and groups
 
-Maintainer decisions of 2026-12-16 (answers to the step 8 questions). They replace the earlier
-draft of this section. Numbers the maintainer gave in chat (ranges, vehicle counts, LOD distances)
+Project decisions of 2026-12-16 (answers to the step 8 questions). They replace the earlier
+draft of this section. Numbers first given for this spec (ranges, vehicle counts, LOD distances)
 are rough direction, not targets: pick real defaults by measurement and by comparing with the
 original, keep them tunable and say where each came from.
 
@@ -660,8 +660,8 @@ Every light (legacy or new) can light its surroundings in the enhanced look.
   angle directly (relative to the vehicle).
 - **Look.** When a beam points at the camera the corona flares strongly; when it points away
   the head still glows softly. The beam is faintly visible in clear night air and strongly in
-  fog, rain and snow (the step-7 fog volume, no extra pass). Reference: the maintainer's red
-  beacon in snow screenshots.
+  fog, rain and snow (the step-7 fog volume, no extra pass). Reference: screenshots of a red
+  beacon in snow.
 - **Cost.** Off screen: no rotation work at all (the angle is computed from the clock when it
   is next seen). Far away: a cheap fake (corona brightness from the angle only, no beam, no
   light on surfaces).
@@ -704,10 +704,10 @@ are not.
 
 #### Shadows: every emergency light, made affordable
 
-Scope (maintainer, 2026-12-16, "whichever is easier"): only vehicles with a lights sidecar get
+Scope (project decision, 2026-12-16, "whichever is easier"): only vehicles with a lights sidecar get
 emergency-light shadows; vehicles with legacy lights only stay shadowless, as built.
 
-The maintainer wants scenes full of lit units to look like a party, so emergency lights cast
+The goal is for scenes full of lit units to look like a party, so emergency lights cast
 shadows too (this replaces "flashing lights stay shadowless"). It must stay cheap:
 
 - **Bake when parked.** Most vehicles at a scene stand still. When a vehicle has not moved for a
@@ -728,7 +728,7 @@ shadows too (this replaces "flashing lights stay shadowless"). It must stay chea
 **Which lamps a vehicle's map is valid for (bug found 2026-12-17, light editor).** A vehicle has
 one map of four faces, cast from one point above the mean of its emergency lamps
 (`emergency_shadow_origin`), and every lamp of the vehicle reads that map as if it stood at that
-point. Two things went wrong when the maintainer put a test light 134, 287 and 450 units behind
+point. Two things went wrong when a test light was put 134, 287 and 450 units behind
 a car (yaw 180, aimed away from it):
 
 - the far lamp counted into the mean, so the point left the car (at 450 it was over 100 units
@@ -782,7 +782,7 @@ approximation from the shared point; a per-lamp map is the later answer if that 
 #### Emissive surfaces from glTF models
 
 Lit polygons stay supported (drawn and creatable), but they are hard to make. A modder can
-instead use real model geometry as the glowing part of a light (maintainer, 2026-12-16):
+instead use real model geometry as the glowing part of a light (project decision, 2026-12-16):
 
 - **Source:** either a separate small light-head glTF attached to the vehicle at a point
   (reusable across vehicles), or meshes/materials inside the vehicle's own glTF. glTF only;
@@ -831,7 +831,7 @@ radiation quads. Flashing lights are lit 5–25 % of the time.
   static polygons on night lamps and windows and up to 200 night coronas. Chunk draws, no
   CPU work, under 2 MB; about 0.5 ms at the widest view.
 
-Targets per feature (1440p, GTX 1070, the 150-vehicle night scene), all estimates:
+Targets per feature (1440p, reference desktop, the 150-vehicle night scene), all estimates:
 
 | Feature | Setting | GPU | CPU | GPU memory |
 |---|---|---|---|---|
@@ -881,13 +881,13 @@ Each is its own session, in this order.
    `SetLightEnabled`, brake lights and blinkers from driving, lights in the `Snapshot`;
    `render/lights` with tests; the three drawing passes; viewer keys to switch blue lights,
    headlights and blinkers of the selection. Done when the reference vehicles look like the
-   original in screenshots (the maintainer compares) and `--benchmark` on a freeplay map
+   original in screenshots (compared by eye) and `--benchmark` on a freeplay map
    shows no allocations.
 2. **Night and surroundings** (still the legacy look). Time-of-day light from the gradient,
    `DayCycle` and schedules, headlights at night, static lamps and windows merged per chunk,
    traffic and other switched lights of objects, legacy reflective materials. Done when a
    night map looks like the original in screenshots.
-3. **150 vehicles.** `--light-stress`, the benchmark above on the Windows and Mac machines,
+3. **150 vehicles.** `--light-stress`, the benchmark above on the reference desktop and the reference laptop,
    optimisation until the legacy targets hold, without visible change to earlier screenshots.
 4. **Clustered core.** Compute shaders in `tools/compile_shaders.py` and the driver; expand
    and bin on the GPU; fire lights in the clusters; surface lights with their facing, light
@@ -931,7 +931,7 @@ ground, road or building and takes the grid's snow where it stands; 0..1 is its 
 up-facing surfaces (a vehicle's roof, the simulation's value); 0 none. The viewer's `Scene::place`
 gives 0 to people, vehicles (until the simulation view sets theirs) and **static parts with a
 footprint under 4 x 4 m** (props, trees, lamps): the prototypes have no type to tell a building from
-a prop, so size stands in (decision of this session: the maintainer may replace it with a per-prototype
+a prop, so size stands in (decision of this session: it may later be replaced with a per-prototype
 flag). Roads, pavements and terrain take the grid's snow. Static parts above the footprint get
 `kSnowOnScenery` (-2): the grid's snow and wetness; roofs and tree canopies darken and gloss when
 wet and whiten in snow, and only **flat, grey roofs** may hold a puddle (rule in the table below),
@@ -1049,7 +1049,7 @@ into an RGBA8 texture instead of the output; `GpuSmaa` (`gpu_smaa.cpp`) then run
 - **Memory:** colour RGBA8 + edges RG8 + weights RGBA8 at the output's size (10 bytes per pixel,
   about 21 MB at 1920 x 1080; `FrameStats::smaa_bytes`) and 180 KB of lookup textures.
 - **Cost: to be measured** (docs/performance.md "SMAA"); expected well under 1 ms at 1080p on the
-  MacBook Air, as the weights pass only runs its searches on edge pixels.
+  reference laptop, as the weights pass only runs its searches on edge pixels.
 - **Not done:** SMAA's temporal and predicated modes; separate on/off for the diagonal and corner
   parts (they follow the setting).
 - **Source:** our port of the reference (MIT), tables from its published bytes: D-122,
@@ -1131,7 +1131,7 @@ particles are in the scene the trace sees and lie over the reflection they are i
 in one frame (the editor's viewports) share one history, which the motion test rejects.
 
 **Cost: to be measured** (docs/performance.md "Screen-space reflections").
-- **Who reflects** (maintainer, 2026-12-17). People never reflect: their dark clothes passed the glass
+- **Who reflects** (project decision, 2026-12-17). People never reflect: their dark clothes passed the glass
   guess (very dark, not facing up) and mirrored like windscreens. `skinned.vert` sends the heat as
   `-1 - heat`, and a negative value marks a person in `mesh_fragment.glsl`. A vehicle's or prop's glass
   and paint (an instance with its own snow) reflect only in heavy rain, fading in from rain 0.5 to 0.9;
@@ -1199,7 +1199,7 @@ about 3.2 KB, under the 4096-byte limit).
   shape (at most 20 pixels), smaller ones are a soft dot of 1.4 to 6 pixels. The atlas has four mip levels
   (32 down to 4 pixels a cell, box filtered, made when it is uploaded) and a little contrast in the
   fragment shader, so the arms survive at 6 to 20 pixels instead of filtering into a round blob
-  (maintainer, 2026-12-17: "the snow is still just a white circle"). 1.2 m/s, carried by 0.85 of the wind (at most 6 m/s), a gentle sway. A flake
+  (playtest feedback, 2026-12-17: "the snow is still just a white circle"). 1.2 m/s, carried by 0.85 of the wind (at most 6 m/s), a gentle sway. A flake
   is a white diffuse thing, not a light: colour = 0.8 x (ambient + sun while up x 0.75 + lamp light x 0.4
   at the flake), capped as above, so at night flakes are dim grey-blue except by a lamp. One flake in
   thirty has a rare, short glint (up to 1.5, for a fraction of a second every few seconds). Sway and glint
@@ -1210,7 +1210,7 @@ about 3.2 KB, under the 4096-byte limit).
   with no terrain or roof heights. The fragment shader reads no scene distance. (A streak is tested at its
   head.)
 - **Splashes** (`precip_splash.vert`, behind `splashes`, rain only, perspective only). **World-stable
-  and faint** (maintainer, 2026-12-17: the first version's big rings looked bad, slid with the camera and
+  and faint** (playtest feedback, 2026-12-17: the first version's big rings looked bad, slid with the camera and
   were far too many; then the faint version was too few to see). A world grid of 3 m cells, 17 each side
   of the focus' cell (51 m), 8 slots a cell (2312 instances); a slot shows a splash in a 0.3 s cycle with
   a chance of 0.8 x rain x density, at a
@@ -1226,7 +1226,7 @@ about 3.2 KB, under the 4096-byte limit).
   ground shading (`lighting.glsl`), not from here.
 - **Far rain and snow** (`precip_far.frag` + `precip_far_composite.frag`, `far_layers`, Low 3 / Medium 4
   / High 5 / Ultra 6, `--far-layers`). The near particles fill a box of about 100 m around the focus;
-  from a high camera that box is a patch of rain in a dry city (maintainer, 2026-12-17). The far pass
+  from a high camera that box is a patch of rain in a dry city (playtest feedback, 2026-12-17). The far pass
   draws rain over the whole view without a particle: per pixel and per depth band (30 m from the eye,
   each 1.5 times farther), the ray's point at that distance picks two world cells (1, 2, 4 or 8 m, with
   stacks of 3 to 24 m, so the near particles' wrapped phase moves them too), each with one drop or none
@@ -1234,7 +1234,7 @@ about 3.2 KB, under the 4096-byte limit).
   in front of the scene. World-fixed like the near drops; a drop fades out as the band's point leaves its
   cell, so nothing pops. Drawn at **half the width and height** into its own target and laid over the
   picture with one bilinear read: measured 3.0 ms at full size, 0.47 ms at half size (KH freeplay, Ultra,
-  1280 x 720, MacBook Air, `--measure-graphics`). The far precipitation target always uses
+  1280 x 720, reference laptop, `--measure-graphics`). The far precipitation target always uses
   RGBA16F. Its alpha stores coverage for the composite. Reusing the scene's packed R11G11B10
   format makes even clear pixels sample with alpha 1, replacing the scene with black between drops.
 - **Light.** Sun and sky as the frame has them (as `FireEffects::set_sky`), plus a few lights taken from
@@ -1261,7 +1261,7 @@ is Sim/Weather. Screenshots: `--rain 0.8 --wind 8,30 --time-of-day 21:00`, `--sn
 frustum test and the thinning above), no hidden-instance early-outs, a fragment shader with one texture
 read at most (the atlas, for a shaped flake) and no loop, no vertex or index buffer, and per frame one
 uniform block of about 3.2 KB per kind (the 8 lights, the cell list): no allocation, no other upload.
-**Expected, not measured** (MacBook Air, 1080p): snow or rain 1 at High about 15 to 20 k particles after
+**Expected, not measured** (reference laptop, 1080p): snow or rain 1 at High about 15 to 20 k particles after
 culling (60 to 80 k vertices, each with an eight-light loop, a texture read and a six-step search) and a
 few pixels each: 0.1 to 0.3 ms; Ultra up to twice that; Low (12 k budget, no splashes) under 0.1 ms; the
 splashes 2312 quads, each a vertical search of up to 31 + 8 scene-distance reads (in the vertex shader,
@@ -1357,7 +1357,7 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
   elements that have one in the files and for command buttons (the command's name).
 - Every panel collapses with its tab. Clicks on the HUD never reach the world.
 - **Layout adapts to the screen.** The original was made for 4:3 and stretches its 1024 × 768
-  layout over any window; OpenEmery does not (maintainer, 2026-12-18). The panels keep their
+  layout over any window; OpenEmery does not (project decision, 2026-12-18). The panels keep their
   proportions with one even scale, `min(width / 1024, height / 768)` times the UI scale
   (`--ui-scale`, 0.5 to 2), and each is anchored to the edge or corner the original puts it at:
   navigator bottom left, info bar bottom right, minimap top right, messages panel top centre
@@ -1431,7 +1431,7 @@ objects, and how often the client asks the server: [multiplayer.md](multiplayer.
 - **Cost (expected, not measured).** Nothing while no command is picked. With one: one draw per
   submesh of each target mesh in view (typically 10–60 draws, `FrameStats::highlight_draws`), the
   targets' triangles once more, and a fragment shader of a texture read and a few ALU ops on
-  their pixels, with MSAA's per-sample blending; well under 0.1 ms on the MacBook Air for a few
+  their pixels, with MSAA's per-sample blending; well under 0.1 ms on the reference laptop for a few
   dozen targets. CPU: one pass over the placed objects to find the targets' instances (a binary
   search each) and a sort of at most a few hundred instances. Uniforms: 32 bytes.
 - **Switch:** the graphics settings' `target_highlight` table (`on`, default true at every tier;
@@ -1517,7 +1517,7 @@ flare-ups and molotov fire; soot and burnt paint; fire sounds with `--audio`.
 The sim's fires are a thermal model, not a picture: a burning house is a few fires (its prototype's fire points, one
 per room), each some 600 units wide, inside the building, and a car's strength creeps from 0 to 0.07 over a minute.
 Drawn as they are they were giant flames hanging in the air, pulsing as their strength changed. So `SimFire::anchor`
-draws what such a fire looks like from outside (the maintainer's reference photos, [fire-visual-plan.md](fire-visual-plan.md)):
+draws what such a fire looks like from outside (the reference photos, [fire-visual-plan.md](fire-visual-plan.md)):
 - **Openings.** The original's buildings have no glass: windows are painted into the facade texture.
   `src/assets/src/openings.cpp` (`assets::OpeningFinder`, shared with the night windows) finds them once per burning object: regions of dark, neutral or cool texels
   (at most 256 px per texture), roughly filled rectangles, not thin lines, not more than 40% of the texture, and set in
@@ -1654,7 +1654,7 @@ bleeds (`PersonState::bleeding`, per second) or has `blood_puddle`, keyed by id.
 - **Which gun.** The shot event names the weapon (`ShotFired::weapon`): a rifle plays `rifle`, a
   submachine gun (`OEPolice::SetLongGun(p, LONGGUN_SMG)`) and a shot fired from a vehicle play
   `smg` (the original has no file for it; without one it plays the rifle's sounds), pistols
-  `pistol`. KH brings its own (2026-12-17, the maintainer's recordings, kept in the mod): a CZ 75 D
+  `pistol`. KH brings its own (2026-12-17, the KH authors' recordings, kept in the mod): a CZ 75 D
   for the pistol, a G36 for the rifle and an MP5 for the submachine gun, single shots cut from
   recorded sequences, mono, the same peak level.
 - **Viewer.** `--combat-demo` (with `--sim`): three pools of different ages, a trail, and a shot every

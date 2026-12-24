@@ -64,7 +64,7 @@ Measured 2026-12-17 (`tools/vmo_survey.py`, `tools/e4p_tree.py`):
   `anchor01_*`) and `Dummy03`, unrotated, at (6, 0.6, 44) in `idle`, `walk` and
   `paramedicrun2`; `paramedicput` lowers it to 7, `paramedicget` raises it from 7. The injured model has a
   patient of its own on the stretcher and the real casualty is not shown while carried
-  (**confirmed** by the maintainer in BFERF, 2026-12-18; BFERF's `*_injured.v3o` are 33 KB bigger
+  (**confirmed** by play observation in BFERF, 2026-12-18; BFERF's `*_injured.v3o` are 33 KB bigger
   than the empty teams', the base game's compressed one 3.8 KB).
 - **Lying clips lie along the person's forward axis**, head forward, the body about 10 above
   its origin (`layingwounded02`: head at x 54, feet at x -25, pelvis at 14, 11 up).
@@ -139,7 +139,7 @@ clip rotation.
 A clip a script switches to (`PushActionSwitchAnim`) plays as `Data/Specs/animationinfo.xml`
 says: a looping one (`mode="1"`, `idleequipped2`) whenever the person is idle, until something
 replaces it; a one-shot one (`mode="0"`, `putobj03_b`, `kneeldown`) once, and then it **holds its
-last frame** until the script switches to another clip (confirmed by the maintainer, 2026-12-17:
+last frame** until the script switches to another clip (confirmed by play observation, 2026-12-17:
 BFERF's medic stays kneeling after `kneeldown` until its script plays `standup`). Walking off or
 any work of the person's own ends a held one-shot clip for good (**likely**). A clip the model
 does not have (BFERF's `standup`: the base `adult_anim.vmo` has 187 clips, all listed in
@@ -174,7 +174,7 @@ From the clips' bone poses in `adult_anim.vmo` (`hand_r` and `pelvis` per frame)
   pelvis at 24 (standing: about 57). A rifleman going to aim plays `kneelrifle`, and
   `standrifle` when he gets up. There is no standing rifle aim clip. OpenEmery's light long guns
   (MP5, G36: `OEPolice::LONGGUN_SMG`, `LONGGUN_CARBINE`) never kneel: `idlerifle` with the upper
-  body of `targetrifle`, and `shootrifle` on the upper body only (D-135, maintainer 2026-12-17).
+  body of `targetrifle`, and `shootrifle` on the upper body only (D-135, project decision 2026-12-17).
 - **Fist strikes.** The times the leading fist is furthest ahead (ms): `fistfight` 666, 1666,
   2333; `fistfight01` 833, 1999, 3333; `fistfight02` 433, 1166, 2499; `fistfightpol` 1666, 2166,
   3499; `streetfight01` 1333, 2999; `streetfight02` 666, 1333, 2166

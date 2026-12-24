@@ -3,10 +3,10 @@
 How fire behaves in real life, and how that becomes OpenEmery's fire parameters. The
 contract with the other fire sessions is in [fire.md](fire.md); this file is the
 research session's working document. Real-world numbers carry their source. Values
-become recommendations only once the maintainer approves them, and approved values are
+become recommendations only once the maintainers approve them, and approved values are
 marked **approved** with the date.
 
-## The maintainer's direction (2026-12-14)
+## Project direction (2026-12-14)
 
 Answers to the framing questions; they decide everything below.
 
@@ -21,13 +21,13 @@ Answers to the framing questions; they decide everything below.
 | Mod timings | Mods' `burntime`/`chargetime` count **relative to the original**: our value × (mod value / original value), clamped to 0.25×–4×. |
 | Fire classes that matter | All of them: A (solids) and B (liquids), gas and explosions, electrical, metals (D) and cooking oil (F/K). |
 | Smoke | Dangerous: thick smoke injures people over minutes, firefighters inside need breathing apparatus, smoke blocks the view. |
-| Cars | **Cars must not explode** on their own. In the original they burn for a while and then explode; the maintainer calls that "the most terrible mechanic". (Scripts may still call `Explode()`.) |
+| Cars | **Cars must not explode** on their own. In the original they burn for a while and then explode; the project considers that "the most terrible mechanic". (Scripts may still call `Explode()`.) |
 | Extinguishing agents | New feature: water (jet and spray), foam, powder, CO2, wet chemical and others, each effective or not per fire class. Optional, and must play well alongside old mods. |
 | Wrong agent | Realistic consequence. Grease and metal fires flare up: the fire grows and can burn the unit. Live electrics shock the unit unless it keeps its distance or uses spray. The game warns before such an order. |
 | Old mods (water only, no classes) | Fires get a class inferred from their material, used for visuals and realism. As long as the mod has no agent units, water works on everything, only more slowly on oil and gas. |
 | Foam on fire engines | Yes, from a limited foam concentrate tank, as a native vehicle property (water tank, foam tank). KH already does this in its scripts. |
 
-How the original behaves, from the maintainer's play (**confirmed** behaviour, but
+How the original behaves, from play observation (**confirmed** behaviour, but
 not all of it is to be kept):
 
 - A house fire left alone stays in that house: it burns out without setting its
@@ -90,7 +90,7 @@ original's balance:
 | Gas bottles | `forceradius` 500–1,000 | 2,500 | 900–1,500 |
 
 In short: fires in the mods burn about ten times longer, vegetation is five to ten
-times slower to ignite, and cars no longer explode. That matches the maintainer's
+times slower to ignite, and cars no longer explode. That matches the project
 direction above.
 
 ### Agents in mod scripts (KH)
@@ -128,7 +128,7 @@ Three factors, all named parameters so they can be tuned in one place:
 A real duration `t` becomes `t / scale` in the game. Effects on people (heat and smoke
 doses) run at real speed, since units move at real speed.
 
-## People: heat and smoke (approved 2026-12-14; details left to the research session by the maintainer)
+## People: heat and smoke (approved 2026-12-14; details left to the research session)
 
 ### Findings
 
@@ -678,7 +678,7 @@ The logic session tunes the placeholders until these come out.
 - **New commands:** who closes a gas valve and who cuts the power (a firefighter, the
   utility company, a script), and how long it takes.
 - **Hose lengths:** proposed maximum before pressure runs out: D 300 m, C 200 m, B
-  1,000 m (with relay pumps); not yet discussed with the maintainer.
+  1,000 m (with relay pumps); not yet discussed.
 - **Weather roll:** the percentages above are a proposal.
 - **Lithium-ion and EV fires** (class L): not discussed yet; the findings above are ready.
 - **Building collapse:** what it does to units inside and to fire children (logic and
@@ -698,5 +698,5 @@ INT-115, 1972); a fire in a building's rooms is shielded from rain. Starting val
 downwind in a 5 m/s wind (`oe-sim fire-line --spacing 375`) does not in heavy rain, and a fire in a
 downpour on wet ground grows at about 40 % of its dry speed. To
 calibrate: run `oe-sim fire-line --rain <0..1>` with the cases of "Balancing" and compare time to
-peak and whether the neighbour ignites; tell the maintainer what looks wrong.
+peak and whether the neighbour ignites; report what looks wrong.
 

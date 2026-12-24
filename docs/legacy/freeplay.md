@@ -28,7 +28,7 @@ supply `Scripts/Game/Mission/mp_freeplay.script`.
   1. `bmaeinsatz_initialisierung` (BMA alarm setup)
   2. `esetzen` (only saves `Game::GetGlobalEventFrequencyFactor()` for `estart`; it does not set it to 0. Read from the decompressed `VCmdStart.script`, 2026-12-17. Events are paused by `estop`, which `BFE_ALL`'s `VCmdStartInit` runs before it spawns the stations).
 - **confirmed:** OpenEmery runs `fp_freeplay.script` on the BFERF map without script errors (2026-12-17; `oe-viewer --sim` log shows the hint "Einsatzfrequenz gespeichert" from `esetzen`).
-- **confirmed (maintainer, 2026-12-17):** the map's prepared car accident layouts (`ccar_<n>` wrecks, `ccard_<n>` debris and people, `ccarp_<n>` injured, BFERF also `ccars_<n>`) are not shown at the start of free play; a traffic accident call brings one in. The base `freeplay.e4m` has them too. The maintainer confirmed that patients must be transported and wrecks removed to complete a call. See [the simulation rules](../sim.md#free-play-start).
+- **confirmed (play observation, 2026-12-17):** the map's prepared car accident layouts (`ccar_<n>` wrecks, `ccard_<n>` debris and people, `ccarp_<n>` injured, BFERF also `ccars_<n>`) are not shown at the start of free play; a traffic accident call brings one in. The base `freeplay.e4m` has them too. Play observation confirmed that patients must be transported and wrecks removed to complete a call. See [the simulation rules](../sim.md#free-play-start).
 - **Engine and script responsibilities.** The installed base scripts contain no freeplay accident
   generator. The map supplies the layouts and the mode XML configures `EFPEventCarAccident`.
   The base command scripts `UseShears` and `LoadUp` check object flags and order equipment use
@@ -41,7 +41,7 @@ supply `Scripts/Game/Mission/mp_freeplay.script`.
 
 ### FUBMP
 
-- **Reported by the maintainer.** In the original all players gather in the session
+- **Play observation.** In the original all players gather in the session
   before the host confirms and map loading begins. Players then call antennas to
   choose the units they control.
 - **Confirmed in the installed mod.** `freeplaybase_mp.xml` provides two dispatch
@@ -166,11 +166,11 @@ Present in all files. Defines 6 `<weather>` states (`fair`, `cloudy`, `misty`, `
   `ScoreZombie` `15000`); the `fp_params_*.xml` mode files have neither. OpenEmery reads them
   from the master file into the mode's parameters (`load_freeplay_params`), a mode's own value
   winning.
-- **maintainer (2026-12-17):** a rescued patient earns money and a death costs money; a casualty
+- **play observation (2026-12-17):** a rescued patient earns money and a death costs money; a casualty
   event ends when its patient has left the map in an ambulance; a single-casualty event fails
   when its casualty dies, a multi-casualty one when most of them die; fire and police events do
   not fail on deaths.
-- **likely** (amounts unknown to the maintainer): each patient taken off the map alive earns
+- **likely** (amounts unknown; play observation does not give them): each patient taken off the map alive earns
   `InjuredSavedReward`; a finished event earns its `Score<Name>`, a failed one costs it. The name
   is the event's without `EFPEvent` / `EFP` (`EFPElectricShock` -> `ScoreElectricShock`).
   Implementation: [sim.md](../sim.md), "Free play casualties".
@@ -214,7 +214,7 @@ Common child elements on every `<EFP*>` block (all use `value="..."`):
 | `EFPEventSuicideDrowning` | `ID_SUPERV_EVENT26` | *(common only)* | Person jumps into water (**likely**). Enabled in `kh_mp`, disabled in `bferf_mp`, absent in `base_mp`/`bferf_endless`/`kh_endless`. |
 | `EFPEventSuicideTrack` | `ID_SUPERV_EVENT26` | `ChanceChangeMind` (`50.0`) | Person stands on train track (**likely**). Base SP/deluxe/challenge only. |
 | `EFPEventSuicideWindow` | `ID_SUPERV_EVENT27` | `ChanceChangeMind` (`25`), `WaitingTime` (`180`), `WaitingTimeIncrease` (`30`) | Person threatens to jump from window (**likely**). Disabled in `base_deluxe`, BFERF, KH; absent in `base_mp`. |
-| `EFPEventCivilcarDefect` | `ID_SUPERV_EVENT09` | `AverageTimeTillExplode` (`90`/`75`/`160`) | Already burning when announced. Extinguish and tow even after an explosion (maintainer). XML specifies seconds and 50% spread. The exact distribution is unknown. Active in all 8. |
+| `EFPEventCivilcarDefect` | `ID_SUPERV_EVENT09` | `AverageTimeTillExplode` (`90`/`75`/`160`) | Already burning when announced. Extinguish and tow even after an explosion (play observation). XML specifies seconds and 50% spread. The exact distribution is unknown. Active in all 8. |
 | `EFPGasExplosion` | `ID_SUPERV_EVENT32` | *(common only)* | Gas leak explosion igniting area and injuring nearby persons (**likely**). Active in all 8. |
 | `EFPEventShortCircuit` | `ID_SUPERV_EVENT03` | `InjureInhousePersons` (`50`/`60`/`80`), `BurnHouse` (`50`/`100`/`80`) | Electrical short circuit in building; % chance to injure occupants / burn house (**likely**). Active in all 8. |
 | `EFPRunningAmok` | `ID_SUPERV_EVENT40` | `ReactionRange`, `ShootRange`, `Spread`, `ShootPower`, `ShotDuration`, `SightAngle`, `ResistanceShot` | Armed gunman shoots civilians/police (**likely**). Active in all 8. |

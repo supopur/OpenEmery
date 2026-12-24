@@ -226,8 +226,8 @@ std::optional<GraphicsTier> parse_graphics_tier(std::string_view text) {
     return std::nullopt;
 }
 
-// What each tier costs, as the maintainer asked (docs/graphics-plan.md section 2): Low is no more
-// than the viewer's cost before the plan on the MacBook Air (60 fps), with SMAA alone; Medium and
+// What each tier costs, as planned (docs/graphics-plan.md section 2): Low is no more
+// than the viewer's cost before the plan on the reference laptop (60 fps), with SMAA alone; Medium and
 // up add MSAA to it; Ultra may spend about 4 ms more. High is what a default-built struct holds.
 GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
     GraphicsSettings g;

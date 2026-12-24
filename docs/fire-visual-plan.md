@@ -49,7 +49,7 @@ facade fires. Numbers to be confirmed in docs/fire-research.md.
 6. **Soot stains** are tongue-shaped, starting at each window head and widening upwards. Frames
    go black, glass breaks, and the interior goes black.
 
-## What the maintainer's reference photos show
+## What the reference photos show
 
 Three photos (not in the repo): a brick building burning through its roof, a container fire
 (training) and a high-rise with window plumes.
@@ -207,7 +207,7 @@ length and steadiness. It does not change the number of random flames.
 5. **Plume-shaped soot stains.**
 6. Cars, trees, persons, pools.
 
-## Questions for the maintainer
+## Open questions
 
 - How should it look compared with the original? EM4 draws sprite emitters at the fire
   children. Should we keep that spirit and make it better, or aim for realistic facade fires as

@@ -17,8 +17,8 @@
 |---|---|
 | LA Mod (Los Angeles) | Primary target |
 | Bieberfelde | Primary target |
-| The maintainer's own mods | Primary target, first to test |
-| Wegberg | The final benchmark: tightly coupled to original quirks. Runs with its DRM disabled (maintainer, 2026-12-24); its DRM patch is not supported yet. |
+| The project's own mods | Primary target, first to test |
+| Wegberg | The final benchmark: tightly coupled to original quirks. Runs with its DRM disabled (play observation, 2026-12-24); its DRM patch is not supported yet. |
 
 Mod files are never committed. They live in the gitignored `reference/mods/` folder.
 
@@ -27,7 +27,7 @@ Mod files are never committed. They live in the gitignored `reference/mods/` fol
 | Folder | Mod | Version | Needs game | Notes |
 |---|---|---|---|---|
 | `reference/mods/BFERF v1.0.2/` | BFERF (Bieberfelde, by BFEMP-Team and Team-RetroFitting) | 1.0.2 Final | 1.3 (`e4mod.info`) | 2.7 GB, German |
-| `reference/mods/Kralovske Hradiste mod/` | Králové Hradiště, the maintainer's mod (authors: voj, Antiphon, OG Experience) | 0.1 | 1.3 | 4.5 GB; Czech; appears to build on BFERF (ships its FMS tool and `1_TOOLS_BY_BFEMP`, scripts reference `__ Bieberfelde` prototypes) |
+| `reference/mods/Kralovske Hradiste mod/` | Králové Hradiště, the project's own mod (authors: voj, Antiphon, OG Experience) | 0.1 | 1.3 | 4.5 GB; Czech; appears to build on BFERF (ships its FMS tool and `1_TOOLS_BY_BFEMP`, scripts reference `__ Bieberfelde` prototypes) |
 | `reference/mods/ROBMP/` | Rosenburg Modifikation | 1.1 | 1.3 | German, volunteer stations |
 
 ### Rosenburg dispatch

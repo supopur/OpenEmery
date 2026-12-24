@@ -188,7 +188,7 @@ without a target click; so do other commands that accept the unit itself (next s
 
 #### Pressing a button
 
-**Rule** (**likely**, read from the scripts and the maintainer's screenshots of 2026-12-18; no
+**Rule** (**likely**, read from the scripts and screenshots of the original from 2026-12-18; no
 script or document states it): pressing a command button offers the unit itself as the
 target. The command's target types (`SetValidTargets`) must allow the unit's own type, or the
 command declares none, or it is `RESTRICT_SELFEXECUTE`; then `CheckTarget(Caller, Caller, 0)`
@@ -208,7 +208,7 @@ Evidence that the unit is offered as target:
   target is the caller (estop, eboost, `To_KH_0`–`3`, the `LZA_*`, sichten, VcmdRoof,
   Radarfalle_Abbauen …).
 - BFERF *Fahrzeuge initialisieren* (`VCmdStartInit`) declares no targets, its `CheckTarget`
-  is always true, and the maintainer's screenshot shows it working on the press.
+  is always true, and a screenshot of the original shows it working on the press.
 - BFERF *Fahrzeug alarmbereit machen* (`VCmdAlarm`) has its `SetValidTargets` and
   `RESTRICT_SELFEXECUTE` commented out; its `CheckTarget` takes floor or street (priority 1000,
   so it is also the vehicle's default right-click on the ground: the HLF screenshot shows its
@@ -325,7 +325,7 @@ units one by one. A unit list from a client is taken once per unit and at most 5
 `oe/script/legacy_command_dispatch.hpp` (`command_bar`, `check_target`, `run_command`,
 `default_command`), called on the simulation thread by the viewer. Where the original's rule is
 unknown, this is our reading of the data; each such point is in the
-[questions](#questions-for-the-maintainer).
+[questions](#open-questions).
 
 - **Bar.** Per unit: its enabled commands in their order (prototype list, then the map's
   list, then commands assigned at run time), dropping flags (commands without a script), those
@@ -350,7 +350,7 @@ unknown, this is our reading of the data; each such point is in the
   one for a greyed button, the `_normal` one otherwise; blank is less than 1 % of it visible:
   KH's `sendto` has two faint texels) takes no slot: mods hide
   commands that way and use such commands to keep notes about a person (**confirmed** by
-  the maintainer for blank pictures, 2026-12-16; missing pictures **likely**). The status line shows its
+  play observation for blank pictures, 2026-12-16; missing pictures **likely**). The status line shows its
   text from `Lang/us/command.xml` (`SetCommandName`), e.g. "FWM - Move", for the command a
   click under the pointer would run ([status line](#pressing-a-button); the server's `Pointer`
   answer carries the label).
@@ -365,7 +365,7 @@ unknown, this is our reading of the data; each such point is in the
   100 commands in list order (`estop`, `estart`, `eboost`, `DeleteFahrzeug`, `soundDebug`,
   `PCmDExAll`, `feuerAnzuenden`, `EinsatzAbschliessen`, `PCmDDelAll`). Open: the second and third
   cells, `VCmdDebug` (greyed) and a greyed `sendto` picture, are not in the order we give
-  ([questions](#questions-for-the-maintainer)). The HLF, RTW, Rettungsdienst-Leitstelle and
+  ([questions](#open-questions)). The HLF, RTW, Rettungsdienst-Leitstelle and
   police car grids (092142, 092409, 092134, 092518) were not compared cell by cell.
 - **When the bar is asked.** The client asks the server on a selection change, when Shift or
   Ctrl is pressed or released (the scripts read them through `Input::LShiftPressed` and the
@@ -604,7 +604,7 @@ later script events; `Cool` queues its action twice; `UseShears` reads the linea
 | Script or object | Why |
 |---|---|
 | base `M10EnterHouse`, `M14UseShears`, `M18EnterStation`, `M18EvacuateStation`, `M19EnterPanelRoom` | never assigned (the missions' assignments are commented out). `M19EnterPanelRoom` also has a syntax error in `CheckTarget` that only lazy parsing hides |
-| base `Evacuate` | `CheckPossible` wants a person, `CheckTarget` a vehicle, and only helicopters list it, so it is **likely** never usable. The maintainer does not know whether it works in the original: reproduce it as it is. BFERF replaces it with a ground evacuation |
+| base `Evacuate` | `CheckPossible` wants a person, `CheckTarget` a vehicle, and only helicopters list it, so it is **likely** never usable. It is **unknown** whether it works in the original: reproduce it as it is. BFERF replaces it with a ground evacuation |
 | base `animals.script` | loads a map that does not exist; not in `campaign.xml` |
 | base `campaign.xml` entries `MISSIOND01`–`D03` | deluxe missions listed but not installed |
 | base missions 2–20 under BFERF | BFERF's `campaign.xml` lists only its tutorial |
@@ -732,7 +732,7 @@ Choices where the original's meaning is not known:
 - A hydrant is a prototype whose `Name` starts with "Hydrant" (**likely**; no flag marks it,
   [e4p.md](../formats/e4p.md#unit-data-vehicles-people-open-houses)).
 - Hose length, what a too-short hose does, extinguisher capacity, vehicle stock and when
-  Cool stops are placeholders (`sim::HoseRules`) until the maintainer answers
+  Cool stops are placeholders (`sim::HoseRules`) until play observation answers them
   ([behaviour.md](behaviour.md#equipment-and-hoses)).
 - Cool and Extinguish accept only targets with `GetNumActiveFireChilds() > 0`. Ours counts
   burning fire children, so the base Cool refuses an object that does not burn yet (cooling
@@ -898,7 +898,7 @@ Compared line by line after unwrapping, without comments:
 
 Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Water and air"): `FindLandingStage`, `FindLandingStageFMB`, `IsInLandingStage` (**likely**: the argument is how many radii out from the stage centre, along its direction, the returned point lies; -1 when none), `GetValidLandingAngle` (degrees; **likely**), `GetHeliSound` (**likely**: 1 airborne), `GetFollowTarget`, `HasEngineerOnBoard`, `IsValidEngineerDropPosition`, `PushActionDive/EmptyBoat/LiftWithRope/LetDownEngineer/HeliFollow`, `IsInsideWater`, `SetInsideWater`, `SetFloatage`, `IsBridge`, `GetBridgeInstallPoint`, `Game::ExistsFreeLandingStage/ExistsDiveArea/IsSubmergible/ExistsFreeBridgeInstallPoint/ExistsEmptyFGRR_RL/_TRL`, `IsFGRBEmpty`. Bridge install points: where the map stores them is **unknown**; entities named `bridge_install*` stand in. `IsFGRBEmpty` is false until the (not yet written) install code sets the bridge-empty value.
 
-## Questions for the maintainer
+## Open questions
 
 - `HasArrived(path)`: must the object have followed that path, or is standing at its end enough?
 - A mod ships voices only in `Lang/de` while the game is US English: does the original play
@@ -912,7 +912,7 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
 - What is `PushActionTurnTo`'s `float`, and in what unit is `PushActionFlyTo`'s landing
   direction? What is the last `float` of `PushActionMoveToPoint` (3.5 and 7 in the base game's
   mission 14; ignored here), and does its glide limit how fast a vehicle turns? Do people inside an open house stay visible?
-- The base game's `Evacuate`: answered 2026-12-15, the maintainer does not know whether it
+- The base game's `Evacuate`: checked 2026-12-15, it is **unknown** whether it
   works; reproduce it as it is.
 - Do the "get equipment" commands (group 100) appear in the row of small buttons below
   the grid? Does a command whose `CheckPossible` fails vanish or
@@ -949,8 +949,8 @@ Water and air (S5, `src/script/src/api/water_air.cpp`, rules in docs/sim.md "Wat
   group keys 1-5 and reloads the board.
 - **confirmed (KH's scripts):** in single-player `SpawnAll` (`VCmdStart.script`) created the five
   desks itself once every vehicle had spawned and pressed their crew buttons and `VcmdConfirm`.
-  In multiplayer no desk is created: the players buy them (maintainer).
-- **The maintainer's design (2026-12-17):** the shift manager has the power button and pressing
+  In multiplayer no desk is created: the players buy them (play observation).
+- **Project decision (2026-12-17):** the shift manager has the power button and pressing
   it starts the shift and the personnel logic. KH (the bleeding-edge mod, docs/kh-plan.md) now
   does that: `SpawnAll` gives `FOXA_Start` the new command `FOXA_StartShift` (power picture,
   self-executing, single-player only) instead of creating the desks; pressing it creates and

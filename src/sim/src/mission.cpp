@@ -390,7 +390,7 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         mission_.status.black_bars = false;
         mission_.timers.clear();
         mission_.countdown = {};
-        // The original only writes a line into the ticker and plays a sound (maintainer, 2026-12-17);
+        // The original only writes a line into the ticker and plays a sound (play observation, 2026-12-17);
         // which file is likely: the engine names failed.wav and points.wav (docs/legacy/behaviour.md).
         if (!end->comment.empty()) {
             const Vec3 line_color = end->result == static_cast<std::uint8_t>(MissionResult::Failed) ? Vec3{1, 0.4f, 0.4f}

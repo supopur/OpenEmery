@@ -3,8 +3,8 @@
 Status: **plan**; only part of step 0 is done ("Progress" in section 4). Written 2026-12-16 from
 research alone; later changes to KH are listed under "Progress".
 
-Decision (maintainer, 2026-12-16): **KH is OpenEmery's bleeding-edge mod.** It is the
-maintainer's own mod and is actively developed again. Its bugs may and should be fixed, its logic
+Project decision (2026-12-16): **KH is OpenEmery's bleeding-edge mod.** It is the
+project's own mod and is actively developed again. Its bugs may and should be fixed, its logic
 changed, and new callouts and commands added, using the OpenEmery APIs (`OEData`, `OETags`,
 `OEQuery`, `OETimer`, `OEEvent`: [script-extensions-plan.md](script-extensions-plan.md); `OEFire`,
 `OEPolice`: `api/openemery/`; script sounds; lights, [presentation.md](presentation.md) "Lights").
@@ -20,7 +20,7 @@ directly, [legacy/scripts.md](legacy/scripts.md) "KH against BFERF",
 
 Labels: **measured** = counted or read in the scripts by regex scan or by reading the code
 (2026-12-16); **survey** = number from mod-hacks.md; **likely** = inferred from the code, not
-tested; **unknown** = needs the maintainer or a run.
+tested; **unknown** = needs a check in the original game or a run.
 
 ## Corrections to the survey (found while writing this plan)
 
@@ -65,7 +65,7 @@ with no argument, `Has/Asg` = `HasCommand` / `AssignCommand`, `UD` = `SetUserDat
 | Alarms and callouts (incident generator, caller, indicators) | `FOXCallManager` (4,991), `FOXBFEEinsatz`, `FOXDemo` | 6,400 | UD 64, Asg 127, Has 93, `GetObjectsInRange` 30, `Create*` 71, GGO 13, `FindFreePosition` 20 | H2.1 (global `int OpenCalls[21][10]`, `Calls[5][100]`, `AlarmChain[8]`), H7.2 (`CallInd.e4p` as marker and smoke), H1.1, H1.2, H5.1, H4.2 |
 | Sirens, lights, signals | `Sirens.SCRIPT`, `VCmdLights`, `VCmdLichtmast`, `LADirectionalLights`, `LZA`, `wachampel`, `FOXAutobahn` | 1,300 | PAW 14, GGO 16 (small files) | H7.1 (helper object + 2 s poll `DummyUpdatePos`), H1.2 (siren sample id in UserData), H7.2, H8.2 (`GetPrototypeFileName()[44]`) |
 | Hospital and beds | `VCmdHospital` (1,426), `FOXKHDisplay`, `PCmdStretcher`, `GetPatient`, `Sichtung`, `heal`, `Evacuate` | 2,400 | PAEC 84, Has 71, Asg 42, `Create*` 60, UD 16 | H2.1 (6 bed counts packed into one hidden vehicle's X/Y, set twice for MP), H6.1 (6-icon numeric display), H4.2 (polling inside `CheckPossible`) |
-| Police | `FOXPOL`, `FOXEquipPol`, `FOXPuma`, `arrest`, `arrest2`, `Verkehrskontrolle`, `VCmdStreife`, `SendDog`, `CallDog`, `hund`, shooting/arrest commands, `PCmdUmleitung` | 3,600 | PAW 65, PAEC 79, UD 29, Has 43, `ClearActions` 9 | H1.1, H1.2; chase uses `PushActionMoveFollow` (maintainer's change, sim.md); `OEPolice` pursuits not yet used |
+| Police | `FOXPOL`, `FOXEquipPol`, `FOXPuma`, `arrest`, `arrest2`, `Verkehrskontrolle`, `VCmdStreife`, `SendDog`, `CallDog`, `hund`, shooting/arrest commands, `PCmdUmleitung` | 3,600 | PAW 65, PAEC 79, UD 29, Has 43, `ClearActions` 9 | H1.1, H1.2; chase uses `PushActionMoveFollow` (a project change, sim.md); `OEPolice` pursuits not yet used |
 | Technical, water, equipment, boats, ladders | `Wasserlogik`, `Waterswitch`, `WaterSupplyFreeplay`, `Equipment`, `FOXEquip*`, `RemoveEquipment`, `attachfirehose*`, `FOXDLK`, `FOXUTILS`, `FOXBoat`, `FOXTacMac`, `Ship*`, `Dive`, `PCmdPylon`, `PCmdOpenGate` | 11,900 | PAEC 338, PAW 151, Has 464, Asg 213, UD 60, `ChangePrototype` 45, `GetObjectsInRange` 30, GGO 22 | H1.1 (`ZZ_pumpon`, `ZZ_empty`, `FOXEquipBlock` 77x), H1.4 (`water1/water2` child slots), H1.5 (role swaps), H3.1 (water tick every 0.5 s per vehicle), H5.1 |
 | HUD buttons | spread over all of the above; `FOXAlarmMenu*`, `FOXKHDisplay`, `FOXCM*` | - | `SetIcon/SetCursor/SetPriority` 836 (survey), `SetGroupID` 698, `Deselect/Select` 28 | H6.1, H6.2 |
 | Rest (move, enter, lift, pick up, ...) | 52 files, mostly BFERF-derived | 6,400 | - | `move.script` stops the siren and starts it on long routes (600 units, survey) |
@@ -211,7 +211,7 @@ shares it), keep behaviour identical until a step says otherwise, and test with
 | S7 | **Uninitialised or dangling reads.** `mSirTest` in `Sirens.SCRIPT`; `GameObject *obj = list.GetObject(mSirTest)` with an empty list; `GetObject(k)` of an invalid id; `Math::rand() % count` with count 0 (scripts.md: BFERF 7, KH 2 divisions by zero at load). | `Sirens.SCRIPT`, `fp_freeplay`/`FOXBFE` random pickers | Fix each as a one-line guard; add the zero count check into the shared library's `RandomOf(list)`. The division-by-zero cases show in `oe-tool scripts` (scripts.md) so they can be tracked down to zero. |
 | S8 | **Multiplayer safety.** Fixed 4 hospital slots, a shared click counter, a shared `callTop`, `Input::*Pressed()` in `PushActions` (client-local keys, 140 calls in KH: 58 in dispatch), `Game::IsMultiplayer()` branches, global arrays. | `VCmdHospital`, `FOXBFE` (`Input::LShiftPressed()` in `CheckPossible`), `FOXCallManager` | Per-player state in `OEData` player scope (E2). Key chords: wait for `OEInput::GetCommandModifiers()` (survey H6.2), or split into two commands (explicit "silent" and "normal" buttons) as the interim, which is also discoverable. `CheckPossible` must stay pure (no counting, no mutation): move the bed display refresh to a timer or event (S9). Treat `IsMultiplayer()` as true in tests (multiplayer.md still says it returns false). |
 | S9 | **State changes inside `CheckPossible`/`CheckTarget`.** `FOXKHDisplay` updates icons there; `VcmdFOXbet` counts clicks there. Both run on hover and per UI refresh and per client question (0.3 s bar, 0.15 s pointer; multiplayer.md). | `FOXKHDisplay` (lines ~194-248), `VcmdFOXbet` | `CheckPossible` only reads. Updates move to the writer: whoever changes a bed count sets the data and raises an event; the display command reads. With `OEEvent` (E6) the display subscribes to `kh.beds_changed`. |
-| S10 | **Case-sensitive file names and duplicates.** `Sirens.SCRIPT`; `Game/` copies; `DUMMYHasSiren` / `DummyHasSiren`. | see "Corrections" | Rename the file to `.script` (in KH only; BFERF unchanged, its own file is `Sirens.script`), delete the stale `Game/` copies after the maintainer confirms, merge the case-variant command names into one. |
+| S10 | **Case-sensitive file names and duplicates.** `Sirens.SCRIPT`; `Game/` copies; `DUMMYHasSiren` / `DummyHasSiren`. | see "Corrections" | Rename the file to `.script` (in KH only; BFERF unchanged, its own file is `Sirens.script`), delete the stale `Game/` copies after the maintainers confirm, merge the case-variant command names into one. |
 | S11 | **Debug and diagnostics shipped in the release path.** `FOXCMGenCallDebug*`, `feuerAnzuenden`, per-second `System::Log`, the 15,000-object dump. | `FOXBFE`, `FOXCallManager` | Put them behind one `bool KH_DEBUG`, off by default, later `#ifdef OPENEMERY_DEBUG`. The per-second log line alone is 86,400 lines per real day of play. |
 | S12 | **Hard-coded texts in one language.** Hints like "Einsatzstart", "Matti : Schichtwechsel", "unklare Lage : An/Aus" in German in a Czech mod. | `FOXCallManager` | `Game::GetGameString` keys, as the rest of KH does (`Strings/`). Low risk, good first step. |
 
@@ -229,7 +229,7 @@ confirmed by the measurements at the end of the section.
 | 60 s `GetGameObjects()` + `GetActors()` + log | Allocates the whole world over CINT (map: about 7,300 objects, 1,023 persons, 649 vehicles in KH, performance.md) | Delete the diagnostic, or use an `OEQuery::Count`-style engine counter | One full copy per minute removed; **measured on map**: 7,290 objects |
 | `GetObjectsInRange*` in callouts, 102 calls, 30 in `FOXCallManager` | List allocation plus a `Distance()` and `HasName` filter in script | `OEQuery::InRadius`/`Nearest` with kind and tag filters (E4), sorted by distance | Budget in the plan: < 20 us per radius query; script loops of 50-500 iterations drop to a short loop over the result |
 | `GetGameObjects(name)` / `PersonList(name)` / `VehicleList(name)` per helper object | Name scan, `snprintf` of the name (`FOXA_VOL_%02i`, `<veh>_dummy`) | `OETags::Find` (O(result), E3) | Per lookup from O(world) to O(result). **Likely** the largest single script-cost drop |
-| Siren helper, 2 s per siren | One helper object per siren, `UpdatePos` + `GetPosition` + `SetPosition` of the helper (2 sim commands per vehicle per 2 s) | `Audio::PlaySample3D` attached to the vehicle (`v.AttachSound`) already follows the vehicle in OpenEmery: **measure** whether `UpdatePos` is needed at all; the engine can stop the sample when the vehicle stops or is hidden (the maintainer's confirmed rule, behaviour.md "Sirens") | No helper objects; 0 script work per siren per second. If needed a `OEAudio::AttachLooping3D`-style call (mod-hacks H7.1) |
+| Siren helper, 2 s per siren | One helper object per siren, `UpdatePos` + `GetPosition` + `SetPosition` of the helper (2 sim commands per vehicle per 2 s) | `Audio::PlaySample3D` attached to the vehicle (`v.AttachSound`) already follows the vehicle in OpenEmery: **measure** whether `UpdatePos` is needed at all; the engine can stop the sample when the vehicle stops or is hidden (the rule confirmed by play observation, behaviour.md "Sirens") | No helper objects; 0 script work per siren per second. If needed a `OEAudio::AttachLooping3D`-style call (mod-hacks H7.1) |
 | Water `ZZ_Update`, every 0.5 s per pump | Many `HasCommand` flag checks, `IsCurrentAnimation` scans of crew persons | State in `OEData` (pump on, empty, full), changes by event (hose connected, valve moved); `OETimer::Every(0.5)` only while the pump is running | Idle pumps cost 0; **likely** halves the per-tick cost during a fire |
 | Zero-wait loops (14 with `0.0f`) | Run every tick (50 ms) | `OETimer::Every` with a real interval, or an event | Direct: each removed zero-wait loop is one script call per tick |
 | Command bar evaluation | 356 flag commands plus 275 alarm-menu command objects evaluated on every `CheckPossible` for every selection and hover | Flags in `OEData` (not commands); the 3-state buttons stay until `OEHud` | Fewer entries per selection; measure bar time |
@@ -272,7 +272,7 @@ that need an E-feature wait for it; step 0 and 1 can start now.
 | **4. Lookups to tags and queries** | `HasNamePrefix`/`PersonList(name)`/`VehicleList(name)` as categories become `OETags`; `GetObjectsInRange` and the nearest-X loops become `OEQuery`; the BMA/hydrant/distributor "fake vehicle" types (`Kupplung.e4p` is a Vehicle, `VT_THW_FGRR_RL` in BFERF) become tags | **E4** then **E3** (plan order E1, E2, E4, E3) | H5.1 (229 `GetGameObjects*`, 102 `GetObjectsInRange`), H2.2, H1.3 name-encoded state | Medium: tag names are assigned in the start-up (`VCmdInit`), so vehicles created later must run it too; the existing names stay as fallback until the tag step is proven |
 | **5. Timers** | Master loop and its 10 s pass, the 30x clock, water ticks, call-marker updates, siren update, hospital arrivals' `PushActionWait` delays become `OETimer::Every/After`; the watchdog (S1) is not needed any more | **E5** | H3.1: 804 `PushActionWait` and 1,595 `PushActionExecuteCommand` calls in 93 files that have both; 221 self-re-executing names | Medium-high: timing changes subtly (50 ms resolution; game-time based, so pause/2x apply, which is a behaviour change to announce). Migrate one loop per commit, master loop last |
 | **6. Events** | `FireExtinguished`, `Arrived`, `Injured`/`Died`, `EnteredArea` for incidents ("is the caller at the scene"), station crew changes, custom `kh.beds_changed`, `kh.call_opened` replace the polling checks and the hidden-command RPCs (`ExecuteCommand` 41, `PushActionExecuteCommand` with `childID` packing) | **E6** | H4.1 (`childID` packing as RPC, `-subID*10` in `FOXTacMac`), `FOXCMOBJHelper` self-poll, water `Update` | Medium: depth limit and ordering of events must be understood; keep a call's end condition in one place |
-| **7. Sirens and lights** | Siren on `AttachSound` without the helper (and without `DummyUpdatePos`), blue-light patterns with the lights step 8 (flash patterns, rotating beacons, TOML sidecar), `LZA`/`wachampel` polling to events | the sound table (exists); lights step 8 | H7.1, H7.2 (98 light calls) | Low-medium. The siren rule is confirmed by the maintainer (behaviour.md "Sirens with BFERF and KH"): off on arrival or stop, no built-in siren beside it |
+| **7. Sirens and lights** | Siren on `AttachSound` without the helper (and without `DummyUpdatePos`), blue-light patterns with the lights step 8 (flash patterns, rotating beacons, TOML sidecar), `LZA`/`wachampel` polling to events | the sound table (exists); lights step 8 | H7.1, H7.2 (98 light calls) | Low-medium. The siren rule is confirmed by play observation (behaviour.md "Sirens with BFERF and KH"): off on arrival or stop, no built-in siren beside it |
 | **8. HUD** | Alarm-menu 3-state buttons, 6-icon bed display, `Deselect/Select` refresh | an `OEHud` feature (does not exist; mod-hacks H6.1 proposal), not in the E1-E6 list | H6.1: 275 `position+12345` command objects, `FOXKHDisplay`'s 6 buttons, 28 `Deselect/Select`, 698 `SetGroupID` | High and large; defer until the OEHud design exists; do **not** rewrite the buttons in the meantime |
 
 Per step, "keep playable" means: before the step, record a 10-minute freeplay start with the KH
@@ -290,16 +290,16 @@ branch; the commit is on the checked-out `optimizace`, which tracks `origin/opti
 
 - Done: the 7 stale `Scripts/Game/*.script` copies deleted (they were never tracked, so they are not
   in the commit; nothing referred to them by path), `Sirens.SCRIPT` renamed to `Sirens.script`.
-  This settles the "Corrections" entries about both. Backups: `.claude/kh-backups/2026-12-16-step0/`
-  in the main OpenEmery checkout.
+  This settles the "Corrections" entries about both. Backups were made
+  locally, outside the repository.
 - Left: `mSirTest`, `KH_DEBUG` for the dump and the per-second log, German hints to game strings,
   the `% count` guard, `KH_VERSION`.
 
 **Shift start button (2026-12-17, not committed to KH's repository).** `VCmdStart.script`: the
 single-player shift no longer starts by itself; `SpawnAll` gives the shift manager `FOXA_Start` the
-power button `FOXA_StartShift`, which creates and confirms the five dispatch desks (maintainer's
-design; docs/legacy/scripts.md "KH's shift start"). Backup: `.claude/kh-backups/2026-12-17-startshift/`
-in the main OpenEmery checkout. Left: a tooltip text for `FOXA_StartShift` in `Strings/command.xml`.
+power button `FOXA_StartShift`, which creates and confirms the five dispatch desks (a project
+design; docs/legacy/scripts.md "KH's shift start"). A backup was made locally,
+outside the repository. Left: a tooltip text for `FOXA_StartShift` in `Strings/command.xml`.
 
 **Command rename tool** (for the move to `OECore` names, core-bundle-plan.md):
 `python3 -I tools/rename_commands.py <KH dir> --map old=new[,...] --scripts --strings --dry-run`;
@@ -333,7 +333,7 @@ implement it. Mods call a helper class through its name without an object
 |---|---|---|---|
 | A. `#include "mod:Scripts/Lib/xmlutil.h.script"` implemented in the host's preprocessor (textual, in order, once per file, relative to the mod, cycle check) | Small, in `src/script` only (a few hundred lines + tests) | Familiar, no new concepts; each file still loads on its own, so error lines map to the include (the preprocessor must keep a line table) | Duplicates the included code in every namespace (CINT classes per file) unless the included classes can be shared; `object`-rewrite and the per-script constructor insertion must run on included text too |
 | B. `OEScript::Import("mod:Scripts/Lib/xmlutil.script")` loading a **library script once** into a shared namespace (`.lib` semantics, namespace = file name) | Medium: a new host rule (load order, namespace lookup, unload) | One copy in memory, one set of globals, matches the legacy `.lib` idea (so a future original-compatible mod could use it if the original proves to support it) | Needs the load-order decision (**open**: engine.md); CINT cannot instantiate twice, shared globals need care |
-| C. Pre-build step in the KH repo: `tools/kh_build.py` expands `//#include` markers and writes the `Scripts/` the game reads, from `Scripts-src/` | Small, outside the engine | Zero engine change, works in the original too, easy to undo | Another build step for the maintainer, generated files in the repo or not, merge tooling must know |
+| C. Pre-build step in the KH repo: `tools/kh_build.py` expands `//#include` markers and writes the `Scripts/` the game reads, from `Scripts-src/` | Small, outside the engine | Zero engine change, works in the original too, easy to undo | Another build step for KH authors, generated files in the repo or not, merge tooling must know |
 | D. Cleanup only: delete duplicates, one file per helper, cross-file calls by `Game::ExecuteCommand` | None | No new feature | Does not remove 8-fold copies of `Xmlutil`/`AlarmHelper`; keeps the RPC-by-command pattern |
 
 **Recommendation:** do **D now** (step 0: the 7 stale copies) and then **A as an OpenEmery feature**
@@ -343,7 +343,7 @@ turns `Xmlutil` (7 copies in KH), `AlarmHelper` (9) and the 3 other helpers into
 If sharing class **state** (not only functions) turns out to be needed (hospital counters, call
 tables), those move to `OEData` anyway (section 4, steps 2-3), so B is not needed for state. Keep
 **C** as the fallback if A hits a CINT limit, and because it lets KH keep its source and its
-generated legacy-compatible output apart. Question for the maintainer: is it acceptable that KH no longer
+generated legacy-compatible output apart. Open question: is it acceptable that KH no longer
 runs in the original game once it uses `#include` or any `OE*` API? (Assumed yes by the
 decision of 2026-12-16; listed below to be certain.) Do not use `#include` in BFERF files,
 ever. `#include` must stay a no-op for scripts that do not use the OpenEmery paths, so BFERF's
@@ -384,12 +384,12 @@ Keep it short; each item names the API it needs.
   motorway bridge (the Autobahn routing hack in `FOXBFEUtilsA`), a hospital bed shortage that
   forces a transport to the next hospital, a building fire that spreads to the next house
   (`OEFire`), a hostage or pursuit with `OEPolice` pursuits, an ambulance call that needs a
-  helicopter landing. Ask the maintainer which matter (section 8).
+  helicopter landing. Which of these matter is an open question (section 8).
 - **Hospital that works with real numbers** (E1/E2 and events): beds as data per hospital and ward,
   transfers when full, an overview in the HUD later (OEHud), no coordinate encoding.
 - **Sirens and lights** (lights step 8 and the sound table): flash patterns per vehicle class, a
-  siren that switches to horn-only near the destination (the maintainer wants slow-down and
-  siren-off near the destination, behaviour.md), rotating beacons, a "silent approach" command.
+  siren that switches to horn-only near the destination (slow-down and
+  siren-off near the destination are wanted, behaviour.md), rotating beacons, a "silent approach" command.
 - **Clock and day/night** (E5): shift change and the day/night crew tables driven by game time,
   correct under pause and 2x/4x.
 - **Mod-friendly debug**: a KH panel in the debug HUD that lists open calls, their state,
@@ -397,10 +397,10 @@ Keep it short; each item names the API it needs.
 
 ## 7. Process
 
-### Versioning (**question for the maintainer**)
+### Versioning (**open question**)
 
 KH **already has its own git repository**: `reference/mods/Kralovske Hradiste mod/.git` (**measured**,
-read-only `git log`/`status`), remote `origin` on a LAN server (`Kralovske-Hradiste.git`), branches
+read-only `git log`/`status`), remote `origin` on a private server (`Kralovske-Hradiste.git`), branches
 `master`, `optimizace` (checked out) and `recovery-branch`, 16 commits, last commit 2026-04-06,
 about 1.1 GB `.git`. The working tree is far from clean: 5,473 entries (241 untracked, 2,586
 deleted, 2,646 modified; 19 of them in `Scripts/`). So the question is **not** "git or patches",
@@ -410,21 +410,21 @@ but:
    current `optimizace` tip, scripts only, one commit per migration step, tags per milestone
    (`kh-oe-0`, `kh-oe-1`, ...). BFERF stays on its own untouched copy.
 2. What is the state of the 5,473 differences (line endings, Mac vs Windows copy, deleted files
-   that were never meant to go)? They must be settled by the maintainer before OpenEmery commits
+   that were never meant to go)? They must be settled by the maintainers before OpenEmery commits
    anything, otherwise the first commit would carry thousands of unrelated changes. **Never** run
    `git add -A` or a clean in that tree. A commit stages named script files only.
 3. Does OpenEmery's repo need to record which KH commit a plan or a test was written against?
    **Proposed:** a line "tested against KH `<hash>`" in docs/kh-plan.md's changelog and the
    test file's header (the tests already skip without game data).
-4. If the maintainer prefers no extra branch: a `patches/` folder in OpenEmery is **not**
+4. If the maintainers prefer no extra branch: a `patches/` folder in OpenEmery is **not**
    possible without committing mod content (AGENTS.md hard rule: no mod files in the repo). So
    patches in OpenEmery would have to be stored outside the repo, which is worse than a branch.
 
 ### Safe editing
 
-- `reference/` is read-only for research tools; **KH script edits are done by the maintainer's
-  workflow or by an agent explicitly told to edit KH** (memory: "KH mod bugs: fix the script",
-  edit the `reference/` script, keep a backup). This plan edits nothing.
+- `reference/` is read-only for research tools; **KH script edits are done by KH
+  authors or by an agent explicitly told to edit KH** (rule for KH bugs: fix the script, that is,
+  edit the `reference/` script and keep a backup). This plan edits nothing.
 - Before editing a KH file, make a backup outside the repo, for example
   `reference/mods/.backups/kh/<date>/Scripts/...` (or the git branch itself as the backup, once
   the working tree is clean). One file per commit, small diffs, the BFERF original left alone.
@@ -451,7 +451,7 @@ but:
   path give the same result on the same seed) are the safest check for steps 2-4.
 - **One play log per milestone**: `oe-viewer --sim --log-orders` over a 10-minute freeplay start
   with the KH callouts, kept as text and diffed after each step.
-- Run only what a step needs (memory: builds and tests sparingly). Not run for this plan.
+- Run only what a step needs (builds and tests are run sparingly). Not run for this plan.
 
 ### BFERF stays unchanged
 
@@ -470,7 +470,7 @@ but:
 - Two script behaviours that KH changes and BFERF keeps: sirens on `AttachSound` without a helper,
   clock factor 30 (BFERF has a different mechanism), `Fahrzeuge` count. They are in KH's copies.
 
-## 8. Maintainer answers (2026-12-16)
+## 8. Project decisions (2026-12-16)
 
 These settle part of the open questions below; where an answer contradicts the plan above,
 the answer wins.
@@ -478,14 +478,14 @@ the answer wins.
 - **Permission:** KH has its authors' permission for the four files marked "not for other
   mods" (`VCmdHospital`, `LADirectionalLights`, `PCmdStretcher`, `Waterswitch`).
 - **Versioning:** KH work goes on the `main` branch of KH's own repository (no separate
-  `openemery` branch). The LAN remote is the source of truth.
+  `openemery` branch). KH's own remote is the source of truth.
 - **Original game:** KH drops compatibility with the original Em4 engine. It may use
   `#include`, `OE*` calls and anything else OpenEmery offers. (BFERF still must run unchanged.)
 - **Mod unloading:** the original can unload mods but crashes doing it. Nice to have in
   OpenEmery, but only if it takes under about 100 lines of code; otherwise drop it.
 - **Duplicates:** the 7 `Game/*.script` copies are dead and may be deleted. The upper-case
   `Sirens.SCRIPT` is not intentional: rename it to `Sirens.script`.
-- **Clock and limits:** unknown to the maintainer (the 1 s loop with a 30x clock; 4 hospital
+- **Clock and limits:** unknown origin (the 1 s loop with a 30x clock; 4 hospital
   players, 21 calls, 94 vehicles). Treat them as accidents to make configurable, keeping the
   current values as defaults, and measure before changing the pace.
 - **Callouts and dispatch:** no callout is removed; callouts are only added and improved.
@@ -496,7 +496,7 @@ the answer wins.
 - **Language:** player-facing text is Czech, maybe English too (no German). Code is 100%
   English: identifiers, comments, file names of new scripts.
 
-## 9. Open questions for the maintainer
+## 9. Open questions
 
 1. **Intent and legality.** Four files carry their author's header ("not allowed in other
    mods without permission", `VCmdHospital`, `LADirectionalLights`, `PCmdStretcher`, `Waterswitch`, `WaterSupplyFreeplay`). Does KH have that permission, and
@@ -506,11 +506,11 @@ the answer wins.
 3. **The master loop.** Is `TenSecondGameLoop` meant to run every second (it does) and is the
    30x clock factor (30 game seconds per second) the intended pace of the day? How should the
    speed buttons and pause affect it?
-4. **Hospital limit.** Do you want more than 4 players? What is the maximum for KH (OpenEmery
+4. **Hospital limit.** Should there be more than 4 players? What is the maximum for KH (OpenEmery
    supports up to 63 players)? Is `kh_max` (12/8/15 and 5/0/8 beds) the final capacity or placeholder?
 5. **Which callouts matter most?** Rank: fire, EMS, police, technical, events. Which of the
    existing types (graffiti, bomb, paradrop, wolf, hostages, BMA/EMA alarms, deer) are really
-   played and which can be dropped or rewritten? Which new ones do you want first (section 6)?
+   played and which can be dropped or rewritten? Which new ones should come first (section 6)?
 6. **Dispatch.** Should the dispatcher decide everything (units never leave without an alarm), or
    should stations still respond by themselves (as `AlarmChain`/`Alarmstufe` suggests)? Real ETAs:
    shown to the player, or used by the auto-dispatch only?

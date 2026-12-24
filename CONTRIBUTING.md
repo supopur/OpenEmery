@@ -1,7 +1,7 @@
 # Contributing to OpenEmery
 
-Thanks for wanting to help. OpenEmery is maintained by one person and developed mostly with
-AI agents, so written notes and docs matter a lot here.
+Thanks for wanting to help. Much of OpenEmery is written with AI agents, so written notes and
+docs matter a lot here.
 
 ## Ways to help
 
@@ -37,12 +37,25 @@ Do **not** attach game or mod files.
 ## Making a change
 
 1. Set up your machine: [docs/building.md](docs/building.md).
-2. Fork the repository and make a branch from `main`.
-3. Keep the change focused, and update the docs in the same change. If you learned something
+2. For anything larger than a small fix, open or comment on an issue first, so two people do not
+   do the same work.
+3. Fork the repository and make a short-lived branch from `main`.
+4. Keep the change focused, and update the docs in the same change. If you learned something
    about a file format or the original game, write it down in `docs/`.
-4. Add tests for what you changed and run them
+5. Add tests for what you changed and run them
    ([how](docs/building.md#running-the-tests)).
-5. Open a pull request that says what changed, why, and what you did not check.
+6. Open a pull request that says what changed, why, and what you did not check.
+
+## Working together
+
+- `main` should always build. Changes go in through reviewed pull requests.
+- Rebase on the current `main` before a pull request is merged.
+- A choice others must follow (a dependency, a format, an architecture rule) gets an entry in the
+  [decision log](docs/decisions.md). Entries are numbered: if someone else took your number
+  first, renumber yours when you rebase.
+- Continuous integration does not run on pull requests yet, so say what you ran.
+- Report security problems privately: [SECURITY.md](SECURITY.md).
+- Be respectful; criticise code and ideas, not people.
 
 Your contribution is licensed under [GPL-3.0-or-later](LICENSE); assets in `data/engine`
 must be CC0 or public domain.

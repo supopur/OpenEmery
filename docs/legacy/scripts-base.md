@@ -357,7 +357,7 @@ Objects: `Evacuate` (CommandScript)
 - **Setup:** icon/cursor `evacuatebuilding`; targets ACTOR_OPEN_HOUSE.
 - **Callbacks:** `CheckPossible` — **requires the caller to be a person** and at least one open house to exist. `CheckTarget` — caller must be a vehicle (`GetObjectType()==TYPE_VEHICLE`), target an open house. `PushActions` — fly to `GetTargetPoint(TARGET_ANY)`, evacuate.
 - **Engine functions:** Vehicles: PushActionFlyTo*, PushActionEvacuate*; Game::GetNumActors*; Actor.GetTargetPoint*, GameObject.GetObjectType; setup: SetIcon, SetCursor, SetValidTargets.
-- **OpenEmery:** likely broken in the original — CheckPossible and CheckTarget contradict each other (person vs vehicle), so on helicopters the button is probably never possible. **Unknown** whether the original engine consults `CheckPossible` for vehicle buttons; ask the maintainer whether "Evacuate building" works outside Mission 11. Run unchanged either way. **BFERF replaces this file** (9 protos there).
+- **OpenEmery:** likely broken in the original — CheckPossible and CheckTarget contradict each other (person vs vehicle), so on helicopters the button is probably never possible. **Unknown** whether the original engine consults `CheckPossible` for vehicle buttons; check in the original game whether "Evacuate building" works outside Mission 11. Run unchanged either way. **BFERF replaces this file** (9 protos there).
 - **Notes:** Mission 11 removes it and assigns M11EvacuateStation; the mission listens for the `EActionEvacuate` action.
 
 ### `Game/Command/EvacuatePerson.script`
@@ -440,7 +440,7 @@ Objects: `GoHome` (CommandScript)
 - **Engine functions:** Vehicles: `PushActionReturnToBase*`, `IsDecontaminating*`, `IsInstalled*`, `IsReady*`, `IsUplifting*`, `IsUplifted*`, `HasTransportOnStretcher*`, `GetNumTransported*`, `GetVehicleType*`, `IsLightOn*`, `PushActionLightOn*`, `PushActionBasketDown*`, `PushActionDeinstall*`; Objects: `GetCarriedObjects*`, list `GetNumObjects`; UI: `ShowMessageTickerTextForSinglePlayer*`.
 - **Reads:** text key `HINT_FGRT_NOBACKTOBASE`.
 - **OpenEmery:** run unchanged. **BFERF:** replaced.
-- **Notes:** "return to base" drives to the edge of the map and vanishes; a patient on board counts as rescued (maintainer, 2026-12-17, [behaviour.md](behaviour.md#units-and-casualties-scripts)). Which edge point, and whether prisoners are credited the same way, is **unknown**. BFERF replaces this, likely to send vehicles to its station instead.
+- **Notes:** "return to base" drives to the edge of the map and vanishes; a patient on board counts as rescued (play observation, 2026-12-17, [behaviour.md](behaviour.md#units-and-casualties-scripts)). Which edge point, and whether prisoners are credited the same way, is **unknown**. BFERF replaces this, likely to send vehicles to its station instead.
 
 ### `Game/Command/Halt.script`
 Objects: `Halt` (CommandScript)

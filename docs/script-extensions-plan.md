@@ -1,6 +1,6 @@
 # Plan: script extensions for modders (data, tags, timers, events, spatial queries)
 
-Status: E7–E9 (OEUI, OEConfig, OECallout) are the second batch, **built** 2026-12-17 (D-112 to D-114); see their sections. **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 built** (2026-12-16, D-098); **E5 built** (2026-12-16, D-099); **E6 built** (2026-12-16, D-100); E1-E6 are all built. Written 2026-12-16 from the maintainer's list. The survey of how mods
+Status: E7–E9 (OEUI, OEConfig, OECallout) are the second batch, **built** 2026-12-17 (D-112 to D-114); see their sections. **E1 built** (2026-12-16, D-094), **E2 built** (2026-12-16, D-095), **E4 built** (2026-12-16, D-096); **E3 built** (2026-12-16, D-098); **E5 built** (2026-12-16, D-099); **E6 built** (2026-12-16, D-100); E1-E6 are all built. Written 2026-12-16 from the project's feature list. The survey of how mods
 work around the original API today (`docs/legacy/mod-hacks.md`, being written) will refine the
 details; where it contradicts this plan, the survey wins and this file is updated.
 
@@ -378,7 +378,7 @@ icons and checkbox pictures on dark panels like the HUD's; it takes the mouse ov
 and shows tooltips. Text that names a string-table entry shows that entry, so mods can
 translate.
 
-**Places** (maintainer): free windows, extra HUD buttons and tabs, world labels and full-screen
+**Places** (project decision): free windows, extra HUD buttons and tabs, world labels and full-screen
 menus.
 - `OEUI::Panel(OEUI::COMMAND_BAR)` and `Panel(OEUI::INFO_BAR)` are strips of the HUD above the
   command bar and below the info bar: no frame, the elements side by side.
@@ -389,7 +389,7 @@ menus.
 - `OEUI::WorldLabel(object, text, icon)` and `WorldLabelAt(position, text, icon)` are text and a
   picture above a unit or a place, clickable if given a callback; a label dies with its object.
 
-**Pausing** (maintainer): `OEUI::SetPause(panel, true)` pauses the game while the panel or menu
+**Pausing** (project decision): `OEUI::SetPause(panel, true)` pauses the game while the panel or menu
 is shown, in single-player only (one client connected), never in multiplayer. The server decides
 and tells the sim with `cmd::SetMenuPause`; clicks and callbacks still work while paused.
 
@@ -435,7 +435,7 @@ declaration of a key (the lowest layer) wins.
 
 **Values.** The server reads the declarations and the host's saved values when it starts, before
 any script, and keeps them as sim state (`sim::ConfigTable`), replicated to every client. They
-are **locked once a map is loaded** (maintainer): no script, command or player changes them
+are **locked once a map is loaded** (project decision): no script, command or player changes them
 during a game, and there is no change event. Saved values that differ from the default go to
 `<preferences>/mods/<id>.toml`, never into the mod.
 
@@ -450,7 +450,7 @@ namespace OEConfig {
 }
 ```
 
-**Options menu** (maintainer): the original game's options menu
+**Options menu** (project decision): the original game's options menu
 (`Data/UI/Game/MainMenu/Options/optionsmenu.xml`, loaded from the player's game, never copied)
 with a "Mods" tab built from its own pieces: one mod per page, a row per setting with the left
 and right arrows of its "Tooltips" row, the help line for tooltips, OK and Cancel. The original
@@ -486,7 +486,7 @@ announced at once, but its contents appear only when a crewed unit comes within 
 the people and vehicles named after the call are dealt with. BFERF starts one of 16 events with a
 growing chance after a patient reaches hospital, one at a time.
 
-**This is a dispatcher game** (maintainer): the player learns of a call through its report, so a
+**This is a dispatcher game** (project decision): the player learns of a call through its report, so a
 call is **listed as soon as it spawns**. **Revealed** means visible in the world.
 
 A callout type is a script `object` with any of:
@@ -527,7 +527,7 @@ OECallout::Register("TrashFire", 3.0f, "fire");  // weight 3, category "fire"
   away; failed if dead), rescue (carried, in a player's vehicle, or taken away; failed if dead),
   arrest (arrested; failed if dead or gone), and a task the script completes. When all are done,
   the call ends, successful if none failed. A call without objectives ends only by `End`.
-- **Cleanup is the modder's** (maintainer): `OnEnd` decides. Helpers: `RemoveSpawned(call,
+- **Cleanup is the modder's** (project decision): `OnEnd` decides. Helpers: `RemoveSpawned(call,
   delay)` and `RemoveSpawnedOutOfView(call)` (each thing once no player's unit or view is near).
   What a player owns, carries or transports is left.
 
@@ -545,7 +545,7 @@ is refused.
 
 ## First user: KH
 
-Kralovske Hradiste is the mod that adopts these features first (maintainer, 2026-12-16); BFERF stays
+Kralovske Hradiste is the mod that adopts these features first (project decision, 2026-12-16); BFERF stays
 unchanged. Which hacks of KH each feature replaces, in what order and with what risk:
 [kh-plan.md](kh-plan.md).
 
@@ -557,7 +557,7 @@ When E1 is built, start `docs/modding/openemery-api.md`: one page for modders (n
 developers) with each namespace, short examples, and "old way → new way" pairs taken from
 the mod-hacks survey. Every later feature adds its section there in the same change.
 
-## Open questions for the maintainer
+## Open questions
 
 - Should mods be able to read each other's keys (cooperation between mods) or should a mod
   only see its own prefix? Plan: open by default, documented convention.

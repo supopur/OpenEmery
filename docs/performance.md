@@ -22,20 +22,20 @@ Release build, 4× MSAA, vsync off, a fixed camera path flown twice.
 
 | Date | Machine | Resolution | Average | 1% low | Slowest | CPU per frame | Draws |
 |---|---|---|---|---|---|---|---|
-| 2026-12-14 | Ryzen 7 5700X, GTX 1070, Windows, Vulkan | 3440×1369 | 2.89 ms (346 fps) | 193 fps | 5.8 ms | 0.12 ms culling + 0.4 ms recording | 644 average, 1,776 max |
-| 2026-12-14 | Apple M4, macOS, Metal | 2560×1440 | about 330 fps | about 53 fps | one display refresh | 0.2 ms culling + 0.8 ms recording | about 500 |
+| 2026-12-14 | Reference desktop (discrete GPU, Vulkan on Windows) | 3440×1369 | 2.89 ms (346 fps) | 193 fps | 5.8 ms | 0.12 ms culling + 0.4 ms recording | 644 average, 1,776 max |
+| 2026-12-14 | Reference laptop (integrated GPU, Metal) | 2560×1440 | about 330 fps | about 53 fps | one display refresh | 0.2 ms culling + 0.8 ms recording | about 500 |
 
 - The GPU sets the pace on Windows; the engine's CPU work is about 0.5 ms of a 2.9 ms frame.
 - The macOS 1% low comes from frames that wait a whole display refresh in window
   presentation, not from engine work; Windows shows no such spikes.
 - 0 heap allocations per frame in steady state on both.
-- Loading: 1.5 s (Windows) and 2.4 s (Mac) with the files in the OS cache; 17.5 s
+- Loading: 1.5 s (Windows) and 2.4 s (macOS) with the files in the OS cache; 17.5 s
   for the first read from disk on Windows.
 
 #### Physics (Jolt, D-082)
 
 `tests/sim/test_physics.cpp` "cost of 300 bodies per tick": 300 crates dropped from 2 to 11 m onto flat
-ground, 100 ticks (5 s: fall, pile-up, settling), Release, Apple M4, whole `Simulation::tick`:
+ground, 100 ticks (5 s: fall, pile-up, settling), Release, reference laptop, whole `Simulation::tick`:
 mean 0.62 ms, worst 1.6 ms (the 50 ms tick leaves plenty); once everything sleeps the physics step
 costs about 0.01 ms. Debug builds are 20 times slower (13 ms mean).
 
@@ -46,7 +46,7 @@ so the GPU's time per frame), camera path flown three times, the third with the
 sun turning at 2°/s (a re-bake started every 0.25–0.5 s, always cross-fading: far
 more than the game's day cycle would cause).
 
-| 2026-12-14, GTX 1070, Vulkan | GPU per frame, steady | 1% low | Sun turning: average | Sun turning: slowest frame | Shadow draws / triangles |
+| 2026-12-14, reference desktop, Vulkan | GPU per frame, steady | 1% low | Sun turning: average | Sun turning: slowest frame | Shadow draws / triangles |
 |---|---|---|---|---|---|
 | Shadows off | 1.94 ms | 217 fps | – | – | – |
 | Low | 3.26 ms (+1.3) | 135 fps | 4.33 ms | 10.6 ms | 171 / 0.17M |
@@ -63,12 +63,12 @@ more than the game's day cycle would cause).
   took High from 4.59 to 3.89 ms; a narrower level blend band (0.12 → 0.05 of the
   window) saved about 0.3 ms more.
 - CPU: +0.1 ms culling and +0.07 ms recording per frame at High.
-- Apple M4 (Metal): measured, but the Mac was shared with other builds and its GPU
+- Reference laptop (Metal): measured, but it was shared with other builds and its GPU
   clock varies when every frame is waited for; GPU times varied by more than the
   shadow cost (off 5.5–15 ms between runs). Not used for the budget.
 
 **Dynamic-layer cuts (D-130, 2026-12-17, written before any measurement).** `--measure-graphics` on the
-MacBook Air (KH freeplay, Ultra, 1280×720, rain) had sun shadows at High at about 2.1 ms with 450 to 570
+reference laptop (KH freeplay, Ultra, 1280×720, rain) had sun shadows at High at about 2.1 ms with 450 to 570
 draws. Expected, to be checked one change at a time with `OE_SHADOW_TUNE` (see [shadows.md](shadows.md)
 "Tuning"): the dynamic layer at 1024² instead of 2048² (`dyn_res`) about 0.5 to 0.7 ms; the occupancy grid
 (the shader skips the dynamic taps; `dyn_taps=9` plus no grid is the old cost) about 0.1 to 0.3 ms; casters
@@ -82,7 +82,7 @@ KH `freeplay` (8 liquids, 308 decals, 474 detail polygons = 496k overlay triangl
 291 batches), Release, 2560×1440, 4× MSAA, `--offscreen`, steady-state pass, water
 High, decals on.
 
-| 2026-12-14, GTX 1070, Vulkan, shadows off | Frame (GPU waited for) | 1% low | Allocations per frame |
+| 2026-12-14, reference desktop, Vulkan, shadows off | Frame (GPU waited for) | 1% low | Allocations per frame |
 |---|---|---|---|
 | Before (no water, no overlays) | 2.25 ms | 221 fps | 0 |
 | Water + overlays, depth pre-pass on | 2.66 ms | 190 fps | 0 |
@@ -95,10 +95,10 @@ High, decals on.
   **the runs with shadows (High, pre-pass on and off) were not finished**, so whether
   it fixes the shadow cost recorded above is still open. Measure before changing its
   default.
-- Mac (Metal) runs were stopped before they finished; no numbers.
+- macOS (Metal) runs were stopped before they finished; no numbers.
 
-For comparison, the original game runs modded maps at about 15–20 fps (the
-maintainer's experience; not measured).
+For comparison, the original game runs modded maps at about 15–20 fps (play
+observation; not measured).
 
 #### In-game interface (D-078)
 
@@ -107,7 +107,7 @@ steady-state pass. "Interface" is the CPU time of `HudView::frame` (snapshot to 
 data, input, layout, building the draw list); drawing is one draw per texture change
 inside the tone-mapping pass.
 
-| 2026-12-15, Apple M4, Metal | Interface CPU per frame (slowest) | UI draws | UI vertices | Heap allocations per frame |
+| 2026-12-15, reference laptop, Metal | Interface CPU per frame (slowest) | UI draws | UI vertices | Heap allocations per frame |
 |---|---|---|---|---|
 | First version | 0.918 ms (2.51 ms) | 62 | 395 | about 19,400 |
 | Element lookups cached, texts formatted on change, unit symbols cached | 0.060–0.133 ms (0.27–0.38 ms) | 62 | 395 | 0 in the HUD; about 13 more inside SDL/Metal than `--no-hud` |
@@ -118,7 +118,7 @@ inside the tone-mapping pass.
 - The 13 extra allocations come from the interface's copy pass and draws inside the
   GPU driver (measured: zero inside `HudView::frame` after loading).
 
-**Command bar (D-079), 2026-12-15, Apple M4, Release.** Main thread, same benchmark with
+**Command bar (D-079), 2026-12-15, reference laptop, Release.** Main thread, same benchmark with
 the test squad's firefighter selected (`--squad --select squad_ff1`): 78 UI draws and 467
 vertices (62 and 395 without a selection); interface CPU 0.012 ms against 0.010 ms
 without a selection on a quiet machine, 0.17 ms against 0.14 ms with other builds running
@@ -136,7 +136,7 @@ check (`CheckTarget` of each selected unit's candidates) runs at most every 0.15
 ### Vehicle lights (step 1, D-083)
 
 `oe-viewer --sim --traffic --squad --benchmark 10 --offscreen` at 2560×1440 on KH `freeplay`
-(Release, Apple M4, 2026-12-15), with and without `--lights blue,head,special,hazard`
+(Release, reference laptop, 2026-12-15), with and without `--lights blue,head,special,hazard`
 (forced on every vehicle):
 
 - Frame times differ by less than the runs differ among themselves (traffic is not repeatable;
@@ -151,19 +151,19 @@ Night (step 2, same run with `--time-of-day 23:00` and no forced lights, 8 s pat
 
 ### 150 flashing vehicles (step 3, D-083)
 
-**The GTX 1070 numbers of the enhanced look (steps 4, 5, 6 and 8 below) are too low and need
+**The reference desktop numbers of the enhanced look (steps 4, 5, 6 and 8 below) are too low and need
 measuring again.** Until 2026-12-16 the `Lighting` uniform block was longer than Vulkan reads
 (presentation.md "Uniform blocks"), so on Windows the mesh shaders did not shade by the light grid,
 the lamp map or the hero lights, and surfaces lit by time of day were black. Passes with their own
-shaders (binning, coronas, lit polygons, bakes, shadow atlases) did run. The Mac numbers are not
-affected, which is likely why the M4 looked so much more expensive at shading.
+shaders (binning, coronas, lit polygons, bakes, shadow atlases) did run. The reference laptop numbers are not
+affected, which is likely why the laptop looked so much more expensive at shading.
 
 KH `freeplay` with BFERF mounted, `--time-of-day 23:00 --light-stress 150 --benchmark 30
 --offscreen --light-compare` (Release, 2560x1440, 2026-12-15). The lights' cost is the median
 difference in GPU time between a frame that draws them and the frame before it that draws none;
 SDL_GPU has no per-pass timers.
 
-| GPU time of the lights | GTX 1070, Windows, Vulkan | MacBook Air M4, Metal | Target |
+| GPU time of the lights | Reference desktop, Windows, Vulkan | Reference laptop, Metal | Target |
 |---|---|---|---|
 | All, reference mix | **0.18 ms** (whole grid 0.16, close up 0.20) | 0.53 ms (0.47, 0.89) | 1.0 ms |
 | All, only the five-corona vehicle | 0.18 ms (0.21, 0.18) | about 1.1 ms (0.6, 1.3; shorter run) | 1.0 ms |
@@ -176,10 +176,10 @@ SDL_GPU has no per-pass timers.
 - CPU for the light records: about 0.1 ms (target 0.2 ms), no allocations once baked.
 - GPU memory of the lights: 6.4 MB (target 10 MB).
 - Radiation quads dominate: they are fill (large quads close to the camera).
-- The Mac numbers were taken while another program used 50-80 % of its GPU, so they are too
+- The reference laptop numbers were taken while another program used 50-80 % of its GPU, so they are too
   high, and they scatter by about 0.3 ms.
 
-Whole frames of the same scene on the GTX 1070, in a window at 3440x1369 (`--gpu-wait`): 10.2 ms
+Whole frames of the same scene on the reference desktop, in a window at 3440x1369 (`--gpu-wait`): 10.2 ms
 average (98 fps), median 8.2 ms, 1% low 49 fps. Offscreen at 2560x1440: 8.4 ms with lights,
 8.0 ms with `--lights off` (1% low 64 and 67 fps). The whole-grid view is the expensive one
 (about 11 ms of GPU time with or without lights, mostly the 150 vehicles and their shadows).
@@ -190,26 +190,26 @@ No optimisation of the legacy lights was needed.
 The same scene and method, `--benchmark 30` (2026-12-15). `--light-compare` draws the two
 looks in turn; "enhanced" is everything, so what step 4 adds is its difference to "legacy".
 
-| GPU time of the lights, reference mix | GTX 1070, Vulkan | MacBook Air M4, Metal | Target (GTX 1070) |
+| GPU time of the lights, reference mix | Reference desktop, Vulkan | Reference laptop, Metal | Target (reference desktop) |
 |---|---|---|---|
 | Legacy look | 0.19 ms | 0.4-0.9 ms | 1.0 ms |
 | Enhanced look | **0.50 ms** (worst vehicle only: 0.52) | about 6.7 ms | |
 | Step 4's share: grid, shading, retroreflection | about 0.3 ms | about 6 ms | 1.6 ms |
 
-- In a window at 2560x1440 (GTX 1070): 9.0 ms frames (111 fps), 1 % low 60 fps.
+- In a window at 2560x1440 (reference desktop): 9.0 ms frames (111 fps), 1 % low 60 fps.
 - Up to 1,716 surface lights in a frame before flashing darkens most. CPU 0.11 ms, no
   allocations. GPU memory of all lights 12.6 MB, of it the grid 6.2 MB (target 8 MB).
 - **The grid is filled by one thread per screen tile.** The first version entered each light
   into its clusters with an atomic counter, and that contention alone cost 2.2 ms on the
-  GTX 1070 (the same on the M4 was small).
-- **The M4 pays for the shading, not the grid** (measured with each switched off): the loop
+  reference desktop (the same on the reference laptop was small).
+- **The reference laptop pays for the shading, not the grid** (measured with each switched off): the loop
   over a cluster's lights in the mesh shaders. Loading a light's fields only when in reach
   changed nothing. Not optimised: fewer or shorter lights per cluster would be the lever.
-  The Mac numbers scatter by several milliseconds.
+  The reference laptop numbers scatter by several milliseconds.
 
 ### Fixed lamps baked into a texture (step 5, D-085)
 
-Kralovske Hradiste freeplay at 23:00, about 1,100 fixed lamps, GTX 1070 at 2560x1440,
+Kralovske Hradiste freeplay at 23:00, about 1,100 fixed lamps, reference desktop at 2560x1440,
 `--benchmark 30 --light-compare` without stress vehicles (2026-12-15). "no lamp map" is the
 enhanced look with the original's flat glow quads instead.
 
@@ -226,7 +226,7 @@ enhanced look with the original's flat glow quads instead.
 
 ### Hero shadows (step 6, D-087)
 
-Kralovske Hradiste freeplay at 23:00, GTX 1070 at 2560x1440, `--benchmark 30 --light-compare`
+Kralovske Hradiste freeplay at 23:00, reference desktop at 2560x1440, `--benchmark 30 --light-compare`
 (2026-12-15): the enhanced look with hero shadows against without.
 
 | Scene | GPU for the shadows | Budget |
@@ -235,18 +235,18 @@ Kralovske Hradiste freeplay at 23:00, GTX 1070 at 2560x1440, `--benchmark 30 --l
 | `--light-stress 150` | 0.17 to 0.23 ms | 0.5 ms |
 
 - The atlas takes 2 MB (budget 4 MB).
-- The MacBook showed about 1.2 to 1.6 ms (median, noisy runs): over the budget there, not
+- The reference laptop showed about 1.2 to 1.6 ms (median, noisy runs): over the budget there, not
   looked into.
 - Not measured: the CPU time of choosing and culling (budget 0.1 ms; the benchmark now
   prints it) and the cost of a searchlight, whose tile also draws the static scene.
 
 ### Bloom, wet roads, fog light (step 7, D-088)
 
-Kralovske Hradiste freeplay at 23:00 with `--squad`, `--wet 1 --fog 1`, MacBook Air M4, Metal,
+Kralovske Hradiste freeplay at 23:00 with `--squad`, `--wet 1 --fog 1`, reference laptop, Metal,
 Debug build, a 1600x1000 window: `--measure-lights` (the debug HUD's "Measure": GPU time waited
 for, each feature off in turn, medians), two runs, 2026-12-15. All on: 13.9 ms.
 
-| Feature | GPU, MacBook | Budget (GTX 1070) | Memory |
+| Feature | GPU, reference laptop | Budget (reference desktop) | Memory |
 |---|---|---|---|
 | Bloom | -0.04 and 0.24 ms | 0.5 ms | 6.1 MB (budget 12) |
 | Wet road | 0.67 to 0.69 ms | 0.4 ms | none |
@@ -254,17 +254,17 @@ for, each feature off in turn, medians), two runs, 2026-12-15. All on: 13.9 ms.
 | Hero shadows (step 6) | 1.15 ms | 0.5 ms | |
 | Lamp map with its lamps' hero shadows (step 5) | 1.75 to 1.82 ms | 0.2 ms + share of 0.5 | 6.3 MB |
 
-- **Not measured on the GTX 1070** (the machine was off), so no budget is checked for step 7.
+- **Not measured on the reference desktop** (it was off), so no budget is checked for step 7.
 - The same view: 658 lights with surface light, 4,988 of 28,704 clusters lit, at most 44 in one
   (a list holds 64), no overflow; 28 MB of GPU memory for all lights.
 - Choosing hero lights took 0.35 ms of CPU (budget 0.1 ms), in a Debug build.
 
 ### SMAA 1x (graphics plan stage 1, D-122)
 
-**Not measured yet**: the stage was written without a build; the coordinator measures it
+**Not measured yet**: the stage was written without a build; it still has to be measured
 (`oe-viewer --benchmark 20` on the KH freeplay map, Release, `--smaa off|low|high`, with `--msaa 4`
-and `--msaa 1`; `--gpu-wait` for the GPU time) and fills in this table. Low's budget: cheaper than
-today's 4x MSAA when it replaces it, on the MacBook Air.
+and `--msaa 1`; `--gpu-wait` for the GPU time) and filled into this table. Low's budget: cheaper than
+today's 4x MSAA when it replaces it, on the reference laptop.
 
 | Setup | GPU ms per frame | Memory | Notes |
 |---|---|---|---|
@@ -280,7 +280,7 @@ First version (Hi-Z pyramid, 48 steps at High; `--measure-graphics 60`, KH freep
 `--rain 1 --wet 1 --camera 0,0,0,0,40,4000`, the whole frame 17.5 ms): `reflections.quality = Off`
 saved **2.8 ms by day and 2.35 ms at night**. That figure includes whatever the scene pass spends on
 the `reflect` target and the surface code (not only the passes). D-129 replaced it with a trace of
-fewer, longer steps and no pyramid; **not measured yet**, the coordinator fills in this table. Targets:
+fewer, longer steps and no pyramid; **not measured yet**, this table is still to be filled in. Targets:
 High under 0.8 ms, Medium under 0.4 ms. Memory: the trace (RGBA16F, 8 bytes per trace texel), on High two
 more of the same for the history; `FrameStats::ssr_bytes`. Not counted: the `reflect` target (RGBA8,
 resolved and, with MSAA, multisampled), 4 bytes per sample of the scene pass at every quality.
@@ -294,10 +294,10 @@ resolved and, with MSAA, multisampled), 4 bytes per sample of the scene pass at 
 
 ### Rain and snow (graphics plan stages 3 and 4, precipitation session)
 
-**Not measured yet**: written without a build; the coordinator measures it (KH freeplay map, Release,
+**Not measured yet**: written without a build; still to be measured (KH freeplay map, Release,
 `oe-viewer --benchmark 20 --rain 1` / `--snow 1` / `--rain 1 --snow 1` against no weather, `--gpu-wait`;
 `--graphics low|medium|high|ultra` for the particle budgets; day and `--time-of-day 22:00`).
-Expected after the culling, thinning, strips and per-vertex scene test (presentation.md "Weather"): High 0.1 to 0.3 ms, Ultra up to twice that, Low under 0.1 ms; record `FrameStats::precip_particles` too. Budget: Low costs under 0.5 ms on the MacBook Air, Ultra a few ms at most; nothing falls: zero.
+Expected after the culling, thinning, strips and per-vertex scene test (presentation.md "Weather"): High 0.1 to 0.3 ms, Ultra up to twice that, Low under 0.1 ms; record `FrameStats::precip_particles` too. Budget: Low costs under 0.5 ms on the reference laptop, Ultra a few ms at most; nothing falls: zero.
 
 | Setup | GPU ms per frame | Draws | Notes |
 |---|---|---|---|
@@ -315,7 +315,7 @@ Expected after the culling, thinning, strips and per-vertex scene test (presenta
 
 ### Light sidecars and emergency shadows (step 8, D-104)
 
-The `--light-stress 150` scene above on the GTX 1070 at 2560x1440, offscreen with `--light-compare`
+The `--light-stress 150` scene above on the reference desktop at 2560x1440, offscreen with `--light-compare`
 (Release, 2026-12-16), second pass. "150 sidecars" gives each of those vehicles a converted
 sidecar, one rotating beacon and `stage3`. GPU time of the lights over no lights, for the path /
 whole grid / close up; one run each.
@@ -348,17 +348,17 @@ Cost is the time inside `Engine::render` (the audio thread), as a share of one c
 
 | Date | Machine | 1,000 voices, 64 mixed | 1,000 voices, 128 mixed | 4,000 voices, 64 mixed | Heap allocations in the mixer |
 |---|---|---|---|---|---|
-| 2026-12-14 | Apple M4, macOS | 1.3 % (141 µs per 10.7 ms call) | 2.1 % | 2.6 % | 0 |
-| 2026-12-14 | Ryzen 7 5700X, Windows, MSVC | 3.2 % (338 µs per call) | 5.2 % | 6.9 % | 0 |
+| 2026-12-14 | Reference laptop, macOS | 1.3 % (141 µs per 10.7 ms call) | 2.1 % | 2.6 % | 0 |
+| 2026-12-14 | Reference desktop, Windows, MSVC | 3.2 % (338 µs per call) | 5.2 % | 6.9 % | 0 |
 
-- A mixed voice costs about 2 µs per 1,000 output frames on the M4 (two Hermite
+- A mixed voice costs about 2 µs per 1,000 output frames on the reference laptop (two Hermite
   interpolations and a 2 × 2 gain matrix per frame); a virtual voice about 1/40 of that.
 - In the viewer (`--audio`), base `campaign` plays 19 ambient areas with at most 8
-  mixed at once: 0.6 % of one core (Release, M4).
+  mixed at once: 0.6 % of one core (Release, reference laptop).
 
 ### Replication (server and client, D-093)
 
-`oe-sim net-bench --ticks 1200`, Release, Apple Silicon Mac, 2026-12-16: one client, a squad,
+`oe-sim net-bench --ticks 1200`, Release, reference laptop, 2026-12-16: one client, a squad,
 five houses on fire, traffic. Mean / 99th percentile, per 50 ms tick.
 
 | | Base freeplay | Kralovske Hradiste freeplay |
@@ -377,7 +377,7 @@ LAN; quantizing positions and headings is the first thing to do for slower links
 ### Spatial queries (E4)
 
 Budgets of [script-extensions-plan.md](script-extensions-plan.md); measured 2026-12-16 on the
-maintainer's Mac (Apple Silicon, Release, clang), one thread:
+reference laptop (Release, clang), one thread:
 
 ```bash
 oe-sim query-bench
@@ -417,7 +417,7 @@ likely the larger part: 1,000 timers of 1 s are 50 calls a tick.
 
 ## AUBMP map overview
 
-Linux, GTX 1070, Vulkan, Release, native 3440 × 1372, windowed, VSync off.
+Reference desktop under Linux, Vulkan, Release, native 3440 × 1372, windowed, VSync off.
 The viewer holds an explicit `--camera` during ordinary benchmarks. Omit it for
 the usual flight. This run used High with SMAA High and MSAA off, automatic
 [mesh LOD](presentation.md#mesh-detail-and-map-overview) and automatic mip selection.
@@ -489,11 +489,11 @@ scripts interpreted by CINT; skinning probably on the CPU.
 Each test folder is one doctest program (`oe_tests_<module>`, D-103),
 `cmake/DiscoverDoctest.cmake` registers every test case as its own CTest test with the module as
 its label, and the test presets run with `"jobs": 0` (CTest picks the
-core count, so this works on the 10-core Mac, the Windows MSVC machine and Linux alike).
+core count, so this works on the 10-core reference laptop, Windows with MSVC and Linux alike).
 Compiling goes through Ninja, which is parallel by default. Use `ctest --preset dev -j N`
 to override.
 
-`ctest --preset dev`, Debug, 10-core Mac (2026-12-15), 274 tests:
+`ctest --preset dev`, Debug, 10-core reference laptop (2026-12-15), 274 tests:
 
 | | One CTest test (before) | One per test case, parallel (after) |
 |---|---|---|
@@ -509,7 +509,7 @@ each process has its own script host); mark a group that cannot run in parallel 
 
 #### One test program per module and the `check` preset (2026-12-16, D-103)
 
-Windows machine (16 logical cores, MSVC 14.44, `-j 8`, no ccache, clean build folder, all
+Reference desktop on Windows (16 logical cores, MSVC 14.44, `-j 8`, no ccache, clean build folder, all
 targets including the viewer and editor). "Before" is one `oe_tests` program in the `dev` preset.
 The `dev` figures were taken with `/Zi`, before the change to `/Z7` below.
 
@@ -531,14 +531,14 @@ take 2 s without game data and 37 s with it.
 - Incremental linking stays on in `check`: without it the folder is 7.86 GB, but the sim test
   program takes about 4 s longer to link and list after each change.
 - `dev` grew by 1 GB: 13 test programs each have their own PDB and `.ilk`.
-- Mac (Clang, `check`, `-j4`): 19 GB, of which 13.6 GB object files, so the same symbol names
+- Reference laptop (Clang, `check`, `-j4`): 19 GB, of which 13.6 GB object files, so the same symbol names
   dominate; the full build took 360 s. (`dev` was about 27 GB before the split.)
 
 #### Full parallelism and `/Z7` on Windows (2026-12-16, D-103)
 
-The Windows machine (16 logical cores, 32 GB) builds at full parallelism; sessions had copied
-the Mac's `-j4` limit from `tools/heavy.sh`. MSVC debug information is embedded in the objects
-(`/Z7`), and `ccache` (4.14.4) is used when installed. The effect was not timed (maintainer: no
+The reference desktop (16 logical cores, 32 GB) builds at full parallelism; sessions had copied
+the macOS `-j4` limit from `tools/heavy.sh`. MSVC debug information is embedded in the objects
+(`/Z7`), and `ccache` (4.14.4) is used when installed. The effect was not timed (project decision: no
 benchmarks).
 
 Cache hits, building `oe_tests_sim` (227 compiles, 126 of them Jolt):
@@ -558,9 +558,9 @@ paths.
 
 #### `sim::Command` was the whole build folder (2026-12-17, D-115)
 
-Mac (Clang 21 and libc++, `check`, `-j4`): a `check` build folder that had built only
+Reference laptop (Clang 21 and libc++, `check`, `-j4`): a `check` build folder that had built only
 `oe_tests_script` and what it links was **28.5 GB**, 22 GB of it object files (a complete build
-with all test programs, the viewer and the editor was bigger still: the maintainer saw up to 47 GB), and it filled the
+with all test programs, the viewer and the editor was bigger still: folders of up to 47 GB were seen), and it filled the
 disk several times.
 Cause: `sim::Command` was a `std::variant` of 196 command structs. libc++ instantiates, for a
 variant, one function per alternative for each of copy, move, assignment, destruction and visit,
@@ -596,7 +596,7 @@ test objects from 372 MB to 2 MB but left `commands.cpp.o` at 640 MB, 130 MB for
 Build time, same machine (`-j4`, `CCACHE_DISABLE=1`, a fresh folder, all 661 build steps of every
 target, viewer and editor): **171 s, 987 MB**. Before: the compile and link steps of the
 28.5 GB folder (only `oe_tests_script` and what it needs, 398 steps) added up to 1,179 s of
-work in `.ninja_log`, and the maintainer's earlier note above had a complete build at 360 s and
+work in `.ninja_log`, and the earlier note above had a complete build at 360 s and
 19 GB when `Command` had fewer alternatives. A rebuild after changing `commands.hpp` is no longer a
 disaster either: its dependants are small. All tests (`ctest --preset check` with game data, 717
 tests, `-j4`): 713 pass; the 4 failures are the known KH script errors in `Wasserlogik.script`
@@ -625,7 +625,7 @@ on the heap and passes its index in `sim::Command`. The one place that builds th
 `src/script/src/api/command_box.cpp`. (The rule "no other file in `src/script` may name a
 `sim::Command`" is not needed since D-115: `Command` is cheap to copy now; the boxing stays.)
 
-Debug build, 10-core Mac, `-j4`, no ccache, viewer off (`OE_BUILD_VIEWER=OFF`):
+Debug build, 10-core reference laptop, `-j4`, no ccache, viewer off (`OE_BUILD_VIEWER=OFF`):
 
 | | Before | After |
 |---|---|---|
@@ -661,14 +661,14 @@ Check after changes with `ls -l build/dev/src/script/liboe_script.a` (should sta
 
 ### Simulation and threading
 
-Measured (`oe-sim bench`, Release, Apple M4; details in [sim.md](sim.md#cost)): KH
+Measured (`oe-sim bench`, Release, reference laptop; details in [sim.md](sim.md#cost)): KH
 `freeplay` with 271 vehicles and 1,023 people on the move (vehicles avoiding each
 other, junctions taken one at a time) costs 0.17 ms per tick on average (p99
 0.28 ms) of the 50 ms a 20 Hz tick allows; planning 1,180 routes in one tick costs
 20 ms, so mass orders must spread planning over ticks or threads. Spawn-point
 traffic alone (KH, BFERF) costs 0.02–0.03 ms per tick.
 
-Fire (`oe-sim fire-bench`, Release, Apple M4; [fire.md](fire.md)): KH `freeplay`
+Fire (`oe-sim fire-bench`, Release, reference laptop; [fire.md](fire.md)): KH `freeplay`
 (7,697 fires total) with 120 houses set burning (up to 470 burning, 1,941 active)
 costs **0.1802 ms** per tick on average (p99 `0.3228 ms`, max `0.3904 ms`); with
 400 houses (up to 1,270 burning, 4,201 active), **0.4337 ms** on average
@@ -685,8 +685,8 @@ costs **0.1802 ms** per tick on average (p99 `0.3228 ms`, max `0.3904 ms`); with
 - Legacy scripts run in CINT (D-009). Script time is measured per mod and per
   script. If it is a bottleneck, compiling the mods' C++ scripts to native code is
   the planned fallback; scripts change state only through commands either way.
-- **KH free-play start** (`fp_freeplay.script`'s `OnLoad`, MacBook, Release, 2026-12-16; the
-  original takes over 20 s per the maintainer): 8.3 s at first, **0.9 s** after two fixes that
+- **KH free-play start** (`fp_freeplay.script`'s `OnLoad`, reference laptop, Release, 2026-12-16; the
+  original takes over 20 s per play observation): 8.3 s at first, **0.9 s** after two fixes that
   apply to every script. 6.9 s was stdio flushing all open streams on every refill of the
   in-memory script source (`open_from_memory` now sets full buffering); 0.5 s was CINT's
   `fgetc` lock and string-literal table (third_party/cint/README.md, items 8 and 9). Left:
@@ -699,12 +699,12 @@ costs **0.1802 ms** per tick on average (p99 `0.3228 ms`, max `0.3904 ms`); with
 - **Open: memory.** Kralovske Hradiste freeplay with BFERF takes 6.1 GB (macOS `footprint`,
   Debug, 2026-12-15): about 3.6 GB of graphics memory and 2.2 GB of heap. The lights are not
   the cause (the same with `--lights off`), and it does not grow once loaded. macOS has
-  killed a benchmark of this map on the 16 GB MacBook.
+  killed a benchmark of this map on the reference laptop (16 GB of memory).
 
 ## Simulation LOD
 
 Far areas keep simulating at a lower level of detail (D-117, [sim.md](sim.md) "Simulation LOD").
-Measured with `oe-sim` (Release, Apple M4, one run each, 2026-12-17; the Mac was shared, so
+Measured with `oe-sim` (Release, reference laptop, one run each, 2026-12-17; the machine was shared, so
 treat differences under 10 % as noise).
 
 **What costs what per tick, before** (KH `freeplay`, `bench --hide-named --traffic`: 1,180 units sent
