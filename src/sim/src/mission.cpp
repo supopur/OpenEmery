@@ -33,6 +33,10 @@ CasualtyGroup group_of(PersonRole role) {
     }
 }
 
+CasualtyGroup casualty_group(const PersonState& p) {
+    return p.animal_casualty() ? CasualtyGroup::Animals : group_of(p.role);
+}
+
 // "civil", "squad", ... as the counter names begin; nullopt: all persons.
 std::optional<CasualtyGroup> group_named(std::string_view word) {
     if (word.starts_with("civil")) return CasualtyGroup::Civilians;
@@ -181,6 +185,7 @@ void Simulation::continue_mission_from(Simulation& previous) {
     camera_max_z_ = previous.camera_max_z_;
     mission_ = std::move(previous.mission_);
     mission_.burning.clear();
+    mission_.pickable_animals = 0;
     script_presentation_ = std::move(previous.script_presentation_);
     world_.script_ui() = std::move(previous.world_.script_ui());
 }
@@ -488,11 +493,12 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
         const Mover* m = world_.mover(world_.id(slot));
         return m && (m->vehicle || m->house) && !in_hidden_wreck(world_, *m);
     };
-    const auto count_persons = [&](std::optional<CasualtyGroup> group, auto&& test) {
+    const auto count_persons = [&](std::optional<CasualtyGroup> group, auto&& test, bool casualties = false) {
         for (const PersonState& p : persons_.all()) {
             const std::uint32_t slot = world_.slot(p.id);
-            if (slot != World::kNoSlot && (there(slot) || p.carried_by) &&
-                (!group || group_of(p.role) == *group) && test(p)) {
+            const auto category = casualties ? casualty_group(p) : group_of(p.role);
+            if (group ? category != *group : casualties && category == CasualtyGroup::Animals) continue;
+            if (slot != World::kNoSlot && (there(slot) || p.carried_by) && test(p)) {
                 ++count;
             }
         }
@@ -500,7 +506,8 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
     const auto total = [&](const std::array<std::int32_t, kCasualtyGroupCount>& totals,
                            std::optional<CasualtyGroup> group) {
         for (std::size_t i = 0; i < totals.size(); ++i) {
-            if (!group || static_cast<std::size_t>(*group) == i) {
+            if (group ? static_cast<std::size_t>(*group) == i
+                      : i != static_cast<std::size_t>(CasualtyGroup::Animals)) {
                 count += totals[i];
             }
         }
@@ -538,17 +545,19 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
         count_objects([&](ObjectKind k, ObjectId id) { return house(k) && burnt(id); });
     } else if (key == "burnt vehicles") {
         count_objects([&](ObjectKind k, ObjectId id) { return k == ObjectKind::Vehicle && burnt(id); });
+    } else if (key == "pickableanimal") {
+        count = mission_.pickable_animals;
     } else if (key == "drowning" || key == "drowning persons") {
         count_persons(std::nullopt, [](const PersonState& p) { return p.drowning(); });
     } else if (key.starts_with("contaminated")) {
         count_persons(group_named(key.substr(std::min(key.size(), std::string_view("contaminated ").size()))),
-                      [](const PersonState& p) { return p.contamination != 0; });
+                      [](const PersonState& p) { return p.contamination != 0; }, true);
     } else if (key.starts_with("injured")) {
         count_persons(group_named(key.substr(std::min(key.size(), std::string_view("injured ").size()))),
-                      [](const PersonState& p) { return p.injured && !p.dead; });
+                      [](const PersonState& p) { return p.injured && !p.dead; }, true);
     } else if (key.starts_with("dead")) {
         count_persons(group_named(key.substr(std::min(key.size(), std::string_view("dead ").size()))),
-                      [](const PersonState& p) { return p.dead; });
+                      [](const PersonState& p) { return p.dead; }, true);
     } else if (key.ends_with("injuries")) { // running totals: "Person injuries", "Civil injuries"
         total(mission_.injuries, group_named(key));
     } else if (key.ends_with("deaths")) {
@@ -862,24 +871,33 @@ void Simulation::mission_pre_actions() {
 
 // The tick's events the mission script hears of, and the casualty totals.
 void Simulation::mission_events() {
-    if (!mission_.status.active) {
-        return;
-    }
+    // Free play can load MissionScript handlers without starting a campaign.
+    // Collect their casualty notifications before entering scripts that may issue commands.
+    const bool freeplay = !mission_.status.active && is_freeplay();
+    if (!mission_.status.active && !freeplay) return;
+    std::vector<MissionCall> freeplay_calls;
     const auto call = [&](MissionCall::Kind kind, ObjectId object, ObjectId other = {}, Vec3 position = {}) {
         MissionCall c;
         c.kind = kind;
         c.object = object;
         c.other = other;
         c.position = position;
-        queue_mission_call(std::move(c));
+        if (freeplay) {
+            if (mission_handler_) freeplay_calls.push_back(std::move(c));
+        } else {
+            queue_mission_call(std::move(c));
+        }
     };
     for (const Event& e : events_) {
+        if (freeplay && !std::holds_alternative<event::PersonInjured>(e) &&
+            !std::holds_alternative<event::PersonDied>(e)) continue;
         std::visit(
             [&](const auto& ev) {
                 using T = std::decay_t<decltype(ev)>;
                 if constexpr (std::is_same_v<T, event::PersonInjured> || std::is_same_v<T, event::PersonDied>) {
                     const PersonState* p = persons_.find(ev.object);
-                    const auto group = static_cast<std::size_t>(group_of(p ? p->role : PersonRole::Civilian));
+                    const auto category = p ? casualty_group(*p) : CasualtyGroup::Civilians;
+                    const auto group = static_cast<std::size_t>(category);
                     if constexpr (std::is_same_v<T, event::PersonInjured>) {
                         ++mission_.injuries[group];
                         call(MissionCall::Kind::PersonInjured, ev.object);
@@ -929,6 +947,7 @@ void Simulation::mission_events() {
             },
             e);
     }
+    for (const auto& c : freeplay_calls) (void)call_mission(c);
 }
 
 bool Simulation::condition_met(const model::MapCondition& c) const {
@@ -986,6 +1005,7 @@ void Simulation::check_conditions() {
 }
 
 void Simulation::begin_mission_tick() {
+    mission_.counter_offsets.erase("pickableanimal");
     if (!mission_running()) return;
     // Counters of what is there now are counted anew each tick, as the original does
     // (**likely**): the scripts add the people still waiting for rescue to "Injured Persons"
@@ -1001,9 +1021,17 @@ void Simulation::begin_mission_tick() {
 
 void Simulation::update_mission() {
     if (mission_.comment_ticks > 0) --mission_.comment_ticks;
-    if (!mission_.status.active) return;
+    // The global pickup check counts dead, pullable animals even if hidden or being carried.
+    constexpr std::uint32_t kPullable = 1u << 5;
+    mission_.pickable_animals = 0;
+    for (const auto& p : persons_.all()) {
+        if (p.role == PersonRole::Animal && p.dead && world_.exists(p.id) && (object_flags(p.id) & kPullable))
+            ++mission_.pickable_animals;
+    }
+    if (!mission_.status.active && !is_freeplay()) return;
     if (mission_.status.result != MissionResult::Running) return;
-    if (mission_handler_ || !conditions_.empty()) mission_events();
+    mission_events();
+    if (!mission_.status.active) return;
     if (!conditions_.empty() && (tick_ == 1 || tick_ % 5 == 0)) check_conditions();
     if (!mission_running()) return;
     dispatch_mission_calls();

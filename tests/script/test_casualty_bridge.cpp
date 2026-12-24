@@ -310,3 +310,70 @@ TEST_CASE("script: one-time exposure leaves the persistent contamination area in
     REQUIRE(sim.persons().find(other));
     CHECK(sim.persons().find(other)->contamination == kContamChemical);
 }
+
+TEST_CASE("script: freeplay animal becomes pickable after injury callback and death") {
+    SimSetup setup;
+    setup.freeplay = true;
+    setup.units["cow"].person.emplace().role = static_cast<int>(PersonRole::Animal);
+    Simulation sim(setup);
+    const auto cow = spawn(sim, "cow", "cow", {}, kNoPlayer);
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    const auto sid = (*host)->load_source("animal.script", R"(
+int notifications = 0;
+object AnimalMission : MissionScript
+{
+    void OnPersonInjured(Person *p)
+    {
+        if (p->GetRole() == ROLE_ANIMAL && p->IsInjured() && !p->IsDead())
+        {
+            notifications = notifications * 10 + 1;
+            p->SetFlag(OF_PULLABLE);
+        }
+    }
+
+    void OnPersonKilled(Person *p)
+    {
+        if (p->IsInjured() && p->IsDead() && !p->IsComatose() &&
+            p->GetLife() == -30.0f && p->GetHealth() == 0.0f)
+            notifications = notifications * 10 + 2;
+    }
+};
+int Strike()
+{
+    GameObjectList herd = Game::GetGameObjects("cow");
+    Person cow(herd.GetObject(0));
+    cow.Injure(INJUREREASON_ENERGY);
+    return cow.IsInjured() && !cow.IsDead() && cow.GetLife() == 1000.0f &&
+           !Game::ExistsInjuredPerson();
+}
+int Notifications() { return notifications; }
+int Pickable() { return Game::ExistsPickableAnimal(); }
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    CHECK(call_int(**host, *sid, "Strike") == 1);
+    sim.tick();
+    CHECK(call_int(**host, *sid, "Notifications") == 1);
+    CHECK((sim.object_flags(cow) & 32u) != 0);
+    for (int i = 1; i < 20; ++i) sim.tick();
+    CHECK(call_int(**host, *sid, "Pickable") == 0);
+    sim.tick();
+    CHECK(call_int(**host, *sid, "Notifications") == 12);
+    CHECK(call_int(**host, *sid, "Pickable") == 1);
+    CHECK(sim.mission_counter("Animal deaths") == 1);
+    CHECK(sim.mission_counter("Person deaths") == 0);
+    CHECK(sim.mission_counter("Dead Animals") == 1);
+    CHECK(sim.mission_counter("Dead Persons") == 0);
+    CHECK(sim.mission_counter("PickableAnimal") == 1);
+    sim.execute(cmd::SetObjectFlags{cow, 0});
+    CHECK(call_int(**host, *sid, "Pickable") == 1);
+    sim.tick();
+    CHECK(call_int(**host, *sid, "Pickable") == 0);
+    sim.execute(cmd::SetHidden{cow, true});
+    sim.execute(cmd::SetObjectFlags{cow, 32});
+    sim.tick();
+    CHECK(call_int(**host, *sid, "Pickable") == 1);
+    CHECK(call_int(**host, *sid, "Notifications") == 12);
+}

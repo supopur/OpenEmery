@@ -70,6 +70,7 @@ enum ObjectFlag : std::uint32_t {
     // This affects selection only. Orders still require control of the unit.
     kPublicSelection = 1u << 19,
     kHighlighted = 1u << 20, // Mission guidance independent of the selected command
+    kAnimalCasualty = 1u << 22, // snapshot only, excludes animals and rescue dogs from HUD totals
     kCommandabilitySet = 1u << 21, // SetCommandable overrides the squad default, even when false
 };
 

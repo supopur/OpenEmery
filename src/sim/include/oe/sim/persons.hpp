@@ -4,9 +4,8 @@
 // A person has health. Damage (fire, shots, scripts) takes health; at 0 the person is
 // injured: it lies down and its life drains (InjuredLifeDrain per second).
 // Contamination damages standing people. Treatment adds MedicalLifeGain per second
-// instead; once life is full again the person is stable and drains no more. At life 0
-// the person is dead (and still injured). This is the original's model as far as the
-// editor and the scripts show it (docs/legacy/behaviour.md, "Units and casualties").
+// instead; once life is full again the person is stable and drains no more. At zero life
+// the casualty enters coma, then dies when the revival reserve runs out.
 //
 // The state lives here, sorted by id; the Simulation changes it for commands and runs
 // the actions (Heal, Lift, UnloadPerson) that use it.
@@ -163,6 +162,8 @@ struct PersonState {
     bool can_be_asked = false;
     std::string standard_path;
 
+    // Rescue dogs keep their squad role and normal injury drain.
+    bool animal_casualty() const { return role == PersonRole::Animal || rescue_dog; }
     bool wounded_squad() const { return role == PersonRole::Squad && !injured && health < max_health; }
     bool drowning() const { return role == PersonRole::Drowning && !dead; }
     // Direct life assignment leaves the state alone until the injury update.
@@ -176,7 +177,7 @@ struct PersonInjured {
     ObjectId object;
     InjuryReason reason = InjuryReason::Unknown;
 };
-// A person's life reached 0.
+// A person died.
 struct PersonDied {
     ObjectId object;
     InjuryReason reason = InjuryReason::Unknown;

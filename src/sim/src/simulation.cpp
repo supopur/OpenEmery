@@ -7810,6 +7810,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
             s.health = p->injured ? std::clamp(p->life / p->max_life, 0.0f, 1.0f)
                                   : std::clamp(p->health / p->max_health, 0.0f, 1.0f);
             s.flags |= p->dead ? kDead : p->injured ? kInjured : 0u;
+            if (p->injured && p->animal_casualty()) s.flags |= kAnimalCasualty;
             if (p->role == PersonRole::Gangster && p->fleeing && !p->arrested && !p->dead && !p->injured)
                 s.flags |= kFleeingSuspect;
             if (p->dying > 0) {

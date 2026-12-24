@@ -944,11 +944,11 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                 continue;
             }
             if (o.flags & sim::kDead) {
-                ++data.dead;
+                if (!(o.flags & sim::kAnimalCasualty)) ++data.dead;
                 continue;
             }
             if (o.flags & sim::kInjured) {
-                ++data.injured;
+                if (!(o.flags & sim::kAnimalCasualty)) ++data.injured;
                 data.symbols.push_back({o.position.x, o.position.y, ui::RadarSymbol::Injured});
                 continue;
             }

@@ -904,3 +904,30 @@ TEST_CASE("persons: placed gangster role and behaviour override the civilian pro
     CHECK(dealer->role == PersonRole::Gangster);
     CHECK(dealer->behaviour == 4);
 }
+
+TEST_CASE("persons: animal damage drains maximum life and spends one update in coma") {
+    SimSetup setup;
+    setup.units["deer"].person.emplace().role = static_cast<int>(PersonRole::Animal);
+    Simulation sim(setup);
+    const auto deer = spawn(sim, ObjectKind::Person, "deer", {});
+    sim.execute(cmd::SetPersonValue{deer, PersonValue::MaxLife, 400});
+    sim.execute(cmd::SetPersonValue{deer, PersonValue::Life, 200});
+    sim.execute(cmd::HurtPerson{deer, InjuryReason::Shot, 999});
+    CHECK_FALSE(person(sim, deer).injured);
+    sim.execute(cmd::HurtPerson{deer, InjuryReason::Shot, 1});
+    CHECK(person(sim, deer).injured_drain == 400);
+    CHECK(person(sim, deer).life == 200);
+    run(sim, 0.45f);
+    CHECK(person(sim, deer).life == 20);
+    sim.tick();
+    CHECK(person(sim, deer).comatose());
+    CHECK(person(sim, deer).life == -30);
+    CHECK_FALSE(person(sim, deer).dead);
+    sim.tick();
+    CHECK(person(sim, deer).dead);
+    CHECK_FALSE(person(sim, deer).comatose());
+    CHECK(person(sim, deer).life == -30);
+    CHECK(count_events<event::PersonDied>(sim, deer) == 1);
+    sim.tick();
+    CHECK(count_events<event::PersonDied>(sim, deer) == 0);
+}

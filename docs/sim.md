@@ -639,6 +639,14 @@ built, at `Spawn` and for traffic people:
   the 30-point reserve in the blinking health bar. A dead person still counts
   as injured. Direct `SetHealth(0)` and `SetLife(0)` assignments on a standing
   person cause neither injury nor death.
+- **Animal casualties.** On injury, animals retain current life and lose their
+  maximum life per second. Rescue dogs keep their configured drain. Both enter
+  coma at −30 when life runs out and die on the next casualty update, retaining
+  −30 life. With full life and 20 updates/s an untreated animal dies on update 21.
+  The simulation applies the drain when injury occurs. Mission callbacks run
+  with the tick's events, so the injury handler already sees the new drain.
+  Free play delivers both injury and death callbacks even without an active
+  campaign. See [animal casualty checks](legacy/behaviour.md#animal-casualties-and-pickup).
 - **Hidden casualties wait**: a person hidden by a script or by free play (`kHidden`, not inside
   a vehicle or a house) loses no life and does not bleed until it is shown (**likely**: free play
   hides the ready-made accident scenes `ccar*` with injured people until their event, and BFERF
@@ -3083,7 +3091,15 @@ does not by itself end the mission. Scripts can combine them with objectives.
 what `IncCounter`/`SetCounter` changed. What they add to such a count of what is there now
 lasts until the next tick (**likely**: base missions 8, 14 and 20 add the people still
 waiting for rescue to `Injured Persons` before each check). `... injuries` and `... deaths`
-are running totals; they and the scripts' own counters keep what was added.
+are running totals. They and the scripts' own counters keep what was added.
+
+Animals and rescue dogs count in the animal casualty group, excluded from
+person and squad casualty totals. Population counts still follow role. The HUD
+uses the snapshot flag `kAnimalCasualty` to omit both from casualty totals.
+`PickableAnimal` is recounted once per simulation tick and shared with
+`Game::ExistsPickableAnimal()`. It requires animal role, death and the pullable
+object flag (32), independent of visibility, carrying or pulling. A squad rescue
+dog therefore cannot qualify.
 
 **Burning Objects** counts ordinary objects only. **Burning Houses** includes houses
 and open houses. Burning people and vehicles contribute to neither count.

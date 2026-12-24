@@ -51,7 +51,7 @@ void contamination_area(const Actor& source, int kind, float radius, sim::cmd::A
 // Injured persons scripts can still reach: not inside a vehicle and not carried.
 bool reachable_casualty(const sim::PersonState& p) {
     const sim::Mover* m = mover_of(p.id);
-    return p.injured && !p.carried_by && !(m && m->vehicle);
+    return p.injured && !p.animal_casualty() && !p.carried_by && !(m && m->vehicle);
 }
 
 } // namespace
@@ -279,7 +279,7 @@ void Person::Hurt(InjuryReason reason, float amount) {
 }
 
 void Person::Injure(InjuryReason reason, bool) {
-    // The bool's meaning is unknown (scripts pass true or a float); it is ignored.
+    // The optional fall animation flag has no effect on damage. The viewer chooses the pose.
     if (const sim::ObjectId id = bridge::as_object(*this)) {
         bridge::execute(sim::cmd::InjurePerson{id, reason_of(reason)});
     }

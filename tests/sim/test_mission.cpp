@@ -810,3 +810,57 @@ TEST_CASE("sim mission: physics clock samples whole seconds and catches up after
         CHECK(physics == expected_physics);
     }
 }
+
+TEST_CASE("sim mission: rescue dogs keep squad drain but count as animal casualties") {
+    SimSetup setup;
+    auto& dog = setup.units["dog"].person.emplace();
+    dog.role = static_cast<int>(PersonRole::Squad);
+    dog.rescue_dog = true;
+    Simulation sim(setup);
+    Calls calls;
+    calls.attach(sim);
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "dog", "", {}, 0, kHostPlayer});
+    sim.execute(cmd::SetObjectFlags{id, 32});
+    sim.execute(cmd::InjurePerson{id, InjuryReason::Fire});
+    ticks(sim, 20);
+    const auto* p = sim.persons().find(id);
+    REQUIRE(p);
+    CHECK(p->life == doctest::Approx(998));
+    CHECK(p->injured_drain == 2);
+    CHECK(sim.mission_counter("Squads") == 1);
+    CHECK(sim.mission_counter("Animals") == 0);
+    CHECK(sim.mission_counter("Injured Persons") == 0);
+    CHECK(sim.mission_counter("Injured Squads") == 0);
+    CHECK(sim.mission_counter("Animal injuries") == 1);
+    CHECK(sim.mission_counter("Squad injuries") == 0);
+    CHECK(sim.mission_counter("Person injuries") == 0);
+    CHECK(calls.of(MissionCall::Kind::PersonInjured).size() == 1);
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.find(id));
+    CHECK((snap.find(id)->flags & kAnimalCasualty) != 0);
+
+    sim.execute(cmd::SetPersonValue{id, PersonValue::Life, 0.05f});
+    sim.tick();
+    CHECK(p->comatose());
+    CHECK(p->life == -30);
+    CHECK(calls.of(MissionCall::Kind::PersonKilled).empty());
+    sim.tick();
+    CHECK(p->dead);
+    CHECK(calls.of(MissionCall::Kind::PersonKilled).size() == 1);
+    CHECK(sim.mission_counter("Dead Animals") == 1);
+    CHECK(sim.mission_counter("Dead Persons") == 0);
+    CHECK(sim.mission_counter("Animal deaths") == 1);
+    CHECK(sim.mission_counter("Squad deaths") == 0);
+    CHECK(sim.mission_counter("Person deaths") == 0);
+    CHECK(sim.mission_counter("PickableAnimal") == 0);
+
+    const auto civilian = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "civilian", "", {}, 0, kNoPlayer});
+    sim.execute(cmd::KillPerson{civilian, InjuryReason::Energy});
+    sim.tick();
+    CHECK(sim.mission_counter("Person injuries") == 1);
+    CHECK(sim.mission_counter("Person deaths") == 1);
+    CHECK(sim.mission_counter("Dead Persons") == 1);
+}

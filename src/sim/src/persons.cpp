@@ -143,7 +143,7 @@ void PersonSystem::set_dead(PersonState& p, InjuryReason reason, std::vector<Per
         events.push_back(event::PersonInjured{p.id, reason});
     }
     p.dead = true;
-    p.life = 0;
+    p.life = p.animal_casualty() ? -WoundRules::revival_reserve : 0;
     p.stable = false;
     p.bleeding = 0;
     events.push_back(event::PersonDied{p.id, p.reason});
@@ -200,8 +200,10 @@ void PersonSystem::injure(ObjectId id, InjuryReason reason, std::vector<PersonEv
     if (reason == InjuryReason::Shot) {
         p->blood_puddle = true; // shot down: it lies in its blood
     }
-    if (p->life <= 0) {
-        p->life = p->max_life; // a fresh injury starts with full life to lose
+    if (p->role == PersonRole::Animal) {
+        p->injured_drain = p->max_life;
+    } else if (!p->rescue_dog && p->life <= 0) {
+        p->life = p->max_life;
     }
     events.push_back(event::PersonInjured{id, reason});
 }
@@ -404,7 +406,11 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
             // negative life and can kill a carried patient early on some targets.
             const float delta = rate * dt;
             p.life = std::min(p.max_life, p.life + delta);
-            if (p.life <= -WoundRules::revival_reserve || (p.carried_by && p.life < 0)) {
+            // Animals and rescue dogs enter coma with the reserve exhausted. The next
+            // update reports death, even when the last injury step overshot zero.
+            if (!p.in_coma && p.life <= 0 && p.animal_casualty()) {
+                p.life = -WoundRules::revival_reserve;
+            } else if (p.life <= -WoundRules::revival_reserve || (p.carried_by && p.life < 0)) {
                 set_dead(p, p.reason, events);
                 continue;
             }
