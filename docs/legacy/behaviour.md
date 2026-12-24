@@ -657,6 +657,52 @@ damage over resistance for that reason. Only a loss changed the recorded reason.
 This checks damage delivered to a person. Weapon scaling before the hit and
 vehicle damage are separate questions.
 
+### Animal casualties and pickup
+
+**Confirmed for this build.** For a normal, damageable person, `Injure` applies
+current health plus resistance to the given reason plus 10 as damage. Its optional
+boolean defaults to true. False clears the fall animation flag and refreshes the
+casualty animation immediately. The script binding converts the argument to an
+integer and tests for nonzero, so `250.0f` acts like true. Neither value selects death.
+
+The shared damage path sets health to zero and state to injured when damage
+exhausts health. It reports `OnPersonInjured` before setting injured life drain to
+maximum life per second for anyone still injured with `ROLE_ANIMAL` (5). Current
+life is retained. The rule applies across damage reasons. Directly assigning
+health is a separate operation.
+
+An isolated check started with life and maximum life 1000, drain 2 and 20 updates/s.
+With no treatment or interruptions, the animal's drain became 1000. On update 20
+life reached zero and the animal entered coma with life set to −30. The next coma
+update set state to dead, keeping life at −30. Death reports `OnPersonKilled` after
+the state change. Both callbacks are optional. `IsInjured` stays true throughout,
+`IsDead` first becomes true at death and health stays zero.
+
+The base rescue dog has squad role (2). In the same check a squad rescue dog
+kept drain 2 and had about 998 life after 20 updates. A separate low-life check
+confirmed that rescue dogs also enter coma at −30 when life runs out.
+
+- Both animals and rescue dogs contribute to `Animal injuries`, `Animal deaths`
+  and, while dead, `Dead Animals`. They are excluded from `Person injuries`,
+  `Person deaths`, `Injured Persons` and `Dead Persons`. The HUD casualty field
+  reads a named counter which defaults to `Injured Persons`.
+- `Game::ExistsPickableAnimal()` reads whether the stored `PickableAnimal` count
+  is positive. The recount requires a person of role 5 in state 3 with
+  `OF_PULLABLE` (32). It has no separate hidden, carried or pulled check. A
+  change to flags or world membership can still change the next count.
+  A squad rescue dog does not qualify.
+
+**Likely hover result.** Montana 2.5 gives the park ranger both `PickUp` and
+`PcmdPutAnimalInCar`. Its mission sets `OF_PULLABLE` in `OnPersonInjured`.
+After death and recount, an empty-handed, free ranger hovering the carcass
+should see `PickUp` (cursor `liftwithcrane`). `MoveTo` excludes person targets,
+drive-away requires a healthy animal, and first aid and lift exclude animals.
+Pickup moves to the animal, turns and starts pulling. Base `PickUp` explicitly
+checks the target's pullable flag as well as death and role. Montana's animal
+target branch checks death and role and requires a caller who is not pulling.
+The global availability check alone does not identify the hovered animal.
+The cursor and full callout still need a live check.
+
 ### Movement and shooting distances
 
 The [911 checks](#911-compatibility-measurements) isolated the distance
