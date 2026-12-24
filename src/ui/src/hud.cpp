@@ -10,6 +10,36 @@
 #include <utility>
 
 namespace oe::ui {
+
+std::optional<RadarSymbol> unit_radar_symbol(model::Service service, bool player, bool vehicle, int type) {
+    using S = model::Service;
+    using R = RadarSymbol;
+    if (service == S::Count) {
+        if (!player) return std::nullopt;
+        if (vehicle) {
+            if ((type >= 4 && type <= 13) || type == 200) service = S::Fire;
+            else if ((type >= 14 && type <= 18) || type == 300) service = S::Police;
+            else if ((type >= 20 && type <= 24) || type == 400) service = S::Ambulance;
+            else if ((type >= 1 && type <= 3) || (type >= 100 && type <= 102) || type == 500)
+                service = S::Technical;
+            else return std::nullopt;
+        } else {
+            switch (type) {
+            case 1: service = S::Fire; break;
+            case 2: service = S::Police; break;
+            case 3: service = S::Ambulance; break;
+            default: service = S::Technical; break;
+            }
+        }
+    }
+    switch (service) {
+    case S::Fire: return vehicle ? R::FireVehicle : R::FirePerson;
+    case S::Police: return vehicle ? R::PoliceVehicle : R::PolicePerson;
+    case S::Ambulance: return vehicle ? R::AmbulanceVehicle : R::AmbulancePerson;
+    default: return vehicle ? R::TechnicalVehicle : R::TechnicalPerson;
+    }
+}
+
 namespace {
 
 using model::UiKind;

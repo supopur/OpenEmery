@@ -9,6 +9,7 @@
 #include "oe/codec/campaign.hpp"
 #include "oe/codec/legacy/fonts.hpp"
 #include "oe/codec/legacy/ui.hpp"
+#include "oe/codec/legacy/units.hpp"
 #include "oe/codec/legacy/xml.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/render/texture_decode.hpp"
@@ -33,6 +34,12 @@ namespace oe::viewer {
 class HudResources final : public ui::UiResources {
   public:
     HudResources(AssetLoader& loader, drivers::Renderer& renderer) : loader_(loader), renderer_(renderer) {}
+
+    int squad_type(const std::string& prototype) {
+        const codec::legacy::FileReader read = [this](const std::string& p) { return loader_.read(p); };
+        const auto data = codec::legacy::prototype_data(read, prototype, {});
+        return data.unit && data.unit->person ? data.unit->person->squad_type : 0;
+    }
 
     const ui::UiImage* image(const std::string& path) override {
         // Every frame asks for the same paths: found by the path as written, without
@@ -220,20 +227,6 @@ ui::TaskStatus task_status(sim::TaskState s) {
     return ui::TaskStatus::Failed;
 }
 
-ui::RadarSymbol symbol_for(model::Service s, bool vehicle) {
-    using R = ui::RadarSymbol;
-    switch (s) {
-    case model::Service::Fire:
-        return vehicle ? R::FireVehicle : R::FirePerson;
-    case model::Service::Police:
-        return vehicle ? R::PoliceVehicle : R::PolicePerson;
-    case model::Service::Ambulance:
-        return vehicle ? R::AmbulanceVehicle : R::AmbulancePerson;
-    default:
-        return vehicle ? R::TechnicalVehicle : R::TechnicalPerson;
-    }
-}
-
 } // namespace
 
 namespace {
@@ -406,6 +399,7 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
                    Scene& scene) {
     const auto t0 = std::chrono::steady_clock::now();
     const codec::legacy::FileReader read = [&loader](const std::string& p) { return loader.read(p); };
+    radar_info_.clear();
     resources_ = std::make_unique<HudResources>(loader, renderer);
     std::vector<std::string> warnings;
 
@@ -498,18 +492,22 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     scene.notes.push_back(note);
 }
 
-int HudView::symbol_kind(const SimView& sim, sim::ObjectId id) {
-    if (const auto it = symbol_kinds_.find(id.value); it != symbol_kinds_.end()) {
-        return it->second;
+std::optional<ui::RadarSymbol> HudView::symbol_kind(const SimView& sim, const sim::ObjectState& object) {
+    const auto* info = sim.unit(object.id);
+    if (!info) return std::nullopt;
+
+    // Scripts can replace the prototype and change a vehicle's role independently.
+    const auto [it, fresh] = radar_info_.try_emplace(info->prototype);
+    auto& radar = it->second;
+    if (fresh) {
+        if (const auto* entry = catalog_->for_prototype(info->prototype)) radar.service = entry->service;
     }
-    int kind = -1;
-    if (const SimView::UnitInfo* info = sim.unit(id)) {
-        if (const model::UnitEntry* u = catalog_->for_prototype(info->prototype)) {
-            kind = static_cast<int>(symbol_for(u->service, u->vehicle));
-        }
+    const bool player = (object.flags & sim::kPlayerUnit) != 0;
+    if (player && !info->vehicle && radar.service == model::Service::Count && radar.squad_type < 0) {
+        radar.squad_type = resources_->squad_type(info->prototype);
     }
-    symbol_kinds_.emplace(id.value, static_cast<std::int8_t>(kind));
-    return kind;
+    return ui::unit_radar_symbol(radar.service, player, info->vehicle,
+                                 info->vehicle ? object.vehicle_type : radar.squad_type);
 }
 
 const std::array<std::string, 4>& HudView::command_images(const std::string& icon) {
@@ -960,8 +958,8 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                 data.symbols.push_back({o.position.x, o.position.y, ui::RadarSymbol::MissionSpot});
                 continue;
             }
-            if (const int kind = symbol_kind(sim, o.id); kind >= 0) {
-                data.symbols.push_back({o.position.x, o.position.y, static_cast<ui::RadarSymbol>(kind)});
+            if (const auto kind = symbol_kind(sim, o)) {
+                data.symbols.push_back({o.position.x, o.position.y, *kind});
             }
         }
         for (const auto& f : snap.fire_emitters) {

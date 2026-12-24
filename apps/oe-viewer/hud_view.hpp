@@ -91,8 +91,7 @@ class HudView {
     void set_frame_stats(double frame_ms, std::uint64_t triangles);
 
   private:
-    // The minimap symbol of a unit (a ui::RadarSymbol), or -1; found once per unit.
-    int symbol_kind(const SimView& sim, sim::ObjectId id);
+    std::optional<ui::RadarSymbol> symbol_kind(const SimView& sim, const sim::ObjectState& object);
     // The pictures of a command icon (normal, over, pressed, disabled), found once.
     const std::array<std::string, 4>& command_images(const std::string& icon);
     // Whether a command's picture shows anything: scripts hide commands (and keep notes
@@ -118,7 +117,11 @@ class HudView {
     render::UiDrawList list_;
     ui::HudData data_;
     sim::ObjectId selected_;
-    std::unordered_map<std::uint32_t, std::int8_t> symbol_kinds_;
+    struct RadarInfo {
+        model::Service service = model::Service::Count;
+        int squad_type = -1;
+    };
+    std::unordered_map<std::string, RadarInfo> radar_info_;
     std::string minimap_;
     std::array<std::optional<render::Camera>, 3> cameras_;
     bool left_was_down_ = false, right_was_down_ = false;

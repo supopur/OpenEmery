@@ -131,6 +131,13 @@ The map picture with symbols by service, the HQ marker in the base game, fleeing
 too (maintainer). BFERF's minimap picture has compass letters N/W/O/S. The row under it: three
 eye buttons (saved cameras) and layer buttons.
 
+OpenEmery prefers the catalogue service for a unit's current prototype.
+Mods can spawn units that never appear in the purchase list. For these
+player units the radar uses the current vehicle type or the person's
+prototype squad type. An unspecified squad service and the generic
+all-squad vehicle type use the technical symbol. The people and vehicle
+layer buttons still apply. Hidden units and passengers are omitted.
+
 ### Messages panel (top)
 
 - Open (`090708`): tabs *Tasks* and *Tips*. Each task row: the time it started ("07:31"), its

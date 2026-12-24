@@ -434,6 +434,57 @@ TEST_CASE("hud layout: the debug overlay shows the frame rate and the newest log
     CHECK(y < 545 * 2 + 26);
 }
 
+TEST_CASE("hud minimap shows scripted units outside the purchase catalogue") {
+    using S = model::Service;
+    using R = ui::RadarSymbol;
+    using ui::unit_radar_symbol;
+    CHECK(unit_radar_symbol(S::Count, true, true, 200) == R::FireVehicle);
+    CHECK(unit_radar_symbol(S::Count, true, true, 17) == R::PoliceVehicle);
+    CHECK(unit_radar_symbol(S::Count, true, true, 24) == R::AmbulanceVehicle);
+    CHECK(unit_radar_symbol(S::Count, true, true, 101) == R::TechnicalVehicle);
+    CHECK(unit_radar_symbol(S::Count, true, false, 1) == R::FirePerson);
+    CHECK(unit_radar_symbol(S::Count, true, false, 2) == R::PolicePerson);
+    CHECK(unit_radar_symbol(S::Count, true, false, 3) == R::AmbulancePerson);
+    CHECK(unit_radar_symbol(S::Count, true, false, 4) == R::TechnicalPerson);
+    CHECK(unit_radar_symbol(S::Ambulance, true, true, 200) == R::AmbulanceVehicle);
+    CHECK_FALSE(unit_radar_symbol(S::Count, false, false, 0));
+    CHECK_FALSE(unit_radar_symbol(S::Count, false, true, 200));
+    CHECK_FALSE(unit_radar_symbol(S::Count, true, true, 25));
+}
+
+TEST_CASE("hud minimap draws uncatalogued units on the correct layers") {
+    TestResources res;
+    ui::HudDialogs dialogs;
+    dialogs.radar = read(R"(<?xml version="1.0"?>
+<dialog version="1" id="radar" width="250" height="205">
+  <button id="radar_map" x="18" y="4" width="210" height="150"/>
+  <firedeptvehicle image="tab"/>
+  <policeperson image="tab"/>
+</dialog>)");
+    ui::Hud hud(std::move(dialogs), res, nullptr);
+    ui::HudData data;
+    data.world_x0 = data.world_y0 = -100;
+    data.world_x1 = data.world_y1 = 100;
+    const auto engine = ui::unit_radar_symbol(model::Service::Count, true, true, 9);
+    const auto officer = ui::unit_radar_symbol(model::Service::Count, true, false, 2);
+    REQUIRE(engine);
+    REQUIRE(officer);
+    data.symbols = {{-50, 0, *engine}, {50, 0, *officer}};
+    hud.update({}, data, 1024, 768);
+    render::UiDrawList both;
+    hud.draw(both, 0);
+    REQUIRE(both.vertices.size() == 8);
+    hud.set_layer(ui::RadarLayer::Vehicles, false);
+    render::UiDrawList people;
+    hud.draw(people, 0);
+    REQUIRE(people.vertices.size() == 4);
+    CHECK(people.vertices.front().x == both.vertices[4].x);
+    hud.set_layer(ui::RadarLayer::People, false);
+    render::UiDrawList neither;
+    hud.draw(neither, 0);
+    CHECK(neither.vertices.empty());
+}
+
 TEST_CASE("hud minimap crops transparent margins and maps clicks across the visible picture") {
     TestResources res;
     ui::HudDialogs dialogs;

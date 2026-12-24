@@ -78,6 +78,10 @@ enum class RadarSymbol : std::uint8_t {
     Count
 };
 
+// Service::Count means no catalogue entry. For player units, type is the live vehicle
+// type or the squad type of a person.
+std::optional<RadarSymbol> unit_radar_symbol(model::Service service, bool player, bool vehicle, int type);
+
 // Minimap layers switched by the buttons under the map.
 enum class RadarLayer : std::uint8_t { Fires, Injured, People, Vehicles, Count };
 
