@@ -44,7 +44,7 @@ to the timer pass and substituting logging callbacks gave this order.
 
 1. Process named timers.
 2. Call `Update`.
-3. Query `GetMissionState` when the state check is enabled.
+3. Query `GetMissionState` on the non-tutorial campaign path.
 
 The enclosing simulation step visits active triggers for a running mission
 before this sequence. The mission update handles countdown expiry before
@@ -98,3 +98,44 @@ With the lookup reporting a missing key, `IsObjectiveAccomplished` returned
 true. `HasObjective` tests membership. With an empty collection,
 `AllObjectivesAccomplished` also returned true. These queries alone do
 not establish when the mission succeeds.
+
+### Trigger filters and overlap
+
+Across 3,072 synthetic cases, each accepted occupant triggered a callback
+on both of two consecutive scans. The inputs combined all 64 low-bit filter
+masks, 12 actor classifications and four independent combinations of matching
+the trigger name and the target name.
+
+| Filter | Observed selection |
+|---|---|
+| 0 | Nobody |
+| 1, 2, 4 | Objects, vehicles and people respectively |
+| 8 alone | Match the trigger's own name |
+| 8 with type bits | Require the target name as well as a matching type |
+| 16 | Squad vehicles, excluding types 0 and 25 through 29 in the tested set |
+| 32 | Squad people, role 2 |
+
+Type alternatives combine by union. For a square spanning 0 through 10
+on each axis, nine supplied actor boxes distinguished overlap from contact.
+An interior box, partial corner overlap and a strip crossing the square
+matched. A box above, a lateral miss and boxes touching only the top,
+bottom or one side did not. A box enclosing the entire square in XY also
+missed. A larger actor therefore need not trigger a smaller area.
+
+### Civilian and squad queries
+
+Both queries refresh the first matching trigger using the supplied actor
+mask. The following checks supplied a single overlap after that refresh.
+They do not test visibility or how occupants enter the candidate list.
+
+- Across 48 combinations of three roles, four patient states, both final
+  argument values and an exclusion flag, `IsCivilianInTrigger` with false
+  accepted every eligible civilian. **True required an injured civilian**,
+  including coma and death. Squad and gangster roles failed both ways.
+  `IsSquadInTrigger` accepted squad people regardless of health. A separate
+  exclusion flag blocked both person queries. Its gameplay meaning is open.
+- Across 32 combinations of vehicle type, final argument and transport
+  count, types 0 and 25–29 passed the civilian check. Types 24 and 30
+  passed the squad check and also passed the civilian check with a positive
+  transport count. The final boolean had no effect on these vehicle results.
+  The supplied counts were zero and one. No passenger identities were needed.

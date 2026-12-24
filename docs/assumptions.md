@@ -13,19 +13,20 @@ The [source appendix](assumption-notes.md) indexes 277 comment blocks and separa
 [47 partial script calls](assumption-notes.md#partial-script-calls) from the runtime reporter.
 These counts include overlapping notes. This is a working-tree review, not a count of distinct bugs.
 It covers explicit uncertainty and additional rules found by reading code and project research.
-Untagged assumptions can remain. No new runs of the original were made for this review.
+Untagged assumptions can remain. The initial review was based on source notes. Follow-up [911 measurements](legacy/behaviour.md#911-compatibility-measurements)
+isolate individual operations. A full gameplay comparison is still pending.
 
-## First comparisons to run
+## Remaining gameplay comparisons
 
 1. **Mission progression.** Trace the callback sequence, cutscene timers and objective checks together.
-   A premature success can hide every later discrepancy.
+   Compare the [isolated callback order](legacy/compatibility-checks.md#campaign-results-for-911) with a mission ending during Update.
 2. **Patient state.** Sample both state APIs around 20% life and around zero, with and without a carrier.
-   Two scripts can currently classify the same patient differently.
+   The [isolated state checks](legacy/behaviour.md#patient-state) cover grounded patients.
 3. **Distance.** Use two fixed map markers. Compare travel time at a commanded speed with the first
    distance at which a shot is possible. Script movement uses 62.5 units per metre and combat uses 100.
    The [911 checks](legacy/behaviour.md#movement-and-shooting-distances) isolate movement increments and gangster target selection. Verify actual travel and player-issued shots.
 4. **Command dispatch.** Count checks and side effects per hover, click and queued action.
-   A repeated check can arm a mod command or execute it twice.
+   Compare against the [individual dispatch traces](legacy/scripts.md#command-checks-in-911).
 5. **Freeplay economy.** Compare two natural noons with a time jump, then repeat near the cap.
    The [911 samples](legacy/freeplay.md#noon-income-in-911) cover the local payout calculation.
 
@@ -43,6 +44,7 @@ An OpenEmery regression test establishes what we implement. Confirmation of pari
 | Partial | The default positive gate needs a past or present objective and no cutscene. The negative gate always returns false. [An absent objective](legacy/compatibility-checks.md#objectives) counts as accomplished during an active mission even though HasObjective is false. | Compare no objectives, a removed one and an incomplete one during and after a scene. Trigger a map failure independently. |
 | Inferred | Live counter offsets such as injured and burning clear before the next Update. Cumulative totals and custom counters persist. A move can report both EActionMove and EActionFindPath. [Action parameter slots](../src/sim/src/mission.cpp) depend on action type. | Increment live and cumulative counters together. Log action codes, slots and target IDs on start, cancellation and completion. |
 | Estimate | [PlayComment](../src/script/src/api/freeplay.cpp) sets a 70-tick flag. [Result comments](sim.md#missions-and-triggers) use variant A and efficiency boundaries of 60, 70, 80 and 90 percent. | Poll short, long and queued clips. Repeat scores on either side of each boundary. |
+| Partial | [Civilian trigger queries](../src/script/src/api/mission.cpp) ignore the final boolean and only consider people. [911](legacy/compatibility-checks.md#civilian-and-squad-queries) filters for injury when true and can count vehicles. | Compare hidden and carried civilians and an ambulance before and after loading. |
 | Partial | [Mission interactions](campaign-actions.md) use named usable children. [Church debris](../src/server/src/session.cpp) gets an initial push to approximate missing deflections. | Compare overlapping children and record both pieces immediately after release. |
 
 ## Commands, queries and mod scripts

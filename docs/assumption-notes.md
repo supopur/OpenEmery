@@ -7,6 +7,8 @@ This snapshot covers comments marked likely, assumed, approximate, inferred, unc
 The [911 patient checks](legacy/behaviour.md#patient-state) supersede the
 percentage and state guesses in persons.hpp, arrest.cpp and person_state.cpp.
 
+The [911 civilian query](legacy/compatibility-checks.md#civilian-and-squad-queries) resolves the final argument in mission.cpp.
+
 The [911 timer checks](legacy/compatibility-checks.md#named-timers) resolve
 the clock flag and timeout adjustment questions in mission.cpp.
 
