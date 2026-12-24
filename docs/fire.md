@@ -105,11 +105,16 @@ separate direct assignments from later damage, ignition and cleanup.
   outdoor owners exchanged heat only when neither point was marked indoor.
   Different enclosing owners blocked transfer. Candidate collection was
   supplied separately, so these checks do not determine visibility.
+  OpenEmery blocks this heat between distinct ordinary owners if either
+  point is indoors. Points of one owner can still exchange heat. Shared
+  enclosing structures are not yet tracked for separate props.
 - **Scheduling.** Six populations from 0 to 43 points and strides 1, 2, 3,
   5, 7 and 13 showed staggered updates. With stride 3 and the counter reset,
   the first three steps visit indices 1, 4, … then 2, 5, … then 0, 3, ….
   Removing a point moves the last point into the gap, which can change its
   next update time. The stride in a particular play session remains open.
+  Original-mode spread starts at slice one and wraps to zero. OpenEmery
+  still selects its own stride and buffers heat over a whole spread cycle.
 
 ## Goal
 

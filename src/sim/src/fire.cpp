@@ -1683,7 +1683,8 @@ void FireSystem::spread(const World& world, float dt) {
     const float mpu = std::max(1e-4f, params_.metres_per_unit);
     const float wind_kmh = wind_speed_ * 3.6f;
     const float wind_max = 1.0f + params_.wind_spread * wind_kmh;
-    const std::uint32_t slices = spread_slices_, phase = spread_phase_;
+    const std::uint32_t slices = spread_slices_;
+    const std::uint32_t phase = original_ ? (spread_phase_ + 1) % slices : spread_phase_;
     std::uint32_t pairs = 0;
 
     // Mods keep future incident props hidden together. They cannot exchange heat there.
@@ -1780,6 +1781,15 @@ void FireSystem::spread(const World& world, float dt) {
                 const float falloff = std::clamp(1.0f - (d_wu - inner_[t]) /
                                                   std::max(1.0f, outer_[s]), 0.0f, 1.0f);
                 flux = temperature_of(s) * falloff * falloff;
+                // Keep interior heat within the owning structure. Smoke is
+                // evaluated separately below, including for nearby people.
+                if (!same_owner && (s_inside || t_inside) && owners_[s] && owners_[t]) {
+                    const auto ordinary = [&](ObjectId id) {
+                        const auto* o = object(id);
+                        return o && o->kind != ObjectKind::Person && o->kind != ObjectKind::Vehicle;
+                    };
+                    if (ordinary(owners_[s]) && ordinary(owners_[t])) flux = 0;
+                }
             }
             float k_tox = 0.0f;
             if ((flags_[t] & kPersonFire) && soot_tox > 0.0f) {

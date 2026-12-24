@@ -289,6 +289,7 @@ TEST_CASE("fire: original heat falloff uses the receiving point's inner radius")
     setup.fire.prototypes["source"] = single_child_proto("WoodCrate", 5, 100);
     setup.fire.prototypes["small"] = single_child_proto("WoodCrate", 10, 100);
     setup.fire.prototypes["large"] = single_child_proto("WoodCrate", 40, 100);
+    setup.fire.prototypes["interior"] = single_child_proto("WoodCrate", 40, 100, true);
     Simulation sim(setup);
     const auto spawn = [&](const char* proto, float x) {
         const auto id = sim.world().next_id();
@@ -298,10 +299,12 @@ TEST_CASE("fire: original heat falloff uses the receiving point's inner radius")
     const auto source = spawn("source", 0);
     const auto small = spawn("small", -60);
     const auto large = spawn("large", 60);
+    const auto interior = spawn("interior", 55);
     sim.execute(cmd::Ignite{source, {}});
     for (int i = 0; i < 40; ++i) sim.tick();
     const float received = sim.fire().temperature(small);
     REQUIRE(received > 0);
+    CHECK(sim.fire().temperature(interior) == 0);
     CHECK(sim.fire().temperature(large) == doctest::Approx(received * 0.64f / 0.25f));
 
     // The source is still hot, but it must not accelerate an already burning neighbour.
