@@ -1,6 +1,6 @@
 # Gameplay compatibility checks
 
-These are **likely** behaviours to verify on 911. Use independent mission
+The first sections list open gameplay checks. [Campaign results](#campaign-results-for-911) cover isolated operations. Use independent mission
 scripts and compare observations by simulation tick with the server tests.
 
 See the [behaviour register](../assumptions.md) for current OpenEmery results to compare,
@@ -34,3 +34,67 @@ of 30,000. A reported Deluxe session reached noon after 675 game seconds and
 paid 30,000. [Isolated 911 checks](freeplay.md#noon-income-in-911) cover
 two crossings and six budget configurations. Verify pause, scripted clock
 changes and mode differences during play.
+
+## Campaign results for 911
+
+These results use the [same 911 build and isolation limits](behaviour.md#911-compatibility-measurements).
+The campaign check supplied a running mission with both script callbacks
+available, an inactive countdown and no pending entries. Recording entry
+to the timer pass and substituting logging callbacks gave this order.
+
+1. Process named timers.
+2. Call `Update`.
+3. Query `GetMissionState` when the state check is enabled.
+
+The enclosing simulation step visits active triggers for a running mission
+before this sequence. The mission update handles countdown expiry before
+named timers. The state query can reuse an already terminal result. End-to-end
+ordering with queued actions, a mission ending inside a callback and map
+condition cadence still need a scenario trace.
+
+### Named timers
+
+Both start calls start immediately. The third argument selects the clock.
+False accumulates game time in milliseconds. True measures elapsed time
+against a starting sample of the physics clock. Explicit pause is separate.
+With a start sample of 2,000 ms, feeding 2,100 and 2,250 to the timer
+gave 250 ms on the physics clock and 4,350 ms when interpreted as successive
+game deltas. A paused third input changed neither result. These artificial
+inputs distinguish absolute samples from deltas. They do not measure clock
+resolution or catch-up after resuming.
+
+With a 75 ms duration on the game clock, logging each callback gave the
+following cumulative counts. Every callback received the configured duration
+in seconds and saw the timer still started.
+
+| Input delta (ms) | Total (ms) | Single | Interval |
+|---:|---:|---:|---:|
+| 50 | 50 | 0 | 0 |
+| 50 | 100 | 1 | 1 |
+| 50 | 150 | 1 | 2 |
+| 200 | 350 | 1 | 4 |
+
+The single timer stops after the callback. Intervals retain excess elapsed
+time and can fire repeatedly within one update. Timers created during the
+pass are staged separately. Test replacement and cancellation in a live
+callback before depending on same-name ordering.
+
+`ModifyTimeOut` changes and returns the configured duration. With 4 s elapsed
+on a 10 s timer, adding 5 gave a duration of 15 s and left elapsed time at
+4 s. Subtracting 20 then clamped the duration to zero. A missing name returns
+−1. The script wrapper for `StopTimer` reports success even for a missing name.
+
+Cutscene entry saves speed and pauses started timers, remembering their
+names. Exit resumes paused timers with those names. This includes a risk
+of resuming a previously paused timer or a replacement under the same name.
+A new name created inside the scene escapes the entry pause. The camera
+height limits temporarily become 100 and 100000 with `StartCutScene(false)`.
+True retains the existing limits. Exit restores the saved limits after a
+temporary change. Check the exact frame during transitions separately.
+
+### Objectives
+
+With the lookup reporting a missing key, `IsObjectiveAccomplished` returned
+true. `HasObjective` tests membership. With an empty collection,
+`AllObjectivesAccomplished` also returned true. These queries alone do
+not establish when the mission succeeds.

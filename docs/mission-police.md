@@ -73,7 +73,7 @@ this route and caused repeated requests for the retreat confirmation
 while the square stayed clear.
 
 The legacy `Mission::IsObjectiveAccomplished` therefore treats an absent
-named objective as already satisfied during an active mission (**likely**).
+named objective as already satisfied during an active mission ([911 objective checks](legacy/compatibility-checks.md#objectives)).
 `HasObjective` still reports absence and the mission display and counts
 include only explicitly added tasks. Adding a task makes it pending.
 
