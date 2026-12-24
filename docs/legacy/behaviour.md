@@ -234,7 +234,7 @@ says otherwise. There is no separate dead counter in the files (`survivors` only
   revive, only the emergency doctor (whether its scripts or the engine stop them is **unknown**;
   OpenEmery lets ordinary treatment revive, which in the base game means a doctor).
   The [simulation](../sim.md#casualties) models this as a 30-point reserve.
-  Its duration depends on injury drain and whether the patient is carried.
+  Ground coma drains one point per second. Carrying remains a separate case.
 
 Answered by the maintainer (2026-12-15) and how OpenEmery implements it
 ([sim.md](../sim.md), "Casualties"):
@@ -647,7 +647,7 @@ notification effects were suppressed.
 
 Recovery requires positive life strictly above the drain value. In this case
 true means life is still below the maximum. A zero dose and a finishing dose
-distinguish this from OpenEmery's test for an increase.
+distinguish this from a test for an increase.
 
 For nonlethal hits starting at health 10, all 384 combinations of eight injury
 reasons, four states, resistance 0, 0.5, 1 or 2 and damage 1, 3 or 7 gave the

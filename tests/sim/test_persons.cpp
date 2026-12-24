@@ -157,16 +157,16 @@ TEST_CASE("persons: hurt, injured, drain, death") {
     sim.execute(cmd::SetPersonValue{p, PersonValue::Life, 1000});
     sim.execute(cmd::SetPersonValue{p, PersonValue::InjuredLifeDrain, 100});
     run(sim, 10.2f);
-    // One full step from zero, then three at half drain.
-    CHECK(person(sim, p).life == doctest::Approx(-12.5f));
+    // Four coma steps at one point per second, independent of the injury drain.
+    CHECK(person(sim, p).life == doctest::Approx(-0.2f));
     CHECK_FALSE(person(sim, p).dead);
     CHECK(person(sim, p).dying > 0);
     Snapshot snap;
     sim.write_snapshot(snap);
     CHECK((snap.find(p)->flags & kDying) != 0);
     CHECK((snap.find(p)->flags & kInjured) != 0);
-    CHECK(snap.find(p)->health == doctest::Approx(17.5f / 30));
-    run(sim, 0.3f);
+    CHECK(snap.find(p)->health == doctest::Approx(29.8f / 30));
+    run(sim, 29.3f);
     CHECK_FALSE(person(sim, p).dead);
     bool died = false;
     for (int i = 0; i < 60 && !died; ++i) {

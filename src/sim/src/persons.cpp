@@ -220,6 +220,7 @@ void PersonSystem::heal(ObjectId id, float amount, std::vector<PersonEvent>& eve
     if (value >= limit) return;
     value = std::min(limit, value + amount);
     if (p->injured) {
+        if (value > p->injured_drain) p->in_coma = false;
         p->dying = value <= 0 ? WoundRules::revival_reserve + value : 0;
         p->stable = value >= limit;
     }
@@ -243,7 +244,7 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value) {
         if (p->dead) {
             break; // the dead stay dead
         }
-        p->life = std::clamp(value, 0.0f, p->max_life);
+        p->life = std::min(value, p->max_life);
         p->dying = p->injured && p->life == 0 ? WoundRules::revival_reserve : 0;
         if (p->life < p->max_life) p->stable = false;
         break;
@@ -252,6 +253,7 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value) {
             break;
         }
         p->injured = false;
+        p->in_coma = false;
         p->stable = false;
         p->dying = 0;
         p->bleeding = 0;
@@ -395,17 +397,19 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
                                  static_cast<double>(tick - p.treatment_start) * base_dt >= 3.5;
             float rate = helping ? p.medical_gain : 0;
             if (!p.stable && !p.keep_alive) {
-                rate -= p.injured_drain * (p.life < 0 ? 0.5f : 1.0f);
+                rate -= p.in_coma ? 1.0f : p.injured_drain;
             }
-            rate -= p.bleeding * std::max(rules_.bleed_life_factor, 0.0f);
+            if (!p.in_coma) rate -= p.bleeding * std::max(rules_.bleed_life_factor, 0.0f);
             // Round the dose before adding it. A fused 5 - 100 * 0.05f leaves a tiny
-            // negative life and starts half drain one tick early on some targets.
+            // negative life and can kill a carried patient early on some targets.
             const float delta = rate * dt;
             p.life = std::min(p.max_life, p.life + delta);
             if (p.life <= -WoundRules::revival_reserve || (p.carried_by && p.life < 0)) {
                 set_dead(p, p.reason, events);
                 continue;
             }
+            if (p.life <= 0) p.in_coma = true;
+            if (helping && p.life > p.injured_drain) p.in_coma = false;
             p.dying = p.life <= 0 ? WoundRules::revival_reserve + p.life : 0;
             if (helping && !p.stable && p.life >= p.max_life) {
                 p.stable = true;

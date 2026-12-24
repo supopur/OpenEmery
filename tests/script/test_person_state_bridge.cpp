@@ -76,10 +76,20 @@ int Setters()
     p.Injure(INJUREREASON_SHOT);
     if (p.IsComatose()) return -5;
     p.SetLife(100.0f);
-    if (!p.IsComatose()) return -6;
+    if (p.IsComatose()) return -6;
     p.SetLife(0.0f); // life ran out: not dead yet, a doctor can still revive it
-    if (p.IsDead() || !p.IsComatose()) return -7;
+    if (p.IsDead() || p.IsComatose() || p.GetState() != PERSONSTATE_INJURED) return -7;
     if (p.IsInDLKBasket() || Game::IsCivilianInTrigger("t")) return -8;
+    return 1;
+}
+
+int CheckComa()
+{
+    Person p(Find("medic"));
+    if (!p.IsComatose() || p.GetState() != PERSONSTATE_COMATOSE) return -1;
+    p.SetLife(0.f);
+    if (!p.Heal(2.f) || !p.IsComatose()) return -2;
+    if (!p.Heal(1.f) || p.GetState() != PERSONSTATE_INJURED) return -3;
     return 1;
 }
 
@@ -205,6 +215,8 @@ TEST_CASE("script: person state setters, flag counts and equipment location") {
     CHECK(ps->blood_puddle);
     CHECK(ps->resistance[1] == 0.5f);
 
+    sim.tick();
+    CHECK(call_int(*host, *sid, "CheckComa") == 1);
     CHECK(call_int(*host, *sid, "Flags") == 1);
 
     // Attached: the crate follows the medic; put down in front of it.

@@ -35,12 +35,12 @@ bool Person::IsLinkedWithContaminatedPerson() const {
     return t && t->contamination != 0;
 }
 
-// **likely**: no separate comatose state yet; injured persons report INJURED.
 PersonState Person::GetState() const {
     const sim::PersonState* p = state_of(*this);
     if (!p) {
         return PERSONSTATE_NORMAL;
     }
+    if (p->comatose()) return PERSONSTATE_COMATOSE;
     return p->dead ? PERSONSTATE_DEAD : p->injured ? PERSONSTATE_INJURED : PERSONSTATE_NORMAL;
 }
 

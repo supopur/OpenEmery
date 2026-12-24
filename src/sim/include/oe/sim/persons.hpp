@@ -162,8 +162,9 @@ struct PersonState {
 
     bool wounded_squad() const { return role == PersonRole::Squad && !injured && health < max_health; }
     bool drowning() const { return role == PersonRole::Drowning && !dead; }
-    // Alive but critical: injured with less than a fifth of the life left (likely; PERSONSTATE_COMATOSE).
-    bool comatose() const { return injured && !dead && life < max_life * 0.2f; }
+    // Direct life assignment leaves the state alone until the injury update.
+    bool in_coma = false;
+    bool comatose() const { return injured && !dead && in_coma; }
 };
 
 namespace event {

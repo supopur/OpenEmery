@@ -616,10 +616,9 @@ do not show it is in [legacy/behaviour.md](legacy/behaviour.md), "Units and casu
 responders and life for casualties. A positive finite dose restores the
 corresponding value up to its maximum. Full life stabilises a casualty
 without making them stand up. Reaching either maximum raises `PersonTreated`
-without a healer ID. Dead patients stay dead. The return value means the
-dose increased health or life in OpenEmery. LA ignores it. The [911 patient
-checks](legacy/behaviour.md#patient-state) found different return values,
-coma classification and countdown rates.
+without a healer ID. Dead patients stay dead. For a living casualty a nonnegative dose returns true while life is still
+below maximum, including a zero dose. For standing people OpenEmery still tests
+whether health rose. See [911 patient checks](legacy/behaviour.md#patient-state).
 
 `PersonSystem` (`persons.hpp`) keeps one `PersonState` per person, added when the map is
 built, at `Spawn` and for traffic people:
@@ -628,7 +627,11 @@ built, at `Spawn` and for traffic people:
   the person is **injured**: lies down, drops what it carries, loses its actions, and
   accepts only `LeaveVehicle`, `Wait`, `DeleteOwner` and `SwitchAnim`.
 - **Life** starts at 1000. An unstable casualty loses 2 per second by default.
-  Injury drain halves strictly below zero. The update rounds the tick's life
+  At nonpositive life the injury update enters coma. Direct life assignment
+  leaves the state unchanged until that update. Both state APIs read the same
+  flag. The coma countdown drains one point/s independent of the injury rate.
+  Healing must raise life strictly above the injury drain to clear coma.
+  The update rounds the tick's life
   change to a float before adding it so a fused multiply-add cannot move an
   exact zero crossing just below zero. The ground reserve runs out at −30. A person
   being carried dies below zero. Bleeding can cause additional life loss.

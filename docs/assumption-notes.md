@@ -64,7 +64,6 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 ### include/oe/sim/persons.hpp
 
 - [L150](../src/sim/include/oe/sim/persons.hpp#L150) `bool flee_panic = false;` — second argument of SetFleeing (meaning unknown; stored)
-- [L165](../src/sim/include/oe/sim/persons.hpp#L165) `comatose` — Alive but critical: injured with less than a fifth of the life left (likely; PERSONSTATE_COMATOSE).
 
 ### include/oe/sim/physics.hpp
 
@@ -194,7 +193,6 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/api/arrest.cpp
 
-- [L38](../src/script/src/api/arrest.cpp#L38) `Person::GetState` — likely: no separate comatose state yet; injured persons report INJURED.
 - [L96](../src/script/src/api/arrest.cpp#L96) `GameObject::PushActionUnfastenPerson` — likely: the base game uses it on a vehicle to unstrap a stretcher (UnfastenPerson); stretchers are not modelled, so only a person caller does something: it lets go.
 
 ### src/api/audio.cpp
@@ -294,7 +292,6 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/api/person_state.cpp
 
-- [L64](../src/script/src/api/person_state.cpp#L64) `Person::IsComatose` — likely: comatose is the state between injured and dead (PERSONSTATE_COMATOSE): injured, alive, with less than a fifth of the life left.
 - [L104](../src/script/src/api/person_state.cpp#L104) `Person::Carried` — likely: Carried(on, _, carrier) notes that the person is (not) carried by `carrier`; the second flag (an animation switch) is ignored. Without a carrier only "off" does anything.
 - [L135](../src/script/src/api/person_state.cpp#L135) `Person::SetObjectToEquipmentLocation` — SetObjectToEquipmentLocation(object, true) attaches the object to the person (it goes where the person goes); false puts it down in front of the person. likely: the original attaches it to a bone of the person's hand.
 - [L156](../src/script/src/api/person_state.cpp#L156) `GameObject::PushActionCallDog` — likely: the caller whistles; with a target dog that one comes, else the nearest free one.

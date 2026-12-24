@@ -201,7 +201,7 @@ int FinishTreatment()
 {
     Person v(Find("victim"));
     v.SetLife(990.0f);
-    if (!v.Heal(20.0f) || v.GetLife() != 1000.0f || v.Heal(1.0f)) return -3;
+    if (!v.Heal(0.0f) || v.Heal(20.0f) || v.GetLife() != 1000.0f || v.Heal(1.0f)) return -3;
     return 1;
 }
 

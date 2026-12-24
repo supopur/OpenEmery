@@ -131,12 +131,14 @@ float Person::GetMedicalLifeGain() {
 
 bool Person::Heal(float amount) {
     const auto* p = state_of(*this);
-    if (!p || p->dead || !std::isfinite(amount) || amount <= 0) return false;
+    if (!p || p->dead || !std::isfinite(amount) || amount < 0) return false;
     const bool injured = p->injured;
     const float before = injured ? p->life : p->health;
-    if (before >= (injured ? p->max_life : p->max_health)) return false;
+    const float limit = injured ? p->max_life : p->max_health;
+    if (before >= limit) return false;
+    if (amount == 0) return injured;
     bridge::execute(sim::cmd::HealPerson{p->id, amount});
-    return (injured ? GetLife() : GetHealth()) > before;
+    return injured ? GetLife() < limit : GetHealth() > before;
 }
 
 // Likely eligibility for AskPerson. Mission scripts can still veto the order.

@@ -61,8 +61,6 @@ int count_with_flag(int flag, bool normal_only) {
 
 // --- Person: state -------------------------------------------------------------
 
-// **likely**: comatose is the state between injured and dead (PERSONSTATE_COMATOSE): injured,
-// alive, with less than a fifth of the life left.
 bool Person::IsComatose() const {
     const sim::PersonState* p = state_of(*this);
     return p && p->comatose();
