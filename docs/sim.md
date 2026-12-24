@@ -1578,6 +1578,9 @@ which are real here, so its `move.script` runs unchanged:
   samples and all houses use their bounds. Other vehicles block placement
   except hidden, loaded or non-colliding ones and the unit's own waggons.
   People step aside.
+  A positive-radius vehicle search outside the playable area can keep its
+  centre if a street leads inside within 1,500 units (see scripted arrivals
+  below). Vehicles and solid obstacles still block it.
   The search keeps the heading and tries rings 25 units apart, points about 25 apart on
   each, nearest first. The circle search for other objects and `FindAvailablePosition`
   collects possible blockers once from the spatial index, including their ground radii.
@@ -2549,6 +2552,15 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   mission 1 this takes the truck 2,500 units east across ground the route planner
   rejects. The truck stops there unless the player picked a destination
   (`net::CallUnit::to_target`), in which case a second move uses normal routing.
+- **Scripted arrivals.** Montana's `DummyMutualAid` places units at `spawn05`,
+  outside the playable area beside CR70. `DummyDriveToScene` checks for free
+  space again after the wait. Each failed check moves the search 100 units
+  along both axes, up to 20 times, potentially beyond the terrain. The script
+  orders a move straight to the incident without an explicit entry lane.
+  For ground units starting outside navigation, OpenEmery looks along the
+  nearest street segment for a drivable point inside the boundary within
+  3,200 units. The vehicle drives there with entry steering and collision
+  checks, then plans the rest of the same move normally, including parking.
 
 Objects get their commands from their prototype's `<commands>` list, then the map's
 own list; spawned objects (traffic, bought units, `cmd::Spawn`) get their prototype's.

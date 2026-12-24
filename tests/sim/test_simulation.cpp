@@ -1247,6 +1247,33 @@ TEST_CASE("simulation: scripted rotation completes between adjacent station bays
     CHECK(sim.world().mover(car)->heading == doctest::Approx(-1.5707963f));
 }
 
+TEST_CASE("simulation: scripted arrivals join a street beyond the playable boundary") {
+    auto map = test::cross_map();
+    test::set_area(map, 0, 0, 53, 255, 255);
+    const Vec3 marker{-1700, -60, 0}, target{800, 900, 0};
+    const ObjectId car{7};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, marker));
+    Simulation sim(map, {});
+    REQUIRE_FALSE(sim.place_free(car, marker, 0));
+    REQUIRE(sim.nearest_free_place(car, marker, 0, 100) == marker);
+    SUBCASE("a second vehicle cannot stage on top of the first") {
+        const auto second = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "", {}, 0, kNoPlayer});
+        CHECK_FALSE(sim.nearest_free_place(second, marker, 0, 100));
+        return;
+    }
+    SUBCASE("already past the terrain edge") {
+        sim.execute(cmd::SetPosition{car, {-2450, -60, 0}});
+    }
+    SUBCASE("at the marker") {}
+    const auto start = position_of(sim, car);
+    sim.submit(cmd::MoveTo{car, target});
+    sim.tick();
+    CHECK(distance_xy(start, position_of(sim, car)) < 50);
+    REQUIRE(run_until_idle(sim, car, 30));
+    CHECK(distance_xy(position_of(sim, car), target) < 150);
+}
+
 TEST_CASE("simulation: a vehicle follows its off-map entry lane before joining the streets") {
     auto map = test::cross_map();
     const Vec3 spawn{-3200, -60, 0}, entry{-1400, -60, 0};

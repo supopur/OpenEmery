@@ -1422,6 +1422,7 @@ class Simulation {
     // beside them: the nearest free spot around the point. None when the point is free or there
     // is no room near it (docs/sim.md, "People: the nav grid").
     std::optional<Vec3> free_stand_spot(const Mover& m, Vec3 target);
+    std::optional<Vec3> road_entry(const Mover& m, Vec3 from) const;
     bool plan_vehicle(Mover& m, Vec3 from, Vec3 target);
     bool plan_walk(Mover& m, Vec3 from, Vec3 target);
     // Leaving the road for what the roads do not reach (vehicle_detour.cpp).

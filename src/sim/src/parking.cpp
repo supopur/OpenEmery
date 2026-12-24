@@ -312,6 +312,57 @@ ParkingSlot Simulation::parking_slot(const Mover& m, const Action& move) const {
     return refresh ? m.parking : ParkingSlot{target, direction, move.serial, false};
 }
 
+// A script can stage a vehicle beyond the playable area with no authored entry lane.
+// The closest point on the street may itself be outside. Follow that segment inward
+// until there is room to turn the whole vehicle over to the normal planner.
+std::optional<Vec3> Simulation::road_entry(const Mover& m, Vec3 from) const {
+    if (grid_.empty() || !m.ground_vehicle() || m.traffic) return std::nullopt;
+    const auto cell = grid_.cell_at(from.x, from.y);
+    if (cell && grid_.type_of_cell(*cell) != NavGrid::kOutside) return std::nullopt;
+    constexpr float kReach = 3200;
+    const auto origin = grid_.origin();
+    const float xmax = origin.x + static_cast<float>(grid_.width()) * grid_.cell_size();
+    const float ymax = origin.y + static_cast<float>(grid_.height()) * grid_.cell_size();
+    if (!(from.x >= origin.x - kReach && from.x <= xmax + kReach &&
+          from.y >= origin.y - kReach && from.y <= ymax + kReach)) {
+        return std::nullopt;
+    }
+    const auto road = roads_.nearest(from, false, kReach);
+    if (!road) return std::nullopt;
+    const auto& edge = roads_.edges()[road->edge];
+    const float inset = std::hypot(m.params.length, m.params.width) * 0.5f + 50;
+    std::optional<Vec3> best;
+    for (const auto node : {edge.a, edge.b}) {
+        const Vec3 end = roads_.nodes()[node];
+        const float length = distance_xy(road->point, end);
+        if (length < 1) continue;
+        float inside_start = 0;
+        for (float d = 0; d <= length && d <= kReach; d += 32) {
+            const Vec3 p = lerp(road->point, end, d / length);
+            if (distance_xy(from, p) > kReach) break;
+            const auto at = grid_.cell_at(p.x, p.y);
+            if (!at || grid_.open_type(*at) == NavGrid::kOutside) {
+                inside_start = d + 32;
+                continue;
+            }
+            if (!grid_.passable(m.params.mover_class, p.x, p.y)) break;
+            if (d - inside_start < inset) continue;
+            if (!best || distance_sq_xy(from, p) < distance_sq_xy(from, *best)) best = p;
+            break;
+        }
+    }
+    if (!best) return std::nullopt;
+    // The approach can cross outside cells, never a closed gate or water on the way in.
+    const float distance = distance_xy(from, *best);
+    for (float d = 0; d < distance; d += 32) {
+        const auto p = lerp(from, *best, d / distance);
+        const auto at = grid_.cell_at(p.x, p.y);
+        if (at && grid_.type_of_cell(*at) != NavGrid::kOutside &&
+            !grid_.passable(m.params.mover_class, p.x, p.y)) return std::nullopt;
+    }
+    return best;
+}
+
 bool Simulation::place_free(ObjectId who, Vec3 pos, float heading) const {
     return nearest_free_place(who, pos, heading, 0).has_value();
 }
@@ -362,12 +413,17 @@ std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float
         }
     }
 
+    // Keep an off-map spawn marker usable for FindFreePosition, including its
+    // second check when the delayed unit appears. Still test all physical blockers.
+    const auto entry = max_radius > 0 && me ? road_entry(*me, pos) : std::nullopt;
+    const bool staging = entry && distance_xy(pos, *entry) <= 1500;
     auto free_at = [&](float x, float y) {
+        const bool at_spawn = staging && x == pos.x && y == pos.y;
         Footprint f = mine;
         f.x = x;
         f.y = y;
         if (!nav_mesh_.empty()) {
-            if (!nav_mesh_.footprint_passable(cls, {x, y, f.half_length, f.half_width, heading})) {
+            if (!at_spawn && !nav_mesh_.footprint_passable(cls, {x, y, f.half_length, f.half_width, heading})) {
                 return false;
             }
             const float ground = ground_height(x, y);
@@ -375,7 +431,7 @@ std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float
             if (static_obstacles_.blocked(box)) {
                 return false;
             }
-        } else if (!grid_.empty()) {
+        } else if (!at_spawn && !grid_.empty()) {
             // The middle, the corners and the middles of the sides on ground it may use.
             const float c = std::cos(heading), s = std::sin(heading);
             for (const float u : {0.0f, -0.9f, 0.9f}) {

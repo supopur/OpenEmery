@@ -362,3 +362,57 @@ TEST_CASE("sim: campaign debris covers flagged casualties in missions 4 and 17" 
     check("Maps/m04.e4m", "tire1", 1);
     check("Maps/m17.e4m", "bi", 3);
 }
+
+TEST_CASE("sim: Montana mutual aid drives from spawn05 onto CR70" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto montana = vfs::DirectoryMount::open(mods_dir() / "Montana");
+    if (!montana.ok()) return;
+    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(v);
+    v->add_mount("mod", std::move(*montana));
+    auto data = load(*v, "Maps/00_missionscript_freeplay.e4m");
+    if (!data) return;
+    SimSetup setup;
+    setup.terrain_types = data->types ? &*data->types : nullptr;
+    setup.vehicle_sizes["engine"] = {420, 120};
+    Simulation sim(data->map, setup);
+    std::size_t i = 0;
+    while (i < sim.num_virtual_objects() && sim.virtual_object_name(i) != "spawn05") ++i;
+    REQUIRE(i < sim.num_virtual_objects());
+    const auto marker = sim.virtual_object_position(i);
+    const auto target = sim.roads().nearest({-8500, 13300, 0}, false, 300);
+    REQUIRE(target);
+    std::vector<ObjectId> units;
+    for (int n = 0; n < 3; ++n) {
+        const auto id = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "engine", "", marker, 0, kNoPlayer});
+        units.push_back(id);
+        // The units wait hidden at the same marker. On reveal the script
+        // retries along the diagonal if the preceding truck still occupies it.
+        if (n == 0) {
+            const auto initial = sim.nearest_free_place(id, marker, 0, 600);
+            REQUIRE(initial);
+            REQUIRE(distance_xy(*initial, marker) < 1);
+        }
+        Vec3 at = marker;
+        auto place = sim.nearest_free_place(id, at, 0, 100);
+        for (int step = 0; !place && step < 20; ++step) {
+            at = at + Vec3{100, 100, 0};
+            place = sim.nearest_free_place(id, at, 0, 100);
+        }
+        REQUIRE(place);
+        sim.execute(cmd::SetPosition{id, *place});
+        sim.execute(cmd::TurnTo{id, marker + Vec3{-50, -800, 0}});
+        sim.execute(cmd::MoveTo{id, target->point, ActionInsert::Append});
+        for (int tick = 0; tick < static_cast<int>(1.5f / sim.dt()); ++tick) sim.tick();
+    }
+    for (int tick = 0; tick < static_cast<int>(30 / sim.dt()); ++tick) sim.tick();
+    bool at_scene = false;
+    for (const auto id : units) {
+        const auto pos = sim.world().position(sim.world().slot(id));
+        INFO(id.value << " at " << pos.x << ", " << pos.y);
+        CHECK(distance_xy(pos, target->point) < 1200);
+        if (distance_xy(pos, target->point) < 200) at_scene = true;
+    }
+    CHECK(at_scene);
+}

@@ -125,6 +125,7 @@ constexpr float kGiveUpMin = 400;        // "near the goal": 1.5 vehicle lengths
 constexpr float kGiveUpMax = 800;        // and at most this
 constexpr float kGhostTime = 3;          // seconds of passing through a driving blocker
 constexpr float kMaxOffroad = 1500;      // vehicles leave the road for targets at most this far from it
+constexpr std::uint8_t kRoadEntry = 2; // first leg of a scripted move from outside navigation
 constexpr std::uint8_t kEntryLane = 1; // Move action mode for the map's approach lane
 constexpr float kDirectDrive = 800;      // closer targets are driven to straight if the ground allows
 constexpr float kRoadReach = 4000;       // how far a vehicle looks for a road to join
@@ -3368,6 +3369,14 @@ bool Simulation::start_action(Mover& m, Action& a) {
                 }
             }
             if (m.ground_vehicle() && !m.traffic) {
+                if (grid_.passable(m.params.mover_class, a.target.x, a.target.y)) {
+                    if (const auto entry = road_entry(m, pos)) {
+                        a.mode = kRoadEntry;
+                        m.route = {{pos, 0, false}, {*entry, 0, false}};
+                        m.next = 1;
+                        return true;
+                    }
+                }
                 m.parking = parking_slot(m, a);
                 // A command already in reach can request the current position.
                 // Do not route a stationary vehicle out to the road and back.
@@ -4880,8 +4889,10 @@ bool Simulation::drive(Mover& m) {
     // Keep map paths as drawn instead of rounding junctions by the usual turning circle.
     const bool entering = !m.actions.empty() && m.actions.front().type == Action::Type::Move &&
                           m.actions.front().mode == kEntryLane;
+    const bool joining = !m.actions.empty() && m.actions.front().type == Action::Type::Move &&
+                         m.actions.front().mode == kRoadEntry;
     const bool following_path =
-        entering || (!m.actions.empty() && m.actions.front().type == Action::Type::FollowPath);
+        entering || joining || (!m.actions.empty() && m.actions.front().type == Action::Type::FollowPath);
     const bool evading = chasing && !m.actions.empty() && m.actions.front().type == Action::Type::Evade;
     const float radius = std::isfinite(p.turn_radius) && p.turn_radius > 0 ? p.turn_radius : kTurnRadius;
     const float turn_radius = following_path ? 1.0f : radius * (evading ? 0.6f : chasing ? 0.75f : 1.0f);
@@ -6142,7 +6153,14 @@ void Simulation::update(Mover& m) {
         if (m.params.mover_class == MoverClass::Airplane ? fly(m, a)
             : m.vehicle_like()                          ? drive(m)
                                                         : walk(m, m.sustained ? kKeptActionWalk : 1.0f)) {
-            finish_action(m, true);
+            if (a.type == Action::Type::Move && a.mode == kRoadEntry) {
+                // Keep one action and its original destination across both legs.
+                a.mode = 0;
+                m.parking = parking_slot(m, a);
+                if (!plan_move(m, m.parking.point)) finish_action(m, false);
+            } else {
+                finish_action(m, true);
+            }
         }
         break;
     case Action::Type::Fly:
