@@ -1,21 +1,21 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="800" height="674" viewBox="0 0 800 674" role="img" aria-label="OpenEmery progress by milestone" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif">
 <rect x="0.5" y="0.5" width="799" height="673" rx="12" fill="#0d1117" stroke="#30363d"/>
 <text x="28" y="40" font-size="20" font-weight="700" fill="#f0f6fc">Progress</text>
-<text x="28" y="63" font-size="13" fill="#8b949e">Milestones from the roadmap, as of December 2026</text>
+<text x="28" y="63" font-size="13" fill="#8b949e">Milestones from the roadmap, as of 24 December 2026</text>
 <line x1="28" y1="86" x2="772" y2="86" stroke="#21262d"/>
-<circle cx="36" cy="106" r="5" fill="#3f8f6b"/>
+<circle cx="36" cy="106" r="5" fill="#1f6feb"/>
 <text x="52" y="111" font-size="12" fill="#8b949e">M0</text>
 <text x="92" y="111" font-size="14" font-weight="600" fill="#e6edf3">Research and docs</text>
 <text x="272" y="111" font-size="13" fill="#8b949e">File formats and the original&#x27;s behaviour</text>
-<rect x="658" y="95" width="114" height="22" rx="11" fill="#3f8f6b"/>
-<text x="715" y="110" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Mostly done</text>
+<rect x="658" y="95" width="114" height="22" rx="11" fill="#1f6feb"/>
+<text x="715" y="110" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Nearly done</text>
 <line x1="28" y1="126" x2="772" y2="126" stroke="#21262d"/>
-<circle cx="36" cy="146" r="5" fill="#3f8f6b"/>
+<circle cx="36" cy="146" r="5" fill="#1f6feb"/>
 <text x="52" y="151" font-size="12" fill="#8b949e">M1</text>
 <text x="92" y="151" font-size="14" font-weight="600" fill="#e6edf3">Build system</text>
 <text x="272" y="151" font-size="13" fill="#8b949e">CMake on macOS, Windows, Linux</text>
-<rect x="658" y="135" width="114" height="22" rx="11" fill="#3f8f6b"/>
-<text x="715" y="150" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Mostly done</text>
+<rect x="658" y="135" width="114" height="22" rx="11" fill="#1f6feb"/>
+<text x="715" y="150" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Nearly done</text>
 <line x1="28" y1="166" x2="772" y2="166" stroke="#21262d"/>
 <circle cx="36" cy="186" r="5" fill="#238636"/>
 <text x="52" y="191" font-size="12" fill="#8b949e">M2</text>
@@ -45,12 +45,12 @@
 <rect x="658" y="295" width="114" height="22" rx="11" fill="#238636"/>
 <text x="715" y="310" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Done</text>
 <line x1="28" y1="326" x2="772" y2="326" stroke="#21262d"/>
-<circle cx="36" cy="346" r="5" fill="#b7791f"/>
+<circle cx="36" cy="346" r="5" fill="#1f6feb"/>
 <text x="52" y="351" font-size="12" fill="#8b949e">M5</text>
 <text x="92" y="351" font-size="14" font-weight="600" fill="#e6edf3">Gameplay</text>
 <text x="272" y="351" font-size="13" fill="#8b949e">Units, fire, casualties, police, missions</text>
-<rect x="658" y="335" width="114" height="22" rx="11" fill="#b7791f"/>
-<text x="715" y="350" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">In progress</text>
+<rect x="658" y="335" width="114" height="22" rx="11" fill="#1f6feb"/>
+<text x="715" y="350" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Nearly done</text>
 <line x1="28" y1="366" x2="772" y2="366" stroke="#21262d"/>
 <circle cx="36" cy="386" r="5" fill="#b7791f"/>
 <text x="52" y="391" font-size="12" fill="#8b949e">M7</text>
@@ -59,19 +59,19 @@
 <rect x="658" y="375" width="114" height="22" rx="11" fill="#b7791f"/>
 <text x="715" y="390" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">In progress</text>
 <line x1="28" y1="406" x2="772" y2="406" stroke="#21262d"/>
-<circle cx="36" cy="426" r="5" fill="#b7791f"/>
+<circle cx="36" cy="426" r="5" fill="#1f6feb"/>
 <text x="52" y="431" font-size="12" fill="#8b949e">M8</text>
 <text x="92" y="431" font-size="14" font-weight="600" fill="#e6edf3">Editor</text>
-<text x="272" y="431" font-size="13" fill="#8b949e">Native maps, prototypes, glTF, vehicles, bake</text>
-<rect x="658" y="415" width="114" height="22" rx="11" fill="#b7791f"/>
-<text x="715" y="430" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">In progress</text>
+<text x="272" y="431" font-size="13" fill="#8b949e">Maps, prototypes, vehicles, terrain, roads</text>
+<rect x="658" y="415" width="114" height="22" rx="11" fill="#1f6feb"/>
+<text x="715" y="430" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Nearly done</text>
 <line x1="28" y1="446" x2="772" y2="446" stroke="#21262d"/>
-<circle cx="36" cy="466" r="5" fill="#57606a"/>
+<circle cx="36" cy="466" r="5" fill="#1f6feb"/>
 <text x="52" y="471" font-size="12" fill="#8b949e">M6</text>
 <text x="92" y="471" font-size="14" font-weight="600" fill="#e6edf3">Mods fully playable</text>
-<text x="272" y="471" font-size="13" fill="#8b949e">BFERF, LA Mod, the maintainer&#x27;s mod</text>
-<rect x="658" y="455" width="114" height="22" rx="11" fill="#57606a"/>
-<text x="715" y="470" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Not started</text>
+<text x="272" y="471" font-size="13" fill="#8b949e">BFERF, KH, LA Mod, Rosenburg</text>
+<rect x="658" y="455" width="114" height="22" rx="11" fill="#1f6feb"/>
+<text x="715" y="470" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Nearly done</text>
 <line x1="28" y1="486" x2="772" y2="486" stroke="#21262d"/>
 <circle cx="36" cy="506" r="5" fill="#57606a"/>
 <text x="52" y="511" font-size="12" fill="#8b949e">M9</text>
@@ -88,8 +88,8 @@
 <text x="715" y="550" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Not started</text>
 <line x1="28" y1="566" x2="772" y2="566" stroke="#30363d"/>
 <text x="28" y="598" font-size="14" font-weight="600" fill="#e6edf3">Base game script functions</text>
-<text x="772" y="598" font-size="13" text-anchor="end" fill="#8b949e">370 of 483 missing ones now implemented (77%)</text>
+<text x="772" y="598" font-size="13" text-anchor="end" fill="#8b949e">443 of 483 missing ones now have bindings (92%)</text>
 <rect x="28" y="612" width="744" height="10" rx="5" fill="#21262d"/>
-<rect x="28" y="612" width="570" height="10" rx="5" fill="#238636"/>
-<text x="28" y="646" font-size="12" fill="#8b949e">Counts the functions the original scripts call that did nothing when the count started. 113 are left.</text>
+<rect x="28" y="612" width="682" height="10" rx="5" fill="#238636"/>
+<text x="28" y="646" font-size="12" fill="#8b949e">Counts functions the original scripts call that did nothing at the start. 40 are left; some bindings are partial.</text>
 </svg>

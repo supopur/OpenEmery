@@ -46,10 +46,11 @@ Not planned: loading original save games, or playing online against the original
 
 > [!NOTE]
 > OpenEmery is **not a finished game yet**. You can open the original maps, order units
-> around, fight fires and treat casualties, but plenty is missing or rough.
+> around, fight fires and treat casualties, but plenty is missing or rough. The 20 base
+> campaign missions succeed in accelerated automated tests; they have not been played through.
 
 <p align="center">
-  <img src="docs/assets/progress.svg" alt="Progress: file formats, viewer, audio and script host are done; gameplay, multiplayer and editor are in progress; full mod support and the modern API are not started." width="800">
+  <img src="docs/assets/progress.svg" alt="Progress: file formats, viewer, audio and script host are done; research, build system, gameplay, editor and mod support are nearly done; multiplayer is in progress; the modern API is not started." width="800">
 </p>
 
 The details are in the [roadmap](docs/roadmap.md) and the

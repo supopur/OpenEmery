@@ -65,6 +65,12 @@ original game.
 | [docs/architecture.md](docs/architecture.md) | Layers, model/codec/driver split, threading, multiplayer |
 | [docs/performance.md](docs/performance.md) | Performance targets, measurement and stability rules |
 | [docs/presentation.md](docs/presentation.md) | Graphics and sound: what is built now, the later visual target |
+| [docs/game.md](docs/game.md) | `oe-game` for players: menus, mods, free play, campaign, multiplayer |
+| [docs/script-roadmap.md](docs/script-roadmap.md), [docs/script-extensions-plan.md](docs/script-extensions-plan.md) | Legacy script API progress and stages; plan of the extensions for modders |
+| [docs/campaign.md](docs/campaign.md) | Campaign checks and what they prove; details in [campaign actions](docs/campaign-actions.md), [water rescues](docs/campaign-water.md), [rescue checks](docs/mission-rescue-checks.md), [police missions](docs/mission-police.md), [mission parameters](docs/mission-parameters.md), [mission 02](docs/mission02.md), [mission 04](docs/mission04.md) |
+| [docs/boat-launch.md](docs/boat-launch.md), [docs/boat-navigation.md](docs/boat-navigation.md) | Rescue boats and navigation on water |
+| [docs/assumption-notes.md](docs/assumption-notes.md) | Implementation notes on uncertain behaviour |
+| [docs/multiplayer-plan.md](docs/multiplayer-plan.md) | M7 multiplayer design and rollout |
 | [docs/fire.md](docs/fire.md) | Fire: compatibility goal, inputs, and which session owns which part |
 | [docs/fire-research.md](docs/fire-research.md) | Real-world fire research with sources, the fire model, balance values and calibration targets |
 | [docs/fire-visual-plan.md](docs/fire-visual-plan.md) | How burning buildings and vehicles should look (reference photos) and what of it is built |
