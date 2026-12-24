@@ -230,8 +230,8 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
     } else {
         return false;
     }
-    if (msg.command.holds<cmd::FlashNow>()) {
-        freeplay_.weather.flash_until = time() + 0.2;
+    if (const auto* flash = msg.command.get_if<cmd::FlashNow>()) {
+        freeplay_.weather.flash_until = flash->active ? time() + 0.25 : 0;
         return true;
     }
     if (const auto* c = msg.command.get_if<cmd::SetAtmosphere>()) {

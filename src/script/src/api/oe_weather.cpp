@@ -118,12 +118,11 @@ void atmosphere() {
     }
 }
 
-void apply() {
-    const auto& l = bridge::legacy_weather();
-    OEWeather::SetRain(l.rain_on ? std::clamp(l.rain, 0.0f, 1.0f) : 0.0f, 0.3f);
-    OEWeather::SetSnow(l.snow_on ? std::clamp(l.snow, 0.0f, 1.0f) : 0.0f, 0.3f);
-    OEWeather::SetStorm(l.flash_on ? std::clamp(l.flash, 0.0f, 1.0f) : 0.0f, 0.3f);
+float intensity(float value) {
+    return std::isfinite(value) ? std::clamp(value, 0.f, 1.f) : 0.f;
 }
+
+constexpr float kVisibleAbove = 0.01f;
 
 float finite(float v) {
     return std::isfinite(v) ? v : 0.0f;
@@ -132,8 +131,9 @@ float finite(float v) {
 } // namespace
 
 void SetRainIntensity(float value) {
-    bridge::legacy_weather().rain = finite(value);
-    apply();
+    auto& controls = bridge::legacy_weather();
+    controls.rain = intensity(value);
+    SetRainVisible(controls.rain > kVisibleAbove);
 }
 
 float GetRainIntensity() {
@@ -141,8 +141,9 @@ float GetRainIntensity() {
 }
 
 void SetRainVisible(bool on) {
-    bridge::legacy_weather().rain_on = on;
-    apply();
+    auto& controls = bridge::legacy_weather();
+    controls.rain_on = on;
+    OEWeather::SetRain(on ? controls.rain : 0.f, 0.3f);
 }
 
 bool IsRainVisible() {
@@ -150,8 +151,9 @@ bool IsRainVisible() {
 }
 
 void SetSnowIntensity(float value) {
-    bridge::legacy_weather().snow = finite(value);
-    apply();
+    auto& controls = bridge::legacy_weather();
+    controls.snow = intensity(value);
+    SetSnowVisible(controls.snow > kVisibleAbove);
 }
 
 float GetSnowIntensity() {
@@ -159,8 +161,9 @@ float GetSnowIntensity() {
 }
 
 void SetSnowVisible(bool on) {
-    bridge::legacy_weather().snow_on = on;
-    apply();
+    auto& controls = bridge::legacy_weather();
+    controls.snow_on = on;
+    OEWeather::SetSnow(on ? controls.snow : 0.f, 0.3f);
 }
 
 bool IsSnowVisible() {
@@ -178,6 +181,7 @@ unsigned char GetFogColor(int channel) {
 }
 
 void SetFlashNow() {
+    SetFlashVisible(true);
     if (bridge::simulation()) bridge::execute(sim::cmd::FlashNow{});
 }
 
@@ -189,8 +193,9 @@ void SetHail(bool enabled) {
 bool GetHail() { return bridge::legacy_weather().hail; }
 
 void SetFogIntensity(float value) {
-    bridge::legacy_weather().fog = finite(value);
-    atmosphere();
+    auto& controls = bridge::legacy_weather();
+    controls.fog = intensity(value);
+    SetFogVisible(controls.fog > kVisibleAbove);
 }
 
 float GetFogIntensity() {
@@ -207,8 +212,9 @@ bool IsFogVisible() {
 }
 
 void SetStormIntensity(float value) {
-    bridge::legacy_weather().storm = finite(value);
-    apply();
+    auto& controls = bridge::legacy_weather();
+    controls.storm = intensity(value);
+    SetStormVisible(controls.storm > kVisibleAbove);
 }
 
 float GetStormIntensity() {
@@ -217,7 +223,6 @@ float GetStormIntensity() {
 
 void SetStormVisible(bool on) {
     bridge::legacy_weather().storm_on = on;
-    apply();
 }
 
 bool IsStormVisible() {
@@ -225,8 +230,9 @@ bool IsStormVisible() {
 }
 
 void SetFlashIntensity(float value) {
-    bridge::legacy_weather().flash = finite(value);
-    apply();
+    auto& controls = bridge::legacy_weather();
+    controls.flash = intensity(value);
+    SetFlashVisible(controls.flash > kVisibleAbove);
 }
 
 float GetFlashIntensity() {
@@ -234,8 +240,10 @@ float GetFlashIntensity() {
 }
 
 void SetFlashVisible(bool on) {
-    bridge::legacy_weather().flash_on = on;
-    apply();
+    auto& controls = bridge::legacy_weather();
+    controls.flash_on = on;
+    OEWeather::SetStorm(on ? controls.flash : 0.f, 0.3f);
+    if (!on && bridge::simulation()) bridge::execute(sim::cmd::FlashNow{false});
 }
 
 bool IsFlashVisible() {

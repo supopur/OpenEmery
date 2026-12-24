@@ -2218,7 +2218,10 @@ switching simulations. Edit boxes currently display their initial
 caption. The standalone editor still needs a script host for tool interaction.
 
 The legacy weather interface sends RGB fog (channels 0–2, assumed), hail and immediate
-flashes through simulation commands. A flash lasts 0.2 game seconds. Hail currently
+flashes through simulation commands. Intensity setters clamp to [0, 1] and show
+their channel above 0.01. A forced flash enables the channel for lightning
+and starts a 0.25 game second pulse. Hiding it cancels the pulse.
+`IsFlashing` reports the pulse independently of storm intensity. Hail currently
 uses snow particles. Storm speed remains a script value and automatic lightning uses
 the viewer storm schedule.
 

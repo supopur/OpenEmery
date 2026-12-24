@@ -295,6 +295,7 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
 
+Protocol 60 adds an active flag to the flash command so scripts can end a pulse early.
 Protocol 59 includes the person and inheritance flag in message group commands.
 
 Protocol 58 adds the signed path-speed increment and the cutscene camera limit

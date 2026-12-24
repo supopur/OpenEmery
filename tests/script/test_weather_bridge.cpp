@@ -116,3 +116,39 @@ TEST_CASE("script: OEWeather sets and reads the weather") {
     CHECK(call_int(host, *sid, "Ground") == 7);
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: legacy intensity sets channel visibility and a flash has its own lifetime") {
+    Simulation sim(SimSetup{});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("visibility.script", R"(
+int Channels()
+{
+    Weather::SetRainIntensity(2.f);
+    Weather::SetSnowIntensity(-1.f);
+    Weather::SetFogIntensity(0.01f);
+    Weather::SetFlashIntensity(0.011f);
+    Weather::SetStormIntensity(0.5f);
+    if (!Weather::IsRainVisible() || Weather::GetRainIntensity() != 1.f) return -1;
+    if (Weather::IsSnowVisible() || Weather::GetSnowIntensity() != 0.f) return -2;
+    if (Weather::IsFogVisible() || !Weather::IsFlashVisible() || !Weather::IsStormVisible()) return -3;
+    Weather::SetStormVisible(false);
+    if (Weather::GetStormIntensity() != 0.5f || Weather::IsStormVisible()) return -4;
+    Weather::SetFlashNow();
+    Weather::SetFlashVisible(false);
+    if (Weather::IsFlashing()) return -5;
+    Weather::SetFlashNow();
+    return Weather::IsFlashVisible() && Weather::IsFlashing() ? 1 : -6;
+}
+int Flashing() { return Weather::IsFlashing() ? 1 : 0; }
+)");
+    REQUIRE(sid);
+    CHECK(call_int(**host, *sid, "Channels") == 1);
+    for (int i = 0; i < 4; ++i) sim.tick();
+    CHECK(call_int(**host, *sid, "Flashing") == 1);
+    sim.tick();
+    CHECK(call_int(**host, *sid, "Flashing") == 0);
+    CHECK(sim.current_weather().now().storm > 0);
+}

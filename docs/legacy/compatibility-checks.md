@@ -208,3 +208,13 @@ Changing only the map default did not request a refresh in the setter.
 The [campaign survey](../formats/e4m.md#reply-groups-section-13) identifies
 the stored groups. Check whether a later gameplay event refreshes existing
 people after the default changes.
+
+### Weather controls
+
+The 911 checks applied −1, 0, 0.009, 0.01, 0.011, 0.5, 1 and 1.3 to
+each of rain, snow, fog, storm and flash. All 40 readings followed the
+same rule. Intensity clamps to [0, 1] and visibility switches on strictly
+above 0.01. Hiding a channel retains its intensity. A forced flash enables
+the channel and starts a 250 ms pulse. Hiding it ends the pulse.
+OpenEmery measures this interval in simulation time for reproducible
+playback. The original uses elapsed time, so pauses can differ.

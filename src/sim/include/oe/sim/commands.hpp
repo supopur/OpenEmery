@@ -1395,7 +1395,9 @@ struct SetAtmosphere {
     Vec3 color{1, 1, 1};
     bool hail = false;
 };
-struct FlashNow {};
+struct FlashNow {
+    bool active = true;
+};
 // The server resolves catalogue entries before delivering browser events.
 struct MissionInput {
     bool jump = false;

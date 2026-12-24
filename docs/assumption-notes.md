@@ -339,7 +339,6 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/api/system.cpp
 
-- [L110](../src/script/src/api/system.cpp#L110) `Weather::IsFlashing` — likely as the radar and sound see it: a storm has lightning.
 - [L116](../src/script/src/api/system.cpp#L116) `Game::GetRealTime` — likely seconds of wall clock since the first call; scripts only log it.
 
 ### src/api/texts.hpp
