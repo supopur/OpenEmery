@@ -3,6 +3,9 @@
 These are **likely** behaviours to verify on 911. Use independent mission
 scripts and compare observations by simulation tick with the server tests.
 
+See the [behaviour register](../assumptions.md) for current OpenEmery results to compare,
+additional checks by subsystem and links to the implementation.
+
 ## Campaign
 
 - Log Update, GetMissionState, trigger, action and timer callbacks in the same tick.

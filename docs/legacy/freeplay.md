@@ -72,13 +72,15 @@ supply `Scripts/Game/Mission/mp_freeplay.script`.
 
 | Function | Original behaviour | Current OpenEmery status (**confirmed**) |
 |---|---|---|
-| `bool Game::IsFreeplay()` | True in freeplay/challenge modes (**confirmed**) | **Implemented** (`src/script/src/api/game_queries.cpp:26-29`): includes `freeplay*`, `mp_freeplay*` and the multiplayer session’s `multiplayer` map. |
-| `float Game::GetGlobalEventFrequencyFactor()` | Returns current global multiplier for `EFP*` spawning (**confirmed**) | **Local static only** (`game_queries.cpp:20,148-154`): defaults to `1.0f`, not read from `fp_params_*.xml` or synced across sim/MP. |
-| `void Game::SetGlobalEventFrequencyFactor(float)` | Sets global multiplier (`0.0f` pauses engine events) (**confirmed**) | **Local static only**: updates `g_event_frequency_factor`, no sim command, no consumer. |
-| `int Game::ShowEvent(const char* key, Vector pos)` | Creates a freeplay event entry + map marker/minimap ping + localized ticker/alert and returns an integer event ID (**confirmed** / **likely**) | **Partial** (`freeplay.cpp:114-121`): pushes a `MessageKind::Ticker` message and returns `messages().back().seq` (or `0`). No map marker, no event list entry. |
-| `bool Game::SetEventFinished(int id, bool success, int score)` | Closes the event `id`, clears its marker/list entry, and awards/penalizes score (**confirmed** / **likely**) | **Stubbed** (`legacy_api_stubs.cpp:160`): returns `false`. |
+| `bool Game::IsFreeplay()` | True in freeplay/challenge modes (**confirmed**) | Reads the [simulation flag](../../src/script/src/api/game_queries.cpp), false without a simulation. |
+| `float Game::GetGlobalEventFrequencyFactor()` | Returns current global multiplier for engine events (**confirmed**) | Reads the simulation factor, 1 without a simulation. |
+| `void Game::SetGlobalEventFrequencyFactor(float)` | Zero pauses engine events (**confirmed**) | Sends SetEventFrequency. The [director](../../src/sim/src/freeplay.cpp) clamps negative values to zero and substitutes 1 for non-finite values. |
+| `int Game::ShowEvent(const char* key, Vector pos)` | Returns an event ID (**confirmed**). Exact alert and marker effects are **likely**. | The [binding](../../src/script/src/api/freeplay.cpp) submits a localized event at the position and returns its active ID or zero. |
+| `bool Game::SetEventFinished(int id, bool success, int score)` | Closes the event (**confirmed**). Exact score and marker handling are **likely**. | Returns false for an inactive ID. For an active ID it submits completion and returns true. The simulation adds score on success and subtracts it on failure. |
 
-- **confirmed:** `src/server/src/session.cpp:291-302` currently only reads `<freeplayparameters><StartBudget value="..."/>` from `fp_params_endless.xml`.
+- The [server](../../src/server/src/session.cpp) reads the mode parameter file through
+  `read_freeplay_params`, falling back to the endless file if the selected file is missing.
+  See the [behaviour register](../assumptions.md#freeplay-traffic-and-money) for timing and budget checks.
 - **confirmed (XML quirk):** Both BFERF and KH `fp_params_*.xml` comment out `<EFPBomber>` line by line: `<!--<EFPBomber> <!-- Gangster ... -->`, then `<!--<Enabled value = "0" />`, field lines, `<!-- MaxDistance: ... -->`, `<!--<MaxDistance .../>`, ..., and the last comment runs from `<!--<Armed .../>` to `</EFPBomber>-->`. Every comment ends at its first `-->`, so nothing is nested and all 23 `fp_params_*.xml` / `freeplayparameters.xml` of the base game, BFERF and KH are well-formed (pugixml reads them, 2026-12-17). Until 2026-12-17 `read_freeplay_params` stripped comments counting `<!--` as nesting; that swallowed real elements and failed with "Start-end tags mismatch", so BFERF started with the defaults (0 money instead of `StartBudget` 4,000,000). It now parses the text as it is. `read_legacy_xml` also drops an end tag that closes no open element (a block commented out by its start tag only), OpenEmery's leniency.
 
 ---
@@ -254,6 +256,8 @@ and values), and so are the units (metres for the distances, world units for `In
 ---
 
 ## 5. What OpenEmery needs for Stage S7
+
+This is the original planning checklist. For implementation status see section 2 and [the simulation notes](../sim.md).
 
 Per [script-roadmap.md](../script-roadmap.md), Stage S7 has two parts:
 
