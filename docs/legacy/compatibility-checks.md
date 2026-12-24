@@ -31,5 +31,6 @@ additional checks by subsystem and links to the implementation.
 
 The installed endless settings specify 07:30, a budget of 75,000 and earnings
 of 30,000. A reported Deluxe session reached noon after 675 game seconds and
-paid 30,000. Verify the first and second noon, a pause, a clock jump and a
-balance near the configured maximum separately.
+paid 30,000. [Isolated 911 checks](freeplay.md#noon-income-in-911) cover
+two crossings and six budget configurations. Verify pause, scripted clock
+changes and mode differences during play.

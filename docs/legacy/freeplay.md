@@ -101,8 +101,8 @@ All scalar tags under `<freeplayparameters>` use `value="..."`.
 | `GlobalEventFrequencyFactor` | `1.0` | `1.0` | `1.0` | `2.0` | `2.0` | `2.0` | Initial value of `Game::GetGlobalEventFrequencyFactor()`; scales all `AverageFrequency` values (**confirmed**). |
 | `TimeSpeedFactor` | `1.0` | `1.0` | `1.0` | `1.0` | `1.0` | `1.0` | Game-clock speed multiplier (**likely**). |
 | `StartBudget` | `75000` | `80000` | `75000` | `160000` | `4000000` | `4000000` | Starting money (**confirmed**). |
-| `MaxBudget` | `160000` | `450000` | `160000` | `300000` | `300000000` | `300000000` | Maximum money cap (**likely**). |
-| `Earnings` | `30000` | `45000` | `30000` | `90000` | `0` | `0` | Paid at noon in one [Deluxe run](compatibility-checks.md#freeplay-clock-and-budget) (**likely** for 911). |
+| `MaxBudget` | `160000` | `450000` | `160000` | `300000` | `300000000` | `300000000` | [Income cap](#noon-income-in-911) (**confirmed** on the 911 local payout path). |
+| `Earnings` | `30000` | `45000` | `30000` | `90000` | `0` | `0` | Paid at noon in one [Deluxe run](compatibility-checks.md#freeplay-clock-and-budget) and on [911 morning crossings](#noon-income-in-911). |
 | `SquadPriceGrowth` | `30.0` | `30.0` | `30.0` | `20.0` | `0.0` | `0.0` | Percentage/rate by which unit prices scale over time or per purchase (**unknown** exact formula). |
 | `MaxParkingSpace` | `35` | `35` | `35` | `50` | `140` | `140` | Maximum vehicles allowed in base/on map at once (**likely**). |
 | `InitialEventFrequencyBoost` | `100000.0` | `100000.0` | `100000.0` | `100000.0` | `1000.0` | `1000.0` | Multiplier applied to trigger the very first event quickly (**likely**). |
@@ -279,3 +279,27 @@ Per [script-roadmap.md](../script-roadmap.md), Stage S7 has two parts:
 2. **`EFP*` event generators:** implement the 31 base + 4 MP + 13 Deluxe event types on top of existing sim primitives (injure/contaminate/kill person, ignite house/object, spawn gangster/riot/traffic wreck, camera shake), starting with the medical, fire, accident, and basic crime events that BFERF/KH also leave enabled.
 3. **`<cleanup>` & `<Rating>` loop:** periodic safe removal of wrecks/debris/corpses (respecting `safetyradius`) and Challenge-mode rating/abort evaluation.
 4. **`EditorScript::` support** (M8, as scoped in S7).
+
+## Noon income in 911
+
+The [911 build](behaviour.md#911-compatibility-measurements) samples whether
+the hour is before 12. On the local payout path a morning sample followed by
+an afternoon sample pays once. Another morning arms the next payment. The
+test supplied hours 11, 12, 13, 23, 0, 11 and 15 in that order, starting with
+the morning flag clear. Only the second and seventh samples could add money.
+
+| Start | MaxBudget | Earnings | After 12 | After next day's 15 |
+|---:|---:|---:|---:|---:|
+| 10 | 100 | 30 | 40 | 70 |
+| 90 | 100 | 30 | 100 | 100 |
+| 100 | 100 | 30 | 100 | 100 |
+| 120 | 100 | 30 | 120 | 120 |
+| 10 | 0 | 30 | 10 | 10 |
+| 10 | 100 | 0 | 10 | 10 |
+
+The increase is limited to the room below the cap. A zero cap blocks income,
+and an existing excess survives. The check used local budget writes with
+display updates suppressed. Some modes bypass the check or the local write.
+The 11 to 15 change establishes that seeing 12 exactly is unnecessary.
+Whether a script time change reaches the check with the same prior sample,
+and how pausing affects sampling, still need full-session observations.

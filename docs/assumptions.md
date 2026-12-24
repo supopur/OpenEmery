@@ -27,7 +27,7 @@ Untagged assumptions can remain. No new runs of the original were made for this 
 4. **Command dispatch.** Count checks and side effects per hover, click and queued action.
    A repeated check can arm a mod command or execute it twice.
 5. **Freeplay economy.** Compare two natural noons with a time jump, then repeat near the cap.
-   A report from Deluxe supports one payout. Other editions and modes remain open.
+   The [911 samples](legacy/freeplay.md#noon-income-in-911) cover the local payout calculation.
 
 Record the edition, mod, map, initial state, action and first divergent tick or frame.
 Use independent scripts and observations as in [compatibility checks](legacy/compatibility-checks.md).
@@ -104,7 +104,7 @@ An OpenEmery regression test establishes what we implement. Confirmation of pari
 
 | Status | Current rule and evidence | Discriminating check |
 |---|---|---|
-| Inferred | [Clock and budget](sim.md#purchase) use 24 × TimeSpeedFactor until overridden. Natural noon crossings pay Earnings up to a positive MaxBudget. Existing excess stays. Pause and scripted jumps pay nothing. | Compare first and second noon, a jump across noon and balances below, at and above the cap. |
+| Inferred | [Clock and budget](sim.md#purchase) use 24 × TimeSpeedFactor until overridden. Natural noon crossings pay Earnings up to a positive MaxBudget. Existing excess stays. Pause and scripted jumps pay nothing. | [911](legacy/freeplay.md#noon-income-in-911) checks morning transitions and enforces even a zero cap. Compare jumps, pauses and session modes. |
 | Inferred | [Purchases](sim.md#purchase) use BuyFactor and refund cost × SellFactor. Space and funds gate purchase. Task score changes sign with outcome. The initial endless display of 100 has no known data source. | Buy, deploy, recall and sell separately. Repeat with zero factors and record budget independently of points. |
 | Inferred | [Event selection](../src/sim/src/freeplay.cpp) combines frequency weights, minimum gaps and idle forcing. Time blocks last until the next start and wrap at midnight. Selected event weights multiply by the block factor. Traffic intervals divide by it, with zero disabling spawns. | Use one eligible event and one spawn. Change the factor at midnight and compare idle and busy periods. |
 | Inferred | [Spawn fields](formats/e4m.md) suggest vehicle/person type, enabled state, interval, speed and population limit. Some unflagged, unlinked secondary wrecks serve as scenery. Accident safety radii and casualty drain units are inferred. | Toggle one field per run, remove a spawned actor and repeat a crash with and without a linked casualty. |
