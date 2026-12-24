@@ -364,7 +364,6 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 - [L283](../src/script/src/api/units.cpp#L283) `GameObject::PushActionTurnTo` — The float of PushActionTurnTo (1, 20, 0.4 in scripts) is unknown: ignored.
 - [L306](../src/script/src/api/units.cpp#L306) `GameObject::PushActionMoveToPoint` — Glides straight into the place and rotation of `target` at `speed` m/s (as SetSpeed takes it: the base game's missions move planes at 50 and 100, falling waggons at 2 to 10), through anything in the way. The last float (3.5 and 7 in the base game's mission 14, KH once thought of passing distance / speed) is unknown: ignored.
 - [L325](../src/script/src/api/units.cpp#L325) `GameObject::PushActionFlyTo` — The landing direction is likely in degrees (GetValidLandingAngle); negative: any.
-- [L428](../src/script/src/api/units.cpp#L428) `Vehicle::IsParking` — likely: a vehicle parks while it stands, unless a script said otherwise.
 - [L460](../src/script/src/api/units.cpp#L460) `bridge::equal_ci` — EActionFindPath (likely): walking or driving to a point, which scripts also test as EActionMove.
 - [L744](../src/script/src/api/units.cpp#L744) A solid surface can reject a walk while still accepting an interaction. Unknown surfaces keep the existing ground fallback.
 

@@ -39,6 +39,12 @@ int Speeds()
     GameObject *car = Find("car");
     if (!car->IsValid())
         return -1;
+    Vehicle vehicle(car);
+    if (vehicle.IsParking()) return -21;
+    vehicle.SetParking(true);
+    if (!vehicle.IsParking()) return -22;
+    vehicle.SetParking(false);
+    if (vehicle.IsParking()) return -23;
     // Standing, GetSpeed is the top speed: KH keeps it in a childID and gives it back to SetSpeed.
     float s = car->GetSpeed();
     if (Math::fabs(s - 10.0f) > 0.05f)

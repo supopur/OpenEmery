@@ -218,3 +218,10 @@ above 0.01. Hiding a channel retains its intensity. A forced flash enables
 the channel and starts a 250 ms pulse. Hiding it ends the pulse.
 OpenEmery measures this interval in simulation time for reproducible
 playback. The original uses elapsed time, so pauses can differ.
+
+### Parking and pause flags
+
+The four combinations of parking and path pause returned independent
+values. A stationary vehicle starts with parking clear. `IsParking` reads
+the stored flag. Other effects of switching parking on traffic behaviour
+remain unverified.

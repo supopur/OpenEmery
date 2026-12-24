@@ -425,14 +425,14 @@ bool GameObject::IsMoving() const {
     return m && std::abs(m->speed) > 0.0f;
 }
 
-// **likely**: a vehicle parks while it stands, unless a script said otherwise.
+// Parking is a flag independent of the current speed.
 bool Vehicle::IsParking() const {
     const sim::ObjectId id = bridge::as_object(*this);
     if (!id) {
         return false;
     }
     const auto found = bridge::parking().find(id.value);
-    return found != bridge::parking().end() ? found->second : !IsMoving();
+    return found != bridge::parking().end() && found->second;
 }
 
 void Vehicle::SetParking(bool on) {
