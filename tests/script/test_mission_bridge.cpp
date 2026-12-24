@@ -191,6 +191,7 @@ int CheckTriggerAfterMove()
 }
 
 int GetTimers() { return g_timers; }
+int Steps() { return Game::GetTick() == Game::GetPhysicsStep() ? Game::GetPhysicsStep() : -1; }
 int GetTriggers() { return g_triggers; }
 int GetCountdowns() { return g_countdowns; }
 int GetInjured() { return g_injured; }
@@ -260,6 +261,7 @@ int Queries()
     }
 
     CHECK(call_int(host, *sid, "Scenes") == 20);
+    CHECK(call_int(host, *sid, "Steps") == 21);
     sim.execute(cmd::SetMissionCutscene{false});
     CHECK_FALSE(sim.is_mission_timer_started("phase"));
     CHECK(sim.is_mission_timer_started("t1"));

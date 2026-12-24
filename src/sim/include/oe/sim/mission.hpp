@@ -30,8 +30,11 @@ struct MissionObjective {
 struct MissionTimer {
     std::string name;
     float duration_seconds = 0.0f;
-    double elapsed = 0;
+    std::uint64_t elapsed_ms = 0;
+    std::uint64_t physics_start_ms = 0;
     std::uint64_t sampled_tick = 0;
+
+    std::uint64_t duration_ms() const { return static_cast<std::uint64_t>(duration_seconds * 1000.f); }
     bool repeat = false;
     bool physics_clock = false;
     bool firing = false;

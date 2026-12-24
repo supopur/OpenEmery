@@ -54,8 +54,6 @@ bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, VehicleType, int, in
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, VehicleType, VehicleType, int, int) { return false; }
 bool Game::ActivateLiquid(const char*) { return false; }
 bool Game::DeactivateLiquid(const char*) { return false; }
-int Game::GetPhysicsStep() { return 0; }
-int Game::GetTick() { return 0; }
 void Game::ActivateSceneLens(bool) {}
 void Game::SetMapBoundsBlockCamera(bool) {}
 void Game::ForceShowContextMenu(bool) {}

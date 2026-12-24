@@ -3043,12 +3043,16 @@ On a running campaign tick, trigger checks precede actions. Countdown expiry
 and named timers precede `Update` and `GetMissionState`. Timers due together
 run in bytewise name order. A callback sees the timer as started and can
 cancel later callbacks or replace itself. Intervals retain excess elapsed
-time, with a 1 ms minimum catch-up interval and 4096 calls per tick at most.
+time on the game clock. Sub-millisecond periods fire at most once per tick.
+The total catch-up budget is 4096 calls per tick.
 `ModifyTimeOut` adds to the duration, keeps elapsed time and returns the
 new duration or −1 for a missing name.
 
-The third timer argument selects accumulated game delta (false) or elapsed
-physics ticks (true). Both advance at the same rate in our fixed-step simulation.
+The third timer argument selects accumulated game deltas in whole milliseconds
+(false) or the difference of whole-second physics samples (true). Physics
+timers catch up on resume and rebase after an interval fires. `Game::GetTick`
+and `Game::GetPhysicsStep` currently report the same count since OpenEmery runs
+one physics step per tick.
 A cutscene holds existing timers independently of explicit pauses. New or
 restarted timers run inside the scene. The countdown and `OETimer` are separate.
 See the [911 campaign checks](legacy/compatibility-checks.md#campaign-results-for-911).

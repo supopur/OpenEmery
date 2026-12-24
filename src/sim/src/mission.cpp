@@ -251,6 +251,7 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         timer.repeat = t->repeat;
         timer.physics_clock = t->physics_clock;
         timer.sampled_tick = tick_;
+        timer.physics_start_ms = static_cast<std::uint64_t>(time()) * 1000;
         const auto at = std::lower_bound(mission_.timers.begin(), mission_.timers.end(), timer.name,
                                          [](const MissionTimer& x, const auto& name) { return x.name < name; });
         mission_.timers.insert(at, std::move(timer));
@@ -464,7 +465,8 @@ float Simulation::mission_timer_duration(std::string_view name) const {
 float Simulation::mission_timer_left(std::string_view name) const {
     for (const auto& timer : mission_.timers) {
         if (timer.name == name) {
-            return std::max(0.0f, timer.duration_seconds - static_cast<float>(timer.elapsed));
+            const auto duration = timer.duration_ms();
+            return duration > timer.elapsed_ms ? static_cast<float>(duration - timer.elapsed_ms) / 1000.f : 0;
         }
     }
     return 0;
@@ -1019,20 +1021,19 @@ void Simulation::update_mission() {
             }
         }
     }
-    // One physics step per game tick. Sample before callbacks so newly created
-    // timers first advance on the next step, including same-name replacements.
+    // A paused physics timer keeps its absolute baseline. Game timers instead
+    // skip the paused deltas. Only clocks already present advance this tick.
+    const auto physics_ms = static_cast<std::uint64_t>(time()) * 1000;
+    const auto delta_ms = static_cast<std::uint64_t>(dt_ * 1000.f);
     for (auto& timer : mission_.timers) {
-        if (!timer.suspended() && timer.sampled_tick < tick_) {
-            const auto steps = timer.physics_clock ? tick_ - timer.sampled_tick : 1;
-            timer.elapsed += static_cast<double>(steps) * dt_;
-        }
-        timer.sampled_tick = tick_;
+        if (timer.suspended() || timer.sampled_tick >= tick_) continue;
+        timer.elapsed_ms = timer.physics_clock ? physics_ms - timer.physics_start_ms : timer.elapsed_ms + delta_ms;
     }
-    // Bound catch-up even for malicious sub-millisecond intervals.
+    // Bound catch-up even for malicious short intervals.
     for (unsigned budget = 4096; budget && mission_running(); --budget) {
         auto& timers = mission_.timers;
-        const auto it = std::find_if(timers.begin(), timers.end(), [](const MissionTimer& t) {
-            return !t.suspended() && t.elapsed > 0 && t.elapsed + 1e-8 >= t.duration_seconds;
+        const auto it = std::find_if(timers.begin(), timers.end(), [&](const MissionTimer& t) {
+            return !t.suspended() && t.sampled_tick < tick_ && t.elapsed_ms >= t.duration_ms();
         });
         if (it == timers.end()) break;
         MissionCall call;
@@ -1049,9 +1050,12 @@ void Simulation::update_mission() {
             timers.erase(fired);
         } else {
             fired->firing = false;
-            fired->elapsed = fired->duration_seconds > 0
-                                 ? std::max(0.0, fired->elapsed - std::max(0.001f, fired->duration_seconds))
-                                 : 0;
+            const auto period = fired->duration_ms();
+            fired->elapsed_ms = period && fired->elapsed_ms > period ? fired->elapsed_ms - period : 0;
+            if (!period || fired->elapsed_ms < period) {
+                fired->sampled_tick = tick_;
+                fired->physics_start_ms = physics_ms;
+            }
         }
     }
     if (mission_running()) {

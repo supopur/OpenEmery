@@ -63,6 +63,25 @@ game deltas. A paused third input changed neither result. These artificial
 inputs distinguish absolute samples from deltas. They do not measure clock
 resolution or catch-up after resuming.
 
+A separate check varied the completed physics step at simulated rates of 20,
+25 and 60 Hz. At each rate the start sample was 0 ms just before the first
+second, 1000 ms from the first whole second through the last step before
+the second, then 2000 ms. The timer samples elapsed physics time in **whole
+seconds**. `Game::GetPhysicsStep` reported the supplied step in all 21 cases.
+
+Starting a 750 ms interval at step 15 and advancing through step 65 at
+20 Hz gave these callback steps. The paused cases held steps 18 through 41.
+
+| Clock | Continuous | With pause |
+|---|---|---|
+| Game delta | 30, 45, 60 | 54 |
+| Physics sample | 20, 40, 60 | 42, 42, 60 |
+
+The game clock truncates each delta and duration to integer milliseconds.
+A physics timer retains its baseline while paused. After processing all due
+callbacks it samples a fresh baseline, so the next update discards the
+fractional remainder. This distinguishes the clocks at a fixed tick rate.
+
 With a 75 ms duration on the game clock, logging each callback gave the
 following cumulative counts. Every callback received the configured duration
 in seconds and saw the timer still started.

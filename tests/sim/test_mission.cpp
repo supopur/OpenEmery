@@ -772,7 +772,7 @@ TEST_CASE("sim mission: interval remainder and replacing a firing single timer")
         return 0;
     });
     sim.execute(cmd::SetMissionActive{true});
-    sim.execute(cmd::StartMissionTimer{"interval", 1.5f * sim.dt(), true, true});
+    sim.execute(cmd::StartMissionTimer{"interval", 1.5f * sim.dt(), true, false});
     sim.execute(cmd::StartMissionTimer{"once", sim.dt()});
     for (step = 1; step <= 6; ++step) sim.tick();
     const std::vector<int> due{2, 3, 5, 6};
@@ -780,4 +780,33 @@ TEST_CASE("sim mission: interval remainder and replacing a firing single timer")
     CHECK(intervals == due);
     CHECK(singles == replaced);
     CHECK_FALSE(sim.is_mission_timer_started("once"));
+}
+
+TEST_CASE("sim mission: physics clock samples whole seconds and catches up after pause") {
+    for (const bool pause : {false, true}) {
+        Simulation sim(SimSetup{});
+        std::vector<int> game, physics;
+        sim.set_mission_handler([&](const MissionCall& call) {
+            if (call.kind == MissionCall::Kind::Timer) {
+                (call.name == "game" ? game : physics).push_back(static_cast<int>(sim.tick_count()));
+            }
+            return 0;
+        });
+        sim.execute(cmd::SetMissionActive{true});
+        ticks(sim, 15);
+        sim.execute(cmd::StartMissionTimer{"game", 0.75f, true, false});
+        sim.execute(cmd::StartMissionTimer{"physics", 0.75f, true, true});
+        for (int step = 16; step <= 65; ++step) {
+            if (pause && (step == 18 || step == 42)) {
+                for (const auto* name : {"game", "physics"}) {
+                    sim.execute(cmd::SetMissionTimerPaused{name, step == 18});
+                }
+            }
+            sim.tick();
+        }
+        const std::vector<int> expected_game = pause ? std::vector<int>{54} : std::vector<int>{30, 45, 60};
+        const std::vector<int> expected_physics = pause ? std::vector<int>{42, 42, 60} : std::vector<int>{20, 40, 60};
+        CHECK(game == expected_game);
+        CHECK(physics == expected_physics);
+    }
 }

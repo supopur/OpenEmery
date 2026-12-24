@@ -148,6 +148,8 @@ FireObjectList::~FireObjectList()
 FireObjectList::GetNumFireObjects() const
 FireObjectList::GetFireObject(int) const
 Game::LoadMap(const char*)
+Game::GetTick()
+Game::GetPhysicsStep()
 Game::GetActors()
 Game::GetActors(const char*)
 Game::GetActors(ActorType)

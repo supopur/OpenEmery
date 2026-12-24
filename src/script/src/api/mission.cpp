@@ -296,6 +296,14 @@ bool Person::HasMsgGroup() const {
 
 namespace Game {
 
+int GetTick() {
+    const auto* s = bridge::simulation();
+    return s ? static_cast<int>(s->tick_count()) : 0;
+}
+
+// OpenEmery currently completes one physics step per simulation tick.
+int GetPhysicsStep() { return GetTick(); }
+
 void SetDefaultMessageGroup(const char* group) {
     command(sim::cmd::SetMessageGroup{group ? group : ""});
 }
