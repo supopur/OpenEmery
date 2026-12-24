@@ -89,8 +89,7 @@ separate direct assignments from later damage, ignition and cleanup.
   assignment preserved the input. `IsBurned` was true at −1 and 0 only.
   An ordinary object with two cold points, one always enabled and the other
   toggled, reported one or two active children according to enablement alone.
-  Even an enabled point with zero energy counted. OpenEmery currently clamps
-  point fuel to 0–1 and excludes burnt-out children.
+  Even an enabled point with zero energy counted.
 - **Cooling.** Starting at temperature 10, adding −9 or −10 left the point
   burning without an extinguish request. Adding −11 requested permission
   to extinguish. Acceptance stopped burning and reset temperature to −30000.
@@ -382,11 +381,10 @@ The separate accelerated campaign scenarios still skip journeys between drops.
 | `Game::ExtinguishAllFires()` | `cmd::ExtinguishAll` |
 | `OEFire` (`api/openemery/fire.json`: `SetFireParam`, `GetFireParam`, `GetHeatRelease`, `GetIgnitionDose`, `PushActionExtinguishWith`, `CutPower`, `CloseGasValve`, `SetFireClass`, `GetFireClass`) | `cmd::SetFireParam`, `heat_release()`, `ignition_dose()`, `cmd::ExtinguishAction` with `OEFire::Agent`, `FireValue::Live = 0`, `FireValue::Class` |
 
-In OpenEmery `GetNumActiveFireChilds` counts the fire children that are enabled and not burnt out,
-whether they burn or not (**likely**: KH's and the base game's scripts require it to be above
-0 before they set an object alight). It also counts an object's own fire as one active child
-when no child is active and the object burns, or when it smokes and its own fire is
-enabled and still has fuel. Montana checks this count for both Cool and Extinguish.
+`GetNumActiveFireChilds` counts enabled children even when cold or exhausted.
+For vehicles it returns one while intact and zero when destroyed. Montana checks
+this count for both Cool and Extinguish. Scripts can read back energy outside
+the normal range. The displayed fraction remains bounded.
 
 **Inferred from scripts.** Montana's Vehicle Fire incident calls `SetSmoking(true)`,
 sets `SmokeLevelDuration` to 40 seconds and requests towing immediately. The mission adds

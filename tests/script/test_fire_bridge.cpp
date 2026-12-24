@@ -119,8 +119,12 @@ int TestFiresAndObjects()
     f0->Burn();
     f0->SetTemperature(f0->GetMaxMaterialTemperature() * 0.5f);
     if (!h->IsBurning() || !h->IsBurningInside() || h->IsBurningOutside()) return -8;
-    // "Active" is enabled and not burnt out, burning or not: scripts ask before they light.
+    // Enabled points count even when exhausted.
+    FireObject second = h->GetFireChild(1);
+    second.SetEnergy(-1.f);
+    if (!second.IsBurned() || second.GetEnergy() != -1.f) return -83;
     if (h->IsCompletelyBurning() || h->GetNumActiveFireChilds() != 2) return -9;
+    second.SetEnergy(1.f);
     if (OEFire::GetHeatRelease(f0) <= 0.0f) return -10;
 
     // Map FireObject and FireObjectList
@@ -136,6 +140,8 @@ int TestFiresAndObjects()
     if (mf->IsBurning()) return -13;
     mf->Restart();
     if (!mf->IsBurning()) return -14;
+    mf->SetEnergy(1.5f);
+    if (mf->GetEnergy() != 1.5f) return -84;
     mf->SetEnergy(0.5f);
     if (mf->GetEnergy() < 0.49f || mf->GetEnergy() > 0.51f) return -15;
 
@@ -148,6 +154,8 @@ int TestFiresAndObjects()
     GameObjectList vl = Game::GetGameObjects("engine_1");
     Vehicle v(vl.GetObject(0));
     if (!v.IsValid()) return -18;
+    v.SetEnergy(-1.f);
+    if (v.GetEnergy() != -1.f || v.GetNumActiveFireChilds() != 1) return -85;
     v.SetMaxEnergy(200.0f);
     v.SetEnergy(250.0f);
     if (v.GetEnergy() != 250.0f) return -80;

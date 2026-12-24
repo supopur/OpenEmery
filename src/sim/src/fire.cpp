@@ -1241,9 +1241,8 @@ bool FireSystem::set_value(const World& world, ObjectId object_id, FireId fire, 
         return true;
     case FireValue::Energy:
         if (!o) return false;
-        o->energy = std::max(0.0f, value);
+        o->energy = value;
         o->damaged = false; // assignment supersedes damage pending this tick
-        if (o->energy > 0) o->destroyed = false;
         touch(*o);
         return true;
     case FireValue::MaxEnergy:
@@ -1302,13 +1301,15 @@ bool FireSystem::set_value(const World& world, ObjectId object_id, FireId fire, 
     case FireValue::Fuel:
         for_fires(object_id, fire, [&](std::uint32_t i) {
             done = true;
-            const float frac = std::clamp(value, 0.0f, 1.0f);
-            fuel_[i] = frac * start_fuel_[i];
-            if (frac > (original_point(i) ? 0.0f : params_.burnt_out_fuel_fraction)) {
+            // Script energy can exceed the nominal load. Keep the public display share bounded.
+            const float load = value * start_fuel_[i];
+            if (!std::isfinite(load)) return;
+            if (value > 0) {
                 flags_[i] &= static_cast<std::uint8_t>(~kBurntOut);
-            } else if (frac <= 0.0f) {
+            } else if (!(flags_[i] & kBurntOut)) {
                 burn_out(i, events);
             }
+            fuel_[i] = load;
         });
         if (o) {
             touch(*o);
@@ -2455,7 +2456,7 @@ std::size_t FireSystem::num_active_fire_children(ObjectId id) const {
     if (o) {
         for (const FireId c : o->children) {
             const std::uint32_t i = index_of(c);
-            n += i != kNone && !(flags_[i] & (kDisabled | kBurntOut)) ? 1 : 0;
+            n += i != kNone && !(flags_[i] & kDisabled) ? 1 : 0;
         }
     }
     return n;

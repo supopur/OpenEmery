@@ -134,18 +134,8 @@ int GameObject::GetNumActiveFireChilds() const {
     if (!s || !oid) {
         return 0;
     }
-    const auto n = static_cast<int>(s->fire().num_active_fire_children(oid));
-    // An object without fire children burns as a whole: its own fire counts as one. The
-    // game's Extinguish refuses targets with none, yet burning cars and trees can be put
-    // out in the original (likely; docs/fire.md "Script API").
-    if (n != 0) return n;
-    if (s->fire().is_burning(oid)) return 1;
-    // Cool checks the same count before ignition on a smoking vehicle.
-    if (s->fire().is_smoking(oid)) {
-        const auto own = s->fire().fire(s->fire().own_fire(oid));
-        if (own && own->active && !own->burnt_out) return 1;
-    }
-    return 0;
+    if (bridge::is_kind(*this, sim::ObjectKind::Vehicle)) return s->fire().destroyed(oid) ? 0 : 1;
+    return static_cast<int>(s->fire().num_active_fire_children(oid));
 }
 
 bool GameObject::HasFireChilds() const {
@@ -380,7 +370,7 @@ float FireObject::GetEnergy() const {
         return 0.0f;
     }
     const auto info = s->fire().fire(fid);
-    return info ? info->fuel : 0.0f;
+    return info && info->start_fuel_mj > 0 ? info->fuel_mj / info->start_fuel_mj : 0.0f;
 }
 
 void FireObject::SetEnergy(float energy) {
@@ -391,7 +381,7 @@ void FireObject::SetEnergy(float energy) {
     }
     if (const auto info = s->fire().fire(fid)) {
         bridge::execute(
-            sim::cmd::SetFireValue{info->object, fid, sim::FireValue::Fuel, std::clamp(energy, 0.0f, 1.0f)});
+            sim::cmd::SetFireValue{info->object, fid, sim::FireValue::Fuel, energy});
     }
 }
 

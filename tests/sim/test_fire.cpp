@@ -1127,6 +1127,9 @@ TEST_CASE("fire: energy assignment and destruction have distinct effects across 
     w.sim.execute(cmd::SetFireValue{car, {}, FireValue::DestroyVehicle, 0});
     w.sim.tick();
     CHECK(w.fire().destroyed(car));
+    w.sim.execute(cmd::SetFireValue{car, {}, FireValue::Energy, 125});
+    CHECK(w.fire().destroyed(car));
+    CHECK(w.fire().energy(car) == 125);
     int count = 0;
     for (const auto& event : w.sim.events()) {
         if (std::holds_alternative<event::Destroyed>(event)) ++count;
