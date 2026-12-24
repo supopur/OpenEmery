@@ -62,6 +62,21 @@ GameObject *Find(const char *name)
     return l.GetObject(0);
 }
 
+int Values()
+{
+    Person p(Find("medic2"));
+    p.SetHealth(1250.f);
+    p.SetLife(-10.f);
+    p.SetMaxHealth(0.f);
+    p.SetMaxLife(-10.f);
+    if (p.GetHealth() != 1250.f || p.GetLife() != -10.f) return -1;
+    if (p.GetMaxHealth() != 0.f || p.GetMaxLife() != -10.f) return -2;
+    p.SetMedicalLifeGain(-10.f);
+    p.SetInjuredLifeDrain(-10.f);
+    if (p.GetMedicalLifeGain() != 0.f || p.GetInjuredLifeDrain() != 0.f) return -3;
+    return 1;
+}
+
 int Setters()
 {
     Person p(Find("medic"));
@@ -207,6 +222,7 @@ TEST_CASE("script: person state setters, flag counts and equipment location") {
     auto sid = host->load_source("Scripts/Game/Command/person_state_test.script", kScript);
     REQUIRE(sid);
 
+    CHECK(call_int(*host, *sid, "Values") == 1);
     CHECK(call_int(*host, *sid, "Setters") == 1);
     const PersonState* ps = sim.persons().find(medic);
     REQUIRE(ps);

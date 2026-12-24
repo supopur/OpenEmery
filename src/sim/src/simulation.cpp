@@ -7826,8 +7826,9 @@ void Simulation::write_snapshot(Snapshot& out) const {
         if (world_.kind(m.slot) == ObjectKind::Vehicle && fire_.is_smoking(m.id) && !fire_.is_burning(m.id))
             s.flags |= kSmoking;
         if (const PersonState* p = persons_.find(m.id)) {
-            s.health = p->injured ? std::clamp(p->life / p->max_life, 0.0f, 1.0f)
-                                  : std::clamp(p->health / p->max_health, 0.0f, 1.0f);
+            const float limit = p->injured ? p->max_life : p->max_health;
+            const float value = p->injured ? p->life : p->health;
+            s.health = limit > 0 ? std::clamp(value / limit, 0.f, 1.f) : 0.f;
             s.flags |= p->dead ? kDead : p->injured ? kInjured : 0u;
             if (p->injured && p->animal_casualty()) s.flags |= kAnimalCasualty;
             if (p->role == PersonRole::Gangster && p->fleeing && !p->arrested && !p->dead && !p->injured)

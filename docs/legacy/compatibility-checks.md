@@ -225,3 +225,12 @@ The four combinations of parking and path pause returned independent
 values. A stationary vehicle starts with parking clear. `IsParking` reads
 the stored flag. Other effects of switching parking on traffic behaviour
 remain unverified.
+
+### Person value setters
+
+Thirty checks on a living person assigned −10, 0, 0.5, 1000 and 1250
+to each of six fields. Health, life and both maxima retained the supplied
+values independently. Medical life gain and injured life drain floored
+negative input at zero. These were immediate reads before the next update.
+OpenEmery keeps the guard against restoring life after death. The HUD
+shows an empty bar for a nonpositive maximum.

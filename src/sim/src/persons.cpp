@@ -236,17 +236,14 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value) {
     }
     switch (what) {
     case PersonValue::Health:
-        p->health = std::clamp(value, 0.0f, p->max_health);
+        p->health = value;
         break;
     case PersonValue::MaxHealth:
-        p->max_health = std::max(1.0f, value);
-        p->health = std::min(p->health, p->max_health);
+        p->max_health = value;
         break;
     case PersonValue::Life:
-        if (p->dead) {
-            break; // the dead stay dead
-        }
-        p->life = std::min(value, p->max_life);
+        if (p->dead) break;
+        p->life = value;
         p->dying = p->injured && p->life == 0 ? WoundRules::revival_reserve : 0;
         if (p->life < p->max_life) p->stable = false;
         break;
@@ -265,8 +262,7 @@ void PersonSystem::set_value(ObjectId id, PersonValue what, float value) {
         }
         break;
     case PersonValue::MaxLife:
-        p->max_life = std::max(1.0f, value);
-        p->life = std::min(p->life, p->max_life);
+        p->max_life = value;
         break;
     case PersonValue::InjuredLifeDrain: p->injured_drain = std::max(0.0f, value); break;
     case PersonValue::ContaminationLifeDrain: p->contamination_drain = std::max(0.0f, value); break;
