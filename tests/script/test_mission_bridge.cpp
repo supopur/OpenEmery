@@ -667,3 +667,33 @@ int CheckCrew()
     REQUIRE_MESSAGE(sid, sid.error().message);
     CHECK(call_int(host, *sid, "CheckCrew") == 1);
 }
+
+TEST_CASE("script: civilian trigger queries filter injury and classify vehicles by type") {
+    auto map = test::flat_map();
+    model::MapEntity trigger;
+    trigger.kind = model::MapEntityKind::Trigger;
+    trigger.name = "gate";
+    trigger.area = model::MapPolygon{{{-300, -300, 0}, {300, -300, 0}, {300, 300, 0}, {-300, 300, 0}}, {}, {}};
+    map.entities.push_back(trigger);
+    Simulation sim(map, SimSetup{});
+    const auto person = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "visitor", {}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "car", {}, 0, kHostPlayer});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("gate.script", R"(
+int Occupants()
+{
+    if (!Game::IsCivilianInTrigger("gate", ACTOR_PERSON, false)) return -1;
+    if (!Game::IsCivilianInTrigger("gate", ACTOR_VEHICLE, true)) return -2;
+    if (Game::IsSquadInTrigger("gate", ACTOR_VEHICLE)) return -3;
+    return Game::IsCivilianInTrigger("gate", ACTOR_PERSON, true) ? 1 : 0;
+}
+)");
+    REQUIRE(sid);
+    CHECK(call_int(**host, *sid, "Occupants") == 0);
+    sim.execute(cmd::InjurePerson{person, InjuryReason::Unknown});
+    CHECK(call_int(**host, *sid, "Occupants") == 1);
+}

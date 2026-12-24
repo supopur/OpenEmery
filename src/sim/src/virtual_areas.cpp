@@ -151,6 +151,37 @@ bool Simulation::point_in_area(const std::vector<Vec3>& polygon, Vec3 point) {
     return polygon.size() >= 3 && inside(polygon, point.x, point.y);
 }
 
+bool Simulation::overlaps_trigger(std::uint32_t slot, const MapTrigger& trigger) const {
+    if (trigger.bounds && trigger.bounds->max.z > trigger.bounds->min.z) {
+        const float z = world_.position(slot).z;
+        const float radius = world_.radius(slot);
+        if (z + radius <= trigger.bounds->min.z || z - radius >= trigger.bounds->max.z) return false;
+    }
+    // An actor must put a corner inside or cross an edge. A box surrounding
+    // the whole trigger and a box that merely rests on its edge both miss.
+    const auto& polygon = trigger.polygon;
+    if (polygon.size() < 3) return false;
+    const Vec3 at = world_.position(slot);
+    float x = world_.radius_xy(slot), y = x;
+    if (const Mover* m = world_.mover(world_.id(slot)); m && m->params.length > 0 && m->params.width > 0) {
+        const float c = std::abs(std::cos(m->heading)), s = std::abs(std::sin(m->heading));
+        x = (c * m->params.length + s * m->params.width) * 0.5f;
+        y = (s * m->params.length + c * m->params.width) * 0.5f;
+    }
+    const std::array<Vec3, 4> box{{{at.x - x, at.y - y, 0}, {at.x + x, at.y - y, 0},
+                                   {at.x + x, at.y + y, 0}, {at.x - x, at.y + y, 0}}};
+    for (std::size_t k = 0, l = box.size() - 1; k < box.size(); l = k++) {
+        const Vec3 point = box[k];
+        bool boundary = false;
+        for (std::size_t i = 0, j = polygon.size() - 1; i < polygon.size(); j = i++) {
+            if (cross(polygon[j], polygon[i], box[l], point)) return true;
+            if (distance_sq(point, polygon[j], polygon[i]) == 0) boundary = true;
+        }
+        if (!boundary && inside(polygon, point.x, point.y)) return true;
+    }
+    return false;
+}
+
 bool Simulation::touches_polygon(std::uint32_t slot, const std::vector<Vec3>& polygon) const {
     if (polygon.size() < 3) {
         return false;

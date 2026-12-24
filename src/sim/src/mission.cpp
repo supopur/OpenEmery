@@ -645,19 +645,10 @@ std::vector<ObjectId> Simulation::trigger_objects(std::string_view name, std::ui
                 out.push_back(world_.id(s));
             }
         }
+        break; // Occupant queries resolve the first matching name.
     }
     std::sort(out.begin(), out.end());
-    out.erase(std::unique(out.begin(), out.end()), out.end());
     return out;
-}
-
-bool Simulation::overlaps_trigger(std::uint32_t slot, const MapTrigger& trigger) const {
-    if (trigger.bounds && trigger.bounds->max.z > trigger.bounds->min.z) {
-        const float z = world_.position(slot).z;
-        const float radius = world_.radius(slot);
-        if (z + radius <= trigger.bounds->min.z || z - radius >= trigger.bounds->max.z) return false;
-    }
-    return touches_polygon(slot, trigger.polygon);
 }
 
 void Simulation::update_trigger_events() {

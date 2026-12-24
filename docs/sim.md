@@ -3082,8 +3082,13 @@ and open houses. Burning people and vehicles contribute to neither count.
 
 The [911 trigger checks](legacy/compatibility-checks.md#trigger-filters-and-overlap)
 cover filter combinations and boundary contact. The [civilian query](legacy/compatibility-checks.md#civilian-and-squad-queries)
-can restrict people to injured civilians and can also match vehicles. OpenEmery
-currently ignores that final argument and only checks people for this query.
+uses the final boolean to require injured civilians. Vehicles of type 0 or
+25–29 count as civilian. Other vehicles count as squad and also pass the
+civilian query when carrying a transport. Occupant queries scan the first
+matching trigger even when its callbacks are disabled. The XY test accepts
+a corner inside or crossing edges. Mere contact and full enclosure of the
+trigger by the actor miss. Actor boxes are estimated from mover dimensions
+and heading or the horizontal radius.
 
 **Map triggers** send repeated callbacks while occupied, including for a stationary
 person in smoke. Filters select objects (1), vehicles (2), people (4), squad vehicles

@@ -381,20 +381,36 @@ bool CollectObstaclesOnTrigger(const char* name, GameObjectList& list, unsigned 
     return any;
 }
 
-bool IsSquadInTrigger(const char* name, unsigned int typeMask) {
-    const sim::Simulation* s = bridge::simulation();
-    return s && named(name) && squad_in(*s, s->trigger_objects(name, trigger_kind_mask(typeMask)));
+static bool squad_vehicle(const sim::Simulation& s, sim::ObjectId id) {
+    const auto type = s.vehicle_type(id);
+    return type != 0 && (type < 25 || type > 29);
 }
 
-// What the last argument means is **unknown**.
-bool IsCivilianInTrigger(const char* name, unsigned int typeMask, bool) {
+bool IsSquadInTrigger(const char* name, unsigned int typeMask) {
     const sim::Simulation* s = bridge::simulation();
     if (!s || !named(name)) return false;
-    const auto ids = s->trigger_objects(name, trigger_kind_mask(typeMask));
-    return std::any_of(ids.begin(), ids.end(), [&](sim::ObjectId id) {
-        const sim::PersonState* p = s->persons().find(id);
-        return p && p->role == sim::PersonRole::Civilian;
-    });
+    for (const auto id : s->trigger_objects(name, trigger_kind_mask(typeMask))) {
+        if (const auto* person = s->persons().find(id)) {
+            if (person->role == sim::PersonRole::Squad) return true;
+        } else if (s->world().kind(s->world().slot(id)) == sim::ObjectKind::Vehicle && squad_vehicle(*s, id)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool IsCivilianInTrigger(const char* name, unsigned int typeMask, bool injured_only) {
+    const sim::Simulation* s = bridge::simulation();
+    if (!s || !named(name)) return false;
+    for (const auto id : s->trigger_objects(name, trigger_kind_mask(typeMask))) {
+        if (const auto* person = s->persons().find(id)) {
+            if (person->role == sim::PersonRole::Civilian && (!injured_only || person->injured)) return true;
+        } else if (s->world().kind(s->world().slot(id)) == sim::ObjectKind::Vehicle) {
+            const auto* mover = s->world().mover(id);
+            if (!squad_vehicle(*s, id) || (mover && !mover->transports.empty())) return true;
+        }
+    }
+    return false;
 }
 
 bool IsSquadInVirtualObject(const char* name) {
