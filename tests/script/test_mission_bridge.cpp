@@ -154,6 +154,8 @@ int Setup()
 
     Mission::StartSingleTimer("t1", 0.10f);
     Mission::StartSingleTimer("paused", 0.10f, true);
+    Mission::PauseTimer("paused");
+    if (!Mission::StopTimer("absent") || Mission::ModifyTimeOut("absent", 1.f) != -1.f) return 0;
     if (!Mission::TimerIsStarted("t1")) return 0;
 
     Mission::SetCountDownColor(1.0f, 0.5f, 0.0f);
@@ -208,6 +210,12 @@ int Queries()
 {
     if (Mission::IsDefaultLogicNegative() || !Mission::IsDefaultLogicPositive()) return 0;
     if (Mission::GetNumObjectivesAccomplished() != 1) return 0;
+    Camera::SetMinCamZ(300.f);
+    Camera::SetMaxCamZ(1500.f);
+    Mission::StartCutScene(false);
+    if (Camera::GetMinCamZ() != 100.f || Camera::GetMaxCamZ() != 100000.f) return 0;
+    Mission::EndCutScene(false);
+    if (Camera::GetMinCamZ() != 300.f || Camera::GetMaxCamZ() != 1500.f) return 0;
     Mission::StartCutScene(true);
     if (!Mission::IsCutSceneRunning()) return 0;
     Mission::EndCutScene(true, 0.5f);

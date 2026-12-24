@@ -525,7 +525,7 @@ template <class A> void fields(A& a, cmd::SetMissionObjectiveState& c) {
     a(c.key, c.accomplished, c.failed);
 }
 template <class A> void fields(A& a, cmd::StartMissionTimer& c) {
-    a(c.name, c.seconds, c.repeat, c.start_paused);
+    a(c.name, c.seconds, c.repeat, c.physics_clock);
 }
 template <class A> void fields(A& a, cmd::StopMissionTimer& c) {
     a(c.name);
@@ -566,7 +566,7 @@ template <class A> void fields(A& a, cmd::ModifyMissionTimer& c) {
     a(c.name, c.seconds);
 }
 template <class A> void fields(A& a, cmd::SetMissionCutscene& c) {
-    a(c.running, c.player);
+    a(c.running, c.player, c.keep_height_limits);
 }
 template <class A> void fields(A& a, cmd::SetMissionBlackBars& c) {
     a(c.shown);

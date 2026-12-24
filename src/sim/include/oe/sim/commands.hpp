@@ -1318,7 +1318,7 @@ struct StartMissionTimer {
     std::string name;
     float seconds = 0.0f;
     bool repeat = false;
-    bool start_paused = false;
+    bool physics_clock = false;
 };
 struct StopMissionTimer {
     std::string name;
@@ -1361,7 +1361,7 @@ struct ResetMissionCounters {};
 struct PauseMissionCountdown {
     bool paused = true;
 };
-// Adds `seconds` (may be negative) to the time a mission timer has left.
+// Changes the configured duration by signed seconds without resetting elapsed time.
 struct ModifyMissionTimer {
     std::string name;
     float seconds = 0.0f;
@@ -1369,6 +1369,7 @@ struct ModifyMissionTimer {
 struct SetMissionCutscene {
     bool running = true;
     PlayerId player = kNoPlayer; // whose camera is in the cut-scene (like the camera commands)
+    bool keep_height_limits = true;
 };
 struct SetMissionBlackBars {
     bool shown = true;

@@ -49,9 +49,9 @@ void add_objective(const char* key, const char* comment, const char* hint, bool 
     }
 }
 
-bool start_timer(const char* name, float seconds, bool repeat, bool paused) {
+bool start_timer(const char* name, float seconds, bool repeat, bool physics_clock) {
     if (!bridge::simulation() || !named(name) || !std::isfinite(seconds) || seconds < 0.0f) return false;
-    bridge::execute(sim::cmd::StartMissionTimer{name, seconds, repeat, paused});
+    bridge::execute(sim::cmd::StartMissionTimer{name, seconds, repeat, physics_clock});
     return true;
 }
 
@@ -133,32 +133,26 @@ int GetNumObjectivesNotAccomplished() {
     return s ? static_cast<int>(s->mission_objectives().size()) - GetNumObjectivesAccomplished() : 0;
 }
 
-// The engine's own win and fail conditions. What they check is **unknown** (likely the
-// map's conditions, which the base campaign's scripts replace): "positive" holds once the
-// mission has had an objective and no cut-scene runs, so that a mission whose objectives
-// appear later does not end at its start; "negative" never does. docs/sim.md "Missions".
 bool IsDefaultLogicPositive() {
-    const sim::Simulation* s = bridge::simulation();
-    return s && s->mission_had_objective() && !s->mission_status().cutscene;
-}
-
-bool IsDefaultLogicNegative() { return false; }
-
-bool StartSingleTimer(const char* name, float seconds, bool startPaused) {
-    // The railway cutscene chains its next two phases with this flag set,
-    // without ever unpausing those timers. Preserve the existing interpretation
-    // outside cutscenes, where the flag's meaning is uncertain.
     const auto* s = bridge::simulation();
-    const bool paused = startPaused && s && !s->mission_status().cutscene;
-    return start_timer(name, seconds, false, paused);
+    return s && s->mission_default_logic(true);
 }
 
-bool StartIntervalTimer(const char* name, float seconds, bool startPaused) {
-    return seconds > 0.0f && start_timer(name, seconds, true, startPaused);
+bool IsDefaultLogicNegative() {
+    const auto* s = bridge::simulation();
+    return s && s->mission_default_logic(false);
+}
+
+bool StartSingleTimer(const char* name, float seconds, bool physics_clock) {
+    return start_timer(name, seconds, false, physics_clock);
+}
+
+bool StartIntervalTimer(const char* name, float seconds, bool physics_clock) {
+    return seconds > 0.0f && start_timer(name, seconds, true, physics_clock);
 }
 
 bool StopTimer(const char* name) {
-    if (!has_timer(name)) return false;
+    if (!bridge::simulation() || !named(name)) return false;
     bridge::execute(sim::cmd::StopMissionTimer{name});
     return true;
 }
@@ -175,11 +169,10 @@ bool ResumeTimer(const char* name) {
     return true;
 }
 
-// Adds seconds to what the timer has left and answers what is left (**likely**).
 float ModifyTimeOut(const char* name, float seconds) {
-    if (!has_timer(name) || !std::isfinite(seconds)) return 0;
+    if (!has_timer(name) || !std::isfinite(seconds)) return -1;
     bridge::execute(sim::cmd::ModifyMissionTimer{name, seconds});
-    return bridge::simulation()->mission_timer_left(name);
+    return bridge::simulation()->mission_timer_duration(name);
 }
 
 bool TimerIsStarted(const char* name) { return has_timer(name); }
@@ -211,11 +204,12 @@ sim::PlayerId camera_target() {
     return s ? s->camera_target() : sim::kNoPlayer;
 }
 
-// The argument's meaning is **unknown**.
-void StartCutScene(bool) { command(sim::cmd::SetMissionCutscene{true, camera_target()}); }
+void StartCutScene(bool keep_height_limits) {
+    command(sim::cmd::SetMissionCutscene{true, camera_target(), keep_height_limits});
+}
 
 // EndCutScene(true, 4.0f): **likely** the camera goes back to where the player had it, in
-// that many seconds. StartCutScene's argument is **unknown**.
+// that many seconds.
 void EndCutScene(bool restore, float seconds) {
     command(sim::cmd::SetMissionCutscene{false});
     if (restore) {

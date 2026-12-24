@@ -53,6 +53,15 @@ void Simulation::release_script_camera(PlayerView& view) {
 }
 
 void Simulation::end_cutscene_cameras() {
+    if (mission_.saved_speed) {
+        game_speed_ = *mission_.saved_speed;
+        mission_.saved_speed.reset();
+    }
+    if (mission_.restore_height_limits) {
+        camera_min_z_ = mission_.saved_min_z;
+        camera_max_z_ = mission_.saved_max_z;
+        mission_.restore_height_limits = false;
+    }
     for (auto& [player, view] : views_) {
         if (view.camera.cutscene) {
             view.camera.cutscene = false;

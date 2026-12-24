@@ -3039,17 +3039,20 @@ running:
 | `OnCheckCommand(cmd, caller, target)` | a command is checked or run; `false` refuses it | **likely**: asked on hover too |
 | `OnPreCommand` / `OnPostCommand` | around a command a player runs | |
 
-In OpenEmery each running campaign tick starts with `Update`, `GetMissionState` and trigger
-checks. Action callbacks precede named timers. Timers due together run in bytewise
-name order and a callback can still cancel a later one. A cutscene holds timers
-already present until it ends, retaining any explicit pause. A new or restarted
-timer runs inside the scene. In particular `Mission::StartSingleTimer` with
-a true third argument advances the next phase during a cutscene. Missions 08,
-14, 17, 19 and 20 use this form. Outside a scene the bridge still interprets
-this flag as an initial pause. The [911 campaign checks](legacy/compatibility-checks.md#campaign-results-for-911)
-found a clock selector instead, with named timers processed before Update.
-The countdown and
-`OETimer` are independent.
+On a running campaign tick, trigger checks precede actions. Countdown expiry
+and named timers precede `Update` and `GetMissionState`. Timers due together
+run in bytewise name order. A callback sees the timer as started and can
+cancel later callbacks or replace itself. Intervals retain excess elapsed
+time, with a 1 ms minimum catch-up interval and 4096 calls per tick at most.
+`ModifyTimeOut` adds to the duration, keeps elapsed time and returns the
+new duration or −1 for a missing name.
+
+The third timer argument selects accumulated game delta (false) or elapsed
+physics ticks (true). Both advance at the same rate in our fixed-step simulation.
+A cutscene holds existing timers independently of explicit pauses. New or
+restarted timers run inside the scene. The countdown and `OETimer` are separate.
+See the [911 campaign checks](legacy/compatibility-checks.md#campaign-results-for-911).
+
 `PlayComment` sets the script playback flag for 70 ticks, an approximation
 independent of client playback and clip length.
 
@@ -3065,9 +3068,10 @@ a source object has no callback.
 `[2]` the equipment (**likely**). A move is reported as `EActionMove` and again as
 `EActionFindPath`, which mission scripts test (**likely**).
 
-**Win and lose rules.** `IsDefaultLogicPositive` is true once the mission has had an
-objective and no cut-scene runs, `IsDefaultLogicNegative` is false. What the original
-checks is **unknown**; the base missions add their objectives in `Start` or later.
+**Win and lose rules.** `IsDefaultLogicPositive` checks that all positive map
+conditions hold, and `IsDefaultLogicNegative` checks for any matching negative
+condition. Empty sets give true and false respectively. Checking these gates
+does not by itself end the mission. Scripts can combine them with objectives.
 
 **Counters** (`Mission::GetCounter`, names without case) are read from the world
 (`Burning Houses`, `Burning Objects`, `Burnt *`, `Injured *`, `Dead *`,

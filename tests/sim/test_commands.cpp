@@ -251,7 +251,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::ResetMissionCounters{},
         cmd::PauseMissionCountdown{false},
         cmd::ModifyMissionTimer{"t1", -2.5f},
-        cmd::SetMissionCutscene{false, PlayerId{2}},
+        cmd::SetMissionCutscene{true, PlayerId{2}, false},
         cmd::SetMissionBlackBars{false},
         cmd::EndMission{2, "ID_REASON", "ID_COMMENT", 3.5f},
         cmd::SetMissionUpdateOnPause{false},

@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <vector>
@@ -29,19 +30,15 @@ struct MissionObjective {
 struct MissionTimer {
     std::string name;
     float duration_seconds = 0.0f;
-    std::uint64_t due_tick = 0;
-    std::uint32_t interval_ticks = 0; // 0 = single-shot
-    std::uint64_t paused_remaining_ticks = 0;
+    double elapsed = 0;
+    std::uint64_t sampled_tick = 0;
+    bool repeat = false;
+    bool physics_clock = false;
+    bool firing = false;
     bool paused = false;
     bool held_by_scene = false;
 
     bool suspended() const { return paused || held_by_scene; }
-    void suspend(bool& reason, bool on, std::uint64_t now) {
-        const bool was = suspended();
-        reason = on;
-        if (!was && suspended()) paused_remaining_ticks = due_tick > now ? due_tick - now : 1;
-        if (was && !suspended()) due_tick = now + paused_remaining_ticks;
-    }
 };
 
 struct MissionScoring {
@@ -86,6 +83,9 @@ struct MissionState {
     std::vector<MissionObjective> objectives;
     bool had_objective = false; // one was ever added (IsDefaultLogicPositive)
     std::vector<MissionTimer> timers;
+    std::optional<float> saved_speed;
+    bool restore_height_limits = false;
+    std::optional<float> saved_min_z, saved_max_z;
     MissionCountdown countdown;
     // Mission::IncCounter and SetCounter, by folded counter name: added to the live count.
     std::map<std::string, std::int32_t> counter_offsets;

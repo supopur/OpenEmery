@@ -166,12 +166,14 @@ std::string_view action_class_name(const Action& action) {
 // --- Commands --------------------------------------------------------------------
 
 void Simulation::continue_mission_from(Simulation& previous) {
-    // Named timers use absolute ticks. Objects, queued actions, selections, triggers
+    // Named timers sample the simulation tick. Objects, queued actions, selections, triggers
     // and pending callbacks belong to the old map and must stay there.
     tick_ = previous.tick_;
     time_of_day_ = previous.time_of_day_;
     game_speed_ = previous.game_speed_;
     money_ = previous.money_;
+    camera_min_z_ = previous.camera_min_z_;
+    camera_max_z_ = previous.camera_max_z_;
     mission_ = std::move(previous.mission_);
     mission_.burning.clear();
     script_presentation_ = std::move(previous.script_presentation_);
@@ -237,16 +239,13 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
             reject("bad mission timer");
             return true;
         }
-        const auto ticks = std::max<std::uint64_t>(
-            1, static_cast<std::uint64_t>(std::ceil(static_cast<double>(t->seconds) / dt_)));
         std::erase_if(mission_.timers, [&](const MissionTimer& x) { return x.name == t->name; });
         MissionTimer timer;
         timer.name = t->name;
         timer.duration_seconds = t->seconds;
-        timer.interval_ticks = t->repeat ? static_cast<std::uint32_t>(ticks) : 0u;
-        timer.paused = t->start_paused;
-        timer.due_tick = tick_ + ticks;
-        timer.paused_remaining_ticks = t->start_paused ? ticks : 0;
+        timer.repeat = t->repeat;
+        timer.physics_clock = t->physics_clock;
+        timer.sampled_tick = tick_;
         const auto at = std::lower_bound(mission_.timers.begin(), mission_.timers.end(), timer.name,
                                          [](const MissionTimer& x, const auto& name) { return x.name < name; });
         mission_.timers.insert(at, std::move(timer));
@@ -257,26 +256,16 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
             if (x.name != p->name) {
                 continue;
             }
-            x.suspend(x.paused, p->paused, tick_);
+            x.paused = p->paused;
         }
     } else if (const auto* m = msg.command.get_if<cmd::ModifyMissionTimer>()) {
         if (!std::isfinite(m->seconds)) {
             reject("bad mission timer");
             return true;
         }
-        const auto delta = static_cast<std::int64_t>(std::llround(static_cast<double>(m->seconds) / dt_));
-        const auto add = [delta](std::uint64_t left) {
-            return static_cast<std::uint64_t>(
-                std::max<std::int64_t>(1, static_cast<std::int64_t>(left) + delta));
-        };
         for (MissionTimer& x : mission_.timers) {
-            if (x.name != m->name) {
-                continue;
-            }
-            if (x.suspended()) {
-                x.paused_remaining_ticks = add(x.paused_remaining_ticks);
-            } else {
-                x.due_tick = tick_ + add(x.due_tick > tick_ ? x.due_tick - tick_ : 0);
+            if (x.name == m->name) {
+                x.duration_seconds = std::clamp(x.duration_seconds + m->seconds, 0.0f, 1.0e7f);
             }
         }
     } else if (const auto* cd = msg.command.get_if<cmd::StartMissionCountdown>()) {
@@ -319,6 +308,10 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
     } else if (const auto* comment = msg.command.get_if<cmd::SetMissionCommentPlaying>()) {
         mission_.comment_ticks = comment->ticks;
     } else if (const auto* active = msg.command.get_if<cmd::SetMissionActive>()) {
+        if (mission_.status.cutscene) {
+            mission_.status.cutscene = false;
+            end_cutscene_cameras();
+        }
         if (active->active) {
             mission_ = {};
             mission_.status.active = true;
@@ -340,7 +333,18 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
     } else if (const auto* scene = msg.command.get_if<cmd::SetMissionCutscene>()) {
         if (mission_.status.cutscene != scene->running) {
             for (auto& timer : mission_.timers) {
-                timer.suspend(timer.held_by_scene, scene->running, tick_);
+                timer.held_by_scene = scene->running;
+            }
+            if (scene->running) {
+                mission_.saved_speed = game_speed_;
+                game_speed_ = 1;
+                if (!scene->keep_height_limits) {
+                    mission_.restore_height_limits = true;
+                    mission_.saved_min_z = camera_min_z_;
+                    mission_.saved_max_z = camera_max_z_;
+                    camera_min_z_ = 100;
+                    camera_max_z_ = 100000;
+                }
             }
             mission_.status.cutscene = scene->running;
         }
@@ -439,12 +443,17 @@ bool Simulation::is_mission_timer_started(std::string_view name) const {
                        [&](const MissionTimer& t) { return t.name == name; });
 }
 
+float Simulation::mission_timer_duration(std::string_view name) const {
+    for (const auto& timer : mission_.timers) {
+        if (timer.name == name) return timer.duration_seconds;
+    }
+    return -1;
+}
+
 float Simulation::mission_timer_left(std::string_view name) const {
-    for (const MissionTimer& t : mission_.timers) {
-        if (t.name == name) {
-            const std::uint64_t left =
-                t.suspended() ? t.paused_remaining_ticks : (t.due_tick > tick_ ? t.due_tick - tick_ : 0);
-            return static_cast<float>(left) * dt_;
+    for (const auto& timer : mission_.timers) {
+        if (timer.name == name) {
+            return std::max(0.0f, timer.duration_seconds - static_cast<float>(timer.elapsed));
         }
     }
     return 0;
@@ -909,6 +918,29 @@ void Simulation::mission_events() {
     }
 }
 
+bool Simulation::condition_met(const model::MapCondition& c) const {
+    std::string key = c.counter;
+    if (key == "houses_burning") key = "burning houses";
+    else if (key == "houses_burnt") key = "burnt houses";
+    else if (key == "objects_burning") key = "burning objects";
+    else if (key == "objects_burnt") key = "burnt objects";
+    else if (key.starts_with("total_injuries_")) key = key.substr(15) + " injuries";
+    else if (key.starts_with("total_deaths_")) key = key.substr(13) + " deaths";
+    const double n = mission_counter(key);
+    const auto& op = c.comparison;
+    return (op == "==" && n == c.value) || (op == "!=" && n != c.value) ||
+           (op == "<" && n < c.value) || (op == "<=" && n <= c.value) ||
+           (op == ">" && n > c.value) || (op == ">=" && n >= c.value);
+}
+
+bool Simulation::mission_default_logic(bool positive) const {
+    // All positives must hold. One matching negative is sufficient.
+    for (const auto& condition : conditions_) {
+        if (condition.positive == positive && condition_met(condition) != positive) return !positive;
+    }
+    return positive;
+}
+
 // Map conditions, checked after movement.
 // Native map rules. A defeat takes priority over a simultaneous win. Scripted campaigns
 // with no map conditions continue to decide the result exclusively in GetMissionState.
@@ -916,18 +948,7 @@ void Simulation::check_conditions() {
     bool positive = false, all = true;
     std::string failure;
     for (const auto& c : conditions_) {
-        std::string key = c.counter;
-        if (key == "houses_burning") key = "burning houses";
-        else if (key == "houses_burnt") key = "burnt houses";
-        else if (key == "objects_burning") key = "burning objects";
-        else if (key == "objects_burnt") key = "burnt objects";
-        else if (key.starts_with("total_injuries_")) key = key.substr(15) + " injuries";
-        else if (key.starts_with("total_deaths_")) key = key.substr(13) + " deaths";
-        const double n = mission_counter(key);
-        const auto& op = c.comparison;
-        const bool met = (op == "==" && n == c.value) || (op == "!=" && n != c.value) ||
-                         (op == "<" && n < c.value) || (op == "<=" && n <= c.value) ||
-                         (op == ">" && n > c.value) || (op == ">=" && n >= c.value);
+        const bool met = condition_met(c);
         const auto& label = c.text.empty() ? c.counter : c.text;
         if (c.objective) {
             const bool achieved = c.positive && met, failed = !c.positive && met;
@@ -962,16 +983,6 @@ void Simulation::begin_mission_tick() {
         return key.starts_with("burning") || key.starts_with("burnt") || key.starts_with("drowning") ||
                key.starts_with("contaminated") || key.starts_with("injured") || key.starts_with("dead");
     });
-    if (mission_running()) {
-        MissionCall call;
-        call.kind = MissionCall::Kind::Update;
-        (void)call_mission(call);
-    }
-    if (mission_running()) {
-        MissionCall call;
-        call.kind = MissionCall::Kind::State;
-        (void)call_mission(call);
-    }
     if (mission_running()) update_trigger_events();
 }
 
@@ -983,27 +994,6 @@ void Simulation::update_mission() {
     if (!conditions_.empty() && (tick_ == 1 || tick_ % 5 == 0)) check_conditions();
     if (!mission_running()) return;
     dispatch_mission_calls();
-
-    // Due timers one at a time, so that one stopping or restarting another takes effect. A
-    // timer started now is due a later tick at the earliest, so this ends.
-    for (;;) {
-        const auto it = std::find_if(mission_.timers.begin(), mission_.timers.end(), [&](const MissionTimer& t) {
-            return !t.suspended() && tick_ >= t.due_tick;
-        });
-        if (it == mission_.timers.end() || !mission_running()) {
-            break;
-        }
-        MissionCall call;
-        call.kind = MissionCall::Kind::Timer;
-        call.name = it->name;
-        call.value = it->duration_seconds;
-        if (it->interval_ticks > 0) {
-            it->due_tick = tick_ + it->interval_ticks;
-        } else {
-            mission_.timers.erase(it);
-        }
-        (void)call_mission(call);
-    }
 
     if (mission_.countdown.active && !mission_.countdown.paused && mission_running()) {
         const auto per_second = static_cast<std::uint32_t>(std::max(1.0f, std::round(1.0f / dt_)));
@@ -1017,6 +1007,51 @@ void Simulation::update_mission() {
                 (void)call_mission(call);
             }
         }
+    }
+    // One physics step per game tick. Sample before callbacks so newly created
+    // timers first advance on the next step, including same-name replacements.
+    for (auto& timer : mission_.timers) {
+        if (!timer.suspended() && timer.sampled_tick < tick_) {
+            const auto steps = timer.physics_clock ? tick_ - timer.sampled_tick : 1;
+            timer.elapsed += static_cast<double>(steps) * dt_;
+        }
+        timer.sampled_tick = tick_;
+    }
+    // Bound catch-up even for malicious sub-millisecond intervals.
+    for (unsigned budget = 4096; budget && mission_running(); --budget) {
+        auto& timers = mission_.timers;
+        const auto it = std::find_if(timers.begin(), timers.end(), [](const MissionTimer& t) {
+            return !t.suspended() && t.elapsed > 0 && t.elapsed + 1e-8 >= t.duration_seconds;
+        });
+        if (it == timers.end()) break;
+        MissionCall call;
+        call.kind = MissionCall::Kind::Timer;
+        call.name = it->name;
+        call.value = it->duration_seconds;
+        it->firing = true;
+        (void)call_mission(call);
+        // Scripts can erase, replace or reallocate the entire collection.
+        const auto fired = std::find_if(timers.begin(), timers.end(),
+                                        [](const MissionTimer& timer) { return timer.firing; });
+        if (fired == timers.end()) continue;
+        if (!fired->repeat) {
+            timers.erase(fired);
+        } else {
+            fired->firing = false;
+            fired->elapsed = fired->duration_seconds > 0
+                                 ? std::max(0.0, fired->elapsed - std::max(0.001f, fired->duration_seconds))
+                                 : 0;
+        }
+    }
+    if (mission_running()) {
+        MissionCall call;
+        call.kind = MissionCall::Kind::Update;
+        (void)call_mission(call);
+    }
+    if (mission_running()) {
+        MissionCall call;
+        call.kind = MissionCall::Kind::State;
+        (void)call_mission(call);
     }
     dispatch_mission_calls();
 }

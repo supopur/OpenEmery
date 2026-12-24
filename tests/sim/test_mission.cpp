@@ -558,6 +558,8 @@ TEST_CASE("native mission conditions: require every positive and give a simultan
                       {false, "houses", ">", 0, true, "No buildings"}};
     for (bool lose : {false, true}) {
         Simulation sim(map, SimSetup{});
+        CHECK_FALSE(sim.mission_default_logic(true));
+        CHECK_FALSE(sim.mission_default_logic(false));
         sim.execute(cmd::Spawn{ObjectKind::Person, "", "one", {}, 0, kNoPlayer});
         sim.tick();
         CHECK(sim.mission_status().result == MissionResult::Running);
@@ -565,6 +567,8 @@ TEST_CASE("native mission conditions: require every positive and give a simultan
         if (lose) sim.execute(cmd::Spawn{ObjectKind::House, "", "house", {}, 0, kNoPlayer});
         sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "car", {}, 0, kNoPlayer});
         for (int i = 0; i < 5; ++i) sim.tick();
+        CHECK(sim.mission_default_logic(true));
+        CHECK(sim.mission_default_logic(false) == lose);
         CHECK(sim.mission_status().result == (lose ? MissionResult::Failed : MissionResult::Succeeded));
         if (lose) CHECK(sim.mission_status().fail_reason == "No buildings");
     }
@@ -633,7 +637,7 @@ TEST_CASE("sim mission: compute_mission_scoring evaluates legacy map scoring row
     CHECK(sc.efficiency == doctest::Approx(0.6f));
 }
 
-TEST_CASE("sim mission: state and triggers precede actions and named timer dispatch") {
+TEST_CASE("sim mission: triggers and timers precede script update and state") {
     using Kind = MissionCall::Kind;
     Simulation sim(trigger_map(), SimSetup{});
     std::vector<Kind> calls;
@@ -654,8 +658,8 @@ TEST_CASE("sim mission: state and triggers precede actions and named timer dispa
         sim.execute(cmd::StartMissionTimer{name, sim.dt()});
     }
     sim.tick();
-    const std::vector<Kind> expected{Kind::Update, Kind::State, Kind::Trigger, Kind::PreAction,
-                                     Kind::Timer, Kind::Timer};
+    const std::vector<Kind> expected{Kind::Trigger, Kind::PreAction, Kind::Timer, Kind::Timer,
+                                     Kind::Update, Kind::State};
     CHECK(calls == expected);
     const std::vector<std::string> fired{"alpha", "gamma"};
     CHECK(timers == fired);
@@ -669,6 +673,7 @@ TEST_CASE("sim mission: cutscene holds prior timers independently of explicit pa
     calls.attach(sim);
     sim.execute(cmd::StartMissionTimer{"old", 4 * sim.dt(), true});
     sim.execute(cmd::StartMissionTimer{"paused", sim.dt(), false, true});
+    sim.execute(cmd::SetMissionTimerPaused{"paused", true});
     ticks(sim, 2);
     sim.execute(cmd::SetMissionCutscene{true});
     sim.execute(cmd::StartMissionTimer{"inside", 2 * sim.dt()});
@@ -727,4 +732,52 @@ TEST_CASE("sim mission: wrecks hold the named patient until freed") {
     CHECK((world.flags(slot) & (kHidden | kInVehicle)) == 0);
     sim.execute(cmd::SetEnclosedPerson{ObjectId{2}, patient});
     CHECK(world.mover(patient)->vehicle == ObjectId{2});
+}
+
+TEST_CASE("sim mission: trigger boundary contact and complete enclosure do not count") {
+    auto map = trigger_map();
+    auto tiny = map.entities.back();
+    tiny.name = "tiny";
+    tiny.area = model::MapPolygon{{{-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}}, {}, {}};
+    map.entities.push_back(tiny);
+    Simulation sim(map, SimSetup{});
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "visitor", {}, 0, kNoPlayer});
+    const auto* m = sim.world().mover(id);
+    REQUIRE(m);
+    const float extent = m->params.length > 0 && m->params.width > 0
+                             ? m->params.length / 2 : sim.world().radius_xy(m->slot);
+    REQUIRE(extent > 1);
+    CHECK_FALSE(sim.is_triggering(id, "tiny"));
+    sim.execute(cmd::SetPosition{id, {50 + extent, 0, 0}});
+    CHECK_FALSE(sim.is_triggering(id, "alarm_zone"));
+    sim.execute(cmd::SetPosition{id, {49 + extent, 0, 0}});
+    CHECK(sim.is_triggering(id, "alarm_zone"));
+}
+
+TEST_CASE("sim mission: interval remainder and replacing a firing single timer") {
+    Simulation sim(SimSetup{});
+    std::vector<int> intervals;
+    std::vector<int> singles;
+    int step = 0;
+    sim.set_mission_handler([&](const MissionCall& call) {
+        if (call.kind != MissionCall::Kind::Timer) return 0;
+        CHECK(sim.is_mission_timer_started(call.name));
+        if (call.name == "interval") {
+            intervals.push_back(step);
+        } else {
+            singles.push_back(step);
+            if (singles.size() == 1) sim.execute(cmd::StartMissionTimer{"once", 2 * sim.dt()});
+        }
+        return 0;
+    });
+    sim.execute(cmd::SetMissionActive{true});
+    sim.execute(cmd::StartMissionTimer{"interval", 1.5f * sim.dt(), true, true});
+    sim.execute(cmd::StartMissionTimer{"once", sim.dt()});
+    for (step = 1; step <= 6; ++step) sim.tick();
+    const std::vector<int> due{2, 3, 5, 6};
+    const std::vector<int> replaced{1, 3};
+    CHECK(intervals == due);
+    CHECK(singles == replaced);
+    CHECK_FALSE(sim.is_mission_timer_started("once"));
 }

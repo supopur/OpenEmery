@@ -784,12 +784,14 @@ class Simulation {
     bool has_mission_objective(std::string_view key) const;
     bool is_mission_objective_accomplished(std::string_view key) const;
     bool all_mission_objectives_accomplished() const;
+    bool mission_default_logic(bool positive) const;
     bool mission_had_objective() const { return mission_.had_objective; }
     // How often the mission handler was called for this, since the simulation was made.
     std::uint32_t mission_calls_made(MissionCall::Kind kind) const {
         return mission_calls_made_[static_cast<std::size_t>(kind)];
     }
     bool is_mission_timer_started(std::string_view name) const;
+    float mission_timer_duration(std::string_view name) const; // -1 when missing
     float mission_timer_left(std::string_view name) const; // seconds; 0: no such timer
     double mission_time() const;                           // seconds since the mission started
     std::int32_t mission_counter(std::string_view name) const;
@@ -1866,6 +1868,7 @@ class Simulation {
     bool overlaps_trigger(std::uint32_t slot, const MapTrigger& trigger) const;
     std::vector<model::MapCondition> conditions_;
     model::LegacyMapScoring legacy_scoring_;
+    bool condition_met(const model::MapCondition& condition) const;
     void check_conditions();
     MissionState mission_;
     MissionHandler mission_handler_;
