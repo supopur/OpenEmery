@@ -279,10 +279,17 @@ void Simulation::gangster_step(PersonState& p, Mover& m, GangsterMemory& mem, st
     case GB::ThrowMolotov: range = r.molotov_range; break;
     default: break;
     }
+    // Only the autonomous gangster scan has the ten-unit inset. Scripted shoot
+    // orders retain their own approach and line-of-sight decisions.
+    const auto in_reach = [&](const PersonState& candidate) {
+        if (b == GB::FistFight || b == GB::ThrowStones || b == GB::ThrowMolotov) return true;
+        const Vec3 delta = world_.position(world_.slot(candidate.id)) - pos;
+        return std::hypot(delta.x, delta.y, delta.z) <= st.range - 10.0f;
+    };
     // The primary target comes first, whoever it is (SetPrimaryTarget), if it can be seen.
     ObjectId target;
     if (cs.primary_target) {
-        if (const PersonState* o = persons_.find(cs.primary_target); o && attackable(*this, *o)) {
+        if (const PersonState* o = persons_.find(cs.primary_target); o && attackable(*this, *o) && in_reach(*o)) {
             const Vec3 at = world_.position(world_.slot(o->id));
             if (distance_xy(centre, at) <= range && line_of_sight(world_, pos, at)) {
                 target = o->id;
@@ -290,7 +297,9 @@ void Simulation::gangster_step(PersonState& p, Mover& m, GangsterMemory& mem, st
         }
     }
     if (!target) {
-        target = find_target(*this, p.id, pos, centre, range, sight, enemy);
+        target = find_target(*this, p.id, pos, centre, range, sight, [&](const PersonState& candidate) {
+            return enemy(candidate) && in_reach(candidate);
+        });
     }
     // A guard shoots only what its gun reaches from where it stands.
     if (target && (b == GB::GuardHostage || b == GB::GuardPassage) &&

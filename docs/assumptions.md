@@ -23,7 +23,7 @@ isolate individual operations. A full gameplay comparison is still pending.
 2. **Patient state.** Sample both state APIs around 20% life and around zero, with and without a carrier.
    The [isolated state checks](legacy/behaviour.md#patient-state) cover grounded patients.
 3. **Distance.** Use two fixed map markers. Compare travel time at a commanded speed with the first
-   distance at which a shot is possible. Script movement uses 62.5 units per metre and combat uses 100.
+   distance at which a shot is possible. Script movement and shooting use a factor of 50.
    The [911 checks](legacy/behaviour.md#movement-and-shooting-distances) isolate movement increments and gangster target selection. Verify actual travel and player-issued shots.
 4. **Command dispatch.** Count checks and side effects per hover, click and queued action.
    Compare against the [individual dispatch traces](legacy/scripts.md#command-checks-in-911).
@@ -64,7 +64,7 @@ An OpenEmery regression test establishes what we implement. Confirmation of pari
 
 | Status | Current rule and evidence | Discriminating check |
 |---|---|---|
-| Partial | [SetSpeed](../src/script/src/api/bridge.hpp) uses 62.5 units per m/s. GetSpeed returns the configured maximum even at rest. [Shooting](../src/script/src/api/violence.cpp), [crowd ranges](../src/sim/src/crowds.cpp) and [physics](../src/sim/include/oe/sim/physics.hpp) use 100 units per metre. [glTF import](../src/codec/include/oe/codec/gltf/gltf.hpp) defaults to 50 units per metre. | [911](legacy/behaviour.md#movement-and-shooting-distances) uses 50 for two movement increments and 50 × range − 10 for gangster target selection. Measure steady travel. Read speed at rest, in motion and while braking. Calibrate each API separately. |
+| Partial | [SetSpeed](../src/script/src/api/bridge.hpp) uses 50 world units per second per script unit. GetSpeed returns the configured maximum even at rest. [Shooting](../src/script/src/api/violence.cpp) uses 50. [Crowd ranges](../src/sim/src/crowds.cpp) and [physics](../src/sim/include/oe/sim/physics.hpp) use 100 units per metre. [glTF import](../src/codec/include/oe/codec/gltf/gltf.hpp) defaults to 50 units per metre. | [911](legacy/behaviour.md#movement-and-shooting-distances) uses 50 for two movement increments and 50 × range − 10 for gangster target selection. Measure steady travel. Read speed at rest, in motion and while braking. Calibrate each API separately. |
 | Inferred | [Paths](../src/script/src/api/paths_math.cpp) use indices as point IDs, closest vertices for point queries and 3D segment distance for distance queries. Valid paths default to 1.6 m/s. Modes 0–3 mean forward, backward, loop and ping-pong. HasArrived checks the forward end in XY. | Query halfway along a sloped segment. Traverse both directions and check endpoints above and below the path. |
 | Choice | [Navigation](sim.md) combines road, mesh and grid routes. Street width is inferred from lane centres. Intersection grouping, signal timing, fallback vehicle dynamics, local passing and parking rotation are tuned. | Compare lane centres, queues, arrival heading and recovery on the same blocked junction. |
 | Partial | [Movement actions](../src/script/src/api/units.cpp) ignore the move boolean, turn float and final glide float. [911 position moves](legacy/scripts.md#command-checks-in-911) distinguish the boolean without a hose. Gliding goes straight through obstacles. | Vary one argument per run and compare collision, duration and completion. |

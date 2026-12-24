@@ -41,7 +41,7 @@ int Speeds()
         return -1;
     // Standing, GetSpeed is the top speed: KH keeps it in a childID and gives it back to SetSpeed.
     float s = car->GetSpeed();
-    if (Math::fabs(s - 8.0f) > 0.05f)
+    if (Math::fabs(s - 10.0f) > 0.05f)
         return -2;
     car->SetSpeed(0.3f);
     if (Math::fabs(car->GetSpeed() - 0.3f) > 0.01f)

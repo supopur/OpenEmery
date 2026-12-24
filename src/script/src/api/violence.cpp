@@ -10,9 +10,7 @@
 namespace oe::legacy_api {
 namespace {
 
-// Script distances are metres, the world is in centimetres (**likely**: SetShootRange(10) in
-// mission 6 is a 10 m range, and a person walks 110 units per second).
-constexpr float kUnitsPerMetre = 100;
+constexpr float kShootRangeScale = 50;
 
 sim::ObjectId target_id(Actor* target) {
     return bridge::valid_ptr(target) ? bridge::as_object(*target) : sim::kNoObject;
@@ -111,16 +109,18 @@ int Person::GetAimTargetID() const {
 }
 
 void Person::SetShootRange(float metres) {
-    set_combat(*this, sim::CombatValue::Range, metres * kUnitsPerMetre);
+    if (GetRole() == ROLE_GANGSTER) set_combat(*this, sim::CombatValue::Range, metres * kShootRangeScale);
 }
 
 void Person::SetShootPower(float power) {
-    set_combat(*this, sim::CombatValue::Power, power);
+    if (GetRole() == ROLE_GANGSTER) set_combat(*this, sim::CombatValue::Power, power);
 }
 
 // The interval between shots in milliseconds (GUARDS_SHOOT_FREQUENCY = 2000 in mission 6).
 void Person::SetShootFrequency(float milliseconds) {
-    set_combat(*this, sim::CombatValue::Interval, milliseconds / 1000.0f);
+    if (GetRole() == ROLE_GANGSTER) {
+        set_combat(*this, sim::CombatValue::Interval, std::trunc(milliseconds) / 1000.0f);
+    }
 }
 
 void Person::SetStoneThrowLifeDuration(float seconds) {

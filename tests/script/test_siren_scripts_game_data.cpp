@@ -163,7 +163,7 @@ void run_siren(const char* mod_folder, const char* vehicle, const char* expected
     check_siren("switched on while driving");
     CHECK(at(car).x > 2000);
     // The mod's own speed, in metres per second: faster than its 6.x without lights.
-    CHECK(sim.world().mover(car)->params.max_speed > 6.5f * 62.5f);
+    CHECK(sim.world().mover(car)->params.max_speed > 6.5f * 50.0f);
     ticks(60);
     check_arrived();
 

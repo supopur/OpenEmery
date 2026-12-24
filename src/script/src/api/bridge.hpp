@@ -21,7 +21,7 @@ namespace oe::legacy_api::bridge {
 // Speeds scripts pass and read are metres per second (**likely**: the base game lands
 // its plane at 80, people walk at 1.7-2.0, cars drive 6-9, BFERF and KH set 6-13); the
 // simulation works in world units per second. docs/sim.md "Script speeds".
-inline constexpr float kUnitsPerScriptSpeed = 62.5f; // world units per metre (**likely**)
+inline constexpr float kUnitsPerScriptSpeed = 50.0f; // route distance per speed unit per second
 
 enum HandleKind : std::uint32_t {
     kNone = 0,

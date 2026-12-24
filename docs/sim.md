@@ -1039,9 +1039,10 @@ Two rule sets (`SimSetup::combat`, `CombatRules`):
 
 **Stats per unit** (`model::CombatStats` in `UnitPrototype::combat`, an **OpenEmery
 extension**: range, power, interval, accuracy; 0 or negative accuracy = the default). The app
-fills `SimSetup::units`; reading them from prototype files is not done yet. A script's
-`SetShootRange` (metres, x100), `SetShootPower` (health per hit), `SetShootFrequency`
-(milliseconds) override them for one object (`CombatState`). Defaults: power 100, interval
+fills `SimSetup::units`; reading them from prototype files is not done yet. For gangsters only,
+`SetShootRange` (×50), `SetShootPower` (health per hit) and `SetShootFrequency`
+(whole milliseconds, truncated) override them for one object (`CombatState`).
+Autonomous shooting checks 3D distance against the effective range minus ten world units. Defaults: power 100, interval
 1.5 s, accuracy 0.8 (`Simulation::shot_stats`).
 
 **Weapons** (`WeaponKind`, `CombatRules::weapons`): the shooter's weapon is a **car rifle** for a
@@ -1549,7 +1550,7 @@ which are real here, so its `move.script` runs unchanged:
 - **`cmd::MoveToPoint`** (`GameObject::PushActionMoveToPoint`, action class
   `EActionMoveToPoint`): the unit glides in a straight line into the present place and
   rotation of another object at the given speed
-  (script m/s × 62.5). Each tick covers the share of what is left that one tick is of the
+  (script m/s × 50). Each tick covers the share of what is left that one tick is of the
   time left, so place and rotation arrive together and evenly; the rotation turns along the
   shortest way (quaternion slerp; tilted objects of the missions keep their tilt). A ground
   vehicle turns at most half a turn a second (`kGlideTurnRate`, **ours**), so a slow glide
@@ -2059,11 +2060,10 @@ The speeds legacy scripts pass and read (`SetSpeed`, `GetSpeed`, `Path::GetPathS
 **likely** metres per second: the base game lands its plane at 80 (288 km/h), people walk
 at 1.7–2.0 and cars drive 6–9 (the editor manual), a dog runs 6.5, BFERF drives 6.4 without
 and 12 with blue lights (23 and 43 km/h), KH 6.0 and 13. The script layer converts with
-**62.5 world units per metre** (`bridge::kUnitsPerScriptSpeed`, **likely**: a person model
-is 111 units tall, the walk clip's step is about 42 units; vehicle models are compressed,
-40–60 units per metre). A comment in base `Mission_11.script`, "10 units per tick ~
-14,4 km/h", fits 62.5 at 25 ticks a second but does not settle it. Other parts of the
-engine still use their own scale (audio 50, lights 65, shooting ranges 100).
+**50 world units per script speed unit per second** (`bridge::kUnitsPerScriptSpeed`).
+The [911 measurements](legacy/behaviour.md#movement-and-shooting-distances)
+cover two route updates before collision or arrival constraints. Other systems
+can use their own scale.
 
 In OpenEmery `GetSpeed` returns the set top speed, also while the unit stands: every script
 that calls it gives the value back to `SetSpeed` or to a movement (`SetSpeed(GetSpeed() * 0.6f)`

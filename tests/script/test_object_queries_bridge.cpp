@@ -188,7 +188,7 @@ TEST_CASE("script: GameObject queries (distance, prototype, lookat, relative, st
 
     const Mover* m = sim.world().mover(mover);
     REQUIRE(m != nullptr);
-    CHECK(m->params.max_speed == doctest::Approx(3.0f * 62.5f));
+    CHECK(m->params.max_speed == doctest::Approx(3.0f * 50.0f));
 
     for (int i = 0; i < 5; ++i) {
         sim.tick();

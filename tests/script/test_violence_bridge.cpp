@@ -159,7 +159,9 @@ int Settings()
     Person p(Find("gangster"));
     p.SetShootRange(10.f);
     p.SetShootPower(100.f);
-    p.SetShootFrequency(2000.f);
+    p.SetShootFrequency(2000.75f);
+    Person other(Find("victim"));
+    other.SetShootPower(20.f);
     p.SetStoneThrowLifeDuration(10.f);
     p.SetShootAtPsychologist(true);
     p.SetPrimaryTarget(Find("victim"));
@@ -225,7 +227,7 @@ std::int64_t call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
 TEST_CASE("script: gangsters shoot, fight, throw and aim through the legacy API") {
     Simulation sim(setup());
     const ObjectId g = spawn(sim, ObjectKind::Person, "gangster.e4p", "gangster", {0, 0, 0});
-    const ObjectId victim = spawn(sim, ObjectKind::Person, "", "victim", {800, 0, 0});
+    const ObjectId victim = spawn(sim, ObjectKind::Person, "", "victim", {450, 0, 0});
     const ObjectId car = spawn(sim, ObjectKind::Vehicle, "car.e4p", "car", {0, 3000, 0});
     const ObjectId crate = spawn(sim, ObjectKind::Object, "crate.e4p", "crate", {600, 300, 0});
     const ObjectId far_crate = spawn(sim, ObjectKind::Object, "crate.e4p", "far_crate", {1800, 300, 0});
@@ -243,7 +245,8 @@ TEST_CASE("script: gangsters shoot, fight, throw and aim through the legacy API"
     // Settings reach the combat state, in world units and seconds.
     CHECK(call_int(host, sid, "Settings") == 1);
     const CombatState& cs = sim.world().combat(g);
-    CHECK(cs.range == doctest::Approx(1000)); // 10 m
+    CHECK(sim.world().combat(victim).power == CombatState{}.power);
+    CHECK(cs.range == doctest::Approx(500)); // 10 m
     CHECK(cs.power == doctest::Approx(100));
     CHECK(cs.interval == doctest::Approx(2.0f)); // 2000 ms
     CHECK(cs.stone_life == doctest::Approx(10));
