@@ -100,7 +100,7 @@ up to five callbacks:
 | `CheckGroupVisibility` | `bool (GameObject *Caller)` | 32 base, 29 BFERF | which member of a command group fills the group's one button slot |
 | `CheckTarget` | `bool (GameObject *Caller, Actor *Target, int childID)` | all | is this target valid for this unit; runs on hover (**likely**) |
 | `PushActions` | `void (GameObject *Caller, Actor *Target, int childID)` | all base, 409 BFERF | carry the command out: queue actions, or change state at once |
-| `PushActionsWithPosition` | `(GameObject*, float, float, float)` | none in base or BFERF; 9 in Montana | a command queued with `PushActionExecuteCommand(mode, name, Vector&)` calls this instead of `PushActions`, without `CheckTarget` (**likely**); Montana station starts loop without it |
+| `PushActionsWithPosition` | `(GameObject*, float, float, float)` | none in base or BFERF; 9 in Montana | a command queued with `PushActionExecuteCommand(mode, name, Vector&)` calls this instead of `PushActions`, without `CheckTarget` ([911 checks](#command-checks-in-911)); Montana station starts loop without it |
 
 The setters describe the command to the engine; the host records them
 (`oe/script/legacy_commands.hpp`). Their meaning, **likely** from how the scripts use them:
@@ -238,6 +238,48 @@ the target, else the default action. Hovering a button only shows its tooltip, a
 interface the last answer from the world stays (092527 reads "Bieber 20/22 - Bewegen" with the
 pointer on *Streifenpfad 2*). With the debug desk's *Objekt anzünden* picked, a tree under the
 pointer shows "Debug Leitstelle - Objekt anzünden".
+
+#### Command checks in 911
+
+The [911 checks](behaviour.md#911-compatibility-measurements) supplied a valid
+caller and a known command with logging callbacks. The two direct calls used
+a session allowing immediate execution. The queued checks varied position
+versus actor, target checking on or off, and acceptance or refusal.
+
+| Entry | Observed callback order |
+|---|---|
+| Direct, caller only | `PushActions` with no target and child 0 |
+| Direct, actor supplied | `PushActions` with that target and child 0 |
+| Queued actor, checks enabled | `CheckTarget` once, then `PushActions` only on acceptance |
+| Queued actor, checks disabled | `PushActions` only |
+| Queued position | `PushActionsWithPosition` only |
+
+No case called `CheckPossible`. The queued actor kept child 42 through
+both callbacks. The direct entry has a session restriction and can reject
+multiplayer execution before looking up the command. The two direct forms
+do not establish how KH's extra fourth argument behaves.
+
+Separate checks isolated candidate selection with controlled input order.
+
+- Group numbers sort ascending, preserving assignment order within each
+  group even when priorities are reversed.
+- The ordinary comparison kept the first of two 2000s. With −100000
+  and −100001 neither won. A lone −200000 ran through the single-candidate
+  shortcut. Double-click chose the first eligible entry even at 100 versus 105.
+- An accepted current movement command won over both 2000 and 3000.
+  On refusal, 3000 won. On a self click with self activation, the first
+  possible caller needed no target check. With self activation off, the
+  same caller was checked against itself.
+
+These checks do not count how many times the interface initiates a search
+during hover or button press.
+
+For movement, 72 combinations covered six insertion modes, three target
+forms, the move flag and hose attachment. All connected cases selected
+hose movement. Without a hose, changing the flag selected a different
+route request for a position. Both actor and ID forms still used the
+actor route and forwarded the requested target point. The resulting
+path and final approach remain open.
 
 #### Default actions
 
@@ -406,7 +448,7 @@ unknown, this is our reading of the data; each such point is in the
 #### Commands that run other commands
 
 - `Game::ExecuteCommand(name, Caller[, Target[, childID]])` runs a command at once (75 calls in
-  BFERF's freeplay). It **likely** skips `CheckPossible` and runs `PushActions`. The SDK lists only
+  BFERF's freeplay). See [911 dispatch results](#command-checks-in-911). The SDK lists only
   the two- and three-argument forms; KH also calls a **four-argument form**
   (`Game::ExecuteCommand("ZZ_Schnitt", Owner, Owner, 200)`, `Wasserlogik.script`). The fourth
   argument is **likely** the `childID` given to `PushActions`, as in `PushActionExecuteCommand`
@@ -414,8 +456,7 @@ unknown, this is our reading of the data; each such point is in the
   overload is in `api/legacy/em4-script-api-extra.json`, since the SDK model lacks it.
 - `GameObject::PushActionExecuteCommand(mode, name, Target = NULL, childID = 0, bool
   CheckTarget = true)` queues a command as an action of the unit. When the action is reached
-  the command runs, after its `CheckTarget` unless the last argument is false (**likely**, from
-  the SDK's parameter name). BFERF passes `childID` as a **step number** (GetAxe: 0 = walk to
+  the command runs, after its `CheckTarget` unless the last argument is false ([911 checks](#command-checks-in-911)). BFERF passes `childID` as a **step number** (GetAxe: 0 = walk to
   the vehicle, 42 = open the door; `ZZ_Evacuate` 1–4) or as a **parameter** (an event id, a
   sound handle, a person type), and re-queues the same command to build state machines and
   timers (`PushActionWait(n)` then execute itself; some loops run every tick).

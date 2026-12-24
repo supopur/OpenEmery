@@ -13,6 +13,9 @@ the clock flag and timeout adjustment questions in mission.cpp.
 See [911 speed and targeting checks](legacy/behaviour.md#movement-and-shooting-distances)
 for the scope of the conversion guesses in bridge.hpp and violence.cpp.
 
+[911 dispatch checks](legacy/scripts.md#command-checks-in-911) cover the direct
+call in execute_command.cpp and distinguish the position flag in units.cpp.
+
 ## src/sim
 
 ### include/oe/sim/commands.hpp
