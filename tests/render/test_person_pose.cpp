@@ -369,6 +369,13 @@ TEST_CASE("person pose: hand attachment offset aligns Z-up props with hand_r") {
         CHECK(apply(m, {0, 1, 0}) == Vec3{0, 1, 0});
         CHECK(apply(m, {0, 0, 1}) == Vec3{0, 0, 1});
     }
+    // Carry by the front grip. When cutting the right hand moves to the rear grip.
+    const Mat4 carried = hanging * hand_attachment_offset("idleequipped", model::kEquipChainsaw);
+    CHECK(apply(carried, {-1, 0, -1}) == Vec3{1, 0, -1});
+    const Mat4 cutting = rolled * hand_attachment_offset("UseSaw", model::kEquipChainsaw);
+    CHECK(transform_point(cutting, {25, 0, 0}) == Vec3{0, 0, 0});
+    CHECK(transform_point(cutting, {0, 0, 0}) == Vec3{0, 25, 0});
+    CHECK(apply(cutting, {0, 0, -1}) == Vec3{1, 0, 0});
     // Guns, axe, megaphone and idleequipped2 keep raw hand_r (identity).
     for (std::string_view clip : {"pistoltarget", "targetrifle", "idlegun", "idlerifle", "useaxe", "idleequipped2", "talkmegaphone"}) {
         const Mat4 m = hand_attachment_offset(clip);

@@ -1677,6 +1677,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
                 box.rotation.m[row][col] = world.m[row][col];
             }
         }
+        std::optional<Mat4> held_hand;
         for (const auto& part : placed[i].parts) {
             bool shown = part.burn_visible && (part.child < 0 || part.child_on);
             if (part.child >= 0) {
@@ -1736,23 +1737,26 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
             if (part.model && part.model->skinned) {
                 const std::optional<Mat4> hand =
                     animate_part(renderer, scene, part, *b, latest, anim_dt_ms, person, local, part_bounds);
-                // A model a script put in the hand wins over the equipment's own.
-                const auto& names = latest.animation_names;
-                if (hand && b->equipment != 0) {
-                    hose_hands_[id.value] = render::transform_point(world * part.offset * *hand, {0, 0, 0});
-                }
-                if (hand && b->hand_model && names && b->hand_model < names->size()) {
-                    hold(stream, scene, id, (*names)[b->hand_model], world * part.offset * *hand);
-                } else if (hand && b->equipment != 0) {
-                    bool connected = false;
-                    for (const auto& h : latest.hoses) {
-                        connected = connected || h.holder == id;
-                    }
-                    hold(stream, scene, id, render::equipment_prototype(b->equipment, connected),
-                         world * part.offset * *hand);
-                }
+                // The main mesh comes first. A second animated person attached for
+                // ladder carrying must never replace the lead firefighter's hand.
+                if (shown && hand && !held_hand && (b->equipment || b->hand_model))
+                    held_hand = world * local * *hand;
             } else if (part_bounds) {
                 include_pick_box(*part_bounds, part.model->render.bounds, local);
+            }
+        }
+        if (held_hand) {
+            if (b->equipment)
+                hose_hands_[id.value] = render::transform_point(*held_hand, {0, 0, 0});
+            // A model a script put in the hand wins over the equipment's own.
+            const auto& names = latest.animation_names;
+            if (b->hand_model && names && b->hand_model < names->size()) {
+                hold(stream, scene, id, (*names)[b->hand_model], *held_hand);
+            } else if (b->equipment) {
+                const bool connected = std::ranges::any_of(latest.hoses, [&](const auto& h) {
+                    return h.holder == id;
+                });
+                hold(stream, scene, id, render::equipment_prototype(b->equipment, connected), *held_hand);
             }
         }
         if (update_box) {
@@ -2069,7 +2073,9 @@ std::optional<Mat4> SimView::animate_part(drivers::Renderer& renderer, Scene& sc
     }
     const std::string_view hand_clip =
         (!f.upper.name.empty() && !mc.upper_mask.empty()) ? f.upper.name : f.body.name;
-    return anim_world_[static_cast<std::size_t>(mc.hand_r)] * render::hand_attachment_offset(hand_clip);
+    const auto equipment = state.hand_model ? 0u : state.equipment;
+    return anim_world_[static_cast<std::size_t>(mc.hand_r)] *
+           render::hand_attachment_offset(hand_clip, equipment);
 }
 
 Mat4 SimView::place_held(sim::ObjectId id, const sim::ObjectState& state, const sim::Snapshot& latest,

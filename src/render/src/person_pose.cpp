@@ -242,33 +242,44 @@ std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connecte
     return {};
 }
 
-Mat4 hand_attachment_offset(std::string_view clip) {
+Mat4 hand_attachment_offset(std::string_view clip, std::uint32_t equipment) {
     const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
     const auto is = [&](std::string_view name) {
         const auto same = [&](char a, char b) { return lower(a) == b; };
         return clip.size() == name.size() && std::equal(clip.begin(), clip.end(), name.begin(), same);
     };
+    Mat4 r;
+    // During the cut the right hand grips the rear handle, about 25 units
+    // along the saw's +X from the front grip. The bar follows the wrist down.
+    if (equipment == model::kEquipChainsaw && is("usesaw")) {
+        r.m[0] = {0, 0, -1, 0};
+        r.m[2] = {1, 0, 0, -25};
+        return r;
+    }
     // Hanging arm / hose / flag: hand_r +X points down and +Z points forward.
     // Rotate -90 deg about Y so prop +X -> hand +Z (forward) and prop +Z -> hand -X (up).
     if (is("idleequipped") || is("walkequipped") || is("runequipped") || is("usehose") || is("waveflag")) {
-        Mat4 r;
         r.m[0][0] = 0;
         r.m[0][2] = -1;
         r.m[2][0] = 1;
         r.m[2][2] = 0;
-        return r;
     }
     // Forward arm with rolled wrist: hand_r +X points forward, +Y up, +Z right.
     // Rotate -90 deg about X so prop +Y -> hand -Z (left) and prop +Z -> hand +Y (up).
-    if (is("useextinguis") || is("usesaw") || is("usescissors")) {
-        Mat4 r;
+    else if (is("useextinguis") || is("usesaw") || is("usescissors")) {
         r.m[1][1] = 0;
         r.m[1][2] = 1;
         r.m[2][1] = -1;
         r.m[2][2] = 0;
-        return r;
     }
-    return {};
+    // The chainsaw bar extends toward local -X. Turn it around the grip, keeping Z up.
+    if (equipment == model::kEquipChainsaw) {
+        for (auto& row : r.m) {
+            row[0] = -row[0];
+            row[1] = -row[1];
+        }
+    }
+    return r;
 }
 
 std::string_view ScriptedClip::update(std::string_view scripted, bool loops, double duration_ms, double dt_ms,

@@ -122,6 +122,20 @@ each skinned person its own bone palette and draws the equipment prototype at th
 `hand_r` (the nozzle while its hose is connected). Snapshots carry what this needs
 (`ObjectState::equipment`, `animation`, `action`, `Snapshot::animation_names`).
 
+The first visible skinned part with a right hand supplies the grip for the whole
+person. The main mesh comes first. Montana's `mpfd_ff` has a second firefighter
+(`secondFF`) about 193 units behind it for carrying a ladder. That child also
+has a right hand, even while hidden. It must not move the lead firefighter's
+equipment, scripted props or hose endpoint.
+
+The base chainsaw's bar extends toward model −X and down from the grip. The
+viewer turns the saw 180° around local Z for carrying. For `usesaw` the right
+hand takes the rear handle (estimated at +25 along model X). Model +X follows
+the wrist's +Z and model −Z follows the wrist's +X, so the front grip reaches
+toward the left hand and the bar follows the cutting stroke. Checked visually
+on Montana's `mpfd_ff`. A script replacing the equipment model keeps the ordinary
+clip rotation.
+
 A clip a script switches to (`PushActionSwitchAnim`) plays as `Data/Specs/animationinfo.xml`
 says: a looping one (`mode="1"`, `idleequipped2`) whenever the person is idle, until something
 replaces it; a one-shot one (`mode="0"`, `putobj03_b`, `kneeldown`) once, and then it **holds its

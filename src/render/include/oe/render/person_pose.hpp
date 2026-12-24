@@ -189,7 +189,8 @@ std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connecte
 // `runequipped`, `usehose`, `waveflag`) or whose wrist is rolled 90° (`useextinguis`,
 // `usesaw`, `usescissors`). Guns, `useaxe`, `idleequipped2` and `talkmegaphone` already
 // match `hand_r` and return identity (docs/legacy/animations.md).
-Mat4 hand_attachment_offset(std::string_view clip);
+// Pass the held equipment for model-specific grip corrections, zero for a script prop.
+Mat4 hand_attachment_offset(std::string_view clip, std::uint32_t equipment = 0);
 
 // Above this a moving person runs (world units per second; walking is about 110).
 inline constexpr float kPersonRunSpeed = 190;
