@@ -4,12 +4,14 @@
 #include "api/bridge.hpp"
 
 #include "legacy_api.hpp"
+#include "oe/script/script_report.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include <numbers>
+#include <string>
 #include <tuple>
 
 namespace oe::legacy_api {
@@ -24,6 +26,15 @@ using sim::operator*;
 constexpr float kAnyGap = 30;
 constexpr float kTreatGap = 40;
 constexpr float kDoorGap = 60;
+constexpr float kCraneStandOff = 0.65f; // share of the crane's reach a flatbed keeps from its load
+constexpr float kHoseStandOff = 0.7f;   // share of the hose or cannon range a unit stands off
+// A boat stands this many stage radii from the centre, away from the water, to take a trailer.
+constexpr float kBoatStageFactor = -0.7f;
+// Installing a bridge: close enough to stay where the truck stands, the room it takes before
+// the bank to approach, and how far from those points it looks for ground to stand on. **likely**
+constexpr float kBridgeInstallReach = 400;
+constexpr float kBridgeApproachRoom = 270;
+constexpr float kBridgeApproachSearch = 150;
 constexpr float kMegaphoneGap = 400;
 constexpr float kHouseSafeGap = 600;
 constexpr float kHoseGap = 40; // at a hydrant or a vehicle's hose connector
@@ -77,7 +88,7 @@ oe::Vec3 target_point(const sim::Simulation& s, sim::ObjectId target, oe::Vec3 f
         // The flatbed works from beside the wreck. Driving up to the rear
         // door can put the truck's centre inside the collision footprint.
         const float distance = sim::distance_xy(from, centre);
-        const float stand_off = sim::kCraneReach * 0.65f;
+        const float stand_off = sim::kCraneReach * kCraneStandOff;
         if (distance <= stand_off) return from;
         auto point = centre + (from - centre) * (stand_off / distance);
         point.z = s.ground_height(point.x, point.y);
@@ -141,7 +152,7 @@ oe::Vec3 target_point_of(const Actor& target, const Actor* caller, TargetPoint t
     const sim::ObjectId tid = bridge::as_object(target);
     const sim::ObjectId cid = bridge::valid_ptr(caller) ? bridge::as_object(*caller) : sim::kNoObject;
     const auto& fp = s->fire().params();
-    const float reach = (is_kind(*s, cid, sim::ObjectKind::Vehicle) ? fp.cannon_range : fp.hand_range) * 0.7f;
+    const float reach = (is_kind(*s, cid, sim::ObjectKind::Vehicle) ? fp.cannon_range : fp.hand_range) * kHoseStandOff;
     if (tid) {
         const oe::Vec3 from = cid ? world_pos(*s, cid) : world_pos(*s, tid);
         return target_point(*s, tid, from, tp, reach);
@@ -247,9 +258,13 @@ void GameObject::PushActionMove(ActionInsertMode mode, int target_id, TargetPoin
         if (!s) return;
         for (const auto& stage : s->landing_stages()) {
             if (!stage.trailer || stage.id != static_cast<std::uint32_t>(target_id)) continue;
-            if (auto stand = s->landing_point(stage, -0.7f)) push_move(*this, mode, *stand);
+            if (auto stand = s->landing_point(stage, kBoatStageFactor)) {
+                push_move(*this, mode, *stand);
+                return;
+            }
             break;
         }
+        script::report_rejected("PushActionMove: no usable trailer stage " + std::to_string(target_id));
         return;
     }
     if (tp == TARGET_INSTALL_FGRB) {
@@ -264,13 +279,13 @@ void GameObject::PushActionMove(ActionInsertMode mode, int target_id, TargetPoin
             // The end of the span can be on the last dry cell. Leave
             // room for the truck's front without exceeding installation reach.
             const float length = sim::distance_xy(bank, site.centre);
-            if (sim::distance_xy(truck, bank) <= 400) {
+            if (sim::distance_xy(truck, bank) <= kBridgeInstallReach) {
                 push_move(*this, mode, truck);
                 break;
             }
-            const auto approach = length > 1 ? bank + (bank - site.centre) * (270.f / length) : bank;
-            auto stand = s->grid().nearest_passable(sim::MoverClass::SquadCar, approach, 150);
-            if (!stand) stand = s->grid().nearest_passable(sim::MoverClass::SquadCar, bank, 400);
+            const auto approach = length > 1 ? bank + (bank - site.centre) * (kBridgeApproachRoom / length) : bank;
+            auto stand = s->grid().nearest_passable(sim::MoverClass::SquadCar, approach, kBridgeApproachSearch);
+            if (!stand) stand = s->grid().nearest_passable(sim::MoverClass::SquadCar, bank, kBridgeInstallReach);
             push_move(*this, mode, stand.value_or(bank));
             break;
         }

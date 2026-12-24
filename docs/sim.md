@@ -112,6 +112,8 @@ What the legacy `GameObject::PushAction…` calls of command scripts become
   script's time.
 - A plain hinge about Z (no morph clip, no `Motion`) turns by its `OpenAngle`. A side door stops at
   68 degrees; a rear door keeps its angle. Hinges about Y (hatches) do not swing yet.
+- Shutting a vehicle door plays the compat rules' `door_close_sound` (`OpenEmery/compat.toml`);
+  empty, it is silent.
 
 People inside a vehicle accept only `LeaveVehicle`, `Wait`, `DeleteOwner` and
 `SwitchAnim`; other actions are rejected.
@@ -522,6 +524,33 @@ plus its owner player, owner object, calling script, callback and `user` number.
   ticks like `game_speed 0` (commands and UI still apply). Replicated with the widgets
   (protocol 12).
 
+## Compatibility rules
+
+What the original engine knows by name and the game's files do not say: `model::CompatRules`
+(`oe/model/compat.hpp`), in `SimSetup::compat`. No such name belongs in C++ (D-153).
+
+- **Ours** is `data/engine/OpenEmery/compat.toml`, built into the program
+  (`codec::native::built_in_compat`), so a server needs no engine data folder. A test that
+  builds a `SimSetup` by hand starts with empty rules; set them from `built_in_compat()` if
+  they matter.
+- **A mod's** `OpenEmery/compat.toml` lies over it key by key (`server::load_compat`, every
+  mounted copy, lowest first): each value, each entry of `[default_transports]` and
+  `[max_open_events]`, each list of `[lists]` and each field of `[squad]` it sets replaces
+  that one; its `[[collapse]]` entries replace all collapses; the rest stays. A value of the
+  wrong type is left out with a warning, a file of bad TOML is skipped with one.
+- **Keys:**
+
+| Key | What |
+|---|---|
+| `bridge_segment`, `_length`, `_height` | The floating section of a laid bridge ("Water and air"). A mod that names a segment and no length keeps ours; with a length of 0 the server takes its model's |
+| `door_close_sound` | "Vehicle doors" |
+| `[default_transports]` | Transport places by vehicle type where the prototype and the seat table give none |
+| `[max_open_events]` | "Freeplay", call variety |
+| `[lists]` `campaign_sirens`, `campaign_voice_banks` | Dispatch sirens and order replies of a campaign mission |
+| `[lists]` `person_<type>_prototypes`, `_commands`, `rail_vehicle_folders` | Person types; vehicles on rails |
+| `[squad]` | The `--squad` units where the mod has none that fit |
+| `[[collapse]]` | A collapse a mission starts with: the pieces named `debris` (prototype holding `debris_prototype`) are thrown at the person `victim`, those holding `at_trigger_prototype` at the object `trigger`, which catches fire. Only if `trigger`'s prototype holds `trigger_prototype`. Base mission 1's church |
+
 ## Mod settings
 
 `oeconfig.toml` of mods (`namespace OEConfig`, [modding/openemery-api.md](modding/openemery-api.md)).
@@ -743,8 +772,15 @@ person this tick.
   Continuous heat exposure uses the fire system's material rules.
 
 `GetPersonType` uses the squad role and prototype data, with fallbacks for
-prototypes missing a task type. Exposure uses the person's actual resistance
-values independently of this classification.
+prototypes missing a task type (**likely**): the original's command names, the
+squad service and the contamination resistances. What those leave open comes
+from `[lists]` in `compat.toml`: `person_<type>_commands` (command names) and
+`person_<type>_prototypes` (parts of prototype paths, without case), where
+`<type>` is `leader_rescue_dog`, `doctor`, `engineer`, `diver`, `sharpshooter`,
+`shooter`, `psychologist`, `scout`, `paramedic`, `police`, `firefighter_abc`,
+`firefighter_mask` or `firefighter_normal`. No mod's names are in the code.
+Exposure uses the person's actual resistance values independently of this
+classification.
 
 ### Contamination
 
@@ -1023,6 +1059,8 @@ Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCr
   (crane, boat trailer loading a boat). Unload uses the water side of the requested
   [boat launch](boat-launch.md) or sets the load down behind the vehicle. A vehicle
   that rolled off a transporter is commandable again. DropWithCrane puts it at the point.
+- Removing a carrier (returning to base, a script's removal, stuck traffic) sets its load down where
+  the carrier stood, free again, unless the same removal takes the load too.
 - Trains: `SetTrainWaggon` couples waggons (`Mover::waggons`, one train each); they line up straight
   behind the train, spaced by their bounding radii.
 - PutInBase: a person removes the person it holds (arrest or link); a vehicle removes its arrested
@@ -1924,7 +1962,10 @@ queues a rail run from the selected end of the path (**likely**, inferred from M
 The train follows the authored points and heights at path speed, independent of street
 lanes, junctions and closed crossing terrain. It retains its separate `GetSpeed` setting.
 Replacing or removing the assignment cancels that run. Pause and path completion
-use the usual path actions and mission callbacks.
+use the usual path actions and mission callbacks. The same run carries unowned boats,
+ships and drowning people (flood currents). They join the current at its nearest
+stretch from where they are, unless they are hidden or off the map, and are not moved
+back to its start.
 
 Montana's `DummyTrain` picks one of two tracks using the speed setting and never queues
 `PushActionUsePath`. In a command-only run on the mission map, the locomotive completed
@@ -1960,7 +2001,9 @@ views create and drop what they draw.
 Maps can also place civilian cars partway along a vehicle spawn route. Montana's
 mission map does this on ten routes. These cars retire with the stream at the exit,
 retain their map IDs and use no spawn slots. The snapshot omits them from the list
-of newly spawned objects. A parked car or a unit on a separate patrol stays independent.
+of newly spawned objects. A parked car or a unit on a separate patrol stays independent,
+and so does a named map vehicle (a name other than "Unnamed"): scripts find it by that
+name, so it is never traffic and stays at the end of its path.
 
 **Stuck traffic and gridlock recovery.** Spawned traffic leaves on successful completion
 of its final non-repeating path, or when its path fails. Untouched NPC traffic (spawned
@@ -1968,7 +2011,8 @@ vehicles and pedestrians, plus placed unnamed NPC vehicles following a map path)
 stays within 800 units (vehicles) or 300 units (pedestrians) for 30 s is removed
 as stuck (`traffic_stuck`), unless held by a police roadblock. A vehicle queued behind
 another vehicle gets 60 s. Both limits include additional time for red lights. Explicit
-removal, path deletion flags and returns to base still work. Spawners check the chosen
+removal, path deletion flags and returns to base still work. A removed vehicle's
+passengers and transports are reported as removed with it. Spawners check the chosen
 vehicle's footprint in addition to the 500-unit spacing rule.
 
 As a last resort against gridlock (`ghost_time`), an NPC vehicle jammed for 20 s behind
@@ -2430,12 +2474,17 @@ A bridge layer can install once at a [mapped span](formats/e4m.md). Clicking
 within 300 units selects the site and sends the truck to the nearer bank.
 The action requires the truck within 500 units of either bank and consumes
 one load. The first truck to finish claims the crossing. It stamps a road
-deck 164 units wide on the ground grid and updates pedestrian navigation.
-Replicated pontoon sections use the map site's prototype reference, with a
-225-unit length and 34-unit height inferred from the model. The number of
+deck on the ground grid, as wide as the site's record says (164 units on the
+base maps), and updates pedestrian navigation. Replicated pontoon sections use
+the site's own prototype reference or else the compat rules' `bridge_segment`,
+with its length and height (225 and 34 units, inferred from the model). The number of
 sections rounds up, with slight overlap to avoid gaps. Deployment time,
 reach and deck height are approximations. Named `bridge_install*` markers
 without a span still accept an installation but supply no deck geometry.
+
+Boats and ships do not sail through each other: one whose next step would press into another
+vessel's hull stops and waits. After 5 s it passes through that one, so two meeting head on
+in a narrow channel cannot hold each other for good (OpenEmery rule).
 
 When a script activates Deep Water after a Diver zone, the local dive area remains active
 in both the grid and the navigation mesh. Mission 20 sets up its flooded harbour in this order.
@@ -2827,8 +2876,9 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
 
 - **State (`FreeplayState`):** deterministic RNG (`std::mt19937` seeded from `FreeplayParams::seed`, falling back to `SimSetup::seed`; the server sets that to a new number each game, `OE_SEED=<n>` repeats one, D-151), `event_frequency_factor` (initialized from `GlobalEventFrequencyFactor`, changed via `cmd::SetEventFrequency`), active `ActiveFreeplayEvent` list (`cmd::ShowFreeplayEvent`, `cmd::FinishFreeplayEvent`), and `freeplay_score` — all replicated in `Snapshot`, as are `freeplay_over` and `weather` (protocol version 10). The task list `FreeplayState::tasks` keeps every event shown (type, ticker key, start time of day, state open/complete/failed, points, and where it happens: the event's position and, for a director event, its target object, which a click on the task's row looks at), the oldest finished dropped past `kKeptTasks` (64); `Snapshot::freeplay_tasks` shares it (a new list only when it changes) and `Snapshot::freeplay` says the map is free play: the HUD's Tasks tab and score (protocol 26).
 - **Director (`Simulation::update_freeplay`):** runs when `SimSetup::freeplay` and `SimSetup::freeplay_params` are set and `event_frequency_factor > 0`. Respects `InitialEventWaitDuration`, `MinDurationBetweenEvents` (+ per-event `MinDurationBetweenEventsOffset`), `MaxIdleDuration`, `InitialEventFrequencyBoost`, and chaos rating (`UpperLimitHard` with `Rating` weights). Spawns `EFP*` events through sim commands (`Ignite`, `ExplodeAt`, `InjurePerson`, `Contaminate`, `SetPersonBehaviour`) and auto-completes them when their primary target is extinguished, rescued, or arrested (casualties: see "Free play casualties" below). Random numbers come from `std::mt19937` through our own mapping (the standard distributions differ between compilers). The three freeplay commands are accepted from the game only. `EFPRunningAmok`, `EFPRowdy`, `EFPBecomingMurderer`, `EFPDemonstration`, `EFPRiotMob` and `EFPPunchFest` are played out ("Gangsters and crowds"); the other crime events turn an available civilian into an unarmed gangster who keeps fleeing while the event is open. The snapshot marks fleeing gangsters and vehicles executing `Evade` with `kFleeingSuspect` for the running-person radar and overhead icons. Panicking civilians stay unmarked. A crowd event ends when its crowd has gone, not when its first member is arrested. Player-owned units are never dispatched by the director.
-- **Call variety** (OpenEmery rules). Only one car theft can be open at a
-  time. If a weighted draw repeats the latest task type, try one weighted
+- **Call variety** (OpenEmery rules). The compat rules (`OpenEmery/compat.toml`,
+  `[max_open_events]`) can cap the open calls of an event class; the shipped file
+  allows one car theft at a time. If a weighted draw repeats the latest task type, try one weighted
   alternative first. Keep the original draw if the alternative has no scene.
   Single-type scenarios still work. With a climate, lightning frequency
   scales with the current weather's flash factor. LA v2.1 endless sets theft
@@ -2955,16 +3005,19 @@ interface: docs/presentation.md "In-game interface".
   leaves targeting on submission and gets no rejection notification. An accepted vehicle
   clears its entry lane before heading to the target. Replacing a destination
   while driving in keeps that approach and replaces the orders after it.
-  The LF requires a [drop point](fire.md). The TFMB arrives with a
-  [rescue boat](boat-launch.md): the unit with ID `FMB`, a name the original executable also
-  holds as a fixed string (with `TFMB`), so mods keep it.
+  The LF requires a [drop point](fire.md). A boat trailer (vehicle type 13) arrives with a
+  [rescue boat](boat-launch.md): the catalogue's hidden vehicle of type 12 (the base game's
+  `FMB`). A mod without one gets the empty trailer and a line in the ticker saying so.
 - **Busy land entries.** The server checks the incoming vehicle's oriented footprint against
   live ground vehicles, including those created earlier in the same tick, with 80 units of
-  clearance along the lane. Each client can have up to 64 calls waiting. Every five ticks the
-  server retries them in order at each entrance. Funds and fleet availability are checked
-  again at dispatch. Waiting calls reserve neither money nor vehicles and disappear on
-  disconnect. Set `OE_GAME_DIR` and `OE_MANHATTAN_DIR` to run the server regression for
-  a simultaneous ladder, engine and two ambulance dispatch and the ESU headings.
+  clearance along the lane. Each client can have up to 64 calls waiting; the limit does not
+  touch calls that can go at once. Every five ticks the server retries them in order at each
+  entrance. A waiting call holds its money and fleet vehicle: a new call cannot spend them.
+  Funds and fleet availability are checked again at dispatch (a script may have spent the
+  money), and a player whose waiting call fails is told in the ticker (addressed through one of
+  their objects; a player with none yet: everybody reads it). Waiting calls disappear on
+  disconnect and on a map change. Set `OE_GAME_DIR` and `OE_MANHATTAN_DIR` to run the server
+  regression for a simultaneous ladder, engine and two ambulance dispatch and the ESU headings.
 - **Freeplay income.** The clock starts at `starttime` and advances at 24 times
   `TimeSpeedFactor` until a script overrides the speed. Crossing noon naturally
   adds `Earnings` to the shared budget up to `MaxBudget`, including zero. A higher existing balance
@@ -3002,7 +3055,9 @@ The new simulation inherits the mission state, clock, speed, budget and
 script interface. Named timers keep their absolute deadlines. The same
 script host binds to the new simulation without calling `Start()` again.
 Map objects, actions, selections, triggers and pending object callbacks stay
-behind.
+behind. The next map's random seed follows from the one before it (the server's notes print
+each), so a campaign started with the same seed repeats. The mission's unit catalogue and the
+[compatibility rules](#compatibility-rules) apply on every map.
 
 <a id="campaign-checks"></a>
 

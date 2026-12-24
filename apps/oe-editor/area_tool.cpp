@@ -133,6 +133,9 @@ void AreaTool::draw_frame(Vec2 mouse, Vec2 size, bool hovered, bool clicked, boo
         }
     }
     d.points.push_back(*d.cursor);
+    if (info->max_points != 0 && d.points.size() >= info->max_points) {
+        finish_drawing();
+    }
 }
 
 // A new entry, exit or camera at `at`. Entries and exits face the middle of the map along the nearer

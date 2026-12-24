@@ -544,9 +544,10 @@ The byte at offset 57 of the 77 bytes is the type (**likely**, base and KH maps)
 6 landing stage of the boat trailer (`tfmb1`, `LandingStage1`), 7 of the fire boat (`fmb1`,
 `LandingPoint1`). `model::MapWaitingPoint` is a read-only view of direction, centre, radius and type.
 Bridge installation sites are the volume records above. They name no deck model: the original
-executable holds `mod:Prototypes/Vehicles/TEC/fgrb_ponton_super.e4p` as a fixed string, so the
-codec fills that path in (**likely** the only source). Entities named `bridge_install*` are also
-treated as sites, for maps without a volume.
+executable holds `mod:Prototypes/Vehicles/TEC/fgrb_ponton_super.e4p` as a fixed string
+(**likely** the only source), which OpenEmery keeps in its compat rules (`bridge_segment`,
+[sim.md](../sim.md#compatibility-rules)), not in the codec. Entities named `bridge_install*` are
+also treated as sites, for maps without a volume.
 
 **Area grid (section 18, `256×256` bytes).** One byte per block of the map:
 the terrain extent divided into 256 × 256 (in base maps 128 × 128 world units).
@@ -653,7 +654,7 @@ totals against `tools/e4m_survey.py`, and the terrain orientation through m05.
 ## Open Questions
 
 1. **`default/default.e4m` (`v2 = 0x105`) trailing 52 bytes**: Exact field meaning of the final 52 bytes (including `u32 12` and `u32 1`) cannot be confirmed from a single file.
-2. **Actor type `0x40000`** is `ACTOR_BRIDGEINSTALLPOINT` (**confirmed** by the actor type value and one placement on each of m08, m13 and m14). Its 118-byte payload contains 24 zero bytes, three **likely** half extents (length varies, 82 and 100 are constant), the centre at byte 36, a rotation matrix at 48 and world bounds at 84, followed by two floats and two bytes of **unknown** meaning. The centre ± the first matrix column times the half length gives the two banks (**likely**, fits the bounds on all three maps). The model keeps the `Volume` kind for compatibility and exposes these endpoints in `points`.
+2. **Actor type `0x40000`** is `ACTOR_BRIDGEINSTALLPOINT` (**confirmed** by the actor type value and one placement on each of m08, m13 and m14). Its 118-byte payload contains 24 zero bytes, three **likely** half extents (length varies, 82 and 100 are constant), the centre at byte 36, a rotation matrix at 48 and world bounds at 84, followed by two floats and two bytes of **unknown** meaning. The centre ± the first matrix column times the half length gives the two banks (**likely**, fits the bounds on all three maps). The model keeps the `Volume` kind for compatibility and exposes these endpoints in `points`, the second half extent (half the deck's width) in `widths` and the box in `bounds`. Editor builds that knew only a first box at byte 0 wrote it there, so it is read when the box at 84 is all zeros.
 3. **Reserved slots `0x200` and `0x400`**: Always count `0` across all 32 modern maps; their element record layout cannot be inferred from existing files.
 4. **Opaque byte blocks inside placed objects & tail**: Several fixed-size regions in `0x8` Vehicle (`10B, 8B`), `0x10` Person (`120B` + `pmode` blocks), `0x10000` WaitingPoints (`77B`), section 18 (`125B` env/incident parameters and `256×256` cell byte meanings), section 19 (`m03`/`m04` post-grid entries), and the final `16B` EOF trailer (`v2`-dependent bitfields/checksums/timestamps) parse deterministically by length/branch, but individual field semantics inside those blocks remain to be mapped.
 5. ~~Rotation matrix convention~~: resolved, rows (see "Object placement").

@@ -5,7 +5,9 @@
 #include "api/supervisor.hpp"
 #include "api/texts.hpp"
 #include "host_hooks.hpp"
+#include "oe/model/vehicle_type.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
+#include "oe/script/script_report.hpp"
 
 #include "legacy_api.hpp"
 
@@ -110,7 +112,7 @@ void SetObjectiveAccomplished(const char* key, bool accomplished) {
 bool IsObjectiveAccomplished(const char* key) {
     const sim::Simulation* s = bridge::simulation();
     // Optional tasks impose no outstanding work until the script adds them.
-    // Mission 3 checks the retreat task even if police never entered the square.
+    // A base mission checks its retreat task even if police never entered the square.
     return s && named(key) &&
            (s->is_mission_objective_accomplished(key) ||
             (s->mission_status().active && !s->has_mission_objective(key)));
@@ -391,7 +393,9 @@ bool CollectObstaclesOnTrigger(const char* name, GameObjectList& list, unsigned 
 
 static bool squad_vehicle(const sim::Simulation& s, sim::ObjectId id) {
     const auto type = s.vehicle_type(id);
-    return type != 0 && (type < 25 || type > 29);
+    // Civilian traffic and the TV helicopter are numbered between the squad types.
+    return type != model::vehicle_type::kNone &&
+           (type < model::vehicle_type::kTaxi || type > model::vehicle_type::kTvHeli);
 }
 
 bool IsSquadInTrigger(const char* name, unsigned int typeMask) {
@@ -554,17 +558,21 @@ int action_call(const Target& t, const char* method, const sim::MissionCall& cal
         for (std::size_t i = 0; i < call.params.size(); ++i) {
             data.Parameters[i].iValue = call.params[i];
         }
-        // The script may write through these pointers during OnPreAction. Never
-        // expose a mover's storage, as nested script commands can replace it.
-        float self_damage = 0;
-        int ignore_house = 1;
-        char activate = 1;
-        if (call.kind == sim::MissionCall::Kind::PreAction) {
-            if (name == "EActionUse") data.Parameters[2].pValue = &call.value;
-            if (name == "EActionFistFight") data.Parameters[1].pValue = &self_damage;
-            if (name == "EActionLiftWithRope") data.Parameters[1].pValue = &ignore_house;
-            if (name == "EActionThrowStone") data.Parameters[4].pValue = &activate;
-        }
+        // Scripts write through these pointers, and some do so in OnPostAction or
+        // OnAbortAction too, so every phase hands out real storage instead of the raw
+        // parameter. Only the Use duration set in OnPreAction reaches the simulation.
+        // The other three start at what the simulation does, and asking for anything
+        // else is reported. Never expose a mover's storage: nested script commands can
+        // replace it.
+        const bool pre = call.kind == sim::MissionCall::Kind::PreAction;
+        float unused_seconds = call.value;
+        float self_damage = 0;  // a fist fight never hurts the one who starts it
+        int ignore_house = 1;   // the rope lifts whether or not the person is on a house
+        char activate = 1;      // a thrown stone always flies
+        if (name == "EActionUse") data.Parameters[2].pValue = pre ? &call.value : &unused_seconds;
+        if (name == "EActionFistFight") data.Parameters[1].pValue = &self_damage;
+        if (name == "EActionLiftWithRope") data.Parameters[1].pValue = &ignore_house;
+        if (name == "EActionThrowStone") data.Parameters[4].pValue = &activate;
         if (name == "EActionArrestPerson" || name == "EActionArrest") {
             data.Parameters[1].bValue = call.params[1] != 0;
         }
@@ -580,6 +588,9 @@ int action_call(const Target& t, const char* method, const sim::MissionCall& cal
         }
         const Value args[] = {name, ObjectRef{"ActionCallback", &data}};
         const int answer = static_cast<int>(returned_number(t.call(method, args)));
+        if (self_damage != 0) report_partial("EActionFistFight: the self damage factor is ignored");
+        if (ignore_house != 1) report_partial("EActionLiftWithRope: ignoreHouse = 0 is ignored");
+        if (activate != 1) report_partial("EActionThrowStone: cancelling the throw is ignored");
         if (answer == api::ACTION_CLEAR && call.kind == sim::MissionCall::Kind::PreAction) {
             result = api::ACTION_CLEAR;
         } else if (answer == api::ACTION_SKIP && result == api::ACTION_CONTINUE) {

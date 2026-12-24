@@ -1,5 +1,6 @@
 // Campaign missions: objectives, named timers, countdown, counters, cut-scene flags,
 // map triggers and the calls the MissionScript is asked for (docs/sim.md "Missions").
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/person_presence.hpp"
 
@@ -709,7 +710,9 @@ void Simulation::update_trigger_events() {
                     if (!(filter & kVehicle)) {
                         if (!(filter & kSquadVehicle)) return;
                         const auto type = vehicle_type(id);
-                        if (!type || (type >= 25 && type <= 29)) return;
+                        // NPC traffic, getaway cars and the TV helicopter are not squad vehicles.
+                        namespace vt = model::vehicle_type;
+                        if (type == vt::kNone || (type >= vt::kTaxi && type <= vt::kTvHeli)) return;
                     }
                     break;
                 case ObjectKind::Person:

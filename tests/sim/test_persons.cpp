@@ -605,7 +605,9 @@ TEST_CASE("persons: treatment offsets drain only after uninterrupted care") {
 }
 
 TEST_CASE("persons: idle doctor picks the closest casualty in reach") {
-    Simulation sim(person_setup());
+    auto setup = person_setup();
+    setup.compat.lists["person_doctor_prototypes"] = {"doctor"};
+    Simulation sim(setup);
     const auto doc = spawn(sim, ObjectKind::Person, "doctor.e4p", {}, kHostPlayer);
     const auto far = spawn(sim, ObjectKind::Person, "civil.e4p", {110, 0, 0});
     const auto near = spawn(sim, ObjectKind::Person, "civil.e4p", {50, 0, 0});

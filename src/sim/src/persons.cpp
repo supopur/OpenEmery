@@ -391,11 +391,11 @@ void PersonSystem::update(const World& world, const FireSystem& fire, std::uint6
             }
         }
         if (p.injured) {
-            const bool helping = treated && !p.keep_alive &&
-                                 static_cast<double>(tick - p.treatment_start) * base_dt >= 3.5;
+            const double treated_for = static_cast<double>(tick - p.treatment_start) * base_dt;
+            const bool helping = treated && !p.keep_alive && treated_for >= WoundRules::treatment_delay;
             float rate = helping ? p.medical_gain : 0;
             if (!p.stable && !p.keep_alive) {
-                rate -= p.in_coma ? 1.0f : p.injured_drain;
+                rate -= p.in_coma ? WoundRules::coma_drain : p.injured_drain;
             }
             if (!p.in_coma) rate -= p.bleeding * std::max(rules_.bleed_life_factor, 0.0f);
             // Round the dose before adding it. A fused 5 - 100 * 0.05f leaves a tiny

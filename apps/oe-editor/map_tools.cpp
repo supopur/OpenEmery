@@ -1004,9 +1004,11 @@ void MapTools::keys(float dt) {
             else cancel();
         }
         if (!stroke_) {
-            if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) brush_.radius /= 1.15f;
-            if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) brush_.radius *= 1.15f;
-            brush_.radius = std::clamp(brush_.radius, painting_ ? 100.f : 50.f, painting_ ? 750.f : 4000.f);
+            if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket)) brush_.radius /= editor::kBrushKeyStep;
+            if (ImGui::IsKeyPressed(ImGuiKey_RightBracket)) brush_.radius *= editor::kBrushKeyStep;
+            brush_.radius = std::clamp(brush_.radius,
+                                       painting_ ? editor::kMinPaintRadius : editor::kMinSculptRadius,
+                                       painting_ ? editor::kMaxPaintRadius : editor::kMaxSculptRadius);
         }
         return;
     }

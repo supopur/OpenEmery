@@ -53,7 +53,7 @@ void tyre_yard(test_campaign::Scene& scene) {
     // Shorten the journeys between assignments. Dispatch, equipment, spraying,
     // treatment, stretcher work, boarding and returns all use the client orders.
     const Vec3 parking{-1600, -350, -782};
-    scene.place(gtf, {-2100, -250, -782});
+    scene.teleport(gtf, {-2100, -250, -782});
     order(gtf, "EmptyCar", gtf);
     REQUIRE(until([&] { return world.mover(gtf)->passengers.empty(); }));
     advance(20);
@@ -66,7 +66,7 @@ void tyre_yard(test_campaign::Scene& scene) {
     for (std::size_t n = 0; n < crew.size(); ++n) {
         const auto stand = s.connector_stand_point(gtf, static_cast<int>(n), 40);
         REQUIRE(stand);
-        scene.place(crew[n], *stand);
+        scene.teleport(crew[n], *stand);
         order(crew[n], "AttachFireHose", gtf);
     }
     for (const auto ff : crew) REQUIRE(until([&] { return s.hose_of(ff) != nullptr; }, 150));
@@ -86,7 +86,7 @@ void tyre_yard(test_campaign::Scene& scene) {
             auto nozzle = scene.at(id);
             nozzle.y -= 365;
             nozzle.z = s.ground_height(nozzle.x, nozzle.y);
-            scene.place(ff, nozzle);
+            scene.teleport(ff, nozzle);
             order(ff, "Extinguish", id);
         }
         advance(20);
@@ -100,7 +100,7 @@ void tyre_yard(test_campaign::Scene& scene) {
     const auto fireman = crew.front();
     const auto stand = s.connector_stand_point(gtf, 0, 40);
     REQUIRE(stand);
-    scene.place(fireman, *stand);
+    scene.teleport(fireman, *stand);
     order(fireman, "RemoveFirehose", gtf);
     REQUIRE(until([&] { return !s.hose_of(fireman); }));
     order(fireman, "GetAxe", gtf);
@@ -114,12 +114,12 @@ void tyre_yard(test_campaign::Scene& scene) {
     REQUIRE(door != building->doors.end());
     const int child = door->id;
     REQUIRE(world.house_state(hall).doors.at(child).second);
-    scene.place(fireman, *front);
+    scene.teleport(fireman, *front);
     order(fireman, "EnterHouse", hall);
     REQUIRE(until([&] { return world.mover(fireman)->house == hall; }));
     const auto office = s.house_door_point(hall, child, 60);
     REQUIRE(office);
-    scene.place(fireman, *office);
+    scene.teleport(fireman, *office);
     net::Click click{};
     click.scenery = true;
     click.position = click.floor = *office;
@@ -145,21 +145,21 @@ void tyre_yard(test_campaign::Scene& scene) {
         const auto medics = world.mover(rtw)->passengers;
         REQUIRE(medics.size() == 2);
         const auto doctor = medics.front(), team = medics.back();
-        scene.place(rtw, parking);
+        scene.teleport(rtw, parking);
         order(rtw, "EmptyCar", rtw);
         REQUIRE(until([&] { return world.mover(rtw)->passengers.empty(); }));
-        scene.place(doctor, scene.at(patient));
+        scene.teleport(doctor, scene.at(patient));
         order(doctor, "Heal", patient);
         REQUIRE(until([&] { return s.persons().find(patient)->stable; }, 2400));
-        scene.place(doctor, parking);
-        scene.place(team, scene.at(patient));
+        scene.teleport(doctor, parking);
+        scene.teleport(team, scene.at(patient));
         order(team, "Lift", patient);
         REQUIRE(until([&] { return s.persons().find(patient)->carried_by == team; }));
-        scene.place(team, scene.at(rtw));
+        scene.teleport(team, scene.at(rtw));
         order(team, "EnterCar", rtw);
         REQUIRE(until([&] { return !world.mover(rtw)->transports.empty(); }));
         CHECK(world.mover(rtw)->transports.front() == patient);
-        scene.place(rtw, entry);
+        scene.teleport(rtw, entry);
         order(rtw, "GoHome", rtw);
         REQUIRE(until([&] { return !world.exists(rtw); }, 1800));
         CHECK_FALSE(world.exists(patient));

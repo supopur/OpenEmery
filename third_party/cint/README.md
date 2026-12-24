@@ -196,8 +196,10 @@ OpenEmery may change CINT wherever it helps (maintainer's decision); list the ch
   int or long for continuation and rejects nonzero integers as addresses.
   Rosenburg uses this to dispatch multiple stations and support units.
 
-- **Local constructor before an if** (`src/decl.cxx`). Rosenburg's roll
-  container setup omits the semicolon after a direct constructor call.
-  When the next token starts an `if` on a later line, finish the local
-  declaration and let the statement reader process the entire condition.
-  Other missing terminators still produce the usual diagnostic.
+- **Missing `;` after a constructor declaration** (`src/decl.cxx`, `G__define_var`).
+  Mod scripts omit the semicolon after `Type name(args)` and the original runs
+  them. When the next token is on a later line, whatever it is, the declaration
+  ends and the statement reader starts at that token. A missing terminator on the
+  same line still produces the usual diagnostic. Test:
+  `tests/script/test_legacy_host.cpp`, "a line break can terminate a constructor
+  declaration".

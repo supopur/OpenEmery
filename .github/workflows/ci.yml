@@ -195,6 +195,7 @@ jobs:
           build/check/apps/oe-game/oe-game --help
           mkdir -p dist/OpenEmery/licenses
           cp build/check/apps/oe-game/{oe-game,oe-online} LICENSE dist/OpenEmery/
+          cp -r data/engine dist/OpenEmery/engine
           (cd online && cmake -DGO="$(command -v go)" -DOUTPUT="$GITHUB_WORKSPACE/dist/OpenEmery/OnlineNotices.txt" \
             -P ../packaging/windows/OnlineNotices.cmake)
           cp third_party/cint/COPYING dist/OpenEmery/licenses/CINT.txt

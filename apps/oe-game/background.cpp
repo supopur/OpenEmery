@@ -2,8 +2,17 @@
 #include "oe/codec/audio/sound.hpp"
 
 #include <algorithm>
+#include <utility>
 
 namespace oe::game {
+namespace {
+// The default output device playing `engine`; null if it cannot be opened.
+std::unique_ptr<drivers::AudioDevice> open_device(audio::Engine& engine) {
+    auto device = drivers::AudioDevice::open(
+        {}, [&engine](float* out, std::size_t n) { engine.render(out, n); });
+    return device ? std::move(*device) : nullptr;
+}
+} // namespace
 
 Background::Background(Screen& screen) : screen_(screen) {}
 
@@ -16,9 +25,9 @@ void Background::stop_video() {
     video_.reset();
 }
 
-void Background::reset() {
-    device_.reset();
-    engine_.reset();
+void Background::end_film() {
+    film_device_.reset();
+    film_engine_.reset();
     video_.reset();
     if (texture_)
         screen_.gpu.destroy_texture(texture_);
@@ -46,7 +55,10 @@ bool Background::film(const std::string& path) {
     using Player = codec::video::MpegPlayer;
     const auto& prefs = screen_.game.prefs;
     if (film_ != path) {
-        reset();
+        end_film();
+        // The menu's theme waits where it is until the film is over.
+        resume_music_ = resume_music_ || music_device_ != nullptr;
+        music_device_.reset();
         film_ = path;
         video_ = std::make_unique<Player>(
             [&files = screen_.game.files, path] { return files.read(path); }, prefs.audio);
@@ -60,20 +72,18 @@ bool Background::film(const std::string& path) {
     if (video_->state() == Player::State::Ready) {
         if (start_ < 0) {
             if (auto audio = video_->take_audio()) {
-                engine_ = std::make_unique<audio::Engine>();
+                film_engine_ = std::make_unique<audio::Engine>();
                 audio::VoiceParams params;
                 params.bus = audio::Bus::Voice;
-                engine_->set_master_volume(prefs.master * prefs.volume[static_cast<std::size_t>(params.bus)]);
-                engine_->play_stream(std::move(audio), params);
-                auto device = drivers::AudioDevice::open(
-                    {}, [this](float* out, std::size_t n) { engine_->render(out, n); });
-                if (device)
-                    device_ = std::move(*device);
+                film_engine_->set_master_volume(prefs.master *
+                                                prefs.volume[static_cast<std::size_t>(params.bus)]);
+                film_engine_->play_stream(std::move(audio), params);
+                film_device_ = open_device(*film_engine_);
             }
             start_ = ImGui::GetTime();
         }
-        if (engine_)
-            engine_->update();
+        if (film_engine_)
+            film_engine_->update();
         const double elapsed = ImGui::GetTime() - start_;
         upload(elapsed);
         if (texture_) {
@@ -92,7 +102,9 @@ bool Background::film(const std::string& path) {
 
 void Background::update() {
     if (!film_.empty())
-        reset();
+        end_film();
+    if (std::exchange(resume_music_, false))
+        music_device_ = open_device(*music_engine_);
     auto& game = screen_.game;
     if (game.page == Page::Setup) {
         video_.reset(); // Setup may replace the files the worker reads
@@ -117,25 +129,22 @@ void Background::update() {
         ImGui::GetBackgroundDrawList()->AddImage(gpu.stream_ui_image(texture_), {},
                                                  ImGui::GetIO().DisplaySize);
     const auto& prefs = game.prefs;
-    if (!engine_ && prefs.audio) {
-        engine_ = std::make_unique<audio::Engine>();
+    if (!music_engine_ && prefs.audio) {
+        music_engine_ = std::make_unique<audio::Engine>();
         if (auto data = game.files.read("base:Audio/Soundtracks/01_maintheme.ogg")) {
             if (auto stream = codec::audio::open_sound_stream(std::make_shared<Bytes>(std::move(*data)))) {
                 audio::VoiceParams params;
                 params.loop = true;
                 params.bus = audio::Bus::Music;
-                engine_->play_stream(std::move(*stream), params);
-                auto device = drivers::AudioDevice::open(
-                    {}, [this](float* out, std::size_t n) { engine_->render(out, n); });
-                if (device)
-                    device_ = std::move(*device);
+                music_engine_->play_stream(std::move(*stream), params);
+                music_device_ = open_device(*music_engine_);
             }
         }
     }
-    if (device_) {
-        engine_->set_master_volume(
+    if (music_device_) {
+        music_engine_->set_master_volume(
             prefs.audio ? prefs.master * prefs.volume[static_cast<std::size_t>(audio::Bus::Music)] : 0);
-        engine_->update();
+        music_engine_->update();
     }
 }
 

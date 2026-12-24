@@ -206,6 +206,12 @@ std::span<const double> fist_strikes_ms(std::string_view clip) {
     return {};
 }
 
+namespace {
+// Where the cutting right hand takes the chainsaw's rear handle: this far along the saw's +X from
+// its origin at the front grip, world units.
+constexpr float kChainsawRearGrip = 25.0f;
+} // namespace
+
 std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connected) {
     struct Entry {
         std::uint32_t bit;
@@ -249,11 +255,10 @@ Mat4 hand_attachment_offset(std::string_view clip, std::uint32_t equipment) {
         return clip.size() == name.size() && std::equal(clip.begin(), clip.end(), name.begin(), same);
     };
     Mat4 r;
-    // During the cut the right hand grips the rear handle, about 25 units
-    // along the saw's +X from the front grip. The bar follows the wrist down.
+    // During the cut the right hand grips the rear handle; the bar follows the wrist down.
     if (equipment == model::kEquipChainsaw && is("usesaw")) {
         r.m[0] = {0, 0, -1, 0};
-        r.m[2] = {1, 0, 0, -25};
+        r.m[2] = {1, 0, 0, -kChainsawRearGrip};
         return r;
     }
     // Hanging arm / hose / flag: hand_r +X points down and +Z points forward.

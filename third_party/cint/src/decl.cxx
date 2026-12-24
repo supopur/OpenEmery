@@ -2167,21 +2167,16 @@ void G__define_var(int tagnum, int typenum)
                }
             }
             // skip until comma or semicolon
-            // Some legacy scripts omit the terminator after a local constructor
-            // immediately before an if on the next line. Leave the if for the
-            // statement reader. Do not consume identifiers such as "ifdef".
+            // OpenEmery: legacy scripts omit the terminator after a constructor
+            // declaration and the original runs them. When the next token is on a
+            // later line, the declaration ends here and that token starts the next
+            // statement. On the same line a missing terminator stays an error.
             const int constructor_line = G__ifile.line_number;
             cin = G__fgetspace();
-            if (cin == 'i' && G__ifile.line_number > constructor_line && G__p_local) {
-               fpos_t after_i;
-               if (!fgetpos(G__ifile.fp, &after_i)) {
-                  const int second = fgetc(G__ifile.fp);
-                  const int next = fgetc(G__ifile.fp);
-                  fsetpos(G__ifile.fp, &after_i);
-                  if (second == 'f' && (next == '(' || isspace(next)) && !fseek(G__ifile.fp, -1, SEEK_CUR)) {
-                     cin = ';';
-                  }
-               }
+            if (cin != ',' && cin != ';' && cin != EOF && G__ifile.line_number > constructor_line
+                && !fseek(G__ifile.fp, -1, SEEK_CUR)) {
+               if (G__dispsource) G__disp_mask = 1;
+               cin = ';';
             }
             if (cin != ',' && cin != ';') {
                if (!G__xrefflag) {

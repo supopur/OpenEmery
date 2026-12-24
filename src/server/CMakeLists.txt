@@ -7,6 +7,7 @@ add_library(oe_server
   src/map_source.cpp
   src/order_log.cpp
   src/mod_config.cpp
+  src/compat.cpp
 )
 add_library(oe::server ALIAS oe_server)
 target_include_directories(oe_server PUBLIC include)

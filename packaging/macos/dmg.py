@@ -52,6 +52,9 @@ def bundle(stage, build, version, revision, editor=False):
         executable(folder / "oe-online", mac / "oe-online")
         # SDL_GetBasePath returns Resources in an app bundle.
         (resources / "oe-online").symlink_to("../MacOS/oe-online")
+        # The engine's own data (D-123), found there at run time.
+        shutil.copytree(ROOT / "data/engine", resources / "engine",
+                        ignore=shutil.ignore_patterns(".*"))
     (app / "Contents/Info.plist").write_bytes(plistlib.dumps(info))
     run("codesign", "--force", "--sign", "-", app)
     run("codesign", "--verify", "--deep", "--strict", app)
@@ -84,8 +87,11 @@ def main(build):
                               CMAKE_OSX_DEPLOYMENT_TARGET="26.0", CMAKE_BUILD_TYPE="Release").items():
         if cache.get(key) != expected:
             sys.exit(f"Expected {key}={expected} in {build}")
-    revision = output("git", "rev-parse", "HEAD")
-    out = ROOT / "out" / ("DevPreview-" + revision[:7])
+    commit = output("git", "rev-parse", "HEAD")
+    # A package of uncommitted changes must not pass for the commit.
+    dirty = "-dirty" if output("git", "status", "--porcelain") else ""
+    revision = commit + dirty
+    out = ROOT / "out" / ("DevPreview-" + commit[:7] + dirty)
     out.mkdir(parents=True, exist_ok=True)
     dmg = out / f"OpenEmery-{out.name}-macOS-arm64.dmg"
     with tempfile.TemporaryDirectory(dir=build) as temp:

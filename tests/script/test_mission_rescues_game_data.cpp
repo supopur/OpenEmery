@@ -1,9 +1,11 @@
 #include "patrol_rescue.hpp"
 
+#include "oe/sim/vec.hpp"
+
 using namespace oe;
 using test_campaign::Scene;
 
-TEST_CASE("campaign: Mission 11 rescue the pilot and clear airport debris" *
+TEST_CASE("campaign: Mission 11 airport rescue objectives with forced setup" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     test_campaign::run("Maps/m11.e4m", [](Scene& scene) {
         auto& s = scene.s;
@@ -15,11 +17,11 @@ TEST_CASE("campaign: Mission 11 rescue the pilot and clear airport debris" *
         const auto wreck = world.mover(pilot)->vehicle;
         REQUIRE(wreck);
         const auto firefighter = "mod:Prototypes/Persons/Fire Department/firefightermask.e4p";
-        const auto cutter = responder(scene, firefighter, wreck);
+        const auto cutter = force_spawn(scene, firefighter, wreck);
         s.execute(sim::cmd::SetEquipment{cutter, model::kEquipShears});
         order(scene, cutter, "UseShears", wreck);
         REQUIRE_FALSE(world.mover(cutter)->actions.empty());
-        water_drops(scene);
+        force_air_drops(scene);
         for (int i = 1; i <= 4; ++i) {
             CAPTURE(i);
             const auto debris = world.find_by_name("debris" + std::to_string(i));
@@ -28,7 +30,7 @@ TEST_CASE("campaign: Mission 11 rescue the pilot and clear airport debris" *
             REQUIRE(world.mover(patient));
             constexpr auto blocked = 1u << 31;
             REQUIRE((s.object_flags(patient) & blocked) != 0);
-            const auto worker = responder(scene, firefighter, debris);
+            const auto worker = force_spawn(scene, firefighter, debris);
             const auto room = world.mover(patient)->house;
             REQUIRE(room);
             if (const auto* unit = s.unit(room); unit && !unit->has_ground_entrance()) {
@@ -42,7 +44,7 @@ TEST_CASE("campaign: Mission 11 rescue the pilot and clear airport debris" *
                 REQUIRE(world.mover(truck));
                 s.execute(sim::cmd::PushLadder{truck, sim::LadderOp::Install, room, {}});
                 REQUIRE(scene.until([&] { return world.ladder(truck).installed; }, 140));
-                scene.place(worker, s.basket_position(truck));
+                scene.teleport(worker, s.basket_position(truck));
                 s.execute(sim::cmd::PushLadder{worker, sim::LadderOp::EnterBasket, truck, {}});
                 REQUIRE(scene.until([&] { return world.ladder(truck).basket_person == worker; }, 100));
                 order(scene, truck, "BasketUp", truck);
@@ -52,14 +54,14 @@ TEST_CASE("campaign: Mission 11 rescue the pilot and clear airport debris" *
                 if (unit && unit->entrance_door()) {
                     const auto entry = s.house_door_point(room, unit->entrance_door()->id, 60);
                     REQUIRE(entry);
-                    scene.place(worker, *entry);
+                    scene.teleport(worker, *entry);
                 }
                 s.execute(sim::cmd::EnterHouse{worker, room});
             }
             REQUIRE(scene.until([&] { return world.mover(worker)->house == room; }, 120));
             auto stand = scene.at(debris);
             stand.x += world.radius_xy(world.slot(debris)) + 40;
-            scene.place(worker, stand);
+            scene.teleport(worker, stand);
             order(scene, worker, "Pull", debris);
             INFO("flags " << s.object_flags(debris) << " actions " << world.mover(worker)->actions.size()
                   << " position " << scene.at(worker).x << ", " << scene.at(worker).y << " target "
@@ -67,21 +69,24 @@ TEST_CASE("campaign: Mission 11 rescue the pilot and clear airport debris" *
             REQUIRE_FALSE(world.mover(worker)->actions.empty());
             REQUIRE(scene.until([&] { return world.mover(worker)->pulling == debris; }, 350));
             CHECK((s.object_flags(patient) & blocked) == 0);
-            auto away = scene.at(debris);
-            away.x += 500;
+            // The drag is forced by moving the worker; the debris has to follow.
+            const auto before = scene.at(debris);
+            auto away = before;
+            away.x += 1000;
             s.execute(sim::cmd::SetPosition{worker, away});
             s.tick();
+            CHECK(sim::distance_xy(scene.at(debris), before) > 100);
             order(scene, worker, "StopPull", worker);
             REQUIRE(scene.until([&] { return !world.mover(worker)->pulling; }, 60));
         }
         REQUIRE(scene.until([&] { return !world.mover(pilot)->vehicle; }, 180));
-        water_drops(scene);
-        transport(scene, "RTW");
+        force_air_drops(scene);
+        force_transport(scene, "RTW");
         victory(scene);
     });
 }
 
-TEST_CASE("campaign: Mission 12 shut down the oil rig and rescue workers" *
+TEST_CASE("campaign: Mission 12 oil rig objectives with forced setup" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     test_campaign::run("Maps/m12.e4m", [](Scene& scene) {
         auto& s = scene.s;
@@ -96,33 +101,24 @@ TEST_CASE("campaign: Mission 12 shut down the oil rig and rescue workers" *
         }
         REQUIRE_FALSE(drowning.empty());
         for (const auto victim : drowning) {
-            const auto diver = responder(scene, "mod:Prototypes/Persons/Fire Department/diver.e4p", victim);
+            const auto diver = force_spawn(scene, "mod:Prototypes/Persons/Fire Department/diver.e4p", victim);
             order(scene, diver, "Lift", victim);
             INFO("victim " << victim.value << " actions " << scene.world.mover(diver)->actions.size()
                   << " position " << scene.at(diver).x << ", " << scene.at(diver).y << ", " << scene.at(diver).z
                   << " target " << scene.at(victim).x << ", " << scene.at(victim).y << ", " << scene.at(victim).z);
             REQUIRE_FALSE(scene.world.mover(diver)->actions.empty());
             REQUIRE(scene.until([&] { return s.persons().find(victim)->carried_by == diver; }, 180));
-            scene.place(diver, scene.at(scene.world.find_by_name("switch oil")));
+            scene.teleport(diver, scene.at(scene.world.find_by_name("switch oil")));
             order(scene, diver, "UnloadPerson", diver);
             REQUIRE(scene.until([&] { return !s.persons().find(victim)->carried_by; }, 60));
         }
-        transport(scene, "RHC");
-        suppress(scene, "mod:Prototypes/Vehicles/Fire Department/flb.e4p");
-        std::string burning;
-        s.fire().for_each_burning([&](sim::FireId id, sim::ObjectId owner, Vec3) {
-            if (const auto f = s.fire().fire(id); f && scene.world.exists(owner)) {
-                burning += " ";
-                burning += scene.world.name(scene.world.slot(owner));
-                burning += " " + f->name + "/" + f->material + " " + std::to_string(f->temperature);
-            }
-        });
-        INFO(burning);
+        force_transport(scene, "RHC");
+        force_extinguish(scene, "mod:Prototypes/Vehicles/Fire Department/flb.e4p");
         victory(scene);
     });
 }
 
-TEST_CASE("campaign: Mission 08 flood rescues by boat, divers and helicopter" *
+TEST_CASE("campaign: Mission 08 flood rescue objectives with forced setup" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     test_campaign::run("Maps/m08.e4m", [](Scene& scene) {
         auto& s = scene.s;
@@ -146,10 +142,10 @@ TEST_CASE("campaign: Mission 08 flood rescues by boat, divers and helicopter" *
             CAPTURE(i);
             const auto person = world.find_by_name("drowning" + std::to_string(i));
             REQUIRE(person);
-            scene.place(boat, scene.at(person));
+            scene.teleport(boat, scene.at(person));
             order(scene, boat, "PickUp", person);
             REQUIRE(scene.until([&] { return world.mover(person)->vehicle == boat; }, 90));
-            scene.place(boat, *mooring);
+            scene.teleport(boat, *mooring);
             net::Click click{};
             click.position = *bank;
             scene.client.send(net::Order{{boat}, "ShipAnchor", click});
@@ -161,10 +157,10 @@ TEST_CASE("campaign: Mission 08 flood rescues by boat, divers and helicopter" *
             CAPTURE(i);
             const auto person = world.find_by_name("p divearea" + std::to_string(i));
             REQUIRE(person);
-            const auto diver = responder(scene, "mod:Prototypes/Persons/Fire Department/diver.e4p", person);
+            const auto diver = force_spawn(scene, "mod:Prototypes/Persons/Fire Department/diver.e4p", person);
             for (std::size_t n = 0; n < s.num_virtual_objects(); ++n) {
                 if (s.virtual_object_name(n) == "vo divearea" + std::to_string(i))
-                    scene.place(diver, s.virtual_object_position(n));
+                    scene.teleport(diver, s.virtual_object_position(n));
             }
             REQUIRE(s.is_submergible(scene.at(diver)));
             net::Click click{};
@@ -173,7 +169,7 @@ TEST_CASE("campaign: Mission 08 flood rescues by boat, divers and helicopter" *
             scene.step();
             REQUIRE(scene.until([&] { return !(world.flags(world.slot(person)) & sim::kHidden); }, 160));
             REQUIRE(scene.until([&] { return s.persons().find(person)->carried_by == diver; }, 120));
-            scene.place(diver, staging);
+            scene.teleport(diver, staging);
             s.execute(sim::cmd::UnloadPerson{diver});
             REQUIRE(scene.until([&] { return !s.persons().find(person)->carried_by; }, 60));
         }
@@ -184,7 +180,7 @@ TEST_CASE("campaign: Mission 08 flood rescues by boat, divers and helicopter" *
         }
         REQUIRE_FALSE(roofs.empty());
         for (const auto person : roofs) {
-            scene.place(rescue, scene.at(person));
+            scene.teleport(rescue, scene.at(person));
             const auto* expected = s.persons().find(person)->injured ? "LiftWithRope" : "EvacuatePerson";
             const auto at = scene.at(person);
             INFO("roof casualty " << person.value << " " << expected << " z=" << at.z
@@ -193,16 +189,18 @@ TEST_CASE("campaign: Mission 08 flood rescues by boat, divers and helicopter" *
             order(scene, rescue, expected, person);
             REQUIRE_FALSE(world.mover(rescue)->actions.empty());
             REQUIRE(scene.until([&] { return world.mover(person)->vehicle == rescue; }, 240));
-            scene.place(rescue, staging);
+            scene.teleport(rescue, staging);
+            // Landing and handover are forced.
             s.execute(sim::cmd::RemoveTransport{rescue, person});
-            scene.place(person, staging);
+            REQUIRE_FALSE(world.mover(person)->vehicle);
+            scene.teleport(person, staging);
         }
-        transport(scene, "RTW");
+        force_transport(scene, "RTW");
         victory(scene);
     });
 }
 
-TEST_CASE("campaign: Mission 19 ventilate and evacuate the tunnel" *
+TEST_CASE("campaign: Mission 19 tunnel objectives with forced setup" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     test_campaign::run("Maps/m19.e4m", [](Scene& scene) {
         auto& s = scene.s;
@@ -223,27 +221,36 @@ TEST_CASE("campaign: Mission 19 ventilate and evacuate the tunnel" *
         const auto roof = scene.world.find_by_name("s2");
         REQUIRE(roof);
         REQUIRE(scene.world.find_command(scene.world.slot(van), "M19EnterTunnel"));
-        scene.place(van, *scene.exit);
+        scene.teleport(van, *scene.exit);
         order(scene, van, "M19EnterTunnel", roof);
+        // Only the tunnel order's target is checked: the next teleport cancels the drive.
         REQUIRE_FALSE(scene.world.mover(van)->actions.empty());
         CHECK(s.is_in_trigger("trigger_enter", scene.world.mover(van)->actions.front().target));
-        scene.place(van, *scene.exit);
+        scene.teleport(van, *scene.exit);
         order(scene, van, "EmptyCar", van);
         REQUIRE(scene.until([&] { return !scene.world.mover(engineer)->vehicle; }, 120));
         const auto panel = scene.world.find_by_name("panel");
         REQUIRE(panel);
-        scene.place(engineer, scene.at(panel));
+        scene.teleport(engineer, scene.at(panel));
+        constexpr auto usable = 4u;
+        REQUIRE((s.object_flags(panel) & usable) != 0);
         order(scene, engineer, "Use", panel);
         REQUIRE_FALSE(scene.world.mover(engineer)->actions.empty());
+        // Forced evacuation: the civilians do not walk out.
+        std::size_t evacuated = 0;
         for (const auto id : people) {
             const auto* p = s.persons().find(id);
             if (p && !p->injured && !p->dead && p->role == sim::PersonRole::Civilian) {
-                scene.place(id, *scene.exit);
+                scene.teleport(id, *scene.exit);
+                ++evacuated;
             }
         }
-        release_patients(scene);
-        transport(scene, "RTW");
-        suppress(scene, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p");
+        REQUIRE(evacuated > 0);
+        force_release(scene);
+        force_transport(scene, "RTW");
+        force_extinguish(scene, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p");
+        // The mission takes the flag off the panel once its use counted.
+        REQUIRE(scene.until([&] { return !(s.object_flags(panel) & usable); }, 400));
         victory(scene);
     });
 }

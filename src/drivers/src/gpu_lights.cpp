@@ -27,6 +27,7 @@ struct PixelUniforms {
 };
 
 enum Kind { kBrighten, kEmissive, kDarken, kGlow };
+constexpr float kEmissivePeakRadiance = 4.0f; // linear, of a lit lamp polygon in the enhanced look
 
 std::string sdl_error(const char* what) {
     return std::string(what) + ": " + SDL_GetError();
@@ -624,7 +625,7 @@ void GpuLights::push_pixel(SDL_GPUCommandBuffer* cmd, int kind) const {
     u.screen[0] = 1.0f / static_cast<float>(std::max(camera_.width, 1u));
     u.screen[1] = 1.0f / static_cast<float>(std::max(camera_.height, 1u));
     u.screen[2] = kind == kDarken ? 1.0f : 0.0f;
-    u.screen[3] = kind == kEmissive ? 4.0f : 0.0f; // peak linear radiance
+    u.screen[3] = kind == kEmissive ? kEmissivePeakRadiance : 0.0f;
     SDL_PushGPUFragmentUniformData(cmd, 0, &u, sizeof(u));
 }
 

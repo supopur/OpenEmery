@@ -16,6 +16,8 @@ void start_report(const std::string& path);
 bool reporting();
 void report_message(std::string_view severity, std::string_view file, int line, std::string_view text);
 void report_rejected(std::string_view what);
+// Something a script asked for through a callback that the game does only in part.
+void report_partial(std::string_view what);
 // Starts (and empties) a log of API calls (oe-viewer --log-calls): seconds since the start, the
 // script functions running, file and line, the call and its arguments. Only what breaks the
 // pattern: a call from a new place, its first few different arguments, or a rare one coming back

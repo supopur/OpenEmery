@@ -179,7 +179,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/session.cpp
 
-- [L492](../src/server/src/session.cpp#L492) `prepare_church_scene` — The simplified physics scene lacks the church surfaces deflecting the falling pieces. Approximate their initial outward motion, then let Jolt and the mission handle contacts, forces and ignition. Only the matching stock scene needs this.
+- [L492](../src/server/src/session.cpp#L492) `start_collapse` — The simplified physics scene lacks the church surfaces deflecting the falling pieces. Approximate their initial outward motion, then let Jolt and the mission handle contacts, forces and ignition. Only the matching stock scene needs this.
 
 ## src/script
 

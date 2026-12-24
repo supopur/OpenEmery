@@ -13,6 +13,8 @@ send dispatched ambulances to base. They skip most travel, treatment and
 stretcher work by loading patients directly. Extra responders and suppression
 equipment are spawned without charge. The tests do not establish that the
 missions are playable within the available time, budget and command options.
+Mission 15's suspects are arrested, loaded and taken to base through client orders,
+with teleported journeys.
 
 | Mission | Exercised | Still to check |
 |---|---|---|

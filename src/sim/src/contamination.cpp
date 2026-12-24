@@ -1,3 +1,4 @@
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 
 #include <bit>
@@ -10,7 +11,6 @@ namespace {
 constexpr float kContactRadius = 125.0f;
 constexpr float kEmitterHeight = 50.0f;
 constexpr float kDecontaminationSeconds = 10.0f;
-constexpr int kDekonP = 5; // VT_FIREFIGHTERS_DEKONP
 
 InjuryReason injury_reason(cmd::ContaminationKind kind) {
     return static_cast<InjuryReason>(static_cast<unsigned>(InjuryReason::ContamAtomic) +
@@ -115,7 +115,7 @@ void Simulation::update_contamination() {
 }
 
 bool Simulation::is_dekon(ObjectId vehicle) const {
-    return vehicle_type(vehicle) == kDekonP;
+    return vehicle_type(vehicle) == model::vehicle_type::kDekonP;
 }
 
 bool Simulation::is_decontaminating(ObjectId vehicle) const {

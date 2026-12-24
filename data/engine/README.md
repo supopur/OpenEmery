@@ -6,13 +6,16 @@ is written in [SOURCES.md](SOURCES.md) when it is added. Never put original game
 
 The folder is read like a game folder, below the base game: the game's own mounts and mods are looked
 at first, so **a mod replaces an engine file by putting a file at the same path** in its own folder.
-The viewer finds this folder from where it was built (`OE_ENGINE_DATA_DIR`); `OE_ENGINE_DATA=<dir>`
-names another one. Design: [docs/presentation.md](../../docs/presentation.md) "Engine data folder", D-123.
+The macOS DMG and the Windows installer carry it as `engine` beside the program (in the app bundle's
+`Resources`), where the game looks first; a developer build falls back to this folder of the source
+tree (`OE_ENGINE_DATA_DIR`), and `OE_ENGINE_DATA=<dir>` names another one. Design:
+[docs/presentation.md](../../docs/presentation.md) "Engine data folder", D-123.
 
 ## Files
 
 | Path | What |
 |---|---|
+| `OpenEmery/compat.toml` | The names and numbers the original engine knows and the game's files do not say ([docs/sim.md](../../docs/sim.md#compatibility-rules), D-153). Built into the program. Unlike other engine files, a mod's file at this path does not replace it but lies over it key by key |
 | `OpenEmery/Sounds/Weather/thunder_near_01.ogg` … `_03.ogg` | Thunder of a bolt closer than about 1.5 km: a sharp crack and a roll. Mono or stereo, Ogg Vorbis, 5 to 12 s |
 | `OpenEmery/Sounds/Weather/thunder_far_01.ogg` … `_03.ogg` | Thunder of a far bolt: a long low rumble without a crack, 8 to 20 s |
 

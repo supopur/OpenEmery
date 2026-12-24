@@ -15,6 +15,7 @@
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
+#include <string_view>
 #include <cmath>
 #include <cstdio>
 #include <numbers>
@@ -30,6 +31,13 @@ constexpr float kSnowFootprint = 250.0f * 250.0f;
 using render::operator*;
 using render::operator+;
 using render::operator-;
+
+// ASCII case ignored, without a copy: asked every frame for every animated part.
+bool same_name(std::string_view a, std::string_view b) {
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    return std::equal(a.begin(), a.end(), b.begin(), b.end(),
+                      [&lower](char x, char y) { return lower(x) == lower(y); });
+}
 
 constexpr float kDegrees = std::numbers::pi_v<float> / 180.0f;
 constexpr Aabb kEmpty{{1e30f, 1e30f, 1e30f}, {-1e30f, -1e30f, -1e30f}};
@@ -1111,7 +1119,7 @@ void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint
     const auto pose = [&](render::InstanceSet::Id instance, const CpuModel& model) {
         if (model.mesh.morph_animations.empty()) return;
         for (const auto& clip : model.mesh.morph_animations) {
-            if (clip.keys.empty() || vfs::fold_case(clip.name) != animation) continue;
+            if (clip.keys.empty() || !same_name(clip.name, animation)) continue;
             // The final key's duration belongs to the wrap back to key zero.
             const double duration = render::morph_duration_ms(clip) - clip.keys.back().duration_ms;
             const double phase = duration > 0 ? elapsed * 1000 / duration : 0;

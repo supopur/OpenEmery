@@ -94,6 +94,8 @@ struct WoundRules {
     float vest_protection = 0.85f;  // of a vest a squad police prototype wears (see vest_resistance)
     float vest_resistance = 100;    // Shot resistance from which a squad police prototype is vested
     static constexpr float revival_reserve = 30; // life below zero before death
+    static constexpr float coma_drain = 1;       // life per second in coma, whatever the injury drained
+    static constexpr double treatment_delay = 3.5; // seconds of treatment before it helps
 };
 
 struct PersonState {

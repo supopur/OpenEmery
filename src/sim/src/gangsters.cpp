@@ -24,6 +24,7 @@ using GB = GangsterBehaviour;
 constexpr std::int32_t kPersonTypePsychologist = 9; // legacy PT_PSYCHOLOGIST
 constexpr std::size_t kCandidates = 24;             // nearest persons looked at per search
 constexpr int kSightChecks = 8;                      // line-of-sight tests per search, at most
+constexpr float kScanInset = 10;                     // the autonomous scan looks this far inside the range
 
 bool is_attack(Action::Type t) {
     return t == Action::Type::Shoot || t == Action::Type::FistFight || t == Action::Type::Throw;
@@ -279,12 +280,12 @@ void Simulation::gangster_step(PersonState& p, Mover& m, GangsterMemory& mem, st
     case GB::ThrowMolotov: range = r.molotov_range; break;
     default: break;
     }
-    // Only the autonomous gangster scan has the ten-unit inset. Scripted shoot
+    // Only the autonomous gangster scan has the inset. Scripted shoot
     // orders retain their own approach and line-of-sight decisions.
     const auto in_reach = [&](const PersonState& candidate) {
         if (b == GB::FistFight || b == GB::ThrowStones || b == GB::ThrowMolotov) return true;
         const Vec3 delta = world_.position(world_.slot(candidate.id)) - pos;
-        return std::hypot(delta.x, delta.y, delta.z) <= st.range - 10.0f;
+        return std::hypot(delta.x, delta.y, delta.z) <= st.range - kScanInset;
     };
     // The primary target comes first, whoever it is (SetPrimaryTarget), if it can be seen.
     ObjectId target;

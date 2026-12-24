@@ -7,6 +7,8 @@
 #include <unordered_map>
 #include <algorithm>
 #include <cmath>
+#include <functional>
+#include <limits>
 
 namespace oe::editor {
 namespace {
@@ -1187,8 +1189,8 @@ std::unique_ptr<Command> load_heights(ByteReader& in) {
         auto index = in.u32();
         auto a = in.f32(), b = in.f32();
         if (!index || !a || !b || !std::isfinite(*a) || !std::isfinite(*b) ||
-            *index >= 4097u * 4097u || *b < -2032 || *b > 2063.9375f ||
-            std::round(*b * 16) != *b * 16) return {};
+            *index >= 4097u * 4097u || *b < kMinHeight || *b > kMaxHeight ||
+            std::round(*b * kHeightStepsPerUnit) != *b * kHeightStepsPerUnit) return {};
         changes.push_back({*index, *a, *b});
     }
     return std::make_unique<SetHeights>(std::move(changes), std::move(*label));
@@ -1513,9 +1515,16 @@ namespace {
 // How much the ground moved under a point, between the samples as between the terrain's own.
 class Rise {
   public:
-    Rise(const model::Heightfield& field, const std::vector<Elevation>& changes) : field_(field) {
+    Rise(const model::Heightfield& field, const std::vector<Elevation>& changes,
+         const std::function<bool(const Vec3&)>& stays)
+        : field_(field), stays_(stays) {
         for (const Elevation& c : changes) {
-            if (c.index < field.heights.size()) by_[c.index] = c.after - c.before;
+            if (c.index >= field.heights.size()) continue;
+            by_[c.index] = c.after - c.before;
+            const float x = field.origin.x + static_cast<float>(c.index % field.width) * field.spacing;
+            const float y = field.origin.y + static_cast<float>(c.index / field.width) * field.spacing;
+            low_ = {std::min(low_.x, x - field.spacing), std::min(low_.y, y - field.spacing)};
+            high_ = {std::max(high_.x, x + field.spacing), std::max(high_.y, y + field.spacing)};
         }
     }
     float at(float x, float y) const {
@@ -1534,31 +1543,75 @@ class Rise {
         return std::lerp(std::lerp(sample(i, j), sample(i + 1, j), a),
                          std::lerp(sample(i, j + 1), sample(i + 1, j + 1), a), b);
     }
+    // How far a thing at `p` goes with the ground.
+    float by(const Vec3& p) const {
+        const float d = at(p.x, p.y);
+        return d != 0 && stays_ && stays_(p) ? 0 : d;
+    }
     // Raises the point with the ground; whether it moved.
     bool lift(Vec3& p) const {
-        const float by = at(p.x, p.y);
-        p.z += by;
-        return by != 0;
+        const float d = by(p);
+        p.z += d;
+        return d != 0;
+    }
+    // Whether a box over `points` reaches a changed sample.
+    bool reaches(const std::vector<Vec3>& points) const {
+        if (points.empty()) return false;
+        Vec2 low{points[0].x, points[0].y}, high = low;
+        for (const Vec3& p : points) {
+            low = {std::min(low.x, p.x), std::min(low.y, p.y)};
+            high = {std::max(high.x, p.x), std::max(high.y, p.y)};
+        }
+        return high.x >= low_.x && low.x <= high_.x && high.y >= low_.y && low.y <= high_.y;
     }
 
   private:
     const model::Heightfield& field_;
+    const std::function<bool(const Vec3&)>& stays_;
     std::unordered_map<std::uint32_t, float> by_;
+    Vec2 low_{std::numeric_limits<float>::max(), std::numeric_limits<float>::max()};
+    Vec2 high_{std::numeric_limits<float>::lowest(), std::numeric_limits<float>::lowest()};
 };
+
+bool follows_ground(const model::MapEntity& e) {
+    return e.kind == model::MapEntityKind::DetailPolygon && e.area &&
+           e.extra.get_int("oe_follow_ground") == 1;
+}
+
+// Whether follow() would change the element: asked first, so that the rest are not copied.
+bool touches(const model::MapEntity& e, const Rise& rise) {
+    using K = model::MapEntityKind;
+    if (e.kind == K::Liquid) return false;
+    if (follows_ground(e)) return rise.reaches(e.area->points);
+    const auto moves = [&rise](const Vec3& p) { return rise.by(p) != 0; };
+    if (std::any_of(e.points.begin(), e.points.end(), moves)) return true;
+    if (e.area && std::any_of(e.area->points.begin(), e.area->points.end(), moves)) return true;
+    if (!e.mesh) return false;
+    if (e.kind == K::DetailPolygon) {
+        return std::any_of(e.mesh->vertices.begin(), e.mesh->vertices.end(),
+                           [&](const auto& v) { return moves(v.position); });
+    }
+    if (e.kind == K::Decal && !e.points.empty() && !e.extra.find("oe_width")) {
+        return std::any_of(e.mesh->vertices.begin(), e.mesh->vertices.end(), [&](const auto& v) {
+            return rise.at(e.points[0].x + v.position.x, e.points[0].y + v.position.y) != 0;
+        });
+    }
+    return false;
+}
 
 // Moves an element with the ground; whether anything of it moved. Surfaces keep their shape: each
 // vertex rises by what the ground under it did. Painted ones are draped anew.
-bool follow(model::MapEntity& e, const Rise& rise, const model::Heightfield& terrain) {
+bool follow(model::MapEntity& e, const model::MapEntity& before, const Rise& rise,
+            const model::Heightfield& terrain) {
     using K = model::MapEntityKind;
     if (e.kind == K::Liquid) return false; // water stays level
-    const model::MapEntity before = e;
     bool moved = false;
     for (Vec3& p : e.points) moved |= rise.lift(p);
     if (e.area) {
         for (Vec3& p : e.area->points) moved |= rise.lift(p);
     }
     if (e.kind == K::DetailPolygon) {
-        if (e.extra.get_int("oe_follow_ground") == 1 && e.area) {
+        if (follows_ground(e)) {
             snap_to_terrain(e.area->points, terrain);
             e.mesh.reset();
             const std::string texture = before.mesh && !before.mesh->materials.empty()
@@ -1614,12 +1667,13 @@ bool follow(model::MapEntity& e, const Rise& rise, const model::Heightfield& ter
 
 } // namespace
 
-void apply_heights(MapEdit& edit, std::vector<Elevation> changes, std::string label) {
+void apply_heights(MapEdit& edit, std::vector<Elevation> changes, std::string label,
+                   const std::function<bool(const Vec3&)>& stays) {
     if (changes.empty()) return;
     auto& doc = edit.document();
     const auto& terrain = doc.map().terrain;
     if (terrain.width < 2 || terrain.height < 2 || terrain.spacing <= 0) return;
-    const Rise rise(terrain, changes);
+    const Rise rise(terrain, changes, stays);
     edit.history().begin(label);
     edit.history().push(std::make_unique<SetHeights>(std::move(changes), std::move(label)));
 
@@ -1629,7 +1683,7 @@ void apply_heights(MapEdit& edit, std::vector<Elevation> changes, std::string la
     for (const MapElement& element : doc.elements()) {
         if (element.removed) continue;
         if (const auto now = doc.placement(element.id)) {
-            const float by = rise.at(now->position.x, now->position.y);
+            const float by = rise.by(now->position);
             if (by != 0) {
                 Placement to = *now;
                 to.position.z += by;
@@ -1638,8 +1692,9 @@ void apply_heights(MapEdit& edit, std::vector<Elevation> changes, std::string la
                 objects.push_back({element.id, *now, to});
             }
         } else if (const auto* entity = doc.map_entity(element.id)) {
+            if (!touches(*entity, rise)) continue;
             EntityChange change{element.id, *entity, *entity};
-            if (follow(change.after, rise, terrain)) entities.push_back(std::move(change));
+            if (follow(change.after, change.before, rise, terrain)) entities.push_back(std::move(change));
         }
     }
     if (!objects.empty()) edit.history().push(set_placements(std::move(objects), "Follow the ground"));

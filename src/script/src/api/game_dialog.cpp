@@ -207,7 +207,8 @@ bool SDialog::GetEvent(SDialogEvent& event) {
 }
 
 GameDialog::GameDialog() {}
-GameDialog::~GameDialog() = default;
+// The widget stays on screen; a later dialog at the same address must not inherit it.
+GameDialog::~GameDialog() { dialogs().erase(this); }
 
 bool GameDialog::Load(const char* path) {
     sim::Simulation* s = bridge::simulation();

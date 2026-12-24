@@ -188,6 +188,7 @@ int Drown()
     if (Game::ExistsDrowningPerson()) return -1;
     b.SetRole(ROLE_DROWNING);
     if (!b.IsDrowning() || !b.IsInjured() || !Game::ExistsDrowningPerson()) return -2;
+    if (b.GetState() != PERSONSTATE_INJURED) return -6;
     b.SetRole(ROLE_CIVILIAN);
     b.Contaminate(CONTAMINATION_CHEMICAL);
     if (!b.IsContaminated() || !b.IsContaminated(CONTAMINATION_CHEMICAL)) return -3;

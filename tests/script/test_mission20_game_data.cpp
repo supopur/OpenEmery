@@ -2,7 +2,8 @@
 
 using namespace oe;
 
-TEST_CASE("campaign: Mission 20 earthquake and flood" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+TEST_CASE("campaign: Mission 20 earthquake and flood objectives with forced setup" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     test_campaign::run("Maps/m20.e4m", [](test_campaign::Scene& scene) {
         auto& s = scene.s;
         const auto& world = scene.world;
@@ -10,7 +11,7 @@ TEST_CASE("campaign: Mission 20 earthquake and flood" * doctest::skip(std::geten
         for (const auto* name : {"personA", "personB"}) {
             const auto person = world.find_by_name(name);
             REQUIRE(world.mover(person));
-            const auto rescuer = responder(scene, "mod:Prototypes/Persons/Fire Department/firefighternorm.e4p", person);
+            const auto rescuer = force_spawn(scene, "mod:Prototypes/Persons/Fire Department/firefighternorm.e4p", person);
             const auto house = world.mover(person)->house;
             REQUIRE(house);
             const auto truck = world.next_id();
@@ -22,7 +23,7 @@ TEST_CASE("campaign: Mission 20 earthquake and flood" * doctest::skip(std::geten
             REQUIRE(world.mover(truck));
             s.execute(sim::cmd::PushLadder{truck, sim::LadderOp::Install, house, {}});
             REQUIRE(scene.until([&] { return world.ladder(truck).installed; }, 140));
-            scene.place(rescuer, s.basket_position(truck));
+            scene.teleport(rescuer, s.basket_position(truck));
             s.execute(sim::cmd::PushLadder{rescuer, sim::LadderOp::EnterBasket, truck, {}});
             REQUIRE(scene.until([&] { return world.ladder(truck).basket_person == rescuer; }, 100));
             order(scene, truck, "BasketUp", truck);
@@ -33,9 +34,9 @@ TEST_CASE("campaign: Mission 20 earthquake and flood" * doctest::skip(std::geten
             REQUIRE(scene.until([&] { return !world.ladder(truck).basket_up; }, 180));
             CHECK(world.mover(rescuer)->linked == person);
         }
-        release_patients(scene);
-        water_drops(scene);
-        transport(scene, "RTW");
+        force_release(scene);
+        force_air_drops(scene);
+        force_transport(scene, "RTW");
         REQUIRE(scene.until([&] {
             return !s.script_presentation().player(sim::kHostPlayer).navigator.radar_texture.empty();
         }, 200));
@@ -55,10 +56,10 @@ TEST_CASE("campaign: Mission 20 earthquake and flood" * doctest::skip(std::geten
             CAPTURE(i);
             const auto patient = world.find_by_name("p divearea" + std::to_string(i));
             REQUIRE(world.mover(patient));
-            const auto diver = responder(scene, "mod:Prototypes/Persons/Fire Department/diver.e4p", patient);
+            const auto diver = force_spawn(scene, "mod:Prototypes/Persons/Fire Department/diver.e4p", patient);
             for (std::size_t area = 0; area < s.num_virtual_objects(); ++area) {
                 if (s.virtual_object_name(area) == "vo divearea" + std::to_string(i)) {
-                    scene.place(diver, s.virtual_object_position(area));
+                    scene.teleport(diver, s.virtual_object_position(area));
                     break;
                 }
             }
@@ -68,12 +69,12 @@ TEST_CASE("campaign: Mission 20 earthquake and flood" * doctest::skip(std::geten
             scene.client.send(net::Order{{diver}, "Dive", click, false});
             scene.step();
             REQUIRE(scene.until([&] { return s.persons().find(patient)->carried_by == diver; }, 240));
-            scene.place(diver, *scene.exit);
-            s.execute(sim::cmd::UnloadPerson{diver});
+            scene.teleport(diver, *scene.exit);
+            order(scene, diver, "UnloadPerson", diver);
             REQUIRE(scene.until([&] { return !s.persons().find(patient)->carried_by; }, 60));
         }
-        water_drops(scene);
-        transport(scene, "RTW");
+        force_air_drops(scene);
+        force_transport(scene, "RTW");
         victory(scene);
     });
 }

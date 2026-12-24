@@ -574,6 +574,16 @@ object ParameterMission : MissionScript
         }
         return ACTION_SKIP;
     }
+    ActionCallbackResult OnAbortAction(const char *action, ActionCallback *data)
+    {
+        // Some mods write the duration here too: it must be storage, though nothing reads it.
+        if (action == "EActionUse") {
+            float *time = reinterpret_cast<float*>(data->Parameters[2].pValue);
+            *time = 10.f;
+            writes |= 16;
+        }
+        return ACTION_CONTINUE;
+    }
 };
 )");
     REQUIRE_MESSAGE(sid, sid.error().message);
@@ -594,6 +604,11 @@ object ParameterMission : MissionScript
     CHECK_FALSE(sim.world().mover(actor)->actions.empty());
     for (int i = 0; i < 15; ++i) sim.tick();
     CHECK(sim.world().mover(actor)->actions.empty());
+    sim.execute(use);
+    for (int i = 0; i < 3; ++i) sim.tick();
+    sim.execute(cmd::ClearActions{actor});
+    for (int i = 0; i < 3; ++i) sim.tick();
+    CHECK(call_int(**host, *sid, "Writes") == 31);
     (*host)->set_simulation(nullptr);
 }
 

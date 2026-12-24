@@ -53,6 +53,7 @@ SimSetup make_setup() {
     add_person("p_doc.e4p", 2, 3, 1, {"MoveTo", "Heal", "EnterCar"});
     add_person("p_eng.e4p", 2, 4, 0, {"MoveTo", "Repair", "Use"});
     add_person("p_abc.e4p", 2, 1, 0, {"MoveTo", "Extinguish", "Cool"});
+    s.units["p_abc.e4p"].person->resistance[5] = 1.0f; // atomic contamination
     add_person("p_mask.e4p", 2, 1, 0, {"MoveTo", "GetFirehose", "Extinguish"});
     add_person("p_norm.e4p", 2, 1, 0, {"MoveTo", "GetFirehose", "Extinguish", "PickUp"});
     add_person("p_diver.e4p", 2, 1, 0, {"MoveTo", "Dive", "Lift"});
@@ -65,6 +66,12 @@ SimSetup make_setup() {
     add_person("p_dogleader.e4p", 2, 3, 0, {"MoveTo", "SendDog", "CallDog"});
     add_person("p_child.e4p", 1, 0, 2, {});
     add_person("p_bear.e4p", 5, 0, 3, {}, false, 12);
+    // Types that only compat.toml's lists give; a name alone gives none.
+    add_person("p_marked.e4p", 2, 2, 0, {"MoveTo", "MarkedScout"});
+    add_person("p_by_path.e4p", 2, 2, 0, {"MoveTo"});
+    add_person("p_profiler_unlisted.e4p", 2, 2, 0, {"MoveTo"});
+    s.compat.lists["person_scout_commands"] = {"markedscout"};
+    s.compat.lists["person_psychologist_prototypes"] = {"BY_PATH"};
 
     return s;
 }
@@ -221,6 +228,16 @@ int TestPersons()
     if (!bea.IsPolarBear() || bea.GetGender() != GENDER_ANIMAL || bea.GetPersonType() != PT_NOSQUAD)
         return -16;
 
+    GameObjectList l_marked("p_marked");
+    if (Person(l_marked.GetObject(0)).GetPersonType() != PT_SCOUT)
+        return -19;
+    GameObjectList l_path("p_by_path");
+    if (Person(l_path.GetObject(0)).GetPersonType() != PT_PSYCHOLOGIST)
+        return -20;
+    GameObjectList l_unlisted("p_profiler_unlisted");
+    if (Person(l_unlisted.GetObject(0)).GetPersonType() != PT_UNKNOWN)
+        return -21;
+
     Person empty;
     if (empty.IsDoctor() || empty.IsEngineer() || empty.IsFireFighterABC() || empty.IsPolarBear())
         return -17;
@@ -262,6 +279,9 @@ TEST_CASE("script: Vehicle and Person kind queries match prototypes") {
     spawn(sim, ObjectKind::Person, "p_dogleader.e4p", "p_dogleader");
     spawn(sim, ObjectKind::Person, "p_child.e4p", "p_child");
     spawn(sim, ObjectKind::Person, "p_bear.e4p", "p_bear");
+    spawn(sim, ObjectKind::Person, "p_marked.e4p", "p_marked");
+    spawn(sim, ObjectKind::Person, "p_by_path.e4p", "p_by_path");
+    spawn(sim, ObjectKind::Person, "p_profiler_unlisted.e4p", "p_profiler_unlisted");
 
     vfs::Vfs vfs;
     auto host_res = LegacyScriptHost::create(vfs);

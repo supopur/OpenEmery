@@ -1,7 +1,8 @@
 // The simulation on the game's own maps and on the test mods' maps.
 // Needs OE_GAME_DIR; skipped otherwise. Mod maps are looked for in OE_MODS_DIR, or
-// else in the reference/mods folder next to the game (docs/compatibility.md), and
-// skipped if missing.
+// else in the reference/mods folder next to the game (docs/compatibility.md). A test
+// with none of its mods shows as skipped; one that also covers other data says which
+// mod it left out.
 
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/terrain_types.hpp"
@@ -41,6 +42,21 @@ std::filesystem::path mods_dir() {
         return d;
     }
     return std::filesystem::path(std::getenv("OE_GAME_DIR")).parent_path().parent_path() / "mods";
+}
+
+// The folder of a Montana mod that has the mission script's free play map, or empty.
+// Only call with OE_GAME_DIR or OE_MODS_DIR set.
+std::filesystem::path montana_dir() {
+    for (const char* name : {"Montana", "Montana Mod 2.5 Public"}) {
+        const auto dir = mods_dir() / name;
+        if (std::filesystem::exists(dir / "Maps" / "00_missionscript_freeplay.e4m")) return dir;
+    }
+    return {};
+}
+
+bool has_freeplay_test_mod() {
+    return std::filesystem::exists(mods_dir() / "Kralovske Hradiste mod") ||
+           std::filesystem::exists(mods_dir() / "BFERF v1.0.2");
 }
 
 struct Loaded {
@@ -136,7 +152,8 @@ TEST_CASE("sim: the base game's maps" * doctest::skip(std::getenv("OE_GAME_DIR")
     }
 }
 
-TEST_CASE("sim: the test mods' freeplay maps" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+TEST_CASE("sim: the test mods' freeplay maps" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr || !has_freeplay_test_mod())) {
     for (const char* mod : {"Kralovske Hradiste mod", "BFERF v1.0.2"}) {
         CAPTURE(mod);
         const auto dir = mods_dir() / mod;
@@ -147,9 +164,7 @@ TEST_CASE("sim: the test mods' freeplay maps" * doctest::skip(std::getenv("OE_GA
         auto v = mount(dir);
         REQUIRE(v);
         auto l = load(*v, "Maps/freeplay.e4m");
-        if (!l) {
-            continue;
-        }
+        REQUIRE(l);
         drive_everyone(*l, 50);
     }
 }
@@ -225,7 +240,10 @@ TEST_CASE("sim freeplay: prepared accident layouts in base, BFERF and KH" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     const auto check = [](const std::filesystem::path& path, std::size_t scenes, std::size_t trapped) {
         CAPTURE(path);
-        if (!std::filesystem::exists(path)) return;
+        if (!std::filesystem::exists(path)) {
+            MESSAGE("skipped, not found: ", path);
+            return;
+        }
         auto v = mount(path);
         REQUIRE(v);
         auto data = load(*v, "Maps/freeplay.e4m");
@@ -283,7 +301,10 @@ TEST_CASE("sim traffic: vehicle paths keep their own lanes without a street grap
     // path must give a car a continuous lane even when there are no streets.
     for (const auto& dir : {std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data",
                             mods_dir() / "Kralovske Hradiste Next Gen", mods_dir() / "BFERF v1.0.2"}) {
-        if (!std::filesystem::exists(dir)) continue;
+        if (!std::filesystem::exists(dir)) {
+            MESSAGE("skipped, not found: ", dir);
+            continue;
+        }
         CAPTURE(dir);
         auto mounted = mount(dir);
         REQUIRE(mounted);
@@ -364,14 +385,14 @@ TEST_CASE("sim: campaign debris covers flagged casualties in missions 4 and 17" 
 }
 
 TEST_CASE("sim: Montana mutual aid drives from spawn05 onto CR70" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
-    auto montana = vfs::DirectoryMount::open(mods_dir() / "Montana");
-    if (!montana.ok()) return;
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr || montana_dir().empty())) {
+    auto montana = vfs::DirectoryMount::open(montana_dir());
+    REQUIRE(montana.ok());
     auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
     REQUIRE(v);
     v->add_mount("mod", std::move(*montana));
     auto data = load(*v, "Maps/00_missionscript_freeplay.e4m");
-    if (!data) return;
+    REQUIRE(data);
     SimSetup setup;
     setup.terrain_types = data->types ? &*data->types : nullptr;
     setup.vehicle_sizes["engine"] = {420, 120};

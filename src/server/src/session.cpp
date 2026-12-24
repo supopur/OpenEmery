@@ -16,16 +16,20 @@
 #include "oe/codec/legacy/soundtracks.hpp"
 #include "oe/codec/legacy/xml.hpp"
 #include "oe/core/text.hpp"
+#include "oe/model/vehicle_type.hpp"
+#include "oe/server/compat.hpp"
 #include "oe/server/map_source.hpp"
 #include "oe/server/mod_config.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <map>
 #include <optional>
 #include <random>
 #include <string_view>
@@ -76,17 +80,36 @@ std::string Session::dispatch_siren(sim::ObjectId vehicle) const {
 
 namespace {
 
+namespace vt = model::vehicle_type;
+
+// An entry point that takes every kind of vehicle.
+bool any_vehicle(const Entry& e) {
+    return e.vehicle_type == 0 || e.vehicle_type == static_cast<std::uint32_t>(vt::kAllSquadVehicles);
+}
+
+const std::vector<std::string>& compat_list(const model::CompatRules& rules, const std::string& key) {
+    static const std::vector<std::string> kNone;
+    const auto it = rules.lists.find(key);
+    return it == rules.lists.end() ? kNone : it->second;
+}
+
+// Transport places a prototype and the seat table leave open (compat.toml).
+void apply_default_transports(model::UnitPrototype& unit,
+                              const std::map<std::int32_t, std::int32_t>& places) {
+    if (unit.person || unit.transports >= 0) return;
+    if (const auto it = places.find(unit.type); it != places.end()) unit.transports = it->second;
+}
+
 // Cache durations once. The server sends only a path and timing, as for script sounds.
 void load_campaign_audio(const vfs::Vfs& vfs, Session& session) {
-    for (int i = 1; i <= 5; ++i) {
-        const auto path = "mod:Audio/FX/sirens/Emsiren0" + std::to_string(i) + ".wav";
+    for (const std::string& path : compat_list(session.compat, "campaign_sirens")) {
         if (vfs.exists(path)) session.sirens.push_back(path);
     }
     const auto bytes = vfs.read("Specs/audiocommands.xml");
     if (!bytes) return;
     const auto samples = codec::legacy::read_command_samples(*bytes);
     if (!samples) return;
-    for (const std::string bank : {"man/0", "man/1", "man/2", "woman/0"}) {
+    for (const std::string& bank : compat_list(session.compat, "campaign_voice_banks")) {
         auto& replies = session.replies[bank];
         std::unordered_map<std::string, float> lengths;
         for (const auto& [name, file] : *samples) {
@@ -106,13 +129,6 @@ void load_campaign_audio(const vfs::Vfs& vfs, Session& session) {
     }
 }
 
-// --squad (base game prototypes).
-constexpr const char* kSquadTlf = "mod:Prototypes/Vehicles/Fire Department/tlf.e4p";
-constexpr const char* kSquadRtw = "mod:Prototypes/Vehicles/Ambulance/rtw.e4p";
-constexpr const char* kSquadRhc = "mod:Prototypes/Vehicles/Ambulance/rhc.e4p";
-constexpr const char* kSquadFirefighter = "mod:Prototypes/Persons/Fire Department/firefighternorm.e4p";
-constexpr const char* kSquadParamedic = "mod:Prototypes/Persons/Ambulance/paramedic_single.e4p";
-
 // BFERF and KH make their crews from the Squad<n> entries of Strings/Command_childs.xml
 // (docs/legacy/alarm.md): candidates for the --squad crew besides the catalogue.
 std::vector<std::string> mod_crew(const vfs::Vfs& vfs) {
@@ -131,10 +147,11 @@ std::vector<std::string> mod_crew(const vfs::Vfs& vfs) {
 }
 
 // The squad's units: the first of the catalogue (in list order) that the mod itself
-// provides and that fit, else the base game's TLF, RTW, RHC, firefighter and paramedic.
+// provides and that fit, else those of compat.toml (the base game's).
 Squad choose_squad(const vfs::Vfs& vfs, const sim::SimSetup& setup, const model::UnitCatalog& catalog,
-                   const std::vector<std::string>& crew) {
-    Squad squad{kSquadTlf, kSquadRtw, kSquadRhc, kSquadFirefighter, kSquadParamedic};
+                   const std::vector<std::string>& crew, const model::CompatSquad& fallback) {
+    Squad squad{fallback.engine, fallback.ambulance, fallback.helicopter, fallback.firefighter,
+                fallback.paramedic};
     auto own = [&](const std::string& prototype) {
         vfs::ReadInfo info;
         return vfs.read_raw(prototype, &info) && info.mount_name != "base";
@@ -164,15 +181,14 @@ Squad choose_squad(const vfs::Vfs& vfs, const sim::SimSetup& setup, const model:
             }
         }
     };
-    constexpr std::int32_t kRtw = 24, kRhc = 22; // VT_AMBULANCE_RTW, VT_AMBULANCE_RHC
     pick(squad.engine, model::Service::Fire, true, [](const model::UnitPrototype& u) {
         return !u.flying() && (u.carries & model::kEquipFireHose) && u.passengers > 0;
     });
     pick(squad.ambulance, model::Service::Ambulance, true,
-         [](const model::UnitPrototype& u) { return !u.flying() && u.type == kRtw; });
+         [](const model::UnitPrototype& u) { return !u.flying() && u.type == vt::kAmbulanceRtw; });
     pick(squad.helicopter, model::Service::Ambulance, true,
-         [](const model::UnitPrototype& u) { return u.flying() && u.type == kRhc; });
-    if (squad.helicopter == kSquadRhc) { // mods' rescue helicopters are often typed otherwise
+         [](const model::UnitPrototype& u) { return u.flying() && u.type == vt::kAmbulanceRhc; });
+    if (squad.helicopter == fallback.helicopter) { // mods' rescue helicopters are often typed otherwise
         pick(squad.helicopter, model::Service::Ambulance, true,
              [](const model::UnitPrototype& u) { return u.flying() && u.passengers > 0; });
     }
@@ -196,7 +212,7 @@ Squad choose_squad(const vfs::Vfs& vfs, const sim::SimSetup& setup, const model:
 
 // Called units arrive at an entry point and leave at an exit (docs/formats/e4m.md,
 // "Entry points"). Each entry has a medium (0 land, 1 water, 2 air) and an optional
-// VehicleType (or 500 for any); exits have `exit` set (offset 4) or distance <= 0.
+// VehicleType (or VT_ALL_SQUAD_VEHICLES for any); exits have `exit` set (offset 4) or distance <= 0.
 // When multiple entries match the same tier, pick the one farthest from the playable
 // area's centre.
 void choose_entries(const model::Map& map, Vec3 centre, sim::SimSetup& setup, Session& session) {
@@ -227,7 +243,7 @@ void choose_entries(const model::Map& map, Vec3 centre, sim::SimSetup& setup, Se
         return best ? std::optional<Entry>(*best) : std::nullopt;
     };
     session.entry = pick_farthest([](const Entry& e) {
-        return e.medium == 0 && (e.vehicle_type == 500 || e.vehicle_type == 0);
+        return e.medium == 0 && any_vehicle(e);
     });
     if (!session.entry) {
         session.entry = pick_farthest([](const Entry& e) { return e.medium == 0; });
@@ -489,31 +505,34 @@ void start_free_play(const vfs::Vfs& vfs, Session& session, bool challenge) {
     session.notes.push_back(line);
 }
 
-// The simplified physics scene lacks the church surfaces deflecting the falling
-// pieces. Approximate their initial outward motion, then let Jolt and the mission
-// handle contacts, forces and ignition. Only the matching stock scene needs this.
-void prepare_church_scene(sim::Simulation& sim) {
+// A collapse the original runs itself at a mission's start (compat.toml, [[collapse]]). The
+// simplified physics scene lacks the surfaces that deflect the falling pieces, so they start with
+// their outward motion; Jolt and the mission handle contacts, forces and ignition.
+void start_collapse(sim::Simulation& sim, const model::CompatCollapse& scene) {
+    constexpr float kGravity = 981; // world units per second squared
     const auto& world = sim.world();
-    const auto barrel = world.find_by_name("Barrel");
-    if (!barrel || lower_ascii(world.prototype(world.slot(barrel))).find("container02_m01") ==
-                       std::string::npos) return;
-    const auto worker = world.find_by_name("worker02");
+    const auto has_part = [&world](std::uint32_t slot, const std::string& part) {
+        return lower_ascii(world.prototype(slot)).find(part) != std::string::npos;
+    };
+    const auto trigger = world.find_by_name(scene.trigger);
+    if (!trigger || !has_part(world.slot(trigger), scene.trigger_prototype)) return;
+    const auto victim = scene.victim.empty() ? sim::kNoObject : world.find_by_name(scene.victim);
     using P = sim::PhysicsValue;
     const auto body = [&](sim::ObjectId id, P field, float value, Vec3 vec = {}) {
         sim.execute(sim::cmd::SetPhysics{id, field, value, vec});
     };
-    if (worker) {
-        body(worker, P::Enabled, 1);
-        body(worker, P::NoResponse, 1);
+    if (victim) {
+        body(victim, P::Enabled, 1);
+        body(victim, P::NoResponse, 1);
     }
     for (std::uint32_t slot = 0; slot < world.size(); ++slot) {
-        if (world.name(slot) != "Debris" ||
-            lower_ascii(world.prototype(slot)).find("church02_falling_part") == std::string::npos) continue;
+        if (world.name(slot) != scene.debris || !has_part(slot, scene.debris_prototype)) continue;
         const auto id = world.id(slot);
-        const bool second = lower_ascii(world.prototype(slot)).find("part02") != std::string::npos;
-        const auto target = world.position(world.slot(second || !worker ? barrel : worker));
+        const bool at_trigger =
+            !scene.at_trigger_prototype.empty() && has_part(slot, scene.at_trigger_prototype);
+        const auto target = world.position(world.slot(at_trigger || !victim ? trigger : victim));
         const auto start = world.position(slot);
-        const float fall = std::sqrt(2.f * std::max(1.f, start.z - target.z) / 981.f);
+        const float fall = std::sqrt(2.f * std::max(1.f, start.z - target.z) / kGravity);
         // Register changing transforms for interpolation on clients.
         sim.execute(sim::cmd::SetPosition{id, start});
         body(id, P::Simulating, 1);
@@ -521,9 +540,9 @@ void prepare_church_scene(sim::Simulation& sim) {
         body(id, P::ContactCallback, 1);
         body(id, P::Velocity, 0, {(target.x - start.x) / fall, (target.y - start.y) / fall, 0});
     }
-    sim.execute(sim::cmd::SetPosition{barrel, world.position(world.slot(barrel))});
-    body(barrel, P::Simulating, 1);
-    sim.execute(sim::cmd::Ignite{barrel, {}, 0});
+    sim.execute(sim::cmd::SetPosition{trigger, world.position(world.slot(trigger))});
+    body(trigger, P::Simulating, 1);
+    sim.execute(sim::cmd::Ignite{trigger, {}, 0});
 }
 
 // The campaign's mission for the map, if it has one.
@@ -643,7 +662,7 @@ std::optional<Entry> Session::entry_for(const std::string& prototype) const {
         }
     }
     if (auto match = pick([&](const Entry& e) {
-            return e.medium == target_medium && (e.vehicle_type == 500 || e.vehicle_type == 0);
+            return e.medium == target_medium && any_vehicle(e);
         })) {
         return match;
     }
@@ -652,7 +671,7 @@ std::optional<Entry> Session::entry_for(const std::string& prototype) const {
     }
     if (target_medium == 0) {
         if (auto match = pick([](const Entry& e) {
-                return e.medium != 1 && (e.vehicle_type == 500 || e.vehicle_type == 0);
+                return e.medium != 1 && any_vehicle(e);
             })) {
             return match;
         }
@@ -673,6 +692,16 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         auto data = vfs.read(p);
         return data ? std::optional<Bytes>(std::move(*data)) : std::nullopt;
     };
+    model::CompatRules& compat = session->compat;
+    compat = load_compat(vfs, [&](const std::string& text) {
+        session->notes.push_back(text);
+        options.log("server: " + text);
+    });
+    // Not given (a mod's own segment): the length of its model.
+    if (compat.bridge_segment_length <= 0 && !compat.bridge_segment.empty()) {
+        const auto box = codec::legacy::prototype_model_bounds(read, compat.bridge_segment);
+        if (box && box->max.x - box->min.x > 1) compat.bridge_segment_length = box->max.x - box->min.x;
+    }
     if (auto xml = vfs.read("Specs/terrain.xml")) {
         if (auto types = codec::legacy::read_terrain_types(*xml)) {
             session->terrain_types = std::move(*types);
@@ -681,6 +710,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         }
     }
     sim::SimSetup setup;
+    setup.compat = compat;
     setup.terrain_types = session->terrain_types ? &*session->terrain_types : nullptr;
     setup.multiplayer = options.multiplayer;
     setup.traffic = options.traffic;
@@ -741,9 +771,14 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         }
     }
     more.insert(more.end(), crew.begin(), crew.end());
-    more.push_back(kSquadFirefighter);
-    more.push_back(kSquadParamedic);
+    const std::array squad_persons{compat.squad.firefighter, compat.squad.paramedic};
+    for (const std::string& path : squad_persons) {
+        if (!path.empty()) more.push_back(path);
+    }
     setup.units = codec::legacy::unit_prototypes(read, *map, seats, more);
+    for (auto& [path, unit] : setup.units) {
+        apply_default_transports(unit, compat.default_transports);
+    }
     for (const auto& [path, unit] : setup.units) {
         // Mods sell stationary dispatch antennas as vehicles. They have buttons
         // but no wheels, collision or driving command.
@@ -753,17 +788,8 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
             });
         session->unit_roles.emplace(path, Session::UnitRole{unit.mover_class, unit.type, panel});
     }
-    session->squad = choose_squad(vfs, setup, session->catalog, crew);
+    session->squad = choose_squad(vfs, setup, session->catalog, crew, compat.squad);
     setup.freeplay_params = load_freeplay_params(vfs, mode, setup.challenge, session->notes);
-    if (mission && mission->deployment_budget > 0) {
-        // PutInCar accepts patients on the evacuation aircraft, but the base
-        // prototype and seat table omit its capacity. Respect explicit mod limits.
-        constexpr int kEvacuationAircraft = 400;
-        for (auto& [path, unit] : setup.units) {
-            if (unit.type == kEvacuationAircraft && unit.transports < 0)
-                unit.transports = 32;
-        }
-    }
     setup.money = options.money.value_or(mission                  ? mission->dispatch_budget()
                                          : setup.freeplay_params ? setup.freeplay_params->start_budget
                                                                  : 0);
@@ -786,8 +812,9 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     for (const auto& [path, unit] : setup.units) {
         spawnable.push_back(path);
     }
-    spawnable.push_back(lower_ascii(kSquadFirefighter));
-    spawnable.push_back(lower_ascii(kSquadParamedic));
+    for (const std::string& path : squad_persons) {
+        if (!path.empty()) spawnable.push_back(lower_ascii(path));
+    }
     for (const auto& path : spawnable) {
         if (setup.fire.prototypes.contains(path)) {
             continue;
@@ -804,13 +831,15 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     // Units that scripts make from prototypes named at run time (the mods' station
     // vehicles come from game strings).
-    setup.load_prototype = [&vfs, seats](const std::string& path) {
-        return codec::legacy::prototype_data(
+    setup.load_prototype = [&vfs, seats, places = compat.default_transports](const std::string& path) {
+        auto made = codec::legacy::prototype_data(
             [&vfs](const std::string& p) -> std::optional<Bytes> {
                 auto data = vfs.read(p);
                 return data ? std::optional<Bytes>(std::move(*data)) : std::nullopt;
             },
             path, seats);
+        if (made.unit) apply_default_transports(*made.unit, places);
+        return made;
     };
     setup.seed = game_seed(options, setup);
     session->random_seed = setup.seed;
@@ -868,7 +897,9 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
             } else {
                 session->mission = true;
                 load_campaign_audio(vfs, *session);
-                if (mission->name == "MISSION01") prepare_church_scene(sim);
+                for (const model::CompatCollapse& scene : compat.collapses) {
+                    if (lower_ascii(scene.mission) == lower_ascii(mission->name)) start_collapse(sim, scene);
+                }
                 session->notes.push_back("mission " + mission->name + ": " + mission->script);
             }
         }

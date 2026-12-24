@@ -1687,6 +1687,10 @@ TEST_CASE("traffic: a stuck placed unnamed NPC vehicle is removed while a named 
     map.objects.push_back(npc);
     map.objects.push_back(placed(model::MapObjectKind::Vehicle, 2, {-1800, 1200, 0}, 0));
     Simulation sim(map, {});
+    const auto passenger = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "passenger", {-1800, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::AddPassenger{ObjectId{1}, passenger});
+    REQUIRE(sim.world().mover(passenger)->vehicle == ObjectId{1});
     sim.execute(cmd::FollowPath{ObjectId{1}, "road"});
     std::size_t removed = 0;
     for (int i = 0; i < 20 * 90; ++i) {
@@ -1694,8 +1698,30 @@ TEST_CASE("traffic: a stuck placed unnamed NPC vehicle is removed while a named 
         removed += count_events<event::Removed>(sim);
         if (i == 20 * 40) CHECK(removed == 0);
     }
-    CHECK((removed == 0) == named);
+    CHECK(removed == (named ? 0u : 2u)); // the car and who was in it
     CHECK(sim.world().exists(ObjectId{1}) == named);
+    CHECK(sim.world().exists(passenger) == named);
+}
+
+TEST_CASE("traffic: a named map car on a spawn route is not traffic and stays at the path end") {
+    auto map = test::flat_map();
+    auto& path = map.entities.emplace_back();
+    path.kind = model::MapEntityKind::Path;
+    path.name = "through";
+    path.points = {{-1900, 0, 0}, {2000, 0, 0}};
+    auto& source = map.entities.emplace_back();
+    source.kind = model::MapEntityKind::SpawnPoint;
+    source.reference = "through";
+    source.spawn.kind = 1;
+    source.spawns = {{"car", 1}};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 1, {-1100, 0, 0}));
+    map.objects.back().path = "through";
+    map.objects.back().name = "mission_car";
+    Simulation sim(map, {});
+    CHECK((sim.world().flags(sim.world().slot(ObjectId{1})) & kTraffic) == 0);
+    REQUIRE(run_until_idle(sim, ObjectId{1}, 40));
+    for (int i = 0; i < 20; ++i) sim.tick();
+    CHECK(sim.world().exists(ObjectId{1}));
 }
 
 TEST_CASE("simulation: gridlocked driving vehicles pass through after jam timeout") {

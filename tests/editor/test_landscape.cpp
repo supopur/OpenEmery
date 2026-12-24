@@ -117,6 +117,42 @@ TEST_CASE("Road operations preserve endpoints, widths and grade terrain with sho
     CHECK(road.points.size() == road.widths.size());
 }
 
+TEST_CASE("Grading ground to a street leaves the street and what lies on its profile in place") {
+    MapDocument doc;
+    doc.set_map(ground());
+    CommandStack stack(doc, {});
+    MapEdit edit(doc, stack);
+    const auto street = edit.create_entity(K::Street, {{-500, 0, 80}, {500, 0, 80}}, false, "street");
+    const auto lane = edit.create_entity(K::Path, {{-300, 20, 80}, {300, 20, 80}}, false, "lane");
+    const auto walk = edit.create_entity(K::Path, {{-300, 40, 0}, {300, 40, 0}}, false, "on the ground");
+    const auto before = doc.map_entity(street)->points;
+    grade_road(edit, *doc.map_entity(street), 0, 100);
+    CHECK(doc.map().terrain.heights[544] == 80);
+    CHECK(doc.map_entity(street)->points == before);
+    CHECK(doc.map_entity(lane)->points[0].z == 80);
+    CHECK(doc.map_entity(walk)->points[0].z == 80);
+    REQUIRE(stack.undo());
+    CHECK(doc.map().terrain == ground().terrain);
+    CHECK(doc.map_entity(street)->points == before);
+    CHECK(doc.map_entity(walk)->points[0].z == 0);
+}
+
+TEST_CASE("A paint drag that leaves the ground paints nothing across the gap") {
+    PaintPath path;
+    path.add({0, 0, 0}, 100);
+    path.add({10, 0, 0}, 100); // too near the last stamp
+    path.add({200, 0, 0}, 100);
+    path.lift();
+    path.add({2000, 0, 0}, 100);
+    REQUIRE(path.pieces().size() == 2);
+    CHECK(path.pieces()[0].size() == 2);
+    CHECK(path.pieces()[1].size() == 1);
+    for (const Vec3& p : stroke_outline(path.pieces()[0], 100)) CHECK(p.x < 1000);
+    for (const Vec3& p : stroke_outline(path.pieces()[1], 100)) CHECK(p.x > 1000);
+    path.clear();
+    CHECK(path.pieces().empty());
+}
+
 TEST_CASE("Road junction snapping respects vertical separation and interpolates elevations") {
     MapDocument doc;
     doc.set_map(ground());

@@ -793,6 +793,7 @@ TEST_CASE("sim freeplay: earthquake remains open until both house and patient ar
 TEST_CASE("sim freeplay: a runaway car needs a road and cannot commandeer a squad vehicle") {
     auto setup = make_freeplay_setup(21);
     setup.freeplay_params->events.front().name = "EFPAmokDrive";
+    setup.compat.lists["rail_vehicle_folders"] = {"train"};
     auto map = test::flat_map();
     test::add_street(map, {{-1500, 0, 0}, {1500, 0, 0}}, 150, "road");
     Simulation sim(map, setup);
@@ -841,6 +842,7 @@ TEST_CASE("sim freeplay: an open theft leaves room for medical calls in fair wea
     model::FreeplayWeather fair;
     fair.name = "fair";
     params.climate = {fair};
+    setup.compat.max_open_events["EFPEventCarTheft"] = 1;
     auto& theft = params.events.front();
     theft.name = "EFPEventCarTheft";
     theft.average_frequency = 50;

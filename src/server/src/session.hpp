@@ -4,6 +4,7 @@
 
 #include "oe/server/server.hpp"
 
+#include "oe/model/compat.hpp"
 #include "oe/model/fire_data.hpp"
 #include "oe/model/terrain_types.hpp"
 #include "oe/model/ui.hpp"
@@ -54,6 +55,7 @@ struct Session {
     std::uint32_t random_seed = 1; // ServerOptions::random_seed, resolved
     std::unique_ptr<script::LegacyScriptHost> scripts; // may be null
     model::UnitCatalog catalog;
+    model::CompatRules compat; // load_compat
     void acknowledge(sim::ObjectId unit, const std::string& command);
     using Replies = std::unordered_map<std::string, std::vector<sim::cmd::PlaySound>>;
     std::unordered_map<std::string, Replies> replies;

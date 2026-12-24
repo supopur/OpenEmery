@@ -358,22 +358,30 @@ const char* Text() { return gText; }
         CHECK(host.call_function(*other, "OnLoad"));
     }
 
-    SUBCASE("an if on the next line can terminate a local constructor declaration")
+    SUBCASE("a line break can terminate a constructor declaration")
     {
         const auto id = host.load_source("constructor.script", R"(
 int Count()
 {
+    int total = 0;
     VehicleList vehicles("absent")
-    if (vehicles.GetNumVehicles() > 0) return 1;
-    Vector offset(3, 0, 0)
-    if(offset.x == 3) return 2;
-    return 3;
+    if (vehicles.GetNumVehicles() == 0) total += 1;
+    Vector a(1, 0, 0)
+    for (int i = 0; i < 2; ++i) total += 10;
+    Vector b(2, 0, 0) // a comment before the next statement
+    while (total < 100) total += 100;
+    Vector c(3, 0, 0)
+    total += 1000;
+    Vector d(4, 0, 0)
+
+    Vector e(5, 0, 0)
+    return total + (int)(a.x + b.x + c.x + d.x + e.x);
 }
 )");
         REQUIRE(id);
         const auto result = host.call_function(*id, "Count");
         REQUIRE(result);
-        CHECK(std::get<std::int64_t>(*result) == 2);
+        CHECK(std::get<std::int64_t>(*result) == 1136);
     }
 
     SUBCASE("strtok continues a dispatch list with NULL and reports its end")

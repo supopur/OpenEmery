@@ -1,4 +1,6 @@
-// Exercise the installed hijack script's guarded refuelling and hostage timers.
+// Exercise the installed hijack script's guarded refuelling and hostage timers. Setup is forced:
+// free units appear next to their targets, arrests, casualty loading and fire engines use direct
+// commands, and prisoners are moved out of harm. It does not show that a player can win.
 #include "oe/net/client.hpp"
 #include "oe/server/server.hpp"
 
@@ -12,7 +14,8 @@
 
 using namespace oe;
 
-TEST_CASE("campaign: Mission 18 stop refuelling and negotiate" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+TEST_CASE("campaign: Mission 18 hijack objectives with forced setup" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     std::filesystem::path game = std::getenv("OE_GAME_DIR");
     if (std::filesystem::is_directory(game / "Data")) game /= "Data";
     vfs::Vfs vfs;
@@ -49,11 +52,12 @@ TEST_CASE("campaign: Mission 18 stop refuelling and negotiate" * doctest::skip(s
     REQUIRE(second);
     // Shorten the journeys. The mission script sets the duration of both uses
     // and decides whether the guards allow engineers to approach.
-    const auto responder = [&](const char* prototype, sim::ObjectId near) {
+    const auto force_spawn = [&](const char* prototype, sim::ObjectId near) {
         const auto id = world.next_id();
         auto at = world.position(world.slot(near));
         at.x += 200;
         s.execute(sim::cmd::Spawn{sim::ObjectKind::Person, prototype, "", at, 0, sim::kHostPlayer});
+        REQUIRE(world.mover(id));
         return id;
     };
     const auto order = [&](sim::ObjectId who, const char* command, sim::ObjectId target) {
@@ -66,11 +70,11 @@ TEST_CASE("campaign: Mission 18 stop refuelling and negotiate" * doctest::skip(s
         REQUIRE(client.update());
         REQUIRE_FALSE(world.mover(who)->actions.empty());
     };
-    const auto profiler = responder("mod:Prototypes/Persons/Police/profiler.e4p", guard);
+    const auto profiler = force_spawn("mod:Prototypes/Persons/Police/profiler.e4p", guard);
     order(profiler, "Negotiate", guard);
     s.tick();
     for (const auto truck : {first, second}) {
-        const auto engineer = responder("mod:Prototypes/Persons/TEC/engineer.e4p", truck);
+        const auto engineer = force_spawn("mod:Prototypes/Persons/TEC/engineer.e4p", truck);
         order(engineer, "Use", truck);
     }
     for (int i = 0; i < 260; ++i) s.tick();
@@ -94,7 +98,7 @@ TEST_CASE("campaign: Mission 18 stop refuelling and negotiate" * doctest::skip(s
     const auto officer = "mod:Prototypes/Persons/Police/policeman_m.e4p";
     const auto arrest = [&](sim::ObjectId suspect) {
         REQUIRE(suspect);
-        const auto cop = responder(officer, suspect);
+        const auto cop = force_spawn(officer, suspect);
         s.execute(sim::cmd::SetPosition{cop, world.position(world.slot(suspect))});
         s.execute(sim::cmd::Arrest{cop, suspect});
     };
@@ -102,7 +106,7 @@ TEST_CASE("campaign: Mission 18 stop refuelling and negotiate" * doctest::skip(s
     arrest(find("guard_outside2"));
     const auto leader = find("colonel");
     REQUIRE(leader);
-    const auto boarding = responder(officer, plane);
+    const auto boarding = force_spawn(officer, plane);
     if (const auto* unit = s.unit(plane); unit && unit->entrance_door()) {
         REQUIRE(unit->has_ground_entrance());
         const auto entrance = s.house_door_point(plane, unit->entrance_door()->id, 60);
@@ -159,6 +163,7 @@ TEST_CASE("campaign: Mission 18 stop refuelling and negotiate" * doctest::skip(s
         engines.push_back(world.next_id());
         s.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p",
                                   "", at, 0, sim::kHostPlayer});
+        REQUIRE(world.mover(engines.back()));
     }
     for (int elapsed = 0; elapsed < 90 && s.mission_status().result == sim::MissionResult::Running; ++elapsed) {
         std::vector<sim::FireId> targets;

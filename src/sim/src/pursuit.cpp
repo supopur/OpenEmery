@@ -3,6 +3,7 @@
 // away from its hunters at junctions once it has no path left. It runs until it is stopped:
 // boxed in by its pursuers, or unable to move for long; then its occupants flee on foot.
 // OpenEmery's own design: every number here is a choice, not a measurement of the original.
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -15,7 +16,6 @@ namespace oe::sim {
 
 namespace {
 
-constexpr std::int32_t kGetawayType = 28;   // VT_GANGSTER_GETAWAY
 constexpr float kTrailStep = 120;           // the quarry's trail has a point every so far
 constexpr std::size_t kTrailPoints = 240;   // about 29,000 units of trail
 constexpr float kTrailJoin = 350;           // a pursuer this near the trail drives it
@@ -246,7 +246,7 @@ void Simulation::update_pursuits() {
     for (const ObjectId quarry : quarries) {
         Mover* t = world_.mover(quarry);
         if (!t || !t->vehicle_like() || t->gave_up || world_.owner(t->slot) != kNoPlayer ||
-            vehicle_type(quarry) != kGetawayType) {
+            vehicle_type(quarry) != model::vehicle_type::kGangsterGetaway) {
             continue;
         }
         const Vec3 pos = world_.position(t->slot);
@@ -334,8 +334,9 @@ void Simulation::pursue_step(Mover& m, Action& a) {
     const float moved = distance_xy(there, a.target);
     a.target = there;
     a.value = moved < kStillSpeed * dt_ ? a.value + dt_ : 0;
-    const bool running = t && t->chasing && t != &m && !t->gave_up &&
-                         vehicle_type(a.other) == kGetawayType && world_.owner(t->slot) == kNoPlayer;
+    const bool getaway = vehicle_type(a.other) == model::vehicle_type::kGangsterGetaway;
+    const bool running =
+        t && t->chasing && t != &m && !t->gave_up && getaway && world_.owner(t->slot) == kNoPlayer;
     const bool still = (t && t->gave_up) ||
                        (!running && a.value > kStillTime && (!t || std::abs(t->speed) < kStillSpeed));
     const float behind = distance_xy(world_.position(m.slot), there);

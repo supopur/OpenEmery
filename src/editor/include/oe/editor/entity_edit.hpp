@@ -44,6 +44,7 @@ struct EntityKindInfo {
     const char* key;        // the original editor's key for the mode ("F3"), "" if it has none
     const char* tip;        // what it is, one sentence for a tooltip
     std::size_t min_points; // corners or points a finished one needs
+    std::size_t max_points = 0; // finished when it has this many; 0: no limit
 };
 
 std::span<const EntityKindInfo> entity_kinds();

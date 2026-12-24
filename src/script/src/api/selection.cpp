@@ -295,7 +295,7 @@ void SetObjectsSelectable(bool selectable) {
 
 namespace oe::legacy_api {
 
-// Mission 8 gives floating scenery boat terrain before assigning a current.
+// Scripts give floating scenery boat terrain before assigning it a current.
 bool Actor::SetTerrain(TerrainClass terrain) {
     sim::Simulation* s = bridge::simulation();
     const sim::ObjectId id = bridge::as_object(*this);

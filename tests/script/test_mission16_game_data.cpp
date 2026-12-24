@@ -1,9 +1,11 @@
 #include "player_patrol.hpp"
 #include "rescue_mission.hpp"
 
+#include "oe/sim/vec.hpp"
+
 using namespace oe;
 
-TEST_CASE("campaign: Mission 16 free the drummer and rescue the festival crowd" *
+TEST_CASE("campaign: Mission 16 festival objectives with forced setup" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     test_campaign::run("Maps/m16.e4m", [](test_campaign::Scene& scene) {
         auto& s = scene.s;
@@ -28,15 +30,15 @@ TEST_CASE("campaign: Mission 16 free the drummer and rescue the festival crowd" 
         REQUIRE(world.mover(rw));
         REQUIRE_FALSE(world.mover(rw)->passengers.empty());
         const auto ff = world.mover(rw)->passengers.front();
-        scene.place(rw, {0, 0, s.ground_height(0, 0)});
+        scene.teleport(rw, {0, 0, s.ground_height(0, 0)});
         order(scene, rw, "EmptyCar", rw);
         REQUIRE(scene.until([&] { return !world.mover(ff)->vehicle; }, 120));
         const auto pad = s.jumppad_target(pylon);
         REQUIRE(pad);
-        scene.place(ff, scene.at(rw));
+        scene.teleport(ff, scene.at(rw));
         order(scene, ff, "GetJumppad", rw);
         REQUIRE(scene.until([&] { return s.equipment(ff) == model::kEquipJumppad; }, 250));
-        scene.place(ff, *pad);
+        scene.teleport(ff, *pad);
         order(scene, ff, "UseJumppad", pylon);
         REQUIRE(scene.until([&] {
             const auto& actions = world.mover(ff)->actions;
@@ -53,31 +55,34 @@ TEST_CASE("campaign: Mission 16 free the drummer and rescue the festival crowd" 
         for (const auto section : sections) {
             CAPTURE(section.value);
             REQUIRE((s.object_flags(section) & flotsam) != 0);
-            scene.place(ff, scene.at(rw));
+            scene.teleport(ff, scene.at(rw));
             order(scene, ff, "GetShears", rw);
             REQUIRE(scene.until([&] { return s.equipment(ff) == model::kEquipShears; }, 250));
-            scene.place(ff, scene.at(section));
+            scene.teleport(ff, scene.at(section));
             order(scene, ff, "M16UseShears", section);
             REQUIRE(scene.until([&] { return s.object_flags(section) & pullable; }, 260));
             CHECK((s.object_flags(section) & flotsam) == 0);
-            scene.place(ff, scene.at(section));
+            scene.teleport(ff, scene.at(section));
             order(scene, ff, "RemoveEquipment", ff);
             REQUIRE(scene.until([&] { return !s.equipment(ff); }, 100));
             order(scene, ff, "Pull", section);
             REQUIRE(scene.until([&] { return world.mover(ff)->pulling == section; }, 160));
-            auto away = scene.at(section);
-            away.x += 500;
+            // The drag is forced by moving the firefighter; the girder has to follow.
+            const auto before = scene.at(section);
+            auto away = before;
+            away.x += 1000;
             s.execute(sim::cmd::SetPosition{ff, away});
             s.tick();
+            CHECK(sim::distance_xy(scene.at(section), before) > 100);
             order(scene, ff, "StopPull", ff);
-            s.tick();
+            REQUIRE(scene.until([&] { return !world.mover(ff)->pulling; }, 60));
         }
         CHECK((s.object_flags(drummer) & blocked) == 0);
         for (const auto rowdy : rowdies) player_escort(scene, rowdy);
         REQUIRE(s.has_mission_objective("M16_ROWDIES"));
         REQUIRE(scene.until([&] { return s.is_mission_objective_accomplished("M16_ROWDIES"); }, 40));
-        suppress(scene, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p");
-        transport(scene, "RTW");
+        force_extinguish(scene, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p");
+        force_transport(scene, "RTW");
         victory(scene);
     });
 }

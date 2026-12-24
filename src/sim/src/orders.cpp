@@ -1,5 +1,6 @@
 // Police and carrying orders (Action::Type::Order, docs/sim.md "Police orders"). The original's
 // numbers are unknown: every distance and time here is **likely**, picked to look right.
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -27,8 +28,11 @@ constexpr float kPullGap = 60;         // a dragged object trails this far behin
 constexpr float kFlatbedLift = 60;     // a vehicle on a flatbed or trailer sits this high above it (**likely**)
 constexpr float kCraneLift = 300;      // a load on a crane hook hangs this high (**likely**)
 constexpr float kDefaultHalfLength = 250; // objects without a bounding radius: used for spacing loads and waggons
-constexpr std::int32_t kVehicleTypeTrailer = 101; // VT_THW_FGRR_TRL
-constexpr std::int32_t kVehicleTypeBoatTrailer = 13; // VT_FIREFIGHTERS_TFMB
+constexpr float kJumpSpeed = 400;       // units per second across the ground
+constexpr float kJumpShortest = 0.5f;   // seconds in the air at least, so a hop is seen
+constexpr float kJumpLongest = 2.0f;    // and at most, however far the script aims
+constexpr float kJumpHeight = 80;       // top of the arc above the straight line
+constexpr float kRepairLeastEnergy = 0.1f; // of the maximum: a worse wreck is beyond repair
 
 bool civilian(const PersonSystem& persons, ObjectId id) {
     const PersonState* p = persons.find(id);
@@ -86,7 +90,7 @@ bool Simulation::start_order(Mover& m, Action& a) {
         if (inside || !p || p->injured || p->carried_by) return false;
         const Vec3 from = world_.position(m.slot);
         a.timer = 0;
-        a.value = std::clamp(distance_xy(from, a.target) / 400.0f, 0.5f, 2.0f);
+        a.value = std::clamp(distance_xy(from, a.target) / kJumpSpeed, kJumpShortest, kJumpLongest);
         a.power = from.z;
         m.speed = 0;
         return true;
@@ -144,7 +148,7 @@ bool Simulation::start_order(Mover& m, Action& a) {
 
 bool Simulation::is_transporter(ObjectId id) const {
     const model::UnitPrototype* u = unit(id);
-    return u && (u->type == kVehicleTypeTrailer || u->type == kVehicleTypeBoatTrailer);
+    return u && (u->type == model::vehicle_type::kThwTrailer || u->type == model::vehicle_type::kBoatTrailer);
 }
 
 // Puts `load` on `carrier` (one load at a time, **likely**): it rides above it and cannot act.
@@ -158,7 +162,7 @@ bool Simulation::attach_load(Mover& carrier, ObjectId load) {
     if (lm && lm->loaded_on) {
         return false;
     }
-    if (lm && vehicle_type(carrier.id) == kVehicleTypeBoatTrailer) {
+    if (lm && vehicle_type(carrier.id) == model::vehicle_type::kBoatTrailer) {
         if (!lm->passengers.empty() || !lm->transports.empty() || !lm->carried_objects.empty()) return false;
         world_.set_flags(ls, (world_.flags(ls) | kNotSelectable) & ~kCommandable);
         deselect_all(ls);
@@ -182,7 +186,7 @@ void Simulation::detach_load(Mover& carrier, ObjectId load, Vec3 spot) {
         return;
     }
     // A landing stage supplies the boat's waterline. The ground below is the riverbed.
-    if (vehicle_type(carrier.id) != kVehicleTypeBoatTrailer) spot.z = ground_height(spot.x, spot.y);
+    if (vehicle_type(carrier.id) != model::vehicle_type::kBoatTrailer) spot.z = ground_height(spot.x, spot.y);
     world_.set_position(ls, spot);
     world_.set_rotation(ls, world_.rotation(carrier.slot));
     move_walk_obstacle(load);
@@ -194,7 +198,7 @@ void Simulation::detach_load(Mover& carrier, ObjectId load, Vec3 spot) {
         // is usable again when it rolls off.
         if (lm->vehicle_like() && is_transporter(carrier.id)) {
             auto flags = world_.flags(ls) | kCommandable;
-            if (vehicle_type(carrier.id) == kVehicleTypeBoatTrailer) flags &= ~kNotSelectable;
+            if (vehicle_type(carrier.id) == model::vehicle_type::kBoatTrailer) flags &= ~kNotSelectable;
             world_.set_flags(ls, flags);
         }
     }
@@ -391,7 +395,7 @@ void Simulation::order_step(Mover& m, Action& a) {
         const float maximum = fire_.max_energy(a.other);
         if (slot == World::kNoSlot || world_.kind(slot) != ObjectKind::Vehicle ||
             (world_.flags(slot) & (kHidden | kUnplaced)) || fire_.destroyed(a.other) ||
-            fire_.exploded(a.other) || fire_.energy(a.other) <= 0.1f * maximum ||
+            fire_.exploded(a.other) || fire_.energy(a.other) <= kRepairLeastEnergy * maximum ||
             distance_xy(pos, world_.position(slot)) > world_.radius_xy(slot) + kRepairReach) {
             finish_action(m, false);
             break;
@@ -514,7 +518,7 @@ void Simulation::order_step(Mover& m, Action& a) {
         if (a.timer < a.value) {
             Vec3 at = pos + (a.target - pos) * (dt_ / remaining);
             const float t = a.timer / a.value;
-            at.z = std::lerp(a.power, a.target.z, t) + 4.0f * 80.0f * t * (1.0f - t);
+            at.z = std::lerp(a.power, a.target.z, t) + 4.0f * kJumpHeight * t * (1.0f - t);
             world_.set_position(m.slot, at);
             break;
         }
@@ -538,8 +542,8 @@ void Simulation::order_step(Mover& m, Action& a) {
             finish_action(m, false);
             break;
         }
-        constexpr std::int32_t kRescueBoat = 12; // VT_FIREFIGHTERS_FMB
-        if (PersonState* p = persons_.find(a.other); p && vehicle_type(m.id) == kRescueBoat) {
+        const bool rescuing = vehicle_type(m.id) == model::vehicle_type::kRescueBoat;
+        if (PersonState* p = persons_.find(a.other); p && rescuing) {
             const Mover* target = world_.mover(a.other);
             if (!target || target->vehicle || p->carried_by || (world_.flags(ts) & kHidden) ||
                 m.transports.size() >= m.max_transports) {
@@ -619,7 +623,7 @@ void Simulation::order_step(Mover& m, Action& a) {
         const bool launch = kind == OrderKind::Unload && (a.path & 1u);
         if (launch) {
             const auto* stage = nearest_landing_stage(true, a.target, 0, false);
-            if (vehicle_type(m.id) != kVehicleTypeBoatTrailer || !stage ||
+            if (vehicle_type(m.id) != model::vehicle_type::kBoatTrailer || !stage ||
                 distance_xy(stage->centre, pos) > stage->radius + 150 ||
                 landing_point(*stage, 0.7f) != a.target) {
                 finish_action(m, false);

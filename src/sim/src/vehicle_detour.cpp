@@ -738,6 +738,35 @@ bool Simulation::search_recovery(Mover& m, PathPlan* plan, const PlanView& view,
 
 // Buildings, props and vehicles on the road: the lane the vehicle would drive is tested along the
 // whole route, and each obstructed stretch replaced by a way round it.
+void Simulation::centre_over_narrow_decks(std::vector<Waypoint>& route, float lane) const {
+    constexpr float kStep = 60; // units between samples of the lane
+    if (grid_.empty()) {
+        return;
+    }
+    for (std::size_t i = 0; i + 1 < route.size(); ++i) {
+        Waypoint& leg = route[i];
+        Vec3 a = leg.position;
+        const Vec3 b = route[i + 1].position;
+        if (i > 0 && route[i - 1].gear != 0 && leg.gear == 0) {
+            a = a - right_of(a, b) * leg.lane_distance(lane); // as manoeuvre() leaves it
+        }
+        const float length = distance_xy(a, b);
+        if (leg.half_width <= 0 || length < 1) {
+            continue;
+        }
+        const Vec3 right{(b.y - a.y) / length, -(b.x - a.x) / length, 0};
+        for (float s = 0; s < length; s += kStep) {
+            const auto mid = lerp(a, b, s / length);
+            const auto at = mid + right * leg.lane_distance(lane);
+            const auto cell = grid_.cell_at(at.x, at.y);
+            if (cell && grid_.water_cell(*cell) && grid_.deck_height(mid.x, mid.y)) {
+                leg.half_width = 0;
+                break;
+            }
+        }
+    }
+}
+
 std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanView& view) const {
     constexpr float kStep = 60;
     constexpr float kBefore = 350; // leaves the lane this far before the obstruction
@@ -775,20 +804,7 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
             }
             const Vec3 right{(b.y - a.y) / length, -(b.x - a.x) / length, 0};
             const float heading = std::atan2(b.y - a.y, b.x - a.x);
-            // A narrow pontoon can replace the full road. Centre the
-            // approach before steering a lane offset over the edge.
-            auto& leg = m.route[i];
-            if (leg.half_width > 0 && !grid_.empty()) {
-                for (float s = 0; s < length; s += kStep) {
-                    const auto mid = lerp(a, b, s / length);
-                    const auto at = mid + right * leg.lane_distance(lane);
-                    const auto cell = grid_.cell_at(at.x, at.y);
-                    if (cell && grid_.water_cell(*cell) && grid_.deck_height(mid.x, mid.y)) {
-                        leg.half_width = 0;
-                        break;
-                    }
-                }
-            }
+            const Waypoint& leg = m.route[i];
             // Joining a wide or divided road, its lane starts well away from where the last one
             // ends: what stands between them (the barrier in the middle of a motorway, when the
             // slip road joins on the other side) is on the way too.

@@ -123,6 +123,8 @@ class SimView {
     }
     // --challenge (before start()): free play as a challenge.
     void challenge() { challenge_ = true; }
+    // (before start()) The campaign mission whose unit catalogue the server uses; 0: the general one.
+    void set_catalog_mission(std::int32_t index) { catalog_mission_ = index; }
     // Input, then the placed movers moved to the latest simulation state; traffic
     // the simulation spawned or removed is added to or dropped from the stream.
     void frame(const drivers::InputFrame& input, MapStream& stream, Scene& scene, drivers::Renderer& renderer,
@@ -478,6 +480,7 @@ class SimView {
                               const std::function<bool(SetupProgress&)>& poll);
     Session* session_ = nullptr; // set by prepare_lobby; outlives the view
     bool load_window_ = false, load_cancelled_ = false;
+    std::int32_t catalog_mission_ = 0;
     // Declared before the link: the client leaves first, then the server stops.
     std::unique_ptr<server::GameServer> server_;
     std::unique_ptr<net::Lobby> lobby_;

@@ -2,6 +2,7 @@
 // points. State lives in sim::World / sim::Simulation (water_air.hpp); every change goes
 // through a sim command.
 #include "api/bridge.hpp"
+#include "oe/model/vehicle_type.hpp"
 
 #include "legacy_api.hpp"
 
@@ -12,9 +13,7 @@ namespace oe::legacy_api {
 namespace {
 
 constexpr float kLandingReach = 300; // likely: a click this far outside a stage's circle still finds it
-constexpr std::int32_t kVtBridgeLayer = 2;
-constexpr std::int32_t kVtBulldozer = 100; // VT_THW_FGRR_RL
-constexpr std::int32_t kVtLowLoader = 101; // VT_THW_FGRR_TRL
+constexpr float kBridgeSiteReach = 300; // likely: how far from a bridge site still means that site
 
 sim::Simulation* sim_of(const Actor& a, sim::ObjectId& id) {
     sim::Simulation* s = bridge::simulation();
@@ -57,7 +56,7 @@ int find_stage(const Vehicle& v, bool trailer, bool free_only, Vector& pos, floa
     const auto click = bridge::vec_from_legacy(pos);
     const auto* st = s->nearest_landing_stage(trailer, click, kLandingReach, free_only);
     if (!st && !trailer && !free_only) {
-        // Some maps (including M20) only have trailer stages. ShipAnchor accepts both types.
+        // Some maps only have trailer stages, and the anchor command accepts both types.
         st = s->nearest_landing_stage(true, click, kLandingReach, false);
         if (!st || !s->landing_point(*st, factor)) return -1;
     }
@@ -126,12 +125,12 @@ bool Game::ExistsFreeBridgeInstallPoint() {
 
 bool Game::ExistsEmptyFGRR_RL() {
     const sim::Simulation* s = bridge::simulation();
-    return s && s->exists_empty_vehicle_of_type(kVtBulldozer);
+    return s && s->exists_empty_vehicle_of_type(model::vehicle_type::kBulldozer);
 }
 
 bool Game::ExistsEmptyFGRR_TRL() {
     const sim::Simulation* s = bridge::simulation();
-    return s && s->exists_empty_vehicle_of_type(kVtLowLoader);
+    return s && s->exists_empty_vehicle_of_type(model::vehicle_type::kThwTrailer);
 }
 
 // --- GameObject --------------------------------------------------------------
@@ -179,7 +178,7 @@ int GameObject::GetBridgeInstallPoint() {
     }
     const oe::Vec3 p = s->world().position(s->world().slot(id));
     for (const sim::BridgePoint& b : s->bridge_points()) {
-        if (std::hypot(p.x - b.centre.x, p.y - b.centre.y) <= 300) {
+        if (std::hypot(p.x - b.centre.x, p.y - b.centre.y) <= kBridgeSiteReach) {
             return static_cast<int>(b.id);
         }
     }
@@ -240,7 +239,7 @@ int Vehicle::GetBridgeInstallPoint(Vector& pos) const {
     const auto truck = s->world().position(s->world().slot(id));
     const auto click = bridge::vec_from_legacy(pos);
     const sim::BridgePoint* best = nullptr;
-    float distance = 300;
+    float distance = kBridgeSiteReach;
     for (const auto& site : s->bridge_points()) {
         const float dx = site.end.x - site.start.x, dy = site.end.y - site.start.y;
         const float len = dx * dx + dy * dy;
@@ -271,7 +270,7 @@ int Vehicle::GetBridgeInstallPoint(float& x, float& y, float& z) {
 bool Vehicle::IsFGRBEmpty() {
     sim::ObjectId id;
     const sim::Simulation* s = sim_of(*this, id);
-    return s && s->vehicle_type(id) == kVtBridgeLayer && s->bridge_layer_empty(id);
+    return s && s->vehicle_type(id) == model::vehicle_type::kBridgeLayer && s->bridge_layer_empty(id);
 }
 
 float Vehicle::GetValidLandingAngle(GameObject* obj, const Vector& pos) const {

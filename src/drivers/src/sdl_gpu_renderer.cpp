@@ -586,6 +586,8 @@ class SdlGpuRenderer final : public Renderer {
     WaterUniforms water_{};
     SDL_GPUSampler* clamp_linear_ = nullptr;
     std::vector<DrawItem> glass_items_;
+    std::vector<std::pair<float, DrawItem>> glass_order_; // scratch: squared distance, pane
+    void sort_glass(const render::FrameParams& frame, const render::DrawList& list);
     std::vector<DrawItem> overlay_items_;
     std::vector<DrawItem> detail_items_;
     std::vector<DrawItem> water_items_;
@@ -2937,6 +2939,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
             stats_.triangles += std::uint64_t{sm.index_count / 3} * range.count;
         }
     }
+    sort_glass(frame, list);
     // The target highlight's items: the targets' surfaces as the scene sorts them; overlays, glass
     // and water are left untinted.
     for (auto& b : highlight_buckets_) {
@@ -3519,6 +3522,36 @@ void SdlGpuRenderer::bind_shadow_maps(SDL_GPURenderPass* pass, const render::Sha
     const SDL_GPUTextureSamplerBinding damage{burn, sampler_};
     SDL_BindGPUFragmentSamplers(pass, 14, &damage, 1);
     gpu_lights_.bind_clusters(pass);
+}
+
+// Glass blends without writing depth: one item for each pane, the furthest first.
+void SdlGpuRenderer::sort_glass(const render::FrameParams& frame, const render::DrawList& list) {
+    glass_order_.clear();
+    for (const DrawItem& item : glass_items_) {
+        const GpuMesh& m = meshes_[item.mesh];
+        const std::size_t end = std::min<std::size_t>(std::size_t{item.first_instance} + item.instance_count,
+                                                      list.instances.size());
+        for (std::size_t i = item.first_instance; i < end; ++i) {
+            const auto& r = list.instances[i].rows;
+            const auto at = [&](int row) {
+                return r[row][0] * m.center.x + r[row][1] * m.center.y + r[row][2] * m.center.z + r[row][3];
+            };
+            const float dx = at(0) - frame.eye.x, dy = at(1) - frame.eye.y, dz = at(2) - frame.eye.z;
+            glass_order_.push_back({dx * dx + dy * dy + dz * dz,
+                                    {item.mesh, item.submesh, static_cast<std::uint32_t>(i), 1}});
+        }
+    }
+    std::sort(glass_order_.begin(), glass_order_.end(), [](const auto& a, const auto& b) {
+        if (a.first != b.first) return a.first > b.first;
+        if (a.second.first_instance != b.second.first_instance) {
+            return a.second.first_instance < b.second.first_instance;
+        }
+        return a.second.submesh < b.second.submesh;
+    });
+    glass_items_.clear();
+    for (const auto& [distance, item] : glass_order_) {
+        glass_items_.push_back(item);
+    }
 }
 
 void SdlGpuRenderer::draw_items(SDL_GPURenderPass* pass, SDL_GPUCommandBuffer* cmd,

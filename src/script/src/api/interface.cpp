@@ -315,7 +315,7 @@ void ScriptInterface::SetMission(const char* key) {
     if (auto* ui = script::current_interface()) {
         auto& nav = ui->navigator;
         nav.mission_text = text;
-        // The second scene of mission 20 opens the briefing before giving it a text.
+        // A script may open the briefing before giving it a text.
         if (ui->briefing_notice && ui->briefing_notice == nav.notice_id)
             nav.notice = text;
     }

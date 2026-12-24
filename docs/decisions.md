@@ -3,6 +3,20 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-153 — 2026-12-24 — What the original knows by name is data, not code
+
+Some behaviour of the original depends on names its executable holds and no file of the game says:
+the pontoon of a laid bridge, the evacuation aircraft's capacity, mission 1's collapsing church,
+dispatch sirens, person types told by prototype names. These were string literals in C++.
+- **One file.** `data/engine/OpenEmery/compat.toml` holds them (`model::CompatRules`,
+  docs/sim.md "Compatibility rules"). No mod, mission, object or prototype name belongs in C++.
+- **Built in.** CMake writes the file into the program, so a dedicated server, the tools and the
+  tests need no engine data folder and no install step.
+- **Mods lie over it key by key**, so a mod can add one list without copying the rest.
+- **Rejected:** fields on the legacy codec's output (the codec then knows prototype names);
+  replacing the whole file per mod (every mod would freeze a copy of our defaults); reading it
+  only from the engine data folder (a server without the folder would silently lose behaviour).
+
 ## D-152 — 2026-12-24 — Vehicle routes are planned as they are driven
 
 Ordinary drive orders got stuck, were refused or wandered. The road search and the hybrid A* stay;
@@ -616,7 +630,8 @@ They live in the repository in **`data/engine/`**, laid out like a game folder
 - **Found from the build.** The viewer gets the folder from `OE_ENGINE_DATA_DIR` (the source tree's
   `data/engine`, set by CMake) or the `OE_ENGINE_DATA` environment variable. Installing and packaging
   (copying it beside the executable) comes with the first release; the lookup is one function
-  (`engine_data_dir()` in the viewer) to change then.
+  (`engine_data_dir()` in the viewer) to change then. (2026-12-24: the DMG and the installer now copy it
+  as `engine` beside the program, which `engine_data_dir()` tries before the source tree.)
 - **Licence rule.** Only CC0 or public domain files, each listed with source and licence in
   `data/engine/SOURCES.md`; the maintainer approves every file before it is added. No audio file is
   committed yet: without them thunder is silent and the log says so once.

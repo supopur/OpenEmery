@@ -239,8 +239,9 @@ not accumulate height. Release and drag again to build up a hill.
   starting slope. Strength controls how far a stroke moves towards the result.
 - **Paint texture** uses mounted textures. Search by path, choose a repeat value and drag. Release
   to make one detail polygon around the stroke (at most 128 corners; the middle of a loop is
-  filled). Painted ground and paving are draped anew after later height changes. These overlays
-  leave the floor tiles intact.
+  filled). Where the cursor leaves the ground the stroke ends, and coming back starts another
+  polygon in the same undo step. Painted ground and paving are draped anew after later height
+  changes. These overlays leave the floor tiles intact.
 
 Whatever stands or lies on changed ground moves with it, in the same undo step: objects, streets,
 paths, areas, points, entry points, decals and imported detail polygons (each vertex by what the
@@ -274,8 +275,9 @@ The inspector reports length, maximum grade, steep sections and nearly coinciden
   Sidewalks follow the road edges plus the verge. Generated paths, spawns and paving are
   independent copies. Finish the alignment first.
 - **Roadbed and paving** cuts or fills terrain to match the street profile, keeping a flat
-  shoulder and feathering the outer bank. Choose a texture and repeat to create a detail polygon
-  along the street. Paving needs a non-crossing outline and at most 64 centreline points.
+  shoulder and feathering the outer bank. The street itself, and what already lies at its height
+  within that strip (lane paths, say), stays where it is; the rest moves with the ground. Choose a
+  texture and repeat to create a detail polygon along the street. Paving needs a non-crossing outline and at most 64 centreline points.
 - **Crossings, signals and parking** uses distance along the street and a side relative to its
   direction. The red strip previews a stop line, blue outlines preview parking spaces. A crossing
   creates a pedestrian path. Parking creates named virtual objects for scripts, without assigning
@@ -337,14 +339,14 @@ for each kind with the same batch select, hide, lock and delete.
 | Spawn point | F9 | path, persons or vehicles, interval, variance, speed, most alive (**unknown** meaning), enabled, escape path, what it makes |
 | Waiting point | Shift+F3 | type, size, direction, probability, duration, variance |
 | Stopping point | Shift+F8 | name |
-| Bridge point | Add menu | name (a volume called `bridge_install N`) |
+| Bridge point | Add menu | name (a volume called `bridge_install N`); a click on each bank. Written into the record's oriented box (formats/e4m.md), both banks at one height, unknown bytes kept |
 | Entry, exit | Add menu | land, air or water; distance; direction |
 | Camera, start camera | Add menu | name, position, yaw, pitch, roll; "From view" copies the viewport's camera |
 
 Drawing is as in Blender: pick the kind (key, Add menu or Space), **click adds a point**, **Enter or
 a click on the first point closes** the shape, Backspace takes the last point back, Escape stops.
-Lines (paths, streets) end with Enter; points, entries and cameras take one click. Nothing is
-extruded: a trigger or virtual object has a height field instead.
+Lines (paths, streets) end with Enter (a bridge point after its second bank); points, entries and
+cameras take one click. Nothing is extruded: a trigger or virtual object has a height field instead.
 A selected area or line shows its corners: a click picks one (Ctrl adds or removes), **Shift+click
 on an edge adds a point** there, **G** moves the picked corners (the whole shape when none is
 picked), **X** or **Backspace** deletes them (a shape keeps its minimum; below it the whole shape

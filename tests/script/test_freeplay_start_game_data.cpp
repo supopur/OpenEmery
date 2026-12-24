@@ -9,10 +9,20 @@
 
 using namespace freeplay_test;
 
+namespace {
+
+// Only call with OE_GAME_DIR set.
+std::filesystem::path fubmp_folder() {
+    if (const char* mods = std::getenv("OE_MODS_DIR")) return std::filesystem::path(mods) / "FUBMP";
+    return std::filesystem::path(std::getenv("OE_GAME_DIR")).parent_path().parent_path() / "mods" / "FUBMP";
+}
+
+} // namespace
+
 TEST_CASE("KH: free play starts and every station's vehicles get the mod's commands" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("Kralovske Hradiste mod"))) {
     FreePlay game;
-    if (!game.start("Kralovske Hradiste mod")) return;
+    REQUIRE(game.start("Kralovske Hradiste mod"));
     game.run(90);
     game.report();
     const auto vehicles = game.with_command("VCmdEinsteigen");
@@ -33,9 +43,9 @@ TEST_CASE("KH: free play starts and every station's vehicles get the mod's comma
 }
 
 TEST_CASE("BFERF: the dispatch desk spawns every station's vehicles with the mod's commands" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("BFERF v1.0.2"))) {
     FreePlay game;
-    if (!game.start("BFERF v1.0.2")) return;
+    REQUIRE(game.start("BFERF v1.0.2"));
     // The player calls BFE_ALL from the fire department's list and runs its command.
     const ObjectId desk = game.sim->world().next_id();
     game.sim->execute(cmd::Spawn{ObjectKind::Vehicle, "mod:Prototypes/Vehicles/__Leitstand/BFE_ALL.e4p", "BFE_ALL",
@@ -60,9 +70,9 @@ TEST_CASE("BFERF: the dispatch desk spawns every station's vehicles with the mod
 // and with it the whole director: no call ever came. The desk's `estop` / the RD vehicle's `estart`
 // must also bring the saved frequency back (docs/legacy/scripts-bferf.md, "Events").
 TEST_CASE("BFERF: the engine's director sends calls once the stations are up" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("BFERF v1.0.2"))) {
     FreePlay game;
-    if (!game.start("BFERF v1.0.2", true)) return;
+    REQUIRE(game.start("BFERF v1.0.2", true));
     // The mission script saved the file's frequency (esetzen runs on its first tick).
     game.run(1);
     CHECK(game.sim->event_frequency_factor() == doctest::Approx(2.0f));
@@ -92,9 +102,9 @@ TEST_CASE("BFERF: the engine's director sends calls once the stations are up" *
 // every call must still be open half a minute after it came in, whatever its kind (a play test showed
 // a demonstration "complete" on its own). Runs up to 15 minutes and watches the first calls.
 TEST_CASE("BFERF: calls of the director are still open half a minute after they came in" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("BFERF v1.0.2"))) {
     FreePlay game;
-    if (!game.start("BFERF v1.0.2", true)) return;
+    REQUIRE(game.start("BFERF v1.0.2", true));
     game.run(1);
     struct Seen {
         std::string type;
@@ -137,9 +147,9 @@ TEST_CASE("BFERF: calls of the director are still open half a minute after they 
 // (docs/legacy/scripts-bferf.md, "Events"). This runs every starter by hand, one after the other, and
 // lists which of them make a call, so a starter that does nothing in OpenEmery shows up by name.
 TEST_CASE("BFERF: which of the mod's own call starters make a call" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("BFERF v1.0.2"))) {
     FreePlay game;
-    if (!game.start("BFERF v1.0.2")) return;
+    REQUIRE(game.start("BFERF v1.0.2"));
     game.run(10); // the mission's queued bmaeinsatz_initialisierung and esetzen
     const ObjectId desk = game.sim->world().next_id();
     game.sim->execute(cmd::Spawn{ObjectKind::Vehicle, "mod:Prototypes/Vehicles/__Leitstand/BFE_ALL.e4p", "BFE_ALL",
@@ -189,9 +199,9 @@ TEST_CASE("BFERF: which of the mod's own call starters make a call" *
 // place a click on its name takes the camera to (apps/oe-viewer/hud_view.cpp; the click itself is
 // tested in tests/ui/test_callout_list.cpp), and what it made is shown once it is revealed.
 TEST_CASE("KH: a call is on the callout list with its place before it is revealed" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("Kralovske Hradiste mod"))) {
     FreePlay game;
-    if (!game.start("Kralovske Hradiste mod")) return;
+    REQUIRE(game.start("Kralovske Hradiste mod"));
     game.run(90);
     Simulation& sim = *game.sim;
     const auto units = game.with_command("VCmdEinsteigen");
@@ -262,9 +272,9 @@ TEST_CASE("KH: a call is on the callout list with its place before it is reveale
 }
 
 TEST_CASE("BFERF: the quick attack gets the crew out with a hose and the fire goes out" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("BFERF v1.0.2"))) {
     FreePlay game;
-    if (!game.start("BFERF v1.0.2")) return;
+    REQUIRE(game.start("BFERF v1.0.2"));
     const ObjectId desk = game.spawn(ObjectKind::Vehicle, "mod:Prototypes/Vehicles/__Leitstand/BFE_ALL.e4p",
                                      "BFE_ALL", kNoObject, 0, 0);
     REQUIRE(game.order("VCmdStartInit", desk, desk));
@@ -297,9 +307,9 @@ TEST_CASE("BFERF: the quick attack gets the crew out with a hose and the fire go
 }
 
 TEST_CASE("BFERF: a paramedic fetches the emergency backpack from his own vehicle" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("BFERF v1.0.2"))) {
     FreePlay game;
-    if (!game.start("BFERF v1.0.2")) return;
+    REQUIRE(game.start("BFERF v1.0.2"));
     const ObjectId desk = game.spawn(ObjectKind::Vehicle, "mod:Prototypes/Vehicles/__Leitstand/BFE_ALL.e4p",
                                      "BFE_ALL", kNoObject, 0, 0);
     REQUIRE(game.order("VCmdStartInit", desk, desk));
@@ -329,10 +339,10 @@ TEST_CASE("BFERF: a paramedic fetches the emergency backpack from his own vehicl
 }
 
 TEST_CASE("KH: a splitter taken from the engine can be put down" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("Kralovske Hradiste mod"))) {
     FreePlay game;
     game.load_collision = true; // the crew must be able to walk inside the station
-    if (!game.start("Kralovske Hradiste mod")) return;
+    REQUIRE(game.start("Kralovske Hradiste mod"));
     game.run(90);
     Simulation& sim = *game.sim;
     const ObjectId engine = game.with_command("FOXHabeStandrohr").at("01_42_01");
@@ -351,9 +361,9 @@ TEST_CASE("KH: a splitter taken from the engine can be put down" *
 }
 
 TEST_CASE("KH: an equipment menu opened on one firefighter is closed on the next" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("Kralovske Hradiste mod"))) {
     FreePlay game;
-    if (!game.start("Kralovske Hradiste mod")) return;
+    REQUIRE(game.start("Kralovske Hradiste mod"));
     game.run(90);
     Simulation& sim = *game.sim;
     const ObjectId engine = game.with_command("FOXHabeStandrohr").at("01_42_01");
@@ -388,9 +398,9 @@ TEST_CASE("KH: an equipment menu opened on one firefighter is closed on the next
 }
 
 TEST_CASE("KH: a crew member gets the commands of the role their prototype changes to" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("Kralovske Hradiste mod"))) {
     FreePlay game;
-    if (!game.start("Kralovske Hradiste mod")) return;
+    REQUIRE(game.start("Kralovske Hradiste mod"));
     Simulation& sim = *game.sim;
     const ObjectId man = game.spawn(ObjectKind::Person, "mod:Prototypes/Persons/__ Bieberfelde/FFM.e4p", "crew",
                                     kNoObject, 0, 0);
@@ -406,10 +416,10 @@ TEST_CASE("KH: a crew member gets the commands of the role their prototype chang
 }
 
 TEST_CASE("KH: the default order on ground, vehicle and splitter is what the scripts rank highest" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("Kralovske Hradiste mod"))) {
     FreePlay game;
     game.load_collision = true; // the crew must be able to walk inside the station
-    if (!game.start("Kralovske Hradiste mod")) return;
+    REQUIRE(game.start("Kralovske Hradiste mod"));
     game.run(90);
     Simulation& sim = *game.sim;
     const ObjectId engine = game.with_command("FOXHabeStandrohr").at("01_42_01");
@@ -472,9 +482,9 @@ TEST_CASE("KH: the default order on ground, vehicle and splitter is what the scr
 // The player buys BFERF's "Singleplayer LST" (BFE_ALL, an antenna) in the fire department's list;
 // it must show its VCmdStartInit button, which has no CheckPossible.
 TEST_CASE("BFERF: the singleplayer dispatch antenna shows its start button" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("BFERF v1.0.2"))) {
     FreePlay game;
-    if (!game.start("BFERF v1.0.2")) return;
+    REQUIRE(game.start("BFERF v1.0.2"));
     const ObjectId desk = game.spawn(ObjectKind::Vehicle, "mod:Prototypes/Vehicles/__Leitstand/BFE_ALL.e4p",
                                      "BFE_ALL", kNoObject, 0, 0);
     const ObjectId one[] = {desk};
@@ -490,11 +500,10 @@ TEST_CASE("BFERF: the singleplayer dispatch antenna shows its start button" *
 }
 
 TEST_CASE("FUBMP: OnExplode vetoes vehicle explosions in freeplay" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr ||
+                        !std::filesystem::is_directory(fubmp_folder()))) {
     const std::filesystem::path game = std::getenv("OE_GAME_DIR");
-    const auto* mods = std::getenv("OE_MODS_DIR");
-    const auto folder = (mods ? std::filesystem::path(mods) : game.parent_path().parent_path() / "mods") / "FUBMP";
-    if (!std::filesystem::is_directory(folder)) return;
+    const auto folder = fubmp_folder();
     vfs::Vfs vfs;
     auto base = vfs::DirectoryMount::open(game / "Data");
     auto mod = vfs::DirectoryMount::open(folder);
@@ -524,10 +533,10 @@ TEST_CASE("FUBMP: OnExplode vetoes vehicle explosions in freeplay" *
 }
 
 TEST_CASE("KH Next Gen: police station vehicles finish turning into tight bays" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("Kralovske Hradiste Next Gen"))) {
     FreePlay game;
     game.load_collision = true;
-    if (!game.start("Kralovske Hradiste Next Gen")) return;
+    REQUIRE(game.start("Kralovske Hradiste Next Gen"));
     game.run(90);
     const auto& world = game.sim->world();
     int checked = 0;
@@ -547,10 +556,10 @@ TEST_CASE("KH Next Gen: police station vehicles finish turning into tight bays" 
 }
 
 TEST_CASE("Rosenburg: initialize the roll containers and load, unload and deploy a portable pump" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("ROBMP"))) {
     FreePlay game;
     game.load_collision = true;
-    if (!game.start("ROBMP")) return;
+    REQUIRE(game.start("ROBMP"));
     game.run(30);
     auto& sim = *game.sim;
     const auto& world = sim.world();
@@ -602,12 +611,12 @@ TEST_CASE("Rosenburg: initialize the roll containers and load, unload and deploy
 }
 
 TEST_CASE("Rosenburg: two stations answer a call and a staffed engine reaches the incident" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+          doctest::skip(!has_mod("ROBMP"))) {
     FreePlay game;
     game.load_collision = true;
     // With this seed the installed 1.1 mod starts with incident 13, alarm list 21+31.
     seed_script_random(1);
-    if (!game.start("ROBMP")) return;
+    REQUIRE(game.start("ROBMP"));
     game.run(30);
     auto& sim = *game.sim;
     const auto& world = sim.world();

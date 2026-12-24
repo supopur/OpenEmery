@@ -1,3 +1,4 @@
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/freeplay.hpp"
 
 #include "oe/sim/simulation.hpp"
@@ -27,16 +28,19 @@ bool is_hazmat_event(std::string_view type) {
     return type == "EFPBirdFlu" || type == "EFPRadioactiveCloud";
 }
 
-// Some rail vehicles use the ordinary car mover. The stock train folder also
-// holds uncoupled freight cars. Match whole components, never e.g. "training".
-bool rail_vehicle(const World& world, const Mover& m) {
+// Some rail vehicles use the ordinary car mover, and their folders also hold uncoupled freight
+// cars (compat.toml rail_vehicle_folders). Match whole components, never e.g. "training".
+bool rail_vehicle(const model::CompatRules& compat, const World& world, const Mover& m) {
     if (!m.waggons.empty()) return true;
+    const auto folders = compat.lists.find("rail_vehicle_folders");
+    if (folders == compat.lists.end()) return false;
     std::string_view path = world.prototype(m.slot);
     while (true) {
         const auto sep = path.find_first_of("/\\");
         if (sep == path.npos) return false;
         const auto part = path.substr(0, sep);
-        if (same_command_name(part, "train") || same_command_name(part, "trains")) return true;
+        if (std::ranges::any_of(folders->second,
+                                [&](const std::string& f) { return same_command_name(part, f); })) return true;
         path.remove_prefix(sep + 1);
     }
 }
@@ -44,6 +48,7 @@ bool rail_vehicle(const World& world, const Mover& m) {
 constexpr std::string_view kBreakdown = "EFPEventCivilcarDefect";
 constexpr std::uint32_t kTransportable = 16u; // OF_TRANSPORTABLE
 constexpr std::string_view kAccident = "EFPEventCarAccident";
+constexpr double kFlashPulse = 0.25; // seconds a forced flash lasts, measured on the original
 
 bool is_crime_event(std::string_view type) {
     return type == "EFPRowdy" || type == "EFPRunningAmok" || type == "EFPBecomingMurderer" ||
@@ -231,7 +236,7 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         return false;
     }
     if (const auto* flash = msg.command.get_if<cmd::FlashNow>()) {
-        freeplay_.weather.flash_until = flash->active ? time() + 0.25 : 0;
+        freeplay_.weather.flash_until = flash->active ? time() + kFlashPulse : 0;
         return true;
     }
     if (const auto* c = msg.command.get_if<cmd::SetAtmosphere>()) {
@@ -613,9 +618,13 @@ void Simulation::update_freeplay() {
         if (ev.name == kAccident && freeplay_.layouts.empty()) {
             continue;
         }
-        // One open theft at a time. LA assigns it 50 attempts per ten minutes.
-        if (ev.name == "EFPEventCarTheft" && std::ranges::any_of(freeplay_.active_events,
-                [](const auto& event) { return event.type == "EFPEventCarTheft"; })) continue;
+        // The mod's compat rules may cap the open calls of a class, whatever its attempt rate.
+        if (const auto cap = setup_.compat.max_open_events.find(ev.name);
+            cap != setup_.compat.max_open_events.end() &&
+            std::ranges::count_if(freeplay_.active_events,
+                                  [&](const auto& event) { return event.type == ev.name; }) >= cap->second) {
+            continue;
+        }
         const float factor = ev.name == "EFPEventFlashStrike" && !params.climate.empty()
                                  ? freeplay_.weather.flash
                                  : freeplay_time_factor(timezone_tag(ev.name));
@@ -672,9 +681,10 @@ ObjectId Simulation::start_breakdown(const model::FreeplayEventDef& def) {
             fire_.exploded(id)) {
             continue;
         }
-        if (rail_vehicle(world_, m)) continue;
+        if (rail_vehicle(setup_.compat, world_, m)) continue;
         const auto type = vehicle_type(id);
-        if (type != 0 && type != 25 && type != 26 && type != 27) {
+        namespace vt = model::vehicle_type;
+        if (type != vt::kNone && type != vt::kTaxi && type != vt::kBus && type != vt::kDriverCar) {
             continue; // ordinary cars, taxis, buses and driver cars
         }
         const auto terrain = m.params.mover_class;
@@ -1012,7 +1022,9 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
                 !m.carried_objects.empty() || freeplay_.wrecks.contains(m.id) || fire_.is_burning(m.id) ||
                 fire_.exploded(m.id) || is_player_unit(m.id)) continue;
             const auto type = vehicle_type(m.id);
-            if ((type != 0 && type != 25 && type != 27) || rail_vehicle(world_, m)) continue;
+            namespace vt = model::vehicle_type;
+            if (type != vt::kNone && type != vt::kTaxi && type != vt::kDriverCar) continue;
+            if (rail_vehicle(setup_.compat, world_, m)) continue;
             const auto kind = m.params.mover_class;
             if (kind != MoverClass::Car && kind != MoverClass::Traffic && kind != MoverClass::Offroad) continue;
             const auto& name = world_.name(m.slot);

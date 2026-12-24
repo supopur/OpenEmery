@@ -3,19 +3,22 @@
 // sim::cmd::PushOrder; queries read the movers of sim::World. Reach values are **likely**
 // (sim::kCraneReach): the original's are unknown.
 #include "api/bridge.hpp"
+#include "oe/model/vehicle_type.hpp"
 
 #include "legacy_api.hpp"
+#include "oe/script/script_report.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace oe::legacy_api {
 namespace {
 
 using sim::OrderKind;
 
-constexpr std::int32_t kVtTrailer = 101;     // VT_THW_FGRR_TRL
-constexpr std::int32_t kVtBoatTrailer = 13;  // VT_FIREFIGHTERS_TFMB
+// A boat trailer backs down to here: stage radii from the stage centre, towards the water (likely).
+constexpr float kTrailerUnloadFactor = 0.7f;
 
 sim::ObjectId target_id(const Actor* target) {
     return bridge::valid_ptr(target) ? bridge::as_object(*target) : sim::kNoObject;
@@ -121,11 +124,11 @@ void GameObject::PushActionLoadUp(ActionInsertMode mode, Actor* target) {
 }
 
 void GameObject::PushActionUnload(ActionInsertMode mode, int stage_id) {
-    if (stage_id >= 0 && type_of(*this) == kVtBoatTrailer) {
+    if (stage_id >= 0 && type_of(*this) == model::vehicle_type::kBoatTrailer) {
         const auto* s = bridge::simulation();
         for (const auto& stage : s->landing_stages()) {
             if (!stage.trailer || stage.id != static_cast<std::uint32_t>(stage_id)) continue;
-            if (auto spot = s->landing_point(stage, 0.7f)) {
+            if (auto spot = s->landing_point(stage, kTrailerUnloadFactor)) {
                 sim::cmd::PushOrder c;
                 c.object = bridge::as_object(*this);
                 c.kind = OrderKind::Unload;
@@ -133,9 +136,11 @@ void GameObject::PushActionUnload(ActionInsertMode mode, int stage_id) {
                 c.flag_a = true;
                 c.insert = bridge::insert_mode(mode);
                 bridge::execute(std::move(c));
+                return;
             }
-            return;
+            break;
         }
+        script::report_rejected("PushActionUnload: no usable trailer stage " + std::to_string(stage_id));
         return;
     }
     push_order(*this, mode, OrderKind::Unload);
@@ -179,12 +184,12 @@ bool Vehicle::IsUplifting() {
 
 // A trailer for equipment vehicles with one on its bed.
 bool Vehicle::HasVehicleUploaded() {
-    return type_of(*this) == kVtTrailer && carries_vehicle(*this);
+    return type_of(*this) == model::vehicle_type::kThwTrailer && carries_vehicle(*this);
 }
 
 // A boat trailer with a boat on it.
 bool Vehicle::HasBoatUploaded() {
-    return type_of(*this) == kVtBoatTrailer && carries_vehicle(*this);
+    return type_of(*this) == model::vehicle_type::kBoatTrailer && carries_vehicle(*this);
 }
 
 // True if the crane could lift `obj` from where it stands: it carries nothing and the object

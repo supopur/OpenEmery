@@ -2,7 +2,8 @@
 
 using namespace oe;
 
-TEST_CASE("campaign: Mission 05 station raid" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+TEST_CASE("campaign: Mission 05 station raid with teleported units" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     test_campaign::run("Maps/m05.e4m", [](test_campaign::Scene& scene) {
         auto& s = scene.s;
         REQUIRE(s.has_mission_objective("M05_TRANSPORT_DEALER"));
@@ -26,7 +27,7 @@ TEST_CASE("campaign: Mission 05 station raid" * doctest::skip(std::getenv("OE_GA
         REQUIRE(world.lights(heli).searchlight);
         auto above = scene.at(dealers.front());
         above.z += 1500;
-        scene.place(heli, above);
+        scene.teleport(heli, above);
         order(scene, heli, "Follow", dealers.front());
         REQUIRE(scene.until([&] { return s.follow_target(heli) == dealers.front(); }, 40));
         REQUIRE(scene.until([&] { return !s.is_mission_timer_started("t_areas"); }, 40));

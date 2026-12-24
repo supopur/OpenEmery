@@ -4,6 +4,7 @@
 #include "session.hpp"
 
 #include "oe/core/text.hpp"
+#include "oe/model/vehicle_type.hpp"
 #include "oe/net/protocol.hpp"
 #include "oe/script/legacy_command_dispatch.hpp"
 #include "oe/script/legacy_dispatch.hpp"
@@ -44,6 +45,8 @@ using Clock = std::chrono::steady_clock;
 constexpr std::size_t kStackBytes = 16 * 1024 * 1024;
 // Messages taken from one client between two ticks; the rest wait.
 constexpr std::size_t kMessagesPerTick = 1024;
+// Unit calls of one player that may wait for a busy entry at a time.
+constexpr std::size_t kMaxPendingCalls = 64;
 
 struct Client {
     std::unique_ptr<net::Connection> connection;
@@ -517,8 +520,13 @@ struct GameServer::Impl {
                 session->scripts->set_current_command(c.current_command);
             }
         } else if (const auto* call = std::get_if<net::CallUnit>(&message)) {
-            if (c.pending_calls.size() < 64) {
-                if (auto entry = call_unit(c, *call, false)) c.pending_calls.push_back({*entry, *call});
+            // The limit is on calls waiting for an entry: one that can go now always does.
+            if (auto entry = call_unit(c, *call, false)) {
+                if (c.pending_calls.size() < kMaxPendingCalls) {
+                    c.pending_calls.push_back({*entry, *call});
+                } else {
+                    tell(c, call->unit + " was not sent: too many units are waiting");
+                }
             }
         } else if (const auto* watch = std::get_if<net::Watch>(&message)) {
             c.watched = watch->object;
@@ -902,29 +910,81 @@ struct GameServer::Impl {
         c.connection->send(net::encode(out));
     }
 
+    // The unit a call names, or nullptr.
+    const model::UnitEntry* called_unit(const net::CallUnit& m) const {
+        const std::vector<model::UnitEntry>& units = session->catalog.units;
+        const auto it = std::find_if(units.begin(), units.end(), [&m](const model::UnitEntry& u) {
+            return static_cast<std::uint8_t>(u.service) == m.service && !u.prototype.empty() &&
+                   u.id == m.unit;
+        });
+        return it == units.end() ? nullptr : &*it;
+    }
+
+    std::int32_t vehicle_type_of(const std::string& prototype) const {
+        const auto role = session->unit_roles.find(lower_ascii(prototype));
+        return role == session->unit_roles.end() ? model::vehicle_type::kNone : role->second.type;
+    }
+
+    // What the calls waiting for a free entry will take.
+    struct Held {
+        std::int64_t money = 0;
+        std::int32_t vehicles = 0; // of the unit asked for
+    };
+    Held held_by_waiting_calls(const std::string& unit) const {
+        const model::UnitCatalog& catalog = session->catalog;
+        Held held;
+        for (const auto& client : clients) {
+            for (const Client::PendingCall& pending : client->pending_calls) {
+                const model::UnitEntry* entry = called_unit(pending.request);
+                if (!entry || (pending.request.free && client->host)) continue;
+                const net::CallUnit& m = pending.request;
+                held.money += catalog.deployment_cost(*entry,
+                                                      m.crew_chosen ? m.crew : catalog.default_crew(*entry));
+                if (entry->id == unit) ++held.vehicles;
+            }
+        }
+        return held;
+    }
+
+    // A line in this player's ticker. A message is addressed through one of the player's objects:
+    // if the player has none yet, everybody reads it.
+    void tell(const Client& c, std::string text) {
+        sim::Simulation& s = sim();
+        sim::ObjectId own = sim::kNoObject;
+        for (const sim::Mover& m : s.world().movers()) {
+            if (s.world().owner(m.slot) == c.player) {
+                own = m.id;
+                break;
+            }
+        }
+        s.execute(sim::cmd::ShowMessage{sim::MessageKind::Ticker, own, std::move(text), -1, {1, 0.4f, 0.3f}});
+    }
+
     // Sends a unit of the catalogue in: spends its deployment costs (its price and its crew's) and
     // brings it in at the map's entry point, driving in (or to the player's target), with the crew
     // the player chose (else its default crew, unit.xml <personnel>) in its seats. In free play with
     // a fleet a vehicle must be owned and not on the map yet (docs/sim.md "Purchase").
-    // Only a busy entry returns a position. A retry rechecks funds and fleet availability.
+    // Only a busy entry returns a position. A retry rechecks funds and fleet availability, and a
+    // player whose waiting call fails is told why.
     std::optional<Vec3> call_unit(const Client& c, const net::CallUnit& m, bool retry) {
+        namespace vt = model::vehicle_type;
         sim::Simulation& s = sim();
         const model::UnitCatalog& catalog = session->catalog;
-        const auto it =
-            std::find_if(catalog.units.begin(), catalog.units.end(), [&m](const model::UnitEntry& u) {
-                return static_cast<std::uint8_t>(u.service) == m.service && !u.prototype.empty() &&
-                       u.id == m.unit;
-            });
-        if (it == catalog.units.end()) {
+        const model::UnitEntry* const it = called_unit(m);
+        if (!it) {
             return std::nullopt;
         }
+        // A refused new call shows on the client's panel; one that was waiting does not.
+        const auto refuse = [&](const char* why, bool always = false) -> std::optional<Vec3> {
+            if (retry || always) tell(c, it->id + " was not sent: " + why);
+            return std::nullopt;
+        };
         const auto role = session->unit_roles.find(lower_ascii(it->prototype));
         const int type = role == session->unit_roles.end() ? 0 : role->second.type;
-        constexpr int kWaterBomber = 9, kRescueBoat = 12, kBoatTrailer = 13;
-        const bool bomber = type == kWaterBomber && role->second.movement == model::MoverClass::Airplane;
+        const bool bomber = type == vt::kLf && role->second.movement == model::MoverClass::Airplane;
         if ((bomber || it->target_only) && !m.to_target) return std::nullopt;
         const bool free = m.free && c.host;
-        if (it->hidden && type == kRescueBoat && !free) return std::nullopt;
+        if (it->hidden && type == vt::kRescueBoat && !free) return std::nullopt;
         std::vector<std::string> crew_units = catalog.default_crew(*it);
         if (m.crew_chosen) {
             if (m.crew.size() > net::kMaxCallCrew || !catalog.crew_fits(*it, m.crew)) {
@@ -933,16 +993,20 @@ struct GameServer::Impl {
             crew_units = m.crew;
         }
         const std::int64_t cost = free ? 0 : catalog.deployment_cost(*it, crew_units);
-        if (s.money() < cost) {
-            return std::nullopt;
+        // Calls still waiting at an entry hold their money and fleet vehicles, so that a later
+        // call cannot take them away. A retry is one of those calls.
+        const Held held = retry || free ? Held{} : held_by_waiting_calls(it->id);
+        if (s.money() - held.money < cost) {
+            return refuse("not enough money", s.money() >= cost);
         }
         // A vehicle of the fleet: one that is owned and at the base.
         const sim::Fleet& fleet = s.fleet();
         const bool from_fleet = fleet.active && it->vehicle && !free;
         if (from_fleet) {
             const sim::FleetUnit* owned = fleet.find(it->id);
-            if (!owned || s.fleet_deployed(it->id) >= owned->owned) {
-                return std::nullopt;
+            const std::int32_t away = owned ? s.fleet_deployed(it->id) : 0;
+            if (!owned || away + held.vehicles >= owned->owned) {
+                return refuse("none left at the base", owned && away < owned->owned);
             }
         }
         Vec3 destination = m.target;
@@ -966,7 +1030,9 @@ struct GameServer::Impl {
                 [&](const auto& pending) { return sim::distance_sq_xy(start, pending.entry) < 1; });
             if (waiting || !s.entry_clear(it->prototype, start, heading)) return start;
         }
-        if (m.to_target && session->scripts && !script::check_send_to_target(destination)) return std::nullopt;
+        if (m.to_target && session->scripts && !script::check_send_to_target(destination)) {
+            return refuse("it cannot be sent there");
+        }
         const auto price = static_cast<std::int32_t>(cost);
         std::vector<std::string> crew;
         for (const std::string& member : crew_units) {
@@ -981,11 +1047,23 @@ struct GameServer::Impl {
                                   it->prototype, it->id, start, heading, c.player});
         if (!s.world().exists(id)) {
             s.execute(sim::cmd::AddMoney{price}); // could not be made: the money back
-            return std::nullopt;
+            return refuse("it could not be made", true);
         }
-        // The rescue boat belongs to the trailer purchase, including in fleet mode.
-        if (const auto* boat = type == kBoatTrailer ? catalog.find("FMB") : nullptr;
-            boat && boat->hidden && boat->vehicle && !boat->prototype.empty()) {
+        // The rescue boat belongs to the trailer purchase, including in fleet mode: the
+        // catalogue's hidden vehicle of the rescue boat type.
+        const model::UnitEntry* boat = nullptr;
+        if (type == vt::kBoatTrailer) {
+            const auto found = std::ranges::find_if(catalog.units, [&](const model::UnitEntry& u) {
+                return u.vehicle && u.hidden && !u.prototype.empty() &&
+                       vehicle_type_of(u.prototype) == vt::kRescueBoat;
+            });
+            if (found != catalog.units.end()) {
+                boat = &*found;
+            } else {
+                tell(c, it->id + " comes without a boat: there is none to carry");
+            }
+        }
+        if (boat) {
             const auto cargo = s.world().next_id();
             s.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, boat->prototype, boat->id, start, heading, c.player});
             s.execute(sim::cmd::PushOrder::initial_load(id, cargo));
@@ -994,7 +1072,7 @@ struct GameServer::Impl {
                 if (s.world().exists(cargo)) s.execute(sim::cmd::Remove{cargo});
                 s.execute(sim::cmd::Remove{id});
                 s.execute(sim::cmd::AddMoney{price});
-                return std::nullopt;
+                return refuse("its boat could not be loaded", true);
             }
         }
         if (it->vehicle) {
@@ -1630,6 +1708,10 @@ Result<std::string> GameServer::advance_map() {
     auto options = impl_->options;
     options.map = previous.scripts->pending_map();
     options.scripts = false;
+    // The next map's random stream follows from this one's, so that a campaign repeats from its
+    // first seed. 0 would mean a fresh one.
+    const std::uint32_t seed = previous.random_seed * 0x9E3779B1u + 1u;
+    options.random_seed = seed != 0 ? seed : 1u;
     auto loaded = create(*impl_->files, std::move(options));
     if (!loaded) return loaded.error();
 
@@ -1640,6 +1722,8 @@ Result<std::string> GameServer::advance_map() {
     next.mission = true;
     // The mission's units and prices: `create` read the generic list, without scripts.
     next.catalog = std::move(previous.catalog);
+    // Its units keep their roles too (what the new map's prototypes say comes first).
+    next.unit_roles.merge(previous.unit_roles);
     next.script_log = std::move(previous.script_log);
     next.replies = std::move(previous.replies);
     next.sirens = std::move(previous.sirens);

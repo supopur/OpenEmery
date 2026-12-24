@@ -130,6 +130,9 @@ struct HudFleet {
     const HudFleetUnit* find(std::string_view unit) const; // ASCII case ignored
 };
 
+// Seats of a vehicle the info bar shows: the cells of the original's dlg/passengers and dlg/transports.
+inline constexpr std::size_t kSeatCells = 12;
+
 struct HudData {
     std::int32_t money = 0;
     bool money_blink = false;
@@ -489,7 +492,7 @@ class Hud {
             int button = -1, health = -1;
             render::UiRect bar{};
         };
-        std::array<Cell, 12> cells{};
+        std::array<Cell, kSeatCells> cells{};
     } passengers_, transports_;
     std::uint32_t held_person_ = 0;
     std::string seat_tip_;

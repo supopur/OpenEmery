@@ -134,6 +134,8 @@ int TestFiresAndObjects()
     Actor camp = Game::GetActor(mf->GetID());
     if (camp.GetType() != ACTOR_FIREOBJECT || !camp.HasName("map_camp")) return -71;
     if (mf->GetID() == h->GetID() || mf->GetID() == f0->GetID()) return -72;
+    mf->SetUserData(5); // a map fire has no object to hold it, and keeps it anyway
+    if (camp.GetUserData() != 5 || f0->GetUserData() != 0) return -75;
     mf->Burn();
     if (!mf->IsBurning()) return -12;
     mf->SetActive(false);

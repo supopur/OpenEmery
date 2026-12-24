@@ -1,0 +1,70 @@
+# What the original engine knows by name and the game's files do not say (oe/model/compat.hpp).
+# A mod's own OpenEmery/compat.toml lies over this one key by key: each value, each entry of
+# default_transports and max_open_events, each list of [lists] and each field of [squad] it sets
+# replaces that one, its [[collapse]] entries replace all of these, and everything else stays.
+# This copy is also built into the program (src/codec/CMakeLists.txt), so keep it valid and
+# under 16 KB.
+
+bridge_segment = "mod:Prototypes/Vehicles/TEC/fgrb_ponton_super.e4p"
+# Its length along the bridge and the height of its deck above its origin, in world units
+# (likely: read off the model).
+bridge_segment_length = 225
+bridge_segment_height = 34
+door_close_sound = "mod:Audio/FX/Vehicles/CarDoorClose.wav"
+
+# Transport places by vehicle type (the script API's VehicleType number), used only when the
+# prototype and the seat table give none. 400: the evacuation aircraft takes patients.
+[default_transports]
+400 = 32
+
+# Most open calls of one free play event class. LA gives car theft 50 attempts in ten minutes.
+[max_open_events]
+EFPEventCarTheft = 1
+
+[lists]
+# The dispatch sirens of a campaign mission, tried in the mod's files.
+campaign_sirens = [
+    "mod:Audio/FX/sirens/Emsiren01.wav",
+    "mod:Audio/FX/sirens/Emsiren02.wav",
+    "mod:Audio/FX/sirens/Emsiren03.wav",
+    "mod:Audio/FX/sirens/Emsiren04.wav",
+    "mod:Audio/FX/sirens/Emsiren05.wav",
+]
+# The folders under Audio/FX/voices whose replies answer orders in a campaign mission.
+campaign_voice_banks = ["man/0", "man/1", "man/2", "woman/0"]
+# Person types the scripts ask about, by parts of the prototype's name (matched by the script API,
+# src/script/src/api/unit_kinds.cpp).
+person_paramedic_prototypes = ["paramedic"]
+person_police_prototypes = ["policeman"]
+person_firefighter_mask_prototypes = ["firefightermask"]
+person_leader_rescue_dog_prototypes = ["leaderrescuedog"]
+person_doctor_prototypes = ["doctor"]
+person_engineer_prototypes = ["engineer"]
+person_diver_prototypes = ["diver"]
+person_sharpshooter_prototypes = ["sharpshooter"]
+person_shooter_prototypes = ["shooter"]
+person_psychologist_prototypes = ["profiler"]
+person_scout_prototypes = ["scout"]
+person_firefighter_abc_prototypes = ["abc"]
+person_firefighter_normal_prototypes = ["norm"]
+# Prototype folders whose vehicles run on rails.
+rail_vehicle_folders = ["train", "trains"]
+
+# The --squad units where the mod has none that fit (base game prototypes).
+[squad]
+engine = "mod:Prototypes/Vehicles/Fire Department/tlf.e4p"
+ambulance = "mod:Prototypes/Vehicles/Ambulance/rtw.e4p"
+helicopter = "mod:Prototypes/Vehicles/Ambulance/rhc.e4p"
+firefighter = "mod:Prototypes/Persons/Fire Department/firefighternorm.e4p"
+paramedic = "mod:Prototypes/Persons/Ambulance/paramedic_single.e4p"
+
+# Collapses a campaign mission starts with (compat.hpp CompatCollapse). Mission 1: the church
+# roof falls on a worker beside the barrel that then burns.
+[[collapse]]
+mission = "MISSION01"
+trigger = "Barrel"
+trigger_prototype = "container02_m01"
+victim = "worker02"
+debris = "Debris"
+debris_prototype = "church02_falling_part"
+at_trigger_prototype = "part02"

@@ -11,7 +11,8 @@
 
 using namespace oe;
 
-TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+TEST_CASE("campaign: Mission 01 guided rescue with teleports and direct commands" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     std::filesystem::path game = std::getenv("OE_GAME_DIR");
     if (std::filesystem::is_directory(game / "Data")) game /= "Data";
     vfs::Vfs vfs;
@@ -102,7 +103,7 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
         REQUIRE(until([&] { return s.mission_status().result == sim::MissionResult::Failed; }, 40));
         return;
     }
-    const auto place = [&](sim::ObjectId id, Vec3 point) {
+    const auto teleport = [&](sim::ObjectId id, Vec3 point) {
         s.execute(sim::cmd::ClearActions{id});
         s.execute(sim::cmd::SetPosition{id, point});
     };
@@ -110,7 +111,7 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     // ambulance must still be identifiable in the passengers' post callbacks.
     const auto first_crew = world.mover(ambulance)->passengers;
     REQUIRE(first_crew.size() == 2);
-    place(ambulance, {-1200, 200, -780});
+    teleport(ambulance, {-1200, 200, -780});
     REQUIRE(s.is_in_trigger("target_church", at(ambulance)));
     for (int i = 0; i < 10; ++i) s.tick();
     step();
@@ -132,7 +133,7 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     if (medical) {
         const auto patient = world.find_by_name("Injured2");
         const auto doctor = first_crew.front(), team = first_crew.back();
-        place(doctor, at(patient));
+        teleport(doctor, at(patient));
         s.execute(sim::cmd::Heal{doctor, patient});
         REQUIRE(until([&] { return s.persons().find(patient)->stable; }, 2400));
         client.command(sim::cmd::SetSelected{doctor, false});
@@ -141,7 +142,7 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
         step();
 
         CHECK(client.navigator().action_name == "Lift");
-        place(team, at(patient));
+        teleport(team, at(patient));
         net::Click target{};
         target.target = patient;
         target.position = at(patient);
@@ -156,7 +157,7 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
         }));
         REQUIRE(until([&] { return s.persons().find(patient)->carried_by == team; }, 300));
         for (int i = 0; i < 10; ++i) s.tick();
-        place(team, at(ambulance));
+        teleport(team, at(ambulance));
         target.target = ambulance;
         target.position = at(ambulance);
         client.send(net::Order{{team}, "EnterCar", target});
@@ -195,11 +196,11 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     const auto ff = world.mover(rw)->passengers.front();
     // Shorten the journeys to each work site. The mission still receives normal action
     // callbacks, and the vehicle drives back to base with the patient aboard.
-    place(rw, {-900, 600, -780});
+    teleport(rw, {-900, 600, -780});
     s.execute(sim::cmd::LeaveVehicle{ff});
     for (int i = 0; i < 50; ++i) s.tick();
     const auto original = at(plank);
-    place(ff, {original.x + 450, original.y, original.z});
+    teleport(ff, {original.x + 450, original.y, original.z});
     CHECK((s.object_flags(plank) & 32u) != 0);
     net::Click click{};
     click.target = plank;
@@ -236,7 +237,7 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     CHECK(until([&] { return !world.mover(ff)->pulling; }, 30));
     const auto trapped = world.find_by_name("Injured");
     REQUIRE(trapped);
-    place(ff, at(trapped));
+    teleport(ff, at(trapped));
     net::Click victim{};
     victim.target = trapped;
     victim.position = at(trapped);
@@ -273,13 +274,13 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
     REQUIRE(until([&] { return !s.persons().find(trapped)->carried_by; }, 100));
     const auto hydrant = world.find_by_name("hydrant01");
     REQUIRE(s.is_hydrant(hydrant));
-    place(ff, at(rw));
+    teleport(ff, at(rw));
     s.execute(sim::cmd::GetEquipment{ff, rw, model::kEquipFireHose});
     REQUIRE(until([&] { return s.equipment(ff) == model::kEquipFireHose; }, 50));
-    place(ff, at(hydrant));
+    teleport(ff, at(hydrant));
     s.execute(sim::cmd::ConnectHose{ff, hydrant});
     REQUIRE(s.hose_of(ff));
-    place(ff, {-1650, 1000, -780});
+    teleport(ff, {-1650, 1000, -780});
     for (const auto target : {heap, barrel}) {
         sim::cmd::ExtinguishAction spray;
         spray.object = ff;
@@ -311,17 +312,17 @@ TEST_CASE("campaign: Mission 01 guided rescue" * doctest::skip(std::getenv("OE_G
         const auto crew = rtw == ambulance ? first_crew : world.mover(rtw)->passengers;
         REQUIRE(crew.size() == 2);
         const auto doctor = crew[0], team = crew[1];
-        place(rtw, {-1800, 200, -780});
+        teleport(rtw, {-1800, 200, -780});
         if (rtw != ambulance) client.send(net::Order{{rtw}, "EmptyCar", {}, true, 0});
         step();
         REQUIRE(until([&] { return world.mover(rtw)->passengers.empty(); }, 150));
-        place(doctor, at(patient));
+        teleport(doctor, at(patient));
         s.execute(sim::cmd::Heal{doctor, patient});
         REQUIRE(until([&] { return s.persons().find(patient)->stable; }, 2400));
-        place(team, at(patient));
+        teleport(team, at(patient));
         s.execute(sim::cmd::Lift{team, patient});
         REQUIRE(until([&] { return s.persons().find(patient)->carried_by == team; }, 300));
-        place(team, at(rtw));
+        teleport(team, at(rtw));
         s.execute(sim::cmd::EnterVehicle{team, rtw});
         REQUIRE(until([&] { return !world.mover(rtw)->transports.empty(); }, 300));
         CHECK(world.mover(rtw)->transports.front() == patient);

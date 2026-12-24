@@ -3,12 +3,13 @@
 #include "widgets.hpp"
 #include "keymap.hpp"
 #include "oe/codec/image/image.hpp"
-#include "oe/vfs/path.hpp"
 #include "imgui.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <numbers>
+#include <string_view>
 
 namespace oe::editor_app {
 namespace {
@@ -16,6 +17,35 @@ using K = model::MapEntityKind;
 using editor::kUnitsPerMetre;
 using editor::Sculpt;
 constexpr auto kClamp = ImGuiSliderFlags_AlwaysClamp;
+constexpr float kMinHeightMetres = editor::kMinHeight / kUnitsPerMetre;
+constexpr float kMaxHeightMetres = editor::kMaxHeight / kUnitsPerMetre;
+constexpr float kStopLineDepth = 20;   // along the street, world units
+constexpr float kMastSetback = 35;     // of a signal mast beyond the kerb, world units
+constexpr float kSteepGrade = 12;      // percent; steeper streets get a note
+constexpr std::string_view kTextureFolder = "textures/", kDetailFolder = "textures/detailpoly/";
+
+// Comparing paths without regard to ASCII case, without a copy: the pickers run every frame.
+bool same_letter(char a, char b) {
+    const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+    return lower(a) == lower(b);
+}
+bool contains_ci(std::string_view text, std::string_view part) {
+    return std::search(text.begin(), text.end(), part.begin(), part.end(), same_letter) != text.end() ||
+           part.empty();
+}
+bool starts_with_ci(std::string_view text, std::string_view start) {
+    return text.size() >= start.size() &&
+           std::equal(start.begin(), start.end(), text.begin(), same_letter);
+}
+bool ends_with_ci(std::string_view text, std::string_view end) {
+    return text.size() >= end.size() && starts_with_ci(text.substr(text.size() - end.size()), end);
+}
+// Whether `value` is editor::asset_vfs_path(asset).
+bool names_asset(std::string_view value, const editor::Asset& asset) {
+    constexpr std::string_view kBase = "base:";
+    if (asset.mod) return value == asset.path;
+    return value.starts_with(kBase) && value.substr(kBase.size()) == asset.path;
+}
 
 void distance_slider(const char* label, float& value, float lo, float hi) {
     float metres = value / kUnitsPerMetre;
@@ -26,15 +56,20 @@ void picker(const editor::AssetIndex* assets, bool height, std::string& value, c
     if (!ImGui::BeginCombo(height ? "PNG" : "Texture", value.empty() ? "Choose..." : value.c_str())) return;
     ImGui::InputTextWithHint("##filter", "Search mounted textures", filter, sizeof filter);
     if (assets) {
-        const auto query = vfs::fold_case(filter);
         for (const auto& asset : assets->assets()) {
-            if (asset.kind != model::AssetKind::Texture) continue;
-            const auto key = vfs::fold_case(asset.path);
-            if (key.find(query) == std::string::npos) continue;
-            if (height ? !key.ends_with(".png") : !key.starts_with("textures/")) continue;
-            const auto name = height ? editor::asset_vfs_path(asset) :
-                asset.path.substr(key.starts_with("textures/detailpoly/") ? 20 : 9);
-            if (ImGui::Selectable(asset.path.c_str(), name == value)) value = name;
+            if (asset.kind != model::AssetKind::Texture || !contains_ci(asset.path, filter)) continue;
+            if (height ? !ends_with_ci(asset.path, ".png") : !starts_with_ci(asset.path, kTextureFolder)) {
+                continue;
+            }
+            // A texture is named from its folder, a heightmap by its whole path.
+            const std::size_t folder = height ? 0
+                                       : starts_with_ci(asset.path, kDetailFolder) ? kDetailFolder.size()
+                                                                                   : kTextureFolder.size();
+            const auto name = std::string_view(asset.path).substr(folder);
+            const bool chosen = height ? names_asset(value, asset) : name == value;
+            if (ImGui::Selectable(asset.path.c_str(), chosen)) {
+                value = height ? editor::asset_vfs_path(asset) : std::string(name);
+            }
         }
     }
     ImGui::EndCombo();
@@ -45,23 +80,21 @@ void prototype_picker(const editor::AssetIndex* assets, bool vehicles, std::stri
     ImGui::InputTextWithHint("##find", "Filter prototypes", filter, sizeof filter);
     if (ImGui::Selectable("None", value.empty())) value.clear();
     if (assets) {
-        const auto query = vfs::fold_case(filter);
         for (const auto& asset : assets->assets()) {
-            if (asset.kind != model::AssetKind::Prototype) continue;
-            const auto path = vfs::fold_case(asset.path);
-            if (!path.starts_with(vehicles ? "prototypes/vehicles/" : "prototypes/objects/") ||
-                path.find(query) == std::string::npos) continue;
+            if (asset.kind != model::AssetKind::Prototype ||
+                !starts_with_ci(asset.path, vehicles ? "prototypes/vehicles/" : "prototypes/objects/") ||
+                !contains_ci(asset.path, filter)) continue;
             if (ImGui::Selectable(asset.path.c_str(), value == asset.path)) value = asset.path;
         }
     }
     ImGui::EndCombo();
 }
 
-std::vector<Vec3> circle(Vec3 at, float radius, int count) {
-    std::vector<Vec3> points;
-    for (int i = 0; i < count; ++i) {
-        const float a = 2 * std::numbers::pi_v<float> * static_cast<float>(i) / static_cast<float>(count);
-        points.push_back({at.x + radius * std::cos(a), at.y + radius * std::sin(a), at.z});
+template <std::size_t N> std::array<Vec3, N> circle(Vec3 at, float radius) {
+    std::array<Vec3, N> points{};
+    for (std::size_t i = 0; i < N; ++i) {
+        const float a = 2 * std::numbers::pi_v<float> * static_cast<float>(i) / static_cast<float>(N);
+        points[i] = {at.x + radius * std::cos(a), at.y + radius * std::sin(a), at.z};
     }
     return points;
 }
@@ -83,29 +116,37 @@ bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
     if (ImGui::Combo("Brush", &mode, "Raise\0Lower\0Smooth\0Level\0Noise\0Terrace\0Paint texture\0")) {
         painting_ = mode == 6;
         if (!painting_) brush_.mode = static_cast<Sculpt>(mode);
-        else brush_.radius = std::clamp(brush_.radius, 100.f, 750.f);
+        else brush_.radius = std::clamp(brush_.radius, editor::kMinPaintRadius, editor::kMaxPaintRadius);
     }
     ui_mark("terrain.brush");
-    distance_slider("Radius", brush_.radius, painting_ ? 2.f : 1.f, painting_ ? 15.f : 80.f);
+    distance_slider("Radius", brush_.radius,
+                    (painting_ ? editor::kMinPaintRadius : editor::kMinSculptRadius) / kUnitsPerMetre,
+                    (painting_ ? editor::kMaxPaintRadius : editor::kMaxSculptRadius) / kUnitsPerMetre);
     if (painting_) {
         texture_picker(assets);
-        help("Pick a texture, then drag. Each stroke becomes one detail polygon you can edit.");
+        help("Pick a texture, then drag. A stroke becomes a detail polygon; "
+             "leaving the ground starts another.");
+        if (paint_.full()) ImGui::TextDisabled("Stroke full");
     } else {
         ImGui::SliderFloat("Hardness", &brush_.hardness, 0, 1, "%.2f", kClamp);
         ImGui::SliderFloat("Strength", &brush_.opacity, 0.01f, 1, "%.2f", kClamp);
-        if (brush_.mode == Sculpt::Level) distance_slider("Target", brush_.level, -40.64f, 41.27f);
-        else if (brush_.mode != Sculpt::Smooth) distance_slider("Step", brush_.amount, 0.01f, 10);
+        if (brush_.mode == Sculpt::Level) {
+            distance_slider("Target", brush_.level, kMinHeightMetres, kMaxHeightMetres);
+        } else if (brush_.mode != Sculpt::Smooth) {
+            distance_slider("Step", brush_.amount, 0.01f, 10);
+        }
         if (brush_.mode == Sculpt::Noise) ImGui::InputScalar("Seed", ImGuiDataType_U32, &brush_.seed);
         const bool mask = ImGui::TreeNode("Mask");
         tip("Only ground within these elevations and slopes changes");
         if (mask) {
-            distance_slider("From", brush_.minimum, -40.64f, brush_.maximum / kUnitsPerMetre);
-            distance_slider("To", brush_.maximum, brush_.minimum / kUnitsPerMetre, 41.27875f);
+            distance_slider("From", brush_.minimum, kMinHeightMetres, brush_.maximum / kUnitsPerMetre);
+            distance_slider("To", brush_.maximum, brush_.minimum / kUnitsPerMetre, kMaxHeightMetres);
             ImGui::SliderFloat("Max slope", &brush_.max_slope, 0, 90, "%.1f deg", kClamp);
             if (ImGui::Button("Reset limits")) {
-                brush_.minimum = -2032;
-                brush_.maximum = 2063.9375f;
-                brush_.max_slope = 90;
+                const editor::Brush fresh;
+                brush_.minimum = fresh.minimum;
+                brush_.maximum = fresh.maximum;
+                brush_.max_slope = fresh.max_slope;
             }
             ImGui::TreePop();
         }
@@ -113,8 +154,8 @@ bool MapTools::terrain_panel(const editor::AssetIndex* assets) {
     }
     if (ImGui::CollapsingHeader("Import heightmap")) {
         picker(assets, true, png_, png_filter_);
-        ImGui::SliderFloat("Black", &low_, -40.64f, 41.27f, "%.2f m", kClamp);
-        ImGui::SliderFloat("White", &high_, -40.64f, 41.27f, "%.2f m", kClamp);
+        ImGui::SliderFloat("Black", &low_, kMinHeightMetres, kMaxHeightMetres, "%.2f m", kClamp);
+        ImGui::SliderFloat("White", &high_, kMinHeightMetres, kMaxHeightMetres, "%.2f m", kClamp);
         ImGui::Checkbox("Top row is north", &flip_);
         ImGui::BeginDisabled(png_.empty());
         if (ImGui::Button("Replace heights")) {
@@ -154,11 +195,13 @@ void MapTools::finish_stroke(bool keep) {
     previous_.reset();
     if (keep && stroke_revision_ == edit_.document().revision()) {
         if (painting_) {
-            if (auto outline = editor::stroke_outline(stamps_, brush_.radius); !outline.empty()) {
-                edit_.history().begin("Paint ground");
-                add_surface(std::move(outline));
-                edit_.history().end();
+            edit_.history().begin("Paint ground");
+            for (const auto& piece : paint_.pieces()) {
+                if (auto outline = editor::stroke_outline(piece, brush_.radius); !outline.empty()) {
+                    add_surface(std::move(outline));
+                }
             }
+            edit_.history().end();
         } else {
             editor::apply_heights(edit_, std::move(changes), "Sculpt terrain");
         }
@@ -167,7 +210,7 @@ void MapTools::finish_stroke(bool keep) {
         for (auto c : changes) indices.push_back(c.index);
         view_.refresh_ground(indices, true);
     }
-    stamps_.clear();
+    paint_.clear();
     view_.sync();
 }
 
@@ -197,16 +240,12 @@ void MapTools::terrain_input(bool pressed, bool stop) {
     }
     if (!brush_at_) {
         previous_.reset();
+        paint_.lift();
         return;
     }
     const auto at = *brush_at_;
     if (painting_) {
-        const auto start = previous_.value_or(at);
-        const float distance = std::hypot(at.x - start.x, at.y - start.y);
-        if (!previous_ || (distance >= brush_.radius * 0.3f && stamps_.size() < 4096)) {
-            stamps_.push_back(at);
-            previous_ = at;
-        }
+        paint_.add(at, brush_.radius);
         return;
     }
     if (previous_ && previous_->x == at.x && previous_->y == at.y) return;
@@ -269,10 +308,11 @@ bool MapTools::roadside_panel(editor::ElementId id, const editor::AssetIndex* as
         view_.set_shown(editor::MapLayer::Paths, true);
     } else if (signal) {
         const auto name = "traffic_" + std::to_string(junction_) + "_" + std::to_string(group_);
-        const auto line = edit_.create_entity(K::VirtualObject, section->rectangle(20, 0, edge), true, "Stop line");
+        const auto line = edit_.create_entity(K::VirtualObject, section->rectangle(kStopLineDepth, 0, edge),
+                                              true, "Stop line");
         edit_.edit_entities({line}, [&](auto& e) { e.name = name; }, "Name stop line");
         if (!mast_.empty()) {
-            auto pos = section->point(0, edge + side * 35);
+            auto pos = section->point(0, edge + side * kMastSetback);
             pos.z = view_.terrain_height(pos.x, pos.y).value_or(pos.z);
             const auto v = section->forward;
             auto mast = new_object(mast_, pos, std::atan2(v.y, v.x) + (left_side_ ? 0.f : std::numbers::pi_v<float>));
@@ -312,11 +352,13 @@ bool MapTools::road_panel(editor::ElementId id, const editor::AssetIndex* assets
     }
     ImGui::Text("%.1f m   |   Max grade %.1f%%", length / kUnitsPerMetre, steepest);
     if (short_legs) ImGui::TextColored({1, 0.6f, 0.2f, 1}, "%d near-zero segments", short_legs);
-    if (steepest > 12) ImGui::TextDisabled("Steep road. Check the elevation profile.");
-    std::vector<float> profile;
-    for (auto v : p) profile.push_back(v.z / kUnitsPerMetre);
-    ImGui::PlotLines("##profile", profile.data(), static_cast<int>(profile.size()), 0,
-                     "Elevation (m) by vertex", FLT_MAX, FLT_MAX, {0, 60});
+    if (steepest > kSteepGrade) ImGui::TextDisabled("Steep road. Check the elevation profile.");
+    const auto height_at = [](void* points, int i) {
+        const auto& vertices = *static_cast<const std::vector<Vec3>*>(points);
+        return vertices[static_cast<std::size_t>(i)].z / kUnitsPerMetre;
+    };
+    ImGui::PlotLines("##profile", height_at, const_cast<std::vector<Vec3>*>(&p), static_cast<int>(p.size()),
+                     0, "Elevation (m) by vertex", FLT_MAX, FLT_MAX, {0, 60});
     if (area_.has_vertices() && area_.vertices().size() == 1) {
         const auto i = area_.vertices().front();
         if (i + 1 < p.size() && i < road.widths.size()) {
@@ -335,7 +377,8 @@ bool MapTools::road_panel(editor::ElementId id, const editor::AssetIndex* assets
             if (!ImGui::Button(label)) return;
             edit_.edit_entities({id}, [&](auto& e) {
                 if (!editor::shape_road(e, action, spacing_ * kUnitsPerMetre, doc.map().terrain))
-                    log_.add("Cannot reshape road. Check length and the 8192 point limit.");
+                    log_.add("Cannot reshape road. Check length and the " +
+                             std::to_string(editor::kMaxRoadPoints) + " point limit.");
             }, label);
             area_.clear_vertices();
         };
@@ -427,8 +470,9 @@ bool MapTools::road_panel(editor::ElementId id, const editor::AssetIndex* assets
         ImGui::TreePop();
         if (pave) {
             auto outline = editor::road_outline(road);
-            if (outline.size() > 128 || editor::self_intersects(outline)) {
-                log_.add("Paving needs a non-crossing outline with at most 64 road points");
+            if (outline.size() > editor::kMaxPaintCorners || editor::self_intersects(outline)) {
+                log_.add("Paving needs a non-crossing outline with at most " +
+                         std::to_string(editor::kMaxPaintCorners / 2) + " road points");
             } else {
                 edit_.history().begin("Pave road");
                 add_surface(std::move(outline));
@@ -442,7 +486,7 @@ bool MapTools::road_panel(editor::ElementId id, const editor::AssetIndex* assets
 }
 
 void MapTools::landscape_overlay(ImDrawList& draw, Vec2 from, const editor::PickView& view) {
-    const auto line = [&](const std::vector<Vec3>& points, ImU32 color, bool close) {
+    const auto line = [&](const auto& points, ImU32 color, bool close) {
         std::optional<Vec2> last;
         for (std::size_t i = 0; i < points.size() + (close && !points.empty() ? 1u : 0u); ++i) {
             auto v = points[i % points.size()];
@@ -454,10 +498,14 @@ void MapTools::landscape_overlay(ImDrawList& draw, Vec2 from, const editor::Pick
         }
     };
     if (sculpting_) {
-        for (auto stamp : stamps_) line(circle(stamp, brush_.radius, 12), IM_COL32(110, 228, 166, 120), true);
+        for (const auto& piece : paint_.pieces()) {
+            for (const Vec3& stamp : piece) {
+                line(circle<12>(stamp, brush_.radius), IM_COL32(110, 228, 166, 120), true);
+            }
+        }
         if (!brush_at_) return;
-        line(circle(*brush_at_, brush_.radius, 64), IM_COL32(255, 213, 91, 255), true);
-        if (!painting_) line(circle(*brush_at_, brush_.radius * brush_.hardness, 48),
+        line(circle<64>(*brush_at_, brush_.radius), IM_COL32(255, 213, 91, 255), true);
+        if (!painting_) line(circle<48>(*brush_at_, brush_.radius * brush_.hardness),
                              IM_COL32(255, 255, 255, 190), true);
         return;
     }
@@ -473,7 +521,7 @@ void MapTools::landscape_overlay(ImDrawList& draw, Vec2 from, const editor::Pick
         }
         if (const auto section = editor::road_section(*road, station_ * length)) {
             const float edge = (left_side_ ? 1.f : -1.f) * section->half_width;
-            line(section->rectangle(20, 0, edge), IM_COL32(255, 104, 85, 255), true);
+            line(section->rectangle(kStopLineDepth, 0, edge), IM_COL32(255, 104, 85, 255), true);
             for (int i = 0; i < spaces_; ++i) {
                 const auto bay = editor::road_section(*road, station_ * length +
                     (static_cast<float>(i) + 0.5f) * bay_width_ * kUnitsPerMetre);

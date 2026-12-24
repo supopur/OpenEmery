@@ -13,6 +13,7 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 constexpr float kLn2 = 0.6931471805599453f;
+constexpr float kFullHandLine = 20.0f; // suppression that stops a script-energy fire growing where it hits
 
 char lower_char(char c) {
     return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
@@ -1992,7 +1993,8 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
             // Approximation for script energy units: a full hand line arrests
             // growth at the point it hits. Partial flow still allows some growth.
             // Otherwise a material gaining 25 units/s defeats even a 25-unit cannon.
-            const float growth = declared_class_[i] ? 1.0f : std::clamp(1.0f - suppression / 20.0f, 0.0f, 1.0f);
+            const float held = std::clamp(1.0f - suppression / kFullHandLine, 0.0f, 1.0f);
+            const float growth = declared_class_[i] ? 1.0f : held;
             const float fraction = std::clamp(temp / max_temp_of(i) + growth * fdt / m.charge, 0.0f, 1.0f);
             q_[i] = peak_[i] * fraction;
             fuel_[i] = std::max(0.0f, fuel_[i] - start_fuel_[i] * fraction * fdt / m.duration);

@@ -169,7 +169,8 @@ checks that the man on the pylon lands on the pad, verifies both girder
 flag transitions, pulls the sections away and arrests and transports the
 four rowdies. Crews fetch equipment from the dispatched rescue vehicle
 and officers load each prisoner into a patrol car through player orders.
-The test shortens travel and skips treatment and stretcher loading.
+The test shortens travel and skips treatment and stretcher loading. It drags
+each girder by moving the firefighter directly and forces the fires out.
 Persistent pad placement and retrieval after deployment remain unimplemented.
 The test does not check visual effects or the ladder route.
 

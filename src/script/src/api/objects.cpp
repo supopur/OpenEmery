@@ -23,7 +23,10 @@ std::optional<std::pair<sim::DataOwner, std::string>> user_data_key(const Actor&
     if (const auto id = bridge::as_fire(actor)) {
         const auto& fire = bridge::simulation()->fire();
         const auto info = fire.fire(id);
-        if (!info || !info->object) return std::nullopt;
+        if (!info) return std::nullopt;
+        if (!info->object) { // a map FireObject of its own
+            return std::pair{sim::DataOwner::global(), "oe.map_fire_user_data." + std::to_string(id.value)};
+        }
         // Key names are interned for the whole game. Reuse them across temporary objects.
         const auto count = fire.num_fire_children(info->object);
         for (std::size_t i = 0; i < count; ++i) {
@@ -31,6 +34,8 @@ std::optional<std::pair<sim::DataOwner, std::string>> user_data_key(const Actor&
                 return std::pair{sim::DataOwner::of(info->object), "oe.fire_user_data." + std::to_string(i)};
             }
         }
+        // A fire of the object that is not one of its fire children.
+        return std::pair{sim::DataOwner::of(info->object), std::string{"oe.fire_user_data.own"}};
     }
     return std::nullopt;
 }

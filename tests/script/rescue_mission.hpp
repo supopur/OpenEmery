@@ -1,4 +1,8 @@
 #pragma once
+// Forced setup for campaign checks. The force_ helpers change the world directly: they spawn
+// free units and equipment, teleport them, load casualties and aim water without player orders,
+// money, roster, travel or reachability. A scenario using them checks that the installed mission
+// script reaches success once its conditions are met, not that a player can bring them about.
 
 #include "player_patrol.hpp"
 
@@ -7,10 +11,13 @@
 #include <initializer_list>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 namespace oe::test_campaign {
 
-inline sim::ObjectId responder(Scene& scene, const char* prototype, sim::ObjectId target) {
+// A free unit appears at the target.
+inline sim::ObjectId force_spawn(Scene& scene, const char* prototype, sim::ObjectId target) {
     const auto id = scene.world.next_id();
     scene.s.execute(sim::cmd::Spawn{sim::ObjectKind::Person, prototype, "", scene.at(target), 0,
                                     sim::kHostPlayer});
@@ -18,20 +25,29 @@ inline sim::ObjectId responder(Scene& scene, const char* prototype, sim::ObjectI
     return id;
 }
 
+// A free engineer appears on each switch and gets the player's Use order. The missions that use
+// this light their switches at the start and switch the light off when the use counted.
 inline void use_switches(Scene& scene, std::initializer_list<const char*> names) {
+    std::vector<std::pair<const char*, sim::ObjectId>> switches;
     for (const auto* name : names) {
         INFO("switch " << name);
         const auto target = scene.world.find_by_name(name);
         REQUIRE(target);
-        const auto who = responder(scene, "mod:Prototypes/Persons/TEC/engineer.e4p", target);
+        REQUIRE(scene.world.lights(target).special);
+        const auto who = force_spawn(scene, "mod:Prototypes/Persons/TEC/engineer.e4p", target);
         order(scene, who, "Use", target);
-        REQUIRE_FALSE(scene.world.mover(who)->actions.empty());
+        switches.emplace_back(name, target);
+    }
+    for (const auto& entry : switches) {
+        INFO("switch " << entry.first);
+        const auto target = entry.second;
+        REQUIRE(scene.until([&] { return !scene.world.lights(target).special; }, 400));
     }
 }
 
-// Keep the test focused on the script's transport and fire objectives. Dispatch
-// real vehicles through the local client but skip travel, treatment and loading.
-inline void transport(Scene& scene, const char* type) {
+// Every injured or dead person goes straight into a freshly called ambulance, which leaves at
+// once. No first aid, doctor, stretcher or walking.
+inline void force_transport(Scene& scene, const char* type) {
     auto& s = scene.s;
     const auto& world = scene.world;
     std::vector<sim::ObjectId> patients;
@@ -60,8 +76,24 @@ inline void transport(Scene& scene, const char* type) {
     }
 }
 
-// Skip flight and refill time but use the simulation's normal drop volume and area.
-inline void water_drops(Scene& scene) {
+// Burning outdoor places on anything but people, for failure messages; empty when there are none.
+inline std::string outdoor_fires(const Scene& scene) {
+    std::string burning;
+    scene.s.fire().for_each_burning([&](sim::FireId id, sim::ObjectId owner, Vec3) {
+        if (!scene.world.exists(owner) ||
+            scene.world.kind(scene.world.slot(owner)) == sim::ObjectKind::Person) return;
+        const auto f = scene.s.fire().fire(id);
+        if (!f || f->inside) return;
+        burning += " ";
+        burning += scene.world.name(scene.world.slot(owner));
+        burning += "/" + f->name + " " + std::to_string(f->temperature);
+    });
+    return burning;
+}
+
+// A free water bomber is teleported over each fire. The drop volume and area are the
+// simulation's own; flight and refilling are skipped.
+inline void force_air_drops(Scene& scene) {
     auto& s = scene.s;
     sim::ObjectId plane;
     for (int pass = 0; pass < 30; ++pass) {
@@ -80,7 +112,7 @@ inline void water_drops(Scene& scene) {
                                       0, sim::kHostPlayer});
             REQUIRE(scene.world.mover(plane));
         }
-        scene.place(plane, at);
+        scene.teleport(plane, at);
         sim::cmd::ExtinguishAction drop;
         drop.object = plane;
         drop.point = *target;
@@ -89,9 +121,15 @@ inline void water_drops(Scene& scene) {
         REQUIRE(scene.until([&] { return scene.world.mover(plane)->actions.empty(); }, 40));
     }
     if (plane) s.execute(sim::cmd::Remove{plane});
+    if (s.mission_status().result == sim::MissionResult::Running) {
+        const auto left = outdoor_fires(scene);
+        INFO("still burning after the drops:" << left);
+        REQUIRE(left.empty());
+    }
 }
 
-inline void suppress(Scene& scene, const char* prototype) {
+// Six free fire engines are teleported next to the fires and told to use their cannons.
+inline void force_extinguish(Scene& scene, const char* prototype) {
     auto& s = scene.s;
     struct Target {
         sim::FireId fire;
@@ -118,7 +156,7 @@ inline void suppress(Scene& scene, const char* prototype) {
                 REQUIRE(scene.world.mover(engines[i]));
             }
             if (!scene.world.mover(engines[i])->actions.empty()) continue;
-            scene.place(engines[i], at);
+            scene.teleport(engines[i], at);
             sim::cmd::ExtinguishAction spray;
             spray.object = engines[i];
             spray.target = target.owner;
@@ -128,8 +166,14 @@ inline void suppress(Scene& scene, const char* prototype) {
         }
         for (int i = 0; i < 20; ++i) s.tick();
     }
+    if (s.mission_status().result == sim::MissionResult::Running) {
+        const auto left = outdoor_fires(scene);
+        INFO("still burning after the cannons:" << left);
+        REQUIRE(left.empty());
+    }
 }
 
+// The installed script reports success.
 inline void victory(Scene& scene) {
     auto& s = scene.s;
     const bool won = scene.until([&] { return s.mission_status().result == sim::MissionResult::Succeeded; }, 60);

@@ -3,7 +3,7 @@
 
 using namespace oe;
 
-TEST_CASE("campaign: Mission 09 clear the blackout collisions and arrest the looters" *
+TEST_CASE("campaign: Mission 09 blackout objectives with forced setup" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     test_campaign::run("Maps/m09.e4m", [](test_campaign::Scene& scene) {
         auto& s = scene.s;
@@ -35,16 +35,16 @@ TEST_CASE("campaign: Mission 09 clear the blackout collisions and arrest the loo
         REQUIRE(world.house_state(house).doors.at(door).second);
         const auto front = s.house_door_point(house, door, 60);
         REQUIRE(front);
-        const auto ff = responder(scene, "mod:Prototypes/Persons/Fire Department/firefightermask.e4p", house);
-        scene.place(ff, *front);
+        const auto ff = force_spawn(scene, "mod:Prototypes/Persons/Fire Department/firefightermask.e4p", house);
+        scene.teleport(ff, *front);
         s.execute(sim::cmd::SetEquipment{ff, model::kEquipFireAxe});
         order(scene, ff, "UseAxe", house);
         REQUIRE(scene.until([&] { return !world.house_state(house).doors.at(door).second; }, 260));
-        scene.place(ff, scene.at(house));
+        scene.teleport(ff, scene.at(house));
         house_escort(scene, house, hacker);
         REQUIRE(s.is_mission_objective_accomplished("M09_TRANSPORT_HACKER"));
-        release_patients(scene);
-        water_drops(scene);
+        force_release(scene);
+        force_air_drops(scene);
         for (const auto crash : crashes) {
             CAPTURE(crash.value);
             CAPTURE(world.name(world.slot(crash)));
@@ -58,30 +58,32 @@ TEST_CASE("campaign: Mission 09 clear the blackout collisions and arrest the loo
             CHECK((s.object_flags(crash) & 16u) != 0);
             auto park = scene.at(crash);
             park.x += 700;
-            scene.place(truck, park);
+            scene.teleport(truck, park);
             order(scene, truck, "LoadUp", crash);
             REQUIRE(scene.until([&] { return !world.mover(truck)->carried_objects.empty(); }, 600));
-            scene.place(truck, *scene.exit);
+            scene.teleport(truck, *scene.exit);
             order(scene, truck, "GoHome", truck);
             REQUIRE(scene.until([&] { return !world.exists(truck); }, 80));
             REQUIRE_FALSE(world.exists(crash));
         }
         REQUIRE(scene.until([&] { return s.is_mission_objective_accomplished("REMOVE_VEHICLES"); }, 60));
-        transport(scene, "RTW");
+        force_transport(scene, "RTW");
         REQUIRE(scene.until([&] { return s.mission_status().cutscene; }, 60));
         REQUIRE(scene.until([&] { return !s.mission_status().cutscene; }, 800));
-        if (s.mission_counter("Injured Persons")) transport(scene, "RTW");
+        // The script injures the people in the crashed lift when the cutscene is over.
+        REQUIRE(scene.until([&] { return s.mission_counter("Injured Persons") > 0; }, 100));
+        force_transport(scene, "RTW");
         REQUIRE(scene.until([&] { return s.has_mission_objective("M09_TRANSPORT_MARAUDER"); }, 180));
         // The script counts arrests directly on its periodic crowd update.
         for (const auto looter : looters) {
-            const auto cop = responder(scene, "mod:Prototypes/Persons/Police/policeman_m.e4p", looter);
+            const auto cop = force_spawn(scene, "mod:Prototypes/Persons/Police/policeman_m.e4p", looter);
             order(scene, cop, "Arrest", looter);
         }
         REQUIRE(scene.until([&] { return s.is_mission_objective_accomplished("M09_TRANSPORT_MARAUDER"); }, 180));
         for (const auto looter : looters) CHECK(s.persons().find(looter)->arrested);
         REQUIRE(scene.until([&] { return s.mission_status().cutscene; }, 80));
         REQUIRE(scene.until([&] { return !s.mission_status().cutscene; }, 500));
-        suppress(scene, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p");
+        force_extinguish(scene, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p");
         victory(scene);
     });
 }

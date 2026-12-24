@@ -45,6 +45,12 @@ some missions, civilians. They show that the script's objective logic can be
 satisfied under those conditions. They do not show that a mission is playable,
 measure its difficulty or prove that every action is reachable with the mouse.
 
+The forced steps are named as such in the test code: `force_spawn` (free units next to
+the work), `Scene::teleport` (skipped journeys), `force_release`, `force_transport`
+(no treatment or stretchers), `force_air_drops` and `force_extinguish`. The last two
+fail if an outdoor fire is left while the mission is still running, and a forced-setup
+switch use fails unless the script switches the object's light off.
+
 | Mission | Route checked |
 |---|---|
 | 01 | Guided dispatch, first aid, lifting, pulling the plank, collapse and evacuation |
@@ -52,7 +58,7 @@ measure its difficulty or prove that every action is reachable with the mouse.
 | 03 | Shortened stakeout, exchange, arrests and medical evacuation |
 | 04 | [Stadium](mission04.md), shears, crane and ambulance crews |
 | 05 | Helicopter searchlight, pursuit and arrests at the station |
-| 06 | Thirty seconds under cover, both sniper arrests and informant escort to base |
+| 06 | Thirty seconds under cover, both sniper arrests and informant escort to base. Other casualties and fires are forced away |
 | 07 | Mine switches, submerged truck recovery, wrecks and casualties |
 | 08 | Boat pickups, underwater searches and helicopter rescues |
 | 09 | Blackout collisions, towing, hacker, looters and bank fire |

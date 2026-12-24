@@ -4,6 +4,7 @@
 #include "oe/codec/legacy/prototype_source.hpp"
 #include "oe/codec/legacy/fire.hpp"
 #include "oe/codec/legacy/xml.hpp"
+#include "oe/model/vehicle_type.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -15,6 +16,9 @@
 
 namespace oe::codec::legacy {
 namespace {
+
+// A door's ActionType that starts an inner door locked (**likely**, docs/formats/e4p.md).
+constexpr int kLockedInnerDoorAction = 17;
 
 Mat4 parse_child_transform(const model::PropertyNode& c);
 
@@ -260,16 +264,18 @@ std::span<const PrototypeFlag> prototype_flags() {
 }
 
 std::string_view campaign_siren(std::int32_t vehicle_type) {
+    namespace vt = model::vehicle_type;
     switch (vehicle_type) {
-    case 5: case 6: case 7: case 8: case 11: case 13: // fire service, including RW
+    case vt::kDekonP: case vt::kTurntableLadder: case vt::kRw: case vt::kTlf: case vt::kLpf:
+    case vt::kBoatTrailer: // fire service
         return "mod:Audio/FX/sirens/Emsiren01.wav";
-    case 14: case 15: // SW, MTW
+    case vt::kPoliceCar: case vt::kPoliceMtw:
         return "mod:Audio/FX/sirens/Emsiren02.wav";
-    case 1: case 2: case 3: // technical assistance
+    case vt::kBkf: case vt::kBridgeLayer: case vt::kEkw: // technical assistance
         return "mod:Audio/FX/sirens/Emsiren03.wav";
-    case 20: case 21: case 23: case 24: // medical service, including RTW
+    case vt::kAmbulanceItw: case vt::kAmbulanceNef: case vt::kAmbulanceRhf: case vt::kAmbulanceRtw:
         return "mod:Audio/FX/sirens/Emsiren04.wav";
-    case 10: // fire boat
+    case vt::kFlb: // fire boat
         return "mod:Audio/FX/sirens/Emsiren05.wav";
     default:
         return {};
@@ -359,7 +365,7 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
             door.entrance = d->get_int("Entrance").value_or(0) != 0;
             // Likely a locked inner door, e.g. the tyre warehouse office.
             // A placed house's entrance lock comes from its own flags.
-            door.initially_locked = !door.entrance && use == 17;
+            door.initially_locked = !door.entrance && use == kLockedInnerDoorAction;
             door.id = c.get_int("ID").value_or(static_cast<int>(out.doors.size() + 1));
             door.group = d->get_int("GroupId").value_or(0);
             const auto xf = parse_child_transform(c);
@@ -463,9 +469,11 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
     }
     // Helicopters fly whatever their terrain class says: mods' rescue helicopters
     // (KH's DRF, REGA and BMI) keep TerrainClass 1 (car) with TaskType 22 (likely the
-    // engine flies the helicopter vehicle types: VT_POLICE_PHC 16, VT_AMBULANCE_RHC 22,
-    // VT_TV_HELI 29).
-    if (!out.person && (out.type == 16 || out.type == 22 || out.type == 29)) {
+    // engine flies the helicopter vehicle types: VT_POLICE_PHC, VT_AMBULANCE_RHC,
+    // VT_TV_HELI).
+    namespace vt = model::vehicle_type;
+    if (!out.person &&
+        (out.type == vt::kPoliceHeli || out.type == vt::kAmbulanceRhc || out.type == vt::kTvHeli)) {
         out.mover_class = model::MoverClass::Airplane;
     }
     return out;

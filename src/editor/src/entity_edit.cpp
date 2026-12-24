@@ -49,8 +49,8 @@ const EntityKindInfo kKinds[] = {
      "A fire source placed freely on the map, with a radius it radiates and burns in.", 1},
     {K::Decal, "Decal", "Decals", EntityShape::Point, "",
      "A texture laid flat on the terrain (street marks, manhole covers).", 1},
-    {K::Volume, "Bridge point", "Bridge points", EntityShape::Point, "",
-     "Where the bridge-laying vehicle may lay a bridge (likely what the map's volume records are).", 1},
+    {K::Volume, "Bridge point", "Bridge points", EntityShape::Line, "",
+     "Where the bridge-laying vehicle may lay a bridge: click one bank, then the other.", 2, 2},
 };
 
 const std::vector<Vec3> kNoPoints;
@@ -184,14 +184,76 @@ float float_of(const MapEntity& e, const char* key, std::size_t at, float fallba
     return std::isfinite(v) ? v : fallback;
 }
 
-// A bridge point's 118 bytes: only the box at the start is known (docs/formats/e4m.md).
-void write_volume_bytes(MapEntity& e, Vec3 at, float half) {
+float get_float_at(const Bytes& b, std::size_t at) {
+    float v;
+    std::memcpy(&v, b.data() + at, 4);
+    return std::isfinite(v) ? v : 0.0f;
+}
+
+// Where the known fields of a bridge point's 118 bytes are (docs/formats/e4m.md): half extents (along
+// the bridge, across it, up), the centre, the rotation row by row (its first column runs along the
+// bridge) and the world box. The 24 bytes before and the 10 after are kept as they are.
+constexpr std::size_t kVolumeHalfExtents = 24, kVolumeCentre = 36, kVolumeRotation = 48, kVolumeBox = 84;
+constexpr float kVolumeHalfWidth = 82, kVolumeHalfHeight = 100; // what the original's records hold
+constexpr float kNewBridgeLength = 8 * kUnit;                   // of a bridge point placed with one click
+
+// Makes `points` the two banks (level, as the record holds one height) and writes them into the
+// bytes; `widths` is half the deck's width, as the map reader gives it. A record that already says
+// so is left alone, with its tilt and box.
+Aabb write_volume_bytes(MapEntity& e) {
+    std::vector<Vec3>& p = e.points;
+    if (p.size() > 2) {
+        p = {p.front(), p.back()};
+    }
+    if (p.size() == 1) {
+        const Vec3 at = p[0];
+        p = {{at.x - kNewBridgeLength / 2, at.y, at.z}, {at.x + kNewBridgeLength / 2, at.y, at.z}};
+    }
+    const float z = (p[0].z + p[1].z) / 2;
+    p[0].z = p[1].z = z;
+    const Vec3 centre{(p[0].x + p[1].x) / 2, (p[0].y + p[1].y) / 2, z};
+    const float dx = p[1].x - p[0].x, dy = p[1].y - p[0].y;
+    const float length = std::hypot(dx, dy);
+    const float half = length / 2;
+    const float c = length > 0 ? dx / length : 1, s = length > 0 ? dy / length : 0;
+
     Bytes b = decode_hex(e.extra.get_string("data").value_or(""));
     if (b.size() != kVolumeBytes) {
         b.assign(kVolumeBytes, 0);
     }
-    put_box(b, {at.x - half, at.y - half, at.z}, {at.x + half, at.y + half, at.z + 2 * half});
-    e.extra.set("data", encode_hex(b));
+    const auto at = [&b](std::size_t offset) { return get_float_at(b, offset); };
+    constexpr float kSame = 0.01f;
+    const bool unchanged =
+        std::abs(at(kVolumeHalfExtents) - half) < kSame && std::abs(at(kVolumeCentre) - centre.x) < kSame &&
+        std::abs(at(kVolumeCentre + 4) - centre.y) < kSame && std::abs(at(kVolumeCentre + 8) - z) < kSame &&
+        std::abs(at(kVolumeRotation) - c) < 1e-4f && std::abs(at(kVolumeRotation + 12) - s) < 1e-4f;
+    if (!unchanged) {
+        const float width = at(kVolumeHalfExtents + 4) > 0 ? at(kVolumeHalfExtents + 4)
+                            : !e.widths.empty() && e.widths.front() > 0 ? e.widths.front()
+                                                                        : kVolumeHalfWidth;
+        const float height = at(kVolumeHalfExtents + 8) > 0 ? at(kVolumeHalfExtents + 8) : kVolumeHalfHeight;
+        put_f32(b, kVolumeHalfExtents, half);
+        put_f32(b, kVolumeHalfExtents + 4, width);
+        put_f32(b, kVolumeHalfExtents + 8, height);
+        put_f32(b, kVolumeCentre, centre.x);
+        put_f32(b, kVolumeCentre + 4, centre.y);
+        put_f32(b, kVolumeCentre + 8, centre.z);
+        const float rotation[9] = {c, -s, 0, s, c, 0, 0, 0, 1};
+        for (std::size_t i = 0; i < 9; ++i) {
+            put_f32(b, kVolumeRotation + i * 4, rotation[i]);
+        }
+        const float x = std::abs(c) * half + std::abs(s) * width;
+        const float y = std::abs(s) * half + std::abs(c) * width;
+        const float box[6] = {centre.x - x, centre.y - y, centre.z - height,
+                              centre.x + x, centre.y + y, centre.z + height};
+        for (std::size_t i = 0; i < 6; ++i) {
+            put_f32(b, kVolumeBox + i * 4, box[i]);
+        }
+        e.extra.set("data", encode_hex(b));
+    }
+    e.widths = {at(kVolumeHalfExtents + 4)};
+    return {{at(kVolumeBox), at(kVolumeBox + 4), at(kVolumeBox + 8)},
+            {at(kVolumeBox + 12), at(kVolumeBox + 16), at(kVolumeBox + 20)}};
 }
 
 // "path.e4p=2; other.e4p": what a spawn point makes, with weights (1 if none is given).
@@ -450,7 +512,8 @@ Aabb box_of(const std::vector<Vec3>& points) {
 
 bool insert_point(MapEntity& e, std::size_t index, Vec3 at) {
     std::vector<Vec3>& p = entity_points(e);
-    if (index > p.size()) {
+    const auto* info = entity_info(e.kind);
+    if (index > p.size() || (info && info->max_points != 0 && p.size() >= info->max_points)) {
         return false;
     }
     p.insert(p.begin() + static_cast<std::ptrdiff_t>(index), at);
@@ -732,6 +795,7 @@ MapEntity new_entity(MapEntityKind kind, std::vector<Vec3> points, std::uint32_t
     }
     case K::Volume:
         e.name = "bridge_install " + std::to_string(map_id); // the engine finds bridge points by this name
+        put_i(e, "sub_ver", 0x102);
         break;
     case K::Liquid: {
         // Flat at the mean height of what was clicked; the effect of a lake.
@@ -803,15 +867,9 @@ void finish_entity(MapEntity& e, const model::Heightfield& terrain, const MapEnt
         write_waiting_bytes(e);
         break;
     case K::Volume:
-        if (e.points.empty()) {
-            e.points = {Vec3{}};
+        if (!e.points.empty()) { // none: a record the reader could not place, kept as it is
+            e.bounds = write_volume_bytes(e);
         }
-        if (e.points.size() > 1) {
-            e.points.resize(1);
-        }
-        write_volume_bytes(e, e.points[0], 1.5f * kUnit);
-        e.bounds = Aabb{{e.points[0].x - 1.5f * kUnit, e.points[0].y - 1.5f * kUnit, e.points[0].z},
-                        {e.points[0].x + 1.5f * kUnit, e.points[0].y + 1.5f * kUnit, e.points[0].z + 3 * kUnit}};
         break;
     case K::FireObject: {
         if (e.points.empty()) {

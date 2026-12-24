@@ -308,3 +308,19 @@ TEST_CASE("towing: returning at a separate mission exit reports the loaded wreck
     CHECK_FALSE(sim.world().exists(wreck));
     CHECK(sim.mission_calls_made(MissionCall::Kind::MissionLeft) == 2);
 }
+
+TEST_CASE("towing: removing a carrier sets its load down, free again") {
+    Simulation sim(tow_setup());
+    const ObjectId trailer = spawn(sim, ObjectKind::Vehicle, "trailer.e4p", {0, 0, 0}, PlayerId{1});
+    const ObjectId dozer = spawn(sim, ObjectKind::Vehicle, "dozer.e4p", {-500, 0, 0}, PlayerId{1});
+    sim.execute(cmd::SetCommandable{dozer, false});
+    sim.execute(order(dozer, OrderKind::LoadUp, trailer));
+    run(sim, 0.3f);
+    REQUIRE(sim.world().mover(dozer)->loaded_on == trailer);
+    sim.execute(cmd::Remove{trailer});
+    CHECK_FALSE(sim.world().exists(trailer));
+    REQUIRE(sim.world().exists(dozer));
+    CHECK_FALSE(sim.world().mover(dozer)->loaded_on);
+    CHECK(pos(sim, dozer).z == doctest::Approx(0));
+    CHECK((sim.world().flags(sim.world().slot(dozer)) & kCommandable) != 0);
+}

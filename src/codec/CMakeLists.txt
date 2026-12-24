@@ -57,8 +57,16 @@ target_sources(oe_codec PRIVATE
   src/native/baked.cpp
   src/native/floor_import.cpp
   src/native/mod_config.cpp
+  src/native/compat.cpp
   src/legacy/asset_refs.cpp
 )
+# The compatibility rules of data/engine, built in (oe/codec/native/compat.hpp): a server mounts
+# no engine data folder, and tests build rules without one.
+set(OE_COMPAT_FILE ${PROJECT_SOURCE_DIR}/data/engine/OpenEmery/compat.toml)
+file(READ ${OE_COMPAT_FILE} OE_COMPAT_TOML)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${OE_COMPAT_FILE})
+configure_file(src/native/oe_builtin_compat.hpp.in generated/oe_builtin_compat.hpp @ONLY)
+target_include_directories(oe_codec PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/generated)
 find_package(Threads REQUIRED)
 target_link_libraries(oe_codec PRIVATE $<BUILD_INTERFACE:tomlplusplus::tomlplusplus> Threads::Threads)
 

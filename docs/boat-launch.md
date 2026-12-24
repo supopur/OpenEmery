@@ -1,7 +1,8 @@
 # Rescue boat launch and recovery
 
 The base TFMB is a road vehicle. Its companion FMB is hidden in the
-unit catalogue. Buying the trailer attaches a separate player-owned
+unit catalogue. The server finds the pair by vehicle type (13, the
+catalogue's hidden vehicle of type 12), not by name. Buying the trailer attaches a separate player-owned
 boat before the dispatch order starts. The boat becomes commandable
 on launch and loses that flag when loaded again.
 

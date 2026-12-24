@@ -142,7 +142,7 @@ TEST_CASE("virtual objects: touched by footprint, named without case") {
     CHECK_FALSE(sim.colliding_with_virtual_object(inside, "KH_Back"));
 }
 
-TEST_CASE("sounds: closing a vehicle door plays CarDoorClose") {
+TEST_CASE("sounds: closing a vehicle door plays the sound the compat rules name") {
     model::UnitPrototype proto;
     model::UnitDoor door;
     door.name = "door1";
@@ -151,14 +151,15 @@ TEST_CASE("sounds: closing a vehicle door plays CarDoorClose") {
     proto.animations.push_back("ladder");
     SimSetup setup;
     setup.units.emplace("car", proto);
+    SUBCASE("a sound is named") { setup.compat.door_close_sound = "mod:sounds/door.wav"; }
+    SUBCASE("none named: the door is silent") {}
+    const std::string close = setup.compat.door_close_sound;
     Simulation sim(setup);
     const ObjectId car = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "car", {}, 0, PlayerId{1}});
     sim.execute(cmd::PlayDoorAnimation{car, "ladder", false, 0.05f, {}});
     for (int i = 0; i < 4; ++i) sim.tick();
-    for (const ScriptSound& s : sim.sounds()) {
-        CHECK(s.path != "mod:Audio/FX/Vehicles/CarDoorClose.wav");
-    }
+    CHECK(sim.sounds().empty());
 
     sim.execute(cmd::PlayDoorAnimation{car, "door1", true, 0.05f, {}});
     for (int i = 0; i < 4; ++i) sim.tick();
@@ -167,10 +168,11 @@ TEST_CASE("sounds: closing a vehicle door plays CarDoorClose") {
     for (int i = 0; i < 4; ++i) {
         sim.tick();
         for (const ScriptSound& s : sim.sounds()) {
-            if (s.path == "mod:Audio/FX/Vehicles/CarDoorClose.wav") played = true;
+            CHECK(s.path == close);
+            played = true;
         }
     }
-    CHECK(played);
+    CHECK(played == !close.empty());
 }
 
 TEST_CASE("sounds: an unplaced helper owns a loop without moving its source") {

@@ -349,6 +349,14 @@ TEST_CASE("water air: assigned currents carry swimmers and floating debris witho
         run(sim, 0.5f);
         CHECK(sim.world().position(sim.world().slot(id)) == stop);
     }
+    // A current assigned half way down does not send a swimmer back to where it begins.
+    const auto late = spawn(sim, ObjectKind::Person, "p.e4p", {500, 60, 0});
+    sim.execute(cmd::SetPersonValue{late, PersonValue::Role, static_cast<float>(PersonRole::Drowning)});
+    sim.execute(cmd::SetObjectPath{late, "current", {100, cmd::PathDirection::Forward}});
+    run(sim, 1);
+    const float x = sim.world().position(sim.world().slot(late)).x;
+    CHECK(x > 500);
+    CHECK(x < 700);
 }
 
 TEST_CASE("water air: a launch rechecks the stage and trailer before releasing the boat") {
@@ -390,4 +398,19 @@ TEST_CASE("water air: a launch rechecks the stage and trailer before releasing t
     CHECK(sim.world().mover(boat)->loaded_on == trailer);
     CHECK((sim.world().flags(sim.world().slot(boat)) & kCommandable) == 0);
     CHECK((sim.world().flags(sim.world().slot(boat)) & kNotSelectable) != 0);
+}
+
+TEST_CASE("water air: a boat waits for the one in its way and then gets past it") {
+    Simulation sim(water_map(), setup());
+    const ObjectId moored = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {0, 0, 0});
+    const ObjectId boat = spawn(sim, ObjectKind::Vehicle, "boat.e4p", {-1500, 0, 0});
+    sim.execute(cmd::SetMaxSpeed{boat, 600});
+    sim.execute(cmd::MoveTo{boat, {1400, 0, 0}});
+    const auto x = [&] { return sim.world().position(sim.world().slot(boat)).x; };
+    run(sim, 4);
+    CHECK(x() > -1400);
+    CHECK(x() < -550); // the hulls are 600 long: it has not run into the moored one
+    run(sim, 30);
+    CHECK(x() > 1200);
+    CHECK(sim.world().position(sim.world().slot(moored)).x == doctest::Approx(0));
 }

@@ -125,8 +125,10 @@ void GameObject::PushActionScoutHouse(ActionInsertMode mode, Actor* house) {
 }
 
 void GameObject::PushActionScoutArea(ActionInsertMode mode) {
+    // How long the original scouts is **unknown**; as long as scouting a house.
+    constexpr float kScoutAreaSeconds = 5.0f;
     if (const sim::ObjectId id = bridge::as_object(*this)) {
-        bridge::execute(sim::cmd::Wait{id, 5.0f, bridge::insert_mode(mode), sim::cmd::WaitKind::Scout});
+        bridge::execute(sim::cmd::Wait{id, kScoutAreaSeconds, bridge::insert_mode(mode), sim::cmd::WaitKind::Scout});
     }
 }
 

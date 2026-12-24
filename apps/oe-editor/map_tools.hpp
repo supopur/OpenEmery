@@ -114,7 +114,7 @@ class MapTools {
     editor::Brush brush_;
     std::optional<editor::Stroke> stroke_;
     std::optional<Vec3> brush_at_, previous_;
-    std::vector<Vec3> stamps_;
+    editor::PaintPath paint_;
     std::uint64_t stroke_revision_ = 0;
     float spacing_ = 4, shoulder_ = 0.5f, feather_ = 2, join_ = 3, clearance_ = 1;
     float low_ = -5, high_ = 15, repeat_ = 8, lane_width_ = 3.5f, verge_ = 1.5f;
@@ -122,7 +122,7 @@ class MapTools {
     float station_ = 0.5f, bay_width_ = 2.5f, bay_length_ = 5, interval_ = 30;
     bool left_side_ = false, section_preview_ = false;
     std::string mast_, traffic_;
-    char mast_filter_[96] = "traffic", traffic_filter_[96]{};
+    char mast_filter_[96]{}, traffic_filter_[96]{};
     bool roadside_panel(editor::ElementId id, const editor::AssetIndex* assets, float length);
     bool reverse_lanes_ = true, flip_ = true;
     std::string texture_, png_, feedback_;

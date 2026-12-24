@@ -6,7 +6,6 @@
 
 #include "oe/server/mod_config.hpp"
 
-#include "oe/codec/campaign.hpp"
 #include "oe/codec/legacy/fonts.hpp"
 #include "oe/codec/legacy/ui.hpp"
 #include "oe/codec/legacy/units.hpp"
@@ -168,6 +167,15 @@ std::string map_stem(const std::string& map_path) {
 // What free play's score shows at the start: Endless Game begins at 100 and adds each task's
 // points (`090708`, `090734`); where the 100 comes from is **unknown** (no file has it).
 constexpr std::int32_t kScoreStart = 100;
+
+// The question or notice a mission puts over the screen: fractions of the screen, and colours.
+constexpr float kNoticeLeft = .25f, kNoticeTop = .31f, kNoticeRight = .75f, kNoticeBottom = .69f;
+constexpr float kNoticeInset = .02f;    // of the question from the box's sides
+constexpr float kNoticeTextTop = .32f, kNoticeTextBottom = .56f;
+constexpr float kNoticeButtonTop = .58f, kNoticeButtonBottom = .66f, kNoticeButtonWidth = .18f;
+constexpr float kOkAloneLeft = .41f, kOkLeft = .30f, kCancelLeft = .52f;
+constexpr std::uint32_t kNoticeShade = 0x88000000u, kNoticeColour = 0xff32251au;
+constexpr std::uint32_t kNoticeButtonColour = 0xff644525u, kNoticeButtonOverColour = 0xffa47439u;
 
 // The name a task's row shows: the event's ID_FREEPLAY_EVENT_<NAME> (Lang/*/events.xml: the
 // event's name without its EFPEvent or EFP prefix, upper case; a few are spelt otherwise) where the
@@ -396,7 +404,7 @@ void HudView::set_audio(audio::Engine* engine) {
 }
 
 void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
-                   Scene& scene) {
+                   std::int32_t catalog_mission, Scene& scene) {
     const auto t0 = std::chrono::steady_clock::now();
     const codec::legacy::FileReader read = [&loader](const std::string& p) { return loader.read(p); };
     radar_info_.clear();
@@ -406,10 +414,8 @@ void HudView::load(AssetLoader& loader, drivers::Renderer& renderer, const std::
     // Texts (US English: the only language of 911: First Responders).
     resources_->table() = codec::legacy::load_string_tables(read, "us", &warnings);
     // Units that can be called, for the vehicle list and the portraits.
-    const auto campaign = codec::load_campaign([&](std::string_view path) { return loader.vfs().read(path); });
-    const auto* mission = campaign && *campaign ? (*campaign)->find_by_map(map_path) : nullptr;
     catalog_ = std::make_unique<model::UnitCatalog>(
-        codec::legacy::load_unit_catalog(loader.vfs().list(), read, &warnings, mission ? mission->index : 0));
+        codec::legacy::load_unit_catalog(loader.vfs().list(), read, &warnings, catalog_mission));
     renderer_ = &renderer;
 
     // Dialogs; "mod:" so a mod's own copy wins.
@@ -863,20 +869,27 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
                 style.halign = model::UiHAlign::Center;
                 style.valign = model::UiVAlign::Center;
                 style.single_line = false;
-                const render::UiRect box{w * .25f, screen_height * .31f, w * .75f, screen_height * .69f};
-                list_.quad(screen_rect, {}, 0, 0x88000000u, screen_rect);
-                list_.quad(box, {}, 0, 0xff32251au, screen_rect);
-                const render::UiRect question{w * .27f, screen_height * .32f, w * .73f, screen_height * .56f};
+                const render::UiRect box{w * kNoticeLeft, screen_height * kNoticeTop, w * kNoticeRight,
+                                         screen_height * kNoticeBottom};
+                list_.quad(screen_rect, {}, 0, kNoticeShade, screen_rect);
+                list_.quad(box, {}, 0, kNoticeColour, screen_rect);
+                const render::UiRect question{w * (kNoticeLeft + kNoticeInset),
+                                              screen_height * kNoticeTextTop,
+                                              w * (kNoticeRight - kNoticeInset),
+                                              screen_height * kNoticeTextBottom};
                 if (style.font) render::draw_text(list_, nav.notice, question, style, question);
                 const auto& strings = resources_->strings();
                 const auto* training = strings.find("ID_TUTORIAL_QUESTION");
                 const bool briefing = nav.notice == nav.mission_text;
                 for (bool ok : {true, false}) {
                     if (briefing && !ok) break;
-                    const float x = w * (briefing ? .41f : ok ? .30f : .52f);
-                    const render::UiRect button{x, screen_height * .58f, x + w * .18f, screen_height * .66f};
+                    const float x = w * (briefing ? kOkAloneLeft : ok ? kOkLeft : kCancelLeft);
+                    const render::UiRect button{x, screen_height * kNoticeButtonTop,
+                                                x + w * kNoticeButtonWidth,
+                                                screen_height * kNoticeButtonBottom};
                     const bool over = button.contains(input.mouse_x, input.mouse_y);
-                    list_.quad(button, {}, 0, over ? 0xffa47439u : 0xff644525u, screen_rect);
+                    list_.quad(button, {}, 0, over ? kNoticeButtonOverColour : kNoticeButtonColour,
+                               screen_rect);
                     const auto* label = training && nav.notice == *training
                                             ? strings.find(ok ? "ID_TUTORIAL_OK" : "ID_TUTORIAL_CANCEL")
                                             : nullptr;
@@ -999,7 +1012,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         } else {
             // Membership comes with the selection. Health follows the displayed snapshot.
             const auto update_seats = [&](const auto& ids, std::vector<ui::HudData::Seat>& seats) {
-                seats.resize(std::min<std::size_t>(12, ids.size()));
+                seats.resize(std::min(ui::kSeatCells, ids.size()));
                 for (std::size_t i = 0; i < seats.size(); ++i) {
                     const auto id = ids[i];
                     auto& seat = seats[i];

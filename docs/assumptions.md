@@ -46,7 +46,7 @@ An OpenEmery regression test establishes what we implement. Confirmation of pari
 | Inferred | Live counter offsets such as injured and burning clear before the next Update. Cumulative totals and custom counters persist. A move can report both EActionMove and EActionFindPath. [Action parameter slots](../src/sim/src/mission.cpp) depend on action type. | Increment live and cumulative counters together. Log action codes, slots and target IDs on start, cancellation and completion. |
 | Estimate | [PlayComment](../src/script/src/api/freeplay.cpp) sets a 70-tick flag. [Result comments](sim.md#missions-and-triggers) vary A/B at efficiency boundaries of 30, 50, 70 and 90 percent. | Poll short, long and queued clips. Repeat scores on either side of each boundary. |
 | Partial | [Civilian trigger queries](../src/script/src/api/mission.cpp) filter injury and use vehicle type and transport count. [911](legacy/compatibility-checks.md#civilian-and-squad-queries) filters for injury when true and can count vehicles. | Compare hidden and carried civilians and an ambulance before and after loading. |
-| Partial | [Mission interactions](campaign-actions.md) use named usable children. [Church debris](../src/server/src/session.cpp) gets an initial push to approximate missing deflections. | Compare overlapping children and record both pieces immediately after release. |
+| Partial | [Mission interactions](campaign-actions.md) use named usable children. [Church debris](../src/server/src/session.cpp) gets an initial push to approximate missing deflections (the scene is data, `[[collapse]]` in `data/engine/OpenEmery/compat.toml`). | Compare overlapping children and record both pieces immediately after release. |
 
 ## Commands, queries and mod scripts
 

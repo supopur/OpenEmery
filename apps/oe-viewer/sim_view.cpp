@@ -3,6 +3,7 @@
 #include "flat_map.hpp"
 #include "session.hpp"
 
+#include "oe/model/vehicle_type.hpp"
 #include "oe/codec/legacy/controls.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/fire.hpp"
@@ -157,9 +158,11 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     bool found_entry = false;
     for (const auto& point : codec::legacy::map_entry_points(*map)) {
         if (point.exit || point.medium != 0) continue;
-        if (!found_entry || point.vehicle_type == 500) entry_ = point.position;
+        // The entry of all squad vehicles, else the first one.
+        const bool for_all = point.vehicle_type == std::uint32_t{model::vehicle_type::kAllSquadVehicles};
+        if (!found_entry || for_all) entry_ = point.position;
         found_entry = true;
-        if (point.vehicle_type == 500) break;
+        if (for_all) break;
     }
     std::optional<model::TerrainTypes> terrain_types;
     if (auto xml = loader.read("Specs/terrain.xml")) {
@@ -169,7 +172,8 @@ Result<void> SimView::start(AssetLoader& loader, drivers::Renderer& renderer, co
     }
     const codec::legacy::FileReader read = [&loader](const std::string& p) { return loader.read(p); };
     callable_.clear();
-    for (const auto& u : codec::legacy::load_unit_catalog(loader.vfs().list(), read, nullptr).units) {
+    for (const auto& u :
+         codec::legacy::load_unit_catalog(loader.vfs().list(), read, nullptr, catalog_mission_).units) {
         if (!u.prototype.empty()) {
             callable_.push_back({u.id, u.prototype, u.service, u.vehicle, u.price});
         }
@@ -1440,7 +1444,7 @@ void SimView::frame(const drivers::InputFrame& in, MapStream& stream, Scene& sce
         if (states.started >= 0) {
             double elapsed = states.offset;
             if (states.playing) elapsed += std::max(0.0, light_time_ - states.started);
-            stream.pose_object(renderer, scene, states.id.value, vfs::fold_case(states.animation), elapsed);
+            stream.pose_object(renderer, scene, states.id.value, states.animation, elapsed);
         }
         // Stationary racks and pallets have no mover to apply SetChildEnabled below.
         if (!states.on.empty() || !states.off.empty()) {

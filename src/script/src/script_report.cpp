@@ -26,6 +26,7 @@ struct Partial {
 };
 constexpr Partial kPartial[] = {
     {"GameObject", "PushActionScoutArea", "timed scout action only, no mine detection"},
+    {"GameObject", "PushActionScoutHouse", "walks to the house; nothing is detected or forced open"},
     {"GameObject", "PushActionJump", "estimated arc and timing, optional flag ignored"},
     {"GameObject", "HasBlockedPerson", "bounds overlap with a flagged person"},
     {"GameObject", "PushActionContaminationByObject", "exposure and tracking, emitter visuals pending"},
@@ -71,7 +72,7 @@ constexpr Partial kPartial[] = {
 struct Report {
     std::FILE* file = nullptr;
     std::vector<bool> called;             // by kFunctions index, stubs and partial ones
-    std::map<std::string, std::uint64_t> messages, rejected;
+    std::map<std::string, std::uint64_t> messages, rejected, partial;
 };
 Report g_report;
 
@@ -254,6 +255,12 @@ void report_rejected(std::string_view what) {
     }
 }
 
+void report_partial(std::string_view what) {
+    if (g_report.file && g_report.partial[std::string(what)]++ == 0) {
+        line("partial " + std::string(what));
+    }
+}
+
 void finish_report() {
     if (g_calls.file) {
         write_repeats();
@@ -278,6 +285,10 @@ void finish_report() {
     }
     line("\n# Script errors and warnings, by count");
     for (const auto& [text, count] : g_report.messages) {
+        line(std::to_string(count) + "  " + text);
+    }
+    line("\n# Half-done callbacks, by count");
+    for (const auto& [text, count] : g_report.partial) {
         line(std::to_string(count) + "  " + text);
     }
     line("\n# Refused commands, by count");

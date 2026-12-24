@@ -7,6 +7,10 @@
 
 namespace oe::editor {
 namespace {
+constexpr float kDefaultStreetWidth = 2 * kUnitsPerMetre; // a width sample of a street that has none
+constexpr float kOnProfile = 0.1f * kUnitsPerMetre;       // still "at the street's height"
+constexpr float kStampSpacing = 0.3f;                     // of the radius, between paint stamps
+
 float length(Vec3 a, Vec3 b) {
     return std::hypot(a.x - b.x, a.y - b.y);
 }
@@ -23,7 +27,7 @@ float random_height(unsigned index, unsigned seed) {
     return static_cast<float>(v & 65535) / 32767.5f - 1;
 }
 float width(const model::MapEntity& road, std::size_t i) {
-    if (road.widths.empty()) return 100.f;
+    if (road.widths.empty()) return kDefaultStreetWidth;
     // The final sample is unused and often zero on imported streets.
     i = std::min(i, road.widths.size() - 1);
     if (i && i + 1 == road.points.size() && road.widths[i] == 0) --i;
@@ -89,7 +93,8 @@ void Stroke::sweep(const model::Heightfield& f, Vec3 a, Vec3 b, const Brush& bru
                 break;
             }
             if (!std::isfinite(target)) continue;
-            const float h = std::clamp(std::round(std::lerp(z, target, weight) * 16) / 16, -2032.f, 2063.9375f);
+            const float h = std::clamp(std::round(std::lerp(z, target, weight) * kHeightStepsPerUnit) /
+                                           kHeightStepsPerUnit, kMinHeight, kMaxHeight);
             const Elevation change{i, z, h == 0 ? 0.f : h};
             samples_[i] = {weight, d * r, change};
             preview_.push_back(change);
@@ -228,7 +233,8 @@ std::vector<Elevation> heightmap_changes(const model::Heightfield& f, const code
             const float grey = std::lerp(std::lerp(at(a, j), at(b, j), t), std::lerp(at(a, k), at(b, k), t),
                                          row - static_cast<float>(j));
             const float z = std::lerp(low, high, grey / (image.bits == 16 ? 65535.f : 255.f));
-            const float h = std::clamp(std::round(z * 16) / 16, -2032.f, 2063.9375f);
+            const float h = std::clamp(std::round(z * kHeightStepsPerUnit) / kHeightStepsPerUnit,
+                                       kMinHeight, kMaxHeight);
             const auto i = y * f.width + x;
             if (h != f.heights[i]) changes.push_back({i, f.heights[i], h == 0 ? 0.f : h});
         }
@@ -236,10 +242,33 @@ std::vector<Elevation> heightmap_changes(const model::Heightfield& f, const code
     return changes;
 }
 
+void PaintPath::add(Vec3 at, float radius) {
+    if (full()) return;
+    if (!down_) {
+        pieces_.emplace_back();
+        down_ = true;
+    } else if (length(pieces_.back().back(), at) < radius * kStampSpacing) {
+        return;
+    }
+    pieces_.back().push_back(at);
+    ++count_;
+}
+
+void PaintPath::clear() {
+    pieces_.clear();
+    count_ = 0;
+    down_ = false;
+}
+
 void grade_road(MapEdit& edit, const model::MapEntity& road, float shoulder, float feather) {
     Stroke stroke;
     Brush brush;
     brush.mode = Sculpt::Grade;
+    struct Leg {
+        Vec3 a, b;
+        float reach;
+    };
+    std::vector<Leg> legs; // copied: applying the heights may rewrite the document's entities
     for (std::size_t i = 1; i < road.points.size(); ++i) {
         const float flat = 2 * width(road, i - 1) + shoulder;
         brush.radius = flat + feather;
@@ -247,13 +276,24 @@ void grade_road(MapEdit& edit, const model::MapEntity& road, float shoulder, flo
         brush.hardness = flat / brush.radius;
         stroke.sweep(edit.document().map().terrain, road.points[i - 1], road.points[i], brush);
         stroke.take_preview();
+        legs.push_back({road.points[i - 1], road.points[i], brush.radius});
     }
-    apply_heights(edit, stroke.changes(), "Grade roadbed");
+    const auto on_profile = [&legs](const Vec3& p) {
+        return std::any_of(legs.begin(), legs.end(), [&p](const Leg& leg) {
+            const float dx = leg.b.x - leg.a.x, dy = leg.b.y - leg.a.y, squared = dx * dx + dy * dy;
+            const float t = squared > 0
+                                ? std::clamp(((p.x - leg.a.x) * dx + (p.y - leg.a.y) * dy) / squared, 0.f, 1.f)
+                                : 0;
+            const Vec3 closest = mix(leg.a, leg.b, t);
+            return length(closest, p) <= leg.reach && std::abs(closest.z - p.z) <= kOnProfile;
+        });
+    };
+    apply_heights(edit, stroke.changes(), "Grade roadbed", on_profile);
 }
 
 bool shape_road(model::MapEntity& road, RoadShape action, float spacing, const model::Heightfield& field) {
     auto& p = road.points;
-    if (p.size() < 2 || p.size() > 8192 || !(spacing > 0)) return false;
+    if (p.size() < 2 || p.size() > kMaxRoadPoints || !(spacing > 0)) return false;
     if (action == RoadShape::Straighten && length(p.front(), p.back()) < 1) return false;
     if (action == RoadShape::Drape) {
         snap_to_terrain(p, field);
@@ -280,7 +320,7 @@ bool shape_road(model::MapEntity& road, RoadShape action, float spacing, const m
         } else {
             if (action == RoadShape::Subdivide) {
                 const float count = std::ceil(segment / spacing);
-                if (count > 8192) return false;
+                if (count > static_cast<float>(kMaxRoadPoints)) return false;
                 for (int j = 1; j < static_cast<int>(count); ++j) append(i, static_cast<float>(j) / count);
             }
             append(i, 1);
@@ -291,7 +331,7 @@ bool shape_road(model::MapEntity& road, RoadShape action, float spacing, const m
                 result.back().y = line.y;
             }
         }
-        if (result.size() > 8192) return false;
+        if (result.size() > kMaxRoadPoints) return false;
     }
     p = std::move(result);
     road.widths = std::move(widths);

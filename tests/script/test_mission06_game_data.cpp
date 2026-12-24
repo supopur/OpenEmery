@@ -3,7 +3,7 @@
 
 using namespace oe;
 
-TEST_CASE("campaign: Mission 06 escort the informant to base" *
+TEST_CASE("campaign: Mission 06 informant objectives with forced setup" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     test_campaign::run("Maps/m06.e4m", [](test_campaign::Scene& scene) {
         auto& s = scene.s;
@@ -23,16 +23,20 @@ TEST_CASE("campaign: Mission 06 escort the informant to base" *
         }
         REQUIRE(snipers.size() == 2);
         for (const auto sniper : snipers) {
-            const auto officer = responder(scene, "mod:Prototypes/Persons/Police/policeman_m.e4p", sniper);
+            const auto officer = force_spawn(scene, "mod:Prototypes/Persons/Police/policeman_m.e4p", sniper);
             order(scene, officer, "Arrest", sniper);
         }
         for (const auto sniper : snipers) {
             REQUIRE(scene.until([&] { return s.persons().find(sniper)->arrested; }, 250));
         }
         house_escort(scene, house, informant);
-        // The extra time spent opening the house can give the attackers a chance to act.
-        if (s.mission_counter("Injured Persons")) transport(scene, "RTW");
-        if (s.mission_counter("Burning Objects")) suppress(scene, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p");
+        // The attackers keep acting while the house is opened, with outcomes that are not pinned here.
+        // Their other casualties and fires are forced away, so this does not show a clean escort.
+        const auto injured = s.mission_counter("Injured Persons");
+        const auto burning = s.mission_counter("Burning Objects");
+        MESSAGE("after the escort: injured ", injured, ", burning objects ", burning);
+        if (injured) force_transport(scene, "RTW");
+        if (burning) force_extinguish(scene, "mod:Prototypes/Vehicles/Fire Department/tlf.e4p");
         CAPTURE(s.mission_status().fail_reason);
         CAPTURE(s.mission_status().cutscene);
         victory(scene);

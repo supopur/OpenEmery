@@ -1,5 +1,7 @@
 #include "oe/sim/simulation.hpp"
 
+#include "oe/model/vehicle_type.hpp"
+
 #include "oe/sim/queries.hpp"
 #include "oe/sim/vec.hpp"
 #include "vehicle_geometry.hpp"
@@ -47,6 +49,11 @@ double wrap_time_of_day(double seconds) {
 bool equal_ci(const std::string& a, const std::string& b) {
     auto l = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
     return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [&](char x, char y) { return l(x) == l(y); });
+}
+
+// A script finds a placed object by its name; the editor writes "Unnamed" for none.
+bool script_can_find(const std::string& name) {
+    return !name.empty() && !equal_ci(name, "Unnamed");
 }
 
 // Leave door approaches clear without erasing narrow buildings.
@@ -101,6 +108,19 @@ void assign_radii(World::ObjectSpec& spec, const Aabb* bounds, const MoverParams
     }
 }
 
+// A compat.toml list names a part of this prototype path (ASCII, case ignored).
+bool contains_listed(const model::CompatRules& compat, const char* key, std::string_view prototype) {
+    const auto list = compat.lists.find(key);
+    if (list == compat.lists.end()) return false;
+    const auto same = [](char x, char y) {
+        const auto fold = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+        return fold(x) == fold(y);
+    };
+    return std::ranges::any_of(list->second, [&](const std::string& part) {
+        return !part.empty() && !std::ranges::search(prototype, part, same).empty();
+    });
+}
+
 std::string lower_ascii(std::string s) {
     for (char& c : s) {
         c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
@@ -109,6 +129,16 @@ std::string lower_ascii(std::string s) {
 }
 
 constexpr float kTrafficStuck = 30;      // seconds standing before stuck NPC traffic is removed
+constexpr float kTrafficBlockedStuck = 60; // the same behind another vehicle: that queue may yet move
+constexpr float kStuckGroundVehicle = 800; // this far from the anchor is progress (a wedged car shunts)
+constexpr float kStuckGroundPerson = 300;  // the same for a pedestrian
+constexpr float kQueueSpeed = 50;          // slower than this behind a roadblock is waiting, not being stuck
+constexpr float kDeadlockWait = 12;        // seconds two vehicles block each other before one is removed
+constexpr std::size_t kMaxQueueWalk = 256; // vehicles walked to find a queue's head, more than a road holds
+constexpr float kVesselWait = 5;           // seconds a vessel gives way before it passes through the other
+constexpr float kExitGate = 500;           // a way out this near an entry lane's start is that lane's gate
+constexpr float kExitReached = 50;         // a vehicle this close to the way out has arrived
+constexpr float kDoorCloseVolume = 0.3f;   // a door is quieter than engines and sirens
 constexpr float kSpawnClear = 500;       // a vehicle spawns only with no vehicle this close to the start
 constexpr float kJamTime = 20;           // seconds hardly moving before passing through (gridlock, last resort)
 constexpr float kPhaseTime = 15;         // seconds before a stuck player vehicle drives through others
@@ -136,6 +166,7 @@ constexpr std::uint32_t kEntranceLocked = 1u << 1;
 constexpr float kPersonSpacing = 45;     // people getting out stand at least this far apart
 constexpr float kDoorwayWait = 5;        // seconds somebody waits for room behind a door
 constexpr float kPersonReach = 150;      // treating or lifting a person: from at most this far
+constexpr std::int32_t kDoctorPersonType = 12; // legacy PersonType of the emergency doctor
 constexpr float kKeptActionWalk = 0.6f;  // share of its speed a person walks at while it keeps an action
 constexpr float kDogSearchRange = 4000; // a searching dog finds casualties this near (likely)
 constexpr float kPutDown = 60;           // a carried person is put down this far in front
@@ -438,10 +469,10 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     }
     build_spawners(map);
     // Maps can seed a traffic stream with cars already partway along its path.
-    // These have map IDs and consume no spawn slots.
+    // These have map IDs and consume no spawn slots. A named one is the mission's: it stays.
     for (const auto& [id, path] : on_paths) {
         Mover* m = world_.mover(id);
-        if (m && m->ground_vehicle() && !is_player_unit(id) &&
+        if (m && m->ground_vehicle() && !is_player_unit(id) && !script_can_find(world_.name(m->slot)) &&
             std::ranges::any_of(spawners_, [path](const Spawner& sp) { return sp.vehicles && sp.path == path; })) {
             m->traffic = true;
             world_.set_flags(m->slot, world_.flags(m->slot) | kTraffic);
@@ -863,18 +894,24 @@ bool Simulation::may_command(PlayerId player, ObjectId object, std::string* reas
 
 namespace {
 
+// Two legacy VehicleType numbers model::vehicle_type does not name.
+constexpr std::int32_t kPoliceGetawayType = 19; // VT_POLICE_GETAWAY
+constexpr std::int32_t kThwRecoveryType = 100;  // VT_THW_FGRR_RL
+
 // Squad vehicle types of the legacy VehicleType (likely; the same set as the script API's
 // is_squad_vehicle): no traffic (taxi, bus, driver car), no getaway car, no TV helicopter.
 bool squad_vehicle_type(std::int32_t t) {
-    return (t >= 1 && t <= 24 && t != 19) || t == 100 || t == 101 || t == 102 || t == 200 || t == 300 || t == 400 ||
-           t == 500;
+    namespace vt = model::vehicle_type;
+    return (t > vt::kNone && t <= vt::kAmbulanceRtw && t != kPoliceGetawayType) || t == kThwRecoveryType ||
+           t == vt::kThwTrailer || t == vt::kThwRescueHeli || t == vt::kFireSquad || t == vt::kPoliceSquad ||
+           t == vt::kEvacuationAircraft || t == vt::kAllSquadVehicles;
 }
 
 // A script can turn an ordinary traffic car into a getaway before police give chase.
 // After the occupants bail out, the marker belongs to the fleeing people instead.
 bool occupied_getaway(const Simulation& sim, const Mover& m) {
-    constexpr std::int32_t kGetawayType = 28; // VT_GANGSTER_GETAWAY
-    return (!m.passengers.empty() || !m.transports.empty()) && sim.vehicle_type(m.id) == kGetawayType;
+    return (!m.passengers.empty() || !m.transports.empty()) &&
+           sim.vehicle_type(m.id) == model::vehicle_type::kGangsterGetaway;
 }
 
 } // namespace
@@ -905,7 +942,8 @@ bool Simulation::is_squad_unit(ObjectId object) const {
         if (it == unit_type_cache_.end()) {
             const model::UnitPrototype* u = unit(object);
             std::int32_t type = u ? u->type : 0;
-            if (u && u->wheels == 0 && (type == 100 || type == 200)) {
+            namespace vt = model::vehicle_type;
+            if (u && u->wheels == 0 && (type == kThwRecoveryType || type == vt::kFireSquad)) {
                 type = -1;
             }
             it = unit_type_cache_.emplace(prototype, type).first;
@@ -1805,7 +1843,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 if (check_mover(c.object)) {
                     Action a = action(Action::Type::TurnTo);
                     a.target = c.target;
-                    // KH queues the initial facing after placing a vehicle in a tight bay.
+                    // A script may queue the initial facing right after placing a vehicle in a tight bay.
                     // Keep the exemption on that action alone, even if it runs for many ticks.
                     if (msg.issuer == kSystemPlayer && newly_placed_vehicles_.erase(c.object.value)) {
                         a.mode = 1;
@@ -2256,10 +2294,7 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::Remove>) {
                 if (system_only() && check(c.object)) {
-                    set_in_pathfinder(c.object, false);
-                    walk_obstacles_.erase(c.object.value);
-                    world_.remove(c.object);
-                    events_.push_back(event::Removed{c.object});
+                    remove_object(c.object);
                 }
             } else if constexpr (std::is_same_v<T, cmd::Ignite>) {
                 if (system_only()) {
@@ -2657,7 +2692,8 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
             }
             // Campaign scripts count the wreck leaving via OnMissionLeft.
             if (freeplay_.wrecks.contains(load) || mission_running() ||
-                (vehicle_type(m.id) == 13 && vehicle_type(load) == 12)) { // rescue boat on its trailer
+                (vehicle_type(m.id) == model::vehicle_type::kBoatTrailer &&
+                 vehicle_type(load) == model::vehicle_type::kRescueBoat)) {
                 doomed_.push_back(load);
             }
         }
@@ -2750,8 +2786,9 @@ void Simulation::dispatch_action_completions() {
             auto& q = m->actions;
             auto first = std::ranges::find(q, boundary, &Action::serial);
             if (first != q.end()) {
-                // Montana releases a witness and queues a self-command to resume walking,
-                // then starts a new talk/wait/idle list. Finish talking before walking away.
+                // A released hostage's command may queue an unchecked command on itself (to resume
+                // walking) right before a new list of only animations and pauses. That command then
+                // runs after the list: the person finishes talking before walking away.
                 if (released_witness && first != q.begin() && first->type == Action::Type::SwitchAnim) {
                     const auto prev = first - 1;
                     if (prev->serial > command_serial_ && prev->type == Action::Type::ExecuteCommand &&
@@ -3279,22 +3316,33 @@ void Simulation::rescue_transported(const Mover& m) {
     }
 }
 
+void Simulation::remove_object(ObjectId id) {
+    if (!world_.exists(id)) {
+        return;
+    }
+    if (Mover* m = world_.mover(id)) {
+        // A load is not part of its carrier: it stays where the carrier was, free again.
+        const Vec3 at = world_.position(m->slot);
+        const std::vector<ObjectId> loads = m->vehicle_like() ? m->carried_objects : std::vector<ObjectId>{};
+        for (const ObjectId load : loads) {
+            detach_load(*m, load, at);
+        }
+        // Its passengers go with it (World::remove): report them too.
+        for (const auto* inside : {&m->passengers, &m->transports}) {
+            for (ObjectId p : *inside) {
+                events_.push_back(event::Removed{p});
+            }
+        }
+    }
+    set_in_pathfinder(id, false);
+    walk_obstacles_.erase(id.value);
+    world_.remove(id);
+    events_.push_back(event::Removed{id});
+}
+
 void Simulation::remove_doomed() {
     for (const ObjectId id : doomed_) {
-        if (world_.exists(id)) {
-            // Its passengers go with it (World::remove): report them too.
-            if (const Mover* m = world_.mover(id)) {
-                for (const auto* inside : {&m->passengers, &m->transports}) {
-                    for (ObjectId p : *inside) {
-                        events_.push_back(event::Removed{p});
-                    }
-                }
-            }
-            set_in_pathfinder(id, false);
-            walk_obstacles_.erase(id.value);
-            world_.remove(id);
-            events_.push_back(event::Removed{id});
-        }
+        remove_object(id);
     }
     doomed_.clear();
 }
@@ -3426,10 +3474,11 @@ bool Simulation::start_action(Mover& m, Action& a) {
         // their endpoints can both be off the road grid. A vehicle already at
         // that gate need not plan an impossible U-turn across the two lanes.
         const float to_exit = distance_xy(pos, *exit);
-        const bool at_gate = to_exit <= 500 && std::ranges::any_of(setup_.entry_lanes, [&](const auto& lane) {
-            return distance_xy(lane.first, *exit) <= 500 && distance_xy(pos, lane.first) <= 500;
-        });
-        if (m.ground_vehicle() && (to_exit <= 50 || at_gate)) {
+        const auto gate = [&](const auto& lane) {
+            return distance_xy(lane.first, *exit) <= kExitGate && distance_xy(pos, lane.first) <= kExitGate;
+        };
+        const bool at_gate = to_exit <= kExitGate && std::ranges::any_of(setup_.entry_lanes, gate);
+        if (m.ground_vehicle() && (to_exit <= kExitReached || at_gate)) {
             reset_route(m);
             return true;
         }
@@ -4102,6 +4151,10 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
             streets = m.route;
         }
         detour(m, target, plan, view);
+        // A narrow pontoon can replace the full road: centre the route over it before a lane
+        // offset steers over the edge.
+        const bool driven = m.id && !m.traffic && !m.chasing && !water;
+        if (driven) centre_over_narrow_decks(m.route, usual_lane(m));
         auto in_the_way = clear_road(m, plan, view);
         if (in_the_way && !streets.empty()) {
             note("Retries the street route with live traffic avoidance while driving.");
@@ -4112,6 +4165,7 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
             fixed.touched = view.touched;
             fixed.spent = view.spent;
             detour(m, target, plan, fixed);
+            if (driven) centre_over_narrow_decks(m.route, usual_lane(m));
             in_the_way = clear_road(m, plan, fixed);
             view.spent = fixed.spent;
         }
@@ -4195,25 +4249,25 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
 bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
     const auto t0 = Clock::now();
     ++stats_.routes_planned;
-    // Dive orders queue a normal move first. A diver on land uses the squad
-    // terrain class, which would otherwise snap this leg back onto the shore.
-    const bool dive = m.actions.size() > 1 && m.actions.front().type == Action::Type::Move &&
-                      m.actions[1].type == Action::Type::WaterAir &&
-                      m.actions[1].mode == static_cast<std::uint8_t>(WaterAirKind::Dive) &&
-                      is_submergible(target);
-    // A diver swims on the surface for a drowning victim. Lift queues
-    // Move, TurnTo, Lift and can then replan as the casualty drifts.
-    // Deep water allows surface travel but only dive sites allow submerging.
-    const PersonState* swimmer = nullptr;
-    if (!m.actions.empty()) {
-        const auto& first = m.actions.front();
-        if (first.type == Action::Type::Lift) {
-            swimmer = persons_.find(first.other);
-        } else if (first.type == Action::Type::Move && m.actions.size() >= 3 &&
-                   m.actions[1].type == Action::Type::TurnTo && m.actions[2].type == Action::Type::Lift) {
-            swimmer = persons_.find(m.actions[2].other);
+    // What this walk leads up to: the first action after its own move that is not a turn, pause or
+    // animation, which scripts put in between.
+    const Action* purpose = nullptr;
+    const bool moving = !m.actions.empty() && m.actions.front().type == Action::Type::Move;
+    for (std::size_t i = moving ? 1 : 0; i < m.actions.size() && !purpose; ++i) {
+        const auto type = m.actions[i].type;
+        if (type != Action::Type::TurnTo && type != Action::Type::Wait && type != Action::Type::SwitchAnim) {
+            purpose = &m.actions[i];
         }
     }
+    // Dive orders queue a normal move first. A diver on land uses the squad
+    // terrain class, which would otherwise snap this leg back onto the shore.
+    const auto diving = static_cast<std::uint8_t>(WaterAirKind::Dive);
+    const bool dive = moving && purpose && purpose->type == Action::Type::WaterAir &&
+                      purpose->mode == diving && is_submergible(target);
+    // A diver swims on the surface for a drowning victim, and can replan as the casualty drifts.
+    // Deep water allows surface travel but only dive sites allow submerging.
+    const PersonState* swimmer =
+        purpose && purpose->type == Action::Type::Lift ? persons_.find(purpose->other) : nullptr;
     const auto casualty = swimmer && swimmer->drowning() ? world_.slot(swimmer->id) : World::kNoSlot;
     const bool swim = casualty != World::kNoSlot && grid_.passable(MoverClass::Boat, target.x, target.y);
     const MoverClass cls = dive ? MoverClass::Diver : swim ? MoverClass::Boat : m.params.mover_class;
@@ -4316,12 +4370,20 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
         if (n && path.mode == 2) m.route.push_back(m.route.front());
         m.next = 1;
         Action& run = m.actions.front();
-        if (run.phase == 0) {
-            // Start at the track entrance, even when stored off-map between runs.
+        // What drifts on the water is already where the current finds it. Trains and staged
+        // actors start at the track entrance.
+        const auto* drifter = persons_.find(m.id);
+        const auto run_class = m.params.mover_class;
+        const bool afloat = run_class == MoverClass::Boat || run_class == MoverClass::Ship ||
+                            (drifter && drifter->drowning());
+        const bool stored = (world_.flags(m.slot) & (kHidden | kUnplaced)) ||
+                            (!grid_.empty() && !grid_.cell_at(pos.x, pos.y));
+        if (run.phase == 0 && (!afloat || stored)) {
             if (n) place(m, m.route.front().position);
             run.phase = 1;
         } else {
-            // Resumed after an inserted action: go on from the nearest stretch.
+            run.phase = 1;
+            // Join the nearest stretch (also when resumed after an inserted action).
             float best = std::numeric_limits<float>::max();
             for (std::size_t i = 0; i + 1 < m.route.size(); ++i) {
                 const Vec3 a = m.route[i].position, d = m.route[i + 1].position - a;
@@ -5006,6 +5068,54 @@ bool Simulation::manoeuvre(Mover& m) {
     return false;
 }
 
+bool Simulation::vessel_must_wait(Mover& m, Vec3 to, float old_heading) {
+    if (!m.collides) return false;
+    const Vec3 from = world_.position(m.slot);
+    const Obstacle now = vehicle_box(from, old_heading, m.params);
+    const Obstacle next = vehicle_box(to, m.heading, m.params);
+    ObjectId blocker;
+    const auto check = [&](const SpatialIndex::Entry& e) {
+        if (world_.flags(e.slot) & (kHidden | kInVehicle | kInHouse | kUnplaced)) return;
+        const auto index = world_.mover_index(e.slot);
+        if (index == World::kNoSlot) return;
+        const Mover& other = world_.movers()[index];
+        const auto cls = other.params.mover_class;
+        if (other.id == m.id || (cls != MoverClass::Boat && cls != MoverClass::Ship) || other.loaded_on ||
+            other.vehicle || !other.collides || tows(m, other.id)) return;
+        const Obstacle body = mover_box(world_.position(e.slot), other);
+        if (body.z_max <= next.z_min || body.z_min >= next.z_max || !overlaps(next, body)) return;
+        // Hulls that already overlap may part, never press further together.
+        if (overlaps(now, body) && overlap_depth(next, body) <= overlap_depth(now, body)) return;
+        if (!blocker || other.id < blocker) blocker = other.id;
+    };
+    const auto& index = world_.spatial();
+    const float range = std::hypot(next.half_length, next.half_width) +
+                        std::max(200.f, index.max_reach(SpatialGroup::Vehicle));
+    index.for_box(SpatialGroup::Vehicle, to.x - range, to.y - range, to.x + range, to.y + range, check);
+
+    // The one it gave up waiting for: pass it until the hulls are clear.
+    if (m.ghost_time > 0) {
+        m.ghost_time = std::max(0.0f, m.ghost_time - dt_);
+        if (blocker == m.ghost_through) {
+            m.ghost_time = std::max(m.ghost_time, dt_);
+            return false;
+        }
+    }
+    if (!blocker) {
+        m.blocker = kNoObject;
+        m.blocked_time = 0;
+        return false;
+    }
+    m.blocker = blocker;
+    m.blocked_time += dt_;
+    if (m.blocked_time < kVesselWait) return true;
+    // Two vessels meeting head on would both wait for ever.
+    m.ghost_through = blocker;
+    m.ghost_time = dt_;
+    m.blocked_time = 0;
+    return false;
+}
+
 bool Simulation::drive(Mover& m) {
     if (m.planning) {
         m.speed = 0; // its route is still being searched
@@ -5025,6 +5135,8 @@ bool Simulation::drive(Mover& m) {
         const float speed = m.object_path_speed > 0 ? m.object_path_speed : m.params.max_speed;
         m.speed = track ? speed : std::min(speed, std::max(m.speed, 0.f) + m.params.acceleration * dt_);
         float remaining = m.speed * dt_;
+        const float old_heading = m.heading;
+        const auto old_next = m.next;
         while (m.next < r.size()) {
             const Vec3 to = r[m.next].position;
             const float length = distance_xy(pos, to);
@@ -5036,6 +5148,12 @@ bool Simulation::drive(Mover& m) {
             pos = to;
             remaining -= length;
             ++m.next;
+        }
+        if (afloat && !track && vessel_must_wait(m, pos, old_heading)) {
+            m.speed = 0;
+            m.heading = old_heading;
+            m.next = old_next;
+            return false;
         }
         place(m, pos);
         world_.set_rotation(m.slot, rotation_z(m.heading));
@@ -6808,8 +6926,8 @@ void Simulation::add_person(ObjectId id, const std::string& prototype, const mod
         refresh_witness(*person);
     }
     if (proto && !proto->paramedic_team && !proto->rescue_dog &&
-        (it->second.type == 12 || world_.find_command(world_.slot(id), "Heal") ||
-         lower_ascii(prototype).find("doctor") != std::string::npos)) {
+        (it->second.type == kDoctorPersonType || world_.find_command(world_.slot(id), "Heal") ||
+         contains_listed(setup_.compat, "person_doctor_prototypes", prototype))) {
         if (auto* p = persons_.find(id); p && p->role == PersonRole::Squad) {
             p->auto_heal_distance = kPersonReach;
         }
@@ -7274,27 +7392,36 @@ void Simulation::run_spawners() {
 
 bool Simulation::held_by_roadblock(const Mover& m) const {
     const Mover* cur = &m;
-    // No queue is longer than all the movers; the bound also ends a ring of blockers.
-    for (std::size_t hop = 0; cur && hop < world_.movers().size(); ++hop) {
+    // Brent's cycle detection: a ring of blockers is walked about once, not to the bound.
+    const Mover* mark = cur;
+    std::size_t power = 1, steps = 0;
+    for (std::size_t hop = 0; cur && hop < kMaxQueueWalk; ++hop) {
         if (cur->stopped_by_roadblock) return true;
         cur = cur->blocker != cur->id ? world_.mover(cur->blocker) : nullptr;
+        if (cur == mark) break;
+        if (++steps == power) {
+            mark = cur;
+            power *= 2;
+            steps = 0;
+        }
     }
     return false;
 }
 
 void Simulation::retire_traffic() {
-    // Stuck: not 800 units (vehicles) / 300 units (pedestrians) from where it was for
-    // kTrafficStuck seconds, so shunting to and fro in a junction counts as standing.
+    // Stuck: not far enough from where it was for kTrafficStuck seconds, so shunting to and
+    // fro in a junction counts as standing.
     const auto stuck = [&](Mover& m) {
         const Vec3 pos = world_.position(m.slot);
         // A car wedged against a wall backs off a few lengths now and then: more ground for one.
-        if (m.idle_time <= 0 || distance_xy(pos, m.idle_anchor) > (m.vehicle_like() ? 800.f : 300.f)) {
+        if (m.idle_time <= 0 ||
+            distance_xy(pos, m.idle_anchor) > (m.vehicle_like() ? kStuckGroundVehicle : kStuckGroundPerson)) {
             m.idle_anchor = pos;
             m.idle_time = dt_;
             return false;
         }
         m.idle_time += dt_;
-        const float timeout = m.vehicle_like() && m.blocker ? 60.f : kTrafficStuck;
+        const float timeout = m.vehicle_like() && m.blocker ? kTrafficBlockedStuck : kTrafficStuck;
         return m.idle_time > timeout && m.idle_time > timeout + signal_wait_at(pos);
     };
     // Only NPC traffic that is still just that: no owner, and its one action the path it was
@@ -7305,7 +7432,7 @@ void Simulation::retire_traffic() {
     };
     // Waiting for the police is not being stuck: the time starts over once let go.
     const auto hopeless = [&](Mover& m) {
-        if (std::abs(m.speed) < 50 && held_by_roadblock(m)) {
+        if (std::abs(m.speed) < kQueueSpeed && held_by_roadblock(m)) {
             m.idle_time = 0;
             return false;
         }
@@ -7314,10 +7441,10 @@ void Simulation::retire_traffic() {
     // Two crossing streams can each see the other as the next car ahead. Once
     // both have exhausted their chance to back out, remove just one of the pair.
     const auto deadlocked = [&](const Mover& m) {
-        if (!m.blocker || m.blocked_time < 12 || m.waiting_area || m.halted_time > 0) return false;
+        if (!m.blocker || m.blocked_time < kDeadlockWait || m.waiting_area || m.halted_time > 0) return false;
         const auto* other = world_.mover(m.blocker);
         // The driver with priority may creep a few units every time it tries again.
-        return other && other->traffic && other->blocker == m.id && other->idle_time >= 12 &&
+        return other && other->traffic && other->blocker == m.id && other->idle_time >= kDeadlockWait &&
                other->blocked_time >= 1 && !other->waiting_area && !other->path_paused && !other->stopped_by_roadblock &&
                other->halted_time <= 0 && untouched(*other);
     };
@@ -7364,10 +7491,7 @@ void Simulation::retire_traffic() {
             ++k;
             continue;
         }
-        if (m) {
-            world_.remove(t.id);
-            events_.push_back(event::Removed{t.id});
-        }
+        remove_object(t.id); // nothing if a command already removed it
         if (t.spawner < spawners_.size()) --spawners_[t.spawner].alive;
         if (k + 1 < traffic_.size()) {
             t = std::move(traffic_.back());
@@ -7382,8 +7506,7 @@ void Simulation::retire_traffic() {
         if (!m.vehicle_like() || (world_.flags(m.slot) & kTraffic) || !untouched(m)) {
             continue;
         }
-        const std::string& name = world_.name(m.slot);
-        if (!name.empty() && !equal_ci(name, "Unnamed")) {
+        if (script_can_find(world_.name(m.slot))) {
             continue;
         }
         if (hopeless(m)) {
@@ -7391,8 +7514,7 @@ void Simulation::retire_traffic() {
         }
     }
     for (const ObjectId id : stuck_scratch_) {
-        world_.remove(id);
-        events_.push_back(event::Removed{id});
+        remove_object(id);
         ++stats_.traffic_stuck;
     }
 }
@@ -7816,10 +7938,12 @@ void Simulation::tick() {
         }
         return true;
     });
-    for (const ObjectId id : closed_vehicle_doors) {
-        apply(CommandMessage{kSystemPlayer,
-                             cmd::PlaySound{"mod:Audio/FX/Vehicles/CarDoorClose.wav",
-                                            world_.position(world_.slot(id)), true, false, 0.3f, id}});
+    if (!setup_.compat.door_close_sound.empty()) {
+        for (const ObjectId id : closed_vehicle_doors) {
+            const Vec3 at = world_.position(world_.slot(id));
+            apply(CommandMessage{kSystemPlayer,
+                                 cmd::PlaySound{setup_.compat.door_close_sound, at, true, false, kDoorCloseVolume, id}});
+        }
     }
     update_sounds(); // after everything moved
     update_area_events();

@@ -1,6 +1,7 @@
 // Water and air: landing stages, diving, boats, rescue helicopters and bridge points
 // (docs/sim.md, "Water and air"). Everything the original does that is not documented is
 // marked likely.
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -15,8 +16,6 @@
 namespace oe::sim {
 namespace {
 
-// Legacy VehicleType numbers.
-constexpr std::int32_t kVtRescueHeli = 102;
 constexpr float kRopeReach = 100;      // a hoisting helicopter hangs this close (horizontally)
 constexpr float kHoistSeconds = 3;     // likely
 constexpr float kEngineerSeconds = 3;  // likely
@@ -57,7 +56,8 @@ void Simulation::build_water_air(const model::Map& map) {
         if (e.kind == model::MapEntityKind::Volume && e.points.size() == 2) {
             const auto a = e.points.front(), b = e.points.back();
             if (distance_xy(a, b) > 0 && distance_xy(a, b) <= 200000) {
-                bridge_points_.push_back({e.id, e.name, (a + b) * 0.5f, a, b, false, e.reference});
+                bridge_points_.push_back({e.id, e.name, (a + b) * 0.5f, a, b, false, e.reference,
+                                          e.widths.empty() ? 0.0f : e.widths.front()});
             }
             continue;
         }
@@ -174,7 +174,8 @@ std::int32_t Simulation::vehicle_type(ObjectId object) const {
 }
 
 bool Simulation::has_engineer_on_board(ObjectId vehicle) const {
-    return vehicle_type(vehicle) == kVtRescueHeli && !world_.water_air(vehicle).engineer_down;
+    return vehicle_type(vehicle) == model::vehicle_type::kThwRescueHeli &&
+           !world_.water_air(vehicle).engineer_down;
 }
 
 ObjectId Simulation::follow_target(ObjectId vehicle) const {

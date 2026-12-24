@@ -1,5 +1,6 @@
 #include "oe/ui/hud.hpp"
 
+#include "oe/model/vehicle_type.hpp"
 #include "panel_style.hpp"
 
 #include <algorithm>
@@ -11,23 +12,37 @@
 
 namespace oe::ui {
 
+namespace {
+// The blocks of the original's VehicleType numbers by service, and the squad types of persons.
+namespace vt = model::vehicle_type;
+constexpr int kTechnicalFirst = vt::kBkf, kTechnicalLast = vt::kEkw;
+constexpr int kThwFirst = vt::kBulldozer, kThwLast = vt::kThwRescueHeli;
+constexpr int kFireFirst = 4, kFireLast = vt::kBoatTrailer; // 4: no name in the script API
+constexpr int kPoliceFirst = vt::kPoliceCar, kPoliceLast = 18; // past 16: unnamed
+constexpr int kAmbulanceFirst = vt::kAmbulanceItw, kAmbulanceLast = vt::kAmbulanceRtw;
+constexpr int kFirefighterSquad = 1, kPoliceSquadType = 2, kParamedicSquad = 3;
+constexpr bool between(int value, int first, int last) { return value >= first && value <= last; }
+} // namespace
+
 std::optional<RadarSymbol> unit_radar_symbol(model::Service service, bool player, bool vehicle, int type) {
     using S = model::Service;
     using R = RadarSymbol;
     if (service == S::Count) {
         if (!player) return std::nullopt;
         if (vehicle) {
-            if ((type >= 4 && type <= 13) || type == 200) service = S::Fire;
-            else if ((type >= 14 && type <= 18) || type == 300) service = S::Police;
-            else if ((type >= 20 && type <= 24) || type == 400) service = S::Ambulance;
-            else if ((type >= 1 && type <= 3) || (type >= 100 && type <= 102) || type == 500)
+            if (between(type, kFireFirst, kFireLast) || type == vt::kFireSquad) service = S::Fire;
+            else if (between(type, kPoliceFirst, kPoliceLast) || type == vt::kPoliceSquad) service = S::Police;
+            else if (between(type, kAmbulanceFirst, kAmbulanceLast) || type == vt::kEvacuationAircraft)
+                service = S::Ambulance;
+            else if (between(type, kTechnicalFirst, kTechnicalLast) || between(type, kThwFirst, kThwLast) ||
+                     type == vt::kAllSquadVehicles)
                 service = S::Technical;
             else return std::nullopt;
         } else {
             switch (type) {
-            case 1: service = S::Fire; break;
-            case 2: service = S::Police; break;
-            case 3: service = S::Ambulance; break;
+            case kFirefighterSquad: service = S::Fire; break;
+            case kPoliceSquadType: service = S::Police; break;
+            case kParamedicSquad: service = S::Ambulance; break;
             default: service = S::Technical; break;
             }
         }

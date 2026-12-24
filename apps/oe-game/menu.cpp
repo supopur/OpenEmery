@@ -1,9 +1,11 @@
 #include "background.hpp"
 #include "game.hpp"
 #include "oe/codec/legacy/ui.hpp"
+#include "oe/codec/legacy/units.hpp"
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
 #include "oe/vfs/path.hpp"
+#include "oe/model/vehicle_type.hpp"
 #include "system_font.hpp"
 
 #include <algorithm>
@@ -22,6 +24,28 @@ constexpr auto kShadow = IM_COL32(0, 12, 38, 220);
 constexpr auto kWindow = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoBackground |
                          ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoBringToFrontOnFocus;
+constexpr std::size_t kMaxDeployment = 64; // vehicles sent in at the start of a mission
+// The text page over the campaign's background, on the menu's 1024 x 768 layout, and its gradient.
+constexpr float kReportLeft = 236, kReportTop = 252, kReportRight = 788, kReportBottom = 486;
+constexpr auto kReportTopLeft = IM_COL32(19, 90, 142, 255), kReportTopRight = IM_COL32(14, 86, 139, 255);
+constexpr auto kReportBottomRight = IM_COL32(7, 45, 80, 255), kReportBottomLeft = IM_COL32(9, 54, 91, 255);
+
+// The vehicles the deployment page may offer. The server refuses at the start what needs a target
+// (server.cpp call_unit): units called to a target, and water bombers.
+std::vector<const model::UnitEntry*> deployable(const model::UnitCatalog& catalog,
+                                                const codec::legacy::FileReader& read) {
+    std::vector<const model::UnitEntry*> out;
+    for (const auto& u : catalog.units) {
+        if (!u.vehicle || u.hidden || u.target_only || u.prototype.empty()) continue;
+        const auto data = codec::legacy::prototype_data(read, u.prototype);
+        if (data.unit && data.unit->type == model::vehicle_type::kLf &&
+            data.unit->mover_class == model::MoverClass::Airplane) {
+            continue;
+        }
+        out.push_back(&u);
+    }
+    return out;
+}
 } // namespace
 
 void style() {
@@ -611,8 +635,8 @@ void Menu::run() {
     const auto report_panel = [&](const char* title) {
         panel("MainMenu/Campaign/background", title);
         ImGui::GetWindowDrawList()->AddRectFilledMultiColor(
-            point(236, 252), point(788, 486), IM_COL32(19, 90, 142, 255), IM_COL32(14, 86, 139, 255),
-            IM_COL32(7, 45, 80, 255), IM_COL32(9, 54, 91, 255));
+            point(kReportLeft, kReportTop), point(kReportRight, kReportBottom), kReportTopLeft,
+            kReportTopRight, kReportBottomRight, kReportBottomLeft);
     };
     const auto paragraph = [](std::string text) {
         for (std::size_t pos = 0; (pos = text.find(R"(\n)", pos)) != std::string::npos; ++pos)
@@ -620,6 +644,7 @@ void Menu::run() {
         ImGui::TextWrapped("%s", text.c_str());
     };
     std::optional<model::UnitCatalog> deployment;
+    std::vector<const model::UnitEntry*> deployment_choices; // into *deployment
     bool scroll_to_mission = true;
     bool playing_film = false;
     int shot_frame = 0;
@@ -829,8 +854,8 @@ void Menu::run() {
                 label("Choose vehicles with their standard crews", 250, 262, 524, 30, 15, kCyan);
                 at(250, 298);
                 ImGui::BeginChild("dispatch", {524 * scale, 140 * scale});
-                for (const auto& u : deployment->units) {
-                    if (!u.vehicle || u.hidden || u.target_only || u.prototype.empty()) continue;
+                for (const auto* choice : deployment_choices) {
+                    const auto& u = *choice;
                     const auto crew = deployment->default_crew(u);
                     const auto price = deployment->deployment_cost(u, crew);
                     const auto selected = [&](const auto& item) {
@@ -845,7 +870,8 @@ void Menu::run() {
                     ImGui::SameLine(32 * scale);
                     ImGui::Text("%d", static_cast<int>(count));
                     ImGui::SameLine(64 * scale);
-                    ImGui::BeginDisabled(price < 0 || price > left || game.deployment.size() >= 64);
+                    ImGui::BeginDisabled(price < 0 || price > left ||
+                                         game.deployment.size() >= kMaxDeployment);
                     if (ImGui::SmallButton("+"))
                         game.deployment.push_back({u.id, u.service, static_cast<std::int32_t>(price)});
                     ImGui::EndDisabled();
@@ -878,7 +904,9 @@ void Menu::run() {
             label(game.strings.text(m.name), 245, 274, 530, 30, 15, kCyan);
             at(250, 312);
             ImGui::BeginChild("briefing", {524 * scale, 128 * scale});
-            const std::string id = "ID_" + std::string(m.index < 10 ? "0" : "") + std::to_string(m.index);
+            // The game's briefing texts: ID_01, ID_02, ...
+            char id[16];
+            std::snprintf(id, sizeof id, "ID_%02d", m.index);
             if (const auto* body = game.strings.find(id))
                 paragraph(*body);
             ImGui::EndChild();
@@ -894,6 +922,7 @@ void Menu::run() {
                         return std::move(*bytes);
                     };
                     deployment = codec::legacy::load_unit_catalog(game.files.list(), read, nullptr, m.index);
+                    deployment_choices = deployable(*deployment, read);
                 } else {
                     game.operation = mission;
                     game.play(m.map);

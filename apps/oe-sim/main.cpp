@@ -29,6 +29,7 @@
 #include "oe/codec/legacy/terrain_types.hpp"
 #include "oe/codec/legacy/units.hpp"
 #include "oe/codec/legacy/vehicle_sizes.hpp"
+#include "oe/codec/native/compat.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 #include "oe/vfs/path.hpp"
@@ -107,6 +108,7 @@ struct Loaded {
 // The setup every command shares: ground types, vehicle sizes and fire data.
 sim::SimSetup make_setup(const Loaded& l) {
     sim::SimSetup setup;
+    setup.compat = codec::native::built_in_compat();
     setup.terrain_types = l.types ? &*l.types : nullptr;
     setup.vehicle_sizes = l.vehicle_sizes;
     setup.fire.materials = l.materials ? &*l.materials : nullptr;
@@ -310,6 +312,7 @@ void print_near(const sim::Simulation& s, const std::string& where) {
 
 int roads(const Loaded& l) {
     sim::SimSetup setup;
+    setup.compat = codec::native::built_in_compat();
     setup.terrain_types = l.types ? &*l.types : nullptr;
     sim::Simulation s(l.map, setup);
     const auto& g = s.roads();

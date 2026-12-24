@@ -23,7 +23,9 @@
 #include "storm_view.hpp"
 #include "view_lights.hpp"
 
+#include "oe/codec/campaign.hpp"
 #include "oe/codec/image/image.hpp"
+#include "oe/drivers/paths.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/graphics_settings.hpp"
 #include "oe/render/math.hpp"
@@ -299,22 +301,27 @@ std::filesystem::path to_path(const std::string& utf8) {
     return std::filesystem::path(std::u8string(reinterpret_cast<const char8_t*>(utf8.data()), utf8.size()));
 }
 
-// The engine's own data folder (data/engine of the source tree: D-123), found at the place the viewer
-// was built from; OE_ENGINE_DATA names another one. It holds what the base game lacks, such as the
-// thunder recordings. Empty if there is none.
+// The engine's own data folder (data/engine of the source tree: D-123), which holds what the base
+// game lacks, such as the thunder recordings. OE_ENGINE_DATA names one; else the `engine` folder
+// installed with the program (beside it, or in the app bundle's Resources); else, in a developer
+// build, the source tree's. Empty if there is none.
 std::filesystem::path engine_data_dir() {
-    std::string where;
+    std::error_code ec;
     if (const char* env = std::getenv("OE_ENGINE_DATA"); env && *env) {
-        where = env;
+        const std::filesystem::path dir = to_path(env);
+        return std::filesystem::is_directory(dir, ec) ? dir : std::filesystem::path{};
+    }
+    if (const std::string base = oe::drivers::base_path(); !base.empty()) {
+        const std::filesystem::path installed = to_path(base) / "engine";
+        if (std::filesystem::is_directory(installed, ec)) return installed;
     }
 #ifdef OE_ENGINE_DATA_DIR
-    if (where.empty()) {
-        where = OE_ENGINE_DATA_DIR;
+    if (const std::filesystem::path source = to_path(OE_ENGINE_DATA_DIR);
+        std::filesystem::is_directory(source, ec)) {
+        return source;
     }
 #endif
-    std::error_code ec;
-    const std::filesystem::path dir = to_path(where);
-    return !where.empty() && std::filesystem::is_directory(dir, ec) ? dir : std::filesystem::path{};
+    return {};
 }
 
 bool ends_with_ci(const std::string& s, const std::string& suffix) {
@@ -795,7 +802,16 @@ struct MapSequence {
     std::string next_map;
     InputScript script;
     double input_elapsed = 0;
+    // Of the first map: the server keeps that mission's unit catalogue when the script changes maps.
+    std::optional<std::int32_t> catalog_mission;
 };
+
+// The index of the campaign mission played on `map`; 0 (the general unit catalogue) without one.
+std::int32_t campaign_mission_index(const vfs::Vfs& files, const std::string& map) {
+    const auto campaign = codec::load_campaign([&](std::string_view path) { return files.read(path); });
+    const auto* mission = campaign && *campaign ? (*campaign)->find_by_map(map) : nullptr;
+    return mission ? mission->index : 0;
+}
 
 int run_scene(std::span<const std::string> argv, Session& session, MapSequence& sequence) {
     const auto argc = argv.size();
@@ -1472,8 +1488,13 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     }
     std::array<std::unique_ptr<oe::viewer::ScreenVideo>, oe::sim::kMaxScreenVideos> screen_videos;
     oe::viewer::HudView hud;
+    if (opt.sim && is_map) {
+        if (!sequence.catalog_mission) sequence.catalog_mission = campaign_mission_index(vfs, path);
+        sim_view.set_catalog_mission(*sequence.catalog_mission);
+    }
     if (opt.sim && is_map && opt.hud) {
-        hud.load(loader, gpu, path, scene); // before the simulation: it sets the clock
+        // Before the simulation: it sets the clock.
+        hud.load(loader, gpu, path, *sequence.catalog_mission, scene);
         hud.set_debug_overlay(opt.debug_overlay);
         hud.set_ui_scale(opt.ui_scale);
     }

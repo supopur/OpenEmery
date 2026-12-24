@@ -47,6 +47,15 @@ inline bool has_command(const Simulation& sim, ObjectId id, const char* command)
     return false;
 }
 
+// Whether FreePlay::start would find the mod, for doctest::skip: a test of a missing mod then
+// shows as skipped instead of passing.
+inline bool has_mod(const char* mod_folder) {
+    const char* game = std::getenv("OE_GAME_DIR");
+    if (game == nullptr) return false;
+    if (std::getenv("OE_KH_DIR") && std::string_view(mod_folder) == "Kralovske Hradiste mod") return true;
+    return std::filesystem::exists(std::filesystem::path(game).parent_path().parent_path() / "mods" / mod_folder);
+}
+
 struct FreePlay {
     vfs::Vfs vfs;
     codec::legacy::FileReader read;

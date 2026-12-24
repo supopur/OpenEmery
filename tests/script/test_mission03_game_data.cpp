@@ -2,7 +2,7 @@
 
 using namespace oe;
 
-TEST_CASE("campaign: Mission 03 an unseen patrol can wait out the countdown" *
+TEST_CASE("campaign: Mission 03 countdown and arrests with teleported units" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     test_campaign::run("Maps/m03.e4m", [](test_campaign::Scene& scene) {
         auto& s = scene.s;
@@ -32,19 +32,19 @@ TEST_CASE("campaign: Mission 03 an unseen patrol can wait out the countdown" *
         const auto entry = scene.at(ambulance);
         auto park = scene.at(agent);
         park.x += 500;
-        scene.place(ambulance, park);
+        scene.teleport(ambulance, park);
         scene.client.send(net::Order{{ambulance}, "EmptyCar", {}, true, 0});
         scene.step();
         REQUIRE(scene.until([&] { return world.mover(ambulance)->passengers.empty(); }, 150));
         auto near_agent = scene.at(agent);
         near_agent.y += 90;
-        scene.place(crew[0], near_agent);
+        scene.teleport(crew[0], near_agent);
         order(scene, crew[0], "Heal", agent);
         REQUIRE(scene.until([&] { return s.persons().find(agent)->stable; }, 2400));
-        scene.place(crew[1], near_agent);
+        scene.teleport(crew[1], near_agent);
         order(scene, crew[1], "Lift", agent);
         REQUIRE(scene.until([&] { return s.persons().find(agent)->carried_by == crew[1]; }, 300));
-        scene.place(crew[1], scene.at(ambulance));
+        scene.teleport(crew[1], scene.at(ambulance));
         order(scene, crew[1], "EnterCar", ambulance);
         REQUIRE(scene.until([&] { return !world.mover(ambulance)->transports.empty(); }, 300));
         s.execute(sim::cmd::SetPosition{ambulance, entry});

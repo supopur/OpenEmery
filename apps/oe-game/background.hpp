@@ -16,8 +16,12 @@ class Background {
     double start_ = 0;
     std::uint64_t frame_ = 0;
     std::uint32_t texture_ = 0;
-    std::unique_ptr<audio::Engine> engine_;
-    std::unique_ptr<drivers::AudioDevice> device_;
+    // Each engine is declared before its device: the device stops calling it first.
+    std::unique_ptr<audio::Engine> music_engine_; // the menu's theme, kept while a film plays
+    std::unique_ptr<drivers::AudioDevice> music_device_;
+    std::unique_ptr<audio::Engine> film_engine_;
+    std::unique_ptr<drivers::AudioDevice> film_device_;
+    bool resume_music_ = false; // a film closed the music's device
 
   public:
     explicit Background(Screen& screen);
@@ -29,7 +33,7 @@ class Background {
 
   private:
     std::string film_;
-    void reset();
+    void end_film();
     void upload(double elapsed);
 };
 

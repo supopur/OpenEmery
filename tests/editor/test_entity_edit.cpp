@@ -534,6 +534,7 @@ TEST_CASE("entity edit: paths, streets, spawn, waiting, stopping and bridge poin
     CHECK(f.d.map_entity(spawn)->points.size() == 1);
     CHECK(f.d.map_entity(stop)->area->points.size() == 4);
     CHECK(f.d.map_entity(bridge)->name.rfind("bridge_install", 0) == 0);
+    CHECK(f.d.map_entity(bridge)->points.size() == 2); // one click makes both banks
     CHECK(bytes_of(*f.d.map_entity(bridge), "data").size() == 118);
     CHECK(f.d.map_entity(wait)->waiting->centre.x == doctest::Approx(20));
     // Heights lie on the ground: the slope rises to the east.
@@ -560,6 +561,72 @@ TEST_CASE("entity edit: paths, streets, spawn, waiting, stopping and bridge poin
     CHECK(reopened.count(editor::MapLayer::WaitingPoints) == 1);
     CHECK(reopened.count(editor::MapLayer::StoppingPoints) == 1);
     CHECK(reopened.count(editor::MapLayer::Volumes) == 1);
+}
+
+TEST_CASE("entity edit: a bridge point's banks round-trip through the map's bytes") {
+    const model::Heightfield terrain = slope();
+    model::MapEntity bridge = editor::new_entity(K::Volume, {{0, 0, 0}, {300, 400, 0}}, 7, terrain);
+    const auto written = [](const model::MapEntity& e) {
+        model::Map map;
+        for (const auto& [key, size] :
+             {std::pair{"time", 12}, {"env_a", 23}, {"start_camera", 24}, {"minimap", 16},
+              {"environment", 125}, {"freeplay_bounds", 20}, {"freeplay_camera", 24}, {"trailer", 16}}) {
+            map.extra.set(key, std::string(static_cast<std::size_t>(size) * 2, '0'));
+        }
+        for (const char* key : {"entry_points", "pairs_0", "pairs_1", "pairs_2", "pairs_3"}) {
+            map.extra.set(key, std::string());
+        }
+        for (const auto& [key, value] : {std::pair{"v1", 0x103}, {"v2", 0x124}, {"hdr_byte", 0}, {"v3", 7},
+                                         {"pairs_flag", 0}}) {
+            map.extra.set(key, value);
+        }
+        map.terrain = {3, 2, 64, {-64, -32}, std::vector<float>(6)};
+        map.cell_grid.assign(256 * 256, 0);
+        model::MapPolygon boundary;
+        boundary.points = {{0, 0, 0}, {128, 0, 0}, {128, 64, 0}};
+        boundary.bounds = Aabb{{0, 0, 0}, {128, 64, 0}};
+        boundary.extra.set("version", 0x102);
+        boundary.extra.set("flag", 1);
+        boundary.extra.set("tint", std::string("ffffff"));
+        map.boundaries = {boundary, boundary};
+        map.entities.push_back(e);
+        map.entities.back().extra.set("aver", 0x103);
+        const auto bytes = codec::legacy::write_e4m(map);
+        REQUIRE_MESSAGE(bytes.ok(), bytes.error().message);
+        auto read = codec::legacy::read_e4m(*bytes);
+        REQUIRE(read);
+        REQUIRE(read->entities.size() == 1);
+        return read->entities[0];
+    };
+    const auto check_banks = [](const model::MapEntity& e, Vec3 a, Vec3 b) {
+        REQUIRE(e.points.size() == 2);
+        CHECK(e.points[0].x == doctest::Approx(a.x));
+        CHECK(e.points[0].y == doctest::Approx(a.y));
+        CHECK(e.points[1].x == doctest::Approx(b.x));
+        CHECK(e.points[1].y == doctest::Approx(b.y));
+    };
+    check_banks(written(bridge), {0, 0, 0}, {300, 400, 0});
+    model::MapEntity third = bridge;
+    CHECK_FALSE(editor::insert_point(third, 1, {100, 100, 0})); // two banks, no more
+    CHECK(written(bridge).widths == bridge.widths); // half the deck's width
+
+    // Unknown bytes before and after the known fields survive a move.
+    std::string data = bridge.extra.get_string("data").value_or("");
+    REQUIRE(data.size() == 118 * 2);
+    data.replace(0, 2, "7f");
+    data.replace(117 * 2, 2, "2a");
+    bridge.extra.set("data", data);
+    editor::translate_entity(bridge, {100, -50, 0});
+    editor::finish_entity(bridge, terrain);
+    const auto moved = written(bridge);
+    check_banks(moved, {100, -50, 0}, {400, 350, 0});
+    const std::string kept = moved.extra.get_string("data").value_or("");
+    REQUIRE(kept.size() == 118 * 2);
+    CHECK(kept.substr(0, 2) == "7f");
+    CHECK(kept.substr(117 * 2, 2) == "2a");
+    REQUIRE(moved.bounds);
+    CHECK(moved.bounds->min.x < 100);
+    CHECK(moved.bounds->max.x > 400);
 }
 
 TEST_CASE("entity edit: a new liquid is flat and can be set to a level") {

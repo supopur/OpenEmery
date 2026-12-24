@@ -4,13 +4,17 @@
 
 namespace oe::test_campaign {
 
-inline void release_patients(Scene& scene, bool use_orders = false) {
+// A free firefighter with conjured shears appears at every occupied wreck. With `use_orders`
+// he gets the player's UseShears order, otherwise the equipment use is forced. Only for maps
+// that have trapped people at this point of the scenario.
+inline void force_release(Scene& scene, bool use_orders = false) {
     std::vector<sim::ObjectId> crashes;
     for (const auto& m : scene.world.movers()) {
         if (m.enclosed_person && !(scene.world.flags(m.slot) & sim::kHidden)) crashes.push_back(m.id);
     }
+    REQUIRE_FALSE(crashes.empty());
     for (const auto id : crashes) {
-        const auto ff = responder(scene, "mod:Prototypes/Persons/Fire Department/firefightermask.e4p", id);
+        const auto ff = force_spawn(scene, "mod:Prototypes/Persons/Fire Department/firefightermask.e4p", id);
         scene.s.execute(sim::cmd::SetEquipment{ff, model::kEquipShears});
         if (use_orders) {
             CAPTURE(scene.world.name(scene.world.slot(id)));

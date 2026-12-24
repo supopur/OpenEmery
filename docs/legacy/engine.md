@@ -138,6 +138,10 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
 - Objects without a constructor (33 in the surveyed corpus) get one from the
   preprocessor; class members with initializers (`DialogResult mDialog = 0;` in the
   base game's editor `sprayer.script`) are accepted by CINT.
+- A mod omits the `;` after a `Type name(args)` declaration and runs in the original
+  (**likely** that its interpreter ends the declaration at the line break). Our CINT does
+  so whenever the next token is on a later line, whatever statement follows
+  (`third_party/cint/README.md`).
 - Scripts use operators of `Vector` that the SDK does not declare (`+`, `-`, `*`
   and `/` by a float, unary `-`, the compound forms, `==`, `!=`, `float * Vector`),
   `Mission::MissionScoring` (the SDK lists `MissionScoring` at global scope) and

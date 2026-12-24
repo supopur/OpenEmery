@@ -54,8 +54,10 @@ class HudView {
 
     // Reads the interface for a map (before the simulation starts: it sets the
     // start money). Problems are noted in `scene.notes`; without the UI files the
-    // HUD stays off.
-    void load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path, Scene& scene);
+    // HUD stays off. `catalog_mission` is the campaign mission whose unit catalogue
+    // the server uses (0: the general one).
+    void load(AssetLoader& loader, drivers::Renderer& renderer, const std::string& map_path,
+              std::int32_t catalog_mission, Scene& scene);
     bool loaded() const { return hud_ != nullptr; }
     // The engine the supervisor window's clips play their sound through (null: silent).
     void set_audio(audio::Engine* engine);

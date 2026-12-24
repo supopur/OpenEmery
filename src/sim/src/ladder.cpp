@@ -4,6 +4,7 @@
 // A ladder is a vehicle; the person in its basket has Mover::vehicle set to it (legacy
 // GetEnteredCarID), stands at the basket's place and may only work with the cannon, turn the
 // ladder, get out or step into the house the basket is at.
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -15,7 +16,14 @@ namespace oe::sim {
 
 namespace {
 
-constexpr std::int32_t kBridgeLayer = 2;
+// The bridge layer (docs/sim.md "Water and air"). The reach is ours; the sizes apply when neither
+// the site's record nor compat.toml gives them, and are those of the original's records and
+// pontoon (**likely**).
+constexpr float kBridgeReach = 500;         // from the truck to the nearer bank
+constexpr float kBridgeHalfWidth = 82;      // half extent across the span in m08, m13 and m14
+constexpr float kBridgeSegmentLength = 225; // of one floating section
+constexpr float kBridgeSegmentHeight = 34;  // of its deck above its origin
+constexpr int kMaxBridgeSegments = 128;     // however long a mod's span is
 
 bool is_house(ObjectKind k) {
     return k == ObjectKind::House || k == ObjectKind::OpenHouse;
@@ -203,14 +211,15 @@ bool Simulation::start_ladder(Mover& m, Action& a) {
         if (!m.vehicle_like() || ls.basket_moving || ls.busy) {
             return false;
         }
-        if (vehicle_type(m.id) == kBridgeLayer) {
+        if (vehicle_type(m.id) == model::vehicle_type::kBridgeLayer) {
             const auto point = std::ranges::find(bridge_points_, static_cast<std::uint32_t>(a.rounds),
                                                  &BridgePoint::id);
             if (point == bridge_points_.end() || bridge_layer_empty(m.id) || !bridge_point_free(*point)) {
                 return false;
             }
             const auto truck = world_.position(m.slot);
-            if (std::min(distance_xy(truck, point->start), distance_xy(truck, point->end)) > 500) return false;
+            const float reach = std::min(distance_xy(truck, point->start), distance_xy(truck, point->end));
+            if (reach > kBridgeReach) return false;
         }
         ObjectId house;
         if (a.other && a.other != m.id) {
@@ -341,7 +350,7 @@ void Simulation::ladder_step(Mover& m, Action& a) {
             break;
         }
         LadderState& ls = world_.edit_ladder(m.id);
-        if (op == LadderOp::Install && vehicle_type(m.id) == kBridgeLayer) {
+        if (op == LadderOp::Install && vehicle_type(m.id) == model::vehicle_type::kBridgeLayer) {
             // Another truck can finish on the same site during setup.
             const auto point = std::ranges::find(bridge_points_, static_cast<std::uint32_t>(a.rounds),
                                                  &BridgePoint::id);
@@ -355,22 +364,29 @@ void Simulation::ladder_step(Mover& m, Action& a) {
             const auto start = point->start, end = point->end;
             const float length = distance_xy(start, end);
             if (length > 0) {
-                constexpr float kHalfWidth = 82;
+                const float half_width = point->half_width > 0 ? point->half_width : kBridgeHalfWidth;
                 wait_for_routes();
-                grid_.install_bridge(start, end, kHalfWidth);
-                const auto side = Vec3{start.y - end.y, end.x - start.x, 0} * (kHalfWidth / length);
+                grid_.install_bridge(start, end, half_width);
+                const auto side = Vec3{start.y - end.y, end.x - start.x, 0} * (half_width / length);
                 const std::array deck{start + side, end + side, end - side, start - side};
                 if (!nav_mesh_.empty() && !nav_mesh_.set_area_terrain(deck, "Road")) nav_mesh_ = {};
                 // Place ordinary replicated objects. Slight overlap at the joints
                 // keeps the deck continuous when the span is not an exact multiple.
-                if (!point->segment_prototype.empty()) {
-                    const int count = std::clamp(static_cast<int>(std::ceil(length / 225)), 1, 128);
+                const model::CompatRules& compat = setup_.compat;
+                const std::string& prototype =
+                    point->segment_prototype.empty() ? compat.bridge_segment : point->segment_prototype;
+                if (!prototype.empty()) {
+                    float section = compat.bridge_segment_length, deck_height = compat.bridge_segment_height;
+                    if (section <= 0) section = kBridgeSegmentLength;
+                    if (deck_height <= 0) deck_height = kBridgeSegmentHeight;
+                    const int count = static_cast<int>(std::clamp(std::ceil(length / section), 1.0f,
+                                                                  static_cast<float>(kMaxBridgeSegments)));
                     const float heading = std::atan2(end.y - start.y, end.x - start.x);
                     for (int i = 0; i < count; ++i) {
                         auto position = start + (end - start) * ((static_cast<float>(i) + 0.5f) / static_cast<float>(count));
-                        position.z -= 34;
+                        position.z -= deck_height;
                         const auto segment = world_.next_id();
-                        execute(cmd::Spawn{ObjectKind::Object, point->segment_prototype, {}, position,
+                        execute(cmd::Spawn{ObjectKind::Object, prototype, {}, position,
                                            heading, kNoPlayer});
                         if (world_.exists(segment)) {
                             set_in_pathfinder(segment, false);

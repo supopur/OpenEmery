@@ -146,10 +146,9 @@ bool Person::CanBeAsked() const {
     return p && p->can_be_asked;
 }
 
+// Everything but GetState() == PERSONSTATE_NORMAL, so also the comatose and the dead.
 bool Person::IsInjured() const {
-    const sim::PersonState* p = state_of(*this);
-    // Lift checks IsInjured before it asks whether a diver is needed.
-    return p && (p->injured || p->drowning());
+    return GetState() > PERSONSTATE_NORMAL;
 }
 
 bool Person::IsDead() const {

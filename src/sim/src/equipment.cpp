@@ -1,5 +1,6 @@
 // Equipment and hoses: what people hold, what vehicles carry, hoses from hydrants and
 // vehicle connectors to the people holding them (docs/sim.md, "Equipment and hoses").
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/queries.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
@@ -218,9 +219,9 @@ bool Simulation::can_auto_extinguish(const Mover& m) const {
     }
     if (m.vehicle_like()) {
         // Mods also spawn commandless TLF/LPF vehicles just for the roof monitor.
-        constexpr int kTlf = 8, kFlb = 10, kLpf = 11;
+        namespace vt = model::vehicle_type;
         const int type = vehicle_type(m.id);
-        if (type != kTlf && type != kFlb && type != kLpf && !world_.ladder(m.id).water_on) {
+        if (type != vt::kTlf && type != vt::kFlb && type != vt::kLpf && !world_.ladder(m.id).water_on) {
             return false;
         }
         const auto* u = unit(m.id);

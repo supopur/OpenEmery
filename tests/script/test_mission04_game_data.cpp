@@ -4,7 +4,7 @@
 
 using namespace oe;
 
-TEST_CASE("campaign: Mission 04 rescue the stadium casualties" *
+TEST_CASE("campaign: Mission 04 stadium casualties with teleported units" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
     test_campaign::run("Maps/m04.e4m", [](test_campaign::Scene& scene) {
         auto& s = scene.s;
@@ -18,10 +18,10 @@ TEST_CASE("campaign: Mission 04 rescue the stadium casualties" *
         REQUIRE(world.mover(rw));
         REQUIRE_FALSE(world.mover(rw)->passengers.empty());
         const auto firefighter = world.mover(rw)->passengers.front();
-        scene.place(rw, {0, 0, s.ground_height(0, 0)});
+        scene.teleport(rw, {0, 0, s.ground_height(0, 0)});
         order(scene, rw, "EmptyCar", rw);
         REQUIRE(scene.until([&] { return !world.mover(firefighter)->vehicle; }, 150));
-        scene.place(firefighter, scene.at(rw));
+        scene.teleport(firefighter, scene.at(rw));
         order(scene, firefighter, "GetShears", rw);
         REQUIRE(scene.until([&] { return s.equipment(firefighter) == model::kEquipShears; }, 250));
         for (const auto* name : {"truck1", "truck2"}) {
@@ -30,7 +30,7 @@ TEST_CASE("campaign: Mission 04 rescue the stadium casualties" *
             REQUIRE(world.mover(truck));
             const auto racer = world.mover(truck)->enclosed_person;
             REQUIRE(racer);
-            scene.place(firefighter, scene.at(truck));
+            scene.teleport(firefighter, scene.at(truck));
             order(scene, firefighter, "UseShears", truck);
             REQUIRE(scene.until([&] { return !world.mover(truck)->enclosed_person; }, 350));
             CHECK(s.persons().find(racer)->injured);
@@ -48,7 +48,7 @@ TEST_CASE("campaign: Mission 04 rescue the stadium casualties" *
         REQUIRE(world.mover(crane));
         auto location = scene.at(tire);
         location.y += 700;
-        scene.place(crane, location);
+        scene.teleport(crane, location);
         order(scene, crane, "LiftWithCrane", tire);
         REQUIRE(scene.until([&] { return !world.mover(crane)->carried_objects.empty(); }, 180));
         net::Click drop{};
@@ -88,23 +88,23 @@ TEST_CASE("campaign: Mission 04 rescue the stadium casualties" *
             r.entry = scene.at(r.ambulance);
             auto park = scene.at(r.patient);
             park.x += 500;
-            scene.place(r.ambulance, park);
+            scene.teleport(r.ambulance, park);
             order(scene, r.ambulance, "EmptyCar", r.ambulance);
         }
         for (const auto& r : rescues) {
             REQUIRE(scene.until([&] { return world.mover(r.ambulance)->passengers.empty(); }, 150));
             auto approach = scene.at(r.patient);
             approach.y += 90;
-            scene.place(r.doctor, approach);
+            scene.teleport(r.doctor, approach);
             order(scene, r.doctor, "Heal", r.patient);
         }
         for (const auto& r : rescues) {
             CAPTURE(r.patient.value);
             REQUIRE(scene.until([&] { return s.persons().find(r.patient)->stable; }, 2400));
-            scene.place(r.doctor, scene.at(r.ambulance));
+            scene.teleport(r.doctor, scene.at(r.ambulance));
             auto approach = scene.at(r.patient);
             approach.y += 90;
-            scene.place(r.team, approach);
+            scene.teleport(r.team, approach);
             order(scene, r.team, "Lift", r.patient);
         }
         for (const auto& r : rescues) {
@@ -114,11 +114,11 @@ TEST_CASE("campaign: Mission 04 rescue the stadium casualties" *
             parking.x = 0;
             parking.y = 0;
             parking.z = s.ground_height(0, 0);
-            scene.place(r.ambulance, parking);
-            scene.place(r.team, scene.at(r.ambulance));
+            scene.teleport(r.ambulance, parking);
+            scene.teleport(r.team, scene.at(r.ambulance));
             order(scene, r.team, "EnterCar", r.ambulance);
             REQUIRE(scene.until([&] { return !world.mover(r.ambulance)->transports.empty(); }, 300));
-            scene.place(r.ambulance, r.entry);
+            scene.teleport(r.ambulance, r.entry);
             order(scene, r.ambulance, "GoHome", r.ambulance);
             REQUIRE(scene.until([&] { return !world.exists(r.patient); }, 900));
         }

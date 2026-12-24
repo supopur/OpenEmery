@@ -55,13 +55,15 @@ if(TARGET oe-game-online)
                   "/DONLINE_NOTICES=$<SHELL_PATH:${online_notices}>")
 endif()
 
+file(GLOB_RECURSE engine_data CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/data/engine/*")
 add_custom_target(oe-windows-installer
   COMMAND "${OE_MAKENSIS}" /V2 /WX "/DOUTPUT=$<SHELL_PATH:${installer}>"
           "/DGAME=$<SHELL_PATH:$<TARGET_FILE:oe-game>>" "/DNOTICES=$<SHELL_PATH:${notices}>"
+          "/DENGINE=$<SHELL_PATH:${PROJECT_SOURCE_DIR}/data/engine>"
           ${editor_args} ${online_args}
           "/DVERSION=${preview}" "/DNUMERIC_VERSION=${PROJECT_VERSION}.1"
           "${CMAKE_CURRENT_SOURCE_DIR}/OpenEmery.nsi"
-  DEPENDS oe-game OpenEmery.nsi ReadMe.txt "${notices}" "${PROJECT_SOURCE_DIR}/LICENSE"
+  DEPENDS oe-game OpenEmery.nsi ReadMe.txt "${notices}" "${PROJECT_SOURCE_DIR}/LICENSE" ${engine_data}
   BYPRODUCTS "${installer}"
   VERBATIM)
 if(TARGET oe-editor)

@@ -6,6 +6,7 @@
 // records events. The class is single-threaded; SimRunner (runner.hpp) runs it on
 // a thread of its own and hands snapshots to the renderer.
 
+#include "oe/model/compat.hpp"
 #include "oe/model/script_view.hpp"
 #include "oe/model/daylight.hpp"
 #include "oe/model/map.hpp"
@@ -130,6 +131,8 @@ struct BehaviourRules {
 
 struct SimSetup {
     bool multiplayer = false; // session mode, even while the host is alone
+    // What the original knows by name and the game's files do not say (oe/model/compat.hpp).
+    model::CompatRules compat;
     int tick_rate = 20;
     std::string map_asset; // mounted path for map-local metadata
     ControlPolicy policy = ControlPolicy::Shared;
@@ -954,6 +957,7 @@ class Simulation {
 
     // --- Violence (violence.cpp; docs/sim.md, "Violence") ---
     const CombatRules& combat_rules() const { return setup_.combat; }
+    const model::CompatRules& compat_rules() const { return setup_.compat; }
     // What a unit shoots with: its own values (scripts), else its prototype's, else the rules'
     // (the weapon's profile scales the rules' defaults). `range` is the farthest it engages: the
     // legacy rules' range, or in the ballistic rules what it can see within sight_range.
@@ -1400,6 +1404,9 @@ class Simulation {
     Vec3 vehicle_door(const Mover& v, Vec3 from, bool rear = false) const;
     bool uses_rear_door(const Mover& person) const;
     ObjectId patient_inside(const Mover& m, ObjectId target) const;
+    // Takes an object out of the game: puts down what it carries, forgets its obstacles and
+    // reports it and the people inside as removed.
+    void remove_object(ObjectId id);
     void remove_doomed();
     void rescue_transported(const Mover& m);
     void begin_stretcher(ObjectId team);
@@ -1457,6 +1464,8 @@ class Simulation {
     // Where m.route (its first point the vehicle's place) joins the road: moved on to a point
     // ahead that it can drive to. True if it was moved.
     bool join_ahead(Mover& m, const PlanView& view) const;
+    // Gives up the road's width on the stretches where the lane would miss a bridge deck over water.
+    void centre_over_narrow_decks(std::vector<Waypoint>& route, float lane) const;
     // Takes m.route round what stands on the road. Where it cannot, the place that is in the way.
     std::optional<Vec3> clear_road(Mover& m, PathPlan* plan, const PlanView& view) const;
 
@@ -1526,6 +1535,8 @@ class Simulation {
     PathPlan* begin_plan(const Mover& m, PathPlanner planner, Vec3 from, Vec3 target);
     void end_plan(PathPlan* plan, const Mover& m, bool ok, double milliseconds);
     void sample_explored(PathPlan& plan, const std::vector<std::uint32_t>& expanded, bool cells) const;
+    // A boat or ship gives way to the vessel in front of it (for a while: nothing deadlocks).
+    bool vessel_must_wait(Mover& m, Vec3 to, float old_heading);
     // Moves along the route; true when the end is reached.
     bool drive(Mover& m);
     // Getting unstuck by driving through others (SimSetup::unstuck_player_vehicles): begins it, or

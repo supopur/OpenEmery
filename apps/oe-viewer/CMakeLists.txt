@@ -17,7 +17,8 @@ target_link_libraries(oe_gameplay PUBLIC oe::audio)
 
 # Thunderstorm: lightning schedule, storm sky and flash, thunder (graphics plan stage 3).
 target_sources(oe_gameplay PRIVATE storm_view.cpp)
-# The engine's own data folder (D-123): sounds the base game lacks. OE_ENGINE_DATA overrides it at run time.
+# The engine's own data folder (D-123): sounds the base game lacks. Packages install it as `engine` with
+# the program; developer builds fall back to the source tree. OE_ENGINE_DATA overrides both.
 if(NOT OE_WINDOWS_PREVIEW AND NOT OE_MACOS_PREVIEW)
   target_compile_definitions(oe_gameplay PRIVATE OE_ENGINE_DATA_DIR="${PROJECT_SOURCE_DIR}/data/engine")
 endif()

@@ -50,7 +50,9 @@ python3 -I packaging/macos/dmg.py build-mac-preview
 
 The script writes a compressed DMG and SHA-256 file under `out/DevPreview-<commit>/`.
 Build and package the same checkout. The script checks arm64 and system-only
-dynamic links, signs both apps and the internet helper ad hoc, verifies the
+dynamic links, copies `data/engine` into the game's `Contents/Resources/engine` (the Windows installer
+puts it beside `oe-game.exe`), marks a package of an uncommitted checkout `-dirty`,
+signs both apps and the internet helper ad hoc, verifies the
 signatures and checks the disk image. SDL resolves the helper through a link
 in the game's `Contents/Resources` to `Contents/MacOS/oe-online`.
 See [installation instructions](game.md#macos-developer-preview).

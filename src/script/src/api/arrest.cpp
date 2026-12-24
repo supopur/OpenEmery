@@ -41,7 +41,10 @@ PersonState Person::GetState() const {
         return PERSONSTATE_NORMAL;
     }
     if (p->comatose()) return PERSONSTATE_COMATOSE;
-    return p->dead ? PERSONSTATE_DEAD : p->injured ? PERSONSTATE_INJURED : PERSONSTATE_NORMAL;
+    if (p->dead) return PERSONSTATE_DEAD;
+    // A drowning person counts as injured: IsInjured() is GetState() > 0 in the
+    // original, and the Lift scripts ask it before they look for a diver.
+    return p->injured || p->drowning() ? PERSONSTATE_INJURED : PERSONSTATE_NORMAL;
 }
 
 // True while this person is arrested and not released (also inside the police car).

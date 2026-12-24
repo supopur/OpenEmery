@@ -26,10 +26,10 @@ inline void house_escort(Scene& scene, sim::ObjectId house, sim::ObjectId suspec
     auto park = *door;
     park.x += 1200;
     park.z = scene.s.ground_height(park.x, park.y);
-    scene.place(car, park);
+    scene.teleport(car, park);
     order(scene, car, "EmptyCar", car);
     REQUIRE(scene.until([&] { return world.mover(car)->passengers.empty(); }, 180));
-    scene.place(officer, *door);
+    scene.teleport(officer, *door);
     order(scene, officer, "EnterHouse", house);
     REQUIRE(scene.until([&] { return world.mover(officer)->house == house; }, 250));
     CHECK((world.flags(world.slot(house)) & sim::kRoofOff) != 0);
@@ -47,11 +47,11 @@ inline void house_escort(Scene& scene, sim::ObjectId house, sim::ObjectId suspec
     REQUIRE_FALSE(scene.s.persons().find(suspect)->injured);
     CHECK_FALSE(world.mover(suspect)->house);
     CHECK((world.flags(world.slot(suspect)) & sim::kInHouse) == 0);
-    scene.place(officer, park);
+    scene.teleport(officer, park);
     order(scene, officer, "PutInCar", car);
     REQUIRE(scene.until([&] { return world.mover(suspect)->vehicle == car; }, 300));
     REQUIRE_FALSE(scene.s.persons().find(suspect)->injured);
-    scene.place(car, scene.exit.value_or(entry));
+    scene.teleport(car, scene.exit.value_or(entry));
     order(scene, car, "GoHome", car);
     REQUIRE(scene.until([&] { return !world.exists(car); }, 900));
     REQUIRE_FALSE(world.exists(suspect));
