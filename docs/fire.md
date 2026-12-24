@@ -52,8 +52,8 @@ still cool faster, and unattended points keep heating and spreading.
 Heat from neighbours only warms unlit points. Suppression must take a
 burning point below zero to extinguish it. This resets its temperature to −30000,
 so a neighbouring fire needs to heat it up again. Distribution
-among multiple targets, simultaneous heating and suppression, and the precise cutoff
-in the original remain unverified. Aircraft share the existing area delivery model.
+among multiple targets and simultaneous heating and suppression remain unverified.
+The [911 checks](#fire-checks-in-911) confirm the strict cutoff. Aircraft share the existing area delivery model.
 
 People, one-second placeholder body materials such as Car, and points missing usable
 timings keep the physical behaviour. A vehicle body with a one-second burn time stays
@@ -74,6 +74,43 @@ previously static scenery. It clears incoming heat and smoke cached at the old l
 Hidden or unplaced props do not exchange radiant heat or smoke through the spread grid.
 This protects incident props staged together before a script moves them onto the map.
 The cause of every distant ignition in the older Hradecko multiplayer map remains unverified.
+
+## Fire checks in 911
+
+These [isolated 911 checks](legacy/behaviour.md#911-compatibility-measurements)
+separate direct assignments from later damage, ignition and cleanup.
+
+- **Vehicle energy.** Starting with maximum 100, assign −1, 0, 0.5, 1 or 125
+  to both intact and destroyed vehicles. All ten stored the input unchanged.
+  The maximum stayed 100. An intact vehicle stayed intact and a destroyed
+  vehicle stayed destroyed. `GetNumActiveFireChilds` returned one for intact
+  vehicles and zero for destroyed ones regardless of the child list.
+- **Fire points.** With the same five values and both enabled states, each
+  assignment preserved the input. `IsBurned` was true at −1 and 0 only.
+  An ordinary object with two cold points, one always enabled and the other
+  toggled, reported one or two active children according to enablement alone.
+  Even an enabled point with zero energy counted. OpenEmery currently clamps
+  point fuel to 0–1 and excludes burnt-out children.
+- **Cooling.** Starting at temperature 10, adding −9 or −10 left the point
+  burning without an extinguish request. Adding −11 requested permission
+  to extinguish. Acceptance stopped burning and reset temperature to −30000.
+  Refusal left the point burning at zero. These six cases stop at the
+  cooling decision before further temperature changes.
+- **Spread.** For a supplied eligible receiver, subtract its inner radius
+  from centre distance. The fraction of full heat is the square of one
+  minus that gap divided by the source outer range, clamping the fraction
+  to 0–1 **before** squaring. For example, with outer range 100, receiver
+  radius 10 and vertical separation 60, a full dose of 25 gave 6.25.
+  The 400 cases covered two source radii, two receiver radii, five heights,
+  all four indoor flag pairs and five ownership arrangements. Two unrelated
+  outdoor owners exchanged heat only when neither point was marked indoor.
+  Different enclosing owners blocked transfer. Candidate collection was
+  supplied separately, so these checks do not determine visibility.
+- **Scheduling.** Six populations from 0 to 43 points and strides 1, 2, 3,
+  5, 7 and 13 showed staggered updates. With stride 3 and the counter reset,
+  the first three steps visit indices 1, 4, … then 2, 5, … then 0, 3, ….
+  Removing a point moves the last point into the gap, which can change its
+  next update time. The stride in a particular play session remains open.
 
 ## Goal
 
@@ -345,7 +382,7 @@ The separate accelerated campaign scenarios still skip journeys between drops.
 | `Game::ExtinguishAllFires()` | `cmd::ExtinguishAll` |
 | `OEFire` (`api/openemery/fire.json`: `SetFireParam`, `GetFireParam`, `GetHeatRelease`, `GetIgnitionDose`, `PushActionExtinguishWith`, `CutPower`, `CloseGasValve`, `SetFireClass`, `GetFireClass`) | `cmd::SetFireParam`, `heat_release()`, `ignition_dose()`, `cmd::ExtinguishAction` with `OEFire::Agent`, `FireValue::Live = 0`, `FireValue::Class` |
 
-`GetNumActiveFireChilds` counts the fire children that are enabled and not burnt out,
+In OpenEmery `GetNumActiveFireChilds` counts the fire children that are enabled and not burnt out,
 whether they burn or not (**likely**: KH's and the base game's scripts require it to be above
 0 before they set an object alight). It also counts an object's own fire as one active child
 when no child is active and the object burns, or when it smokes and its own fire is
