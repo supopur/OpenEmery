@@ -358,7 +358,7 @@ template <class A> void fields(A& a, cmd::RemoveFromRouter& c) {
     a(c.object);
 }
 template <class A> void fields(A& a, cmd::HealPerson& c) { a(c.person, c.amount); }
-template <class A> void fields(A& a, cmd::SetCurrentPathSpeed& c) { a(c.object, c.speed); }
+template <class A> void fields(A& a, cmd::SetCurrentPathSpeed& c) { a(c.object, c.speed, c.step); }
 template <class A> void fields(A& a, cmd::SetPathPaused& c) {
     a(c.object, c.paused);
 }

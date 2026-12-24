@@ -1742,13 +1742,20 @@ void Simulation::apply(const CommandMessage& msg) {
                     }
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetCurrentPathSpeed>) {
-                if (system_only() && check(c.object) && std::isfinite(c.speed) && c.speed > 0) {
+                if (system_only() && check(c.object) && std::isfinite(c.speed) && c.speed >= 0 &&
+                    std::isfinite(c.step)) {
                     Mover* m = world_.mover(c.object);
                     if (m && !m->actions.empty() && m->actions.front().type == Action::Type::FollowPath) {
                         Action& path = m->actions.front();
-                        path.value = c.speed;
-                        if (path.started) m->params.max_speed = c.speed;
-                    } else if (m && m->object_path >= 0) {
+                        path.path_speed_step = c.step;
+                        path.path_speed_target = c.speed;
+                        if (c.step == 0) {
+                            path.path_stopped = c.speed == 0;
+                            path.value = c.speed;
+                            if (path.assigned_track) m->object_path_speed = c.speed;
+                            else if (path.started && c.speed > 0) m->params.max_speed = c.speed;
+                        }
+                    } else if (m && m->object_path >= 0 && c.step == 0) {
                         m->object_path_speed = c.speed;
                     }
                 }
@@ -6246,7 +6253,21 @@ void Simulation::update(Mover& m) {
         }
         break;
     case Action::Type::FollowPath: {
-        if (m.path_paused) {
+        if (m.path_paused) break;
+        if (a.path_speed_step != 0) {
+            float current = m.params.max_speed;
+            if (a.assigned_track && m.object_path_speed > 0) current = m.object_path_speed;
+            if (a.path_stopped) current = 0;
+            const float next = current + a.path_speed_step;
+            const bool reached = a.path_speed_step > 0 ? next >= a.path_speed_target : next <= a.path_speed_target;
+            a.value = reached ? a.path_speed_target : next;
+            if (reached) a.path_speed_step = 0;
+            a.path_stopped = a.value == 0;
+            if (a.assigned_track) m.object_path_speed = a.value;
+            else if (!a.path_stopped) m.params.max_speed = a.value;
+        }
+        if (a.path_stopped) {
+            m.speed = 0;
             break;
         }
         if (!((m.vehicle_like() || a.assigned_track) ? drive(m) : walk(m, 1))) {

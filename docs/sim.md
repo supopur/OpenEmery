@@ -1880,12 +1880,12 @@ vehicles. Speed still follows the turn angles and traffic ahead. The game-data
 test drives short and long vehicles along free-play paths in isolation so queues
 and signals cannot mask steering errors.
 
-`SetCurrentPathSpeed` sets a positive speed in m/s on the front path action,
-including a paused one, without changing its route or direction. Before the
-action starts it changes the speed to apply on start. With no path at the
-front it updates the stored assignment only. Assigning a path alone still
-does not start movement. The optional second argument is **unknown** and
-ignored (LA omits it or passes `false`, Montana passes 1 or 12).
+`SetCurrentPathSpeed(speed, step)` uses a target speed and a signed change per
+path update. Zero step applies immediately, even while paused. A zero speed
+holds the path without discarding its direction or remaining points. A nonzero
+step changes speed on each unpaused update and stops at the target. Without
+a front path action only immediate changes update the stored assignment.
+See the [braking check](legacy/compatibility-checks.md#path-speed-and-arrival).
 
 `SetObjectPath` remembers the assignment. For a vehicle set to `TrackVehicle`, it also
 queues a rail run from the selected end of the path (**likely**, inferred from Montana).
@@ -3109,8 +3109,8 @@ For a walk out of an open house with no footprint, the clicked actor decides whe
 the destination is inside. With a footprint its geometry decides.
 
 Mission 3 checks `HasArrived` after sending people along named paths. We test the
-ground distance to the final point of any matching path, including after movement ends.
-Reverse travel is **unknown**. The base result strings contain five pairs of comments
+ground distance to the first matching path's endpoint, even during another route.
+Direction and path mode select the endpoint. Loop and ping-pong cases need live checks. The base result strings contain five pairs of comments
 (`SUPERV_RES01A/B` through `05A/B`). `GetDefaultCommentForEfficiency` picks variant A
 at estimated thresholds of 90%, 80%, 70% and 60%. On mission success, `GetSuccessComment`
 receives a `MissionScoring` computed from the map's legacy scoring table (injuries, deaths,

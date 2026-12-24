@@ -53,7 +53,8 @@ namespace oe::net {
 // 55: contamination area command.
 // 56: exposure, explicit area operations and the moving contamination emitter action.
 // 57: scripted object animation clocks and loop controls on existing sound handles.
-inline constexpr std::uint32_t kProtocolVersion = 57;
+// 58: cutscene limits, mission timer clock selection and path speed increments.
+inline constexpr std::uint32_t kProtocolVersion = 58;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

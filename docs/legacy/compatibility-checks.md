@@ -139,3 +139,15 @@ They do not test visibility or how occupants enter the candidate list.
   passed the squad check and also passed the civilian check with a positive
   transport count. The final boolean had no effect on these vehicle results.
   The supplied counts were zero and one. No passenger identities were needed.
+
+### Path speed and arrival
+
+In the [911 build](behaviour.md#911-compatibility-measurements), setting speed
+8 immediately, then requesting 0 with step −3, gave **5, 2, 0, 0** on four
+successive path updates. The final change stops at the target. This checks
+the speed update in isolation. Update frequency in a live session remains open.
+
+`HasArrived` resolves the first case-insensitive name match and compares XY
+distance inclusively, regardless of the current route. Endpoint selection
+depends on forward travel and path mode. Check loops and direction changes
+at a turning point separately.

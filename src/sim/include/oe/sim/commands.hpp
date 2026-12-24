@@ -171,6 +171,7 @@ struct RemoveFromRouter {
 struct SetCurrentPathSpeed {
     ObjectId object;
     float speed = 0; // world units per second
+    float step = 0;  // signed speed change per path update, zero applies immediately
 };
 // Holds an object where it is on its path, or lets it go on (GameObject::SetPausePath).
 struct SetPathPaused {

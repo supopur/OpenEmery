@@ -295,6 +295,9 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
 
+Protocol 58 adds the signed path-speed increment and the cutscene camera limit
+flag. The mission timer flag selects a clock. Peers must agree on this version.
+
 Protocol 56 includes the object animation name, start time, offset and playback
 flag in `ChildStates`. A client can pose scenery even if it loaded the model
 after the action ended. The game-only `MoveSound` command now also specifies

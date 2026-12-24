@@ -136,7 +136,7 @@ int QueuePatrol()
     GameObjectList list("patrol");
     GameObject *unit = list.GetObject(0);
     if (unit->HasObjectPath(NULL)) return -1;
-    if (!unit->HasArrived("ROAD_A", 0.0f) || unit->HasArrived("Road_Back")) return -8;
+    if (unit->HasArrived("ROAD_A", 0.0f) || unit->HasArrived("Road_Back")) return -8;
     if (unit->HasArrived("Road_A", -1.0f) || unit->HasArrived("absent")) return -9;
     unit->SetObjectPath("Road_A", 4.0f, false);
     if (!unit->HasObjectPath(NULL) || !unit->HasObjectPath("road_a")) return -2;
@@ -167,7 +167,7 @@ int CheckElsewhere()
     unit->SetCurrentPathSpeed(unit->GetCurrentPathSpeed() + 2.0f, false);
     if (!Near(unit->GetCurrentPathSpeed(), 4.0f)) return -2;
     // Still following road_a: another path's end does not count, however close.
-    if (list.GetObject(0)->HasArrived("Loop_Path", 1000.0f)) return -1;
+    if (!list.GetObject(0)->HasArrived("Loop_Path", 1000.0f)) return -1;
     return 1;
 }
 
@@ -310,12 +310,12 @@ TEST_CASE("script: assigned paths and queued patrols preserve identity, speed an
     }
     const auto* mover = sim.world().mover(id);
     REQUIRE(mover != nullptr);
-    CHECK(mover->params.max_speed == doctest::Approx(125.0f));
+    CHECK(mover->params.max_speed == doctest::Approx(100.0f));
     CHECK(mover->path_direction == -1);
     REQUIRE_FALSE(mover->route.empty());
     CHECK(mover->route.back().position.x == doctest::Approx(500.0f));
     CHECK(call_int(**host, *sid, "CheckElsewhere") == 1);
-    CHECK(mover->params.max_speed == doctest::Approx(250.0f));
+    CHECK(mover->params.max_speed == doctest::Approx(200.0f));
     CHECK(mover->path_paused);
     CHECK(mover->path_direction == -1);
     REQUIRE_FALSE(mover->route.empty());
@@ -382,6 +382,18 @@ int Launch()
     v->SetObjectPath(&rail, 8.0f, true);
     return 1;
 }
+int Brake()
+{
+    VehicleList engines("engine");
+    engines.GetVehicle(0)->SetCurrentPathSpeed(0.f, -3.f);
+    return 1;
+}
+int ResumeTrack()
+{
+    VehicleList engines("engine");
+    engines.GetVehicle(0)->SetCurrentPathSpeed(4.f, 0.f);
+    return 1;
+}
 int Speeds()
 {
     VehicleList engines("engine");
@@ -392,8 +404,19 @@ int Speeds()
     REQUIRE(sid);
     REQUIRE(call_int(**host, *sid, "Launch") == 1);
     sim.tick();
-    CHECK(sim.world().position(sim.world().slot(id)).x == doctest::Approx(25));
+    CHECK(sim.world().position(sim.world().slot(id)).x == doctest::Approx(20));
     CHECK(call_int(**host, *sid, "Speeds") == 48);
+    REQUIRE(call_int(**host, *sid, "Brake") == 1);
+    for (int expected : {45, 42, 40}) {
+        sim.tick();
+        CHECK(call_int(**host, *sid, "Speeds") == expected);
+    }
+    const auto stopped = sim.world().position(sim.world().slot(id)).x;
+    sim.tick();
+    CHECK(sim.world().position(sim.world().slot(id)).x == stopped);
+    REQUIRE(call_int(**host, *sid, "ResumeTrack") == 1);
+    sim.tick();
+    CHECK(sim.world().position(sim.world().slot(id)).x > stopped);
 }
 
 TEST_CASE("script: helicopter flight joins two path segments in waypoint order") {

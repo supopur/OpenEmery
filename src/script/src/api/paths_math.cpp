@@ -433,19 +433,12 @@ bool GameObject::HasArrived(const char* name, float radius) {
     const auto* m = s ? path_mover(*this) : nullptr;
     if (!m || !name || !*name || !std::isfinite(radius) || radius < 0) return false;
     const auto pos = s->world().position(m->slot);
-    // A mover following some other path has not arrived at this one, however close its end is.
-    bool following = false, following_this = false;
-    for (const auto& action : m->actions) {
-        if (action.type != sim::Action::Type::FollowPath || action.path >= s->paths().size()) continue;
-        following = true;
-        following_this = following_this || bridge::equal_ci(s->paths()[action.path].name, name);
-    }
-    if (following && !following_this) return false;
-    // Mission 3 checks the endpoint after the action can already have left the queue.
+    const bool forward = IsForwardOnPath();
     for (const auto& path : s->paths()) {
         if (path.points.empty() || !bridge::equal_ci(path.name, name)) continue;
-        const auto& goal = path.points.back();
-        if (std::hypot(pos.x - goal.x, pos.y - goal.y) <= radius) return true;
+        const bool at_end = forward ? path.mode == 0 : path.mode == 1;
+        const auto& goal = at_end ? path.points.back() : path.points.front();
+        return std::hypot(pos.x - goal.x, pos.y - goal.y) <= radius;
     }
     return false;
 }
@@ -472,10 +465,12 @@ bool Actor::RemoveFromRouter() {
     return true;
 }
 
-void GameObject::SetCurrentPathSpeed(float speed, float) {
+void GameObject::SetCurrentPathSpeed(float speed, float step) {
     const float units = speed * bridge::kUnitsPerScriptSpeed;
-    if (const auto id = bridge::as_object(*this); id && std::isfinite(units) && units > 0) {
-        bridge::execute(sim::cmd::SetCurrentPathSpeed{id, units});
+    const float increment = step * bridge::kUnitsPerScriptSpeed;
+    if (const auto id = bridge::as_object(*this); id && std::isfinite(units) && units >= 0 &&
+        std::isfinite(increment)) {
+        bridge::execute(sim::cmd::SetCurrentPathSpeed{id, units, increment});
     }
 }
 
@@ -494,6 +489,7 @@ float GameObject::GetCurrentPathSpeed() const {
     if (const auto* m = path_mover(*this)) {
         if (!m->actions.empty() && m->actions.front().started &&
             m->actions.front().type == sim::Action::Type::FollowPath) {
+            if (m->actions.front().path_stopped) return 0;
             if (m->actions.front().assigned_track && m->object_path_speed > 0) {
                 return m->object_path_speed / bridge::kUnitsPerScriptSpeed;
             }

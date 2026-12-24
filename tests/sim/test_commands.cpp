@@ -184,7 +184,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::RemoveFromRouter{ObjectId{32}},
         cmd::SetDaySpeed{2.5f},
         cmd::HealPerson{ObjectId{343}, 18.5f},
-        cmd::SetCurrentPathSpeed{ObjectId{82}, 125.0f},
+        cmd::SetCurrentPathSpeed{ObjectId{82}, 125.0f, -5.0f},
         cmd::SetPathPaused{ObjectId{82}, true},
         cmd::SetAreaTerrain{8, "wood"},
         cmd::SetSpawnPointEnabled{"east", true},

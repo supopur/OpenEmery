@@ -158,6 +158,9 @@ struct Action {
     // ExecuteCommand: mode is the cmd::MapTarget::Kind and path the map target index.
     std::uint32_t path = 0; // FollowPath: index into the simulation's paths; SwitchAnim: animation index;
                             // GetEquipment: the equipment (model::Equipment); Cool: ticks sprayed
+    float path_speed_step = 0;
+    float path_speed_target = 0;
+    bool path_stopped = false; // explicit zero speed, independent of SetPausePath
     bool assigned_track = false; // FollowPath started by SetObjectPath on a rail vehicle
     bool land = false;    // Fly: land at the target
     bool auto_extinguish = false; // yields to any new order
