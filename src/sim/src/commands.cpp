@@ -479,7 +479,7 @@ template <class A> void fields(A& a, cmd::SetAtmosphere& c) {
 template <class A> void fields(A&, cmd::FlashNow&) {}
 template <class A> void fields(A& a, cmd::MissionInput& c) { a(c.jump, c.service, c.vehicle_type, c.player); }
 template <class A> void fields(A& a, cmd::SetHighlight& c) { a(c.object, c.enabled); }
-template <class A> void fields(A& a, cmd::SetMessageGroup& c) { a(c.group); }
+template <class A> void fields(A& a, cmd::SetMessageGroup& c) { a(c.group, c.person, c.use_default); }
 template <class A> void fields(A& a, cmd::SetWeather& c) {
     a(c.state);
 }

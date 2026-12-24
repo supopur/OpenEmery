@@ -89,7 +89,7 @@ int Before()
     if (Game::ExistsInjuredPerson()) return -8;
     if (!Game::ExistsNonInjuredPerson()) return -9;
     if (v.IsHealing() || v.IsClassified()) return -10;
-    if (!v.CanBeAsked() || d.CanBeAsked() || dog.CanBeAsked()) return -11;
+    if (v.CanBeAsked() || d.CanBeAsked() || dog.CanBeAsked()) return -11;
     return 1;
 }
 

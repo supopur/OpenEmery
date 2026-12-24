@@ -168,7 +168,12 @@ condition. Objective membership is a separate question.
 
 ### Questioning people
 
-`CanBeAsked` reads a per-person flag associated with message availability.
-`GetMessageGroup` looks up the individual person's group. The source of
-these groups on a loaded map still needs verification. OpenEmery currently
-uses civilian eligibility and the mission default group as approximations.
+Sixteen isolated combinations varied inheritance, personal name length,
+lookup success and reply count. `HasMsgGroup` was true for inheritance or a
+nonempty personal name. `GetMessageGroup` always read the personal field.
+On refresh, `CanBeAsked` became true only if the selected group existed and
+had replies. It reads a cached flag. The personal setters refresh this flag.
+Changing only the map default did not request a refresh in the setter.
+The [campaign survey](../formats/e4m.md#reply-groups-section-13) identifies
+the stored groups. Check whether a later gameplay event refreshes existing
+people after the default changes.

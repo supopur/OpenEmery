@@ -141,15 +141,9 @@ bool Person::Heal(float amount) {
     return injured ? GetLife() < limit : GetHealth() > before;
 }
 
-// Likely eligibility for AskPerson. Mission scripts can still veto the order.
 bool Person::CanBeAsked() const {
     const auto* p = state_of(*this);
-    if (!p || p->role != sim::PersonRole::Civilian || p->rescue_dog || p->injured || p->dead ||
-        p->arrested || p->carried_by) {
-        return false;
-    }
-    const auto* m = mover_of(p->id);
-    return !m || !m->vehicle;
+    return p && p->can_be_asked;
 }
 
 bool Person::IsInjured() const {

@@ -872,9 +872,9 @@ All numbers are **likely**; the original's are unknown.
 - `traffic_control.cpp` samples officers and stationary vehicle lights before movement.
   A stop takes precedence over redirection. Player units, responders and chase vehicles
   ignore these signals. See [traffic](#traffic) for vehicle-mounted controls.
-- **Negotiate** and **AskPerson** take 8 and 3 seconds respectively. For LA's
-  `AskPerson`, `CanBeAsked` accepts uninjured civilian people outside vehicles
-  who are neither arrested nor carried (**likely**, no witness flag modelled).
+- **Negotiate** and **AskPerson** take 8 and 3 seconds respectively.
+  `CanBeAsked` reports [reply availability](legacy/compatibility-checks.md#questioning-people).
+  Command scripts may separately restrict role, health and location.
   **SendPeople** makes civilians within the radius flee.
 - **ScoutArea** queues the same five-second `EActionScout` as house scouting.
   The duration is an estimate. Mine detection is still missing.
@@ -3135,8 +3135,10 @@ True keeps the limits. Exit restores saved limits, game speed and timer holds.
 at the requested spacing (up to 128 named markers). Scripts can show or hide them
 as a group. The viewer uses pulsing ground rings for them and for `SetHighlighted`.
 `StartParticleEffect` reveals and marks the emitter. Particle playback and emitted
-light are still missing. `SetDefaultMessageGroup` supplies the group read by
-`Person::GetMessageGroup`. Per-person overrides and voice selection are open.
+light are still missing. `Game::SetDefaultMessageGroup` changes the map default.
+`Person::SetMessageGroup` selects a group or explicitly disables replies with an
+empty name. `Person::SetDefaultMessageGroup` restores inheritance and clears the
+personal name read by `GetMessageGroup`. Voice selection remains open.
 
 **Police callbacks.** `OnHalt` and `OnRedirectVehicle` let missions reject an
 officer's signal for a particular receiver. `OnHeliHasReachedFollowTarget`

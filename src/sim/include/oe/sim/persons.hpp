@@ -17,6 +17,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <variant>
@@ -158,6 +159,8 @@ struct PersonState {
     std::uint8_t flee_tries = 0;
     std::uint64_t flee_retry = 0;  // tick before which no new flight is started
     std::string escape_path;       // map path name (as scripts give it); empty: none
+    std::optional<std::string> message_group{};
+    bool can_be_asked = false;
     std::string standard_path;
 
     bool wounded_squad() const { return role == PersonRole::Squad && !injured && health < max_health; }

@@ -244,7 +244,7 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 | 10 | `0x8000` DetailPolygon | 1,564 | `28B` + `poly` + `20B` + `lstr8 tex` + `5B` + `u32 n` + `n×108B`: `n` unindexed triangles of 3 vertices of 36 bytes: `3f` position, `u32` color, `2f` uv, `3f` normal (see below) | **confirmed** |
 | 11 | `0x10000` WaitingPoint | 382 | `77B`: bbox `6f`, `u32 0x104`, direction `3f`, centre `3f`, radius `f32`, then bytes and floats, ending with the radius again (**likely**, see below) | **confirmed** |
 | 12 | `0x20000` Sound | 323 | `28B` + `poly` + `lstr16 wav` (e.g. `"Wind01.wav"`) | **confirmed** |
-| 13 | Camera & Squad Groups | 32 maps | No `actor_hdr`: `24B` start cam + `u32 n_cam×(lstr8 + 24B)` (the 24 bytes of a start or named camera are `3f` eye, `f32` yaw, `f32` pitch, `f32` roll: see "Named cameras") + `u32 n_grp×(lstr8 + u32 n_mem×lstr16)` + `lstr8 preset` | **confirmed** |
+| 13 | Cameras & reply groups | 32 maps | No `actor_hdr`: `24B` start cam + `u32 n_cam×(lstr8 + 24B)` (the 24 bytes of a start or named camera are `3f` eye, `f32` yaw, `f32` pitch, `f32` roll: see "Named cameras") + `u32 n_grp×(lstr8 + u32 n_mem×lstr16)` + `lstr8 preset` | **confirmed** |
 | 14 | `0x40000` Bridge install point (`m08,m13,m14`) | 3 | Before `actor_hdr`: `u32 sub_ver (0x102)` + `actor_hdr` + `118B` (see below) | **confirmed** |
 | 15 | `0x80000` StoppingPoint | 27 | `24B` bbox + `u32 sv (0x102)` + `60B` (`6f` + `9f` rot) + `poly` + `lstr16` + `5B` (bus stops / civil targets) | **confirmed** |
 | 16 | Minimap/Pair Lists | 32 maps | `16B` (`4 × f32`) + `u32 (3)` + `4 × (u32 n + n×8B)` + `u8 (0)` | **confirmed** |
@@ -567,6 +567,17 @@ type `Deep Water` (KH: 12,000 cells of 64 units), which the grid does not show.
 once, as templates over a reading and a writing archive, so the two cannot
 disagree.
 
+### Reply groups (section 13)
+
+**Confirmed** on 20 campaign maps. The groups after the cameras hold reply
+keys for questioning people. The trailing preset names the default group.
+Across 44 groups, two are empty. All 330 nonempty explicit assignments
+matched a group on the same map. Another 150 explicitly selected no replies.
+For person modes 1, 2 and 5, the byte retained as `b_no_hall` selects
+inheritance when set. Zero selects the following group name (historical
+property `waiting_point`), including the empty string. The codec exposes
+this as an optional name. See [eligibility](../legacy/compatibility-checks.md#questioning-people).
+
 ### Named cameras (section 13)
 
 The 24 bytes of the start camera and of each named camera (`Camera::GetTransition`,
@@ -619,7 +630,7 @@ use exits of their own medium, falling back to the corresponding entry when abse
   name, category, prototype, bounds, position, rotation, children, animation,
   commands, vehicle/person path), the other entities (bounds, polygon, points,
   street widths, path offsets and mode, spawn lists, a reference string per kind), decal and detail polygon geometry as
-  `Mesh` (detail colors in `Mesh::vertex_colors`), squad groups, freeplay regions,
+  `Mesh` (detail colors in `Mesh::vertex_colors`), reply groups, freeplay regions,
   time gradient, preset, the 256×256 grid.
 - **Strict.** Unknown versions, types, person modes and post-grid flags fail; so do
   trailing bytes.

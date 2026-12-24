@@ -1409,6 +1409,8 @@ struct SetHighlight {
 };
 struct SetMessageGroup {
     std::string group;
+    ObjectId person{}; // no person changes the map default
+    bool use_default = false;
 };
 struct SetWeather {
     std::string state;

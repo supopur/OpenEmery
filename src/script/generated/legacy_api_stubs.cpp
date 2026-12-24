@@ -173,9 +173,6 @@ bool Person::IsPsychologist() const { return false; }
 bool Person::IsRescueDogLeader() const { return false; }
 bool Person::IsShooter() const { return false; }
 void Person::SetFoundByDog(bool) {}
-void Person::SetDefaultMessageGroup() {}
-void Person::SetMessageGroup(const char*) {}
-bool Person::HasMsgGroup() const { return false; }
 void Person::OnAskPerson(Person*) {}
 bool Person::IsAutoTargetEnabled() const { return false; }
 bool Person::IsInSight(int) const { return false; }

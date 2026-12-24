@@ -717,3 +717,42 @@ int Occupants()
     sim.execute(cmd::InjurePerson{person, InjuryReason::Unknown});
     CHECK(call_int(**host, *sid, "Occupants") == 1);
 }
+
+TEST_CASE("script: witnesses distinguish inherited, empty, missing and available reply groups") {
+    auto map = test::flat_map();
+    map.groups = {{"public", {"first"}}, {"silent", {}}, {"local", {"second"}}};
+    map.preset = "public";
+    Simulation sim(map, SimSetup{});
+    sim.execute(cmd::SetMissionActive{true});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "visitor", {}, 0, kNoPlayer});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("witness.script", R"(
+int Witness()
+{
+    GameObjectList people("visitor");
+    Person p(people.GetObject(0));
+    if (!p.HasMsgGroup() || !p.CanBeAsked() || StrCompare(p.GetMessageGroup(), "") != 0) return -1;
+    p.SetMessageGroup("silent");
+    if (!p.HasMsgGroup() || p.CanBeAsked()) return -2;
+    p.SetMessageGroup("");
+    if (p.HasMsgGroup() || p.CanBeAsked()) return -3;
+    p.SetMessageGroup("missing");
+    if (!p.HasMsgGroup() || p.CanBeAsked()) return -4;
+    p.SetMessageGroup("local");
+    if (!p.CanBeAsked() || StrCompare(p.GetMessageGroup(), "local") != 0) return -5;
+    Game::SetDefaultMessageGroup("silent");
+    if (!p.CanBeAsked()) return -6;
+    p.SetDefaultMessageGroup();
+    if (!p.HasMsgGroup() || p.CanBeAsked() || StrCompare(p.GetMessageGroup(), "") != 0) return -7;
+    Game::SetDefaultMessageGroup("public");
+    if (p.CanBeAsked()) return -8;
+    p.SetDefaultMessageGroup();
+    return p.CanBeAsked() ? 1 : -9;
+}
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    CHECK(call_int(**host, *sid, "Witness") == 1);
+}

@@ -775,7 +775,7 @@ class Simulation {
         mission_handler_ = std::move(handler);
         fire_.defer_explosions(mission_handler_ && (is_freeplay() || mission_running()));
     }
-    const std::string& default_message_group() const { return mission_.message_group; }
+    const std::string& default_message_group() const { return default_message_group_; }
     // During server setup only. Carry the running campaign into a fresh map.
     void continue_mission_from(Simulation& previous);
     const MissionStatus& mission_status() const { return mission_.status; }
@@ -1867,6 +1867,9 @@ class Simulation {
     std::vector<MapTrigger> triggers_;
     bool overlaps_trigger(std::uint32_t slot, const MapTrigger& trigger) const;
     std::vector<model::MapCondition> conditions_;
+    std::string default_message_group_;
+    std::unordered_set<std::string> reply_groups_;
+    void refresh_witness(PersonState& person) const;
     model::LegacyMapScoring legacy_scoring_;
     bool condition_met(const model::MapCondition& condition) const;
     void check_conditions();

@@ -274,9 +274,24 @@ void GameObject::SetHighlighted(bool enabled) {
     if (const auto id = bridge::as_object(*this)) command(sim::cmd::SetHighlight{id, enabled});
 }
 
+void Person::SetMessageGroup(const char* group) {
+    if (const auto id = bridge::as_object(*this)) command(sim::cmd::SetMessageGroup{group ? group : "", id});
+}
+
+void Person::SetDefaultMessageGroup() {
+    if (const auto id = bridge::as_object(*this)) command(sim::cmd::SetMessageGroup{"", id, true});
+}
+
 const char* Person::GetMessageGroup() const {
     const auto* s = bridge::simulation();
-    return s ? bridge::intern_name(s->default_message_group()) : "";
+    const auto* p = s ? s->persons().find(bridge::as_object(*this)) : nullptr;
+    return p && p->message_group ? bridge::intern_name(*p->message_group) : "";
+}
+
+bool Person::HasMsgGroup() const {
+    const auto* s = bridge::simulation();
+    const auto* p = s ? s->persons().find(bridge::as_object(*this)) : nullptr;
+    return p && (!p->message_group || !p->message_group->empty());
 }
 
 namespace Game {

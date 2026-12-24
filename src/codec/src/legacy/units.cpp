@@ -196,6 +196,10 @@ std::optional<model::PersonTraits> person_traits(const model::MapObject& object)
     // Gangsters often use civilian prototypes. The placed role and behaviour
     // are what mission scripts inspect when the prisoner leaves the map.
     const auto mode = object.extra.get_int("pmode");
+    // Keep the historical property names so existing native imports still work.
+    if (object.extra.get_int("b_no_hall") == 0) {
+        t.message_group = object.extra.get_string("waiting_point").value_or("");
+    }
     if (mode == 4) {
         t.role = 4; // Drowning. Injury reason alone also occurs on dry, staged civilians.
     } else if (mode == 3) {

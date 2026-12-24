@@ -534,8 +534,13 @@ TEST_CASE("e4m: person traits from the person record") {
     }
     MapObject p = object(MapObjectKind::Person, 5);
     p.extra.set("person_a", hex);
+    REQUIRE(oe::codec::legacy::person_traits(p));
+    CHECK_FALSE(oe::codec::legacy::person_traits(p)->message_group);
+    p.extra.set("b_no_hall", std::int32_t{0});
+    p.extra.set("waiting_point", std::string("witnesses"));
     const auto t = oe::codec::legacy::person_traits(p);
     REQUIRE(t);
+    CHECK(t->message_group == "witnesses");
     CHECK(t->injured);
     CHECK(t->health == 0);
     CHECK(t->life == 650);

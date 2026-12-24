@@ -281,6 +281,10 @@ float MapGeometry::ground_height(float x, float y) const {
 }
 
 Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulation(setup) {
+    default_message_group_ = map.preset;
+    for (const auto& group : map.groups) {
+        if (!group.members.empty()) reply_groups_.insert(lower_ascii(group.name));
+    }
     MapGeometry geometry = MapGeometry::build(map, setup.terrain_types, setup.grid_cell);
     terrain_ = std::move(geometry.terrain);
     grid_ = std::move(geometry.grid);
@@ -6603,6 +6607,10 @@ void Simulation::add_person(ObjectId id, const std::string& prototype, const mod
     const model::PersonPrototype* proto =
         it != setup_.units.end() && it->second.person ? &*it->second.person : nullptr;
     persons_.add(id, proto, traits, squad);
+    if (auto* person = persons_.find(id)) {
+        if (traits) person->message_group = traits->message_group;
+        refresh_witness(*person);
+    }
     if (proto && !proto->paramedic_team && !proto->rescue_dog &&
         (it->second.type == 12 || world_.find_command(world_.slot(id), "Heal") ||
          lower_ascii(prototype).find("doctor") != std::string::npos)) {

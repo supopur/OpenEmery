@@ -9,6 +9,8 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
+#include <string>
 
 namespace oe::model {
 
@@ -50,6 +52,9 @@ struct PersonTraits {
     std::int8_t behaviour = -1; // initial behaviour for that role, -1 keeps the default
     // Words whose meaning is unknown (offsets 0 and 4 of the record, injured bit removed).
     std::uint32_t flags = 0, state = 0;
+
+    // Absent selects the map default. An explicit empty name disables replies.
+    std::optional<std::string> message_group{};
 
     bool operator==(const PersonTraits&) const = default;
 };

@@ -165,6 +165,11 @@ std::string_view action_class_name(const Action& action) {
 
 // --- Commands --------------------------------------------------------------------
 
+void Simulation::refresh_witness(PersonState& person) const {
+    const auto& group = person.message_group ? *person.message_group : default_message_group_;
+    person.can_be_asked = !group.empty() && reply_groups_.contains(fold(group));
+}
+
 void Simulation::continue_mission_from(Simulation& previous) {
     // Named timers sample the simulation tick. Objects, queued actions, selections, triggers
     // and pending callbacks belong to the old map and must stay there.
@@ -399,7 +404,13 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         if (input->vehicle_type >= 0) notify(MissionCall::Kind::BrowserClicked, input->vehicle_type);
         if (input->jump) notify(MissionCall::Kind::JumpToEntry, 0);
     } else if (const auto* group = msg.command.get_if<cmd::SetMessageGroup>()) {
-        mission_.message_group = group->group;
+        if (!group->person) {
+            default_message_group_ = group->group;
+        } else if (auto* person = persons_.find(group->person)) {
+            if (group->use_default) person->message_group.reset();
+            else person->message_group = group->group;
+            refresh_witness(*person);
+        }
     } else if (const auto* highlight = msg.command.get_if<cmd::SetHighlight>()) {
         const auto slot = world_.slot(highlight->object);
         if (slot != World::kNoSlot) {

@@ -54,7 +54,8 @@ namespace oe::net {
 // 56: exposure, explicit area operations and the moving contamination emitter action.
 // 57: scripted object animation clocks and loop controls on existing sound handles.
 // 58: cutscene limits, mission timer clock selection and path speed increments.
-inline constexpr std::uint32_t kProtocolVersion = 58;
+// 59: message group commands can address an individual person.
+inline constexpr std::uint32_t kProtocolVersion = 59;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

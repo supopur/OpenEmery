@@ -295,7 +295,6 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/api/persons.cpp
 
-- [L142](../src/script/src/api/persons.cpp#L142) `Person::CanBeAsked` — Likely eligibility for AskPerson. Mission scripts can still veto the order.
 - [L286](../src/script/src/api/persons.cpp#L286) The bool's meaning is unknown (scripts pass true or a float); it is ignored.
 
 ### src/api/physics.cpp
@@ -635,14 +634,12 @@ The [runtime report](../src/script/src/script_report.cpp) identifies these imple
 
 | Call | Current limit |
 |---|---|
-| `Person::CanBeAsked` | civilian eligibility inferred, no mission witness flag |
 | `GameObject::PushActionScoutArea` | timed scout action only, no mine detection |
 | `GameObject::PushActionJump` | estimated arc and timing, optional flag ignored |
 | `GameObject::HasBlockedPerson` | bounds overlap with a flagged person |
 | `GameObject::PushActionContaminationByObject` | exposure and tracking, emitter visuals pending |
 | `Game::CreateAreaLightsAroundTrigger` | up to 128 named ground markers |
 | `Game::SetDefaultMessageGroup` | group stored, voice selection pending |
-| `Person::GetMessageGroup` | mission default only |
 | `GameObject::SetHighlighted` | mission ground ring |
 | `Audio::PlayTextureVideo` | up to eight silent material videos per player |
 | `GameObject::HasArrived` | loop and ping-pong endpoints need validation |

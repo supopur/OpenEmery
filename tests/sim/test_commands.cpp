@@ -241,7 +241,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::FlashNow{},
         cmd::MissionInput{true, 2, 24, PlayerId{1}},
         cmd::SetHighlight{ObjectId{401}, true},
-        cmd::SetMessageGroup{"second"},
+        cmd::SetMessageGroup{"second", ObjectId{31}, true},
         cmd::ContaminationArea{ObjectId{402}, cmd::ContaminationKind::Biological, 175, cmd::AreaOperation::Check},
         cmd::Expose{ObjectId{403}, cmd::ContaminationKind::Atomic},
         cmd::ContaminationByObject{ObjectId{405}, ObjectId{406}, cmd::ContaminationKind::Chemical, 75},

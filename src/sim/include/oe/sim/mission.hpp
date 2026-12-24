@@ -94,7 +94,6 @@ struct MissionState {
     std::array<std::int32_t, kCasualtyGroupCount> deaths{};
     std::uint32_t comment_ticks = 0;
     std::uint64_t started_tick = 0;
-    std::string message_group;
     bool update_on_pause = false; // Game::EnableUpdateMissionOnPause
     struct PoliceSignal {
         std::uint64_t serial = 0; // the officer's action

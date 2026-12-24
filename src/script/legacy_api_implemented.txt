@@ -1533,3 +1533,6 @@ GameObject::SetHighlighted(bool)
 Game::CreateAreaLightsAroundTrigger(const char*,const char*,float)
 Game::SetDefaultMessageGroup(const char*)
 Person::GetMessageGroup() const
+Person::HasMsgGroup() const
+Person::SetMessageGroup(const char*)
+Person::SetDefaultMessageGroup()
