@@ -25,6 +25,7 @@
 #include "oe/sim/events.hpp"
 
 #include <cstdint>
+#include <limits>
 #include <map>
 #include <optional>
 #include <string>
@@ -204,6 +205,9 @@ struct Waypoint {
     // 0: steered along the route as usual.
     std::int8_t gear = 0;
     bool divided = false; // a solid centre strip separates the lanes
+    // How the body stands here at the end of a leg with a gear (NaN: along the leg). It turns
+    // evenly on the way, so the vehicle takes the very poses the search tested.
+    float heading = std::numeric_limits<float>::quiet_NaN();
 
     float lane_distance(float lane) const { return half_width * (divided ? 0.5f : lane); }
 };
@@ -256,6 +260,9 @@ struct Mover {
     bool ignore_area = false;
     float jam_time = 0;      // vehicles: how long it has hardly moved (backing up included)
     float recovery_delay = 0; // seconds before another local vehicle search
+    Vec3 stranded_at{};       // vehicles: where it last got anywhere, and how long ago with nothing
+    float stranded_time = 0;  // but walls in its way
+    bool rerouted = false;    // it has left a street it could not get along, once for each order
     std::uint8_t recovery_tries = 0; // searches since the last new route or success: each waits longer
     float idle_time = 0;     // seconds without getting 300 units from idle_anchor (traffic: stuck removal)
     Vec3 idle_anchor{};      // where the vehicle was when idle_time started

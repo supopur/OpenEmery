@@ -364,3 +364,104 @@ TEST_CASE("water navigation: a mapped channel cannot take a ship through shallow
     for (int tick = 0; tick < 200; ++tick) sim.tick();
     CHECK(distance_xy(ship.position, sim.world().position(sim.world().slot(id))) < 1);
 }
+
+TEST_CASE("road graph: the link from a side street into a wide road is as narrow as the side street") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-1500, 0, 0}, {1500, 0, 0}}, 400, "motorway");
+    test::add_street(map, {{0, 1500, 0}, {0, 300, 0}}, 100, "slip road");
+    const auto g = RoadGraph::build(map);
+    REQUIRE(g.joins() == 1);
+    int links = 0;
+    for (const auto& e : g.edges()) {
+        if (e.street == 1 && e.length < 400) {
+            ++links;
+            CHECK(e.half_width == doctest::Approx(200)); // 800 put its lane on the verge beside it
+        }
+    }
+    CHECK(links == 1);
+}
+
+TEST_CASE("road graph: a route leaves its street and enters the last one by the end that is open") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-1000, -500, 0}, {1000, -500, 0}, {1000, 500, 0}, {-1000, 500, 0}, {-1000, -500, 0}}, 100);
+    const auto g = RoadGraph::build(map);
+    const auto from = g.nearest({200, -500, 0}, false, 50), to = g.nearest({200, 500, 0}, false, 50);
+    REQUIRE(from);
+    REQUIRE(to);
+    RouteScratch scratch;
+    std::vector<RoutePoint> route;
+    REQUIRE(g.find_route(*from, *to, scratch, route));
+    CHECK(passes_near(route, {1000, 0, 0}, 600)); // the short way, by the east side
+    CHECK(route_length(route) == doctest::Approx(2600).epsilon(0.02));
+    const auto& e = g.edges()[from->edge];
+    const auto east = g.nodes()[e.a].x > g.nodes()[e.b].x ? e.a : e.b;
+    REQUIRE(g.find_route(*from, *to, scratch, route, std::numeric_limits<float>::quiet_NaN(), nullptr, nullptr, east));
+    CHECK(route_length(route) == doctest::Approx(3400).epsilon(0.02));
+}
+
+TEST_CASE("vehicle planner: every pose of a way is free with the heading it gives") {
+    // A gap of 180 for a vehicle 100 wide and 240 long, well aside of the straight line.
+    ObstacleSet walls;
+    walls.add({600, -900, 30, 810, 0, 0, 200, ObjectId{1}});  // y -1710 .. -90
+    walls.add({600, 1000, 30, 910, 0, 0, 200, ObjectId{2}});  // y 90 .. 1910
+    const auto body = [](Vec3 p, float heading) { return Obstacle{p.x, p.y, 120, 50, heading, 0, 150, {}}; };
+    VehiclePlanRequest request;
+    request.start = {0, 500, 0};
+    request.heading = 0.37f; // no multiple of the search's headings
+    request.goal = {1300, -500, 0};
+    request.turn_radius = 200;
+    request.ground = [&](Vec3 p, float heading, bool& road) {
+        road = false;
+        return walls.blocked(body(p, heading)) ? -1.0f : 1.0f;
+    };
+    VehiclePlanResult result;
+    REQUIRE(plan_around(request, result));
+    REQUIRE(result.reached);
+    REQUIRE(result.headings.size() == result.points.size());
+    Vec3 last = request.start;
+    float facing = request.heading;
+    for (std::size_t i = 0; i < result.points.size(); ++i) {
+        CHECK_FALSE(walls.blocked(body(result.points[i], result.headings[i])));
+        const float moved = distance_xy(last, result.points[i]);
+        // No sharper than it can steer.
+        CHECK(std::abs(wrap_angle(result.headings[i] - facing)) <= moved / request.turn_radius * 1.1f + 0.01f);
+        last = result.points[i];
+        facing = result.headings[i];
+    }
+}
+
+TEST_CASE("vehicle planner: a place that is walled in is given up early") {
+    ObstacleSet walls;
+    for (const float side : {-1.0f, 1.0f}) {
+        walls.add({3000 + side * 400, 0, 30, 430, 0, 0, 200, ObjectId{1}});
+        walls.add({3000, side * 400, 430, 30, 0, 0, 200, ObjectId{2}});
+    }
+    VehiclePlanRequest request;
+    request.goal = {3000, 0, 0};
+    request.goal_radius = 100;
+    request.budget = 60000;
+    request.ground = [&](Vec3 p, float heading, bool& road) {
+        road = false;
+        return walls.blocked({p.x, p.y, 100, 50, heading, 0, 150, {}}) ? -1.0f : 1.0f;
+    };
+    VehiclePlanResult result;
+    plan_around(request, result);
+    CHECK_FALSE(result.reached);
+    CHECK(result.tried <= 6000);
+}
+
+TEST_CASE("ground flood: measures the way round a wall and does not get into a closed yard") {
+    ObstacleSet walls;
+    walls.add({500, 0, 30, 800, 0, 0, 200, ObjectId{1}});
+    for (const float side : {-1.0f, 1.0f}) {
+        walls.add({-900 + side * 300, 0, 30, 330, 0, 0, 200, ObjectId{2}});
+        walls.add({-900, side * 300, 330, 30, 0, 0, 200, ObjectId{3}});
+    }
+    const GroundFlood flood({0, 0, 0}, 2000, [&](Vec3 p, float heading) {
+        return !walls.blocked({p.x, p.y, 100, 50, heading, 0, 150, {}});
+    });
+    CHECK(flood.distance({300, 0, 0}) == doctest::Approx(300).epsilon(0.35));
+    CHECK(flood.distance({1000, 0, 0}) > 1700); // 1000 through the wall
+    CHECK(flood.distance({-900, 0, 0}) < 0);
+    CHECK(flood.tried() > 0);
+}

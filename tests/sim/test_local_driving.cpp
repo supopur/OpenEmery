@@ -493,3 +493,97 @@ TEST_CASE("local driving: queued traffic stays in its own lane while the adjacen
     }
     CHECK_FALSE(sim.world().exists(ObjectId{3}));
 }
+
+TEST_CASE("local driving: a car leaves a walled yard by its gate, not towards the nearest street") {
+    // The street south is 700 away behind the wall; the gate opens north, onto the other street.
+    model::Map map = test::flat_map();
+    test::add_street(map, {{-1900, -900, 0}, {1900, -900, 0}}, 120, "south");
+    test::add_street(map, {{-1900, 1200, 0}, {1900, 1200, 0}}, 120, "north");
+    test::add_street(map, {{1500, -900, 0}, {1500, 1200, 0}}, 120, "east");
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {0, -100, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::House, 8, {0, -500, 0}, {600, 20, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::House, 9, {-600, 0, 0}, {20, 500, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::House, 10, {600, 0, 0}, {20, 500, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::House, 11, {-400, 500, 0}, {220, 20, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::House, 12, {400, 500, 0}, {220, 20, 0}));
+    Simulation sim(map, {});
+    const ObjectId car{7};
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::MoveTo{car, {-1200, -960, 0}});
+    REQUIRE(run_until_idle(sim, car, 60));
+    CHECK(distance_xy(position_of(sim, car), {-1200, -960, 0}) < 250);
+    CHECK(sim.driving_stats().static_blocks == 0);
+    CHECK(sim.driving_stats().phasings == 0);
+}
+
+TEST_CASE("local driving: a car past which a wall was built gives its order up instead of standing for ever") {
+    model::Map map = test::flat_map();
+    test::add_street(map, {{-1900, 0, 0}, {1900, 0, 0}}, 120, "street");
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1500, -120, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::House, 8, {600, 0, 0}, {30, 2040, 0}));
+    Simulation sim(map, {});
+    const ObjectId car{7};
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::MoveTo{car, {1500, 0, 0}});
+    CHECK(run_until_idle(sim, car, 150));
+    CHECK(position_of(sim, car).x < 600);
+}
+
+TEST_CASE("local driving: a car goes round a person who stands in its way") {
+    model::Map map = test::flat_map();
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {0, 0, 0}));
+    Simulation sim(map, {});
+    const ObjectId car{7};
+    const ObjectId person = sim.world().next_id();
+    // At the corner of its bonnet: a step that touches no more than now was "free" to the plan.
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "bystander", {139, 40, 0}, 0, kNoPlayer});
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::MoveTo{car, {1500, 0, 0}});
+    REQUIRE(run_until_idle(sim, car, 60));
+    CHECK(distance_xy(position_of(sim, car), {1500, 0, 0}) < 200);
+    CHECK(distance_xy(position_of(sim, person), {139, 40, 0}) < 1);
+}
+
+TEST_CASE("local driving: the way a person beside the bonnet faces makes no plan the driver refuses") {
+    // The car stands askew: a box turned with the person is up to 6 units narrower towards it than
+    // the driver's, and a plan past the one touched the other.
+    constexpr float kHeading = 0.43f;
+    const Vec3 ahead{std::cos(kHeading), std::sin(kHeading), 0}, right{ahead.y, -ahead.x, 0};
+    for (const float gap : {18.5f, 20.f, 22.f, 23.f, 24.f}) {
+        CAPTURE(gap);
+        Simulation sim(test::flat_map(), {});
+        const ObjectId car = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "car", {}, kHeading, PlayerId{1}});
+        const MoverParams& size = sim.world().mover(car)->params;
+        const Vec3 beside = ahead * (std::max(size.length, 100.f) * 0.5f + 30) +
+                            right * (std::max(size.width, 60.f) * 0.5f + gap);
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "bystander", beside, kHeading, kNoPlayer});
+        const Vec3 goal = ahead * 1500;
+        sim.submit(cmd::MoveTo{car, goal});
+        float blocked = 0;
+        for (int tick = 0; tick < 600; ++tick) {
+            sim.tick();
+            blocked = std::max(blocked, sim.world().mover(car)->blocked_time);
+        }
+        CHECK(blocked == 0);
+        CHECK(distance_xy(position_of(sim, car), goal) < 200);
+    }
+}
+
+TEST_CASE("local driving: a stopped car at the side of a wide street is passed without a planned manoeuvre") {
+    model::Map map = test::flat_map();
+    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 150);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1700, -150, 0}));
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 8, {0, -200, 0}));
+    Simulation sim(map, {});
+    const ObjectId car{7};
+    sim.submit(cmd::SetOwner{car, PlayerId{1}});
+    sim.submit(cmd::MoveTo{car, {1700, -150, 0}});
+    sim.tick();
+    for (const Waypoint& point : sim.world().mover(car)->route) {
+        CHECK(point.gear == 0);
+    }
+    REQUIRE(run_until_idle(sim, car, 30));
+    CHECK(distance_xy(position_of(sim, car), {1700, -150, 0}) < 200);
+    CHECK(sim.driving_stats().vehicle_blocks == 0);
+}

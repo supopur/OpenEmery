@@ -173,7 +173,7 @@ RoadGraph RoadGraph::build(const model::Map& map, const Options& options) {
                 link.a = at_i;
                 link.b = at_j;
                 link.length = distance_xy(g.nodes_[at_i], g.nodes_[at_j]);
-                link.half_width = std::max(segs[i].half_width, segs[j].half_width);
+                link.half_width = std::min(segs[i].half_width, segs[j].half_width);
                 link.street = segs[i].street;
                 link.water = segs[i].water;
                 links.push_back(link);
@@ -191,6 +191,12 @@ RoadGraph RoadGraph::build(const model::Map& map, const Options& options) {
                 continue;
             }
             const Vec3 p = g.nodes_[end];
+            float end_half_width = 1e30f;
+            for (const auto& seg : segs) {
+                if (seg.street == s && (seg.a == end || seg.b == end) && seg.half_width > 0) {
+                    end_half_width = seg.half_width;
+                }
+            }
             float best = 1e30f, best_t = 0;
             std::size_t best_seg = segs.size();
             for (std::size_t k = 0; k < segs.size(); ++k) {
@@ -231,7 +237,9 @@ RoadGraph RoadGraph::build(const model::Map& map, const Options& options) {
             link.a = end;
             link.b = target;
             link.length = distance_xy(p, g.nodes_[target]);
-            link.half_width = seg.half_width;
+            // As wide as the street that ends here: with a motorway's width its lane lay hundreds of
+            // units beside the slip road that this link carries on.
+            link.half_width = std::min(seg.half_width, end_half_width);
             link.street = s;
             link.water = seg.water;
             links.push_back(link);
@@ -416,14 +424,15 @@ std::optional<RoadGraph::Place> RoadGraph::nearest(Vec3 p, bool water, float max
 bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, std::vector<RoutePoint>& out,
                            float start_heading,
                            std::vector<std::uint32_t>* expanded,
-                           const std::vector<std::uint32_t>* closed) const {
+                           const std::vector<std::uint32_t>* closed, std::uint32_t not_out,
+                           std::uint32_t not_in) const {
     out.clear();
     if (from.edge >= edges_.size() || to.edge >= edges_.size()) {
         return false;
     }
     const RoadEdge& fe = edges_[from.edge];
     const RoadEdge& te = edges_[to.edge];
-    if (from.edge == to.edge) {
+    if (from.edge == to.edge && not_out == kNone && not_in == kNone) {
         out.push_back({from.point, fe.half_width});
         out.push_back({to.point, fe.half_width});
         return true;
@@ -464,8 +473,8 @@ bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, 
         const bool back = d.x * std::cos(start_heading) + d.y * std::sin(start_heading) < 0;
         return back && distance_xy(nodes_[node], from.point) > 1 ? turn_cost : 0.0f;
     };
-    relax(fe.a, fe.length * from.t + behind(fe.a), kNone);
-    relax(fe.b, fe.length * (1 - from.t) + behind(fe.b), kNone);
+    if (fe.a != not_out) relax(fe.a, fe.length * from.t + behind(fe.a), kNone);
+    if (fe.b != not_out) relax(fe.b, fe.length * (1 - from.t) + behind(fe.b), kNone);
     // The goal is reached through either end of its edge; the best total wins.
     float best = 1e30f;
     std::uint32_t best_end = kNone;
@@ -482,7 +491,7 @@ bool RoadGraph::find_route(const Place& from, const Place& to, RouteScratch& s, 
         if (expanded) {
             expanded->push_back(node);
         }
-        if (node == te.a || node == te.b) {
+        if ((node == te.a || node == te.b) && node != not_in) {
             const float total = s.cost[node] + te.length * (node == te.a ? to.t : 1 - to.t);
             if (total < best) {
                 best = total;

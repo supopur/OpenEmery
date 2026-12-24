@@ -890,10 +890,28 @@ bool NavMesh::footprint_passable(MoverClass c, WalkRect r) const {
             const double x = double(p.x) - r.x, y = double(p.y) - r.y;
             a[j] = {co * x + si * y, co * y - si * x};
         }
-        n = clip(a, n, b, [&](Local p) { return r.half_length + p.x; });
-        n = clip(b, n, a, [&](Local p) { return r.half_length - p.x; });
-        n = clip(a, n, b, [&](Local p) { return r.half_width + p.y; });
-        n = clip(b, n, a, [&](Local p) { return r.half_width - p.y; });
+        // Most polygons near a vehicle lie beside it or wholly under it: only a side they
+        // reach over needs cutting.
+        double x0 = a[0].x, x1 = x0, y0 = a[0].y, y1 = y0;
+        for (int j = 1; j < n; ++j) {
+            x0 = std::min(x0, a[j].x);
+            x1 = std::max(x1, a[j].x);
+            y0 = std::min(y0, a[j].y);
+            y1 = std::max(y1, a[j].y);
+        }
+        if (x0 >= r.half_length || x1 <= -r.half_length || y0 >= r.half_width || y1 <= -r.half_width) {
+            return;
+        }
+        const auto cut = [&](bool needed, auto distance) {
+            if (needed) {
+                n = clip(a, n, b, distance);
+                std::copy_n(b.begin(), n, a.begin());
+            }
+        };
+        cut(x0 < -r.half_length, [&](Local p) { return r.half_length + p.x; });
+        cut(x1 > r.half_length, [&](Local p) { return r.half_length - p.x; });
+        cut(y0 < -r.half_width, [&](Local p) { return r.half_width + p.y; });
+        cut(y1 > r.half_width, [&](Local p) { return r.half_width - p.y; });
         double twice = 0;
         for (int j = 0; j < n; ++j) {
             const auto next = a[(j + 1) % n];

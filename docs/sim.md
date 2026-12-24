@@ -905,21 +905,22 @@ All numbers are **likely**; the original's are unknown.
 `PushActionMoveFollow` on a vehicle is `cmd::Pursue` (`src/sim/src/pursuit.cpp`). This is OpenEmery's own
 design; the original's chasing was script-driven and every number here is a choice.
 
-- **Pursuer**: drives the trail its quarry left (the newest point of it within 350), else the road graph to
-  where the quarry is. Where the trail doubles back (the quarry backed out of a bay or a hedge)
-  those points are left out, so the pursuer does not shunt to and fro where the quarry reversed.
-  It re-plans every 8 ticks on a trail, 20 on the roads; a manoeuvre is driven to its end first,
-  unless the quarry is more than 800 from where it leads. (Until 2026-12-21 the re-plan counter,
-  a byte, wrapped to 255 during a manoeuvre, and the pursuer drove on for 12.75 s to where the
-  quarry had been.) Top speed 1.15x, 1.3x over 600 behind, 1.45x over 1500; lights and siren on; no
-  waiting at junctions; goes round slower traffic. In a chase corners are taken at twice the grip of
-  ordinary driving (900 instead of 450, "Vehicles: local driving") and the turning
+- **Pursuer**: drives the trail its quarry left (the newest point of it within 350), else the road
+  graph to where the quarry is. Where the trail doubles back (the quarry backed out of a bay or a
+  hedge) those points are left out, so the pursuer does not shunt to and fro where the quarry
+  reversed. It re-plans every 8 ticks on a trail, 20 on the roads; a manoeuvre is driven to its end
+  first, unless the quarry is more than 800 from where it leads; its first 500 units always are, or
+  a pursuer left far behind steers back into the wall it is backing away from. (Until 2026-12-21 the
+  re-plan counter, a byte, wrapped to 255 during a manoeuvre, and the pursuer drove on for 12.75 s
+  to where the quarry had been.) Top speed 1.15x, 1.3x over 600 behind, 1.45x over 1500; lights and
+  siren on; no waiting at junctions; goes round slower traffic. In a chase corners are taken at
+  twice the grip of ordinary driving (900 instead of 450, "Vehicles: local driving") and the turning
   radius is 0.75x for police and 0.6x for evaders, with the tail drawn sliding out (`Mover::slide`).
   Nobody passes through a vehicle in a chase, and a stuck pursuer recovers like a player's vehicle
   (a local manoeuvre, "Vehicles: leaving the road"); the getaway car is not an obstacle to its
-  pursuers' lane choice, so they stay behind it instead of swerving round it. Several pursuers queue behind each
-  other at the leader's speed. The action ends when the quarry stands and the pursuer is within 600 (or
-  queued within 1500).
+  pursuers' lane choice, so they stay behind it instead of swerving round it. Several pursuers queue
+  behind each other at the leader's speed. The action ends when the quarry stands and the pursuer is
+  within 600 (or queued within 1500).
 - **Traffic** (nobody's cars, not responding, not chased) pulls over and slows for a siren behind it.
 - **Getaway car** (nobody's, vehicle type 28 `VT_GANGSTER_GETAWAY`): runs at 1.2x. When its own actions
   (a script's escape path) are done, it picks roads six junctions ahead. The simulation
@@ -1426,7 +1427,8 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   at the same height (z within 150), both segments are split at a shared node (also
   where one street passes through another's point); a street end within
   max(60, the other street's half width) of another street joins it with a short
-  edge. Bridges stay apart from the roads below them.
+  edge, as wide as the narrower of the two (with a motorway's width, the lane of a slip road's
+  last stretch lay 400 units beside it, D-152). Bridges stay apart from the roads below them.
 - Streets mostly over water (water cells of the nav grid) are waterways, a network
   of their own for boats (KH's river `Fluss`).
 - Routing: the nearest point of the network to the vehicle (within 4,000 units;
@@ -1533,8 +1535,11 @@ part of its results. It shares the index's cell arithmetic (`cell_coord`, `cell_
   it stays put while the first passes); the first waits 4 s before it backs off in turn. A
   vehicle against a wall backs off after 1.5 s (an evader: 0.6 s). A vehicle crossing in
   front is waited for. A stalled vehicle driving to a point can try local hybrid A*
-  after 2 seconds. Every recovery step still checks collisions. A blocked path can remain
-  blocked indefinitely, including when every camera moves away.
+  after 2 seconds. Every recovery step still checks collisions. A player's vehicle that has stood
+  for 15 s without getting 150 units further may leave the street it is on for another, once per
+  order; after 60 s its move order ends (`Simulation::stranded`). Waiting for a vehicle that is
+  itself on its way does not count. Other vehicles can remain blocked indefinitely, including when
+  every camera moves away.
 - Waggons coupled behind a vehicle and what it carries are never in its way; vehicles
   loaded on or inside another are not in the collision index.
 - On the ground: a vehicle stands on the terrain under its wheels (4 points at 0.4 of
@@ -1689,11 +1694,16 @@ The lane is checked for buildings and props along the whole route. Stopped vehic
 snapshot only within 900 units plus both half-lengths. Driveways and final approaches
 use full footprint checks. Planned manoeuvres already check the vehicle's turning pose.
 
-`Simulation::clear_road` tries a detour from 350 units before an obstruction to 300
-past it. If traffic prevents a complete route, the planner retries against permanent
-obstacles alone. Live collision checks, passing and local recovery handle traffic as
-the vehicle reaches it. Only a remaining obstruction closes the edge for another road
-search (up to four retries). Traffic following map paths and chases skip the lane check.
+`Simulation::clear_road` first asks whether moving over sideways within the lane, as far as and no
+faster than the driver can (`choose_lane_shift`), gets by: most of what stands at the kerb needs no
+more, and a planned manoeuvre is slow. Else it tries a detour from 350 units before an obstruction
+to 300 past it, or from the vehicle to the street when the way out to the street is what is blocked.
+Where the next street's lane starts more than 250 units from the last one's end, the ground between
+them is checked too. If traffic prevents a complete route, the planner retries against permanent
+obstacles alone. Live collision checks, passing and local recovery handle traffic as the vehicle
+reaches it. Only a remaining obstruction closes the edge for another road search (up to six, and
+none after 60,000 poses). When every one is obstructed the vehicle goes as near as it can; it
+refuses only if it cannot get anywhere. Traffic following map paths and chases skip the lane check.
 
 ### Vehicles: local driving
 
@@ -1798,56 +1808,64 @@ before writing shared navigation data. Shutdown joins the active search and drop
 
 ### Vehicles: leaving the road
 
-A vehicle's route follows the streets (A* on the road graph). When that route ends more than
-150 units from the target, or the final leg off the road is blocked, `Simulation::detour`
-plans the rest with `plan_around` (`oe/sim/obstacles.hpp`): a hybrid A* over position and 16
-headings, arcs forwards and in reverse (three-point turns; reverse costs double, changing
-direction 200) no tighter than the turning circle, guided by a coarse distance field around obstacles.
-For a point goal Detour also finds a corridor through the allowed terrain.
-The search favours poses near its bends, with a penalty capped at 500.
-A blocked endpoint still permits a partial approach. A rejoin along a line
-keeps the distance field to all its possible goals. The vehicle follows the planned
-way exactly (`Waypoint::gear`, `manoeuvre`), slower in turns and in reverse.
+A vehicle's route follows the streets (A* on the road graph). When that route ends more than 150
+units from the target, or the final leg off the road is blocked, `Simulation::detour` plans the rest
+with `plan_around` (`oe/sim/obstacles.hpp`): a hybrid A* over position and 32 headings counted from
+the one it starts with, arcs forwards and in reverse (three-point turns; reverse costs double,
+changing direction 200) no tighter than the turning circle, guided by a coarse distance field around
+obstacles. For a point goal Detour also finds a corridor through the allowed terrain. The search
+favours poses near its bends, with a penalty capped at 500. A blocked endpoint still permits a
+partial approach. A rejoin along a line keeps the distance field to all its possible goals. The
+vehicle follows the planned way exactly (`Waypoint::gear`, `manoeuvre`), slower in turns and in
+reverse, turning evenly to the heading the plan gives each point (`Waypoint::heading`), so it takes
+the poses that were tested.
 
-A vehicle at the playable boundary may have a clear centre line while part of
-its body still lies outside the navigation mesh. The first turn would fail the
-footprint check even halfway through the step. In this case the solver first
-looks straight ahead or behind for a pose fully on allowed terrain, up to one
-vehicle length away. With no rotation the two footprints cover that whole
-movement. The vehicle drives this short leg with normal collision checks before
-steering onto the planned route.
-The planner checks the whole footprint with 10 units of side clearance against
-passable mesh polygons, the collision shapes of buildings and props and
-stationary vehicles and people. Off the road costs 3 per unit and leaving the road
-2500 once. The final manoeuvre starts 600 units back along the street route, interpolating
-within a long edge. Shorter routes and trips without a road start the manoeuvre at the vehicle.
-This retains the road around a block even when the destination is close across the block.
-A blocked approach to the first street is repaired locally by `clear_road`, rejoining the
-route beyond the obstruction. At most 60,000 poses for the final manoeuvre; if the target is not reached the vehicle drives as near
-as was found. Boats and ships do not do this. When a player vehicle stalls while steering or driving a
-manoeuvre, it takes a fresh obstacle snapshot and searches up to 12,000 poses, including
-reverse. The merge point is the first free place at least 1,000 units or three vehicle
-lengths along the remaining route, or the end if closer. The solver tries up to 48 places
-150 units apart. Outside a chase, a player unit can spend all 48 on one long queue.
-It pays 100 to cross the kerb and 1.25 per unit off road during recovery, even when
-drive-through recovery is disabled. Other searches for a way out try 12 places per
-leg and pay 600 and 3 respectively. If the vehicle already touches something, the second try lets
-it move out of that only within 0.75 of its length of where it stands. The goal is not that one
-place but the route from there on, about 2,500 units of it (`VehiclePlanRequest::goal_line`): the
-search ends on any point of it, driving forwards and facing along it within 0.7 rad, and the route
-goes on from the segment it joined (`VehiclePlanResult::goal_segment`). Aimed at one point, with any
-heading, a getaway leaving a car park looped round to touch it and was left a hairpin onto the
-street from there (2026-12-21). The vehicle drives the
-detour exactly and resumes the remaining route. A failed search leaves the previous route and
-gridlock timers intact.
-A blocked manoeuvre more than 1.5 vehicle lengths (clamped to 400–800 units) from
-the end keeps retrying instead of reporting arrival after 8 s.
-Searches are spaced at least 5 s apart on the same order and use the same worker as initial
-planning. Commandable units on scripted patrols can also reverse and rejoin their
-path. A nearby signal alone does not reset a unit's jam timer, even when the unit
-has no player owner. Actual red lights and scripted stops still hold the unit.
-Ordinary map traffic does not trigger recovery. Occupied
-getaways can recover on scripted paths even before pursuit. In a chase both the
+The coarse distance field (`WayToGoal`, cells of 60 units or more, a cell being free if the
+vehicle fits anywhere in it in one of four directions) counts what the ground costs, and ends
+1,500 units past the start. When it does not come near the start at all, the search gets 6,000
+poses instead of its full budget: one of the two is shut in.
+
+**Which street a place belongs to** (`Simulation::access`): the nearest one is often behind a wall.
+If the straight way there is blocked, `GroundFlood` (60-unit cells, 2,400 units around) measures
+the drive from the place to the streets, and the nearest by that is taken, for the start and the
+target. When the route sets off more than 0.9 rad to the side or backwards, the turn is planned
+too (`depart`).
+
+A vehicle at the playable boundary may have a clear centre line while part of its body still lies
+outside the navigation mesh. The first turn would fail the footprint check even halfway through the
+step. In this case the solver first looks straight ahead or behind for a pose fully on allowed
+terrain, up to one vehicle length away. With no rotation the two footprints cover that whole
+movement. The vehicle drives this short leg with normal collision checks before steering onto the
+planned route. The planner checks the whole footprint with 4 units of side clearance against
+passable mesh polygons, the collision shapes of buildings and props and stationary vehicles and
+people, which have the very box the driver's collision check gives them (`mover_box`; a person's is
+not turned with them). Off the road costs 3 per unit and leaving the road 2500 once. The final
+manoeuvre starts 600 units or more back along the street route, from the vehicle's lane, where it
+fits, interpolating within a long edge. Shorter routes and trips without a road start the manoeuvre
+at the vehicle. This retains the road around a block even when the destination is close across the
+block. A blocked approach to the first street is repaired locally by `clear_road`, rejoining the
+route beyond the obstruction. At most 60,000 poses for the final manoeuvre; if the target is not
+reached the vehicle drives as near as was found. Boats and ships do not do this. When a player
+vehicle stalls while steering or driving a manoeuvre, it takes a fresh obstacle snapshot and
+searches up to 20,000 poses, including reverse. The merge point is the first free place at least
+1,000 units or three vehicle lengths along the remaining route, or the end if closer. The solver
+tries up to 48 places 150 units apart. Outside a chase, a player unit can spend all 48 on one long
+queue. It pays 100 to cross the kerb and 1.25 per unit off road during recovery, even when
+drive-through recovery is disabled. Other searches for a way out try 12 places per leg and pay 600
+and 3 respectively. If the vehicle already touches something, the second try lets it move out of
+that only within 0.75 of its length of where it stands. The goal is not that one place but the route
+from there on, about 2,500 units of it (`VehiclePlanRequest::goal_line`): the search ends on any
+point of it, driving forwards and facing along it within 0.7 rad, and the route goes on from the
+segment it joined (`VehiclePlanResult::goal_segment`). Aimed at one point, with any heading, a
+getaway leaving a car park looped round to touch it and was left a hairpin onto the street from
+there (2026-12-21). The vehicle drives the detour exactly and resumes the remaining route. A failed
+search leaves the previous route and gridlock timers intact. A blocked manoeuvre more than 1.5
+vehicle lengths (clamped to 400–800 units) from the end keeps retrying instead of reporting arrival
+after 8 s. Searches are spaced at least 5 s apart on the same order and use the same worker as
+initial planning. Commandable units on scripted patrols can also reverse and rejoin their path. A
+nearby signal alone does not reset a unit's jam timer, even when the unit has no player owner.
+Actual red lights and scripted stops still hold the unit. Ordinary map traffic does not trigger
+recovery. Occupied getaways can recover on scripted paths even before pursuit. In a chase both the
 getaway car and its pursuers recover.
 
 ### Map paths
@@ -2632,8 +2650,19 @@ every line. `--at x,y,degrees` starts the getaway there instead (one run), with 
 behind or at `--police-at x,y,degrees`: a stuck car from a play log (the debug HUD's Pathfinding
 panel prints `path: unit ... pos x y, heading d deg`) is reproduced without the viewer.
 
+`oe-sim trip-check <game> [mods...] <map>` measures ordinary move orders
+(`apps/oe-sim/trip_check.cpp`): each trip puts a random vehicle of the map in a lane or beside a
+street (`*` in its line), orders it to another such place, both of which an exhaustive search finds
+connected to a street, and reports whether it arrived, stopped short, refused or got stuck, the way
+driven against the shortest, time standing and off the road, shunts (changes of direction) and the
+time to plan. `--trips N`, `--seed N`, `--traffic`, `--siren`, `--strict` (no driving through
+others), `--vehicle <e4p>`, `--run N` only that trip with its searches in words, `--verbose` with
+its state every half second. Without a filter it also picks what cannot drive a road (trains,
+barges, an aeroplane).
+
 `oe-sim roads <game> [mods...] <map> --near x,y[,r]` lists the road nodes within r (800) of a
-point with every link out of each (the node at its other end, street, half width, length): for
+point with every link out of each (the node at its other end, street, half width, length), and the
+props there whose shapes the tool has loaded: for
 reading a junction a car drove strangely at.
 
 ## Plan: a navigation mesh

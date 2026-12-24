@@ -120,7 +120,8 @@ TEST_CASE("simulation: road plans avoid stopped NPCs and only nearby moving traf
         moving = true;
     }
     auto map = test::flat_map();
-    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 150);
+    // Too narrow to pass the other vehicle by moving over within the lane.
+    test::add_street(map, {{-2000, 0, 0}, {2000, 0, 0}}, 75);
     const ObjectId car{7}, npc{8};
     map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1700, 0, 0}));
     map.objects.push_back(placed(model::MapObjectKind::Vehicle, 8, {x, -75, 0}));

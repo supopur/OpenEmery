@@ -262,6 +262,7 @@ bool Simulation::redirect_vehicle(Mover& m, TrafficControl mode, const Mover* so
         if (!footprint_free(m, p, heading, standing, {})) return false;
         route.back().gear = gear;
         route.push_back({p});
+        route.back().heading = heading;
         return true;
     };
     const auto back_up = [&](float distance) {

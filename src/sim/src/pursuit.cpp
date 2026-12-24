@@ -370,8 +370,13 @@ void Simulation::pursue_step(Mover& m, Action& a) {
     // the car it chases has gone far from where it leads: a pursuer that set off into a car park
     // after a getaway standing there went on shunting there long after the getaway had left.
     constexpr float kStaleManoeuvre = 800;
+    // Its first few lengths are driven whatever the quarry does: dropped at once because the quarry
+    // was far away already, they left the pursuer steering back into the wall it had just backed
+    // away from, for the rest of the chase.
+    constexpr float kFreed = 500;
     const bool manoeuvring = m.next > 0 && m.next < m.route.size() && m.route[m.next - 1].gear != 0 &&
-                             distance_xy(m.route.back().position, there) < kStaleManoeuvre;
+                             (distance_xy(m.route.back().position, there) < kStaleManoeuvre ||
+                              distance_xy(m.route.front().position, world_.position(m.slot)) < kFreed);
     if ((a.tries <= 0 && !manoeuvring) || m.next >= m.route.size()) {
         plan_chase(m, a, there);
     }

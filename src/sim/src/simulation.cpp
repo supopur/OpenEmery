@@ -3818,6 +3818,8 @@ bool Simulation::plan_vehicle(Mover& m, Vec3 from, Vec3 target) {
     m.phasing_time = -1;
     m.recovery_delay = 0;
     m.recovery_tries = 0;
+    m.stranded_time = 0;
+    m.rerouted = false;
     m.jam_time = 0;
     m.blocked_time = 0;
     m.backing = false;
@@ -3957,7 +3959,7 @@ static void mark_divided_roads(Mover& m, const ObstacleSet& obstacles) {
 }
 
 bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok, PathPlan* plan,
-                                const PlanView& view, RoadSearch& search) const {
+                                const PlanView& view, RoadSearch& search, bool not_ahead) const {
     const MoverClass cls = m.params.mover_class;
     const bool water = cls == MoverClass::Boat || cls == MoverClass::Ship;
     std::vector<std::uint32_t> closed;
@@ -3968,12 +3970,30 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
     };
     // From the street the vehicle faces along, and preferably on in the way it faces (no U-turn
     // first, no start along a crossing street in the middle of a junction).
-    const auto start = roads_.nearest(from, water, kRoadReach, m.heading);
-    const auto goal = roads_.nearest(target, water, 1e9f);
+    auto start = roads_.nearest(from, water, kRoadReach, m.heading);
+    auto goal = roads_.nearest(target, water, 1e9f);
+    if (m.id && !m.traffic && !m.chasing && !water) {
+        // The nearest street may lie behind the yard's wall and its gate on another one.
+        if (start) {
+            start = access(m, from, *start, view, plan);
+        }
+        if (goal) {
+            goal = access(m, target, *goal, view, plan);
+        }
+    }
     search.expanded.clear();
+    std::uint32_t not_out = RoadGraph::kNone, not_in = RoadGraph::kNone;
+    if (not_ahead && start) {
+        const auto& e = roads_.edges()[start->edge];
+        const Vec3 along = roads_.nodes()[e.b] - roads_.nodes()[e.a];
+        not_out = along.x * std::cos(m.heading) + along.y * std::sin(m.heading) > 0 ? e.b : e.a;
+    }
     const bool routed = start && goal &&
                         roads_.find_route(*start, *goal, search.scratch, search.points, m.heading,
-                                          plan ? &search.expanded : nullptr, &closed);
+                                          plan ? &search.expanded : nullptr, &closed, not_out);
+    if (not_ahead && !routed) {
+        return false; // there is no other way
+    }
     if (plan) {
         if (!start) {
             note("No " + std::string(water ? "waterway" : "road") + " within " +
@@ -4015,7 +4035,7 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
             plan->raw.push_back(point.position);
         }
     }
-    constexpr int kRoadTries = 4;
+    constexpr int kRoadTries = 6;
     for (int attempt = 0;; ++attempt) {
         // Onto the road (if not on it), along it, then off-road to the target if it is
         // close enough to the road and the ground allows; otherwise park at the road's
@@ -4090,19 +4110,80 @@ bool Simulation::search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok
             PlanView fixed;
             fixed.here = view.here;
             fixed.touched = view.touched;
+            fixed.spent = view.spent;
             detour(m, target, plan, fixed);
             in_the_way = clear_road(m, plan, fixed);
+            view.spent = fixed.spent;
         }
+        // Setting off to the side or backwards: the turn onto the road is planned round what stands
+        // there. Steering found it by trial, shunting against the walls beside the car.
+        const auto depart = [&] {
+            if (!m.id || m.traffic || m.chasing || water || m.route.size() < 2 || m.route.front().gear != 0) {
+                return;
+            }
+            Vec3 on = m.route[1].position;
+            for (std::size_t i = 1; i + 1 < m.route.size() && distance_xy(from, on) < 250 && m.route[i].gear == 0; ++i) {
+                on = m.route[i + 1].position;
+            }
+            if (std::abs(wrap_angle(heading_to(from, on) - m.heading)) > 0.9f) {
+                m.next = 1;
+                search_recovery(m, plan, view, true);
+            }
+        };
         if (!in_the_way) {
+            depart();
             return true;
         }
         const auto edge = roads_.nearest(*in_the_way, water, kRoadReach);
-        if (attempt < kRoadTries && edge && edge->edge != start->edge && edge->edge != goal->edge) {
-            closed.push_back(edge->edge);
-            if (roads_.find_route(*start, *goal, search.scratch, search.points, m.heading, nullptr, &closed)) {
+        constexpr std::uint32_t kEnough = 60000; // poses: about half a second
+        if (attempt < kRoadTries && edge && view.spent < kEnough) {
+            // Its own street or the target's is blocked one way: the other way along it is left.
+            const auto& e = roads_.edges()[edge->edge];
+            if (edge->edge == start->edge && search.points.size() > 2) {
+                not_out = distance_xy(roads_.nodes()[e.a], search.points[1].position) < 1 ? e.a : e.b;
+            } else if (edge->edge == goal->edge && search.points.size() > 2) {
+                not_in = distance_xy(roads_.nodes()[e.a], search.points[search.points.size() - 2].position) < 1 ? e.a : e.b;
+            } else {
+                closed.push_back(edge->edge);
+            }
+            if (roads_.find_route(*start, *goal, search.scratch, search.points, m.heading, nullptr, &closed,
+                                  not_out, not_in)) {
                 note("No way round there: tries another road.");
                 m.route.clear();
                 continue;
+            }
+        }
+        // As near as it gets: up to what is in the way.
+        std::size_t leg = 0;
+        float nearest = 1e30f, at = 0;
+        for (std::size_t i = 0; i + 1 < m.route.size(); ++i) {
+            const Vec3 a = m.route[i].position, b = m.route[i + 1].position;
+            const float length = distance_xy(a, b);
+            const float t = length > 1 ? std::clamp(((in_the_way->x - a.x) * (b.x - a.x) +
+                                                     (in_the_way->y - a.y) * (b.y - a.y)) / (length * length), 0.0f, 1.0f)
+                                       : 0.0f;
+            const float d = distance_xy(lerp(a, b, t), *in_the_way);
+            if (d < nearest - 1) {
+                nearest = d;
+                leg = i;
+                at = length * t;
+            }
+        }
+        float back = m.params.length * 0.5f + 200;
+        while (leg > 0 && at < back) {
+            back -= at;
+            --leg;
+            at = distance_xy(m.route[leg].position, m.route[leg + 1].position);
+        }
+        if (at - back > 1 && m.route[leg].gear == 0) {
+            const Vec3 a = m.route[leg].position, b = m.route[leg + 1].position;
+            const Vec3 stop = lerp(a, b, (at - back) / std::max(1.0f, distance_xy(a, b)));
+            if (distance_xy(from, stop) > 400 && distance_xy(stop, target) + 200 < distance_xy(from, target)) {
+                m.route.resize(leg + 1);
+                m.route.push_back({stop, 0, m.route.back().ground});
+                note("The way is obstructed and there is no other: goes as near as it can.");
+                depart();
+                return true;
             }
         }
         note("The way is obstructed and there is no other: does not go.");
@@ -4620,9 +4701,7 @@ bool Simulation::collides(const Mover& m, Vec3 from, Vec3 to, float heading, Obj
             if (other.id == m.id || (m.ghost_time > 0 && other.id == m.ghost_through) || other.loaded_on ||
                 other.vehicle || other.house || !other.collides || tows(m, other.id)) return;
             const Vec3 p = world_.position(other.slot);
-            const auto box = other.vehicle_like() ? vehicle_box(p, other.heading, other.params)
-                : Obstacle{p.x, p.y, 18, 18, 0, p.z, p.z + 150, other.id};
-            if (blocks(box)) {
+            if (blocks(mover_box(p, other))) {
                 if (hit_by && (!hit || other.id < *hit_by)) *hit_by = other.id;
                 hit = true;
             }
@@ -4759,7 +4838,7 @@ bool Simulation::recover_vehicle(Mover& m) {
         stats_.planning_ms += ms_since(start);
         return true;
     }
-    const bool found = search_recovery(m, plan, plan_view(m));
+    const bool found = search_way_out(m, plan, plan_view(m), road_search_);
     if (found) {
         reset_after_recovery(m);
     }
@@ -4767,6 +4846,51 @@ bool Simulation::recover_vehicle(Mover& m) {
     stats_.planning_ms += ms;
     end_plan(plan, m, found, ms);
     return found;
+}
+
+void Simulation::update_phasing(Mover& m, bool on_route) {
+    if (m.phasing_time < 0) {
+        ++driving_stats_.phasings;
+        m.phasing_time = 0;
+        m.jam_time = 0;
+        m.reverse_time = 0;
+        return;
+    }
+    m.phasing_time += dt_;
+    const Vec3 pos = world_.position(m.slot);
+    bool overlapping = false;
+    Obstacle body = vehicle_box(pos, m.heading, m.params);
+    body.half_length += 20; // some room, not merely not touching
+    body.half_width += 20;
+    for_each_vehicle_near(pos, [&](const Mover& o) {
+        if (!overlapping && o.id != m.id && !tows(m, o.id) && std::abs(world_.position(o.slot).z - pos.z) <= 120) {
+            overlapping = overlaps(body, vehicle_box(world_.position(o.slot), o.heading, o.params));
+        }
+    });
+    if ((!overlapping && on_route && m.phasing_time > kPhaseLeast) || m.phasing_time > kPhaseLimit) {
+        m.phasing_time = -1;
+        m.jam_time = 0;
+    }
+}
+
+bool Simulation::stranded(Mover& m) {
+    constexpr float kHopeless = 60; // seconds: recover_vehicle has had four searches by then
+    const Vec3 pos = world_.position(m.slot);
+    // Another vehicle on its way will drive on; a parked one, or a person standing there, will not.
+    const Mover* other = world_.mover(m.blocker);
+    const bool waits = m.queued || (other && other->vehicle_like() && !other->actions.empty());
+    if (distance_xy(pos, m.stranded_at) > 150 || waits) {
+        m.stranded_at = pos;
+        m.stranded_time = 0;
+        return false;
+    }
+    m.stranded_time += dt_;
+    if (m.stranded_time < kHopeless || m.traffic || m.chasing || !is_player_unit(m.id) || m.actions.empty() ||
+        m.actions.front().type != Action::Type::Move) {
+        return false;
+    }
+    m.stranded_time = 0;
+    return true;
 }
 
 bool Simulation::manoeuvre(Mover& m) {
@@ -4792,21 +4916,39 @@ bool Simulation::manoeuvre(Mover& m) {
         ahead += distance_xy(m.route[last].position, m.route[last + 1].position);
         ++last;
     }
-    const float turn = left > 5 ? std::abs(wrap_angle(heading_to(pos, to) + (from.gear < 0 ? kPi : 0.0f) - m.heading)) : 0.0f;
-    float top = from.gear < 0 ? kReverse : turn > 0.15f ? kTurning : m.params.max_speed * 0.6f;
+    // The heading the leg ends with: the planned one, or along the leg.
+    const float planned = m.route[m.next].heading;
+    const float want = std::isfinite(planned) ? planned
+                       : left > 5            ? wrap_angle(heading_to(pos, to) + (from.gear < 0 ? kPi : 0.0f))
+                                             : m.heading;
+    const float turn = wrap_angle(want - m.heading);
+    float top = from.gear < 0 ? kReverse : std::abs(turn) > 0.15f ? kTurning : m.params.max_speed * 0.6f;
     top = std::min(top, std::max(60.0f, std::sqrt(2 * m.params.deceleration * ahead)));
-    const float speed = std::min(std::abs(m.speed) + m.params.acceleration * dt, top);
+    const float speed = std::max(std::min(std::abs(m.speed) + m.params.acceleration * dt, top),
+                                 std::abs(m.speed) - m.params.deceleration * dt);
     const float step = std::min(speed * dt, left);
     Vec3 next = left > 1e-3f ? pos + (to - pos) * (step / left) : to;
     float heading = m.heading;
-    if (left > 5) {
-        const float want = wrap_angle(heading_to(pos, to) + (from.gear < 0 ? kPi : 0.0f));
+    if (std::isfinite(planned)) {
+        // Turned evenly over what is left of the leg: the poses between two points of the plan are
+        // the ones the search tested. Steering towards the next point lagged behind them, and a
+        // long vehicle's corners swung into what the plan had missed by a hand's breadth.
+        heading = wrap_angle(heading + turn * (left > step ? step / left : 1.0f));
+    } else if (left > 5) {
         const float yaw = 1.5f * speed / std::max(m.params.turn_radius, 120.0f) * dt;
-        heading = wrap_angle(heading + std::clamp(wrap_angle(want - heading), -yaw, yaw));
+        heading = wrap_angle(heading + std::clamp(turn, -yaw, yaw));
+    }
+    if (m.phasing_time >= 0 || (setup_.unstuck_player_vehicles && !m.chasing && m.jam_time > kPhaseTime &&
+                                world_.owner(m.slot) != kNoPlayer)) {
+        update_phasing(m, true);
     }
     if (collides(m, pos, next, heading, &m.blocker)) {
         m.speed = 0;
+        m.jam_time += dt;
         m.blocked_time += dt;
+        if (stranded(m)) {
+            return true;
+        }
         if (m.blocked_time >= 2 && recover_vehicle(m)) {
             return false;
         }
@@ -4824,6 +4966,7 @@ bool Simulation::manoeuvre(Mover& m) {
         return false;
     }
     m.blocked_time = 0;
+    m.jam_time = std::max(0.0f, m.jam_time - 2 * dt);
     m.speed = speed * gear;
     m.heading = heading;
     set_on_ground(m, next, heading, std::numeric_limits<float>::quiet_NaN(), 0);
@@ -4832,6 +4975,13 @@ bool Simulation::manoeuvre(Mover& m) {
         if (m.next >= m.route.size()) {
             m.speed = 0;
             return true;
+        }
+        Waypoint& on = m.route[m.next - 1];
+        if (on.gear == 0 && on.half_width > 0) {
+            // It stands in its lane already: the road's middle is that much to the left. Taking
+            // this point for the middle steered it a lane further right, over the kerb.
+            on.position = on.position - right_of(on.position, m.route[m.next].position) * on.lane_distance(usual_lane(m));
+            m.lane_offset = m.lane_target = 0;
         }
     }
     return false;
@@ -4908,7 +5058,7 @@ bool Simulation::drive(Mover& m) {
 
     // Lane: right-hand lane normally (also a car on the run), the middle when responding with
     // siren or pursuing, the oncoming lane while overtaking.
-    float lane = (chasing && !evading) || m.response == Response::LightsAndSiren ? 0.0f : 0.5f;
+    float lane = usual_lane(m);
     // Overtaking lasts until the overtaken vehicle is behind, unless traffic comes the other way.
     if (m.overtake_time > 0 && m.overtaken) {
         if (const Mover* o = world_.mover(m.overtaken); o && o->slot < world_.size()) {
@@ -4944,12 +5094,15 @@ bool Simulation::drive(Mover& m) {
     // clearly nearer (a corner taken wide or cut). Never backwards.
     while (m.next < r.size() - 1 && project_t(m.next - 1) >= 1) {
         ++m.next;
+        if (r[m.next - 1].gear != 0) {
+            return manoeuvre(m);
+        }
     }
     {
         const std::size_t current = m.next - 1;
         std::size_t best = current;
         float best_d = distance_to(current);
-        for (std::size_t k = current + 1; k < std::min(current + 5, r.size() - 1); ++k) {
+        for (std::size_t k = current + 1; k < std::min(current + 5, r.size() - 1) && r[k].gear == 0; ++k) {
             if (const float d = distance_to(k); d + 20 < best_d) {
                 best = k;
                 best_d = d;
@@ -4961,6 +5114,12 @@ bool Simulation::drive(Mover& m) {
     const float t_now = std::clamp(project_t(seg), 0.0f, 1.0f);
     const Vec3 end = offset_point(r.size() - 2, 1);
     const float brake = top * top / (2 * decel) + 200;
+    // Where a planned manoeuvre begins: driven up to straight, not looked beyond (it may go on in
+    // reverse, which steering along the route would take for having to turn round).
+    std::size_t stop = seg + 1;
+    while (stop + 1 < r.size() && r[stop].gear == 0) {
+        ++stop;
+    }
 
     // Steer towards a point ahead on the route (pure pursuit): used to see whether the way on
     // lies behind (three-point turns, backing up); driving on the lane follows it exactly below.
@@ -4980,7 +5139,7 @@ bool Simulation::drive(Mover& m) {
         put(last);
         float along = 0;
         for (std::size_t k = seg + 1;
-             k + 1 < r.size() && along < lane_reach && lane_path.n + 12 < LanePath::kMax; ++k) {
+             k < stop && along < lane_reach && lane_path.n + 12 < LanePath::kMax; ++k) {
             lane_last = k;
             const Vec3 node = r[k].position;
             const auto [corner, d1, angle] = lane_corner(r, k, lane, m.lane_offset);
@@ -5012,7 +5171,13 @@ bool Simulation::drive(Mover& m) {
             }
         }
         if (along < lane_reach) {
-            put(end);
+            const Vec3 at = offset_point(stop - 1, 1);
+            put(at);
+            if (stop + 1 < r.size()) {
+                const float on = std::isfinite(r[stop].heading) ? r[stop].heading
+                                                                : heading_to(r[stop - 1].position, r[stop].position);
+                put(at + Vec3{std::cos(on), std::sin(on), 0} * 600.0f);
+            }
         }
     }
 
@@ -5038,7 +5203,7 @@ bool Simulation::drive(Mover& m) {
     {
         float remaining = following_path ? distance_xy(pos, offset_point(seg, 1)) : lane_path.length();
         const auto first = following_path ? seg + 1 : lane_last + 1;
-        for (std::size_t k = first; k + 1 < r.size() && remaining < brake; ++k) {
+        for (std::size_t k = first; k < stop && remaining < brake; ++k) {
             const Vec3 a = r[k - 1].position, b = r[k].position, c = r[k + 1].position;
             const float turn = std::abs(wrap_angle(heading_to(b, c) - heading_to(a, b)));
             float v = top * std::clamp(1 - turn / (chasing ? 2.4f : 2.0f), chasing ? 0.3f : 0.2f, 1.0f);
@@ -5048,6 +5213,15 @@ bool Simulation::drive(Mover& m) {
             corner_limit = std::min(corner_limit, std::sqrt(v * v + 2 * decel * remaining));
             remaining += distance_xy(b, c);
         }
+    }
+
+    if (stop + 1 < r.size() && !following_path) { // slow enough to begin the manoeuvre
+        float rest = distance_xy(pos, offset_point(seg, 1));
+        for (std::size_t k = seg + 1; k < stop && rest < brake; ++k) {
+            rest += distance_xy(r[k].position, r[k + 1].position);
+        }
+        const float begin = r[stop].gear < 0 ? 60.0f : 300.0f;
+        corner_limit = std::min(corner_limit, std::sqrt(begin * begin + 2 * decel * rest));
     }
 
     auto point_at = [&](float ahead) { return lane_path.at(ahead); };
@@ -5454,29 +5628,9 @@ bool Simulation::drive(Mover& m) {
     }
     // The host's choice (SimSetup::unstuck_player_vehicles): a player's vehicle that nothing else
     // got out drives through vehicles and people until it is clear and back on its route.
-    if (m.phasing_time >= 0) {
-        m.phasing_time += dt;
-        bool overlapping = false;
-        Obstacle body = vehicle_box(pos, m.heading, p);
-        body.half_length += 20; // some room, not merely not touching
-        body.half_width += 20;
-        for_each_vehicle_near(pos, [&](const Mover& o) {
-            if (!overlapping && o.id != m.id && !tows(m, o.id) &&
-                std::abs(world_.position(o.slot).z - pos.z) <= 120) {
-                overlapping = overlaps(body, vehicle_box(world_.position(o.slot), o.heading, o.params));
-            }
-        });
-        const bool on_route = distance_to(seg) < std::max(150.0f, r[seg].half_width);
-        if ((!overlapping && on_route && m.phasing_time > kPhaseLeast) || m.phasing_time > kPhaseLimit) {
-            m.phasing_time = -1;
-            m.jam_time = 0;
-        }
-    } else if (setup_.unstuck_player_vehicles && !chasing && m.jam_time > kPhaseTime &&
-               world_.owner(m.slot) != kNoPlayer) {
-        ++driving_stats_.phasings;
-        m.phasing_time = 0;
-        m.jam_time = 0;
-        m.reverse_time = 0;
+    if (m.phasing_time >= 0 || (setup_.unstuck_player_vehicles && !chasing && m.jam_time > kPhaseTime &&
+                                world_.owner(m.slot) != kNoPlayer)) {
+        update_phasing(m, distance_to(seg) < std::max(150.0f, r[seg].half_width));
     }
     if (m.ghost_time > 0) {
         m.ghost_time = std::max(0.0f, m.ghost_time - dt);
@@ -5559,8 +5713,12 @@ bool Simulation::drive(Mover& m) {
                 m.reverse_time = 1.5f; // against a wall: back off and try again
                 m.blocked_time = 0;
             }
-            m.queued = true;
             m.speed = 0;
+            m.queued = false;
+            if (stranded(m)) {
+                return true;
+            }
+            m.queued = true;
             traffic_hold(m.blocker);
             m.blocked_time += dt;
             return false;

@@ -34,6 +34,7 @@
 #include "oe/vfs/path.hpp"
 #include "oe/vfs/vfs.hpp"
 #include "query_bench.hpp"
+#include "trip_check.hpp"
 
 #include <algorithm>
 #include <array>
@@ -72,6 +73,8 @@ void usage() {
         "[--only-on]\n"
         "       oe-sim net-bench [--ticks N] <game> [mods...] <map>\n"
         "       oe-sim query-bench [<game> [mods...] <map>]\n"
+        "       oe-sim trip-check [--trips N] [--seed N] [--traffic] [--siren] [--strict] [--vehicle <e4p>] [--run N [--verbose]] "
+        "<game> [mods...] <map>\n"
         "       oe-sim drive-check [--runs N] [--seconds S] [--seed N] [--traffic] [--getaway <e4p>] "
         "[--police <e4p>] [--verbose] [--run N] [--trace car|police] [--at x,y,deg [--police-at x,y,deg]] "
         "<game> [mods...] <map>\n"
@@ -266,11 +269,12 @@ int spawns(const Loaded& l) {
     return 0;
 }
 
-// `oe-sim roads ... --near x,y,r`: the road nodes and links within r of a point, for reading a
-// junction a car drove strangely at.
+// `oe-sim roads ... --near x,y,r`: the road nodes and links within r of a point and what
+// stands there, for reading a junction a car drove strangely at.
 std::string g_near;
 
-void print_near(const sim::RoadGraph& g, const std::string& where) {
+void print_near(const sim::Simulation& s, const std::string& where) {
+    const sim::RoadGraph& g = s.roads();
     float x = 0, y = 0, r = 800;
     if (std::sscanf(where.c_str(), "%f,%f,%f", &x, &y, &r) < 2) {
         std::printf("--near wants x,y[,r]\n");
@@ -294,6 +298,14 @@ void print_near(const sim::RoadGraph& g, const std::string& where) {
         }
         std::printf("\n");
     }
+    s.static_obstacles().near(x, y, r, [&](const sim::Obstacle& o) {
+        const auto slot = s.world().slot(o.id);
+        std::printf("  stands at %.0f %.0f, %.0f x %.0f, heading %.2f, height %.0f to %.0f: '%s'\n",
+                    static_cast<double>(o.x), static_cast<double>(o.y), static_cast<double>(2 * o.half_length),
+                    static_cast<double>(2 * o.half_width), static_cast<double>(o.heading),
+                    static_cast<double>(o.z_min), static_cast<double>(o.z_max),
+                    slot == sim::World::kNoSlot ? "" : s.world().prototype(slot).c_str());
+    });
 }
 
 int roads(const Loaded& l) {
@@ -308,7 +320,7 @@ int roads(const Loaded& l) {
         }
     }
     if (!g_near.empty()) {
-        print_near(g, g_near);
+        print_near(s, g_near);
         return 0;
     }
     std::printf("streets %zu, nodes %zu, edges %zu, crossings %zu, joins %zu, road parts %zu\n", g.streets(),
@@ -753,6 +765,7 @@ int main(int argc, char** argv) {
     simtool::FireOptions fo;
     bool markdown = false;
     simtool::DriveCheckOptions dc;
+    simtool::TripCheckOptions tc;
     std::vector<std::string> positional;
     for (int i = 2; i < argc; ++i) {
         const std::string a = argv[i];
@@ -769,14 +782,22 @@ int main(int argc, char** argv) {
             dc.seconds = fo.seconds;
         } else if (a == "--runs") {
             dc.runs = std::max(1, std::atoi(next().c_str()));
+        } else if (a == "--trips") {
+            tc.trips = std::max(1, std::atoi(next().c_str()));
+        } else if (a == "--vehicle") {
+            tc.vehicle = next();
+        } else if (a == "--siren") {
+            tc.siren = true;
+        } else if (a == "--strict") {
+            tc.strict = true;
         } else if (a == "--getaway") {
             dc.getaway = next();
         } else if (a == "--police") {
             dc.police = next();
         } else if (a == "--verbose") {
-            dc.verbose = true;
+            dc.verbose = tc.verbose = true;
         } else if (a == "--run") {
-            dc.only = std::atoi(next().c_str());
+            dc.only = tc.only = std::atoi(next().c_str());
         } else if (a == "--trace") {
             dc.trace = next();
         } else if (a == "--at") {
@@ -902,9 +923,15 @@ int main(int argc, char** argv) {
     }
     if (positional.size() < 2 || (command != "roads" && command != "bench" && command != "spawns" &&
                                   command != "fire" && command != "fire-bench" && command != "query-bench" &&
-                                  command != "drive-check")) {
+                                  command != "drive-check" && command != "trip-check")) {
         usage();
         return 2;
+    }
+    if (command == "trip-check") {
+        tc.seed = bo.seed;
+        tc.traffic = bo.traffic;
+        const auto full = load(positional, true, {}, true);
+        return full ? simtool::trip_check(full->map, make_setup(*full), tc) : 1;
     }
     if (command == "drive-check") {
         dc.seed = bo.seed;

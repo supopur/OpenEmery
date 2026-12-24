@@ -880,6 +880,7 @@ class Simulation {
     void set_spatial_cell_size(float cell) { world_.set_spatial_cell_size(cell); }
     const RoadGraph& roads() const { return roads_; }
     const NavGrid& grid() const { return grid_; }
+    const ObstacleSet& static_obstacles() const { return static_obstacles_; } // for tools
     const TickStats& stats() const { return stats_; }
     // How vehicles fared since the start: blocked steps, slides, yields, passing through (`oe-sim drive-check`).
     const DrivingStats& driving_stats() const { return driving_stats_; }
@@ -1433,7 +1434,21 @@ class Simulation {
         Vec3 here;
         ObstacleSet standing;
         std::vector<ObjectId> touched;        // what the vehicle already touches
+        std::vector<Obstacle> inside;         // the boxes close around it
+        // It stands partly on ground it may not drive on: it may drive off that, never further out.
+        bool off_ground = false;
+        int on_ground = 0; // how much of it stands on ground it may use (ground_points)
         ObstacleSet vehicles; // lane checks exclude pedestrians
+        // Poses the search has tried for this order: it stops looking for other ways when they get many.
+        mutable std::uint32_t spent = 0;
+        // The last approach to the target that was searched for, for the next road tried.
+        struct Approach {
+            Vec3 start;
+            float heading = 0;
+            bool known = false, found = false;
+            VehiclePlanResult result;
+        };
+        mutable Approach approach;
         bool player_unit = false;
         bool may_pass = false; // unstuck setting and a player's vehicle: others in the way do not refuse
     };
@@ -1450,6 +1465,7 @@ class Simulation {
         std::vector<Waypoint> route;
         std::uint32_t next = 1;
         bool ok = false;
+        bool rerouted = false;
         PathPlan log; // for the debug view
     };
     struct PlanJob {
@@ -1469,12 +1485,16 @@ class Simulation {
     };
     struct RouteWorker;
     bool search_vehicle(Mover& m, Vec3 from, Vec3 target, bool direct_ok, PathPlan* plan,
-                        const PlanView& view, RoadSearch& search) const;
+                        const PlanView& view, RoadSearch& search, bool not_ahead = false) const;
+    // Out of a jam: back onto the route a little further on; when that has failed before, another
+    // way to the target than the street ahead.
+    bool search_way_out(Mover& m, PathPlan* plan, const PlanView& view, RoadSearch& search) const;
     bool vehicle_line_passable(MoverClass cls, Vec3 from, Vec3 to) const;
     bool search_manoeuvre(MoverClass cls, VehiclePlanRequest& request, VehiclePlanResult& result,
                           PathPlan* plan) const;
     bool recover_vehicle(Mover& m);
-    bool search_recovery(Mover& m, PathPlan* plan, const PlanView& view) const;
+    // `departing`: not stuck, but the route sets off to the side or behind; the turn onto it is planned.
+    bool search_recovery(Mover& m, PathPlan* plan, const PlanView& view, bool departing = false) const;
     static void reset_after_recovery(Mover& m);
     void submit_plan(Mover& m, Vec3 target, bool direct_ok, const PathPlan* plan, bool recovery = false);
     void wait_for_routes() const;
@@ -1484,7 +1504,21 @@ class Simulation {
                          ObstacleSet* vehicles = nullptr) const;
     std::vector<ObjectId> touching(const Mover& m, const ObstacleSet& standing) const;
     bool footprint_free(const Mover& m, Vec3 position, float heading, const ObstacleSet& standing,
-                        const std::vector<ObjectId>& ignore) const;
+                        const std::vector<ObjectId>& ignore, bool any_ground = false) const;
+    // Whether the vehicle may take this pose of a planned manoeuvre: free of everything, but near
+    // where it stands it may touch what it touches now. How it may move there: step_free.
+    bool pose_free(const Mover& m, Vec3 position, float heading, const PlanView& view) const;
+    // Between two such poses it goes no deeper into what it touches, as collides() has it.
+    // Where the roads are really reached from a place beside them: `nearest`, unless something
+    // stands between and another way round leads out to a street.
+    RoadGraph::Place access(const Mover& m, Vec3 place, const RoadGraph::Place& nearest,
+                            const PlanView& view, PathPlan* plan) const;
+    // How many of 15 points spread over the vehicle's footprint are on ground it may drive on.
+    int ground_points(const Mover& m, Vec3 position, float heading) const;
+    bool step_free(const Mover& m, Vec3 from, float from_heading, Vec3 to, float to_heading,
+                   const PlanView& view) const;
+    // The lane a vehicle that drives by itself keeps: 0 the middle, 0.5 the right-hand lane.
+    static float usual_lane(const Mover& m);
     bool sweep_free(const Mover& m, Vec3 a, Vec3 b, const ObstacleSet& standing,
                     const std::vector<ObjectId>& ignore) const;
     void plan_path(Mover& m, const MapPath& path);
@@ -1494,6 +1528,11 @@ class Simulation {
     void sample_explored(PathPlan& plan, const std::vector<std::uint32_t>& expanded, bool cells) const;
     // Moves along the route; true when the end is reached.
     bool drive(Mover& m);
+    // Getting unstuck by driving through others (SimSetup::unstuck_player_vehicles): begins it, or
+    // goes on with it until clear of them and on the route.
+    void update_phasing(Mover& m, bool on_route);
+    // Whether a player's vehicle has stood against walls so long that its order is given up.
+    bool stranded(Mover& m);
     // A leg of a route with a gear (three-point turns): the planned line, exactly.
     bool manoeuvre(Mover& m);
     // Level of detail (lod.cpp): the tier of every object, and what a lower tier does.

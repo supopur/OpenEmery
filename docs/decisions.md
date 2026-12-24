@@ -3,6 +3,27 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-152 — 2026-12-24 — Vehicle routes are planned as they are driven
+
+Ordinary drive orders got stuck, were refused or wandered. The road search and the hybrid A* stay;
+what changed is that a plan now holds only what the driver can do, and that it is asked about the
+right place (docs/sim.md "Vehicles: leaving the road"):
+- **Same bodies.** 32 headings counted from the vehicle's own, a heading at every planned point,
+  and one box per vehicle or person shared by the planner and the collision check (`mover_box`).
+- **Right street.** Start and target belong to the street that can be driven to, not the nearest
+  one, which is often behind a wall (`access`, `GroundFlood`). Links between streets are as wide as
+  the narrower one.
+- **Moving over first.** What stands at the kerb is passed within the lane; a manoeuvre is planned
+  only when that does not do.
+- **An end.** After 15 s standing a player's vehicle may take another street, once per order; after
+  60 s against something that will not move its move order ends. It used to stand there for good.
+
+Measured with the new `oe-sim trip-check`, 536 orders on three maps without traffic: 502 arrive
+instead of 431, none stay stuck (33 did), 6 are refused (52 were).
+**Rejected.** Smaller search budgets (25,000 to 30,000 poses): faster, but 14 of 179 trips fewer
+arrived; the search was made cheaper instead. Taking another street at the first jam: cars circled
+the map.
+
 ## D-151 — 2026-12-23 — Every game gets a fresh random seed
 
 Missions came in the same order every game: the mods' `<Seed value="0"/>` fell back to

@@ -11,7 +11,8 @@ namespace {
 
 constexpr float kCellSize = 512;
 constexpr float kTau = 2 * std::numbers::pi_v<float>;
-constexpr int kHeadings = 16;
+constexpr int kHeadings = 32; // counted from the start's own heading
+constexpr int kSharpest = 2;  // headings turned in one step on the turning circle
 constexpr float kSpot = 48; // poses closer than this (and of one heading) count as one
 constexpr float kReverseCost = 2;  // per unit, against driving forwards
 constexpr float kGearCost = 200;   // stopping to change direction
@@ -61,10 +62,11 @@ class WayToGoal {
         low_y_ = min_y - kAround;
         const float wide = max_x - min_x + 2 * kAround;
         const float high = max_y - min_y + 2 * kAround;
-        cell_ = std::max(100.0f, std::max(wide, high) / kMaxSide);
+        cell_ = std::max(60.0f, std::max(wide, high) / kMaxSide);
         width_ = static_cast<int>(wide / cell_) + 1;
         height_ = static_cast<int>(high / cell_) + 1;
         distance_.assign(static_cast<std::size_t>(width_) * static_cast<std::size_t>(height_), -1.0f);
+        price_.assign(distance_.size(), 0.0f);
         std::vector<std::pair<float, int>> open;
         std::vector<float> cost(distance_.size(), 1e30f);
         const auto later = [](const auto& a, const auto& b) { return a.first > b.first; };
@@ -89,6 +91,9 @@ class WayToGoal {
         if (open.empty()) {
             return;
         }
+        constexpr float kBeyond = 1500;
+        const int start_x = static_cast<int>((r.start.x - low_x_) / cell_);
+        const int start_y = static_cast<int>((r.start.y - low_y_) / cell_);
         while (!open.empty()) {
             std::pop_heap(open.begin(), open.end(), later);
             const auto [d, at] = open.back();
@@ -97,6 +102,14 @@ class WayToGoal {
                 continue;
             }
             distance_[static_cast<std::size_t>(at)] = d;
+            // Once the start is reached, what lies much further from the goal than it does not
+            // matter: asking the ground there cost more than the search itself.
+            if (limit_ < 0 && std::abs(at % width_ - start_x) <= 2 && std::abs(at / width_ - start_y) <= 2) {
+                limit_ = d + kBeyond;
+            }
+            if (limit_ >= 0 && d > limit_) {
+                break;
+            }
             for (int dy = -1; dy <= 1; ++dy) {
                 for (int dx = -1; dx <= 1; ++dx) {
                     const int x = at % width_ + dx, y = at / width_ + dy;
@@ -104,15 +117,31 @@ class WayToGoal {
                         continue;
                     }
                     const int next = y * width_ + x;
-                    const float total = d + cell_ * (dx && dy ? 1.41421356f : 1.0f);
-                    if (distance_[static_cast<std::size_t>(next)] >= 0 || cost[static_cast<std::size_t>(next)] <= total) {
+                    const float side = cell_ * (dx && dy ? 1.41421356f : 1.0f);
+                    if (distance_[static_cast<std::size_t>(next)] >= 0 ||
+                        cost[static_cast<std::size_t>(next)] <= d + side) {
                         continue;
                     }
                     const Vec3 centre{low_x_ + (static_cast<float>(x) + 0.5f) * cell_,
                                       low_y_ + (static_cast<float>(y) + 0.5f) * cell_, r.goal.z};
                     bool road = false;
-                    // Free with the vehicle lying either way.
-                    if (r.ground(centre, 0, road) < 0 && r.ground(centre, kTau / 4, road) < 0) {
+                    // Free with the vehicle lying one way or another, at what the search will pay
+                    // there: an estimate in plain units made it look everywhere off the road first.
+                    float& price = price_[static_cast<std::size_t>(next)];
+                    // Not only at the middle of the cell: a gate is often narrower than one.
+                    const float aside = cell_ / 3;
+                    constexpr float kPlaces[5][2] = {{0, 0}, {1, 0}, {-1, 0}, {0, 1}, {0, -1}};
+                    for (int i = 0; i < 20 && price == 0; ++i) {
+                        const auto& place = kPlaces[i / 4];
+                        const Vec3 p{centre.x + place[0] * aside, centre.y + place[1] * aside, centre.z};
+                        const float at_way = r.ground(p, static_cast<float>(i % 4) * kTau / 8, road);
+                        price = at_way >= 0 ? std::max(at_way, 0.1f) : i == 19 ? -1.0f : 0.0f;
+                    }
+                    if (price < 0) {
+                        continue;
+                    }
+                    const float total = d + side * price;
+                    if (cost[static_cast<std::size_t>(next)] <= total) {
                         continue;
                     }
                     cost[static_cast<std::size_t>(next)] = total;
@@ -122,11 +151,26 @@ class WayToGoal {
             }
         }
     }
+    // Whether the flood from the goal came near `p`: if not, something shuts one of them in.
+    bool reaches(Vec3 p) const {
+        for (int y = -2; y <= 2; ++y) {
+            for (int x = -2; x <= 2; ++x) {
+                const int at = index({p.x + static_cast<float>(x) * cell_, p.y + static_cast<float>(y) * cell_, 0});
+                if (at >= 0 && distance_[static_cast<std::size_t>(at)] >= 0) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
     float operator()(Vec3 p) const {
         const float straight = line_.size() >= 2 ? line_distance(line_, p).distance : distance_xy(p, goal_);
         const int at = index(p);
         const float round = at < 0 ? -1.0f : distance_[static_cast<std::size_t>(at)];
-        return round < 0 ? straight * 2 : std::max(straight, round);
+        if (round < 0) {
+            return limit_ >= 0 ? std::max(straight, limit_) : straight * 4;
+        }
+        return std::max(straight, round);
     }
 
   private:
@@ -141,10 +185,71 @@ class WayToGoal {
     const std::vector<Vec3>& line_;
     float low_x_ = 0, low_y_ = 0, cell_ = 100;
     int width_ = 0, height_ = 0;
+    float limit_ = -1; // the map goes this far from the goal; below 0: as far as there is a way
     std::vector<float> distance_;
+    std::vector<float> price_; // per cell: what a unit driven there costs; 0 not asked yet, below 0 blocked
 };
 
 } // namespace
+
+GroundFlood::GroundFlood(Vec3 from, float radius, const Free& free) {
+    side_ = 2 * static_cast<int>(std::ceil(radius / kCell)) + 1;
+    low_x_ = from.x - static_cast<float>(side_) * kCell * 0.5f;
+    low_y_ = from.y - static_cast<float>(side_) * kCell * 0.5f;
+    distance_.assign(static_cast<std::size_t>(side_) * static_cast<std::size_t>(side_), -1.0f);
+    std::vector<float> cost(distance_.size(), 1e30f); // below 0: known to be blocked
+    std::vector<std::pair<float, int>> open;
+    const auto later = [](const auto& a, const auto& b) { return a.first > b.first; };
+    const int middle = side_ / 2 * side_ + side_ / 2;
+    cost[static_cast<std::size_t>(middle)] = 0;
+    open.emplace_back(0.0f, middle);
+    while (!open.empty()) {
+        std::pop_heap(open.begin(), open.end(), later);
+        const auto [d, at] = open.back();
+        open.pop_back();
+        if (distance_[static_cast<std::size_t>(at)] >= 0) {
+            continue;
+        }
+        distance_[static_cast<std::size_t>(at)] = d;
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dx = -1; dx <= 1; ++dx) {
+                const int x = at % side_ + dx, y = at / side_ + dy;
+                if ((!dx && !dy) || x < 0 || y < 0 || x >= side_ || y >= side_) {
+                    continue;
+                }
+                const auto next = static_cast<std::size_t>(y * side_ + x);
+                const float total = d + kCell * (dx && dy ? 1.41421356f : 1.0f);
+                if (distance_[next] >= 0 || cost[next] <= total) {
+                    continue;
+                }
+                if (cost[next] > 1e29f) {
+                    const Vec3 centre{low_x_ + (static_cast<float>(x) + 0.5f) * kCell,
+                                      low_y_ + (static_cast<float>(y) + 0.5f) * kCell, from.z};
+                    bool any = false;
+                    for (int way = 0; way < 4 && !any; ++way) {
+                        ++tried_;
+                        any = free(centre, static_cast<float>(way) * kTau / 8);
+                    }
+                    if (!any) {
+                        cost[next] = -1;
+                        continue;
+                    }
+                }
+                cost[next] = total;
+                open.emplace_back(total, static_cast<int>(next));
+                std::push_heap(open.begin(), open.end(), later);
+            }
+        }
+    }
+}
+
+float GroundFlood::distance(Vec3 p) const {
+    const float x = (p.x - low_x_) / kCell, y = (p.y - low_y_) / kCell;
+    if (!(x >= 0 && y >= 0 && x < static_cast<float>(side_) && y < static_cast<float>(side_))) {
+        return -1;
+    }
+    return distance_[static_cast<std::size_t>(y) * static_cast<std::size_t>(side_) + static_cast<std::size_t>(x)];
+}
 
 Obstacle obstacle_of(const model::CollisionShape& shape, Vec3 position, const Mat3& rotation, ObjectId id) {
     const auto apply = [](const Mat3& m, Vec3 v) {
@@ -270,7 +375,10 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
         int gear; // +1 forwards, -1 reverse, 0 the start
     };
     const float turn = kTau / kHeadings;
-    const float step = std::max(request.turn_radius * turn, kSpot * 1.5f);
+    const float step = std::max(request.turn_radius * turn * static_cast<float>(kSharpest), kSpot * 1.5f);
+    // Headings are steps from the start's own, so the first arc begins as the vehicle stands and
+    // every pose is one it can be driven through exactly (Simulation::manoeuvre).
+    const auto angle = [&](float h) { return std::remainder(request.heading + h * turn, kTau); };
     const auto wrap = [](int h) { return (h % kHeadings + kHeadings) % kHeadings; };
     const auto key = [&](Vec3 p, int h, int gear) {
         const auto cx = static_cast<std::uint64_t>(static_cast<std::int64_t>(std::floor(p.x / kSpot)) + (1 << 24));
@@ -278,9 +386,12 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
         return (cx << 36) | (cy << 8) | (gear < 0 ? 128u : 0u) | static_cast<std::uint64_t>(h);
     };
     const WayToGoal way(request);
+    // Hopeless as far as the coarse map tells: look only for a way that gets nearer.
+    const bool hopeful = way.reaches(request.start);
+    const std::uint32_t budget = hopeful ? request.budget : std::min(request.budget, 6000u);
     const auto estimate = [&](Vec3 p) {
-        // Prefer the Detour corridor, but allow a wider turn or a different way past traffic.
-        const float away = request.corridor.empty() ? 0 : line_distance(request.corridor, p).distance;
+        // Without a way on the coarse map: near the Detour corridor, which is for a point.
+        const float away = hopeful || request.corridor.empty() ? 0 : line_distance(request.corridor, p).distance;
         return way(p) * 1.2f + std::min(away, 500.f);
     };
 
@@ -290,7 +401,7 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
     const auto later = [](const auto& a, const auto& b) { return a.first > b.first; };
     bool road = false;
     request.ground(request.start, request.heading, road);
-    const int first = wrap(static_cast<int>(std::lround(request.heading / turn)));
+    const int first = 0;
     nodes.push_back({request.start, 0, 0, first, road, false, 0});
     at.emplace(key(request.start, first, 1), 0);
     open.emplace_back(estimate(request.start), 0);
@@ -303,7 +414,7 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
     float best_distance = goal_distance(request.start);
     const float start_distance = best_distance;
     std::uint32_t count = 0;
-    while (!open.empty() && count < request.budget) {
+    while (!open.empty() && count < budget) {
         std::pop_heap(open.begin(), open.end(), later);
         const std::uint32_t current = open.back().second;
         open.pop_back();
@@ -328,7 +439,7 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
         // On the line it must also face along it, driving forwards: from there it drives on.
         const bool there = d <= request.goal_radius &&
                            (!to_line || (current != 0 && from.gear > 0 &&
-                                         std::abs(std::remainder(static_cast<float>(from.heading) * turn -
+                                         std::abs(std::remainder(angle(static_cast<float>(from.heading)) -
                                                                      joined.heading,
                                                                  kTau)) <= request.goal_heading_tolerance));
         if (there) {
@@ -342,24 +453,33 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
             if (gear < 0 && !request.reverse) {
                 continue;
             }
-            for (const int bend : {0, 1, -1}) {
+            for (const int bend : {0, 1, -1, kSharpest, -kSharpest}) {
                 const int h = wrap(from.heading + bend);
-                const float mid_angle = (static_cast<float>(from.heading) + static_cast<float>(bend) * 0.5f) * turn;
+                const float mid_angle = angle(static_cast<float>(from.heading) + static_cast<float>(bend) * 0.5f);
                 const float along = step * static_cast<float>(gear);
                 const Vec3 to{from.position.x + std::cos(mid_angle) * along,
                               from.position.y + std::sin(mid_angle) * along, from.position.z};
+                // Been there for less: asked before the ground, which costs far more.
+                const auto k = key(to, h, gear);
+                const auto found = at.find(k);
+                if (found != at.end() &&
+                    (nodes[found->second].closed || nodes[found->second].cost <= from.cost)) {
+                    continue;
+                }
                 bool on_road = false;
-                const float factor = request.ground(to, static_cast<float>(h) * turn, on_road);
+                const float factor = request.ground(to, angle(static_cast<float>(h)), on_road);
                 bool mid_road = false;
                 if (factor < 0 || request.ground(lerp(from.position, to, 0.5f), mid_angle, mid_road) < 0) {
                     continue;
                 }
-                const float cost = from.cost + step * factor * (bend != 0 ? 1.05f : 1.0f) * (gear < 0 ? kReverseCost : 1.0f) +
+                if (request.sweep && !request.sweep(from.position, angle(static_cast<float>(from.heading)), to,
+                                                    angle(static_cast<float>(h)))) {
+                    continue;
+                }
+                const float cost = from.cost + step * factor * (1 + 0.025f * static_cast<float>(std::abs(bend))) * (gear < 0 ? kReverseCost : 1.0f) +
                                    (from.gear != 0 && from.gear != gear ? kGearCost : 0.0f) +
                                    (from.on_road && !on_road ? request.kerb_cost : 0.0f);
-                const auto k = key(to, h, gear);
-                const auto found = at.find(k);
-                if (found != at.end() && (nodes[found->second].closed || nodes[found->second].cost <= cost)) {
+                if (found != at.end() && nodes[found->second].cost <= cost) {
                     continue;
                 }
                 const auto index = static_cast<std::uint32_t>(nodes.size());
@@ -370,15 +490,18 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
             }
         }
     }
+    out.tried = count;
     if (best == 0 || (!out.reached && best_distance > start_distance - 200)) {
         return false;
     }
     for (std::uint32_t i = best; i != 0; i = nodes[i].parent) {
         out.points.push_back(nodes[i].position);
         out.backwards.push_back(nodes[i].gear < 0);
+        out.headings.push_back(angle(static_cast<float>(nodes[i].heading)));
     }
     std::reverse(out.points.begin(), out.points.end());
     std::reverse(out.backwards.begin(), out.backwards.end());
+    std::reverse(out.headings.begin(), out.headings.end());
     if (out.reached && best_distance > 20) { // the last bit, if the vehicle fits there
         bool on_road = false;
         const Vec3 last = out.points.back();
@@ -391,12 +514,23 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
             goal = rest > 1 ? lerp(j.point, b, std::min(1.0f, best_distance / rest)) : b;
             out.goal_segment = j.segment;
         }
-        const float bearing = std::atan2(goal.y - last.y, goal.x - last.x);
-        const float facing = static_cast<float>(nodes[best].heading) * turn;
-        if (std::abs(std::remainder(bearing - facing, kTau)) < 1.05f &&
-            request.ground(goal, bearing, on_road) >= 0) {
+        // One arc there: its chord lies half the turn off the heading it starts with.
+        const float facing = out.headings.back(), rest = distance_xy(last, goal);
+        const float half = std::remainder(std::atan2(goal.y - last.y, goal.x - last.x) - facing, kTau);
+        if (rest > 1 && std::abs(half) < 0.8f && 2 * std::sin(std::abs(half)) * request.turn_radius * 0.7f <= rest &&
+            [&] {
+                const int steps = std::max(2, static_cast<int>(std::ceil(rest / 36)));
+                for (int i = 1; i <= steps; ++i) {
+                    const float t = static_cast<float>(i) / static_cast<float>(steps);
+                    if (request.ground(lerp(last, goal, t), facing + 2 * half * t, on_road) < 0) {
+                        return false;
+                    }
+                }
+                return true;
+            }()) {
             out.points.push_back(goal);
             out.backwards.push_back(false);
+            out.headings.push_back(std::remainder(facing + 2 * half, kTau));
             best_distance = 0;
         }
     }

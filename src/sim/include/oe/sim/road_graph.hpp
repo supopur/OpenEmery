@@ -103,7 +103,9 @@ class RoadGraph {
     bool find_route(const Place& from, const Place& to, RouteScratch& scratch, std::vector<RoutePoint>& out,
                     float start_heading = std::numeric_limits<float>::quiet_NaN(),
                     std::vector<std::uint32_t>* expanded = nullptr, // debug view: the nodes
-                    const std::vector<std::uint32_t>* closed = nullptr) const; // edges not to take
+                    const std::vector<std::uint32_t>* closed = nullptr, // edges not to take
+                    std::uint32_t not_out = kNone,       // node the start's edge is not left by
+                    std::uint32_t not_in = kNone) const; // node the goal's edge is not entered by
     static constexpr float kUTurnCost = 3000; // about a three-point turn's time, driven
 
   private:

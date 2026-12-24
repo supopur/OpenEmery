@@ -18,6 +18,16 @@ constexpr float kVehicleCell = 1024; // vehicle index cell size
             heading, pos.z + 30, pos.z + 150, {}};
 }
 
+// What another mover is to a vehicle, for the driver's collision check and for the plans alike. A
+// plan that turned a person's box with them passed by a hand's breadth where the driver, whose box
+// is not turned, saw a corner in the way and stood there for good.
+[[maybe_unused]] Obstacle mover_box(Vec3 pos, const Mover& other) {
+    Obstacle box = other.vehicle_like() ? vehicle_box(pos, other.heading, other.params)
+                                        : Obstacle{pos.x, pos.y, 18, 18, 0, pos.z, pos.z + 150, {}};
+    box.id = other.id;
+    return box;
+}
+
 [[maybe_unused]] Vec3 right_of(Vec3 a, Vec3 b) {
     const float dx = b.x - a.x, dy = b.y - a.y, len = std::sqrt(dx * dx + dy * dy);
     return len > 0 ? Vec3{dy / len, -dx / len, 0} : Vec3{};

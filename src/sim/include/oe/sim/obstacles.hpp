@@ -68,6 +68,24 @@ class ObstacleSet {
     std::unordered_set<std::uint32_t> off_;
 };
 
+// Which ground around a point can be driven to from it, and how far that is: a flood over cells,
+// each tried with the vehicle lying four ways, without its turning circle. Tells a yard's gate from
+// its walls before a road is chosen.
+class GroundFlood {
+  public:
+    using Free = std::function<bool(Vec3 position, float heading)>;
+    GroundFlood(Vec3 from, float radius, const Free& free);
+    float distance(Vec3 p) const; // below 0: not reached
+    std::uint32_t tried() const { return tried_; } // poses asked for
+
+  private:
+    static constexpr float kCell = 60;
+    float low_x_ = 0, low_y_ = 0;
+    int side_ = 0;
+    std::uint32_t tried_ = 0;
+    std::vector<float> distance_;
+};
+
 struct VehiclePlanRequest {
     Vec3 start;
     float heading = 0;
@@ -78,6 +96,9 @@ struct VehiclePlanRequest {
     // The cost per unit length of the vehicle standing at a pose, or below 0 where it cannot;
     // `on_road` says whether that is on a road (leaving one costs `kerb_cost` once).
     std::function<float(Vec3 position, float heading, bool& on_road)> ground;
+    // Whether the vehicle can move between two poses near the start, where it may touch things and
+    // `ground` allows for that. Optional.
+    std::function<bool(Vec3 from, float from_heading, Vec3 to, float to_heading)> sweep;
     float kerb_cost = 2500;
     bool reverse = true;              // may back up (three-point turns)
     // When not empty, the goal is this line instead of `goal` (a route to rejoin): any point of it
@@ -94,6 +115,8 @@ struct VehiclePlanResult {
     float end_distance = 0;   // from the last point to the goal
     std::vector<Vec3> points; // after the start, z = 0
     std::vector<bool> backwards; // per point: the leg to it is driven in reverse
+    std::vector<float> headings; // per point: how the body stands there; between points it turns evenly
+    std::uint32_t tried = 0;  // poses expanded, reached or not
     std::size_t goal_segment = 0; // with a goal line: the segment joined (from its point i to i + 1)
 };
 

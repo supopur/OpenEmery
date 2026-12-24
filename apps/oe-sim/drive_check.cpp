@@ -211,13 +211,27 @@ int drive_check(const model::Map& map, sim::SimSetup setup, const DriveCheckOpti
                 if (standing >= 1 && standing < 1 + s.dt() * 0.5f) {
                     const sim::PathLive live = s.path_live();
                     std::printf("  t %5.1f %s stands at (%.0f %.0f) heading %.2f, %.0f x %.0f; blocked %.1f s, jam %.1f s,"
-                                " blocker %u, gap %.0f, lane offset %.0f, recovery in %.1f s\n",
+                                " blocker %u (kind %d, speed %.0f), gap %.0f, lane offset %.0f, recovery in %.1f s\n",
                                 now, o.trace.c_str(), static_cast<double>(live.position.x),
                                 static_cast<double>(live.position.y), static_cast<double>(live.heading),
                                 static_cast<double>(live.length), static_cast<double>(live.width),
                                 static_cast<double>(live.blocked_time), static_cast<double>(live.jam_time),
-                                live.blocker.value, static_cast<double>(live.gap),
+                                live.blocker.value,
+                                s.world().mover(live.blocker)
+                                    ? static_cast<int>(s.world().kind(s.world().slot(live.blocker)))
+                                    : -1,
+                                s.world().mover(live.blocker)
+                                    ? static_cast<double>(s.world().mover(live.blocker)->speed)
+                                    : 0.0,
+                                static_cast<double>(live.gap),
                                 static_cast<double>(live.lane_offset), static_cast<double>(tm->recovery_delay));
+                    if (const sim::Mover* b = s.world().mover(live.blocker)) {
+                        const Vec3 at = s.world().position(b->slot);
+                        std::printf("      blocker '%s' at (%.0f %.0f %.0f), the car at height %.0f\n",
+                                    s.world().prototype(b->slot).c_str(), static_cast<double>(at.x),
+                                    static_cast<double>(at.y), static_cast<double>(at.z),
+                                    static_cast<double>(live.position.z));
+                    }
                     for (std::size_t k = live.next > 0 ? live.next - 1 : 0; k < live.route.size() && k < live.next + 4; ++k) {
                         std::printf("      route %zu%s (%.0f %.0f) gear %d\n", k, k == live.next ? " next" : "",
                                     static_cast<double>(live.route[k].x), static_cast<double>(live.route[k].y),
