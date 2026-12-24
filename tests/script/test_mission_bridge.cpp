@@ -116,11 +116,23 @@ object TestMission : MissionScript
     const char *GetFailComment() { return "ID_FAIL"; }
 };
 
+bool CheckResult(float score, const char *a, const char *b)
+{
+    const char *first = Mission::GetDefaultCommentForEfficiency(score);
+    const char *second = Mission::GetDefaultCommentForEfficiency(score);
+    if (StrCompare(first, a) == 0) return StrCompare(second, b) == 0;
+    return StrCompare(first, b) == 0 && StrCompare(second, a) == 0;
+}
+
 int Setup()
 {
     if (!Game::IsMission()) return 0;
-    if (StrCompare(Mission::GetDefaultCommentForEfficiency(0.9f), "SUPERV_RES01A") != 0) return 0;
-    if (StrCompare(Mission::GetDefaultCommentForEfficiency(0.5f), "SUPERV_RES05A") != 0) return 0;
+    if (!CheckResult(0.9f, "SUPERV_RES01A", "SUPERV_RES01B")) return 0;
+    if (!CheckResult(0.7f, "SUPERV_RES02A", "SUPERV_RES02B")) return 0;
+    if (!CheckResult(0.5f, "SUPERV_RES03A", "SUPERV_RES03B")) return 0;
+    if (!CheckResult(0.3f, "SUPERV_RES04A", "SUPERV_RES04B")) return 0;
+    if (!CheckResult(0.299f, "SUPERV_RES05A", "SUPERV_RES05B")) return 0;
+
     Game::SetGameSpeed(0.75f);
     Mission::SetMoney(5000);
     if (Mission::GetMoneyLeft() != 5000) return 0;

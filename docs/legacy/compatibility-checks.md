@@ -151,3 +151,24 @@ the speed update in isolation. Update frequency in a live session remains open.
 distance inclusively, regardless of the current route. Endpoint selection
 depends on forward travel and path mode. Check loops and direction changes
 at a turning point separately.
+
+### Mission result comments and conditions
+
+The 911 result-comment check supplied scores of 1, 0.9, 0.899, 0.7,
+0.699, 0.5, 0.499, 0.3, 0.299 and 0. For each score it forced each
+variant with either no previous key or the candidate key as the previous
+one. All 40 decisions followed the same rule. Bands 01–04 start at
+0.9, 0.7, 0.5 and 0.3 inclusive. Lower scores use 05. A repeated key
+switches to the other variant in the same band. This isolates selection,
+without measuring how long a previous key persists between missions.
+
+The default positive query requires every positive condition, including
+the empty set. The negative query requires at least one matching negative
+condition. Objective membership is a separate question.
+
+### Questioning people
+
+`CanBeAsked` reads a per-person flag associated with message availability.
+`GetMessageGroup` looks up the individual person's group. The source of
+these groups on a loaded map still needs verification. OpenEmery currently
+uses civilian eligibility and the mission default group as approximations.

@@ -88,15 +88,6 @@ void AddObjective(const char* key, const char* comment, const char* hint) {
     add_objective(key, comment, hint, false);
 }
 
-const char* GetDefaultCommentForEfficiency(float efficiency) {
-    // The base result strings have five bands, each with A/B alternatives.
-    if (efficiency >= 0.9f) return "SUPERV_RES01A";
-    if (efficiency >= 0.8f) return "SUPERV_RES02A";
-    if (efficiency >= 0.7f) return "SUPERV_RES03A";
-    if (efficiency >= 0.6f) return "SUPERV_RES04A";
-    return "SUPERV_RES05A";
-}
-
 void AddObjectivePlayComment(const char* key, const char* comment, const char* hint) {
     add_objective(key, comment, hint, true);
 }

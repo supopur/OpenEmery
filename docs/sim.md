@@ -3116,14 +3116,16 @@ the destination is inside. With a footprint its geometry decides.
 Mission 3 checks `HasArrived` after sending people along named paths. We test the
 ground distance to the first matching path's endpoint, even during another route.
 Direction and path mode select the endpoint. Loop and ping-pong cases need live checks. The base result strings contain five pairs of comments
-(`SUPERV_RES01A/B` through `05A/B`). `GetDefaultCommentForEfficiency` picks variant A
-at estimated thresholds of 90%, 80%, 70% and 60%. On mission success, `GetSuccessComment`
+(`SUPERV_RES01A/B` through `05A/B`). `GetDefaultCommentForEfficiency` uses
+inclusive cutoffs of 90%, 70%, 50% and 30%, chooses a variant with the script
+random generator and avoids repeating the previous key. On mission success, `GetSuccessComment`
 receives a `MissionScoring` computed from the map's legacy scoring table (injuries, deaths,
 burnt houses/vehicles/objects, minutes, budget) and `GetRating()` when defined.
 The replicated success rating is this weighted efficiency, including the script
 multiplier (default 1), even on maps that provide no success comment.
 `StartCutScene` pauses running mission timers while timers started during the cutscene
-continue to run, and `EndCutScene` resumes the paused timers.
+continue to run. False temporarily sets camera limits to 100 and 100000.
+True keeps the limits. Exit restores saved limits, game speed and timer holds.
 
 **Guidance effects.** `CreateAreaLightsAroundTrigger` samples the trigger perimeter
 at the requested spacing (up to 128 named markers). Scripts can show or hide them

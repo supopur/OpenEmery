@@ -68,6 +68,7 @@ namespace {
 // The Microsoft C runtime's rand(): the original's scripts see this sequence shape
 // (0..32767). Starts like the C runtime (1) until seed_script_random().
 unsigned int g_rand_state = 1;
+int previous_result = -1;
 } // namespace
 
 float sqrt(float v) { return std::sqrt(v); }
@@ -136,6 +137,21 @@ float dist(float x1, float y1, float z1, float x2, float y2, float z2)
 
 } // namespace Math
 
+const char* Mission::GetDefaultCommentForEfficiency(float efficiency) {
+    static constexpr const char* comments[] = {
+        "SUPERV_RES01A", "SUPERV_RES01B", "SUPERV_RES02A", "SUPERV_RES02B", "SUPERV_RES03A",
+        "SUPERV_RES03B", "SUPERV_RES04A", "SUPERV_RES04B", "SUPERV_RES05A", "SUPERV_RES05B"};
+    int band = 0;
+    for (float threshold : {0.9f, 0.7f, 0.5f, 0.3f}) {
+        if (efficiency >= threshold) break;
+        ++band;
+    }
+    int index = 2 * band + (Math::rand() & 1);
+    if (index == Math::previous_result) index ^= 1;
+    Math::previous_result = index;
+    return comments[index];
+}
+
 } // namespace oe::legacy_api
 
 namespace oe::script {
@@ -143,6 +159,7 @@ namespace oe::script {
 void seed_script_random(std::uint32_t seed)
 {
     oe::legacy_api::Math::g_rand_state = seed;
+    oe::legacy_api::Math::previous_result = -1;
     std::srand(seed); // CINT's own rand() is the C library's
 }
 
