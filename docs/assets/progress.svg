@@ -73,19 +73,19 @@
 <rect x="658" y="455" width="114" height="22" rx="11" fill="#1f6feb"/>
 <text x="715" y="470" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Nearly done</text>
 <line x1="28" y1="486" x2="772" y2="486" stroke="#21262d"/>
-<circle cx="36" cy="506" r="5" fill="#57606a"/>
+<circle cx="36" cy="506" r="5" fill="#b7791f"/>
 <text x="52" y="511" font-size="12" fill="#8b949e">M9</text>
 <text x="92" y="511" font-size="14" font-weight="600" fill="#e6edf3">Modern modding API</text>
-<text x="272" y="511" font-size="13" fill="#8b949e">Beyond the original</text>
-<rect x="658" y="495" width="114" height="22" rx="11" fill="#57606a"/>
-<text x="715" y="510" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Not started</text>
+<text x="272" y="511" font-size="13" fill="#8b949e">Native API, beyond the original</text>
+<rect x="658" y="495" width="114" height="22" rx="11" fill="#b7791f"/>
+<text x="715" y="510" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">In progress</text>
 <line x1="28" y1="526" x2="772" y2="526" stroke="#21262d"/>
-<circle cx="36" cy="546" r="5" fill="#57606a"/>
+<circle cx="36" cy="546" r="5" fill="#1f6feb"/>
 <text x="52" y="551" font-size="12" fill="#8b949e">M10</text>
 <text x="92" y="551" font-size="14" font-weight="600" fill="#e6edf3">Wegberg</text>
-<text x="272" y="551" font-size="13" fill="#8b949e">The final compatibility test</text>
-<rect x="658" y="535" width="114" height="22" rx="11" fill="#57606a"/>
-<text x="715" y="550" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Not started</text>
+<text x="272" y="551" font-size="13" fill="#8b949e">Runs; its DRM patch is not supported yet</text>
+<rect x="658" y="535" width="114" height="22" rx="11" fill="#1f6feb"/>
+<text x="715" y="550" font-size="12" font-weight="600" text-anchor="middle" fill="#fff">Nearly done</text>
 <line x1="28" y1="566" x2="772" y2="566" stroke="#30363d"/>
 <text x="28" y="598" font-size="14" font-weight="600" fill="#e6edf3">Base game script functions</text>
 <text x="772" y="598" font-size="13" text-anchor="end" fill="#8b949e">443 of 483 missing ones now have bindings (92%)</text>

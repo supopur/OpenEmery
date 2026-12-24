@@ -50,7 +50,7 @@ Not planned: loading original save games, or playing online against the original
 > campaign missions succeed in accelerated automated tests; they have not been played through.
 
 <p align="center">
-  <img src="docs/assets/progress.svg" alt="Progress: file formats, viewer, audio and script host are done; research, build system, gameplay, editor and mod support are nearly done; multiplayer is in progress; the modern API is not started." width="800">
+  <img src="docs/assets/progress.svg" alt="Progress: file formats, viewer, audio and script host are done; research, build system, gameplay, editor, mod support and Wegberg are nearly done; multiplayer and the modern API are in progress." width="800">
 </p>
 
 The details are in the [roadmap](docs/roadmap.md) and the
