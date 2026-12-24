@@ -617,7 +617,9 @@ responders and life for casualties. A positive finite dose restores the
 corresponding value up to its maximum. Full life stabilises a casualty
 without making them stand up. Reaching either maximum raises `PersonTreated`
 without a healer ID. Dead patients stay dead. The return value means the
-dose increased health or life (**likely**, LA ignores it).
+dose increased health or life in OpenEmery. LA ignores it. The [911 patient
+checks](legacy/behaviour.md#patient-state) found different return values,
+coma classification and countdown rates.
 
 `PersonSystem` (`persons.hpp`) keeps one `PersonState` per person, added when the map is
 built, at `Spawn` and for traffic people:

@@ -4,6 +4,9 @@ Companion to the [behaviour register](assumptions.md). These are leads from sour
 
 This snapshot covers comments marked likely, assumed, approximate, inferred, uncertain, unconfirmed, unverified, estimated, not measured or not known, plus selected unknowns and placeholders. It excludes generated code, third-party code and engineering notes unrelated to game behaviour. Links point to the first line of the comment block at review time. Search by file and wording after edits.
 
+The [911 patient checks](legacy/behaviour.md#patient-state) supersede the
+percentage and state guesses in persons.hpp, arrest.cpp and person_state.cpp.
+
 ## src/sim
 
 ### include/oe/sim/commands.hpp

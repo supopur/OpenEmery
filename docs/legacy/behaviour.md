@@ -605,3 +605,53 @@ The official editor manual answers several map and data questions:
   other? And how far apart do people stand in a crowd (OpenEmery: 45 units)?
 - Version: the US *911: First Responders* and Emergency 4 Deluxe behave the same for our
   purposes.
+
+## 911 compatibility measurements
+
+These checks use the local **911: First Responders** Windows build (SHA-256
+`018b704a6d66f6f07257230b0c57c6bd5c843b7c128f499644dfdbf4eccb4156`).
+They isolate individual operations with controlled inputs. No map, GUI or network
+session was running. Results describe this build only. Examples calculated from
+the rules are distinguished from measured inputs.
+
+### Patient state
+
+With maximum life 100, set life to 21, 20, 19, 1, 0, −1 and −30 in each
+starting state. All 28 immediate reads preserved the starting state. For a
+valid person the predicates agreed with `GetState` throughout.
+
+| State | IsInjured | IsComatose | IsDead |
+|---|---|---|---|
+| 0 normal | no | no | no |
+| 1 injured | yes | no | no |
+| 2 comatose | yes | yes | no |
+| 3 dead | yes | no | yes |
+
+On the next ordinary injury update with zero drain, a grounded injured person
+remained injured at 21, 20, 19 and 1 and entered coma at 0 and −1. The check
+stopped at the state decision, before animation or other side effects. Subsequent
+coma updates use their own countdown. At 20 updates/s, starting at zero, one step
+gave −0.05 for injury drains 0, 1 and 10 alike. Death occurs at or below −30
+on the coma update. This predicts about 30 seconds from zero for an unattended
+ground casualty. Vehicle and carrier transitions need separate checks.
+
+For separate `Heal` calls starting in coma at zero life, maximum 100 and injury
+drain 2, the dose, resulting state and boolean were as follows. Animation and
+notification effects were suppressed.
+
+| Dose | Life after dose | State | Return |
+|---|---|---|---|
+| 0, 1, 2 | dose | comatose | true |
+| 3, 99 | dose | injured | true |
+| 100, 101 | 100 | injured | false |
+
+Recovery requires positive life strictly above the drain value. In this case
+true means life is still below the maximum. A zero dose and a finishing dose
+distinguish this from OpenEmery's test for an increase.
+
+For nonlethal hits starting at health 10, all 384 combinations of eight injury
+reasons, four states, resistance 0, 0.5, 1 or 2 and damage 1, 3 or 7 gave the
+same rule. Only normal people lost health. Each lost the positive excess of
+damage over resistance for that reason. Only a loss changed the recorded reason.
+This checks damage delivered to a person. Weapon scaling before the hit and
+vehicle damage are separate questions.
