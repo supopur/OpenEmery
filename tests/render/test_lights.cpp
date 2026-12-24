@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 using namespace oe;
 using namespace oe::render;
@@ -41,6 +42,27 @@ const model::Image* textures(LightTextureKind, const std::string& name) {
 const Aabb kBox{{-200, -80, 0}, {200, 80, 150}};
 
 } // namespace
+
+TEST_CASE("light library: replacing a preview in place invalidates its GPU uploads") {
+    std::optional<LightLibrary> preview;
+    std::vector<model::Light> lamps{lamp(model::LightGroup::Blue, {0, 0, 10}, true)};
+    const PlacedLights placed[] = {{&lamps, Mat4{}}};
+    preview.emplace();
+    REQUIRE(preview->add(placed, kBox, textures));
+    const auto id = preview->id();
+    const auto version = preview->version();
+
+    lamps.front().position.z = 100;
+    preview.emplace();
+    REQUIRE(preview->add(placed, kBox, textures));
+    CHECK(preview->version() == version);
+    CHECK(preview->id() != id);
+
+    const auto replacement = preview->id();
+    REQUIRE(preview->add(placed, kBox, textures));
+    CHECK(preview->id() == replacement);
+    CHECK(preview->version() != version);
+}
 
 TEST_CASE("light flash: the legacy curve") {
     model::Flash f;

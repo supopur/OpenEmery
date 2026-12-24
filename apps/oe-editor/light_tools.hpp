@@ -334,12 +334,9 @@ class LightTools {
     bool painting_ = false, paint_on_ = false;
     std::uint64_t paint_gesture_ = 0;
 
-    // The preview. Two slots: a new one is made beside the drawn one when the setup changes, so
-    // that the renderer never takes a new light library for the old one.
-    // The copies first: the light views know the prototypes by their addresses.
-    std::array<std::shared_ptr<viewer::Prototype>, 2> preview_prototype_;
-    std::array<std::optional<viewer::ViewLights>, 2> preview_;
-    std::size_t slot_ = 0;
+    // The prototype outlives the preview, which knows it by address.
+    std::shared_ptr<viewer::Prototype> preview_prototype_;
+    std::optional<viewer::ViewLights> preview_;
     std::uint64_t preview_revision_ = 0;
     std::vector<std::string> groups_on_; // previewed
     bool switch_blue_ = false, head_ = false, brake_ = false, special_ = false;

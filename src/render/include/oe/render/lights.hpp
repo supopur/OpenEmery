@@ -188,6 +188,13 @@ using LightTextureSource = std::function<const model::Image*(LightTextureKind, c
 // every change, for the renderer to upload it.
 class LightLibrary {
   public:
+    LightLibrary();
+    LightLibrary(const LightLibrary&) = delete;
+    LightLibrary& operator=(const LightLibrary&) = delete;
+
+    // GPU uploads can outlive a preview. Its replacement may have the same address and version.
+    std::uint64_t id() const { return id_; }
+
     // Bakes the lights of one prototype. `bounds`: its model's bounds in object space, to tell which
     // way a lamp faces. `setup`: its light sidecar, or null. Returns the set, or nullopt if there is
     // nothing to draw.
@@ -226,6 +233,7 @@ class LightLibrary {
     std::vector<LightRuleGpu> rules_;
     std::vector<model::Image> corona_images_, lightmap_images_;
     std::unordered_map<std::string, std::uint32_t> corona_layers_, lightmap_layers_;
+    std::uint64_t id_;
     std::uint64_t version_ = 0;
 };
 

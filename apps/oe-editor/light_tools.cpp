@@ -912,7 +912,7 @@ void LightTools::take_over_lamp(std::uint32_t id) {
 // --- Preview -----------------------------------------------------------------------------------
 
 void LightTools::refresh_preview() {
-    if (preview_[slot_] && preview_revision_ == document_->revision()) {
+    if (preview_ && preview_revision_ == document_->revision()) {
         return;
     }
     preview_revision_ = document_->revision();
@@ -937,15 +937,14 @@ void LightTools::refresh_preview() {
     if (parsed) {
         copy->light_setup = std::make_shared<const model::LightSetup>(std::move(parsed->setup));
     }
-    slot_ ^= 1;
-    preview_[slot_].emplace();
-    preview_prototype_[slot_] = std::move(copy);
+    preview_.emplace();
+    preview_prototype_ = std::move(copy);
 }
 
 void LightTools::light(render::FrameParams& params, float aspect, std::uint32_t height, double time,
                        double dt) {
     refresh_preview();
-    viewer::ViewLights& shown = *preview_[slot_];
+    viewer::ViewLights& shown = *preview_;
     std::string forced;
     for (const auto& [on, name] : {std::pair{switch_blue_, "blue"},
                                    {head_, "head"},
@@ -966,7 +965,7 @@ void LightTools::light(render::FrameParams& params, float aspect, std::uint32_t 
     shown.beacons = beacons_on_;
     viewer::Scene& scene = view_.scene();
     shown.begin(view_.loader(), scene.camera, aspect, height, time, dt, scene.night());
-    shown.add(*preview_prototype_[slot_], Mat4{});
+    shown.add(*preview_prototype_, Mat4{});
     shown.end();
     params.object_lights = shown.frame();
     if (params.object_lights) {

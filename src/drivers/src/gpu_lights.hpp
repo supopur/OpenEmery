@@ -134,7 +134,7 @@ class GpuLights {
     SDL_GPUSampler* nearest_ = nullptr; // the distance target
 
     // The library.
-    const render::LightLibrary* library_ = nullptr;
+    std::uint64_t library_id_ = 0;
     std::uint64_t version_ = 0;
     Buffer records_, vertices_, surfaces_, rules_;
     Textures corona_textures_, lightmaps_;

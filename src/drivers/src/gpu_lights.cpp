@@ -409,8 +409,8 @@ Result<void> GpuLights::upload(SDL_GPUCommandBuffer* cmd, const render::LightFra
         return {};
     }
     const render::LightLibrary& library = *frame->library;
-    if (&library != library_) {
-        library_ = &library;
+    if (library.id() != library_id_) {
+        library_id_ = library.id();
         version_ = 0;
         corona_textures_.uploaded = lightmaps_.uploaded = 0;
     }
@@ -631,7 +631,7 @@ void GpuLights::push_pixel(SDL_GPUCommandBuffer* cmd, int kind) const {
 // One instanced draw per prototype whose set has vertices of `kind`.
 void GpuLights::draw_ranges(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass, int kind) {
     for (const render::LightDraw& d : frame_->draws) {
-        const render::LightSetRange& s = library_->set(d.set);
+        const render::LightSetRange& s = frame_->library->set(d.set);
         const std::uint32_t emit = frame_->enhanced ? s.emissive_count : 0;
         const std::uint32_t first = kind == kBrighten   ? s.brighten_first + emit
                                     : kind == kEmissive ? s.brighten_first
@@ -666,7 +666,7 @@ void GpuLights::record_polygons(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pa
     SDL_GPUGraphicsPipeline* pipelines[] = {brighten_, emissive_, darken_};
     bool any[3] = {};
     for (const render::LightDraw& d : frame_->draws) {
-        const render::LightSetRange& s = library_->set(d.set);
+        const render::LightSetRange& s = frame_->library->set(d.set);
         const std::uint32_t emit = frame_->enhanced ? s.emissive_count : 0;
         any[kBrighten] |= s.brighten_count > emit;
         any[kEmissive] |= emit > 0;
@@ -692,7 +692,7 @@ void GpuLights::record_polygons(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pa
 void GpuLights::record_glow(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* hdr, SDL_GPUTexture* distance) {
     if (!frame_ || !(frame_->parts & render::kLightRadiation) ||
         std::none_of(frame_->draws.begin(), frame_->draws.end(), [&](const render::LightDraw& d) {
-            const render::LightSetRange& set = library_->set(d.set);
+            const render::LightSetRange& set = frame_->library->set(d.set);
             return (frame_->enhanced ? set.glow_kept : set.glow_count) > 0 || (d.far && set.far_count > 0);
         })) {
         return;

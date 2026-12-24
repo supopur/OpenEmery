@@ -5,6 +5,7 @@
 #include "oe/render/water.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <deque>
 #include <numbers>
@@ -439,6 +440,11 @@ float flash_level(const model::Flash& flash, float t, float frame_time) {
     const float threshold =
         std::min(flash.threshold, std::cos(std::numbers::pi_v<float> * rate * frame_time));
     return s <= threshold ? 0.0f : flash.full ? 1.0f : s;
+}
+
+LightLibrary::LightLibrary() {
+    static std::atomic<std::uint64_t> next{1};
+    id_ = next.fetch_add(1, std::memory_order_relaxed);
 }
 
 std::uint32_t LightLibrary::texture(LightTextureKind kind, const std::string& name,

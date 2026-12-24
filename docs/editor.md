@@ -550,6 +550,10 @@ picture: the legacy switches (blue, head, brake, special, blinkers), beacons on 
 handles on or off; in the Outliner a checkbox per group switches it in the preview.
 Environment sets the time of day (night), rain and fog.
 
+Each rebuilt preview gets a new light library ID. The renderer uses it to reload the lamp records,
+coronas and lightmaps even when two vehicles reuse the same memory and have the same library
+version. The version tracks changes within one library.
+
 | Panel | What it does |
 |---|---|
 | Outliner | **Patterns** (makes patterns from the blue and special lamps), a search box; collapsing sections Groups, Lights, Beacons (with presets), Patterns and Lamps (the prototype's lamps no light has taken over; double-click: use it in patterns). **Add** on a section's header (a light or beacon: then click on the model); **x** on a row removes it, a right click gives Duplicate, Mirror, Copy, Paste, Delete |
