@@ -2047,6 +2047,11 @@ probably about 1.6 cm.
 
 ## Script speeds
 
+[911 movement and shooting checks](legacy/behaviour.md#movement-and-shooting-distances)
+give 50 world units per speed unit per second before route constraints and
+a gangster targeting limit of 50 × range − 10. The following scales describe
+OpenEmery.
+
 The speeds legacy scripts pass and read (`SetSpeed`, `GetSpeed`, `Path::GetPathSpeed`) are
 **likely** metres per second: the base game lands its plane at 80 (288 km/h), people walk
 at 1.7–2.0 and cars drive 6–9 (the editor manual), a dog runs 6.5, BFERF drives 6.4 without
@@ -2057,7 +2062,7 @@ is 111 units tall, the walk clip's step is about 42 units; vehicle models are co
 14,4 km/h", fits 62.5 at 25 ticks a second but does not settle it. Other parts of the
 engine still use their own scale (audio 50, lights 65, shooting ranges 100).
 
-`GetSpeed` returns the set top speed, also while the unit stands (**likely**): every script
+In OpenEmery `GetSpeed` returns the set top speed, also while the unit stands: every script
 that calls it gives the value back to `SetSpeed` or to a movement (`SetSpeed(GetSpeed() * 0.6f)`
 for a stretcher bearer, `GetSpeed() + 3`, KH's `FOXPuma` gliding at `GetSpeed()`, KH's parking
 keeping it in a childID), which only works with the set speed. Until 2026-12-17 it returned the

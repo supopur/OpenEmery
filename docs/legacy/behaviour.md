@@ -655,3 +655,44 @@ same rule. Only normal people lost health. Each lost the positive excess of
 damage over resistance for that reason. Only a loss changed the recorded reason.
 This checks damage delivered to a person. Weapon scaling before the hit and
 vehicle damage are separate questions.
+
+### Movement and shooting distances
+
+The [911 checks](#911-compatibility-measurements) isolated the distance
+calculation in two movement updates. Both multiply the current movement
+speed by elapsed seconds and **50**. The twelve inputs below cover both
+updates. Entries are requested distances in world units before route
+constraints, collision or final placement.
+
+| Speed | 50 ms | 100 ms |
+|---:|---:|---:|
+| 0 | 0 | 0 |
+| 2 | 5 | 10 |
+| 8 | 20 | 40 |
+
+`SetSpeed` writes a base value. The generic getter reads that value.
+Person and vehicle getters can use role or vehicle details and directional
+modifiers. `GetCurrentPathSpeed` reads a separate value. Consequently
+a configured speed alone does not predict displacement on a particular
+route. The factor above does not establish a universal physical scale.
+
+For each of the six person roles, the same input 12.75 was supplied to
+`SetShootRange`, `SetShootPower` and `SetShootFrequency`. Only
+`ROLE_GANGSTER` accepted the changes. Range and power retained 12.75
+and frequency stored 12.
+
+For an armed gangster with one standing target in the candidate list,
+the inclusive distance limit for queuing a shot was **50 × range − 10**.
+The check recorded the request to shoot, with action execution suppressed.
+Each row was repeated along X, Y and Z separately, giving 27 decisions.
+
+| SetShootRange | Inside, shot | Boundary, shot | Outside, no shot |
+|---:|---:|---:|---:|
+| 1 | 39 | 40 | 41 |
+| 10 | 489 | 490 | 491 |
+| 18 | 889 | 890 | 891 |
+
+The wider target scan uses 50 × range for candidate collection before
+the tighter distance test. This result applies to gangster target selection.
+Player-issued shots, hit resolution and crowd or cleanup radii need separate
+checks.

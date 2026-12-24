@@ -10,6 +10,9 @@ percentage and state guesses in persons.hpp, arrest.cpp and person_state.cpp.
 The [911 timer checks](legacy/compatibility-checks.md#named-timers) resolve
 the clock flag and timeout adjustment questions in mission.cpp.
 
+See [911 speed and targeting checks](legacy/behaviour.md#movement-and-shooting-distances)
+for the scope of the conversion guesses in bridge.hpp and violence.cpp.
+
 ## src/sim
 
 ### include/oe/sim/commands.hpp
