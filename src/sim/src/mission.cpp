@@ -12,6 +12,11 @@
 namespace oe::sim {
 namespace {
 
+// Integer division avoids losing a second at exact boundaries such as 25 * 0.04f.
+std::uint64_t physics_sample_ms(std::uint64_t steps, int rate) {
+    return steps / static_cast<std::uint64_t>(std::clamp(rate, 1, 1000)) * 1000;
+}
+
 std::string fold(std::string_view s) {
     std::string out(s);
     for (char& c : out) {
@@ -256,7 +261,7 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         timer.repeat = t->repeat;
         timer.physics_clock = t->physics_clock;
         timer.sampled_tick = tick_;
-        timer.physics_start_ms = static_cast<std::uint64_t>(time()) * 1000;
+        timer.physics_start_ms = physics_sample_ms(tick_, setup_.tick_rate);
         const auto at = std::lower_bound(mission_.timers.begin(), mission_.timers.end(), timer.name,
                                          [](const MissionTimer& x, const auto& name) { return x.name < name; });
         mission_.timers.insert(at, std::move(timer));
@@ -1051,7 +1056,7 @@ void Simulation::update_mission() {
     }
     // A paused physics timer keeps its absolute baseline. Game timers instead
     // skip the paused deltas. Only clocks already present advance this tick.
-    const auto physics_ms = static_cast<std::uint64_t>(time()) * 1000;
+    const auto physics_ms = physics_sample_ms(tick_, setup_.tick_rate);
     const auto delta_ms = static_cast<std::uint64_t>(dt_ * 1000.f);
     for (auto& timer : mission_.timers) {
         if (timer.suspended() || timer.sampled_tick >= tick_) continue;

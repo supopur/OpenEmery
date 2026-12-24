@@ -782,6 +782,21 @@ TEST_CASE("sim mission: interval remainder and replacing a firing single timer")
     CHECK_FALSE(sim.is_mission_timer_started("once"));
 }
 
+TEST_CASE("sim mission: physics clock boundaries at nonstandard tick rates") {
+    for (const int rate : {25, 60}) {
+        SimSetup setup;
+        setup.tick_rate = rate;
+        Simulation sim(setup);
+        Calls calls;
+        calls.attach(sim);
+        sim.execute(cmd::StartMissionTimer{"sample", .01f, false, true});
+        ticks(sim, rate - 1);
+        CHECK(sim.is_mission_timer_started("sample"));
+        sim.tick();
+        CHECK_FALSE(sim.is_mission_timer_started("sample"));
+    }
+}
+
 TEST_CASE("sim mission: physics clock samples whole seconds and catches up after pause") {
     for (const bool pause : {false, true}) {
         Simulation sim(SimSetup{});
