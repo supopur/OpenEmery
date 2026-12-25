@@ -82,11 +82,12 @@ struct MapObject {
 // Whether the prototype's child `child_id` (an entry of its "Children" list; `instantiate` its
 // Instantiate field) is there when the map places `object`. Instantiate 1: always. Otherwise only
 // if the object lists it in `children` (KH's closed hydrants leave their open lid off; a burning
-// plane's fires come on later through a script). Persons list none: their children are always
-// there. Wheels, Doors and Superstructures are not in this list and always there.
+// plane's fires come on later through a script). Persons list none. Keep their props
+// except for squad members, whose optional equipment is switched on by scripts.
+// Wheels, Doors and Superstructures are not in this list and always there.
 inline bool child_on_at_start(MapObjectKind kind, const std::vector<std::uint32_t>& children,
-                              std::uint32_t child_id, bool instantiate) {
-    if (instantiate || kind == MapObjectKind::Person) {
+                              std::uint32_t child_id, bool instantiate, bool squad_member = false) {
+    if (instantiate || (kind == MapObjectKind::Person && !squad_member)) {
         return true;
     }
     for (const std::uint32_t id : children) {

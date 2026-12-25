@@ -1142,7 +1142,7 @@ bool MapStream::pump(Scene& scene, double budget_ms) {
                     if (part.child >= 0 &&
                         (separate || !model::child_on_at_start(kind, obj.children,
                                                               static_cast<std::uint32_t>(part.child),
-                                                              part.child_instantiated))) {
+                                                              part.child_instantiated, p.squad_member))) {
                         hidden.resize(p.parts.size(), false);
                         hidden[i] = true;
                     }

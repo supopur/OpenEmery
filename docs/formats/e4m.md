@@ -201,9 +201,9 @@ prototypes (**likely**: it fits the models' bounds transformed by `rot` and `pos
 The `children` list holds the `ID`s of the entries of the prototype's `Children` list
 ([e4p.md](e4p.md#model-and-attached-prototypes)) that are switched on for this object; an entry
 with `Instantiate 1` is there anyway, one with `Instantiate 0` only if listed. `Wheels`, `Doors`
-and `Superstructures` are always there. A person placed by the map shows all of them (shoppers'
-trolleys); a person created during the game starts with its `Instantiate 0` children off (crews'
-stretchers and ladders, **likely**). **Likely**, from these observations (2026-12-17):
+and `Superstructures` are always there. Squad members placed by the map follow the same
+rule for optional equipment. Persons created during the game start with their
+`Instantiate 0` children off (crews' stretchers and ladders, **likely**). **Likely**, from these observations (2026-12-17):
 
 - base `airplane02` lists none of its engine fires and `airplane03` none of its explosions;
   missions switch them on later;
@@ -213,8 +213,14 @@ stretchers and ladders, **likely**). **Likely**, from these observations (2026-1
 - KH's 133 closed hydrants (`hydrant02.e4p`) list none, so their open lid (`cover`,
   `hydrant02_open.e4p`, ID 72736) is off; `FOXUseStandrohr` switches it on.
 
-Persons list none even where a child is plainly there (KH's shoppers carry their trolley as a
-child), so persons are taken to keep all their children (**likely**). `Instantiate 0` alone
+**Likely:** map-placed people outside the squad keep their props even with an empty list
+(KH's shoppers carry a trolley). Extending that rule to squad prototypes (`Role 2`) put a
+pallet truck and its cargo on Wegberg 8's dispatcher at the desk. The station map's
+`bdienst_weekend` and `bdienst_night` list no children. Their prototype marks the truck,
+crate and hoses `Instantiate 0`, and the mission checks whether the truck is enabled
+before playing its equipped animation. Script switches still override these defaults.
+
+`Instantiate 0` alone
 does not mean hidden: it is the majority (base game: 3,157 `Children`, 713 `Wheels`, 323
 `Doors` and 118 `Superstructures` entries). The viewer follows this
 (`model::child_on_at_start`). A vehicle created during the game (a script's `CreateVehicle`,

@@ -123,6 +123,7 @@ struct Prototype {
     // not cached. Taken from the prototype's folder until prototypes are typed.
     bool movable = false;
     bool vehicle = false; // under Prototypes/Vehicles
+    bool squad_member = false; // optional equipment starts hidden on map-placed crews
     bool house = false;   // under a folder of the compat list house_prototype_folders
     bool casts_shadow = true; // the prototype's CastShadow (default 1)
     bool native = false;      // read from a native file (<name>.oeproto.toml): it holds its light setup

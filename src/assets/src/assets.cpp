@@ -862,6 +862,7 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
         }
         std::string folded = vfs::fold_case(path);
         std::replace(folded.begin(), folded.end(), '\\', '/');
+        out.squad_member = proto->get_int("Role") == 2;
         out.vehicle = folded.find("prototypes/vehicles/") != std::string::npos;
         out.movable = out.vehicle || folded.find("prototypes/persons/") != std::string::npos;
         out.house = std::any_of(house_folders_.begin(), house_folders_.end(), [&](const std::string& folder) {

@@ -44,6 +44,19 @@ TEST_CASE("person prototypes scale children and leave adults unchanged" *
     check_scale(loader, "mod:Prototypes/Persons/Police/policeman_m.e4p", 1.0f);
 }
 
+TEST_CASE("person prototypes distinguish squad equipment from civilian props" *
+          doctest::skip(!std::getenv("OE_GAME_DIR"))) {
+    vfs::Vfs fs;
+    mount_game(fs);
+    assets::AssetLoader loader(fs, 1);
+    const auto officer = loader.prototype("mod:Prototypes/Persons/Police/policeman_m.e4p");
+    const auto civilian = loader.prototype("mod:Prototypes/Persons/Civil/civilboy01_blue.e4p");
+    REQUIRE(officer);
+    REQUIRE(civilian);
+    CHECK(officer->squad_member);
+    CHECK_FALSE(civilian->squad_member);
+}
+
 TEST_CASE("AUBMP scales its firefighters independently of vehicles" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_AUBMP_DIR"))) {
     vfs::Vfs fs;
