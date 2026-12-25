@@ -62,7 +62,7 @@ def xml(commands):
     return b"\xff\xfe" + text.encode("utf-16-le")
 
 
-def e4m(commands):
+def e4m(commands, minimap_label="", conditions=()):
     empty_poly = u32(0x101, 0) + b"\0"
     out = b"EM3M" + u32(0x103, 0x124) + b"\0" + u32(9, 1, 1) + b"\0\0" + lstr8("mod:Maps/x.eft")
     out += empty_poly * 2 + u32(1, 0)
@@ -74,8 +74,9 @@ def e4m(commands):
     out += u32(0, 0, 0, 0, 0, 0, 0, 0, 0)  # liquids .. spawn points, with the two reserved counts
     out += u32(12, 0, 0, 0) + bytes(23) + lstr8("t.tga")  # time, entry points
     out += u32(0, 0, 0) + bytes(24) + u32(0, 0) + lstr8("") + u32(0, 0)
-    out += bytes(16) + u32(3, 0, 0, 0, 0) + b"\0" + u32(0)
-    out += bytes(125) + bytes(65536) + u32(0) + bytes(20) + bytes(24) + u32(0) + bytes(16)
+    out += bytes(16) + u32(3, 0, 0, 0) + lstr8(minimap_label) + u32(0)
+    out += bytes(125) + bytes(65536) + u32(0) + bytes(20) + bytes(24) + u32(0)
+    out += u32(0, len(conditions)) + b"".join(conditions) + bytes(8)
     return out
 
 
@@ -140,6 +141,13 @@ class RenameCommands(unittest.TestCase):
     def assert_files(self, expected):
         for path, data in expected.items():
             self.assertEqual(self.get(path), data, path)
+
+    def test_rename_preserves_minimap_label_and_mission_conditions(self):
+        condition = u32(0x104) + lstr8("EmptyCar") + u32(4) + lstr16("Target") + bytes(12) + lstr8("Msg") + b"\0"
+        self.put("Maps/x.e4m", e4m(["EmptyCar"], "EmptyCar", [condition]))
+        code, out = self.run_tool()
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.get("Maps/x.e4m"), e4m(["OECoreLeaveVehicle"], "EmptyCar", [condition]))
 
     def test_dry_run_writes_nothing(self):
         code, out = self.run_tool("--scripts", "--strings", "--dry-run")

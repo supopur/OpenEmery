@@ -478,14 +478,14 @@ def parse_e4m(data: bytes) -> dict:
         r.lstr16()
         r.raw(5)
 
-    # 16. 4 floats + 4 paired-float lists + u8
+    # 16. 4 floats + 3 paired-float lists + minimap label
     r.raw(16)
     c3 = r.u32()
     if c3 != 3:
         raise ParseError(f"Unexpected pair-list mode c3={c3} at {r.p - 4:#x}")
-    for _ in range(4):
+    for _ in range(c3):
         r.raw(8 * r.u32())
-    r.u8()
+    minimap_label = r.lstr8()
 
     # 17. 0x100000 Decals
     decals = []
@@ -529,7 +529,16 @@ def parse_e4m(data: bytes) -> dict:
             rpos = r.f32n(3)
             rid = r.u32()
             regions.append((rname, rpos, rid))
-    r.raw(16)
+    # The usual 16-byte trailer contains an empty mission condition list.
+    r.raw(4)
+    conditions = []
+    for _ in range(r.u32()):
+        version = r.u32()
+        if version != 0x104:
+            raise ParseError(f"Unexpected mission condition version {version:#x} at {r.p - 4:#x}")
+        conditions.append({"name": r.lstr8(), "type": r.u32(), "label": r.lstr16(),
+                           "parameters": r.raw(12), "message": r.lstr8(), "flag": r.u8()})
+    r.raw(8)
 
     if r.rem() != 0:
         raise ParseError(f"Unconsumed {r.rem()} trailing bytes at {r.p:#x}")
@@ -557,6 +566,8 @@ def parse_e4m(data: bytes) -> dict:
         "detail_records": detail_records,
         "heights": hvals,
         "regions": regions,
+        "minimap_label": minimap_label,
+        "mission_conditions": conditions,
         "paths": paths,
         "streets": streets,
         "spawn_points": spawn_points,

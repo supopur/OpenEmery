@@ -635,6 +635,9 @@ The two strings after the name refer to burning buildings and a fire limit.
 The condition interpretation is **likely**. The meaning of the numeric
 parameters and other record versions is **unknown**. OpenEmery preserves
 these records for round trips. It does not evaluate them as mission rules.
+`tools/e4m_survey.py` reads the minimap label and these records so that
+`script_survey.py mapcmds` can inspect assignments on these maps. The command
+renamer leaves both fields untouched, even if a string matches a command name.
 
 ### Entry points (section 9)
 
