@@ -706,7 +706,8 @@ void FireSystem::ignite(const World& world, ObjectId object_id, FireId fire, flo
             ignition_dose_[i] += heat;
             list(i);
             const float threshold = ignition_energy_of(i);
-            if (original_point(i)) {
+            const bool can_ignite = !(flags_[i] & kPersonFire) || params_.person_ignites >= 0.5f;
+            if (can_ignite && original_point(i)) {
                 if (ignition_dose_[i] > threshold) {
                     const float excess = ignition_dose_[i] - threshold;
                     start_burning(i, events);
@@ -716,7 +717,7 @@ void FireSystem::ignite(const World& world, ObjectId object_id, FireId fire, flo
                         large_[i] = fraction >= 0.9f;
                     }
                 }
-            } else if (ignition_dose_[i] >= threshold) {
+            } else if (can_ignite && ignition_dose_[i] >= threshold) {
                 start_burning(i, events);
             }
             return true;
@@ -1115,7 +1116,8 @@ void FireSystem::explode_at(Vec3 at, float force, float radius, ObjectId source,
             continue;
         }
         const float falloff = 1.0f - std::clamp(d / radius, 0.0f, 1.0f);
-        if (!(flags_[i] & (kBurntOut | kDisabled)) && !materials_[material_[i]].fireproof) {
+        if (!(flags_[i] & (kBurntOut | kDisabled)) && !materials_[material_[i]].fireproof &&
+            (!(flags_[i] & kPersonFire) || params_.person_ignites >= 0.5f)) {
             ignition_dose_[i] += force * params_.explosion_heat * falloff;
             list(i);
             if (!(flags_[i] & kBurning) && ignition_dose_[i] >= ignition_energy_of(i)) {
@@ -2212,7 +2214,7 @@ void FireSystem::update(const World& world, float dt, std::vector<FireEvent>& ev
                                                 (i < fb_fire_flux.size() && fb_fire_flux[i] > 0.0f));
         // Keep a smoking engine visible until repaired, even without combustion.
         const auto* owner = !needed && i < ids_.size() && (flags_[i] & kOwnFire) ? object(owners_[i]) : nullptr;
-        if (needed || (owner && owner->kind == ObjectKind::Vehicle && owner->smoking)) {
+        if (needed || (owner && owner->kind == ObjectKind::Vehicle && owner->smoking && !owner->destroyed)) {
             ++k;
             continue;
         }

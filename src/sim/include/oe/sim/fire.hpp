@@ -217,7 +217,7 @@ struct FireParams {
     float person_smoke_collapse_fed = 1.0f;   // Injured collapse threshold (FED)
     float person_smoke_recovery_half_life = 300.0f; // s recovery in clean air
     float mask_heatres = 800.0f;              // heatres >= this counts as wearing a breathing mask (FED rate 0)
-    float person_ignites = 1.0f;              // 1: persons catch fire from external heat; 0: dose only
+    float person_ignites = 0.0f;              // 1: persons catch fire from external heat; 0: dose only
     // Vehicles and explosions
     float vehicle_max_energy = 100.0f;
     float explosion_heat = 2.0f;              // ignition dose kJ/m^2 at centre per unit of force

@@ -544,7 +544,7 @@ The original cooling threshold is unknown.
 | `person_smoke_collapse_fed` | 1 | FED | Smoke FED threshold for collapse (Injured). |
 | `person_smoke_recovery_half_life` | 300 | s | Half-life of smoke FED recovery in clean air. |
 | `mask_heatres` | 800 | heat | Persons whose material heatres >= this wear breathing apparatus (zero smoke FED). |
-| `person_ignites` | 1 | 0/1 | 1: external heat can ignite a person's own fire; 0: thermal/smoke dose only. |
+| `person_ignites` | 0 | 0/1 | 1: external heat or blasts can ignite a person's own fire; 0: thermal/smoke dose only. |
 | `vehicle_max_energy` | 100 | energy | Default starting energy for vehicles. |
 | `explosion_heat` | 2 | dose/force | Ignition dose delivered at blast centre per unit of explosion force. |
 | `explosion_damage` | 0.05 | dmg/force | Vehicle energy and person life damage at blast centre per unit of force. |

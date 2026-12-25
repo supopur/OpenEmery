@@ -1180,3 +1180,42 @@ TEST_CASE("fire: energy assignment and destruction have distinct effects across 
     }
     CHECK(count == 1);
 }
+
+TEST_CASE("fire: persons do not catch fire from external heat or blasts by default") {
+    FireWorld w;
+    const ObjectId src = w.spawn(ObjectKind::Object, "fryer.e4p", {0, 0, 0});
+    const ObjectId ped = w.spawn(ObjectKind::Person, "person.e4p", {60, 0, 0});
+    w.sim.execute(cmd::Ignite{src, {}, 0});
+    w.sim.execute(cmd::Explode{src, 200.0f});
+    w.sim.tick();
+    CHECK_FALSE(w.fire().is_burning(ped));
+}
+
+TEST_CASE("fire: a destroyed vehicle stops moving, turns off lights and ejects injured passengers") {
+    FireWorld w;
+    const ObjectId car = w.spawn(ObjectKind::Vehicle, "car.e4p", {100, 100, 0});
+    const ObjectId ped = w.spawn(ObjectKind::Person, "person.e4p", {100, 100, 0});
+    w.sim.execute(cmd::SetLight{car, LightKind::Blue, 1});
+    w.sim.execute(cmd::AddPassenger{car, ped});
+    w.sim.execute(cmd::MoveTo{car, {500, 100, 0}});
+    w.sim.tick();
+    REQUIRE(w.sim.world().lights(car).blue);
+    REQUIRE(w.sim.world().mover(ped)->vehicle == car);
+
+    w.sim.execute(cmd::SetFireValue{car, {}, FireValue::DestroyVehicle, 0});
+    w.sim.tick();
+
+    CHECK(w.fire().destroyed(car));
+    CHECK_FALSE(w.sim.world().lights(car).blue);
+    const Mover* cm = w.sim.world().mover(car);
+    REQUIRE(cm);
+    CHECK(cm->actions.empty());
+    CHECK(cm->passengers.empty());
+    CHECK(cm->speed == 0.0f);
+    const Mover* pm = w.sim.world().mover(ped);
+    REQUIRE(pm);
+    CHECK_FALSE(pm->vehicle);
+    const PersonState* ps = w.sim.persons().find(ped);
+    REQUIRE(ps);
+    CHECK(ps->injured);
+}

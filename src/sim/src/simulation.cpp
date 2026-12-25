@@ -6931,6 +6931,39 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
 
 void Simulation::take_fire_events() {
     for (auto& e : fire_events_) {
+        // A destroyed vehicle stops moving, turns off its lights and ejects/injures anyone inside.
+        if (const auto* dest = std::get_if<event::Destroyed>(&e)) {
+            const std::uint32_t vs = world_.slot(dest->object);
+            if (vs != World::kNoSlot && world_.kind(vs) == ObjectKind::Vehicle) {
+                world_.edit_lights(dest->object) = LightState{};
+                if (Mover* m = world_.mover(dest->object)) {
+                    if (m->sustained) {
+                        end_sustained(*m, false);
+                    }
+                    m->actions.clear();
+                    m->route.clear();
+                    m->next = 0;
+                    m->speed = 0;
+                    const Vec3 vpos = world_.position(vs);
+                    std::vector<ObjectId> inside;
+                    inside.insert(inside.end(), m->passengers.begin(), m->passengers.end());
+                    inside.insert(inside.end(), m->transports.begin(), m->transports.end());
+                    m->passengers.clear();
+                    m->transports.clear();
+                    for (const ObjectId pid : inside) {
+                        if (Mover* pm = world_.mover(pid)) {
+                            pm->vehicle = kNoObject;
+                            world_.set_flags(pm->slot, world_.flags(pm->slot) & ~(kHidden | kInVehicle | kUnplaced));
+                            Vec3 spot = grid_.nearest_passable(pm->params.mover_class, vpos, 200).value_or(vpos);
+                            spot.z = ground_height(spot.x, spot.y);
+                            world_.set_position(pm->slot, spot);
+                            events_.push_back(event::LeftVehicle{pid, dest->object});
+                        }
+                        persons_.injure(pid, InjuryReason::Fire, person_events_);
+                    }
+                }
+            }
+        }
         // A collapsed building loses its standing walls. Separately placed
         // rubble owns its own footprint and can be cleared independently.
         if (const auto* collapse = std::get_if<event::Collapsed>(&e)) {
