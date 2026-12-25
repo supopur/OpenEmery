@@ -233,7 +233,7 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 | Order | Flag / Kind | Surveyed Total | Record Layout (after `actor_hdr` unless noted) | Confidence |
 |---|---|---|---|---|
 | 1 | `0x20` Liquid | 141 | `28B` (bbox + `u32`) + `poly(always_bbox=True)` + `12B` + `lstr8` (type/mat) + `6B` | **confirmed** |
-| 2 | `0x40` VirtualObject | 3,337 | `24B` bbox + `u32 vover` + `4B` (height) + `lstr8` (terrain) + `poly` + (`8B` if `vover >= 0x104` else `2B`) | **confirmed** |
+| 2 | `0x40` VirtualObject | 3,337 | `24B` bbox + `u32 vover` + `4B` (height) + `lstr8` (terrain) + `poly` + tail (see below) | **confirmed** in base maps |
 | 3 | `0x100` Path | 1,357 | `32B` (bbox + `8B`) + `u32 cnt` + `cnt×12B` (`3f` pts) + `28B` + `u32 pm` + `4*(seg+1)+1` B (`seg = cnt` if `pm==2` else `max(0, cnt-1)`). The `28B` look like a polygon tail: `u8` flag, 3-byte tint (`a0 a0 a0`), bbox (**likely**, from samples). Field meanings: see "Streets, paths and the area grid" | **confirmed** |
 | 4 | `0x80` FireObject | 58 | `48B` (`6f` bounds + `u32` ver `0x104` + `3f` position + `f32` `inner_radius` + `f32` `outer_radius`) + `lstr8 mat` (e.g. `"kazonka8"`) + `4B` + `u32 c1` + `c1×(lstr8+24B)` + `u32 c2` + `c2×(lstr8+24B)` (particles) | **confirmed** |
 | 5 | `0x200`, `0x400` | 0, 0 | Two `u32` counts; `0, 0` in all `32/32` maps | **confirmed** |
@@ -252,6 +252,21 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 | 18 | Env Config & 256×256 Grid | 32 maps | `125B` (mission incident weights + fog/light floats) + `65,536B` (`256×256` `u8` area grid: outside / land / water, see below) | **confirmed** |
 | 19 | Post-grid Extras (`m03,m04`) | 2 | `u32 n_extra` + `n_extra×(lstr8 + u8 flag + (8B if 0 else 76B))` (`n_extra=1` in `m03, m04`, `0` elsewhere) | **confirmed** |
 | 20 | Freeplay Bounds & Regions | 32 maps | `20B` (`5 × f32`); if `v2 >= 0x123`: `24B` (`3f` pos + `f32` `1200.0` + `u32, u32`) + `u32 n_reg` + `n_reg×(lstr8 name + 3f pos + u32 id)`; finally `16B` trailer to EOF | **confirmed** |
+
+### Virtual object tail
+
+The base maps have **confirmed** tail sizes of 2 bytes before `vover 0x104`
+and 8 bytes from `0x104` onward. For `0x104` the layout is **likely** 3 bytes
+of **unknown** meaning followed by an `lstr8`. An empty string takes 5 bytes.
+
+Winterberg Kahdeksas 8.6 has nonempty strings in freeplay, winterberg_sommer,
+tutorial, multiplayer and winterberg_winter. In freeplay, `schranke01` ends
+with `01 00 01` and the string `desertdust02`. Reading a fixed 8 bytes leaves
+the cursor at byte `0x2fa2b9`, so the reader interprets `eser` as the next
+actor version (`0x72657365`). Replacing only the three `desertdust` strings
+and, where present, `snow` with empty length-prefixed strings in temporary
+copies let all five copies round-trip byte-exactly through the fixed-size codec.
+The strings' runtime purpose is **unknown**.
 
 ### Terrain heights
 
