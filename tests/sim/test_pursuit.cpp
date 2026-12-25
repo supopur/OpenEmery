@@ -393,3 +393,38 @@ TEST_CASE("sim pursuit: fleeing vehicle brakes for sharp corners and does not st
     CHECK(max_off_road < 260.0f);
     CHECK(max_stall < 2.0f);
 }
+
+TEST_CASE("sim pursuit: spikestrip stops a chased getaway and civilian-type cars with gangsters bail out") {
+    Simulation s(block_map(), {});
+    // Officer places a roadblock ahead of a chased car that has a gangster inside (without VT_GANGSTER_GETAWAY).
+    const ObjectId cop = s.world().next_id();
+    s.execute(cmd::Spawn{ObjectKind::Person, "", "cop", {-1200, -400, 0}, 0, PlayerId{1}});
+    s.execute(cmd::SetEquipment{cop, oe::model::kEquipRoadblock});
+    cmd::UseEquipment place;
+    place.person = cop;
+    place.point = {-1200, -400, 0};
+    place.seconds = 0.1f;
+    s.execute(place);
+    for (int i = 0; i < 10; ++i) s.tick();
+    CHECK(s.has_roadblock());
+    CHECK(s.world().mover(cop)->equipment == 0);
+
+    const ObjectId car = add_car(s, {-1200, -800, 0}, 500);
+    const ObjectId gangster = s.world().next_id();
+    s.execute(cmd::Spawn{ObjectKind::Person, "", "gangster", {-1200, -800, 0}, 0, kNoPlayer});
+    s.execute(cmd::SetPersonValue{gangster, PersonValue::Role, static_cast<float>(PersonRole::Gangster)});
+    s.execute(cmd::EnterVehicle{gangster, car});
+    for (int i = 0; i < 5; ++i) s.tick();
+    REQUIRE(s.world().mover(gangster)->vehicle == car);
+
+    const ObjectId police = add_car(s, {-1200, -1200, 0}, 700);
+    s.execute(cmd::SetOwner{police, PlayerId{1}});
+    s.submit(cmd::Pursue{police, car});
+    for (int i = 0; i < 200 && !s.world().mover(car)->gave_up; ++i) {
+        s.tick();
+    }
+    CHECK(s.world().mover(car)->gave_up);
+    for (int i = 0; i < 10; ++i) s.tick();
+    CHECK_FALSE(s.world().mover(gangster)->vehicle);
+    CHECK(s.persons().find(gangster)->fleeing);
+}

@@ -192,6 +192,21 @@ bool GameObject::IsCarryingObjects() const {
     return m && !m->carried_objects.empty();
 }
 
+bool GameObject::IsRoadblock() const {
+    const sim::Simulation* s = bridge::simulation();
+    const sim::ObjectId id = bridge::as_object(*this);
+    return s && id && s->is_roadblock(id);
+}
+
+namespace Game {
+
+bool ExistsInstalledRoadblock() {
+    const sim::Simulation* s = bridge::simulation();
+    return s && s->has_roadblock();
+}
+
+} // namespace Game
+
 // --- Vehicle, Person -------------------------------------------------------------------
 
 // Set while an officer holds the vehicle or a requested diversion is blocked.

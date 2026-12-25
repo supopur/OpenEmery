@@ -47,7 +47,6 @@ bool Game::ExistsAskablePerson() { return false; }
 bool Game::ExistsFreeDLK() { return false; }
 bool Game::ExistsRepairableCar() { return false; }
 bool Game::ExistsInstalledJumppad() { return false; }
-bool Game::ExistsInstalledRoadblock() { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, int, int) { return false; }
 bool Game::ExistsFreeSquadVehicle(VehicleType, VehicleType, VehicleType, int, int) { return false; }
@@ -78,7 +77,6 @@ float GameObject::GetPositionOffset() { return 0; }
 void GameObject::GetOrientedBBoxPoint(unsigned int, float&, float&, float&) {}
 void GameObject::DrawOrientedBBox(unsigned char, unsigned char, unsigned char) {}
 bool GameObject::IsJumppad() const { return false; }
-bool GameObject::IsRoadblock() const { return false; }
 bool GameObject::IsShooted() const { return false; }
 void GameObject::GetFirehoseWaypoints(int, Vector&, Vector&) {}
 int GameObject::GetNumFirehoseWaypoints(float, float) { return 0; }

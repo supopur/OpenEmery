@@ -641,8 +641,18 @@ bool Simulation::start_equipment(Mover& m, Action& a) {
     switch (a.type) {
     case Action::Type::GetEquipment:
     case Action::Type::RemoveEquipment:
-    case Action::Type::UseEquipment:
-        return !m.vehicle && !m.vehicle_like();
+    case Action::Type::UseEquipment: {
+        if (m.vehicle || m.vehicle_like()) {
+            return false;
+        }
+        if (m.equipment == model::kEquipRoadblock && !a.other) {
+            const Vec3 pos = world_.position(m.slot);
+            if (distance_xy(pos, a.target) > kHandReach && !plan_walk(m, pos, a.target)) {
+                return false;
+            }
+        }
+        return true;
+    }
     case Action::Type::CheckFreeConnector:
     case Action::Type::TurnBase:
         return true;
@@ -694,12 +704,44 @@ void Simulation::equipment_step(Mover& m, Action& a) {
         finish_action(m, true);
         break;
     case Action::Type::UseEquipment: {
+        if (m.next < m.route.size()) {
+            if (!walk(m, 1)) {
+                break;
+            }
+            m.route.clear();
+            m.next = 0;
+        }
         m.speed = 0;
         a.value -= dt_;
         if (a.value > 0) {
             break;
         }
         bool ok = true;
+        if (m.equipment == model::kEquipRoadblock && !a.other) {
+            Vec3 at = a.target;
+            at.z = ground_height(at.x, at.y);
+            if (distance_xy(pos, at) <= kHandReach * 1.5f) {
+                const ObjectId rb = world_.next_id();
+                std::string proto = "base:Prototypes/Objects/Equipment/roadblock.e4p";
+                ensure_prototype(proto);
+                if (!setup_.units.contains("base:prototypes/objects/equipment/roadblock.e4p")) {
+                    proto = "roadblock.e4p";
+                }
+                cmd::Spawn sp;
+                sp.kind = ObjectKind::Object;
+                sp.prototype = std::move(proto);
+                sp.position = at;
+                sp.heading = m.heading + kPi * 0.5f;
+                sp.owner = kNoPlayer;
+                apply(CommandMessage{kSystemPlayer, sp});
+                if (world_.exists(rb)) {
+                    roadblocks_.push_back(rb);
+                }
+                m.equipment = 0;
+            } else {
+                ok = false;
+            }
+        }
         if (m.equipment == model::kEquipFireAxe && world_.exists(a.other) &&
             world_.kind(world_.slot(a.other)) == ObjectKind::OpenHouse) {
             const auto* u = unit(a.other);

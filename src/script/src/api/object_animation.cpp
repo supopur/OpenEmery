@@ -144,7 +144,23 @@ bool GameObject::IsCurrentAnimation(const char* name) {
         m->actions.front().mode == 1) {
         return bridge::equal_ci(b.sim->animation_name(m->actions.front().path), name);
     }
-    return m->animation != 0 && bridge::equal_ci(b.sim->animation_name(m->animation), name);
+    if (m->animation != 0) {
+        return bridge::equal_ci(b.sim->animation_name(m->animation), name);
+    }
+    if (!m->actions.empty() && m->actions.front().started && m->speed == 0) {
+        const auto type = m->actions.front().type;
+        if (type == sim::Action::Type::Extinguish || type == sim::Action::Type::Cool) {
+            if (m->equipment & model::kEquipFireHose) return bridge::equal_ci(name, "usehose");
+            if (m->equipment & model::kEquipFireExtinguisher) return bridge::equal_ci(name, "useextinguis");
+        } else if (type == sim::Action::Type::Heal) {
+            return bridge::equal_ci(name, "treatinjured1");
+        } else if (type == sim::Action::Type::UseEquipment) {
+            if (m->equipment & model::kEquipFireAxe) return bridge::equal_ci(name, "useaxe");
+            if (m->equipment & model::kEquipChainsaw) return bridge::equal_ci(name, "usesaw");
+            if (m->equipment & model::kEquipShears) return bridge::equal_ci(name, "usescissors");
+        }
+    }
+    return false;
 }
 
 // **likely**: an action that shows the clip; without a time like SwitchAnim (done at once, a one-shot

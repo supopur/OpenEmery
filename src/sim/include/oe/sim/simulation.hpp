@@ -926,6 +926,8 @@ class Simulation {
 
     // Unit data of an object's prototype, or nullptr.
     const model::UnitPrototype* unit(ObjectId id) const;
+    bool is_roadblock(ObjectId id) const noexcept;
+    bool has_roadblock() const noexcept;
     std::optional<Vec3> jumppad_target(ObjectId house) const;
     std::optional<Vec3> house_door_point(ObjectId house, int child, float offset) const;
     // Where a person standing at `from` stands to use a door of `object`: `gap` units
@@ -1421,6 +1423,7 @@ class Simulation {
     // animation names and right-hand model paths. 0 for "".
     std::uint32_t animation_index(const std::string& name);
     std::vector<ObjectId> doomed_; // removed after this tick's movement (DeleteOwner, ReturnToBase)
+    std::vector<ObjectId> roadblocks_; // installed spikestrip / roadblock objects
     // Paramedic teams carrying on their stretcher, with the prototype they had before
     // (begin_stretcher); ordered, so every machine changes them back in the same order.
     struct StretcherTeam {

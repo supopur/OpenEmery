@@ -558,6 +558,13 @@ void Simulation::order_step(Mover& m, Action& a) {
             finish_action(m, true);
             break;
         }
+        if (is_roadblock(a.other)) {
+            std::erase(roadblocks_, a.other);
+            remove_object(a.other);
+            m.equipment = model::kEquipRoadblock;
+            finish_action(m, true);
+            break;
+        }
         if (Mover* t = world_.mover(a.other)) {
             t->actions.clear();
             t->route.clear();

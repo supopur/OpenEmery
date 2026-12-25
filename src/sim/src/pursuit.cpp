@@ -186,7 +186,17 @@ void drop_spikes(std::vector<Waypoint>& route, std::size_t first, float short_le
 
 } // namespace
 
+bool Simulation::is_roadblock(ObjectId id) const noexcept {
+    return id && world_.exists(id) && std::find(roadblocks_.begin(), roadblocks_.end(), id) != roadblocks_.end();
+}
+
+bool Simulation::has_roadblock() const noexcept {
+    return std::any_of(roadblocks_.begin(), roadblocks_.end(),
+                       [&](ObjectId id) { return world_.exists(id); });
+}
+
 void Simulation::update_pursuits() {
+    std::erase_if(roadblocks_, [&](ObjectId id) { return !world_.exists(id); });
     auto& movers = world_.movers();
     for (Mover& m : movers) {
         if (m.bail_time > 0) {
@@ -245,11 +255,29 @@ void Simulation::update_pursuits() {
     // The getaway cars being chased.
     for (const ObjectId quarry : quarries) {
         Mover* t = world_.mover(quarry);
-        if (!t || !t->vehicle_like() || t->gave_up || world_.owner(t->slot) != kNoPlayer ||
-            vehicle_type(quarry) != model::vehicle_type::kGangsterGetaway) {
+        if (!t || !t->vehicle_like() || t->gave_up || world_.owner(t->slot) != kNoPlayer) {
+            continue;
+        }
+        const bool has_gangster = std::any_of(t->passengers.begin(), t->passengers.end(), [&](ObjectId id) {
+            const PersonState* p = persons_.find(id);
+            return p && p->role == PersonRole::Gangster;
+        });
+        if (vehicle_type(quarry) != model::vehicle_type::kGangsterGetaway && !has_gangster) {
             continue;
         }
         const Vec3 pos = world_.position(t->slot);
+        // Driving over an installed spikestrip / roadblock stops the getaway immediately.
+        const float strip_reach = t->params.length * 0.5f + 60.0f;
+        const bool hit_roadblock = std::any_of(roadblocks_.begin(), roadblocks_.end(), [&](ObjectId rb) {
+            const std::uint32_t rs = world_.slot(rb);
+            return rs != World::kNoSlot && distance_xy(pos, world_.position(rs)) <= strip_reach;
+        });
+        if (hit_roadblock) {
+            stop_getaway(*t);
+            t->bail_time = 0;
+            bail_out(*t);
+            continue;
+        }
         // Boxed in: standing, blocked, with a pursuer at it.
         bool boxed = false;
         for (const ObjectId id : hunters_) {

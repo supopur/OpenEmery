@@ -851,3 +851,47 @@ TEST_CASE("command dispatch: RESTRICT_SELFEXECUTE, hidden targets, and UpdatePla
     REQUIRE(host.call_function(*sid, "PlaceCar"));
     CHECK(sim.world().position(sim.world().slot(car)).z == doctest::Approx(0.0f));
 }
+
+TEST_CASE("script: IsCurrentAnimation sees procedural extinguish clip and roadblock queries work") {
+    sim::SimSetup setup;
+    model::UnitPrototype ff_proto;
+    setup.units.emplace("ff.e4p", ff_proto);
+    setup.fire.prototypes["ff.e4p"].children.emplace_back();
+    sim::Simulation sim(setup);
+    const sim::ObjectId ff = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "ff.e4p", "ff", {0, 0, 0}, 0, sim::PlayerId{1}});
+    const sim::ObjectId fire = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Object, "ff.e4p", "fire", {50, 0, 0}, 0, sim::kNoPlayer});
+    sim.execute(sim::cmd::SetFireValue{fire, {}, sim::FireValue::Temperature, 1000.0f});
+    sim.tick();
+    sim.execute(sim::cmd::SetEquipment{ff, model::kEquipFireExtinguisher});
+
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+    const auto sid = host.load_source("anim_rb.script", R"(
+        void StartExtinguish() {
+            GameObjectList l = Game::GetGameObjects("ff");
+            GameObjectList f = Game::GetGameObjects("fire");
+            l.GetObject(0)->PushActionExtinguish(ACTION_NEWLIST, f.GetObject(0), 20.0f);
+        }
+        bool CheckExtinguishAnim() {
+            GameObjectList l = Game::GetGameObjects("ff");
+            return l.GetObject(0)->IsCurrentAnimation("useextinguis");
+        }
+        bool HasRoadblock() {
+            return Game::ExistsInstalledRoadblock();
+        }
+    )");
+    REQUIRE(sid);
+    REQUIRE(host.call_function(*sid, "StartExtinguish"));
+    sim.tick();
+    const auto anim_res = host.call_function(*sid, "CheckExtinguishAnim");
+    REQUIRE(anim_res);
+    CHECK(std::get<bool>(*anim_res));
+    const auto rb_res = host.call_function(*sid, "HasRoadblock");
+    REQUIRE(rb_res);
+    CHECK_FALSE(std::get<bool>(*rb_res));
+}
