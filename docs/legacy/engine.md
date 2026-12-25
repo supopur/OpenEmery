@@ -113,6 +113,9 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
 - `object Name : Base { … }` declares a script object; `class` and `struct` also
   occur. The base needs no `public`, and members need no `public:`. `object` is
   not C++: the engine rewrites it before CINT runs (Preprocessing, below).
+- Winterberg Kahdeksas 8.6 uses `#pragma compile` in command scripts.
+  OpenEmery interprets these scripts and ignores the compilation hint.
+  How the original handles it is **unknown**.
 - `snprintf`, `StrCompare`, `StrFind` are engine-provided (CINT lacks `snprintf`).
   `StrCompare` behaves like `strcmp` and `StrFind` like `strstr` (**likely**, from
   how scripts test the results).

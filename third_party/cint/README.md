@@ -203,3 +203,9 @@ OpenEmery may change CINT wherever it helps (maintainer's decision); list the ch
   same line still produces the usual diagnostic. Test:
   `tests/script/test_legacy_host.cpp`, "a line break can terminate a constructor
   declaration".
+
+- **Interpret scripts with `#pragma compile`** (`src/common.h`). Leave
+  `G__AUTOCOMPILE` disabled. Winterberg uses this directive and enabling it
+  makes CINT write C++ files and invoke external build tools during loading.
+  Test in `tests/script/test_legacy_host.cpp`, "legacy commands with pragma
+  compile run in the interpreter".

@@ -131,6 +131,25 @@ TEST_CASE("preprocessed scripts with a [longpath] header are recognized")
     CHECK(pp->source.find("PROCESS_ID=5;") != std::string::npos);
 }
 
+TEST_CASE("legacy commands with pragma compile run in the interpreter")
+{
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    const auto id = host.load_source("Scripts/Game/Command/Hint.script", R"(
+#pragma compile
+object Hint : CommandScript
+{
+    int Run() { return 42; }
+};
+)");
+    REQUIRE(id);
+    const auto result = host.call_method(*id, "Hint", "Run");
+    REQUIRE(result);
+    CHECK(std::get<std::int64_t>(*result) == 42);
+}
+
 TEST_CASE("a namespace function called from a method writes the namespace's globals")
 {
     // AUBMP's lang.lib: CINT added the calling object's address to the global's.

@@ -701,11 +701,8 @@ struct G__baseparam {
 /*********************************************************************
 * Sharedlibrary table
 *********************************************************************/
-#ifdef G__SHAREDLIB
-
-#define G__AUTOCOMPILE
-
-#endif /* G__SHAREDLIB */
+/* OpenEmery interprets scripts with #pragma compile too. Leave
+ * G__AUTOCOMPILE disabled so CINT never runs makecint for a mod. */
 
 #define G__MAX_SL 1024
 
