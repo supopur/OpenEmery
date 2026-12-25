@@ -107,6 +107,30 @@ int CheckGameStringHit()
     return 1;
 }
 
+int CheckOutputBuffers()
+{
+    char *key = "     ";
+    char *value = "abcdefghijk";
+    char array[5];
+    snprintf(array, 5, "%s", "longer");
+    if (StrCompare(array, "long") != 0) return -1;
+
+    // A short write must not shrink the original allocation.
+    snprintf(key, 5, "%s", "x");
+    snprintf(key, 5, "van%u", 23);
+    if (!Game::GetGameString(key, value, 6)) return -2;
+    if (StrCompare(value, "123456") != 0) return -3;
+    Vehicle v = Game::CreateVehicle("fleet", value);
+    if (!v.IsValid() || !v.HasName("123456")) return -4;
+
+    // A caller asking for more than fits still gets a terminated string.
+    if (!Game::GetGameString("UNIT_TLF", key, 64)) return -5;
+    if (StrCompare(key, "Fire ") != 0) return -6;
+    snprintf(key, 64, "%s", "abcdef");
+    if (StrCompare(key, "abcde") != 0) return -7;
+    return 1;
+}
+
 int CheckGameStringMiss()
 {
     char buf[32];
@@ -173,6 +197,7 @@ TEST_CASE("script: Game queries read simulation state, time of day, game strings
     REQUIRE(host_res);
     LegacyScriptHost& host = **host_res;
     host.set_game_string([](std::string_view key) -> std::optional<std::string> {
+        if (key == "van23") return "1234567";
         if (key == "UNIT_TLF") {
             return "Fire Engine";
         }
@@ -215,6 +240,7 @@ TEST_CASE("script: Game queries read simulation state, time of day, game strings
     CHECK(call_int(host, sid, "CheckIsWater", land_xy) == 0);
 
     CHECK(call_int(host, sid, "CheckGameStringHit") == 1);
+    CHECK(call_int(host, sid, "CheckOutputBuffers") == 1);
     CHECK(call_int(host, sid, "CheckGameStringMiss") == 1);
 
     const Value next_freq = 2.5;

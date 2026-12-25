@@ -119,6 +119,12 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
 - `snprintf`, `StrCompare`, `StrFind` are engine-provided (CINT lacks `snprintf`).
   `StrCompare` behaves like `strcmp` and `StrFind` like `strstr` (**likely**, from
   how scripts test the results).
+- **Likely** — scripts using a writable string literal as a buffer can
+  request the full payload length in `snprintf` and `Game::GetGameString`.
+  Winterberg needs both to read its fleet. OpenEmery tracks the original
+  literal capacity, caps writes to it and reserves the trailing NUL.
+  For arrays and pointers of unknown capacity the supplied size still
+  includes the NUL. The original engine's exact truncation rules are **unknown**.
 - **No `#include` anywhere** (512 scripts surveyed). Code is shared only through
   `.lib` libraries (above) or by copying.
 - Mods put shared "helper" code in a class in the same file and call its

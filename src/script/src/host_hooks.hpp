@@ -86,6 +86,8 @@ bool log_missing_data_keys();
 
 // Game::GetGameString lookup through the host's owner (nullopt if unset or missing).
 std::optional<std::string> game_string(std::string_view key);
+// Total writable bytes including the terminator for a legacy string output.
+std::size_t output_buffer_size(const char* buffer, std::size_t count);
 
 // Seconds of one pass through a sound file, from its header (Audio::IsPlaying); 0 if there is
 // no such file or it is no sound. Cached.

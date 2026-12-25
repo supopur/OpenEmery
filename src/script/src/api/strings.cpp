@@ -1,4 +1,5 @@
 // Stdutil: the string helpers the engine gives scripts (CINT has no snprintf).
+#include "host_hooks.hpp"
 #include "legacy_api.hpp"
 
 #include <cstdarg>
@@ -17,7 +18,7 @@ int snprintf(char* buffer, unsigned int size, const char* format, ...)
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wformat-nonliteral"
 #endif
-    const int n = std::vsnprintf(buffer, size, format, args);
+    const int n = std::vsnprintf(buffer, script::detail::output_buffer_size(buffer, size), format, args);
 #if defined(__clang__) || defined(__GNUC__)
 #pragma GCC diagnostic pop
 #endif

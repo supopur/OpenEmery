@@ -153,8 +153,8 @@ bool GetGameString(const char* name, char* buffer, int max_length) {
     // returns whether an entry was found.
     const std::optional<std::string> found = script::detail::game_string(name);
     const std::string_view text = found ? std::string_view(*found) : std::string_view(name);
-    const std::size_t cap = static_cast<std::size_t>(max_length - 1);
-    const std::size_t n = std::min(text.size(), cap);
+    const auto size = script::detail::output_buffer_size(buffer, static_cast<std::size_t>(max_length));
+    const std::size_t n = std::min(text.size(), size - 1);
     if (n > 0) {
         std::memcpy(buffer, text.data(), n);
     }

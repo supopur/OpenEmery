@@ -1018,6 +1018,16 @@ bool log_missing_data_keys()
     return g_host != nullptr && g_host->options.log_missing_data_keys;
 }
 
+std::size_t output_buffer_size(const char* buffer, std::size_t count)
+{
+    // Mods pass the payload length for writable literals. Only use the extra
+    // terminator byte when the interpreter can prove it fits. Arrays and
+    // other pointers keep the caller's total byte limit.
+    const std::size_t capacity = G__oe_literal_capacity(buffer);
+    if (!capacity || !count) return count;
+    return std::min(count, capacity - 1) + 1;
+}
+
 std::optional<std::string> game_string(std::string_view key)
 {
     if (g_host == nullptr || !g_host->game_string) return std::nullopt;

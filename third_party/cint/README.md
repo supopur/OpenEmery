@@ -156,7 +156,7 @@ headers needs the same macros: they are PUBLIC on the target.
     `parent_tagnum == -1`). Montana's `LASiren.script` references `USERDATA_DELETE`, which is
     defined at file scope in `Use.script` and `mt_missionscript.script`. Only `const` variables are
     found this way: with mutable ones, KH's vehicles all spawned at 0,0,0 (`wache`).
-8. **String literals** (`src/Api.cxx`, `G__saveconststring`): a hash set of C strings
+8. **String literals** (optional `G__CPPCONSTSTRING` path in `src/Api.cxx`, `G__saveconststring`): a hash set of C strings
    instead of building two `std::string`s and searching a `std::set` each time a
    literal is evaluated.
 9. **Reading source** (`src/fread.cxx`, `G__fgetc`): `getc_unlocked` /
@@ -209,3 +209,10 @@ OpenEmery may change CINT wherever it helps (maintainer's decision); list the ch
   makes CINT write C++ files and invoke external build tools during loading.
   Test in `tests/script/test_legacy_host.cpp`, "legacy commands with pragma
   compile run in the interpreter".
+
+- **Writable literal capacity** (`src/quote.cxx`, `src/scrupto.cxx`,
+  `inc/G__ci.h`). The standalone build uses the literal list in `quote.cxx`.
+  Track each literal's initial length until it is freed. The script host
+  queries `G__oe_literal_capacity` to determine how many bytes it can write
+  including the terminator, even after an earlier write shortened the text.
+  The game query bridge test covers formatting, lookup and vehicle creation.

@@ -39,13 +39,17 @@ Free play reaches the dispatch welcome message and the second core
 initialization stage. The standalone command survey still reports three
 failed calls in `aufsitzen`, `EmptyCar` and `zum_krankenhaus`.
 
-**Open** — the fleet initializer reports zero vehicles ready. The script
-formats a nine-character key such as `MPFZG1001` with a size of nine,
-so OpenEmery's `snprintf` drops the last digit to fit the terminator.
-The full key exists in `Specs/wibmap.xml`. A local experiment allowing the
-full key in a sufficiently large space-filled literal reached invalid
-parking warnings and an out-of-range `fzstandort[506]` (450 entries) in
-`kahdeksas_sydän.script`. The original formatting semantics remain uncertain.
+Free play reads all 109 fleet entries. With the installed `freeplay.e4m`,
+the fleet script calls `Game::CreateVehicle` 83 times. It rejects 26 entries
+because the map lacks the named parking objects (23 of those names occur
+on `dfreeplay.e4m`). Its on-screen total counts entries visited, including
+the rejected ones. Check the calls with `oe-viewer --sim --log-all-calls`
+and the parking warnings with `--log-stubs`.
+
+The script uses [writable literal buffers](legacy/engine.md#script-dialect-what-cint-accepts-and-mods-rely-on)
+for both lookup keys and results. Losing one character from the nine-byte
+key makes the loop stop at the first entry. Truncating a six-digit value
+changes its station and vehicle type and can lead to invalid array indices.
 
 ### Rosenburg dispatch
 

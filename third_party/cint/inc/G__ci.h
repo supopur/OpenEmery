@@ -32,6 +32,9 @@ int G__oe_check_loop(void);
 /* OpenEmery: the interpreter's error state (nonzero after a script error), and its reset. */
 int G__oe_error_state(void);
 void G__oe_clear_error(void);
+/* Tracked literal capacity including the terminator, zero for other pointers. */
+size_t G__oe_literal_capacity(const char* buffer);
+void G__oe_forget_literal(const char* buffer);
 #ifdef __cplusplus
 }
 #endif

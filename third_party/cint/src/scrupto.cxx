@@ -367,6 +367,7 @@ static int G__free_string_upto(G__ConstStringList* conststringpos)
    while (pconststring && pconststring != conststringpos) {
       G__plastconststring = pconststring;
       pconststring = pconststring->prev;
+      G__oe_forget_literal(G__plastconststring->string);
       free((void*) G__plastconststring->string);
       G__plastconststring->string = 0;
       free((void*) G__plastconststring);

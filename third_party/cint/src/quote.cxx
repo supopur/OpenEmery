@@ -14,6 +14,10 @@
  ************************************************************************/
 
 #include "common.h"
+#include <map>
+
+// OpenEmery: the original lengths survive writes through a script char*.
+static std::map<const char*, size_t> literal_lengths;
 
 extern "C" {
 
@@ -39,6 +43,17 @@ void G__asm_gen_strip_quotation(G__value *pval)
   G__asm_inst[G__asm_cp+1]=G__asm_dt;
   G__asm_stack[G__asm_dt] = *pval;
   G__inc_cp_asm(2,1);
+}
+
+size_t G__oe_literal_capacity(const char* buffer)
+{
+  std::map<const char*, size_t>::const_iterator it = literal_lengths.find(buffer);
+  return it == literal_lengths.end() ? 0 : it->second + 1;
+}
+
+void G__oe_forget_literal(const char* buffer)
+{
+  literal_lengths.erase(buffer);
 }
 
 #ifdef G__CPPCONSTSTRING
@@ -68,10 +83,12 @@ char* G__saveconststring(char* string)
   G__plastconststring = pconststring;
   pconststring = G__plastconststring;
 
-  pconststring->string=(char*)malloc(strlen(string)+2);
-  pconststring->string[strlen(string)+1]='\0';
+  const size_t length = strlen(string);
+  pconststring->string=(char*)malloc(length+2);
+  pconststring->string[length+1]='\0';
   strcpy(pconststring->string,string); // Okay, we allocated enough space
   pconststring->hash = hash;
+  literal_lengths[pconststring->string] = length;
 
   return(pconststring->string);
 }
