@@ -148,8 +148,8 @@ vec3 time_of_day_light(Surface s) {
         // fragment blends in irradiance rather than sliding along the palette.
         photo_sun = n_dot_l > 0.0 ? light_visibility(0, s, n_dot_l) : 0.0;
         float day = smoothstep(0.08, 0.65, daylight[7].g);
-        vec3 cool = mix(vec3(1.0), vec3(0.78, 0.93, 1.24), day);
-        vec3 warm = mix(vec3(1.0), vec3(1.07, 1.01, 0.92), day);
+        vec3 cool = mix(vec3(1.0), vec3(0.95, 0.99, 1.07), day);
+        vec3 warm = mix(vec3(1.0), vec3(1.055, 1.01, 0.935), day);
         vec3 sky = mix(daylight[1].rgb, daylight[3].rgb, 0.45 + 0.35 * s.normal.z) * cool;
         // Preserve the mod's night palette with a little diffuse sky fill on
         // upward-facing surfaces. No light is added to a completely black sky.
