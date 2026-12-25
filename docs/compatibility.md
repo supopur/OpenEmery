@@ -111,9 +111,17 @@ The tutorial boards both crews in a single pass through the unfiltered
 so both trucks precede their crew. In file order some crew appear first and
 the second truck leaves empty. This ordering is inferred from the mission.
 
-Set `OE_GAME_DIR` and `OE_DDR_DIR` to run the DDR server test. It checks both
+Set `OE_GAME_DIR` and `OE_DDR_DIR` to run the DDR server tests. The first checks both
 the full introduction and the skip button through the phone call and the
 arrival of the first engine with five crew in Original fire mode.
+
+The second tutorial presents the medical units for two minutes. Its first
+camera move lasts only 0.1 seconds. A viewer loading into the cutscene must
+apply the destination even if the move has finished. Both watching and
+skipping lead to a short construction accident sequence. After the fall,
+the mission closes the bars and releases the camera. Select the worker
+on the green circle to start the rescue. The second test checks both
+paths through worker selection.
 
 ### Welfordshire station panels
 

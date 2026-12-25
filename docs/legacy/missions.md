@@ -37,7 +37,7 @@ Confidence markers:
 | `Mission::IsCutSceneRunning` | 12 / 21 | stub | Returns `true` while a cutscene is active (**confirmed**). |
 | `Mission::TimerIsStarted` | 9 / 21 | stub | Returns `true` if the named timer is running (**confirmed**). |
 | `Mission::RemoveObjective` | 8 / 21 | stub | Removes an objective key (**confirmed**). |
-| `Mission::CloseBlackBars` | 5 / 21 | stub | Immediately closes letterbox bars (**likely**). |
+| `Mission::CloseBlackBars` | 5 / 21 | partial | Removes the bars immediately. Fade timing is ignored. |
 | `Mission::IncCounter` | 4 / 21 | stub | Increments a world counter (e.g. `"Injured Persons"`) (**confirmed**). |
 | `Mission::StartCountDown` | 1 / 21 | stub | Starts a mission countdown (`3.script`), firing `OnCountDownEnded()` (**confirmed**). |
 | `Mission::SetCountDownColor` | 1 / 21 | stub | Sets countdown HUD color (`3.script`) (**confirmed**). |

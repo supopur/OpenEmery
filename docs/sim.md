@@ -2283,6 +2283,9 @@ The base game's missions never name a player, so in single-player everything is 
 markers and the normal HUD for the targeted camera. Mission help text appears as a
 wrapped caption. Script controls such as a skip button still accept clicks unless
 a movie, a notice or an explicit interface hide takes precedence.
+A view that first renders during a cut-scene applies the latest camera move
+even when it finished during loading. Outside cut-scenes, late joins skip completed moves.
+Both `HideBlackBars` and `CloseBlackBars` remove the bars immediately.
 The bars use 12% of the screen at each edge
 (no fade, original dimensions **unknown**). A standalone request for bars reaches all views.
 `Audio::PlayVideo` queues a mounted movie path as a numbered Video message. The viewer

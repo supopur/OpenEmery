@@ -44,6 +44,27 @@ TEST_CASE("render script camera: a map starts looking at the terrain from its sa
     CHECK(camera == valid);
 }
 
+TEST_CASE("render script camera: a short opening move finished before the first frame") {
+    ScriptCameraDriver driver;
+    Camera camera = player_camera();
+    model::ScriptCamera state;
+    state.move = 1;
+    state.eye = {500, 600, 700};
+    state.forward = model::camera_forward(0, 45);
+    state.seconds = 0.1f;
+    SUBCASE("the cutscene still holds its shot") {
+        driver.apply(camera, state, at(1, true));
+        CHECK_FALSE(driver.moving());
+        CHECK(camera.eye().x == doctest::Approx(500).epsilon(0.001));
+        CHECK(camera.eye().y == doctest::Approx(600).epsilon(0.001));
+    }
+    SUBCASE("late joins during gameplay keep their own view") {
+        const auto initial = camera;
+        driver.apply(camera, state, at(1));
+        CHECK(camera == initial);
+    }
+}
+
 TEST_CASE("render script camera: a move ends at the asked pose after its time") {
     ScriptCameraDriver driver;
     Camera camera = player_camera();

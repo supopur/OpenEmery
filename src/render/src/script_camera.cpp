@@ -86,7 +86,10 @@ void ScriptCameraDriver::apply(Camera& camera, const model::ScriptCamera& state,
         // A view that joins late does not replay what is over.
         started_ = true;
         held_ = camera;
-        move_ = scene.time < state.move_started + static_cast<double>(state.seconds) ? state.move - 1 : state.move;
+        // A short opening move may have finished during loading. The active
+        // cutscene still needs its destination before input is locked.
+        const bool active = scene.time < state.move_started + static_cast<double>(state.seconds);
+        move_ = state.move && (active || scene.cutscene) ? state.move - 1 : state.move;
         spin_ = state.spin;
         spun_ = static_cast<float>(std::clamp(scene.time - state.spin_started, 0.0, spin_seconds)) *
                 std::fabs(state.spin_rate);

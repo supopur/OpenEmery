@@ -227,7 +227,7 @@ bool IsCutSceneRunning() {
 // The seconds are the fade, which is not shown.
 void ShowBlackBars(float) { command(sim::cmd::SetMissionBlackBars{true}); }
 void HideBlackBars(float) { command(sim::cmd::SetMissionBlackBars{false}); }
-void CloseBlackBars(float, float) { command(sim::cmd::SetMissionBlackBars{true}); }
+void CloseBlackBars(float, float) { HideBlackBars(0.0f); }
 
 void ShowMessageTickerText(const char* key, float r, float g, float b) {
     if (const std::string text = localized(key); !text.empty()) {

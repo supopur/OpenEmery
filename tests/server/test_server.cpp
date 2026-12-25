@@ -1074,6 +1074,51 @@ TEST_CASE("server: DSI siren switches on the selected vehicle and the arrow disp
     for (const auto& error : errors) FAIL_CHECK(error);
 }
 
+TEST_CASE("server: DDR medical tutorial releases the camera and hands control to the worker" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_DDR_DIR"))) {
+    vfs::Vfs vfs;
+    std::vector<std::string> errors;
+    auto game = mod_server(vfs, std::getenv("OE_DDR_DIR"), "Maps/tut/t02.e4m", false, &errors, 42);
+    Player host(*game, "host", true);
+    step(*game, {&host});
+    auto& s = game->simulation();
+    REQUIRE(s.mission_status().cutscene);
+    REQUIRE(s.mission_status().black_bars);
+
+    SUBCASE("watch the medical introduction") {
+        while (s.mission_status().cutscene && s.time() < 130) s.tick();
+    }
+    SUBCASE("skip using the tutorial dialog") {
+        REQUIRE(host.state().script_ui);
+        const auto& widgets = host.state().script_ui->widgets;
+        const auto dialog = std::find_if(widgets.begin(), widgets.end(), [](const auto& w) {
+            return w.kind == model::WidgetKind::Dialog;
+        });
+        REQUIRE(dialog != widgets.end());
+        host.client->command(sim::cmd::UiInput{dialog->id, model::UiInputKind::Click, 2});
+        step(*game, {&host}, 2);
+    }
+    REQUIRE_FALSE(s.mission_status().cutscene);
+    // Both paths start a second, slow-motion cutscene at the construction site.
+    for (int i = 0; i < 220 && !s.mission_status().cutscene; ++i) s.tick();
+    REQUIRE(s.mission_status().cutscene);
+    CHECK(s.mission_status().black_bars);
+    for (int i = 0; i < 220 && !s.has_mission_objective("DDRMOD_T02_Blocked"); ++i) s.tick();
+    REQUIRE(s.has_mission_objective("DDRMOD_T02_Blocked"));
+    for (int i = 0; i < 80; ++i) s.tick();
+    step(*game, {&host}, 2);
+    CHECK_FALSE(host.state().mission.black_bars);
+    CHECK_FALSE(host.state().script_camera.cutscene);
+    CHECK(host.state().script_camera.locks == 0);
+    CHECK(s.game_speed() == doctest::Approx(1));
+    const auto worker = s.world().find_by_name("ctrl_worker");
+    REQUIRE(worker);
+    host.client->command(sim::cmd::SetSelected{worker, true});
+    step(*game, {&host}, 3);
+    CHECK(selected(host, worker));
+    for (const auto& error : errors) FAIL_CHECK(error);
+}
+
 TEST_CASE("server: DDR firefighting tutorial hands control to the player before the first injury" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_DDR_DIR"))) {
     vfs::Vfs vfs;
