@@ -55,19 +55,19 @@ def test(mod):
     assert "unchanged copy" in ok(mod).stdout
     assert not output.exists()
 
-    marker = "out_color = vec4(linear_to_srgb(display), 1.0);"
+    marker = "out_color = vec4(encoded, 1.0);"
     assert marker in original
-    edited = original.replace(marker, "out_color = vec4(linear_to_srgb(display.bgr), 1.0);")
+    edited = original.replace(marker, "out_color = vec4(encoded.bgr, 1.0);")
     source.write_text(edited)
     ok(mod, "--init", "tonemap.frag")
     assert source.read_text() == edited
     ok(mod)
     assert list(folder.glob("*.oes")) == [output]
-    assert header(output) == (5, 0, 1)
+    assert header(output) == (7, 0, 1)
     built = output.read_bytes()
 
     # Another binding, swapped members: refused, and the last good pack stays.
-    source.write_text(edited.replace("binding = 4", "binding = 5"))
+    source.write_text(edited.replace("binding = 4", "binding = 9"))
     refused(mod, "does not exist")
     a, b = "vec4 tonemap_params;", "vec4 bloom_params;"
     swapped = edited.replace(a, "@@").replace(b, a + " //", 1).replace("@@", b)
@@ -82,14 +82,14 @@ def test(mod):
     source.write_text(edited[:start] +
                       "void main() { out_color = vec4(texture(hdr_frame, in_uv).rgb, 1.0); }\n")
     ok(mod)
-    assert header(output) == (5, 0, 1)
+    assert header(output) == (7, 0, 1)
 
     # The block a mod's tone mapping may add.
     source.write_text(edited[:start] + "layout(set = 3, binding = 1) uniform ModFrame "
                       "{ vec4 mod_time; vec4 mod_view; };\n" + edited[start:].replace(
-                          "display.bgr)", "display.bgr * fract(mod_time.x))"))
+                          "encoded.bgr,", "encoded.bgr * fract(mod_time.x),"))
     ok(mod)
-    assert header(output) == (5, 0, 2)
+    assert header(output) == (7, 0, 2)
 
     # Back to the copy: the pack goes away.
     source.write_text(original)

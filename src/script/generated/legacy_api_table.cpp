@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1657;
+const std::size_t kFunctionCount = 1663;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -1510,6 +1510,12 @@ const FunctionInfo kFunctions[] = {
     {"OELights", "FreezeBeacon", "void OELights::FreezeBeacon(GameObject*, bool, const char*)", true},
     {"OELights", "ResetBeacon", "void OELights::ResetBeacon(GameObject*, const char*)", true},
     {"OELights", "SetSync", "void OELights::SetSync(GameObject*, bool)", true},
+    {"OELook", "Set", "void OELook::Set(const char*, float, float)", true},
+    {"OELook", "SetColor", "void OELook::SetColor(const char*, float, float, float, float)", true},
+    {"OELook", "Clear", "void OELook::Clear(const char*, float)", true},
+    {"OELook", "ClearAll", "void OELook::ClearAll(float)", true},
+    {"OELook", "IsSet", "bool OELook::IsSet(const char*)", true},
+    {"OELook", "Get", "float OELook::Get(const char*)", true},
     {"OEMarkers", "Count", "int OEMarkers::Count(GameObject*)", true},
     {"OEMarkers", "Name", "const char* OEMarkers::Name(GameObject*, int)", true},
     {"OEMarkers", "Find", "int OEMarkers::Find(GameObject*, const char*)", true},
@@ -1667,7 +1673,7 @@ const FunctionInfo kFunctions[] = {
     {"OEWeather", "GetSnowCover", "float OEWeather::GetSnowCover(float, float)", true},
 };
 
-const std::size_t kScopeCount = 56;
+const std::size_t kScopeCount = 57;
 const ScopeInfo kScopes[] = {
     {"Actor", "class", ""},
     {"Audio", "namespace", ""},
@@ -1716,6 +1722,7 @@ const ScopeInfo kScopes[] = {
     {"OEEvent", "namespace", ""},
     {"OEFire", "namespace", ""},
     {"OELights", "namespace", ""},
+    {"OELook", "namespace", ""},
     {"OEMarkers", "namespace", ""},
     {"OEAnimation", "namespace", ""},
     {"OEPolice", "namespace", ""},
@@ -2202,7 +2209,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1657] = {};
+std::uint64_t g_call_counts[1663] = {};
 
 void* neutral_object(std::string_view class_name)
 {

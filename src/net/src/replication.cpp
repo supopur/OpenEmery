@@ -789,6 +789,7 @@ void write_shared(const SharedState* base, const SharedState& next, Bytes& out) 
     write_if_changed(w, was ? &was->weather_target : nullptr, s.weather_target);
     write_weather_grids(w, was ? was->weather_grids.get() : nullptr, s.weather_grids.get());
     write_keyed(w, was ? &was->vehicle_snow : nullptr, s.vehicle_snow, [](const auto& v) { return v.id; }, equal);
+    write_if_changed(w, was ? &was->look_overrides : nullptr, s.look_overrides);
     write_keyed(
         w, was ? &was->recent_combat_events : nullptr, s.recent_combat_events,
         [](const auto& v) { return v.seq; }, [](const auto& a, const auto& b) { return a.seq == b.seq; });
@@ -949,6 +950,7 @@ Result<void> read_state(ByteView payload, bool full, SharedState& state, sim::Na
     read_if_changed(r, s.weather_target);
     read_weather_grids(r, s.weather_grids);
     read_keyed(r, s.vehicle_snow, [](const auto& v) { return v.id; }, ignore);
+    read_if_changed(r, s.look_overrides);
     read_keyed(r, s.recent_combat_events, [](const auto& v) { return v.seq; }, ignore);
     read_keyed(r, s.blood, [](const auto& v) { return v.id; }, ignore);
     read_shared_list(r, s.child_states, [](const auto& v) { return v.id; });

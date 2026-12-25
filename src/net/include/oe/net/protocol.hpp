@@ -56,7 +56,8 @@ namespace oe::net {
 // 58: cutscene limits, mission timer clock selection and path speed increments.
 // 59: message group commands can address an individual person.
 // 60: a flash command can also end the current flash.
-inline constexpr std::uint32_t kProtocolVersion = 60;
+// 61: scripts hold light and colour settings (OELook, cmd::SetLook).
+inline constexpr std::uint32_t kProtocolVersion = 61;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

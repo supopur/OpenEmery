@@ -4384,22 +4384,36 @@ Result<void> SdlGpuRenderer::record_tonemap(SDL_GPUCommandBuffer* cmd, const Tar
     SDL_GPUViewport vp{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
     SDL_SetGPUViewport(pass, &vp);
     SDL_BindGPUGraphicsPipeline(pass, pipeline);
-    const SDL_GPUTextureSamplerBinding tsb[5] = {
+    const auto lut = [&](std::uint32_t id) {
+        SDL_GPUTexture* t = id < textures_.size() ? textures_[id] : nullptr;
+        return SDL_GPUTextureSamplerBinding{t ? t : textures_[black_], clamp_linear_};
+    };
+    const SDL_GPUTextureSamplerBinding tsb[7] = {
         {target.hdr, clamp_linear_},
         {target.haze, frame_sampler_},
         {bloom_strength_ > 0 ? gpu_bloom_.result() : target.hdr, clamp_linear_},
         {fog_this_frame_ ? gpu_fog_.result() : target.hdr, clamp_linear_},
-        {target.dist, frame_sampler_}};
-    SDL_BindGPUFragmentSamplers(pass, 0, tsb, 5);
-    const float params[8] = {frame.exposure,
-                             (haze_this_frame_ ? 1.0f : 0.0f) + (frame.daylight_on ? 2.0f : 0.0f),
+        {target.dist, frame_sampler_},
+        lut(frame.look.lut_from),
+        lut(frame.look.lut_to)};
+    SDL_BindGPUFragmentSamplers(pass, 0, tsb, 7);
+    struct {
+        float head[8];
+        std::array<std::array<float, 4>, render::kLookVectors> look;
+    } params{{frame.exposure,
+              (haze_this_frame_ ? 1.0f : 0.0f) + (frame.daylight_on ? 2.0f : 0.0f) +
+                  (frame.look.enabled ? 4.0f : 0.0f),
                              1.0f / static_cast<float>(target.width),
                              1.0f / static_cast<float>(target.height),
                              bloom_strength_,
                              fog_this_frame_ ? 1.0f : 0.0f,
                              frame.photographic && frame.ray_debug == 0 ? 1.0f : 0.0f,
-                             0.5f * static_cast<float>(target.height) * frame.projection.m[1][1]};
-    SDL_PushGPUFragmentUniformData(cmd, 0, params, sizeof(params));
+                             0.5f * static_cast<float>(target.height) * frame.projection.m[1][1]},
+             frame.look.block};
+    if (frame.look.lut_from >= textures_.size()) {
+        params.look[5][3] = 0; // no lookup table
+    }
+    SDL_PushGPUFragmentUniformData(cmd, 0, &params, sizeof(params));
     if (!mods_.set.stages.empty()) { // ModFrame of a mod's tonemap.frag (docs/modding/graphics.md)
         const float mod_frame[8] = {static_cast<float>(frame.time), frame.wetness, frame.overcast, 0,
                                     static_cast<float>(width),      static_cast<float>(height), 0, 0};

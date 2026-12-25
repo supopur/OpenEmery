@@ -127,6 +127,7 @@ enum class SceneStyle : std::uint8_t { Classic, Photographic };
 struct GraphicsSettings {
     SceneStyle style = SceneStyle::Classic;
     bool mod_shaders = false;
+    bool looks = true; // light and colour from look.toml files (docs/modding/look.md)
     GraphicsTier tier = GraphicsTier::High; // the last tier applied; fields may differ (Custom)
     AntiAliasingSettings anti_aliasing;
     ShadowSettings shadows;
@@ -211,6 +212,8 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
              s.style, std::span<const char* const>(kStyles));
     v.flag({"appearance", "mod_shaders", "Allow mod shaders",
             "Run GPU code from mods. Each mod is also trusted on its own."}, s.mod_shaders);
+    v.flag({"appearance", "looks", "Light and colour",
+            "Apply the look files of the engine (photographic style), mods and maps."}, s.looks);
 
     static constexpr const char* kRayModes[] = {"off", "cpu", "gpu"};
     v.choice({"ray_tracing", "mode", "Ray tracing",

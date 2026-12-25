@@ -631,6 +631,14 @@ surfaces"). Nothing else in the simulation reads it. Props and people get no sno
 **Check:** `oe-sim fire-line --rain 1 ...` runs a fire scenario in rain; tests in `tests/sim/test_weather.cpp`
 (also the vehicle snow) and `tests/net/test_net.cpp`.
 
+## Script looks
+
+`cmd::SetLook` (the game and its scripts only; `OELook`, [modding/look.md](modding/look.md#scripts))
+holds a light or colour setting. The simulation keeps one `model::LookOverride` per setting (value and
+weight, each from one state to another over a span of sim time) and replicates the list in the
+snapshot; it reads none of them. Clients blend them over their own look files at the snapshot's time,
+so a late joiner sees the same and a paused game holds the fade.
+
 ## Casualties
 
 What the legacy `Person` health and injury calls and `PushActionHeal`, `PushActionLift`,

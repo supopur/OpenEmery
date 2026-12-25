@@ -172,6 +172,9 @@ template <class A> void fields(A& a, sim::ActiveFreeplayEvent& e) {
 template <class A> void fields(A& a, sim::FreeplayTask& t) {
     a(t.id, t.type, t.key, t.started, t.points, t.state, t.position, t.target);
 }
+template <class A> void fields(A& a, model::LookOverride& o) {
+    a(o.param, o.from, o.to, o.weight_from, o.weight_to, o.start, o.seconds);
+}
 template <class A> void fields(A& a, sim::WeatherState& w) {
     a(w.name, w.fog, w.fog_red, w.fog_green, w.fog_blue, w.rain, w.storm, w.storm_speed, w.flash,
       w.change_seconds, w.hail, w.flash_until);

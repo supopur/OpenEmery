@@ -8,6 +8,7 @@
 #include "oe/render/ground_weather.hpp"
 #include "oe/render/hero_lights.hpp"
 #include "oe/render/lamps.hpp"
+#include "oe/render/look_frame.hpp"
 #include "oe/render/smaa.hpp"
 #include "oe/render/ssr.hpp"
 
@@ -128,6 +129,8 @@ struct FrameParams {
     Mat4 ray_projection{};
     std::array<Vec4, kRayVehicles> ray_links{}; // rank -> captured tile, motion fade
     bool photographic = false;
+    // Light and colour of a mod's look (render/look.hpp), applied by the tone mapping; off by default.
+    LookFrame look;
     bool ray_ao = false;
     std::uint32_t ray_debug = 0; // 1 visibility, 2 reflection, 3 diffuse bounce, 4 emergency transfer
     // Wet ground, puddles, snow and slush from the sim's grids (render/ground_weather.hpp). Its

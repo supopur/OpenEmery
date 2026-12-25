@@ -292,6 +292,7 @@ TEST_CASE("sim commands: every command survives encode and decode") {
         cmd::BuyUnit{"LPF"},
         cmd::SellUnit{"RW"},
         cmd::DeployUnit{"RW", ObjectId{511}},
+        cmd::SetLook{"grade.saturation", 0.5f, 0.25f, -1.0f, 3.0f, true},
     };
     // Every kind of command once at least (SwitchAnim is there twice, as SwitchAnim and InterruptAnim).
     std::set<std::size_t> kinds;

@@ -301,6 +301,7 @@ GraphicsSettings GraphicsSettings::with_tier(GraphicsTier chosen) const {
     GraphicsSettings g = for_tier(chosen);
     g.style = style;
     g.mod_shaders = mod_shaders;
+    g.looks = looks;
     g.rays = rays;
     return g;
 }

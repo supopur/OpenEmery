@@ -1096,6 +1096,18 @@ The display curve compresses highlights
 and retains saturated beacon colours. The interface is drawn afterwards.
 No new full-resolution render targets or mod assets are required.
 
+## Looks
+
+Light and colour from `look.toml` files ([modding/look.md](modding/look.md)). The parameters are one
+list, `OE_LOOK_PARAMS` (`model/look.hpp`): reader (`codec/native/look.cpp`), weather and time blending
+(`render/look.cpp`) and the F12 panel follow from it. `render::apply_look` changes the frame's sun,
+sky, bounce, background, exposure and bloom on the CPU; haze, cloud shadows and grading are in the
+tone-mapping pass (`shaders/look.glsl`), so the scene shaders are untouched. The viewer and editor use
+`LookView` (`apps/oe-viewer/look_view.cpp`). The engine's own look is
+`data/engine/OpenEmery/look.toml`, built into the program, for the photographic style only: classic
+without a mod's file looks as before. Auto exposure follows the time-of-day light, not the pixels on
+screen, so it cannot pump and screenshots repeat.
+
 ## Dynamic ray tracing
 
 In **Options -> Graphics -> Ray tracing**, select GPU or CPU. All presets leave

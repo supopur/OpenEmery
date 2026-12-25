@@ -172,6 +172,8 @@ options:
                            before the interface (default: the tier's); low: fewer search steps, no
                            diagonals; works with any --msaa, also 1
   --style classic|photographic       scene shading
+  --look <file.toml>                 a look file over the game's and mods' (docs/modding/look.md)
+  --no-look                          no look files: neither the engine's nor a mod's
   --mod-shaders                     enable GPU programs from trusted mounted mods
   --raytrace off|gpu|cpu   scene lighting with native ray queries or CPU tracing (default off)
   --ray-debug sun|mirror|bounce|lamps  inspect a ray lighting channel
@@ -732,6 +734,7 @@ struct Options {
     bool vsync = true;
     bool force_vsync = false;
     bool check_prototypes = false;
+    std::string look_file; // --look: a look.toml over every other
     bool offscreen = false;
     bool options = false; // the options menu before loading
     bool gpu_wait = false;
@@ -1049,6 +1052,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         } else if (a == "--mod-shaders") {
             opt.graphics_overrides.push_back([](oe::render::GraphicsSettings& g) { g.mod_shaders = true; });
             opt.trust_mod_shaders = true;
+        } else if (a == "--look") {
+            opt.look_file = next();
+        } else if (a == "--no-look") {
+            opt.graphics_overrides.push_back([](oe::render::GraphicsSettings& g) { g.looks = false; });
         } else if (a == "--style") {
             using oe::render::SceneStyle;
             const auto v = next();
@@ -1516,6 +1523,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     }
     const auto load_start = Clock::now();
     oe::viewer::Scene scene;
+    if (!opt.look_file.empty()) {
+        scene.look.set_extra_file(std::filesystem::path(
+            std::u8string(opt.look_file.begin(), opt.look_file.end())));
+    }
     oe::viewer::MapStream stream;
     std::vector<oe::viewer::LineupItem> lineup;
     oe::Result<void> loaded;
@@ -1789,6 +1800,29 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         p.ray_ao = graphics.rays.mode != oe::render::RayMode::Off && graphics.rays.sky_occlusion;
     };
     unsigned peak_links = 0, peak_blockers = 0, peak_returns = 0;
+    // The look files' light and colour (docs/modding/look.md), after everything else has set the frame
+    // and before rays see its light.
+    auto apply_look = [&](oe::render::FrameParams& p) {
+        oe::render::LookMoment moment;
+        moment.seconds = scene.day_seconds;
+        std::shared_ptr<const oe::sim::Snapshot> latest; // keeps the overrides alive for the call
+        if (opt.sim) {
+            if (const oe::viewer::GameLink* game = sim_view.game()) {
+                latest = game->view().latest;
+                if (latest) {
+                    moment.overrides = latest->look_overrides;
+                    moment.sim_time = latest->time;
+                    moment.rain = latest->weather_now.rain;
+                    moment.storm = latest->weather_now.storm;
+                    moment.snow = latest->weather_now.snow;
+                }
+            }
+        }
+        if (opt.rain >= 0) moment.rain = opt.rain;
+        if (opt.snow >= 0) moment.snow = opt.snow;
+        if (opt.storm) moment.storm = *opt.storm;
+        scene.look.apply(p, moment, graphics.style == oe::render::SceneStyle::Photographic, graphics.looks);
+    };
     auto trace_scene = [&](oe::render::FrameParams& p, bool wait) {
         if (stream.done() || scene.preview_floor) ray_view.update(scene, gpu, graphics.rays, p, wait);
         if (auto notice = ray_view.take_notice()) hud.notice(std::move(*notice));
@@ -2065,6 +2099,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 oe::viewer::ViewLights& shown = opt.sim ? sim_view.view_lights() : model_lights;
                 p.vehicle_shadows = shown.vehicle_shadows(scene.instances, scene.camera.pivot, true);
             }
+            apply_look(p);
             if (capture) trace_scene(p, true);
             return p;
         };
@@ -2229,6 +2264,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         oe::viewer::add_weather_panels(debug_hud);
         oe::viewer::add_callout_panels(debug_hud);
         oe::viewer::add_graphics_panels(debug_hud);
+        oe::viewer::add_look_panels(debug_hud);
         oe::viewer::add_net_panels(debug_hud);
         oe::viewer::add_path_panels(debug_hud);
         oe::viewer::add_picking_panels(debug_hud);
@@ -2587,6 +2623,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         if (params.object_lights) {
             params.vehicle_shadows = shown.vehicle_shadows(scene.instances, scene.camera.pivot, false);
         }
+        apply_look(params);
         trace_scene(params, false);
         if (benchmark && measuring && params.ray_texture != 0xffffffffu) {
             unsigned linked = 0;

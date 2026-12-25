@@ -816,6 +816,11 @@ change settings.
 
 **Multiplayer:** the host's values count and everyone gets them.
 
+## OELook: light and colour
+
+`OELook::Set`, `SetColor`, `Clear`, `ClearAll`, `IsSet` and `Get` change the light and colour of the
+picture during play, for every player. Settings, examples and rules: [look.md](look.md#scripts).
+
 ## OEWeather: rain, snow, storm and wind
 
 The weather of the game: rain and snow wet the ground and cover it, rain slows fires outdoors

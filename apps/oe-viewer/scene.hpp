@@ -4,6 +4,7 @@
 // maps stream in while the window is already open.
 
 #include "assets.hpp"
+#include "look_view.hpp"
 
 #include "oe/model/daylight.hpp"
 #include "oe/model/image.hpp"
@@ -109,6 +110,8 @@ class Scene {
     render::WaterQuality water = render::WaterQuality::High;
     bool overlays = true;
     double time_s = 0;
+    // Light and colour of the mounted look files (docs/modding/look.md).
+    LookView look;
     // The original's time-of-day light (render/daylight.hpp): maps with a time gradient.
     std::optional<model::Image> time_gradient;
     model::DayCycle day_cycle;

@@ -1273,7 +1273,7 @@ bool set_beacon(LightState& l, const cmd::SetBeacon& c, double now) {
 void Simulation::apply(const CommandMessage& msg) {
     if (apply_equipment(msg) || apply_violence(msg) || apply_arrest(msg) || apply_ladder(msg) || apply_water_air(msg) ||
         apply_physics(msg) || apply_sounds(msg) || apply_data(msg) || apply_tags(msg) || apply_timers(msg) ||
-        apply_events(msg) || apply_script_ui(msg) || apply_freeplay(msg) || apply_callouts(msg) || apply_weather(msg) ||
+        apply_events(msg) || apply_script_ui(msg) || apply_freeplay(msg) || apply_callouts(msg) || apply_weather(msg) || apply_look(msg) ||
         apply_presentation(msg) || apply_mission(msg) || apply_fleet(msg)) {
         return;
     }
@@ -8098,6 +8098,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.weather_target = weather_.target();
     out.weather_grids = weather_.view();
     write_vehicle_snow(out);
+    out.look_overrides = look_overrides_;
     out.mission_objectives = mission_.objectives;
     out.mission_countdown = mission_.countdown;
     out.mission = mission_.status;

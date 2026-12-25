@@ -1846,6 +1846,15 @@ void ResetBeacon(GameObject*, const char* = nullptr);
 void SetSync(GameObject*, bool);
 }
 
+namespace OELook {
+void Set(const char*, float, float = 0.0f);
+void SetColor(const char*, float, float, float, float = 0.0f);
+void Clear(const char*, float = 0.0f);
+void ClearAll(float = 0.0f);
+bool IsSet(const char*);
+float Get(const char*);
+}
+
 namespace OEMarkers {
 int Count(GameObject*);
 const char* Name(GameObject*, int);

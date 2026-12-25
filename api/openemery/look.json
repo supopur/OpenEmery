@@ -1,0 +1,36 @@
+{
+  "note": "OpenEmery extensions to the script API: light and colour of the picture during play (docs/modding/look.md \"Scripts\"). Scripts that also run in the original guard calls with #ifdef OPENEMERY.",
+  "scopes": [
+    {
+      "kind": "namespace",
+      "name": "OELook",
+      "functions": [
+        {"name": "Set", "returns": "void", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": "0.0f"}
+        ]},
+        {"name": "SetColor", "returns": "void", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": null},
+          {"type": "float", "default": "0.0f"}
+        ]},
+        {"name": "Clear", "returns": "void", "params": [
+          {"type": "const char*", "default": null},
+          {"type": "float", "default": "0.0f"}
+        ]},
+        {"name": "ClearAll", "returns": "void", "params": [
+          {"type": "float", "default": "0.0f"}
+        ]},
+        {"name": "IsSet", "returns": "bool", "params": [
+          {"type": "const char*", "default": null}
+        ]},
+        {"name": "Get", "returns": "float", "params": [
+          {"type": "const char*", "default": null}
+        ]}
+      ]
+    }
+  ]
+}

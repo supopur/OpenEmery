@@ -609,6 +609,7 @@ void Scene::apply_camera_option(const ViewOptions& view) {
 Result<void> load_model_view(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
                              const std::string& path, const ViewOptions& view, Scene& scene) {
     // A prototype named ".e4p" may have only its native or baked file.
+    scene.look.load(loader, renderer, {});
     if (!loader.vfs().exists(path) && !loader.vfs().exists(codec::native::native_prototype_path(path)) &&
         !loader.vfs().exists(codec::native::baked_prototype_path(path))) {
         return make_error("not found");
@@ -844,6 +845,7 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     loader_ = &loader;
     gpu_ = &gpu;
     const model::Map* map = &source;
+    scene.look.load(loader, renderer, path);
 
     // Terrain: one mesh per chunk, textured with its floor texture tile.
     constexpr std::size_t side = 16;

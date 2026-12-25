@@ -6,6 +6,7 @@
 // target. Post effects go before the curve: the light in fog and the bloom are added here.
 
 #include "common.glsl"
+#include "look.glsl"
 
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
@@ -16,12 +17,15 @@ layout(set = 2, binding = 2) uniform sampler2D bloom_frame;  // bloom_*.frag, al
 layout(set = 2, binding = 3) uniform sampler2D fog_frame;    // fog_light.frag, linear light
 
 layout(set = 2, binding = 4) uniform sampler2D scene_distance;
+layout(set = 2, binding = 5) uniform sampler2D lut_from; // look.glsl: lookup table strips, linear data
+layout(set = 2, binding = 6) uniform sampler2D lut_to;
 
 layout(set = 3, binding = 0) uniform Tonemap {
     // x: exposure; y: bit 0 haze offsets are to be applied, bit 1 keep the dark values (the
     // original's time-of-day light); zw: 1 / frame size
     vec4 tonemap_params;
     vec4 bloom_params; // x: what the bloom is multiplied by, 0: none; y: fog, z: photographic, w: focal pixels
+    vec4 look[LOOK_VECTORS]; // look.glsl; read only while y has bit 2
 };
 
 vec3 pbr_neutral(vec3 color) {
@@ -30,7 +34,7 @@ vec3 pbr_neutral(vec3 color) {
     float x = min(color.r, min(color.g, color.b));
     float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
     // The toe would crush the original's night, whose values are very small.
-    if (tonemap_params.y < 1.5) {
+    if (mod(tonemap_params.y, 4.0) < 2.0) {
         color -= offset;
     }
     float peak = max(color.r, max(color.g, color.b));
@@ -100,11 +104,25 @@ void main() {
         uv += texture(haze_offsets, in_uv).rg * tonemap_params.zw;
     }
     vec3 hdr = texture(hdr_frame, uv).rgb * tonemap_params.x;
+    bool looked = tonemap_params.y >= 4.0;
+    if (looked && look[7].x > 0.0) {
+        vec2 px = tonemap_params.zw;
+        vec3 around = texture(hdr_frame, uv + vec2(px.x, 0.0)).rgb + texture(hdr_frame, uv - vec2(px.x, 0.0)).rgb +
+                      texture(hdr_frame, uv + vec2(0.0, px.y)).rgb + texture(hdr_frame, uv - vec2(0.0, px.y)).rgb;
+        // Limited, so that bright edges get no dark rings.
+        vec3 detail = hdr - around * 0.25 * tonemap_params.x;
+        hdr = max(hdr + clamp(detail, -0.25 * hdr, 0.25 * hdr) * look[7].x * 2.0, vec3(0.0));
+    }
     bool photo = bloom_params.z > 0.5;
     // What shines by itself (lamps, lit windows, fire) is not in anyone's contact shadow.
+    float glows = smoothstep(0.6, 1.4, max(hdr.r, max(hdr.g, hdr.b)));
     if (photo) {
-        float glows = smoothstep(0.6, 1.4, max(hdr.r, max(hdr.g, hdr.b)));
-        hdr *= mix(contact_visibility(uv), 1.0, glows);
+        float visibility = contact_visibility(uv);
+        if (looked) visibility = clamp(1.0 - (1.0 - visibility) * look[7].z, 0.0, 1.0);
+        hdr *= mix(visibility, 1.0, glows);
+    }
+    if (looked) {
+        hdr = look_atmosphere(look, hdr, uv, textureLod(scene_distance, uv, 0.0).r, tonemap_params.x, glows);
     }
     if (bloom_params.y > 0.0) {
         hdr += texture(fog_frame, in_uv).rgb * tonemap_params.x;
@@ -112,6 +130,22 @@ void main() {
     if (bloom_params.x > 0.0) {
         hdr += texture(bloom_frame, in_uv).rgb * bloom_params.x;
     }
-    vec3 display = photo ? photographic_curve(hdr) : pbr_neutral(hdr);
-    out_color = vec4(linear_to_srgb(display), 1.0);
+    int curve = looked ? int(look[5].z + 0.5) : 0;
+    if (curve == 0) curve = photo ? 2 : 1;
+    vec3 display;
+    if (curve == 1) {
+        display = pbr_neutral(hdr);
+    } else if (curve == 2) {
+        display = photographic_curve(hdr);
+    } else if (curve == 3) { // filmic: the Narkowicz fit of the ACES curve
+        vec3 x = hdr * 0.8;
+        display = clamp(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    } else {
+        display = clamp(hdr, 0.0, 1.0);
+    }
+    vec3 encoded = linear_to_srgb(display);
+    if (looked) {
+        encoded = look_grade(look, lut_from, lut_to, encoded, in_uv);
+    }
+    out_color = vec4(encoded, 1.0);
 }

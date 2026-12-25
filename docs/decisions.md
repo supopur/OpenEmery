@@ -3,6 +3,17 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-156 — 2026-12-25 — Looks: light and colour as data, per mod and map
+Mods set light and colour in `OpenEmery/look.toml` and `<map>.look.toml`, layered setting by setting,
+with times of day and weather. The engine's own look is a file of the same kind, for the
+photographic style, so classic without a mod's file keeps the original picture. Data needs no
+trust and works on every GPU; mod shaders (D-155) stay for what data cannot say. One parameter list
+drives the reader, blending and editing panel. Auto exposure comes from the time-of-day light, not
+from the screen: no pumping, no readback, repeatable screenshots. Haze and cloud shadows are in the
+tone-mapping pass, leaving the scene shaders alone; mod shader interface is now 2. Added by project
+decision. Rejected: settings only in the player's graphics options; values hard-coded in shaders.
+See [modding/look.md](modding/look.md).
+
 ## D-155 — 2026-12-25 — Mod shaders: structural checks, whole mods, per-mod trust
 
 A mod's shader packs ([formats/oes.md](formats/oes.md)) are checked against the engine's own

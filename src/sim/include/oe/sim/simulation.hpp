@@ -6,6 +6,7 @@
 // records events. The class is single-threaded; SimRunner (runner.hpp) runs it on
 // a thread of its own and hands snapshots to the renderer.
 
+#include "oe/model/look.hpp"
 #include "oe/model/compat.hpp"
 #include "oe/model/script_view.hpp"
 #include "oe/model/daylight.hpp"
@@ -568,6 +569,8 @@ struct SnapshotBase {
     // Snow on the roofs of vehicles that stood still while it snowed (weather.hpp), sorted by id;
     // only vehicles with some. The view whitens their up-facing surfaces.
     std::vector<VehicleSnow> vehicle_snow;
+    // Light and colour settings scripts hold (cmd::SetLook), by parameter.
+    std::vector<model::LookOverride> look_overrides;
     model::ScriptCamera script_camera;
     model::ScriptAudio script_audio;
     std::vector<MissionObjective> mission_objectives;
@@ -768,6 +771,7 @@ class Simulation {
         return v.move_done != v.camera.move;
     }
     const WeatherState& weather() const { return freeplay_.weather; }
+    const std::vector<model::LookOverride>& look_overrides() const { return look_overrides_; }
     // The weather of rain, snow, storm and wind and the ground it wets (not the free play climate above).
     const Weather& current_weather() const { return weather_; }
     std::int32_t next_freeplay_event_id() const { return freeplay_.next_event_id; }
@@ -1890,6 +1894,9 @@ class Simulation {
     std::vector<std::pair<std::string, ObjectId>> area_occupants_; // sorted (area_name, object_id)
     FreeplayState freeplay_;
     Weather weather_;
+    // cmd::SetLook (simulation_look.cpp).
+    bool apply_look(const CommandMessage& msg);
+    std::vector<model::LookOverride> look_overrides_; // by parameter
     // cmd::SetWeatherTarget (simulation_weather.cpp).
     bool apply_weather(const CommandMessage& msg);
     // Every tick: the values blend, the ground gets wet or dries, firefighting water lands.

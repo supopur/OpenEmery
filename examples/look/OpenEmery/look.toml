@@ -1,0 +1,43 @@
+# Example look (CC0): a bleak, cold autumn. Mount this folder after your mod to try it:
+#   oe-viewer --time-of-day 14:00 <game> <mod> examples/look mod:Maps/freeplay.e4m
+# Every setting: docs/modding/look.md. Only what is written here changes.
+version = 1
+style = "any"
+
+[light]
+sun_color = "#ffe8cc"
+sun_strength = 0.85
+sky_color = [0.9, 0.95, 1.05]
+
+[grade]
+saturation = 0.72
+contrast = 1.1
+shadow_tint = [0.92, 0.98, 1.08]
+highlight_tint = [1.06, 1.0, 0.94]
+
+[haze]
+amount = 0.4
+color = [0.45, 0.48, 0.52]
+start = 2500
+distance = 9000
+
+[clouds]
+strength = 0.6
+coverage = 0.6
+
+[lens]
+vignette = 0.3
+grain = 0.02
+
+# Times: values glide from one block to the next, over midnight too.
+[[time]]
+at = "07:00"
+haze = { amount = 0.7 }
+
+[[time]]
+at = "12:00"
+haze = { amount = 0.35 }
+
+[rain]
+grade = { saturation = 0.55 }
+exposure = { bias = -0.2 }

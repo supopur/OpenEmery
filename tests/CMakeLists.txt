@@ -108,6 +108,7 @@ oe_add_tests(codec
     codec/test_toml.cpp
     codec/test_mod_config.cpp
     codec/test_compat.cpp
+    codec/test_look.cpp
     codec/test_mpeg.cpp
     codec/test_mpeg_game_data.cpp
 )
@@ -143,6 +144,7 @@ oe_add_tests(render
     render/test_lights.cpp
     render/test_light_setup_render.cpp
     render/test_daylight.cpp
+    render/test_look.cpp
     render/test_graphics_settings.cpp
     render/test_smaa.cpp
     render/test_ssr.cpp
@@ -183,6 +185,7 @@ oe_add_tests(script
     script/test_data_bridge.cpp
     script/test_message_texts_bridge.cpp
     script/test_query_bridge.cpp
+    script/test_look_bridge.cpp
     script/test_tags_bridge.cpp
     script/test_timers_bridge.cpp
     script/test_weather_bridge.cpp
@@ -243,7 +246,7 @@ oe_add_tests(sim
     sim/test_queries.cpp
     sim/test_tags.cpp
     sim/test_timers.cpp
-    sim/test_weather.cpp
+    sim/test_weather.cpp sim/test_look_override.cpp
     sim/test_events.cpp
     sim/test_freeplay.cpp
     sim/test_fleet.cpp

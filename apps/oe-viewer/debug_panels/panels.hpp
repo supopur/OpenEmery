@@ -23,6 +23,7 @@ void add_sim_panels(DebugHud& hud);
 void add_weather_panels(DebugHud& hud);
 void add_callout_panels(DebugHud& hud);
 void add_graphics_panels(DebugHud& hud);
+void add_look_panels(DebugHud& hud);
 void add_net_panels(DebugHud& hud);
 void add_path_panels(DebugHud& hud);
 void add_picking_panels(DebugHud& hud);

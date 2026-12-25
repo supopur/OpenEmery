@@ -1,0 +1,82 @@
+# OpenEmery's own look (CC0), for the photographic scene style. Every mod's OpenEmery/look.toml and
+# every map's <map>.look.toml lie over it, setting by setting. docs/modding/look.md explains each.
+version = 1
+style = "photographic"
+
+[exposure]
+auto = 0.55
+max = 1.0
+
+[light]
+sun_color = [1.03, 1.0, 0.96]
+sun_strength = 1.2
+sky_color = [0.88, 0.98, 1.16]
+sky_strength = 1.05
+
+[grade]
+contrast = 1.06
+vibrance = 0.12
+
+[haze]
+amount = 0.22
+color = [0.34, 0.45, 0.62]
+sun_color = [1.25, 1.08, 0.9]
+start = 5000
+distance = 16000
+height = 2500
+
+[clouds]
+strength = 0.35
+coverage = 0.4
+scale = 7000
+softness = 0.45
+
+[lens]
+vignette = 0.18
+sharpen = 0.2
+
+# Dawn and dusk are a little warmer and hazier; the map's time gradient already colours the light.
+[[time]]
+at = "00:00"
+grade = { temperature = -0.12 }
+haze = { amount = 0.15 }
+
+[[time]]
+at = "06:30"
+grade = { temperature = 0.08 }
+haze = { amount = 0.35 }
+
+[[time]]
+at = "10:00"
+grade = { temperature = 0.0 }
+haze = { amount = 0.2 }
+
+[[time]]
+at = "16:00"
+grade = { temperature = -0.01 }
+haze = { amount = 0.2 }
+
+[[time]]
+at = "19:00"
+grade = { temperature = 0.06 }
+haze = { amount = 0.3 }
+
+[[time]]
+at = "22:00"
+grade = { temperature = -0.12 }
+haze = { amount = 0.15 }
+
+[rain]
+grade = { saturation = 0.85, contrast = 0.98 }
+haze = { amount = 0.55, start = 1500 }
+clouds = { strength = 0.0 }
+
+[storm]
+exposure = { bias = -0.2 }
+grade = { saturation = 0.75, temperature = -0.15 }
+haze = { amount = 0.65, start = 1000 }
+clouds = { strength = 0.0 }
+
+[snow]
+grade = { temperature = -0.12, saturation = 0.88 }
+haze = { amount = 0.55, start = 1500 }

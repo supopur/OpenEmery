@@ -25,6 +25,7 @@ add_library(oe_render
   src/lamps.cpp
   src/hero_lights.cpp
   src/daylight.cpp
+  src/look.cpp
   src/hose.cpp
   src/graphics_settings.cpp
   src/smaa.cpp

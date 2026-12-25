@@ -1578,6 +1578,19 @@ struct SetWeatherTarget {
     float seconds = 0;
 };
 
+// --- Looks (docs/modding/look.md "Scripts"). The game only. ---
+
+// A script holds the light and colour setting `setting` ("group.name", model::kLookParamInfo) at
+// `value` (a number: x), reached over `seconds`. `clear`: lets it go back to the look files over
+// `seconds`; with an empty name, every setting. A number that is not one, or an unknown setting, is
+// refused; a value outside the setting's range is limited to it.
+struct SetLook {
+    std::string setting;
+    float x = 0, y = 0, z = 0;
+    float seconds = 0;
+    bool clear = false;
+};
+
 // --- Free play's fleet (fleet.hpp, docs/sim.md "Purchase"). ---
 
 // The fleet as free play starts: whether there is one, the base's parking spaces and every unit
@@ -1660,7 +1673,7 @@ using CommandTypes = detail::TypeList<
     cmd::RemoveFromRouter, cmd::SetPathPaused,
     cmd::SetSpawnPointEnabled, cmd::WaterOrder, cmd::AerialOrder, cmd::RotateTarget, cmd::SetWaitingPointActive,
     cmd::SetAtmosphere, cmd::FlashNow, cmd::MissionInput, cmd::SetHighlight, cmd::SetMessageGroup,
-    cmd::HealPerson, cmd::SetCurrentPathSpeed, cmd::ContaminationArea, cmd::Expose, cmd::ContaminationByObject>;
+    cmd::HealPerson, cmd::SetCurrentPathSpeed, cmd::ContaminationArea, cmd::Expose, cmd::ContaminationByObject, cmd::SetLook>;
 
 // A command: one of the alternatives of CommandTypes. Works like a std::variant of them
 // (index(), get_if, holds, get, visit), except that its code lives in commands.cpp.

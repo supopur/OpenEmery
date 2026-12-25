@@ -9,6 +9,7 @@
 //   python3 -I tools/compile_mod_shaders.py examples/photographic
 
 #include "common.glsl"
+#include "look.glsl"
 
 layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
@@ -19,12 +20,15 @@ layout(set = 2, binding = 2) uniform sampler2D bloom_frame;  // bloom_*.frag, al
 layout(set = 2, binding = 3) uniform sampler2D fog_frame;    // fog_light.frag, linear light
 
 layout(set = 2, binding = 4) uniform sampler2D scene_distance;
+layout(set = 2, binding = 5) uniform sampler2D lut_from; // look.glsl: lookup table strips, linear data
+layout(set = 2, binding = 6) uniform sampler2D lut_to;
 
 layout(set = 3, binding = 0) uniform Tonemap {
     // x: exposure; y: bit 0 haze offsets are to be applied, bit 1 keep the dark values (the
     // original's time-of-day light); zw: 1 / frame size
     vec4 tonemap_params;
     vec4 bloom_params; // x: what the bloom is multiplied by, 0: none; y: fog, z: photographic, w: focal pixels
+    vec4 look[LOOK_VECTORS]; // look.glsl; read only while y has bit 2
 };
 
 // A mod-owned rendering curve. Keep the engine bindings and replace the math freely.
@@ -35,7 +39,7 @@ vec3 film(vec3 hdr) {
     float keep = bloom_params.z > 0.5 ? 0.94 : 0.98; // colour kept
     mapped = clamp(mix(vec3(y), mapped, keep), 0.0, 1.0);
     // The curve's toe would crush the original's night, whose values are very small.
-    if (tonemap_params.y >= 1.5) {
+    if (mod(tonemap_params.y, 4.0) >= 2.0) {
         mapped = mix(x, mapped, smoothstep(0.0, 0.25, dot(x, vec3(0.2126, 0.7152, 0.0722))));
     }
     return mapped;
@@ -52,5 +56,13 @@ void main() {
     if (bloom_params.x > 0.0) radiance += texture(bloom_frame, in_uv).rgb * bloom_params.x;
     float depth = texture(scene_distance, in_uv).r;
     vec3 tint = mix(vec3(1.025, 1.0, 0.97), vec3(0.97, 1.0, 1.02), smoothstep(800.0, 4000.0, depth));
-    out_color = vec4(linear_to_srgb(film(radiance * tint)), 1.0);
+    vec3 exposed = radiance * tint;
+    bool looked = tonemap_params.y >= 4.0; // the look files' haze, clouds and grading (look.glsl)
+    if (looked) {
+        float glows = smoothstep(0.6, 1.4, max(exposed.r, max(exposed.g, exposed.b)));
+        exposed = look_atmosphere(look, exposed, uv, depth, tonemap_params.x, glows);
+    }
+    vec3 encoded = linear_to_srgb(film(exposed));
+    if (looked) encoded = look_grade(look, lut_from, lut_to, encoded, in_uv);
+    out_color = vec4(encoded, 1.0);
 }

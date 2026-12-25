@@ -461,6 +461,9 @@ template <class A> void fields(A& a, cmd::CompleteObjective& c) {
 template <class A> void fields(A& a, cmd::SetMenuPause& c) {
     a(c.paused);
 }
+template <class A> void fields(A& a, cmd::SetLook& c) {
+    a(c.setting, c.x, c.y, c.z, c.seconds, c.clear);
+}
 template <class A> void fields(A& a, cmd::SetWeatherTarget& c) {
     a(c.channels, c.values.rain, c.values.snow, c.values.storm, c.values.wind_x, c.values.wind_y, c.seconds);
 }
@@ -1603,6 +1606,10 @@ std::string describe(const Command& command) {
         }
         std::string operator()(const cmd::SetMenuPause& c) const {
             return std::string("SetMenuPause ") + (c.paused ? "on" : "off");
+        }
+        std::string operator()(const cmd::SetLook& c) const {
+            return "SetLook " + (c.setting.empty() ? std::string("all") : c.setting) +
+                   (c.clear ? " clear" : " " + std::to_string(c.x));
         }
         std::string operator()(const cmd::SetWeatherTarget& c) const {
             return "SetWeatherTarget rain " + std::to_string(c.values.rain) + " snow " +
