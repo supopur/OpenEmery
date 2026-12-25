@@ -270,6 +270,12 @@ int G__reference_error(const char* item)
 int G__warnundefined(const char* item)
 {
    if (G__prerun && G__static_alloc && G__func_now >= 0) return 0;
+   // OpenEmery: the loop compiler also visits branches skipped this iteration.
+   // An undefined local there may be created before a later iteration uses it.
+   // Fall back to interpretation so only a real read diagnoses the missing name.
+   if (G__no_exec_compile && G__asm_noverflow && G__asm_wholefunction == G__ASM_FUNC_NOP) {
+      G__abortbytecode();
+   }
    if (G__no_exec_compile && 0 == G__asm_noverflow) return 0;
    if (G__in_pause) return 0;
    if (

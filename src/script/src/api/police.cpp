@@ -166,6 +166,10 @@ void GameObject::PushActionPickUp(ActionInsertMode mode, Actor* target) {
     }
 }
 
+void GameObject::PushActionRiotPickUp(ActionInsertMode mode, Actor* target) {
+    PushActionPickUp(mode, target);
+}
+
 void GameObject::PushActionDrop(ActionInsertMode mode) {
     push_order(*this, mode, OrderKind::Drop);
 }

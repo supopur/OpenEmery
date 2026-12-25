@@ -113,6 +113,17 @@ DDR Modifikation passes a `GameDialog` to `ScriptSerializer::Read` and
 `Write`. Both accept the reference and return 1, like the other serializer
 overloads. They do not persist dialog state.
 
+The following are OpenEmery compatibility extensions. Original engine
+support for the spellings is **unknown**.
+
+- Norway Mod's riot pickup command calls `PushActionRiotPickUp` in the
+  boat and loader branches where the base command uses `PushActionPickUp`.
+  Both queue the same pickup order.
+- DDR Modifikation's clothing command calls `AddPassenger` on an
+  `Actor*` with a `Person*`. OpenEmery checks that the target represents
+  a vehicle, then uses the existing passenger command. Invalid targets
+  return false.
+
 ### Script libraries (`.lib`)
 
 Per the em4-vscode extension: a `.lib` script file exposes its global
@@ -195,6 +206,11 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
   Tests: `tests/script/test_create_objects_bridge.cpp`, the three "loop_scope" cases.
   The exact bytecode instruction that goes wrong is **likely** the temporary or `SETSTROS` handling
   (found by reading; confirm with an ASan run of the first case if it ever returns).
+
+A text command in Brandweer Helmond 1.5 has a stray SOH byte
+(`0x01`) between a closing double quote and a closing parenthesis.
+OpenEmery warns and treats it as a space immediately after a quoted
+argument before `)` or `,`. Bytes inside literals remain unchanged.
 
 ### Preprocessing
 

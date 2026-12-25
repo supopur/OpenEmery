@@ -514,6 +514,16 @@ PersonList Vehicle::GetPassengers() const {
     return make_person_list(m ? person_items(m->passengers) : std::vector<bridge::HandleItem>{});
 }
 
+// Some commands receive the vehicle as Actor* and pass the new person by address.
+bool Actor::AddPassenger(Person* person) {
+    sim::ObjectId id;
+    const auto* s = bound(*this, id);
+    if (!s || !is_kind(*s, id, sim::ObjectKind::Vehicle) || !bridge::valid_ptr(person)) {
+        return false;
+    }
+    return Vehicle(this).AddPassenger(*person);
+}
+
 bool Vehicle::AddPassenger(Person& person) {
     const sim::ObjectId vehicle = bridge::as_object(*this);
     const sim::ObjectId p = bridge::as_object(person);

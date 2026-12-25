@@ -274,6 +274,7 @@ Vehicle::GetVehicleType() const
 Vehicle::IsOnGround() const
 Vehicle::GetNumPassengers() const
 Vehicle::GetPassengers() const
+Actor::AddPassenger(Person*)
 Vehicle::AddPassenger(Person&)
 Vehicle::GetFreePassengers() const
 Vehicle::GetNumTransported() const
@@ -691,6 +692,7 @@ GameObject::PushActionEvacuate(ActionInsertMode,Actor*)
 GameObject::PushActionEvacuatePerson(ActionInsertMode,Actor*)
 GameObject::PushActionTag(ActionInsertMode,const char*)
 GameObject::PushActionPickUp(ActionInsertMode,Actor*)
+GameObject::PushActionRiotPickUp(ActionInsertMode,Actor*)
 GameObject::PushActionDrop(ActionInsertMode)
 GameObject::GetCarriedObjects()
 GameObject::IsCarryingObjects() const

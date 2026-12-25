@@ -3,6 +3,35 @@
   "scopes": [
     {
       "kind": "class",
+      "name": "Actor",
+      "evidence": "DDR Modifikation DDRClothing passes a Person pointer to AddPassenger through an Actor target.",
+      "functions": [
+        {
+          "name": "AddPassenger",
+          "returns": "bool",
+          "params": [{"type": "Person*", "default": null}],
+          "status": "OpenEmery compatibility overload for vehicle targets, original support unknown"
+        }
+      ]
+    },
+    {
+      "kind": "class",
+      "name": "GameObject",
+      "evidence": "Norway Mod Riotpickup uses this spelling in the same boat and loader branches as the base pickup command.",
+      "functions": [
+        {
+          "name": "PushActionRiotPickUp",
+          "returns": "void",
+          "params": [
+            {"type": "ActionInsertMode", "default": null},
+            {"type": "Actor*", "default": null}
+          ],
+          "status": "OpenEmery compatibility alias for PushActionPickUp, original support unknown"
+        }
+      ]
+    },
+    {
+      "kind": "class",
       "name": "ScriptSerializer",
       "evidence": "DDR Modifikation m06 and tutorials pass GameDialog members to the serializer.",
       "functions": [

@@ -314,6 +314,18 @@ PreprocessedScript preprocess_legacy_script(std::string_view input, std::string_
             text += input[i];
         }
     }
+    // Brandweer Helmond has a stray SOH after a quoted argument. Keep
+    // literal contents, comments and line numbers intact.
+    if (text.find('\x01') != std::string::npos) {
+        Scanner scan(text);
+        for (Token t = scan.next(); t.kind != Tok::End; t = scan.next()) {
+            if (t.kind == Tok::Punct && text[t.begin] == '\x01' && t.begin && text[t.begin - 1] == '"' &&
+                t.end < text.size() && (text[t.end] == ')' || text[t.end] == ',')) {
+                text[t.begin] = ' ';
+                out.warnings.push_back("ignored stray byte 0x01 after a string argument");
+            }
+        }
+    }
     const std::string_view s = text;
 
     std::vector<Edit> edits;

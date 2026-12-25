@@ -43,7 +43,7 @@ int TestQueue()
     if (Cop->IsCurrentAction("EActionTag")) mask |= 4;
     Cop->PushActionRedirect(ACTION_NEWLIST);
     if (Cop->IsCurrentAction("EActionRedirect")) mask |= 8;
-    Cop->PushActionPickUp(ACTION_NEWLIST, Block);
+    Cop->PushActionRiotPickUp(ACTION_NEWLIST, Block);
     if (Cop->IsCurrentAction("EActionPickUp")) mask |= 16;
     return mask;
 }

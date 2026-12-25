@@ -51,7 +51,10 @@ int TestPassengersAndTransports()
     Veh->SetMaxPassengers(2);
     if (Veh->GetFreePassengers() == 2) mask |= 1;
     if (Veh->AddPassenger(*P1)) mask |= 2;
-    if (Veh->AddPassenger(*P2)) mask |= 4;
+    Actor *target = lv.GetObject(0);
+    Actor *nonvehicle = l1.GetObject(0);
+    if (nonvehicle->AddPassenger(&B)) return -1;
+    if (target->AddPassenger(&B)) mask |= 4;
     if (!Veh->AddPassenger(*P3)) mask |= 8;
     if (Veh->GetNumPassengers() == 2 && Veh->GetFreePassengers() == 0) mask |= 16;
 

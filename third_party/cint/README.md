@@ -230,3 +230,11 @@ OpenEmery may change CINT wherever it helps (maintainer's decision); list the ch
   during execution. US Army's gate command uses a loop variable after an
   empty search. See the empty arrays and skipped loops test in
   `tests/script/test_legacy_host.cpp`.
+
+- **Conditional locals in loops** (`src/error.cxx`). While generating loop
+  bytecode CINT visits branches that the current iteration skips. If a
+  name cannot be resolved there, abandon bytecode generation and continue
+  interpreting. A later iteration that actually reads the missing name
+  still reports an error. US Army's personnel purchase command exercises
+  this with a zero recruit count. Covered by the taken-branch regression
+  in `tests/script/test_legacy_host.cpp`.

@@ -150,6 +150,46 @@ object Hint : CommandScript
     CHECK(std::get<std::int64_t>(*result) == 42);
 }
 
+TEST_CASE("legacy source tolerates a stray SOH after a string argument")
+{
+    const auto pp = preprocess_legacy_script("void F() { log(\"a\x01z\"\x01); }\n",
+                                              "control.script", 1);
+    REQUIRE(pp.warnings.size() == 1);
+    CHECK(pp.source.find("log(\"a\x01z\" );") != std::string::npos);
+}
+
+TEST_CASE("loop compilation reports an undefined local only on a taken branch")
+{
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    const auto id = host.load_source("branches.script", R"(
+int Run(int limit) {
+    int total = 0;
+    for (int i = 0; i < 3; ++i) {
+        if (i < limit) total = missing;
+        total++;
+    }
+    return total;
+}
+int Later() {
+    int total = 0;
+    for (int i = 0; i < 3; ++i) {
+        if (i == 1) total = missing;
+    }
+    return total;
+}
+)");
+    REQUIRE(id);
+    const Value zero[] = {std::int64_t{0}};
+    const auto result = host.call_function(*id, "Run", zero);
+    REQUIRE(result);
+    CHECK(std::get<std::int64_t>(*result) == 3);
+    CHECK_FALSE(host.call_function(*id, "Later"));
+    CHECK(has_error(host, *id, "missing"));
+}
+
 TEST_CASE("legacy empty arrays and skipped loops leave later calls executable")
 {
     oe::vfs::Vfs vfs;

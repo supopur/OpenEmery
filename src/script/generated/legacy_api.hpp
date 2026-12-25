@@ -138,6 +138,7 @@ public:
     int AttachSound(const char*);
     void UnattachSound(int);
     bool IsInsideVirtualObject(Vector&);
+    bool AddPassenger(Person*);
     void GetPosition(float&, float&, float&) const;
     virtual ~Actor();
     std::uint32_t oe_id_ = 0;
@@ -560,6 +561,7 @@ public:
     void PushActionCheckVictim(ActionInsertMode, Person*, float);
     void AttachSound(int);
     void UnattachSound(int);
+    void PushActionRiotPickUp(ActionInsertMode, Actor*);
 };
 
 class OpenHouse : public GameObject {

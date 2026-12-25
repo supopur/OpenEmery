@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1667;
+const std::size_t kFunctionCount = 1669;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -37,6 +37,7 @@ const FunctionInfo kFunctions[] = {
     {"Actor", "AttachSound", "int Actor::AttachSound(const char*)", false},
     {"Actor", "UnattachSound", "void Actor::UnattachSound(int)", true},
     {"Actor", "IsInsideVirtualObject", "bool Actor::IsInsideVirtualObject(Vector&)", true},
+    {"Actor", "AddPassenger", "bool Actor::AddPassenger(Person*)", true},
     {"Actor", "GetPosition", "void Actor::GetPosition(float&, float&, float&) const", true},
     {"Audio", "PlaySample", "int Audio::PlaySample(const char*)", true},
     {"Audio", "PlaySample3D", "int Audio::PlaySample3D(const char*, const Vector&, bool)", true},
@@ -652,6 +653,7 @@ const FunctionInfo kFunctions[] = {
     {"GameObject", "PushActionCheckVictim", "void GameObject::PushActionCheckVictim(ActionInsertMode, Person*, float)", false},
     {"GameObject", "AttachSound", "void GameObject::AttachSound(int)", true},
     {"GameObject", "UnattachSound", "void GameObject::UnattachSound(int)", true},
+    {"GameObject", "PushActionRiotPickUp", "void GameObject::PushActionRiotPickUp(ActionInsertMode, Actor*)", true},
     {"Input", "GetMouseX", "int Input::GetMouseX()", false},
     {"Input", "GetMouseY", "int Input::GetMouseY()", false},
     {"Input", "LeftButtonPressed", "bool Input::LeftButtonPressed()", false},
@@ -2213,7 +2215,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1667] = {};
+std::uint64_t g_call_counts[1669] = {};
 
 void* neutral_object(std::string_view class_name)
 {
