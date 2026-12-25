@@ -229,6 +229,25 @@ int Hint(int choice) {
     CHECK(std::get<std::int64_t>(*result) == 'r');
 }
 
+TEST_CASE("legacy local string lists infer their length from the initializer")
+{
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    const auto id = host.load_source("crew.script", R"(
+const char *Role(int seat) {
+    const char *roles[] = {"driver", "medic", "officer"};
+    return roles[seat];
+}
+)");
+    REQUIRE(id);
+    const Value last[] = {std::int64_t{2}};
+    const auto result = host.call_function(*id, "Role", last);
+    REQUIRE(result);
+    CHECK(std::get<std::string>(*result) == "officer");
+}
+
 TEST_CASE("legacy arrays allow an end pointer but reject reads and writes at the end")
 {
     oe::vfs::Vfs vfs;

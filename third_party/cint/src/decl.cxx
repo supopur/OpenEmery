@@ -3335,7 +3335,7 @@ void G__define_var(int tagnum, int typenum)
             // OpenEmery: a bare local char *hint[]; without an initializer
             // is used as a single string pointer. An unsized pointer array
             // otherwise has no storage for the subsequent hint = "..." store.
-            if (G__p_local && !G__funcheader && !G__def_struct_member &&
+            if (!initary && G__p_local && !G__funcheader && !G__def_struct_member &&
                 ((G__var_type == 'c' && new_name[0] == '*') || G__var_type == 'C')) {
                char* bracket = strchr(new_name, '[');
                if (bracket && !strcmp(bracket, "[]")) *bracket = 0;

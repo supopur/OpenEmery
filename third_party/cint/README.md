@@ -251,5 +251,9 @@ OpenEmery may change CINT wherever it helps (maintainer's decision); list the ch
   Helmond's dispatch command declares a local `char *hint[];` and then
   assigns a string directly to it in a switch. Treat this bare declaration
   as a single pointer. The unsized array had no storage for the assignment
-  and crashed the interpreter. Initialized lists and function parameters
-  retain their array handling. See `tests/script/test_legacy_host.cpp`.
+  and crashed the interpreter. Check the pending brace initializer flag
+  before removing the brackets. By this point the parser has also routed
+  initialized lists through the declaration path. Treating them as single
+  pointers broke 112 Venlo's crew and spawn lists and passed a scalar to
+  the array initializer. The local string tests in
+  `tests/script/test_legacy_host.cpp` cover both forms.
