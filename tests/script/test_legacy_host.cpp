@@ -190,6 +190,72 @@ int Later() {
     CHECK(has_error(host, *id, "missing"));
 }
 
+TEST_CASE("legacy call errors identify the current failure after a log and an earlier error")
+{
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    const auto id = host.load_source("messages.script", R"(
+void First() { System::Log("starting"); absentOne(); }
+void Second() { absentTwo(); }
+)");
+    REQUIRE(id);
+    const auto first = host.call_function(*id, "First");
+    REQUIRE_FALSE(first);
+    CHECK(first.error().message.find("absentOne") != std::string::npos);
+    const auto second = host.call_function(*id, "Second");
+    REQUIRE_FALSE(second);
+    CHECK(second.error().message.find("absentTwo") != std::string::npos);
+}
+
+TEST_CASE("legacy unsized local string pointer accepts assignment in a switch")
+{
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    const auto id = host.load_source("hint.script", R"(
+int Hint(int choice) {
+    char *hint[];
+    switch (choice) { case 1: hint = "ready"; break; default: return 0; }
+    return hint[0];
+}
+)");
+    REQUIRE(id);
+    const Value one[] = {std::int64_t{1}};
+    const auto result = host.call_function(*id, "Hint", one);
+    REQUIRE(result);
+    CHECK(std::get<std::int64_t>(*result) == 'r');
+}
+
+TEST_CASE("legacy arrays allow an end pointer but reject reads and writes at the end")
+{
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    const auto id = host.load_source("bounds.script", R"(
+int data[2];
+int End() { int *end = &data[2]; return end == data + 2; }
+int Read(int i) { return data[i]; }
+void Write(int i) { data[i] = 7; }
+)");
+    REQUIRE(id);
+    const auto end = host.call_function(*id, "End");
+    REQUIRE(end);
+    CHECK(std::get<std::int64_t>(*end) == 1);
+    const Value last[] = {std::int64_t{1}};
+    REQUIRE(host.call_function(*id, "Write", last));
+    const auto read = host.call_function(*id, "Read", last);
+    REQUIRE(read);
+    CHECK(std::get<std::int64_t>(*read) == 7);
+    const Value past[] = {std::int64_t{2}};
+    CHECK_FALSE(host.call_function(*id, "Read", past));
+    CHECK_FALSE(host.call_function(*id, "Write", past));
+    CHECK(has_error(host, *id, "Array index out of range"));
+}
+
 TEST_CASE("legacy empty arrays and skipped loops leave later calls executable")
 {
     oe::vfs::Vfs vfs;

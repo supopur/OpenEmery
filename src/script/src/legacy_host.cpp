@@ -553,7 +553,8 @@ Result<Value> LegacyScriptHost::Impl::invoke(ScriptId id, G__ClassInfo& scope, G
 
     const ScriptId saved_current = current;
     current = id;
-    const std::size_t errors_before = error_count(id);
+    const Script* script = find(id);
+    const std::size_t messages_before = script ? script->messages.size() : 0;
     G__oe_clear_error();
     if (options.call_time_limit_ms != 0) {
         deadline = Clock::now() + std::chrono::milliseconds(options.call_time_limit_ms);
@@ -570,19 +571,18 @@ Result<Value> LegacyScriptHost::Impl::invoke(ScriptId id, G__ClassInfo& scope, G
     flush_output();
     current = saved_current;
 
-    if (cint_error || error_count(id) > errors_before) {
-        std::string why = std::string(function) + " failed";
-        if (Script* s = find(id)) {
-            for (std::size_t i = errors_before; i < s->messages.size(); ++i) {
-                if (s->messages[i].severity == ScriptMessage::Severity::Error) {
-                    why += ": " + s->messages[i].text;
-                    if (s->messages[i].line > 0) why += " (line " + std::to_string(s->messages[i].line) + ")";
-                    break;
-                }
-            }
+    // Logs and warnings share the message list with errors. Only this call's
+    // messages can explain its failure, even after an earlier call failed.
+    if (const Script* s = find(id)) {
+        for (std::size_t i = messages_before; i < s->messages.size(); ++i) {
+            const auto& message = s->messages[i];
+            if (message.severity != ScriptMessage::Severity::Error) continue;
+            std::string why = std::string(function) + " failed: " + message.text;
+            if (message.line > 0) why += " (line " + std::to_string(message.line) + ")";
+            return make_error(why);
         }
-        return make_error(why);
     }
+    if (cint_error) return make_error(std::string(function) + " failed");
     // CINT uses small integers and -1 for objects that exist only during compilation.
     if (result.type == 'C') {
         const auto address_value = static_cast<std::uintptr_t>(G__int(result));

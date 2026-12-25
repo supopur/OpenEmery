@@ -402,6 +402,18 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             if (o.object_flags) object_flags_[id] = o.object_flags;
             initialize_house_doors(id);
         }
+        // A map can switch on optional attachments per placement. Record
+        // only departures from the prototype before granting child commands.
+        if (id && !o.children.empty()) {
+            if (const auto* u = unit(id)) {
+                for (const auto& child : u->children) {
+                    if (!child.instantiate && !child.name.empty() && child.id >= 0 &&
+                        model::child_on_at_start(o, static_cast<std::uint32_t>(child.id), false)) {
+                        world_.edit_anim_state(id).children[lower_ascii(child.name)] = true;
+                    }
+                }
+            }
+        }
         grant_child_commands(id);
         const std::vector<model::CollisionShape>* shapes = nullptr;
         if (const auto it = setup.collision.find(lower_ascii(o.prototype));

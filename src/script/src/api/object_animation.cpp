@@ -167,7 +167,16 @@ void GameObject::PushActionInterruptAnim(ActionInsertMode mode, const char* name
 // --- GameObject: children ---------------------------------------------------------
 
 bool GameObject::HasChild(const char* name) const {
-    return find_child(bind(*this), name) != nullptr;
+    const Bound b = bind(*this);
+    const auto* child = find_child(b, name);
+    if (!child) return false;
+    // Mission scripts identify specific scenery placements by their optional
+    // attachments. Other placements of the same prototype can omit them.
+    const auto& world = b.sim->world();
+    if (world.kind(world.slot(b.id)) == sim::ObjectKind::Object && !b.sim->created_by_command(b.id)) {
+        return child_enabled(b, *child);
+    }
+    return true;
 }
 
 void GameObject::SetChildEnabled(const char* name, bool enabled) {

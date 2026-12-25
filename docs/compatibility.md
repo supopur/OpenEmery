@@ -30,6 +30,25 @@ Mod files are never committed. They live in the gitignored `reference/mods/` fol
 | `reference/mods/Kralovske Hradiste mod/` | Králové Hradiště, the project's own mod (authors: voj, Antiphon, OG Experience) | 0.1 | 1.3 | 4.5 GB; Czech; appears to build on BFERF (ships its FMS tool and `1_TOOLS_BY_BFEMP`, scripts reference `__ Bieberfelde` prototypes) |
 | `reference/mods/ROBMP/` | Rosenburg Modifikation | 1.1 | 1.3 | German, volunteer stations |
 
+### Welfordshire station panels
+
+The free play map places four panels using one prototype. Each inherits
+nine `VcmdCall*` commands. The map adds its own commands to individual
+panels. In a local client test, the seven `Mobilise_*` orders across
+the two fire stations and the unnamed mountain rescue panel created
+units. The three `Book_On*` commands and the police panel's `VcmdRoof1`
+also ran without script errors.
+
+The inherited calls are a separate issue. The fire, police and mountain
+rescue scripts reuse command names. In OpenEmery the shared names reach
+the fire station script, which checks the caller name. Even calling
+each file directly with its expected panel name leaves the spawn
+position unset. The map lacks `fs_spawn01`, `fs_spawn03`, `fs_moveto01`,
+`fs_moveto02` and the corresponding mountain rescue markers. The
+original engine's duplicate-name precedence is **unknown**. A failed
+command can create a person before the position lookup fails, so a
+larger population alone cannot verify a successful order.
+
 ### Winterberg Kahdeksas 8.6
 
 The in-game installer places this mod in the per-user `mods/Kahdeksas`

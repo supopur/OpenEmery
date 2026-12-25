@@ -257,7 +257,7 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 | 17 | `0x100000` Decal | 8,908 | `24B` bbox + `u32 dver (0x102)` + `lstr16 dds` + `24B` + `u32 nv, u32 ni, u32 nt` + `nv×32B` (`3f pos, 2f uv, 3f normal`) + `ni×u16` + `24B` bbox. `ni = 3 × nt`, a triangle list (**confirmed**, all decals). Vertices and the final bbox are offsets from the position in the `24B` placement block before the counts (see "Decals" below) | **confirmed** |
 | 18 | Env Config & 256×256 Grid | 32 maps | `125B` (mission incident weights + fog/light floats) + `65,536B` (`256×256` `u8` area grid: outside / land / water, see below) | **confirmed** |
 | 19 | Post-grid Extras (`m03,m04`) | 2 | `u32 n_extra` + `n_extra×(lstr8 + u8 flag + (8B if 0 else 76B))` (`n_extra=1` in `m03, m04`, `0` elsewhere) | **confirmed** |
-| 20 | Freeplay Bounds & Regions | 32 maps | `20B` (`5 × f32`); if `v2 >= 0x123`: `24B` (`3f` pos + `f32` `1200.0` + `u32, u32`) + `u32 n_reg` + `n_reg×(lstr8 name + 3f pos + u32 id)`; finally `16B` trailer to EOF | **confirmed** |
+| 20 | Freeplay Bounds & Regions | 32 maps | `20B` (`5 × f32`); if `v2 >= 0x123`: `24B` (`3f` pos + `f32` `1200.0` + `u32, u32`) + `u32 n_reg` + `n_reg×(lstr8 name + 3f pos + u32 id)`; finally the trailer below (16 bytes without conditions) | **confirmed** |
 
 The final five bytes of section 16 were zero in the initial corpus. Emergency3 MOD
 1.0.5 free play has a length of 18, an ASCII identifier and a NUL in that position.
@@ -618,6 +618,18 @@ counter-clockwise from the +X axis, so the view direction is `(cos yaw cos pitch
 within 600 units of where the base maps' cameras look; the next best has half as many). The reader
 keeps them in `Map::extra`; `codec::legacy::map_cameras` decodes them.
 
+### Mission conditions in the trailer
+
+**Confirmed** on EMERGENCY3_MOD mission 36 (version `0x124`), which has
+one record. Four bytes precede a `u32` count. Eight bytes follow the list.
+The usual 16-byte trailer corresponds to an empty list. Each observed
+record contains, in order, `u32 0x104`, an `lstr8` name, a `u32` (4),
+an `lstr16` label, 12 bytes, an `lstr8` message key and a byte (0).
+The two strings after the name refer to burning buildings and a fire limit.
+The condition interpretation is **likely**. The meaning of the numeric
+parameters and other record versions is **unknown**. OpenEmery preserves
+these records for round trips. It does not evaluate them as mission rules.
+
 ### Entry points (section 9)
 
 Where called units arrive and leave. `n_ep` records of 44 bytes
@@ -681,7 +693,7 @@ totals against `tools/e4m_survey.py`, and the terrain orientation through m05.
 1. **`default/default.e4m` (`v2 = 0x105`) trailing 52 bytes**: Exact field meaning of the final 52 bytes (including `u32 12` and `u32 1`) cannot be confirmed from a single file.
 2. **Actor type `0x40000`** is `ACTOR_BRIDGEINSTALLPOINT` (**confirmed** by the actor type value and one placement on each of m08, m13 and m14). Its 118-byte payload contains 24 zero bytes, three **likely** half extents (length varies, 82 and 100 are constant), the centre at byte 36, a rotation matrix at 48 and world bounds at 84, followed by two floats and two bytes of **unknown** meaning. The centre ± the first matrix column times the half length gives the two banks (**likely**, fits the bounds on all three maps). The model keeps the `Volume` kind for compatibility and exposes these endpoints in `points`, the second half extent (half the deck's width) in `widths` and the box in `bounds`. Editor builds that knew only a first box at byte 0 wrote it there, so it is read when the box at 84 is all zeros.
 3. **Reserved slots `0x200` and `0x400`**: Always count `0` across all 32 modern maps; their element record layout cannot be inferred from existing files.
-4. **Opaque byte blocks inside placed objects & tail**: Several fixed-size regions in `0x8` Vehicle (`10B, 8B`), `0x10` Person (`120B` + `pmode` blocks), `0x10000` WaitingPoints (`77B`), section 18 (`125B` env/incident parameters and `256×256` cell byte meanings), section 19 (`m03`/`m04` post-grid entries), and the final `16B` EOF trailer (`v2`-dependent bitfields/checksums/timestamps) parse deterministically by length/branch, but individual field semantics inside those blocks remain to be mapped.
+4. **Opaque byte blocks inside placed objects & tail**: Several fixed-size regions in `0x8` Vehicle (`10B, 8B`), `0x10` Person (`120B` + `pmode` blocks), `0x10000` WaitingPoints (`77B`), section 18 (`125B` env/incident parameters and `256×256` cell byte meanings), section 19 (`m03`/`m04` post-grid entries), and the bytes surrounding the mission condition list parse deterministically by length/branch, but individual field semantics inside those blocks remain to be mapped.
 5. ~~Rotation matrix convention~~: resolved, rows (see "Object placement").
 6. ~~Floor texture chunk order~~: resolved, same row order as the heightmap, +Y first (see "Chunk table and tile orientation").
 7. **`.lit` / `.v3d` variants**: Only one `.lit` (`empty.lit`) and one `.v3d` (`empty.v3d`) exist across all three corpora (`NUMEVENTAREAS=0`, `NUMENTITIES=0`, etc.), so non-empty `.lit` multi-page or `.v3d` sub-record syntax is unverified.

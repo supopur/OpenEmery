@@ -115,6 +115,23 @@ G__value G__calc(const char* exprwithspace);
 
 //______________________________________________________________________________
 //
+// OpenEmery: let the variable reader see address-of before it tries to
+// fetch an array element. In particular &a[n] needs no load from a[n].
+static G__value oe_operand(char* item, size_t length, int* unary, int& count)
+{
+   if (count && unary[count - 1] == '&' && length && item[length - 1] == ']') {
+      size_t i = 0;
+      while (i < length && (isalnum((unsigned char)item[i]) || item[i] == '_')) ++i;
+      if (i && item[i] == '[') {
+         G__FastAllocString address(length + 2);
+         address.Format("&%s", item);
+         --count;
+         return G__getitem(address);
+      }
+   }
+   return G__getitem(item);
+}
+
 //  Evaluate all operators in stack and get result as vstack[0].
 //  This macro contributes to execution speed. Do not implement
 //  using a function.
@@ -122,7 +139,7 @@ G__value G__calc(const char* exprwithspace);
    /* Evaluate item */ \
    if(lenbuf) { \
       ebuf[lenbuf] = '\0'; \
-      vstack[sp++] = G__getitem(ebuf); \
+      vstack[sp++] = oe_operand(ebuf, lenbuf, unaopr, up); \
       lenbuf=0; \
       iscastexpr = 0; /* ON1342 */ \
    } \
@@ -159,7 +176,7 @@ G__value G__calc(const char* exprwithspace);
 #define G__exec_binopr(oprin,precin) \
    /* evaluate left value */ \
    ebuf[lenbuf] = '\0'; \
-   vstack[sp++] = G__getitem(ebuf); \
+   vstack[sp++] = oe_operand(ebuf, lenbuf, unaopr, up); \
    lenbuf=0; \
    iscastexpr = 0; /* ON1342 */ \
    /* process unary operator */ \

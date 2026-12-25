@@ -1,5 +1,6 @@
 // Scripted animation, children and door animations of the legacy API against a bound
 // oe::sim::Simulation (Stage S5).
+#include "oe/model/map.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
@@ -93,6 +94,37 @@ int Doors()
 )";
 
 } // namespace
+
+TEST_CASE("script: optional child placements distinguish scenery with the same prototype") {
+    model::Map map;
+    model::MapObject prop;
+    prop.prototype = "plane.e4p";
+    prop.name = "plain";
+    prop.id = 1;
+    map.objects.push_back(prop);
+    prop.name = "marked";
+    prop.id = 2;
+    prop.children.push_back(0);
+    map.objects.push_back(prop);
+    Simulation sim(map, anim_setup());
+    vfs::Vfs fs;
+    auto host = LegacyScriptHost::create(fs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    const auto sid = (*host)->load_source("placements.script", R"(
+int Check() {
+    GameObjectList plain = Game::GetGameObjects("plain");
+    GameObjectList marked = Game::GetGameObjects("marked");
+    if (plain.GetObject(0)->HasChild("Smoke")) return -1;
+    if (!plain.GetObject(0)->HasChild("Light")) return -2;
+    if (!marked.GetObject(0)->HasChild("smoke")) return -3;
+    if (!marked.GetObject(0)->IsChildEnabled("Smoke")) return -4;
+    return 1;
+}
+)");
+    REQUIRE(sid);
+    CHECK(call_int(**host, *sid, "Check") == 1);
+}
 
 TEST_CASE("script: object animation, children and door animations") {
     Simulation sim(anim_setup());

@@ -1268,7 +1268,29 @@ template <class IO> void map_layout(IO& io, Map& m) {
             io.u32(r.id);
         });
     }
-    x_bytes(io, m.extra, "trailer", 16);
+    // Most maps have no mission conditions. Keep their original extra layout,
+    // including the zero count, for compatibility with existing native imports.
+    bool extended = false;
+    if constexpr (IO::kReading) {
+        extended = io.remaining() > 16;
+    } else {
+        extended = m.extra.find("trailer_prefix") != nullptr;
+    }
+    if (!extended) {
+        x_bytes(io, m.extra, "trailer", 16);
+        return;
+    }
+    x_bytes(io, m.extra, "trailer_prefix", 4);
+    x_nodes(io, m.extra, "mission_condition", 37, [&](PropertyNode& condition) {
+        expect_u32(io, 0x104, "mission condition version");
+        x_lstr8(io, condition, "name");
+        x_u32(io, condition, "type");
+        x_lstr16(io, condition, "label");
+        x_bytes(io, condition, "parameters", 12);
+        x_lstr8(io, condition, "message");
+        x_u8(io, condition, "flag");
+    });
+    x_bytes(io, m.extra, "trailer_suffix", 8);
 }
 
 } // namespace

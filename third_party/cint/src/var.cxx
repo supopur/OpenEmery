@@ -1394,19 +1394,14 @@ G__value G__letvariable(G__FastAllocString &item, G__value expression, G__var_ar
       }
 #endif // G__ASM
       //
-      //  Check that the linear_index is in bounds.
-      //
-      //  0 <= linear_index <= number of elements
-      //
-      //  Note: We intentionally allow the index to go one past the end.
-      //
+      // OpenEmery: a store always needs an element, even when an end
+      // pointer would be legal in an address expression.
       if (
          !G__no_exec_compile &&
          var->varlabel[ig15][1] /* number of elements */ &&
          (var->reftype[ig15] == G__PARANORMAL) &&
          (
-          // We intentionally allow the index to go one past the end.
-          (linear_index > var->varlabel[ig15][1] /* number of elements */) ||
+          (linear_index >= var->varlabel[ig15][1]) ||
           ((ig25 < paran) && (std::tolower(var->type[ig15]) != 'u'))
          )
       ) {
@@ -5979,17 +5974,13 @@ G__value G__getvariable(char* item, int* known, G__var_array* varglobal, G__var_
          }
       }
       //
-      //  Check to make sure linear_index is in bounds.
-      //
-      //  0 <= linear_index <= number of elements
-      //
-      // Note: We intentionally allow going one beyond the end.
+      // OpenEmery: permit &array[count], but never fetch array[count].
       if (
          var->varlabel[ig15][1] /* number of elements */ &&
          (var->reftype[ig15] == G__PARANORMAL) &&
          (
-            // We intentionally allow going one beyond the end.
-            (linear_index > var->varlabel[ig15][1] /* number of elements */) ||
+            (linear_index > var->varlabel[ig15][1]) ||
+            (linear_index == var->varlabel[ig15][1] && G__var_type != 'P') ||
             ((ig25 < paran) && (std::tolower(var->type[ig15]) != 'u'))
          )
       ) {

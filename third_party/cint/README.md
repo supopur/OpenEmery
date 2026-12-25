@@ -238,3 +238,18 @@ OpenEmery may change CINT wherever it helps (maintainer's decision); list the ch
   still reports an error. US Army's personnel purchase command exercises
   this with a zero recruit count. Covered by the taken-branch regression
   in `tests/script/test_legacy_host.cpp`.
+
+- **One-past array access** (`src/var.cxx`, `src/expr.cxx`). The interpreter allowed a
+  subscript equal to the element count for both retrieval and assignment.
+  In EMERGENCY3_MOD mission 40 an eight-element array accepted index eight
+  before reporting index nine. Keep the end address valid for `&a[n]`,
+  reject loads and stores there, and retain the existing checks for larger
+  indices. Covered by the legacy array bounds test in
+  `tests/script/test_legacy_host.cpp`.
+
+- **Uninitialized local string pointers** (`src/decl.cxx`). Brandweer
+  Helmond's dispatch command declares a local `char *hint[];` and then
+  assigns a string directly to it in a switch. Treat this bare declaration
+  as a single pointer. The unsized array had no storage for the assignment
+  and crashed the interpreter. Initialized lists and function parameters
+  retain their array handling. See `tests/script/test_legacy_host.cpp`.

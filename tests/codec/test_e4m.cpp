@@ -176,6 +176,31 @@ TEST_CASE("e4m: a nonempty label after the three pair lists keeps the grid align
     CHECK(*saved == *bytes);
 }
 
+TEST_CASE("e4m: mission conditions in the map trailer") {
+    Map map = minimal_map();
+    set_hex(map.extra, "trailer_prefix", 4);
+    set_hex(map.extra, "trailer_suffix", 8);
+    PropertyNode condition;
+    condition.name = "mission_condition";
+    condition.set("name", std::string("test"));
+    condition.set("label", std::string("LIMIT"));
+    condition.set("message", std::string("WARNING"));
+    set_ints(condition, {{"type", 4}, {"flag", 0}});
+    set_hex(condition, "parameters", 12);
+    map.extra.children.push_back(condition);
+    auto bytes = write_e4m(map);
+    REQUIRE(bytes);
+    const auto decoded = read_e4m(*bytes);
+    REQUIRE(decoded);
+    REQUIRE_FALSE(decoded->extra.children.empty());
+    CHECK(decoded->extra.children.back().get_string("label") == "LIMIT");
+    const auto saved = write_e4m(*decoded);
+    REQUIRE(saved);
+    CHECK(*saved == *bytes);
+    bytes->pop_back();
+    CHECK_FALSE(read_e4m(*bytes));
+}
+
 TEST_CASE("e4m: header and terrain layout") {
     const Map m = minimal_map();
     auto bytes = write_e4m(m);

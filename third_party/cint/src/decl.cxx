@@ -3332,6 +3332,14 @@ void G__define_var(int tagnum, int typenum)
               // Disable memory allocation, just create variable.
               G__globalvarpointer = G__PINVALID;
             }
+            // OpenEmery: a bare local char *hint[]; without an initializer
+            // is used as a single string pointer. An unsized pointer array
+            // otherwise has no storage for the subsequent hint = "..." store.
+            if (G__p_local && !G__funcheader && !G__def_struct_member &&
+                ((G__var_type == 'c' && new_name[0] == '*') || G__var_type == 'C')) {
+               char* bracket = strchr(new_name, '[');
+               if (bracket && !strcmp(bracket, "[]")) *bracket = 0;
+            }
             // FIXME: Static data members of class type do not get their constructors run!
             G__letvariable(new_name, reg, &G__global, G__p_local, member);
             if (G__return > G__RETURN_NORMAL) {

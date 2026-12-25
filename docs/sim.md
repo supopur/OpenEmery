@@ -2633,9 +2633,12 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   list with `Instantiate 0` is there only if the map object lists its ID
   (`model::child_on_at_start`, [e4m.md](formats/e4m.md#object-children)). KH's closed
   hydrants (`hydrant02.e4p`) had shown their open lid (`hydrant02_open.e4p`, an opaque
-  model whose texture has transparent corners) as a black-cornered square. Only the viewer's
-  drawing follows the list so far: the simulation still starts each child from `Instantiate`
-  alone for stationary objects. Once a script calls `SetChildEnabled`, the viewer
+  model whose texture has transparent corners) as a black-cornered square. The simulation
+  applies the map's optional child IDs before granting child commands. For placed
+  scenery, `HasChild` checks whether the named attachment is enabled. This rule
+  is **likely**. In EMERGENCY3_MOD mission 40, ten debris objects have a prototype
+  with the contamination effect. The map enables it on eight, exactly the capacity
+  of the mission's array. Once a script calls `SetChildEnabled`, the viewer
   uses the replicated child IDs for both movers and scenery. Attached parts keep their
   original transforms and the scenery triangle picker respects their visibility.
   Examples include KH's hydrant lid and supply racks.
