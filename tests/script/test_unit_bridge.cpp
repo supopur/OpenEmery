@@ -466,3 +466,46 @@ int MoveToActors()
     CHECK(distance_xy(pos(sim, medic), {900, 200, 0}) < 1);
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: moving to or interacting with a unit inside an OpenHouse routes through the entrance") {
+    Simulation sim(unit_setup());
+    const auto house = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "house", {0, 0, 0});
+    const auto patient = spawn(sim, ObjectKind::Person, "ff.e4p", "patient", {0, -350, 0});
+    const auto medic = spawn(sim, ObjectKind::Person, "ff.e4p", "medic", {0, -450, 0});
+    sim.execute(cmd::EnterHouse{patient, house});
+    REQUIRE(run_until_idle(sim, patient, 30));
+    REQUIRE(sim.world().mover(patient)->house == house);
+
+    vfs::Vfs empty_vfs;
+    auto host_res = LegacyScriptHost::create(empty_vfs);
+    REQUIRE(host_res);
+    auto& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("Scripts/Game/Command/move_into_house_test.script", R"(
+int CheckPatientMove()
+{
+    GameObject *medic = Game::GetGameObjects("medic").GetObject(0);
+    GameObject *patient = Game::GetGameObjects("patient").GetObject(0);
+    if (!medic || !patient) return -1;
+    MoveResult mr = Commands::CheckMoveConditions(medic, patient, 0);
+    if (mr.Mode != MOVE_INTO_HOUSE) return -2;
+    if (!mr.EnterHouse.IsValid()) return -3;
+    return 1;
+}
+int MoveToPatient()
+{
+    GameObject *medic = Game::GetGameObjects("medic").GetObject(0);
+    GameObject *patient = Game::GetGameObjects("patient").GetObject(0);
+    medic->PushActionMove(ACTION_NEWLIST, patient, TARGET_TREATMENT);
+    if (medic->GetNumActions() != 3) return -1;
+    return 1;
+}
+)");
+    REQUIRE(sid);
+    CHECK(call_int(host, *sid, "CheckPatientMove") == 1);
+    CHECK(call_int(host, *sid, "MoveToPatient") == 1);
+    REQUIRE(run_until_idle(sim, medic, 30));
+    CHECK(sim.world().mover(medic)->house == house);
+    CHECK(distance_xy(pos(sim, medic), pos(sim, patient)) < 80);
+    host.set_simulation(nullptr);
+}

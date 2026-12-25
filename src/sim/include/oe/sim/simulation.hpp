@@ -1069,6 +1069,8 @@ class Simulation {
     float range_distance_sq(std::uint32_t slot, Vec3 from) const;
     // Whether the point lies within the building's footprint; use the picked actor when bounds are missing.
     bool in_building(ObjectId building, Vec3 point, bool picked = true) const;
+    // The open house whose footprint contains `point`, or none.
+    ObjectId open_house_at(Vec3 point) const;
     // The object stands in water (as SetInsideWater says, else by its position: a water cell, not on a deck).
     bool inside_water(ObjectId object) const;
     // The legacy vehicle type of the object (0 if not a vehicle with one).

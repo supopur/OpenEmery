@@ -182,17 +182,94 @@ template <class C> void push(C c) {
     bridge::execute(std::move(c));
 }
 
-void push_move(const Actor& self, ActionInsertMode mode, oe::Vec3 target) {
-    sim::ObjectId id;
-    if (const auto* s = bound(self, id)) {
-        // A player's order moving its own unit keeps what the unit is doing (sustained.cpp).
-        const bool keep = id == bridge::order_unit();
-        if (is_kind(*s, id, sim::ObjectKind::Person) && s->hose_of(id)) {
-            push(sim::cmd::MoveWithHose{id, target, bridge::insert_mode(mode), keep});
-        } else {
-            push(sim::cmd::MoveTo{id, target, bridge::insert_mode(mode), keep});
+bool house_entrance_unlocked(const sim::Simulation& s, sim::ObjectId house, const model::UnitPrototype*& out_u) {
+    out_u = s.unit(house);
+    if (!out_u || !out_u->has_ground_entrance()) return false;
+    const auto* d = out_u->entrance_door();
+    const auto& doors = s.world().house_state(house).doors;
+    const auto it = d ? doors.find(d->id) : doors.end();
+    const bool locked = (s.object_flags(house) & static_cast<std::uint32_t>(OF_LOCKED)) != 0 ||
+                        (it != doors.end() && it->second.second);
+    return !locked;
+}
+
+sim::ObjectId resolve_target_house(const sim::Simulation& s, const Actor* target, oe::Vec3 point) {
+    if (bridge::valid_ptr(target)) {
+        if (const sim::ObjectId tid = bridge::as_object(*target)) {
+            if (is_kind(s, tid, sim::ObjectKind::OpenHouse)) return tid;
+            if (const sim::Mover* tm = s.world().mover(tid); tm && tm->house) return tm->house;
+            return s.open_house_at(point);
+        }
+        if (const sim::FireId fid = bridge::as_fire(*target)) {
+            if (const auto info = s.fire().fire(fid);
+                info && info->object && is_kind(s, info->object, sim::ObjectKind::OpenHouse) && info->inside) {
+                return info->object;
+            }
+            return s.open_house_at(point);
         }
     }
+    return s.open_house_at(point);
+}
+
+void push_move_raw(const sim::Simulation& s, sim::ObjectId id, ActionInsertMode mode, oe::Vec3 target, bool keep) {
+    if (is_kind(s, id, sim::ObjectKind::Person) && s.hose_of(id)) {
+        push(sim::cmd::MoveWithHose{id, target, bridge::insert_mode(mode), keep});
+    } else {
+        push(sim::cmd::MoveTo{id, target, bridge::insert_mode(mode), keep});
+    }
+}
+
+void push_move(const Actor& self, ActionInsertMode mode, oe::Vec3 target, const Actor* target_actor = nullptr) {
+    sim::ObjectId id;
+    const auto* s = bound(self, id);
+    if (!s) return;
+    // A player's order moving its own unit keeps what the unit is doing (sustained.cpp).
+    const bool keep = id == bridge::order_unit();
+    const sim::Mover* m = is_kind(*s, id, sim::ObjectKind::Person) ? s->world().mover(id) : nullptr;
+    if (m && target_actor && !m->vehicle && (mode == ACTION_NEWLIST || mode == ACTION_APPEND)) {
+        sim::ObjectId from = m->house;
+        if (mode == ACTION_APPEND) {
+            for (const auto& a : m->actions) {
+                if (a.type == sim::Action::Type::EnterHouse) from = a.other;
+                else if (a.type == sim::Action::Type::LeaveHouse) from = sim::kNoObject;
+            }
+        }
+        const sim::ObjectId into = resolve_target_house(*s, target_actor, target);
+        if (into != from) {
+            const oe::Vec3 here = world_pos(*s, id);
+            bool chained = false;
+            ActionInsertMode next_mode = mode;
+            oe::Vec3 approach_from = here;
+            if (from) {
+                const auto* left = s->unit(from);
+                const auto out_door = s->door_point(from, model::DoorUse::None, here, true, -kDoorGap);
+                if (out_door && left && left->has_ground_entrance()) {
+                    push_move_raw(*s, id, next_mode, *out_door, keep);
+                    next_mode = ACTION_APPEND;
+                    approach_from = *out_door;
+                }
+                push(sim::cmd::LeaveHouse{id, from, bridge::insert_mode(next_mode)});
+                next_mode = ACTION_APPEND;
+                chained = true;
+            }
+            if (into) {
+                const model::UnitPrototype* u = nullptr;
+                if (house_entrance_unlocked(*s, into, u)) {
+                    if (const auto into_door = s->door_point(into, model::DoorUse::None, approach_from, true, kDoorGap)) {
+                        push_move_raw(*s, id, next_mode, *into_door, keep);
+                        push(sim::cmd::EnterHouse{id, into, bridge::insert_mode(ACTION_APPEND)});
+                        next_mode = ACTION_APPEND;
+                        chained = true;
+                    }
+                }
+            }
+            if (chained) {
+                push_move_raw(*s, id, next_mode, target, keep);
+                return;
+            }
+        }
+    }
+    push_move_raw(*s, id, mode, target, keep);
 }
 
 void push_enter_house(const Actor& self, ActionInsertMode mode, sim::ObjectId house) {
@@ -250,9 +327,9 @@ void GameObject::PushActionMove(ActionInsertMode mode, Actor* target, TargetPoin
         return;
     }
     if (bridge::as_object(*target) || bridge::as_fire(*target)) {
-        push_move(*this, mode, target_point_of(*target, this, tp));
+        push_move(*this, mode, target_point_of(*target, this, tp), target);
     } else if (target->IsValid()) {
-        push_move(*this, mode, bridge::vec_from_legacy(target->GetPosition()));
+        push_move(*this, mode, bridge::vec_from_legacy(target->GetPosition()), target);
     }
 }
 
@@ -798,16 +875,12 @@ MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int 
             }
         }
     }
-    sim::ObjectId into = tid && is_kind(*s, tid, sim::ObjectKind::OpenHouse) ? tid : sim::kNoObject;
+    sim::ObjectId into = resolve_target_house(*s, target, goal);
     std::optional<oe::Vec3> into_door;
     if (into) {
-        const auto* u = s->unit(into);
-        const auto* d = u ? u->entrance_door() : nullptr;
-        const auto& doors = s->world().house_state(into).doors;
-        const auto it = d ? doors.find(d->id) : doors.end();
-        const bool locked = (s->object_flags(into) & static_cast<std::uint32_t>(OF_LOCKED)) != 0 ||
-                            (it != doors.end() && it->second.second);
-        if (!u || u->house_door(child) || (into != m->house && (!u->has_ground_entrance() || locked))) {
+        const model::UnitPrototype* u = nullptr;
+        const bool unlocked = house_entrance_unlocked(*s, into, u);
+        if (!u || (tid == into && u->house_door(child)) || (into != m->house && !unlocked)) {
             mr.Mode = MOVE_ABORT;
             return mr;
         }

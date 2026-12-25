@@ -2933,6 +2933,16 @@ bool Simulation::in_building(ObjectId building, Vec3 point, bool picked) const {
     return slot != World::kNoSlot && (known ? range_distance_sq(slot, point) <= 0.0f : picked);
 }
 
+ObjectId Simulation::open_house_at(Vec3 point) const {
+    for (const Footprint& f : building_footprints_) {
+        const std::uint32_t slot = world_.slot(f.id);
+        if (slot != World::kNoSlot && world_.kind(slot) == ObjectKind::OpenHouse && in_building(f.id, point, false)) {
+            return f.id;
+        }
+    }
+    return kNoObject;
+}
+
 float Simulation::range_distance_sq(std::uint32_t slot, Vec3 from) const {
     const ObjectKind kind = world_.kind(slot);
     if (kind == ObjectKind::House || kind == ObjectKind::OpenHouse) {
