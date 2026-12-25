@@ -391,4 +391,15 @@ TEST_CASE("person pose: hand attachment offset aligns Z-up props with hand_r") {
     CHECK(clips(axe).front() == "walkequipped2");
     axe.speed = 300;
     CHECK(clips(axe).front() == "runequipped2");
+
+    // Stretcher team lifting, carrying, and unloading.
+    PersonPoseInput stretcher;
+    stretcher.activity = PersonActivity::Lift;
+    CHECK(clips(stretcher).front() == "paramedicget");
+    stretcher.activity = PersonActivity::Unload;
+    stretcher.carrying = true;
+    CHECK(clips(stretcher).front() == "paramedicput");
+    stretcher.activity = PersonActivity::None;
+    stretcher.speed = 250;
+    CHECK(clips(stretcher)[1] == "paramedicrun2");
 }

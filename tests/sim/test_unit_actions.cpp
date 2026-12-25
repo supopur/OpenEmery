@@ -158,6 +158,13 @@ TEST_CASE("unit actions: doors, seats and transport places come from the unit pr
     CHECK(distance_xy(pos(sim, a), *door) < 100);
     CHECK(distance_xy(pos(sim, b), *door) < 100);
     CHECK(distance_xy(pos(sim, a), pos(sim, b)) >= 44);
+
+    // A person already at a specific door (e.g. driver's side or rear POS_G2) boards from there
+    // instead of walking around to the vehicle's passenger door or middle.
+    const ObjectId driver = spawn(sim, ObjectKind::Person, "", "driver", {100, 90, 0});
+    sim.execute(cmd::EnterVehicle{driver, rtw});
+    sim.tick();
+    CHECK(sim.world().mover(driver)->vehicle == rtw);
 }
 
 TEST_CASE("unit actions: an escort at the rear loading point stays there to load a prisoner") {

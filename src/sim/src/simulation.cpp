@@ -3197,6 +3197,10 @@ Vec3 Simulation::vehicle_door(const Mover& v, Vec3 from, bool rear) const {
         if (auto p = door_point(v.id, model::DoorUse::Special, from)) {
             return *p;
         }
+        const Vec3 forward{std::cos(v.heading), std::sin(v.heading), 0};
+        Vec3 back = world_.position(v.slot) - forward * (v.params.length * 0.5f + 50);
+        back.z = ground_height(back.x, back.y);
+        return back;
     }
     if (auto p = door_point(v.id, model::DoorUse::Person, from)) {
         return *p;
@@ -3687,6 +3691,12 @@ bool Simulation::start_action(Mover& m, Action& a) {
         }
         if (m.equipment != 0 && !setup_.hoses.enter_vehicle_with_equipment) {
             return false; // put the equipment away first
+        }
+        // Scripts often walk the unit to a specific door (e.g. driver's door or rear POS_G2)
+        // before queuing EnterCar; if already within boarding reach, board from where they stand.
+        if (distance_xy(pos, approach_point(v->id, pos, 0)) <= 120.0f) {
+            reset_route(m);
+            return true;
         }
         const PersonState* person = persons_.find(m.id);
         const bool treatment = is_dekon(v->id) && person &&
@@ -6836,10 +6846,24 @@ void Simulation::update(Mover& m) {
     case Action::Type::Lift:
         lift_step(m, a);
         break;
-    case Action::Type::UnloadPerson:
+    case Action::Type::UnloadPerson: {
+        const PersonState* me = persons_.find(m.id);
+        if (me && me->paramedic_team && me->carrying) {
+            if (!a.phase) {
+                a.phase = 1;
+                a.timer = 0.8f;
+                m.speed = 0;
+                return;
+            }
+            a.timer -= dt_;
+            if (a.timer > 0) {
+                return;
+            }
+        }
         drop_carried(m);
         finish_action(m, true);
         break;
+    }
     case Action::Type::Arrest:
         arrest_step(m, a);
         break;
@@ -7338,6 +7362,16 @@ void Simulation::lift_step(Mover& m, Action& a) {
         } else {
             a.started = false;
         }
+        return;
+    }
+    if (!a.phase) {
+        a.phase = 1;
+        a.timer = 0.8f;
+        m.speed = 0;
+        return;
+    }
+    a.timer -= dt_;
+    if (a.timer > 0) {
         return;
     }
     if (t->drowning()) rescue_from_water(*t);

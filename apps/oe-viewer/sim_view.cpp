@@ -1933,6 +1933,7 @@ render::PersonActivity person_activity(const sim::ObjectState& state) {
     case T::UseEquipment: return A::UseEquipment;
     case T::Heal: return A::Heal;
     case T::Lift: return A::Lift;
+    case T::UnloadPerson: return A::Unload;
     case T::EnterVehicle:
     case T::PutInVehicle: return A::EnterVehicle;
     case T::Shoot: return A::Shoot;

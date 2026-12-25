@@ -57,6 +57,9 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
         add("layingwounded01");
         add("unconscious01");
     } else if (in.carrying) {
+        if (!move && in.activity == PersonActivity::Unload) {
+            add("paramedicput");
+        }
         add(move ? "walkinjured" : "idleinjured");
         // A paramedic team with the casualty on its stretcher has only its own clips.
         if (move && run) {
@@ -107,7 +110,11 @@ std::span<const std::string_view> person_clips(const PersonPoseInput& in, std::s
             }
             break;
         case PersonActivity::Heal: add("treatinjured1"); break;
-        case PersonActivity::Lift: add("getinjuredup"); break;
+        case PersonActivity::Lift:
+            add("paramedicget");
+            add("getinjuredup");
+            break;
+        case PersonActivity::Unload: add("paramedicput"); break;
         case PersonActivity::EnterVehicle: add("carenter"); break;
         case PersonActivity::Shoot:
             add(rifle ? (in.light_gun ? "idlerifle" : "targetrifle") : "pistoltarget"); // light: aim layered on

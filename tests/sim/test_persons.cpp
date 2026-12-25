@@ -332,7 +332,7 @@ TEST_CASE("persons: lift, carry, put down, load into an ambulance") {
 
     // Put down in front.
     sim.execute(cmd::UnloadPerson{team});
-    sim.tick();
+    run(sim, 2);
     CHECK_FALSE(person(sim, team).carrying);
     CHECK_FALSE(person(sim, pat).carried_by);
     CHECK(distance_xy(pos(sim, pat), pos(sim, team)) > 30);
@@ -364,7 +364,7 @@ TEST_CASE("persons: lift, carry, put down, load into an ambulance") {
     const auto flags = sim.world().flags(sim.world().slot(pat));
     CHECK((flags & (kHidden | kInVehicle | kCarried)) == kCarried);
     sim.execute(cmd::UnloadPerson{team});
-    sim.tick();
+    run(sim, 2);
     CHECK_FALSE(person(sim, pat).carried_by);
     CHECK(distance_xy(pos(sim, pat), pos(sim, team)) > 30);
 }
@@ -390,7 +390,7 @@ TEST_CASE("persons: a paramedic team carries on its stretcher as its injured pro
 
     // Put down: the team is itself again, the casualty lies on the ground.
     sim.execute(cmd::UnloadPerson{team});
-    sim.tick();
+    run(sim, 2);
     CHECK(prototype() == "paramedic.e4p");
     CHECK(sim.world().commands(sim.world().slot(team)).back().name == "PcmdStretcherVehicle");
     sim.write_snapshot(snap);

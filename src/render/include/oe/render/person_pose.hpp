@@ -23,6 +23,7 @@ enum class PersonActivity : std::uint8_t {
     UseEquipment, // axe, chainsaw, shears…
     Heal,         // treating a casualty
     Lift,         // picking a casualty up
+    Unload,       // putting a casualty down (paramedicput)
     EnterVehicle, // getting in (once arrived)
     Shoot,        // aiming at and shooting someone (the Shoot action)
     FistFight,    // fighting with fists
