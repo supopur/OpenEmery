@@ -257,3 +257,11 @@ OpenEmery may change CINT wherever it helps (maintainer's decision); list the ch
   pointers broke 112 Venlo's crew and spawn lists and passed a scalar to
   the array initializer. The local string tests in
   `tests/script/test_legacy_host.cpp` cover both forms.
+
+- **Unmatched switch in a loop** (`src/parse.cxx`). During loop compilation
+  a skipped assignment can leave a value in the statement parser's result
+  at the closing brace. End the case search there. Treating the value as
+  another label let the search consume code after the switch, including
+  the rest of the vehicle search in Helmond. The loop switch test in
+  `tests/script/test_legacy_host.cpp` checks both the unmatched iterations
+  and a later match.

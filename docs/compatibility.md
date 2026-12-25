@@ -55,6 +55,26 @@ crew count and departure. The first ambulance and police car wait about
 waits 15 seconds at a randomly selected off-map marker before joining
 a street (see [scripted arrivals](sim.md)).
 
+### Brandweer Helmond 1.5
+
+In Free Play, select either operator at the curved console in the open
+room beside the engine bays. Choose **INDV**, then **TS 821** and
+right-click a clear street. The mod uses **PROC** for incident types,
+**AMBU** for medical units, **POL** for police and **OVR** for other
+services. Its free play roster starts empty. The dispatchers use
+vehicles created by the startup script.
+
+The map stores an active, burning fire child on one object named
+`bomb`. This starts a fire before the first random event. Clearing just
+the burning flag in a test copy prevented the opening fire. Whether the
+author intended this and how quickly it should spread are unknown.
+
+Set `OE_GAME_DIR` and `OE_HELMOND_DIR` to run the Helmond server test.
+It verifies the initial fire, the operator's command bar, the vehicle
+search and the arrival of 821 with six crew. The search used to show
+a vehicle unavailable hint before it had checked all candidates. See
+the [interpreter changes](../third_party/cint/README.md).
+
 ### Welfordshire station panels
 
 The free play map saves different command lists for four instances of one

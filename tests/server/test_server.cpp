@@ -1066,6 +1066,61 @@ TEST_CASE("server: 112 Venlo dispatchers send staffed vehicles to the clicked st
     for (const auto& error : errors) FAIL_CHECK(error);
 }
 
+TEST_CASE("server: Helmond opens with a map fire and dispatches a staffed 821 through the operator" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_HELMOND_DIR"))) {
+    vfs::Vfs vfs;
+    std::vector<std::string> errors;
+    auto game = freeplay_mod(vfs, std::getenv("OE_HELMOND_DIR"), false, &errors, 42);
+    auto& simulation = game->simulation();
+    const auto& world = simulation.world();
+    // Before even the first tick of the free play director.
+    std::vector<sim::ObjectId> burning;
+    simulation.fire().burning_objects(burning);
+    REQUIRE(burning.size() == 1);
+    CHECK(world.name(world.slot(burning.front())) == "bomb");
+
+    Player host(*game, "host", true);
+    step(*game, {&host}, 120);
+    const auto desk = world.find_by_name("disponent");
+    REQUIRE(desk);
+    REQUIRE(simulation.selectable_by(host.client->player(), desk));
+    host.client->command(sim::cmd::SetSelected{desk, true});
+    const auto enabled = [&](const char* command) {
+        host.client->send(net::RequestCommandBar{{desk}, 0});
+        step(*game, {&host});
+        const auto& buttons = host.client->command_bar().buttons;
+        return std::any_of(buttons.begin(), buttons.end(),
+                           [&](const auto& b) { return b.enabled && b.name == command; });
+    };
+    REQUIRE(enabled("Menu_Alarmering_BRW_INDV"));
+    host.client->send(net::Order{{desk}, "Menu_Alarmering_BRW_INDV", {}, true, 0});
+    step(*game, {&host});
+    REQUIRE(enabled("Alarmering_BRW_821"));
+
+    sim::ObjectId engine{};
+    for (const auto& m : world.movers()) {
+        if (world.prototype(m.slot).ends_with("/821.e4p")) engine = m.id;
+    }
+    REQUIRE(engine);
+    const auto start = world.position(world.slot(engine));
+    const auto street = simulation.roads().nearest({0, 0, 0}, false, 5000);
+    REQUIRE(street);
+    net::Click click{};
+    click.position = street->point;
+    host.client->send(net::Order{{desk}, "Alarmering_BRW_821", click, false, 0});
+    step(*game, {&host});
+    for (const auto& message : simulation.messages()) {
+        CHECK(message.text.find("niet beschikbaar") == std::string::npos);
+    }
+    for (int i = 0; i < 700; ++i) simulation.tick();
+    REQUIRE(world.mover(engine));
+    CHECK(world.mover(engine)->passengers.size() == 6);
+    const auto at = world.position(world.slot(engine));
+    CHECK(std::hypot(at.x - start.x, at.y - start.y) > 1000);
+    CHECK(std::hypot(at.x - click.position.x, at.y - click.position.y) < 300);
+    for (const auto& error : errors) FAIL_CHECK(error);
+}
+
 TEST_CASE("server: Welfordshire station panels use their saved orders and mobilise distinct crews" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_WELFORDSHIRE_DIR"))) {
     vfs::Vfs vfs;

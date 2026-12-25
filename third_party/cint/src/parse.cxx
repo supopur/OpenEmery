@@ -986,6 +986,12 @@ static G__value G__exec_switch()
          int brace_level = 1;
          // And call the parser to get the next case clause.
          result = G__exec_statement(&brace_level);
+         // OpenEmery: while compiling a loop, even a skipped assignment can
+         // return a value. At the closing brace it is not another case label.
+         if (!brace_level) {
+            result = G__null;
+            break;
+         }
          //fprintf(stderr, "G__exec_switch: Case clause parse has returned.\n");
          // Test the case expression against the switch expression.
          isequal = G__cmp(result, reg);

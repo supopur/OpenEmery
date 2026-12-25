@@ -158,6 +158,31 @@ TEST_CASE("legacy source tolerates a stray SOH after a string argument")
     CHECK(pp.source.find("log(\"a\x01z\" );") != std::string::npos);
 }
 
+TEST_CASE("loop switch without a matching case stops at its closing brace")
+{
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    const auto id = host.load_source("search.script", R"(
+int Search() {
+    int selected = 0;
+    int count = 0;
+    for (int i = 0; i < 3; ++i) {
+        switch (i) {
+            case 2: selected = 1; break;
+        }
+        count++;
+    }
+    return count * 10 + selected;
+}
+)");
+    REQUIRE(id);
+    const auto result = host.call_function(*id, "Search", {});
+    REQUIRE(result);
+    CHECK(std::get<std::int64_t>(*result) == 31);
+}
+
 TEST_CASE("loop compilation reports an undefined local only on a taken branch")
 {
     oe::vfs::Vfs vfs;
