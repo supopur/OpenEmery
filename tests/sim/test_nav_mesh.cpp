@@ -161,6 +161,9 @@ TEST_CASE("nav_mesh filters water, rejects partial paths and snaps within a hori
     auto mesh = NavMesh::build(map);
     CHECK_FALSE(mesh.find_path(squad, west, east, scratch, path));
     CHECK(path.empty());
+    CHECK(mesh.find_path(squad, west, east, scratch, path, /*allow_partial=*/true));
+    REQUIRE_FALSE(path.empty());
+    CHECK(path.back().x <= 0);
     CHECK_FALSE(mesh.line_passable(squad, west, east, scratch));
     for (auto c : {MoverClass::Diver, MoverClass::Boat}) {
         CHECK(mesh.find_path(c, {80, 0, 0}, {80, 500, 0}, scratch, path));
@@ -222,7 +225,8 @@ TEST_CASE("nav_mesh simulation respects a water strip missed by coarse cell cent
     sim.submit(cmd::MoveTo{id, east});
     sim.tick();
     REQUIRE(sim.world().mover(id));
-    CHECK(sim.world().mover(id)->route.empty());
+    REQUIRE_FALSE(sim.world().mover(id)->route.empty());
+    CHECK(sim.world().mover(id)->route.back().position.x <= 0);
 }
 
 TEST_CASE("nav_mesh keeps positive terrain speeds distinct per class") {
@@ -266,7 +270,8 @@ TEST_CASE("nav_mesh a stranded walker cannot cross a disconnected wall") {
     const auto id = sim.world().find_by_name("walker");
     sim.submit(cmd::MoveTo{id, east});
     sim.tick();
-    CHECK(sim.world().mover(id)->route.empty());
+    REQUIRE_FALSE(sim.world().mover(id)->route.empty());
+    CHECK(sim.world().mover(id)->route.back().position.x < 0);
 }
 
 TEST_CASE("nav_mesh walkers detour around narrow buildings and explicit prop shapes") {
@@ -405,11 +410,13 @@ TEST_CASE("nav_mesh simulation updates an active walk when a narrow gate closes"
     sim.submit(cmd::SetAreaTerrain{0, "Closed"});
     sim.tick();
     CHECK(sim.grid().line_passable(squad, west, east));
-    CHECK(sim.world().mover(id)->route.empty());
+    REQUIRE_FALSE(sim.world().mover(id)->route.empty());
+    CHECK(sim.world().mover(id)->route.back().position.x <= -16);
     sim.submit(cmd::SetAreaTerrain{0, "Open"});
     sim.submit(cmd::MoveTo{id, east});
     sim.tick();
-    CHECK_FALSE(sim.world().mover(id)->route.empty());
+    REQUIRE_FALSE(sim.world().mover(id)->route.empty());
+    CHECK(sim.world().mover(id)->route.back().position.x == doctest::Approx(east.x));
 }
 
 TEST_CASE("nav_mesh simulation hides shows and removes a placed wall") {
@@ -431,7 +438,8 @@ TEST_CASE("nav_mesh simulation hides shows and removes a placed wall") {
     auto crosses = [&] {
         sim.submit(cmd::MoveTo{id, east});
         sim.tick();
-        return !sim.world().mover(id)->route.empty();
+        const auto* m = sim.world().mover(id);
+        return m && !m->route.empty() && m->route.back().position.x > 0;
     };
     CHECK_FALSE(crosses());
     sim.submit(cmd::SetHidden{house, true});
@@ -746,4 +754,35 @@ TEST_CASE("nav_mesh scripted flight stays marked and takes a walkable route to t
     const auto end = sim.world().position(sim.world().slot(id));
     CHECK(end.x > 950);
     CHECK(end.x <= 1024);
+}
+
+TEST_CASE("nav_mesh batched crowd orders resolve distinct standing spots before routing") {
+    using namespace oe::sim;
+    Simulation sim(flat_map(), SimSetup{});
+    std::vector<ObjectId> ids;
+    for (int i = 0; i < 4; ++i) {
+        const std::string name = "crowd_" + std::to_string(i);
+        sim.submit(cmd::Spawn{ObjectKind::Person, "", name, {west.x, west.y + static_cast<float>(i) * 60, -32}, 0,
+                              kNoPlayer});
+    }
+    sim.tick();
+    for (int i = 0; i < 4; ++i) {
+        const ObjectId id = sim.world().find_by_name("crowd_" + std::to_string(i));
+        REQUIRE(id);
+        ids.push_back(id);
+        sim.submit(cmd::MoveTo{id, east});
+    }
+    sim.tick();
+    std::vector<Vec3> ends;
+    for (const ObjectId id : ids) {
+        const auto* mover = sim.world().mover(id);
+        REQUIRE(mover);
+        REQUIRE_FALSE(mover->route.empty());
+        ends.push_back(mover->route.back().position);
+    }
+    for (std::size_t i = 0; i < ends.size(); ++i) {
+        for (std::size_t j = i + 1; j < ends.size(); ++j) {
+            CHECK(distance_xy(ends[i], ends[j]) >= 44.0f);
+        }
+    }
 }

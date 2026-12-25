@@ -447,8 +447,9 @@ void GameObject::PushActionEnterHouse(ActionInsertMode mode, int house_id) {
 }
 
 void GameObject::PushActionLeaveHouse(ActionInsertMode mode, Actor* house) {
-    if (const sim::ObjectId id = bridge::as_object(*this)) {
-        const sim::ObjectId hid = bridge::valid_ptr(house) ? bridge::as_object(*house) : sim::kNoObject;
+    const sim::ObjectId id = bridge::as_object(*this);
+    const sim::ObjectId hid = bridge::valid_ptr(house) ? bridge::as_object(*house) : sim::kNoObject;
+    if (id && hid) {
         push(sim::cmd::LeaveHouse{id, hid, bridge::insert_mode(mode)});
     }
 }

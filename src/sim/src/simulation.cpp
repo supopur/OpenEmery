@@ -3443,7 +3443,9 @@ bool Simulation::start_action(Mover& m, Action& a) {
         }
         if (!m.vehicle_like() && !m.house) {
             // People sent to one point (a script's crowd, a click on someone) stand side by side.
-            if (const auto spot = free_stand_spot(m, a.target); spot && plan_move(m, *spot)) {
+            const auto planned = walk_batch_ ? walk_batch_->planned_target(m, pos, a.target) : std::nullopt;
+            const auto spot = planned ? (*planned != a.target ? planned : std::nullopt) : free_stand_spot(m, a.target);
+            if (spot && plan_move(m, *spot)) {
                 a.target = *spot;
                 return true;
             }
@@ -3846,12 +3848,17 @@ bool Simulation::plan_move(Mover& m, Vec3 target) {
     return m.vehicle_like() ? plan_vehicle(m, pos, target) : plan_walk(m, pos, target);
 }
 
-std::optional<Vec3> Simulation::free_stand_spot(const Mover& m, Vec3 target) {
+std::optional<Vec3> Simulation::free_stand_spot(const Mover& m, Vec3 target, std::span<const Vec3> extra_spots) {
     constexpr int kRings = 6; // up to 270 units out: room for 127 people
     const float reach = static_cast<float>(kRings + 1) * kPersonSpacing;
     // Where the other people near the target are: the end of their walk, or where they stand.
     // People walking somewhere else (a path, fleeing, following) are only passing by.
     stand_spots_.clear();
+    for (const Vec3 q : extra_spots) {
+        if (distance_sq_xy(q, target) <= reach * reach) {
+            stand_spots_.push_back(q);
+        }
+    }
     for (const Mover& o : world_.movers()) {
         if (o.id == m.id || o.id == m.linked || o.vehicle_like() || o.vehicle || o.house || o.loaded_on ||
             world_.kind(o.slot) != ObjectKind::Person ||
@@ -4351,7 +4358,7 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
         ok = true;
         note("Inside a building: walk straight.");
     } else if (!use_grid) {
-        ok = walk_batch_->route(nav_mesh_, m, from, target, *nav_scratch_, walk_points_);
+        ok = walk_batch_->route(nav_mesh_, m, from, target, *nav_scratch_, walk_points_, /*allow_partial=*/true);
         if (plan) {
             note(ok ? "Detour funnel: " + std::to_string(walk_points_.size()) + " points."
                     : "Detour found no complete walkable path.");
@@ -6315,7 +6322,9 @@ void Simulation::cross_house(Mover& m, Action& a) {
             finish_action(m, false);
             return;
         }
-        a.other = m.house; // whichever house they are in
+        if (!a.other) {
+            a.other = m.house;
+        }
     }
     const ObjectId house = a.other;
     const auto fail = [&] {
@@ -6327,7 +6336,7 @@ void Simulation::cross_house(Mover& m, Action& a) {
         }
         finish_action(m, false);
     };
-    if (!house || !world_.exists(house) || (entering && m.house)) return fail();
+    if (!house || !world_.exists(house) || (entering && m.house) || (!entering && house != m.house)) return fail();
     const auto* u = unit(house);
     const auto* d = u ? u->entrance_door() : nullptr;
     const Vec3 here = world_.position(m.slot);
@@ -7815,6 +7824,47 @@ void Simulation::refresh_walk_mesh() {
     }
 }
 
+void Simulation::prepare_walk_batch() {
+    if (!walk_batch_) {
+        return;
+    }
+    walk_batch_->begin(world_.size());
+    if (nav_mesh_.empty()) {
+        return;
+    }
+    const auto eligible = [&](const Mover& m) {
+        if (m.actions.empty() || m.actions.front().started || m.vehicle_like() || m.vehicle || m.house ||
+            m.params.mover_class == MoverClass::Airplane ||
+            (world_.flags(m.slot) & (kInVehicle | kInHouse)) != 0) {
+            return false;
+        }
+        const auto type = m.actions.front().type;
+        return type == Action::Type::Move || type == Action::Type::MoveWithHose;
+    };
+    std::size_t count = 0;
+    for (const Mover& m : world_.movers()) {
+        if (eligible(m) && ++count >= 2) {
+            break;
+        }
+    }
+    if (count < 2) {
+        return;
+    }
+    walk_batch_spots_.clear();
+    for (const Mover& m : world_.movers()) {
+        if (!eligible(m)) {
+            continue;
+        }
+        const Vec3 from = world_.position(m.slot);
+        const Vec3 order_target = m.actions.front().target;
+        const auto spot = free_stand_spot(m, order_target, walk_batch_spots_);
+        const Vec3 target = spot.value_or(order_target);
+        walk_batch_spots_.push_back(target);
+        walk_batch_->add(m.slot, m.id, m.params.mover_class, from, order_target, target);
+    }
+    walk_batch_->run(nav_mesh_, *nav_scratch_);
+}
+
 void Simulation::tick() {
     struct Remember { // the tick's events are final when it returns, paused or not
         Simulation& sim;
@@ -7899,9 +7949,7 @@ void Simulation::tick() {
     check_water_jobs();
     update_aerials();
     refresh_walk_mesh();
-    if (!nav_mesh_.empty()) {
-        walk_batch_->prepare(nav_mesh_, world_, *nav_scratch_);
-    }
+    prepare_walk_batch();
     update_traffic_controls();
     const bool scan_fires = tick_ % scan_ticks() == 0;
     for (auto& m : movers) {

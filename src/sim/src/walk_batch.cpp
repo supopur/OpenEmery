@@ -12,7 +12,8 @@ void WalkBatch::Job::search(const NavMesh& mesh, NavMeshScratch& scratch) {
     }
     // A stranded spawn may walk to the nearest edge, never straight to the order.
     const auto start = mesh.nearest_passable(cls, from, 1200, scratch);
-    if (start && mesh.find_path(cls, *start, *goal, scratch, points) && distance_xy(*start, from) > 1) {
+    if (start && mesh.find_path(cls, *start, *goal, scratch, points, allow_partial) &&
+        distance_xy(*start, from) > 1) {
         points.insert(points.begin(), *start);
     }
 }
@@ -53,31 +54,31 @@ void WalkBatch::worker() {
     }
 }
 
-void WalkBatch::prepare(const NavMesh& mesh, const World& world, NavMeshScratch& scratch) {
-    std::unique_lock lock(mutex_);
+void WalkBatch::begin(std::size_t world_size) {
+    std::lock_guard lock(mutex_);
     count_ = 0;
-    by_slot_.resize(world.size());
-    for (const auto& m : world.movers()) {
-        if (m.actions.empty() || m.actions.front().started || m.vehicle_like() || m.vehicle || m.house ||
-            m.params.mover_class == MoverClass::Airplane) {
-            continue;
-        }
-        const auto& action = m.actions.front();
-        if (action.type != Action::Type::Move && action.type != Action::Type::MoveWithHose) {
-            continue;
-        }
-        if (count_ == jobs_.size()) {
-            jobs_.emplace_back();
-        }
-        by_slot_[m.slot] = count_;
-        auto& job = jobs_[count_++];
-        job.id = m.id;
-        job.cls = m.params.mover_class;
-        job.from = world.position(m.slot);
-        job.target = action.target;
+    by_slot_.resize(world_size);
+}
+
+void WalkBatch::add(std::uint32_t slot, ObjectId id, MoverClass cls, Vec3 from, Vec3 order_target, Vec3 target,
+                    bool allow_partial) {
+    if (count_ == jobs_.size()) {
+        jobs_.emplace_back();
     }
+    by_slot_[slot] = count_;
+    auto& job = jobs_[count_++];
+    job.id = id;
+    job.cls = cls;
+    job.from = from;
+    job.order_target = order_target;
+    job.target = target;
+    job.allow_partial = allow_partial;
+}
+
+void WalkBatch::run(const NavMesh& mesh, NavMeshScratch& scratch) {
+    std::unique_lock lock(mutex_);
     if (count_ < 2) {
-        count_ = 0; // route() searches a lone order after resolving the standing spot.
+        count_ = 0; // route() searches a lone order inline.
         return;
     }
     mesh_ = &mesh;
@@ -93,14 +94,26 @@ void WalkBatch::prepare(const NavMesh& mesh, const World& world, NavMeshScratch&
     changed_.wait(lock, [&] { return active_ == 0; });
 }
 
+std::optional<Vec3> WalkBatch::planned_target(const Mover& mover, Vec3 from, Vec3 order_target) const {
+    const auto index = mover.slot < by_slot_.size() ? by_slot_[mover.slot] : count_;
+    if (index < count_ && jobs_[index].id == mover.id) {
+        const auto& job = jobs_[index];
+        if (job.from == from && job.order_target == order_target && job.cls == mover.params.mover_class) {
+            return job.target;
+        }
+    }
+    return std::nullopt;
+}
+
 bool WalkBatch::route(const NavMesh& mesh, const Mover& mover, Vec3 from, Vec3 target,
-                      NavMeshScratch& scratch, std::vector<Vec3>& out) {
+                      NavMeshScratch& scratch, std::vector<Vec3>& out, bool allow_partial) {
     // A skipped action or changed destination can leave unused jobs. Never
     // apply a speculative result unless all of its inputs still match.
     const auto index = mover.slot < by_slot_.size() ? by_slot_[mover.slot] : count_;
     if (index < count_ && jobs_[index].id == mover.id) {
         auto& job = jobs_[index];
-        if (job.from == from && job.target == target && job.cls == mover.params.mover_class) {
+        if (job.from == from && job.target == target && job.cls == mover.params.mover_class &&
+            job.allow_partial == allow_partial) {
             job.id = kNoObject;
             out.swap(job.points);
             return !out.empty();
@@ -110,6 +123,7 @@ bool WalkBatch::route(const NavMesh& mesh, const Mover& mover, Vec3 from, Vec3 t
     job.cls = mover.params.mover_class;
     job.from = from;
     job.target = target;
+    job.allow_partial = allow_partial;
     job.points.swap(out);
     job.search(mesh, scratch);
     job.points.swap(out);

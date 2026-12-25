@@ -132,15 +132,23 @@ bool self_executing(const CommandInfo& c) {
 }
 
 bool target_allowed(const sim::World& w, const CommandInfo& c, sim::ObjectId unit, sim::ObjectId target) {
+    if (self_executing(c)) {
+        return target == unit;
+    }
+    if (target) {
+        const std::uint32_t s = w.slot(target);
+        if (s != sim::World::kNoSlot && (w.flags(s) & sim::kHidden) != 0) {
+            return false;
+        }
+    }
     const auto valid = c.settings.valid_targets;
     if (target == unit) {
-        // Self-executing commands test Target == Caller themselves. Any other takes its own unit
-        // only through its target types: every double-clickable command of the base game, BFERF
-        // and KH declares its caller's own type (UnloadPerson ACTOR_PERSON, BasketUp
-        // ACTOR_VEHICLE), KH's GetFirehose adds ACTOR_PERSON to take the firefighter, and
-        // BFERF's aggregat (ACTOR_VEHICLE | ACTOR_OBJECT, a CheckTarget that returns true) must
-        // wait for the vehicle to fetch from (docs/legacy/scripts.md "Pressing a button").
-        return self_executing(c) || !valid || *valid == 0 || (*valid & actor_type(w, unit)) != 0;
+        // Every double-clickable command of the base game, BFERF and KH declares its caller's own
+        // type (UnloadPerson ACTOR_PERSON, BasketUp ACTOR_VEHICLE), KH's GetFirehose adds
+        // ACTOR_PERSON to take the firefighter, and BFERF's aggregat (ACTOR_VEHICLE | ACTOR_OBJECT,
+        // a CheckTarget that returns true) must wait for the vehicle to fetch from
+        // (docs/legacy/scripts.md "Pressing a button").
+        return !valid || *valid == 0 || (*valid & actor_type(w, unit)) != 0;
     }
     const std::uint32_t type = target ? actor_type(w, target) : kActorFloor;
     return !valid || *valid == 0 || type == 0 || (*valid & type) != 0;
@@ -288,7 +296,7 @@ std::vector<CommandButton> selection_bar(LegacyScriptHost& host, sim::Simulation
         const CommandInfo* chosen = shown->info;
         const bool ok = !evaluate_possible || !shown->enabled ||
                         std::any_of(units.begin(), units.end(), [&](sim::ObjectId unit) {
-                            return check_possible(host, *chosen, unit);
+                            return hose_allows(sim, *chosen, unit) && check_possible(host, *chosen, unit);
                         });
         const CommandSettings& st = chosen->settings;
         CommandButton b;

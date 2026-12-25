@@ -1436,7 +1436,8 @@ class Simulation {
     // A person walking to a point where another person stands, or is already walking to, stands
     // beside them: the nearest free spot around the point. None when the point is free or there
     // is no room near it (docs/sim.md, "People: the nav grid").
-    std::optional<Vec3> free_stand_spot(const Mover& m, Vec3 target);
+    std::optional<Vec3> free_stand_spot(const Mover& m, Vec3 target, std::span<const Vec3> extra_spots = {});
+    void prepare_walk_batch();
     std::optional<Vec3> road_entry(const Mover& m, Vec3 from) const;
     bool plan_vehicle(Mover& m, Vec3 from, Vec3 target);
     bool plan_walk(Mover& m, Vec3 from, Vec3 target);
@@ -1864,6 +1865,7 @@ class Simulation {
     GridSearchScratch grid_scratch_;
     std::vector<Vec3> walk_points_;
     std::vector<Vec3> stand_spots_; // free_stand_spot: where people near the target stand or go
+    std::vector<Vec3> walk_batch_spots_;
 
     // Vehicles by area, rebuilt every tick (cell, mover index), for following distance.
     std::vector<std::pair<std::uint32_t, std::uint32_t>> vehicle_cells_;

@@ -7,6 +7,7 @@
 #include "oe/codec/dialog.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <deque>
 #include <map>
@@ -69,11 +70,18 @@ void collect(const model::UiElement& e, std::vector<Element>& out, int parent = 
     }
 }
 
+bool same_id(std::string_view a, std::string_view b) {
+    return a.size() == b.size() &&
+           std::equal(a.begin(), a.end(), b.begin(), [](unsigned char x, unsigned char y) {
+               return std::tolower(x) == std::tolower(y);
+           });
+}
+
 const Element* find_element(const GameDialog* self, const char* id) {
     const auto found = dialogs().find(self);
     if (!id || found == dialogs().end()) return nullptr;
     for (const Element& e : found->second.elements) {
-        if (e.id == id) return &e;
+        if (same_id(e.id, id)) return &e;
     }
     return nullptr;
 }
@@ -85,7 +93,7 @@ const model::WidgetItem* item_for(const GameDialog* self, std::string_view id) {
     const auto* w = s->world().script_ui().find(found->second.widget);
     if (!w) return nullptr;
     for (const auto& item : w->widget.items) {
-        if (item.text == id) return &item;
+        if (same_id(item.text, id)) return &item;
     }
     return nullptr;
 }
@@ -105,10 +113,11 @@ bool change(const GameDialog* self, const char* element, F&& f) {
     sim::cmd::SetWidgetItem c;
     c.widget = found->second.widget;
     c.op = model::WidgetItemOp::Add;
-    c.text = element ? element : "";
+    const Element* matched = element && *element ? find_element(self, element) : nullptr;
+    c.text = matched ? matched->id : (element ? element : "");
     const std::vector<model::WidgetItem>& items = w->widget.items;
     for (std::size_t i = 0; i < items.size(); ++i) {
-        if (items[i].text == c.text) {
+        if (same_id(items[i].text, c.text)) {
             c.op = model::WidgetItemOp::Set;
             c.index = static_cast<std::int32_t>(i);
             c.tooltip = items[i].tooltip;

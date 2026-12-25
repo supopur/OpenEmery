@@ -2808,14 +2808,17 @@ the water network. The 64-unit grid retains `deck_height`, `shut_to_traffic`,
   search nodes and reusable corridor and funnel buffers. Callers reuse output
   vector capacity. A raycast tests line of sight. Walking snaps endpoints within
   1200 units of the start and 600 of the goal in the ground plane. The funnel
-  omits the start and preserves the destination. A partial corridor fails.
+  omits the start and preserves the destination. A partial corridor fails strict
+  queries (`find_path` default), while walking orders (`allow_partial`) walk to
+  the closest reachable point when the destination is cut off.
   A stranded walker goes directly to the nearest passable start and then follows
   the corridor. A failed search never authorizes a straight walk to the goal.
 - A lone outdoor Move or MoveWithHose order runs inline. For larger batches
   the simulation thread takes the first request and shares the rest with up
   to four persistent workers using an atomic index. Workers read copied
-  requests and immutable mesh data. The tick waits for the batch, resolves
-  standing spots in mover order and uses only matching results. Changed
+  requests and immutable mesh data. The tick resolves standing spots in mover
+  order before running the batch, so crowded moves to the same point still
+  pathfind in parallel. Changed
   destinations and action-specific walks query synchronously. Inside a house
   people still walk straight.
 - The mesh owns a heightfield copy and a terrain table. Each tile retains its

@@ -3,11 +3,20 @@
 #include "panel_style.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <utility>
 
 namespace oe::ui {
 namespace {
+
+std::string lower_ascii(std::string_view s) {
+    std::string out(s);
+    for (char& c : out) {
+        c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return out;
+}
 
 using model::UiHAlign;
 using model::Widget;
@@ -717,7 +726,7 @@ void ScriptUi::apply_dialog(Dialog& d, const model::Widget& w) {
         for (const model::WidgetItem& item : w.items) {
             int node = 0; // "": the whole dialog
             if (!item.text.empty()) {
-                const auto found = d.ids.find(item.text);
+                const auto found = d.ids.find(lower_ascii(item.text));
                 if (found == d.ids.end()) continue;
                 node = found->second;
             }
@@ -750,7 +759,7 @@ void ScriptUi::apply_dialog(Dialog& d, const model::Widget& w) {
         const float oy = d.y + (cy > 512 ? dy : cy > 256 ? dy * 0.5f : 0.0f);
         const render::UiRect placed{r.x0 + ox, r.y0 + oy, r.x1 + ox, r.y1 + oy};
         p.set_rect(c, placed);
-        if (p.node(c).visible) {
+        if (p.node(c).visible && r.x0 < 1024.0f && r.y0 < 768.0f) {
             min_x = std::min(min_x, placed.x0);
             min_y = std::min(min_y, placed.y0);
             max_x = std::max(max_x, placed.x1);
@@ -804,7 +813,7 @@ void ScriptUi::update_dialogs(const HudInput& input, std::vector<ScriptUiEvent>&
                     d.home.push_back(d.panel->node(c).rect);
                 }
                 for (int i = 1; i < static_cast<int>(d.panel->size()); ++i) {
-                    d.ids.emplace(d.panel->id(i), i);
+                    d.ids.emplace(lower_ascii(d.panel->id(i)), i);
                 }
             }
         }

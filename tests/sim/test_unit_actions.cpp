@@ -276,6 +276,19 @@ TEST_CASE("unit actions: people go into a house and come out") {
     CHECK((sim.world().flags(sim.world().slot(p)) & kInHouse) == 0);
     CHECK(distance_xy(pos(sim, p), *entrance) < 1); // out of the door again
 
+    // LeaveHouse with a different house id does not leave the current house.
+    const ObjectId other_h = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "other_house", {600, 0, 0});
+    sim.execute(cmd::MoveTo{p, *entrance});
+    sim.execute(cmd::EnterHouse{p, h, ActionInsert::Append});
+    REQUIRE(run_until_idle(sim, p, 30));
+    REQUIRE(sim.world().mover(p)->house == h);
+    sim.execute(cmd::LeaveHouse{p, other_h});
+    REQUIRE(run_until_idle(sim, p, 10));
+    CHECK(sim.world().mover(p)->house == h);
+    sim.execute(cmd::LeaveHouse{p, h});
+    REQUIRE(run_until_idle(sim, p, 30));
+    CHECK_FALSE(sim.world().mover(p)->house);
+
     // Only houses can be entered.
     sim.execute(cmd::EnterHouse{p, p});
     CHECK(sim.world().mover(p)->actions.empty());

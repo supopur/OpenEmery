@@ -70,9 +70,12 @@ class NavMesh {
     // Whether the segment crosses a tile the last rebuild replaced.
     bool rebuilt_touches(Vec3 a, Vec3 b) const noexcept;
 
-    // Strict endpoints. Reserve out for allocation-free reuse. Snap explicitly
-    // with nearest_passable (horizontal distance) when off the mesh.
-    bool find_path(MoverClass c, Vec3 from, Vec3 to, NavMeshScratch& scratch, std::vector<Vec3>& out) const;
+    // Strict endpoints by default. When allow_partial is true, a cut-off destination
+    // returns the closest reachable point on the corridor instead of failing.
+    // Reserve out for allocation-free reuse. Snap explicitly with nearest_passable
+    // (horizontal distance) when off the mesh.
+    bool find_path(MoverClass c, Vec3 from, Vec3 to, NavMeshScratch& scratch, std::vector<Vec3>& out,
+                   bool allow_partial = false) const;
     std::optional<Vec3> nearest_passable(MoverClass c, Vec3 p, float max_distance,
                                          NavMeshScratch& scratch) const;
     bool line_passable(MoverClass c, Vec3 a, Vec3 b, NavMeshScratch& scratch) const;

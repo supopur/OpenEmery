@@ -4,6 +4,7 @@
 #include "nav_polygon.hpp"
 
 #include "oe/sim/nav_grid.hpp"
+#include "oe/sim/vec.hpp"
 
 #include <DetourCommon.h>
 #include <DetourNavMesh.h>
@@ -1028,7 +1029,7 @@ bool NavMesh::line_passable(MoverClass c, Vec3 a, Vec3 b, NavMeshScratch& scratc
 }
 
 bool NavMesh::find_path(MoverClass c, Vec3 from, Vec3 to, NavMeshScratch& scratch,
-                        std::vector<Vec3>& out) const {
+                        std::vector<Vec3>& out, bool allow_partial) const {
     out.clear();
     auto& s = *scratch.impl_;
     if (empty() || c >= MoverClass::Count || !s.attach(impl_->mesh)) {
@@ -1044,20 +1045,38 @@ bool NavMesh::find_path(MoverClass c, Vec3 from, Vec3 to, NavMeshScratch& scratc
     int count = 0;
     const auto path = s.query.findPath(first, last, start.data(), end.data(), &filter,
                                        s.corridor, &count, kNodes);
-    if (dtStatusFailed(path) || (path & (DT_PARTIAL_RESULT | DT_BUFFER_TOO_SMALL)) ||
-        !count || s.corridor[count - 1] != last) {
+    if (dtStatusFailed(path) || !count) {
+        return false;
+    }
+    const bool partial = (path & (DT_PARTIAL_RESULT | DT_BUFFER_TOO_SMALL)) != 0 ||
+                         s.corridor[count - 1] != last;
+    if (!allow_partial && partial) {
+        return false;
+    }
+    Point end_pt = end;
+    if (partial && dtStatusFailed(s.query.closestPointOnPoly(s.corridor[count - 1], end.data(),
+                                                             end_pt.data(), nullptr))) {
         return false;
     }
     int points = 0;
-    const auto funnel = s.query.findStraightPath(start.data(), end.data(), s.corridor, count,
+    const auto funnel = s.query.findStraightPath(start.data(), end_pt.data(), s.corridor, count,
                                                 s.straight, nullptr, nullptr, &points, kNodes + 2);
-    if (dtStatusFailed(funnel) || (funnel & (DT_PARTIAL_RESULT | DT_BUFFER_TOO_SMALL)) || !points) {
+    if (dtStatusFailed(funnel) || (!allow_partial && (funnel & (DT_PARTIAL_RESULT | DT_BUFFER_TOO_SMALL))) ||
+        !points) {
         return false;
     }
     for (int i = 1; i + 1 < points; ++i) {
         out.push_back(from_recast(s.straight + 3 * i));
     }
-    out.push_back(to);
+    if (partial) {
+        const Vec3 reached = from_recast(end_pt.data());
+        if (out.empty() && distance_xy(from, reached) <= 1.0f) {
+            return false;
+        }
+        out.push_back(reached);
+    } else {
+        out.push_back(to);
+    }
     return true;
 }
 

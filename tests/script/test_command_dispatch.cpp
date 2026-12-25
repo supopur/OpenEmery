@@ -794,3 +794,60 @@ TEST_CASE("navigator: campaign scene opens briefing before setting the new order
     CHECK(navigator_state().notice == "Continue?");
     CHECK(navigator_state().mission_text == "Third scene");
 }
+
+TEST_CASE("command dispatch: RESTRICT_SELFEXECUTE, hidden targets, and UpdatePlacement on non-persons") {
+    sim::SimSetup setup;
+    model::UnitPrototype ff_proto;
+    ff_proto.commands = {"SelfOnly", "TargetAny"};
+    setup.units.emplace("ff.e4p", ff_proto);
+    model::UnitPrototype car_proto;
+    setup.units.emplace("car.e4p", car_proto);
+    sim::Simulation sim(setup);
+    const sim::ObjectId ff = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "ff.e4p", "ff", {0, 0, 0}, 0, sim::PlayerId{1}});
+    const sim::ObjectId car = sim.world().next_id();
+    sim.execute(sim::cmd::Spawn{sim::ObjectKind::Vehicle, "car.e4p", "car", {100, 0, 50}, 0, sim::PlayerId{1}});
+
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+    const auto sid = host.load_source("mod:Scripts/Game/Command/checks.script", R"(
+        object SelfOnly : CommandScript {
+            SelfOnly() {
+                SetRestrictions(RESTRICT_SELFEXECUTE);
+            }
+            bool CheckTarget(GameObject *Caller, Actor *Target, int childID) {
+                return true;
+            }
+            void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+        };
+        object TargetAny : CommandScript {
+            TargetAny() {
+                SetValidTargets(ACTOR_VEHICLE);
+            }
+            bool CheckTarget(GameObject *Caller, Actor *Target, int childID) {
+                return true;
+            }
+            void PushActions(GameObject *Caller, Actor *Target, int childID) {}
+        };
+        void PlaceCar() {
+            GameObjectList l = Game::GetGameObjects("car");
+            GameObject *c = l.GetObject(0);
+            c->SetPlacement(PLACEMENT_CUSTOM_PLACEMENT);
+            c->UpdatePlacement();
+        }
+    )");
+    REQUIRE(sid);
+
+    CHECK(check_target(host, sim, "SelfOnly", ff, ff, {0, 0, 0}).valid);
+    CHECK_FALSE(check_target(host, sim, "SelfOnly", ff, car, {100, 0, 50}).valid);
+    CHECK(check_target(host, sim, "TargetAny", ff, car, {100, 0, 50}).valid);
+    sim.execute(sim::cmd::SetHidden{car, true});
+    CHECK_FALSE(check_target(host, sim, "TargetAny", ff, car, {100, 0, 50}).valid);
+    sim.execute(sim::cmd::SetHidden{car, false});
+
+    REQUIRE(host.call_function(*sid, "PlaceCar"));
+    CHECK(sim.world().position(sim.world().slot(car)).z == doctest::Approx(0.0f));
+}

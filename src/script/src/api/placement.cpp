@@ -128,19 +128,26 @@ void GameObject::PushActionRotateTarget(ActionInsertMode mode, Actor* target, fl
                                             bridge::insert_mode(mode)});
 }
 
-// Positions and rotations take effect at once here. A person is put on the floor under it (the
-// original does this, so a script may place one at any height, e.g. at a spawn point whose z is
-// not the ground); other objects keep their height, SetPlacement handles them.
+// Positions and rotations take effect at once here. A person is put on the floor under it;
+// other objects apply their SetPlacement mode if set, or snap to nearby ground.
 void GameObject::UpdatePlacement() {
     sim::ObjectId id;
     std::uint32_t slot = 0;
     const sim::Simulation* s = bound(*this, id, slot);
-    if (!s || s->world().kind(slot) != sim::ObjectKind::Person) {
+    if (!s) {
+        return;
+    }
+    if (const auto found = bridge::placement().find(id.value); found != bridge::placement().end()) {
+        if (found->second != PLACEMENT_NONE) {
+            bridge::set_position(id, s->world().position(slot));
+        }
         return;
     }
     oe::Vec3 at = s->world().position(slot);
     const float floor = s->ground_height(at.x, at.y);
-    if (std::isfinite(floor) && std::fabs(at.z - floor) > 1.0f) {
+    const float diff = std::fabs(at.z - floor);
+    const bool is_person = s->world().kind(slot) == sim::ObjectKind::Person;
+    if (std::isfinite(floor) && diff > 1.0f && (is_person || diff < 200.0f)) {
         at.z = floor;
         bridge::execute(sim::cmd::SetPosition{id, at});
     }
@@ -214,7 +221,8 @@ void set_position(sim::ObjectId id, oe::Vec3 position) {
     sim::Simulation* s = simulation();
     const auto found = placement().find(id.value);
     const int mode = found == placement().end() ? PLACEMENT_NONE : found->second;
-    const bool to_floor = mode >= PLACEMENT_AXISALIGNED && mode <= PLACEMENT_ALIGNED_SAMPLED;
+    const bool to_floor = (mode >= PLACEMENT_AXISALIGNED && mode <= PLACEMENT_ALIGNED_SAMPLED) ||
+                          mode == PLACEMENT_CUSTOM_PLACEMENT;
     bool placed = false;
     if (s && to_floor) {
         // Only what is near the floor: a roof or a bridge must not drop its things below it.

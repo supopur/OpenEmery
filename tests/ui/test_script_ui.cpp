@@ -412,3 +412,42 @@ TEST_CASE("script ui: a dialog placed past the right or bottom edge is clamped o
     CHECK(clicks[0].widget == 9);
     CHECK(clicks[0].value == 1);
 }
+
+TEST_CASE("script ui: dialog element ids match case-insensitively and off-screen elements do not clamp") {
+    TestResources res;
+    ui::ScriptUi ui(res);
+    ui.set_dialog_loader([](const std::string&) {
+        model::UiDialog d;
+        d.root.kind = model::UiKind::Dialog;
+        d.root.x = 20;
+        d.root.y = 128;
+        model::UiElement text;
+        text.id = "dme_Kopf";
+        text.kind = model::UiKind::Text;
+        text.x = 53;
+        text.y = 81;
+        text.width = 150;
+        text.height = 77;
+        text.look.font = "test";
+        d.root.children.push_back(text);
+        model::UiElement meta;
+        meta.id = "dme_text";
+        meta.kind = model::UiKind::Text;
+        meta.x = 53;
+        meta.y = 2082;
+        meta.width = 150;
+        meta.height = 80;
+        meta.look.font = "test";
+        d.root.children.push_back(meta);
+        return d;
+    });
+    auto w = widget(10, 0, model::WidgetKind::Dialog);
+    w.icon = "pager";
+    w.items.push_back({.text = "DME_Kopf", .tooltip = "EINSATZ", .user = model::kDialogHasText});
+    std::vector<ui::ScriptUiEvent> out;
+    ui.update(view({w}), at(-1, -1), 0, 1024, 768, 1, out);
+    render::UiDrawList list;
+    ui.draw(list);
+    REQUIRE_FALSE(list.vertices.empty());
+    CHECK(list.vertices.front().y >= 128.0f + 81.0f);
+}
