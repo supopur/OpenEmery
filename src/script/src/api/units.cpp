@@ -756,6 +756,12 @@ MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int 
     }
     const oe::Vec3 here = world_pos(*s, cid);
     const sim::ObjectId tid = bridge::valid_ptr(target) ? bridge::as_object(*target) : sim::kNoObject;
+    // A vehicle is an interaction target, not walkable ground. A queued
+    // boarding command will choose its own door, independent of the last click.
+    if (!m->house && tid && is_kind(*s, tid, sim::ObjectKind::Vehicle)) {
+        mr.Mode = MOVE_ABORT;
+        return mr;
+    }
     // A solid surface can reject a walk while still accepting an interaction.
     // Unknown surfaces keep the existing ground fallback.
     if (!m->house && tid && is_kind(*s, tid, sim::ObjectKind::Object)) {

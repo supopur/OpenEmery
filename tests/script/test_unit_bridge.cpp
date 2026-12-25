@@ -288,6 +288,15 @@ TEST_CASE("script: unit actions move units in the simulation") {
     const Vec3 treat = point("medic", "doctor", 17); // TARGET_TREATMENT: next to the person
     CHECK(distance_xy(treat, pos(sim, medic)) == doctest::Approx(65));
 
+    // A vehicle target must not insert a walk to an unrelated earlier click.
+    for (const Vec3 click : {Vec3{}, Vec3{900, 600, 0}}) {
+        set_command_position(click);
+        const Value args[] = {game_object_ref(medic), game_object_ref(rtw), std::int64_t{0}};
+        auto ok = host->call_method(*sid, "TestWalk", "CheckTarget", args);
+        REQUIRE(ok);
+        CHECK_FALSE(std::get<bool>(*ok));
+    }
+
     // Two people board through a command's PushActions: move to the door, turn, get in.
     for (const ObjectId p : {medic, doctor}) {
         const Value args[] = {game_object_ref(p), game_object_ref(rtw), std::int64_t{0}};

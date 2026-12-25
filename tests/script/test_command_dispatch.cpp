@@ -115,15 +115,15 @@ TEST_CASE("command dispatch: bar, default actions, running commands") {
     SUBCASE("default actions") {
         // On the ground: no self-click command accepts it, so the first command (moving).
         CHECK(default_command(host, sim, doc, sim::kNoObject, {100, 100, 0}) == "MoveTo");
-        // A vehicle can accept both. Only an explicit move overrides EnterCar (200).
-        REQUIRE(check_target(host, sim, "MoveTo", doc, car, {}).valid);
+        // A rejected walk to a vehicle falls through to boarding, even with MoveTo picked.
+        REQUIRE_FALSE(check_target(host, sim, "MoveTo", doc, car, {}).valid);
         const sim::ObjectId units[] = {doc};
         const auto board = choose_command(host, sim, units, car, {});
         CHECK(board.command == "EnterCar");
         CHECK(board.check.cursor == "entercar");
-        CHECK(choose_command(host, sim, units, car, {}, false, "MoveTo").command == "MoveTo");
+        CHECK(choose_command(host, sim, units, car, {}, false, "MoveTo").command == "EnterCar");
         sim.execute(sim::cmd::EnableCommand{doc, "EnterCar", false});
-        CHECK(default_command(host, sim, doc, car, {}) == "MoveTo");
+        CHECK(default_command(host, sim, doc, car, {}) == "GetAxe");
         sim.execute(sim::cmd::EnableCommand{doc, "EnterCar", true});
         // On a person: Heal (300); EnterCar's valid targets leave it out.
         CHECK(default_command(host, sim, doc, doc2, {600, 0, 0}) == "Heal");

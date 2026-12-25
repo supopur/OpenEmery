@@ -227,6 +227,7 @@ oe_add_tests(script
     script/test_equipment_scripts_game_data.cpp
     script/test_siren_scripts_game_data.cpp
     script/test_freeplay_start_game_data.cpp
+    script/test_winterberg_game_data.cpp
     script/test_police_game_data.cpp
     script/test_callout_bridge.cpp script/test_config_bridge.cpp script/test_core_game_data.cpp
 )

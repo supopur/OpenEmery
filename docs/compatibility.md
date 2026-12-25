@@ -46,6 +46,13 @@ on `dfreeplay.e4m`). Its on-screen total counts entries visited, including
 the rejected ones. Check the calls with `oe-viewer --sim --log-all-calls`
 and the parking warnings with `--log-stubs`.
 
+Police crews queue a vehicle-targeted `MoveTo` before `EnterCar`. An outdoor
+pedestrian returns `MOVE_ABORT` for that move, leaving the boarding action to
+choose a door. Walking to the last click instead sends the startup crew to
+the origin and dispatched officers to the incident on foot. Set `OE_GAME_DIR`
+and `OE_WINTERBERG_DIR` (absolute mod directory) to run the script test
+`Winterberg: police board before patrol and dispatch`.
+
 The script uses [writable literal buffers](legacy/engine.md#script-dialect-what-cint-accepts-and-mods-rely-on)
 for both lookup keys and results. Losing one character from the nine-byte
 key makes the loop stop at the first entry. Truncating a six-digit value
