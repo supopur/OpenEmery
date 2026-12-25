@@ -410,6 +410,9 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
     const auto goal_distance = [&](Vec3 p) {
         return to_line ? line_distance(request.goal_line, p).distance : distance_xy(p, request.goal);
     };
+    const auto aligned = [&](float heading, float line_heading) {
+        return std::abs(std::remainder(heading - line_heading, kTau)) <= request.goal_heading_tolerance;
+    };
     std::uint32_t best = 0;
     float best_distance = goal_distance(request.start);
     const float start_distance = best_distance;
@@ -436,12 +439,14 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
             best = current;
             best_distance = d;
         }
-        // On the line it must also face along it, driving forwards: from there it drives on.
-        const bool there = d <= request.goal_radius &&
-                           (!to_line || (current != 0 && from.gear > 0 &&
-                                         std::abs(std::remainder(angle(static_cast<float>(from.heading)) -
-                                                                     joined.heading,
-                                                                 kTau)) <= request.goal_heading_tolerance));
+        // A turning step travels along the chord between its two headings.
+        // Both that approach and the final pose must line up with the road.
+        const auto joins_line = [&] {
+            if (from.gear <= 0 || !aligned(angle(static_cast<float>(from.heading)), joined.heading)) return false;
+            const Vec3 delta = from.position - nodes[from.parent].position;
+            return aligned(std::atan2(delta.y, delta.x), joined.heading);
+        };
+        const bool there = d <= request.goal_radius && (!to_line || joins_line());
         if (there) {
             out.goal_segment = joined.segment;
             out.reached = true;
@@ -507,8 +512,10 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
         const Vec3 last = out.points.back();
         // Onto the line: a point a little ahead on it, so the car does not cut across to it.
         Vec3 goal = request.goal;
+        float line_heading = 0;
         if (to_line) {
             const LinePoint j = line_distance(request.goal_line, last);
+            line_heading = j.heading;
             const Vec3 b = request.goal_line[j.segment + 1];
             const float rest = distance_xy(j.point, b);
             goal = rest > 1 ? lerp(j.point, b, std::min(1.0f, best_distance / rest)) : b;
@@ -517,7 +524,9 @@ bool plan_around(const VehiclePlanRequest& request, VehiclePlanResult& out, std:
         // One arc there: its chord lies half the turn off the heading it starts with.
         const float facing = out.headings.back(), rest = distance_xy(last, goal);
         const float half = std::remainder(std::atan2(goal.y - last.y, goal.x - last.x) - facing, kTau);
-        if (rest > 1 && std::abs(half) < 0.8f && 2 * std::sin(std::abs(half)) * request.turn_radius * 0.7f <= rest &&
+        // The optional final arc must not undo the alignment just found.
+        if ((!to_line || (aligned(facing + half, line_heading) && aligned(facing + 2 * half, line_heading))) &&
+            rest > 1 && std::abs(half) < 0.8f && 2 * std::sin(std::abs(half)) * request.turn_radius * 0.7f <= rest &&
             [&] {
                 const int steps = std::max(2, static_cast<int>(std::ceil(rest / 36)));
                 for (int i = 1; i <= steps; ++i) {

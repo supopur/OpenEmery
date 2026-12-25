@@ -279,6 +279,10 @@ TEST_CASE("vehicle planner: rejoins a route line where it meets it, facing along
     CHECK(std::abs(b.x - 1000) < 120);
     CHECK(b.y > -150);                 // not back down at the first point
     CHECK(b.y - a.y > std::abs(b.x - a.x)); // heading north
+    REQUIRE(result.headings.size() == result.points.size());
+    const float north = std::atan2(1.0f, 0.0f);
+    CHECK(std::abs(wrap_angle(result.headings.back() - north)) <= request.goal_heading_tolerance);
+    CHECK(std::abs(wrap_angle(std::atan2(b.y - a.y, b.x - a.x) - north)) <= request.goal_heading_tolerance);
     float lowest = 0;
     for (const Vec3& p : result.points) {
         lowest = std::min(lowest, p.y);

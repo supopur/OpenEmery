@@ -1924,8 +1924,9 @@ drive-through recovery is disabled. Other searches for a way out try 12 places p
 and 3 respectively. If the vehicle already touches something, the second try lets it move out of
 that only within 0.75 of its length of where it stands. The goal is not that one place but the route
 from there on, about 2,500 units of it (`VehiclePlanRequest::goal_line`): the search ends on any
-point of it, driving forwards and facing along it within 0.7 rad, and the route goes on from the
-segment it joined (`VehiclePlanResult::goal_segment`). Aimed at one point, with any heading, a
+point of it, driving forwards. Both the direction of the final step and the vehicle's heading
+must be within 0.7 rad of the street, including after any optional last arc. The route goes on
+from the segment it joined (`VehiclePlanResult::goal_segment`). Aimed at one point, with any heading, a
 getaway leaving a car park looped round to touch it and was left a hairpin onto the street from
 there (2026-12-21). The vehicle drives the detour exactly and resumes the remaining route. A failed
 search leaves the previous route and gridlock timers intact. A blocked manoeuvre more than 1.5
