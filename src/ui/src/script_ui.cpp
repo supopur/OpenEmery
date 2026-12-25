@@ -741,12 +741,32 @@ void ScriptUi::apply_dialog(Dialog& d, const model::Widget& w) {
     const float dx = layout_width_ - 1024.0f, dy = layout_height_ - 768.0f;
     p.set_rect(0, {0, 0, layout_width_, layout_height_});
     std::size_t k = 0;
+    float min_x = layout_width_, min_y = layout_height_, max_x = 0.0f, max_y = 0.0f;
+    bool any = false;
     for (const int c : p.node(0).children) {
         const render::UiRect r = d.home[k++];
         const float cx = d.x + (r.x0 + r.x1) * 0.5f, cy = d.y + (r.y0 + r.y1) * 0.5f;
         const float ox = d.x + (cx > 683 ? dx : cx > 341 ? dx * 0.5f : 0.0f);
         const float oy = d.y + (cy > 512 ? dy : cy > 256 ? dy * 0.5f : 0.0f);
-        p.set_rect(c, {r.x0 + ox, r.y0 + oy, r.x1 + ox, r.y1 + oy});
+        const render::UiRect placed{r.x0 + ox, r.y0 + oy, r.x1 + ox, r.y1 + oy};
+        p.set_rect(c, placed);
+        if (p.node(c).visible) {
+            min_x = std::min(min_x, placed.x0);
+            min_y = std::min(min_y, placed.y0);
+            max_x = std::max(max_x, placed.x1);
+            max_y = std::max(max_y, placed.y1);
+            any = true;
+        }
+    }
+    if (any) {
+        const float shift_x = max_x > layout_width_ ? std::max(layout_width_ - max_x, -min_x) : 0.0f;
+        const float shift_y = max_y > layout_height_ ? std::max(layout_height_ - max_y, -min_y) : 0.0f;
+        if (shift_x != 0.0f || shift_y != 0.0f) {
+            for (const int c : p.node(0).children) {
+                const render::UiRect& r = p.node(c).rect;
+                p.set_rect(c, {r.x0 + shift_x, r.y0 + shift_y, r.x1 + shift_x, r.y1 + shift_y});
+            }
+        }
     }
 }
 

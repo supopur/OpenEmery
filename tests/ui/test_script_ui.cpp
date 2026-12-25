@@ -383,3 +383,32 @@ TEST_CASE("script ui: a dialog renders escaped line breaks in mission instructio
     CHECK(second.x == first.x);
     CHECK(second.y > first.y);
 }
+
+TEST_CASE("script ui: a dialog placed past the right or bottom edge is clamped onto the screen") {
+    TestResources res;
+    ui::ScriptUi ui(res);
+    ui.set_dialog_loader([](const std::string&) {
+        model::UiDialog d;
+        d.root.kind = model::UiKind::Dialog;
+        d.root.x = 625;
+        d.root.y = 540;
+        model::UiElement btn;
+        btn.id = "ok";
+        btn.kind = model::UiKind::Button;
+        btn.x = 10;
+        btn.y = 20;
+        btn.width = 500;
+        btn.height = 400;
+        btn.look.font = "test";
+        btn.look.text = "ok";
+        d.root.children.push_back(btn);
+        return d;
+    });
+    auto w = widget(9, 0, model::WidgetKind::Dialog);
+    w.icon = "pager";
+    // The 500x400 button at (625+10, 540+20) would overflow 1024x768; clamping puts its bottom-right at (1024, 768).
+    const auto clicks = click(ui, view({w}), {1024 - 500, 768 - 400, 1024, 768}, 1);
+    REQUIRE(clicks.size() == 1);
+    CHECK(clicks[0].widget == 9);
+    CHECK(clicks[0].value == 1);
+}
