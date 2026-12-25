@@ -136,7 +136,7 @@ std::vector<Entry> make_entries() {
         OE_P(residual_cooldown_time, "s", "Natural half-life of residual heat without active cooling."),
         OE_P(foam_blanket_time, "s", "Maximum duration of a Class B foam blanket suppressing ignition/re-ignition."),
         OE_P(foam_blanket_per_litre, "s/L", "Class B foam blanket seconds gained per litre applied."),
-        OE_P(hand_range, "world units", "Reach of a person with a hose or hand extinguisher."),
+        OE_P(hand_range, "world units", "Hand extinguisher reach. A connected legacy hose reaches 8/3 times this distance."),
         OE_P(cannon_range, "world units", "Reach of a vehicle or turntable ladder cannon."),
         OE_P(air_radius, "world units", "Area radius covered by an aircraft extinguishing drop."),
         OE_P(air_drop_litres, "L", "Default litres delivered by PushActionAirExtinguish."),

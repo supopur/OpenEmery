@@ -556,7 +556,9 @@ bool FireEffects::add_effect(const std::string& name, std::uint32_t seed, Vec3 p
         const float variation = stream ? 0.0f : l.lifetime_variation;
         float elapsed = age - l.delay;
         if (elapsed < 0 || (settings_.quality == FireQuality::Low && (l.detail > 1 || l.haze))) continue;
-        const float rate = stream ? std::max(l.rate, static_cast<float>(l.limit) / life) : l.rate;
+        // Distribute the layer over the whole flight. A faster authored birth
+        // rate would recycle the last droplet before it reached the target.
+        const float rate = stream ? static_cast<float>(l.limit) / life : l.rate;
         const float duration = static_cast<float>(l.limit) / rate;
         if (!l.continuous) {
             if (l.restart >= 0) elapsed = std::fmod(elapsed, duration + l.restart);

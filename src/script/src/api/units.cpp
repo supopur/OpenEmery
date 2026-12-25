@@ -5,6 +5,7 @@
 
 #include "legacy_api.hpp"
 #include "oe/script/script_report.hpp"
+#include "oe/sim/hand_reach.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
@@ -152,7 +153,9 @@ oe::Vec3 target_point_of(const Actor& target, const Actor* caller, TargetPoint t
     const sim::ObjectId tid = bridge::as_object(target);
     const sim::ObjectId cid = bridge::valid_ptr(caller) ? bridge::as_object(*caller) : sim::kNoObject;
     const auto& fp = s->fire().params();
-    const float reach = (is_kind(*s, cid, sim::ObjectKind::Vehicle) ? fp.cannon_range : fp.hand_range) * kHoseStandOff;
+    const float reach = (is_kind(*s, cid, sim::ObjectKind::Vehicle) ? fp.cannon_range
+                                                                    : sim::hand_reach(fp, s->hose_of(cid))) *
+                        kHoseStandOff;
     if (tid) {
         const oe::Vec3 from = cid ? world_pos(*s, cid) : world_pos(*s, tid);
         return target_point(*s, tid, from, tp, reach);

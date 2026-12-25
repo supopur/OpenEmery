@@ -502,7 +502,7 @@ The original cooling threshold is unknown.
 | `residual_cooldown_time` | 300 | s | Natural half-life of residual heat without active cooling. |
 | `foam_blanket_time` | 900 | s | Maximum duration of a Class B foam blanket suppressing ignition/re-ignition. |
 | `foam_blanket_per_litre` | 4.5 | s/L | Class B foam blanket seconds gained per litre applied. |
-| `hand_range` | 450 | world units | Reach of a person with a hose or hand extinguisher. |
+| `hand_range` | 450 | world units | Hand extinguisher reach. A connected legacy hose reaches 8/3 times this distance. |
 | `cannon_range` | 2500 | world units | Reach of a vehicle or turntable ladder cannon. |
 | `air_radius` | 800 | world units | Area radius covered by an aircraft extinguishing drop. |
 | `air_drop_litres` | 1500 | L | Default litres delivered by PushActionAirExtinguish. |

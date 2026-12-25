@@ -129,13 +129,21 @@ void authored(Emitter e, uint flags, uint h, float age, uint corner) {
         vec3 delta = e.color0.xyz;
         float lift = 0.5 * 490.5 * life * life;
         pos = e.origin.xyz + delta * t + vec3(0,0,lift * t * (1.0 - t));
-        pos += random * e.wall.xyz * 25.0 * t;
+        // The narrow column breaks into droplets as it travels. Keep jitter
+        // transverse so even a short stream stays attached to the nozzle.
+        float span = length(delta);
+        float spread = min(span, 1200.0) * t;
+        vec3 scatter = random * e.wall.xyz * (0.36 * spread);
         vec3 tangent = normalize(delta + vec3(0,0,lift * (1.0 - 2.0 * t)) + vec3(1e-5));
+        pos += scatter - tangent * dot(scatter, tangent);
         vec3 side = cross(tangent, eye.xyz - pos);
         if (dot(side, side) > 1e-5) right = normalize(side);
         up = tangent;
-        size = clamp(size * 0.16, 5.0, 40.0);
-        rotated = c * vec2(1, 2.5 * length(delta) / (max(e.shape.w, 1.0) * size));
+        float stepLength = span / max(e.shape.w, 1.0);
+        float extent = max(3.0 * stepLength, size * t);
+        float along = clamp(t + c.y * 0.5 * extent / span, 0.0, 1.0);
+        size = mix(5.0, clamp(size, 15.0, 160.0), along);
+        rotated = vec2(c.x, 2.0 * (along - t) * span / size);
     } else if ((flags & 128u) != 0u && pos.z < e.color0.w) {
         pos.z = e.color0.w + (e.color0.w - pos.z) * 0.3;
     }

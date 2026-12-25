@@ -3,6 +3,7 @@
 #include "oe/model/vehicle_type.hpp"
 #include "oe/sim/queries.hpp"
 #include "oe/sim/simulation.hpp"
+#include "oe/sim/hand_reach.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
@@ -252,7 +253,7 @@ void Simulation::auto_extinguish(Mover& m) {
     const auto& params = fire_.params();
     const auto* hose = m.vehicle_like() ? nullptr : hose_of(m.id);
     float best = m.vehicle_like() ? params.cannon_range
-                 : hose && hose->size != HoseSize::None ? nozzle_reach(*hose) : params.hand_range;
+                 : hose && hose->size != HoseSize::None ? nozzle_reach(*hose) : hand_reach(params, hose);
     cmd::ExtinguishAction spray;
     spray.object = m.id;
     fire_.for_each_burning([&](FireId id, ObjectId owner, Vec3 point) {
@@ -820,7 +821,8 @@ void Simulation::cool_step(Mover& m, Action& a) {
     const Vec3 pos = world_.position(m.slot);
     const Vec3 goal = world_.position(ts);
     const auto mode = static_cast<ExtinguishMode>(a.mode);
-    const float reach = mode == ExtinguishMode::Cannon ? fire_.params().cannon_range : fire_.params().hand_range;
+    const float reach = mode == ExtinguishMode::Cannon ? fire_.params().cannon_range
+                                                       : hand_reach(fire_.params(), hose_of(m.id));
     if (distance_xy(pos, goal) > reach * 1.05f) {
         finish_action(m, false); // could not get there
         return;

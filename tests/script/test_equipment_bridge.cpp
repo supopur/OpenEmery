@@ -373,6 +373,11 @@ TEST_CASE("script: a hose from a vehicle to a hydrant puts a fire out") {
     // Extinguish: walk into reach dragging the hose, spray until the fire is out.
     REQUIRE(check(host, sid, "TExtinguish", ff, crate));
     order(host, sid, "TExtinguish", ff, crate);
+    const auto& approach = sim.world().mover(ff)->actions;
+    REQUIRE_FALSE(approach.empty());
+    REQUIRE(approach.front().type == Action::Type::MoveWithHose);
+    // 70% of hose throw plus the object radius.
+    CHECK(distance_xy(approach.front().target, {2200, 0, 0}) == doctest::Approx(890));
     REQUIRE(run_until_idle(sim, ff, 300));
     CHECK_FALSE(sim.fire().is_burning(crate));
     CHECK(sim.hose_of(ff)); // still connected

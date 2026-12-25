@@ -154,7 +154,9 @@ the water delivered by the simulation.
 ## Wheels
 
 Wheels are the parts a vehicle prototype attaches through its `Wheels` list
-(`assets::PrototypePart::wheel`). The steering ones are the front axle, found from where the
+(`assets::PrototypePart::wheel`). For a legacy prototype in this slot, only
+the wheel mesh is used. Native attachments can still carry lights and child parts.
+The steering ones are the front axle, found from where the
 wheels are (the front quarter of their spread along +X; `VehicleWheel Steering` is not relied
 on), and each wheel's side from its hub's Y. The viewer turns
 each about its hub (the middle of its model's bounds) in the vehicle's space: rolled about
@@ -1606,7 +1608,10 @@ The fragment shader samples the sprite and handles soft depth, blending and haze
 Fire and firefighting share one instanced particle draw. The server needs no GPU.
 
 Hoses and monitors use `waterjet01` along an arc to the current target with
-`watersplashes01` at impact. Hand extinguishers use `useextinguish`, aircraft
+`watersplashes01` at impact. Each water layer spreads its particles over the
+flight time so that even a fast birth rate fills the arc. The stream widens
+from the nozzle to the authored sprite width, with increasing scatter
+perpendicular to the direction of travel. Hand extinguishers use `useextinguish`, aircraft
 use `watercloud01`. Missing placements use category defaults. Missing effects
 fall back to procedural particles where available. Jet trajectories, collision,
 explosion choice and some emitter shapes and alignments are approximate.

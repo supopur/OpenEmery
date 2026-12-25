@@ -3,6 +3,7 @@
 #include "oe/model/vehicle_type.hpp"
 
 #include "oe/sim/queries.hpp"
+#include "oe/sim/hand_reach.hpp"
 #include "oe/sim/vec.hpp"
 #include "vehicle_geometry.hpp"
 #include "walk_batch.hpp"
@@ -3788,7 +3789,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         }
         a.target = goal;
         const float reach = mode == ExtinguishMode::Cannon ? fire_.params().cannon_range
-                                                           : fire_.params().hand_range;
+                                                           : hand_reach(fire_.params(), hose_of(m.id));
         if (basket) { // it cannot walk: the target must be in reach of the cannon
             return distance_xy(pos, goal) <= fire_.params().cannon_range;
         }
@@ -6851,7 +6852,7 @@ void Simulation::extinguish_step(Mover& m, Action& a) {
         const Hose* hose = m.vehicle_like() ? nullptr : hose_of(m.id);
         const float reach = m.vehicle_like() ? fire_.params().cannon_range
                             : hose && hose->size != HoseSize::None ? nozzle_reach(*hose)
-                                                                  : fire_.params().hand_range;
+                                                                  : hand_reach(fire_.params(), hose);
         const auto fire = fire_.fire(a.fire);
         const Vec3 at = world_.position(m.slot);
         if (!can_auto_extinguish(m) || !fire || !fire->burning || !world_.exists(a.other) ||

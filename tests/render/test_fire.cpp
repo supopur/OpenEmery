@@ -4,6 +4,7 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <bit>
 #include <cmath>
 #include <set>
@@ -476,6 +477,7 @@ TEST_CASE("authored fire layers respect delay, lifetime and hose impact") {
     CHECK(lib->profiles.front().motion[15].y == doctest::Approx(50));
     layer.continuous = true;
     layer.delay = 0;
+    layer.rate = 100; // recycling at this rate would leave the end of the jet empty
     for (auto name : {"waterjet01", "watersplashes01", "useextinguish", "watercloud01"})
         lib->add(name, layer, 4);
     FireEffects fx;
@@ -493,6 +495,12 @@ TEST_CASE("authored fire layers respect delay, lifetime and hose impact") {
     CHECK(layers(4) == 0);
     frame.streams.push_back(stream(2, model::AgentKind::Water, {200, 0, 100}, {}));
     CHECK(layers(5) == 2);
+    const auto& emitters = fx.particles().emitters;
+    const auto jet = std::find_if(emitters.begin(), emitters.end(), [](const auto& e) {
+        return e.color0[0] == -200;
+    });
+    REQUIRE(jet != emitters.end());
+    CHECK(jet->timing[2] * jet->shape[3] == doctest::Approx(jet->shape[2]));
     frame.streams.front().extinguisher = true;
     CHECK(layers(6) == 1);
     frame.events.push_back({model::FireEventKind::AirDrop, {}});

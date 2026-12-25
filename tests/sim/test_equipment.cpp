@@ -287,6 +287,29 @@ TEST_CASE("sim equipment: no water without a connected hose") {
     CHECK_FALSE(sim.fire().is_burning(crate));
 }
 
+TEST_CASE("sim equipment: a connected hose can spray from farther away than an extinguisher") {
+    auto s = setup();
+    s.fire.params.fire_extinguish_time_scale = 0.001f;
+    Simulation sim(s);
+    const auto hydrant = spawn(sim, ObjectKind::Object, "hydrant.e4p", {});
+    const auto ff = spawn(sim, ObjectKind::Person, "", {100, 0, 0});
+    const auto crate = spawn(sim, ObjectKind::Object, "crate.e4p", {1100, 0, 0});
+    sim.execute(cmd::SetCommandable{ff, true});
+    sim.execute(cmd::SetEquipment{ff, model::kEquipFireExtinguisher});
+    sim.execute(cmd::Ignite{crate, {}, 0});
+    run(sim, 2);
+    REQUIRE(sim.world().mover(ff)->actions.empty());
+    sim.execute(cmd::SetEquipment{ff, model::kEquipFireHose});
+    sim.execute(cmd::ConnectHose{ff, hydrant, -1});
+    REQUIRE(sim.hose_of(ff));
+    run(sim, 2);
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.agent_jets.size() == 1);
+    CHECK(snap.agent_jets.front().source == ff);
+    CHECK(pos(sim, ff).x == doctest::Approx(100));
+}
+
 TEST_CASE("sim equipment: cooling keeps an object from catching fire") {
     Simulation sim(setup());
     const ObjectId crate = spawn(sim, ObjectKind::Object, "crate.e4p", {600, 0, 0});

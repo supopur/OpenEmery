@@ -8,6 +8,7 @@
 // a player's command runs); a script's own moves end a kept action, as every new order did in the
 // original.
 #include "oe/sim/simulation.hpp"
+#include "oe/sim/hand_reach.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
@@ -95,10 +96,10 @@ void Simulation::resume_sustained(Mover& m) {
         in_reach = water_available(*line);
     } else if (a.type == Action::Type::Extinguish && a.fire) {
         const auto f = fire_.fire(a.fire);
-        in_reach = f && distance_xy(pos, f->position) <= fire_.params().hand_range;
+        in_reach = f && distance_xy(pos, f->position) <= hand_reach(fire_.params(), line);
     } else {
         const std::uint32_t ts = world_.slot(a.other);
-        in_reach = ts != World::kNoSlot && distance_xy(pos, world_.position(ts)) <= fire_.params().hand_range;
+        in_reach = ts != World::kNoSlot && distance_xy(pos, world_.position(ts)) <= hand_reach(fire_.params(), line);
     }
     if (!in_reach) {
         end_sustained(m, false);
@@ -180,7 +181,7 @@ void Simulation::sustained_step(Mover& m) {
         goal = world_.position(ts);
         burning = fire_.is_burning(a.other);
     }
-    if (distance_xy(pos, goal) > fire_.params().hand_range * 1.05f) {
+    if (distance_xy(pos, goal) > hand_reach(fire_.params(), hose_of(m.id)) * 1.05f) {
         end_sustained(m, false); // walked out of reach (or the hose held it back short of it)
         return;
     }
