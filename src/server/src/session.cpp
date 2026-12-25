@@ -87,7 +87,7 @@ bool any_vehicle(const Entry& e) {
     return e.vehicle_type == 0 || e.vehicle_type == static_cast<std::uint32_t>(vt::kAllSquadVehicles);
 }
 
-const std::vector<std::string>& compat_list(const model::CompatRules& rules, const std::string& key) {
+const std::vector<std::string>& compat_list(const model::CompatRules& rules, const char* key) {
     static const std::vector<std::string> kNone;
     const auto it = rules.lists.find(key);
     return it == rules.lists.end() ? kNone : it->second;
