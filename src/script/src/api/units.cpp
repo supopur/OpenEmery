@@ -447,7 +447,9 @@ bool Vehicle::IsParking() const {
         return false;
     }
     const auto found = bridge::parking().find(id.value);
-    return found != bridge::parking().end() && found->second;
+    if (found != bridge::parking().end()) return found->second;
+    const auto* mover = mover_of(*this);
+    return mover && mover->initially_parked;
 }
 
 void Vehicle::SetParking(bool on) {

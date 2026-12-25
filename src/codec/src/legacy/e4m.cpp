@@ -630,7 +630,12 @@ template <class IO> void object(IO& io, MapObject& o) {
             io.fail("unknown vehicle sub-version " + hex(sub_version));
             return;
         }
-        x_bytes(io, o.extra, "vehicle_a", 10);
+        x_bytes(io, o.extra, "vehicle_a", 9);
+        {
+            std::uint8_t parked = o.parked ? 1 : 0;
+            io.u8(parked);
+            if constexpr (IO::kReading) o.parked = parked != 0;
+        }
         io.lstr16(o.path);
         // Older native imports stored the empty middle string as six opaque bytes.
         if (!IO::kReading && o.extra.find("vehicle_str2") == nullptr) {

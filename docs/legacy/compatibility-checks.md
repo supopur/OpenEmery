@@ -222,8 +222,11 @@ playback. The original uses elapsed time, so pauses can differ.
 ### Parking and pause flags
 
 The four combinations of parking and path pause returned independent
-values. A stationary vehicle starts with parking clear. `IsParking` reads
-the stored flag. Other effects of switching parking on traffic behaviour
+values. A newly spawned vehicle starts with parking clear, even at rest.
+A map vehicle starts with the [saved parking flag](../formats/e4m.md).
+`SetParking` overrides either default until the simulation is unbound.
+The crane and towing commands check this flag for intact vehicles.
+Other effects of switching parking on traffic behaviour
 remain unverified.
 
 ### Person value setters

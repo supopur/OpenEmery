@@ -34,6 +34,15 @@ int OpenDoor()
     return 1;
 }
 
+int CheckPlacement()
+{
+    Vehicle wreck(Find("wreck"));
+    Vehicle other(Find("other"));
+    if (!wreck.IsParking() || other.IsParking()) return -1;
+    wreck.SetParking(false);
+    return wreck.IsParking() ? -2 : 1;
+}
+
 int Speeds()
 {
     GameObject *car = Find("car");
@@ -100,6 +109,30 @@ ObjectId spawn(Simulation& sim, const char* proto, const char* name, Vec3 at, fl
 }
 
 } // namespace
+
+TEST_CASE("script: parking starts from the vehicle placement and allows a false override") {
+    model::Map map;
+    model::MapObject car;
+    car.kind = model::MapObjectKind::Vehicle;
+    car.prototype = "car.e4p";
+    car.id = 1;
+    car.name = "wreck";
+    car.parked = true;
+    map.objects.push_back(car);
+    car.id = 2;
+    car.name = "other";
+    car.parked = false;
+    map.objects.push_back(car);
+    Simulation sim(map, {});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("Scripts/Game/Command/parking_test.script", kScript);
+    REQUIRE(sid);
+    CHECK(call_int(**host, *sid, "CheckPlacement") == 1);
+    (*host)->set_simulation(nullptr);
+}
 
 TEST_CASE("script: parking stops short of an occupied marker and finds a free place") {
     SimSetup setup;

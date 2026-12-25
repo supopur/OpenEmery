@@ -452,6 +452,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         Mover& m = world_.ensure_mover(id, p);
         if (spec.kind == ObjectKind::Vehicle) {
             init_unit(m, o.prototype);
+            m.initially_parked = o.parked;
         } else {
             const std::optional<model::PersonTraits> traits =
                 setup.person_traits ? setup.person_traits(o) : std::nullopt;

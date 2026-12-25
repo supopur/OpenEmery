@@ -320,6 +320,7 @@ struct Mover {
     std::int32_t object_path = -1; // the map path a script gave it (SetObjectPath)
     float object_path_speed = 0;
     bool object_path_forward = true;
+    bool initially_parked = false; // Map placement default for Vehicle::IsParking.
     bool path_paused = false;      // it stands where it is on the path it follows (SetPathPaused)
     ObjectId house;                   // people: the building they are in
     bool walked_in = false;           // through its door (not a script's SetEnteredHouseID)

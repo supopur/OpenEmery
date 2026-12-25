@@ -243,7 +243,7 @@ TEST_CASE("e4m: older native vehicle imports store an empty middle string as byt
     Map m = minimal_map();
     MapObject car = object(MapObjectKind::Vehicle, 1);
     set_ints(car.extra, {{"sub_ver", 0x108}});
-    set_hex(car.extra, "vehicle_a", 10);
+    set_hex(car.extra, "vehicle_a", 9);
     set_hex(car.extra, "vehicle_b", 6);
     set_hex(car.extra, "vehicle_c", 8);
     car.linked_object = "patient";
@@ -265,9 +265,10 @@ TEST_CASE("e4m: every record kind round-trips") {
     m.objects.back().children = {1};
 
     MapObject car = object(MapObjectKind::Vehicle, 3);
+    car.parked = true;
     car.path = "traffic_car04";
     set_ints(car.extra, {{"sub_ver", 0x108}});
-    set_hex(car.extra, "vehicle_a", 10);
+    set_hex(car.extra, "vehicle_a", 9);
     car.extra.set("vehicle_str2", std::string("second_path"));
     set_hex(car.extra, "vehicle_c", 8);
     car.linked_object = "ccarp_10";

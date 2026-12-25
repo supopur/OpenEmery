@@ -90,9 +90,12 @@ Objects are `[[object]]` blocks, everything else a block named by its kind (`[[d
 - `map_id`: the number the game's records and scripts use.
 - objects: `kind`, `name`, `category`, `prototype`, `position`, `rotation` (9 numbers, row by row),
   `bounds`, `scale`, `group`, `hidden`, `locked`, `children`, `animation`, `commands`, `path`,
+  `parked` (initial vehicle parking flag, false by default),
   `object_flags` (unsigned 32-bit mask) and `linked_object` (name, e.g. a trapped driver).
   Earlier conversions stored the last two in `extra` as `flags` and `linked_object`.
-  The reader promotes them when opening these maps.
+  The reader promotes them when opening these maps. For earlier vehicle imports
+  it also moves the last byte of a ten-byte `extra.vehicle_a` to `parked`.
+  An explicit `parked` value takes priority.
 - others: `name`, `reference`, `bounds`, `points`, `widths`, `path_mode`, `spawn_*`, `area`,
   `choice`, `mesh`, `waiting`.
 - `extra`: what the legacy record has that has no name yet, kept as it is (long byte runs as hex).

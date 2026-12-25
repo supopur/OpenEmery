@@ -121,6 +121,11 @@ for these buildings, including bit 6 for accessibility. See [open houses](../leg
 Subtype suffixes immediately follow `sub_ver`:
 - **`0x2` Object / `0x4` House / `0x2000` OpenHouse** (`sub_ver == 0x101`): 0 additional bytes (**confirmed**).
 - **`0x8` Vehicle** (`sub_ver == 0x108`): `10B + lstr16 str1` (assigned path name, e.g. `"traffic_car04"`) `+ lstr16 str2 + lstr16 str3` (paired object name, `MapObject::linked_object`, e.g. `"ccarp_10"`) `+ 8B` (**confirmed**).
+  Byte 9 of the ten-byte prefix (zero-based) is the vehicle's initial parking
+  flag. A set byte lets a recovery crew target a parked vehicle even at full
+  energy. This is separate from the transportable and recoverable object flags.
+  The codec stores the first nine bytes in `extra.vehicle_a` and the parking
+  flag in `MapObject::parked`.
   The middle string is empty (six bytes) in the original survey, but some mods
   populate it with a non-empty string. Its meaning is **unknown**. Treating it as
   fixed padding makes the next length start inside the string. The codec

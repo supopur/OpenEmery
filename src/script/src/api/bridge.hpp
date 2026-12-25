@@ -100,7 +100,7 @@ Person* borrow_person(sim::ObjectId id);
 Vehicle* borrow_vehicle(sim::ObjectId id);
 
 sim::WeatherControls& legacy_weather();
-// Vehicle::SetParking by object id; unset vehicles park while they stand.
+// Vehicle::SetParking by object id; unset vehicles retain the map placement flag.
 std::unordered_map<std::uint32_t, bool>& parking();
 // GameObject::SetPlacement by object id: the FloorPlacement value, none if unset.
 std::unordered_map<std::uint32_t, int>& placement();

@@ -734,6 +734,7 @@ Table object_table(const MapObject& o, const NativeObject& n) {
     if (o.object_flags != 0) {
         put(t, "object_flags", Value(static_cast<std::int64_t>(o.object_flags)));
     }
+    if (o.parked) put(t, "parked", Value(true));
     put_text(t, "linked_object", o.linked_object);
     put_extra(t, "extra", o.extra);
     return t;
@@ -781,12 +782,20 @@ void read_object(const Table& table, Problem& problem, const std::string& where,
     o.path = f.text("path");
     o.extra = f.node("extra");
     o.object_flags = f.u32("object_flags");
+    o.parked = f.flag("parked");
     o.linked_object = f.text("linked_object");
-    // Early conversions kept both fields in extra. Only promote the old object
+    // Early conversions kept placement fields in extra. Only promote the old object
     // records so arbitrary properties with the same names survive a round trip.
     if (o.extra.find("gover") && o.extra.find("sub_ver")) {
         if (!table.find("object_flags")) {
             o.object_flags = static_cast<std::uint32_t>(o.extra.get_int("flags").value_or(0));
+        }
+        // Old imports kept the parking byte in the ten-byte vehicle prefix.
+        if (o.kind == MapObjectKind::Vehicle) {
+            if (const auto prefix = o.extra.get_string("vehicle_a"); prefix && prefix->size() == 20) {
+                if (!table.find("parked")) o.parked = prefix->substr(18) != "00";
+                o.extra.set("vehicle_a", prefix->substr(0, 18));
+            }
         }
         if (!table.find("linked_object") && o.kind == MapObjectKind::Vehicle) {
             o.linked_object = o.extra.get_string("linked_object").value_or("");

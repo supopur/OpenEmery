@@ -97,6 +97,7 @@ NativeMap full_map() {
     o.animation = "idle";
     o.commands = {"Command_A", "Command_B"};
     o.path = "route";
+    o.parked = true;
     o.object_flags = 0x80000011u;
     o.linked_object = "driver";
     o.extra = awkward_node();
@@ -223,6 +224,8 @@ TEST_CASE("native map: everything reads back the same, in the same bytes") {
 TEST_CASE("native map: early conversions keep vehicle flags and the trapped person's name") {
     NativeMap map = full_map();
     auto& car = map.map.objects.front();
+    car.parked = false;
+    car.extra.set("vehicle_a", std::string("00409c4500409c450001"));
     car.object_flags = 0;
     car.linked_object.clear();
     car.extra.set("gover", 0x118);
@@ -234,6 +237,8 @@ TEST_CASE("native map: early conversions keep vehicle flags and the trapped pers
     const auto read = codec::native::read_map(*files);
     REQUIRE(read.ok());
     const auto& restored = read->map.objects.front();
+    CHECK(restored.parked);
+    CHECK(restored.extra.get_string("vehicle_a") == "00409c4500409c4500");
     CHECK(restored.object_flags == 2449);
     CHECK(restored.linked_object == "driver");
     CHECK_FALSE(restored.extra.find("flags"));
