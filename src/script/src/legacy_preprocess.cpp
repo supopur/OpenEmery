@@ -13,7 +13,7 @@ using namespace std::string_view_literals;
 
 namespace {
 
-enum class Tok { Ident, Punct, Other, End };
+enum class Tok { Ident, Punct, Other, Directive, End };
 
 struct Token {
     Tok kind = Tok::End;
@@ -22,10 +22,12 @@ struct Token {
 };
 
 // A C++ token scanner that skips comments, string and character literals and
-// preprocessor lines. Enough for finding `object` declarations and braces.
+// preprocessor lines (or returns them as Tok::Directive when emit_directives is set).
+// Enough for finding `object` declarations, braces, and top-level `#include`s.
 class Scanner {
 public:
-    explicit Scanner(std::string_view s) : s_(s) {}
+    explicit Scanner(std::string_view s, bool emit_directives = false)
+        : s_(s), emit_directives_(emit_directives) {}
 
     Token next()
     {
@@ -38,7 +40,13 @@ public:
             return t;
         }
         const char c = s_[pos_];
-        if (is_ident_start(c)) {
+        if (c == '#' && emit_directives_ && at_line_start_) {
+            while (pos_ < s_.size() && s_[pos_] != '\n') {
+                if (s_[pos_] == '\\' && pos_ + 1 < s_.size()) ++pos_;
+                ++pos_;
+            }
+            t.kind = Tok::Directive;
+        } else if (is_ident_start(c)) {
             while (pos_ < s_.size() && is_ident_char(s_[pos_])) ++pos_;
             t.kind = Tok::Ident;
         } else if (std::isdigit(static_cast<unsigned char>(c))) {
@@ -88,11 +96,16 @@ private:
                 const std::size_t close = s_.find("*/", pos_ + 2);
                 pos_ = close == std::string_view::npos ? s_.size() : close + 2;
             } else if (c == '#' && line_start) {
+                if (emit_directives_) {
+                    at_line_start_ = true;
+                    return;
+                }
                 while (pos_ < s_.size() && s_[pos_] != '\n') {
                     if (s_[pos_] == '\\' && pos_ + 1 < s_.size()) ++pos_;
                     ++pos_;
                 }
             } else {
+                at_line_start_ = line_start;
                 return;
             }
         }
@@ -100,6 +113,8 @@ private:
 
     std::string_view s_;
     std::size_t pos_ = 0;
+    bool emit_directives_ = false;
+    bool at_line_start_ = false;
 };
 
 struct Edit {
@@ -302,16 +317,18 @@ PreprocessedScript preprocess_legacy_script(std::string_view input, std::string_
     PreprocessedScript out;
     out.namespace_name = namespace_for(path);
 
-    // Line ends become '\n'; a UTF-8 byte order mark goes.
+    const std::string decoded = text::decode_legacy_text(
+        ByteView(reinterpret_cast<const std::uint8_t*>(input.data()), input.size()));
+
+    // Line ends become '\n'.
     std::string text;
-    text.reserve(input.size());
-    if (input.substr(0, 3) == "\xEF\xBB\xBF") input.remove_prefix(3);
-    for (std::size_t i = 0; i < input.size(); ++i) {
-        if (input[i] == '\r') {
+    text.reserve(decoded.size());
+    for (std::size_t i = 0; i < decoded.size(); ++i) {
+        if (decoded[i] == '\r') {
             text += '\n';
-            if (i + 1 < input.size() && input[i + 1] == '\n') ++i;
+            if (i + 1 < decoded.size() && decoded[i + 1] == '\n') ++i;
         } else {
-            text += input[i];
+            text += decoded[i];
         }
     }
     // Brandweer Helmond has a stray SOH after a quoted argument. Keep
@@ -329,14 +346,35 @@ PreprocessedScript preprocess_legacy_script(std::string_view input, std::string_
     const std::string_view s = text;
 
     std::vector<Edit> edits;
-    Scanner sc(s);
+    std::string hoisted;
+    Scanner sc(s, /*emit_directives=*/true);
     int depth = 0;
     auto tok_is = [&](const Token& t, std::string_view what) {
         return t.end - t.begin == what.size() && s.substr(t.begin, t.end - t.begin) == what;
     };
     auto str = [&](const Token& t) { return std::string(s.substr(t.begin, t.end - t.begin)); };
+    auto is_include_directive = [](std::string_view dir) {
+        std::size_t p = 1;
+        while (p < dir.size() && (dir[p] == ' ' || dir[p] == '\t')) ++p;
+        if (!dir.substr(p).starts_with("include")) return false;
+        p += 7;
+        if (p >= dir.size() || (dir[p] != ' ' && dir[p] != '\t' && dir[p] != '<' && dir[p] != '"')) return false;
+        while (p < dir.size() && (dir[p] == ' ' || dir[p] == '\t')) ++p;
+        return p < dir.size() && (dir[p] == '<' || dir[p] == '"');
+    };
 
     for (Token t = sc.next(); t.kind != Tok::End; t = sc.next()) {
+        if (t.kind == Tok::Directive) {
+            if (depth == 0) {
+                const std::string_view dir = s.substr(t.begin, t.end - t.begin);
+                if (is_include_directive(dir)) {
+                    hoisted.append(dir);
+                    hoisted += '\n';
+                    edits.push_back({t.begin, t.end, newlines_in(dir)});
+                }
+            }
+            continue;
+        }
         if (t.kind == Tok::Punct) {
             if (s[t.begin] == '{') ++depth;
             if (s[t.begin] == '}') depth = std::max(0, depth - 1);
@@ -443,9 +481,14 @@ PreprocessedScript preprocess_legacy_script(std::string_view input, std::string_
     }
 
     std::stable_sort(edits.begin(), edits.end(), [](const Edit& a, const Edit& b) { return a.begin < b.begin; });
-    std::string result = "namespace " + out.namespace_name + " { const int PROCESS_ID = " +
-                         std::to_string(process_id) + "; ";
-    result.reserve(s.size() + 256);
+    std::string result;
+    result.reserve(s.size() + hoisted.size() + 256);
+    if (!hoisted.empty()) {
+        result += hoisted;
+        result += "#line 1\n";
+    }
+    result += "namespace " + out.namespace_name + " { const int PROCESS_ID = " +
+              std::to_string(process_id) + "; ";
     std::size_t at = 0;
     for (const Edit& e : edits) {
         result.append(s.substr(at, e.begin - at));

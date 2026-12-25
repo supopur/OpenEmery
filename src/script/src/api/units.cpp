@@ -246,8 +246,13 @@ void GameObject::PushActionMove(ActionInsertMode mode, const Vector& target, boo
 }
 
 void GameObject::PushActionMove(ActionInsertMode mode, Actor* target, TargetPoint tp, bool) {
-    if (bridge::valid_ptr(target) && (bridge::as_object(*target) || bridge::as_fire(*target))) {
+    if (!bridge::valid_ptr(target)) {
+        return;
+    }
+    if (bridge::as_object(*target) || bridge::as_fire(*target)) {
         push_move(*this, mode, target_point_of(*target, this, tp));
+    } else if (target->IsValid()) {
+        push_move(*this, mode, bridge::vec_from_legacy(target->GetPosition()));
     }
 }
 

@@ -415,3 +415,48 @@ bool Shift() { return Input::LShiftPressed(); }
     set_left_shift(false);
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: PushActionMove targets virtual object and spawn point actors") {
+    model::Map map;
+    model::MapEntity area;
+    area.kind = model::MapEntityKind::VirtualObject;
+    area.name = "staging";
+    area.area.emplace();
+    area.area->points = {{400, 100, 0}, {600, 100, 0}, {600, 300, 0}, {400, 300, 0}};
+    map.entities.push_back(area);
+
+    model::MapEntity sp;
+    sp.kind = model::MapEntityKind::SpawnPoint;
+    sp.name = "entry";
+    sp.points = {{900, 200, 0}};
+    map.entities.push_back(sp);
+
+    Simulation sim(map, unit_setup());
+    const ObjectId medic = spawn(sim, ObjectKind::Person, "ff.e4p", "medic", {0, 0, 0});
+
+    vfs::Vfs empty_vfs;
+    auto host_res = LegacyScriptHost::create(empty_vfs);
+    REQUIRE(host_res);
+    auto& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("Scripts/Game/Command/move_actor_test.script", R"(
+int MoveToActors()
+{
+    GameObjectList objs = Game::GetGameObjects("medic");
+    GameObject *medic = objs.GetObject(0);
+    ActorList areas = Game::GetActors("staging");
+    ActorList spawns = Game::GetActors("entry");
+    if (!medic || areas.GetNumActors() != 1 || spawns.GetNumActors() != 1) return -1;
+    medic->PushActionMove(ACTION_NEWLIST, areas.GetActor(0), TARGET_ANY);
+    if (medic->GetNumActions() != 1) return -2;
+    medic->PushActionMove(ACTION_APPEND, spawns.GetActor(0), TARGET_ANY);
+    if (medic->GetNumActions() != 2) return -3;
+    return 1;
+}
+)");
+    REQUIRE(sid);
+    CHECK(call_int(host, *sid, "MoveToActors") == 1);
+    REQUIRE(run_until_idle(sim, medic, 60));
+    CHECK(distance_xy(pos(sim, medic), {900, 200, 0}) < 1);
+    host.set_simulation(nullptr);
+}

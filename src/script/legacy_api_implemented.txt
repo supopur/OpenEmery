@@ -872,6 +872,7 @@ Audio::UpdatePos(int,const Vector&,const bool)
 Audio::SetVolume(int,float)
 GameObject::AttachSound(int)
 GameObject::UnattachSound(int)
+Actor::AttachSound(int)
 Actor::UnattachSound(int)
 
 # Text for the players (api/messages.cpp)

@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1669;
+const std::size_t kFunctionCount = 1670;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -38,6 +38,7 @@ const FunctionInfo kFunctions[] = {
     {"Actor", "UnattachSound", "void Actor::UnattachSound(int)", true},
     {"Actor", "IsInsideVirtualObject", "bool Actor::IsInsideVirtualObject(Vector&)", true},
     {"Actor", "AddPassenger", "bool Actor::AddPassenger(Person*)", true},
+    {"Actor", "AttachSound", "void Actor::AttachSound(int)", true},
     {"Actor", "GetPosition", "void Actor::GetPosition(float&, float&, float&) const", true},
     {"Audio", "PlaySample", "int Audio::PlaySample(const char*)", true},
     {"Audio", "PlaySample3D", "int Audio::PlaySample3D(const char*, const Vector&, bool)", true},
@@ -2215,7 +2216,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1669] = {};
+std::uint64_t g_call_counts[1670] = {};
 
 void* neutral_object(std::string_view class_name)
 {

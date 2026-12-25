@@ -327,3 +327,45 @@ TEST_CASE("script: sounds, messages, virtual objects and placement") {
 
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: Actor::AttachSound attaches sound via Actor handle") {
+    Files files;
+    Simulation sim(SimSetup{});
+    const ObjectId car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "mod:Prototypes/car.e4p", "car", {0, 0, 0}, 0, PlayerId{1}});
+
+    auto host_res = LegacyScriptHost::create(files.vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("Scripts/Game/Command/actor_sound.script", R"(
+int Attach()
+{
+    ActorList l = Game::GetActors("car");
+    if (l.GetNumActors() != 1) return -1;
+    Actor *a = l.GetActor(0);
+    int id = Audio::PlaySample3D("mod:Audio/one.wav", Vector(0.f, 0.f, 0.f), true);
+    if (id == 0) return -2;
+    a->AttachSound(id);
+    return id;
+}
+void Detach(int id)
+{
+    ActorList l = Game::GetActors("car");
+    Actor *a = l.GetActor(0);
+    a->UnattachSound(id);
+    Audio::StopSample(id);
+}
+)");
+    REQUIRE(sid);
+
+    const std::int64_t id = call_int(host, *sid, "Attach");
+    REQUIRE(id > 0);
+    REQUIRE(sim.sounds().size() == 1);
+    CHECK(sim.sounds()[0].object == car);
+
+    const Value args[] = {id};
+    REQUIRE(host.call_function(*sid, "Detach", args));
+    CHECK(sim.sounds().empty());
+    host.set_simulation(nullptr);
+}

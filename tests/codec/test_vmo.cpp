@@ -196,14 +196,8 @@ TEST_CASE("implausible counts fail before allocating") {
 
 TEST_CASE("inconsistent counts are rejected") {
     Bytes b = sample_file(false);
-    b[0x08] = 5; // header total keys
-    auto r = read_vmo(b);
-    REQUIRE(!r.ok());
-    CHECK(r.error().message.find("key total") != std::string::npos);
-
-    b = sample_file(false);
     b[0x0c] = 3; // header bone count
-    r = read_vmo(b);
+    auto r = read_vmo(b);
     REQUIRE(!r.ok());
     CHECK(r.error().message.find("bones") != std::string::npos);
 
@@ -216,6 +210,23 @@ TEST_CASE("inconsistent counts are rejected") {
     w.u32(0);
     w.u32(20);
     CHECK(!read_vmo(w.b).ok());
+}
+
+TEST_CASE("mismatched header key total is accepted when clips and EOF are valid") {
+    for (std::uint8_t total : {std::uint8_t{0}, std::uint8_t{5}, std::uint8_t{99}}) {
+        Bytes b = sample_file(false);
+        b[0x08] = total; // header total keys (actual sum is 4)
+        auto r = read_vmo(b);
+        REQUIRE_MESSAGE(r.ok(), r.error().message);
+        check_sample(*r);
+    }
+
+    Bytes b = sample_file(false);
+    b[0x08] = 5;
+    b.push_back(0);
+    auto r = read_vmo(b);
+    REQUIRE(!r.ok());
+    CHECK(r.error().message.find("trailing") != std::string::npos);
 }
 
 TEST_CASE("fields of unknown meaning must have their known values") {

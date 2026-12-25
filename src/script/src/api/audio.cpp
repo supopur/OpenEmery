@@ -131,6 +131,7 @@ void Game::StopAmbientSound(const char* name) { set_ambient(name, 0.0f, false); 
 
 void GameObject::AttachSound(int id) { attach_sound(*this, id, true); }
 void GameObject::UnattachSound(int id) { attach_sound(*this, id, false); }
+void Actor::AttachSound(int id) { attach_sound(*this, id, true); }
 void Actor::UnattachSound(int id) { attach_sound(*this, id, false); }
 
 } // namespace oe::legacy_api

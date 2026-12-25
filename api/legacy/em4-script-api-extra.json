@@ -11,6 +11,12 @@
           "returns": "bool",
           "params": [{"type": "Person*", "default": null}],
           "status": "OpenEmery compatibility overload for vehicle targets, original support unknown"
+        },
+        {
+          "name": "AttachSound",
+          "returns": "void",
+          "params": [{"type": "int", "default": null}],
+          "status": "OpenEmery compatibility overload matching GameObject::AttachSound(int) and Actor::UnattachSound(int), original support unknown"
         }
       ]
     },

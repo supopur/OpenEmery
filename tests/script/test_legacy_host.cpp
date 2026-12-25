@@ -1,3 +1,4 @@
+#include "oe/core/text.hpp"
 #include "oe/script/legacy_api_table.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/script/legacy_preprocess.hpp"
@@ -156,6 +157,47 @@ TEST_CASE("legacy source tolerates a stray SOH after a string argument")
                                               "control.script", 1);
     REQUIRE(pp.warnings.size() == 1);
     CHECK(pp.source.find("log(\"a\x01z\" );") != std::string::npos);
+}
+
+TEST_CASE("legacy preprocessing decodes Windows-1252 / Latin-1 text to UTF-8")
+{
+    const std::string raw = "// \xE4\xF6\xFC\xDF \xC4\xD6\xDC \x80\nvoid F() {}\n";
+    const auto pp = preprocess_legacy_script(raw, "umlaut.script", 1);
+    CHECK(oe::text::is_valid_utf8(pp.source));
+    CHECK(pp.source.find("// \xC3\xA4\xC3\xB6\xC3\xBC\xC3\x9F \xC3\x84\xC3\x96\xC3\x9C \xE2\x82\xAC") !=
+          std::string::npos);
+}
+
+TEST_CASE("legacy preprocessing hoists top-level #include directives above the namespace")
+{
+    const std::string src =
+        "#include <stdio.h>\n"
+        "#ifdef SOME_FLAG\n"
+        "#include \"helper.h\"\n"
+        "#endif\n"
+        "// #include <ignored_in_comment.h>\n"
+        "object IncTest : CommandScript\n"
+        "{\n"
+        "    void Foo() {\n"
+        "        // #include <inside_braces.h>\n"
+        "    }\n"
+        "};\n";
+    const auto pp = preprocess_legacy_script(src, "inc.script", 3);
+    const std::size_t inc_stdio = pp.source.find("#include <stdio.h>\n");
+    const std::size_t inc_helper = pp.source.find("#include \"helper.h\"\n");
+    const std::size_t ns_pos = pp.source.find("namespace " + pp.namespace_name + " {");
+    REQUIRE(inc_stdio != std::string::npos);
+    REQUIRE(inc_helper != std::string::npos);
+    REQUIRE(ns_pos != std::string::npos);
+    CHECK(inc_stdio < ns_pos);
+    CHECK(inc_helper < ns_pos);
+    CHECK(pp.source.find("#line 1\n") < ns_pos);
+    // Directives other than top-level #include remain inside the namespace.
+    CHECK(pp.source.find("#ifdef SOME_FLAG\n") > ns_pos);
+    CHECK(pp.source.find("#endif\n") > ns_pos);
+    // Original object line number is unchanged.
+    REQUIRE(pp.objects.size() == 1);
+    CHECK(pp.objects[0].line == 6);
 }
 
 TEST_CASE("loop switch without a matching case stops at its closing brace")

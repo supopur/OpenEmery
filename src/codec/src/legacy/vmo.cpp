@@ -94,23 +94,18 @@ private:
             return fail("file without clips declares " + std::to_string(*n_bones) + " bones");
         }
         n_bones_ = *n_bones;
-        total_keys_ = *total_keys;
         set.clips.resize(*n_clips);
         return true;
     }
 
     bool clips(model::SkeletalAnimationSet& set) {
-        std::uint64_t keys = 0;
         for (auto& c : set.clips) {
             if (!clip(c)) {
                 return false;
             }
-            keys += c.key_times_ms.size();
         }
-        if (keys != total_keys_) {
-            return fail("header key total " + std::to_string(total_keys_) + " does not match the clips' " +
-                        std::to_string(keys));
-        }
+        // Some mod .vmo files ship a header key total that disagrees with the sum of
+        // clip keys even though every clip and EOF are valid; accept them when EOF matches.
         if (!r_.at_end()) {
             return fail(std::to_string(r_.remaining()) + " trailing bytes");
         }
@@ -244,7 +239,6 @@ private:
     std::string error_;
     bool wide_ = false;
     std::uint32_t n_bones_ = 0;
-    std::uint32_t total_keys_ = 0;
 };
 
 // UTF-8 to Windows-1252. Fails on code points the code page cannot hold and on

@@ -139,6 +139,7 @@ public:
     void UnattachSound(int);
     bool IsInsideVirtualObject(Vector&);
     bool AddPassenger(Person*);
+    void AttachSound(int);
     void GetPosition(float&, float&, float&) const;
     virtual ~Actor();
     std::uint32_t oe_id_ = 0;

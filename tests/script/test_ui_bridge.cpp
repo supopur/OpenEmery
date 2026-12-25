@@ -285,3 +285,22 @@ int Clicks() { return g_clicks; }
     CHECK(call_int(host, *sid, "Clicks") == 5);
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: Audio texture video calls work safely when simulation is unbound") {
+    vfs::Vfs vfs;
+    auto host_res = LegacyScriptHost::create(vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    auto sid = host.load_source("unbound_video.script", R"(
+int Exercise()
+{
+    if (!Audio::PlayTextureVideo("screen", "intro.mpg", true)) return -1;
+    if (!Audio::IsTextureVideoPlaying("screen")) return -2;
+    if (!Audio::StopTextureVideo("screen")) return -3;
+    if (Audio::IsTextureVideoPlaying("screen")) return -4;
+    return 1;
+}
+)");
+    REQUIRE(sid);
+    CHECK(call_int(host, *sid, "Exercise") == 1);
+}
