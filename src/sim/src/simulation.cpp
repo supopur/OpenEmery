@@ -3485,6 +3485,19 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (inside || !v || m.vehicle_like()) {
             return false;
         }
+        // The script may already have walked to the rear loading point. Do
+        // not then send the escort around the vehicle to a crew door. On
+        // vehicles without a rear door the target is just behind the body.
+        constexpr float gap = 60;
+        auto rear = door_point(v->id, model::DoorUse::Special, pos, false, gap);
+        if (!rear) {
+            const Vec3 forward{std::cos(v->heading), std::sin(v->heading), 0};
+            rear = world_.position(v->slot) - forward * (v->params.length * 0.5f + gap);
+        }
+        if (distance_xy(pos, *rear) <= gap) {
+            reset_route(m);
+            return true;
+        }
         return plan_walk(m, pos, vehicle_door(*v, pos)) || plan_walk(m, pos, world_.position(v->slot));
     }
     case Action::Type::ReturnToBase: {

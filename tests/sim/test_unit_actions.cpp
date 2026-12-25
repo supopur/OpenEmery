@@ -159,6 +159,21 @@ TEST_CASE("unit actions: doors, seats and transport places come from the unit pr
     CHECK(distance_xy(pos(sim, a), pos(sim, b)) >= 44);
 }
 
+TEST_CASE("unit actions: an escort at the rear loading point stays there to load a prisoner") {
+    auto setup = unit_setup();
+    SUBCASE("rear door") {}
+    SUBCASE("rear of a car with only a crew door") { setup.units.at("rtw.e4p").doors.resize(1); }
+    Simulation sim(setup);
+    const auto car = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "car", {0, 0, 0});
+    const Vec3 rear = sim.door_point(car, model::DoorUse::Special, {}, false, 60).value_or(Vec3{-210, 0, 0});
+    const auto officer = spawn(sim, ObjectKind::Person, "", "officer", rear);
+    const auto prisoner = spawn(sim, ObjectKind::Person, "", "prisoner", {-250, 50, 0});
+    sim.execute(cmd::PutInVehicle{officer, car, prisoner});
+    sim.tick();
+    CHECK(sim.world().mover(prisoner)->vehicle == car);
+    CHECK(distance_xy(pos(sim, officer), rear) < 1);
+}
+
 TEST_CASE("unit actions: a person is put into a transport place") {
     Simulation sim(unit_setup());
     const ObjectId rtw = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "rtw", {0, 0, 0});

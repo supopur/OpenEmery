@@ -14,7 +14,9 @@ stretcher work by loading patients directly. Extra responders and suppression
 equipment are spawned without charge. The tests do not establish that the
 missions are playable within the available time, budget and command options.
 Mission 15's suspects are arrested, loaded and taken to base through client orders,
-with teleported journeys.
+with teleported journeys. The test clears the entry lane after each dispatch
+so the server can send the next patrol. Each patrol needs its own free parking
+space and an accessible door for the officer.
 
 | Mission | Exercised | Still to check |
 |---|---|---|

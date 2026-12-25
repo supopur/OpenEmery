@@ -62,11 +62,16 @@ inline void player_escort_all(Scene& scene, const std::vector<sim::ObjectId>& su
         REQUIRE(world.mover(car));
         REQUIRE_FALSE(world.mover(car)->passengers.empty());
         teams.push_back({suspect, car, world.mover(car)->passengers.front(), scene.at(car)});
+        // Clear the shared entry before requesting another patrol. Otherwise
+        // the server queues it until the first car has driven off the lane.
+        auto park = scene.at(suspect);
+        park.x += 350;
+        // Suspects may stand closer together than the width of a patrol car.
+        const auto bay = scene.s.nearest_free_place(car, park, world.mover(car)->heading, 2000);
+        REQUIRE(bay);
+        scene.teleport(car, *bay);
     }
     for (const auto& t : teams) {
-        auto park = scene.at(t.suspect);
-        park.x += 350;
-        scene.teleport(t.car, park);
         order(scene, t.car, "EmptyCar", t.car);
     }
     for (const auto& t : teams) {
@@ -79,7 +84,9 @@ inline void player_escort_all(Scene& scene, const std::vector<sim::ObjectId>& su
     for (const auto& t : teams) {
         CAPTURE(world.name(world.slot(t.suspect)));
         REQUIRE(scene.until([&] { return world.mover(t.cop)->linked == t.suspect; }, 300));
-        scene.teleport(t.cop, scene.at(t.car));
+        const auto door = scene.s.door_point(t.car, model::DoorUse::Person, scene.at(t.cop));
+        REQUIRE(door);
+        scene.teleport(t.cop, *door);
         order(scene, t.cop, "PutInCar", t.car);
     }
     for (const auto& t : teams) {
