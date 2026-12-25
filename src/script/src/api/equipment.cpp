@@ -166,11 +166,20 @@ void GameObject::ClearFlag(int flag) {
 }
 
 void GameObject::SetFlags(int flags) {
-    set_flags(*this, static_cast<std::uint32_t>(flags));
+    sim::ObjectId id;
+    if (bound(*this, id)) {
+        const auto mask = static_cast<std::uint32_t>(flags);
+        set_flags(*this, mask);
+        bridge::execute(sim::cmd::SetHidden{id, (mask & kFlagHidden) != 0});
+    }
 }
 
 void GameObject::ClearFlags() {
-    set_flags(*this, 0);
+    sim::ObjectId id;
+    if (bound(*this, id)) {
+        set_flags(*this, 0);
+        bridge::execute(sim::cmd::SetHidden{id, false});
+    }
 }
 
 // --- GameObject: hoses and hydrants ------------------------------------------

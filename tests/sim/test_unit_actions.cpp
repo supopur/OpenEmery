@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <limits>
 
 using namespace oe;
 using namespace oe::sim;
@@ -657,4 +658,52 @@ TEST_CASE("unit actions: a returning patrol at a two-lane map gate can leave wit
     sim.tick();
     CHECK_FALSE(sim.world().exists(car));
     CHECK_FALSE(sim.world().exists(person));
+}
+
+TEST_CASE("unit actions: non-finite MoveTo and MoveWithHose targets are rejected") {
+    Simulation sim(unit_setup());
+    const auto p = spawn(sim, ObjectKind::Person, "", "p", {0, 0, 0});
+    const auto v = spawn(sim, ObjectKind::Vehicle, "rtw.e4p", "rtw", {300, 0, 0});
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float inf = std::numeric_limits<float>::infinity();
+
+    auto has_rejected = [&] {
+        sim.tick();
+        return std::ranges::any_of(sim.events(), [](const auto& e) {
+            return std::holds_alternative<event::CommandRejected>(e);
+        });
+    };
+
+    sim.execute(cmd::MoveTo{p, {nan, 0, 0}});
+    CHECK(sim.world().mover(p)->actions.empty());
+    CHECK(has_rejected());
+
+    sim.execute(cmd::MoveTo{p, {0, inf, 0}});
+    CHECK(sim.world().mover(p)->actions.empty());
+    CHECK(has_rejected());
+
+    sim.execute(cmd::MoveWithHose{p, {0, 0, -inf}});
+    CHECK(sim.world().mover(p)->actions.empty());
+    CHECK(has_rejected());
+
+    sim.execute(cmd::MoveWithHose{v, {100, 0, 0}});
+    CHECK(sim.world().mover(v)->actions.empty());
+    CHECK(has_rejected());
+}
+
+TEST_CASE("open house: non-squad person crossing doorway closes door when no squad is inside") {
+    Simulation sim(unit_setup());
+    const auto h = spawn(sim, ObjectKind::OpenHouse, "house.e4p", "house", {});
+    const auto civ = spawn(sim, ObjectKind::Person, "", "civ", {0, -360, 0});
+
+    sim.execute(cmd::EnterHouse{civ, h});
+    REQUIRE(run_until_idle(sim, civ, 10));
+    CHECK(sim.world().mover(civ)->house == h);
+    REQUIRE(sim.world().house_state(h).doors.contains(7700));
+    CHECK_FALSE(sim.world().house_state(h).doors.at(7700).first);
+
+    sim.execute(cmd::LeaveHouse{civ, {}});
+    REQUIRE(run_until_idle(sim, civ, 10));
+    CHECK_FALSE(sim.world().mover(civ)->house);
+    CHECK_FALSE(sim.world().house_state(h).doors.at(7700).first);
 }

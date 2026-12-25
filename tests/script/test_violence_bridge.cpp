@@ -182,6 +182,8 @@ int Aiming()
 
 int Car()
 {
+    Vehicle fake(Find("victim"));
+    if (fake.AddRifleToGetawayCar()) return -7;
     Vehicle v(Find("car"));
     if (v.GetAutoShoot()) return -1;
     if (!v.AddRifleToGetawayCar()) return -2;

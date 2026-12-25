@@ -590,7 +590,9 @@ bool Simulation::apply_equipment(const CommandMessage& msg) {
                         disconnect_hose(c.person);
                     }
                 } else if constexpr (std::is_same_v<T, cmd::MoveWithHose>) {
-                    if (check_mover(c.object)) {
+                    if (!std::isfinite(c.target.x) || !std::isfinite(c.target.y) || !std::isfinite(c.target.z)) {
+                        reject("invalid target");
+                    } else if (check_person(c.object)) {
                         Action a = action(Action::Type::MoveWithHose);
                         a.target = c.target;
                         prepare_move(*world_.mover(c.object), c.keep_action, c.insert);

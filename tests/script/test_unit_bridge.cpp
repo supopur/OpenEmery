@@ -339,9 +339,15 @@ TEST_CASE("script: unit actions move units in the simulation") {
         REQUIRE(ok);
         return std::get<bool>(*ok);
     };
-    CHECK_FALSE(accepts(0));
-    sim.execute(cmd::ShowCeiling{house, false});
+    // An unlocked OpenHouse can be entered even while its roof is still closed (kRoofOff unset),
+    // unless its entrance door is locked or a door child itself is targeted.
+    CHECK((sim.world().flags(sim.world().slot(house)) & sim::kRoofOff) == 0);
+    CHECK(accepts(0));
     CHECK_FALSE(accepts(7700));
+    sim.execute(cmd::SetHouseState{house, 7700, false, true});
+    CHECK_FALSE(accepts(0));
+    sim.execute(cmd::SetHouseState{house, 7700, false, false});
+    CHECK(accepts(0));
     walk_to({-3000, 50, 0}, house);
     CHECK(sim.world().mover(medic)->actions.size() == 3);
     REQUIRE(run_until_idle(sim, medic, 60));

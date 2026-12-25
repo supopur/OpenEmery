@@ -273,7 +273,7 @@ void FireObject::Burn() {
 void FireObject::SetTemperature(float temp) {
     sim::Simulation* s = bridge::simulation();
     const sim::FireId fid = bridge::as_fire(*this);
-    if (!s || !fid) {
+    if (!s || !fid || !std::isfinite(temp)) {
         return;
     }
     if (const auto info = s->fire().fire(fid)) {
@@ -376,7 +376,7 @@ float FireObject::GetEnergy() const {
 void FireObject::SetEnergy(float energy) {
     sim::Simulation* s = bridge::simulation();
     const sim::FireId fid = bridge::as_fire(*this);
-    if (!s || !fid) {
+    if (!s || !fid || !std::isfinite(energy)) {
         return;
     }
     if (const auto info = s->fire().fire(fid)) {
@@ -405,6 +405,9 @@ bool Vehicle::IsValid() const {
 }
 
 void Vehicle::SetEnergy(float energy) {
+    if (!std::isfinite(energy)) {
+        return;
+    }
     if (const sim::ObjectId oid = bridge::as_object(*this)) {
         bridge::execute(sim::cmd::SetFireValue{oid, {}, sim::FireValue::Energy, energy});
     }
@@ -423,6 +426,9 @@ float Vehicle::GetMaxEnergy() const {
 }
 
 void Vehicle::SetMaxEnergy(float energy) {
+    if (!std::isfinite(energy)) {
+        return;
+    }
     if (const sim::ObjectId oid = bridge::as_object(*this)) {
         bridge::execute(sim::cmd::SetFireValue{oid, {}, sim::FireValue::MaxEnergy, energy});
     }
@@ -441,6 +447,9 @@ void Vehicle::SetSmoking(bool smoking) {
 }
 
 void Vehicle::SetSmokeLevelDuration(float dur) {
+    if (!std::isfinite(dur)) {
+        return;
+    }
     if (const sim::ObjectId oid = bridge::as_object(*this)) {
         bridge::execute(sim::cmd::SetFireValue{oid, {}, sim::FireValue::SmokeLevelDuration, dur});
     }

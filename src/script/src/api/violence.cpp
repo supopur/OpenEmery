@@ -175,7 +175,9 @@ void Vehicle::EnableAutoTarget(bool on) {
 bool Vehicle::AddRifleToGetawayCar() {
     sim::Simulation* s = bridge::simulation();
     const sim::ObjectId id = bridge::as_object(*this);
-    if (!s || !id || !s->world().mover(id) || s->world().combat(id).has_rifle) {
+    const std::uint32_t slot = (s && id) ? s->world().slot(id) : sim::World::kNoSlot;
+    if (slot == sim::World::kNoSlot || s->world().kind(slot) != sim::ObjectKind::Vehicle ||
+        s->world().combat(id).has_rifle) {
         return false;
     }
     set_combat(*this, sim::CombatValue::Rifle, 1);

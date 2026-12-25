@@ -172,7 +172,8 @@ GameObject closest_object_in_range(const GameObject& self, float max_range, floa
     float best_tie = 0;
     float best_dist_sq = std::numeric_limits<float>::infinity();
     for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-        if (slot == caller_slot) {
+        if (slot == caller_slot ||
+            (s->world().flags(slot) & (sim::kHidden | sim::kInVehicle | sim::kInHouse)) != 0) {
             continue;
         }
         const auto type_bit = static_cast<std::uint32_t>(bridge::actor_type_of(s->world().kind(slot)));
@@ -220,7 +221,8 @@ GameObjectList GameObject::GetObjectsWithNameInRange(float range, const char* na
     };
     std::vector<Entry> matches;
     for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-        if (slot == caller_slot) {
+        if (slot == caller_slot ||
+            (s->world().flags(slot) & (sim::kHidden | sim::kInVehicle | sim::kInHouse)) != 0) {
             continue;
         }
         const auto type_bit = static_cast<std::uint32_t>(bridge::actor_type_of(s->world().kind(slot)));
@@ -476,14 +478,18 @@ bool FindAvailablePosition(GameObject* obj, Vector& pos, float radius, bool chec
 
 // **likely**: collects objects within XY bounding radius + margin matching actor_types.
 bool GetPotentialCollisions(Actor* actor, ActorList& out_list, float margin, unsigned int actor_types) {
-    if (!bridge::valid_ptr(actor)) {
+    auto clear_out = [&]() {
+        std::tie(out_list.oe_list_id_, out_list.oe_list_gen_) = bridge::alloc_list({});
         return false;
+    };
+    if (!bridge::valid_ptr(actor)) {
+        return clear_out();
     }
     sim::ObjectId obj_id;
     std::uint32_t obj_slot = sim::World::kNoSlot;
     sim::Simulation* s = bound_object(*actor, obj_id, obj_slot);
     if (!s || !(margin >= 0.0f) || !std::isfinite(margin)) {
-        return false;
+        return clear_out();
     }
     const Vec3 origin = s->world().position(obj_slot);
     const float obj_r = s->world().radius_xy(obj_slot);

@@ -223,7 +223,7 @@ namespace oe::legacy_api::OEPolice {
 
 // Appended, so a script can have the car wait first.
 void Escape(GameObject* car, float seconds) {
-    if (!car) {
+    if (!bridge::valid_ptr(car) || !std::isfinite(seconds) || seconds < 0.0f) {
         return;
     }
     if (const sim::ObjectId id = bridge::as_object(*car)) {
@@ -305,6 +305,9 @@ void set_arrest(GameObject* person, sim::ArrestValue what, float value) {
 
 // `modes`: RESIST_* bits it picks from when it resists (0 or RESIST_ANY: any).
 void SetArrestResistance(GameObject* person, float chance, int modes) {
+    if (!std::isfinite(chance)) {
+        return;
+    }
     set_arrest(person, sim::ArrestValue::ResistChance, chance);
     set_arrest(person, sim::ArrestValue::ResistModes, static_cast<float>(modes & sim::kResistAny));
 }

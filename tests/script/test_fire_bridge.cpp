@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 
 #include <cmath>
+#include <limits>
 #include <string>
 
 using namespace oe;
@@ -297,4 +298,48 @@ void Start()
         CHECK(sim.fire().energy(car) == 0);
     }
     (*host)->set_simulation(nullptr);
+}
+
+TEST_CASE("script: fire setters ignore non-finite values") {
+    Simulation sim(make_bridge_setup());
+    sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "oh.e4p", "h1", {0, 0, 0}, 0, PlayerId{1}});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "eng", {300, 0, 0}, 0, PlayerId{1}});
+
+    vfs::Vfs vfs;
+    auto host_res = LegacyScriptHost::create(vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("fire_nan.script", R"(
+int Check(float bad)
+{
+    GameObject *h = Game::GetGameObjects("h1").GetObject(0);
+    FireObject f = h->GetFireChild(0);
+    f.SetTemperature(50.0f);
+    f.SetEnergy(0.75f);
+    f.SetTemperature(bad);
+    f.SetEnergy(bad);
+    if (f.GetEnergy() < 0.74f || f.GetEnergy() > 0.76f) return -1;
+
+    Vehicle v(Game::GetGameObjects("eng").GetObject(0));
+    v.SetMaxEnergy(200.0f);
+    v.SetEnergy(150.0f);
+    v.SetSmokeLevelDuration(8.0f);
+    v.SetMaxEnergy(bad);
+    v.SetEnergy(bad);
+    v.SetSmokeLevelDuration(bad);
+    if (v.GetMaxEnergy() != 200.0f) return -2;
+    if (v.GetEnergy() != 150.0f) return -3;
+    if (v.GetSmokeLevelDuration() != 8.0f) return -4;
+    return 1;
+}
+)");
+    REQUIRE(sid);
+    for (double bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+        const Value args[] = {Value{bad}};
+        auto r = host.call_function(*sid, "Check", args);
+        REQUIRE(r);
+        CHECK(std::get<std::int64_t>(*r) == 1);
+    }
+    host.set_simulation(nullptr);
 }

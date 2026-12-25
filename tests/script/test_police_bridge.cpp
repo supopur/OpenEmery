@@ -9,6 +9,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <limits>
 
 using namespace oe;
 using namespace oe::script;
@@ -258,4 +259,58 @@ object ArrestMission : MissionScript
     CHECK(call_int(**host, *sid, "Result") == 21);
     CHECK(sim.world().mover(officer)->linked == suspect);
     (*host)->set_simulation(nullptr);
+}
+
+TEST_CASE("script: OEPolice::Escape and SetArrestResistance reject invalid inputs") {
+    Simulation sim(SimSetup{});
+    const ObjectId car = spawn(sim, ObjectKind::Vehicle, "car", "car", {0, 0, 0});
+    const ObjectId crook = spawn(sim, ObjectKind::Person, "p", "crook", {100, 0, 0}, kNoPlayer);
+
+    vfs::Vfs vfs;
+    auto host_res = LegacyScriptHost::create(vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("police_invalid.script", R"(
+GameObject *Find(const char *name)
+{
+    GameObjectList l = Game::GetGameObjects(name);
+    return l.GetObject(0);
+}
+
+int CheckEscape(float bad_seconds)
+{
+    GameObject *car = Find("car");
+    OEPolice::Escape(NULL, 5.0f);
+    OEPolice::Escape(car, -1.0f);
+    OEPolice::Escape(car, bad_seconds);
+    if (car->GetNumActions() != 0) return -1;
+    OEPolice::Escape(car, 2.0f);
+    if (car->GetNumActions() != 1) return -2;
+    return 1;
+}
+
+int CheckResistance(float bad_chance)
+{
+    GameObject *crook = Find("crook");
+    OEPolice::SetArrestResistance(crook, 0.4f, OEPolice::RESIST_FLEE);
+    OEPolice::SetArrestResistance(crook, bad_chance, OEPolice::RESIST_SHOVE);
+    if (OEPolice::GetArrestResistance(crook) < 0.39f || OEPolice::GetArrestResistance(crook) > 0.41f) return -1;
+    return 1;
+}
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const Value args[] = {Value{nan}};
+    auto r1 = host.call_function(*sid, "CheckEscape", args);
+    REQUIRE(r1);
+    CHECK(std::get<std::int64_t>(*r1) == 1);
+    CHECK(sim.world().mover(car)->actions.size() == 1);
+
+    auto r2 = host.call_function(*sid, "CheckResistance", args);
+    REQUIRE(r2);
+    CHECK(std::get<std::int64_t>(*r2) == 1);
+    CHECK(sim.persons().find(crook)->resist_chance == doctest::Approx(0.4f));
+    CHECK(sim.persons().find(crook)->resist_modes == kResistFlee);
+    host.set_simulation(nullptr);
 }

@@ -289,14 +289,15 @@ void GameObject::PushActionMove(ActionInsertMode mode, int target_id, TargetPoin
             const float length = sim::distance_xy(bank, site.centre);
             if (sim::distance_xy(truck, bank) <= kBridgeInstallReach) {
                 push_move(*this, mode, truck);
-                break;
+                return;
             }
             const auto approach = length > 1 ? bank + (bank - site.centre) * (kBridgeApproachRoom / length) : bank;
             auto stand = s->grid().nearest_passable(sim::MoverClass::SquadCar, approach, kBridgeApproachSearch);
             if (!stand) stand = s->grid().nearest_passable(sim::MoverClass::SquadCar, bank, kBridgeInstallReach);
             push_move(*this, mode, stand.value_or(bank));
-            break;
+            return;
         }
+        script::report_rejected("PushActionMove: no bridge site " + std::to_string(target_id));
         return;
     }
     Actor* target = bridge::borrow_actor(bridge::kObject, static_cast<std::uint32_t>(target_id));
@@ -801,8 +802,12 @@ MoveResult Commands::CheckMoveConditions(GameObject* caller, Actor* target, int 
     std::optional<oe::Vec3> into_door;
     if (into) {
         const auto* u = s->unit(into);
-        if (!u || u->house_door(child) || (into != m->house &&
-            (!u->has_ground_entrance() || !(s->world().flags(s->world().slot(into)) & sim::kRoofOff)))) {
+        const auto* d = u ? u->entrance_door() : nullptr;
+        const auto& doors = s->world().house_state(into).doors;
+        const auto it = d ? doors.find(d->id) : doors.end();
+        const bool locked = (s->object_flags(into) & static_cast<std::uint32_t>(OF_LOCKED)) != 0 ||
+                            (it != doors.end() && it->second.second);
+        if (!u || u->house_door(child) || (into != m->house && (!u->has_ground_entrance() || locked))) {
             mr.Mode = MOVE_ABORT;
             return mr;
         }

@@ -127,6 +127,13 @@ int CheckPotentialCollisions()
 
     ActorList none;
     if (Game::GetPotentialCollisions(caller, none, 50.0f, ACTOR_VEHICLE)) return -4;
+
+    // Invalid actor or margin must clear an already populated out_list.
+    if (Game::GetPotentialCollisions(NULL, hits, 100.0f, ACTOR_VEHICLE)) return -5;
+    if (hits.GetNumActors() != 0) return -6;
+    if (!Game::GetPotentialCollisions(caller, hits, 350.0f, ACTOR_VEHICLE) || hits.GetNumActors() != 1) return -7;
+    if (Game::GetPotentialCollisions(caller, hits, -1.0f, ACTOR_VEHICLE)) return -8;
+    if (hits.GetNumActors() != 0) return -9;
     return 1;
 }
 
@@ -172,6 +179,8 @@ TEST_CASE("script: range, collision, stop, command-range and free position queri
     Simulation sim(SimSetup{});
     spawn(sim, ObjectKind::Person, "caller", {0, 0, 0});
     spawn(sim, ObjectKind::Vehicle, "veh_near", {300, 0, 0});
+    const ObjectId hidden_near = spawn(sim, ObjectKind::Vehicle, "alpha", {100, 0, 0});
+    sim.execute(cmd::SetHidden{hidden_near, true});
     spawn(sim, ObjectKind::Vehicle, "veh_far", {900, 0, 0});
     spawn(sim, ObjectKind::Object, "alpha", {500, 0, 0});
     spawn(sim, ObjectKind::Vehicle, "alpha", {1200, 0, 0});

@@ -102,3 +102,51 @@ TEST_CASE("script: Actor::SetUserData and GetUserData store a free integer per o
 
     host.set_simulation(nullptr);
 }
+
+TEST_CASE("script: Actor::SetUserData and GetUserData work on spawn, path and trigger actors") {
+    model::Map map;
+    model::MapEntity sp;
+    sp.kind = model::MapEntityKind::SpawnPoint;
+    sp.name = "sp_1";
+    map.entities.push_back(std::move(sp));
+    model::MapEntity path;
+    path.kind = model::MapEntityKind::Path;
+    path.name = "path_1";
+    path.points = {{0, 0, 0}, {100, 0, 0}};
+    map.entities.push_back(std::move(path));
+    model::MapEntity trig;
+    trig.kind = model::MapEntityKind::Trigger;
+    trig.name = "trig_1";
+    trig.area.emplace();
+    trig.area->points = {{0, 0, 0}, {100, 0, 0}, {100, 100, 0}, {0, 100, 0}};
+    map.entities.push_back(std::move(trig));
+
+    Simulation sim(map, SimSetup{});
+    vfs::Vfs empty_vfs;
+    auto host_res = LegacyScriptHost::create(empty_vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("Scripts/Game/Command/actor_user_data.script", R"(
+int Check()
+{
+    Actor sp = Game::GetActors("sp_1").GetActor(0);
+    Actor path = Game::GetActors("path_1").GetActor(0);
+    Actor trig = Game::GetActors("trig_1").GetActor(0);
+    if (!sp.IsValid() || !path.IsValid() || !trig.IsValid()) return -1;
+    if (sp.GetUserData() != 0 || path.GetUserData() != 0 || trig.GetUserData() != 0) return -2;
+    sp.SetUserData(11);
+    path.SetUserData(22);
+    trig.SetUserData(33);
+    if (sp.GetUserData() != 11 || path.GetUserData() != 22 || trig.GetUserData() != 33) return -3;
+    path.SetUserData(0);
+    if (path.GetUserData() != 0 || sp.GetUserData() != 11 || trig.GetUserData() != 33) return -4;
+    return 1;
+}
+)");
+    REQUIRE(sid);
+    auto r = host.call_function(*sid, "Check");
+    REQUIRE(r);
+    CHECK(std::get<std::int64_t>(*r) == 1);
+    host.set_simulation(nullptr);
+}

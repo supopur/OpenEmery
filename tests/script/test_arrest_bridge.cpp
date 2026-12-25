@@ -62,7 +62,7 @@ int Arrested()
 {
     Person cop(Find("cop"));
     Person crook(Find("crook"));
-    if (!cop.IsLinkedWithPerson() || !crook.IsArrested()) return -1;
+    if (!cop.IsLinkedWithPerson() || !crook.IsLinkedWithPerson() || !crook.IsArrested()) return -1;
     if (cop.GetArrestedID() != crook.GetID()) return -2;
     if (cop.GetArrested().GetID() != crook.GetID()) return -3;
     if (cop.IsLinkedWithContaminatedPerson()) return -4;
@@ -82,7 +82,7 @@ int Released()
 {
     Person cop(Find("cop"));
     Person crook(Find("crook"));
-    if (cop.IsLinkedWithPerson() || crook.IsArrested()) return -1;
+    if (cop.IsLinkedWithPerson() || crook.IsLinkedWithPerson() || crook.IsArrested()) return -1;
     return 1;
 }
 
@@ -97,7 +97,7 @@ int Linked()
 {
     Person cop(Find("cop"));
     Person crook(Find("crook"));
-    if (!cop.IsLinkedWithPerson() || crook.IsArrested()) return -1;
+    if (!cop.IsLinkedWithPerson() || !crook.IsLinkedWithPerson() || crook.IsArrested()) return -1;
     return 1;
 }
 

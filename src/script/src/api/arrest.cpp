@@ -25,7 +25,22 @@ sim::ObjectId target_id(const Actor* a) {
 // The person this one holds (an arrest or a link), not one it carries.
 bool Person::IsLinkedWithPerson() const {
     const sim::PersonState* p = state_of(*this);
-    return p && p->leading;
+    if (!p) {
+        return false;
+    }
+    if (p->leading) {
+        return true;
+    }
+    const sim::Simulation* s = bridge::simulation();
+    if (!s) {
+        return false;
+    }
+    for (const sim::Mover& m : s->world().movers()) {
+        if (m.linked == p->id) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool Person::IsLinkedWithContaminatedPerson() const {

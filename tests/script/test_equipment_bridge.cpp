@@ -447,3 +447,45 @@ TEST_CASE("script: a second new action list in one PushActions replaces the firs
     order(host, *sid, "TEmptyHands", ff, ff);
     CHECK(sim.equipment(ff) == 0);
 }
+
+TEST_CASE("script: SetFlags and ClearFlags sync kFlagHidden") {
+    Simulation sim(setup());
+    const ObjectId crate = spawn(sim, ObjectKind::Object, "crate.e4p", "crate", {0, 0, 0});
+    vfs::Vfs empty_vfs;
+    auto host_res = LegacyScriptHost::create(empty_vfs);
+    REQUIRE(host_res);
+    LegacyScriptHost& host = **host_res;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("Scripts/Game/Command/flags_sync.script", R"(
+int Check()
+{
+    GameObject *c = Game::GetGameObjects("crate").GetObject(0);
+    c->SetFlags(8192 | 1);
+    if (!c->IsFlagSet(8192)) return -1;
+    return 1;
+}
+int UnsetHidden()
+{
+    GameObject *c = Game::GetGameObjects("crate").GetObject(0);
+    c->SetFlags(1);
+    if (c->IsFlagSet(8192)) return -1;
+    return 1;
+}
+int ClearAll()
+{
+    GameObject *c = Game::GetGameObjects("crate").GetObject(0);
+    c->SetFlags(8192);
+    c->ClearFlags();
+    if (c->GetFlags() != 0) return -1;
+    return 1;
+}
+)");
+    REQUIRE(sid);
+    CHECK(call_int(host, *sid, "Check") == 1);
+    CHECK((sim.world().flags(sim.world().slot(crate)) & kHidden) != 0);
+    CHECK(call_int(host, *sid, "UnsetHidden") == 1);
+    CHECK((sim.world().flags(sim.world().slot(crate)) & kHidden) == 0);
+    CHECK(call_int(host, *sid, "ClearAll") == 1);
+    CHECK((sim.world().flags(sim.world().slot(crate)) & kHidden) == 0);
+    host.set_simulation(nullptr);
+}

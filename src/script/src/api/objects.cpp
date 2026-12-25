@@ -20,6 +20,15 @@ std::optional<std::pair<sim::DataOwner, std::string>> user_data_key(const Actor&
     if (bridge::as_area(actor)) {
         return std::pair{sim::DataOwner::area(actor.oe_id_), std::string{"oe.user_data"}};
     }
+    if (bridge::as_spawn(actor)) {
+        return std::pair{sim::DataOwner::global(), "oe.spawn_user_data." + std::to_string(actor.oe_id_)};
+    }
+    if (bridge::as_path(actor)) {
+        return std::pair{sim::DataOwner::global(), "oe.path_user_data." + std::to_string(actor.oe_id_)};
+    }
+    if (bridge::as_trigger(actor)) {
+        return std::pair{sim::DataOwner::global(), "oe.trigger_user_data." + std::to_string(actor.oe_id_)};
+    }
     if (const auto id = bridge::as_fire(actor)) {
         const auto& fire = bridge::simulation()->fire();
         const auto info = fire.fire(id);
@@ -153,15 +162,14 @@ std::vector<bridge::HandleItem> collect_fire_objects(const char* name_filter) {
         }
         out.push_back({bridge::kFire, fid.value});
     }
-    if (check_name) {
-        for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
-            const sim::ObjectId oid = s->world().id(slot);
-            const std::size_t n = s->fire().num_fire_children(oid);
-            for (std::size_t i = 0; i < n; ++i) {
-                const sim::FireId fid = s->fire().fire_child(oid, i);
-                if (const auto info = s->fire().fire(fid); info && bridge::equal_ci(info->name, name)) {
-                    out.push_back({bridge::kFire, fid.value});
-                }
+    for (std::uint32_t slot = 0; slot < s->world().size(); ++slot) {
+        const sim::ObjectId oid = s->world().id(slot);
+        const std::size_t n = s->fire().num_fire_children(oid);
+        for (std::size_t i = 0; i < n; ++i) {
+            const sim::FireId fid = s->fire().fire_child(oid, i);
+            if (const auto info = s->fire().fire(fid);
+                info && (!check_name || bridge::equal_ci(info->name, name))) {
+                out.push_back({bridge::kFire, fid.value});
             }
         }
     }

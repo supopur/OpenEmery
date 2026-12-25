@@ -1339,7 +1339,9 @@ void Simulation::apply(const CommandMessage& msg) {
             } else if constexpr (std::is_same_v<T, cmd::WaterOrder>) {
                 if (system_only()) water_order(c);
             } else if constexpr (std::is_same_v<T, cmd::MoveTo>) {
-                if (check_mover(c.object)) {
+                if (!std::isfinite(c.target.x) || !std::isfinite(c.target.y) || !std::isfinite(c.target.z)) {
+                    reject("invalid target");
+                } else if (check_mover(c.object)) {
                     Action a = action(Action::Type::Move);
                     a.target = c.target;
                     prepare_move(*world_.mover(c.object), c.keep_action, c.insert);
@@ -3883,7 +3885,8 @@ std::optional<Vec3> Simulation::free_stand_spot(const Mover& m, Vec3 target) {
         float best_d = 0;
         for (int k = 0; k < count; ++k) {
             const float angle = 2 * kPi * (static_cast<float>(k) + turn) / static_cast<float>(count);
-            const Vec3 spot{target.x + radius * std::cos(angle), target.y + radius * std::sin(angle), target.z};
+            Vec3 spot{target.x + radius * std::cos(angle), target.y + radius * std::sin(angle), target.z};
+            if (!m.house) spot.z = ground_height(spot.x, spot.y);
             const bool passable = nav_mesh_.empty() ? grid_.empty() || grid_.passable(cls, spot.x, spot.y)
                                                     : nav_mesh_.speed(cls, spot.x, spot.y, *nav_scratch_) > 0;
             if (!passable || !free(spot)) {
@@ -6401,6 +6404,15 @@ void Simulation::cross_house(Mover& m, Action& a) {
         }
         a.timer -= dt_;
         if (a.timer > 0 || !walk(m, 1)) return;
+        // A non-squad person does not keep the roof off, so update_roofs() will not close
+        // the door it opened to cross; close it here unless a squad member is inside.
+        if (!reveals_house(m) && !locked && it != doors.end() && it->second.first &&
+            !world_.house_state(house).ceiling_hidden) {
+            const bool revealed = std::ranges::any_of(world_.movers(), [&](const Mover& o) {
+                return o.house == house && reveals_house(o);
+            });
+            if (!revealed) set_house_door(house, d->id, false, false);
+        }
     }
     done();
 }
@@ -6780,8 +6792,9 @@ void Simulation::update(Mover& m) {
         swing_door(*v, world_.position(m.slot), uses_rear_door(m));
         v->passengers.push_back(m.id);
         m.vehicle = vehicle_id;
+        m.house = kNoObject;
         m.speed = 0;
-        world_.set_flags(m.slot, world_.flags(m.slot) | kHidden | kInVehicle);
+        world_.set_flags(m.slot, (world_.flags(m.slot) | kHidden | kInVehicle) & ~kInHouse);
         world_.set_position(m.slot, world_.position(vs));
         events_.push_back(event::EnteredVehicle{m.id, vehicle_id});
         finish_action(m, true);
