@@ -1052,6 +1052,12 @@ design; the original's chasing was script-driven and every number here is a choi
   the kerb, and had to get out of that with the first police car right behind it (2026-12-21). BFERF and
   the base game have no ground chase; the base game's `Follow` is the helicopter's (`PushActionHeliFollow`).
 
+The KH pursuit tests start the synthetic getaway on a street and allow the stolen
+car time to reverse out of its parking bay. They check sustained movement before
+adding a roadblock to test the stop and the occupants' escape on foot. The
+stolen car call can order the occupants out when police are nearby, before
+the engine's own surrender timer expires.
+
 The KH pursuit test expects the edited follow command above. The local KH copy
 checked on 2026-12-21 has the follow call commented out and repeatedly orders a
 move to a position. That does not register a pursuer or start evasion.

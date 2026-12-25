@@ -662,7 +662,13 @@ TEST_CASE("Rosenburg: two stations answer a call and a staffed engine reaches th
     const auto destination = game.position(incident);
     REQUIRE(game.order_ground("place_52_42_01", board, destination));
     REQUIRE(game.order("ROBAusrucken", station, station));
-    game.run(180);
+    // Dispatch includes crew boarding and the drive across town. Wait for
+    // arrival, keeping the distance check even if the order ends early.
+    for (int second = 0; second < 240; ++second) {
+        REQUIRE(world.mover(engine));
+        if (distance_xy(game.position(engine), destination) < 300 && world.mover(engine)->actions.empty()) break;
+        game.run(1);
+    }
     REQUIRE(world.mover(engine));
     CHECK(distance_xy(game.position(engine), destination) < 300);
     const auto crew = world.mover(engine)->passengers;

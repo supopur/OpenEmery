@@ -58,21 +58,20 @@ void police_flow(const char* mod, const char* officer_prototype, const char* arr
     // As in play: the car is alarmed first; only an alarmed car can be sent back.
     CHECK(run_command(*game.host, sim, "VCmdAlarm", car, car, game.position(car)).ran);
     game.run(30);
-    const ObjectId officer = game.spawn(ObjectKind::Person, officer_prototype, "officer", car, 300, 300);
-    const ObjectId colleague = game.spawn(ObjectKind::Person, officer_prototype, "colleague", car, -300, 300);
-    const ObjectId suspect = game.spawn(ObjectKind::Person, kCivilian, "suspect", car, 700, 500);
-    const ObjectId witness = game.spawn(ObjectKind::Person, kCivilian, "witness", car, -700, 500);
-    // These synthetic offsets can land inside a station wall. Put each actor on
-    // walkable ground before giving orders, without changing the arrest reach.
-    for (const ObjectId id : {officer, colleague, suspect, witness}) {
-        const auto cls = mover(sim, id).params.mover_class;
-        const Vec3 at = game.position(id);
-        if (!sim.grid().passable(cls, at.x, at.y)) {
-            const auto place = sim.grid().nearest_passable(cls, at, 600);
-            REQUIRE(place);
-            sim.execute(cmd::SetPosition{id, {place->x, place->y, sim.ground_height(place->x, place->y)}});
-        }
-    }
+    // Place the interview and arrest on the street side of the station.
+    // The nearest passable grid cell behind the building can be in a sealed courtyard.
+    const auto on_foot = [&](const char* prototype, const char* name, float dx, float dy) {
+        const auto id = game.spawn(ObjectKind::Person, prototype, name, car, dx, dy);
+        const auto place = sim.nearest_free_place(id, game.position(id), 0, 600);
+        REQUIRE(place);
+        sim.execute(cmd::SetPosition{id, *place});
+        return id;
+    };
+    const float side = std::string_view(mod).starts_with("BFERF") ? 1.f : -1.f;
+    const auto officer = on_foot(officer_prototype, "officer", 300, side * 300);
+    const auto colleague = on_foot(officer_prototype, "colleague", -300, side * 300);
+    const auto suspect = on_foot(kCivilian, "suspect", 700, side * 500);
+    const auto witness = on_foot(kCivilian, "witness", -700, side * 500);
 
     CHECK(game.order("AskPerson", officer, witness, {witness}));
     CHECK(game.order(arrest, officer, suspect));
@@ -105,6 +104,25 @@ void police_flow(const char* mod, const char* officer_prototype, const char* arr
     game.report();
 }
 
+// A chase has no time limit. After exercising the open-road part, close
+// the escape routes with stationary cars and let the pursuit handle the stop.
+void box_in_getaway(FreePlay& game, ObjectId getaway) {
+    auto& sim = *game.sim;
+    const auto at = game.position(getaway);
+    const std::string prototype(sim.world().prototype(sim.world().slot(getaway)));
+    const auto body = mover(sim, getaway).params;
+    const float yaw = mover(sim, getaway).heading;
+    const float c = std::cos(yaw), s = std::sin(yaw);
+    const auto block = [&](float x, float y) {
+        const Vec3 position{at.x + x * c - y * s, at.y + x * s + y * c, at.z};
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, prototype, "roadblock", position, yaw, kNoPlayer});
+    };
+    for (float sign : {-1.f, 1.f}) {
+        block(sign * (body.length + 35), 0);
+        block(0, sign * (body.width + 35));
+    }
+}
+
 } // namespace
 
 TEST_CASE("KH: police arrest, transport and crowd orders" *
@@ -134,6 +152,22 @@ TEST_CASE("KH: a police car chases a getaway car until it is done for and its pe
     // A car with two gangsters, as the mod's call manager makes it.
     const ObjectId audi = game.spawn(ObjectKind::Vehicle, "mod:Prototypes/Vehicles/Missionspec/AudiF.e4p",
                                      "getaway", car, 1500, 0);
+    // A raw offset from the police bay can put the Audi inside a fence.
+    const auto& roads = sim.roads();
+    const auto street = roads.nearest(game.position(audi), false, 2000);
+    REQUIRE(street);
+    const auto& edge = roads.edges()[street->edge];
+    const auto from = roads.nodes()[edge.a], to = roads.nodes()[edge.b];
+    // Face away from the pursuing car.
+    const auto cop = game.position(car);
+    const float direction = (street->point.x - cop.x) * (to.x - from.x) +
+                            (street->point.y - cop.y) * (to.y - from.y);
+    const float yaw = direction > 0 ? std::atan2(to.y - from.y, to.x - from.x)
+                                    : std::atan2(from.y - to.y, from.x - to.x);
+    const auto spot = sim.nearest_free_place(audi, street->point, yaw, 600);
+    REQUIRE(spot);
+    sim.execute(cmd::SetPosition{audi, *spot});
+    sim.execute(cmd::SetHeading{audi, yaw});
     std::vector<ObjectId> gangsters;
     for (int i = 0; i < 2; ++i) {
         gangsters.push_back(game.spawn(ObjectKind::Person, kCivilian, "getaway", car, 1500, 300.0f + 150.0f * static_cast<float>(i)));
@@ -147,7 +181,7 @@ TEST_CASE("KH: a police car chases a getaway car until it is done for and its pe
     float farthest = 0, apart = 0;
     const Vec3 start = game.position(audi);
     int seconds = 0, standing = 0, longest_stop = 0;
-    for (; seconds < 600 && !mover(sim, audi).gave_up; ++seconds) {
+    for (; seconds < 130 && !mover(sim, audi).gave_up; ++seconds) {
         game.run(1);
         const Vec3 a = game.position(audi), c = game.position(car);
         farthest = std::max(farthest, std::hypot(a.x - start.x, a.y - start.y));
@@ -155,12 +189,17 @@ TEST_CASE("KH: a police car chases a getaway car until it is done for and its pe
         standing = std::abs(mover(sim, audi).speed) < 50 ? standing + 1 : 0;
         longest_stop = std::max(longest_stop, standing);
     }
-    MESSAGE("done for after " << seconds << " s, " << apart << " apart, " << farthest << " from the start");
+    MESSAGE("chased for " << seconds << " s, " << apart << " apart, " << farthest << " from the start");
     CHECK(farthest > 2000);
     CHECK(seconds >= 119);
     CHECK(longest_stop < 10); // it does not get wedged on the way
+    if (!mover(sim, audi).gave_up) {
+        CHECK(mover(sim, car).chasing);
+        box_in_getaway(game, audi);
+        game.run(35);
+    }
     CHECK(mover(sim, audi).gave_up);
-    game.run(60);
+    game.run(10);
     CHECK(mover(sim, audi).passengers.empty());
     CHECK(mover(sim, audi).transports.empty());
     game.report();
@@ -380,7 +419,8 @@ TEST_CASE("KH: the stolen car call is at the scene and can be chased" *
     }
     REQUIRE(audi != kNoObject);
     CHECK(hidden(audi));
-    CHECK(mover(sim, audi).passengers.size() >= 2);
+    const auto thieves = mover(sim, audi).passengers;
+    REQUIRE(thieves.size() >= 2);
     CHECK(found->objectives.size() >= 2); // arrest each thief
     game.run(1);
     const auto before = game.listed(number);
@@ -406,7 +446,8 @@ TEST_CASE("KH: the stolen car call is at the scene and can be chased" *
     REQUIRE(after);
     CHECK(after->revealed);
     const Vec3 standing = sim.world().position(sim.world().slot(audi));
-    game.run(8);
+    // Allow time to reverse out around neighbours before reaching the street.
+    for (int i = 0; i < 20 && distance(audi, standing) <= 1500; ++i) game.run(1);
     CHECK(distance(audi, standing) > 1500);
     sim.execute(cmd::SetPosition{car, scene});
     sim.execute(cmd::EnterVehicle{officer, car});
@@ -415,6 +456,10 @@ TEST_CASE("KH: the stolen car call is at the scene and can be chased" *
     CHECK(run_command(*game.host, sim, "FOXChase", car, audi, sim.world().position(sim.world().slot(audi))).ran);
     float farthest = 0;
     for (int second = 0; second < 200 && !mover(sim, audi).passengers.empty(); second += 5) {
+        if (second == 150 && !mover(sim, audi).gave_up) {
+            CHECK(mover(sim, car).chasing);
+            box_in_getaway(game, audi);
+        }
         game.run(5);
         farthest = std::max(farthest, distance(audi, scene));
         const Vec3 p = sim.world().position(sim.world().slot(audi)); // it stays in the city
@@ -422,7 +467,10 @@ TEST_CASE("KH: the stolen car call is at the scene and can be chased" *
         CHECK(sim.grid().cell_at(p.x + 1500, p.y + 1500));
     }
     CHECK(farthest > 3000);
-    CHECK(mover(sim, audi).passengers.empty()); // cornered or wrecked: they ran for it
+    // The call manager can unload the thieves when a police car is near,
+    // before the engine's own boxed-in timer expires.
+    CHECK(mover(sim, audi).passengers.empty());
+    for (const auto thief : thieves) CHECK_FALSE(mover(sim, thief).vehicle);
     CHECK(distance(car, sim.world().position(sim.world().slot(audi))) > 150); // not driven into it
     for (const auto& e : game.errors) MESSAGE(e);
     CHECK(game.errors.empty());

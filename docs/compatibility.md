@@ -101,8 +101,9 @@ In single player, wait for initialization, then use **Einsatzstart** in
 group 6. Groups 1–4 control stations and group 5 sets destinations. For
 automatic staffing, place a vehicle's destination first and use the
 station's dispatch command. A qualified driver must be available.
-The seeded free-play test follows a station 2 engine to the incident,
-then orders the crew out. The mod hides incidents until units approach.
+The seeded free-play test allows up to four simulated minutes for a station 2
+crew to board and drive across town. It checks that the engine is within 300
+map units of the incident, then orders the crew out. The mod hides incidents until units approach.
 
 Rosenburg represents its ten roll containers as persons. A missing
 semicolon before an `if` in `RCInit` used to abort the script before it
