@@ -339,7 +339,11 @@ def parse_e4m(data: bytes) -> dict:
         r.raw(4)
         r.lstr8()
         r.poly()
-        r.raw(8 if vover >= 0x104 else 2)
+        if vover >= 0x104:
+            r.raw(3)
+            r.lstr8()
+        else:
+            r.raw(2)
 
     # 3. 0x100 Paths
     paths = []

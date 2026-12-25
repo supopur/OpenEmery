@@ -1039,7 +1039,15 @@ template <class IO> void map_layout(IO& io, Map& m) {
         x_f32(io, e.extra, "height");
         io.lstr8(e.reference);
         optional_polygon(io, e.area);
-        x_bytes(io, e.extra, "tail", vover >= 0x104 ? 8 : 2);
+        if (vover < 0x104) {
+            x_bytes(io, e.extra, "tail", 2);
+        } else if (!IO::kReading && e.extra.find("tail")) {
+            // Older native imports kept the prefix and empty string together.
+            x_bytes(io, e.extra, "tail", 8);
+        } else {
+            x_bytes(io, e.extra, "tail_prefix", 3);
+            x_lstr8(io, e.extra, "tail_name");
+        }
     });
     section(io, m, MapEntityKind::Path, [&](MapEntity& e) {
         actor_header(io, e);

@@ -364,6 +364,49 @@ TEST_CASE("e4m: version 0x105 template map") {
     CHECK(canonical(*back) == canonical(m));
 }
 
+TEST_CASE("e4m: virtual object names after the polygon keep the next actor aligned") {
+    auto m = minimal_map();
+    auto vo = entity(MapEntityKind::VirtualObject, 1);
+    vo.bounds = Aabb{};
+    vo.area = square(4);
+    vo.extra.set("height", 2.f);
+    vo.extra.set("vover", 0x104);
+    vo.extra.set("tail_prefix", std::string("010001"));
+    vo.extra.set("tail_name", std::string("dust"));
+    m.entities.push_back(vo);
+
+    auto old = entity(MapEntityKind::VirtualObject, 2);
+    old.bounds = vo.bounds;
+    old.area = vo.area;
+    old.extra.set("height", 2.f);
+    old.extra.set("vover", 0x104);
+    set_hex(old.extra, "tail", 8); // Earlier native imports.
+    m.entities.push_back(old);
+    old.id = 3;
+    old.extra.set("vover", 0x103);
+    set_hex(old.extra, "tail", 2);
+    m.entities.push_back(old);
+
+    auto bytes = write_e4m(m);
+    REQUIRE(bytes.ok());
+    auto back = read_e4m(*bytes);
+    REQUIRE(back.ok());
+    REQUIRE(back->entities.size() == 3);
+    CHECK(back->entities[0].extra.get_string("tail_name") == "dust");
+    CHECK(back->entities[1].extra.get_string("tail_name") == "");
+    CHECK(back->entities[2].id == 3);
+    auto written = write_e4m(*back);
+    REQUIRE(written.ok());
+    CHECK(*written == *bytes);
+
+    const std::array<std::uint8_t, 4> name{'d', 'u', 's', 't'};
+    auto pos = std::search(bytes->begin(), bytes->end(), name.begin(), name.end());
+    REQUIRE(pos != bytes->end());
+    REQUIRE(pos - bytes->begin() >= 4);
+    pos[-1] = 0xff; // Length exceeds the remaining file.
+    CHECK_FALSE(read_e4m(*bytes).ok());
+}
+
 TEST_CASE("e4m: the closing lane offset comes after the path speed") {
     auto m = minimal_map();
     auto path = entity(MapEntityKind::Path, 20);

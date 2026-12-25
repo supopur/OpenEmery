@@ -255,18 +255,16 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 
 ### Virtual object tail
 
-The base maps have **confirmed** tail sizes of 2 bytes before `vover 0x104`
-and 8 bytes from `0x104` onward. For `0x104` the layout is **likely** 3 bytes
-of **unknown** meaning followed by an `lstr8`. An empty string takes 5 bytes.
+Before `vover 0x104` the tail is 2 bytes (**confirmed**, meaning **unknown**).
+From `0x104` the observed layout is 3 bytes followed by an `lstr8` (**confirmed**
+on base maps and Winterberg Kahdeksas 8.6, meaning **unknown**). An empty
+string occupies 5 bytes, giving the 8-byte tail seen in base maps.
 
-Winterberg Kahdeksas 8.6 has nonempty strings in freeplay, winterberg_sommer,
-tutorial, multiplayer and winterberg_winter. In freeplay, `schranke01` ends
-with `01 00 01` and the string `desertdust02`. Reading a fixed 8 bytes leaves
-the cursor at byte `0x2fa2b9`, so the reader interprets `eser` as the next
-actor version (`0x72657365`). Replacing only the three `desertdust` strings
-and, where present, `snow` with empty length-prefixed strings in temporary
-copies let all five copies round-trip byte-exactly through the fixed-size codec.
-The strings' runtime purpose is **unknown**.
+Winterberg's freeplay, winterberg_sommer, tutorial, multiplayer and
+winterberg_winter maps store names including `desertdust02` here. Assuming
+8 bytes misreads part of the name as the next actor version (`0x72657365`).
+The codec preserves the prefix and name in `tail_prefix` and `tail_name`.
+It also writes older native imports with the combined 8-byte `tail`.
 
 ### Terrain heights
 
