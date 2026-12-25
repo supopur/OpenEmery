@@ -88,14 +88,20 @@ Every placed entity in the main object array shares a common header (`124,243/12
 | `children` | `4 + 4*n` | `u32 + u32[]` | `n_child`, then `n_child` `u32` IDs: the prototype's `Children` entries switched on for this object (see [Object children](#object-children)) | layout **confirmed**, meaning **likely** |
 | `uc` | 4 | `u32` | Unknown integer | **unknown** |
 | `anim` | var | `lstr8` | Current/initial animation name (e.g. `"none"`) | **confirmed** |
-| `cmds` | var | `u32 + lstr8[]` | Assigned script command names (`n_cmds` × `lstr8`) | **confirmed** |
+| `cmds` | var | `u32 + lstr8[]` | Saved script commands for this instance (`n_cmds` × `lstr8`), possibly empty | layout **confirmed**, complete list **likely** |
 | `m1`, `l1`, `u1`, `l2` | var | `i32, u32[], u32, u32[]` | `m1` (`-1`), `n_l1` + `u32[]`, `u1` (`1`), `n_l2` + `u32[]`: light ids of the object (prototype `<light id>`; [e4p.md](e4p.md#lights)). The rest of the group is unknown | `l2` holds prototype light ids: **confirmed** (base maps: 849 lists equal the prototype's ids, 52 are subsets, none disjoint, most are empty). What listing an id means is **unknown** ([lights](../legacy/vehicle-lights.md#which-switch-turns-a-light-on)) |
 | `tail_meta` | 10 | `u8, u32, i32, u8` | `b0 (0)`, `flags` (`MapObject::object_flags`, **likely** object flags, see below), `m2 (-1)`, `b_has_lights` | **unknown** |
 | `lights` (historical extra key) | `4 + 6*n` | `u32 + (u32,u8,u8)[]` | Prototype fire child ID and two state bytes | ID **confirmed**, state **likely** |
 | `b1, b2, tname` | `2 + lstr16` | `u8, u8, lstr16` | Unknown 2 bytes + target/trait `lstr16` | **unknown** |
 | `sub_ver` | 4 | `u32` | Subtype block version (`0x101`, `0x108`, or `0x10c`) | **confirmed** |
 
-All 211 IDs in these six-byte records on base maps match a `FireChild` on the placed
+OpenEmery uses `cmds` as the placement's own command list. The editor lets
+the mapper remove commands or restore the prototype defaults.
+[Welfordshire's station panels](../compatibility.md#welfordshire-station-panels)
+share a prototype but save distinct lists. Combining each list with the defaults
+exposes personnel calls for spawn points that the map does not contain.
+
+All 211 IDs in the six-byte fire child records on base maps match a `FireChild` on the placed
 prototype. The state bytes are **likely** active and burning, respectively.
 OpenEmery starts the 71 children marked `1,1` burning and disables the 140 marked
 `0,0`. Unlisted children remain enabled and unlit. In `m02` the burning records

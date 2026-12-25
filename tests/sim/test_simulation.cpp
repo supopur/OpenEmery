@@ -836,11 +836,14 @@ TEST_CASE("simulation: objects keep lists of commands whose names ignore case") 
     CHECK(sim.world().find_command(sim.world().slot(id), "Cheat") == nullptr);
 }
 
-TEST_CASE("simulation: objects made from a prototype get its commands") {
+TEST_CASE("simulation: placements keep their own commands and spawns use prototype defaults") {
     auto map = test::cross_map();
     model::MapObject truck = placed(model::MapObjectKind::Vehicle, 7, {0, 300, 0});
     truck.prototype = "mod:Prototypes/Vehicles/TLF.e4p";
-    truck.commands = {"moveto", "VcmdSiren"}; // the map adds one; a duplicate in another case
+    truck.commands = {"VcmdSiren", "moveto"};
+    map.objects.push_back(truck);
+    truck.id = 8;
+    truck.commands.clear();
     map.objects.push_back(truck);
     SimSetup setup;
     model::UnitPrototype tlf;
@@ -853,7 +856,8 @@ TEST_CASE("simulation: objects made from a prototype get its commands") {
         for (const ObjectCommand& c : w.commands(w.slot(id))) out.push_back(c.name);
         return out;
     };
-    CHECK(names(ObjectId{7}) == std::vector<std::string>{"MoveTo", "EmptyCar", "Extinguish", "VcmdSiren"});
+    CHECK(names(ObjectId{7}) == std::vector<std::string>{"VcmdSiren", "moveto"});
+    CHECK(names(ObjectId{8}).empty());
 
     const ObjectId next = w.next_id();
     sim.execute(cmd::Spawn{ObjectKind::Vehicle, "MOD:Prototypes/Vehicles/tlf.e4p", "tlf2", {500, 0, 0}, 0,

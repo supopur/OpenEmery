@@ -148,7 +148,6 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 - [L139](../src/sim/src/simulation.cpp#L139) `constexpr float kDogSearchRange = 4000;` — a searching dog finds casualties this near (likely)
 - [L158](../src/sim/src/simulation.cpp#L158) Placeholders until the vehicle specs are read (docs/sim.md, "Units and speeds").
-- [L331](../src/sim/src/simulation.cpp#L331) The prototype's commands, then the ones the map adds (likely the original's rule: every object made from a prototype has its commands).
 - [L503](../src/sim/src/simulation.cpp#L503) Ignore bounds without collision shapes for plants (their bounds are the crown), road and rail pieces, signs and poles, parts of other things, effects and helpers (likely; the prototypes' "router collision" flag is not read yet, docs/sim.md "People: the nav grid").
 - [L860](../src/sim/src/simulation.cpp#L860) `squad_vehicle_type` — Squad vehicle types of the legacy VehicleType (likely; the same set as the script API's is_squad_vehicle): no traffic (taxi, bus, driver car), no getaway car, no TV helicopter.
 - [L2399](../src/sim/src/simulation.cpp#L2399) The game's searchlight commands switch a helicopter's special lights and ask IsSearchlightOn (likely one and the same).

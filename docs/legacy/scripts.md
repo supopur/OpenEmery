@@ -327,9 +327,10 @@ units one by one. A unit list from a client is taken once per unit and at most 5
 unknown, this is our reading of the data; each such point is in the
 [questions](#open-questions).
 
-- **Bar.** Per unit: its enabled commands in their order (prototype list, then the map's
-  list, then commands assigned at run time), dropping flags (commands without a script), those
-  whose `SetPossibleCallers` excludes the unit, those that need equipment the person does not
+- **Bar.** Per unit: its enabled commands in their order (the saved list for a placement or
+  prototype defaults for a spawn, followed by commands granted at run time), dropping
+  flags (commands without a script), those whose `SetPossibleCallers` excludes the unit,
+  those that need equipment the person does not
   hold (`SetPossibleEquipment`: the simulation keeps no equipment yet, so every person holds
   none and those commands stay hidden). A command whose `CheckPossible` returns false keeps
   its place and shows greyed out (`CommandButton::possible`); a command the world has disabled

@@ -977,7 +977,8 @@ TEST_CASE("server: a mod's siren command reaches every client as a looping sound
 
 namespace {
 
-std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_dir, bool multiplayer = true) {
+std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_dir, bool multiplayer = true,
+                                                 std::vector<std::string>* errors = nullptr) {
     std::filesystem::path game = std::getenv("OE_GAME_DIR");
     if (std::filesystem::is_directory(game / "Data"))
         game /= "Data";
@@ -991,13 +992,82 @@ std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_
     options.map = multiplayer ? "Maps/multiplayer.e4m" : "Maps/freeplay.e4m";
     options.multiplayer = multiplayer;
     if (multiplayer) options.policy = sim::ControlPolicy::Owner;
-    options.log = [](const std::string&) {};
+    options.log = [errors](const std::string& message) {
+        if (errors && (message.starts_with("script error:") ||
+                       message.find("refused for unit") != std::string::npos)) {
+            errors->push_back(message);
+        }
+    };
     auto created = server::GameServer::create(vfs, std::move(options));
     REQUIRE(created);
     return std::move(*created);
 }
 
 } // namespace
+
+TEST_CASE("server: Welfordshire station panels use their saved orders and mobilise distinct crews" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_WELFORDSHIRE_DIR"))) {
+    vfs::Vfs vfs;
+    std::vector<std::string> errors;
+    auto game = freeplay_mod(vfs, std::getenv("OE_WELFORDSHIRE_DIR"), false, &errors);
+    const auto& world = game->simulation().world();
+    Player host(*game, "host", true);
+    step(*game, {&host}, 120);
+
+    // All four panels share a prototype. Mountain rescue has no instance name.
+    const auto fire = world.find_by_name("fire_station_controlpanel");
+    const auto rambleside = world.find_by_name("fire_station_controlpanel2");
+    const auto police = world.find_by_name("police_station_controlpanel");
+    const sim::ObjectId mountain{28320};
+    for (const auto panel : {fire, rambleside, mountain, police}) {
+        REQUIRE(world.exists(panel));
+        const auto slot = world.slot(panel);
+        CHECK(game->simulation().selectable_by(host.client->player(), panel));
+        CHECK(world.prototype(slot) == world.prototype(world.slot(fire)));
+        for (const auto& command : world.commands(slot)) {
+            CHECK_FALSE(command.name.starts_with("VcmdCall"));
+        }
+    }
+
+    const auto order = [&](sim::ObjectId panel, const char* command, int crew = 0) {
+        CAPTURE(command);
+        REQUIRE(world.find_command(world.slot(panel), command));
+        const auto first = world.next_id();
+        host.client->send(net::Order{{panel}, command, {}, true, 0});
+        step(*game, {&host}, 3);
+        for (int i = 0; i < crew; ++i) {
+            const sim::ObjectId person{first.value + static_cast<std::uint32_t>(i)};
+            REQUIRE(world.exists(person));
+            CHECK(world.kind(world.slot(person)) == sim::ObjectKind::Person);
+            REQUIRE(world.mover(person));
+            CHECK_FALSE(world.mover(person)->actions.empty());
+        }
+    };
+    order(fire, "zoom");
+    order(fire, "Mobilise_3_Firefighters", 3);
+    order(fire, "Mobilise_1_Crew_Manager", 1);
+    order(fire, "Mobilise_1_Watch_Manager", 1);
+    order(fire, "Book_On");
+    order(rambleside, "Mobilise_3_Firefighters_Rambleside", 3);
+    order(rambleside, "Mobilise_1_Crew_Manager_Rambleside", 1);
+    order(rambleside, "Mobilise_1_Watch_Manager_Rambleside", 1);
+    order(rambleside, "Book_On_Rambleside");
+    order(mountain, "Mobilise_Mountain_Rescue", 4);
+    order(mountain, "Book_On1");
+
+    const auto roof = [&](sim::ObjectId panel, const char* command, const char* name) {
+        CAPTURE(name);
+        const auto id = world.find_by_name(name);
+        REQUIRE(world.exists(id));
+        const auto before = world.flags(world.slot(id));
+        order(panel, command);
+        CHECK(((world.flags(world.slot(id)) ^ before) & sim::kHidden) != 0);
+    };
+    roof(fire, "VcmdRoof", "fire_station_roof");
+    roof(rambleside, "VcmdRoof", "fire_station2_roof");
+    roof(police, "VcmdRoof1", "police_station_roof");
+    for (const auto& error : errors) FAIL_CHECK(error);
+}
 
 TEST_CASE("server: Manhattan station headings and mixed vehicle dispatch" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_MANHATTAN_DIR"))) {

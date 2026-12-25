@@ -365,10 +365,9 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
         spec.prototype = o.prototype;
         spec.position = o.position;
         spec.rotation = o.rotation;
-        // The prototype's commands, then the ones the map adds (likely the original's
-        // rule: every object made from a prototype has its commands).
-        spec.commands = prototype_commands(o.prototype);
-        spec.commands.insert(spec.commands.end(), o.commands.begin(), o.commands.end());
+        // A placement saves its own command list, even when empty. Only newly spawned
+        // objects start from the prototype defaults. Active children grant commands below.
+        spec.commands = o.commands;
         const bool is_mover = spec.kind == ObjectKind::Vehicle || spec.kind == ObjectKind::Person;
         MoverParams p;
         if (is_mover) {

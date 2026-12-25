@@ -326,8 +326,9 @@ bounds, else a vehicle's length and width, 20 for a person, 0 otherwise
 (`Actor::GetBoundingRadius*`). Names compare without ASCII case, like every command
 name ([legacy/scripts.md](legacy/scripts.md#in-short)). Assigning a command the object
 has already changes nothing (it stays disabled if it was); enabling a command it lacks
-does nothing. An object starts with its prototype's `<commands>` list
-(`SimSetup::units`), a map object with its map `cmds` list after it.
+does nothing. A placed object starts with its saved `cmds` list, which can be
+empty. A newly spawned object starts with the prototype's `<commands>` list
+(`SimSetup::units`). Active children can grant further commands in either case.
 
 ## Script data
 
@@ -2668,8 +2669,8 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   3,200 units. The vehicle drives there with entry steering and collision
   checks, then plans the rest of the same move normally, including parking.
 
-Objects get their commands from their prototype's `<commands>` list, then the map's
-own list; spawned objects (traffic, bought units, `cmd::Spawn`) get their prototype's.
+Placed objects use the map's command list. Spawned objects (traffic, bought units,
+`cmd::Spawn`) use the prototype's defaults.
 The scripts' refusals and messages go to stderr. `--squad` puts a test squad of the
 player's on the roads nearest the camera (TLF, RTW, RHC, two firefighters, two
 paramedics), because maps place no squad. `--input <file>` plays timed clicks, keys, calls (`<s> callout <id>`) and

@@ -32,22 +32,20 @@ Mod files are never committed. They live in the gitignored `reference/mods/` fol
 
 ### Welfordshire station panels
 
-The free play map places four panels using one prototype. Each inherits
-nine `VcmdCall*` commands. The map adds its own commands to individual
-panels. In a local client test, the seven `Mobilise_*` orders across
-the two fire stations and the unnamed mountain rescue panel created
-units. The three `Book_On*` commands and the police panel's `VcmdRoof1`
-also ran without script errors.
+The free play map saves different command lists for four instances of one
+prototype. The two fire stations have separate mobilisation and booking
+orders, the unnamed mountain rescue panel has two orders and the police
+panel has a roof switch. Merging prototype defaults into these lists used
+to add nine `VcmdCall*` orders to each panel. Those scripts expect spawn
+and movement markers absent from this map. A failed call can create a
+person before the position lookup fails.
 
-The inherited calls are a separate issue. The fire, police and mountain
-rescue scripts reuse command names. In OpenEmery the shared names reach
-the fire station script, which checks the caller name. Even calling
-each file directly with its expected panel name leaves the spawn
-position unset. The map lacks `fs_spawn01`, `fs_spawn03`, `fs_moveto01`,
-`fs_moveto02` and the corresponding mountain rescue markers. The
-original engine's duplicate-name precedence is **unknown**. A failed
-command can create a person before the position lookup fails, so a
-larger population alone cannot verify a successful order.
+Set `OE_GAME_DIR` and `OE_WELFORDSHIRE_DIR` to run the server test
+`server: Welfordshire station panels use their saved orders and mobilise distinct crews`.
+It checks that the extra orders are absent, issues the saved orders through
+a local client and checks the crews' queued actions and roof visibility.
+Calling the unused personnel scripts directly bypasses the panel lists
+and still fails on missing positions.
 
 ### Winterberg Kahdeksas 8.6
 
