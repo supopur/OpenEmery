@@ -173,6 +173,18 @@ std::string_view action_class_name(const Action& action) {
     return "";
 }
 
+// Which line of the group a person says is an assumption (docs/assumptions.md): always the
+// same one for one person, so the people of a group tell different things.
+void Simulation::show_reply(const PersonState& person, ObjectId asker) {
+    const auto& group = person.message_group ? *person.message_group : default_message_group_;
+    const auto it = reply_groups_.find(fold(group));
+    if (group.empty() || it == reply_groups_.end()) return;
+    const std::string& line = it->second[person.id.value % it->second.size()];
+    if (line.empty()) return;
+    apply(CommandMessage{kSystemPlayer,
+                         cmd::ShowMessage{MessageKind::Ticker, asker, line, -1.0f, {1, 1, 1}}});
+}
+
 // --- Commands --------------------------------------------------------------------
 
 void Simulation::refresh_witness(PersonState& person) const {

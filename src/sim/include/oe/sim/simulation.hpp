@@ -1920,7 +1920,9 @@ class Simulation {
     bool overlaps_trigger(std::uint32_t slot, const MapTrigger& trigger) const;
     std::vector<model::MapCondition> conditions_;
     std::string default_message_group_;
-    std::unordered_set<std::string> reply_groups_;
+    // Reply groups by folded name, with the lines their people answer with.
+    std::unordered_map<std::string, std::vector<std::string>> reply_groups_;
+    void show_reply(const PersonState& person, ObjectId asker);
     void refresh_witness(PersonState& person) const;
     model::LegacyMapScoring legacy_scoring_;
     bool condition_met(const model::MapCondition& condition) const;

@@ -414,6 +414,9 @@ void Simulation::order_step(Mover& m, Action& a) {
     case OrderKind::AskPerson:
         a.value -= dt_;
         if (a.value <= 0) {
+            if (kind == OrderKind::AskPerson) {
+                if (const PersonState* witness = persons_.find(a.other)) show_reply(*witness, m.id);
+            }
             finish_action(m, true);
         }
         break;

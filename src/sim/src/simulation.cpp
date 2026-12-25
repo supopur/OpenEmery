@@ -315,7 +315,7 @@ float MapGeometry::ground_height(float x, float y) const {
 Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulation(setup) {
     default_message_group_ = map.preset;
     for (const auto& group : map.groups) {
-        if (!group.members.empty()) reply_groups_.insert(lower_ascii(group.name));
+        if (!group.members.empty()) reply_groups_.emplace(lower_ascii(group.name), group.members);
     }
     MapGeometry geometry = MapGeometry::build(map, setup.terrain_types, setup.grid_cell);
     terrain_ = std::move(geometry.terrain);

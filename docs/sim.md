@@ -928,6 +928,8 @@ All numbers are **likely**; the original's are unknown.
 - **Negotiate** and **AskPerson** take 8 and 3 seconds respectively.
   `CanBeAsked` reports [reply availability](legacy/compatibility-checks.md#questioning-people).
   Command scripts may separately restrict role, health and location.
+  When the questioning ends, the person says a line of their reply group (the map's groups list
+  `talk.xml` keys) on the asker's ticker.
   **SendPeople** makes civilians within the radius flee.
 - **ScoutArea** queues the same five-second `EActionScout` as house scouting.
   The duration is an estimate. Mine detection is still missing.

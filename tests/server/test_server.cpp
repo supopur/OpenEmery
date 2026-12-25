@@ -1431,3 +1431,50 @@ TEST_CASE("server: LA freeplay dispatches a CHP patrol car with its officer" *
     INFO(start.x << "," << start.y << " to " << end.x << "," << end.y);
     CHECK(std::hypot(end.x - start.x, end.y - start.y) == doctest::Approx(3400).epsilon(0.05));
 }
+
+TEST_CASE("server: LA mission 9 keeps its start time and bystanders answer" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_LA_DIR"))) {
+    std::filesystem::path game = std::getenv("OE_GAME_DIR");
+    if (std::filesystem::is_directory(game / "Data")) game /= "Data";
+    vfs::Vfs vfs;
+    auto base = vfs::DirectoryMount::open(game);
+    auto mod = vfs::DirectoryMount::open(std::getenv("OE_LA_DIR"));
+    REQUIRE(base);
+    REQUIRE(mod);
+    vfs.add_mount("base", std::move(*base));
+    vfs.add_mount("mod", std::move(*mod));
+    server::ServerOptions options;
+    options.map = "Maps/lamod09.e4m";
+    options.time_of_day = 17 * 3600.0f; // the map's start
+    options.log = [](const std::string&) {};
+    auto created = server::GameServer::create(vfs, std::move(options));
+    REQUIRE(created);
+    auto& server = **created;
+    auto& s = server.simulation();
+    const auto& world = s.world();
+    // The script spreads the five hours until 22:00 over 13 minutes; from midnight it was 101.
+    CHECK(s.day_speed() == doctest::Approx(23));
+
+    Player host(server, "host", true);
+    step(server, {&host});
+    const auto walker = world.find_by_name("walker");
+    REQUIRE(walker);
+    const auto at = world.position(world.slot(walker));
+    const auto officer = world.next_id();
+    host.client->game_command(sim::cmd::Spawn{sim::ObjectKind::Person,
+                                              "mod:Prototypes/Persons/03 LA Police/lapd_officer_m.e4p",
+                                              "cop", {at.x + 150, at.y, at.z}, 0, sim::kHostPlayer});
+    step(server, {&host});
+    REQUIRE(world.exists(officer));
+    net::Click click;
+    click.target = walker;
+    host.client->send(net::Order{{officer}, "AskPerson", click, false, 0});
+    const auto answered = [&] {
+        return std::any_of(s.messages().begin(), s.messages().end(), [](const sim::TextMessage& m) {
+            // The walkers' lines, one set for each place the child can be in.
+            return m.text.find("child") != std::string::npos || m.text.find("kid") != std::string::npos;
+        });
+    };
+    for (int i = 0; i < 600 && !answered(); ++i) step(server, {&host});
+    CHECK(answered());
+}

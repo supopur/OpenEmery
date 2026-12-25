@@ -845,6 +845,16 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     session->random_seed = setup.seed;
     session->notes.push_back("random seed: " + std::to_string(setup.seed) + " (OE_SEED repeats it)");
     script::seed_script_random(setup.seed); // before any script runs
+    // Texts of the game (US English: the only language of 911: First Responders).
+    auto strings =
+        std::make_shared<model::StringTable>(codec::legacy::load_string_tables(read, "us", nullptr));
+    // Reply groups list text keys (talk.xml); the simulation shows what a person answers.
+    for (auto& group : map->groups) {
+        for (std::string& member : group.members) {
+            const std::string* text = strings->find(member);
+            member = text ? *text : std::string();
+        }
+    }
     session->simulation = std::make_unique<sim::Simulation>(*map, setup);
     sim::Simulation& sim = *session->simulation;
     sim.declare_config(load_mod_config(vfs, options.config_dir, [&](const std::string& text) {
@@ -874,10 +884,15 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         }
     }
 
+    // The clock, and when it is night: through commands, like everything else. Before any script:
+    // missions read the time in Start (LA mission 9 sets the day's speed from it) and may set it.
+    if (options.time_of_day) {
+        sim.execute(sim::cmd::SetTimeOfDay{*options.time_of_day});
+    }
+    if (options.day_cycle) {
+        sim.execute(sim::cmd::SetDayCycle{options.day_cycle->night_from, options.day_cycle->night_to});
+    }
     if (options.scripts) {
-        // Texts of the game (US English: the only language of 911: First Responders).
-        auto strings =
-            std::make_shared<model::StringTable>(codec::legacy::load_string_tables(read, "us", nullptr));
         const auto game_string = [strings](std::string_view key) -> std::optional<std::string> {
             if (const std::string* s = strings->find(key)) {
                 return *s;
@@ -903,13 +918,6 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
                 session->notes.push_back("mission " + mission->name + ": " + mission->script);
             }
         }
-    }
-    // The clock, and when it is night: through commands, like everything else.
-    if (options.time_of_day) {
-        sim.execute(sim::cmd::SetTimeOfDay{*options.time_of_day});
-    }
-    if (options.day_cycle) {
-        sim.execute(sim::cmd::SetDayCycle{options.day_cycle->night_from, options.day_cycle->night_to});
     }
     return session;
 }
