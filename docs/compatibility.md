@@ -30,6 +30,23 @@ Mod files are never committed. They live in the gitignored `reference/mods/` fol
 | `reference/mods/Kralovske Hradiste mod/` | Králové Hradiště, the project's own mod (authors: voj, Antiphon, OG Experience) | 0.1 | 1.3 | 4.5 GB; Czech; appears to build on BFERF (ships its FMS tool and `1_TOOLS_BY_BFEMP`, scripts reference `__ Bieberfelde` prototypes) |
 | `reference/mods/ROBMP/` | Rosenburg Modifikation | 1.1 | 1.3 | German, volunteer stations |
 
+### Winterberg Kahdeksas 8.6
+
+The in-game installer places this mod in the per-user `mods/Kahdeksas`
+folder. All 27 maps round-trip byte-for-byte (see [virtual object
+tails](formats/e4m.md#virtual-object-tail)). All 90 command files load.
+Free play reaches the dispatch welcome message and the second core
+initialization stage. The standalone command survey still reports three
+failed calls in `aufsitzen`, `EmptyCar` and `zum_krankenhaus`.
+
+**Open** — the fleet initializer reports zero vehicles ready. The script
+formats a nine-character key such as `MPFZG1001` with a size of nine,
+so OpenEmery's `snprintf` drops the last digit to fit the terminator.
+The full key exists in `Specs/wibmap.xml`. A local experiment allowing the
+full key in a sufficiently large space-filled literal reached invalid
+parking warnings and an out-of-range `fzstandort[506]` (450 entries) in
+`kahdeksas_sydän.script`. The original formatting semantics remain uncertain.
+
 ### Rosenburg dispatch
 
 In free play, `FOXCMStart` enables automatic calls. `ROBRunCall` looks up the
