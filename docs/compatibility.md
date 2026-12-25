@@ -37,6 +37,24 @@ walls (`FreePlay::load_collision`). The fallback footprint covers the
 garage bays. With it, a crew member can accept a boarding or equipment
 order and stop outside the station without reaching the vehicle.
 
+### 112 Venlo V4.0 dispatch
+
+In free play, dispatcher orders build local lists of crew prototypes and
+spawn names when the player clicks a destination. Treating a list with
+an initializer as one string pointer stopped the command after the alert
+hint, before it could queue a move. The interpreter now infers the array
+length from the list. A bare local string pointer declaration without
+an initializer still supports direct assignment.
+
+Set `OE_GAME_DIR` and `OE_VENLO_DIR` to run the server test
+`server: 112 Venlo dispatchers send staffed vehicles to the clicked streets`.
+It issues a building fire, ambulance, police and towing call from the
+dispatcher groups through a local client. It checks each destination,
+crew count and departure. The first ambulance and police car wait about
+17 simulation seconds and the first engine about 27. The tow truck
+waits 15 seconds at a randomly selected off-map marker before joining
+a street (see [scripted arrivals](sim.md)).
+
 ### Welfordshire station panels
 
 The free play map saves different command lists for four instances of one

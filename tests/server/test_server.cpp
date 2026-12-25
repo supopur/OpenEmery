@@ -978,7 +978,8 @@ TEST_CASE("server: a mod's siren command reaches every client as a looping sound
 namespace {
 
 std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_dir, bool multiplayer = true,
-                                                 std::vector<std::string>* errors = nullptr) {
+                                                 std::vector<std::string>* errors = nullptr,
+                                                 std::uint32_t seed = 0) {
     std::filesystem::path game = std::getenv("OE_GAME_DIR");
     if (std::filesystem::is_directory(game / "Data"))
         game /= "Data";
@@ -989,6 +990,7 @@ std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_
     vfs.add_mount("base", std::move(*base));
     vfs.add_mount("mod", std::move(*mod));
     server::ServerOptions options;
+    options.random_seed = seed;
     options.map = multiplayer ? "Maps/multiplayer.e4m" : "Maps/freeplay.e4m";
     options.multiplayer = multiplayer;
     if (multiplayer) options.policy = sim::ControlPolicy::Owner;
@@ -1004,6 +1006,65 @@ std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_
 }
 
 } // namespace
+
+TEST_CASE("server: 112 Venlo dispatchers send staffed vehicles to the clicked streets" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_VENLO_DIR"))) {
+    vfs::Vfs vfs;
+    std::vector<std::string> errors;
+    // Fix the random tow truck spawn to the approach split outside navigation.
+    auto game = freeplay_mod(vfs, std::getenv("OE_VENLO_DIR"), false, &errors, 42);
+    auto& simulation = game->simulation();
+    const auto& world = simulation.world();
+    Player host(*game, "host", true);
+    step(*game, {&host}, 120);
+
+    struct Dispatch {
+        int group;
+        const char* command;
+        const char* vehicle;
+        std::size_t crew;
+        Vec3 start{};
+    };
+    Dispatch calls[] = {{1, "AlarmGebouwbrand", "TS233231", 6},
+                        {4, "AlarmAMBU", "AMBU23101", 2},
+                        {3, "AlarmNoodhulp", "Touran", 2},
+                        {5, "AlarmBroekmans", "Broekmans", 1}};
+    float x = 0;
+    for (auto& call : calls) {
+        CAPTURE(std::string(call.command));
+        const auto group = simulation.group(call.group);
+        REQUIRE(group.size() == 1);
+        REQUIRE(world.find_command(world.slot(group.front()), call.command));
+        const auto street = simulation.roads().nearest({x, 0, 0}, false, 5000);
+        REQUIRE(street);
+        net::Click click{};
+        click.position = street->point;
+        host.client->send(net::Order{group, call.command, click, false, 0});
+        step(*game, {&host});
+        const auto id = world.find_by_name(call.vehicle);
+        const auto* vehicle = world.mover(id);
+        REQUIRE(vehicle);
+        call.start = world.position(vehicle->slot);
+        REQUIRE_FALSE(vehicle->actions.empty());
+        const auto& move = vehicle->actions.back();
+        CHECK(move.type == sim::Action::Type::Move);
+        CHECK(move.target.x == doctest::Approx(click.position.x));
+        CHECK(move.target.y == doctest::Approx(click.position.y));
+        x += 800;
+    }
+
+    // The engine waits for its crew and gate for 27 seconds before moving.
+    for (int i = 0; i < 700; ++i) simulation.tick();
+    for (const auto& call : calls) {
+        CAPTURE(std::string(call.vehicle));
+        const auto* vehicle = world.mover(world.find_by_name(call.vehicle));
+        REQUIRE(vehicle);
+        CHECK(vehicle->passengers.size() == call.crew);
+        const auto now = world.position(vehicle->slot);
+        CHECK(std::hypot(now.x - call.start.x, now.y - call.start.y) > 500);
+    }
+    for (const auto& error : errors) FAIL_CHECK(error);
+}
 
 TEST_CASE("server: Welfordshire station panels use their saved orders and mobilise distinct crews" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_WELFORDSHIRE_DIR"))) {
