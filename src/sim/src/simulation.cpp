@@ -414,7 +414,9 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
                 const Obstacle box = obstacle_of(shape, o.position, o.rotation, id);
                 aerial_obstacles_.add(box);
                 // In a vehicle's way: not under the road and not above its roof.
-                if (box.z_max > ground + 30 && box.z_min < ground + 150) {
+                if (box.z_max > ground + 30 && box.z_min < ground + 150 &&
+                    !surface_lets_in(o.prototype,
+                                     {MoverClass::Car, MoverClass::Truck, MoverClass::SquadCar})) {
                     static_obstacles_.add(box);
                 }
             }
@@ -574,9 +576,20 @@ void update_walk_grid(NavGrid& grid, NavMesh::WalkRect r, bool add) {
 }
 } // namespace
 
+bool Simulation::surface_lets_in(const std::string& prototype,
+                                 std::initializer_list<MoverClass> movers) const {
+    const auto it = setup_.units.find(lower_ascii(prototype));
+    if (it == setup_.units.end() || !setup_.terrain_types) {
+        return false;
+    }
+    const model::TerrainType* type = setup_.terrain_types->find(it->second.surface_terrain);
+    return type && std::ranges::all_of(movers, [type](MoverClass c) { return type->speed_of(c) > 0; });
+}
+
 void Simulation::add_walk_obstacle(ObjectId object, WalkRect r) {
     const auto slot = world_.slot(object);
-    if (slot == World::kNoSlot || !(r.half_length > 0 && r.half_width > 0)) {
+    if (slot == World::kNoSlot || !(r.half_length > 0 && r.half_width > 0) ||
+        surface_lets_in(world_.prototype(slot), {MoverClass::Civilian, MoverClass::Squad})) {
         return;
     }
     auto& obstacle = walk_obstacles_[object.value];

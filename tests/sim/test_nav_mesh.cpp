@@ -509,6 +509,55 @@ TEST_CASE("nav_mesh parking uses the walls of a garage and respects hiding") {
     CHECK(sim.place_free(id, {200, 256, -32}, 0));
 }
 
+TEST_CASE("nav_mesh a gate with a passable surface leaves blocking to its script area") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    auto place = [&](const char* name, float x) {
+        auto& o = map.objects.emplace_back();
+        o.kind = oe::model::MapObjectKind::Object;
+        o.prototype = o.name = name;
+        o.position = {x, 256, -32};
+        o.bounds = {{x - 10, 56, -32}, {x + 10, 456, 200}};
+    };
+    place("gate", 0);
+    place("wall", 512);
+    auto& area = map.entities.emplace_back();
+    area.kind = oe::model::MapEntityKind::VirtualObject;
+    area.name = "vogate";
+    area.reference = "Freely accessible";
+    area.area.emplace().points = {{-64, 56, 0}, {64, 56, 0}, {64, 456, 0}, {-64, 456, 0}};
+    oe::model::TerrainTypes types;
+    types.types.emplace_back().name = "Barricade";
+    for (const char* name : {"Road", "Freely accessible"}) {
+        types.types.emplace_back().name = name;
+        types.types.back().speed.fill(1);
+    }
+    SimSetup setup;
+    setup.terrain_types = &types;
+    for (const char* name : {"gate", "wall"}) {
+        setup.collision[name].push_back({oe::model::CollisionShape::Type::Box, {0, 0, 80}, {5, 200, 80}, {}});
+    }
+    setup.units["gate"].surface_terrain = "Road";
+    setup.units["wall"].surface_terrain = "Barricade";
+    setup.vehicle_sizes["car"] = {200, 80};
+    setup.units["car"].mover_class = MoverClass::Car;
+    Simulation sim(map, setup);
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "driver", {-512, 256, -32}, 0, kNoPlayer});
+    const auto id = sim.world().find_by_name("driver");
+    CHECK(sim.place_free(id, {0, 256, -32}, 0));
+    CHECK(sim.grid().passable(MoverClass::Squad, 0, 256));
+    CHECK_FALSE(sim.place_free(id, {512, 256, -32}, 0));
+    CHECK_FALSE(sim.grid().passable(MoverClass::Squad, 512, 256));
+    sim.submit(cmd::SetAreaTerrain{0, "Barricade"}); // the script closes the gate
+    sim.tick();
+    CHECK_FALSE(sim.grid().passable(MoverClass::Car, 0, 256));
+    CHECK_FALSE(sim.grid().passable(MoverClass::Squad, 0, 256));
+    sim.submit(cmd::SetAreaTerrain{0, "Freely accessible"});
+    sim.tick();
+    CHECK(sim.grid().passable(MoverClass::Car, 0, 256));
+    CHECK(sim.grid().passable(MoverClass::Squad, 0, 256));
+}
+
 TEST_CASE("nav_mesh synthetic tile build and car path timings") {
     using Clock = std::chrono::steady_clock;
     auto map = flat_map();

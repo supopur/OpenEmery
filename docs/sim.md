@@ -1669,6 +1669,17 @@ walking. The mesh checks the oriented boxes against whole 16-unit cells, includi
 thin doors between cell centres. Only the fallback grid widens walls to 80 units.
 Without shapes the map bounds supply the footprint.
 
+A prototype's surface type (`TerrainNameN`) decides whom its shapes stop: where the type
+lets Civilian and Squad in, they are no walk obstacle, and where it lets Car, Truck and
+SquadCar in, no obstacle to ground vehicles (**likely**, from the data: `Barricade` is the
+usual value, and the others are on floors, helipads, street pieces and gates). Unknown
+types block. Animated gates rely on this: the LA mod's `fire_station_gate` is `Road`, its
+shapes never follow the animation, and the script (`LAFireStation.script`) closes and opens
+the way by setting the terrain of a virtual object under the gate to `Barricade` or
+`Freely Accessible`. The LA map places these gates posed `closed` over `Freely accessible`
+areas, so until a script first closes one, movers pass through it. Whether the original does
+the same is **unknown**.
+
 - Cells of 64 units over the terrain (512 × 512 for a 32,768-unit map). Each cell has
   a terrain type with a speed factor per mover class (`model::TerrainTypes`, from
   `Specs/terrain.xml`; 0 = may not enter). Built in three steps: the map's area grid

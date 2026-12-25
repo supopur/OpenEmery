@@ -1592,6 +1592,9 @@ class Simulation {
         bool in = true;
     };
     void add_walk_obstacle(ObjectId object, WalkRect rect);
+    // Whether the prototype's surface type (TerrainNameN) lets every one of `movers` in: its
+    // shapes are then no obstacle to them ("Road" on a gate). Unknown types block.
+    bool surface_lets_in(const std::string& prototype, std::initializer_list<MoverClass> movers) const;
     void add_walk_shapes(ObjectId object, const std::vector<model::CollisionShape>& shapes);
     void move_walk_obstacle(ObjectId object);
     void refresh_dragged_obstacles(const std::vector<ObjectId>& dragged);
