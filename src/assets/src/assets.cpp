@@ -818,7 +818,7 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
 bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int depth, Prototype& out,
                                 std::int64_t child, bool child_instantiated, const std::string& attachment,
                                 const std::string& scope, std::vector<std::string>* visiting,
-                                model::LightSetup* merged_setup) {
+                                model::LightSetup* merged_setup, bool wheel) {
     const std::string key = asset_key(codec::native::native_prototype_path(path));
     std::vector<std::string> local_visiting;
     if (!visiting) {
@@ -873,6 +873,9 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             out.fire_stages.push_back(std::move(point.effects));
         }
     }
+    // A legacy wheel supplies its mesh only. Some wheel files were made from
+    // complete vehicles and still carry their old axles and light rigs.
+    const bool wheel_mesh = wheel && !source->native;
     // Read light setup for root or child (native embedded or sidecar).
     std::optional<model::LightSetup> own_setup;
     if (source->native) {
@@ -900,14 +903,14 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             }
         }
     }
-    if (merged_setup && own_setup) {
+    if (!wheel_mesh && merged_setup && own_setup) {
         if (depth == 0) {
             *merged_setup = std::move(*own_setup);
         } else {
             model::merge_child_light_setup(*merged_setup, *own_setup, parent, scope, attachment, child_instantiated);
         }
     }
-    if (!source->lamps.empty()) {
+    if (!wheel_mesh && !source->lamps.empty()) {
         out.lights.push_back({std::move(source->lamps), parent, depth == 0, attachment, child_instantiated});
     }
     const std::string model_name = proto->get_string("ModelName").value_or("");
@@ -928,7 +931,7 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             return false; // the prototype's own model is missing: draw a placeholder
         }
     }
-    if (depth >= 4) {
+    if (wheel_mesh || depth >= 4) {
         return true;
     }
     // Attached prototypes: "Child" nodes in lists such as Children, Wheels, Doors
@@ -959,7 +962,8 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
             const std::size_t first_part = out.parts.size();
             const auto first_light = out.lights.size();
             collect_parts(file, render::operator*(parent, child_transform(c)), depth + 1, out, id,
-                          instantiated, next_attachment, next_scope, visiting, merged_setup);
+                          instantiated, next_attachment, next_scope, visiting, merged_setup,
+                          vfs::fold_case(list.name) == "wheels");
             // A nested part must pass every attachment mask on its way to the root.
             const auto mask = static_cast<std::uint8_t>(c.get_int("BurnStatus").value_or(7) & 7);
             for (auto k = first_part; k < out.parts.size(); ++k) {

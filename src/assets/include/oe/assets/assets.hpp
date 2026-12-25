@@ -219,7 +219,7 @@ class AssetLoader {
                        std::int64_t child = -1, bool child_instantiated = true,
                        const std::string& attachment = {}, const std::string& scope = {},
                        std::vector<std::string>* visiting = nullptr,
-                       model::LightSetup* merged_setup = nullptr);
+                       model::LightSetup* merged_setup = nullptr, bool wheel = false);
     void worker();
 
     const vfs::Vfs& vfs_;

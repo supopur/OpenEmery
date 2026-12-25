@@ -57,6 +57,23 @@ TEST_CASE("person prototypes distinguish squad equipment from civilian props" *
     CHECK_FALSE(civilian->squad_member);
 }
 
+TEST_CASE("Poland Mod: Skoda wheels supply only their own meshes" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_POLAND_DIR"))) {
+    vfs::Vfs fs;
+    mount_game(fs);
+    auto mod = vfs::DirectoryMount::open(std::getenv("OE_POLAND_DIR"));
+    REQUIRE(mod);
+    fs.add_mount("mod", std::move(*mod));
+    assets::AssetLoader loader(fs, 1);
+    const auto car = loader.prototype("mod:Prototypes/Vehicles/Policja/SkodaOPI.e4p");
+    REQUIRE(car);
+    CHECK(car->parts.size() == 5);
+    CHECK(std::count_if(car->parts.begin(), car->parts.end(), [](const auto& p) { return p.wheel; }) == 4);
+    REQUIRE(car->lights.size() == 1);
+    CHECK(car->lights.front().own);
+    CHECK(car->lights.front().lights.size() == 24);
+}
+
 TEST_CASE("AUBMP scales its firefighters independently of vehicles" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_AUBMP_DIR"))) {
     vfs::Vfs fs;

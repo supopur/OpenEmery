@@ -123,6 +123,15 @@ the mission closes the bars and releases the camera. Select the worker
 on the green circle to start the rescue. The second test checks both
 paths through worker selection.
 
+### Poland Mod 1.0
+
+The Skoda OPI uses a wheel prototype containing four more wheel entries and
+25 lights. Following those references gave the car 16 extra wheels and several
+copies of a vehicle lighting setup. In the original game the car appears with
+four wheels. OpenEmery uses only the model of a legacy wheel attachment.
+Set `OE_GAME_DIR` and `OE_POLAND_DIR` to run the asset test for the Skoda.
+It checks the body, four wheels and the car's own 24 lights.
+
 ### Welfordshire station panels
 
 The free play map saves different command lists for four instances of one
