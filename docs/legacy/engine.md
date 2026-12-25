@@ -151,6 +151,11 @@ extension repo). **Open:** where the engine looks for `.lib` files and when it l
   `Vehicle v = Game::CreateVehicle(...)`). CINT copies such objects byte for byte, so
   the engine's script-facing classes must be plain handles that survive a `memcpy`
   (an id, not a pointer that owns something). This constrains M5.
+- Montana 2.5's `DummySuspectActions::GetNearestPerson` declares an `Actor` result
+  but returns the address of a local actor. The generated CINT dictionary also
+  accepts a pointer as a source for the Actor copy constructor. Without it a
+  valid target inside the helper reached its caller as an invalid handle (ID 0)
+  with no script error. This conversion is inferred from mod usage.
 - Function bodies are parsed when a function first runs, not when the file loads, so
   a script with errors in a function body loads, and fails only when that function is
   called. Mods rely on this: they ship code that never compiled (see below).

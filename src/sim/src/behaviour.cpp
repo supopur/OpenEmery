@@ -443,7 +443,14 @@ void Simulation::update_behaviour() {
             const bool jumping = std::ranges::any_of(m->actions, [](const Action& a) {
                 return a.type == Action::Type::Order && static_cast<OrderKind>(a.mode) == OrderKind::Jump;
             });
-            if (running || scripted || jumping) {
+            // Montana flags its armed suspect as fleeing, then queues an approach
+            // and a shot. Keep the marker without running away from the target.
+            const bool shooting = p.role == PersonRole::Gangster &&
+                                  p.behaviour == static_cast<std::int32_t>(GangsterBehaviour::CivilArmed) &&
+                                  std::ranges::any_of(m->actions, [](const Action& a) {
+                                      return a.type == Action::Type::Shoot;
+                                  });
+            if (running || scripted || jumping || shooting) {
                 continue;
             }
             const float d = distance_xy(world_.position(m->slot), p.flee_from);

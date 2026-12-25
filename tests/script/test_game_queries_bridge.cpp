@@ -58,11 +58,19 @@ int CheckHasNamePrefix()
     return 1;
 }
 
+Actor FindActor(int id)
+{
+    Actor local = Game::GetActor(id);
+    return &local;
+}
+
 int CheckGetActor(int id)
 {
     Actor a = Game::GetActor(id);
     if (!a.IsValid()) return -1;
     if (!a.HasName("unit_alpha")) return -2;
+    Actor returned = FindActor(id);
+    if (!returned.IsValid() || returned.GetID() != id) return -5;
     Actor missing = Game::GetActor(999999);
     if (missing.IsValid()) return -3;
     Actor zero = Game::GetActor(0);

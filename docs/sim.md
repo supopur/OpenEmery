@@ -884,6 +884,14 @@ person stops fleeing). Code: `src/sim/src/behaviour.cpp`.
   flight first sent the person away from the path and cleared the suspect marker
   while they were still running. Once the path leaves the queue the normal flight
   rules apply again.
+- Montana 2.5's active shooter call (debug type 3, difficulty 2, event 4)
+  moves an eligible civilian to one of five `shooter` markers, makes them an
+  armed gangster and sets the fleeing flag. The call marker stays at the
+  initial position. Once a second `DummySuspectActions` (102) checks for an
+  eligible target within 2500 units when idle. **Inferred** priority rule for
+  `CivilArmed` gangsters: while a shot is queued, keep the fleeing flag but
+  let the scripted approach, turn and shot run before automatic flight.
+  With no target the suspect can still leave the marker.
 - **Calming down**: when beyond the range (or after the escape path, or three flights that
   did not get far enough) `fleeing` ends; unless `never_resort`, an idle person then
   follows its standard path (`resorting` until it is not on it).

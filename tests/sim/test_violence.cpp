@@ -113,6 +113,22 @@ void make_sturdy(Simulation& sim, ObjectId id) {
 
 } // namespace
 
+TEST_CASE("violence: a fleeing armed suspect carries out a scripted shot before running") {
+    Simulation sim(test::flat_map(), setup());
+    const ObjectId suspect = person(sim, "gangster.e4p", {0, 0, 0});
+    const ObjectId target = person(sim, "", {500, 0, 0});
+    sim.execute(cmd::SetPersonBehaviour{suspect, cmd::BehaviourSetting::Behaviour,
+                                        static_cast<float>(GangsterBehaviour::CivilArmed), false, {}});
+    sim.execute(cmd::SetPersonBehaviour{suspect, cmd::BehaviourSetting::Fleeing, 0, true, {}});
+    sim.execute(cmd::SetEquipment{suspect, model::kEquipRifle});
+    sim.execute(cmd::Wait{suspect, 0.1f, ActionInsert::NewList});
+    sim.execute(cmd::Shoot{suspect, target, ActionInsert::Append});
+    const auto shots = run(sim, 0.5f);
+    REQUIRE_FALSE(shots.empty());
+    CHECK(shots.front().shooter == suspect);
+    CHECK(sim.persons().find(suspect)->fleeing);
+}
+
 TEST_CASE("violence: the legacy mode shoots instantly and always hits, whatever stands between") {
     SimSetup s = setup();
     s.combat = CombatRules::legacy();

@@ -1070,6 +1070,10 @@ def gen_dict(api, fns):
                 w(f"    G__memfunc_setup({c_str(name)}, {cint_hash(name)}, {sn}, 105, {tag}, -1, 0, 0, 1, 1, 0, \"\", (char*) NULL, (void*) NULL, 0);")
             elif kind == "copy":
                 w(f"    G__memfunc_setup({c_str(name)}, {cint_hash(name)}, {sn}, 105, {tag}, -1, 0, 1, 1, 1, 0, \"u '{name}' - 11 - -\", (char*) NULL, (void*) NULL, 0);")
+                if name == "Actor":
+                    # Montana returns &local from Actor-valued helpers. Copy the handle
+                    # before CINT destroys the local, as Person(const Actor*) does.
+                    w(f'    G__memfunc_setup("Actor", {cint_hash(name)}, {sn}, 105, {tag}, -1, 0, 1, 1, 1, 0, "U \'Actor\' - 10 - -", (char*) NULL, (void*) NULL, 0);')
             elif kind == "dtor":
                 virt = 1 if api.is_polymorphic(name) else 0
                 w(f"    G__memfunc_setup({c_str('~' + name)}, {cint_hash('~' + name)}, {sn}, 121, -1, -1, 0, 0, 1, 1, 0, \"\", (char*) NULL, (void*) NULL, {virt});")

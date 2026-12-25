@@ -20610,6 +20610,7 @@ void setup_memfunc_Actor()
     G__memfunc_setup("GetPosition", 1141, oe_stub_29, 121, -1, -1, 0, 3, 1, 1, 8, "f - - 1 - - f - - 1 - - f - - 1 - -", (char*) NULL, (void*) NULL, 0);
     G__memfunc_setup("Actor", 505, oe_auto_Actor_ctor, 105, G__get_linked_tagnum(&G__LN_oe_Actor), -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
     G__memfunc_setup("Actor", 505, oe_auto_Actor_copy, 105, G__get_linked_tagnum(&G__LN_oe_Actor), -1, 0, 1, 1, 1, 0, "u 'Actor' - 11 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Actor", 505, oe_auto_Actor_copy, 105, G__get_linked_tagnum(&G__LN_oe_Actor), -1, 0, 1, 1, 1, 0, "U 'Actor' - 10 - -", (char*) NULL, (void*) NULL, 0);
     G__memfunc_setup("~Actor", 631, oe_auto_Actor_dtor, 121, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 1);
     G__memfunc_setup("operator=", 937, oe_auto_Actor_assign, 117, G__get_linked_tagnum(&G__LN_oe_Actor), -1, 1, 1, 1, 1, 0, "u 'Actor' - 11 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
