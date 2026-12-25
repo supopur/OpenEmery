@@ -979,7 +979,7 @@ namespace {
 
 std::unique_ptr<server::GameServer> mod_server(vfs::Vfs& vfs, const char* mod_dir, const char* map,
                                                bool multiplayer, std::vector<std::string>* errors,
-                                               std::uint32_t seed) {
+                                               std::uint32_t seed, bool traffic = false) {
     std::filesystem::path game = std::getenv("OE_GAME_DIR");
     if (std::filesystem::is_directory(game / "Data"))
         game /= "Data";
@@ -991,6 +991,7 @@ std::unique_ptr<server::GameServer> mod_server(vfs::Vfs& vfs, const char* mod_di
     vfs.add_mount("mod", std::move(*mod));
     server::ServerOptions options;
     options.random_seed = seed;
+    options.traffic = traffic;
     options.map = map;
     options.multiplayer = multiplayer;
     if (multiplayer) options.policy = sim::ControlPolicy::Owner;
@@ -1072,6 +1073,59 @@ TEST_CASE("server: DSI siren switches on the selected vehicle and the arrow disp
     REQUIRE(map);
     CHECK(map->find("SOM_Mission") != std::string::npos);
     for (const auto& error : errors) FAIL_CHECK(error);
+}
+
+TEST_CASE("server: DDR rally recruit survives idle time and reaches the speaker" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_DDR_DIR"))) {
+    vfs::Vfs vfs;
+    std::vector<std::string> errors;
+    auto game = mod_server(vfs, std::getenv("OE_DDR_DIR"), "Maps/tut/t03.e4m", false, &errors, 42, true);
+    Player host(*game, "host", true);
+    step(*game, {&host});
+    auto& s = game->simulation();
+    const auto& world = s.world();
+    REQUIRE(host.state().script_ui);
+    const auto& widgets = host.state().script_ui->widgets;
+    const auto dialog = std::find_if(widgets.begin(), widgets.end(), [](const auto& w) {
+        return w.kind == model::WidgetKind::Dialog;
+    });
+    REQUIRE(dialog != widgets.end());
+    host.client->command(sim::cmd::UiInput{dialog->id, model::UiInputKind::Click, 2});
+    step(*game, {&host});
+    for (int i = 0; i < 180; ++i) s.tick();
+
+    // Pick a passerby on the street west of the patrol, outside the rally.
+    sim::ObjectId officer{}, civilian{};
+    for (const auto& m : world.movers()) {
+        const auto pos = world.position(m.slot);
+        if (!officer && world.find_command(m.slot, "PCmdRecruit")) officer = m.id;
+        if (m.traffic && !m.vehicle_like() && pos.x < -5000 && pos.y < -4000) civilian = m.id;
+    }
+    REQUIRE(officer);
+    REQUIRE(civilian);
+    REQUIRE(s.money() == 100);
+    net::Click target;
+    target.target = civilian;
+    target.position = world.position(world.slot(civilian));
+    host.client->send(net::Order{{officer}, "PCmdRecruit", target, false, 0});
+    step(*game, {&host});
+    for (int i = 0; i < 1200 && s.money() != 0; ++i) s.tick();
+    REQUIRE(s.money() == 0);
+    for (int i = 0; i < 100; ++i) s.tick();
+    REQUIRE(world.exists(civilian));
+    REQUIRE(s.selectable_by(host.client->player(), civilian));
+    REQUIRE(world.find_command(world.slot(civilian), "MoveTo"));
+
+    net::Click speaker;
+    speaker.position = {1100, -2480, world.position(world.slot(officer)).z};
+    host.client->send(net::Order{{civilian}, "MoveTo", speaker, false, 0});
+    step(*game, {&host});
+    for (int i = 0; i < 1200 && !s.has_mission_objective("DDRMOD_T03_Maruders"); ++i) s.tick();
+    CHECK(world.exists(civilian));
+    CHECK(s.has_mission_objective("DDRMOD_T03_Maruders"));
+    CHECK(s.has_mission_objective("DDRMOD_T03_Bus"));
+    CHECK_FALSE(s.has_mission_objective("DDRMOD_T03_Stop"));
+    CHECK(errors.empty());
 }
 
 TEST_CASE("server: DDR medical tutorial releases the camera and hands control to the worker" *

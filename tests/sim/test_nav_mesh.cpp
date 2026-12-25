@@ -635,6 +635,40 @@ TEST_CASE("nav_mesh a dragged object's footprint catches up where it comes to re
     CHECK(sim.grid().passable(squad, -450, 256));
 }
 
+TEST_CASE("nav_mesh a traffic pedestrian recruited into the squad can idle and frees its spawn slot") {
+    using namespace oe::sim;
+    auto map = flat_map();
+    auto& path = map.entities.emplace_back();
+    path.kind = oe::model::MapEntityKind::Path;
+    path.name = "across";
+    path.points = {west, east};
+    auto& spawn = map.entities.emplace_back();
+    spawn.kind = oe::model::MapEntityKind::SpawnPoint;
+    spawn.reference = "across";
+    spawn.spawn.interval = 1;
+    spawn.spawn.limit = 1;
+    spawn.spawns = {{"walker", 1}};
+    SimSetup setup;
+    setup.traffic = true;
+    Simulation sim(map, setup);
+    for (int i = 0; i < 40 && !sim.traffic_alive(); ++i) sim.tick();
+    Snapshot snapshot;
+    sim.write_snapshot(snapshot);
+    REQUIRE(snapshot.spawned.size() == 1);
+    const auto id = snapshot.spawned.front().id;
+    sim.execute(cmd::SetPersonValue{id, PersonValue::Role, static_cast<float>(PersonRole::Squad)});
+    sim.execute(cmd::ClearActions{id});
+    sim.tick();
+    REQUIRE(sim.world().exists(id));
+    CHECK_FALSE(sim.world().mover(id)->traffic);
+    CHECK((sim.world().flags(sim.world().slot(id)) & kTraffic) == 0);
+    CHECK(sim.traffic_alive() == 0);
+    CHECK(sim.stats().traffic_arrived == 0);
+    for (int i = 0; i < 40 && !sim.traffic_alive(); ++i) sim.tick();
+    CHECK(sim.traffic_alive() == 1);
+    CHECK(sim.world().exists(id));
+}
+
 TEST_CASE("nav_mesh a traffic pedestrian turned suspect cannot escape through a sealed building") {
     using namespace oe::sim;
     auto map = flat_map();

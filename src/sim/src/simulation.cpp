@@ -7515,6 +7515,14 @@ void Simulation::retire_traffic() {
                other->blocked_time >= 1 && !other->waiting_area && !other->path_paused && !other->stopped_by_roadblock &&
                other->halted_time <= 0 && untouched(*other);
     };
+    auto untrack = [&](std::size_t k) {
+        auto& t = traffic_[k];
+        if (t.spawner < spawners_.size()) --spawners_[t.spawner].alive;
+        if (k + 1 < traffic_.size()) {
+            t = std::move(traffic_.back());
+        }
+        traffic_.pop_back();
+    };
     for (std::size_t k = 0; k < traffic_.size();) {
         TrafficObject& t = traffic_[k];
         Mover* m = world_.mover(t.id);
@@ -7522,11 +7530,18 @@ void Simulation::retire_traffic() {
             ++k; // stopped for recovery, not at the end of the traffic path
             continue;
         }
-        // A script may recruit a traffic pedestrian as a suspect. An interrupted or
-        // unreachable route is not an escape, even when the action queue is empty.
-        if (m && !m->vehicle_like() && !m->traffic_arrived) {
+        if (m && !m->vehicle_like()) {
             const auto* person = persons_.find(m->id);
-            if (person && person->role == PersonRole::Gangster) {
+            // Recruits can idle between player orders. Release their spawn slot
+            // without treating the end of an order as a traffic arrival.
+            if (person && person->role == PersonRole::Squad) {
+                m->traffic = m->traffic_arrived = m->traffic_failed = false;
+                world_.set_flags(m->slot, world_.flags(m->slot) & ~kTraffic);
+                untrack(k);
+                continue;
+            }
+            // An interrupted or unreachable route is not a suspect's escape.
+            if (person && person->role == PersonRole::Gangster && !m->traffic_arrived) {
                 ++k;
                 continue;
             }
@@ -7559,11 +7574,7 @@ void Simulation::retire_traffic() {
             continue;
         }
         remove_object(t.id); // nothing if a command already removed it
-        if (t.spawner < spawners_.size()) --spawners_[t.spawner].alive;
-        if (k + 1 < traffic_.size()) {
-            t = std::move(traffic_.back());
-        }
-        traffic_.pop_back();
+        untrack(k);
     }
     // Placed NPC vehicles driving the map path the map gave them go too, when unnamed (a
     // script finds a placed object by its name); never a player's units, never parked ones (no

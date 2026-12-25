@@ -123,6 +123,16 @@ the mission closes the bars and releases the camera. Select the worker
 on the green circle to start the rescue. The second test checks both
 paths through worker selection.
 
+In the third tutorial, approaching the rally with a uniformed officer
+scatters the crowd. With traffic enabled, use the officer’s
+“Person um Hilfe bitten” command on a passing civilian outside the rally.
+Recruitment costs 100. Send the civilian to the speaker’s vehicle and
+leave them there to listen. The rally test waits five seconds after
+recruitment before issuing the move order and checks that the recruit
+is still present when the bus and crowd control objectives appear.
+Pedestrians who join the squad leave traffic tracking so they can idle
+between orders without being removed.
+
 ### Poland Mod 1.0
 
 The Skoda OPI uses a wheel prototype containing four more wheel entries and
