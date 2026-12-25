@@ -11,11 +11,28 @@ add_library(oe_drivers
   src/gpu_precip.cpp
   src/gpu_smaa.cpp
   src/gpu_ssr.cpp
+  src/gpu_mods.cpp
+  src/mod_shaders.cpp
+  src/mod_session.cpp
 )
 add_library(oe::drivers ALIAS oe_drivers)
 target_include_directories(oe_drivers PUBLIC include)
-target_link_libraries(oe_drivers PUBLIC oe::core oe::model oe::render PRIVATE SDL3::SDL3 oe_imgui)
+target_link_libraries(oe_drivers PUBLIC oe::core oe::model oe::render PRIVATE oe::vfs SDL3::SDL3 oe_imgui)
 oe_set_warnings(oe_drivers)
 
 # Audio output (SDL3 audio streams), D-020.
 target_sources(oe_drivers PRIVATE src/sdl_audio_device.cpp)
+
+# Native triangle queries use a separate compute queue. The Vulkan loader is optional at runtime.
+if(NOT OE_RAY_TRACING)
+  target_sources(oe_drivers PRIVATE src/ray_none.cpp)
+elseif(APPLE)
+  enable_language(OBJCXX)
+  target_sources(oe_drivers PRIVATE src/ray_metal.mm)
+  set_source_files_properties(src/ray_metal.mm PROPERTIES COMPILE_OPTIONS "-fobjc-arc")
+  set_target_properties(oe_drivers PROPERTIES OBJCXX_STANDARD 20 OBJCXX_STANDARD_REQUIRED YES)
+  target_link_libraries(oe_drivers PRIVATE "-framework Metal" "-framework Foundation")
+else()
+  target_sources(oe_drivers PRIVATE src/ray_vulkan.cpp)
+  target_link_libraries(oe_drivers PRIVATE Vulkan::Headers)
+endif()

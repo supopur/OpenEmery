@@ -32,7 +32,7 @@ SDL_GPUGraphicsPipeline* make_pipeline(SDL_GPUDevice* device, SDL_GPUShader* vs,
     pi.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
     pi.target_info.color_target_descriptions = &color;
     pi.target_info.num_color_targets = 1;
-    return SDL_CreateGPUGraphicsPipeline(device, &pi);
+    return create_graphics_pipeline(device, &pi);
 }
 
 SDL_GPUGraphicsPipeline* make_pipeline(SDL_GPUDevice* device, SDL_GPUShader* vs,

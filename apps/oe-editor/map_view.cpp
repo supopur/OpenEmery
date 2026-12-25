@@ -1092,6 +1092,7 @@ render::FrameParams MapView::frame_params(const Environment& environment, float 
     p.fog = light_settings.fog_light ? std::max(environment.fog, 0.35f * rain) : 0.0f;
     p.bloom_levels = light_settings.bloom_levels;
     p.fog_divide = light_settings.fog_divide;
+    p.photographic = graphics_.style == render::SceneStyle::Photographic;
     if (scene_.camera.orthographic) {
         // Fog is measured from the eye, which the long lens puts far behind everything.
         p.fog = 0;

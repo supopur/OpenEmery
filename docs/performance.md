@@ -149,6 +149,67 @@ check (`CheckTarget` of each selected unit's candidates) runs at most every 0.15
 Night (step 2, same run with `--time-of-day 23:00` and no forced lights, 8 s path): second pass
 7.2 ms average, 1% low 56 fps; culling and animation 0.02 allocations per frame.
 
+### Nighttime ray tracing
+
+The numbers below were measured before the ray tracer was rebuilt (instanced
+structures, temporal accumulation, traced occlusion) and must be measured again.
+
+Apple M4, Metal, Release, base game mission 05, 2026-12-25. The stress path
+orbits 12 flashing vehicles on wet streets and moves in for a close pass.
+This measures rendering with the simulation off. The viewer waits for each
+offscreen frame. The worker updates ray geometry asynchronously. The lamp
+shader uses current flash intensities on every frame.
+
+```sh
+tools/heavy.sh build/release/apps/oe-viewer/oe-viewer --raytrace gpu --size 1920x1080 \
+  --graphics high --time-of-day 23:00 --time 350 --wet 1 --light-stress 12 \
+  --lights blue,head --no-hud --camera 0,0,0,-18,50,2750 --offscreen --benchmark 6 \
+  "$OE_GAME_DIR" mod:Maps/m05.e4m
+```
+
+| Settings | Steady fps | Steady 1% low | Turning sun fps | Turning sun 1% low |
+|---|---:|---:|---:|---:|
+| High, 4× MSAA | 104.8 | 51.9 | 100.5 | 53.0 |
+| High, `--msaa 1 --ssr off` | 128.2 | 62.8 | 120.0 | 57.2 |
+
+A longer repeat with `--msaa 1 --ssr off --benchmark 12` averaged 109.9 fps
+steady (16.32 ms at the 99th percentile, 55.0 fps 1% low) and 100.0 fps with
+the sun turning (48.5 fps 1% low). Lowering raster sun shadows with
+`--shadows low --benchmark 10` still had spikes (123.1 fps steady, 50.2 fps
+1% low). These runs exceed 60 fps on average and can miss the 16.67 ms
+frame budget.
+
+All runs kept SMAA High, traced reflections, sun shadows, emergency lighting
+and global illumination. The benchmark reports independent peaks for live links,
+vehicles with blocked rays and vehicles with nonzero wall returns. All three
+reached 12. These counters describe light paths, regardless of flash phase.
+The separate count of lights with shadow maps measures the raster pass.
+The 1% low averages the slowest frames. Individual frames can be slower.
+
+### KH NG photographic shading
+
+The same M4 on KH NG freeplay with BFERF mounted underneath, Release at
+1920 × 1080 offscreen, simulation off, 2026-12-25. This run uses the
+photographic style (reproduce with `--style photographic`). The path has 12 flashing vehicles,
+wet roads and up to 1.55 million visible triangles. All 12 vehicles had
+traced blockers and wall returns in the first lighting capture.
+
+```sh
+tools/heavy.sh build/release/apps/oe-viewer/oe-viewer --graphics high --style photographic --size 1920x1080 \
+  --msaa 1 --ssr off --time-of-day 22:00 --time 80 --wet 1 --light-stress 12 \
+  --lights blue,head --raytrace gpu --camera 3910,-780,0,-28,43,1140 --benchmark 5 \
+  --offscreen "$OE_GAME_DIR" "$BFERF_DIR" "$KH_NG_DIR" mod:Maps/freeplay.e4m
+```
+
+| Settings | Steady fps | Steady 1% low | Turning sun fps |
+|---|---:|---:|---:|
+| As above | 52.4 | 25.5 | 50.4 |
+| Add `--shadows low --light-shadows off --smaa low` | 60.4 | 31.5 | 54.9 |
+
+The second run reduces raster sun shadow detail, disables the separate
+searchlight and nearby lamp shadows and shortens edge searches. Traced
+emergency lighting stays on. Both runs occasionally exceed 16.67 ms.
+
 ### 150 flashing vehicles (step 3, D-083)
 
 **The reference desktop numbers of the enhanced look (steps 4, 5, 6 and 8 below) are too low and need

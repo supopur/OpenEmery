@@ -1,0 +1,75 @@
+#version 460
+#extension GL_EXT_ray_query : require
+#extension GL_GOOGLE_include_directive : require
+// Native ray queries, outside SDL_GPU. One instance per mesh part; alpha-tested geometry is not
+// opaque and its candidates are tested against a bit mask. A negative range asks for a sun test
+// from the hit point as well (mirror and diffuse rays). The CPU tracer (ray_scene.cpp) keeps the
+// same contract.
+#include "oe/render/ray_shared.h"
+
+layout(local_size_x = OE_RAY_GROUP) in;
+layout(binding = OE_RAY_BINDING_SCENE) uniform accelerationStructureEXT scene;
+// origin.w: the instance mask as bits.
+struct Ray { vec4 origin; vec4 direction; };
+struct Face { vec2 uv0, uv1, uv2; uint mask; uint pad; };
+layout(binding = OE_RAY_BINDING_RAYS, std430) readonly buffer Rays { Ray rays[]; };
+layout(binding = OE_RAY_BINDING_HITS, std430) writeonly buffer Hits { uvec2 hits[]; };
+// Per instance: the first face of its triangles, or OE_RAY_OPAQUE.
+layout(binding = OE_RAY_BINDING_INSTANCES, std430) readonly buffer Instances { uint face_offsets[]; };
+layout(binding = OE_RAY_BINDING_FACES, std430) readonly buffer Faces { Face faces[]; };
+layout(binding = OE_RAY_BINDING_MASKS, std430) readonly buffer Masks { uint masks[]; };
+// xyz: towards the sun; w: rays in this dispatch.
+layout(binding = OE_RAY_BINDING_SUN, std430) readonly buffer Sun { vec4 sun; };
+
+bool covered(uint instance, uint primitive, vec2 bary) {
+    uint offset = face_offsets[instance];
+    if (offset == OE_RAY_OPAQUE) return true;
+    Face f = faces[offset + primitive];
+    if (f.mask == OE_RAY_OPAQUE) return true;
+    vec2 uv = f.uv0 * (1.0 - bary.x - bary.y) + f.uv1 * bary.x + f.uv2 * bary.y;
+    uvec2 texel = min(uvec2(fract(uv) * float(OE_RAY_ALPHA_SIDE)), uvec2(OE_RAY_ALPHA_SIDE - 1));
+    uint bit = texel.y * uint(OE_RAY_ALPHA_SIDE) + texel.x;
+    return (masks[f.mask * uint(OE_RAY_ALPHA_WORDS) + bit / 32u] & (1u << (bit % 32u))) != 0u;
+}
+
+void main() {
+    uint i = gl_GlobalInvocationID.x;
+    if (i >= uint(sun.w)) return;
+    Ray r = rays[i];
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, scene, 0u, floatBitsToUint(r.origin.w) & 0xffu, r.origin.xyz,
+                          float(OE_RAY_MIN_DISTANCE), r.direction.xyz, abs(r.direction.w));
+    while (rayQueryProceedEXT(q)) {
+        if (rayQueryGetIntersectionTypeEXT(q, false) == gl_RayQueryCandidateIntersectionTriangleEXT &&
+            covered(uint(rayQueryGetIntersectionInstanceIdEXT(q, false)),
+                    uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, false)),
+                    rayQueryGetIntersectionBarycentricsEXT(q, false))) {
+            rayQueryConfirmIntersectionEXT(q);
+        }
+    }
+    uvec2 hit = uvec2(0u);
+    if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionTriangleEXT) {
+        hit = uvec2(1u + uint(rayQueryGetIntersectionInstanceIdEXT(q, true)),
+                    uint(rayQueryGetIntersectionPrimitiveIndexEXT(q, true)));
+        if (r.direction.w < 0.0) {
+            vec3 p = r.origin.xyz +
+                     r.direction.xyz * (rayQueryGetIntersectionTEXT(q, true) - float(OE_RAY_SUN_BIAS));
+            rayQueryEXT shadow;
+            rayQueryInitializeEXT(shadow, scene, gl_RayFlagsTerminateOnFirstHitEXT,
+                                  uint(OE_RAY_MASK_STATIC | OE_RAY_MASK_DYNAMIC), p,
+                                  float(OE_RAY_MIN_DISTANCE), sun.xyz, float(OE_RAY_SUN_RANGE));
+            while (rayQueryProceedEXT(shadow)) {
+                if (rayQueryGetIntersectionTypeEXT(shadow, false) ==
+                        gl_RayQueryCandidateIntersectionTriangleEXT &&
+                    covered(uint(rayQueryGetIntersectionInstanceIdEXT(shadow, false)),
+                            uint(rayQueryGetIntersectionPrimitiveIndexEXT(shadow, false)),
+                            rayQueryGetIntersectionBarycentricsEXT(shadow, false))) {
+                    rayQueryConfirmIntersectionEXT(shadow);
+                }
+            }
+            if (rayQueryGetIntersectionTypeEXT(shadow, true) == gl_RayQueryCommittedIntersectionTriangleEXT)
+                hit.x |= OE_RAY_SHADOW_BIT;
+        }
+    }
+    hits[i] = hit;
+}

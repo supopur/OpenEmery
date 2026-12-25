@@ -46,6 +46,8 @@ layout(std430, set = 1, binding = 1) writeonly buffer Bounds {
 layout(set = 2, binding = 1) uniform ClusterGrid {
     uvec4 tiles; // x, y: tiles across and down; z: threads of the surface blocks; w: all threads
     vec4 slices; // x: near, y: scale (cluster_slice), z: focal length in pixels
+    vec4 pixels;
+    vec4 ray_links[RAY_VEHICLES]; // x: one-based captured tile, y: motion fade
 };
 
 // The tiles and slices that the sphere (centre, reach) touches, roughly: cluster_bin.comp
@@ -84,6 +86,7 @@ void main() {
     if (i >= tiles.w) {
         return;
     }
+    bool ray_lamp = false;
     LiveLight l = LiveLight(vec4(0.0), vec4(0.0, 0.0, -1.0, -2.0), vec4(0.0), vec4(0.0));
     if (i >= tiles.z) {
         l = extras[i - tiles.z];
@@ -120,6 +123,11 @@ void main() {
                     vec2 across = l.position.xy - o.shadow.xy;
                     if (dot(across, across) <= SHADOW_REACH * SHADOW_REACH) {
                         l.shadow = o.shadow;
+                        if (o.sidecar.z != 0u) {
+                            vec2 link = ray_links[o.sidecar.z - 1u].xy;
+                            ray_lamp = link.x > 0.0;
+                            l.shadow.w = pack_shadow_slot(l.shadow.w, uint(link.x), link.y);
+                        }
                     }
                 }
             }
@@ -140,7 +148,8 @@ void main() {
                 reach *= sqrt(1.0 - c * c);
             }
         }
-        bounds = bounds_of(centre, reach);
+        // The diffuse return from a wall may arrive outside the direct cone, but not beyond the range.
+        bounds = ray_lamp ? bounds_of(l.position.xyz, l.position.w) : bounds_of(centre, reach);
     }
     light_bounds[i] = bounds;
 }

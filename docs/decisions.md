@@ -3,6 +3,42 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-155 — 2026-12-25 — Mod shaders: structural checks, whole mods, per-mod trust
+
+A mod's shader packs ([formats/oes.md](formats/oes.md)) are checked against the engine's own
+programs by reflecting the SPIR-V: resources, block layouts, outputs, capabilities. A mod is
+used whole or not at all, each mod is trusted on its own, and every refusal is shown. A mod
+cannot take the game down with a bad file: what the driver rejects falls back to the engine's
+program. We ruled out a hand-written resource-count check (it let changed layouts through), a
+hash of the engine's sources as the version (any comment change would break every mod) and
+spirv-cross at run time to build Metal from the SPIR-V (a large dependency; the price is that
+the Metal source is only checked for what it binds). A generic mod uniform block was ruled out:
+several stages already use all four SDL_GPU uniform buffers, so only tone mapping has one.
+
+## D-154 — 2026-12-25 — Native triangle queries for local map lighting
+
+Use Metal acceleration structures and Vulkan 1.2 with KHR acceleration structures
+and ray queries. A worker thread owns a separate device and passes a small
+lighting texture to SDL_GPU. This avoids depending on private SDL handles or
+replacing the raster renderer. The cost is a second device on Vulkan, geometry
+uploads, readback and some lighting latency. A CPU BVH implements the same
+`render::RayBackend` interface at reduced resolution. Tracing is opt-in. We ruled
+out a vendor-specific SDK to keep AMD and NVIDIA on one path, and a Direct3D 12
+backend because SDL draws with Vulkan on Windows.
+
+Meshes have cached bottom-level structures and each update builds a top level of
+instances. Flattening the scene into one triangle soup per update was rejected:
+it forced triangle budgets that dropped geometry and rebuilt everything. The
+tracing logic lives in `src/render` so that it is tested without a GPU. Ground
+ambient occlusion uses the same rays; the separate height-field compute bake was
+removed (it treated bridges as solid, missed walls and never updated).
+
+Vulkan-Headers 1.3.296 (Khronos, Apache-2.0 or MIT) supplies declarations on
+non-Apple builds. Prefer the system package, otherwise fetch the pinned archive.
+`OE_RAY_TRACING=OFF` builds without it. The Vulkan library is loaded at run time
+so the ray backend can fail alone.
+See [map lighting](presentation.md#dynamic-ray-tracing).
+
 ## D-153 — 2026-12-24 — What the original knows by name is data, not code
 
 Some behaviour of the original depends on names its executable holds and no file of the game says:

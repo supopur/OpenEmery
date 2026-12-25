@@ -123,6 +123,13 @@ struct FrameParams {
     SmaaParams smaa;
     // Screen-space reflections on the lit scene before tone mapping (render/ssr.hpp); off by default.
     SsrParams ssr;
+    // Camera-space lighting, reprojected from the last completed update.
+    std::uint32_t ray_texture = 0xffffffff;
+    Mat4 ray_projection{};
+    std::array<Vec4, kRayVehicles> ray_links{}; // rank -> captured tile, motion fade
+    bool photographic = false;
+    bool ray_ao = false;
+    std::uint32_t ray_debug = 0; // 1 visibility, 2 reflection, 3 diffuse bounce, 4 emergency transfer
     // Wet ground, puddles, snow and slush from the sim's grids (render/ground_weather.hpp). Its
     // default is dry and clear; `wetness` above is the wet value when it has no grid.
     GroundWeatherFrame ground;

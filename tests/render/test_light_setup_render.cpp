@@ -269,6 +269,35 @@ TEST_CASE("sidecar frame: groups on, the blue switch, beacon angles and shadow c
     CHECK(frame.shadow_candidates[0].id == 7);
     CHECK(frame.shadow_candidates[0].origin.x == doctest::Approx(100).epsilon(0.5));
 
+    CHECK(frame.ray_candidates.empty());
+    builder.begin(lib, nullptr, 0.25, 1.0 / 60, true);
+    builder.set_ray_lights(1, {});
+    builder.set_shadow_casters(LightFrameBuilder::ShadowCasters::None);
+    builder.add(*set, translation({100, 200, 0}), blue);
+    blue.object = 8;
+    builder.add(*set, translation({800, 200, 0}), blue);
+    const auto& traced = builder.end(kLightAllParts, true);
+    REQUIRE(traced.ray_candidates.size() == 1);
+    CHECK(traced.ray_candidates.front().id == 7);
+    CHECK(traced.shadow_candidates.empty());
+    REQUIRE(traced.objects.size() == 2);
+    CHECK(traced.objects[traced.ray_candidates.front().object].shadow[3] == -1);
+    CHECK(traced.objects[0].ray_lamp + traced.objects[1].ray_lamp == 1);
+
+    builder.begin(lib, nullptr, 0.25, 1.0 / 60, true);
+    builder.set_ray_lights(kRayVehicles + 4, {});
+    for (unsigned id = 16; id > 0; --id) {
+        blue.object = id;
+        builder.add(*set, translation({float(id) * 100, 0, 0}), blue);
+    }
+    const auto& convoy = builder.end(kLightAllParts, true);
+    REQUIRE(convoy.ray_candidates.size() == 12);
+    for (unsigned i = 0; i < convoy.ray_candidates.size(); ++i) {
+        const auto& c = convoy.ray_candidates[i];
+        CHECK(c.id == i + 1);
+        CHECK(convoy.objects[c.object].ray_lamp == i + 1);
+    }
+
     const std::vector<std::string> stage1{"stage1", "no such group"};
     builder.begin(lib, nullptr, 0.25, 1.0 / 60, true);
     LightSwitches staged;
@@ -569,4 +598,16 @@ TEST_CASE("emergency shadows: a vehicle never shadows its own lamps, what stands
 
     // A box nobody knows (a model without bounds) skips nothing.
     CHECK_FALSE(vehicle_body(object.rows, Aabb{{1, 1, 1}, {-1, -1, -1}}).has_value());
+}
+
+TEST_CASE("ray transfers follow vehicle IDs across rank changes and fade after movement") {
+    const RaySource captured[] = {{{0, 0, 0}, 17}, {{5, 0, 0}, 18}, {{500, 0, 0}, 19}};
+    CHECK(ray_link(captured, {{0, 0, 0}, 18}).x == 2);
+    CHECK(ray_link(captured, {{0, 0, 0}, 20}) == Vec2{});
+    CHECK(ray_link(captured, {{40, 0, 0}, 17}).y == 1);
+    const auto moving = ray_link(captured, {{100, 0, 0}, 17});
+    CHECK(moving.y > 0);
+    CHECK(moving.y < 1);
+    CHECK(ray_link(captured, {{140, 0, 0}, 17}) == Vec2{});
+    CHECK(ray_link({}, {{0, 0, 0}, 17}) == Vec2{});
 }

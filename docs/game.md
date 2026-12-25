@@ -82,6 +82,22 @@ below are relative to OpenEmery's preferences folder.
 | Sound | Enable audio, master volume, effects, ambience, music, voice, interface and Doppler scale |
 | Mods | Settings declared by the active mod through [OEConfig](sim.md#mod-settings), loaded by the server at game start |
 
+Under **Graphics → Appearance**, choose [Photographic](presentation.md#photographic-shading)
+for enhanced shading on any map or Classic for the original lighting.
+Both work with ray tracing off. Enable [custom shaders](modding/graphics.md) only for trusted mods.
+
+Under **Graphics → Ray tracing**, GPU uses native ray queries where supported and
+falls back to CPU. CPU uses fewer rays and a lower resolution. Dynamic sun shadows,
+scene reflections, emergency lighting and global illumination have separate switches.
+Enable both emergency lighting and global illumination for light bouncing off walls.
+Ray quality sets its resolution and ray count. Tracing defaults to Off and quality
+presets leave it, the style and mod shaders as they are. For busy scenes,
+start with High, set MSAA samples to 1, keep SMAA High and disable screen-space
+reflections. Then enable GPU ray tracing, including scene reflections. Restart
+after changing MSAA. The nearest 12 eligible vehicles get traced emergency
+lighting on GPU, or six on CPU. [1080p measurements](performance.md#nighttime-ray-tracing).
+See [dynamic ray tracing](presentation.md#dynamic-ray-tracing).
+
 Game and Sound preferences live in `oe-game/game.toml`. Developer flags, benchmarks and
 offscreen captures remain on the standalone `oe-viewer` CLI. Use **F12** in play for the
 [live debug HUD](debug-hud.md). Development builds log to the console like `oe-viewer`.

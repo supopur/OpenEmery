@@ -22,6 +22,9 @@ door_close_sound = "mod:Audio/FX/Vehicles/CarDoorClose.wav"
 EFPEventCarTheft = 1
 
 [lists]
+# Folders under Prototypes/ whose objects are houses: the photographic scene style lets their
+# windows reflect. hochhaeuser is where the New York submod keeps its high-rises.
+house_prototype_folders = ["houses", "openhouses", "hochhaeuser"]
 # The dispatch sirens of a campaign mission, tried in the mod's files.
 campaign_sirens = [
     "mod:Audio/FX/sirens/Emsiren01.wav",

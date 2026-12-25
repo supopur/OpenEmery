@@ -39,7 +39,7 @@ layout(location = 0) out vec3 out_world;
 layout(location = 1) out vec3 out_normal;
 layout(location = 2) out vec2 out_uv;
 layout(location = 3) out vec4 out_color;
-layout(location = 4) flat out vec3 out_burn;
+layout(location = 4) flat out vec4 out_burn;
 
 // The depth pre-pass and the main pass must compute bit-identical depths.
 invariant gl_Position;
@@ -72,8 +72,8 @@ void main() {
     out_uv = in_uv;
     // The heat goes out as -1 - heat: a negative y tells the fragment shader this is a person (skinned),
     // which never reflects (mesh_fragment.glsl).
-    out_burn = vec3(uintBitsToFloat(in_instance.y), -1.0 - uintBitsToFloat(in_instance.z),
-                    uintBitsToFloat(in_instance.w));
+    out_burn = vec4(uintBitsToFloat(in_instance.y), -1.0 - uintBitsToFloat(in_instance.z),
+                    uintBitsToFloat(in_instance.w), 0.0);
     out_color = vec4(srgb_to_linear(in_color.rgb), in_color.a);
     gl_Position = view_projection * vec4(world, 1.0);
 }

@@ -87,6 +87,43 @@ void frame_bounds(Scene& scene, const Aabb& b) {
     scene.zoom_max = radius * 50;
 }
 
+std::vector<render::RayMaterialSource> ray_materials(const CpuModel& model) {
+    std::vector<render::RayMaterialSource> materials;
+    materials.reserve(model.textures.size());
+    for (const auto& t : model.textures) {
+        render::RayMaterialSource source;
+        if (!t) {
+            source.average = Vec3{1, 1, 1}; // the material's colour alone
+        } else {
+            source.texture = t->texture.get();
+            source.image = t->image ? &*t->image : nullptr;
+        }
+        materials.push_back(source);
+    }
+    return materials;
+}
+
+// A floor tile as the tracer keeps it: a small copy, since the map's texture does not stay.
+std::shared_ptr<const model::Image> ray_tile(const model::Texture& tile) {
+    constexpr std::uint32_t kSide = 64;
+    auto image = std::make_shared<model::Image>();
+    image->width = image->height = kSide;
+    image->rgba.assign(std::size_t{kSide} * kSide * 4, 255);
+    for (std::uint32_t y = 0; y < kSide; ++y) {
+        for (std::uint32_t x = 0; x < kSide; ++x) {
+            const auto colour = render::ray_texel(tile, {(static_cast<float>(x) + 0.5f) / kSide,
+                                                         (static_cast<float>(y) + 0.5f) / kSide});
+            if (!colour) return nullptr;
+            const float linear[3] = {colour->x, colour->y, colour->z};
+            for (std::size_t c = 0; c < 3; ++c) {
+                image->rgba[(std::size_t{y} * kSide + x) * 4 + c] =
+                    static_cast<std::uint8_t>(std::sqrt(std::clamp(linear[c], 0.0f, 1.0f)) * 255 + 0.5f);
+            }
+        }
+    }
+    return image;
+}
+
 // A ground under the models, to catch their shadows.
 void add_ground(drivers::Renderer& renderer, Scene& scene, const Aabb& bounds) {
     const float r = std::max(render::length(bounds.max - bounds.min), 1.0f) * 3;
@@ -104,6 +141,11 @@ void add_ground(drivers::Renderer& renderer, Scene& scene, const Aabb& bounds) {
     ground.bounds = {{c.x - r, c.y - r, z}, {c.x + r, c.y + r, z}};
     if (auto mesh = renderer.create_mesh(ground)) {
         scene.instances.add(*mesh, Mat4{}, ground.bounds);
+        scene.preview_floor = true;
+        render::RayMaterialSource colour;
+        colour.average = Vec3{0.26f, 0.28f, 0.29f};
+        scene.ray_models.set(*mesh, render::make_ray_model(
+                                        std::make_shared<render::RenderMesh>(std::move(ground)), {colour}));
     }
     scene.shadow_bounds = {{c.x - r, c.y - r, z - 10}, {c.x + r, c.y + r, bounds.max.z + r}};
 }
@@ -129,22 +171,36 @@ void view_daylight(AssetLoader& loader, const ViewOptions& view, Scene& scene) {
 
 } // namespace
 
+void Scene::ray_register(std::uint32_t mesh, const std::shared_ptr<const CpuModel>& model) {
+    if (!ray_models.find(mesh)) {
+        const std::shared_ptr<const render::RenderMesh> geometry(model, &model->render);
+        ray_models.set(mesh, render::make_ray_model(geometry, ray_materials(*model), model));
+    }
+}
+
+void Scene::ray_register(std::uint32_t mesh, render::RenderMesh&& posed, const CpuModel& model) {
+    // The textures stay with the copy of their owners, whatever happens to the model.
+    auto textures = std::make_shared<std::vector<std::shared_ptr<const CpuTexture>>>(model.textures);
+    ray_models.set(mesh, render::make_ray_model(std::make_shared<render::RenderMesh>(std::move(posed)),
+                                                ray_materials(model), std::move(textures)));
+}
+
 std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Prototype& p, const Mat4& world,
                                                     bool dynamic, std::vector<Part>* parts,
                                                     const std::vector<bool>* hidden) {
     std::optional<render::InstanceSet::Id> first;
     const std::size_t first_part = parts ? parts->size() : 0;
-    std::string folded = vfs::fold_case(p.path);
-    std::replace(folded.begin(), folded.end(), '\\', '/');
-    const bool vehicle = folded.find("prototypes/vehicles/") != std::string::npos;
+    const bool vehicle = p.vehicle;
     for (std::size_t index = 0; index < p.parts.size(); ++index) {
         const PrototypePart& part = p.parts[index];
         const GpuModel& g = gpu.model(*part.model);
+        if (!g.placeholder) ray_register(g.mesh, part.model);
         const auto mobility = dynamic || p.movable || part.model->skinned ? render::Mobility::Dynamic
                                                                           : render::Mobility::Static;
         const Mat4 offset = part.transform * g.local;
-        const auto id =
-            instances.add(g.mesh, world * offset, g.bounds, g.bone_base, mobility, p.casts_shadow);
+        // The rigid vertex shader uses the otherwise unused palette index as a vehicle tag.
+        const auto palette = vehicle && !part.model->skinned ? render::kRigidVehicle : g.bone_base;
+        const auto id = instances.add(g.mesh, world * offset, g.bounds, palette, mobility, p.casts_shadow);
         // Snow (docs/presentation.md "Weather"): ground, roads and the roofs of big static objects take
         // the weather grid's snow; people and vehicles have their own (vehicles get theirs from the
         // simulation view), props and small things none. "Big" is a footprint of about 4 x 4 m: the
@@ -153,7 +209,8 @@ std::optional<render::InstanceSet::Id> Scene::place(GpuAssets& gpu, const Protot
         if (mobility == render::Mobility::Dynamic || extent.x * extent.y < kSnowFootprint) {
             instances.set_snow(id, 0.0f);
         } else {
-            instances.set_snow(id, render::kSnowOnScenery); // buildings: snow and wet, no puddles
+            // Buildings: snow and wet, no puddles; a house's windows may also reflect.
+            instances.set_snow(id, p.house ? render::kSnowOnHouse : render::kSnowOnScenery);
         }
         // Without the map's word (something created during the game), a vehicle has all its
         // children, instantiated or not (AUBMP's ladders; scripts switch off what they do not
@@ -237,12 +294,11 @@ void Scene::morph_pose(drivers::Renderer& renderer, GpuAssets& gpu, render::Inst
     const double duration = render::morph_duration_ms(clip) - clip.keys.back().duration_ms;
     render::RenderMesh mesh = model.render;
     render::apply_morph(model.mesh, clip, duration * frame / steps, mesh.vertices);
-    for (std::size_t i = 0; i < mesh.materials.size() && i < model.textures.size(); ++i) {
-        mesh.materials[i].texture = gpu.texture(model.textures[i].get());
-    }
+    gpu.bind_materials(mesh, model);
     if (auto result = renderer.create_mesh(mesh, false)) {
         poses.emplace(frame, *result);
         instances.set_mesh(id, *result);
+        ray_register(*result, std::move(mesh), model);
     }
 }
 
@@ -288,9 +344,7 @@ void Scene::animate(drivers::Renderer& renderer, GpuAssets& gpu, const CpuModel&
     } else if (!model.mesh.morph_animations.empty()) {
         // A dynamic copy of the mesh, drawn in place of the shared one.
         render::RenderMesh mesh = model.render;
-        for (std::size_t i = 0; i < mesh.materials.size() && i < model.textures.size(); ++i) {
-            mesh.materials[i].texture = gpu.texture(model.textures[i].get());
-        }
+        gpu.bind_materials(mesh, model);
         auto dynamic = renderer.create_mesh(mesh, true);
         if (!dynamic) {
             notes.push_back(model.path + ": " + dynamic.error().message);
@@ -299,6 +353,7 @@ void Scene::animate(drivers::Renderer& renderer, GpuAssets& gpu, const CpuModel&
         }
         morph_mesh_ = *dynamic;
         instances.set_mesh(instance, morph_mesh_);
+        ray_register(morph_mesh_, std::move(mesh), model);
         vertices_ = model.render.vertices;
         for (const auto& m : model.mesh.morph_animations) {
             clips_.push_back({m.name, nullptr, {}, &m});
@@ -386,6 +441,7 @@ void Scene::update(drivers::Renderer& renderer, double time_ms) {
     } else if (c.morph) {
         render::apply_morph(animated_->mesh, *c.morph, time_ms, vertices_, morph_scratch_);
         renderer.update_vertices(morph_mesh_, vertices_);
+        ray_models.update_vertices(morph_mesh_, vertices_);
     }
 }
 
@@ -790,12 +846,14 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
     const model::Map* map = &source;
 
     // Terrain: one mesh per chunk, textured with its floor texture tile.
-    auto chunks = render::build_terrain(map->terrain, 16);
+    constexpr std::size_t side = 16;
+    auto chunks = render::build_terrain(map->terrain, side);
     if (!chunks) {
         return make_error("the terrain cannot be split into 16 x 16 chunks");
     }
     std::vector<std::uint32_t> tiles;
     std::vector<std::int32_t> chunk_tiles;
+    std::vector<std::shared_ptr<const model::Image>> ray_tiles; // as `tiles`, for ray tracing
     const auto use = [&](const model::TerrainTexture& texture) {
         for (const auto& tile : texture.tiles) {
             // A tile with its own mip levels (a native floor, D-127) goes to the GPU as it is, still
@@ -810,14 +868,26 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
             tiles.push_back(handle ? *handle : gpu.checker_texture());
         }
         chunk_tiles.assign(texture.chunk_tiles.begin(), texture.chunk_tiles.end());
+        for (const auto& tile : texture.tiles) {
+            ray_tiles.push_back(ray_tile(tile));
+        }
     };
     if (floor) {
         use(*floor);
     } else if (const auto own = loader.floor_texture(map->floor_texture)) {
         use(*own); // released at the end of this branch, once the GPU has the tiles
     }
+    const auto floor_maps = gpu.material_maps(path);
     for (std::size_t c = 0; c < chunks->size(); ++c) {
         auto& chunk = (*chunks)[c];
+        auto& maps = chunk.materials[0].maps;
+        maps = gpu.material_maps(path + ".materials/" + std::to_string(c));
+        if (maps.surface == render::kNoTexture && maps.response == render::kNoTexture) {
+            maps = floor_maps;
+            constexpr float step = 1.0f / side;
+            maps.uv = {step, step, static_cast<float>(c % side) * step, static_cast<float>(c / side) * step};
+            maps.clamp_uv = true;
+        }
         chunk.materials[0].texture = gpu.checker_texture();
         // Plain ground where there are no floor tiles, so that what is on it shows.
         if (is_flat_map(path) || (!floor && map->floor_texture.empty())) {
@@ -831,6 +901,19 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
         if (auto mesh = renderer.create_mesh(chunk, view.editable_surfaces)) {
             const auto instance = scene.instances.add(*mesh, Mat4{}, chunk.bounds);
             if (view.editable_surfaces) scene.editable_ground.emplace(c, Scene::GroundChunk{instance, *mesh});
+            // Rays see the drawn ground itself.
+            render::RayMaterialSource colour;
+            std::shared_ptr<const model::Image> picture;
+            if (chunk.materials[0].texture == render::kNoTexture) {
+                colour.average = Vec3{1, 1, 1}; // the material's colour alone
+            } else if (c < chunk_tiles.size() && chunk_tiles[c] >= 0 &&
+                       static_cast<std::size_t>(chunk_tiles[c]) < ray_tiles.size()) {
+                picture = ray_tiles[static_cast<std::size_t>(chunk_tiles[c])];
+                colour.image = picture.get();
+            }
+            scene.ray_models.set(*mesh, render::make_ray_model(
+                                            std::make_shared<render::RenderMesh>(std::move(chunk)), {colour},
+                                            std::move(picture)));
         } else {
             loader.warn("terrain chunk: " + mesh.error().message);
         }
@@ -846,7 +929,8 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
 
     // Water, decals and detail polygons.
     if (!view.editable_surfaces) {
-        add_map_surfaces(loader, gpu, renderer, *map, scene.instances, scene.notes);
+        add_map_surfaces(loader, gpu, renderer, *map, scene.instances, scene.notes, nullptr, nullptr,
+                         &scene.ray_models);
     }
 
     // Start above the middle of the map, looking north at an angle like the game's camera.
@@ -1275,13 +1359,14 @@ void MapStream::show_burnt(const PlacedObject& object, std::uint8_t stage, Scene
             continue;
         }
         const std::string& path = stage >= 2 && !part.full_burnt.empty() ? part.full_burnt : part.half_burnt;
-        const CpuModel* model = part.model.get();
+        std::shared_ptr<const CpuModel> source = part.model;
         if (stage > 0 && !path.empty()) {
             const auto burnt = loader_->prototype(path); // cached; the model lives as long as the loader
             if (burnt && burnt->status == Prototype::Status::Ok && !burnt->parts.empty()) {
-                model = burnt->parts.front().model.get();
+                source = burnt->parts.front().model;
             }
         }
+        const CpuModel* model = source.get();
         auto& placed = o.parts[i];
         placed.burn_visible = (part.burn_states & (1u << stage)) != 0;
         scene.instances.set_visible(placed.id, placed.child_on && placed.burn_visible);
@@ -1289,8 +1374,11 @@ void MapStream::show_burnt(const PlacedObject& object, std::uint8_t stage, Scene
             const GpuModel& g = gpu_->model(*model);
             if (!g.placeholder) {
                 scene.instances.replace_geometry(placed.id, g.mesh, g.bounds);
-                scene.instances.set_bone_base(placed.id, g.bone_base);
+                // A rigid vehicle part keeps its tag (see place()).
+                const bool tagged = o.prototype->vehicle && !model->skinned;
+                scene.instances.set_bone_base(placed.id, tagged ? render::kRigidVehicle : g.bone_base);
                 placed.model = model;
+                scene.ray_register(g.mesh, source);
             }
         }
         scene.instances.set_burn_stage(placed.id, placed.model == part.model.get() ? stage : 0);

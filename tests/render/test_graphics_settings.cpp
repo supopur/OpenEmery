@@ -1,5 +1,6 @@
 #include "oe/render/graphics_settings.hpp"
 
+#include <string_view>
 #include <doctest/doctest.h>
 
 #include <filesystem>
@@ -94,6 +95,13 @@ TEST_CASE("graphics settings are Custom when a field differs from the tier") {
         g.lights.bloom = g.lights.bloom + 0.5f;
         CHECK(g.is_custom());
         g = GraphicsSettings::for_tier(tier);
+        // What no preset chooses is kept by one and does not make it custom.
+        g.rays.mode = RayMode::Cpu;
+        g.style = SceneStyle::Photographic;
+        CHECK_FALSE(g.is_custom());
+        CHECK(g.with_tier(GraphicsTier::Low).rays == g.rays);
+        CHECK(g.with_tier(GraphicsTier::Low).style == g.style);
+        g = GraphicsSettings::for_tier(tier);
         g.shadows.light_shadows = !g.shadows.light_shadows;
         CHECK(g.is_custom());
         CHECK(g.tier == tier); // the tier names the last one applied
@@ -102,6 +110,9 @@ TEST_CASE("graphics settings are Custom when a field differs from the tier") {
 
 TEST_CASE("graphics settings survive a TOML round trip, byte for byte") {
     GraphicsSettings custom = GraphicsSettings::for_tier(GraphicsTier::Medium);
+    custom.style = SceneStyle::Photographic;
+    custom.mod_shaders = true;
+    custom.rays = {RayMode::Gpu, RayQuality::High, false, true, false, false, false};
     custom.lights.bloom = 1.25f;
     custom.shadows.emergency = ShadowSettings::Emergency::All;
     custom.fire.budget_low = 3000;
@@ -123,6 +134,9 @@ TEST_CASE("graphics settings survive a TOML round trip, byte for byte") {
     }
     const GraphicsSettingsFile back = read_ok(write_graphics_settings(custom));
     CHECK(back.settings.tier == GraphicsTier::Medium);
+    CHECK(back.settings.style == custom.style);
+    CHECK(back.settings.mod_shaders);
+    CHECK(back.settings.rays == custom.rays);
     CHECK(back.settings.lights.bloom == 1.25f);
     CHECK(back.settings.shadows.emergency == ShadowSettings::Emergency::All);
     CHECK(back.settings.fire.budget_low == 3000);
@@ -262,4 +276,13 @@ TEST_CASE("graphics settings load: a bad file gives the defaults and a warning")
 
     CHECK_FALSE(load_graphics_settings(std::filesystem::path()).found); // no path: no file
     CHECK_FALSE(load_graphics_settings(folder.path).found);             // a folder is no file
+}
+
+TEST_CASE("scene style is classic in every tier and menus have titles for every choice") {
+    for (const GraphicsTier tier : kGraphicsTiers) {
+        CHECK(GraphicsSettings::for_tier(tier).style == SceneStyle::Classic);
+    }
+    CHECK(std::string_view(graphics_choice_title("gpu")) == "GPU");
+    CHECK(std::string_view(graphics_group_title("ray_tracing")) == "Ray tracing");
+    CHECK(std::string_view(graphics_group_title("later_stage")) == "later_stage");
 }

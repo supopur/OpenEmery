@@ -5,7 +5,11 @@
 
 #include "debug_hud.hpp"
 #include "panels.hpp"
+#include "ray_view.hpp"
+#include "sim_view.hpp"
+#include "view_lights.hpp"
 
+#include "oe/drivers/mod_session.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/graphics_settings.hpp"
 
@@ -35,18 +39,6 @@ void help_marker(const char* text) {
     }
 }
 
-const char* group_title(const char* group) {
-    const std::string_view g = group;
-    if (g == "anti_aliasing") return "Edges";
-    if (g == "shadows") return "Shadows";
-    if (g == "lights") return "Lights";
-    if (g == "water") return "Water";
-    if (g == "fire") return "Fire";
-    if (g == "picking") return "Picking";
-    if (g == "night_windows") return "Night windows";
-    return group; // a stage's new group shows under its key until it is named here
-}
-
 // Draws a control for each field; `changed` says whether any was edited.
 struct PanelVisitor {
     bool changed = false;
@@ -55,7 +47,7 @@ struct PanelVisitor {
     void head(const render::GraphicsField& f) {
         if (!last_group || std::strcmp(last_group, f.group) != 0) {
             last_group = f.group;
-            ImGui::SeparatorText(group_title(f.group));
+            ImGui::SeparatorText(render::graphics_group_title(f.group));
         }
         ImGui::PushID(f.group);
         ImGui::PushID(f.key);
@@ -114,9 +106,17 @@ struct PanelVisitor {
     template <class E> void choice(const render::GraphicsField& f, E& value, std::span<const char* const> names) {
         head(f);
         int i = static_cast<int>(value);
-        if (ImGui::Combo(f.label, &i, names.data(), static_cast<int>(names.size()))) {
-            value = static_cast<E>(i);
-            changed = true;
+        const bool known = i >= 0 && static_cast<std::size_t>(i) < names.size();
+        if (ImGui::BeginCombo(
+                f.label, known ? render::graphics_choice_title(names[static_cast<std::size_t>(i)]) : "")) {
+            for (std::size_t k = 0; k < names.size(); ++k) {
+                if (ImGui::Selectable(render::graphics_choice_title(names[k]),
+                                      k == static_cast<std::size_t>(i))) {
+                    value = static_cast<E>(k);
+                    changed = true;
+                }
+            }
+            ImGui::EndCombo();
         }
         tail(f);
     }
@@ -140,7 +140,7 @@ void graphics_controls(render::GraphicsSettings& g) {
         }
         static constexpr const char* kNames[] = {"Low", "Medium", "High", "Ultra"};
         if (ImGui::Button(kNames[static_cast<std::size_t>(tier)])) {
-            g = render::GraphicsSettings::for_tier(tier);
+            g = g.with_tier(tier);
         }
         if (current) {
             ImGui::PopStyleColor();
@@ -151,7 +151,7 @@ void graphics_controls(render::GraphicsSettings& g) {
         ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.4f, 1), "Custom: differs from %s", render::to_string(g.tier));
         ImGui::SameLine();
         if (ImGui::SmallButton("Reset to tier")) {
-            g = render::GraphicsSettings::for_tier(g.tier);
+            g = g.with_tier(g.tier);
         }
     }
     PanelVisitor visitor;
@@ -171,6 +171,30 @@ void draw_graphics_panel(DebugContext& ctx) {
     render::GraphicsSettings& g = *ctx.graphics;
 
     graphics_controls(g);
+    if (ctx.mod_shaders && ctx.reload_mod_shaders && !ctx.mod_shaders->mods().empty()) {
+        ImGui::SeparatorText("Mod shaders");
+        for (const std::string& mod : ctx.mod_shaders->mods()) {
+            bool trusted = ctx.mod_shaders->trusted(mod);
+            if (ImGui::Checkbox(("Trust " + mod).c_str(), &trusted)) {
+                ctx.mod_shaders->set_trusted(mod, trusted);
+                *ctx.reload_mod_shaders = true;
+            }
+        }
+        if (ImGui::Button("Reload")) {
+            ctx.mod_shaders->retry();
+            *ctx.reload_mod_shaders = true;
+        }
+        help_marker("Reads the .oes files again. Particle, fog, bloom and similar stages change with the "
+                    "next scene.");
+        for (const auto& m : ctx.gpu.mod_shader_messages()) {
+            const std::string text = drivers::describe(m);
+            if (m.problem) {
+                ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.4f, 1), "%s", text.c_str());
+            } else {
+                ImGui::TextUnformatted(text.c_str());
+            }
+        }
+    }
     if (ctx.config && g.anti_aliasing.msaa_samples != ctx.config->msaa_samples) {
         ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.4f, 1), "MSAA x%u needs a restart (this run: x%u)",
                            g.anti_aliasing.msaa_samples, ctx.config->msaa_samples);
@@ -211,6 +235,45 @@ void draw_graphics_panel(DebugContext& ctx) {
 
 void add_graphics_panels(DebugHud& hud) {
     hud.add_panel("View/Graphics", draw_graphics_panel);
+    hud.add_panel("View/Ray tracing", [](DebugContext& ctx) {
+        if (!ctx.graphics || !ctx.rays) return;
+        auto& r = ctx.graphics->rays;
+        int mode = static_cast<int>(r.mode);
+        if (ImGui::Combo("Backend", &mode, "Off\0CPU\0GPU with fallback\0"))
+            r.mode = static_cast<render::RayMode>(mode);
+        ImGui::BeginDisabled(r.mode == render::RayMode::Off);
+        int quality = static_cast<int>(r.quality);
+        if (ImGui::Combo("Quality", &quality, "Low\0Medium\0High\0"))
+            r.quality = static_cast<render::RayQuality>(quality);
+        ImGui::Checkbox("Dynamic sun shadows", &r.shadows);
+        ImGui::Checkbox("Scene reflections", &r.reflections);
+        ImGui::Checkbox("Emergency lighting", &r.emergency);
+        const bool enhanced = ctx.sim.game() ? ctx.sim.view_lights().enhanced
+                                             : !ctx.model_lights || ctx.model_lights->enhanced;
+        if (r.emergency && !enhanced) {
+            ImGui::TextDisabled("Needs the enhanced light look (F11)");
+        }
+        ImGui::Checkbox("Global illumination", &r.indirect);
+        ImGui::Checkbox("Ground ambient occlusion", &r.sky_occlusion);
+        ImGui::Combo("View", &ctx.rays->debug,
+                     "Lit scene\0Sun visibility\0Reflection\0Diffuse bounce\0Emergency transfer\0");
+        if (ctx.rays->debug == 4) ImGui::TextDisabled("Red: blocked path    Cyan: wall return");
+        ImGui::Checkbox("Freeze lighting update", &ctx.rays->freeze);
+        ImGui::EndDisabled();
+        ImGui::SeparatorText("Last completed update");
+        const auto& s = ctx.rays->stats();
+        ImGui::TextUnformatted(s.name.c_str());
+        if (!s.reason.empty()) ImGui::TextWrapped("CPU fallback: %s", s.reason.c_str());
+        ImGui::Text("%u x %u samples    %.2f ms on worker", s.width, s.height, s.ms);
+        ImGui::Text("%u instances    %u triangles    %u rays", s.instances, s.triangles, s.rays);
+        ImGui::Text("Hits    Sun %u    Mirror %u    Bounce %u", s.shadow_hits, s.reflected, s.indirect);
+        ImGui::Text("Surface samples    People %u    Glass %u    Water %u", s.people, s.glass, s.water);
+        ImGui::Text("Emergency vehicles %u    Blocked %u    Bounces %u", s.sources, s.blocked, s.bounces);
+        ImGui::Text("Vehicles with blockers %u    With wall returns %u", s.casting, s.returning);
+        if (s.occlusion_tiles) ImGui::Text("Ground occlusion: %u tiles to bake", s.occlusion_tiles);
+        if (ctx.rays->busy()) ImGui::TextDisabled("Tracing next update");
+        ImGui::TextDisabled("Save changes in View / Graphics.");
+    });
 }
 
 } // namespace oe::viewer

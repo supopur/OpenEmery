@@ -11,6 +11,7 @@
 #include "oe/render/combat.hpp"
 #include "oe/render/fire.hpp"
 #include "oe/render/shadows.hpp"
+#include "oe/render/ray_ao.hpp"
 #include "oe/render/smaa.hpp"
 #include "oe/render/ssr.hpp"
 #include "oe/render/water.hpp"
@@ -121,7 +122,11 @@ struct TargetHighlightSettings {
     float strength = 1.0f; // of the tint, 0..2 (1 as designed)
 };
 
+enum class SceneStyle : std::uint8_t { Classic, Photographic };
+
 struct GraphicsSettings {
+    SceneStyle style = SceneStyle::Classic;
+    bool mod_shaders = false;
     GraphicsTier tier = GraphicsTier::High; // the last tier applied; fields may differ (Custom)
     AntiAliasingSettings anti_aliasing;
     ShadowSettings shadows;
@@ -133,6 +138,7 @@ struct GraphicsSettings {
     GroundWeatherSettings ground_weather;
     StormSettings storm;
     ReflectionSettings reflections;
+    RaySettings rays;
     bool vehicle_mesh_picking = true; // off uses only the vehicle bounding box
     TargetHighlightSettings target_highlight;
     CombatSettings combat; // render/combat.hpp: blood, bullet holes, muzzle flashes and their counts
@@ -142,7 +148,11 @@ struct GraphicsSettings {
     // the reference laptop; Ultra may spend about 4 ms more.
     static GraphicsSettings for_tier(GraphicsTier tier);
 
-    // Whether some field differs from `for_tier(tier)`: the settings are "Custom".
+    // The tier's fields, keeping the choices no tier makes: the scene style, mod shaders and
+    // ray tracing. What choosing a preset does.
+    GraphicsSettings with_tier(GraphicsTier tier) const;
+
+    // Whether some field differs from `with_tier(tier)`: the settings are "Custom".
     bool is_custom() const;
     // Clamps every number to its range and snaps the MSAA samples to 1, 2, 4 or 8.
     void sanitize();
@@ -157,6 +167,30 @@ struct GraphicsField {
     const char* help;  // a tooltip; may be empty
 };
 
+// The heading of a group of fields in settings menus; a group not named here shows its key.
+constexpr const char* graphics_group_title(const char* group) {
+    constexpr const char* kTitles[][2] = {
+        {"anti_aliasing", "Edges"},  {"appearance", "Appearance"}, {"ray_tracing", "Ray tracing"},
+        {"shadows", "Shadows"},      {"lights", "Lights"},         {"water", "Water"},
+        {"fire", "Fire"},            {"picking", "Picking"},       {"night_windows", "Night windows"}};
+    for (const auto& t : kTitles) {
+        if (std::string_view(t[0]) == group) return t[1];
+    }
+    return group;
+}
+
+// How menus show a choice's value: the names of `visit_graphics_fields` are the keys of saved files.
+constexpr const char* graphics_choice_title(const char* name) {
+    constexpr const char* kTitles[][2] = {
+        {"off", "Off"},       {"low", "Low"},         {"medium", "Medium"}, {"high", "High"}, {"all", "All"},
+        {"sidecar", "Sidecar"}, {"classic", "Classic"}, {"photographic", "Photographic"},
+        {"cpu", "CPU"},       {"gpu", "GPU"}};
+    for (const auto& t : kTitles) {
+        if (std::string_view(t[0]) == name) return t[1];
+    }
+    return name;
+}
+
 // Calls the visitor once per field; `S` is `GraphicsSettings` or `const GraphicsSettings`. The
 // visitor has these templates (T is the field's type, const when `S` is):
 //   flag(field, T& bool_value)
@@ -170,6 +204,32 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
     static constexpr std::uint32_t kSamples[] = {1, 2, 4, 8};
     const std::span<const char* const> levels(kLevels), emergency(kEmergency);
     const std::span<const std::uint32_t> samples(kSamples);
+
+    static constexpr const char* kStyles[] = {"classic", "photographic"};
+    v.choice({"appearance", "style", "Scene style",
+              "Built-in lighting. Mod shaders can replace it when enabled."},
+             s.style, std::span<const char* const>(kStyles));
+    v.flag({"appearance", "mod_shaders", "Allow mod shaders",
+            "Run GPU code from mods. Each mod is also trusted on its own."}, s.mod_shaders);
+
+    static constexpr const char* kRayModes[] = {"off", "cpu", "gpu"};
+    v.choice({"ray_tracing", "mode", "Ray tracing",
+              "GPU uses Metal or Vulkan ray queries with CPU fallback. CPU uses fewer rays."},
+             s.rays.mode, std::span<const char* const>(kRayModes));
+    static constexpr const char* kRayQualities[] = {"low", "medium", "high"};
+    v.choice({"ray_tracing", "quality", "Ray quality", "Resolution and rays of the traced lighting."},
+             s.rays.quality, std::span<const char* const>(kRayQualities));
+    v.flag({"ray_tracing", "shadows", "Dynamic sun shadows", "Trace shadows of scenery, vehicles and people."},
+           s.rays.shadows);
+    v.flag({"ray_tracing", "reflections", "Scene reflections", "Wet roads, vehicle paint, glass and water."},
+           s.rays.reflections);
+    v.flag({"ray_tracing", "emergency", "Emergency lighting", "Trace lamp shadows and reflected light."},
+           s.rays.emergency);
+    v.flag({"ray_tracing", "indirect", "Global illumination", "One diffuse bounce on visible surfaces."},
+           s.rays.indirect);
+    v.flag({"ray_tracing", "sky_occlusion", "Ground ambient occlusion",
+            "Darken ground that sees little of the sky (maps)."},
+           s.rays.sky_occlusion);
 
     v.one_of({"anti_aliasing", "msaa_samples", "MSAA samples",
               "Multisampling of the scene. Needs a restart: the pipelines are built for it."},

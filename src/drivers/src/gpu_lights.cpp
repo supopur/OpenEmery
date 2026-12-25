@@ -112,14 +112,14 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
     pi.target_info.num_color_targets = 3;
     pi.target_info.depth_stencil_format = formats.depth;
     pi.target_info.has_depth_stencil_target = true;
-    brighten_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
+    brighten_ = create_graphics_pipeline(device_, &pi);
     // Add the same flash directly to HDR, even over a completely black lens.
     targets[0].blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
-    emissive_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
+    emissive_ = create_graphics_pipeline(device_, &pi);
     targets[0].blend_state.src_color_blendfactor = SDL_GPU_BLENDFACTOR_DST_COLOR;
     // result = source x what is there.
     targets[0].blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ZERO;
-    darken_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
+    darken_ = create_graphics_pipeline(device_, &pi);
     // Radiation quads: the resolved image only, no depth.
     targets[0].blend_state.dst_color_blendfactor = SDL_GPU_BLENDFACTOR_ONE;
     pi.fragment_shader = glow_fs;
@@ -127,7 +127,7 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
     pi.depth_stencil_state.enable_depth_test = false;
     pi.target_info.num_color_targets = 1;
     pi.target_info.has_depth_stencil_target = false;
-    glow_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
+    glow_ = create_graphics_pipeline(device_, &pi);
     release_shaders();
     if (!brighten_ || !emissive_ || !darken_ || !glow_) {
         return make_error(sdl_error("SDL_CreateGPUGraphicsPipeline (lights)"));
@@ -169,23 +169,8 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
 }
 
 Result<void> GpuLights::create_compute() {
-    const bool msl = (SDL_GetGPUShaderFormats(device_) & SDL_GPU_SHADERFORMAT_MSL) != 0;
-    const auto make = [&](const shaders::ComputeCode& code) {
-        SDL_GPUComputePipelineCreateInfo ci{};
-        ci.format = msl ? SDL_GPU_SHADERFORMAT_MSL : SDL_GPU_SHADERFORMAT_SPIRV;
-        ci.code = msl ? reinterpret_cast<const Uint8*>(code.msl) : code.spirv;
-        ci.code_size = msl ? std::strlen(code.msl) : code.spirv_size;
-        ci.entrypoint = msl ? "main0" : "main";
-        ci.num_readonly_storage_buffers = code.read_buffers;
-        ci.num_readwrite_storage_buffers = code.write_buffers;
-        ci.num_uniform_buffers = code.uniform_buffers;
-        ci.threadcount_x = code.threads_x;
-        ci.threadcount_y = code.threads_y;
-        ci.threadcount_z = code.threads_z;
-        return SDL_CreateGPUComputePipeline(device_, &ci);
-    };
-    expand_ = make(shaders::kClusterExpandComp);
-    bin_ = make(shaders::kClusterBinComp);
+    expand_ = make_compute(device_, shaders::kClusterExpandComp);
+    bin_ = make_compute(device_, shaders::kClusterBinComp);
     // The mesh shaders always have the grid's buffers bound, on or off.
     constexpr SDL_GPUBufferUsageFlags kGrid = SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ |
                                               SDL_GPU_BUFFERUSAGE_COMPUTE_STORAGE_READ |
@@ -495,7 +480,10 @@ Result<void> GpuLights::upload(SDL_GPUCommandBuffer* cmd, const render::LightFra
     return {};
 }
 
-void GpuLights::record_clusters(SDL_GPUCommandBuffer* cmd) {
+static_assert(render::kRayVehicles == 12, "RAY_VEHICLES in shaders/cluster_common.glsl");
+
+void GpuLights::record_clusters(SDL_GPUCommandBuffer* cmd,
+                                const std::array<Vec4, render::kRayVehicles>& links) {
     if (!clustered_) {
         return;
     }
@@ -509,9 +497,10 @@ void GpuLights::record_clusters(SDL_GPUCommandBuffer* cmd) {
         std::uint32_t tiles[4];
         float slices[4];
         float pixels[4];
+        std::array<Vec4, render::kRayVehicles> ray_links;
     } grid{{tiles_x_, tiles_y_, surface_threads_, threads_},
            {kClusterNear, kClusterScale, camera_.focal, 0},
-           {static_cast<float>(camera_.width), static_cast<float>(camera_.height), 0, 0}};
+           {static_cast<float>(camera_.width), static_cast<float>(camera_.height), 0, 0}, links};
     const SDL_GPUStorageBufferReadWriteBinding lit[2] = {written_to(live_.buffer),
                                                          written_to(bounds_.buffer)};
     if (SDL_GPUComputePass* pass = SDL_BeginGPUComputePass(cmd, nullptr, 0, lit, 2)) {
@@ -748,7 +737,7 @@ SDL_GPUGraphicsPipeline* GpuLights::corona_pipeline(SDL_GPUTextureFormat format,
     pi.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
     pi.target_info.color_target_descriptions = &color;
     pi.target_info.num_color_targets = 1;
-    SDL_GPUGraphicsPipeline* p = SDL_CreateGPUGraphicsPipeline(device_, &pi);
+    SDL_GPUGraphicsPipeline* p = create_graphics_pipeline(device_, &pi);
     if (p) {
         coronas_.emplace_back(format, p);
     }

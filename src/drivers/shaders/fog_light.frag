@@ -15,16 +15,15 @@ layout(location = 0) in vec2 in_uv;
 layout(location = 0) out vec4 out_color;
 
 layout(set = 2, binding = 0) uniform sampler2D scene_distance; // from the eye
-layout(set = 2, binding = 1) uniform sampler2D lamp_light;
-layout(set = 2, binding = 2) uniform sampler2D lamp_toward;
+layout(set = 2, binding = 1) uniform sampler2DArray lamp_maps; // as in lighting.glsl
 
-layout(std430, set = 2, binding = 3) readonly buffer LiveLights {
+layout(std430, set = 2, binding = 2) readonly buffer LiveLights {
     LiveLight live_lights[];
 };
-layout(std430, set = 2, binding = 4) readonly buffer ClusterCounts {
+layout(std430, set = 2, binding = 3) readonly buffer ClusterCounts {
     uint cluster_counts[];
 };
-layout(std430, set = 2, binding = 5) readonly buffer ClusterIndices {
+layout(std430, set = 2, binding = 4) readonly buffer ClusterIndices {
     uint cluster_indices[];
 };
 
@@ -129,12 +128,12 @@ void main() {
         for (int i = 0; i < kSteps; ++i) {
             vec3 p = eye.xyz + dir * (hit - (float(i) + dither) * step_length);
             vec2 uv = (p.xy - lamp_map.xy) * lamp_map.zw;
-            vec4 toward = textureLod(lamp_toward, uv, 0.0);
+            vec4 toward = textureLod(lamp_maps, vec3(uv, 1.0), 0.0);
             if (toward.w <= 0.0) {
                 continue;
             }
             float below = toward.z / toward.w - p.z; // under the lamps here
-            lamps += textureLod(lamp_light, uv, 0.0).rgb * clamp(below / 64.0, 0.0, 1.0);
+            lamps += textureLod(lamp_maps, vec3(uv, 0.0), 0.0).rgb * clamp(below / 64.0, 0.0, 1.0);
         }
         // An irradiance, so without the lamp's distance: about as much as the lamps' own term.
         sum += lamps * (lamp_params.x * step_length * 1.5);

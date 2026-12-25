@@ -60,6 +60,22 @@ def bundle(stage, build, version, revision, editor=False):
     run("codesign", "--verify", "--deep", "--strict", app)
 
 
+def mod_sdk(stage):
+    """What a mod author needs to build shaders, without a source checkout."""
+    sdk = stage / "Mod SDK"
+    sdk.mkdir()
+    for name in ("compile_mod_shaders.py", "compile_shaders.py"):
+        shutil.copyfile(ROOT / "tools" / name, sdk / name)
+    shutil.copytree(ROOT / "src/drivers/shaders", sdk / "shaders", ignore=shutil.ignore_patterns(".*"))
+    # The header some shaders include, where compile_shaders.py looks for it.
+    (sdk / "shaders/oe/render").mkdir(parents=True)
+    shutil.copyfile(ROOT / "src/render/include/oe/render/ray_shared.h", sdk / "shaders/oe/render/ray_shared.h")
+    header = "oe/render/ray_shared.h"  # included by the shaders, shared with C++
+    (sdk / "shaders/oe/render").mkdir(parents=True)
+    shutil.copyfile(ROOT / "src/render/include" / header, sdk / "shaders" / header)
+    shutil.copyfile(ROOT / "docs/modding/graphics.md", sdk / "graphics.md")
+
+
 def notices(stage, build, cache):
     licenses = stage / "Licenses"
     licenses.mkdir()
@@ -100,6 +116,7 @@ def main(build):
         for editor in (False, True):
             bundle(stage, build, cache["CMAKE_PROJECT_VERSION"], revision, editor)
         notices(stage, build, cache)
+        mod_sdk(stage)
         (stage / "Applications").symlink_to("/Applications")
         (stage / "ReadMe.txt").write_text((HERE / "ReadMe.txt").read_text() + f"\nSource revision {revision}\n")
         image = Path(temp) / dmg.name

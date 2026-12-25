@@ -35,10 +35,11 @@ endfunction()
 
 if(TARGET oe_assets)
   oe_add_tests(assets
-    LIBS oe::assets
+    LIBS oe::assets oe::codec oe::vfs
     SOURCES
       assets/test_person_scale.cpp
       assets/test_baked_mesh.cpp
+      assets/test_material_maps.cpp
   )
 endif()
 
@@ -145,6 +146,8 @@ oe_add_tests(render
     render/test_graphics_settings.cpp
     render/test_smaa.cpp
     render/test_ssr.cpp
+    render/test_ray_ao.cpp
+    render/test_ray_tracing.cpp
     render/test_night_windows.cpp
     render/test_slush_map.cpp
     render/test_weather_textures.cpp
@@ -288,8 +291,14 @@ oe_add_tests(ui
     ui/test_supervisor.cpp
 )
 
+if(TARGET oe_drivers)
+  oe_add_tests(drivers LIBS oe::drivers oe::vfs SOURCES drivers/test_controls.cpp drivers/test_ray_device.cpp
+               drivers/test_mod_shaders.cpp)
+  target_compile_definitions(oe_tests_drivers PRIVATE OE_SHADER_DIR="${PROJECT_SOURCE_DIR}/src/drivers/shaders")
+endif()
+
 if(TARGET oe-game-online)
-  oe_add_tests(drivers LIBS oe::drivers SOURCES drivers/test_controls.cpp drivers/test_online_process.cpp)
+  target_sources(oe_tests_drivers PRIVATE drivers/test_online_process.cpp)
   # Use the same adjacent helper that ships with the game.
   set_target_properties(oe_tests_drivers PROPERTIES RUNTIME_OUTPUT_DIRECTORY "$<TARGET_FILE_DIR:oe-game>")
   add_dependencies(oe_tests_drivers oe-game-online)
@@ -350,6 +359,23 @@ oe_add_tests(editor
     editor/test_new_prototype.cpp
     editor/test_asset_folders.cpp
 )
+
+# The author tools. The shader one needs glslangValidator and spirv-cross and is skipped without.
+find_package(Python3 COMPONENTS Interpreter QUIET)
+if(Python3_Interpreter_FOUND)
+  add_test(NAME "mod shader compiler workflow"
+    COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/test_mod_shaders.py")
+  set_tests_properties("mod shader compiler workflow" PROPERTIES LABELS tools SKIP_RETURN_CODE 77 TIMEOUT 600)
+  add_test(NAME "generated shaders match their sources"
+    COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/test_shaders_generated.py")
+  set_tests_properties("generated shaders match their sources" PROPERTIES LABELS tools)
+  if(TARGET oe-tool)
+    add_test(NAME "material pack tool"
+      COMMAND "${Python3_EXECUTABLE}" -I "${CMAKE_CURRENT_SOURCE_DIR}/tools/test_materials.py"
+              "$<TARGET_FILE:oe-tool>")
+    set_tests_properties("material pack tool" PROPERTIES LABELS tools)
+  endif()
+endif()
 
 # doctest_discover only sees one executable, so duplicates between modules are checked here.
 add_test(NAME "test names are unique across modules"

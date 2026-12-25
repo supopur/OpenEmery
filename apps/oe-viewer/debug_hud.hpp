@@ -9,6 +9,7 @@
 #include <vector>
 
 namespace oe::drivers {
+class ModShaderSession;
 class Renderer;
 struct RendererConfig;
 } // namespace oe::drivers
@@ -22,6 +23,7 @@ namespace oe::viewer {
 class FireDemo;
 class MapStream;
 class Scene;
+class RayView;
 class SimView;
 class ViewLights;
 class ViewerAudio;
@@ -47,6 +49,9 @@ struct DebugContext {
     // scene every frame, so a panel changes it and nothing else. `graphics_file`: where Save writes.
     render::GraphicsSettings* graphics = nullptr;
     const std::filesystem::path* graphics_file = nullptr;
+    RayView* rays = nullptr;
+    drivers::ModShaderSession* mod_shaders = nullptr; // trust per mod
+    bool* reload_mod_shaders = nullptr;               // set: load and build them again
     const MapStream* stream = nullptr; // the map's objects, for picking
 };
 

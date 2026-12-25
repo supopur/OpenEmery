@@ -1278,6 +1278,8 @@ void LightFrameBuilder::begin(const LightLibrary& library, const Frustum* frustu
     frame_.surface_blocks.clear();
     frame_.surface_lights = 0;
     frame_.shadow_candidates.clear();
+    frame_.ray_candidates.clear();
+    ray_lights_ = 0;
     frame_.beams = false;
     frame_.beacons_on = true;
     frame_.windows_replaced = false;
@@ -1420,8 +1422,9 @@ void LightFrameBuilder::add(std::uint32_t set, const Mat4& world, const LightSwi
         }
     }
     const bool casts = casters_ == ShadowCasters::All || (casters_ == ShadowCasters::Sidecar && s.sidecar());
-    if (casts && s.has_emergency && emergency_lit && surfaces > 0) {
-        extra.caster = true;
+    if ((casts || ray_lights_) && s.has_emergency && emergency_lit && surfaces > 0) {
+        extra.caster = casts;
+        extra.ray = ray_lights_ != 0;
         extra.origin = transform_point(world, s.shadow_origin);
         extra.body = s.body;
     }
@@ -1508,6 +1511,21 @@ void LightFrameBuilder::cull_weak() {
     }
 }
 
+Vec2 ray_link(std::span<const RaySource> captured, RaySource current) {
+    float best = 140.0f * 140.0f;
+    Vec2 link{};
+    for (std::size_t i = 0; i < captured.size(); ++i) {
+        if (captured[i].id != current.id) continue;
+        const auto d = current.origin - captured[i].origin;
+        const float distance2 = dot(d, d);
+        if (!(distance2 < best)) continue;
+        best = distance2;
+        const float t = std::clamp((best - 1600) / 18000, 0.0f, 1.0f);
+        link = {static_cast<float>(i + 1), 1 - t * t * (3 - 2 * t)};
+    }
+    return link;
+}
+
 void LightFrameBuilder::set_shadow(std::uint32_t object, Vec3 origin, std::uint32_t slot) {
     if (object < frame_.objects.size()) {
         float* shadow = frame_.objects[object].shadow;
@@ -1537,6 +1555,10 @@ const LightFrame& LightFrameBuilder::end(std::uint8_t parts, bool enhanced) {
         }
         ++frame_.draws.back().count;
         const LightSetRange& s = frame_.library->set(p.set);
+        if (extra_[p.object].ray && enhanced && surface_counts_[p.object]) {
+            const auto& e = extra_[p.object];
+            frame_.ray_candidates.push_back({index, e.id, e.origin, e.body});
+        }
         if (extra_[p.object].caster && enhanced) {
             frame_.shadow_candidates.push_back(
                 {index, extra_[p.object].id, extra_[p.object].origin, extra_[p.object].body});
@@ -1554,6 +1576,27 @@ const LightFrame& LightFrameBuilder::end(std::uint8_t parts, bool enhanced) {
             frame_.blocks.push_back(
                 {index, s.first_record + first, std::min(kLightBlock, s.corona_count - first), 0});
         }
+    }
+    // Only selected vehicles expand their clustered-light bounds for diffuse returns.
+    auto& candidates = frame_.ray_candidates;
+    const auto count = std::min<std::size_t>(std::min(ray_lights_, kRayVehicles), candidates.size());
+    const auto distance = [&](const ShadowCandidate& c) {
+        const auto d = c.origin - ray_pivot_;
+        return dot(d, d);
+    };
+    std::partial_sort(candidates.begin(), candidates.begin() + static_cast<std::ptrdiff_t>(count),
+                      candidates.end(), [&](const ShadowCandidate& a, const ShadowCandidate& b) {
+                          return distance(a) < distance(b);
+                      });
+    candidates.resize(count);
+    unsigned rank = 0;
+    for (const auto& c : candidates) {
+        auto& object = frame_.objects[c.object];
+        object.ray_lamp = ++rank;
+        object.shadow[0] = c.origin.x;
+        object.shadow[1] = c.origin.y;
+        object.shadow[2] = c.origin.z;
+        object.shadow[3] = -1; // set_shadow can still supply an atlas tile
     }
     return frame_;
 }

@@ -85,7 +85,13 @@ std::optional<HoseView::Slot> HoseView::take_slot(drivers::Renderer& renderer, S
     if (!handle) {
         return std::nullopt;
     }
-    return Slot{*handle, scene.instances.add(*handle, kAway, mesh.bounds, 0, render::Mobility::Dynamic, false), color};
+    const auto instance =
+        scene.instances.add(*handle, kAway, mesh.bounds, 0, render::Mobility::Dynamic, false);
+    render::RayMaterialSource colour;
+    colour.average = material.texture == render::kNoTexture ? Vec3{1, 1, 1} : Vec3{0.4f, 0.38f, 0.33f};
+    scene.ray_models.set(*handle, render::make_ray_model(std::make_shared<render::RenderMesh>(std::move(mesh)),
+                                                         {colour}));
+    return Slot{*handle, instance, color};
 }
 
 void HoseView::one(drivers::Renderer& renderer, Scene& scene, MapStream& stream,
@@ -165,6 +171,7 @@ void HoseView::one(drivers::Renderer& renderer, Scene& scene, MapStream& stream,
     vertices_.resize(render::hose_vertex_count(s));
     render::build_hose(samples_, s, vertices_);
     renderer.update_vertices(shown.slot.mesh, vertices_);
+    scene.ray_models.update_vertices(shown.slot.mesh, vertices_);
 
     // The coupling at the source, turned along the hose.
     if (!shown.coupling) {

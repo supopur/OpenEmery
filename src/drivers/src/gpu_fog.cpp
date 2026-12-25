@@ -24,7 +24,7 @@ Result<void> GpuFog::create(SDL_GPUDevice* device, SDL_GPUSampler* nearest) {
         pi.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
         pi.target_info.color_target_descriptions = &color;
         pi.target_info.num_color_targets = 1;
-        pipeline_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
+        pipeline_ = create_graphics_pipeline(device_, &pi);
     }
     for (auto* shader : {vs, fs}) {
         if (shader) {

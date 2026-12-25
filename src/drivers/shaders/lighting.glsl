@@ -1,7 +1,7 @@
 // All lighting lives here: the light list, ambient light, the sky, fog, the one
 // function that lights a surface and its glossy variant for water. Features plug in at the marked places: sun
-// shadows (shadows.glsl) in light_visibility(), later ambient occlusion in
-// ambient_light(), clustered lights by replacing the light loop's source.
+// shadows (shadows.glsl) in light_visibility(), baked sky visibility in
+// ray_visibility(), clustered lights by replacing the light loop's source.
 //
 // Values are linear (not sRGB) and unbounded: the frame is tone-mapped at the end.
 // Fragment uniform buffer 0 (SDL_GPU: set 3, binding 0). No block may exceed 4096 bytes
@@ -25,7 +25,7 @@ struct HeroLight {
 
 layout(set = 3, binding = 0) uniform Lighting {
     vec4 eye;            // xyz: camera position
-    vec4 sky_ambient;    // rgb: ambient light from above
+    vec4 sky_ambient;    // rgb: ambient light from above, w: inverse ray grid spacing
     vec4 ground_ambient; // rgb: ambient light from below
     vec4 fog_color;      // rgb; w: overcast, 0 clear .. 1 grey (rain), see sky_radiance
     vec4 fog_range;      // x: distance where fog starts, y: where it is complete
@@ -48,8 +48,9 @@ layout(set = 3, binding = 0) uniform Lighting {
     uvec4 ground_flags;   // x: wet quality 0..2, y: puddles, z: snow on the ground, w: slush
     vec4 ground_water;    // xy: world origin of the water mask, zw: 1 / its size (zw 0: no mask)
     uvec4 reflect_flags;  // x: SsrSurface bits (render/ssr.hpp) that write a reflectance: 1 wet ground,
-                          //    2 water, 4 glass, 8 car paint; 0: none (reflections off)
+                          //    2 water, 4 glass, 8 car paint; y: ray grid side (0 off), zw: origin bits
     HeroLight hero[4];
+    vec4 ray_projection[4]; // rows of the captured view-projection
 };
 
 struct Surface {
@@ -71,7 +72,24 @@ float surface_shine = 0.0;
 float surface_snow = -1.0;
 // 0 on alpha-tested surfaces (foliage): they may be wet but hold no puddle.
 float surface_puddles = 1.0;
+float material_height = 0.5;
+float material_roughness = -1.0; // below 0: not mapped
+// The material's ambient occlusion: takes from the ambient light only, never from the sun or the lamps.
+float material_occlusion = 1.0;
+// Set by evaluate_lighting for the mesh shaders: the irradiance that lit the surface, and whether wet
+// ground already reflects the scene here (a material's own reflection must not repeat it).
+vec3 surface_irradiance = vec3(0.0);
+bool surface_wet_mirror = false;
 float surface_hot = 0.0;
+float snow_layer = 0.0;
+float photo_sun = 0.0;
+// OE_PLAIN (tools/compile_shaders.py) builds the variant used while nothing needs ray tracing, material
+// maps or the photographic style: those paths are compiled out, a uniform branch is not enough.
+#ifdef OE_PLAIN
+bool photographic() { return false; }
+#else
+bool photographic() { return fog_range.z > 0.5; }
+#endif
 // How wide the lamps' images in wet ground are here, 0.7..1.3 (ground_weather sets it from the noise).
 float surface_streak = 1.0;
 
@@ -84,8 +102,10 @@ vec3 surface_mirror = vec3(0.0, 0.0, 1.0);
 
 // How much of light `index` reaches the surface (1 = all): sun shadows for the
 // shadowed light; later shadow maps of local lights.
+float traced_shadow = 0.0;
 float light_visibility(int index, Surface s, float n_dot_l) {
-    return index == int(shadow_params2.w) ? sun_shadow(s, n_dot_l) : 1.0;
+    float visibility = index == int(shadow_params2.w) ? sun_shadow(s, n_dot_l) : 1.0;
+    return index == 0 ? min(visibility, 1.0 - traced_shadow) : visibility;
 }
 
 // Ambient light: a sky/ground hemisphere. Hook for ambient occlusion.
@@ -123,9 +143,26 @@ float light_incidence(Light l, vec3 p, out vec3 to_light) {
 vec3 time_of_day_light(Surface s) {
     vec3 to_sun = -lights[0].position.xyz;
     float n_dot_l = dot(s.normal, to_sun);
+    if (photographic()) {
+        // Separate diffuse skylight from the sun, so a partially shadowed
+        // fragment blends in irradiance rather than sliding along the palette.
+        photo_sun = n_dot_l > 0.0 ? light_visibility(0, s, n_dot_l) : 0.0;
+        float day = smoothstep(0.08, 0.65, daylight[7].g);
+        vec3 cool = mix(vec3(1.0), vec3(0.78, 0.93, 1.24), day);
+        vec3 warm = mix(vec3(1.0), vec3(1.07, 1.01, 0.92), day);
+        vec3 sky = mix(daylight[1].rgb, daylight[3].rgb, 0.45 + 0.35 * s.normal.z) * cool;
+        // Preserve the mod's night palette with a little diffuse sky fill on
+        // upward-facing surfaces. No light is added to a completely black sky.
+        sky *= mix(1.48, 1.08, day);
+        sky += (1.0 - day) * min(daylight[7].rgb, vec3(0.045, 0.057, 0.080)) *
+               (0.32 + 0.20 * s.normal.z);
+        vec3 direct = max(daylight[7].rgb - daylight[2].rgb, vec3(0.0));
+        return sky + direct * warm * (photo_sun * max(n_dot_l, 0.0));
+    }
     float facing = n_dot_l * 0.5 + 0.5;
     if (n_dot_l > 0.0) {
-        facing *= light_visibility(0, s, n_dot_l);
+        photo_sun = light_visibility(0, s, n_dot_l);
+        facing *= photo_sun;
     }
     float at = clamp(facing, 0.0, 1.0) * 7.0;
     int i = min(int(at), 6);
@@ -134,9 +171,9 @@ vec3 time_of_day_light(Surface s) {
 
 #ifdef LAMP_MAP
 // The fixed lamps (street lamps, windows), baked into a map seen from above (render/lamps.hpp).
-layout(set = 2, binding = LAMP_MAP) uniform sampler2D lamp_light;
-layout(set = 2, binding = LAMP_MAP + 1) uniform sampler2D lamp_toward;
-layout(set = 2, binding = LAMP_MAP + 2) uniform sampler2DShadow hero_atlas;
+// Layer 0: the lamps' light, layer 1: towards them (gpu_lamps.cpp).
+layout(set = 2, binding = LAMP_MAP) uniform sampler2DArray lamp_maps;
+layout(set = 2, binding = LAMP_MAP + 1) uniform sampler2DShadow hero_atlas;
 
 // How much of hero light i reaches a point from which `toward` leads to it: 1 outside its tile.
 float hero_visibility(uint i, vec3 p, vec3 normal, vec3 toward) {
@@ -222,8 +259,8 @@ vec3 lamp_lighting(Surface s, inout vec3 retro) {
     }
     // A step out along the normal, so that a wall reads the light in front of it.
     vec2 uv = (s.position.xy + s.normal.xy * lamp_params.y - lamp_map.xy) * lamp_map.zw;
-    vec3 light = textureLod(lamp_light, uv, 0.0).rgb;
-    vec4 toward = textureLod(lamp_toward, uv, 0.0);
+    vec3 light = textureLod(lamp_maps, vec3(uv, 0.0), 0.0).rgb;
+    vec4 toward = textureLod(lamp_maps, vec3(uv, 1.0), 0.0);
     if (toward.w <= 0.0) {
         return vec3(0.0);
     }
@@ -249,6 +286,7 @@ vec3 shine_back(Surface s, vec3 retro) {
 }
 
 #ifdef CLUSTER_STORAGE
+#include "ray_light.glsl"
 #include "cluster_common.glsl"
 #include "light_shapes.glsl"
 
@@ -256,7 +294,7 @@ vec3 shine_back(Surface s, vec3 retro) {
 // The shadows of vehicles' emergency lamps (render/emergency_shadows.hpp): per vehicle a tile of
 // four faces around one point above its lamps, +x, -x, +y, -y, each from 65 degrees below the
 // level to 20 above it.
-layout(set = 2, binding = LAMP_MAP + 3) uniform sampler2DShadow vehicle_atlas;
+layout(set = 2, binding = LAMP_MAP + 2) uniform sampler2DShadow vehicle_atlas;
 
 // How much of a vehicle's lamps reaches the point: 1 outside what the tile covers.
 float vehicle_visibility(vec3 p, vec3 normal, vec4 shadow) {
@@ -288,6 +326,29 @@ float vehicle_visibility(vec3 p, vec3 normal, vec4 shadow) {
     return v * 0.25;
 }
 #endif
+
+layout(std430, set = 2, binding = CLUSTER_STORAGE + 3) readonly buffer RayOcclusion {
+    vec2 ray_cells[];
+};
+
+// Bilinear world-space reconstruction. Fade out above the ground so roofs stay bright.
+float ray_visibility(Surface s) {
+#ifdef OE_PLAIN
+    return 1.0;
+#else
+    int n = int(reflect_flags.y);
+    if (n == 0) return 1.0;
+    vec2 at = (s.position.xy - uintBitsToFloat(reflect_flags.zw)) * sky_ambient.w;
+    if (!all(greaterThanEqual(at, vec2(0))) || !all(lessThan(at, vec2(n - 1)))) return 1.0;
+    int i = int(at.y) * n + int(at.x);
+    vec2 f = fract(at);
+    vec2 sample_z_ao = mix(mix(ray_cells[i], ray_cells[i + 1], f.x),
+                           mix(ray_cells[i + n], ray_cells[i + n + 1], f.x), f.y);
+    float ground = 1.0 - smoothstep(float(OE_RAY_AO_FADE_LOW), float(OE_RAY_AO_FADE_HIGH),
+                                    abs(s.position.z - sample_z_ao.x));
+    return 1.0 - float(OE_RAY_AO_STRENGTH) * ground * sample_z_ao.y;
+#endif
+}
 
 layout(std430, set = 2, binding = CLUSTER_STORAGE) readonly buffer LiveLights {
     LiveLight live_lights[];
@@ -327,9 +388,19 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
         vec3 d = l.position.xyz - s.position;
         float range2 = l.position.w * l.position.w;
         float dist2 = dot(d, d);
-        if (dist2 >= range2) {
-            continue;
+        vec4 transfer = vec4(0.0);
+        if (ray_weight > 0.0) {
+            uint tile_code;
+            float fade;
+            unpack_ray_link(l.shadow.w, tile_code, fade);
+            if (tile_code != 0u) {
+                transfer = ray_transfer(int(tile_code) - 1) * (ray_weight * fade);
+                // The wall albedo and both path cosines are already in the transfer.
+                // Undo the light's range scaling and apply its actual colour and flash level.
+                diffuse += transfer.rgb * l.color.rgb * (RAY_RETURN_GAIN / max(0.1025 * range2, 1.0));
+            }
         }
+        if (dist2 >= range2) continue;
         vec3 to_light = d * inversesqrt(max(dist2, 1e-4));
         float n_dot_l = dot(s.normal, to_light);
         if (n_dot_l <= 0.0) {
@@ -351,10 +422,15 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
             lambert = sqrt(n_dot_l);
         }
         vec3 light = l.color.rgb * (window * window * beam);
+        float open = 1.0 - transfer.a; // the traced shadow
 #ifdef LAMP_MAP
-        if (l.shadow.w > 0.0 && beam > 0.0) {
-            light *= vehicle_visibility(s.position, s.normal, l.shadow);
+        if (l.shadow.w >= 1.0 && beam > 0.0) {
+            light *= min(vehicle_visibility(s.position, s.normal, l.shadow), open);
+        } else {
+            light *= open;
         }
+#else
+        light *= open;
 #endif
         diffuse += light * (lambert / (dist2 + softening * range2));
         if (wet > 0.0 && dot(mirrored.xy, to_light.xy) > 0.0) {
@@ -362,7 +438,7 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
             float along = (mirrored.z - to_light.z) / 0.3;
             float image = exp(-across * across - along * along);
             // A lamp's beam shapes its image only in part: the glass is seen from off the beam too.
-            streak += l.color.rgb * ((1.0 - q) * max(beam, 0.15) * image / (0.1025 * range2));
+            streak += l.color.rgb * (open * (1.0 - q) * max(beam, 0.15) * image / (0.1025 * range2));
         }
         // Reflective material looks about as bright anywhere in the lamp's reach.
         retro += light * (smoothstep(0.0, 0.35, n_dot_l) / (0.1025 * range2));
@@ -492,6 +568,19 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
         float amount = own ? surface_snow : cover.y;
         float facing = own ? smoothstep(0.78, 0.93, s.normal.z) : smoothstep(0.55, 0.85, s.normal.z);
         snow = smoothstep(0.0, 0.25, amount * 1.25 - nz.b * 0.9) * facing;
+        if (photographic() && !own && material_roughness < 0.0) {
+            // Leeward patches vary at two scales. Dark neutral paved areas
+            // accumulate later than roofs, sidewalks and vegetation.
+            float y = dot(s.albedo, vec3(0.2126, 0.7152, 0.0722));
+            float chroma = max(s.albedo.r, max(s.albedo.g, s.albedo.b)) -
+                           min(s.albedo.r, min(s.albedo.g, s.albedo.b));
+            float road = (1.0 - smoothstep(0.15, 0.30, chroma / max(y, 0.02))) *
+                         (1.0 - smoothstep(0.20, 0.40, y));
+            if (surface_snow < -1.5) road = 0.0;
+            float drift = nz.b * 0.65 + nz.r * 0.35;
+            float deposit = amount - road * 0.50 * (1.0 - smoothstep(0.70, 1.0, amount));
+            snow = smoothstep(0.0, 0.38, deposit * 1.2 - drift * 0.60) * facing;
+        }
         snow *= 1.0 - smoothstep(0.0, 0.15, surface_hot); // burning: it melts
     }
 
@@ -505,6 +594,7 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
         float grey = (1.0 - smoothstep(0.14, 0.30, chroma / max(high, 0.03))) *
                      (1.0 - smoothstep(0.30, 0.50, luma));
 
+        if (material_roughness >= 0.0) grey = 1.0 - material_roughness;
         // Wet: flat surfaces, patchy while it dries, and not under snow.
         float flat_up = smoothstep(0.9, 0.98, s.normal.z);
         float patchy = nz.r;
@@ -519,7 +609,7 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
         if (wet > 0.0 && ground_flags.y != 0u && !own && level > 0.0 && surface_puddles > 0.5 &&
             grey * flat_roof > 0.0) {
             float edge = 0.9 - 0.25 * level;
-            puddle = smoothstep(edge, edge + 0.08, nz.g) * wet * grey * flat_roof;
+            puddle = smoothstep(edge, edge + 0.08, nz.g + 0.5 - material_height) * wet * grey * flat_roof;
             if (puddle > 0.0 && ground_flags.x >= 2u && ground_params.z > 0.02) {
                 vec2 slope = ripple_slope(s.position.xy, fire_params.y, ground_params.z);
                 mirror_normal = normalize(s.normal - vec3(slope, 0.0) * puddle);
@@ -529,10 +619,23 @@ void ground_weather(inout Surface s, out float wet, out float puddle, out float 
         // The sky shows in wet grey ground; coloured ground (grass) only darkens, a little shine.
         shine = wet * mix(0.25, 1.0, grey);
     }
+    snow_layer = snow;
     if (snow > 0.0) {
         // Where traffic drove the snow is trodden grey; on a roof or the verge it stays white.
         float slush = own || ground_flags.w == 0u ? 0.0 : ground_slush(s.position);
         vec3 colour = mix(vec3(0.80, 0.82, 0.86), vec3(0.16, 0.16, 0.17), 0.85 * slush);
+        if (photographic()) {
+            float grain = weather_noise_at(s.position.xy * 5.7).b;
+            float detail = dot(s.albedo, vec3(0.2126, 0.7152, 0.0722));
+            colour *= 0.67 + 0.16 * nz.r + 0.075 * grain + 0.18 * min(detail, 0.7);
+#ifdef ALPHA_TEST
+            // Preserve the dark gaps, veins and branch detail in leaf cards.
+            float mask = smoothstep(0.09, 0.55, detail);
+            colour *= 0.35 + mask * 0.52;
+            snow *= 0.32 + 0.48 * mask;
+#endif
+
+        }
         s.albedo = mix(s.albedo, colour, snow);
     }
 }
@@ -562,13 +665,30 @@ vec3 evaluate_lighting(Surface s) {
         // Wet asphalt reflects weakly and roughly, a puddle strongly and sharply; wet grass hardly at
         // all (shine is low there). Dry ground reflects nothing.
         surface_reflectance = shine * mix(0.05, 0.14, puddle);
-        surface_roughness = mix(0.55, 0.04, puddle);
+        float rough = material_roughness < 0.0 ? 0.55 : material_roughness;
+        surface_roughness = mix(rough, 0.04, puddle);
+        if (material_roughness >= 0.0) surface_streak *= 0.5 + rough;
         surface_mirror = mirror_normal;
+        surface_wet_mirror = true;
     }
     float streaks = ground_flags.x >= 2u ? wet : 0.0; // the lamps' images in wet ground
     vec3 streak = vec3(0.0);
+    ray_sample(s, (mirror_normal.xy - s.normal.xy) * 0.025);
+    if (light_count.z != 0u && ray_weight > 0.1) {
+        surface_reflectance = 0.0;
+        return ray_debug_colour();
+    }
+    surface_reflectance *= 1.0 - ray_mirror;
     vec3 irradiance = by_time ? time_of_day_light(s) : ambient_light(s);
     vec3 retro = vec3(0.0);
+    float open_sky = material_occlusion;
+#ifdef CLUSTER_STORAGE
+    open_sky *= ray_visibility(s);
+#endif
+    // Daylight includes the sun. Attenuate only the diffuse floor, keeping direct light intact.
+    if (open_sky < 1.0) {
+        irradiance -= (1.0 - open_sky) * (by_time ? min(irradiance, sky_ambient.rgb) : irradiance);
+    }
 #ifdef CLUSTER_STORAGE
     bool clustered = cluster_grid.w != 0u;
     if (clustered) {
@@ -588,11 +708,16 @@ vec3 evaluate_lighting(Surface s) {
         float attenuation = light_incidence(lights[i], s.position, to_light);
         float n_dot_l = dot(s.normal, to_light);
         if (n_dot_l > 0.0) {
-            irradiance += lights[i].color.rgb * (n_dot_l * attenuation * light_visibility(i, s, n_dot_l));
+            float lit = light_visibility(i, s, n_dot_l);
+            if (i == 0) photo_sun = lit;
+            irradiance += lights[i].color.rgb * (n_dot_l * attenuation * lit);
         }
     }
+    surface_irradiance = irradiance + ray_indirect;
     vec3 gloss = shine > 0.0 ? wet_gloss(s, shine, puddle, mirror_normal) : vec3(0.0);
-    return s.albedo * irradiance + shine_back(s, retro) + streak * (0.35 * streaks + 0.65 * puddle) + gloss;
+    gloss = mix(gloss, ray_image * shine * mix(0.16, 0.48, puddle), ray_mirror);
+    return s.albedo * surface_irradiance + shine_back(s, retro) + streak * (0.35 * streaks + 0.65 * puddle) +
+           gloss;
 }
 
 // GGX normal distribution for a roughness `a` (alpha = roughness squared).
@@ -626,7 +751,7 @@ vec3 evaluate_water_lighting(Surface s, vec3 waves, vec3 to_eye, float roughness
         if (n_dot_l > 0.0) {
             vec3 h = normalize(to_light + to_eye);
             float n_dot_h = max(dot(waves, h), 0.0);
-            float fresnel = f0 + (1.0 - f0) * pow(1.0 - max(dot(h, to_eye), 0.0), 5.0);
+            float fresnel = schlick(f0, dot(h, to_eye));
             // Smith-GGX visibility, the separable approximation.
             float k = a * 0.5;
             float vis = 0.25 / ((n_dot_l * (1.0 - k) + k) * (n_dot_v * (1.0 - k) + k));

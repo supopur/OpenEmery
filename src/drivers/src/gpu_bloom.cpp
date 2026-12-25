@@ -40,7 +40,7 @@ SDL_GPUGraphicsPipeline* make_pipeline(SDL_GPUDevice* device, const shaders::Sha
         pi.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
         pi.target_info.color_target_descriptions = &color;
         pi.target_info.num_color_targets = 1;
-        pipeline = SDL_CreateGPUGraphicsPipeline(device, &pi);
+        pipeline = create_graphics_pipeline(device, &pi);
     }
     for (auto* shader : {vs, fs}) {
         if (shader) {

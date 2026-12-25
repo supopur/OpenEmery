@@ -73,6 +73,7 @@ void ViewLights::begin(AssetLoader& loader, const render::Camera& camera, float 
     builder_.set_beacons(beacons);
     builder_.set_windows_replaced(window_replaces_);
     builder_.set_shadow_casters(emergency_shadows);
+    builder_.set_ray_lights(ray_lights, camera.pivot);
 }
 
 void ViewLights::add(const Prototype& prototype, const Mat4& world, render::LightSwitches switches,

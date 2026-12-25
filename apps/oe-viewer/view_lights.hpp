@@ -41,6 +41,7 @@ class ViewLights {
     bool enhanced = true;
     bool no_lamps = false;    // --light-compare: the better look without the lamp map
     float flash_speed = 1.0f; // debug HUD: how fast flashing lights run (1: as made)
+    unsigned ray_lights = 0;
     bool shadows = true;      // --light-shadows: the hero lights' real shadows
     std::uint32_t hero_limit = render::kMaxHeroLights; // debug HUD: at most this many
 

@@ -25,9 +25,11 @@
 
 #include "oe/codec/campaign.hpp"
 #include "oe/codec/image/image.hpp"
+#include "oe/drivers/mod_session.hpp"
 #include "oe/drivers/paths.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/render/graphics_settings.hpp"
+#include "ray_view.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/precipitation.hpp"
 #include "oe/render/texture_decode.hpp"
@@ -169,6 +171,10 @@ options:
   --smaa off|low|high      SMAA 1x edge smoothing on the finished picture, after multisampling and
                            before the interface (default: the tier's); low: fewer search steps, no
                            diagonals; works with any --msaa, also 1
+  --style classic|photographic       scene shading
+  --mod-shaders                     enable GPU programs from trusted mounted mods
+  --raytrace off|gpu|cpu   scene lighting with native ray queries or CPU tracing (default off)
+  --ray-debug sun|mirror|bounce|lamps  inspect a ray lighting channel
   --ssr off|low|medium|high  screen-space reflections on wet ground, water, glass and car paint
                            (default: the tier's: off, low, medium, high)
   --ssr-depth-only         debug: ignore the reflection target; normals from the depth, every up-facing
@@ -734,6 +740,7 @@ struct Options {
     // and the single-field flags are applied on top of it once all arguments are read.
     std::string graphics;
     std::vector<std::function<void(oe::render::GraphicsSettings&)>> graphics_overrides;
+    bool trust_mod_shaders = false; // --mod-shaders
     float benchmark_sun_speed = 2;
     bool audio = false;
     bool sim = false;            // run the map's simulation
@@ -763,6 +770,7 @@ struct Options {
     std::vector<std::string> light_groups; // --lights: groups of light sidecars
     bool lineup = false;            // --lineup: the path is prototype folders
     bool lights_off = false;        // --lights off
+    int ray_debug = 0;
     bool ssr_depth_only = false;    // --ssr-depth-only: reflections without the reflection target
     bool lights_enhanced = true;    // --lights legacy: the original's look
     oe::viewer::LightExtras extras; // --wet, --fog: the weather the extras show
@@ -1038,6 +1046,39 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 return 2;
             }
             opt.graphics_overrides.push_back([q](oe::render::GraphicsSettings& g) { g.anti_aliasing.smaa = *q; });
+        } else if (a == "--mod-shaders") {
+            opt.graphics_overrides.push_back([](oe::render::GraphicsSettings& g) { g.mod_shaders = true; });
+            opt.trust_mod_shaders = true;
+        } else if (a == "--style") {
+            using oe::render::SceneStyle;
+            const auto v = next();
+            SceneStyle style = SceneStyle::Classic;
+            if (v == "photographic") style = SceneStyle::Photographic;
+            else if (v != "classic") {
+                std::fprintf(stderr, "--style takes classic or photographic\n");
+                return 2;
+            }
+            opt.graphics_overrides.push_back([style](oe::render::GraphicsSettings& g) { g.style = style; });
+        } else if (a == "--raytrace") {
+            const auto name = next();
+            auto mode = oe::render::RayMode::Off;
+            if (name == "gpu") mode = oe::render::RayMode::Gpu;
+            else if (name == "cpu") mode = oe::render::RayMode::Cpu;
+            else if (name != "off") {
+                std::fprintf(stderr, "--raytrace takes off, gpu or cpu\n");
+                return 2;
+            }
+            opt.graphics_overrides.push_back([mode](oe::render::GraphicsSettings& g) { g.rays.mode = mode; });
+        } else if (a == "--ray-debug") {
+            const auto view = next();
+            if (view == "sun") opt.ray_debug = 1;
+            else if (view == "mirror") opt.ray_debug = 2;
+            else if (view == "bounce") opt.ray_debug = 3;
+            else if (view == "lamps") opt.ray_debug = 4;
+            else {
+                std::fprintf(stderr, "--ray-debug takes sun, mirror, bounce or lamps\n");
+                return 2;
+            }
         } else if (a == "--ssr") {
             const auto q = oe::render::parse_ssr_quality(next());
             if (!q) {
@@ -1429,6 +1470,12 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             config.ui_settings_file = *folder + "imgui.ini";
         }
     }
+    // Mod shaders: the trust list and the crash marker are the player's; scripted runs keep neither.
+    oe::drivers::ModShaderSession mod_shaders(
+        config.debug_ui ? oe::drivers::graphics_preferences_folder() : std::filesystem::path(),
+        opt.trust_mod_shaders);
+    config.mod_shaders = mod_shaders.load(vfs, graphics.mod_shaders);
+    bool mod_shaders_loaded = graphics.mod_shaders;
     auto renderer = oe::drivers::Renderer::create(config);
     if (!renderer) {
         std::fprintf(stderr, "cannot start the renderer: %s\n", renderer.error().message.c_str());
@@ -1488,6 +1535,20 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     }
     std::array<std::unique_ptr<oe::viewer::ScreenVideo>, oe::sim::kMaxScreenVideos> screen_videos;
     oe::viewer::HudView hud;
+    // Why a mod's shaders are or are not used, once per message: the console and the message line.
+    std::size_t mod_messages_shown = 0;
+    bool reload_mod_shaders = false; // the debug HUD's button or a change of trust
+    auto report_mod_shaders = [&] {
+        const auto& messages = gpu.mod_shader_messages();
+        for (; mod_messages_shown < messages.size(); ++mod_messages_shown) {
+            const std::string text = oe::drivers::describe(messages[mod_messages_shown]);
+            std::fprintf(stderr, "Mod shaders: %s\n", text.c_str());
+            if (messages[mod_messages_shown].problem) {
+                hud.notice("Mod shaders: " + text);
+            }
+        }
+    };
+    report_mod_shaders();
     if (opt.sim && is_map) {
         if (!sequence.catalog_mission) sequence.catalog_mission = campaign_mission_index(vfs, path);
         sim_view.set_catalog_mission(*sequence.catalog_mission);
@@ -1639,6 +1700,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     // The better look's lights with real shadows. Call after lamp_frame().
     bool bloom_variant = true, wet_variant = true, fog_variant = true; // --light-compare: without
     std::shared_ptr<const oe::sim::WeatherGrids> ground_grids; // the frame's weather grids, kept alive
+    oe::viewer::RayView ray_view;
+    ray_view.debug = opt.ray_debug;
     // The better look's extras of one frame.
     auto set_extras = [&](oe::render::FrameParams& p) {
         const bool on = !opt.lights_off && model_lights.enhanced && model_lights.parts != 0;
@@ -1722,6 +1785,13 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         p.smaa = oe::render::smaa_params(graphics.anti_aliasing.smaa);
         p.ssr = oe::render::ssr_params(graphics.reflections);
         p.ssr.depth_only = opt.ssr_depth_only;
+        p.photographic = graphics.style == oe::render::SceneStyle::Photographic;
+        p.ray_ao = graphics.rays.mode != oe::render::RayMode::Off && graphics.rays.sky_occlusion;
+    };
+    unsigned peak_links = 0, peak_blockers = 0, peak_returns = 0;
+    auto trace_scene = [&](oe::render::FrameParams& p, bool wait) {
+        if (stream.done() || scene.preview_floor) ray_view.update(scene, gpu, graphics.rays, p, wait);
+        if (auto notice = ray_view.take_notice()) hud.notice(std::move(*notice));
     };
     // Falling rain and snow (docs/presentation.md "Weather"): how much falls and the wind come from the
     // simulation's weather, or from --rain, --snow and --wind. Empty (no draw) when nothing falls.
@@ -1859,6 +1929,12 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         for (oe::viewer::ViewLights* lights : {&model_lights, &sim_view.view_lights()}) {
             lights->beacons = graphics.lights.beacons;
             lights->emergency_shadows = casters;
+            using oe::render::RayMode;
+            const auto mode = graphics.rays.mode;
+            const bool trace = mode != RayMode::Off && graphics.rays.emergency;
+            const unsigned budget = mode == RayMode::Cpu ? oe::render::kSoftwareRayVehicles
+                                                        : oe::render::kRayVehicles;
+            lights->ray_lights = trace ? budget : 0u;
             lights->shadows = graphics.shadows.light_shadows;
         }
     };
@@ -1972,7 +2048,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             fire.update(scene, aspect, opt.height, fire_time, 0.25f);
             fire_time += 0.25;
         }
-        auto frame_params = [&] {
+        auto frame_params = [&](bool capture = false) {
             auto p = scene.frame(aspect);
             fire.apply(p);
             sim_view.combat().apply(p);
@@ -1989,6 +2065,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
                 oe::viewer::ViewLights& shown = opt.sim ? sim_view.view_lights() : model_lights;
                 p.vehicle_shadows = shown.vehicle_shadows(scene.instances, scene.camera.pivot, true);
             }
+            if (capture) trace_scene(p, true);
             return p;
         };
         // Draws a frame that prepares the screenshot: offscreen, or in the window
@@ -2033,7 +2110,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         sim_view.frame(hud.frame(no_input, sim_view, scene, opt.width, opt.height, 0), stream, scene, gpu,
                        opt.width, opt.height);
         const auto* shadows = scene.shadow_frame(aspect, opt.height, 1.0 / 60);
-        auto img = gpu.draw_to_image(frame_params(), scene.visible(aspect), opt.width, opt.height, shadows);
+        auto img =
+            gpu.draw_to_image(frame_params(true), scene.visible(aspect), opt.width, opt.height, shadows);
         if (!img) {
             std::fprintf(stderr, "drawing failed: %s\n", img.error().message.c_str());
             return 1;
@@ -2196,6 +2274,14 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             graphics_probe.apply(graphics);
         }
         apply_graphics();
+        // Ticking the box, trusting a mod and "Reload" take effect at once.
+        if (reload_mod_shaders || graphics.mod_shaders != mod_shaders_loaded) {
+            reload_mod_shaders = false;
+            mod_shaders_loaded = graphics.mod_shaders;
+            gpu.reload_mod_shaders(mod_shaders.load(vfs, graphics.mod_shaders));
+            mod_messages_shown = 0;
+        }
+        report_mod_shaders();
         oe::drivers::InputFrame in;
         gpu.poll_input(in);
         if (select_pending && sim_view.select_by_name(opt.select)) {
@@ -2501,6 +2587,16 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         if (params.object_lights) {
             params.vehicle_shadows = shown.vehicle_shadows(scene.instances, scene.camera.pivot, false);
         }
+        trace_scene(params, false);
+        if (benchmark && measuring && params.ray_texture != 0xffffffffu) {
+            unsigned linked = 0;
+            for (const auto& link : params.ray_links) {
+                if (link.x > 0) ++linked;
+            }
+            peak_links = std::max(peak_links, linked);
+            peak_blockers = std::max(peak_blockers, ray_view.stats().casting);
+            peak_returns = std::max(peak_returns, ray_view.stats().returning);
+        }
         if (measuring) {
             current.light_ms = ms_since(light_start);
             current.light_allocations = t_allocations - light_allocations;
@@ -2529,6 +2625,9 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             ctx.graphics = &graphics;
             ctx.graphics_file = &graphics_file;
             ctx.stream = &stream;
+            ctx.rays = &ray_view;
+            ctx.mod_shaders = &mod_shaders;
+            ctx.reload_mod_shaders = &reload_mod_shaders;
             debug_hud.frame(ctx);
         }
         const auto drawn = opt.offscreen ? gpu.draw_and_wait(params, visible, w, h, shadows)
@@ -2537,6 +2636,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             std::fprintf(stderr, "drawing failed: %s\n", drawn.error().message.c_str());
             return 1;
         }
+        mod_shaders.frame();
         if (graphics_probe.running()) {
             graphics_probe.add(gpu.stats().gpu_wait_ms);
             graphics = graphics_saved;
@@ -2620,6 +2720,10 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         std::uint32_t w = opt.width, h = opt.height;
         if (!opt.offscreen) {
             gpu.drawable_size(w, h);
+        }
+        if (peak_links) {
+            std::printf("RT vehicle peaks: %u linked, %u with blockers, %u with wall returns\n",
+                        peak_links, peak_blockers, peak_returns);
         }
         std::printf("benchmark: %s [%s] %ux%u%s, MSAA %u, vsync %s, %zu instances in the scene (%zu "
                     "dynamic), shadows "

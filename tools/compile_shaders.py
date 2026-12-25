@@ -28,6 +28,7 @@ A uniform block is at most 4096 bytes: SDL_GPU's Vulkan backend binds no more of
 everything further in reads as zero on Windows and Linux while Metal shows it
 (docs/presentation.md "Uniform blocks"). The script rejects larger ones.
 """
+import hashlib
 import json
 import pathlib
 import re
@@ -37,6 +38,10 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 SHADERS = ROOT / "src" / "drivers" / "shaders"
+# Headers of plain #defines that C++ and GLSL share ("oe/render/ray_shared.h"). A packaged Mod SDK
+# carries them in its shaders folder instead.
+INCLUDES = [ROOT / "src" / "render" / "include", pathlib.Path(__file__).resolve().parent / "shaders"]
+INCLUDE_FLAGS = [f"-I{folder}" for folder in INCLUDES]
 OUT = ROOT / "src" / "drivers" / "src" / "shaders.generated.hpp"
 
 # The most SDL_GPU's Vulkan backend binds of a uniform block (its MAX_UBO_SECTION_SIZE).
@@ -45,6 +50,11 @@ MAX_UNIFORM_BLOCK = 4096
 # MSVC limits a single string literal to about 16 KB; longer MSL is split. (The MSL is compiled
 # only on Apple; see code_arrays.)
 MSL_PIECE = 8000
+
+
+# These also get a k<Name>Plain<Stage> variant compiled with OE_PLAIN (shaders/lighting.glsl), with the same
+# resources, so that the renderer binds both alike.
+PLAIN = ("detail.frag", "mesh.frag", "mesh_alpha.frag", "mesh_overlay.frag", "water.frag")
 
 
 def ident(path: pathlib.Path) -> str:
@@ -62,14 +72,29 @@ def check_bindings(src, kind, items, want_set, first=0):
         raise SystemExit(f"{src.name}: {kind} bindings {bindings} are not {first}..{first + len(items) - 1}")
 
 
-def renumber_msl(src, msl, ubos, ssbos, samplers):
+def run(src, command):
+    """Runs a compiler tool; its own message, not a Python traceback, says what is wrong."""
+    try:
+        done = subprocess.run(command, capture_output=True, text=True)
+    except FileNotFoundError:
+        raise SystemExit(f"{command[0]} is not on PATH (install glslang and spirv-cross, or the Vulkan SDK)")
+    if done.returncode:
+        raise SystemExit(f"{src.name}: {command[0]} failed\n{done.stdout}{done.stderr}".rstrip())
+    return done.stdout
+
+
+def renumber_msl(src, msl, ubos, ssbos, samplers, uniforms=None):
     """Assigns [[buffer(n)]]: uniform buffer b -> b, storage buffer s -> len(ubos) + s, where s counts
     the storage buffers from 0 (their GLSL bindings follow the samplers)."""
-    for blocks, base in ((ubos, 0), (ssbos, len(ubos) - samplers)):
+    # A shader may leave a declared block unused, and spirv-cross then drops it from the MSL: nothing
+    # to renumber, the others keep the index their binding gives. `uniforms`: the engine's count,
+    # for a mod's shader that reflects fewer.
+    for blocks, base in ((ubos, 0), (ssbos, (len(ubos) if uniforms is None else uniforms) - samplers)):
         for b in blocks:
             pattern = re.compile(r"(\b" + re.escape(b["name"]) + r"&\s+\w+\s+\[\[buffer\()(\d+)(\)\]\])")
             msl, n = pattern.subn(lambda m: m.group(1) + str(base + b["binding"]) + m.group(3), msl)
-            if n != 1:
+            unused = n == 0 and not re.search(r"\b" + re.escape(b["name"]) + r"&", msl)
+            if n != 1 and not unused:
                 raise SystemExit(f"{src.name}: found {n} MSL bindings of {b['name']}, expected 1")
     return msl
 
@@ -80,20 +105,17 @@ def msl_literal(msl):
         if current and len(current) + len(line) > MSL_PIECE:
             pieces.append(current)
             current = ""
-        current += line
+        current += line.rstrip(" \t\n") + ("\n" if line.endswith("\n") else "")
     pieces.append(current)
     return "\n".join(f'    R"msl({p})msl"' for p in pieces)
 
 
-def spirv(src, tmp):
+def spirv(src, tmp, defines=()):
     spv = pathlib.Path(tmp) / (src.name + ".spv")
-    subprocess.run(["glslangValidator", "-V", "--quiet", "-o", str(spv), str(src)], check=True)
+    run(src, ["glslangValidator", "-V", "--quiet", *defines, *INCLUDE_FLAGS, "-o", str(spv), str(src)])
     # MSL 2.1: invariant positions (depth pre-pass). Bindings as MSL indices: SDL_GPU binds sampler slot n to [[texture(n)]] and [[sampler(n)]].
-    msl = subprocess.run(["spirv-cross", str(spv), "--msl", "--msl-version", "20100",
-                          "--msl-decoration-binding"],
-                         check=True, capture_output=True, text=True).stdout
-    refl = json.loads(subprocess.run(["spirv-cross", str(spv), "--reflect"], check=True,
-                                     capture_output=True, text=True).stdout)
+    msl = run(src, ["spirv-cross", str(spv), "--msl", "--msl-version", "20100", "--msl-decoration-binding"])
+    refl = json.loads(run(src, ["spirv-cross", str(spv), "--reflect"]))
     for block in refl.get("ubos", []):
         if block["block_size"] > MAX_UNIFORM_BLOCK:
             raise SystemExit(f"{src.name}: uniform block {block['name']} is {block['block_size']} bytes; "
@@ -101,11 +123,31 @@ def spirv(src, tmp):
     return spv, msl, refl
 
 
-def code_arrays(src, spv, msl):
+def query(src, tmp):
+    """A native ray query shader: every binding is the same number on Metal and Vulkan
+    (OE_RAY_BINDING_*, oe/render/ray_shared.h), checked here."""
+    spv = pathlib.Path(tmp) / (src.name + ".spv")
+    run(src, ["glslangValidator", "-S", "comp", "--target-env", "vulkan1.2", "--quiet", *INCLUDE_FLAGS,
+              "-o", str(spv), str(src)])
+    msl = run(src, ["spirv-cross", str(spv), "--msl", "--msl-version", "24000", "--msl-decoration-binding"])
+    refl = json.loads(run(src, ["spirv-cross", str(spv), "--reflect"]))
+    header = (INCLUDES[0] / "oe" / "render" / "ray_shared.h").read_text(encoding="utf-8")
+    defines = dict(re.findall(r"#define\s+OE_(RAY_\w+)\s+(\d+)", header))
+    resources = refl.get("ssbos", []) + refl.get("acceleration_structures", [])
+    bindings = sorted(r["binding"] for r in resources)
+    if (any(r["set"] != 0 for r in resources) or bindings != list(range(int(defines["RAY_BINDINGS"])))
+            or refl.get("ubos")):
+        raise SystemExit(f"{src.name}: bindings {bindings} do not match oe/render/ray_shared.h")
+    if refl["entryPoints"][0]["workgroup_size"] != [int(defines["RAY_GROUP"]), 1, 1]:
+        raise SystemExit(f"{src.name}: the workgroup size is not OE_RAY_GROUP")
+    return code_arrays(src, spv, msl)
+
+
+def code_arrays(src, spv, msl, name=None):
     if ')msl"' in msl:
         raise SystemExit("MSL output contains the raw string delimiter")
     data = spv.read_bytes()
-    name = ident(src)
+    name = name or ident(src)
     lines = []
     for i in range(0, len(data), 16):
         lines.append("    " + ", ".join(f"0x{b:02x}" for b in data[i:i + 16]) + ",")
@@ -144,9 +186,41 @@ def compute(src, tmp):
             f"k{name}Msl, {len(read)}, {len(write)}, {len(ubos)}, {x}, {y}, {z}}};\n")
 
 
+def graphics(src, tmp, plain=False):
+    spv, msl, refl = spirv(src, tmp, ["-DOE_PLAIN=1"] if plain else [])
+    vertex = src.suffix == ".vert"
+    resource_set, uniform_set = (0, 1) if vertex else (2, 3)
+    samplers = refl.get("textures", [])
+    images = refl.get("images", [])
+    ssbos = refl.get("ssbos", [])
+    ubos = refl.get("ubos", [])
+    check_bindings(src, "sampler", samplers, resource_set)
+    check_bindings(src, "storage buffer", ssbos, resource_set, len(samplers))
+    check_bindings(src, "uniform buffer", ubos, uniform_set)
+    if images:
+        raise SystemExit(f"{src.name}: storage textures are not supported by this script yet")
+    msl = renumber_msl(src, msl, ubos, ssbos, len(samplers))
+    name = ident(src)
+    if plain:
+        name = name[:-len("Frag")] + "PlainFrag"
+    return (code_arrays(src, spv, msl, name) +
+            f"inline constexpr ShaderCode k{name}{{k{name}Spirv, sizeof(k{name}Spirv), "
+            f"k{name}Msl, {len(samplers)}, 0, {len(ssbos)}, {len(ubos)}}};\n")
+
+
+def sources_digest():
+    """Of everything the generated header is made from, so that a stale one is noticed without the
+    compilers (tests/tools/test_shaders_generated.py)."""
+    h = hashlib.sha256()
+    for path in sorted(p for p in SHADERS.iterdir() if p.is_file()) + [INCLUDES[0] / "oe/render/ray_shared.h"]:
+        h.update(path.name.encode() + b"\0" + path.read_bytes().replace(b"\r\n", b"\n") + b"\0")
+    return h.hexdigest()
+
+
 def main() -> int:
     parts = [
         "// Generated by tools/compile_shaders.py from src/drivers/shaders. Do not edit.\n",
+        f"// sources {sources_digest()}\n",
         "#pragma once\n\n#include <cstddef>\n#include <cstdint>\n\n",
         "#if defined(__clang__)\n#pragma clang diagnostic push\n"
         "#pragma clang diagnostic ignored \"-Woverlength-strings\"\n#endif\n\n",
@@ -162,23 +236,12 @@ def main() -> int:
     ]
     with tempfile.TemporaryDirectory() as tmp:
         for src in sorted(SHADERS.glob("*.vert")) + sorted(SHADERS.glob("*.frag")):
-            spv, msl, refl = spirv(src, tmp)
-            vertex = src.suffix == ".vert"
-            resource_set, uniform_set = (0, 1) if vertex else (2, 3)
-            samplers = refl.get("textures", [])
-            images = refl.get("images", [])
-            ssbos = refl.get("ssbos", [])
-            ubos = refl.get("ubos", [])
-            check_bindings(src, "sampler", samplers, resource_set)
-            check_bindings(src, "storage buffer", ssbos, resource_set, len(samplers))
-            check_bindings(src, "uniform buffer", ubos, uniform_set)
-            if images:
-                raise SystemExit(f"{src.name}: storage textures are not supported by this script yet")
-            msl = renumber_msl(src, msl, ubos, ssbos, len(samplers))
-            name = ident(src)
-            parts.append(code_arrays(src, spv, msl))
-            parts.append(f"inline constexpr ShaderCode k{name}{{k{name}Spirv, sizeof(k{name}Spirv), "
-                         f"k{name}Msl, {len(samplers)}, 0, {len(ssbos)}, {len(ubos)}}};\n")
+            parts.append(graphics(src, tmp))
+            if src.name in PLAIN:
+                parts.append(graphics(src, tmp, plain=True))
+        # Native Metal and Vulkan ray queries use an acceleration structure at binding zero.
+        for src in sorted(SHADERS.glob("*.query")):
+            parts.append(query(src, tmp))
         for src in sorted(SHADERS.glob("*.comp")):
             parts.append(compute(src, tmp))
     parts.append("\n} // namespace oe::drivers::shaders\n\n#if defined(__clang__)\n#pragma clang diagnostic pop\n#endif\n")

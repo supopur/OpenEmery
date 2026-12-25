@@ -19,7 +19,9 @@
 // image with soft edges against that distance, plus heat haze offsets that the
 // tone-mapping pass applies.
 
+#include "oe/core/bytes.hpp"
 #include "oe/core/result.hpp"
+#include "oe/drivers/mod_shaders.hpp"
 #include "oe/model/controls.hpp"
 #include "oe/model/image.hpp"
 #include "oe/model/texture.hpp"
@@ -29,6 +31,7 @@
 #include "oe/render/shadows.hpp"
 #include "oe/render/water.hpp"
 
+#include <array>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -83,6 +86,7 @@ void show_error(const std::string& title, const std::string& message);
 void configure_window(Window& window, bool fullscreen, int width, int height);
 
 struct RendererConfig {
+    ModShaderSet mod_shaders; // load_mod_shaders(); empty: the engine's own programs
     std::shared_ptr<Window> shared_window;
     bool window = true;
     std::string title = "OpenEmery";
@@ -176,6 +180,14 @@ class Renderer {
     // Starts a Dear ImGui frame (only when RendererConfig::debug_ui was true).
     virtual void debug_ui_begin() = 0;
     virtual void set_debug_ui_visible(bool) {}
+    // Takes another set of mod shaders and makes the mesh, shadow, tone-mapping and interface
+    // pipelines again. Stages of other passes (particles, fog, bloom, ...) change with the next scene.
+    virtual void reload_mod_shaders(ModShaderSet) {}
+    // What became of the mods' shaders, including what the driver refused.
+    virtual const std::vector<ModShaderMessage>& mod_shader_messages() const {
+        static const std::vector<ModShaderMessage> none;
+        return none;
+    }
     DetailDebug detail_debug;
     virtual void set_title(const char* title) = 0;
     // Hides the pointer and holds it: InputFrame::mouse_dx/dy go on without edges, also over the
@@ -250,6 +262,14 @@ class Renderer {
         (void)start, (void)kind, (void)extension;
     }
 
+    // The name of the GPU that draws, for ray tracing to use the same one. Empty if unknown.
+    virtual std::string adapter_name() const { return {}; }
+    // Sky occlusion of the ground (render::RayOcclusion): side x side cells {height, occlusion}
+    // from `origin`, `step` apart. side 0 removes it; release_scene() does too.
+    virtual void set_ray_occlusion(std::span<const Vec2> cells, Vec2 origin, float step, std::uint32_t side) {
+        (void)cells, (void)origin, (void)step, (void)side;
+    }
+
     // The terrain's heights, for the depth of the water (render::build_height_texture).
     // Without them water is drawn as if it were deep everywhere.
     virtual Result<void> set_terrain_heights(const render::HeightTexture& heights) = 0;
@@ -257,6 +277,9 @@ class Renderer {
     // Bone palettes for skinned meshes: `count` consecutive model-space bone
     // transforms. Returns the first bone, which instances name in bone_base.
     virtual Result<std::uint32_t> allocate_bones(std::uint32_t count) = 0;
+    // The palettes as the client holds them, three affine rows per bone. Copy before the next
+    // allocation, which may move them.
+    virtual std::span<const float> bone_rows() const { return {}; }
     // Sets bones first .. first + bones.size(); uploaded with the next frame.
     virtual void update_bones(std::uint32_t first, std::span<const Mat4> bones) = 0;
 

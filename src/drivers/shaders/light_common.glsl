@@ -12,7 +12,7 @@ struct LightObject {
                        // z: seed of the object; w: its fixed lamps are in the lamp map
     vec4 since[3];     // per group: when it was switched on (s, modulo 1024)
     uvec4 disabled[2]; // bit per record of the set
-    uvec4 sidecar;     // x: sidecar groups on; y: floatBits of its pattern clock's offset (s)
+    uvec4 sidecar;     // x: sidecar groups on; y: floatBits of its pattern clock's offset (s); z: ray source
     vec4 beacons[2];   // angle of each beacon's first beam (radians)
     vec4 shadow;       // xyz: where its shadows are cast from; w: slot + 1, 0: none
 };

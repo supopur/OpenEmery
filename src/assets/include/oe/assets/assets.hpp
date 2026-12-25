@@ -122,6 +122,8 @@ struct Prototype {
     // Vehicles and persons move in the game: their shadows are drawn every frame,
     // not cached. Taken from the prototype's folder until prototypes are typed.
     bool movable = false;
+    bool vehicle = false; // under Prototypes/Vehicles
+    bool house = false;   // under a folder of the compat list house_prototype_folders
     bool casts_shadow = true; // the prototype's CastShadow (default 1)
     bool native = false;      // read from a native file (<name>.oeproto.toml): it holds its light setup
 };
@@ -137,6 +139,14 @@ struct AssetStats {
 // Whether a model is read from its baked .oemesh: only if no layer above the baked file has its own
 // source, so that a mod's .glb beats a .oemesh of a mod or game below.
 bool use_baked_mesh(const vfs::Vfs& files, std::string_view source, std::string_view baked);
+
+// A material's data maps (docs/modding/materials.md), decoded. Both come from the same mod.
+struct MaterialImages {
+    std::optional<model::Image> surface, response;
+};
+inline constexpr std::uint32_t kMaxMapFileSide = 8192; // larger files are refused before decoding
+inline constexpr std::uint32_t kMaxMapSide = 4096;     // larger maps are halved
+inline constexpr std::uint64_t kMaterialBudget = std::uint64_t{512} << 20; // of a loader, with mips
 
 class AssetLoader {
   public:
@@ -158,6 +168,11 @@ class AssetLoader {
     // `reflective`: for a prototype with AlphaReflection, a copy whose texture alpha is a shine mask.
     std::shared_ptr<const CpuModel> model(const std::string& path, bool reflective = false);
     std::shared_ptr<const CpuTexture> texture(const std::string& path);
+    // The maps beside `path`, or null when there are none (or material_maps_uploaded was called).
+    // Workers load those of a model's materials with the model.
+    std::shared_ptr<const MaterialImages> material_images(const std::string& path);
+    // The GPU has them: the pixels are dropped and the path is not decoded again.
+    void material_images_uploaded(const std::string& path);
     const model::SkeletalAnimationSet* animations(const std::string& path);
     // Drops cached entries so a live reimport in oe-editor reloads from disk.
     void invalidate_model(const std::string& path);
@@ -207,8 +222,14 @@ class AssetLoader {
     void worker();
 
     const vfs::Vfs& vfs_;
+    std::vector<std::string> house_folders_; // compat data, case-folded; set by the constructor
     Cache<CpuModel> models_;
     Cache<CpuTexture> textures_;
+    std::shared_ptr<const MaterialImages> load_material_images(const std::string& path);
+    Cache<MaterialImages> materials_;
+    std::mutex materials_mutex_;
+    std::unordered_map<std::string, bool> uploaded_materials_;
+    std::atomic<std::uint64_t> material_bytes_{0};
     Cache<Prototype> prototypes_;
     Cache<model::SkeletalAnimationSet> animations_;
     AssetStats stats_;
@@ -243,6 +264,9 @@ class GpuAssets {
     const GpuModel& model(const CpuModel& m);
     std::uint32_t texture(const CpuTexture* t); // kNoTexture for null, the checker if missing
 
+    render::MaterialMaps material_maps(const std::string& path);
+    void bind_materials(render::RenderMesh& mesh, const CpuModel& model);
+
     std::uint32_t checker_texture() const { return checker_; }
     // A box in place of something that cannot be drawn, fitted to `bounds`.
     GpuModel placeholder(const Aabb& bounds) const;
@@ -253,6 +277,7 @@ class GpuAssets {
     AssetLoader& loader_;
     std::unordered_map<const CpuModel*, GpuModel> models_;
     std::unordered_map<const CpuTexture*, std::uint32_t> textures_;
+    std::unordered_map<std::string, render::MaterialMaps> maps_;
     std::uint32_t checker_ = render::kNoTexture;
     std::uint32_t box_ = 0;
 };

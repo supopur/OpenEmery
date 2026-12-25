@@ -26,9 +26,15 @@ namespace oe::render {
 
 // GpuInstance::snow of an instance that takes the snow of the ground it stands on.
 inline constexpr float kSnowFromGround = -1.0f;
+// GpuInstance::bone_base of a rigid part of a vehicle: it has no bone palette, so the value tags
+// it for the shaders.
+inline constexpr std::uint32_t kRigidVehicle = 0xffffffffu;
+
 // GpuInstance::snow of big static scenery (buildings, tree canopies): the grid's snow and wetness like
 // the ground, but no puddles and no slush, which belong to the terrain and road surfaces.
 inline constexpr float kSnowOnScenery = -2.0f;
+// Scenery that is a house: the same weather, and its dark upright surfaces are windows that reflect.
+inline constexpr float kSnowOnHouse = -3.0f;
 
 // One instance as the GPU reads it (64 bytes).
 struct GpuInstance {
@@ -136,8 +142,9 @@ class InstanceSet {
     void set_burn(Id id, float burn, float heat = 0);
     // `heat` alone: what burns now melts its snow, however charred it is.
     void set_heat(Id id, float heat);
-    // How the instance takes snow: `kSnowFromGround` (the default), `kSnowOnScenery`, or its own snow 0 .. 1 on
-    // surfaces that face up (0: none). Kept when the instance moves. Values above 1 are clamped.
+    // How the instance takes snow: `kSnowFromGround` (the default), `kSnowOnScenery`, `kSnowOnHouse`,
+    // or its own snow 0 .. 1 on surfaces that face up (0: none). Kept when the instance moves. Values
+    // above 1 are clamped.
     void set_snow(Id id, float snow);
 
     std::size_t size() const { return mesh_.size(); }
@@ -177,6 +184,8 @@ class InstanceSet {
     // Calls fn(mesh, const GpuInstance&, const Vec4& world_sphere) for every
     // instance `filter` takes (its frustum test aside), grouped by mesh as cull() writes them.
     template <typename Fn> void for_each(const CullFilter& filter, Fn&& fn);
+    // As for_each, with fn(id, mesh, const GpuInstance&, const Vec4&, bool dynamic).
+    template <typename Fn> void for_each_with_id(const CullFilter& filter, Fn&& fn);
 
     // World bounding spheres (center, radius) of static shadow casters that were
     // added, moved, changed or removed from shadows since the last call, old and
@@ -207,6 +216,12 @@ class InstanceSet {
 GpuInstance make_gpu_instance(const Mat4& transform, std::uint32_t bone_base = 0);
 
 template <typename Fn> void InstanceSet::for_each(const CullFilter& filter, Fn&& fn) {
+    for_each_with_id(filter, [&](Id, std::uint32_t mesh, const GpuInstance& gpu, const Vec4& sphere, bool) {
+        fn(mesh, gpu, sphere);
+    });
+}
+
+template <typename Fn> void InstanceSet::for_each_with_id(const CullFilter& filter, Fn&& fn) {
     if (!sorted_) {
         sort();
     }
@@ -218,7 +233,7 @@ template <typename Fn> void InstanceSet::for_each(const CullFilter& filter, Fn&&
             (filter.body && inside_body(sphere_[s], *filter.body))) {
             continue;
         }
-        fn(mesh_[s], gpu_[s], sphere_[s]);
+        fn(id_of_slot_[s], mesh_[s], gpu_[s], sphere_[s], (flags_[s] & 1) != 0);
     }
 }
 

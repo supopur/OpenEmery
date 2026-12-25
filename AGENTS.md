@@ -129,7 +129,9 @@ changed file outside the mod and writes nothing if any file cannot be parsed. Sc
 not renamed. `--drop name[,name]` removes a command whose script no longer exists from the maps'
 command lists (prototypes holding it make the run refuse; scripts and strings only list its uses).
 Self-test: `python3 -I tests/tools/test_rename_commands.py`.
-| [docs/formats/](docs/formats/README.md) | One file per original file format |
+| [docs/formats/](docs/formats/README.md) | One file per original file format, and our own mod shader pack ([oes.md](docs/formats/oes.md)) |
+| [docs/modding/graphics.md](docs/modding/graphics.md), [docs/modding/materials.md](docs/modding/materials.md) | What modders can change about the picture: their own shaders (D-155) and material maps |
+| `examples/` | Small example mods (CC0 or our own content only) |
 | [docs/modding/ground-texture.md](docs/modding/ground-texture.md) | A sharper map floor: `oe-tool floor-import`, the native floor folder beside a legacy `.eft` (D-127) |
 | `tools/` | Research scripts (Python) used to study formats |
 | `src/<module>/` | Engine libraries: `include/oe/<module>/*.hpp` public API, `src/*.cpp` implementation |
@@ -184,7 +186,8 @@ A full debug build with all tests takes many GB and minutes.
   ```
   Each folder `tests/<module>/` is a program `oe_tests_<module>` and a CTest label `<module>`:
   `core`, `vfs`, `model`, `codec`, `image`, `render`, `audio`, `script`, `sim`, `ui`, `net`,
-  `server`, `editor`, and `drivers` when building the internet helper. Several at once:
+  `server`, `editor`, and `drivers` (built with the viewer). The label `tools` runs the Python
+tool tests (`tests/tools/`, needs Python 3; the shader one also glslang and spirv-cross). Several at once:
   `--target oe_tests_sim oe_tests_script` and
   `-L "sim|script"`. One test: `ctest --preset check -R "<test name>"`.
   - **What to run:** the module of the changed `src/<module>/`. `src/codec` is tested by

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstring>
 
 namespace oe::render {
@@ -45,7 +46,102 @@ void decode_color(const std::uint8_t* p, bool force_four, Rgba out[16]) {
     }
 }
 
+unsigned wrap(float value, unsigned size) {
+    return std::min(static_cast<unsigned>((value - std::floor(value)) * static_cast<float>(size)), size - 1);
+}
+
+Vec3 linear(const std::uint8_t* pixel) {
+    // Square approximation to sRGB for the low-resolution lighting grid.
+    const auto channel = [](float c) { return c * c / (255 * 255); };
+    return {channel(pixel[0]), channel(pixel[1]), channel(pixel[2])};
+}
+
+bool sampleable(unsigned w, unsigned h, Vec2 uv) {
+    return w && h && w <= 65536 && h <= 65536 && std::isfinite(uv.x) && std::isfinite(uv.y);
+}
+
 } // namespace
+
+namespace {
+
+std::optional<Rgba> raw_texel(const model::Image& image, Vec2 uv) {
+    if (!sampleable(image.width, image.height, uv) ||
+        image.rgba.size() < std::size_t{image.width} * image.height * 4) return {};
+    const std::uint8_t* p =
+        &image.rgba[(std::size_t{wrap(uv.y, image.height)} * image.width + wrap(uv.x, image.width)) * 4];
+    return Rgba{p[0], p[1], p[2], p[3]};
+}
+
+// One sample of a level no larger than 64 texels a side, decoding only the addressed block.
+std::optional<Rgba> raw_texel(const model::Texture& texture, Vec2 uv) {
+    using enum model::PixelFormat;
+    unsigned w = texture.width, h = texture.height;
+    if (!sampleable(w, h, uv)) return {};
+    std::size_t offset = 0;
+    for (unsigned i = 1; i < texture.mip_levels && (w > 64 || h > 64); ++i) {
+        offset += model::texture_level_size(texture.format, w, h);
+        w = std::max(w / 2, 1u);
+        h = std::max(h / 2, 1u);
+    }
+    const auto size = model::texture_level_size(texture.format, w, h);
+    if (offset > texture.data.size() || size > texture.data.size() - offset) return {};
+    const auto x = wrap(uv.x, w), y = wrap(uv.y, h);
+    const auto* level = texture.data.data() + offset;
+    if (texture.format == Rgba8) {
+        const std::uint8_t* p = level + (std::size_t{y} * w + x) * 4;
+        return Rgba{p[0], p[1], p[2], p[3]};
+    }
+    if (texture.format != Bc1 && texture.format != Bc2 && texture.format != Bc3) return {};
+    const auto block = std::size_t{y / 4} * ((w + 3) / 4) + x / 4;
+    const unsigned at = (y % 4) * 4 + x % 4;
+    Rgba pixels[16];
+    const bool separate = texture.format != Bc1;
+    const std::uint8_t* b = level + block * (separate ? 16 : 8);
+    decode_color(separate ? b + 8 : b, separate, pixels);
+    Rgba out = pixels[at];
+    if (texture.format == Bc2) {
+        out[3] = static_cast<std::uint8_t>((b[at / 2] >> (4 * (at % 2)) & 0xf) * 17);
+    } else if (texture.format == Bc3) {
+        const int a0 = b[0], a1 = b[1];
+        std::uint64_t bits = 0;
+        for (int i = 0; i < 6; ++i) {
+            bits |= std::uint64_t{b[2 + i]} << (8 * i);
+        }
+        const int code = static_cast<int>(bits >> (3 * at) & 7);
+        int alpha = code == 0 ? a0 : a1;
+        if (code >= 2) {
+            if (a0 > a1) {
+                alpha = ((8 - code) * a0 + (code - 1) * a1) / 7;
+            } else {
+                alpha = code == 6 ? 0 : code == 7 ? 255 : ((6 - code) * a0 + (code - 1) * a1) / 5;
+            }
+        }
+        out[3] = static_cast<std::uint8_t>(alpha);
+    }
+    return out;
+}
+
+} // namespace
+
+std::optional<Vec3> ray_texel(const model::Image& image, Vec2 uv) {
+    const auto t = raw_texel(image, uv);
+    return t ? std::optional<Vec3>(linear(t->data())) : std::nullopt;
+}
+
+std::optional<Vec3> ray_texel(const model::Texture& texture, Vec2 uv) {
+    const auto t = raw_texel(texture, uv);
+    return t ? std::optional<Vec3>(linear(t->data())) : std::nullopt;
+}
+
+std::optional<float> ray_texel_alpha(const model::Image& image, Vec2 uv) {
+    const auto t = raw_texel(image, uv);
+    return t ? std::optional<float>(static_cast<float>((*t)[3]) / 255) : std::nullopt;
+}
+
+std::optional<float> ray_texel_alpha(const model::Texture& texture, Vec2 uv) {
+    const auto t = raw_texel(texture, uv);
+    return t ? std::optional<float>(static_cast<float>((*t)[3]) / 255) : std::nullopt;
+}
 
 model::Image decode_texture(const model::Texture& t) {
     model::Image img;

@@ -13,6 +13,7 @@
 #include "oe/codec/legacy/v3o.hpp"
 #include "oe/codec/legacy/vmo.hpp"
 #include "oe/codec/native/baked.hpp"
+#include "oe/codec/native/compat.hpp"
 #include "oe/codec/native/lights.hpp"
 #include "oe/codec/native/map.hpp"
 #include "oe/codec/native/prototype.hpp"
@@ -159,6 +160,29 @@ std::string parent_path(const std::string& path) {
     return colon == std::string::npos ? std::string() : path.substr(0, colon + 1);
 }
 
+namespace {
+// Half the size on each side (at least 1), a 2 x 2 box.
+model::Image halved(const model::Image& in) {
+    model::Image out;
+    out.width = std::max(in.width / 2, 1u);
+    out.height = std::max(in.height / 2, 1u);
+    out.rgba.resize(std::size_t{out.width} * out.height * 4);
+    for (std::uint32_t y = 0; y < out.height; ++y) {
+        for (std::uint32_t x = 0; x < out.width; ++x) {
+            const std::uint32_t x1 = std::min(x * 2 + 1, in.width - 1), y1 = std::min(y * 2 + 1, in.height - 1);
+            for (std::size_t c = 0; c < 4; ++c) {
+                const auto at = [&](std::uint32_t px, std::uint32_t py) {
+                    return unsigned{in.rgba[(std::size_t{py} * in.width + px) * 4 + c]};
+                };
+                out.rgba[(std::size_t{y} * out.width + x) * 4 + c] = static_cast<std::uint8_t>(
+                    (at(x * 2, y * 2) + at(x1, y * 2) + at(x * 2, y1) + at(x1, y1) + 2) / 4);
+            }
+        }
+    }
+    return out;
+}
+} // namespace
+
 std::string asset_key(const std::string& path) {
     const vfs::ParsedPath p = vfs::parse(path);
     return (p.device == "base" ? "base:" : "") + vfs::fold_case(p.path);
@@ -193,6 +217,16 @@ void AssetLoader::invalidate_prototype(const std::string& path) {
 }
 
 AssetLoader::AssetLoader(const vfs::Vfs& vfs, unsigned threads) : vfs_(vfs) {
+    // The compat rules, every mod's file over the engine's (the server reads and reports them too).
+    model::CompatRules rules = codec::native::built_in_compat();
+    for (const vfs::LayerFile& layer : vfs.read_layers(std::string(codec::native::kCompatFile))) {
+        if (!layer.data) continue;
+        (void)codec::native::apply_compat(
+            {reinterpret_cast<const char*>(layer.data->data()), layer.data->size()}, rules);
+    }
+    for (const std::string& folder : rules.lists["house_prototype_folders"]) {
+        house_folders_.push_back("prototypes/" + vfs::fold_case(folder) + "/");
+    }
     for (unsigned i = 0; i < std::max(1u, threads); ++i) {
         threads_.emplace_back([this] { worker(); });
     }
@@ -286,6 +320,93 @@ std::optional<model::TerrainTexture> AssetLoader::floor_texture(const std::strin
         return std::nullopt;
     }
     return std::move(*eft);
+}
+
+std::shared_ptr<const MaterialImages> AssetLoader::material_images(const std::string& path) {
+    const std::string key = asset_key(path);
+    {
+        const std::lock_guard lock(materials_mutex_);
+        if (uploaded_materials_.contains(key)) {
+            return nullptr;
+        }
+    }
+    auto slot = materials_.slot(key);
+    std::call_once(slot->once, [&] { slot->value = load_material_images(path); });
+    return slot->value;
+}
+
+void AssetLoader::material_images_uploaded(const std::string& path) {
+    const std::string key = asset_key(path);
+    {
+        const std::lock_guard lock(materials_mutex_);
+        uploaded_materials_.emplace(key, true);
+    }
+    materials_.erase(key);
+}
+
+std::shared_ptr<const MaterialImages> AssetLoader::load_material_images(const std::string& path) {
+    std::shared_ptr<MaterialImages> out;
+    guarded(*this, path, [&] {
+        const vfs::ParsedPath parsed = vfs::parse(path);
+        const std::string base = vfs::fold_case(parsed.path);
+        const std::string surface = base + ".surface.png", response = base + ".response.png";
+        // The highest mount that has either: a pair is never put together from two mods.
+        const std::string keys[] = {vfs::fold_case(vfs::normalize(surface)),
+                                    vfs::fold_case(vfs::normalize(response))};
+        const vfs::Mount* mount = vfs_.find_mount(keys, parsed.device == "base");
+        if (!mount) {
+            return;
+        }
+        const auto load = [&](const std::string& file) -> std::optional<model::Image> {
+            const std::string key = vfs::fold_case(vfs::normalize(file));
+            if (!mount->find(key)) {
+                return std::nullopt;
+            }
+            const auto fail = [&](const std::string& why) -> std::optional<model::Image> {
+                warn(mount->folder_name() + ": material map " + file + ": " + why);
+                return std::nullopt;
+            };
+            constexpr std::size_t kMaxFile = std::size_t{256} << 20;
+            const auto* folder = dynamic_cast<const vfs::DirectoryMount*>(mount);
+            const auto data = folder ? folder->read_limited(key, kMaxFile) : mount->read_raw(key);
+            if (!data) {
+                return fail(data.error().message);
+            }
+            const auto size = codec::image::image_size(*data);
+            if (!size) {
+                return fail(size.error().message);
+            }
+            if (size->width > kMaxMapFileSide || size->height > kMaxMapFileSide) {
+                return fail("larger than 8192 on a side");
+            }
+            std::uint32_t w = size->width, h = size->height;
+            while (std::max(w, h) > kMaxMapSide) {
+                w = std::max(w / 2, 1u);
+                h = std::max(h / 2, 1u);
+            }
+            const std::uint64_t bytes = std::uint64_t{w} * h * 4 * 4 / 3;
+            if (material_bytes_.fetch_add(bytes) + bytes > kMaterialBudget) {
+                material_bytes_.fetch_sub(bytes);
+                return fail("not loaded, material maps already use their 512 MB");
+            }
+            auto image = codec::image::read_image(*data);
+            if (!image) {
+                material_bytes_.fetch_sub(bytes);
+                return fail(image.error().message);
+            }
+            while (std::max(image->width, image->height) > kMaxMapSide) {
+                *image = halved(*image);
+            }
+            return std::move(*image);
+        };
+        auto maps = std::make_shared<MaterialImages>();
+        maps->surface = load(surface);
+        maps->response = load(response);
+        if (maps->surface || maps->response) {
+            out = std::move(maps);
+        }
+    });
+    return out;
 }
 
 std::shared_ptr<const CpuTexture> AssetLoader::texture(const std::string& path) {
@@ -677,6 +798,17 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
     });
     if (m) {
         ++stats_.models;
+        // Decode the materials' data maps here, on the worker, not when the render thread uploads.
+        for (const auto& t : m->textures) {
+            if (t) {
+                (void)material_images(t->path);
+            }
+        }
+        if (!m->path.empty()) {
+            for (std::size_t i = 0; i < m->render.materials.size(); ++i) {
+                (void)material_images(m->path + ".materials/" + std::to_string(i));
+            }
+        }
     } else {
         ++stats_.models_failed;
     }
@@ -730,8 +862,11 @@ bool AssetLoader::collect_parts(const std::string& path, const Mat4& parent, int
         }
         std::string folded = vfs::fold_case(path);
         std::replace(folded.begin(), folded.end(), '\\', '/');
-        out.movable = folded.find("prototypes/vehicles/") != std::string::npos ||
-                      folded.find("prototypes/persons/") != std::string::npos;
+        out.vehicle = folded.find("prototypes/vehicles/") != std::string::npos;
+        out.movable = out.vehicle || folded.find("prototypes/persons/") != std::string::npos;
+        out.house = std::any_of(house_folders_.begin(), house_folders_.end(), [&](const std::string& folder) {
+            return folded.find(folder) != std::string::npos;
+        });
         out.collision = codec::legacy::collision_shapes(source->tree);
         for (auto& point : codec::legacy::fire_prototype(source->tree).children) {
             out.fire_stages.push_back(std::move(point.effects));
@@ -1004,14 +1139,53 @@ std::uint32_t GpuAssets::texture(const CpuTexture* t) {
     return handle;
 }
 
+render::MaterialMaps GpuAssets::material_maps(const std::string& path) {
+    if (path.empty()) return {};
+    const auto key = asset_key(path);
+    if (auto it = maps_.find(key); it != maps_.end()) return it->second;
+    render::MaterialMaps maps;
+    if (const auto images = loader_.material_images(path)) {
+        const auto upload = [&](const std::optional<model::Image>& image) {
+            if (!image) {
+                return render::kNoTexture;
+            }
+            const auto id = renderer_.create_texture(*image, false);
+            if (!id) {
+                loader_.warn(path + ": material map: " + id.error().message);
+                return render::kNoTexture;
+            }
+            return *id;
+        };
+        maps.surface = upload(images->surface);
+        maps.response = upload(images->response);
+        loader_.material_images_uploaded(path);
+    }
+    maps_.emplace(key, maps);
+    return maps;
+}
+
+void GpuAssets::bind_materials(render::RenderMesh& mesh, const CpuModel& model) {
+    for (std::size_t i = 0; i < mesh.materials.size(); ++i) {
+        auto& m = mesh.materials[i];
+        if (i < model.textures.size()) {
+            const auto* t = model.textures[i].get();
+            m.texture = texture(t);
+            if (t) m.maps = material_maps(t->path);
+        }
+        if (!model.path.empty()) {
+            const auto local = material_maps(model.path + ".materials/" + std::to_string(i));
+            if (local.surface != render::kNoTexture) m.maps.surface = local.surface;
+            if (local.response != render::kNoTexture) m.maps.response = local.response;
+        }
+    }
+}
+
 const GpuModel& GpuAssets::model(const CpuModel& m) {
     if (auto it = models_.find(&m); it != models_.end()) {
         return it->second;
     }
     render::RenderMesh mesh = m.render; // materials get renderer texture handles
-    for (std::size_t i = 0; i < mesh.materials.size() && i < m.textures.size(); ++i) {
-        mesh.materials[i].texture = texture(m.textures[i].get());
-    }
+    bind_materials(mesh, m);
     GpuModel g;
     g.bounds = m.render.bounds;
     if (auto h = renderer_.create_mesh(mesh)) {

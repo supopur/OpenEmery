@@ -291,6 +291,7 @@ Usage:
                                                         save a legacy map as a native map folder
                                                         (docs/formats/native-map.md) and check that it
                                                         reads back the same
+  oe-tool material-pack --out <base> <normal or strength> <height> <roughness> <metallic> <ao> <emission> <f0>
   oe-tool floor-import [--mip-filter linear|srgb] [--no-mips] [--fast] [--threads <n>] --out <folder> <image>
                                                         cut a ground picture (PNG, JPEG, TGA, BMP; square, north up,
                                                         a multiple of 16 pixels) into the 16 x 16 tiles of a native
@@ -898,6 +899,8 @@ int cmd_e4mod_extract(const Options& opt) {
 
 } // namespace
 
+int cmd_material_pack(const std::vector<std::string>& args, const std::string& out);
+
 int main(int argc, char** argv) {
     if (argc < 2 || std::string_view(argv[1]) == "help" || std::string_view(argv[1]) == "--help") {
         std::fputs(kUsage, stdout);
@@ -951,6 +954,7 @@ int main(int argc, char** argv) {
     if (cmd == "map-import") {
         return cmd_map_import(opt);
     }
+    if (cmd == "material-pack") return cmd_material_pack(opt.positional, opt.out);
     if (cmd == "floor-import") {
         return cmd_floor_import(opt);
     }

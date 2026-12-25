@@ -547,6 +547,7 @@ What the original engine knows by name and the game's files do not say: `model::
 | `[default_transports]` | Transport places by vehicle type where the prototype and the seat table give none |
 | `[max_open_events]` | "Freeplay", call variety |
 | `[lists]` `campaign_sirens`, `campaign_voice_banks` | Dispatch sirens and order replies of a campaign mission |
+| `[lists]` `house_prototype_folders` | Folders under `Prototypes/` whose objects are houses (client only: their windows may reflect in the photographic scene style) |
 | `[lists]` `person_<type>_prototypes`, `_commands`, `rail_vehicle_folders` | Person types; vehicles on rails |
 | `[squad]` | The `--squad` units where the mod has none that fit |
 | `[[collapse]]` | A collapse a mission starts with: the pieces named `debris` (prototype holding `debris_prototype`) are thrown at the person `victim`, those holding `at_trigger_prototype` at the object `trigger`, which catches fire. Only if `trigger`'s prototype holds `trigger_prototype`. Base mission 1's church |

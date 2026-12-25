@@ -30,6 +30,9 @@ add_library(oe_render
   src/smaa.cpp
   src/smaa_tables.cpp
   src/ssr.cpp
+  src/ray_ao.cpp
+  src/ray_scene.cpp
+  src/ray_lighting.cpp
   src/night_windows.cpp
   src/slush_map.cpp
   src/water_mask.cpp
@@ -41,6 +44,7 @@ add_library(oe_render
 )
 add_library(oe::render ALIAS oe_render)
 target_include_directories(oe_render PUBLIC include)
-# oe::codec: graphics_settings.cpp writes and reads its TOML file with codec/native/toml.
-target_link_libraries(oe_render PUBLIC oe::core oe::model PRIVATE oe::codec)
+# oe::codec: graphics settings and ground materials use codec/native/toml.
+find_package(Threads REQUIRED)
+target_link_libraries(oe_render PUBLIC oe::core oe::model Threads::Threads PRIVATE oe::codec)
 oe_set_warnings(oe_render)

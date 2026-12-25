@@ -207,7 +207,10 @@ void InstanceSet::set_heat(Id id, float heat) {
 void InstanceSet::set_snow(Id id, float snow) {
     if (id < slot_of_id_.size()) {
         gpu_[slot_of_id_[id]].snow =
-            snow <= -1.5f ? kSnowOnScenery : snow < 0.0f ? kSnowFromGround : std::min(snow, 1.0f);
+            snow <= -2.5f   ? kSnowOnHouse
+            : snow <= -1.5f ? kSnowOnScenery
+            : snow < 0.0f   ? kSnowFromGround
+                            : std::min(snow, 1.0f);
     }
 }
 

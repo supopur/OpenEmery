@@ -9,6 +9,7 @@
 
 #include "assets.hpp"
 
+#include "oe/render/ray_lighting.hpp"
 #include "oe/drivers/renderer.hpp"
 #include "oe/model/map.hpp"
 #include "oe/render/instances.hpp"
@@ -34,9 +35,10 @@ struct EditableSurface {
 // Builds the map's surfaces and adds them to `instances` as static instances that
 // cast no shadow; gives the renderer the terrain's heights for the water's depth.
 // Problems are logged through the loader and skipped.
-MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
-                                  const model::Map& map, render::InstanceSet& instances,
-                                  std::vector<std::string>& notes, EditableSurface* surface = nullptr,
-                                  const model::MapEntity* entity = nullptr);
+MapSurfaceCounts
+add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer, const model::Map& map,
+                 render::InstanceSet& instances, std::vector<std::string>& notes,
+                 EditableSurface* surface = nullptr, const model::MapEntity* entity = nullptr,
+                 render::RayRegistry* rays = nullptr);
 
 } // namespace oe::viewer

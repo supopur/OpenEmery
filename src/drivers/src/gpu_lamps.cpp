@@ -22,21 +22,22 @@ std::string failed(const char* what) {
 }
 
 SDL_GPUTexture* make_texture(SDL_GPUDevice* device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage,
-                             std::uint32_t width, std::uint32_t height) {
+                             std::uint32_t width, std::uint32_t height, std::uint32_t layers = 1) {
     SDL_GPUTextureCreateInfo ci{};
-    ci.type = SDL_GPU_TEXTURETYPE_2D;
+    ci.type = layers > 1 ? SDL_GPU_TEXTURETYPE_2D_ARRAY : SDL_GPU_TEXTURETYPE_2D;
     ci.format = format;
     ci.usage = usage;
     ci.width = width;
     ci.height = height;
-    ci.layer_count_or_depth = 1;
+    ci.layer_count_or_depth = layers;
     ci.num_levels = 1;
     return SDL_CreateGPUTexture(device, &ci);
 }
 
-void clear_color(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* texture) {
+void clear_color(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* texture, std::uint32_t layer) {
     SDL_GPUColorTargetInfo c{};
     c.texture = texture;
+    c.layer_or_depth_plane = layer;
     c.load_op = SDL_GPU_LOADOP_CLEAR;
     c.store_op = SDL_GPU_STOREOP_STORE;
     if (SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &c, 1, nullptr)) {
@@ -60,7 +61,7 @@ Result<void> GpuLamps::create(SDL_GPUDevice* device, SDL_GPUTextureFormat depth_
         pi.primitive_type = SDL_GPU_PRIMITIVETYPE_TRIANGLELIST;
         pi.target_info.color_target_descriptions = targets;
         pi.target_info.num_color_targets = 2;
-        bake_ = SDL_CreateGPUGraphicsPipeline(device_, &pi);
+        bake_ = create_graphics_pipeline(device_, &pi);
     }
     for (auto* s : {vs, fs}) {
         if (s) {
@@ -74,7 +75,7 @@ Result<void> GpuLamps::create(SDL_GPUDevice* device, SDL_GPUTextureFormat depth_
     si.min_filter = si.mag_filter = SDL_GPU_FILTER_NEAREST;
     nearest_ = SDL_CreateGPUSampler(device_, &si);
     black_ = make_texture(device_, kLightFormat,
-                          SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, 1, 1);
+                          SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_COLOR_TARGET, 1, 1, 2);
     if (!bake_ || !linear_ || !nearest_ || !black_) {
         return make_error(failed("creating the lamp map"));
     }
@@ -82,13 +83,14 @@ Result<void> GpuLamps::create(SDL_GPUDevice* device, SDL_GPUTextureFormat depth_
     if (!cmd) {
         return make_error(failed("SDL_AcquireGPUCommandBuffer"));
     }
-    clear_color(cmd, black_);
+    clear_color(cmd, black_, 0);
+    clear_color(cmd, black_, 1);
     SDL_SubmitGPUCommandBuffer(cmd);
     return {};
 }
 
 void GpuLamps::release_textures() {
-    for (auto* t : {&height_, &light_, &toward_}) {
+    for (auto* t : {&height_, &maps_}) {
         if (*t) {
             SDL_ReleaseGPUTexture(device_, *t);
             *t = nullptr;
@@ -129,15 +131,14 @@ Result<void> GpuLamps::make_textures(SDL_GPUCommandBuffer* cmd, std::uint32_t wi
     height_ = make_texture(device_, depth_format_,
                            SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET,
                            width * render::kLampHeightScale, height * render::kLampHeightScale);
-    light_ = make_texture(device_, kLightFormat, kColor, width, height);
-    toward_ = make_texture(device_, kLightFormat, kColor, width, height);
-    if (!height_ || !light_ || !toward_) {
+    maps_ = make_texture(device_, kLightFormat, kColor, width, height, 2);
+    if (!height_ || !maps_) {
         const std::string error = failed("creating the lamp map textures");
         release_textures();
         return make_error(error);
     }
-    clear_color(cmd, light_);
-    clear_color(cmd, toward_);
+    clear_color(cmd, maps_, 0);
+    clear_color(cmd, maps_, 1);
     SDL_GPUDepthStencilTargetInfo d{};
     d.texture = height_;
     d.clear_depth = 1;
@@ -214,8 +215,8 @@ void GpuLamps::record(SDL_GPUCommandBuffer* cmd) {
         return;
     }
     SDL_GPUColorTargetInfo colors[2] = {};
-    colors[0].texture = light_;
-    colors[1].texture = toward_;
+    colors[0].texture = colors[1].texture = maps_;
+    colors[1].layer_or_depth_plane = 1;
     for (auto& c : colors) {
         c.load_op = SDL_GPU_LOADOP_LOAD;
         c.store_op = SDL_GPU_STOREOP_STORE;
@@ -249,11 +250,9 @@ void GpuLamps::record(SDL_GPUCommandBuffer* cmd) {
     SDL_EndGPURenderPass(pass);
 }
 
-void GpuLamps::bind(SDL_GPURenderPass* pass, std::uint32_t first_slot) const {
-    const bool show = shown() && light_;
-    const SDL_GPUTextureSamplerBinding maps[2] = {{show ? light_ : black_, linear_},
-                                                  {show ? toward_ : black_, linear_}};
-    SDL_BindGPUFragmentSamplers(pass, first_slot, maps, 2);
+void GpuLamps::bind(SDL_GPURenderPass* pass, std::uint32_t slot) const {
+    const SDL_GPUTextureSamplerBinding maps{shown() && maps_ ? maps_ : black_, linear_};
+    SDL_BindGPUFragmentSamplers(pass, slot, &maps, 1);
 }
 
 std::uint32_t GpuLamps::memory() const {

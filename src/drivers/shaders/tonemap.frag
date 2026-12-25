@@ -15,11 +15,13 @@ layout(set = 2, binding = 1) uniform sampler2D haze_offsets; // particles.frag: 
 layout(set = 2, binding = 2) uniform sampler2D bloom_frame;  // bloom_*.frag, already exposed
 layout(set = 2, binding = 3) uniform sampler2D fog_frame;    // fog_light.frag, linear light
 
+layout(set = 2, binding = 4) uniform sampler2D scene_distance;
+
 layout(set = 3, binding = 0) uniform Tonemap {
     // x: exposure; y: bit 0 haze offsets are to be applied, bit 1 keep the dark values (the
     // original's time-of-day light); zw: 1 / frame size
     vec4 tonemap_params;
-    vec4 bloom_params; // x: what the bloom is multiplied by, 0: none; y: 1 to add the fog's light
+    vec4 bloom_params; // x: what the bloom is multiplied by, 0: none; y: fog, z: photographic, w: focal pixels
 };
 
 vec3 pbr_neutral(vec3 color) {
@@ -42,17 +44,74 @@ vec3 pbr_neutral(vec3 color) {
     return mix(color, vec3(new_peak), g);
 }
 
+// Contact shading (photographic only), in world units unless said otherwise.
+#define AO_RADIUS 24.0
+#define AO_MIN_RADIUS 0.002 // of the frame's height
+#define AO_MAX_RADIUS 0.014 // of the frame's height
+#define AO_RANGE_NEAR 45.0  // a depth step up to this counts in full
+#define AO_RANGE_FAR 170.0  // and from this not at all
+#define AO_BIAS 0.13
+#define AO_STRENGTH 0.19
+#define AO_FADE_NEAR 4200.0
+#define AO_FADE_FAR 12000.0
+
+// Paired horizon samples cancel the slope of a flat road. Ignore large
+// depth jumps so a roof does not leave a dark outline on the street below.
+float horizon(vec2 uv, vec2 delta, float depth, float span) {
+    vec2 h = depth - vec2(textureLod(scene_distance, uv + delta, 0.0).r,
+                          textureLod(scene_distance, uv - delta, 0.0).r);
+    vec2 slope = h * inversesqrt(h * h + vec2(span * span));
+    float range = 1.0 - smoothstep(AO_RANGE_NEAR, AO_RANGE_FAR, max(abs(h.x), abs(h.y)));
+    return clamp(slope.x + slope.y - AO_BIAS, 0.0, 1.0) * range;
+}
+
+float contact_visibility(vec2 uv) {
+    float depth = textureLod(scene_distance, uv, 0.0).r;
+    if (depth < 1.0 || depth > AO_FADE_FAR) return 1.0;
+    float scale = depth / max(bloom_params.w, 1.0);
+    // The limits are parts of the frame's height, so that the same view shades alike at any resolution.
+    float height = 1.0 / tonemap_params.w;
+    float radius = clamp(AO_RADIUS / scale, AO_MIN_RADIUS * height, AO_MAX_RADIUS * height);
+    vec2 offset = tonemap_params.zw * radius;
+    float span = scale * radius;
+    float occlusion = horizon(uv, vec2(offset.x, 0), depth, span)
+                    + horizon(uv, vec2(0, offset.y), depth, span)
+                    + horizon(uv, offset * 0.35, depth, span * 0.5)
+                    + horizon(uv, offset * vec2(-0.35, 0.35), depth, span * 0.5);
+    return 1.0 - AO_STRENGTH * occlusion * (1.0 - smoothstep(AO_FADE_NEAR, AO_FADE_FAR, depth));
+}
+
+vec3 photographic_curve(vec3 c) {
+    // Smooth display shoulder with a soft black toe. Keep saturated
+    // emergency lamps coloured as they cross the display white point.
+    c = max(c, vec3(0.0));
+    float y = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    c = mix(vec3(y), c, 0.94);
+    vec3 x = c * (1.23 - 0.23 * smoothstep(0.0, 0.09, y) + 0.23 * smoothstep(0.09, 0.30, y));
+    vec3 film = x * (1.58 * x + 0.52) / (x * (1.58 * x + 0.77) + 0.56);
+    float peak = max(x.r, max(x.g, x.b));
+    vec3 saturated = x * (max(film.r, max(film.g, film.b)) / max(peak, 0.0001));
+    return mix(film, saturated, 0.48 * smoothstep(0.65, 2.8, peak));
+}
+
 void main() {
     vec2 uv = in_uv;
     if (mod(tonemap_params.y, 2.0) >= 1.0) {
         uv += texture(haze_offsets, in_uv).rg * tonemap_params.zw;
     }
     vec3 hdr = texture(hdr_frame, uv).rgb * tonemap_params.x;
+    bool photo = bloom_params.z > 0.5;
+    // What shines by itself (lamps, lit windows, fire) is not in anyone's contact shadow.
+    if (photo) {
+        float glows = smoothstep(0.6, 1.4, max(hdr.r, max(hdr.g, hdr.b)));
+        hdr *= mix(contact_visibility(uv), 1.0, glows);
+    }
     if (bloom_params.y > 0.0) {
         hdr += texture(fog_frame, in_uv).rgb * tonemap_params.x;
     }
     if (bloom_params.x > 0.0) {
         hdr += texture(bloom_frame, in_uv).rgb * bloom_params.x;
     }
-    out_color = vec4(linear_to_srgb(pbr_neutral(hdr)), 1.0);
+    vec3 display = photo ? photographic_curve(hdr) : pbr_neutral(hdr);
+    out_color = vec4(linear_to_srgb(display), 1.0);
 }

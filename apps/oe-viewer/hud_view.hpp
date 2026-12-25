@@ -71,6 +71,8 @@ class HudView {
     // Opens part of the interface by name: "fire", "police", "ambulance", "technical"
     // (vehicle lists) or "messages"; false for an unknown name.
     bool open(const std::string& what);
+    // A line of the engine itself on the running message line (kept until the HUD draws).
+    void notice(std::string text) { notices_.push_back(std::move(text)); }
 
     // Updates the HUD from the simulation and handles its input. Returns the input
     // left for the world: without the mouse while the pointer is over the HUD.
@@ -118,6 +120,7 @@ class HudView {
     std::unique_ptr<model::UnitCatalog> catalog_;
     render::UiDrawList list_;
     ui::HudData data_;
+    std::vector<std::string> notices_;
     sim::ObjectId selected_;
     struct RadarInfo {
         model::Service service = model::Service::Count;

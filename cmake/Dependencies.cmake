@@ -105,6 +105,21 @@ if(OE_BUILD_VIEWER)
   target_link_libraries(oe_imgui PRIVATE SDL3::SDL3)
 endif()
 
+# Vulkan headers (Apache-2.0): the ray query backend of src/drivers (D-154). Headers only; the
+# loader is opened at run time.
+if(OE_BUILD_VIEWER AND OE_RAY_TRACING AND NOT APPLE)
+  find_package(VulkanHeaders 1.3.296 CONFIG QUIET)
+  if(NOT TARGET Vulkan::Headers)
+    set(VULKAN_HEADERS_ENABLE_INSTALL OFF CACHE BOOL "" FORCE)
+    set(VULKAN_HEADERS_ENABLE_TESTS OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(vulkan_headers
+      URL https://codeload.github.com/KhronosGroup/Vulkan-Headers/tar.gz/refs/tags/v1.3.296
+      URL_HASH SHA256=e204e0b3c19f622d197df945737f5db913d6621830999b8578d34e80a7c90585
+      SYSTEM)
+    FetchContent_MakeAvailable(vulkan_headers)
+  endif()
+endif()
+
 # Jolt Physics (MIT): rigid bodies for the simulation (D-082). Only src/sim links it. System
 # package if present, otherwise a pinned release built as a static library. No system package
 # is assumed to match our build options (single precision, no RTTI/exceptions, SSE4.2 only),

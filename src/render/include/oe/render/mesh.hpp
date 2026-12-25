@@ -60,6 +60,14 @@ enum class Shading : std::uint8_t {
 // What a surface looks like, independent of the source format: legacy material
 // data (texture, SRF flags) is mapped to this, not to the original's shaders. New
 // properties (normal maps, roughness, emissive) are added here as lighting grows.
+struct MaterialMaps {
+    std::uint32_t surface = kNoTexture;  // tangent XY, height, roughness
+    std::uint32_t response = kNoTexture; // metallic, occlusion, emission, dielectric F0
+    Vec4 uv{1, 1, 0, 0}; // scale, offset into a whole-map texture
+    float relief = 2;      // parallax depth of the surface map's height, in its texels (0: none)
+    bool clamp_uv = false; // the mesh UVs are one tile (a floor chunk): parallax must not leave it
+};
+
 struct Material {
     std::uint32_t texture = kNoTexture; // handle given by the renderer; kNoTexture draws untextured
     AlphaMode alpha = AlphaMode::Opaque;
@@ -72,6 +80,7 @@ struct Material {
     std::uint8_t layer = 0; // Blend: overlays are drawn in increasing layer order
     // Water: texture scroll of its two layers, texture repeats per second (x, y and z, w).
     Vec4 scroll{};
+    MaterialMaps maps{};
 };
 
 struct Submesh {

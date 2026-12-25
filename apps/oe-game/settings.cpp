@@ -61,18 +61,6 @@ void preferences(codec::native::Table& table, Preferences& p, bool load) {
     }
 }
 
-const char* group_title(const char* group) {
-    const std::string_view g = group;
-    if (g == "anti_aliasing") return "Edges";
-    if (g == "shadows") return "Shadows";
-    if (g == "lights") return "Lights";
-    if (g == "water") return "Water";
-    if (g == "fire") return "Fire";
-    if (g == "picking") return "Picking";
-    if (g == "night_windows") return "Night Windows";
-    return group;
-}
-
 struct PdaGraphicsVisitor {
     Screen& ui;
     bool changed = false;
@@ -81,7 +69,7 @@ struct PdaGraphicsVisitor {
     void section(const render::GraphicsField& f) {
         if (!last_group || std::strcmp(last_group, f.group) != 0) {
             last_group = f.group;
-            ui.option_section(group_title(f.group));
+            ui.option_section(render::graphics_group_title(f.group));
         }
     }
 
@@ -136,7 +124,7 @@ struct PdaGraphicsVisitor {
         section(f);
         std::string id = std::string(f.group) + "_" + f.key;
         std::size_t idx = static_cast<std::size_t>(value);
-        const char* cur = idx < names.size() ? names[idx] : "";
+        const char* cur = idx < names.size() ? render::graphics_choice_title(names[idx]) : "";
         int d = ui.option_stepper(id.c_str(), f.label, cur, true, f.help);
         if (d != 0 && !names.empty()) {
             idx = (idx + names.size() + static_cast<std::size_t>(d > 0 ? 1 : -1)) % names.size();
@@ -322,12 +310,30 @@ void Menu::settings() {
             std::size_t idx = static_cast<std::size_t>(p.graphics.tier);
             idx = (idx + render::kGraphicsTiers.size() + static_cast<std::size_t>(td > 0 ? 1 : -1)) %
                   render::kGraphicsTiers.size();
-            p.graphics = render::GraphicsSettings::for_tier(render::kGraphicsTiers[idx]);
+            p.graphics = p.graphics.with_tier(render::kGraphicsTiers[idx]);
         }
         PdaGraphicsVisitor visitor{*this};
         render::visit_graphics_fields(p.graphics, visitor);
         if (visitor.changed)
             p.graphics.sanitize();
+        if (!shader_trust) {
+            shader_trust = std::make_unique<drivers::ModShaderSession>(
+                drivers::graphics_preferences_folder(), false);
+            (void)shader_trust->load(game.files, false); // only lists the mods
+        }
+        if (!shader_trust->mods().empty()) {
+            option_section("Mod shaders");
+            for (std::size_t i = 0; i < shader_trust->mods().size(); ++i) {
+                const std::string mod = shader_trust->mods()[i];
+                const std::string id = "shader_mod_" + std::to_string(i);
+                const bool trusted = shader_trust->trusted(mod);
+                if (option_stepper(id.c_str(), mod.c_str(), trusted ? "Trusted" : "Not trusted", true,
+                                   "Lets this mod run its own programs on your graphics card. "
+                                   "Needs Allow mod shaders.") != 0) {
+                    shader_trust->set_trusted(mod, !trusted); // saved at once
+                }
+            }
+        }
         break;
     }
     case 2:
@@ -371,6 +377,7 @@ void Menu::settings() {
     }
 
     if (back("Cancel")) {
+        shader_trust.reset();
         previous();
         return;
     }
@@ -393,6 +400,7 @@ void Menu::settings() {
         return;
     if (resize)
         drivers::configure_window(*game.window, p.fullscreen, p.width, p.height);
+    shader_trust.reset();
     previous();
 }
 } // namespace oe::game

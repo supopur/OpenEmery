@@ -1,6 +1,7 @@
 #pragma once
 
 #include "imgui.h"
+#include "oe/drivers/mod_session.hpp"
 #include "oe/drivers/online_process.hpp"
 #include "oe/model/asset.hpp"
 #include "oe/model/campaign.hpp"
@@ -158,6 +159,8 @@ struct Menu : Screen {
     using Screen::Screen;
     Preferences draft;
     int tab = 0;
+    // Mods of the current game that ship shaders, found when the Graphics tab is first shown.
+    std::unique_ptr<drivers::ModShaderSession> shader_trust;
     std::string folder_path, address, pin, port = "42140", bans;
     enum class Hosting { Lan, Direct, Public, Private };
     enum class Joining { Lan, Direct, Public, Code };

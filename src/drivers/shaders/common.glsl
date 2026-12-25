@@ -10,6 +10,18 @@ vec3 linear_to_srgb(vec3 c) {
     return mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
 }
 
+// Schlick's approximation of the Fresnel reflectance, for `cos_angle` between the view (or half) vector
+// and the normal, rising from `f0` to `f90` at grazing angles.
+vec3 schlick(vec3 f0, vec3 f90, float cos_angle) {
+    float k = 1.0 - clamp(cos_angle, 0.0, 1.0);
+    float k2 = k * k;
+    return f0 + (f90 - f0) * (k2 * k2 * k);
+}
+
+float schlick(float f0, float cos_angle) {
+    return schlick(vec3(f0), vec3(1.0), cos_angle).x;
+}
+
 // Point transformed by an affine transform given as its three rows.
 vec3 transform_rows(vec4 r0, vec4 r1, vec4 r2, vec4 p) {
     return vec3(dot(r0, p), dot(r1, p), dot(r2, p));

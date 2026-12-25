@@ -56,6 +56,15 @@ Result<model::Image> read_image(ByteView data) {
     return img;
 }
 
+Result<ImageSize> image_size(ByteView data) {
+    int w = 0, h = 0, comp = 0;
+    if (data.size() > static_cast<std::size_t>(INT_MAX) ||
+        !stbi_info_from_memory(data.data(), static_cast<int>(data.size()), &w, &h, &comp) || w <= 0 || h <= 0) {
+        return make_error("not a picture");
+    }
+    return ImageSize{static_cast<std::uint32_t>(w), static_cast<std::uint32_t>(h)};
+}
+
 namespace {
 void append(void* context, void* bytes, int size) {
     auto* out = static_cast<Bytes*>(context);

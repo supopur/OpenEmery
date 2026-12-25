@@ -297,8 +297,16 @@ GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
     return g;
 }
 
+GraphicsSettings GraphicsSettings::with_tier(GraphicsTier chosen) const {
+    GraphicsSettings g = for_tier(chosen);
+    g.style = style;
+    g.mod_shaders = mod_shaders;
+    g.rays = rays;
+    return g;
+}
+
 bool GraphicsSettings::is_custom() const {
-    return fields_table(*this) != fields_table(for_tier(tier));
+    return fields_table(*this) != fields_table(with_tier(tier));
 }
 
 void GraphicsSettings::sanitize() {

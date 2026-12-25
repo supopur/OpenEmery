@@ -16,6 +16,7 @@
 #include "oe/model/light.hpp"
 #include "oe/model/light_setup.hpp"
 #include "oe/render/culling.hpp"
+#include "oe/render/ray_shared.h"
 
 #include <array>
 #include <cstdint>
@@ -264,9 +265,10 @@ struct LightObjectGpu {
     std::uint32_t disabled[kMaxSwitchedLights / 32] = {}; // bit per record of the set
     std::uint32_t mask = 0;       // sidecar groups on
     float offset = 0;             // of its pattern clock (s)
-    std::uint32_t pad[2] = {};
+    std::uint32_t ray_lamp = 0; // one-based rank among the current ray candidates
+    std::uint32_t pad = 0;
     float beacons[kMaxBeacons] = {}; // angle of each beacon's first beam, radians
-    float shadow[4] = {};            // xyz: where its shadows are cast from; w: slot + 1, 0: none
+    float shadow[4] = {}; // xyz: where its shadows are cast from; w: slot + 1, 0: none, -1: rays only
 };
 static_assert(sizeof(LightObjectGpu) == 48 + 16 + 48 + 32 + 16 + 32 + 16);
 
@@ -277,6 +279,21 @@ struct LightDraw {
 };
 
 // An object whose emergency lamps are lit, for the shadows (render/emergency_shadows.hpp).
+// The vehicles whose lamps are traced, and the planes of the traced texture: three for the
+// surfaces and four half-resolution transfer tiles a plane (oe/render/ray_shared.h).
+inline constexpr unsigned kRayVehicles = OE_RAY_VEHICLES;
+inline constexpr unsigned kSoftwareRayVehicles = 6;
+inline constexpr unsigned kRayPlanes = OE_RAY_PLANES;
+static_assert(kRayPlanes == 3 + kRayVehicles / 4);
+
+struct RaySource {
+    Vec3 origin;
+    std::uint32_t id = 0;
+};
+
+// One-based transfer tile and motion fade, or zero when no previous capture matches.
+Vec2 ray_link(std::span<const RaySource> captured, RaySource current);
+
 struct ShadowCandidate {
     std::uint32_t object = 0; // index into LightFrame::objects
     std::uint32_t id = 0;     // the game object
@@ -319,6 +336,7 @@ struct LightFrame {
     bool beacons_on = true;   // false: beacons are off and the lights they replace show
     bool beams = false;       // a beacon lights the air (the fog pass runs for it even in clear air)
     std::vector<ShadowCandidate> shadow_candidates;
+    std::vector<ShadowCandidate> ray_candidates; // independent of the raster atlas budget
 
     bool empty() const { return !library || objects.empty(); }
 };
@@ -339,6 +357,10 @@ class LightFrameBuilder {
     // Which objects' lamps are listed for shadows: none, those with a sidecar, all. Between
     // begin and end.
     enum class ShadowCasters : std::uint8_t { None, Sidecar, All };
+    void set_ray_lights(unsigned count, Vec3 pivot) {
+        ray_lights_ = count;
+        ray_pivot_ = pivot;
+    }
     void set_shadow_casters(ShadowCasters casters) { casters_ = casters; }
     // False: beacons are off and the legacy lights they replace show again. Between begin and end.
     void set_beacons(bool on) { frame_.beacons_on = on; }
@@ -363,7 +385,7 @@ class LightFrameBuilder {
         std::uint32_t id = 0;
         float weight = 0; // of its lit surface lights
         Vec3 at;          // world
-        bool caster = false;
+        bool caster = false, ray = false;
         Vec3 origin;
         Aabb body;
     };
@@ -378,6 +400,8 @@ class LightFrameBuilder {
     std::vector<Pending> pending_;
     std::vector<Extra> extra_; // per scratch object
     std::vector<std::pair<std::uint64_t, float>> cells_; // importance: a hash table, kept
+    unsigned ray_lights_ = 0;
+    Vec3 ray_pivot_{};
     ShadowCasters casters_ = ShadowCasters::Sidecar;
 };
 

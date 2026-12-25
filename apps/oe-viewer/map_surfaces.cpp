@@ -216,7 +216,8 @@ void EditableSurface::clear(drivers::Renderer& renderer, render::InstanceSet& in
 MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::Renderer& renderer,
                                   const model::Map& map, render::InstanceSet& instances,
                                   std::vector<std::string>& notes, EditableSurface* surface,
-                                  const model::MapEntity* entity) {
+                                  const model::MapEntity* entity,
+                                  render::RayRegistry* rays) {
     MapSurfaceCounts counts;
     const auto entities = entity ? std::span(entity, 1) : std::span(map.entities);
     if (!entity) {
@@ -224,6 +225,7 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
             loader.warn("terrain heights for water: " + r.error().message);
         }
     }
+    std::uint32_t added = 0; // the last mesh add_mesh made
     auto add_mesh = [&](const render::RenderMesh& mesh, const char* what) {
         if (mesh.indices.empty()) {
             return false;
@@ -233,6 +235,7 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
             loader.warn(std::string(what) + ": " + handle.error().message);
             return false;
         }
+        added = *handle;
         if (surface) {
             const auto i = surface->handles.size();
             if (i == surface->slots.size()) {
@@ -275,9 +278,19 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
         auto& m = mesh.materials[0];
         m.shading = render::Shading::Water;
         m.texture = gpu.texture(cpu.get());
+        if (cpu->ok()) m.maps = gpu.material_maps(cpu->path);
         m.color = water_tint(*cpu);
         m.scroll = look ? look->scroll : LiquidLook{}.scroll;
-        counts.liquid_meshes += add_mesh(mesh, "liquid") ? 1 : 0;
+        if (add_mesh(mesh, "liquid")) {
+            ++counts.liquid_meshes;
+            if (rays) {
+                // Reflections see water; its colour is the material's tint.
+                render::RayMaterialSource colour;
+                colour.average = Vec3{1, 1, 1};
+                rays->set(added, render::make_ray_model(
+                                     std::make_shared<render::RenderMesh>(std::move(mesh)), {colour}));
+            }
+        }
         if (verbose) {
             // Research: the water level against the terrain under the polygon.
             float lowest = 1e30f;
@@ -291,9 +304,47 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
         }
     }
 
-    // Overlays: detail polygons (layer 0) under decals (layer 1).
+    // Old multiply layers, lit ground replacements, then decals.
     render::OverlayBatcher overlays;
+    struct Replacement {
+        render::GroundMaterial material;
+        std::uint32_t texture;
+    };
+    std::unordered_map<std::string, std::optional<Replacement>> replacements;
+    std::size_t replaced = 0;
     std::unordered_map<std::string, std::uint32_t> textures;
+    std::unordered_map<std::uint32_t, render::MaterialMaps> maps;
+    const auto replacement_for = [&](const std::string& path) -> const std::optional<Replacement>& {
+        auto [slot, fresh] = replacements.try_emplace(asset_key(path));
+        if (!fresh) return slot->second;
+        const auto file = path + ".material";
+        auto layers = loader.vfs().read_layers(file);
+        for (auto it = layers.rbegin(); it != layers.rend(); ++it) {
+            if (!it->data) {
+                loader.warn(file + ": " + it->data.error().message);
+                continue;
+            }
+            const auto& data = *it->data;
+            auto mat =
+                render::read_ground_material({reinterpret_cast<const char*>(data.data()), data.size()});
+            if (!mat) {
+                loader.warn(file + ": " + mat.error().message);
+                continue;
+            }
+            const auto cpu = loader.texture(mat->albedo);
+            const auto texture = gpu.texture(cpu.get());
+            if (!cpu->ok() || texture == gpu.checker_texture() || texture == render::kNoTexture) {
+                loader.warn(file + ": unavailable albedo " + mat->albedo);
+                continue;
+            }
+            auto pair = gpu.material_maps(cpu->path);
+            pair.relief = mat->relief;
+            maps.insert_or_assign(texture, pair);
+            slot->second = Replacement{std::move(*mat), texture};
+            break;
+        }
+        return slot->second;
+    };
     auto texture_of = [&](const std::string& path, const std::string& fallback) {
         const std::string key = asset_key(path);
         if (auto it = textures.find(key); it != textures.end()) {
@@ -301,6 +352,10 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
         }
         auto cpu = loader.vfs().exists(path) || fallback.empty() ? loader.texture(path) : loader.texture(fallback);
         const std::uint32_t handle = gpu.texture(cpu.get());
+        // Missing textures all share the checker: their material maps must not.
+        if (cpu->ok() && handle != gpu.checker_texture()) {
+            maps.emplace(handle, gpu.material_maps(cpu->path));
+        }
         textures.emplace(key, handle);
         return handle;
     };
@@ -310,10 +365,15 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
         }
         if (e.kind == model::MapEntityKind::DetailPolygon) {
             const std::string& name = e.mesh->materials[0].texture;
-            const std::uint32_t tex = texture_of("Textures/Detailpoly/" + name, "Textures/" + name);
+            const auto path = "Textures/Detailpoly/" + name;
+            const auto& replacement = replacement_for(path);
+            const auto tex = replacement ? replacement->texture : texture_of(path, "Textures/" + name);
             // The last float of the 20-byte block: how often the texture repeats (likely).
             const float repeat = extra_float(e.extra, "b20", 4).value_or(1);
-            overlays.add(*e.mesh, {}, tex, 0, repeat > 0 && repeat < 1000 ? repeat : 1);
+            // Layer 0 multiplies legacy detail, 1 draws lit replacement color, 2 draws decals.
+            overlays.add(*e.mesh, {}, tex, replacement ? 1 : 0, repeat > 0 && repeat < 1000 ? repeat : 1,
+                         replacement ? &replacement->material : nullptr, &map.terrain);
+            if (replacement) ++replaced;
             ++counts.details;
         } else if (e.kind == model::MapEntityKind::Decal) {
             // Vertices are offsets from the position in floats 3..5 of the placement block.
@@ -324,12 +384,14 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
                 loader.warn("decal '" + e.name + "' has no placement");
                 continue;
             }
-            overlays.add(*e.mesh, {*x, *y, *z}, texture_of(e.mesh->materials[0].texture, ""), 1);
+            overlays.add(*e.mesh, {*x, *y, *z}, texture_of(e.mesh->materials[0].texture, ""), 2);
             ++counts.decals;
         }
     }
     counts.overlay_triangles = overlays.triangles();
     for (auto& batch : overlays.build()) {
+        auto& material = batch.materials[0];
+        if (auto it = maps.find(material.texture); it != maps.end()) material.maps = it->second;
         if (batch.materials[0].layer == 0) {
             batch.materials[0].shading = render::Shading::Detail;
         }
@@ -338,6 +400,11 @@ MapSurfaceCounts add_map_surfaces(AssetLoader& loader, GpuAssets& gpu, drivers::
     if (entity) {
         return counts;
     }
+    if (overlays.unconformed()) {
+        notes.push_back("ground materials: " + std::to_string(overlays.unconformed()) +
+                        " triangles are too large to follow the terrain");
+    }
+    if (replaced) notes.push_back("ground materials: " + std::to_string(replaced) + " replaced polygons");
     notes.push_back("water: " + std::to_string(counts.liquid_meshes) + " of " + std::to_string(counts.liquids) +
                     " liquids; overlays: " + std::to_string(counts.details) + " detail polygons and " +
                     std::to_string(counts.decals) + " decals, " + std::to_string(counts.overlay_triangles) +

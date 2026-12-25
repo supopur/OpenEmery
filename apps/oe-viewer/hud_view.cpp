@@ -808,6 +808,10 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
     ui::HudData& data = data_;
     data.symbols.clear();
     data.ticker.clear();
+    for (std::string& notice : notices_) {
+        data.ticker.push_back(std::move(notice));
+    }
+    notices_.clear();
     data.injured = data.dead = 0;
     data.minimap_image = nav.radar_texture.empty() ? minimap_ : nav.radar_texture;
     data.ticker_speed = nav.ticker_speed;

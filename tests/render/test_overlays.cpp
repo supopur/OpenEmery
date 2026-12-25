@@ -1,3 +1,4 @@
+#include "oe/model/map.hpp"
 #include "oe/render/instances.hpp"
 #include "oe/render/overlays.hpp"
 
@@ -91,4 +92,114 @@ TEST_CASE("replacing an edited overlay reuses its instance with new culling boun
     CHECK(drawn->sphere.x == 155);
     CHECK(drawn->sphere.w == 5);
     CHECK(set.size() == 1);
+}
+
+TEST_CASE("replacement ground binds an albedo and rejects invalid texture projection") {
+    const auto simple = render::read_ground_material("albedo='Materials/brick.jpg'");
+    REQUIRE(simple);
+    CHECK(simple->albedo == "Materials/brick.jpg");
+    CHECK(simple->period == 0);
+    CHECK(simple->opacity == 1);
+    for (const char* invalid : {"period=0", "period=nan", "degrees=inf", "opacity=-1", "opacity=1.2",
+                                "period='64'", "tile=10", "conform=1"}) {
+        CHECK_FALSE(render::read_ground_material(std::string("albedo='a'\n") + invalid));
+    }
+    CHECK_FALSE(render::read_ground_material("period=64"));
+    CHECK_FALSE(render::read_ground_material(std::string(16385, ' ')));
+}
+
+TEST_CASE("replacement paving stays aligned between cells and preserves polygon edge coverage") {
+    auto mat = render::read_ground_material("albedo='tile'\nperiod=4\ndegrees=90\nopacity=0.5");
+    REQUIRE(mat);
+    render::OverlayBatcher b(4);
+    auto m = square(0, 0, 4);
+    m.vertex_colors.assign(4, 0x80112233u);
+    b.add(m, {}, 3, 1, 123, &*mat);
+    b.add(m, {4, 0, 0}, 3, 1, 456, &*mat);
+    const auto batches = b.build();
+    REQUIRE(batches.size() == 2);
+    for (const auto& batch : batches) {
+        CHECK(batch.materials[0].layer == 1);
+        CHECK(batch.materials[0].texture == 3);
+        for (const auto& v : batch.vertices) {
+            CHECK(v.color == 0x40ffffffu);
+            // Up to whole repeats, which are dropped for precision.
+            CHECK(std::abs(std::remainder(v.uv.x - v.position.y / 4, 1.0f)) < 1e-5f);
+            CHECK(std::abs(std::remainder(v.uv.y - v.position.x / 4, 1.0f)) < 1e-5f);
+        }
+    }
+}
+
+TEST_CASE("conforming ground covers a sloped heightfield once and retains projected UVs") {
+    const auto mat = render::read_ground_material("albedo='rocks'\nperiod=2\nconform=true");
+    REQUIRE(mat);
+    model::Heightfield h{3, 3, 1, {0, 0}, {0, 0, 0, 0, 4, 0, 0, 0, 0}};
+    render::OverlayBatcher b;
+    b.add(square(0, 0, 2), {}, 3, 1, 1, &*mat, &h);
+    const auto batches = b.build();
+    REQUIRE(batches.size() == 1);
+    const auto& mesh = batches[0];
+    REQUIRE(mesh.indices.size() == 24);
+    bool peak = false;
+    for (const auto& v : mesh.vertices) {
+        const auto p = v.position;
+        CHECK(v.uv.x == p.x / 2);
+        CHECK(v.uv.y == -p.y / 2);
+        const bool center = p.x == 1 && p.y == 1;
+        CHECK(p.z == (center ? 4 : 0));
+        peak |= center;
+    }
+    CHECK(peak);
+    for (std::size_t i = 0; i < mesh.indices.size(); i += 3) {
+        const auto a = mesh.vertices[mesh.indices[i]].position;
+        const auto c = mesh.vertices[mesh.indices[i + 1]].position;
+        const auto d = mesh.vertices[mesh.indices[i + 2]].position;
+        CHECK((c.x - a.x) * (d.y - a.y) - (d.x - a.x) * (c.y - a.y) == 1);
+    }
+}
+
+TEST_CASE("conforming a flat field moves the original triangles without subdividing them") {
+    const auto mat = render::read_ground_material("albedo='rocks'\nconform=true");
+    REQUIRE(mat);
+    model::Heightfield h{4, 4, 1, {0, 0}, std::vector<float>(16, 5)};
+    render::OverlayBatcher b;
+    b.add(square(0, 0, 3), {}, 3, 1, 1, &*mat, &h);
+    const auto batches = b.build();
+    REQUIRE(batches.size() == 1);
+    CHECK(batches[0].indices.size() == 6);
+    for (const auto& v : batches[0].vertices) CHECK(v.position.z == 5);
+}
+
+TEST_CASE("conforming ground keeps its authored lift and takes the slope's normal") {
+    const auto mat = render::read_ground_material("albedo='rocks'\nconform=true");
+    REQUIRE(mat);
+    // A ramp rising one unit per unit of x.
+    model::Heightfield h{3, 3, 1, {0, 0}, {0, 1, 2, 0, 1, 2, 0, 1, 2}};
+    auto m = square(0, 0, 2);
+    for (auto& v : m.vertices) v.position.z = v.position.x + 0.5f;
+    render::OverlayBatcher b;
+    b.add(m, {}, 3, 1, 1, &*mat, &h);
+    const auto batches = b.build();
+    REQUIRE(batches.size() == 1);
+    for (const auto& v : batches[0].vertices) {
+        CHECK(v.position.z == doctest::Approx(v.position.x + 0.5f));
+        CHECK(v.normal.x == doctest::Approx(-std::sqrt(0.5f)));
+        CHECK(v.normal.z == doctest::Approx(std::sqrt(0.5f)));
+    }
+    CHECK(b.unconformed() == 0);
+}
+
+TEST_CASE("conforming ground follows the terrain's edge off the map and counts what is too large") {
+    const auto mat = render::read_ground_material("albedo='rocks'\nconform=true");
+    REQUIRE(mat);
+    model::Heightfield h{3, 3, 1, {0, 0}, {0, 0, 7, 0, 0, 7, 0, 0, 7}};
+    render::OverlayBatcher b;
+    b.add(square(1, 0, 3), {}, 3, 1, 1, &*mat, &h);
+    CHECK(b.unconformed() == 0);
+    const auto batches = b.build();
+    for (const auto& v : batches[0].vertices) {
+        if (v.position.x >= 2) CHECK(v.position.z == doctest::Approx(7));
+    }
+    b.add(square(0, 0, 500), {}, 3, 1, 1, &*mat, &h);
+    CHECK(b.unconformed() == 2);
 }

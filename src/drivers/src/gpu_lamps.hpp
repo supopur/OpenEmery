@@ -1,7 +1,7 @@
 #pragma once
 // The lamp map on the GPU (render/lamps.hpp): the heights of the static scene seen from above,
-// which the renderer draws with its shadow casters' pipelines, and the two textures of lamp
-// light baked over them, which the mesh shaders read.
+// which the renderer draws with its shadow casters' pipelines, and the two layers of lamp
+// light baked over them, which the mesh shaders read as one texture array (one sampler slot).
 
 #include "oe/core/result.hpp"
 #include "oe/render/lamps.hpp"
@@ -27,8 +27,8 @@ class GpuLamps {
     void record(SDL_GPUCommandBuffer* cmd);
 
     bool shown() const { return frame_ && frame_->strength > 0; }
-    // The two textures for the mesh shaders, black without a map.
-    void bind(SDL_GPURenderPass* pass, std::uint32_t first_slot) const;
+    // The array of two layers (light, towards) for the shaders, black without a map.
+    void bind(SDL_GPURenderPass* pass, std::uint32_t slot) const;
     std::uint32_t memory() const;
 
   private:
@@ -41,8 +41,7 @@ class GpuLamps {
     SDL_GPUSampler* linear_ = nullptr;
     SDL_GPUSampler* nearest_ = nullptr;
     SDL_GPUTexture* height_ = nullptr;
-    SDL_GPUTexture* light_ = nullptr;
-    SDL_GPUTexture* toward_ = nullptr;
+    SDL_GPUTexture* maps_ = nullptr; // layer 0: light, 1: towards the lamps
     SDL_GPUTexture* black_ = nullptr;
     SDL_GPUBuffer* lamps_ = nullptr;
     SDL_GPUTransferBuffer* transfer_ = nullptr;

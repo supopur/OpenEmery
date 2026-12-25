@@ -17,6 +17,7 @@
 #include "oe/render/instances.hpp"
 #include "oe/render/pick_grid.hpp"
 #include "oe/render/shadows.hpp"
+#include "oe/render/ray_lighting.hpp"
 #include "oe/render/water.hpp"
 
 #include <chrono>
@@ -51,6 +52,12 @@ class Scene {
     render::Camera camera;
     render::FrameParams lighting;
     float zoom_min = 1, zoom_max = 1e6f;
+    // What ray tracing knows of each mesh handle it should see.
+    render::RayRegistry ray_models;
+    bool preview_floor = false; // a model or lineup view on a ground plane
+    void ray_register(std::uint32_t mesh, const std::shared_ptr<const CpuModel>& model);
+    // For a mesh made from `model` with vertices of its own (a morph pose).
+    void ray_register(std::uint32_t mesh, render::RenderMesh&& posed, const CpuModel& model);
     Aabb world_bounds;              // what the scene covers (for camera paths)
     std::vector<std::string> notes; // printed after loading
     render::InstanceSet instances;

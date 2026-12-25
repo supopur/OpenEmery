@@ -4,6 +4,7 @@
 
 #include "thumbnails.hpp"
 
+#include "oe/drivers/mod_session.hpp"
 #include "oe/editor/asset_index.hpp"
 #include "oe/editor/project.hpp"
 #include "oe/render/graphics_settings.hpp"
@@ -42,6 +43,9 @@ struct Workspace {
 
   private:
     void mount();
+    // The same mod shaders the game would run for these folders (the player's switch and trust).
+    void load_shaders(drivers::Renderer& renderer);
+    std::unique_ptr<drivers::ModShaderSession> shaders_; // null while mod shaders are off
     std::filesystem::path thumbnail_folder_, index_cache_;
 };
 

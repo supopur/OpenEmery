@@ -178,6 +178,11 @@ Flags: `--snow-cover`, `--wet`. The particles and the storm are other sessions.
   glossy car paint; glass and paint are guessed from colour and snow, see presentation.md "Reflections").
 
 ### Stage 6: bounce light from probes (medium to large, ~2000 lines)
+
+The optional [native ray path](presentation.md#dynamic-ray-tracing) now estimates
+one bounce on visible scene surfaces, including emergency light returning from
+walls. The full 3D probe volume and other lamp contributions remain planned.
+
 - **The probe grid:**
   - A coarse 3D grid of light probes over the visible map area: about 2 m apart near the camera, coarser further away.
   - Each probe stores irradiance as low-order spherical harmonics.

@@ -41,3 +41,9 @@ tile `k` there.
 
 The format of the files is in [native-map.md](../formats/native-map.md) "Floor"; the decision in
 [decisions.md](../decisions.md) D-127.
+
+## Material layers
+
+[Material maps](materials.md) add normal, height, roughness and response
+data independently of the floor color tiles. The map can use a north-up
+pair, per-chunk pairs, or details attached to individual paving textures.

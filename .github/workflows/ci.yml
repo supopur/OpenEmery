@@ -196,6 +196,13 @@ jobs:
           mkdir -p dist/OpenEmery/licenses
           cp build/check/apps/oe-game/{oe-game,oe-online} LICENSE dist/OpenEmery/
           cp -r data/engine dist/OpenEmery/engine
+          mkdir -p dist/OpenEmery/modsdk
+          cp tools/compile_mod_shaders.py tools/compile_shaders.py docs/modding/graphics.md dist/OpenEmery/modsdk/
+          cp -r src/drivers/shaders dist/OpenEmery/modsdk/shaders
+          mkdir -p dist/OpenEmery/modsdk/shaders/oe/render
+          cp src/render/include/oe/render/ray_shared.h dist/OpenEmery/modsdk/shaders/oe/render/
+          mkdir -p dist/OpenEmery/modsdk/shaders/oe/render
+          cp src/render/include/oe/render/ray_shared.h dist/OpenEmery/modsdk/shaders/oe/render/
           (cd online && cmake -DGO="$(command -v go)" -DOUTPUT="$GITHUB_WORKSPACE/dist/OpenEmery/OnlineNotices.txt" \
             -P ../packaging/windows/OnlineNotices.cmake)
           cp third_party/cint/COPYING dist/OpenEmery/licenses/CINT.txt

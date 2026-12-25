@@ -2,23 +2,27 @@
 // mesh.frag is the opaque variant, mesh_alpha.frag defines ALPHA_TEST and
 // mesh_overlay.frag defines BLEND (output alpha for blending).
 
-// The lamp map's two textures, the hero lights' shadow atlas and the vehicles' follow the other
-// samplers (0..4), the ground weather's five textures (grid, slush, water, noise, ripples) follow
-// them, the light grid's storage buffers follow all of them.
+// The lamp map (one array of its two layers), the hero lights' shadow atlas and the vehicles' follow the
+// other samplers (0..4), the ground weather's five textures (grid, slush, water, noise, ripples) follow
+// them, then the burn damage, the material's surface map and the traced light. The light grid's storage
+// buffers follow all of them. These are SDL_GPU's 16 samplers: all in use.
 #define LAMP_MAP 5
-#define GROUND_MAP 9
-layout(set = 2, binding = 14) uniform sampler2D burn_map;
-#define CLUSTER_STORAGE 15
+#define GROUND_MAP 8
+layout(set = 2, binding = 13) uniform sampler2D burn_map;
+layout(set = 2, binding = 14) uniform sampler2D surface_map;
+layout(set = 2, binding = 15) uniform sampler2D traced_light;
+#define CLUSTER_STORAGE 16
 #include "common.glsl"
-#include "lighting.glsl"
 #include "ssr_normal.glsl"
+#include "lighting.glsl"
+#include "photographic.glsl"
 
 layout(location = 0) in vec3 in_world;
 layout(location = 1) in vec3 in_normal;
 layout(location = 2) in vec2 in_uv;
 layout(location = 3) in vec4 in_color; // linear
-layout(location = 4) flat in vec3 in_burn; // x: 2 * stage + char 0..1; y: heat of the embers 0..1, or -1 - heat for
-                                           // a person (skinned.vert); z: snow (instances.hpp)
+layout(location = 4) flat in vec4 in_burn; // x: 2 * stage + char 0..1; y: heat of the embers 0..1, or -1 - heat for
+                                           // a person (skinned.vert); z: snow (instances.hpp), w: vehicle
 
 layout(location = 0) out vec4 out_color;
 // The distance from the eye, for soft particles and projected scorch marks
@@ -30,8 +34,9 @@ layout(location = 2) out vec4 out_reflect;
 
 // Albedo texture, sampled as sRGB (decoded to linear by the GPU).
 layout(set = 2, binding = 0) uniform sampler2D albedo_map;
-// What shiny materials reflect (slots 1..3 are the shadow maps), display values.
-layout(set = 2, binding = 4) uniform sampler2D reflection_map;
+// What shiny materials reflect (display values). A material with a response map has that here instead:
+// its response replaces the legacy shine (slots 1..3 are the shadow maps).
+layout(set = 2, binding = 4) uniform sampler2D response_map;
 
 #define MAX_CHAR 32
 #define MAX_VENTS 64
@@ -43,26 +48,28 @@ layout(set = 3, binding = 3) uniform FireShapes {
     vec4 fire_vents[3 * MAX_VENTS]; // per vent: centre, half width; normal, half height; x glow, y soot
 };
 
-// Fragment uniform buffer 1: the material.
-layout(set = 3, binding = 1) uniform Material {
-    vec4 material_color; // linear, multiplies the texture
-    vec4 material_params; // x: alpha cutoff; y: 1 for unlit; z: 1 if alpha is a shine mask
-    vec4 material_extra;  // water: texture scroll (water.frag)
-};
+#include "material_maps.glsl"
 
 void main() {
-    vec4 texel = texture(albedo_map, in_uv);
+    vec3 facing = normalize(in_normal);
+    if (dot(facing, eye.xyz - in_world) < 0.0) facing = -facing;
+    bool mapped = material_mapped();
+    bool own_response = response_mapped();
+    MapSample maps = unmapped_material(in_uv, facing);
+    vec4 texel;
+    if (mapped) {
+        maps = sample_material(in_uv, in_world, facing, eye.xyz);
+        texel = textureGrad(albedo_map, maps.uv, dFdx(in_uv), dFdy(in_uv));
+    } else {
+        texel = texture(albedo_map, in_uv);
+    }
     vec4 c = texel * material_color * in_color;
 #if defined(ALPHA_TEST) || defined(BLEND)
     if (c.a < material_params.x) {
         discard;
     }
 #endif
-    vec3 n = normalize(in_normal);
-    // Light both sides of a surface: face the normal towards the camera.
-    if (dot(n, eye.xyz - in_world) < 0.0) {
-        n = -n;
-    }
+    vec3 n = maps.normal;
     // Fire (docs/presentation.md "Fire"), on instances that are switched on (`burn` above 0; below
     // 0.75: metal, which burns to bare grey and rust instead of black):
     //   - the openings of burning rooms (the frame's fire vents): their glass glows and flickers with
@@ -148,17 +155,62 @@ void main() {
 #endif
     // Only what burns now is hot: a cold, charred surface collects snow again.
     surface_hot = in_burn.y < 0.0 ? -1.0 - in_burn.y : in_burn.y;
+    // A response map owns the material's response, including on legacy meshes.
+    if (own_response) {
+        surface_shine = 0.0;
+    }
+    if (mapped) {
+        material_roughness = maps.roughness;
+        material_height = maps.height;
+        material_occlusion = maps.response.g;
+    }
     Surface s = Surface(in_world, n, c.rgb);
     vec3 rgb = material_params.y > 0.5 ? c.rgb : shadow_debug_view(evaluate_lighting(s), s);
+    // A skinned person can be seen in another surface but has no coat of glossy paint.
+    float traced_coat = 0.0;
+    // How much of the surface is bare: not under snow, not charred.
+    float exposed = (1.0 - snow_layer) * (1.0 - clamp(stage * 0.5, 0.0, 1.0));
+    if (mapped && material_params.y < 0.5 && light_count.z == 0u) {
+        vec3 view = normalize(eye.xyz - in_world);
+        float n_dot_v = dot(view, n);
+        vec3 f0 = mix(vec3(maps.response.a), c.rgb, maps.response.r);
+        // Reflectance rising at grazing angles, less so for rough surfaces; what reflects is not
+        // scattered, so the two never add up to more than the light that arrived.
+        vec3 f = schlick(f0, max(vec3(1.0 - maps.roughness), f0), n_dot_v);
+        // Wet ground already shows the traced scene (evaluate_lighting): once only.
+        float mirror = surface_wet_mirror ? 0.0 : ray_mirror * (1.0 - maps.roughness);
+        vec3 sharp = mix(sky_radiance(reflect(-view, n)), ray_image, mirror);
+        // A rough surface sees a wide part of the world: towards the light it receives.
+        vec3 reflected = mix(sharp, surface_irradiance, maps.roughness);
+        vec3 spec = reflected * f * material_occlusion;
+        if (light_count.x > 0u && lights[0].position.w == 0.0) {
+            float glint = sun_glint(n, view, -lights[0].position.xyz, max(maps.roughness, 0.06));
+            spec += lights[0].color.rgb * photo_sun * min(glint, GLINT_LIMIT) * f;
+        }
+        vec3 diffuse = rgb * (1.0 - maps.response.r) * (1.0 - f);
+        rgb = mix(rgb, diffuse + spec + c.rgb * maps.response.b, exposed);
+        traced_coat = mirror;
+    } else if (!mapped && photographic() && material_params.y < 0.5 && in_burn.y >= 0.0) {
+        rgb = photo_coat(rgb, s, in_burn.w > 0.5, material_params.w > 0.5, in_burn.x, traced_coat);
+    } else if (!mapped && ray_mirror > 0.0 && material_params.y < 0.5 && in_burn.y >= 0.0 && light_count.z == 0u) {
+        float upright = 1.0 - smoothstep(0.15, 0.3, abs(n.z));
+        float luma = photo_luma(c.rgb);
+        bool window = surface_snow <= -2.5 && upright > 0.5 && luma < 0.06;
+        bool pane = material_params.w > 0.5 || window;
+        float paint = surface_snow >= 0.0 ? max(surface_shine, smoothstep(0.35, 0.9, ground_params.z)) : 0.0;
+        traced_coat = ray_mirror * (pane ? 1.0 : paint);
+        rgb = mix(rgb, ray_image, schlick(COAT_F0, dot(n, normalize(eye.xyz - in_world))) * traced_coat);
+    }
     rgb += glow;
     // The original's shine (docs/legacy/vehicle-lights.md "Reflective materials"): a picture of
     // highlights, sphere-mapped, added in display values times the mask. It ignores the lights.
-    if (material_params.z > 0.5) {
+    if (!own_response && material_params.z > 0.5) {
         vec3 r = reflect(normalize(in_world - eye.xyz), n);
         vec3 v = vec3(dot(r, view_x.xyz), dot(r, view_y.xyz), dot(r, view_z.xyz));
         float m = 2.0 * sqrt(v.x * v.x + v.y * v.y + (v.z + 1.0) * (v.z + 1.0));
         vec2 at = v.xy / max(m, 1e-4) * vec2(1.0, -1.0) + 0.5;
-        vec3 shine = texture(reflection_map, at).rgb * surface_shine;
+        vec3 shine = texture(response_map, at).rgb * surface_shine;
+        if (photographic()) shine *= 0.24 * (1.0 - traced_coat) * (1.0 - snow_layer);
         rgb = srgb_to_linear(linear_to_srgb(rgb) + shine);
     }
 #ifdef BLEND
@@ -174,7 +226,8 @@ void main() {
     // windscreens), paint is any other surface of a vehicle or prop (an instance with its own snow, which
     // people share). Foliage, unlit and burning surfaces do not reflect. People never do (decided
     // 2026-12-17: their dark clothes passed for glass and mirrored); a vehicle's or prop's glass and paint
-    // only in heavy rain, when they are wet; buildings' windows always.
+    // only in heavy rain, when they are wet; buildings' windows always. A mapped material says its own
+    // reflectance, under the same switches, and loses it where snow, soot or embers cover it.
     vec3 reflect_normal = n;
     float reflectance = 0.0;
     float roughness = 1.0;
@@ -186,19 +239,27 @@ void main() {
         if (reflectance > 0.0) {
             reflect_normal = surface_mirror;
         } else if (in_burn.x < 0.05) {
-            float paint_luma = dot(c.rgb, vec3(0.2126, 0.7152, 0.0722));
-            float glass = (1.0 - smoothstep(0.03, 0.07, paint_luma)) * (1.0 - smoothstep(0.85, 0.95, n.z));
-            bool movable = surface_snow >= 0.0; // a vehicle or prop: its own snow
-            float heavy_rain = smoothstep(0.5, 0.9, ground_params.z);
-            if ((reflect_flags.x & 4u) != 0u && glass > 0.5 && (!movable || heavy_rain > 0.0)) {
-                reflectance = 0.06 * (movable ? heavy_rain : 1.0);
-                roughness = 0.04;
-            } else if ((reflect_flags.x & 8u) != 0u && movable && heavy_rain > 0.0) {
-                reflectance = 0.05 * heavy_rain;
-                roughness = 0.3;
+            if (mapped) {
+                uint wanted = material_params.w > 0.5 ? 4u : 8u;
+                if ((reflect_flags.x & wanted) != 0u && surface_hot <= 0.0) {
+                    reflectance = mix(maps.response.a, photo_luma(c.rgb), maps.response.r) * exposed;
+                    roughness = maps.roughness;
+                }
+            } else {
+                float paint_luma = photo_luma(c.rgb);
+                float glass = (1.0 - smoothstep(0.03, 0.07, paint_luma)) * (1.0 - smoothstep(0.85, 0.95, n.z));
+                bool movable = surface_snow >= 0.0; // a vehicle or prop: its own snow
+                float heavy_rain = smoothstep(0.5, 0.9, ground_params.z);
+                if ((reflect_flags.x & 4u) != 0u && glass > 0.5 && (!movable || heavy_rain > 0.0)) {
+                    reflectance = 0.06 * (movable ? heavy_rain : 1.0);
+                    roughness = 0.04;
+                } else if ((reflect_flags.x & 8u) != 0u && movable && heavy_rain > 0.0) {
+                    reflectance = 0.05 * heavy_rain;
+                    roughness = 0.3;
+                }
             }
         }
     }
 #endif
-    out_reflect = vec4(encode_reflect_normal(reflect_normal), reflectance, roughness);
+    out_reflect = vec4(encode_reflect_normal(reflect_normal), reflectance * (1.0 - traced_coat), roughness);
 }

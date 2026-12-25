@@ -20,7 +20,18 @@ if you change shaders).
 The libraries (utf8proc, zlib, pugixml, toml++, SDL3, Dear ImGui, Jolt Physics, Recast Navigation, stb, cgltf, pl_mpeg,
 minimp3, doctest, Boost.Beast, mdns.h and OpenSSL 3 or 4 with a LibreSSL fallback) need no
 manual install. CINT, the script interpreter, is in `third_party/`.
-Compiled shaders are committed.
+Compiled shaders are committed. The ray driver uses Objective-C++ and the system
+Metal framework on macOS. Other builds use Vulkan-Headers (system or fetched
+1.3.296) and load the Vulkan driver at runtime. `-DOE_RAY_TRACING=OFF`
+builds without the native backends (tracing then runs on the CPU). Regenerate shaders including
+`triangle.query` with `python3 -I tools/compile_shaders.py` using glslang with
+Vulkan 1.2 ray queries and SPIRV-Cross with MSL 2.4 support.
+
+To verify a machine with native ray tracing, build `oe_tests_drivers` and run
+`OE_TEST_RAY_DEVICE=1 ctest --preset check -R "native ray queries"`. This opt-in
+test compares hits, alpha tests and sun shadows of an instanced scene with the
+CPU tracer, also after an instance moves and a mesh changes. It fails if the
+driver is unavailable.
 
 ## Set up your system
 

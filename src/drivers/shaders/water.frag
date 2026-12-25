@@ -15,8 +15,12 @@
 // light whatever the water's transparency.
 
 #include "common.glsl"
-#include "lighting.glsl"
+layout(set = 2, binding = 6) uniform sampler2D traced_light;
+layout(set = 2, binding = 7) uniform sampler2D surface_map;
+layout(set = 2, binding = 8) uniform sampler2D response_map;
+#define CLUSTER_STORAGE 9
 #include "ssr_normal.glsl"
+#include "lighting.glsl"
 
 layout(location = 0) in vec3 in_world;
 layout(location = 1) in vec3 in_normal;
@@ -34,12 +38,7 @@ layout(set = 2, binding = 0) uniform sampler2D albedo_map;      // the liquid's 
 layout(set = 2, binding = 4) uniform sampler2D wave_map;        // rgb: wave normal; a: wave height
 layout(set = 2, binding = 5) uniform sampler2D terrain_heights; // render::HeightTexture
 
-// Fragment uniform buffer 1: the material.
-layout(set = 3, binding = 1) uniform Material {
-    vec4 material_color;  // rgb: scales the texture to the water's body color; a: opacity
-    vec4 material_params; // unused here
-    vec4 material_extra;  // texture scroll of the two layers, repeats per second (xy, zw)
-};
+#include "material_maps.glsl"
 
 // Fragment uniform buffer 3.
 layout(set = 3, binding = 3) uniform Water {
@@ -67,7 +66,14 @@ void main() {
     vec2 flow2 = material_extra.zw;
 
     // The water's color: the liquid texture in two scrolled layers, as the original.
-    vec3 tex = 0.5 * (texture(albedo_map, in_uv + flow1 * t).rgb +
+    bool mapped = material_mapped();
+    MapSample maps = unmapped_material(in_uv + flow1 * t, normalize(in_normal));
+    if (mapped) {
+        maps = sample_material(maps.uv, in_world, maps.normal, eye.xyz);
+    }
+    float rough = surface_mapped() ? maps.roughness : (high ? 0.07 : 0.1);
+    float f0 = response_mapped() ? maps.response.a : 0.02;
+    vec3 tex = 0.5 * (texture(albedo_map, maps.uv).rgb +
                       texture(albedo_map, in_uv * 1.37 + vec2(0.31, 0.17) + flow2 * t).rgb);
     vec3 body = tex * material_color.rgb;
 
@@ -88,6 +94,11 @@ void main() {
     float calm = 1.0 / (1.0 + distance(eye.xyz, in_world) / 12000.0);
     vec3 waves = normalize(flat_normal + vec3(slope * (0.16 * calm), 0.0));
 
+    // A surface map adds its detail on the moving waves; alone it would stand still where nothing flows.
+    if (surface_mapped()) {
+        waves = normalize(waves + maps.normal - normalize(in_normal));
+    }
+
     // How deep the water is here, and how far light travels through it to the eye.
     float depth = water_params.z > 0.5 ? max(in_world.z - terrain_at(p), 0.0) : 400.0;
     float path = depth / max(dot(flat_normal, to_eye), 0.2);
@@ -95,7 +106,12 @@ void main() {
     // Lighting: what the water's body scatters back, and the lights' highlights.
     vec3 specular;
     Surface s = Surface(in_world, flat_normal, body);
-    vec3 irradiance = evaluate_water_lighting(s, waves, to_eye, high ? 0.07 : 0.1, 0.02, specular);
+    ray_sample(s, slope * (0.015 * calm));
+    vec3 irradiance = evaluate_water_lighting(s, waves, to_eye, rough, f0, specular);
+
+    // Sky occlusion takes from the ambient light, not from the sun.
+    irradiance -= (0.35 * (1.0 - ray_visibility(s))) * ambient_light(s);
+    irradiance += ray_indirect;
 
     // Absorption: the channels the liquid's color lacks fade first, then the water
     // turns opaque (suspended matter).
@@ -106,10 +122,10 @@ void main() {
 
     // Fresnel between the water's body and the reflected sky.
     float n_dot_v = max(dot(waves, to_eye), 0.0);
-    float fresnel = 0.02 + 0.98 * pow(1.0 - n_dot_v, 5.0);
+    float fresnel = schlick(f0, n_dot_v);
     vec3 r = reflect(-to_eye, waves);
     r.z = abs(r.z);
-    vec3 sky = sky_radiance(r);
+    vec3 sky = mix(sky_radiance(r), ray_image, ray_mirror);
 
     vec3 rgb = (1.0 - fresnel) * inscatter + fresnel * sky + min(specular, vec3(60.0));
     float alpha = (1.0 - fresnel) * body_alpha + fresnel;
@@ -125,6 +141,9 @@ void main() {
 
     // The edge: everything fades out over the last units of depth.
     float edge = smoothstep(0.0, 10.0, depth);
+    if (mapped) {
+        rgb = rgb * maps.response.g + body * maps.response.b;
+    }
     rgb *= edge * material_color.a;
     alpha *= edge * material_color.a;
 
@@ -132,8 +151,13 @@ void main() {
     float span = max(fog_range.y - fog_range.x, 1e-3);
     float f = clamp((distance(eye.xyz, in_world) - fog_range.x) / span, 0.0, 1.0);
     rgb = mix(rgb, fog_color.rgb * alpha, f);
+    if (light_count.z != 0u && ray_weight > 0.1) {
+        rgb = ray_debug_colour();
+        alpha = 1.0;
+    }
     out_color = vec4(rgb, alpha);
     out_distance = distance(eye.xyz, in_world);
-    float reflectance = (reflect_flags.x & 2u) != 0u ? 0.05 * edge * material_color.a : 0.0;
-    out_reflect = vec4(encode_reflect_normal(waves), reflectance, 0.05);
+    float reflectance = (reflect_flags.x & 2u) != 0u ? (response_mapped() ? f0 : 0.05) * edge * material_color.a
+                                                     : 0.0;
+    out_reflect = vec4(encode_reflect_normal(waves), reflectance * (1.0 - ray_mirror), surface_mapped() ? rough : 0.05);
 }

@@ -27,6 +27,15 @@ These cost little now and are expensive to retrofit:
 - **Quality settings** select features per pass, so weaker machines turn off
   effects instead of getting a different renderer.
 
+### Surface shaders: a plain and a full set
+
+The mesh, water and detail fragment shaders are compiled twice (`PLAIN` in `tools/compile_shaders.py`):
+plain (`OE_PLAIN`: no ray tracing, material maps or photographic style) and full. The renderer draws with
+the plain set unless a frame needs one of those, or mod shaders are loaded, and makes the full pipelines
+then. A uniform branch is not enough: with the features off, the single full set cost 14 % (day) to 19 %
+(wet night) more frame time on a GTX 1070 (2026-12-25); with the plain set it is within 1 %. New code of
+an optional feature in these shaders goes behind `OE_PLAIN` too.
+
 ### Uniform blocks: at most 4096 bytes
 
 SDL_GPU's Vulkan backend (3.4.16, `MAX_UBO_SECTION_SIZE`) binds only the first 4096
@@ -1001,8 +1010,9 @@ edge is a world-space noise, so it swims while the vehicle drives (it is melting
   highlight, sun shadows, and color and transparency by the water's depth (read
   from the terrain's heights), Off/Low/High. Later: reflections of the scene (SSR
   or planar) and refraction as higher quality levels, a real sky to reflect.
-- Decals and detail polygons: built (D-031), batched by texture, blended (decals,
-  lit and shadowed) or multiplied (detail polygons, as the original), pulled
+- Decals and detail polygons: built (D-031), batched by texture, blended (decals and
+  [replacement materials](modding/materials.md#replacing-the-painted-ground-with-a-material),
+  lit and shadowed) or multiplied (legacy detail polygons), pulled
   towards the camera by a fraction of their distance so they never fight the
   surface under them. Use a constant scale on clip-space Z across each triangle.
   The old minimum pull could double Z behind the eye, making large clipped floor
@@ -1054,6 +1064,135 @@ into an RGBA8 texture instead of the output; `GpuSmaa` (`gpu_smaa.cpp`) then run
   parts (they follow the setting).
 - **Source:** our port of the reference (MIT), tables from its published bytes: D-122,
   `third_party/smaa/README.md`.
+
+## Photographic shading
+
+**Graphics → Appearance → Scene style** is shared by the game and viewer.
+Classic is the default in every tier. [Mod shaders](modding/graphics.md) replace individual GPU stages.
+Override with `--style classic|photographic` or change the style live in **F12 → View → Graphics**. Ray tracing is independent. A ray diagnostic
+view temporarily bypasses the photographic lighting and tone curve.
+
+The photographic path keeps the map's time gradient. It separates sky fill
+and direct sunlight, with cooler shadows and warm diffuse sunlight. The sun
+also drives a GGX highlight on vehicle paint and glass. Rigid vehicle parts
+carry a tag in the unused bone index of their instance (`kRigidVehicle`). Skinned actors retain
+their palette index. A clear coat comes only from what the data says: a material's surface
+shine, a glass material, or a dark upright surface of a house (prototypes under the folders of
+the compat list `house_prototype_folders`); brightness alone makes nothing on a car glass. Reflections use the sky or the latest ray hit. A
+reduced contribution from the original reflection map keeps authored highlights.
+
+[Authored maps](modding/materials.md) provide normal, height, roughness and
+response on terrain, overlays, liquids and rigid or skinned meshes. Close-up
+parallax fades with pixel footprint. Dark neutral ground collects
+snow later than rooftops. Leaf cards retain some of their texture through
+frost. These are visual approximations and leave traction, fire and weather
+state unchanged. Dark paving can be classified as asphalt.
+
+The tone pass estimates contact shading from four opposing sample pairs in
+the resolved camera-distance buffer before adding fog light and bloom. It
+rejects large depth jumps, so some contacts near screen edges or behind
+foreground objects can be missed. Bright pixels (lamps, fire) are not darkened.
+The display curve compresses highlights
+and retains saturated beacon colours. The interface is drawn afterwards.
+No new full-resolution render targets or mod assets are required.
+
+## Dynamic ray tracing
+
+In **Options -> Graphics -> Ray tracing**, select GPU or CPU. All presets leave
+tracing as it is, and it starts off. The viewer accepts `--raytrace gpu|cpu|off`
+on maps with terrain, model previews and vehicle lineups.
+
+**Settings** (`render::RaySettings`, saved under `[ray_tracing]`): mode, quality,
+and one switch each for sun shadows, reflections, global illumination, emergency
+lighting and ground ambient occlusion.
+
+| Quality | GPU rows / bounce rays / occlusion tiles per update | CPU |
+|---|---|---|
+| Low | 144 / 2 / 8 | 56 / 1 / 1 |
+| Medium | 216 / 3 / 16 | 72 / 2 / 1 |
+| High | 288 / 4 / 24 | 96 / 3 / 2 |
+
+The width follows the camera's aspect ratio, rounded to 8 and held to 64 to 640.
+
+**Code.** `src/render` holds everything that needs no GPU: `ray_scene` (the
+`RayBackend` interface and a CPU tracer), `ray_lighting` (`RayTracer`, which
+turns a `RayInput` into the lighting planes, and `RayWorker`, one persistent
+thread), `ray_ao` (the occlusion grid) and `ray_shared.h` (constants shared with
+the shaders). `src/drivers` implements `RayBackend` on Metal and Vulkan.
+`apps/oe-viewer/ray_view` only gathers the scene and uploads the result.
+
+**Geometry.** Every visible instance of the scene with a registered mesh is
+traced: scenery, vehicles with their doors, burnt models, morphed and rebuilt
+meshes, hoses, water and the terrain exactly as drawn. The 96 skinned meshes
+nearest the camera (within 8000 units) are traced in their current pose, farther
+ones in the bind pose. Cut-out materials are alpha tested through 64 x 64 masks.
+Panes and water receive rays from the camera only. Particles, fire, decals and
+other blended effects are not geometry and are not traced.
+
+Each mesh keeps its own bottom-level structure, built once and again when its
+vertices change. Every update builds only the top level over the instances, so a
+moving vehicle costs a transform. The CPU tracer does the same with one SAH BVH
+per mesh under a BVH over the instances, stops at the first hit for shadow rays
+and runs on a pool of up to eight threads.
+
+**Lighting.**
+- **Sun shadows** combine traced visibility with the usual shadow map. Off by default: at
+  the traced resolution they are coarser than the maps and smear thin things into blobs.
+- **Reflections** follow the reflected view ray and read the texture where it
+  hits. Wet roads, paint, glass and water blend the result with existing light.
+- **Global illumination** is one diffuse bounce with cosine-weighted rays whose
+  directions change every update. It is averaged over up to 12 updates, rejected
+  where another surface or a moving object is seen, then smoothed.
+- Hit surfaces are lit by the daylight or sun and sky, snow, burn marks and the
+  map's point lights of that frame. Street lamps baked into the map are not
+  sampled at hits.
+- **Emergency lighting** needs the enhanced light look. It takes the nearest
+  active vehicles (12 on the GPU, 6 on the CPU). Each uses one origin for its
+  flashers. A blocked path removes direct light and the wet-road streak; with GI,
+  24 rays around the vehicle find upright surfaces and a clear return path adds
+  their bounce. The raster shader multiplies this by the lamp's current colour
+  and flash. It does not depend on the emergency shadow map setting.
+
+**Result and reuse.** The tracer returns six stacked RGBA8 planes (colours are
+square-root encoded up to 8, lamp transfer up to 4; view depth is 16-bit
+logarithmic). Fragments reproject into the traced view and reject samples whose
+depth or normal differs. When a traced caster has since moved or gone, its shadow
+and reflection are removed from the picture until the next update. Updates come
+at most every 33 ms on the GPU and 100 ms on the CPU. Screenshots wait for the
+update of the captured frame. Thin objects can disappear at low resolution.
+
+**Devices.** `triangle.query` compiles to Metal intersection queries and Vulkan
+SPIR-V. Metal needs a GPU that reports ray tracing support. Vulkan needs 1.2,
+buffer device addresses, ray queries, acceleration structures and deferred host
+operations. The driver takes the GPU that draws when its name is known, else a
+discrete one first. Buffers are kept between updates, rays go in batches of
+65,536 and every wait has a timeout. When the device cannot be used, or fails
+three times, tracing continues on the CPU and the reason is shown in the game and
+in **F12 -> View -> Ray tracing**. `-DOE_RAY_TRACING=OFF` builds without the
+native backends. There is no Direct3D 12 backend (SDL draws with Vulkan on
+Windows).
+
+The F12 panel also freezes updates and shows counts, sun visibility, reflections,
+diffuse light and emergency paths (red for blocked, cyan for wall returns).
+`--ray-debug sun|mirror|bounce|lamps` selects the same views in screenshots.
+
+## Ray-traced ground ambient occlusion
+
+With tracing on, maps darken the ground and lower walls where nearby scenery
+blocks the sky (switch `sky_occlusion`, on by default). `render::RayOcclusion`
+keeps a square grid over the terrain: up to 1024 cells a side on the GPU and 256
+on the CPU, no finer than 16 units. Each cell sends 16 cosine-weighted rays of up
+to 800 units against the standing geometry with the same tracer as the lighting.
+
+The grid is baked in tiles of 32 x 32 cells on the ray thread, nearest first, a
+few tiles per update (all of them for a screenshot). When standing scenery
+appears, goes or moves (fire, demolition, streaming), the tiles around it are
+baked again. It can be switched on at any time and is freed when tracing is off.
+
+Mesh lighting interpolates ground height and occlusion from four cells and fades
+the effect with height. Direct sunlight, lamps and emissive light keep their
+strength. One height per cell means a bridge deck and the road below share a
+value, and features smaller than a cell are blurred.
 
 ## Reflections
 
@@ -1119,7 +1258,9 @@ Vulkan, D3D12 and Metal); the surfaces write F0 0 when `FrameParams::ssr` is off
 
 Not written (F0 0): foliage (alpha-tested), overlays and details, unlit materials, burning surfaces. The data
 carries no glass or paint flag, so those two are guessed (a black tyre can read as glass, a person as paint);
-a `Material` flag set by the loader would be exact (open).
+a `Material` flag set by the loader would be exact (open). A surface with a
+[material response map](modding/materials.md) writes its authored reflectance and roughness instead of the
+guess, under the same rules of who reflects (bits 4 and 8), and not where snow, char or fire cover it.
 
 **Pipelines:** every scene-pass pipeline has the third target: written by the opaque, alpha-tested and
 post-pre-pass shading pipelines and by water (replacing, not blending, with the distance target too); masked

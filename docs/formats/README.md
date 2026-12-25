@@ -51,6 +51,8 @@ Any file can additionally be wrapped in the [compressed container](container.md)
 Our own formats: [native-mod.md](native-mod.md) (`mod.toml`), [native-map.md](native-map.md)
 (`Maps/<name>/`), [native-prototype.md](native-prototype.md) (`<name>.oeproto.toml`).
 
+OpenEmery's mod shader packs: [oes.md](oes.md) (`OpenEmery/Shaders/<stage>.oes`).
+
 ## Research tools
 
 - `tools/scan_container.py <dir> [--dump OUT]` — survey and unpack the compressed container.

@@ -94,6 +94,7 @@ one line in `main.cpp`).
 |---|---|---|---|
 | View | Frame: frame time graph, `FrameStats`, sim tick cost | hud-core | done |
 | View | Render: VSync, wait for GPU, game interface, animation pause and clip, shadows, water, overlays, depth pre-pass, sun, time of day, fire quality | hud-render | done |
+| View | Ray tracing. Mode, quality and effect switches; backend, fallback reason, camera resolution, instances, triangles, rays, people, glass, water, emergency paths, vehicle counts with blockers or wall returns, occlusion tiles left and worker duration. Freeze updates or inspect sun, mirror, diffuse bounce and emergency transfer (red for blocked paths, cyan for returns). Save the settings from Graphics. | render | built |
 | View | Graphics: the tier buttons and "Custom" (with a reset), every field of `render::GraphicsSettings` (drawn from `visit_graphics_fields`, so new stages appear by themselves), a note when MSAA needs a restart, Save and Load saved (`graphics.toml`, presentation.md "Graphics settings") | gfx-0a | written, not built |
 | View | LOD & Mipmaps: mesh levels, tint, thresholds, shadow LOD, mip sampling, native resolution, MSAA and VSync status | hud-render | done |
 | View | Camera: position, target, distance, Focus ground on maps, copy as `--camera` | hud-render | done |
