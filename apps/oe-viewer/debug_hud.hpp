@@ -44,6 +44,7 @@ struct DebugContext {
     drivers::RendererConfig* config = nullptr; // vsync and waiting for the GPU
     bool* paused = nullptr;                    // the animation (Space)
     double* clip_time_ms = nullptr;            // back to 0 when the clip changes
+    bool* debug_buttons = nullptr;
     bool* game_hud = nullptr; // show the game's interface; null when it is not loaded (--no-hud)
     // The one source of the graphics switches (render/graphics_settings.hpp); main applies it to the
     // scene every frame, so a panel changes it and nothing else. `graphics_file`: where Save writes.

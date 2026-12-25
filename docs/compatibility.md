@@ -75,6 +75,28 @@ search and the arrival of 821 with six crew. The search used to show
 a vehicle unavailable hint before it had checked all candidates. See
 the [interpreter changes](../third_party/cint/README.md).
 
+### Dienst Speciale Interventies
+
+The phone displays the first alert after 30 simulation seconds. The keypad is
+part of the picture. The alert header accepts clicks but the mission has no
+action for them. To dispatch from the base:
+
+1. Select an officer and right-click the first van (`ATV01`) to board.
+2. Select the staffed van and choose **Get Ready** (the hand icon).
+3. When the alert appears, click the curved arrow above the phone.
+
+The mission checks the third van twice and skips the second van in its
+dispatch check. Readying the second van alone leaves dispatch blocked.
+
+Select a vehicle before pressing the leftmost siren key on the H-ECU.
+Only six keys are buttons. The [debug HUD](debug-hud.md) can outline them.
+The dispatch arrow, purchase buttons and switch indicators use a doubled
+separator in their [image paths](formats/ui-xml.md).
+
+Set `OE_GAME_DIR` and `OE_DSI_DIR` to run the DSI server test. It checks
+the siren in both states, the warning when no unit is ready, boarding,
+readiness and the transition to the incident map.
+
 ### DDR Modifikation
 
 The first campaign tutorial introduces four vehicles and five responders over

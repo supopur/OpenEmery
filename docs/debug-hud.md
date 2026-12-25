@@ -15,6 +15,12 @@ Status: **first version done** on branch `debug-hud`: Frame, Render, Camera, Sim
   user's preference folder, `SDL_GetPrefPath("OpenEmery", "oe-viewer")`).
 - While the pointer is over a debug window, clicks and the wheel do not reach the world or the
   game HUD; while a text field has focus, keys do not move the camera.
+- In game, tick **View → Render → Display & animation → UI button bounds** or start
+  `oe-viewer` with `--debug-buttons`. Purple borders show button hit areas in the
+  game HUD and script dialogs. The button under the pointer has a lighter border.
+  Press F12 again to hide the debug windows while keeping the borders visible.
+  The borders are drawn with the game UI and appear in screenshots. A script
+  can leave a button without an action even if the UI accepts the click.
 - Screenshots (`--screenshot`, `--input` shots) never show the debug HUD.
 
 ## Architecture

@@ -32,6 +32,26 @@ TEST_CASE("ui xml: colours") {
     CHECK_FALSE(parse_ui_color("ff00").has_value());
 }
 
+TEST_CASE("ui xml: button images accept doubled mount separators") {
+    const auto d = read_ui_dialog(bytes_of(R"(
+        <dialog id="test">
+          <togglebutton id="siren">
+            <normal image="mod::UI/Off.png"/>
+            <true image="mod::UI/On.png"/>
+            <false image="base:UI/icon.png"/>
+          </togglebutton>
+          <staticbitmap id="other" image="note::path"/>
+        </dialog>)"), {});
+    REQUIRE(d);
+    const auto* button = d->root.child("siren");
+    REQUIRE(button);
+    const auto& states = button->states;
+    CHECK(states.at(static_cast<std::size_t>(model::UiState::Normal)).value().image == "mod:UI/Off.png");
+    CHECK(states.at(static_cast<std::size_t>(model::UiState::Checked)).value().image == "mod:UI/On.png");
+    CHECK(states.at(static_cast<std::size_t>(model::UiState::Unchecked)).value().image == "base:UI/icon.png");
+    CHECK(d->root.child("other")->look.image == "note::path");
+}
+
 TEST_CASE("ui xml: templates apply in call order, the element's own attributes win") {
     const auto read = files({{"base:UI/sheet.xml", R"(<stylesheet>
         <define id="big" font="base:Fonts/a" textmargintop="5" charspaceh="-40"/>

@@ -50,6 +50,10 @@ void draw_display_section(DebugContext& ctx) {
     if (ctx.game_hud) {
         ImGui::Checkbox("Game interface", ctx.game_hud);
     }
+    if (ctx.debug_buttons) {
+        ImGui::Checkbox("UI button bounds", ctx.debug_buttons);
+        help_marker("Outline enabled buttons in purple. Hover a button to highlight its hit area.");
+    }
     if (ctx.paused) {
         ImGui::Checkbox("Pause animation (Space)", ctx.paused);
     }

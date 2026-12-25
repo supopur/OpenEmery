@@ -85,6 +85,7 @@ class HudView {
     double last_ms() const { return last_ms_; } // CPU time of the last frame()
     // The original's debug overlay (--debug-overlay): frame rate, triangles and the scripts'
     // newest log line. set_frame_stats gives it the last frame's time and triangles.
+    bool& debug_buttons() { return list_.debug_buttons; }
     void set_debug_overlay(bool on) { debug_overlay_ = on; }
     // The HUD's size on top of its even scale (--ui-scale; ui::kMinUiScale..kMaxUiScale). After load().
     void set_ui_scale(float s) {

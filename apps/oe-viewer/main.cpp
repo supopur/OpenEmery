@@ -235,6 +235,7 @@ options:
   --ui-scale <x>           with --sim: the interface's size, 0.5 to 2 (1: the panels as high,
                            relative to the window, as the original's; they keep their shape and
                            sit at the window's edges, the world takes the rest)
+  --debug-buttons          outline clickable HUD and script buttons in purple
   --debug-overlay          with --sim: the original's debug overlay (em4.cfg's debug settings): frame
                            rate and triangles at the top left, the scripts' newest log line above
                            the navigator
@@ -752,6 +753,7 @@ struct Options {
     bool sim_traffic = false;    // send every vehicle and person somewhere at the start
     bool hud = true;             // with --sim: the game's interface
     bool debug_hud = false;      // --debug-hud: start with the developer debug overlay visible
+    bool debug_buttons = false;
     bool debug_overlay = false;  // --debug-overlay: the original's frame rate and script log lines
     float ui_scale = 1;          // --ui-scale: the HUD's size on top of its even scale
     std::string debug_panel;     // --debug-panel: a panel of it open from the start
@@ -1306,6 +1308,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             opt.hose_stress = static_cast<std::uint32_t>(std::max(0, std::atoi(next().c_str())));
         } else if (a == "--no-hud") {
             opt.hud = false;
+        } else if (a == "--debug-buttons") {
+            opt.debug_buttons = true;
         } else if (a == "--debug-overlay") {
             opt.debug_overlay = true;
         } else if (a == "--ui-scale") {
@@ -1569,6 +1573,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         // Before the simulation: it sets the clock.
         hud.load(loader, gpu, path, *sequence.catalog_mission, scene);
         hud.set_debug_overlay(opt.debug_overlay);
+        hud.debug_buttons() = opt.debug_buttons;
         hud.set_ui_scale(opt.ui_scale);
     }
     if (opt.sim && is_map) {
@@ -2660,6 +2665,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             ctx.paused = &paused;
             ctx.clip_time_ms = &time_ms;
             ctx.game_hud = hud.loaded() ? &game_hud : nullptr;
+            ctx.debug_buttons = hud.loaded() ? &hud.debug_buttons() : nullptr;
             ctx.graphics = &graphics;
             ctx.graphics_file = &graphics_file;
             ctx.stream = &stream;

@@ -1014,6 +1014,66 @@ std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_
 
 } // namespace
 
+TEST_CASE("server: DSI siren switches on the selected vehicle and the arrow dispatches a staffed van" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_DSI_DIR"))) {
+    vfs::Vfs vfs;
+    std::vector<std::string> errors;
+    auto game = mod_server(vfs, std::getenv("OE_DSI_DIR"), "Maps/SOM_Base.e4m", false, &errors, 42);
+    Player host(*game, "host", true);
+    step(*game, {&host});
+    auto& s = game->simulation();
+    const auto& world = s.world();
+    const auto van = world.find_by_name("ATV01");
+    const auto officer = world.find_by_name("ATP01");
+    REQUIRE(van);
+    REQUIRE(officer);
+    REQUIRE(s.selectable_by(host.client->player(), van));
+    REQUIRE(s.selectable_by(host.client->player(), officer));
+    const auto click = [&](const char* dialog, int node) {
+        REQUIRE(host.state().script_ui);
+        const auto& widgets = host.state().script_ui->widgets;
+        const auto panel = std::find_if(widgets.begin(), widgets.end(), [&](const model::Widget& w) {
+            return w.kind == model::WidgetKind::Dialog && w.icon.ends_with(dialog);
+        });
+        REQUIRE(panel != widgets.end());
+        host.client->command(sim::cmd::UiInput{panel->id, model::UiInputKind::Click, node});
+        step(*game, {&host}, 2);
+    };
+    host.client->command(sim::cmd::SetSelected{van, true});
+    step(*game, {&host});
+    REQUIRE(selected(host, van));
+    click("H-ECU.xml", 1);
+    CHECK(world.find_command(world.slot(van), "DummyHasSiren"));
+    CHECK(world.find_command(world.slot(van), "Dummy_Lights"));
+    click("H-ECU.xml", 1);
+    CHECK_FALSE(world.find_command(world.slot(van), "DummyHasSiren"));
+
+    // Wait for the alert. Clicking the arrow before any unit is ready gives a hint.
+    while (s.time() < 31) s.tick();
+    step(*game, {&host});
+    click("ChangeMap.xml", 2);
+    CHECK(std::any_of(s.messages().begin(), s.messages().end(), [](const auto& m) {
+        return m.text.find("at least 1 vehicle") != std::string::npos;
+    }));
+    net::Click target;
+    target.target = van;
+    target.position = world.position(world.slot(van));
+    host.client->send(net::Order{{officer}, "EnterCar", target, false, 0});
+    step(*game, {&host});
+    for (int i = 0; i < 500 && world.mover(van)->passengers.empty(); ++i) s.tick();
+    for (const auto& error : errors) FAIL_CHECK(error);
+    REQUIRE_FALSE(world.mover(van)->passengers.empty());
+    host.client->send(net::Order{{van}, "VCMDGetReady", {}, true, 0});
+    step(*game, {&host}, 2);
+    click("ChangeMap.xml", 2);
+    for (int i = 0; i < 60 && !game->map_change_pending(); ++i) game->step();
+    REQUIRE(game->map_change_pending());
+    auto map = game->advance_map();
+    REQUIRE(map);
+    CHECK(map->find("SOM_Mission") != std::string::npos);
+    for (const auto& error : errors) FAIL_CHECK(error);
+}
+
 TEST_CASE("server: DDR firefighting tutorial hands control to the player before the first injury" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_DDR_DIR"))) {
     vfs::Vfs vfs;

@@ -16,6 +16,17 @@ void UiDrawList::clear() {
     batches.clear();
 }
 
+void UiDrawList::button_outline(const UiRect& screen, const UiRect& clip, bool hovered) {
+    const auto r = screen.intersect(clip);
+    if (!(r.width() > 0 && r.height() > 0)) return;
+    const auto color = hovered ? 0xffffbaffu : 0xffff38bcu;
+    const float t = std::min({hovered ? 3.0f : 2.0f, r.width() * 0.5f, r.height() * 0.5f});
+    quad({r.x0, r.y0, r.x1, r.y0 + t}, {}, 0, color, r);
+    quad({r.x0, r.y1 - t, r.x1, r.y1}, {}, 0, color, r);
+    quad({r.x0, r.y0, r.x0 + t, r.y1}, {}, 0, color, r);
+    quad({r.x1 - t, r.y0, r.x1, r.y1}, {}, 0, color, r);
+}
+
 void UiDrawList::line(float x, float y, float end_x, float end_y, float width, std::uint32_t color,
                       const UiRect& clip) {
     const float dx = end_x - x, dy = end_y - y;

@@ -121,6 +121,36 @@ TEST_CASE("ui panel: picking goes front to back and skips transparent texels") {
     CHECK(p.id(p.pick(1000 + 15 * 2, 500 + 15 * 2, at).node) == "bg");
 }
 
+TEST_CASE("ui panel: debug outlines follow clipped button hits without changing picking") {
+    TestResources res;
+    ui::Panel p(read(R"(<dialog width="160" height="90">
+        <box x="10" y="5" width="30" height="40" canbepicked="false" useclipping="true">
+            <togglebutton id="siren" x="10" y="10" width="25" height="20"/>
+        </box>
+        <button id="hidden" x="60" width="20" height="20"/>
+        <button id="pass" x="90" width="20" height="20" canbepicked="false"/>
+        <button id="disabled" x="120" width="20" height="20"/>
+    </dialog>)"), res);
+    p.node(p.find("hidden")).visible = false;
+    p.node(p.find("disabled")).enabled = false;
+    const ui::UiPlacement at{100, 40, 2};
+    const render::UiRect screen{0, 0, 500, 300};
+    render::UiDrawList list;
+    p.draw(list, at, screen, 0);
+    CHECK(list.empty());
+    list.debug_buttons = true;
+    p.draw(list, at, screen, 0);
+    REQUIRE(list.vertices.size() == 16);
+    for (const auto& v : list.vertices) {
+        CHECK(v.x >= 140);
+        CHECK(v.x <= 180);
+        CHECK(v.y >= 70);
+        CHECK(v.y <= 110);
+    }
+    CHECK(p.pick(141, 71, at).node == p.find("siren"));
+    CHECK_FALSE(p.pick(181, 71, at));
+}
+
 TEST_CASE("ui panel: states pick their look") {
     TestResources res;
     ui::Panel p(read(kDialog), res);

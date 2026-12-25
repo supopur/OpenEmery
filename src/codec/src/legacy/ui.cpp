@@ -159,6 +159,13 @@ model::UiLook look_from(const Attributes& a) {
     model::UiLook l;
     if (const auto* s = get(a, "image")) {
         l.image = std::string(trim(*s));
+        // Some dialogs use a doubled mount separator for button artwork.
+        // Normalize only known UI image prefixes, leaving VFS path rules intact.
+        const auto sep = l.image->find("::");
+        if (sep == 3 || sep == 4) {
+            const auto mount = lower(std::string_view(*l.image).substr(0, sep));
+            if (mount == "mod" || mount == "base") l.image->erase(sep, 1);
+        }
     }
     if (const auto* s = get(a, "imagecolor")) {
         l.image_color = parse_ui_color(*s);

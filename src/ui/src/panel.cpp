@@ -507,6 +507,11 @@ void Panel::draw_node(render::UiDrawList& list, int i, const UiPlacement& at, co
     for (auto it = n.children.rbegin(); it != n.children.rend(); ++it) {
         draw_node(list, *it, at, child_clip, time, dx, dy, item, item_hovered, item_held);
     }
+    if (list.debug_buttons && e.pickable && n.enabled && (!item || item->enabled) &&
+        (e.kind == UiKind::Button || e.kind == UiKind::ToggleButton ||
+         e.kind == UiKind::ListPrev || e.kind == UiKind::ListNext)) {
+        list.button_outline(screen, clip, hovered);
+    }
 }
 
 int Panel::list_template(int list) const {

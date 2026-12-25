@@ -47,6 +47,8 @@ struct UiDrawList {
     std::vector<UiVertex> vertices;
     std::vector<std::uint32_t> indices;
     std::vector<UiBatch> batches;
+    bool debug_buttons = false; // per view, retained across clear()
+    void button_outline(const UiRect& screen, const UiRect& clip, bool hovered);
 
     void clear();
     bool empty() const { return indices.empty(); }

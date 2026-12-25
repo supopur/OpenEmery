@@ -693,6 +693,11 @@ void ScriptUi::draw_node(render::UiDrawList& list, int i) const {
         break;
     }
     }
+    if (list.debug_buttons && n.enabled &&
+        (w.kind == WidgetKind::Button || w.kind == WidgetKind::Checkbox ||
+         (w.kind == WidgetKind::WorldLabel && w.checked))) {
+        list.button_outline(to_screen(r), {0, 0, layout_width_ * scale_, layout_height_ * scale_}, hovered);
+    }
     for (const int c : n.children) {
         draw_node(list, c);
     }

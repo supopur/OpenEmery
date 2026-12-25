@@ -84,6 +84,10 @@ on → pressed).
 | `contentTopEdge`, `elementHeight`, `numDisplayElements` | list rows: first row's y, row height, rows shown | likely (vehicle list: 14, 61, 9 fill the 600-high window) |
 | `fixedknobsize`, `enforceSelection`, `adjustToParent`, … | kept in `UiElement::extra`; meaning **unknown** | unknown |
 
+For `image` attributes the reader also accepts `mod::` and `base::` as
+spellings of `mod:` and `base:`. Dienst Speciale Interventies uses
+`mod::` for several button images. The VFS path rules stay unchanged.
+
 ## The in-game HUD
 
 Where the game puts each dialog is decided by the program, not the files (most say
