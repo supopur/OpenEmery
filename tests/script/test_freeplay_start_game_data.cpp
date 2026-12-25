@@ -280,6 +280,7 @@ TEST_CASE("KH: a call is on the callout list with its place before it is reveale
 TEST_CASE("BFERF: the quick attack gets the crew out with a hose and the fire goes out" *
           doctest::skip(!has_mod("BFERF v1.0.2"))) {
     FreePlay game;
+    game.load_collision = true; // Use the station walls so the crew can reach the vehicle inside.
     REQUIRE(game.start("BFERF v1.0.2"));
     const ObjectId desk = game.spawn(ObjectKind::Vehicle, "mod:Prototypes/Vehicles/__Leitstand/BFE_ALL.e4p",
                                      "BFE_ALL", kNoObject, 0, 0);
@@ -293,7 +294,11 @@ TEST_CASE("BFERF: the quick attack gets the crew out with a hose and the fire go
         crew.push_back(game.spawn(ObjectKind::Person, "mod:Prototypes/Persons/__ Bieberfelde/FFM.e4p", "01_46_01",
                                   engine, 400, 300.0f * static_cast<float>(k)));
     }
-    for (const ObjectId id : crew) CHECK(game.order("EnterCar", id, engine));
+    for (const ObjectId id : crew) {
+        REQUIRE(game.order("EnterCar", id, engine));
+        REQUIRE(sim.world().mover(id));
+        CHECK(sim.world().mover(id)->vehicle == engine);
+    }
     sim.execute(cmd::AssignCommand{crew[1], "PcmdPumpSwitch"});
     sim.execute(cmd::AssignCommand{engine, "ALARM_DUMMY"});
 
@@ -315,6 +320,7 @@ TEST_CASE("BFERF: the quick attack gets the crew out with a hose and the fire go
 TEST_CASE("BFERF: a paramedic fetches the emergency backpack from his own vehicle" *
           doctest::skip(!has_mod("BFERF v1.0.2"))) {
     FreePlay game;
+    game.load_collision = true; // Use the station walls so the crew can reach the vehicle inside.
     REQUIRE(game.start("BFERF v1.0.2"));
     const ObjectId desk = game.spawn(ObjectKind::Vehicle, "mod:Prototypes/Vehicles/__Leitstand/BFE_ALL.e4p",
                                      "BFE_ALL", kNoObject, 0, 0);

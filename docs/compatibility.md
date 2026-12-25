@@ -30,6 +30,13 @@ Mod files are never committed. They live in the gitignored `reference/mods/` fol
 | `reference/mods/Kralovske Hradiste mod/` | Králové Hradiště, the project's own mod (authors: voj, Antiphon, OG Experience) | 0.1 | 1.3 | 4.5 GB; Czech; appears to build on BFERF (ships its FMS tool and `1_TOOLS_BY_BFEMP`, scripts reference `__ Bieberfelde` prototypes) |
 | `reference/mods/ROBMP/` | Rosenburg Modifikation | 1.1 | 1.3 | German, volunteer stations |
 
+### BFERF station equipment
+
+The quick attack and emergency backpack tests use the server's station
+walls (`FreePlay::load_collision`). The fallback footprint covers the
+garage bays. With it, a crew member can accept a boarding or equipment
+order and stop outside the station without reaching the vehicle.
+
 ### Welfordshire station panels
 
 The free play map saves different command lists for four instances of one
