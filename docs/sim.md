@@ -1704,6 +1704,9 @@ the same is **unknown**.
   which make their cells road over land and water (bridges), but not over areas that
   restrict the road (gates, barricades). Types that let both cars and boats in (e.g.
   "Freely accessible", used for script areas) change nothing.
+- When a vehicle starts outside the playable area, the lane probe accepts
+  other outside cells along its approach. It still checks gates, obstacles and
+  traffic. Inside the playable area the usual boundary checks apply.
 - Grid fallback: A* over 8 neighbours (no cutting corners), cost divided by the speed factor,
   octile heuristic, a budget of 150,000 expanded cells; the result is shortened by
   line of sight. Searches reuse their buffers and do not allocate in steady state.
@@ -2273,11 +2276,14 @@ the others keep their cameras. A script names one with `OECamera::SetTargetPlaye
 `ClearTargetPlayer()` goes back to the default, `GetTargetPlayer()` reads it; the choice is the host's, not
 replicated). `Camera::Get*`, `IsCameraTransitioning` and the other queries read the target's camera.
 `StartCutScene` marks the target's camera as in a cut-scene (`ScriptCamera::cutscene`: the view takes no
-input and remembers its camera); `EndCutScene` and the end of the mission let every such camera go.
+world input and remembers its camera); `EndCutScene` and the end of the mission let every such camera go.
 The base game's missions never name a player, so in single-player everything is the host's.
 
 **Viewer presentation.** With the HUD loaded, a cut-scene suppresses gameplay input,
-markers and the HUD for the targeted camera. The bars use 12% of the screen at each edge
+markers and the normal HUD for the targeted camera. Mission help text appears as a
+wrapped caption. Script controls such as a skip button still accept clicks unless
+a movie, a notice or an explicit interface hide takes precedence.
+The bars use 12% of the screen at each edge
 (no fade, original dimensions **unknown**). A standalone request for bars reaches all views.
 `Audio::PlayVideo` queues a mounted movie path as a numbered Video message. The viewer
 uses the supervisor's MPEG player, fits the picture to the screen and routes its sound to
@@ -2436,7 +2442,8 @@ and hint), `Game::ShowEvent` and a mission's end comment.
 - **Tables.** The host's `set_game_string` lookup; the server fills it with every table of
   `Specs/metastrings.xml` (`codec::legacy::load_string_tables`). The manifest and each `mod:`
   file are read mod first, then base game, and a later table replaces an earlier entry, so a
-  mod's text wins over the base game's. KH's `FHint_25` is in its `Strings/hints.xml`.
+  mod's text wins over the base game's. The server first checks the exact key, then
+  accepts a unique match ignoring ASCII case. KH's `FHint_25` is in its `Strings/hints.xml`.
 - **A name with no entry** is shown as it is (**likely**: scripts also pass plain text).
 - **A caller's video.** KH passes `mod:Lang/de/Melder/EVENT_FEU1` to `Mission::PlayComment` and to
   the ticker. The path is itself a key of the mod's `Lang/de/supervevents.xml` (the call's title),
@@ -2618,6 +2625,9 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   the point. Right-clicking a selected unit targets each caller itself and may pick a
   command for the next click. A double-click uses the first eligible double-clickable
   command on that unit. See [default actions](legacy/scripts.md#default-actions).
+- In single-player missions, a civilian with commands saved on the map placement
+  can be selected before the mission makes them commandable. This uses the same
+  inspection flag as multiplayer dispatch panels and leaves ownership unchanged.
 - Left click gives priority to a single selectable person whose projected model rectangle
   contains the cursor. For zero or several such people, the nearest selectable hit along
   the camera ray wins. People use posed boxes. Vehicles use a box to reject misses,
@@ -3311,6 +3321,10 @@ multiplier (default 1), even on maps that provide no success comment.
 `StartCutScene` pauses running mission timers while timers started during the cutscene
 continue to run. False temporarily sets camera limits to 100 and 100000.
 True keeps the limits. Exit restores saved limits, game speed and timer holds.
+For a cutscene started on the mission activation tick, OpenEmery also holds
+the fire simulation until the scene ends. Fires remain visible and scripts can
+still ignite or extinguish them. This keeps the player from losing civilians to
+a spreading fire during a long introduction. Later cutscenes leave fires running.
 
 **Guidance effects.** `CreateAreaLightsAroundTrigger` samples the trigger perimeter
 at the requested spacing (up to 128 named markers). Scripts can show or hide them

@@ -165,6 +165,29 @@ template <class E> bool has_any_event(const std::vector<Event>& events) {
 
 } // namespace
 
+TEST_CASE("fire: an opening mission cutscene holds fire until the player gets control") {
+    FireWorld w;
+    const auto crate = w.spawn(ObjectKind::Object, "crate.e4p", {});
+    w.sim.execute(cmd::Ignite{crate, {}, 0});
+    w.sim.set_mission_handler([](const MissionCall&) { return 0; });
+    w.sim.execute(cmd::SetMissionActive{true});
+    w.sim.execute(cmd::SetMissionCutscene{true});
+    w.sim.execute(cmd::StartMissionTimer{"intro", 1, false, false});
+    const float initial = w.fire().heat_release(crate);
+    w.run(5);
+    CHECK_FALSE(w.sim.is_mission_timer_started("intro"));
+    REQUIRE(w.fire().is_burning(crate));
+    CHECK(w.fire().heat_release(crate) == initial);
+
+    w.sim.execute(cmd::SetMissionCutscene{false});
+    w.run(2);
+    const float resumed = w.fire().heat_release(crate);
+    CHECK(resumed > initial);
+    w.sim.execute(cmd::SetMissionCutscene{true});
+    w.run(2);
+    CHECK(w.fire().heat_release(crate) > resumed);
+}
+
 TEST_CASE("fire: scripted vehicle smoke gives time to cool before ignition") {
     FireWorld w;
     const auto car = w.spawn(ObjectKind::Vehicle, "car.e4p", {600, 0, 0});
@@ -311,6 +334,24 @@ TEST_CASE("fire: original heat falloff uses the receiving point's inner radius")
     sim.execute(cmd::Ignite{large, {}});
     sim.tick();
     CHECK(sim.fire().temperature(large) == doctest::Approx(100.0f * sim.dt()));
+}
+
+TEST_CASE("fire: original fire points respect their heat range for people too") {
+    auto setup = FireWorld::setup({});
+    setup.fire.original = true;
+    setup.fire.prototypes["small"] = single_child_proto("LegacyKitchen", 30, 80);
+    Simulation sim(setup);
+    const auto source = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "small", "", {}, 0, kNoPlayer});
+    const auto near_person = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "person.e4p", "", {20, 0, 0}, 0, kNoPlayer});
+    const auto far_person = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "person.e4p", "", {140, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Ignite{source, {}});
+    for (int i = 0; i < 120; ++i) sim.tick();
+    CHECK(sim.fire().heat_dose(near_person) > 0);
+    CHECK(sim.fire().heat_dose(far_person) == 0);
+    CHECK(sim.fire().smoke_fed(far_person) > 0);
 }
 
 TEST_CASE("fire: mission counts exclude burning people and vehicles") {

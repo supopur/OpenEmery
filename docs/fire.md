@@ -41,6 +41,9 @@ with Realistic. The following material behaviour is confirmed for individual fir
 
 Spread and firefighting are approximations. The server applies squared heat falloff
 over the source's outer range, using the distance to the receiving point's inner radius.
+For people outside direct flame contact, Original applies that same range factor
+to radiant flux before accumulating thermal dose. Smoke still travels separately.
+This avoids injuries from distant, small fire points in the DDR tutorial.
 Script actions use their energy
 values through the common flow interface (base hand line 20, extinguisher 12.5,
 cannon 25). A directed stream on an object without declared fire classes focuses

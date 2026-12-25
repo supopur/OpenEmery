@@ -75,6 +75,24 @@ search and the arrival of 821 with six crew. The search used to show
 a vehicle unavailable hint before it had checked all candidates. See
 the [interpreter changes](../third_party/cint/README.md).
 
+### DDR Modifikation
+
+The first campaign tutorial introduces four vehicles and five responders over
+156 simulation seconds. Three objects start burning on the map. Any injury
+fails the mission, so the [opening cutscene](sim.md) holds fire progression.
+When the bars disappear, select the waving woman. The mission gives her
+control on its next one-second timer. Send her to a phone booth to call
+the fire brigade.
+
+The tutorial boards both crews in a single pass through the unfiltered
+`Game::GetGameObjects()` list. OpenEmery returns that list in object ID order
+so both trucks precede their crew. In file order some crew appear first and
+the second truck leaves empty. This ordering is inferred from the mission.
+
+Set `OE_GAME_DIR` and `OE_DDR_DIR` to run the DDR server test. It checks both
+the full introduction and the skip button through the phone call and the
+arrival of the first engine with five crew in Original fire mode.
+
 ### Welfordshire station panels
 
 The free play map saves different command lists for four instances of one

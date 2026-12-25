@@ -150,6 +150,10 @@ Simulation::LaneProbe Simulation::probe_lane(const Mover& m, const LanePath& lan
         others[count++] = {op, o.heading, standing ? 0.0f : o.speed, &o.params};
     });
 
+    // A mission can dispatch a staged unit along an approach road outside
+    // the playable area. Its starting terrain is no obstacle to driving in.
+    const auto start = grid_.cell_at(here.x, here.y);
+    const bool arriving = start && grid_.type_of_cell(*start) == NavGrid::kOutside;
     const auto clear = [&](Vec3 c, float heading, float margin, float time) {
         Obstacle box;
         box.x = c.x;
@@ -165,9 +169,9 @@ Simulation::LaneProbe Simulation::probe_lane(const Mover& m, const LanePath& lan
                 for (const float ac : {-1.0f, 1.0f}) {
                     const float x = c.x + cs * al * hl - sn * ac * box.half_width;
                     const float y = c.y + sn * al * hl + cs * ac * box.half_width;
-                    if (!grid_.passable(m.params.mover_class, x, y)) {
-                        return false;
-                    }
+                    if (grid_.passable(m.params.mover_class, x, y)) continue;
+                    const auto cell = grid_.cell_at(x, y);
+                    if (!arriving || !cell || grid_.type_of_cell(*cell) != NavGrid::kOutside) return false;
                 }
             }
         }

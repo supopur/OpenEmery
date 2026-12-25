@@ -456,6 +456,12 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             const std::optional<model::PersonTraits> traits =
                 setup.person_traits ? setup.person_traits(o) : std::nullopt;
             add_person(id, o.prototype, traits ? &*traits : nullptr, false);
+            // A mission may wait for a click before promoting a civilian to a squad
+            // member. Only offer inspection, and only for commands on this placement.
+            if (!setup.multiplayer && !setup.freeplay && !o.commands.empty() &&
+                persons_.find(id)->role == PersonRole::Civilian) {
+                world_.set_flags(m.slot, world_.flags(m.slot) | kPublicSelection);
+            }
         }
         // The original starts placed units at multiplayer index zero (our host). Allow
         // inspection of map controls such as dispatch panels without granting orders.
@@ -7928,7 +7934,11 @@ void Simulation::tick() {
     stats_.movement_ms = ms_since(t1);
     update_weather(); // this tick's jets are known, the fire model reads the weather next
     const auto t2 = Clock::now();
-    fire_.update(world_, dt_, fire_events_);
+    // An opening sequence can run for minutes before the player gets control.
+    // Leave placed fires visible and dispatch scripted events, but hold their simulation.
+    if (!(mission_.opening_cutscene && mission_.status.cutscene)) {
+        fire_.update(world_, dt_, fire_events_);
+    }
     resolve_explosions();
     take_fire_events();
     stats_.fire_ms = ms_since(t2);

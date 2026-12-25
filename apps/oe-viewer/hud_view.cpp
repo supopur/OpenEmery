@@ -804,6 +804,37 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         list_.quad({0, screen_height * 0.88f, w, screen_height}, {}, 0, 0xff000000u, screen_rect);
     };
 
+    // Pointer, in the window's pixels.
+    ui::HudInput in;
+    in.mouse_x = input.mouse_x;
+    in.mouse_y = input.mouse_y;
+    in.left_down = input.left_button;
+    in.left_pressed = input.left_pressed;
+    // A quick click (a trackpad tap) goes down and up within one frame.
+    in.left_released = (left_was_down_ || input.left_pressed) && !input.left_button;
+    in.right_down = input.right_button;
+    in.right_pressed = input.right_pressed;
+    in.right_released = (right_was_down_ || input.right_pressed) && !input.right_button;
+    in.ctrl = input.is_held(drivers::Key::Ctrl);
+    in.wheel = input.wheel;
+    left_was_down_ = input.left_button;
+    right_was_down_ = input.right_button;
+    const auto update_script_ui = [&](bool close_menu) {
+        script_ui_events_.clear();
+        script_ui_->update(view.latest ? view.latest->script_ui : nullptr, in, in.wheel,
+                           static_cast<float>(width), static_cast<float>(height), hud_->scale(), script_ui_events_);
+        if (close_menu) { // closes a full-screen menu
+            if (const auto closed = script_ui_->close_fullscreen()) {
+                script_ui_events_.push_back(*closed);
+            }
+        }
+        if (game) {
+            for (const ui::ScriptUiEvent& e : script_ui_events_) {
+                game->command(sim::cmd::UiInput{e.widget, e.kind, e.value});
+            }
+        }
+    };
+
     // What to show. The same HudData every frame, so its storage is reused.
     ui::HudData& data = data_;
     data.symbols.clear();
@@ -864,7 +895,31 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
             sim.set_pointer_over_world(false);
             if (!movie) letterbox();
             const bool notice = !movie && !nav.notice.empty();
-            if (renderer_) renderer_->show_cursor(notice);
+            // The camera is locked, but the mission can show instructions and
+            // supply its own skip dialog. Keep world and normal HUD input blocked.
+            const bool scene_ui = scene_running && !movie && !notice && !nav.interface_hidden;
+            const bool controls = scene_ui && snap.script_ui && !snap.script_ui->widgets.empty();
+            if (scene_ui && !data.hint.empty()) {
+                const render::UiRect caption{w * 0.04f, screen_height * 0.88f, w * 0.96f, screen_height};
+                if (!bars) list_.quad(caption, {}, 0, kNoticeShade, screen_rect);
+                render::UiTextStyle style;
+                style.font = resources_->font("mod:Fonts/arial_8");
+                style.scale = std::max(0.75f, std::min(w / 960, screen_height / 600));
+                style.halign = model::UiHAlign::Center;
+                style.valign = model::UiVAlign::Center;
+                style.single_line = false;
+                if (style.font) {
+                    style.char_spacing = style.font->natural_char_spacing(-6.0f);
+                    render::draw_text(list_, data.hint, caption, style, caption);
+                }
+            }
+            if (controls) {
+                script_ui_->set_projector({});
+                script_ui_->set_hud_rects({}, {});
+                update_script_ui(false);
+                script_ui_->draw(list_);
+            }
+            if (renderer_) renderer_->show_cursor(notice || controls);
             if (notice) {
                 render::UiTextStyle style;
                 style.font = resources_->font("mod:Fonts/arial_8");
@@ -1127,21 +1182,6 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
         }
     }
     data.fleet = fleet_shown_;
-    // Pointer, in the window's pixels.
-    ui::HudInput in;
-    in.mouse_x = input.mouse_x;
-    in.mouse_y = input.mouse_y;
-    in.left_down = input.left_button;
-    in.left_pressed = input.left_pressed;
-    // A quick click (a trackpad tap) goes down and up within one frame.
-    in.left_released = (left_was_down_ || input.left_pressed) && !input.left_button;
-    in.right_down = input.right_button;
-    in.right_pressed = input.right_pressed;
-    in.right_released = (right_was_down_ || input.right_pressed) && !input.right_button;
-    in.ctrl = input.is_held(drivers::Key::Ctrl);
-    in.wheel = input.wheel;
-    left_was_down_ = input.left_button;
-    right_was_down_ = input.right_button;
     const auto leave_mouse = [&in] {
         in.mouse_x = in.mouse_y = -1;
         in.left_down = in.left_pressed = in.left_released = false;
@@ -1224,19 +1264,7 @@ drivers::InputFrame HudView::frame(const drivers::InputFrame& raw, SimView& sim,
             return true;
         });
     }
-    script_ui_events_.clear();
-    script_ui_->update(view.latest ? view.latest->script_ui : nullptr, in, in.wheel,
-                       static_cast<float>(width), static_cast<float>(height), hud_->scale(), script_ui_events_);
-    if (input.was_pressed(drivers::Key::Escape) && !over_options) { // closes a full-screen menu
-        if (const auto closed = script_ui_->close_fullscreen()) {
-            script_ui_events_.push_back(*closed);
-        }
-    }
-    if (game) {
-        for (const ui::ScriptUiEvent& e : script_ui_events_) {
-            game->command(sim::cmd::UiInput{e.widget, e.kind, e.value});
-        }
-    }
+    update_script_ui(!over_options && input.was_pressed(drivers::Key::Escape));
     const bool over_panel = over_options || script_ui_->captures_mouse();
     if (over_panel) {
         leave_mouse();

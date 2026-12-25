@@ -570,8 +570,11 @@ ActorList GetActors(ActorType type) {
 
 GameObjectList GetGameObjects() {
     GameObjectList l;
-    std::tie(l.oe_list_id_, l.oe_list_gen_) =
-        bridge::alloc_list(collect_game_objects(std::nullopt, false, std::nullopt));
+    auto objects = collect_game_objects(std::nullopt, false, std::nullopt);
+    // Mission setup can bind a vehicle and board its later-created crew in
+    // one pass. Map storage order (and swap removal) need not follow IDs.
+    std::ranges::sort(objects, {}, &bridge::HandleItem::id);
+    std::tie(l.oe_list_id_, l.oe_list_gen_) = bridge::alloc_list(std::move(objects));
     return l;
 }
 

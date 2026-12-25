@@ -761,9 +761,11 @@ bool SimView::selectable(const sim::ObjectState* o) const {
         (o->pose.bits & sim::kPoseStretcher)) {
         return false; // pick the carrier when the two people overlap
     }
-    if (!(o->flags & (sim::kPlayerUnit | sim::kInjured | sim::kDead)))
+    if (o->flags & (sim::kInjured | sim::kDead | sim::kPublicSelection))
+        return true;
+    if (!(o->flags & sim::kPlayerUnit))
         return false;
-    if (!lan_ || (o->flags & (sim::kInjured | sim::kDead | sim::kPublicSelection)))
+    if (!lan_)
         return true;
     const auto* unit = link_->client().object(o->id);
     return unit && link_->client().welcome().can_select_owner(unit->owner);

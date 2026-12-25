@@ -85,6 +85,7 @@ struct MissionState {
     MissionStatus status;
     std::vector<MissionObjective> objectives;
     bool had_objective = false; // one was ever added (IsDefaultLogicPositive)
+    bool opening_cutscene = false; // started on the mission activation tick
     std::vector<MissionTimer> timers;
     std::optional<float> saved_speed;
     bool restore_height_limits = false;

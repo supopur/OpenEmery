@@ -89,6 +89,23 @@ TEST_CASE("simulation: a vehicle drives along the streets to a clicked point") {
     CHECK(distance_xy(position_of(sim, car), {800, 900, 0}) < 150);
 }
 
+TEST_CASE("simulation: a vehicle can drive in from a staging road outside the playable area") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-1850, 0, 0}, {0, 0, 0}, {1800, 0, 0}}, 180);
+    map.cell_grid.resize(256 * 256);
+    for (int row = 0; row < 256; ++row) {
+        std::fill_n(map.cell_grid.begin() + row * 256, 128, 255); // west of the boundary
+    }
+    const ObjectId engine{7};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, engine.value, {-1600, -70, 0}));
+    Simulation sim(map, {});
+    sim.execute(cmd::MoveTo{engine, {1400, -70, 0}});
+    for (int i = 0; i < 40; ++i) sim.tick();
+    CHECK(position_of(sim, engine).x > -1250);
+    CHECK(run_until_idle(sim, engine, 15));
+    CHECK(position_of(sim, engine).x > 1100);
+}
+
 TEST_CASE("simulation: a blocked final approach preserves the street around a block") {
     auto map = test::flat_map();
     test::add_street(map, {{-1600, -800, 0}, {1500, -800, 0}, {1500, 800, 0}, {-1600, 800, 0}}, 150);
@@ -390,6 +407,33 @@ TEST_CASE("simulation: action queue insert modes") {
     sim.submit(cmd::ClearActions{p});
     sim.tick();
     CHECK(sim.world().mover(p)->actions.empty());
+}
+
+TEST_CASE("simulation: a mission civilian with placed commands can be selected before promotion") {
+    auto map = test::flat_map();
+    auto helper = placed(model::MapObjectKind::Person, 7, {});
+    helper.commands = {"MoveTo"};
+    map.objects.push_back(helper);
+    map.objects.push_back(placed(model::MapObjectKind::Person, 8, {500, 0, 0}));
+    SimSetup setup;
+    SUBCASE("campaign") {
+        Simulation sim(map, setup);
+        CHECK(sim.selectable_by(kHostPlayer, ObjectId{7}));
+        CHECK_FALSE(sim.is_player_unit(ObjectId{7}));
+        CHECK_FALSE(sim.selectable_by(kHostPlayer, ObjectId{8}));
+        sim.execute(cmd::SetSelectable{ObjectId{7}, false});
+        CHECK_FALSE(sim.selectable_by(kHostPlayer, ObjectId{7}));
+    }
+    SUBCASE("free play") {
+        setup.freeplay = true;
+        Simulation sim(map, setup);
+        CHECK_FALSE(sim.selectable_by(kHostPlayer, ObjectId{7}));
+    }
+    SUBCASE("multiplayer") {
+        setup.multiplayer = true;
+        Simulation sim(map, setup);
+        CHECK_FALSE(sim.selectable_by(kHostPlayer, ObjectId{7}));
+    }
 }
 
 TEST_CASE("simulation: everyone can inspect a map control until a player is assigned") {

@@ -1777,11 +1777,17 @@ void FireSystem::spread(const World& world, float dt) {
                 flux = 0.0f;
             }
 
-            if (original_point(t)) {
+            const auto original_falloff = [&] {
+                const float f = std::clamp(1.0f - (d_wu - inner_[t]) / std::max(1.0f, outer_[s]), 0.0f, 1.0f);
+                return f * f;
+            };
+            if (original_ && (flags_[t] & kPersonFire)) {
+                // The person damage model consumes radiant flux, but the fire point's
+                // authored range still bounds its reach. Preserve direct flame contact.
+                if (!touch) flux *= original_falloff();
+            } else if (original_point(t)) {
                 // Heat is in material temperature units per second, with squared falloff.
-                const float falloff = std::clamp(1.0f - (d_wu - inner_[t]) /
-                                                  std::max(1.0f, outer_[s]), 0.0f, 1.0f);
-                flux = temperature_of(s) * falloff * falloff;
+                flux = temperature_of(s) * original_falloff();
                 // Keep interior heat within the owning structure. Smoke is
                 // evaluated separately below, including for nearby people.
                 if (!same_owner && (s_inside || t_inside) && owners_[s] && owners_[t]) {

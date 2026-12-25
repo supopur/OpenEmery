@@ -376,6 +376,7 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
                 }
             }
             mission_.status.cutscene = scene->running;
+            mission_.opening_cutscene = scene->running && mission_running() && tick_ == mission_.started_tick;
         }
         if (scene->running) {
             const PlayerId target = scene->player != kNoPlayer ? scene->player : camera_player();

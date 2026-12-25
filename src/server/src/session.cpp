@@ -893,13 +893,22 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         sim.execute(sim::cmd::SetDayCycle{options.day_cycle->night_from, options.day_cycle->night_to});
     }
     if (options.scripts) {
-        const auto game_string = [strings](std::string_view key) -> std::optional<std::string> {
-            if (const std::string* s = strings->find(key)) {
-                return *s;
-            }
+        // A mission may use different capitalization from its language table.
+        // Prefer exact IDs and leave ambiguous case variants unresolved.
+        std::unordered_map<std::string, const std::string*> folded;
+        folded.reserve(strings->entries.size());
+        for (const auto& [key, text] : strings->entries) {
+            const auto [it, unique] = folded.emplace(lower_ascii(key), &text);
+            if (!unique) it->second = nullptr;
+        }
+        auto game_string = [strings, folded = std::move(folded)](std::string_view key)
+                                     -> std::optional<std::string> {
+            if (const std::string* s = strings->find(key)) return *s;
+            const auto it = folded.find(lower_ascii(std::string(key)));
+            if (it != folded.end() && it->second) return *it->second;
             return std::nullopt;
         };
-        load_command_scripts(vfs, options, *session, game_string);
+        load_command_scripts(vfs, options, *session, std::move(game_string));
     }
     if (session->scripts) {
         session->scripts->set_simulation(&sim);

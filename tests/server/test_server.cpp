@@ -977,9 +977,9 @@ TEST_CASE("server: a mod's siren command reaches every client as a looping sound
 
 namespace {
 
-std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_dir, bool multiplayer = true,
-                                                 std::vector<std::string>* errors = nullptr,
-                                                 std::uint32_t seed = 0) {
+std::unique_ptr<server::GameServer> mod_server(vfs::Vfs& vfs, const char* mod_dir, const char* map,
+                                               bool multiplayer, std::vector<std::string>* errors,
+                                               std::uint32_t seed) {
     std::filesystem::path game = std::getenv("OE_GAME_DIR");
     if (std::filesystem::is_directory(game / "Data"))
         game /= "Data";
@@ -991,7 +991,7 @@ std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_
     vfs.add_mount("mod", std::move(*mod));
     server::ServerOptions options;
     options.random_seed = seed;
-    options.map = multiplayer ? "Maps/multiplayer.e4m" : "Maps/freeplay.e4m";
+    options.map = map;
     options.multiplayer = multiplayer;
     if (multiplayer) options.policy = sim::ControlPolicy::Owner;
     options.log = [errors](const std::string& message) {
@@ -1005,7 +1005,121 @@ std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_
     return std::move(*created);
 }
 
+std::unique_ptr<server::GameServer> freeplay_mod(vfs::Vfs& vfs, const char* mod_dir, bool multiplayer = true,
+                                                 std::vector<std::string>* errors = nullptr,
+                                                 std::uint32_t seed = 0) {
+    return mod_server(vfs, mod_dir, multiplayer ? "Maps/multiplayer.e4m" : "Maps/freeplay.e4m",
+                      multiplayer, errors, seed);
+}
+
 } // namespace
+
+TEST_CASE("server: DDR firefighting tutorial hands control to the player before the first injury" *
+          doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_DDR_DIR"))) {
+    vfs::Vfs vfs;
+    std::vector<std::string> errors;
+    auto game = mod_server(vfs, std::getenv("OE_DDR_DIR"), "Maps/tut/t01.e4m", false, &errors, 42);
+    Player host(*game, "host", true);
+    step(*game, {&host});
+    auto& s = game->simulation();
+    const auto& world = s.world();
+    REQUIRE(s.mission_status().cutscene);
+    REQUIRE(s.mission_status().black_bars);
+    REQUIRE(s.fire().num_burning_objects() > 0);
+    for (const auto* name : {"fw_lf", "fw_tlf"}) {
+        const auto* truck = world.mover(world.find_by_name(name));
+        REQUIRE(truck);
+        CHECK(truck->passengers.size() == 5);
+    }
+
+    SUBCASE("watch the whole introduction") {
+        int vehicles = 0, people = 0;
+        sim::ObjectId previous{};
+        // Run the long presentation without serializing every frame.
+        while (s.mission_status().cutscene && s.time() < 180) {
+            s.tick();
+            if (s.tick_count() % 10 != 0) continue;
+            const auto unit = world.find_by_name("newV_or_P");
+            if (unit && unit != previous) {
+                previous = unit;
+                const auto kind = world.kind(world.slot(unit));
+                if (kind == sim::ObjectKind::Vehicle) ++vehicles;
+                if (kind == sim::ObjectKind::Person) ++people;
+            }
+        }
+        CHECK(vehicles == 4);
+        CHECK(people == 5);
+        // The script spells the key differently from the language table.
+        CHECK(std::any_of(s.messages().begin(), s.messages().end(), [](const auto& m) {
+            return m.text.starts_with("LF16");
+        }));
+    }
+    SUBCASE("skip using the tutorial dialog") {
+        REQUIRE(host.state().script_ui);
+        const auto& widgets = host.state().script_ui->widgets;
+        const auto dialog = std::find_if(widgets.begin(), widgets.end(), [](const model::Widget& w) {
+            return w.kind == model::WidgetKind::Dialog;
+        });
+        REQUIRE(dialog != widgets.end());
+        host.client->command(sim::cmd::UiInput{dialog->id, model::UiInputKind::Click, 2});
+    }
+    step(*game, {&host}, 2);
+    REQUIRE(s.mission_status().result == sim::MissionResult::Running);
+    CHECK_FALSE(s.mission_status().cutscene);
+    CHECK_FALSE(s.mission_status().black_bars);
+    CHECK(s.mission_counter("Injured Persons") == 0);
+    REQUIRE(s.has_mission_objective("DDRMOD_T01_Wave"));
+
+    const auto woman = world.find_by_name("p_wave");
+    REQUIRE(woman);
+    const auto* visible = host.state().find(woman);
+    REQUIRE(visible);
+    CHECK((visible->flags & sim::kPublicSelection) != 0);
+    CHECK((visible->flags & (sim::kCommandable | sim::kHidden | sim::kNotSelectable)) == 0);
+    REQUIRE(s.selectable_by(host.client->player(), woman));
+    const auto bystander = world.find_by_name("p_inside");
+    REQUIRE(bystander);
+    CHECK_FALSE(s.selectable_by(host.client->player(), bystander));
+    host.client->command(sim::cmd::SetSelected{woman, true});
+    step(*game, {&host}, 25);
+    REQUIRE(selected(host, woman));
+    CHECK_FALSE(s.has_mission_objective("DDRMOD_T01_Wave"));
+    CHECK(s.has_mission_objective("DDRMOD_Secure"));
+    REQUIRE(s.has_mission_objective("DDRMOD_Alarm"));
+
+    net::Click phone;
+    phone.target = world.find_by_name("tBox");
+    REQUIRE(phone.target);
+    phone.position = world.position(world.slot(phone.target));
+    host.client->send(net::Order{{woman}, "PCmdTele", phone, false, 0});
+    step(*game, {&host});
+    const auto deadline = s.time() + 40;
+    while (!s.has_mission_objective("DDRMOD_Extinguish") && s.time() < deadline) s.tick();
+    CHECK(s.has_mission_objective("DDRMOD_Extinguish"));
+    const auto engine = world.find_by_name("fw_lf");
+    REQUIRE(engine);
+    CHECK((world.flags(world.slot(engine)) & sim::kHidden) == 0);
+    REQUIRE(world.mover(engine));
+    REQUIRE_FALSE(world.mover(engine)->actions.empty());
+    const auto arrival = s.time() + 50;
+    while (s.time() < arrival && world.mover(engine) && !world.mover(engine)->actions.empty()) s.tick();
+    REQUIRE(world.mover(engine));
+    const auto scene = world.position(world.slot(bystander));
+    const auto at = world.position(world.slot(engine));
+    CHECK(std::hypot(scene.x - at.x, scene.y - at.y) < 1500);
+    REQUIRE(s.selectable_by(host.client->player(), engine));
+
+    step(*game, {&host});
+    const auto crew = world.mover(engine)->passengers;
+    REQUIRE(crew.size() == 5);
+    host.client->send(net::Order{{engine}, "EmptyCar", {}, true, 0});
+    step(*game, {&host});
+    for (int i = 0; i < 100; ++i) s.tick();
+    CHECK(world.mover(engine)->passengers.empty());
+    for (const auto id : crew) CHECK(s.selectable_by(host.client->player(), id));
+    CHECK(s.mission_status().result == sim::MissionResult::Running);
+    for (const auto& error : errors) FAIL_CHECK(error);
+}
 
 TEST_CASE("server: 112 Venlo dispatchers send staffed vehicles to the clicked streets" *
           doctest::skip(!std::getenv("OE_GAME_DIR") || !std::getenv("OE_VENLO_DIR"))) {
