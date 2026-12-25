@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <iterator>
 #include <string>
 #include <utility>
 #include <vector>
@@ -222,4 +223,54 @@ TEST_CASE("e4mod refuses sizes and names that ask for too much") {
     small.max_total_bytes = 8;
     CHECK_FALSE(extract(one_file_archive("a.bin", 9, 9), small));
     std::filesystem::remove_all(tmp, ec);
+}
+
+TEST_CASE("e4mod install keeps the replaced copy and leaves it alone when the archive is damaged") {
+    namespace fs = std::filesystem;
+    const auto archive = [](std::string_view text) {
+        oe::Bytes out{'E', '4', 'M', 'P', 0x00, 0x01, 0x01, 0x00, 0x00};
+        put_lstr(out, "Town");
+        put_u32(out, 0);
+        put_u32(out, 1);
+        put_lstr(out, "a.txt");
+        const std::size_t at = out.size();
+        put_u32(out, 0);
+        put_u32(out, static_cast<std::uint32_t>(text.size()));
+        put_u32(out, 0);
+        patch_u32(out, at, static_cast<std::uint32_t>(out.size()));
+        append_chunked_payload(out, oe::ByteView(reinterpret_cast<const std::uint8_t*>(text.data()), text.size()));
+        return out;
+    };
+    const fs::path root = fs::temp_directory_path() / "oe_e4mod_install_test";
+    fs::remove_all(root);
+    fs::create_directories(root);
+    const fs::path file = root / "town.e4mod", mods = root / "mods";
+    const auto write = [&](const oe::Bytes& bytes) {
+        std::ofstream out(file, std::ios::binary | std::ios::trunc);
+        out.write(reinterpret_cast<const char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+    };
+    const auto text = [](const fs::path& path) {
+        std::ifstream in(path, std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(in), {});
+    };
+
+    write(archive("one"));
+    auto first = oe::codec::legacy::install_e4mod(file, mods);
+    REQUIRE(first);
+    CHECK(first->previous.empty());
+    CHECK(text(mods / "Town" / "a.txt") == "one");
+
+    write(archive("two"));
+    auto second = oe::codec::legacy::install_e4mod(file, mods);
+    REQUIRE(second);
+    CHECK(text(mods / "Town" / "a.txt") == "two");
+    CHECK(text(second->previous / "a.txt") == "one");
+
+    oe::Bytes cut = archive("three");
+    cut.resize(cut.size() - 4);
+    write(cut);
+    CHECK(!oe::codec::legacy::install_e4mod(file, mods));
+    CHECK(text(mods / "Town" / "a.txt") == "two");
+    CHECK(!fs::exists(mods / ".installing"));
+    fs::remove_all(root);
 }

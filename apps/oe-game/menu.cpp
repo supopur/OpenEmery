@@ -616,6 +616,62 @@ void Menu::main_page() {
     label(footer, 234, 502, 557, 30, 12.f, kBlue, 0);
 }
 
+void Menu::install_mod(const std::string& archive) {
+    const fs::path folder = Game::user_mods_folder();
+    if (folder.empty()) {
+        install_note = "There is no folder to install mods into.";
+        return;
+    }
+    install_note.clear();
+    installing = std::async(std::launch::async, [file = path_of(archive), folder] {
+        return codec::legacy::install_e4mod(file, folder);
+    });
+}
+
+void Menu::finish_install() {
+    if (!installing.valid() || installing.wait_for(std::chrono::seconds(0)) != std::future_status::ready)
+        return;
+    const auto done = installing.get();
+    if (!done) {
+        install_note = "Not installed: " + done.error().message;
+        return;
+    }
+    chosen = game.add_mod(done->folder);
+    install_note = done->previous.empty() ? "Installed " + done->mod_name + "."
+                                          : "Updated " + done->mod_name + "; the old copy is kept.";
+}
+
+// The last row of the mod list: it looks like a mod and installs one.
+void Menu::install_row() {
+    const bool busy = installing.valid();
+    const float row_h = 54 * scale;
+    const ImVec2 p = ImGui::GetCursorScreenPos();
+    const float width = ImGui::GetContentRegionAvail().x;
+    ImGui::BeginDisabled(busy);
+    const bool clicked = ImGui::InvisibleButton("##installrow", {width, row_h});
+    const bool over = ImGui::IsItemHovered();
+    ImGui::EndDisabled();
+    auto* draw = ImGui::GetWindowDrawList();
+    if (over || busy)
+        draw->AddRectFilled(p, {p.x + width, p.y + row_h - 2 * scale}, IM_COL32(7, 68, 115, 150));
+    // The icon: a plus where a mod has its picture.
+    const ImVec2 a{p.x + 26 * scale, p.y + 4 * scale}, b{a.x + 46 * scale, a.y + 46 * scale};
+    const ImVec2 mid{(a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f};
+    draw->AddRect(a, b, kBlue, 3 * scale, 0, 1.5f * scale);
+    draw->AddLine({mid.x - 11 * scale, mid.y}, {mid.x + 11 * scale, mid.y}, kBlue, 3 * scale);
+    draw->AddLine({mid.x, mid.y - 11 * scale}, {mid.x, mid.y + 11 * scale}, kBlue, 3 * scale);
+    std::string title = "Install mod (.e4mod)...";
+    if (busy)
+        title = "Installing" + std::string(1 + static_cast<std::size_t>(ImGui::GetTime() * 2) % 3, '.');
+    const float px = 12.f * scale;
+    const auto extent = font->CalcTextSizeA(px, FLT_MAX, 0, title.c_str());
+    const ImVec2 at_text{p.x + 84 * scale, p.y + (row_h - extent.y) * 0.5f};
+    draw->AddText(font, px, {at_text.x + 1, at_text.y + 1}, kShadow, title.c_str());
+    draw->AddText(font, px, at_text, kBlue, title.c_str());
+    if (clicked)
+        gpu.choose_file({}, "Emergency 4 mod", "e4mod");
+}
+
 void Menu::run() {
     style();
     Background background(*this);
@@ -661,9 +717,18 @@ void Menu::run() {
                 if (game.page == Page::Home)
                     game.save_preferences();
             } else if (game.page == Page::Mods) {
-                chosen = game.add_mod(path_of(*folder));
+                // The answer of either dialog: a folder to add, or an archive to install.
+                const fs::path answer = path_of(*folder);
+                std::error_code ec;
+                if (fs::is_regular_file(answer, ec) && vfs::fold_case(utf8(answer.extension())) == ".e4mod") {
+                    if (!installing.valid())
+                        install_mod(*folder);
+                } else {
+                    chosen = game.add_mod(answer);
+                }
             }
         }
+        finish_install();
         if (game.show_loading) {
             loading("Endless Game");
             auto pic = gpu.ui_to_image();
@@ -689,7 +754,7 @@ void Menu::run() {
             background.update();
         if (ImGui::IsKeyPressed(ImGuiKey_Escape, false) && !ImGui::IsAnyItemActive()) {
             if (deployment) deployment.reset();
-            else previous();
+            else if (!installing.valid()) previous();
         }
         switch (game.page) {
         case Page::Setup:
@@ -727,6 +792,7 @@ void Menu::run() {
                 bool clicked = ImGui::InvisibleButton("##modrow", {avail_w, row_h});
                 bool over = ImGui::IsItemHovered();
                 if (clicked) {
+                    install_note.clear();
                     chosen = i;
                     activate = ImGui::IsMouseDoubleClicked(0);
                 }
@@ -752,6 +818,7 @@ void Menu::run() {
                 draw->AddText(font, px, tp, IM_COL32_WHITE, entry.info.name.c_str());
                 ImGui::PopID();
             }
+            install_row();
             ImGui::EndChild();
             ImGui::PopStyleVar();
             const auto& m = game.mods[chosen];
@@ -759,9 +826,11 @@ void Menu::run() {
             label(author, 248, 404, 526, 20, 12.f, IM_COL32_WHITE, -1);
             at(248, 424);
             ImGui::BeginChild("description", {526 * scale, 52 * scale});
-            ImGui::TextWrapped("%s", m.info.info.c_str());
+            ImGui::TextWrapped("%s", (install_note.empty() ? m.info.info : install_note).c_str());
             ImGui::EndChild();
-            if (ok("OK") || activate) {
+            // Leaving waits for the files to be in place.
+            const bool may_leave = !installing.valid();
+            if (ok("OK", may_leave) || (activate && may_leave)) {
                 // Finish drawing before replacing the mounted files used by the video worker.
                 end();
                 game.loading_map.clear();
@@ -771,7 +840,7 @@ void Menu::run() {
                     return;
                 continue;
             }
-            if (back())
+            if (back() && may_leave)
                 previous();
             break;
         }

@@ -82,6 +82,9 @@ refused like `..`. Extraction checks every path and the total before it writes a
 
 ## Implementation
 
+- `install_e4mod` (the game's **Install mod** row) unpacks into `.installing` and moves the result
+  into place, keeping a replaced mod in `.previous`.
+
 - Codec: [src/codec/include/oe/codec/legacy/e4mod.hpp](../../src/codec/include/oe/codec/legacy/e4mod.hpp),
   [src/codec/src/legacy/e4mod.cpp](../../src/codec/src/legacy/e4mod.cpp)
 - CLI: `oe-tool e4mod-extract [--list] [--no-subdir] [--out <dir>] <file.e4mod>`

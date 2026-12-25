@@ -422,4 +422,48 @@ Result<E4modExtractStats> extract_e4mod(const std::filesystem::path& archive_pat
     return stats;
 }
 
+Result<E4modInstall> install_e4mod(const std::filesystem::path& archive_path,
+                                   const std::filesystem::path& mods_folder) {
+    namespace fs = std::filesystem;
+    const fs::path staging = mods_folder / ".installing";
+    std::error_code ec;
+    fs::remove_all(staging, ec); // what an interrupted install left
+    E4modExtractOptions options;
+    auto stats = extract_e4mod(archive_path, staging, options);
+    if (!stats) {
+        fs::remove_all(staging, ec);
+        return make_error(stats.error().message);
+    }
+    // extract_e4mod has checked that the name is one safe segment; a leading dot would hide the mod.
+    const std::string& name = stats->mod_name;
+    if (name.starts_with('.')) {
+        fs::remove_all(staging, ec);
+        return make_error("unsafe mod name in archive: " + name);
+    }
+    const fs::path part{std::u8string(name.begin(), name.end())};
+    E4modInstall out{name, mods_folder / part, {}};
+    const auto fail = [&](const std::string& what, const std::error_code& why) {
+        std::error_code ignored;
+        fs::remove_all(staging, ignored);
+        return make_error(what + ": " + why.message());
+    };
+    if (fs::exists(out.folder, ec)) {
+        const fs::path keep = mods_folder / ".previous" / part;
+        fs::remove_all(keep, ec);
+        fs::create_directories(keep.parent_path(), ec);
+        if (ec) return fail("cannot keep the installed copy", ec);
+        fs::rename(out.folder, keep, ec);
+        if (ec) return fail("cannot replace the installed copy", ec);
+        out.previous = keep;
+    }
+    fs::rename(staging / part, out.folder, ec);
+    if (ec) {
+        const std::error_code why = ec;
+        if (!out.previous.empty()) fs::rename(out.previous, out.folder, ec);
+        return fail("cannot move the mod into place", why);
+    }
+    fs::remove_all(staging, ec);
+    return out;
+}
+
 } // namespace oe::codec::legacy

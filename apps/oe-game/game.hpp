@@ -1,6 +1,7 @@
 #pragma once
 
 #include "imgui.h"
+#include "oe/codec/legacy/e4mod.hpp"
 #include "oe/drivers/mod_session.hpp"
 #include "oe/drivers/online_process.hpp"
 #include "oe/model/asset.hpp"
@@ -93,6 +94,8 @@ struct Game {
     int initial_tab = 0;
     bool show_loading = false;
 
+    // Where the mods installed from the menu go: the user's own folder, not the game's.
+    static fs::path user_mods_folder();
     void discover(const fs::path& root);
     std::size_t add_mod(const fs::path& folder);
     bool mount(std::size_t index);
@@ -178,6 +181,12 @@ struct Menu : Screen {
     void browser();
     std::size_t find_map(const std::string& key) const;
     std::size_t chosen = 0, map = 0, mission = 0, network_map = 0;
+    // The .e4mod being unpacked, if any, and what the last one did.
+    std::future<Result<codec::legacy::E4modInstall>> installing;
+    std::string install_note;
+    void install_mod(const std::string& archive);
+    void finish_install();
+    void install_row();
     std::future<Result<std::vector<net::LanListing>>> scan;
     std::vector<net::LanListing> hosts;
     void run();

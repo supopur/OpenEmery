@@ -57,6 +57,9 @@ outside the installation.
   layout it also searches `reference/mods`. Extra paths on the command line and **Add folder**
   add entries for this run. Select one and press **OK**. Loading **Original game** clears
   the active mod. Each launch of the program starts with the original game.
+  **Install mod (.e4mod)**, the last row of the list, unpacks a mod package into your own
+  OpenEmery `mods` folder (not the game's installation), where it is listed on every start. A mod
+  of the same name is replaced; the old copy is kept in `mods/.previous`.
 - **Free Play** offers Endless Game and Challenge on installed free play maps.
 - **Campaign** lists missions with both a map and a script in campaign order. Each starts
   independently. On victory, **Next mission** follows campaign order. The tutorial is separate.

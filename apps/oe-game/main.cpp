@@ -69,6 +69,11 @@ std::size_t Game::add_mod(const fs::path& folder) {
     return mods.size() - 1;
 }
 
+fs::path Game::user_mods_folder() {
+    auto dir = drivers::preferences_folder("mods");
+    return dir ? path_of(*dir) : fs::path();
+}
+
 void Game::discover(const fs::path& root) {
     std::error_code ec;
     base = fs::absolute(game_data(root), ec).lexically_normal();
@@ -84,10 +89,13 @@ void Game::discover(const fs::path& root) {
     std::vector<fs::path> roots{install / "Mods", install / "mods"};
     if (install.parent_path().filename() == "game")
         roots.push_back(install.parent_path().parent_path() / "mods");
+    if (auto own = user_mods_folder(); !own.empty())
+        roots.push_back(std::move(own));
     for (auto& dir : roots) {
         ec.clear();
         for (fs::directory_iterator it(dir, ec), end; !ec && it != end; it.increment(ec))
-            add_mod(it->path());
+            if (!utf8(it->path().filename()).starts_with('.')) // an install in progress, old copies
+                add_mod(it->path());
     }
     std::sort(mods.begin() + 1, mods.end(), [](auto& a, auto& b) { return a.info.name < b.info.name; });
 }

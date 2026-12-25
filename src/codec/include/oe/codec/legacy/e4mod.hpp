@@ -62,4 +62,16 @@ Result<E4modExtractStats> extract_e4mod(const std::filesystem::path& archive_pat
                                         const std::filesystem::path& out_dir,
                                         const E4modExtractOptions& options = {});
 
+struct E4modInstall {
+    std::string mod_name;
+    std::filesystem::path folder;   // where the mod now is
+    std::filesystem::path previous; // the copy it replaced, kept; empty if it is new
+};
+
+// Installs an archive as mods_folder/<mod name>. It is unpacked beside that first, so a damaged
+// archive or a full disk leaves what was there untouched. A mod of the same name is moved to
+// mods_folder/.previous/<mod name>, replacing an older one there.
+Result<E4modInstall> install_e4mod(const std::filesystem::path& archive_path,
+                                   const std::filesystem::path& mods_folder);
+
 } // namespace oe::codec::legacy
