@@ -145,7 +145,7 @@ int line_of(std::string_view s, std::size_t pos)
 
 // Some preprocessed scripts ship short or long source lengths. Validate the entire
 // namespace before trusting the file boundary instead of the third length.
-bool complete_namespace(std::string_view source, std::size_t declared, std::string_view name)
+bool complete_namespace(std::string_view source, std::optional<std::size_t> declared, std::string_view name)
 {
     for (unsigned char c : source) {
         if (c < 0x20 && c != '\t' && c != '\r' && c != '\n') return false;
@@ -156,7 +156,7 @@ bool complete_namespace(std::string_view source, std::size_t declared, std::stri
     const Token id = sc.next();
     if (id.kind != Tok::Ident || source.substr(id.begin, id.end - id.begin) != name) return false;
     const Token open = sc.next();
-    if (open.kind != Tok::Punct || open.begin >= declared || source[open.begin] != '{') return false;
+    if (open.kind != Tok::Punct || (declared && open.begin >= *declared) || source[open.begin] != '{') return false;
 
     std::size_t depth = 1;
     for (Token t = sc.next(); t.kind != Tok::End; t = sc.next()) {
@@ -165,7 +165,8 @@ bool complete_namespace(std::string_view source, std::size_t declared, std::stri
         if (source[t.begin] == '}' && --depth == 0) {
             if (!source.substr(t.end).starts_with(';') ||
                 source.find_first_not_of(" \t\r\n", t.end + 1) != std::string_view::npos) return false;
-            if (declared < source.size()) return t.begin >= declared;
+            if (!declared) return true; // Headerless source has no length field.
+            if (*declared < source.size()) return t.begin >= *declared;
             // With a length past EOF, require a complete generated last line too.
             const auto before = source.substr(0, t.begin);
             const auto line = before.rfind("\n#line ");
@@ -196,8 +197,24 @@ std::optional<PreprocessedScript> read_preprocessed_legacy_script(std::string_vi
     // "[longpath]" and the strings end in NULs, so there are no lengths to follow. The source
     // starts at its namespace and ends the file.
     constexpr std::string_view kLongPath = "\x12\x12\x12\x12\x12\0\0\0[longpath]"sv;
-    if (data.starts_with(kLongPath)) {
-        constexpr std::string_view kNamespace = "namespace ";
+    constexpr std::string_view kNamespace = "namespace ";
+    if (data.starts_with("namespace _")) {
+        // An exported script can be just the generated source. Require its
+        // process declaration and a complete wrapper before treating it as such.
+        Scanner sc(data);
+        sc.next();
+        const Token id = sc.next();
+        original_ns = data.substr(id.begin, id.end - id.begin);
+        constexpr std::string_view prefix = " { const int PROCESS_ID=";
+        if (!data.substr(id.end).starts_with(prefix)) return std::nullopt;
+        const auto digits = id.end + prefix.size();
+        const auto end = data.find_first_not_of("0123456789", digits);
+        if (end == digits || end == data.npos || data[end] != ';' ||
+            !complete_namespace(data, std::nullopt, original_ns)) return std::nullopt;
+        body = data;
+        head = data.substr(0, id.end);
+        original_path = path;
+    } else if (data.starts_with(kLongPath)) {
         const std::size_t at = data.substr(0, 512).find(kNamespace);
         if (at == std::string_view::npos) return std::nullopt;
         body = data.substr(at);

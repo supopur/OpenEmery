@@ -247,6 +247,22 @@ TEST_CASE("scripts the original engine preprocessed are recognized")
     CHECK_FALSE(read_preprocessed_legacy_script(blob.substr(0, blob.size() - 1), "a.script", 1).has_value());
 }
 
+TEST_CASE("headerless generated mission source keeps its object and gets a fresh process id")
+{
+    const std::string source = "namespace _sample { const int PROCESS_ID=123;\n"
+                               "class CLASS_Demo : public MissionScript {};\nCLASS_Demo Demo;\n#line 12\n};";
+    const auto pp = read_preprocessed_legacy_script(source, "demo.script", 7);
+    REQUIRE(pp);
+    REQUIRE(pp->objects.size() == 1);
+    CHECK(pp->objects.front().name == "Demo");
+    CHECK(pp->objects.front().base == "MissionScript");
+    CHECK(pp->source.starts_with("namespace " + pp->namespace_name + " { const int PROCESS_ID=7;"));
+    CHECK_FALSE(read_preprocessed_legacy_script(source + " object X : CommandScript {};", "x", 1));
+    CHECK_FALSE(read_preprocessed_legacy_script(source.substr(0, source.size() - 2), "x", 1));
+    CHECK_FALSE(read_preprocessed_legacy_script("namespace _helper { int x; };", "x", 1));
+    CHECK_FALSE(read_preprocessed_legacy_script("namespace _x { const int PROCESS_ID=; };", "x", 1));
+}
+
 TEST_CASE("overstated preprocessed lengths need a complete generated ending") {
     const auto overstated = [](std::string body) {
         auto blob = preprocessed_blob(body + std::string(55, ' '));

@@ -41,6 +41,16 @@ opening brace and exclude the closing one. A length past EOF also requires
 a generated `#line` with a decimal number immediately before the close and
 a final newline. The reader never allocates or reads past the available bytes.
 
+## Headerless source
+
+A local Wegberg 8 mission script (`WgbSim.script`) contains the generated source
+without the binary header. The reader recognizes the opening
+`namespace _… { const int PROCESS_ID=<digits>;` and checks that the namespace
+closes with `};` at the end of the file. It then replaces the namespace and
+process ID and registers the generated classes just as for a cache file.
+Running the ordinary source rewrite on this form misses the mission because
+its `object` declaration has already become a class and an instance.
+
 ## The preprocessed source
 
 This is how the original engine rewrites a script before CINT sees it. The legacy
