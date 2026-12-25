@@ -4,6 +4,7 @@
 // the simulation; one driver per view.
 
 #include "oe/core/math.hpp"
+#include "oe/model/map.hpp"
 #include "oe/model/script_view.hpp"
 #include "oe/render/camera.hpp"
 
@@ -17,6 +18,9 @@ namespace oe::render {
 // looks at on the ground (`ground_height` may be empty: level 0).
 void set_camera_pose(Camera& camera, Vec3 eye, Vec3 forward,
                      const std::function<float(float, float)>& ground_height);
+// Leave the fallback view intact if the saved camera does not look down onto the map.
+void set_map_camera(Camera& camera, const model::MapCameraView& start, const model::Heightfield& terrain);
+
 // The camera's view direction, length 1.
 Vec3 camera_direction(const Camera& camera);
 

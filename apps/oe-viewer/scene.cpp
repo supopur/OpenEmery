@@ -8,6 +8,7 @@
 #include "oe/codec/native/baked.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/render/daylight.hpp"
+#include "oe/render/script_camera.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/terrain.hpp"
 #include "oe/render/water_mask.hpp"
@@ -935,13 +936,18 @@ Result<void> MapStream::start(AssetLoader& loader, GpuAssets& gpu, drivers::Rend
                          &scene.ray_models);
     }
 
-    // Start above the middle of the map, looking north at an angle like the game's camera.
+    // Centre previews and maps without a usable starting view.
     const auto& t = map->terrain;
     const float cx = t.origin.x + static_cast<float>(t.width - 1) * t.spacing * 0.5f;
     const float cy = t.origin.y + static_cast<float>(t.height - 1) * t.spacing * 0.5f;
     scene.camera.pivot = {cx, cy, render::terrain_height(t, cx, cy).value_or(0)};
     scene.camera.look_along(0, 50 * kDegrees);
     scene.camera.distance = 6000;
+    if (view.use_map_camera) {
+        if (const auto start = codec::legacy::map_start_camera(*map)) {
+            render::set_map_camera(scene.camera, *start, t);
+        }
+    }
     scene.zoom_min = 1;
     scene.zoom_max = 60000;
     scene.lighting.fog_start = 30000;

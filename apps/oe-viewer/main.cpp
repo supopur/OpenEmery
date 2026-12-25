@@ -1537,6 +1537,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             loaded = found.error();
         }
     } else {
+        opt.view.use_map_camera = opt.sim && !opt.view.camera;
         loaded = is_map ? stream.start(loader, assets, gpu, path, opt.view, scene)
                         : oe::viewer::load_model_view(loader, assets, gpu, path, opt.view, scene);
     }

@@ -25,6 +25,25 @@ ScriptCameraScene at(double time, bool cutscene = false) {
 
 } // namespace
 
+TEST_CASE("render script camera: a map starts looking at the terrain from its saved eye") {
+    const model::Heightfield ground{2, 2, 10000, {-5000, -5000}, {-1000, -1000, -1000, -1000}};
+    Camera camera = player_camera();
+    set_map_camera(camera, {"", {500, 300, 1500}, 180, 45, 0}, ground);
+    CHECK(camera.eye().x == doctest::Approx(500));
+    CHECK(camera.eye().z == doctest::Approx(1500));
+    CHECK(camera.pivot.x == doctest::Approx(-2000));
+    CHECK(camera.pivot.y == doctest::Approx(300));
+    CHECK(camera.pivot.z == doctest::Approx(-1000));
+
+    const Camera valid = camera;
+    set_map_camera(camera, {}, ground);
+    CHECK(camera == valid);
+    set_map_camera(camera, {"", {0, 0, -1100}, 0, 45, 0}, ground);
+    CHECK(camera == valid);
+    set_map_camera(camera, {"", {4900, 0, 1500}, 0, 45, 0}, ground);
+    CHECK(camera == valid);
+}
+
 TEST_CASE("render script camera: a move ends at the asked pose after its time") {
     ScriptCameraDriver driver;
     Camera camera = player_camera();

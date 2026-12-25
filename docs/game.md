@@ -61,6 +61,10 @@ outside the installation.
   OpenEmery `mods` folder (not the game's installation), where it is listed on every start. A mod
   of the same name is replaced; the old copy is kept in `mods/.previous`.
 - **Free Play** offers Endless Game and Challenge on installed free play maps.
+  The game opens at the map's saved camera when it looks down onto the
+  terrain. Otherwise the view starts over the centre. Some mods place
+  dispatchers in the opening view. For example, [Helmond](compatibility.md#brandweer-helmond-15)
+  takes calls through its two operators.
 - **Campaign** lists missions with both a map and a script in campaign order. Each starts
   independently. On victory, **Next mission** follows campaign order. The tutorial is separate.
   Mission scripting is incomplete and **Saved Games** is disabled.

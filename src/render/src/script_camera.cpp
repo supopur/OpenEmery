@@ -1,6 +1,7 @@
 #include "oe/render/script_camera.hpp"
 
 #include "oe/render/math.hpp"
+#include "oe/render/terrain.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -50,6 +51,21 @@ void set_camera_pose(Camera& camera, Vec3 eye, Vec3 forward,
     }
     camera.distance = distance;
     camera.pivot = eye + forward * distance;
+}
+
+void set_map_camera(Camera& camera, const model::MapCameraView& start, const model::Heightfield& terrain) {
+    if (!(start.pitch > 0 && start.pitch <= 90)) return;
+    const auto eye = start.position;
+    const auto ground = terrain_height(terrain, eye.x, eye.y);
+    if (!ground || eye.z <= *ground) return;
+
+    Camera saved = camera;
+    const auto forward = model::camera_forward(start.yaw, start.pitch);
+    if (forward.z >= -0.05f) return;
+    set_camera_pose(saved, eye, forward, [&](float x, float y) {
+        return terrain_height(terrain, x, y).value_or(*ground);
+    });
+    if (saved.distance > 1 && terrain_height(terrain, saved.pivot.x, saved.pivot.y)) camera = saved;
 }
 
 void ScriptCameraDriver::place(const Camera& camera) {
