@@ -445,7 +445,13 @@ void Simulation::submit_plan(Mover& m, Vec3 target, bool direct_ok, const PathPl
         job.input.push_back(w.position);
     }
     Mover copy = m;
-    copy.actions.clear();
+    // Only the approach from outside navigation needs the current Move's mode.
+    if (recovery && !copy.actions.empty() && copy.actions.front().type == Action::Type::Move &&
+        copy.actions.front().mode == kRoadEntry) {
+        copy.actions.resize(1);
+    } else {
+        copy.actions.clear();
+    }
     PlanView view = plan_view(m);
     // A client requests each serial only once. Keep the pending trace private
     // until the worker has produced the real waypoints or a refusal.
@@ -563,6 +569,41 @@ void Simulation::reset_after_recovery(Mover& m) {
 }
 
 bool Simulation::search_way_out(Mover& m, PathPlan* plan, const PlanView& view, RoadSearch& search) const {
+    // Before joining a street, the whole route is the short approach from a spawn.
+    // Aim for its inner end. The ordinary planner takes over there.
+    if (!m.actions.empty() && m.actions.front().type == Action::Type::Move &&
+        m.actions.front().mode == kRoadEntry && !m.route.empty()) {
+        VehiclePlanRequest request;
+        request.start = view.here;
+        request.heading = m.heading;
+        request.turn_radius = std::max(m.params.turn_radius, 120.f);
+        request.goal = m.route.back().position;
+        request.goal_radius = 45;
+        request.budget = 6000;
+        request.ground = [&](Vec3 position, float heading, bool& on_road) {
+            // The body straddles the boundary for a full vehicle length. Check obstacles
+            // everywhere and require passable ground for the part already inside.
+            on_road = false;
+            const auto body = vehicle_box(position, heading, m.params);
+            const Vec3 front{std::cos(heading), std::sin(heading), 0};
+            const Vec3 side{-front.y, front.x, 0};
+            for (float u : {-body.half_length, 0.f, body.half_length}) {
+                for (float v : {-body.half_width, 0.f, body.half_width}) {
+                    const auto p = position + front * u + side * v;
+                    const auto cell = grid_.cell_at(p.x, p.y);
+                    if (cell && grid_.type_of_cell(*cell) != NavGrid::kOutside &&
+                        !grid_.passable(m.params.mover_class, p.x, p.y)) return -1.f;
+                }
+            }
+            return footprint_free(m, position, heading, view.standing, {}, true) ? 1.f : -1.f;
+        };
+        VehiclePlanResult result;
+        if (!search_manoeuvre(m.params.mover_class, request, result, plan) || !result.reached) return false;
+        m.route = {{view.here, 0, true}};
+        append_plan(m.route, view.here, request, result, [&](float x, float y) { return ground_height(x, y); });
+        m.next = 1;
+        return true;
+    }
     if (search_recovery(m, plan, view)) {
         return true;
     }

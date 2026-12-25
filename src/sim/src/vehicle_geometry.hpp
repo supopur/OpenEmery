@@ -12,6 +12,7 @@
 namespace oe::sim {
 namespace {
 
+constexpr std::uint8_t kRoadEntry = 2; // first leg of a scripted move from outside navigation
 constexpr float kVehicleCell = 1024; // vehicle index cell size
 [[maybe_unused]] Obstacle vehicle_box(Vec3 pos, float heading, const MoverParams& p) {
     return {pos.x, pos.y, std::max(p.length, 100.f) * 0.5f, std::max(p.width, 60.f) * 0.5f,

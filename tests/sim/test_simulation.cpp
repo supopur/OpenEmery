@@ -1279,6 +1279,38 @@ TEST_CASE("simulation: scripted arrivals join a street beyond the playable bound
     CHECK(distance_xy(position_of(sim, car), target) < 150);
 }
 
+TEST_CASE("simulation: a scripted arrival follows a street split outside navigation") {
+    auto map = test::flat_map();
+    test::set_area(map, 0, 0, 53, 255, 255);
+    test::add_street(map, {{-2000, 0, 0}, {-1600, 0, 0}, {-1200, 0, 0}, {-1100, 0, 0}, {1500, 0, 0}}, 120);
+    const Vec3 marker{-1800, -300, 0}, target{900, 0, 0};
+    const ObjectId car{7};
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, marker));
+    Simulation sim(map, {});
+    REQUIRE(sim.nearest_free_place(car, marker, 0, 100) == marker);
+    SUBCASE("two vehicles sharing a marker have separate places and take turns entering") {
+        const auto second = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "", marker, 0, kNoPlayer});
+        const auto beside = sim.nearest_free_place(second, marker, 0, 500);
+        REQUIRE(beside);
+        REQUIRE(distance_xy(*beside, marker) > 100);
+        sim.execute(cmd::SetPosition{second, *beside});
+        sim.submit(cmd::MoveTo{car, target});
+        sim.submit(cmd::MoveTo{second, {100, 0, 0}});
+        for (int i = 0; i < 10; ++i) sim.tick();
+        CHECK(distance_xy(position_of(sim, car), marker) > 1);
+        CHECK(distance_xy(position_of(sim, second), *beside) < 1);
+        for (int i = 0; i < 500; ++i) sim.tick();
+        CHECK(position_of(sim, car).x > 500);
+        CHECK(position_of(sim, second).x > -300);
+        return;
+    }
+    SUBCASE("single vehicle") {}
+    sim.submit(cmd::MoveTo{car, target});
+    REQUIRE(run_until_idle(sim, car, 30));
+    CHECK(distance_xy(position_of(sim, car), target) < 150);
+}
+
 TEST_CASE("simulation: a vehicle follows its off-map entry lane before joining the streets") {
     auto map = test::cross_map();
     const Vec3 spawn{-3200, -60, 0}, entry{-1400, -60, 0};

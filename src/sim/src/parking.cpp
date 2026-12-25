@@ -313,7 +313,7 @@ ParkingSlot Simulation::parking_slot(const Mover& m, const Action& move) const {
 }
 
 // A script can stage a vehicle beyond the playable area with no authored entry lane.
-// The closest point on the street may itself be outside. Follow that segment inward
+// The closest point on the street may itself be outside. Follow the street inward
 // until there is room to turn the whole vehicle over to the normal planner.
 std::optional<Vec3> Simulation::road_entry(const Mover& m, Vec3 from) const {
     if (grid_.empty() || !m.ground_vehicle() || m.traffic) return std::nullopt;
@@ -332,25 +332,43 @@ std::optional<Vec3> Simulation::road_entry(const Mover& m, Vec3 from) const {
     const auto& edge = roads_.edges()[road->edge];
     const float inset = std::hypot(m.params.length, m.params.width) * 0.5f + 50;
     std::optional<Vec3> best;
-    for (const auto node : {edge.a, edge.b}) {
-        const Vec3 end = roads_.nodes()[node];
-        const float length = distance_xy(road->point, end);
-        if (length < 1) continue;
+    const auto search = [&](std::uint32_t node) {
+        auto segment = road->edge;
+        Vec3 start = road->point;
+        float length = distance_xy(start, roads_.nodes()[node]);
+        float along = 0;
         float inside_start = 0;
-        for (float d = 0; d <= length && d <= kReach; d += 32) {
-            const Vec3 p = lerp(road->point, end, d / length);
-            if (distance_xy(from, p) > kReach) break;
+        for (float d = 0; d <= kReach; d += 32) {
+            // A street can have several short segments outside the playable area.
+            // Keep the sampling interval and clearance across splits, stopping at junctions.
+            while (d - along > length || length == 0) {
+                const auto adjacent = roads_.edges_at(node);
+                if (adjacent.size() != 2) return;
+                segment = adjacent[0] == segment ? adjacent[1] : adjacent[0];
+                const auto& next = roads_.edges()[segment];
+                if (segment == road->edge || next.water || next.street != edge.street || next.length < 1) {
+                    return;
+                }
+                along += length;
+                start = roads_.nodes()[node];
+                node = next.a == node ? next.b : next.a;
+                length = next.length;
+            }
+            const Vec3 p = lerp(start, roads_.nodes()[node], (d - along) / length);
+            if (distance_xy(from, p) > kReach) return;
             const auto at = grid_.cell_at(p.x, p.y);
             if (!at || grid_.open_type(*at) == NavGrid::kOutside) {
                 inside_start = d + 32;
                 continue;
             }
-            if (!grid_.passable(m.params.mover_class, p.x, p.y)) break;
+            if (!grid_.passable(m.params.mover_class, p.x, p.y)) return;
             if (d - inside_start < inset) continue;
             if (!best || distance_sq_xy(from, p) < distance_sq_xy(from, *best)) best = p;
-            break;
+            return;
         }
-    }
+    };
+    search(edge.a);
+    search(edge.b);
     if (!best) return std::nullopt;
     // The approach can cross outside cells, never a closed gate or water on the way in.
     const float distance = distance_xy(from, *best);
@@ -418,10 +436,16 @@ std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float
     const auto entry = max_radius > 0 && me ? road_entry(*me, pos) : std::nullopt;
     const bool staging = entry && distance_xy(pos, *entry) <= 1500;
     auto free_at = [&](float x, float y) {
-        const bool at_spawn = staging && x == pos.x && y == pos.y;
         Footprint f = mine;
         f.x = x;
         f.y = y;
+        if (std::any_of(boxes.begin(), boxes.end(), [&](const Footprint& b) { return overlap(f, b); })) {
+            return false;
+        }
+        // A second arrival may need a neighbouring staging point with its own way in.
+        const Vec3 candidate{x, y, pos.z};
+        const bool at_spawn = staging && ((x == pos.x && y == pos.y) ||
+                                          (distance_xy(candidate, *entry) <= 1500 && road_entry(*me, candidate)));
         if (!nav_mesh_.empty()) {
             if (!at_spawn && !nav_mesh_.footprint_passable(cls, {x, y, f.half_length, f.half_width, heading})) {
                 return false;
@@ -443,7 +467,7 @@ std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float
                 }
             }
         }
-        return std::none_of(boxes.begin(), boxes.end(), [&](const Footprint& b) { return overlap(f, b); });
+        return true;
     };
 
     auto on_ground = [&](float x, float y) {

@@ -155,7 +155,6 @@ constexpr float kGiveUpMin = 400;        // "near the goal": 1.5 vehicle lengths
 constexpr float kGiveUpMax = 800;        // and at most this
 constexpr float kGhostTime = 3;          // seconds of passing through a driving blocker
 constexpr float kMaxOffroad = 1500;      // vehicles leave the road for targets at most this far from it
-constexpr std::uint8_t kRoadEntry = 2; // first leg of a scripted move from outside navigation
 constexpr std::uint8_t kEntryLane = 1; // Move action mode for the map's approach lane
 constexpr float kDirectDrive = 800;      // closer targets are driven to straight if the ground allows
 constexpr float kRoadReach = 4000;       // how far a vehicle looks for a road to join
@@ -3448,6 +3447,10 @@ bool Simulation::start_action(Mover& m, Action& a) {
                         a.mode = kRoadEntry;
                         m.route = {{pos, 0, false}, {*entry, 0, false}};
                         m.next = 1;
+                        // A marker beside the road may need a turn around buildings or parked units.
+                        if (std::abs(wrap_angle(heading_to(pos, *entry) - m.heading)) > 0.5f) {
+                            recover_vehicle(m);
+                        }
                         return true;
                     }
                 }
@@ -5198,6 +5201,27 @@ bool Simulation::drive(Mover& m) {
         if (m.next == r.size()) m.speed = 0;
         return m.next == r.size();
     }
+    const bool joining = !m.actions.empty() && m.actions.front().type == Action::Type::Move &&
+                         m.actions.front().mode == kRoadEntry;
+    // Two units dispatched together can have intersecting turns out of the same
+    // staging area. Let one clear the approach before the other starts its turn.
+    if (joining && m.next == 1 && m.speed == 0 && m.actions.front().timer < 8) {
+        bool wait = false;
+        const Vec3 here = world_.position(m.slot);
+        for_each_vehicle_near(here, [&](const Mover& other) {
+            if (other.id.value >= m.id.value || other.actions.empty() || other.route.empty()) return;
+            const auto& action = other.actions.front();
+            if (action.type == Action::Type::Move && action.mode == kRoadEntry &&
+                distance_xy(other.route.back().position, r.back().position) < m.params.length &&
+                distance_xy(world_.position(other.slot), here) < m.params.length + other.params.length) {
+                wait = true;
+            }
+        });
+        if (wait) {
+            m.actions.front().timer += dt_;
+            return false;
+        }
+    }
     m.recovery_delay = std::max(0.0f, m.recovery_delay - dt_);
     if (m.next > 0 && r[m.next - 1].gear != 0) {
         return manoeuvre(m);
@@ -5215,8 +5239,6 @@ bool Simulation::drive(Mover& m) {
     // Keep map paths as drawn instead of rounding junctions by the usual turning circle.
     const bool entering = !m.actions.empty() && m.actions.front().type == Action::Type::Move &&
                           m.actions.front().mode == kEntryLane;
-    const bool joining = !m.actions.empty() && m.actions.front().type == Action::Type::Move &&
-                         m.actions.front().mode == kRoadEntry;
     const bool following_path =
         entering || joining || (!m.actions.empty() && m.actions.front().type == Action::Type::FollowPath);
     const bool evading = chasing && !m.actions.empty() && m.actions.front().type == Action::Type::Evade;

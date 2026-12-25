@@ -1649,7 +1649,8 @@ which are real here, so its `move.script` runs unchanged:
   People step aside.
   A positive-radius vehicle search outside the playable area can keep its
   centre if a street leads inside within 1,500 units (see scripted arrivals
-  below). Vehicles and solid obstacles still block it.
+  below). If occupied, a nearby point outside navigation must also have
+  a way in. Vehicles and solid obstacles still block placement.
   The search keeps the heading and tries rings 25 units apart, points about 25 apart on
   each, nearest first. The circle search for other objects and `FindAvailablePosition`
   collects possible blockers once from the spatial index, including their ground radii.
@@ -2672,9 +2673,15 @@ HUD's command bar ([legacy/scripts.md](legacy/scripts.md#as-openemery-runs-them)
   along both axes, up to 20 times, potentially beyond the terrain. The script
   orders a move straight to the incident without an explicit entry lane.
   For ground units starting outside navigation, OpenEmery looks along the
-  nearest street segment for a drivable point inside the boundary within
-  3,200 units. The vehicle drives there with entry steering and collision
-  checks, then plans the rest of the same move normally, including parking.
+  nearest street for a drivable point inside the boundary within 3,200
+  units. The search follows successive segments of that street up to a
+  junction. In 112 Venlo one tow truck approach crosses a segment boundary
+  before the whole vehicle fits inside navigation. A vehicle facing away
+  from its entry plans a turn around obstacles, checking the portion of
+  its footprint already inside against the terrain. When two vehicles
+  start close together and share an entry, the higher ID waits up to eight
+  seconds for room to turn. After entry, the original move continues with
+  ordinary routing and parking.
 
 Placed objects use the map's command list. Spawned objects (traffic, bought units,
 `cmd::Spawn`) use the prototype's defaults.
