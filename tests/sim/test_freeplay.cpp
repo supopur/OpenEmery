@@ -6,6 +6,7 @@
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <set>
 
 using namespace oe;
 using namespace oe::sim;
@@ -818,21 +819,60 @@ TEST_CASE("sim freeplay: a runaway car needs a road and cannot commandeer a squa
     CHECK((snap.find(car)->flags & kFleeingSuspect) == 0);
 }
 
-TEST_CASE("sim freeplay: a repeated draw gives another available call first chance") {
+TEST_CASE("sim freeplay: opening call limits grow only as director scenes close") {
     auto setup = make_freeplay_setup(21, 0, 100000);
     auto& params = *setup.freeplay_params;
     params.min_duration_between_events = 0;
-    auto& fall = params.events.front();
-    fall.name = "EFPEventFall";
-    fall.average_frequency = 50;
-    auto stroke = fall;
-    stroke.name = "EFPEventStroke";
-    stroke.average_frequency = 0.7f;
-    params.events.push_back(stroke);
+    params.rating.upper_limit_hard = 1000;
+    params.events.clear();
+    for (const char* type : {"EFPEventFall", "EFPEventStroke", "EFPEventShock", "EFPEventHeartAttack"}) {
+        auto& event = params.events.emplace_back();
+        event.name = type;
+        event.enabled = true;
+        event.average_frequency = 1;
+    }
     Simulation sim(setup);
-    for (int i = 0; i < 5 && sim.freeplay_tasks().size() < 2; ++i) sim.tick();
-    REQUIRE(sim.freeplay_tasks().size() == 2);
-    CHECK(sim.freeplay_tasks()[0].type != sim.freeplay_tasks()[1].type);
+    sim.execute(cmd::ShowFreeplayEvent{"notice", {}, "", 0});
+    sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 2);
+    sim.execute(cmd::FinishFreeplayEvent{sim.freeplay_events().front().id, true, 0});
+    for (std::size_t limit = 1; limit <= 4; ++limit) {
+        for (int i = 0; i < 10; ++i) sim.tick();
+        REQUIRE(sim.freeplay_events().size() == limit);
+        std::set<std::string> types;
+        for (const auto& event : sim.freeplay_events()) CHECK(types.insert(event.type).second);
+        const auto first = sim.freeplay_events().front();
+        sim.execute(cmd::FinishFreeplayEvent{first.id, limit != 2, 0});
+        if (limit == 1) {
+            sim.tick();
+            REQUIRE(sim.freeplay_events().size() == 1);
+            CHECK(sim.freeplay_events().front().type != first.type);
+        }
+    }
+}
+
+TEST_CASE("sim freeplay: idle boost uses time since completion and respects the minimum gap") {
+    auto setup = make_freeplay_setup(5, 0, 1);
+    auto& params = *setup.freeplay_params;
+    params.events.front().name = "EFPEventFall";
+    params.events.front().average_frequency = 0.000001f;
+    params.initial_event_frequency_boost = 1e12f;
+    params.min_duration_between_events = 1;
+    params.max_idle_duration = 0.5f;
+    Simulation sim(setup);
+    sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::FinishFreeplayEvent{sim.freeplay_events().front().id, true, 0});
+    for (int i = 0; i < 18; ++i) sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    for (int i = 0; i < 5; ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    for (int i = 0; i < 30; ++i) sim.tick();
+    sim.execute(cmd::FinishFreeplayEvent{sim.freeplay_events().front().id, false, 0});
+    for (int i = 0; i < 9; ++i) sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    for (int i = 0; i < 4; ++i) sim.tick();
+    CHECK(sim.freeplay_events().size() == 1);
 }
 
 TEST_CASE("sim freeplay: an open theft leaves room for medical calls in fair weather") {
@@ -860,10 +900,14 @@ TEST_CASE("sim freeplay: an open theft leaves room for medical calls in fair wea
     sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "crate", {}, 0, kNoPlayer});
     sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {-500, 0, 0}, 0, kNoPlayer});
     sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {500, 0, 0}, 0, kNoPlayer});
-    for (int i = 0; i < 5 && sim.freeplay_tasks().size() < 2; ++i) sim.tick();
-    REQUIRE(sim.freeplay_tasks().size() == 2);
-    CHECK(sim.freeplay_tasks()[0].type == "EFPEventCarTheft");
-    CHECK(sim.freeplay_tasks()[1].type == "EFPEventFall");
+    sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::FinishFreeplayEvent{sim.freeplay_events().front().id, true, 0});
+    for (int i = 0; i < 5; ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 2);
+    const auto& events = sim.freeplay_events();
+    CHECK(std::ranges::count(events, "EFPEventCarTheft", &ActiveFreeplayEvent::type) == 1);
+    CHECK(std::ranges::count(events, "EFPEventFall", &ActiveFreeplayEvent::type) == 1);
 }
 
 TEST_CASE("sim freeplay: arsonist ignites nearby fuel without targeting squad equipment") {

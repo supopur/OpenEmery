@@ -123,6 +123,12 @@ TEST_CASE("BFERF: calls of the director are still open half a minute after they 
         for (auto& [id, call] : seen) {
             const bool still = std::any_of(game.sim->freeplay_events().begin(), game.sim->freeplay_events().end(),
                                            [&, key = id](const auto& ev) { return ev.id == key; });
+            // The first unresolved scene occupies the only opening slot.
+            // Retire each scene once it has survived the full observation window.
+            if (call.open && still && now - call.since >= 30.0) {
+                game.sim->execute(cmd::FinishFreeplayEvent{id, true, 0});
+                call.open = false;
+            }
             if (call.open && !still) {
                 call.open = false;
                 if (now - call.since < 30.0) {

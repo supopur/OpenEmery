@@ -261,7 +261,15 @@ TEST_CASE("sim freeplay: prepared accident layouts in base, BFERF and KH" *
         accident.name = "EFPEventCarAccident";
         accident.enabled = true;
         accident.average_frequency = 100000;
+        // Stress every layout at once. Allow parallel accidents and finish
+        // the opening calls to reach unrestricted concurrency first.
+        setup.compat.max_open_events[accident.name] = static_cast<std::int32_t>(scenes + 1);
         Simulation sim(data->map, setup);
+        for (int i = 0; scenes && i < 3; ++i) {
+            sim.tick();
+            REQUIRE(sim.freeplay_events().size() == 1);
+            sim.execute(cmd::FinishFreeplayEvent{sim.freeplay_events().front().id, false, 0});
+        }
         const auto initial_size = sim.world().size();
         for (int round = 0; round < 3; ++round) {
             CAPTURE(round);

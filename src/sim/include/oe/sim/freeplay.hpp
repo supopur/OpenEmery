@@ -127,7 +127,9 @@ struct FreeplayState {
     std::mt19937 rng{1};
     double last_event_time = 0.0;
     float next_min_gap = 0.0f;
-    bool first_spawned = false;
+    double last_finish_time = 0.0;
+    bool attempted_event = false;
+    unsigned open_limit = 1; // 1, 2, 3, then unrestricted
     std::int32_t next_event_id = 1;
     float event_frequency_factor = 1.0f;
     std::int32_t score = 0;
@@ -168,7 +170,9 @@ struct FreeplayState {
         event_frequency_factor = params.global_event_frequency_factor;
         last_event_time = 0.0;
         next_min_gap = 0.0f;
-        first_spawned = false;
+        last_finish_time = 0.0;
+        attempted_event = false;
+        open_limit = 1;
         next_event_id = 1;
         score = 0;
         active_events.clear();

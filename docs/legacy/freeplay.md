@@ -94,7 +94,7 @@ All scalar tags under `<freeplayparameters>` use `value="..."`.
 | Tag | Base Endless | Base Deluxe | Base Challenge | Base MP | BFERF | KH | Meaning & confidence |
 |---|---|---|---|---|---|---|---|
 | `MinDurationBetweenEvents` | `30.0` | `30.0` | `30.0` | `20.0` | `70.0` | `70.0` | Minimum seconds between two engine-generated events (**likely**). |
-| `MaxIdleDuration` | `5.0` | `5.0` | `5.0` | `10.0` | `120.0` | `120.0` | Maximum idle seconds with no active event before forcing a new event (**likely**). |
+| `MaxIdleDuration` | `5.0` | `5.0` | `5.0` | `10.0` | `120.0` | `120.0` | Seconds after the last event closes before the initial frequency boost applies again while idle (**likely**). |
 | `Seed` | `0` | `0` | `0` | `0` | `0` | `0` | RNG seed (`0` = time/random seed) (**likely**). |
 | `BuyFactor` | `10.0` | `10.0` | `10.0` | `10.0` | `0.0` | `0.0` | Multiplier on vehicle purchase price (`0.0` in mods = free/disabled base shop) (**likely**). |
 | `SellFactor` | `0.5` | `0.5` | `0.5` | `0.5` | `0.0` | `0.0` | Refund fraction when sending/selling a unit back (**likely**). |
@@ -105,7 +105,7 @@ All scalar tags under `<freeplayparameters>` use `value="..."`.
 | `Earnings` | `30000` | `45000` | `30000` | `90000` | `0` | `0` | Paid at noon in one [Deluxe run](compatibility-checks.md#freeplay-clock-and-budget) and on [911 morning crossings](#noon-income-in-911). |
 | `SquadPriceGrowth` | `30.0` | `30.0` | `30.0` | `20.0` | `0.0` | `0.0` | Percentage/rate by which unit prices scale over time or per purchase (**unknown** exact formula). |
 | `MaxParkingSpace` | `35` | `35` | `35` | `50` | `140` | `140` | Maximum vehicles allowed in base/on map at once (**likely**). |
-| `InitialEventFrequencyBoost` | `100000.0` | `100000.0` | `100000.0` | `100000.0` | `1000.0` | `1000.0` | Multiplier applied to trigger the very first event quickly (**likely**). |
+| `InitialEventFrequencyBoost` | `100000.0` | `100000.0` | `100000.0` | `100000.0` | `1000.0` | `1000.0` | Multiplier on event chances at startup and after an idle spell (**likely**). |
 | `InitialEventWaitDuration` | `5.0` | `5.0` | `5.0` | `5.0` | `120.0` | `80.0` | Seconds after start before the first engine event can spawn (**likely**). |
 | `TimeActivePlayerSwitchMP` | — | — | — | — | `400.0` | `400.0` | Cooldown/interval (s) for switching active player/units in MP (**unknown**). |
 | `starttime` | `7:30` | `7:30` | `7:30` | `7:30` | `6:00` | `10:00` (`8:00` MP) | Initial time of day (`HH:MM`) (**confirmed**). |

@@ -342,6 +342,14 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
                 object_flags_.erase(it->target);
             }
         }
+        // Script notifications have no director scene. Only closing a
+        // director event advances the opening stages, even on failure.
+        if (it->target) {
+            freeplay_.last_finish_time = time();
+            if (freeplay_.open_limit < 3 || (freeplay_.open_limit == 3 && it->id > 2)) {
+                ++freeplay_.open_limit;
+            }
+        }
         freeplay_.opened.erase(it->id);
         freeplay_.burn_seen.erase(it->id);
         if (auto h = freeplay_.hostages.find(c->id); h != freeplay_.hostages.end()) {
@@ -611,61 +619,56 @@ void Simulation::update_freeplay() {
         return;
     }
 
-    double total_freq = 0.0;
+    const auto running = std::ranges::count_if(freeplay_.active_events,
+                                               [](const auto& event) { return bool(event.target); });
+    if (freeplay_.open_limit <= 3 && running >= freeplay_.open_limit) return;
+
+    // Idle time starts when the last scene closes. The boost multiplies
+    // individual event chances, even after an idle spell with no open calls.
+    const bool idle = running == 0 && now - freeplay_.last_finish_time > params.max_idle_duration;
+    double scale = static_cast<double>(freeplay_.event_frequency_factor) * dt_ / 600.0;
+    if (!freeplay_.attempted_event || idle) scale *= params.initial_event_frequency_boost;
+    if (!(scale > 0)) return;
+
     std::vector<const model::FreeplayEventDef*> candidates;
-    std::vector<double> weights;
+    const model::FreeplayEventDef* repeat = nullptr;
     for (const auto& ev : params.events) {
-        if (ev.name == kAccident && freeplay_.layouts.empty()) {
+        if (!ev.enabled || ev.average_frequency <= 0 || (ev.name == kAccident && freeplay_.layouts.empty())) {
             continue;
         }
-        // The mod's compat rules may cap the open calls of a class, whatever its attempt rate.
-        if (const auto cap = setup_.compat.max_open_events.find(ev.name);
-            cap != setup_.compat.max_open_events.end() &&
-            std::ranges::count_if(freeplay_.active_events,
-                                  [&](const auto& event) { return event.type == ev.name; }) >= cap->second) {
-            continue;
-        }
+        const auto cap = setup_.compat.max_open_events.find(ev.name);
+        const auto maximum = cap == setup_.compat.max_open_events.end() ? 1 : cap->second;
+        if (std::ranges::count_if(freeplay_.active_events, [&](const auto& event) {
+                return event.target && event.type == ev.name;
+            }) >= maximum) continue;
         const float factor = ev.name == "EFPEventFlashStrike" && !params.climate.empty()
                                  ? freeplay_.weather.flash
                                  : freeplay_time_factor(timezone_tag(ev.name));
-        const float weight = ev.average_frequency * factor;
-        if (ev.enabled && weight > 0.0f) {
+        const double chance = ev.average_frequency * factor * scale;
+        if (!(chance > 0) || rng_unit(freeplay_.rng) >= chance) continue;
+        // Prefer variety among passing rolls. Keep single-class maps playable.
+        if (!freeplay_.tasks.empty() && freeplay_.tasks.back().type == ev.name) {
+            repeat = &ev;
+        } else {
             candidates.push_back(&ev);
-            weights.push_back(static_cast<double>(weight));
-            total_freq += static_cast<double>(weight);
-        }
-    }
-    if (candidates.empty() || total_freq <= 0.0) {
-        return;
-    }
-
-    const bool idle_timeout =
-        freeplay_.active_events.empty() && (now - freeplay_.last_event_time) >= static_cast<double>(params.max_idle_duration);
-    if (!idle_timeout) {
-        const double boost = freeplay_.first_spawned ? 1.0 : static_cast<double>(params.initial_event_frequency_boost);
-        const double rate = (total_freq / 600.0) * static_cast<double>(freeplay_.event_frequency_factor) * boost;
-        const double prob = 1.0 - std::exp(-rate * static_cast<double>(dt_));
-        if (rng_unit(freeplay_.rng) >= prob) {
-            return;
         }
     }
 
-    const auto pick = rng_weighted(freeplay_.rng, weights);
-    // Give a different call first chance before repeating the last one. If it
-    // needs a scene this map lacks, the original draw can still go ahead.
-    if (!freeplay_.tasks.empty() && candidates[pick]->name == freeplay_.tasks.back().type) {
-        bool alternative = false;
-        for (std::size_t i = 0; i < candidates.size(); ++i) {
-            if (candidates[i]->name == candidates[pick]->name) weights[i] = 0;
-            else alternative = true;
-        }
-        if (alternative) {
-            const auto before = freeplay_.next_event_id;
-            spawn_freeplay_event(*candidates[rng_weighted(freeplay_.rng, weights)], params);
-            if (freeplay_.next_event_id != before) return;
-        }
+    // Draw without replacement. A missing scene only rules out this candidate.
+    while (!candidates.empty()) {
+        const auto pick = rng_index(freeplay_.rng, candidates.size());
+        const auto* def = candidates[pick];
+        candidates[pick] = candidates.back();
+        candidates.pop_back();
+        freeplay_.attempted_event = true;
+        const auto before = freeplay_.next_event_id;
+        spawn_freeplay_event(*def, params);
+        if (freeplay_.next_event_id != before) return;
     }
-    spawn_freeplay_event(*candidates[pick], params);
+    if (repeat) {
+        freeplay_.attempted_event = true;
+        spawn_freeplay_event(*repeat, params);
+    }
 }
 
 // Prefer ordinary civilian traffic. A named parked vehicle may be a script's
@@ -1097,7 +1100,6 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
 
     freeplay_.last_event_time = time();
     freeplay_.next_min_gap = std::max(0.0f, params.min_duration_between_events + def.min_duration_offset);
-    freeplay_.first_spawned = true;
 }
 
 } // namespace oe::sim
