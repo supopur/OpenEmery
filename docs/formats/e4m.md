@@ -247,11 +247,17 @@ Unless noted, each counted list begins with `u32 count`, and each actor entry be
 | 13 | Cameras & reply groups | 32 maps | No `actor_hdr`: `24B` start cam + `u32 n_cam×(lstr8 + 24B)` (the 24 bytes of a start or named camera are `3f` eye, `f32` yaw, `f32` pitch, `f32` roll: see "Named cameras") + `u32 n_grp×(lstr8 + u32 n_mem×lstr16)` + `lstr8 preset` | **confirmed** |
 | 14 | `0x40000` Bridge install point (`m08,m13,m14`) | 3 | Before `actor_hdr`: `u32 sub_ver (0x102)` + `actor_hdr` + `118B` (see below) | **confirmed** |
 | 15 | `0x80000` StoppingPoint | 27 | `24B` bbox + `u32 sv (0x102)` + `60B` (`6f` + `9f` rot) + `poly` + `lstr16` + `5B` (bus stops / civil targets) | **confirmed** |
-| 16 | Minimap/Pair Lists | 32 maps | `16B` (`4 × f32`) + `u32 (3)` + `4 × (u32 n + n×8B)` + `u8 (0)` | **confirmed** |
+| 16 | Minimap/Pair Lists | 32 maps | `16B` (`4 × f32`) + `u32 (3)` + `3 × (u32 n + n×8B)` + `lstr8` | **confirmed** sizes for empty strings, **likely** string layout for nonempty values |
 | 17 | `0x100000` Decal | 8,908 | `24B` bbox + `u32 dver (0x102)` + `lstr16 dds` + `24B` + `u32 nv, u32 ni, u32 nt` + `nv×32B` (`3f pos, 2f uv, 3f normal`) + `ni×u16` + `24B` bbox. `ni = 3 × nt`, a triangle list (**confirmed**, all decals). Vertices and the final bbox are offsets from the position in the `24B` placement block before the counts (see "Decals" below) | **confirmed** |
 | 18 | Env Config & 256×256 Grid | 32 maps | `125B` (mission incident weights + fog/light floats) + `65,536B` (`256×256` `u8` area grid: outside / land / water, see below) | **confirmed** |
 | 19 | Post-grid Extras (`m03,m04`) | 2 | `u32 n_extra` + `n_extra×(lstr8 + u8 flag + (8B if 0 else 76B))` (`n_extra=1` in `m03, m04`, `0` elsewhere) | **confirmed** |
 | 20 | Freeplay Bounds & Regions | 32 maps | `20B` (`5 × f32`); if `v2 >= 0x123`: `24B` (`3f` pos + `f32` `1200.0` + `u32, u32`) + `u32 n_reg` + `n_reg×(lstr8 name + 3f pos + u32 id)`; finally `16B` trailer to EOF | **confirmed** |
+
+The final five bytes of section 16 were zero in the initial corpus. Emergency3 MOD
+1.0.5 free play has a length of 18, an ASCII identifier and a NUL in that position.
+Treating the length as a fourth pair count misaligns the decals and grid. The
+identifier's purpose is **unknown**. The codec keeps it in `minimap_label` and
+preserves the older `pairs_3` and `pairs_flag` representation for empty strings.
 
 ### Virtual object tail
 

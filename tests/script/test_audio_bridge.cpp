@@ -80,6 +80,7 @@ int Start()
         return -1;
     if (Audio::PlaySample3D("mod:Audio/none.wav", car->GetPosition(), true) != 0)
         return -2;
+    if (Audio::PlaySample3D("mod:Audio/none.wav", 1.0f, 2.0f, 3.0f) != 0) return -10;
     if (StrCompare(car->GetModelFileName(), "mod:Models/Test Truck.v3o") != 0) return -8;
     car->ChangeModel("mod:Models/Open.v3o");
     if (StrCompare(car->GetModelFileName(), "mod:Models/Open.v3o") != 0) return -9;

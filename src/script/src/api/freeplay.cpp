@@ -97,6 +97,8 @@ Vector Camera::Get() {
     return s ? bridge::vec_to_legacy(s->camera_eye()) : Vector{};
 }
 
+void Camera::Get(Vector& position) { position = Camera::Get(); }
+
 void Camera::GetDirection(float& x, float& y, float& z) {
     const sim::Simulation* s = bridge::simulation();
     const Vector d = s ? bridge::vec_to_legacy(s->camera_forward()) : Vector{};

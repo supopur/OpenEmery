@@ -335,6 +335,9 @@ int Back()
 {
     if (Camera::IsCameraTransitioning()) return 0;
     float yaw, pitch, roll;
+    Vector eye;
+    Camera::Get(eye);
+    if (eye.z < 899.0f || eye.z > 901.0f) return 0;
     Camera::GetRotation(yaw, pitch, roll);
     if (yaw < 89.0f || yaw > 91.0f || pitch < 44.0f || pitch > 46.0f) return 0;
     Camera::StartTransition(Vector(0.0f, 0.0f, 300.0f), 0.0f, 30.0f, 0.0f, 0.5f);

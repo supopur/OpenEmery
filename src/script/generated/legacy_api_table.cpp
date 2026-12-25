@@ -5,7 +5,7 @@
 
 namespace oe::legacy_api {
 
-const std::size_t kFunctionCount = 1663;
+const std::size_t kFunctionCount = 1667;
 
 const FunctionInfo kFunctions[] = {
     {"", "snprintf", "int snprintf(char*, unsigned int, const char*, ...)", true},
@@ -54,6 +54,7 @@ const FunctionInfo kFunctions[] = {
     {"Audio", "PlayTextureVideo", "bool Audio::PlayTextureVideo(const char*, const char*, bool)", true},
     {"Audio", "StopTextureVideo", "bool Audio::StopTextureVideo(const char*)", true},
     {"Audio", "IsTextureVideoPlaying", "bool Audio::IsTextureVideoPlaying(const char*)", true},
+    {"Audio", "PlaySample3D", "int Audio::PlaySample3D(const char*, float, float, float)", true},
     {"Camera", "Move", "void Camera::Move(const Vector&, const Vector&, float)", false},
     {"Camera", "Move", "void Camera::Move(const char*, const float)", true},
     {"Camera", "Rotate", "void Camera::Rotate(float, float, float, float)", true},
@@ -105,6 +106,7 @@ const FunctionInfo kFunctions[] = {
     {"Camera", "GetMaxCamPitch", "float Camera::GetMaxCamPitch()", true},
     {"Camera", "SetShakingEnabled", "void Camera::SetShakingEnabled(bool)", true},
     {"Camera", "StartCamShake", "void Camera::StartCamShake(float, float, bool)", true},
+    {"Camera", "Get", "void Camera::Get(Vector&)", true},
     {"CommandScript", "CommandScript", "CommandScript::CommandScript(const char*, const char*)", true},
     {"CommandScript", "~CommandScript", "CommandScript::~CommandScript()", true},
     {"CommandScript", "SetBitmapName", "void CommandScript::SetBitmapName(const char*)", true},
@@ -1147,6 +1149,8 @@ const FunctionInfo kFunctions[] = {
     {"ScriptSerializer", "Read", "int ScriptSerializer::Read(PathList&)", true},
     {"ScriptSerializer", "Read", "int ScriptSerializer::Read(Vector&)", true},
     {"ScriptSerializer", "GetVersion", "unsigned int ScriptSerializer::GetVersion() const", false},
+    {"ScriptSerializer", "Write", "int ScriptSerializer::Write(GameDialog&)", true},
+    {"ScriptSerializer", "Read", "int ScriptSerializer::Read(GameDialog&)", true},
     {"SpawnPoint", "SpawnPoint", "SpawnPoint::SpawnPoint()", true},
     {"SpawnPoint", "SpawnPoint", "SpawnPoint::SpawnPoint(const SpawnPoint&)", true},
     {"SpawnPoint", "SpawnPoint", "SpawnPoint::SpawnPoint(const Actor*)", true},
@@ -2209,7 +2213,7 @@ const ConstantInfo kConstants[] = {
     {"OEUI", "INFO_BAR"},
 };
 
-std::uint64_t g_call_counts[1663] = {};
+std::uint64_t g_call_counts[1667] = {};
 
 void* neutral_object(std::string_view class_name)
 {

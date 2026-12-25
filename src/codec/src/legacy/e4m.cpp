@@ -1226,10 +1226,25 @@ template <class IO> void map_layout(IO& io, Map& m) {
 
     x_bytes(io, m.extra, "minimap", 16);
     expect_u32(io, 3, "pair list mode");
-    for (const char* key : {"pairs_0", "pairs_1", "pairs_2", "pairs_3"}) {
+    for (const char* key : {"pairs_0", "pairs_1", "pairs_2"}) {
         x_blob(io, m.extra, key, 8);
     }
-    x_u8(io, m.extra, "pairs_flag");
+    // Older imports stored the empty length and terminator as pairs_3 and pairs_flag.
+    if constexpr (IO::kReading) {
+        std::string label;
+        io.lstr8(label);
+        if (label.empty()) {
+            m.extra.set("pairs_3", std::string{});
+            m.extra.set("pairs_flag", 0);
+        } else {
+            m.extra.set("minimap_label", std::move(label));
+        }
+    } else if (m.extra.get_string("minimap_label")) {
+        x_lstr8(io, m.extra, "minimap_label");
+    } else {
+        x_blob(io, m.extra, "pairs_3", 8);
+        x_u8(io, m.extra, "pairs_flag");
+    }
 
     section(io, m, MapEntityKind::Decal, [&](MapEntity& e) { decal(io, e); });
 

@@ -232,6 +232,8 @@ int CheckGfxStrings()
 int CheckSerializer()
 {
     ScriptSerializer ser;
+    GameDialog dialog;
+    if (ser.Write(dialog) != 1 || ser.Read(dialog) != 1) return -50;
     int iv = 42;
     unsigned int uv = 7;
     long lv = 99;

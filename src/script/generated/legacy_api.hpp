@@ -1010,6 +1010,8 @@ public:
     int Read(PathList&);
     int Read(Vector&);
     unsigned int GetVersion() const;
+    int Write(GameDialog&);
+    int Read(GameDialog&);
 };
 
 class SpawnPoint : public Actor {
@@ -1214,6 +1216,7 @@ void StopSoundtrack();
 bool PlayTextureVideo(const char*, const char*, bool = true);
 bool StopTextureVideo(const char*);
 bool IsTextureVideoPlaying(const char*);
+int PlaySample3D(const char*, float, float, float);
 }
 
 namespace Camera {
@@ -1268,6 +1271,7 @@ void SetMaxCamPitch(float);
 float GetMaxCamPitch();
 void SetShakingEnabled(bool);
 void StartCamShake(float, float, bool = true);
+void Get(Vector&);
 }
 
 namespace Commands {

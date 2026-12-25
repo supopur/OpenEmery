@@ -2,6 +2,56 @@
   "note": "Engine API that the scripts of the base game and the target mods use but that the community SDK (em4-script-api.json) does not list. Written by hand from the scripts themselves; merged with the SDK model by tools/gen_legacy_bindings.py. Each entry names its evidence. Types and enum values that no script shows are guesses and marked 'unknown' in 'status'.",
   "scopes": [
     {
+      "kind": "class",
+      "name": "ScriptSerializer",
+      "evidence": "DDR Modifikation m06 and tutorials pass GameDialog members to the serializer.",
+      "functions": [
+        {
+          "name": "Write",
+          "returns": "int",
+          "params": [{"type": "GameDialog&", "default": null}],
+          "status": "likely, follows the other object overloads"
+        },
+        {
+          "name": "Read",
+          "returns": "int",
+          "params": [{"type": "GameDialog&", "default": null}],
+          "status": "likely, follows the other object overloads"
+        }
+      ]
+    },
+    {
+      "kind": "namespace",
+      "name": "Camera",
+      "evidence": "Emergency3 MOD 1.0.5, mission 34 passes a Vector to Get as well as assigning the result of Get().",
+      "functions": [
+        {
+          "name": "Get",
+          "returns": "void",
+          "params": [{"type": "Vector&", "default": null}],
+          "status": "likely output parameter, return type unknown"
+        }
+      ]
+    },
+    {
+      "kind": "namespace",
+      "name": "Audio",
+      "evidence": "Emergency3 MOD 1.0.5, mission 37 calls PlaySample3D with a sample path and three coordinates.",
+      "functions": [
+        {
+          "name": "PlaySample3D",
+          "returns": "int",
+          "params": [
+            {"type": "const char*", "default": null},
+            {"type": "float", "default": null},
+            {"type": "float", "default": null},
+            {"type": "float", "default": null}
+          ],
+          "status": "likely coordinate overload, return type inferred from the Vector overload"
+        }
+      ]
+    },
+    {
       "kind": "namespace",
       "name": "Process",
       "evidence": "base: Scripts/startup.script (Process::Kill), Scripts/Editor/*/*.script (Process::Kill, Process::Boost(PROCESS_ID, Process::PRIORITY_REALTIME)). Every script has a 'const int PROCESS_ID' (see docs/legacy/engine.md).",

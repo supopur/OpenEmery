@@ -1313,6 +1313,8 @@ static int G__initary(G__FastAllocString& new_name)
                }
                //printf("num_given: %d\n", num_given);
                size_t num_omitted = stride - num_given;
+               // OpenEmery: T a[] = {} has no allocated stride to zero.
+               if (isauto && !num_of_elements) num_omitted = 0;
                //printf("num_omitted: %d\n", num_omitted);
                for (size_t i = 0; i < num_omitted; ++i) {
                   buf.obj.i = var->p[varid] + (linear_index * size);

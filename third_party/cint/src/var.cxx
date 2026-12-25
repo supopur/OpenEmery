@@ -6731,7 +6731,10 @@ G__value G__getstructmem(int store_var_type, G__FastAllocString& varname,
 #endif // G__OLDIMPLEMENTATION1259
       return G__null;
    }
-   else if (!G__store_struct_offset && (G__asm_wholefunction == G__ASM_FUNC_NOP)) {
+   // OpenEmery: a pointer declared inside a zero-trip loop can still hold
+   // the compiler's placeholder. Never dispatch a native method through it.
+   else if ((!G__store_struct_offset || (!G__no_exec_compile && G__store_struct_offset == G__PVOID)) &&
+            (G__asm_wholefunction == G__ASM_FUNC_NOP)) {
       *known2 = 1;
       if (!G__const_noerror) {
          G__fprinterr(G__serr, "Error: illegal pointer to class object %s 0x%" G__LFMT "x %d ", tagname, G__store_struct_offset, G__tagnum);

@@ -353,6 +353,7 @@ int ScriptSerializer::Write(FireObjectList&) { return 1; }
 int ScriptSerializer::Write(OpenHouseList&) { return 1; }
 int ScriptSerializer::Write(PathList&) { return 1; }
 int ScriptSerializer::Write(Vector&) { return 1; }
+int ScriptSerializer::Write(GameDialog&) { return 1; }
 
 int ScriptSerializer::Read(char*&) { return 1; }
 int ScriptSerializer::Read(int&) { return 1; }
@@ -380,6 +381,7 @@ int ScriptSerializer::Read(FireObjectList&) { return 1; }
 int ScriptSerializer::Read(OpenHouseList&) { return 1; }
 int ScriptSerializer::Read(PathList&) { return 1; }
 int ScriptSerializer::Read(Vector&) { return 1; }
+int ScriptSerializer::Read(GameDialog&) { return 1; }
 
 // --- The map path a script gives an object ------------------------------------------
 

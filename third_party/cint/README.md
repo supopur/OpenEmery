@@ -216,3 +216,17 @@ OpenEmery may change CINT wherever it helps (maintainer's decision); list the ch
   queries `G__oe_literal_capacity` to determine how many bytes it can write
   including the terminator, even after an earlier write shortened the text.
   The game query bridge test covers formatting, lookup and vehicle creation.
+
+- **Empty arrays** (`src/decl.cxx`). 112 Venlo declares an unsized array of
+  string pointers with an empty initializer. No storage has been allocated
+  when the closing brace is read. Skip the implicit zero fill in that case.
+
+- **Loop compilation and host calls** (`src/parse.cxx`, `src/CallFunc.cxx`,
+  `src/var.cxx`). Skip standalone loop bodies when the first condition is
+  false. Nested loops still need bytecode for later outer iterations. Restore
+  compile-only mode on early exits and isolate interpreted calls from the
+  host. Otherwise a later string callback can return the compiler's dummy
+  address 1. Reject the unconstructed pointer sentinel before member access
+  during execution. US Army's gate command uses a loop variable after an
+  empty search. See the empty arrays and skipped loops test in
+  `tests/script/test_legacy_host.cpp`.

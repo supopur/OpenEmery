@@ -150,6 +150,37 @@ object Hint : CommandScript
     CHECK(std::get<std::int64_t>(*result) == 42);
 }
 
+TEST_CASE("legacy empty arrays and skipped loops leave later calls executable")
+{
+    oe::vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    auto& host = **created;
+    const auto id = host.load_source("loops.script", R"(
+int Empty() { const char *names[] = {}; return 7; }
+void Missing() {
+    GameObjectList list;
+    for (int i = 0; i < list.GetNumObjects(); ++i) {
+        GameObject *entry = list.GetObject(i);
+    }
+    entry->GetPosition();
+}
+void Skipped() {
+    for (int i = 0; i < 0; ++i) { UnknownFunction(); }
+}
+const char *Next() { return "ready"; }
+)");
+    REQUIRE(id);
+    const auto empty = host.call_function(*id, "Empty");
+    REQUIRE(empty);
+    CHECK(std::get<std::int64_t>(*empty) == 7);
+    CHECK_FALSE(host.call_function(*id, "Missing"));
+    CHECK(host.call_function(*id, "Skipped"));
+    const auto next = host.call_function(*id, "Next");
+    REQUIRE(next);
+    CHECK(std::get<std::string>(*next) == "ready");
+}
+
 TEST_CASE("a namespace function called from a method writes the namespace's globals")
 {
     // AUBMP's lang.lib: CINT added the calling object's address to the global's.

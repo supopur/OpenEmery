@@ -476,6 +476,10 @@ int Cint::G__CallFunc::ExecInterpretedFunc(G__value* presult)
        }
     }
     int store_asm_exec=G__asm_exec;
+    // OpenEmery: a failed loop compilation can leave the interpreter in
+    // compile-only mode. Host calls must execute, including after an error.
+    const int saved_compile = G__no_exec_compile;
+    G__no_exec_compile = 0;
     int store_asm_index=G__asm_index;
     int store_asm_noverflow = G__asm_noverflow;
     G__asm_exec=1;
@@ -484,6 +488,7 @@ int Cint::G__CallFunc::ExecInterpretedFunc(G__value* presult)
     ret = G__interpret_func(presult,(char*)method.Name()
 		            ,&para,method.Hash(),G__get_ifunc_internal(method.ifunc())
 			    ,G__EXACT,G__TRYNORMAL);
+    G__no_exec_compile = saved_compile;
     G__asm_exec = store_asm_exec;
     G__asm_index= store_asm_index;
     G__asm_noverflow = store_asm_noverflow;

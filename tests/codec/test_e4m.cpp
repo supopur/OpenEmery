@@ -161,6 +161,21 @@ TEST_CASE("e4m: rotated bridge site exposes both banks and keeps its raw record"
     CHECK(*saved == *encoded);
 }
 
+TEST_CASE("e4m: a nonempty label after the three pair lists keeps the grid aligned") {
+    auto map = minimal_map();
+    map.extra.set("minimap_label", std::string("ID_TEST"));
+    map.cell_grid.back() = 17;
+    const auto bytes = write_e4m(map);
+    REQUIRE(bytes);
+    const auto decoded = read_e4m(*bytes);
+    REQUIRE(decoded);
+    CHECK(decoded->extra.get_string("minimap_label") == "ID_TEST");
+    CHECK(decoded->cell_grid == map.cell_grid);
+    const auto saved = write_e4m(*decoded);
+    REQUIRE(saved);
+    CHECK(*saved == *bytes);
+}
+
 TEST_CASE("e4m: header and terrain layout") {
     const Map m = minimal_map();
     auto bytes = write_e4m(m);

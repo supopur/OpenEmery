@@ -2993,7 +2993,7 @@ static G__value G__exec_loop(const char* forinit, char* condition,
       cond = 1;
    }
    // Save state.
-   int store_no_exec_compile = G__no_exec_compile;
+   const int loop_compile_mode = G__no_exec_compile;
 #ifdef G__ASM
    //
    //  If we are generating bytecode and
@@ -3003,6 +3003,12 @@ static G__value G__exec_loop(const char* forinit, char* condition,
    //  is seen.  We may be inside another
    //  loop which is generating code.
    //
+   // OpenEmery: only an enclosing bytecode block needs a skipped loop's
+   // instructions. A standalone loop has no later consumer for its code.
+   // Compiling it can evaluate invalid accesses in the unreachable body.
+   if (!cond && !store_asm_noverflow) {
+      G__asm_noverflow = 0;
+   }
    if (G__asm_noverflow && !cond) {
       G__no_exec_compile = 1;
       cond = 1;
@@ -3087,6 +3093,7 @@ static G__value G__exec_loop(const char* forinit, char* condition,
             }
 #endif // G__ASM
             G__ifswitch = store_ifswitch;
+            G__no_exec_compile = loop_compile_mode; // OpenEmery: also restore on early exit.
             return result;
          }
          //
@@ -3121,6 +3128,7 @@ static G__value G__exec_loop(const char* forinit, char* condition,
                      G__ifswitch = store_ifswitch;
                      //fprintf(stderr, "G__exec_loop: End.  The body did a goto.\n");
                      // And return, returning the goto result to our caller.
+                     G__no_exec_compile = loop_compile_mode; // OpenEmery: also restore on early exit.
                      return result;
                   }
                   else if (!G__asm_noverflow) {
@@ -3162,6 +3170,7 @@ static G__value G__exec_loop(const char* forinit, char* condition,
                      G__ifswitch = store_ifswitch;
                      //fprintf(stderr, "G__exec_loop: End.  The body did a break.\n");
                      // And return now, we do not propagate the break status upwards.
+                     G__no_exec_compile = loop_compile_mode; // OpenEmery: also restore on early exit.
                      return G__null;
                   }
                   // The body did a break, and we are generating bytecode.
@@ -3328,6 +3337,7 @@ static G__value G__exec_loop(const char* forinit, char* condition,
                      G__asm_noverflow = store_asm_noverflow;
                   }
                   G__ifswitch = store_ifswitch;
+                  G__no_exec_compile = loop_compile_mode; // OpenEmery: also restore on early exit.
                   return result;
                }
             }
@@ -3429,7 +3439,7 @@ static G__value G__exec_loop(const char* forinit, char* condition,
       }
    }
    // Restore state, we may have forced an execution of the body just to generate code.
-   G__no_exec_compile = store_no_exec_compile;
+   G__no_exec_compile = loop_compile_mode;
    if (G__return != G__RETURN_NON) {
       // -- User asked us to return immediately.
 #ifdef G__ASM

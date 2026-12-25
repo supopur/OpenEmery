@@ -97,8 +97,21 @@ first mod script loads.
 
 Readable reference with per-mod usage counts: [script-api.md](script-api.md).
 Coverage against 512 scripts (base game, BFERF, Králové Hradiště, LA Mod
-commands): 799 SDK function names are called; **no engine call was found that
-the SDK lacks**. The legacy host therefore implements this model and nothing more.
+commands) identified 799 SDK function names. Later surveys found additional
+overloads. The generator merges `api/legacy/em4-script-api-extra.json` into
+the SDK model before generating bindings.
+
+### Additional calls observed in mods
+
+Emergency3 MOD 1.0.5 uses both `Camera::Get()` and `Camera::Get(Vector&)`
+in mission 34. OpenEmery fills the output vector with the same eye position.
+Mission 37 passes a sample path and three coordinates to `Audio::PlaySample3D`.
+OpenEmery plays a positional one-shot and returns its handle. These return
+types and semantics are inferred from the existing overloads.
+
+DDR Modifikation passes a `GameDialog` to `ScriptSerializer::Read` and
+`Write`. Both accept the reference and return 1, like the other serializer
+overloads. They do not persist dialog state.
 
 ### Script libraries (`.lib`)
 

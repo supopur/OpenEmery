@@ -583,6 +583,13 @@ Result<Value> LegacyScriptHost::Impl::invoke(ScriptId id, G__ClassInfo& scope, G
         }
         return make_error(why);
     }
+    // CINT uses small integers and -1 for objects that exist only during compilation.
+    if (result.type == 'C') {
+        const auto address_value = static_cast<std::uintptr_t>(G__int(result));
+        if ((address_value && address_value < 4096) || G__int(result) == -1) {
+            return make_error(std::string(function) + " returned an invalid string pointer");
+        }
+    }
     return from_cint(result);
 }
 
