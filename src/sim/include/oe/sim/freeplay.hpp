@@ -229,6 +229,15 @@ struct FreeplayState {
         float interval = 0, radius = 0;
     };
     std::map<std::int32_t, TimedIncident> incidents;
+    struct Hail {
+        model::FreeplayEventDef definition;
+        int people_left = 0, cars_left = 0;
+        double next_person = 0, next_car = 0;
+        std::vector<ObjectId> people, cars;
+        std::int32_t event = 0; // announced on the first vehicle hit, or at the end of the storm
+        double fail_at = -1;
+    };
+    std::optional<Hail> hail;
     double hail_until = 0;
     struct Hostage {
         ObjectId person;
@@ -294,6 +303,7 @@ struct FreeplayState {
         window_markers.clear();
         trains.clear();
         incidents.clear();
+        hail.reset();
         hail_until = 0;
         patients.clear();
         quake_fires.clear();

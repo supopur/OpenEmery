@@ -8610,7 +8610,10 @@ void Simulation::write_snapshot(Snapshot& out) const {
     out.freeplay_over = freeplay_.over;
     out.script_audio = script_audio_;
     out.weather = freeplay_.weather;
-    if (time() < freeplay_.hail_until) out.weather.hail = true;
+    if (time() < freeplay_.hail_until) {
+        out.weather.hail = true;
+        out.weather.rain = 0.25f;
+    }
     out.weather_now = weather_.now();
     out.weather_target = weather_.target();
     out.weather_grids = weather_.view();

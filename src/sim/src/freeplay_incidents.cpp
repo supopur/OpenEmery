@@ -49,6 +49,154 @@ FireId ignition_point(const FireSystem& fire, ObjectId id, bool circuit, std::mt
 
 } // namespace
 
+void Simulation::start_explosion(const model::FreeplayEventDef& def) {
+    const bool gas = def.name == "EFPGasExplosion";
+    const auto material = gas ? "gasexplosion" : "bombexplosion";
+    ObjectId target;
+    FireId point;
+    std::size_t count = 0;
+    for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
+        if (world_.kind(slot) != ObjectKind::Object || world_.owner(slot) != kNoPlayer ||
+            (world_.flags(slot) & (kHidden | kUnplaced))) continue;
+        const auto id = world_.id(slot);
+        if (fire_.num_fire_children(id) != 1 || fire_.destroyed(id) || fire_.is_burning(id) ||
+            fire_.burn_status(id) == BurnStatus::FullBurned) continue;
+        const auto child = fire_.fire_child(id, std::size_t{0});
+        const auto info = fire_.fire(child);
+        if (!info || !same_command_name(info->material, material) || rng_index(freeplay_.rng, ++count)) continue;
+        target = id;
+        point = child;
+    }
+    if (!target) return;
+
+    // The marker material supplies the charge time and blast. A second area
+    // explosion here would damage the surroundings twice.
+    apply(CommandMessage{kSystemPlayer, cmd::SetFireValue{target, point, FireValue::Fuel, 1}});
+    apply(CommandMessage{kSystemPlayer, cmd::SetFireValue{target, point, FireValue::Temperature, 0}});
+    apply(CommandMessage{kSystemPlayer, cmd::SetFireValue{target, point, FireValue::Active, 1}});
+    apply(CommandMessage{kSystemPlayer, cmd::Ignite{target, point, 0}});
+    if (!fire_.is_burning(target)) return;
+    auto call = def;
+    if (!gas && rng_index(freeplay_.rng, 2) && def.supervisor_start == "ID_SUPERV_EVENT41")
+        call.supervisor_start = "ID_SUPERV_EVENT42";
+    const auto clip = (gas ? 5u : 3u) + rng_index(freeplay_.rng, 2);
+    const auto pos = world_.position(world_.slot(target));
+    apply(CommandMessage{kSystemPlayer,
+                         cmd::PlaySound{"mod:Audio/FX/destruction/explosion0" + std::to_string(clip) + ".wav",
+                                        pos, true, false, 5.f, {}}});
+    if (const auto id = announce_freeplay_event(call, target, pos))
+        freeplay_.patients[id] = {{}, target};
+}
+
+void Simulation::start_hail(const model::FreeplayEventDef& def) {
+    auto count = [&](const char* minimum, const char* maximum) {
+        const int low = std::clamp(def.param_int(minimum, 1), 0, 64);
+        const int high = std::clamp(def.param_int(maximum, 1), low, 64);
+        return high > low ? low + static_cast<int>(rng_index(freeplay_.rng, high - low)) : low;
+    };
+    const int people = count("MinVictims", "MaxVictims");
+    const int cars = count("MinDamagedVehicles", "MaxDamagedVehicles");
+    if (!people && !cars) return;
+    auto& hail = freeplay_.hail.emplace();
+    hail.definition = def;
+    hail.people_left = people;
+    hail.cars_left = cars;
+    constexpr double duration = 10;
+    hail.next_person = time() + duration / std::max(1, people);
+    hail.next_car = time() + duration / std::max(1, cars);
+    freeplay_.hail_until = time() + duration;
+    apply(CommandMessage{kSystemPlayer,
+                         cmd::PlaySound{"mod:Audio/FX/misc/hailstorm.wav", {}, false, false, 10.f, {}}});
+}
+
+void Simulation::update_hail() {
+    auto& hail = *freeplay_.hail;
+    const auto now = time();
+    const auto end = freeplay_.hail_until;
+    if (now > end && hail.event && !hail.people_left && !hail.cars_left) return;
+
+    // Space both schedules independently. A failed draw gets another chance
+    // with the time still available. Drain the remaining draws on the final tick.
+    auto advance = [&](int& left, double& next, auto hit) {
+        if (left <= 0 || now <= next) return;
+        if (now > end) {
+            while (left > 0 && hit()) --left;
+            left = 0;
+        } else {
+            if (hit()) --left;
+            next = now + (end - now) / std::max(1, left);
+        }
+    };
+    advance(hail.cars_left, hail.next_car, [&] {
+        ObjectId car;
+        std::size_t count = 0;
+        for (const auto& m : world_.movers()) {
+            if (world_.kind(m.slot) != ObjectKind::Vehicle || world_.owner(m.slot) != kNoPlayer ||
+                (world_.flags(m.slot) & (kHidden | kUnplaced)) || m.loaded_on || m.airborne ||
+                freeplay_.wrecks.contains(m.id) || fire_.destroyed(m.id) || fire_.is_smoking(m.id) ||
+                !fire_.has_fire(m.id)) continue;
+            if (!rng_index(freeplay_.rng, ++count)) car = m.id;
+        }
+        if (!car) return false;
+        apply(CommandMessage{kSystemPlayer, cmd::StopMovement{car}});
+        apply(CommandMessage{kSystemPlayer, cmd::SetFireValue{car, {}, FireValue::Energy, 0}});
+        apply(CommandMessage{kSystemPlayer, cmd::SetFireValue{car, {}, FireValue::Smoking, 1}});
+        constexpr std::uint32_t kTransportable = 16u; // OF_TRANSPORTABLE
+        apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{car, object_flags(car) | kTransportable}});
+        freeplay_.wrecks.insert(car);
+        hail.cars.push_back(car);
+        return true;
+    });
+    advance(hail.people_left, hail.next_person, [&] {
+        ObjectId person;
+        std::size_t count = 0;
+        for (const auto& p : persons_.all()) {
+            if (freeplay_.reserved_for_rescue(p.id) || !event_civilian(p.id)) continue;
+            if (!rng_index(freeplay_.rng, ++count)) person = p.id;
+        }
+        if (!person) return false;
+        apply(CommandMessage{kSystemPlayer, cmd::InjurePerson{person, InjuryReason::Unknown}});
+        hail.people.push_back(person);
+        return true;
+    });
+    if (hail.event || (hail.cars.empty() && now <= end)) return;
+    // The first damaged vehicle anchors the call. If none was hit, use a
+    // patient at the end of the storm, skipping an empty scene.
+    for (const auto* group : {&hail.cars, &hail.people}) {
+        for (const auto id : *group) {
+            if (!world_.exists(id)) continue;
+            hail.event = announce_freeplay_event(hail.definition, id, world_.position(world_.slot(id)));
+            if (hail.event) return;
+        }
+    }
+    for (const auto car : hail.cars) freeplay_.wrecks.erase(car);
+    for (const auto id : hail.people) freeplay_.rescued.erase(id);
+    freeplay_.hail.reset();
+}
+
+bool Simulation::hail_finished(bool& success) {
+    auto& hail = *freeplay_.hail;
+    bool pending = time() <= freeplay_.hail_until;
+    bool wreck = false;
+    for (const auto car : hail.cars) {
+        if (!world_.exists(car)) continue;
+        wreck |= fire_.destroyed(car);
+        pending |= fire_.is_smoking(car);
+    }
+    for (const auto id : hail.people) {
+        const auto* p = persons_.find(id);
+        if (!p || freeplay_.rescued.contains(id)) continue;
+        if (p->dead && hail.fail_at < 0)
+            hail.fail_at = time() + 0.9 * std::max(0.f, setup_.freeplay_params->cleanup.wait_min);
+        pending |= p->injured || p->dead;
+    }
+    if (hail.fail_at >= 0 && (wreck || time() >= hail.fail_at)) {
+        success = false;
+        return true;
+    }
+    return !pending && !wreck;
+}
+
 bool Simulation::try_patient_or_fire_call(const model::FreeplayEventDef& def) {
     auto& rng = freeplay_.rng;
     for (const auto& rule : kMedicalCalls) {

@@ -230,7 +230,7 @@ Common child elements on every `<EFP*>` block (all use `value="..."`):
 | `EFPEventSuicideTrack` | `ID_SUPERV_EVENT26` | `ChanceChangeMind` (`50.0`) | A civilian follows a nearby `path_suicide_track*` and lies down at its end. Negotiation can persuade them to leave. Base SP/deluxe/challenge only. |
 | `EFPEventSuicideWindow` | `ID_SUPERV_EVENT27` | `ChanceChangeMind` (`25`), `WaitingTime` (`180`), `WaitingTimeIncrease` (`30`) | A civilian appears at a `person_suicide_window` marker. Negotiate at the house or deploy a jump pad. Refusal extends the timer. Disabled in `base_deluxe`, BFERF, KH; absent in `base_mp`. |
 | `EFPEventCivilcarDefect` | `ID_SUPERV_EVENT09` | `AverageTimeTillExplode` (`90`/`75`/`160`) | Already burning when announced. Extinguish and tow even after an explosion (play observation). XML specifies seconds and 50% spread. The exact distribution is unknown. Active in all 8. |
-| `EFPGasExplosion` | `ID_SUPERV_EVENT32` | *(common only)* | Gas leak explosion igniting area and injuring nearby persons (**likely**). Active in all 8. |
+| `EFPGasExplosion` | `ID_SUPERV_EVENT32` | *(common only)* | Selects a prop with a single `gasexplosion` fire child. Active in all 8. |
 | `EFPEventShortCircuit` | `ID_SUPERV_EVENT03` | `InjureInhousePersons` (`50`/`60`/`80`), `BurnHouse` (`50`/`100`/`80`) | Independent percentage rolls for a fire and one injured resident. Only the open house branch (one in five) can injure someone. Active in all 8. |
 | `EFPRunningAmok` | `ID_SUPERV_EVENT40` | `ReactionRange`, `ShootRange`, `Spread`, `ShootPower`, `ShotDuration`, `SightAngle`, `ResistanceShot` | Armed gunman shoots civilians/police (**likely**). Active in all 8. |
 | `EFPBecomingMurderer` | `ID_SUPERV_EVENT39` | `MaxDistanceToVictim` (`25.0`) | Civilian becomes murderer and attacks nearby victim (**likely**). Absent in `base_mp`. |
@@ -240,7 +240,7 @@ Common child elements on every `<EFP*>` block (all use `value="..."`):
 
 | Event tag | `SupervisorStart` | Sub-parameters | Availability & behaviour |
 |---|---|---|---|
-| `EFPBombExplosion` | `ID_SUPERV_EVENT41` | *(common only)* | `base_mp` only: sudden bomb blast (**likely**). |
+| `EFPBombExplosion` | `ID_SUPERV_EVENT41` | *(common only)* | `base_mp` only. Selects a prop with a single `bombexplosion` fire child. The alternate announcement is `ID_SUPERV_EVENT42`. |
 | `EFPForestFire` | `ID_SUPERV_EVENT44` | `BurnRange` (`500.0`) | `base_mp` only: forest fire spreading within `BurnRange` (**likely**). |
 | `EFPRiotMob` | `ID_SUPERV_EVENT43` | `InfectRadius`, `ChanceMolotovFire`, `MinMobSize`, `MaxMobSize`, `MolotovPause` | `base_mp`, BFERF, KH: violent mob recruiting bystanders and throwing Molotovs (**likely**). |
 | `EFPPunchFest` | `ID_SUPERV_EVENT46` | `InfectRadius`, `MinPunchFestSize`, `MaxPunchFestSize` | `base_mp`, BFERF, KH: mass brawl recruiting bystanders (**likely**). |
@@ -255,7 +255,7 @@ and values), and so are the units (metres for the distances, world units for `In
 | Event tag | `SupervisorStart` | Sub-parameters | Availability & behaviour |
 |---|---|---|---|
 | `EFPBirdFlu` | `ID_SUPERV_EVENT_D01` | `ContamRange` (`5.0`) | `base_deluxe` & BFERF (enabled): contaminated birds/area (**likely**). |
-| `EFPHail` | `ID_SUPERV_EVENT_D02` | `MinVictims` (`4`), `MaxVictims` (`8`), `MinDamagedVehicles` (`1`), `MaxDamagedVehicles` (`3`) | `base_deluxe` only: hailstorm injuring persons and damaging vehicles (**likely**). |
+| `EFPHail` | `ID_SUPERV_EVENT_D02` | `MinVictims` (`4`), `MaxVictims` (`8`), `MinDamagedVehicles` (`1`), `MaxDamagedVehicles` (`3`) | `base_deluxe` only. Requires rain intensity of at least 0.5. Draws separate counts of pedestrians and vehicles, excluding the upper bounds. |
 | `EFPAmokDrive` | `ID_SUPERV_EVENT_D03` | `MaxPathDistance` (`2000.0`), `MinDurationBetweenEventsOffset` (`30.0`) | `base_deluxe` (enabled), BFERF (`Enabled=0`). A civilian car on a path needs an `amokdrivepath*` lane strictly within range and a separate `escapepath*` for its driver (**confirmed**). |
 | `EFPSaboteur` | `ID_SUPERV_EVENT_D04` | `SaboteurTime` (`15`), `WaitTime` (`30`), `AverageTimeTillExplode` (`90`), `MinDurationBetweenEventsOffset` (`60`) | `base_deluxe` only: saboteur plants explosive/sabotages object (**likely**). |
 | `EFPTrafficJam` | `ID_SUPERV_EVENT_D05` | `NumCarsStart` (`20`), `NumCarsFinish` (`10`), `CountdownTime` (`300.0`) | `base_deluxe` only: traffic congestion threshold event (**likely**). |
@@ -267,6 +267,26 @@ and values), and so are the units (metres for the distances, world units for `In
 | `EFPElectricShock` | `ID_SUPERV_EVENT_D11` | `AreaRadius` (`100.0`) | `base_deluxe` (enabled), BFERF (`Enabled=0`): electrocution hazard (**likely**). |
 | `EFPZombie` | `ID_SUPERV_EVENT_D12` | `IgnoreDate` (`0`) | `base_deluxe` & BFERF (enabled): Halloween/date-gated zombie event (**likely**). |
 | `EFPSylvester` | `ID_SUPERV_EVENT_D13` | `Duration` (`90.0`), `IgnoreDate` (`0`) | `base_deluxe` only: New Year's Eve fireworks/fires (**likely**). |
+
+### Explosion sites and hail
+
+Gas and bomb incidents activate the fire child of a matching prop and play one
+positional sound at the marker. Gas uses the fifth or sixth destruction sample,
+bombs use the third or fourth. The marker material controls the fire and blast.
+OpenEmery tracks the selected marker to completion. The gas site's nearby fuel
+check, clearing cold points in the area and attributing secondary fires to the
+incident remain open.
+
+Hail lasts ten seconds, with rain intensity 0.25 during the storm and a single
+non-positional hailstorm sample. Each group spreads its hits over that time.
+The first damaged vehicle anchors the call. If no vehicle is hit, the call
+opens at the end of the storm on a patient. A storm with no targets leaves
+no task. OpenEmery uses available outdoor civilians and unowned ground vehicles
+with fire data. It stops each damaged car, sets its energy to zero, starts
+smoke and reserves it for recovery. The call stays open for patients, smoking
+cars and wrecks. A death starts the failure delay at 90% of the minimum cleanup
+wait. A simultaneous wreck also makes the death fatal to the task immediately.
+The exact eligibility of squad units and passenger evacuation remain open.
 
 ---
 

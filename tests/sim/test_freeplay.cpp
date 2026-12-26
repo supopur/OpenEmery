@@ -1553,6 +1553,165 @@ TEST_CASE("sim freeplay: shoplifting needs a shop, two occupants and a pedestria
     CHECK(distance_xy(sim.world().position(m->slot), original) < 20);
 }
 
+TEST_CASE("sim freeplay: explosions require a single matching fire child and use the marker position") {
+    auto setup = make_freeplay_setup(19, 0, 100000);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPGasExplosion";
+    def.supervisor_start = "ID_SUPERV_EVENT32";
+    model::FireMaterials materials = *setup.fire.materials;
+    setup.fire.materials = &materials;
+    for (const auto* name : {"GasExplosion", "BombExplosion"}) {
+        auto mat = materials.materials.front();
+        mat.name = name;
+        materials.materials.push_back(mat);
+        auto proto = setup.fire.prototypes.at("crate.e4p");
+        proto.children.front().material = name;
+        const std::string key = name[0] == 'G' ? "gas" : "bomb";
+        setup.fire.prototypes[key] = proto;
+        proto.children.push_back(proto.children.front());
+        proto.children.back().id = 2;
+        setup.fire.prototypes[key + "pair"] = proto;
+    }
+    bool gas = true;
+    SUBCASE("gas") {}
+    SUBCASE("bomb") {
+        gas = false;
+        def.name = "EFPBombExplosion";
+        def.supervisor_start = "ID_SUPERV_EVENT41";
+    }
+    const std::string marker = gas ? "gas" : "bomb";
+    Simulation sim(setup);
+    sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "", {}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Object, gas ? "bomb" : "gas", "", {}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Object, marker + "pair", "", {}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::House, marker, "", {}, 0, kNoPlayer});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    const auto id = sim.world().next_id();
+    const Vec3 at{400, 50, 0};
+    sim.execute(cmd::Spawn{ObjectKind::Object, marker, "", at, 0, kNoPlayer});
+    const auto fire = sim.fire().fire_child(id, std::size_t{0});
+    REQUIRE(sim.fire().fire(fire).has_value());
+    sim.execute(cmd::SetFireValue{id, fire, FireValue::Active, 0});
+    const auto sound = sim.next_sound_id();
+    sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().target == id);
+    CHECK(sim.fire().is_burning(id));
+    const auto* sample = sim.find_sound(sound);
+    REQUIRE(sample);
+    CHECK(sample->positional);
+    CHECK(sample->position == at);
+    const auto first = gas ? "explosion05.wav" : "explosion03.wav";
+    const auto second = gas ? "explosion06.wav" : "explosion04.wav";
+    CHECK((sample->path.ends_with(first) || sample->path.ends_with(second)));
+    sim.execute(cmd::StopBurning{id, {}});
+    sim.tick();
+    CHECK(sim.freeplay_score() == 120);
+}
+
+TEST_CASE("sim freeplay: hail needs heavy rain and stages damage independently of patient rescue") {
+    auto setup = make_freeplay_setup(23, 0, 100000);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPHail";
+    def.supervisor_start = "ID_SUPERV_EVENT_D02";
+    def.params = {{"MinVictims", "1"}, {"MaxVictims", "2"},
+                  {"MinDamagedVehicles", "2"}, {"MaxDamagedVehicles", "3"}};
+    model::FreeplayWeather rain;
+    rain.name = "rain";
+    rain.rain = 0.5f;
+    rain.min_seconds = rain.max_seconds = 60;
+    setup.freeplay_params->climate = {rain};
+    SUBCASE("light rain") {
+        setup.freeplay_params->climate.front().rain = 0.49f;
+        Simulation sim(setup);
+        const auto id = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {}, 0, kNoPlayer});
+        const auto sound = sim.next_sound_id();
+        for (int i = 0; i < 250; ++i) sim.tick();
+        CHECK_FALSE(sim.persons().find(id)->injured);
+        CHECK(sim.next_sound_id() == sound);
+        CHECK(sim.freeplay_events().empty());
+    }
+    SUBCASE("ten second storm") {
+        Simulation sim(setup);
+        const auto person = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {}, 0, kNoPlayer});
+        std::vector<ObjectId> cars;
+        for (int i = 0; i < 3; ++i) {
+            cars.push_back(sim.world().next_id());
+            sim.execute(cmd::Spawn{ObjectKind::Vehicle, "crate.e4p", "", {}, 0, kNoPlayer});
+        }
+        const auto sound = sim.next_sound_id();
+        sim.tick();
+        sim.execute(cmd::SetEventFrequency{0});
+        REQUIRE(sim.find_sound(sound));
+        CHECK_FALSE(sim.find_sound(sound)->positional);
+        CHECK(sim.find_sound(sound)->path.ends_with("hailstorm.wav"));
+        Snapshot snap;
+        sim.write_snapshot(snap);
+        CHECK(snap.weather.hail);
+        CHECK(snap.weather.rain == doctest::Approx(0.25f));
+        CHECK(sim.freeplay_events().empty());
+        auto smoking = [&] {
+            return std::ranges::count_if(cars, [&](auto id) { return sim.fire().is_smoking(id); });
+        };
+        while (sim.time() < 4.9) sim.tick();
+        CHECK(smoking() == 0);
+        while (sim.time() < 5.2) sim.tick();
+        CHECK(smoking() == 1);
+        REQUIRE(sim.freeplay_events().size() == 1);
+        const auto car = sim.freeplay_events().front().target;
+        CHECK(sim.fire().is_smoking(car));
+        CHECK(sim.fire().energy(car) == 0);
+        CHECK_FALSE(sim.persons().find(person)->injured);
+        while (sim.time() < 10.2) sim.tick();
+        sim.write_snapshot(snap);
+        CHECK_FALSE(snap.weather.hail);
+        CHECK(snap.weather.rain == doctest::Approx(0.5f));
+        CHECK(sim.persons().find(person)->injured);
+        CHECK(smoking() == 2);
+        sim.execute(cmd::Remove{person});
+        sim.tick();
+        CHECK(sim.freeplay_events().size() == 1);
+        for (const auto id : cars) {
+            if (sim.fire().is_smoking(id)) sim.execute(cmd::Remove{id});
+        }
+        sim.tick();
+        CHECK(sim.freeplay_events().empty());
+        CHECK(sim.freeplay_score() == 120);
+    }
+    SUBCASE("a storm without vehicles announces a patient and waits before failure") {
+        def.params["MinDamagedVehicles"] = "0";
+        def.params["MaxDamagedVehicles"] = "0";
+        setup.freeplay_params->cleanup.wait_min = setup.freeplay_params->cleanup.wait_max = 2;
+        Simulation sim(setup);
+        const auto id = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {}, 0, kNoPlayer});
+        sim.tick();
+        sim.execute(cmd::SetEventFrequency{0});
+        while (sim.time() < 10.2) sim.tick();
+        REQUIRE(sim.freeplay_events().size() == 1);
+        CHECK(sim.freeplay_events().front().target == id);
+        sim.execute(cmd::KillPerson{id});
+        const auto death = sim.time();
+        while (sim.time() < death + 1.7) sim.tick();
+        CHECK(sim.freeplay_events().size() == 1);
+        while (sim.time() < death + 2.1) sim.tick();
+        CHECK(sim.freeplay_events().empty());
+        CHECK(sim.freeplay_tasks().front().state == TaskState::Failed);
+    }
+    SUBCASE("no victims or cars are manufactured") {
+        Simulation sim(setup);
+        const auto id = sim.world().next_id();
+        sim.tick();
+        sim.execute(cmd::SetEventFrequency{0});
+        while (sim.time() < 10.2) sim.tick();
+        CHECK(sim.world().next_id() == id);
+        CHECK(sim.freeplay_tasks().empty());
+    }
+}
+
 TEST_CASE("sim freeplay: lightning checks distances on the ground and flashes even on a miss") {
     auto setup = make_freeplay_setup(17, 0, 100000);
     auto& def = setup.freeplay_params->events.front();
