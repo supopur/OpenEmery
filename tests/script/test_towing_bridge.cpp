@@ -1,5 +1,6 @@
 // Pulling, crane, loading, train waggons and base delivery of the legacy script API against a
 // bound oe::sim::Simulation (Stage S5).
+#include "oe/model/map.hpp"
 #include "oe/script/legacy_dispatch.hpp"
 #include "oe/script/legacy_host.hpp"
 #include "oe/sim/simulation.hpp"
@@ -50,6 +51,15 @@ SimSetup setup() {
 }
 
 const char* kScript = R"(
+int ApproachPlank()
+{
+    GameObjectList lf("ff"); GameObject *Ff = lf.GetObject(0);
+    GameObjectList lp("plank"); GameObject *Plank = lp.GetObject(0);
+    Ff->PushActionMove(ACTION_NEWLIST, Plank, TARGET_OBJECTSURFACE);
+    Ff->PushActionPull(ACTION_APPEND, Plank);
+    return 1;
+}
+
 int PullStart()
 {
     GameObjectList lf("ff"); GameObject *Ff = lf.GetObject(0);
@@ -184,6 +194,38 @@ std::int64_t call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
 }
 
 } // namespace
+
+TEST_CASE("script: pulling nearby debris keeps a crew in the upper of two overlapping rooms") {
+    model::Map map;
+    for (std::uint32_t i = 1; i <= 2; ++i) {
+        auto& room = map.objects.emplace_back();
+        room.id = i;
+        room.kind = model::MapObjectKind::OpenHouse;
+        room.position.z = i == 1 ? 0.f : 200.f;
+        room.rotation = rotation_z(0);
+        room.bounds = {{-300, -300, room.position.z}, {300, 300, room.position.z + 150}};
+    }
+    Simulation sim(map, setup());
+    const auto worker = spawn(sim, ObjectKind::Person, "", "ff", {100, 0, 200});
+    const auto debris = spawn(sim, ObjectKind::Object, "", "plank", {0, 0, 200}, kNoPlayer);
+    sim.execute(cmd::SetPersonBehaviour{worker, cmd::BehaviourSetting::EnteredHouse, 2, false, {}});
+    REQUIRE(sim.open_house_at({80, 0, 0}) == ObjectId{1});
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    auto sid = (*host)->load_source("towing_test.script", kScript);
+    REQUIRE(sid);
+    REQUIRE(call_int(**host, *sid, "ApproachPlank") == 1);
+    const auto& actions = sim.world().mover(worker)->actions;
+    REQUIRE(actions.size() == 2);
+    CHECK(actions.front().target.z == 200);
+    run(sim, 2);
+    CHECK(sim.world().mover(worker)->house == ObjectId{2});
+    CHECK(sim.world().position(sim.world().slot(debris)).z == 200);
+    CHECK(sim.world().mover(worker)->pulling == debris);
+    (*host)->set_simulation(nullptr);
+}
 
 TEST_CASE("script: towing, cranes and loading bridge") {
     Simulation sim(setup());

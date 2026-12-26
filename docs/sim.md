@@ -1128,8 +1128,11 @@ Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCr
 (`cmd::PushOrder`, `src/sim/src/orders.cpp`), plus `cmd::SetTrainWaggon`. All distances are **likely**
 (the original's are unknown).
 
-- Pull: a person within 300 of the object's edge sets `Mover::pulling`; the object trails behind it
-  (position and heading copied every tick) until StopPull, or the person is hurt, held or in a vehicle.
+- Pull requires a person within 100 units of the object surface. We approximate this with
+  the placement radius in plan view and the height difference to the object origin.
+  The approach keeps a worker already in reach in place, including in overlapping rooms.
+  The object trails the worker (`Mover::pulling`) and keeps its elevation indoors until
+  StopPull or until the worker is hurt, held or in a vehicle.
   The first successful grab turns static scenery into a mover so clients receive the transform.
   Its walking obstacle and fire geometry follow it. `TARGET_OBJECTSURFACE` approaches from
   the caller's side to avoid routing into solid debris.

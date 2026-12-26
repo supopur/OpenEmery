@@ -2,6 +2,7 @@
 
 #include "oe/model/vehicle_type.hpp"
 
+#include "oe/sim/pull.hpp"
 #include "oe/sim/queries.hpp"
 #include "oe/sim/hand_reach.hpp"
 #include "oe/sim/vec.hpp"
@@ -4603,6 +4604,16 @@ bool Simulation::plan_walk(Mover& m, Vec3 from, Vec3 target) {
         if (type != Action::Type::TurnTo && type != Action::Type::Wait && type != Action::Type::SwitchAnim) {
             purpose = &m.actions[i];
         }
+    }
+    // A surface approach can project onto a different floor or the far side
+    // of an obstacle. Keep a worker who can already grab the object in place.
+    if (moving && purpose && purpose->type == Action::Type::Order &&
+        purpose->mode == static_cast<std::uint8_t>(OrderKind::Pull) &&
+        within_pull_reach(world_, purpose->other, from) &&
+        within_pull_reach(world_, purpose->other, {target.x, target.y, from.z})) {
+        m.route = {{from, 0, false}};
+        m.next = 1;
+        return true;
     }
     // Dive orders queue a normal move first. A diver on land uses the squad
     // terrain class, which would otherwise snap this leg back onto the shore.

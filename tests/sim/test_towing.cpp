@@ -87,6 +87,36 @@ TEST_CASE("towing: a person drags an object behind and lets go") {
     CHECK(pos(sim, plank).x == doctest::Approx(left.x));
 }
 
+TEST_CASE("towing: pulling checks the surface gap and rejects a different floor") {
+    Simulation sim(tow_setup());
+    const auto worker = spawn(sim, ObjectKind::Person, "ff.e4p", {}, kHostPlayer);
+    const auto seat = spawn(sim, ObjectKind::Object, "seat.e4p", {151, 0, 0});
+    sim.execute(order(worker, OrderKind::Pull, seat));
+    sim.tick();
+    CHECK_FALSE(sim.world().mover(worker)->pulling);
+    sim.execute(cmd::SetPosition{seat, {0, 0, 200}});
+    sim.execute(order(worker, OrderKind::Pull, seat));
+    sim.tick();
+    CHECK_FALSE(sim.world().mover(worker)->pulling);
+    sim.execute(cmd::SetPosition{seat, {150, 0, 0}});
+    sim.execute(order(worker, OrderKind::Pull, seat));
+    sim.tick();
+    CHECK(sim.world().mover(worker)->pulling == seat);
+}
+
+TEST_CASE("towing: an approach projected below the platform keeps a worker already in reach") {
+    Simulation sim(tow_setup());
+    const auto worker = spawn(sim, ObjectKind::Person, "ff.e4p", {0, 0, 200}, kHostPlayer);
+    const auto girder = spawn(sim, ObjectKind::Object, "girder.e4p", {0, 0, 200});
+    sim.execute(cmd::MoveTo{worker, {80, 0, 0}, ActionInsert::NewList});
+    auto grab = order(worker, OrderKind::Pull, girder);
+    grab.insert = ActionInsert::Append;
+    sim.execute(grab);
+    run(sim, 1);
+    CHECK(pos(sim, worker).z == 200);
+    CHECK(sim.world().mover(worker)->pulling == girder);
+}
+
 TEST_CASE("towing: crews inside an open house can drag furniture") {
     Simulation sim(tow_setup());
     const auto room = spawn(sim, ObjectKind::OpenHouse, "room.e4p", {});

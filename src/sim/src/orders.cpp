@@ -1,6 +1,7 @@
 // Police and carrying orders (Action::Type::Order, docs/sim.md "Police orders"). Estimated
 // distances and times are marked in the documentation.
 #include "oe/model/vehicle_type.hpp"
+#include "oe/sim/pull.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -31,7 +32,6 @@ constexpr float kEvacuateRadius = 800; // evacuating without a house: people thi
 constexpr float kHoistReach = 600;     // a flying unit takes one person aboard from this far
 constexpr float kPickUpReach = 600;    // an object is picked up from at most this far
 constexpr float kDropGap = 80;         // objects are put down this far in front
-constexpr float kPullReach = 300;      // a person takes hold of an object from at most this far from its edge
 constexpr float kPullGap = 60;         // a dragged object trails this far behind the person's edge (**likely**)
 constexpr float kFlatbedLift = 60;     // a vehicle on a flatbed or trailer sits this high above it (**likely**)
 constexpr float kCraneLift = 300;      // a load on a crane hook hangs this high (**likely**)
@@ -254,7 +254,7 @@ void Simulation::follow_tow() {
             } else {
                 const float gap = std::max(world_.radius_xy(ts), 0.0f) + kPullGap;
                 Vec3 spot = at - dir * gap;
-                spot.z = ground_height(spot.x, spot.y);
+                spot.z = m.house ? world_.position(ts).z : ground_height(spot.x, spot.y);
                 const auto rotation = rotation_z(m.heading);
                 if (world_.position(ts) != spot || world_.rotation(ts) != rotation) {
                     world_.set_position(ts, spot);
@@ -712,9 +712,7 @@ void Simulation::order_step(Mover& m, Action& a) {
         break;
     }
     case OrderKind::Pull: {
-        const std::uint32_t ts = world_.slot(a.other);
-        if (ts == World::kNoSlot ||
-            distance_xy(world_.position(ts), pos) - std::max(world_.radius_xy(ts), 0.0f) > kPullReach) {
+        if (!within_pull_reach(world_, a.other, pos)) {
             finish_action(m, false);
             break;
         }

@@ -6,12 +6,14 @@
 #include "legacy_api.hpp"
 #include "oe/script/script_report.hpp"
 #include "oe/sim/hand_reach.hpp"
+#include "oe/sim/pull.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <initializer_list>
 #include <numbers>
+#include <optional>
 #include <string>
 #include <tuple>
 
@@ -237,7 +239,7 @@ void push_move_raw(const sim::Simulation& s, sim::ObjectId id, ActionInsertMode 
 }
 
 void push_move(const Actor& self, ActionInsertMode mode, oe::Vec3 target, const Actor* target_actor = nullptr,
-               bool outdoors = false) {
+               std::optional<TargetPoint> interaction = {}) {
     sim::ObjectId id;
     const auto* s = bound(self, id);
     if (!s) return;
@@ -252,7 +254,20 @@ void push_move(const Actor& self, ActionInsertMode mode, oe::Vec3 target, const 
                 else if (a.type == sim::Action::Type::LeaveHouse) from = sim::kNoObject;
             }
         }
-        const sim::ObjectId into = outdoors ? sim::kNoObject : resolve_target_house(*s, target_actor, target);
+        // An indoor prop can overlap another building in plan view. A crew
+        // already beside it should work on this floor, not cross a doorway.
+        if (from && from == m->house && interaction == TARGET_OBJECTSURFACE) {
+            const auto prop = bridge::as_object(*target_actor);
+            const auto here = world_pos(*s, id);
+            if (prop && is_kind(*s, prop, sim::ObjectKind::Object) &&
+                sim::within_pull_reach(s->world(), prop, here)) {
+                target.z = here.z;
+                push_move_raw(*s, id, mode, target, keep);
+                return;
+            }
+        }
+        const auto into = interaction == TARGET_MEGAPHONE_DISTANCE
+                              ? sim::kNoObject : resolve_target_house(*s, target_actor, target);
         if (into != from) {
             const oe::Vec3 here = world_pos(*s, id);
             bool chained = false;
@@ -345,7 +360,7 @@ void GameObject::PushActionMove(ActionInsertMode mode, Actor* target, TargetPoin
         return;
     }
     if (bridge::as_object(*target) || bridge::as_fire(*target)) {
-        push_move(*this, mode, target_point_of(*target, this, tp), target, tp == TARGET_MEGAPHONE_DISTANCE);
+        push_move(*this, mode, target_point_of(*target, this, tp), target, tp);
     } else if (target->IsValid()) {
         push_move(*this, mode, bridge::vec_from_legacy(target->GetPosition()), target);
     }
