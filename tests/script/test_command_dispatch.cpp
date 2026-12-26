@@ -1067,6 +1067,10 @@ TEST_CASE("command dispatch: SetPossibleEquipment(EQUIP_NONE), SetPossibleExists
     CHECK(is_possible("PutOut"));
     CHECK(is_possible("CoolObj"));
     CHECK(is_possible("FixCar"));
+    CHECK(sim.mission_counter("Repairable cars") == 1);
+    sim.execute(sim::cmd::SetMissionCounter{"Repairable cars", 0});
+    CHECK_FALSE(is_possible("FixCar"));
+    CHECK(std::get<std::int64_t>(*host.call_function(*sid, "CheckAfter")) == -3);
     CHECK(is_possible("AskCiv"));
     CHECK(is_possible("BreakIn"));
     CHECK(is_possible("BoardDlk"));

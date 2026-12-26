@@ -553,6 +553,16 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
             if (key == "vehicles_exploded") return fire_.exploded(id);
             return key == "vehicles" || world_.owner(world_.slot(id)) != kNoPlayer;
         });
+    } else if (key == "repairable cars") {
+        count_objects([&](ObjectKind kind, ObjectId id) {
+            if (kind != ObjectKind::Vehicle || (world_.flags(world_.slot(id)) & kUnplaced) ||
+                fire_.destroyed(id) || fire_.exploded(id)) return false;
+            const auto type = vehicle_type(id);
+            if (type == model::vehicle_type::kNone ||
+                (type >= model::vehicle_type::kTaxi && type <= model::vehicle_type::kTvHeli)) return false;
+            const float energy = fire_.energy(id), maximum = fire_.max_energy(id);
+            return energy > 0.1f * maximum && energy < maximum;
+        });
     } else if (key == "houses for jumppad") {
         count_objects([&](ObjectKind k, ObjectId id) {
             return k == ObjectKind::OpenHouse && jumppad_target(id).has_value();

@@ -1,5 +1,5 @@
-// Police and carrying orders (Action::Type::Order, docs/sim.md "Police orders"). The original's
-// numbers are unknown: every distance and time here is **likely**, picked to look right.
+// Police and carrying orders (Action::Type::Order, docs/sim.md "Police orders"). Estimated
+// distances and times are marked in the documentation.
 #include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
@@ -16,8 +16,10 @@ constexpr float kFollowReach = 150;    // a follower counts as there from this f
 constexpr float kFollowReplan = 200;   // the followed one moved this far: plan again
 constexpr float kHaltHold = 0.5f;      // seconds a unit stays held; renewed every tick
 constexpr float kNegotiateTime = 8;    // seconds of talking
-constexpr float kRepairTime = 5;       // seconds beside the vehicle
-constexpr float kRepairReach = 250;    // beyond the vehicle's footprint
+constexpr float kRepairGain = 2.5f;    // energy per vehicle update
+constexpr float kRepairReach = 100;    // gap between the worker and vehicle footprints
+constexpr float kPutToolbag = 0.633f;  // seconds for the adult putobj clip
+constexpr float kLiftToolbag = 0.500f; // putobj_b
 constexpr float kAskTime = 3;          // seconds of questioning
 constexpr float kEvacuateRadius = 800; // evacuating without a house: people this close to the unit
 constexpr float kHoistReach = 600;     // a flying unit takes one person aboard from this far
@@ -32,7 +34,6 @@ constexpr float kJumpSpeed = 400;       // units per second across the ground
 constexpr float kJumpShortest = 0.5f;   // seconds in the air at least, so a hop is seen
 constexpr float kJumpLongest = 2.0f;    // and at most, however far the script aims
 constexpr float kJumpHeight = 80;       // top of the arc above the straight line
-constexpr float kRepairLeastEnergy = 0.1f; // of the maximum: a worse wreck is beyond repair
 
 bool civilian(const PersonSystem& persons, ObjectId id) {
     const PersonState* p = persons.find(id);
@@ -60,7 +61,13 @@ bool Simulation::start_order(Mover& m, Action& a) {
     }
     case OrderKind::Repair:
         if (inside || !persons_.find(m.id)) return false;
-        a.value = kRepairTime;
+        // A vehicle has a single repair in progress. Multiple workers cannot multiply its gain.
+        for (const Mover& other : world_.movers()) {
+            if (other.id == m.id || other.actions.empty()) continue;
+            const auto& job = other.actions.front();
+            if (job.type == Action::Type::Order && job.mode == a.mode && job.other == a.other && job.phase)
+                return false;
+        }
         return true;
     case OrderKind::ScoutHouse: {
         const auto slot = world_.slot(a.other);
@@ -389,24 +396,47 @@ void Simulation::order_step(Mover& m, Action& a) {
         }
         break;
     case OrderKind::Repair: {
-        // The script queues the approach. A departing or destroyed vehicle must
-        // not be restored by a repair that was already in the queue.
         const auto slot = world_.slot(a.other);
-        const float maximum = fire_.max_energy(a.other);
         if (slot == World::kNoSlot || world_.kind(slot) != ObjectKind::Vehicle ||
             (world_.flags(slot) & (kHidden | kUnplaced)) || fire_.destroyed(a.other) ||
-            fire_.exploded(a.other) || fire_.energy(a.other) <= kRepairLeastEnergy * maximum ||
-            distance_xy(pos, world_.position(slot)) > world_.radius_xy(slot) + kRepairReach) {
+            fire_.exploded(a.other) || fire_.energy(a.other) <= 0) {
             finish_action(m, false);
             break;
         }
         m.speed = 0;
-        a.value -= dt_;
-        if (a.value <= 0) {
-            const bool repaired = fire_.set_value(world_, a.other, {}, FireValue::Energy, maximum, fire_events_);
-            if (repaired) fire_.set_value(world_, a.other, {}, FireValue::Smoking, 0, fire_events_);
-            finish_action(m, repaired);
+        const auto play = [&](std::uint8_t phase, const char* clip, float length) {
+            a.phase = phase;
+            a.path = animation_index(clip);
+            ++m.anim_serial;
+            a.timer = length;
+        };
+        if (a.phase == 0) {
+            if (distance_xy(pos, world_.position(slot)) >
+                world_.radius_xy(m.slot) + world_.radius_xy(slot) + kRepairReach) {
+                finish_action(m, false);
+                break;
+            }
+            play(1, "putobj", kPutToolbag);
+        } else if (a.phase == 3) {
+            if (fire_.energy(a.other) > fire_.max_energy(a.other)) play(4, "putobj", kPutToolbag);
+        } else {
+            a.timer -= dt_;
+            if (a.timer <= 0.00001f) {
+                if (a.phase == 1) {
+                    play(2, "putobj_b", kLiftToolbag);
+                } else if (a.phase == 2) {
+                    play(3, "useobjmidloop", 0);
+                } else if (a.phase == 4) {
+                    m.equipment = model::kEquipThwCase;
+                    play(5, "putobj_b", kLiftToolbag);
+                } else {
+                    finish_action(m, true);
+                    break;
+                }
+            }
         }
+        // The vehicle gains energy throughout setup, work and cleanup, including above maximum.
+        fire_.set_value(world_, a.other, {}, FireValue::Energy, fire_.energy(a.other) + kRepairGain, fire_events_);
         break;
     }
     case OrderKind::ScoutHouse:

@@ -942,13 +942,25 @@ person stops fleeing). Code: `src/sim/src/behaviour.cpp`.
   range on the ground (**likely**).
 ## Vehicle repair
 
-The base and Rosenburg repair scripts select damaged non-civilian vehicles
-above 10% energy. They queue a move and turn before `PushActionRepair`.
-The server queues the repair as a scripted order. The worker must stay
-within 250 units of the vehicle footprint for five seconds. These are
-provisional values. A hidden, destroyed, exploded or critically damaged
-target cancels the repair. Completion restores maximum energy and stops
-engine smoke. The mission action name is inferred as `EActionRepair`.
+The base and Rosenburg scripts select damaged non-civilian vehicles above 10% energy.
+The live `Repairable cars` counter counts visible, surviving vehicles in that range.
+`Game::ExistsRepairableCar` and the command bar test whether the counter is positive,
+including changes made by mission scripts.
+
+The scripts queue a move and turn before `PushActionRepair`. At the start of
+`EActionRepair` the gap between the worker and vehicle footprints may be at most
+100 units. Moving the vehicle later does not repeat the distance check.
+One mechanic works on a vehicle at a time. Each active simulation tick adds 2.5
+energy, including the time spent setting down and picking up the toolbag. Cancelling
+keeps the energy already gained. Removing or hiding the vehicle, destroying it or
+reducing its energy to zero stops the work. Explicit smoke is independent of repair.
+
+The mechanic plays `putobj` (0.633 s) and `putobj_b` (0.500 s), works in
+`useobjmidloop` until energy is strictly above maximum, then repeats the first two
+clips. The toolbag leaves the hand after the first bend and returns after the second.
+The simulation uses the base adult clip lengths and its own update rate. The original
+update frequency, the separate bag on the ground, garage sound and temporary command
+lock on the vehicle remain open.
 
 ## Police orders
 

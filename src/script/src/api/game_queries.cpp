@@ -355,31 +355,8 @@ bool ExistsFreeDLK() {
 }
 
 bool ExistsRepairableCar() {
-    const sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    const sim::World& w = s->world();
-    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
-        if (w.kind(slot) != sim::ObjectKind::Vehicle || (w.flags(slot) & sim::kHidden) != 0) {
-            continue;
-        }
-        const sim::ObjectId id = w.id(slot);
-        const auto* u = s->unit(id);
-        if (!u) {
-            continue;
-        }
-        const auto vt = static_cast<VehicleType>(u->type);
-        if (vt == VT_NOSQUAD || (vt >= VT_TAXI && vt <= VT_TV_HELI)) {
-            continue;
-        }
-        const float max_e = s->fire().max_energy(id);
-        const float e = s->fire().energy(id);
-        if (!s->fire().destroyed(id) && !s->fire().exploded(id) && max_e > 0.0f && e > 0.1f * max_e && e < max_e) {
-            return true;
-        }
-    }
-    return false;
+    const auto* s = bridge::simulation();
+    return s && s->mission_counter("Repairable cars") > 0;
 }
 
 } // namespace oe::legacy_api::Game

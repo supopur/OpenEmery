@@ -1104,3 +1104,65 @@ TEST_CASE("sim equipment: jump pad pickup checks both heights and completes thre
     sim.tick();
     CHECK(sim.world().mover(ff)->actions.empty());
 }
+
+TEST_CASE("sim equipment: repair gains once per vehicle tick through setup and cleanup") {
+    Simulation sim(setup());
+    const auto car = spawn(sim, ObjectKind::Vehicle, "gtf.e4p", {});
+    const auto worker = spawn(sim, ObjectKind::Person, "mechanic", {});
+    const float reach = sim.world().radius_xy(sim.world().slot(car)) +
+                        sim.world().radius_xy(sim.world().slot(worker)) + 100;
+    sim.execute(cmd::SetEquipment{worker, model::kEquipThwCase});
+    sim.execute(cmd::SetFireValue{car, {}, FireValue::MaxEnergy, 200});
+    sim.execute(cmd::SetFireValue{car, {}, FireValue::Energy, 100});
+    cmd::PushOrder repair;
+    repair.object = worker;
+    repair.kind = OrderKind::Repair;
+    repair.target = car;
+    sim.execute(cmd::SetPosition{worker, {reach + 1, 0, 0}});
+    sim.execute(repair);
+    sim.tick();
+    CHECK(sim.fire().energy(car) == 100);
+    CHECK(sim.world().mover(worker)->actions.empty());
+    sim.execute(cmd::SetPosition{worker, {reach, 0, 0}});
+    sim.execute(repair);
+    sim.tick();
+    const auto clip = [&]() -> std::string {
+        const auto& q = sim.world().mover(worker)->actions;
+        return q.empty() ? "" : sim.animation_name(q.front().path);
+    };
+    REQUIRE(clip() == "putobj");
+    CHECK(sim.fire().energy(car) == 102.5f);
+    CHECK(sim.equipment(worker) == model::kEquipThwCase);
+    const auto second = spawn(sim, ObjectKind::Person, "mechanic", {});
+    repair.object = second;
+    sim.execute(repair);
+    for (int i = 0; i < 13; ++i) sim.tick();
+    CHECK(sim.fire().energy(car) == 135);
+    CHECK(clip() == "putobj_b");
+    CHECK(sim.equipment(worker) == 0);
+    CHECK(sim.world().mover(second)->actions.empty());
+    SUBCASE("interrupting returns the case without undoing energy") {
+        sim.execute(cmd::ClearActions{worker});
+        run(sim, 2);
+        CHECK(sim.fire().energy(car) == 135);
+        CHECK(sim.equipment(worker) == model::kEquipThwCase);
+    }
+    SUBCASE("the worker finishes only after exceeding maximum energy") {
+        for (int i = 14; i < 40; ++i) sim.tick();
+        CHECK(clip() == "useobjmidloop");
+        CHECK(sim.fire().energy(car) == 200);
+        sim.tick();
+        CHECK(clip() == "useobjmidloop");
+        CHECK(sim.fire().energy(car) == 202.5f);
+        sim.tick();
+        CHECK(clip() == "putobj");
+        for (int i = 0; i < 13; ++i) sim.tick();
+        CHECK(clip() == "putobj_b");
+        CHECK(sim.equipment(worker) == model::kEquipThwCase);
+        REQUIRE(run_until_idle(sim, worker, 1));
+        const float final_energy = sim.fire().energy(car);
+        CHECK(final_energy == 260);
+        run(sim, 1);
+        CHECK(sim.fire().energy(car) == final_energy);
+    }
+}

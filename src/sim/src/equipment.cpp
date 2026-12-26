@@ -37,7 +37,14 @@ Vec3 rotate_z(float heading, Vec3 v) {
 
 std::uint32_t Simulation::equipment(ObjectId person) const {
     const Mover* m = world_.mover(person);
-    return m ? m->equipment : 0;
+    if (!m) return 0;
+    // Keep ownership while the toolbag is on the ground, including if the order is interrupted.
+    if (m->equipment == model::kEquipThwCase && !m->actions.empty()) {
+        const auto& a = m->actions.front();
+        if (a.type == Action::Type::Order && a.mode == static_cast<std::uint8_t>(OrderKind::Repair) &&
+            a.phase >= 2 && a.phase <= 4) return 0;
+    }
+    return m->equipment;
 }
 
 JumpPad& Simulation::ensure_jumppad(ObjectId object) {

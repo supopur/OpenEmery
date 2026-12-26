@@ -250,7 +250,7 @@ int CheckDetached()
     CHECK(std::get<std::int64_t>(*det) == 0);
 }
 
-TEST_CASE("script: repair waits in the queue and needs a nearby surviving vehicle") {
+TEST_CASE("script: repair checks reach on arrival and keeps partial progress") {
     Simulation sim(make_bridge_setup());
     const ObjectId car = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car.e4p", "engine", {100, 0, 0}, 0, kNoPlayer});
@@ -279,20 +279,26 @@ void Start()
     const auto run = [&](float seconds) {
         for (int i = 0; i < static_cast<int>(seconds / sim.dt()); ++i) sim.tick();
     };
-    run(6);
+    run(1);
     CHECK(sim.fire().is_smoking(car));
     CHECK(sim.fire().energy(car) == 100);
-    SUBCASE("complete") {
-        run(2);
-        CHECK(sim.fire().energy(car) == 200);
-        CHECK_FALSE(sim.fire().is_smoking(car));
-    }
-    SUBCASE("vehicle moved away") {
+    SUBCASE("vehicle moved away before work began") {
         sim.execute(cmd::SetPosition{car, {2000, 0, 0}});
-        run(2);
+        run(3);
         CHECK(sim.fire().energy(car) == 100);
     }
+    SUBCASE("worker has already started") {
+        run(2);
+        const float partial = sim.fire().energy(car);
+        CHECK(partial > 100);
+        CHECK(partial < 200);
+        sim.execute(cmd::SetPosition{car, {2000, 0, 0}});
+        run(4);
+        CHECK(sim.fire().energy(car) > 200);
+        CHECK(sim.fire().is_smoking(car));
+    }
     SUBCASE("vehicle lost its remaining energy") {
+        run(2);
         sim.execute(cmd::SetFireValue{car, {}, FireValue::Energy, 0});
         run(2);
         CHECK(sim.fire().energy(car) == 0);

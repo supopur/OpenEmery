@@ -7902,8 +7902,9 @@ void Simulation::write_pose(const Mover& m, ObjectState& s) const {
             set_bit(pose, kPoseAimAt);
         } else if ((a.type == Action::Type::SwitchAnim && a.mode == 1) || a.type == Action::Type::OperatePump ||
                    (a.type == Action::Type::UseEquipment && a.phase == 1) ||
-                   (a.type == Action::Type::Order && a.mode == static_cast<std::uint8_t>(OrderKind::PickUp) &&
-                    a.phase >= 2)) {
+                   (a.type == Action::Type::Order &&
+                    ((a.mode == static_cast<std::uint8_t>(OrderKind::PickUp) && a.phase >= 2) ||
+                     (a.mode == static_cast<std::uint8_t>(OrderKind::Repair) && a.phase != 0)))) {
             s.animation = a.path; // InterruptAnim: shown while it is at the front
         }
     }
@@ -8491,7 +8492,7 @@ void Simulation::write_snapshot(Snapshot& out) const {
         s.heading = m.heading;
         s.speed = m.speed;
         s.rotation = world_.rotation(m.slot);
-        s.equipment = m.equipment;
+        s.equipment = equipment(m.id);
         s.vehicle_type = (s.flags & kPlayerUnit) && world_.kind(m.slot) == ObjectKind::Vehicle
                              ? vehicle_type(m.id)
                              : 0;
