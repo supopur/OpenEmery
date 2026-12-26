@@ -771,9 +771,10 @@ built, at `Spawn` and for traffic people:
   `hospital_entry` and queues `PushActionPutInBase` before it walks back. This hands the
   patient over and empties the stretcher. Otherwise boarding reloads the patient and
   `VcmdToFireStation` sends the occupied ambulance back to the hospital. The Norway test in
-  `test_freeplay_start_game_data.cpp` loads the team and casualty directly and starts the
-  mod's internal arrival command without checking the player's departure order.
-  It verifies the handoff, reboarding and the first 300 units of the return drive.
+  `test_freeplay_start_game_data.cpp` starts with a team and casualty by an ambulance
+  on a nearby road. It runs Lift and EnterVehicle, presses `VcmdToHospital` and
+  checks arrival, handoff and reboarding. The return must reach a station bay
+  with an empty queue or begin the mod's patrol route when directed to patrol.
   Stretcher teams and people in a transport place get in and out at the
   vehicle's rear (`Special`) door where it has one (`uses_rear_door`; **likely**: BFERF's `entercar`
   and `emptycar` send its teams to the rear point `POS_G2`).
@@ -3662,6 +3663,12 @@ another object has enabled the command. In Montana 2.5 the sparks and electrical
 box share a position. Only the box accepts the order. The mission sets a
 15-second duration and its post-action callback queues `Use` with child ID 99
 to clear the fault, remove the sparks and update the objective.
+
+The Montana server tests use the mission's debug menu on the installed map.
+The hostage case checks that the guard enters the witness's house and both
+appear hidden under its roof. The burglary case checks the marked building,
+the hidden load marker and the staged suspects associated with that building
+for seed 42. Neither case plays through the subsequent arrests.
 See [mission parameters](mission-parameters.md) for the writable slots.
 
 During a cut scene the script host calls `UpdateCutScene` after the regular update.

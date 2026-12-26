@@ -1027,7 +1027,118 @@ std::filesystem::path montana_dir() {
     }
     return {};
 }
+
+void montana_click(vfs::Vfs& files, server::GameServer& game, Player& host,
+                   std::string_view dialog, std::string_view button) {
+    CAPTURE(button);
+    REQUIRE(host.state().script_ui);
+    const auto& widgets = host.state().script_ui->widgets;
+    const auto panel = std::ranges::find_if(widgets, [&](const model::Widget& w) {
+        return w.kind == model::WidgetKind::Dialog && w.icon.ends_with(dialog);
+    });
+    REQUIRE(panel != widgets.end());
+    const auto read = [&](std::string_view path) -> std::optional<Bytes> {
+        auto bytes = files.read(path);
+        if (!bytes) return {};
+        return std::move(*bytes);
+    };
+    const auto layout = codec::load_dialog(panel->icon, read);
+    REQUIRE(layout);
+    int node = -1;
+    const auto find = [&](auto& visit, const model::UiElement& e) -> bool {
+        ++node;
+        if (e.id == button) return true;
+        for (const auto& child : e.children)
+            if (visit(visit, child)) return true;
+        return false;
+    };
+    REQUIRE(find(find, layout->dialog.root));
+    host.client->command(sim::cmd::UiInput{panel->id, model::UiInputKind::Click, node});
+    step(game, {&host}, 2);
+}
+
+void montana_incident(vfs::Vfs& files, server::GameServer& game, Player& host, int type, int difficulty, int id) {
+    const auto police = game.simulation().world().find_by_name("police_station_controlpanel");
+    REQUIRE(police);
+    host.client->send(net::Order{{police}, "DebugScript", {}, true, 0});
+    step(game, {&host}, 2);
+    const auto click = [&](std::string_view button) {
+        montana_click(files, game, host, "DebugMenu.xml", button);
+    };
+    for (int i = 0; i < type; ++i) click("btnDebugCallTypeUp");
+    for (int i = 0; i < difficulty; ++i) click("btnDebugCallDifficultyUp");
+    for (int i = 0; i < id; ++i) click("btnSubEventUp");
+    click("btnOkDebug");
+}
 } // namespace
+
+TEST_CASE("server: Montana stages police incidents through its mission and debug menu" *
+          doctest::skip(montana_dir().empty())) {
+    vfs::Vfs files;
+    std::vector<std::string> errors;
+    auto game = mod_server(files, montana_dir(), "Maps/00_missionscript_freeplay.e4m", false, &errors, 42);
+    Player host(*game, "host", true);
+    auto& s = game->simulation();
+    const auto& world = s.world();
+    step(*game, {&host}, 6);
+    SUBCASE("hostage taking") {
+        montana_incident(files, *game, host, 3, 2, 3);
+        REQUIRE(s.has_mission_objective("OBJECTIVE_NEGOTIATE"));
+        sim::ObjectId hostage, suspect;
+        for (const auto& person : s.persons().all()) {
+            if (person.message_group == "Witness_Hostage") hostage = person.id;
+            if (person.role == sim::PersonRole::Gangster &&
+                person.behaviour == static_cast<int>(sim::GangsterBehaviour::GuardHostage))
+                suspect = person.id;
+        }
+        REQUIRE(hostage);
+        REQUIRE(suspect);
+        REQUIRE(world.mover(hostage));
+        REQUIRE(world.mover(suspect));
+        const auto house = world.mover(hostage)->house;
+        REQUIRE(house);
+        for (int tick = 0; tick < static_cast<int>(15 / s.dt()) && !world.mover(suspect)->house; ++tick)
+            s.tick();
+        REQUIRE(world.mover(suspect)->house == house);
+        sim::Snapshot view;
+        s.write_snapshot(view);
+        for (const auto id : {suspect, hostage}) {
+            REQUIRE(view.find(id));
+            CHECK((view.find(id)->flags & sim::kHidden) != 0);
+        }
+    }
+    SUBCASE("burglarized house") {
+        montana_incident(files, *game, host, 3, 0, 2);
+        REQUIRE(s.has_mission_objective("OBJECTIVE_SEARCH_BLDG2"));
+        sim::ObjectId house;
+        for (std::uint32_t slot = 0; slot < world.size(); ++slot) {
+            if (world.find_command(slot, "DummyBuildingSearchPolice") &&
+                world.find_command(slot, "DummyIsCalloutObj")) house = world.id(slot);
+        }
+        REQUIRE(house);
+        const auto marker = world.find_by_name(std::to_string(house.value) + "_searchBuildingLoadDummy");
+        REQUIRE(marker);
+        const auto at = world.position(world.slot(house));
+        const auto origin = world.position(world.slot(marker));
+        CHECK(origin.x == doctest::Approx(at.x));
+        CHECK(origin.y == doctest::Approx(at.y));
+        CHECK((world.flags(world.slot(marker)) & sim::kHidden) != 0);
+        sim::Snapshot view;
+        s.write_snapshot(view);
+        int staged = 0;
+        for (const auto& person : s.persons().all()) {
+            const auto slot = world.slot(person.id);
+            if (person.role != sim::PersonRole::Gangster ||
+                world.user_data(slot) != static_cast<int>(house.value)) continue;
+            ++staged;
+            REQUIRE(view.find(person.id));
+            CHECK((view.find(person.id)->flags & sim::kHidden) != 0);
+            CHECK((world.flags(slot) & sim::kUnplaced) != 0);
+        }
+        CHECK(staged >= 1);
+        CHECK(staged <= 3);
+    }
+}
 
 TEST_CASE("server: Montana dispatches an engineer and clears the electric box call" *
           doctest::skip(montana_dir().empty())) {
@@ -1039,32 +1150,8 @@ TEST_CASE("server: Montana dispatches an engineer and clears the electric box ca
     const auto& world = s.world();
     // Mission initialization runs before the first navigator report.
     step(*game, {&host}, 6);
-    auto click = [&](std::string_view dialog, std::string_view button) {
-        CAPTURE(button);
-        REQUIRE(host.state().script_ui);
-        const auto& widgets = host.state().script_ui->widgets;
-        const auto panel = std::ranges::find_if(widgets, [&](const model::Widget& w) {
-            return w.kind == model::WidgetKind::Dialog && w.icon.ends_with(dialog);
-        });
-        REQUIRE(panel != widgets.end());
-        const auto read = [&](std::string_view path) -> std::optional<Bytes> {
-            auto bytes = files.read(path);
-            if (!bytes) return {};
-            return std::move(*bytes);
-        };
-        const auto layout = codec::load_dialog(panel->icon, read);
-        REQUIRE(layout);
-        int node = -1;
-        const auto find = [&](auto& visit, const model::UiElement& e) -> bool {
-            ++node;
-            if (e.id == button) return true;
-            for (const auto& child : e.children)
-                if (visit(visit, child)) return true;
-            return false;
-        };
-        REQUIRE(find(find, layout->dialog.root));
-        host.client->command(sim::cmd::UiInput{panel->id, model::UiInputKind::Click, node});
-        step(*game, {&host}, 2);
+    const auto click = [&](std::string_view dialog, std::string_view button) {
+        montana_click(files, *game, host, dialog, button);
     };
     const auto dispatch = [&](const char* button, const char* name) {
         CAPTURE(name);
@@ -1077,14 +1164,7 @@ TEST_CASE("server: Montana dispatches an engineer and clears the electric box ca
     dispatch("btnOpenVehicleMenuFD", "mpfd_dispatcher");
     dispatch("btnOpenVehicleMenuEMS", "ems_dispatcher");
     dispatch("btnOpenVehicleMenuPD", "mppd_dispatcher");
-    const auto police = world.find_by_name("police_station_controlpanel");
-    REQUIRE(police);
-    // Use Montana's own debug dialog to choose technical incident 1.
-    host.client->send(net::Order{{police}, "DebugScript", {}, true, 0});
-    step(*game, {&host}, 2);
-    for (int i = 0; i < 4; ++i) click("DebugMenu.xml", "btnDebugCallTypeUp");
-    click("DebugMenu.xml", "btnSubEventUp");
-    click("DebugMenu.xml", "btnOkDebug");
+    montana_incident(files, *game, host, 4, 0, 1); // technical incident 1
     REQUIRE(s.has_mission_objective("OBJECTIVE_EBOX"));
     const auto sparks = world.find_by_name("eBoxParticle");
     REQUIRE(sparks);

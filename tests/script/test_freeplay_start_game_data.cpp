@@ -8,7 +8,7 @@
 
 using namespace freeplay_test;
 
-TEST_CASE("Norway: hospital arrival hands off the patient and starts the return drive" *
+TEST_CASE("Norway: a loaded ambulance drives to hospital, hands over the patient and returns" *
           doctest::skip(!has_mod("Norway Mod"))) {
     FreePlay game;
     game.load_collision = true;
@@ -19,29 +19,33 @@ TEST_CASE("Norway: hospital arrival hands off the patient and starts the return 
     while (bay < sim.num_virtual_objects() && sim.virtual_object_name(bay) != "hospital_entrance") ++bay;
     REQUIRE(bay < sim.num_virtual_objects());
     const Vec3 at = sim.virtual_object_position(bay);
+    // Use a nearby road outside the hospital. CheckPossible rejects a vehicle already in the bay.
+    const auto& roads = sim.roads().nodes();
+    const auto start = std::find_if(roads.begin(), roads.end(), [&](Vec3 node) {
+        const auto gap = distance_xy(node, at);
+        return gap > 800 && gap < 1800 && sim.grid().passable(MoverClass::Car, node.x, node.y);
+    });
+    REQUIRE(start != roads.end());
     const auto ambulance = game.spawn(ObjectKind::Vehicle,
                                       "mod:Prototypes/Vehicles/01 LA Ambulance/ambulance02.e4p",
-                                      "ambulance", kNoObject, at.x, at.y);
+                                      "ambulance", kNoObject, start->x, start->y);
     const auto team = game.spawn(ObjectKind::Person,
                                  "mod:Prototypes/Persons/01 LA Ambulance/ff_paramedic_stretcher.e4p",
-                                 "team", ambulance, 0, 0);
-    const auto patient = game.spawn(ObjectKind::Person, "", "patient", ambulance, 0, 0);
+                                 "team", ambulance, 0, -250);
+    const auto patient = game.spawn(ObjectKind::Person, "", "patient", ambulance, 60, -250);
     sim.execute(cmd::InjurePerson{patient, InjuryReason::Shot});
-    sim.execute(cmd::SetMaxPassengers{ambulance, 2, true});
-    sim.execute(cmd::SetMaxTransports{ambulance, 1, true});
-    sim.execute(cmd::AddPassenger{ambulance, team});
-    sim.execute(cmd::AddTransport{ambulance, patient});
-    sim.execute(cmd::SetCarried{patient, team, true});
+    sim.execute(cmd::Lift{team, patient, ActionInsert::NewList});
+    sim.execute(cmd::EnterVehicle{team, ambulance, ActionInsert::Append});
+    for (int i = 0; i < static_cast<int>(30 / sim.dt()) && !world.mover(team)->vehicle; ++i) sim.tick();
+    REQUIRE(sim.persons().find(team)->carrying == patient);
     REQUIRE(world.mover(team)->vehicle == ambulance);
     REQUIRE(world.mover(ambulance)->transports.size() == 1);
 
-    // Start at arrival. The mod queues the walk to reception, handoff, reboarding and return order.
-    cmd::ExecuteCommand arrival;
-    arrival.object = arrival.target = ambulance;
-    arrival.command = "DummyAtHospital";
-    arrival.check_target = false;
-    sim.execute(arrival);
-    for (int i = 0; i < 30 && world.mover(team)->vehicle; ++i) sim.tick();
+    const auto trip = press_command(*game.host, sim, "VcmdToHospital", ambulance);
+    CAPTURE(trip.refused);
+    REQUIRE(trip.ran);
+    for (int i = 0; i < static_cast<int>(60 / sim.dt()) && world.mover(team)->vehicle; ++i) sim.tick();
+    REQUIRE(distance_xy(game.position(ambulance), at) < 400);
     REQUIRE_FALSE(world.mover(team)->vehicle);
     REQUIRE(sim.persons().find(team)->carrying == patient);
     for (int i = 0; i < static_cast<int>(60 / sim.dt()) && !world.mover(team)->vehicle; ++i) sim.tick();
@@ -56,14 +60,36 @@ TEST_CASE("Norway: hospital arrival hands off the patient and starts the return 
     }
     const auto& orders = world.mover(ambulance)->actions;
     REQUIRE_FALSE(orders.empty());
-    const auto& next = orders.back().command;
-    CHECK((next == "DummyCheckParked" || next == "VcmdPatrol"));
-    const auto departure = world.position(world.slot(ambulance));
-    const auto departed = [&] {
-        return distance_xy(departure, world.position(world.slot(ambulance))) > 300;
+    const bool patrol = orders.back().command == "VcmdPatrol";
+    REQUIRE((patrol || orders.back().command == "DummyCheckParked"));
+    const auto departure = game.position(ambulance);
+    const auto parked = [&] {
+        for (std::size_t i = 0; i < sim.num_virtual_objects(); ++i) {
+            if (sim.virtual_object_name(i).starts_with("fs_ambulance") &&
+                sim.is_in_virtual_object(i, game.position(ambulance))) return true;
+        }
+        return false;
     };
-    for (int i = 0; i < static_cast<int>(30 / sim.dt()) && !departed(); ++i) sim.tick();
-    CHECK(departed());
+    for (int i = 0; i < static_cast<int>(120 / sim.dt()); ++i) {
+        const auto* vehicle = world.mover(ambulance);
+        REQUIRE(vehicle);
+        if (vehicle->actions.empty() || (patrol && vehicle->actions.front().type == Action::Type::FollowPath))
+            break;
+        sim.tick();
+    }
+    const auto& remaining = world.mover(ambulance)->actions;
+    CAPTURE(patrol);
+    CAPTURE(remaining.size());
+    CAPTURE(game.position(ambulance).x);
+    CAPTURE(game.position(ambulance).y);
+    CHECK(distance_xy(departure, game.position(ambulance)) > 300);
+    if (patrol) {
+        REQUIRE_FALSE(remaining.empty());
+        CHECK(remaining.front().type == Action::Type::FollowPath);
+    } else {
+        CHECK(remaining.empty());
+        CHECK(parked());
+    }
 }
 
 TEST_CASE("KH: free play starts and every station's vehicles get the mod's commands" *
