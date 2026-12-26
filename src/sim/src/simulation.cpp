@@ -564,22 +564,28 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     if (setup_.freeplay) {
         hide_event_layouts(map, map_ids);
         if (setup_.freeplay_params) init_freeplay_trains();
-    } else {
-        // Resolve forward references after every mover exists. Free play instead
-        // links each accident's occupants when it activates that layout.
-        for (std::size_t i = 0; i < map.objects.size(); ++i) {
-            const auto& wreck = map.objects[i];
-            const auto id = map_ids[i];
-            if (wreck.kind != model::MapObjectKind::Vehicle || !id) continue;
-            // Tow trucks and cranes use separate placement flags, even on empty wrecks.
-            // Only a resolved occupant below should set the enclosed-person flag.
-            constexpr std::uint32_t kRecoveryFlags = 16u | 2048u;
-            if (const auto flags = wreck.object_flags & kRecoveryFlags) object_flags_[id] = object_flags(id) | flags;
-            if (!(wreck.object_flags & 1u) || wreck.linked_object.empty()) continue;
+    }
+    // Resolve forward references before scripts run. The director owns both sides of
+    // hidden ccar layouts and links their occupants only when it activates a scene.
+    // Scripted scenes can instead hide just the wreck, leaving its patient aboard.
+    for (std::size_t i = 0; i < map.objects.size(); ++i) {
+        const auto& wreck = map.objects[i];
+        const auto id = map_ids[i];
+        if (wreck.kind != model::MapObjectKind::Vehicle || !id) continue;
+        const bool has_link = (wreck.object_flags & 1u) && !wreck.linked_object.empty();
+        if (setup_.freeplay && (!has_link || (world_.flags(world_.slot(id)) & kHidden))) continue;
+        if (has_link) {
             const auto patient = world_.find_by_name(wreck.linked_object);
-            if (!patient || world_.kind(world_.slot(patient)) != ObjectKind::Person) continue;
-            execute(cmd::SetEnclosedPerson{id, patient});
+            if (patient && world_.kind(world_.slot(patient)) == ObjectKind::Person &&
+                (!setup_.freeplay || !(world_.flags(world_.slot(patient)) & kHidden))) {
+                execute(cmd::SetEnclosedPerson{id, patient});
+            }
         }
+        // Missions can also place empty wrecks. In free play keep unrelated parked
+        // vehicles out of recovery orders, even if they have the same placement flags.
+        if (setup_.freeplay && !world_.mover(id)->enclosed_person) continue;
+        constexpr std::uint32_t kRecoveryFlags = 16u | 2048u;
+        if (const auto flags = wreck.object_flags & kRecoveryFlags) object_flags_[id] = object_flags(id) | flags;
     }
     std::vector<WalkRect> footprints;
     for (const auto& entry : walk_obstacles_) {

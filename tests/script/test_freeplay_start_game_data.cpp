@@ -1,6 +1,5 @@
-// The free-play scripts of BFERF, KH and Norway, run unchanged. The mods' own scripts create
-// station vehicles, give them their commands and move them to the map's spots. Needs
-// OE_GAME_DIR and the mods next to it; skipped otherwise. docs/sim.md, "Free play start".
+// Free play startup with the installed mods' own scripts. Needs OE_GAME_DIR and
+// the mods in reference/mods or OE_MODS_DIR. See docs/sim.md, "Free play start".
 
 #include "freeplay_harness.hpp"
 #include "oe/sim/vec.hpp"
@@ -8,16 +7,6 @@
 #include <algorithm>
 
 using namespace freeplay_test;
-
-namespace {
-
-// Only call with OE_GAME_DIR set.
-std::filesystem::path fubmp_folder() {
-    if (const char* mods = std::getenv("OE_MODS_DIR")) return std::filesystem::path(mods) / "FUBMP";
-    return std::filesystem::path(std::getenv("OE_GAME_DIR")).parent_path().parent_path() / "mods" / "FUBMP";
-}
-
-} // namespace
 
 TEST_CASE("Norway: the stretcher team returns from the hospital without its patient" *
           doctest::skip(!has_mod("Norway Mod"))) {
@@ -564,10 +553,9 @@ TEST_CASE("BFERF: the singleplayer dispatch antenna shows its start button" *
 }
 
 TEST_CASE("FUBMP: OnExplode vetoes vehicle explosions in freeplay" *
-          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr ||
-                        !std::filesystem::is_directory(fubmp_folder()))) {
+          doctest::skip(!has_mod("FUBMP"))) {
     const std::filesystem::path game = std::getenv("OE_GAME_DIR");
-    const auto folder = fubmp_folder();
+    const auto folder = mod_path("FUBMP");
     vfs::Vfs vfs;
     auto base = vfs::DirectoryMount::open(game / "Data");
     auto mod = vfs::DirectoryMount::open(folder);
@@ -734,4 +722,34 @@ TEST_CASE("Rosenburg: two stations answer a call and a staffed engine reaches th
     }
     game.report();
     CHECK(game.errors.empty());
+}
+
+TEST_CASE("Elisa City: free play hides the staged callouts" * doctest::skip(!has_mod("Elisa City"))) {
+    FreePlay game;
+    REQUIRE(game.start("Elisa City"));
+    const auto& world = game.sim->world();
+    std::map<ObjectId, float> life;
+    int enclosed = 0;
+    for (const auto& person : game.sim->persons().all()) {
+        if (!person.injured) continue;
+        const auto slot = world.slot(person.id);
+        CAPTURE(world.name(slot));
+        CHECK((world.flags(slot) & kHidden) != 0);
+        life.emplace(person.id, person.life);
+        if (!world.name(slot).starts_with("Entrap_")) continue;
+        const auto vehicle = world.mover(person.id)->vehicle;
+        REQUIRE(world.mover(vehicle));
+        CHECK(world.mover(vehicle)->enclosed_person == person.id);
+        CHECK((world.flags(world.slot(vehicle)) & kHidden) != 0);
+        ++enclosed;
+    }
+    CHECK(life.size() == 41);
+    CHECK(enclosed == 15);
+
+    game.run(2);
+    for (const auto& [id, initial] : life) {
+        REQUIRE(game.sim->persons().find(id));
+        CAPTURE(world.name(world.slot(id)));
+        CHECK(game.sim->persons().find(id)->life == initial);
+    }
 }

@@ -1,6 +1,7 @@
 #include "oe/model/vehicle_type.hpp"
 #include "oe/sim/freeplay.hpp"
 
+#include "oe/sim/person_presence.hpp"
 #include "oe/sim/simulation.hpp"
 
 #include <algorithm>
@@ -380,11 +381,7 @@ float Simulation::freeplay_chaos_rating(const model::FreeplayRatingWeights& w) c
         }
     }
     for (const PersonState& p : persons_.all()) {
-        const auto slot = world_.slot(p.id);
-        if (slot == World::kNoSlot || ((world_.flags(slot) & kHidden) &&
-                                       !(world_.flags(slot) & (kInVehicle | kInHouse)))) {
-            continue;
-        }
+        if (waiting_for_scene(world_, p.id)) continue;
         if (p.dead) {
             rating += w.dead_persons;
         } else if (p.injured) {

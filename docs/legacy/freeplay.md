@@ -39,6 +39,19 @@ supply `Scripts/Game/Mission/mp_freeplay.script`.
 - **KH also has prepared accidents.** The installed KH map uses `FCM_*` scene names. Its `FOXCallManager` script assigns trapped victims and its `UseShears` script handles extraction. Some vehicles still have old `ccarp_*` link strings. Those strings alone do not identify a director scene.
 - **confirmed:** BFERF still keeps several `EFPEvent*` entries enabled in `Specs/fp_params_endless*.xml` (medical, fire, accidents, some police, plus Deluxe `EFPBirdFlu` and `EFPZombie`).
 
+### Elisa City (EM4Resource Edit)
+
+**Confirmed in the installed single-player map and scripts.** Of the 41 injured
+people on `Maps/freeplay.e4m`, 24 have `MVC` names and two have `OD` names.
+`fp_freeplay.script` hides both groups on load. The other 15 have `Entrap_*`
+names. Each is the named occupant of an `MVC_*` vehicle with the enclosed-person
+flag. The startup script hides those vehicles. The `MVCEntrap` command in
+`EventScript.script` shows objects by collision prefix without naming the occupants.
+The multiplayer map uses the usual `ccar*` layouts.
+
+**Inferred.** The vehicle links take effect before startup scripts run, so a trapped
+person waits with the hidden wreck and needs extraction once it appears.
+
 ### FUBMP
 
 - **Play observation.** In the original all players gather in the session

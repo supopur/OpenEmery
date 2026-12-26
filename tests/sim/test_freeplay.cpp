@@ -387,6 +387,50 @@ TEST_CASE("sim freeplay: the car accident scenes of the map are hidden at the st
     CHECK_FALSE(hidden(campaign, driver));
 }
 
+TEST_CASE("sim freeplay: a scripted wreck keeps its patient out of play until shown") {
+    auto setup = make_freeplay_setup(11);
+    setup.challenge = true;
+    setup.freeplay_params->rating.challenge_abort_rating_difference = 10;
+    setup.freeplay_params->rating.weights.injured_persons = 100;
+    model::Map map = test::flat_map();
+    const auto place = [&](model::MapObjectKind kind, const char* name, const char* link = "") {
+        auto& o = map.objects.emplace_back();
+        o.id = static_cast<std::uint32_t>(map.objects.size());
+        o.kind = kind;
+        o.name = name;
+        o.linked_object = link;
+        if (!o.linked_object.empty()) o.object_flags = 17;
+        return ObjectId{o.id};
+    };
+    const auto wreck = place(model::MapObjectKind::Vehicle, "crash", "Driver");
+    const auto patient = place(model::MapObjectKind::Person, "driver");
+    const auto reserved = place(model::MapObjectKind::Person, "ccarp_01");
+    const auto stale = place(model::MapObjectKind::Vehicle, "old", "ccarp_01");
+    const auto director = place(model::MapObjectKind::Vehicle, "ccar_01", "ccarp_01");
+    Simulation sim(map, setup);
+    const auto& world = sim.world();
+    REQUIRE(world.mover(wreck)->enclosed_person == patient);
+    CHECK((sim.object_flags(wreck) & 17u) == 17u);
+    CHECK_FALSE(world.mover(stale)->enclosed_person);
+    CHECK_FALSE(world.mover(director)->enclosed_person);
+    CHECK_FALSE(world.mover(reserved)->vehicle);
+
+    sim.execute(cmd::InjurePerson{patient});
+    sim.execute(cmd::SetHidden{wreck, true});
+    const float life = sim.persons().find(patient)->life;
+    for (int i = 0; i < setup.tick_rate; ++i) sim.tick();
+    CHECK(sim.persons().find(patient)->life == life);
+    CHECK_FALSE(sim.freeplay_over());
+
+    sim.execute(cmd::SetHidden{wreck, false});
+    for (int i = 0; i < setup.tick_rate; ++i) sim.tick();
+    CHECK(sim.freeplay_over());
+    CHECK(sim.persons().find(patient)->life < life);
+    CHECK((world.flags(world.slot(patient)) & kHidden) != 0);
+    sim.execute(cmd::RemoveEnclosedPerson{wreck});
+    CHECK((world.flags(world.slot(patient)) & (kHidden | kInVehicle)) == 0);
+}
+
 TEST_CASE("sim freeplay: accident needs extraction, patient transport and every wreck recovered") {
     auto setup = casualty_setup();
     setup.base.reset();

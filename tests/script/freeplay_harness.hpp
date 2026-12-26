@@ -47,13 +47,19 @@ inline bool has_command(const Simulation& sim, ObjectId id, const char* command)
     return false;
 }
 
+// Only call with OE_GAME_DIR set.
+inline std::filesystem::path mod_path(const char* mod_folder) {
+    if (const char* mods = std::getenv("OE_MODS_DIR")) return std::filesystem::path(mods) / mod_folder;
+    return std::filesystem::path(std::getenv("OE_GAME_DIR")).parent_path().parent_path() / "mods" / mod_folder;
+}
+
 // Whether FreePlay::start would find the mod, for doctest::skip: a test of a missing mod then
 // shows as skipped instead of passing.
 inline bool has_mod(const char* mod_folder) {
     const char* game = std::getenv("OE_GAME_DIR");
     if (game == nullptr) return false;
     if (std::getenv("OE_KH_DIR") && std::string_view(mod_folder) == "Kralovske Hradiste mod") return true;
-    return std::filesystem::exists(std::filesystem::path(game).parent_path().parent_path() / "mods" / mod_folder);
+    return std::filesystem::is_directory(mod_path(mod_folder));
 }
 
 struct FreePlay {
@@ -78,8 +84,7 @@ struct FreePlay {
         }
         std::filesystem::path game = std::getenv("OE_GAME_DIR");
         if (std::filesystem::is_directory(game / "Data")) game /= "Data";
-        std::filesystem::path mod =
-            std::filesystem::path(std::getenv("OE_GAME_DIR")).parent_path().parent_path() / "mods" / mod_folder;
+        std::filesystem::path mod = mod_path(mod_folder);
         // The KH integration scenarios exercise the OECallout port, which may be
         // installed separately from the unchanged historical mod used for codec tests.
         if (const char* kh = std::getenv("OE_KH_DIR");
@@ -112,6 +117,7 @@ struct FreePlay {
         REQUIRE(seats);
         SimSetup setup;
         setup.freeplay = true;
+        setup.person_traits = codec::legacy::person_traits;
         if (director) {
             const auto params_bytes = vfs.read("Specs/fp_params_endless.xml");
             REQUIRE(params_bytes);

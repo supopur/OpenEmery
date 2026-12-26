@@ -136,7 +136,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/persons.cpp
 
-- [L347](../src/sim/src/persons.cpp#L347) Hidden by a script or free play (an accident scene not happened yet; not one inside a vehicle or a house): it waits as it is, losing no life (likely: BFERF hides its scenes with injured people until their event starts; docs/sim.md "Casualties").
+- [Hidden casualties](../src/sim/include/oe/sim/person_presence.hpp) wait without losing life or raising chaos, including occupants of hidden wrecks. Inferred from staged incidents in BFERF and [Elisa City](legacy/freeplay.md#elisa-city-em4resource-edit).
 
 ### src/physics.cpp
 

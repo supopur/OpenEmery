@@ -718,10 +718,11 @@ built, at `Spawn` and for traffic people:
   with the tick's events, so the injury handler already sees the new drain.
   Free play delivers both injury and death callbacks even without an active
   campaign. See [animal casualty checks](legacy/behaviour.md#animal-casualties-and-pickup).
-- **Hidden casualties wait**: a person hidden by a script or by free play (`kHidden`, not inside
-  a vehicle or a house) loses no life and does not bleed until it is shown (**likely**: free play
-  hides the ready-made accident scenes `ccar*` with injured people until their event, and BFERF
-  hides its own; they would otherwise be dead when it starts).
+- **Hidden casualties wait.** A person hidden for a later scene loses no life, does
+  not bleed and adds no chaos. This includes a trapped occupant while the wreck
+  is hidden. Showing the wreck starts the patient's life drain even though they
+  stay inside until freed. Ordinary passengers and people inside houses remain
+  active. This timing is inferred from staged accidents in free play and missions.
 - **Treatment inside a vehicle**: a doctor in an ambulance treats a patient in there when
   ordered onto the vehicle (or the patient); the worst off living casualty inside is picked
   (`patient_inside`) and treated without walking (BFERF's `heal.script`; play observation: "the doctor
@@ -2456,6 +2457,13 @@ their commands. What the engine does for that (D-090):
   (`Game::HideObjects(Game::GetGameObjectsWithPrefix("ccar"))`). The hidden injured wait without
   losing life or increasing chaos. KH uses its own script-managed `FCM_*` scenes
   ([legacy/freeplay.md](legacy/freeplay.md)).
+- **Scripted wrecks** can link to patients outside the engine's accident layouts.
+  At map load, after reserving the `ccar*` objects, the simulation resolves vehicles
+  with the enclosed-person flag and a named patient through `SetEnclosedPerson`.
+  Neither side can belong to a reserved layout. This lets
+  [Elisa City](legacy/freeplay.md#elisa-city-em4resource-edit) stage an accident
+  by hiding just the vehicle. Only linked wrecks inherit the map's towing and
+  crane flags at free play startup.
 - Each new vehicle runs the mod's `VCmdInit`, which creates it again under its call sign,
   assigns its commands and moves it to the map's virtual object of that name or to a
   `P_<name>` object. KH's `FOXBFEINIT` uses `SetPosition` followed by
