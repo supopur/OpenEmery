@@ -954,6 +954,9 @@ class Simulation {
 
     // Unit data of an object's prototype, or nullptr.
     const model::UnitPrototype* unit(ObjectId id) const;
+    bool recovery_crane(ObjectId id) const;
+    bool crane_can_take(ObjectId crane, ObjectId load) const;
+    bool crane_can_drop(ObjectId crane, Vec3 point) const;
     bool is_roadblock(ObjectId id) const noexcept;
     bool has_roadblock() const noexcept;
     std::optional<Vec3> jumppad_target(ObjectId house) const;

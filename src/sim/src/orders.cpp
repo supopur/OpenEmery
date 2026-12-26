@@ -153,7 +153,7 @@ bool Simulation::start_order(Mover& m, Action& a) {
         return static_cast<bool>(m.pulling);
     case OrderKind::LoadUp:
     case OrderKind::LiftWithCrane: {
-        if (kind == OrderKind::LiftWithCrane && vehicle_type(m.id) != model::vehicle_type::kBkf)
+        if (kind == OrderKind::LiftWithCrane && !crane_can_take(m.id, a.other))
             return false;
         const std::uint32_t ts = world_.slot(a.other);
         return m.vehicle_like() && !inside && ts != World::kNoSlot && a.other != m.id &&
@@ -161,7 +161,7 @@ bool Simulation::start_order(Mover& m, Action& a) {
     }
     case OrderKind::Unload:
     case OrderKind::DropWithCrane:
-        if (kind == OrderKind::DropWithCrane && vehicle_type(m.id) != model::vehicle_type::kBkf)
+        if (kind == OrderKind::DropWithCrane && !crane_can_drop(m.id, a.target))
             return false;
         if (!m.vehicle_like() || m.carried_objects.empty()) return false;
         a.other = m.carried_objects.front(); // still needed after detach_load for OnPostAction
@@ -170,6 +170,36 @@ bool Simulation::start_order(Mover& m, Action& a) {
         return true;
     }
     return false;
+}
+
+bool Simulation::recovery_crane(ObjectId id) const {
+    if (vehicle_type(id) == model::vehicle_type::kBkf) return true;
+    const auto slot = world_.slot(id);
+    if (slot == World::kNoSlot || world_.kind(slot) != ObjectKind::Vehicle) return false;
+    const auto it = setup_.compat.lists.find("crane_prototypes");
+    return it != setup_.compat.lists.end() && std::ranges::any_of(it->second, [&](const auto& path) {
+        return same_command_name(world_.prototype(slot), path);
+    });
+}
+
+bool Simulation::crane_can_take(ObjectId crane, ObjectId load) const {
+    const auto* carrier = world_.mover(crane);
+    const auto slot = world_.slot(load);
+    if (!carrier || !recovery_crane(crane) || !carrier->carried_objects.empty() ||
+        slot == World::kNoSlot || crane == load || (world_.flags(slot) & (kHidden | kUnplaced)) ||
+        world_.ladder(crane).busy || fire_.destroyed(crane)) return false;
+    const auto* cargo = world_.mover(load);
+    const auto at = world_.position(carrier->slot), target = world_.position(slot);
+    constexpr float max_pickup_rise = 350;
+    return !(cargo && cargo->loaded_on) && target.z <= at.z + max_pickup_rise &&
+           distance_xy(at, target) <= kCraneReach;
+}
+
+bool Simulation::crane_can_drop(ObjectId crane, Vec3 point) const {
+    const auto* carrier = world_.mover(crane);
+    return carrier && recovery_crane(crane) && !carrier->carried_objects.empty() &&
+           !world_.ladder(crane).busy && !fire_.destroyed(crane) && std::isfinite(point.z) &&
+           distance_xy(world_.position(carrier->slot), point) <= kCraneReach;
 }
 
 bool Simulation::is_transporter(ObjectId id) const {
@@ -316,7 +346,7 @@ void Simulation::follow_tow() {
             }
         }
         if (m.vehicle_like() && !m.carried_objects.empty()) {
-            const float lift = vehicle_type(m.id) == model::vehicle_type::kBkf ? kCraneLift : kFlatbedLift;
+            const float lift = recovery_crane(m.id) ? kCraneLift : kFlatbedLift;
             for (auto it = m.carried_objects.begin(); it != m.carried_objects.end();) {
                 const std::uint32_t ls = world_.slot(*it);
                 if (ls == World::kNoSlot) {
@@ -788,6 +818,7 @@ void Simulation::order_step(Mover& m, Action& a) {
         const ObjectId load = caller_is_load ? m.id : a.other;
         const std::uint32_t ls = world_.slot(load);
         if (!carrier || ls == World::kNoSlot ||
+            (kind == OrderKind::LiftWithCrane && !crane_can_take(m.id, load)) ||
             (freeplay_.breakdowns.contains(load) && fire_.is_burning(load)) ||
             (kind == OrderKind::LoadUp && world_.mover(load) && world_.mover(load)->enclosed_person) ||
             distance_xy(world_.position(carrier->slot), world_.position(ls)) > kCraneReach) {
@@ -828,7 +859,7 @@ void Simulation::order_step(Mover& m, Action& a) {
                 break;
             }
         }
-        if (at_point && distance_xy(a.target, pos) > kCraneReach) {
+        if (at_point && !crane_can_drop(m.id, a.target)) {
             finish_action(m, false);
             break;
         }

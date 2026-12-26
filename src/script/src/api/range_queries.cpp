@@ -382,7 +382,7 @@ bool Vehicle::FindReachablePosition(GameObject* target, Vector& out_pos) const {
         return true;
     };
 
-    if (s->vehicle_type(vehi_id) == model::vehicle_type::kBkf) {
+    if (s->recovery_crane(vehi_id)) {
         const auto* crane = s->world().mover(vehi_id);
         if (!crane || target_id == vehi_id) return false;
         const auto approach = crane_approach(*s, *crane, target_pos);
