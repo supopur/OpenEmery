@@ -3272,10 +3272,13 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   Those already between the arms can finish crossing. Each moving arm
   plays its own sound at its location.
   Every ten ticks the lamps turn red and each arm checks its own area. A person
-  or vehicle in the way delays that arm. Closing changes the area to Barricade
-  where the terrain types are available. Civilian drivers brake at its edge.
-  The arms reopen and the lamps go dark when the train clears the route.
-  The engine uses the map's original terrain when reopening a crossing.
+  or vehicle in the way delays that arm. A closed gate temporarily applies
+  Barricade movement speeds where the terrain types are available. The grid
+  tracks overlapping arms independently. Route jobs plan on the underlying
+  terrain and walkers can wait at an arm without losing their route. Civilian
+  drivers brake at the crossing. The arms reopen and the lamps go dark when
+  the train clears the route. Gate changes leave the walk mesh and any
+  script edits to the underlying terrain intact.
 - **Traffic light failure** (`EFPEventTrafficLightFailure`). The director
   chooses a visible, intact lamp in a signal group, excluding burning lamps,
   active event targets and objects already marked usable. The lamp stays dark

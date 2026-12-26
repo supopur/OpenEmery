@@ -6713,6 +6713,7 @@ bool Simulation::walk(Mover& m, float factor) {
     m.speed = std::min(p.max_speed * factor, m.speed + p.acceleration * dt);
     float step = m.speed * dt;
     const Vec3 began = pos;
+    const auto original_next = m.next;
     if (const auto aim = walk_aim(m, pos)) {
         // Round a vehicle: towards its corner, the route point waits.
         const float d = distance_xy(pos, *aim);
@@ -6746,6 +6747,12 @@ bool Simulation::walk(Mover& m, float factor) {
         ++m.next;
     }
     pos = outside_vehicles(m, began, past_people(m, began, pos));
+    if (!freeplay_.trains.empty() && grid_.rail_gate_blocks(p.mover_class, pos) &&
+        !grid_.rail_gate_blocks(p.mover_class, began) && waits_at_crossing(m, pos)) {
+        m.next = original_next;
+        m.speed = 0;
+        return false;
+    }
     const std::size_t seg = std::min<std::size_t>(m.next, r.size() - 1) - 1;
     if (r[seg].ground) {
         pos.z = ground_height(pos.x, pos.y);

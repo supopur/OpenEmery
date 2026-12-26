@@ -259,14 +259,21 @@ TEST_CASE("sim freeplay: a closed rail gate blocks road traffic and holds pedest
     sim.execute(cmd::Spawn{ObjectKind::Person, "", "walker", {450, 800, 0}, -kPi / 2, kNoPlayer});
     sim.execute(cmd::FollowPath{walker, "walk", ActionInsert::NewList});
     sim.execute(cmd::FollowPath{car, "road", ActionInsert::NewList});
+    const auto officer = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "officer", {750, 680, 0}, -kPi / 2, kHostPlayer});
+    sim.execute(cmd::MoveTo{officer, {750, -900, 0}});
     auto y = [&](ObjectId id) { return sim.world().position(sim.world().slot(id)).y; };
     for (int i = 0; i < 70; ++i) sim.tick();
     CHECK(y(walker) == 800);
+    CHECK(y(officer) >= 570);
+    CHECK(y(officer) < 680);
+    CHECK_FALSE(sim.world().mover(officer)->actions.empty());
     CHECK(y(car) >= 570);
     CHECK(y(car) < 1500);
     for (int i = 0; i < 40; ++i) sim.tick();
     CHECK(sim.grid().passable(MoverClass::Car, 600, 500));
     CHECK(y(walker) < 800);
+    CHECK(y(officer) < 500);
     CHECK(y(car) < 500);
 }
 
@@ -330,4 +337,31 @@ TEST_CASE("sim freeplay: an injured traffic pedestrian remains visible for rescu
     REQUIRE(snapshot.spawned.size() == 1);
     CHECK(snapshot.spawned.front().id == id);
     CHECK(snapshot.spawned.front().prototype == "walker");
+}
+
+TEST_CASE("sim freeplay: overlapping gate closures preserve the terrain below") {
+    model::TerrainTypes types;
+    types.types.emplace_back().name = "Barricade";
+    types.types.emplace_back().name = "Road";
+    types.types.back().speed.fill(1);
+    auto grid = NavGrid::build(test::flat_map(), {64, &types});
+    const Vec3 area[] = {{300, 300, 0}, {900, 300, 0}, {900, 900, 0}, {300, 900, 0}};
+    const auto cell = grid.cell_at(600, 500);
+    REQUIRE(cell);
+    const auto before = grid.type_of_cell(*cell);
+    const auto car = MoverClass::Car;
+    REQUIRE(grid.passable(car, 600, 500));
+    grid.set_rail_gate(area, true);
+    grid.set_rail_gate(area, true);
+    CHECK_FALSE(grid.passable(car, 600, 500));
+    CHECK(grid.type_of_cell(*cell) == before);
+    CHECK(grid.terrain_passable(car, 600, 500));
+    grid.set_rail_gate(area, false);
+    CHECK_FALSE(grid.passable(car, 600, 500));
+    grid.set_rail_gate(area, false);
+    CHECK(grid.passable(car, 600, 500));
+    grid.set_rail_gate(area, true);
+    REQUIRE(grid.set_area_terrain(area, "Barricade"));
+    grid.set_rail_gate(area, false);
+    CHECK_FALSE(grid.passable(car, 600, 500));
 }

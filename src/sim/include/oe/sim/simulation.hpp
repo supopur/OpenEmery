@@ -2002,7 +2002,7 @@ class Simulation {
     FreeplayState::RailCrossing* failed_crossing(ObjectId arm);
     void restore_crossing(FreeplayState::RailCrossing& crossing);
     float rail_stop_ahead(Vec3 nose, Vec3 forward, float reach) const;
-    bool waits_at_crossing(const Mover& m) const;
+    bool waits_at_crossing(const Mover& m, std::optional<Vec3> entering = {}) const;
     void negotiate_track_rescue(ObjectId person);
     bool track_rescue_finished(bool& success);
     void close_track_rescue();

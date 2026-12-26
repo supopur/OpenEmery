@@ -83,6 +83,11 @@ class NavGrid {
     // Speed factor of `c` at a world position (0 outside the grid).
     float speed(MoverClass c, float x, float y) const;
     bool passable(MoverClass c, float x, float y) const { return speed(c, x, y) > 0; }
+    // Route workers use the stable terrain. A crossing is a temporary wait,
+    // just like a red light, and does not change the path to the destination.
+    bool terrain_passable(MoverClass c, float x, float y) const;
+    void set_rail_gate(std::span<const Vec3> polygon, bool closed);
+    bool rail_gate_blocks(MoverClass c, Vec3 point) const;
     const std::vector<model::TerrainType>& types() const { return table_; }
 
     // Height of the street surface in a road cell (bridges, ramps), or nullopt off the streets.
@@ -126,6 +131,10 @@ class NavGrid {
     std::uint32_t width_ = 0, height_ = 0;
     float cell_ = 64;
     Vec2 origin_; // world X, Y of the minimum corner
+    // Live rail overlay, simulation thread only. Overlapping arms close independently.
+    std::vector<std::uint32_t> rail_gates_;
+    std::uint8_t barricade_ = 0;
+    template <class Fn> void for_area_cells(std::span<const Vec3> polygon, Fn visit) const;
     std::vector<std::uint8_t> types_;         // per cell: index into table_
     std::vector<float> deck_;                 // per cell: street height, NaN off the streets
     std::vector<std::uint8_t> ground_;        // per cell: the area grid's type, under areas and streets

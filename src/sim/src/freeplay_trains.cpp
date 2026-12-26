@@ -228,8 +228,7 @@ void Simulation::update_rail_gates(FreeplayState::Train& train, bool running) {
             }
             const auto* types = setup_.terrain_types;
             if (types && types->find("Barricade") && types->find(gate.terrain)) {
-                apply(CommandMessage{kSystemPlayer,
-                                     cmd::SetAreaTerrain{*gate.area, running ? "Barricade" : gate.terrain}});
+                grid_.set_rail_gate(virtual_areas_[*gate.area].polygon, running);
             }
         }
     }
@@ -312,9 +311,16 @@ float Simulation::rail_stop_ahead(Vec3 nose, Vec3 forward, float reach) const {
     return best;
 }
 
-bool Simulation::waits_at_crossing(const Mover& m) const {
-    if (m.actions.empty() || m.actions.front().type != Action::Type::FollowPath ||
-        world_.owner(m.slot) != kNoPlayer) return false;
+bool Simulation::waits_at_crossing(const Mover& m, std::optional<Vec3> entering) const {
+    // Match the same cell centre that the gate overlay rasterized. The walker
+    // can enter that cell a few units before reaching the precise polygon.
+    if (entering) {
+        const auto cell = grid_.cell_at(entering->x, entering->y);
+        if (!cell) return false;
+        entering = grid_.cell_center(*cell);
+    }
+    if (!entering && (m.actions.empty() || m.actions.front().type != Action::Type::FollowPath ||
+                      world_.owner(m.slot) != kNoPlayer)) return false;
     for (const auto& train : freeplay_.trains) {
         if (!train.run) continue;
         for (const auto& crossing : train.crossings) {
@@ -328,6 +334,12 @@ bool Simulation::waits_at_crossing(const Mover& m) const {
                 const auto delta = world_.position(m.slot) - a;
                 const auto along = delta.x * span.x + delta.y * span.y;
                 if (along > 0 && along < span.x * span.x + span.y * span.y) continue;
+            }
+            if (entering) {
+                for (const auto& gate : crossing.sides) {
+                    if (gate.closed && gate.area && is_in_virtual_object(*gate.area, *entering)) return true;
+                }
+                continue;
             }
             for (const auto index : crossing.triggers) {
                 const auto& trigger = triggers_[index];

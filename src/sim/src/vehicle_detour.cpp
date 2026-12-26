@@ -151,7 +151,7 @@ bool Simulation::footprint_free(const Mover& m, Vec3 position, float heading, co
             for (const float across : {-0.7f, 0.7f}) {
                 const float x = position.x + c * along * box.half_length - s * across * box.half_width;
                 const float y = position.y + s * along * box.half_length + c * across * box.half_width;
-                if (!grid_.passable(m.params.mover_class, x, y)) {
+                if (!grid_.terrain_passable(m.params.mover_class, x, y)) {
                     return false;
                 }
             }
@@ -174,7 +174,7 @@ int Simulation::ground_points(const Mover& m, Vec3 position, float heading) cons
     for (int i = -kAlong; i <= kAlong; ++i) {
         for (int j = -kAcross; j <= kAcross; ++j) {
             const float along = static_cast<float>(i) * length, across = static_cast<float>(j) * width;
-            on += grid_.empty() || grid_.passable(m.params.mover_class, position.x + c * along - s * across,
+            on += grid_.empty() || grid_.terrain_passable(m.params.mover_class, position.x + c * along - s * across,
                                                   position.y + s * along + c * across);
         }
     }
@@ -592,7 +592,7 @@ bool Simulation::search_way_out(Mover& m, PathPlan* plan, const PlanView& view, 
                     const auto p = position + front * u + side * v;
                     const auto cell = grid_.cell_at(p.x, p.y);
                     if (cell && grid_.type_of_cell(*cell) != NavGrid::kOutside &&
-                        !grid_.passable(m.params.mover_class, p.x, p.y)) return -1.f;
+                        !grid_.terrain_passable(m.params.mover_class, p.x, p.y)) return -1.f;
                 }
             }
             return footprint_free(m, position, heading, view.standing, {}, true) ? 1.f : -1.f;
@@ -948,8 +948,8 @@ std::optional<Vec3> Simulation::clear_road(Mover& m, PathPlan* plan, const PlanV
                         if ((cell && grid_.water_cell(*cell)) || static_obstacles_.blocked(box, &ignore) ||
                             (s.along <= kTrafficReach && view.vehicles.blocked(box, &ignore)) ||
                             (level != 0 && !grid_.empty() &&
-                             (!grid_.passable(cls, at.x + along_body.x, at.y + along_body.y) ||
-                              !grid_.passable(cls, at.x - along_body.x, at.y - along_body.y)))) {
+                             (!grid_.terrain_passable(cls, at.x + along_body.x, at.y + along_body.y) ||
+                              !grid_.terrain_passable(cls, at.x - along_body.x, at.y - along_body.y)))) {
                             continue;
                         }
                         now[static_cast<std::size_t>(level + kSide)] = any = true;
