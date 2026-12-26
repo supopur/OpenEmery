@@ -2647,11 +2647,14 @@ When a script activates Deep Water after a Diver zone, the local dive area remai
 in both the grid and the navigation mesh. Mission 20 sets up its flooded harbour in this order.
 Water and air orders use `cmd::WaterAirAction`. Dive sends a diver under
 for the requested time in a dive area. EmptyBoat puts everyone ashore.
-`HasEngineerOnBoard` looks for an actual passenger with the `Repair`
-command, including dynamic assignments. LetDownEngineer takes that crew
-member out of the technical helicopter after two seconds and places them
-on nearby ground. The placement check requires a walkable spot within vertical
-reach. The engineer does not descend on an animated cable.
+`HasEngineerOnBoard` looks for a passenger with a repair command, including
+dynamic assignments and configured aliases. LetDownEngineer reserves a
+walkable landing spot within vertical reach and rejects a descent through
+a static obstacle such as an overhead beam. Snapshots show that engineer
+descending over two seconds (an OpenEmery estimate). They stay in their seat
+for game logic until touchdown, so cancellation restores the seated view.
+The action checks the passenger and the drop again before releasing the seat.
+The viewer does not draw the cable.
 
 The script flies to a casualty before LiftWithRope. The action checks
 a horizontal gap of at most 30 units between the two footprints. The

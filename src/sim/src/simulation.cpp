@@ -8889,6 +8889,20 @@ void Simulation::write_snapshot(Snapshot& out) const {
             s.flags |= kHidden;
         }
         s.position = world_.position(m.slot);
+        if (m.vehicle && !(s.flags & kUnplaced)) {
+            const auto* carrier = world_.mover(m.vehicle);
+            if (carrier && !carrier->actions.empty() && !(world_.flags(carrier->slot) & (kHidden | kUnplaced))) {
+                const auto& job = carrier->actions.front();
+                if (job.type == Action::Type::WaterAir && job.subject == m.id && job.timer > 0 &&
+                    static_cast<WaterAirKind>(job.mode) == WaterAirKind::LetDownEngineer) {
+                    const auto from = world_.position(carrier->slot);
+                    const float t = std::clamp(1 - job.value / job.timer, 0.f, 1.f);
+                    s.position = {std::lerp(from.x, job.target.x, t), std::lerp(from.y, job.target.y, t),
+                                  std::lerp(from.z, job.target.z, t)};
+                    s.flags = (s.flags & ~(kHidden | kInVehicle | kCommandable)) | kNotSelectable | kBusy;
+                }
+            }
+        }
         s.heading = m.heading;
         s.speed = m.speed;
         s.rotation = world_.rotation(m.slot);

@@ -285,6 +285,26 @@ TEST_CASE("water air: a helicopter checks each descent step and does not climb t
     CHECK(sim.world().mover(heli)->actions.empty());
 }
 
+TEST_CASE("water air: a beam obstructs the engineer even when the ground below is clear") {
+    auto site = test::flat_map();
+    auto options = setup();
+    options.collision["beam"].push_back({model::CollisionShape::Type::Box, {}, {400, 40, 20}, {}});
+    auto& beam = site.objects.emplace_back();
+    beam.prototype = "beam";
+    beam.position = {0, 0, 420};
+    beam.id = 1;
+    Simulation sim(site, options);
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {0, 0, 900});
+    const auto engineer = spawn(sim, ObjectKind::Person, "p.e4p", {});
+    sim.execute(cmd::AssignCommand{engineer, "Repair"});
+    sim.execute(cmd::AddPassenger{heli, engineer});
+    REQUIRE(sim.valid_engineer_drop(heli, {}));
+    sim.execute(cmd::WaterAirAction{heli, WaterAirKind::LetDownEngineer, {}});
+    run(sim, 3);
+    CHECK(sim.world().mover(heli)->actions.empty());
+    CHECK(sim.world().mover(engineer)->vehicle == heli);
+}
+
 TEST_CASE("water air: the clicked surface permits landing on a deck over water") {
     auto map = water_map();
     auto& pad = map.objects.emplace_back();
@@ -436,7 +456,24 @@ TEST_CASE("water air: a rescue helicopter hoists a person, lowers its engineer, 
     CHECK(sim.world().mover(heli)->transports.empty());
     CHECK(sim.follow_target(heli) == kNoObject);
 
-    sim.execute(cmd::WaterAirAction{heli, WaterAirKind::LetDownEngineer, kNoObject, 0, ActionInsert::NewList});
+    const cmd::WaterAirAction lower{heli, WaterAirKind::LetDownEngineer, kNoObject, 0, ActionInsert::NewList};
+    sim.execute(lower);
+    run(sim, 1);
+    Snapshot view;
+    sim.write_snapshot(view);
+    const auto* lowering = view.find(engineer);
+    REQUIRE(lowering);
+    CHECK(lowering->position.z > 0);
+    CHECK(lowering->position.z < 500);
+    CHECK((lowering->flags & (kHidden | kInVehicle | kCommandable)) == 0);
+    CHECK((lowering->flags & kNotSelectable) != 0);
+    CHECK(sim.world().mover(engineer)->vehicle == heli);
+    sim.execute(cmd::ClearActions{heli});
+    sim.write_snapshot(view);
+    REQUIRE(view.find(engineer));
+    CHECK((view.find(engineer)->flags & kInVehicle) != 0);
+    CHECK(sim.has_engineer_on_board(heli));
+    sim.execute(lower);
     run(sim, 5);
     CHECK_FALSE(sim.has_engineer_on_board(heli));
     CHECK_FALSE(sim.world().mover(engineer)->vehicle);

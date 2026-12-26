@@ -335,10 +335,26 @@ bool Simulation::start_water_air(Mover& m, Action& a) {
         if (type == model::vehicle_type::kThwRescueHeli) return has_engineer_on_board(m.id);
         return type == model::vehicle_type::kAmbulanceRhc;
     }
-    case WaterAirKind::LetDownEngineer:
-        a.value = kEngineerSeconds;
-        return flier && vehicle_type(m.id) == model::vehicle_type::kThwRescueHeli &&
-               has_engineer_on_board(m.id);
+    case WaterAirKind::LetDownEngineer: {
+        if (!flier) return false;
+        a.subject = engineer_passenger(*this, m.id);
+        if (!a.subject) return false;
+        a.target = grid_.nearest_passable(MoverClass::Civilian, pos, 200).value_or(pos);
+        a.target.z = landing_height({a.target.x, a.target.y, pos.z});
+        a.timer = a.value = kEngineerSeconds;
+        if (!valid_engineer_drop(m.id, a.target) || pos.z < a.target.z || pos.z - a.target.z > kFlyHeight)
+            return false;
+        // A walkable cell below a gantry is not necessarily reachable from above.
+        const auto mid = (pos + a.target) * 0.5f;
+        const float reach = distance_xy(pos, a.target) * 0.5f + 18;
+        const Obstacle corridor{mid.x, mid.y, reach, 18, heading_to(pos, a.target), a.target.z, pos.z, m.id};
+        bool clear = true;
+        aerial_obstacles_.near(mid.x, mid.y, reach + 18, [&](const Obstacle& o) {
+            if (o.id != m.id && o.z_max > corridor.z_min && o.z_min < corridor.z_max && overlaps(corridor, o))
+                clear = false;
+        });
+        return clear;
+    }
     case WaterAirKind::HeliFollow:
         return flier && a.other != m.id && world_.exists(a.other);
     }
@@ -448,22 +464,20 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         break;
     }
     case WaterAirKind::LetDownEngineer:
+        // Keep the seat until touchdown. Cancellation must not strand someone in mid-air.
+        if (engineer_passenger(*this, m.id) != a.subject || !valid_engineer_drop(m.id, a.target) ||
+            distance_xy(pos, a.target) > 200 || pos.z < a.target.z || pos.z - a.target.z > kFlyHeight) {
+            finish_action(m, false);
+            break;
+        }
         a.value -= dt_;
         if (a.value <= 0) {
-            const auto engineer = engineer_passenger(*this, m.id);
-            if (vehicle_type(m.id) != model::vehicle_type::kThwRescueHeli || !engineer ||
-                !has_engineer_on_board(m.id)) {
+            if (std::abs(landing_height({a.target.x, a.target.y, pos.z}) - a.target.z) > 1) {
                 finish_action(m, false);
                 break;
             }
-            Vec3 spot = grid_.nearest_passable(MoverClass::Civilian, pos, 200).value_or(pos);
-            spot.z = landing_height({spot.x, spot.y, pos.z});
-            if (!valid_engineer_drop(m.id, spot) || pos.z < spot.z || pos.z - spot.z > kFlyHeight) {
-                finish_action(m, false);
-                break;
-            }
-            apply(CommandMessage{kSystemPlayer, cmd::RemovePassenger{m.id, engineer}});
-            world_.set_position(world_.slot(engineer), spot);
+            apply(CommandMessage{kSystemPlayer, cmd::RemovePassenger{m.id, a.subject}});
+            world_.set_position(world_.slot(a.subject), a.target);
             world_.edit_water_air(m.id).engineer_on_board = -1;
             finish_action(m, true);
         }
