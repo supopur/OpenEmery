@@ -3056,7 +3056,7 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   on-map hospital is an OpenEmery assumption. Treating or loading is not the end. The event
   **fails** as soon as more than half of its casualties are dead (one casualty: when it dies),
   and **succeeds** when none is left waiting (each rescued, gone from the world, or, for hazmat,
-  decontaminated and not injured). Deaths in fire and police events never fail them. A finished
+  decontaminated and not injured). Other deaths normally leave fire and police calls open. Theft outcomes are described below. A finished
   director event adds its `Score<Name>` from `Specs/freeplayparameters.xml` to the money on
   success and takes it on failure (`ScoreHeartAttack` 1000 for `EFPEventHeartAttack`; **likely**,
   the amounts are not known from play observation), besides the event's `Worth` to the score.
@@ -3068,6 +3068,22 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
 - **Weather (`<climate>`, **likely**):** starts in `initial`, stays a random `minduration`..`maxduration` seconds, then moves along a weighted `transition` (`cmd::SetWeather`, the game only). `Snapshot::weather` carries the target state (fog and its colour, rain, storm and wind speed, lightning factor, `changeduration` seconds). The viewer applies fog colour. Climate audio (`sound`, `sound2`) and coupling to fire remain open.
 - **Clean-up (`<cleanup>`, **likely**):** once a second, destroyed vehicles and dead people that belong to no player are removed `wait min`..`max` seconds after they appear, once no player unit is within `deletewreck` / `killedperson` `safetyradius` (metres, 62.5 units; a huge value such as KH's 2000000000 means never). Occupied, towed, loaded and carried ones stay. `choppedtree`, `deleteobject`, `unburnobject`, `restoreposition` and `sliceablecar` are read or ignored but not applied.
 - **Challenge:** `ServerOptions::challenge` (`oe-viewer --challenge`), or a map with `challenge` in its name, loads `fp_params_challenge(_mp).xml`. The rating limits rise by `TimeFactor` each tick (the file's own comment). When the rating exceeds `UpperLimitHard` (risen) by `ChallengeAbortRatingDifference` (**likely**), `cmd::EndFreeplay` sets `Snapshot::freeplay_over`, shows a message of our own text and stops the director. The clock and the units keep running; there is no end screen.
+- **Pickpocketing and shoplifting** (`freeplay_theft.cpp`). Both need two distinct civilians.
+  A pickpocket follows someone within `MaxDistance` (50 world units per metre), turns and
+  must still be within 80 units to steal. Only then do the task and supervisor message appear.
+  A missing victim, a failed route or an interrupted approach cancels the setup without points.
+  The victim protests for 20 seconds. An armed pickpocket gets a pistol and the attack-squad
+  behaviour. Street thefts without a named escape route use normal flight.
+  Shoplifting requires an open house named `shop`, a ground entrance and a pedestrian
+  `escapepath*`. The thief leaves first. After `VictimWaitTime` the witness walks
+  `VictimMoveDistance` metres beyond the door, waves for `VictimWaveTime` seconds and returns.
+  `Armed` and `IsArmed` are percentages, so 0.5 means half a percent. A shoplifter uses the
+  civilian-like armed or unarmed gangster behaviour. Thieves take the nearest escape path
+  by segment distance. Arrest or removal closes the call, a dead thief fails it.
+  **Approximations** include the 30-second approach limit, ordinary movement speeds,
+  immediate scoring on arrest or death and the civilian filters. The base map has three
+  empty shops. Until indoor traffic is simulated, a completely empty shop can draw two
+  temporary actors from enabled pedestrian spawn points. Existing occupants take precedence.
 - **Specialized events (2026-12-21).** The following are approximations. Earthquakes shake the
   camera, ignite houses and injure civilians. The task tracks every selected house and casualty.
   Hail uses the victim limits and shows precipitation for 30 seconds. Flash strikes ignite

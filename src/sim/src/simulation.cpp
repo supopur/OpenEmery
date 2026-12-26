@@ -2796,6 +2796,10 @@ void Simulation::finish_action(Mover& m, bool success) {
 
 void Simulation::remove_finished_action(Mover& m, std::size_t index, bool success) {
     const Action& done = m.actions[index];
+    if (freeplay_.pickpocket && freeplay_.pickpocket->action == done.serial) {
+        if (success) freeplay_.pickpocket->action = 0;
+        else freeplay_.pickpocket.reset();
+    }
     // Only commit departures once post-action callbacks have accepted completion.
     if (success && done.type == Action::Type::DeleteOwner) {
         doomed_.push_back(m.id);
@@ -7800,6 +7804,11 @@ void Simulation::retire_traffic() {
                 ++k;
                 continue;
             }
+        }
+        // A pickpocket may finish a move or turn just before the director checks for contact.
+        if (m && freeplay_.pickpocket && freeplay_.pickpocket->suspect == t.id) {
+            ++k;
+            continue;
         }
         // A stopped event actor is still needed for arrest, rescue or pursuit resolution.
         if (m && m->actions.empty() && (!freeplay_.active_events.empty()) &&

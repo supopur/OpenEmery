@@ -445,3 +445,36 @@ TEST_CASE("sim: Montana mutual aid drives from spawn05 onto CR70" *
     }
     CHECK(at_scene);
 }
+
+TEST_CASE("sim freeplay: base shoplifting sends the thief out on an escape path" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(v);
+    auto data = load(*v, "Maps/freeplay.e4m");
+    REQUIRE(data);
+    const auto read = [&](const std::string& path) -> std::optional<Bytes> {
+        auto bytes = v->read(path);
+        return bytes.ok() ? std::optional<Bytes>(std::move(*bytes)) : std::nullopt;
+    };
+    SimSetup setup;
+    setup.freeplay = true;
+    setup.units = codec::legacy::unit_prototypes(read, data->map);
+    auto& fp = setup.freeplay_params.emplace();
+    fp.initial_event_wait_duration = 0;
+    fp.rating.upper_limit_hard = 100000;
+    auto& event = fp.events.emplace_back();
+    event.name = "EFPEventShopLifting";
+    event.enabled = true;
+    event.average_frequency = 100000;
+    Simulation sim(data->map, setup);
+    sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    const auto id = sim.freeplay_events().front().target;
+    const auto shop = sim.world().mover(id)->house;
+    REQUIRE(shop);
+    CHECK(sim.world().name(sim.world().slot(shop)) == "shop");
+    CHECK(sim.persons().find(id)->escape_path.starts_with("escapepath"));
+    for (int i = 0; i < 120 && sim.world().mover(id)->house; ++i) sim.tick();
+    CHECK_FALSE(sim.world().mover(id)->house);
+    CHECK(sim.persons().find(id)->fleeing);
+}

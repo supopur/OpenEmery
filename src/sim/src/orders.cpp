@@ -117,7 +117,9 @@ bool Simulation::start_order(Mover& m, Action& a) {
             return false;
         }
         a.target = world_.position(ts);
-        a.value = std::max(a.value, kFollowReach);
+        // The theft needs actual contact. Ordinary followers leave more room.
+        if (!freeplay_.pickpocket || freeplay_.pickpocket->action != a.serial)
+            a.value = std::max(a.value, kFollowReach);
         return distance_xy(world_.position(m.slot), a.target) <= a.value || plan_move(m, a.target);
     }
     case OrderKind::PickUp: {
@@ -520,7 +522,11 @@ void Simulation::order_step(Mover& m, Action& a) {
             finish_action(m, true);
             break;
         }
-        const bool walked = m.next >= m.route.size() || walk(m, distance_xy(pos, there) > 600 ? 1.6f : distance_xy(pos, there) > 300 ? 1.3f : 1.0f);
+        const bool catching_up = freeplay_.pickpocket && freeplay_.pickpocket->action == a.serial;
+        const float pace = catching_up || distance_xy(pos, there) > 600 ? 1.6f
+                           : distance_xy(pos, there) > 300             ? 1.3f
+                                                                      : 1.f;
+        const bool walked = m.next >= m.route.size() || walk(m, pace);
         if (walked || distance_xy(there, a.target) > kFollowReplan) {
             a.target = there;
             if (!plan_move(m, there)) {

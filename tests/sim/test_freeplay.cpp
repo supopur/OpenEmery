@@ -762,22 +762,180 @@ TEST_CASE("sim freeplay: a relocated prop burns at the incident and a smoking ma
     }
 }
 
-TEST_CASE("sim freeplay: a pickpocket runs and carries the suspect marker") {
+TEST_CASE("sim freeplay: a pickpocket must reach a second civilian before the call") {
     auto setup = make_freeplay_setup(42);
-    setup.freeplay_params->events.front().name = "EFPPickpocketing";
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPPickpocketing";
+    def.params = {{"Armed", "0"}, {"MaxDistance", "10"}};
+    def.average_frequency = 100000;
     Simulation sim(setup);
-    const auto id = sim.world().next_id();
-    sim.execute(cmd::Spawn{ObjectKind::Person, "", "civilian", {}, 0, kNoPlayer});
-    for (int i = 0; i < 80 && sim.freeplay_events().empty(); ++i) sim.tick();
-    REQUIRE_FALSE(sim.freeplay_events().empty());
-    REQUIRE(sim.freeplay_events().front().target == id);
+    const auto first = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "first", {}, 0, kNoPlayer});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.world().size() == 1);
+    const auto second = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "second", {501, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "owned", {}, 0, kHostPlayer});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.world().mover(first)->actions.empty());
+    CHECK(sim.world().mover(second)->actions.empty());
+    sim.execute(cmd::SetPosition{second, {500, 0, 0}});
+    sim.tick();
+    CHECK(sim.freeplay_tasks().empty());
+    const auto id = sim.world().mover(first)->actions.empty() ? second : first;
+    const auto victim = id == first ? second : first;
+    REQUIRE_FALSE(sim.world().mover(id)->actions.empty());
+    CHECK(sim.persons().find(id)->role == PersonRole::Civilian);
     sim.execute(cmd::SetEventFrequency{0});
+    SUBCASE("another order interrupts the theft without being replaced") {
+        sim.execute(cmd::Wait{id, 10, ActionInsert::NewList});
+        sim.tick();
+        CHECK(sim.freeplay_tasks().empty());
+        REQUIRE_FALSE(sim.world().mover(id)->actions.empty());
+        CHECK(sim.world().mover(id)->actions.front().type == Action::Type::Wait);
+        return;
+    }
+    SUBCASE("a lost victim cancels without score or announcement") {
+        sim.execute(cmd::Remove{victim});
+        for (int i = 0; i < 80; ++i) sim.tick();
+        CHECK(sim.freeplay_tasks().empty());
+        CHECK(sim.freeplay_score() == 0);
+        CHECK(sim.persons().find(id)->role == PersonRole::Civilian);
+        CHECK(sim.world().mover(id)->actions.empty());
+        return;
+    }
+    SUBCASE("theft and flight") {}
+    for (int i = 0; i < 200 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().target == id);
+    CHECK(sim.world().mover(id)->equipment == model::kEquipNone);
+    CHECK(sim.persons().find(id)->behaviour == static_cast<int>(GangsterBehaviour::CivilUnarmed));
+    CHECK(distance_xy(sim.freeplay_events().front().position, sim.world().position(sim.world().slot(victim))) < 80);
+    const auto* witness = sim.world().mover(victim);
+    REQUIRE_FALSE(witness->actions.empty());
+    CHECK(witness->actions.front().type == Action::Type::SwitchAnim);
+    CHECK(sim.animation_name(witness->actions.front().path) == "demonstrate");
+    CHECK(witness->actions.front().value == doctest::Approx(20));
+    const auto start = sim.world().position(sim.world().slot(id));
     for (int i = 0; i < 40; ++i) sim.tick();
     Snapshot snap;
     sim.write_snapshot(snap);
     REQUIRE(snap.find(id));
     CHECK((snap.find(id)->flags & kFleeingSuspect) != 0);
-    CHECK(std::hypot(snap.find(id)->position.x, snap.find(id)->position.y) > 10);
+    CHECK(distance_xy(snap.find(id)->position, start) > 10);
+    sim.execute(cmd::KillPerson{id});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_score() == -def.worth);
+    CHECK(sim.freeplay_tasks().front().state == TaskState::Failed);
+}
+
+TEST_CASE("sim freeplay: armed pickpocket takes the nearest escape segment") {
+    auto setup = make_freeplay_setup(47);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPPickpocketing";
+    def.params["Armed"] = "100";
+    auto map = test::flat_map();
+    for (const auto& name : {"carescapepath", "escapepath1", "EscapePath2"}) {
+        auto& e = map.entities.emplace_back();
+        e.kind = model::MapEntityKind::Path;
+        e.name = name;
+        e.points = {{0, 150, 0}, {100, 150, 0}};
+    }
+    map.entities[0].points = {{0, 0, 0}, {1000, 0, 0}};
+    map.entities[2].points = {{-1500, 40, 0}, {1500, 40, 0}};
+    Simulation sim(map, setup);
+    for (float x : {0.f, 30.f})
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "guest", {x, 0, 0}, 0, kNoPlayer});
+    for (int i = 0; i < 50 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    const auto suspect = sim.freeplay_events().front().target;
+    CHECK(sim.persons().find(suspect)->behaviour == static_cast<int>(GangsterBehaviour::AttackSquad));
+    CHECK(sim.persons().find(suspect)->escape_path == "EscapePath2");
+    const auto* m = sim.world().mover(suspect);
+    CHECK(m->equipment == model::kEquipPistol);
+    REQUIRE_FALSE(m->actions.empty());
+    CHECK(m->actions.front().type == Action::Type::FollowPath);
+    CHECK(m->actions.front().path == 2);
+    sim.execute(cmd::SetEventFrequency{0});
+    const auto officer = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "officer", {}, 0, kHostPlayer});
+    sim.execute(cmd::Arrest{officer, suspect, false, ActionInsert::NewList});
+    for (int i = 0; i < 120 && !sim.freeplay_events().empty(); ++i) sim.tick();
+    CHECK(sim.persons().find(suspect)->arrested);
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_score() == def.worth);
+}
+
+TEST_CASE("sim freeplay: shoplifting needs a shop, two occupants and a pedestrian escape path") {
+    auto setup = make_freeplay_setup(44);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPEventShopLifting";
+    def.params = {{"IsArmed", "100"}, {"VictimWaitTime", "2"}, {"VictimMoveDistance", "4"},
+                  {"VictimWaveTime", "3"}};
+    model::UnitDoor door;
+    door.id = 1;
+    door.entrance = true;
+    setup.units["store"].doors.push_back(door);
+    auto map = test::flat_map();
+    auto& e = map.entities.emplace_back();
+    e.kind = model::MapEntityKind::Path;
+    e.name = "escapepath03";
+    e.points = {{400, 0, 0}, {1700, 0, 0}};
+    bool valid = true, both_inside = true;
+    std::string name = "shop";
+    SUBCASE("a shop-like name is not a shop") {
+        name = "workshop";
+        valid = false;
+    }
+    SUBCASE("a vehicle escape path is not a pedestrian path") {
+        e.name = "carescapepath";
+        valid = false;
+    }
+    SUBCASE("a shopper outdoors cannot be the second occupant") { valid = both_inside = false; }
+    SUBCASE("the witness comes out, waves and returns") {}
+    Simulation sim(map, setup);
+    const auto shop = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "store", name, {}, 0, kNoPlayer});
+    std::vector<ObjectId> people;
+    for (float x : {-60.f, -90.f}) {
+        const auto id = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "guest", {x, 0, 0}, 0, kNoPlayer});
+        if (both_inside || people.empty()) {
+            sim.execute(cmd::SetPersonBehaviour{id, cmd::BehaviourSetting::EnteredHouse,
+                                                static_cast<float>(shop.value), false, {}});
+        }
+        people.push_back(id);
+    }
+    sim.tick();
+    if (!valid) {
+        CHECK(sim.freeplay_events().empty());
+        for (const auto id : people) CHECK(sim.persons().find(id)->role == PersonRole::Civilian);
+        return;
+    }
+    REQUIRE(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::SetEventFrequency{0});
+    const auto suspect = sim.freeplay_events().front().target;
+    const auto victim = people[0] == suspect ? people[1] : people[0];
+    const auto original = sim.world().position(sim.world().slot(victim));
+    CHECK(sim.freeplay_events().front().position == original);
+    CHECK(sim.persons().find(suspect)->behaviour == static_cast<int>(GangsterBehaviour::CivilArmed));
+    for (int i = 0; i < 120 && sim.world().mover(suspect)->house; ++i) sim.tick();
+    CHECK_FALSE(sim.world().mover(suspect)->house);
+    CHECK(sim.persons().find(suspect)->fleeing);
+    CHECK(sim.world().mover(victim)->house == shop);
+    const auto* m = sim.world().mover(victim);
+    for (int i = 0; i < 300 && !m->actions.empty() && m->actions.front().type != Action::Type::SwitchAnim; ++i)
+        sim.tick();
+    REQUIRE_FALSE(m->actions.empty());
+    CHECK(sim.animation_name(m->actions.front().path) == "wavehelp");
+    CHECK(m->actions.front().value == doctest::Approx(3));
+    CHECK(sim.world().position(m->slot).x == doctest::Approx(200).epsilon(0.1));
+    for (int i = 0; i < 400 && !m->actions.empty(); ++i) sim.tick();
+    CHECK(m->house == shop);
+    CHECK(distance_xy(sim.world().position(m->slot), original) < 20);
 }
 
 TEST_CASE("sim freeplay: lightning ignites a target and flashes once") {

@@ -1945,11 +1945,19 @@ class Simulation {
     bool apply_freeplay(const CommandMessage& msg);
     float freeplay_chaos_rating(const model::FreeplayRatingWeights& w) const;
     void update_freeplay();
+    std::int32_t announce_freeplay_event(const model::FreeplayEventDef& def, ObjectId target, Vec3 pos);
+    bool theft_participant(ObjectId id, ObjectId house = {}) const;
+    void start_pickpocket(const model::FreeplayEventDef& def);
+    void update_pickpocket();
+    ObjectId start_shoplifting(const model::FreeplayEventDef& def, Vec3& pos);
+    std::optional<std::uint32_t> nearest_escape_path(Vec3 pos) const;
+    void start_thief_escape(ObjectId suspect, GangsterBehaviour behaviour,
+                            std::optional<std::uint32_t> path);
     void update_climate(const model::FreeplayParams& params);
     void update_cleanup(const model::FreeplayParams& params);
     // The <timezones> factor of the time of day for a tag ("vehicletraffic"), else 1.
     float freeplay_time_factor(const char* tag) const;
-    void spawn_freeplay_event(const model::FreeplayEventDef& def, const model::FreeplayParams& params);
+    void spawn_freeplay_event(const model::FreeplayEventDef& def);
 
     struct MapTrigger {
         std::string name;

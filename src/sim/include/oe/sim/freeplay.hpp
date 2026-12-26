@@ -124,6 +124,15 @@ struct FreeplayState {
     };
     std::map<ObjectId, Breakdown> breakdowns;
     std::set<ObjectId> wrecks; // reserved for recovery while a call is open
+    // The dispatcher hears of a pickpocket only after the approach and turn.
+    struct Pickpocket {
+        ObjectId suspect, victim;
+        model::FreeplayEventDef definition;
+        double deadline;
+        std::uint64_t action = 0;
+        bool turning = false;
+    };
+    std::optional<Pickpocket> pickpocket;
     std::mt19937 rng{1};
     double last_event_time = 0.0;
     float next_min_gap = 0.0f;
@@ -186,6 +195,7 @@ struct FreeplayState {
         accidents.clear();
         wrecks.clear();
         breakdowns.clear();
+        pickpocket.reset();
         incidents.clear();
         hail_until = 0;
         quake_fires.clear();

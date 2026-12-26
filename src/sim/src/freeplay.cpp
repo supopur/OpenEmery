@@ -52,7 +52,7 @@ constexpr double kFlashPulse = 0.25; // seconds a forced flash lasts, measured o
 
 bool is_crime_event(std::string_view type) {
     return type == "EFPRowdy" || type == "EFPRunningAmok" || type == "EFPBecomingMurderer" ||
-           type == "EFPPickpocketing" || type == "EFPEventShopLifting" || type == "EFPEventCarTheft" ||
+           type == "EFPEventCarTheft" ||
            type == "EFPArsonist" || type == "EFPDemonstration" || type == "EFPBankRobbery" ||
            type == "EFPBomber" || type == "EFPHostageTaking" || type == "EFPRiotMob" ||
            type == "EFPPunchFest" || type == "EFPRabidDog" || type == "EFPSniper";
@@ -550,6 +550,17 @@ void Simulation::update_freeplay() {
             const auto* guard = persons_.find(ev.target);
             success = victim && !victim->dead;
             resolved = !success || !guard || guard->dead || guard->arrested;
+        } else if (ev.type == "EFPEventShopLifting" || ev.type == "EFPPickpocketing") {
+            const auto* p = persons_.find(ev.target);
+            const auto* m = world_.mover(ev.target);
+            resolved = !m || !p || p->arrested || p->dead;
+            success = !p || !p->dead;
+            if (!resolved && !m->house && !m->vehicle && !p->injured && !p->fleeing &&
+                !m->actions.empty() && m->actions.front().type == Action::Type::FollowPath) {
+                apply(CommandMessage{kSystemPlayer,
+                                     cmd::SetPersonBehaviour{ev.target, cmd::BehaviourSetting::Fleeing,
+                                                             0, true, {}}});
+            }
         } else if (!world_.exists(ev.target)) {
             resolved = true;
         } else if (is_fire_event(ev.type)) {
@@ -605,6 +616,10 @@ void Simulation::update_freeplay() {
         ++i;
     }
 
+    if (freeplay_.pickpocket) {
+        update_pickpocket();
+        return;
+    }
     if (freeplay_.event_frequency_factor <= 0.0f) {
         return;
     }
@@ -662,12 +677,12 @@ void Simulation::update_freeplay() {
         candidates.pop_back();
         freeplay_.attempted_event = true;
         const auto before = freeplay_.next_event_id;
-        spawn_freeplay_event(*def, params);
-        if (freeplay_.next_event_id != before) return;
+        spawn_freeplay_event(*def);
+        if (freeplay_.next_event_id != before || freeplay_.pickpocket) return;
     }
     if (repeat) {
         freeplay_.attempted_event = true;
-        spawn_freeplay_event(*repeat, params);
+        spawn_freeplay_event(*repeat);
     }
 }
 
@@ -886,12 +901,21 @@ bool Simulation::accident_finished(const AccidentScene& scene, bool& success) {
     return !open;
 }
 
-void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
-                                      const model::FreeplayParams& params) {
+void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
     ObjectId target;
     Vec3 pos{};
     if (!roads_.nodes().empty()) {
         pos = roads_.nodes()[rng_index(freeplay_.rng, roads_.nodes().size())];
+    }
+
+    if (def.name == "EFPPickpocketing") {
+        start_pickpocket(def);
+        return;
+    }
+    if (def.name == "EFPEventShopLifting") {
+        target = start_shoplifting(def, pos);
+        if (target) announce_freeplay_event(def, target, pos);
+        return;
     }
 
     auto pick_civilian = [&]() -> ObjectId {
@@ -1063,20 +1087,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
     if (!target) {
         return;
     }
-    const std::string key = def.supervisor_start.empty() ? def.name : def.supervisor_start;
-    const std::int32_t id = freeplay_.next_event_id;
-    apply(CommandMessage{kSystemPlayer, cmd::ShowFreeplayEvent{key, pos, def.name, def.worth}});
-    // The dispatcher's clip in the supervisor window (ID_SUPERV_EVENT09.mpg for a vehicle fire).
-    if (!def.supervisor_start.empty()) {
-        apply(CommandMessage{kSystemPlayer, cmd::ShowMessage{MessageKind::Supervisor, kNoObject, def.supervisor_start,
-                                                             -1.0f, {1, 1, 1}}});
-    }
-    if (!freeplay_.active_events.empty() && freeplay_.active_events.back().id == id) {
-        freeplay_.active_events.back().target = target;
-        if (!freeplay_.tasks.empty() && freeplay_.tasks.back().id == id) {
-            freeplay_.tasks.back().target = target;
-            freeplay_.tasks_view = std::make_shared<const FreeplayTaskList>(freeplay_.tasks);
-        }
+    if (const auto id = announce_freeplay_event(def, target, pos)) {
         if (is_fire_event(def.name)) {
             freeplay_.opened[id] = time();
             if (fire_.is_burning(target)) {
@@ -1097,9 +1108,29 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def,
             freeplay_.casualties[id] = {target};
         }
     }
+}
 
-    freeplay_.last_event_time = time();
-    freeplay_.next_min_gap = std::max(0.0f, params.min_duration_between_events + def.min_duration_offset);
+std::int32_t Simulation::announce_freeplay_event(const model::FreeplayEventDef& def, ObjectId target, Vec3 pos) {
+    const std::string key = def.supervisor_start.empty() ? def.name : def.supervisor_start;
+    const std::int32_t id = freeplay_.next_event_id;
+    apply(CommandMessage{kSystemPlayer, cmd::ShowFreeplayEvent{key, pos, def.name, def.worth}});
+    // The dispatcher's clip in the supervisor window (ID_SUPERV_EVENT09.mpg for a vehicle fire).
+    if (!def.supervisor_start.empty()) {
+        apply(CommandMessage{kSystemPlayer, cmd::ShowMessage{MessageKind::Supervisor, kNoObject, def.supervisor_start,
+                                                             -1.0f, {1, 1, 1}}});
+    }
+    if (!freeplay_.active_events.empty() && freeplay_.active_events.back().id == id) {
+        freeplay_.active_events.back().target = target;
+        if (!freeplay_.tasks.empty() && freeplay_.tasks.back().id == id) {
+            freeplay_.tasks.back().target = target;
+            freeplay_.tasks_view = std::make_shared<const FreeplayTaskList>(freeplay_.tasks);
+        }
+        freeplay_.last_event_time = time();
+        freeplay_.next_min_gap = std::max(0.0f, setup_.freeplay_params->min_duration_between_events +
+                                                  def.min_duration_offset);
+        return id;
+    }
+    return 0;
 }
 
 } // namespace oe::sim
