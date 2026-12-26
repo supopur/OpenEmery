@@ -44,6 +44,7 @@ void preferences(codec::native::Table& table, Preferences& p, bool load) {
     toggle("original_fire", p.original_fire);
     toggle("traffic", p.traffic);
     toggle("unstuck_vehicles", p.unstuck_vehicles);
+    toggle("blue_lights_full_response", p.blue_lights_full_response);
     toggle("squad_always_run", p.squad_always_run);
     toggle("hud", p.hud);
     slider("ui_scale", p.scale, 0.5f, 2);
@@ -297,6 +298,11 @@ void Menu::settings() {
                            "Your jammed vehicle drives through vehicles and people after 15 s. The host "
                            "chooses for everyone in multiplayer.") != 0)
             p.unstuck_vehicles = !p.unstuck_vehicles;
+        if (option_stepper("blue_lights_response", "Blue Lights Response",
+                           p.blue_lights_full_response ? "Full" : "Lights Only", true,
+                           "Blue lights in legacy mods also trigger siren driving (yielding, overtaking, "
+                           "middle lane). The host chooses for everyone in multiplayer.") != 0)
+            p.blue_lights_full_response = !p.blue_lights_full_response;
         if (option_stepper("walk_speed", "Walking Speed", p.squad_always_run ? "Run" : "Dynamic", true,
                            "Player units always run instead of only when alerted or hurt. The host "
                            "chooses for everyone in multiplayer.") != 0)
@@ -367,6 +373,7 @@ void Menu::settings() {
             p.original_fire = fresh.original_fire;
             p.traffic = fresh.traffic;
             p.unstuck_vehicles = fresh.unstuck_vehicles;
+            p.blue_lights_full_response = fresh.blue_lights_full_response;
             p.squad_always_run = fresh.squad_always_run;
             p.player = fresh.player;
         } else if (tab == 1) {

@@ -557,11 +557,12 @@ traffic light; blue lights on mean the vehicle is responding (emergency driving)
 siren raises the response level further.
 - Unknown to him: what `Vehicle::IsLightOn` / `PushActionLightOn` are (headlights or a work
   light). OpenEmery reads them as a work light, **likely**, since `EnableHeadLights` exists.
-- OpenEmery: blue lights set `Mover::response` to Lights (the siren stays), off sets None;
-  `SetResponse` sets the blue lights. Within `kResponseRules.siren_off_distance` of the
-  route end a siren drops to Lights and the speed is capped at `approach_speed` of top
-  speed (both **likely** values). Faster driving and right of way while responding are not
-  implemented yet.
+- OpenEmery: blue lights set `Mover::response` to Lights (the siren stays), or to
+  `LightsAndSiren` when the host's "Blue Lights Response" option is set to Full (the default
+  in `oe-game`, off with `oe-viewer --no-full-response`), off sets None; `SetResponse` sets the
+  blue lights. Within `kResponseRules.siren_off_distance` of the route end a siren drops to
+  Lights and the speed is capped at `approach_speed` of top speed (both **likely** values).
+  Faster driving and right of way while responding are not implemented yet.
 
 Sirens with BFERF and KH (play observation, 2026-12-15, **confirmed**): the sound ends when the
 vehicle arrives or stops moving, the blue lights stay; nothing turns it off on the

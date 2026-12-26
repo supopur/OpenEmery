@@ -150,6 +150,9 @@ struct SimSetup {
     // A player's vehicle jammed for long drives through vehicles and people until it is clear (D-149).
     // Never through walls or water.
     bool unstuck_player_vehicles = false;
+    // Enabling blue lights (legacy EnableBlueLights) sets Response::LightsAndSiren instead of
+    // Response::Lights, so legacy mods get yielding, overtaking and centre-lane driving.
+    bool blue_lights_full_response = false;
     // NPC traffic: the map's spawn points make vehicles and persons that follow
     // their path and are removed at its end (docs/sim.md, "Traffic").
     bool traffic = false;

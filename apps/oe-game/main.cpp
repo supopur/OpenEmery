@@ -196,6 +196,8 @@ void Game::play(std::string target, std::vector<std::string> extra) {
         launch.push_back("--realistic-fire");
     if (!prefs.unstuck_vehicles)
         launch.push_back("--no-unstuck");
+    if (!prefs.blue_lights_full_response)
+        launch.push_back("--no-full-response");
     if (!prefs.squad_always_run)
         launch.push_back("--dynamic-walk");
     if (prefs.traffic)

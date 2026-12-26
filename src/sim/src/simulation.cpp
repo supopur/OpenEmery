@@ -2506,8 +2506,12 @@ void Simulation::apply(const CommandMessage& msg) {
                     // off, normal driving. A siren (LightsAndSiren) stays as it is.
                     if (c.kind == LightKind::Blue && c.value <= 1) {
                         if (Mover* mv = world_.mover(c.object)) {
-                            if (c.value != 0 && mv->response == Response::None) {
-                                mv->response = Response::Lights;
+                            const Response active =
+                                setup_.blue_lights_full_response ? Response::LightsAndSiren : Response::Lights;
+                            if (c.value != 0 &&
+                                (mv->response == Response::None ||
+                                 (setup_.blue_lights_full_response && mv->response == Response::Lights))) {
+                                mv->response = active;
                             } else if (c.value == 0) {
                                 if (mv->response != Response::None) {
                                     world_.events().raise({"ResponseInterrupted", c.object, {}, 0, 0, 0.0f, {}, 0});

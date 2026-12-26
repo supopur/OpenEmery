@@ -222,6 +222,7 @@ options:
                            (B blue lights, F7 headlights, F8 blinkers of the selection)
   --realistic-fire         host uses physical fire rules and effects (default: original)
   --no-unstuck             host: jammed player vehicles never drive through others
+  --no-full-response       host: blue lights alone do not trigger siren driving (yielding, overtaking)
   --traffic                with --sim: the map's spawn points make traffic (vehicles and
                            persons that follow their path); named objects (callout assets,
                            which the mods' freeplay scripts hide) are hidden
@@ -1270,6 +1271,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             opt.lan.original_fire = false;
         } else if (a == "--no-unstuck") {
             opt.lan.unstuck_vehicles = false;
+        } else if (a == "--no-full-response") {
+            opt.lan.blue_lights_full_response = false;
         } else if (a == "--dynamic-walk") {
             opt.lan.squad_always_run = false;
         } else if (a == "--traffic") {

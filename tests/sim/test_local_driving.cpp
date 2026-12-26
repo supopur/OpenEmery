@@ -645,3 +645,24 @@ TEST_CASE("local driving: bridge crossing keeps height smooth and does not slow 
     CHECK(min_bridge_speed > 200.0f);
     CHECK(sim.driving_stats().static_blocks == 0);
 }
+
+TEST_CASE("local driving: blue_lights_full_response promotes blue lights to LightsAndSiren") {
+    for (bool full : {false, true}) {
+        CAPTURE(full);
+        auto map = test::flat_map();
+        map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {0, 0, 0}));
+        SimSetup setup;
+        setup.blue_lights_full_response = full;
+        Simulation sim(map, std::move(setup));
+        const ObjectId id{7};
+        sim.submit(cmd::SetOwner{id, PlayerId{1}});
+        sim.submit(cmd::SetLight{id, LightKind::Blue, 1});
+        sim.tick();
+        const Mover* m = sim.world().mover(id);
+        REQUIRE(m != nullptr);
+        CHECK(m->response == (full ? Response::LightsAndSiren : Response::Lights));
+        sim.submit(cmd::SetLight{id, LightKind::Blue, 0});
+        sim.tick();
+        CHECK(m->response == Response::None);
+    }
+}

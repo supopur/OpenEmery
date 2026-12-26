@@ -26,6 +26,7 @@ struct ServerOptions {
     bool original_fire = true;
     bool unstuck_vehicles = true; // SimSetup::unstuck_player_vehicles
     bool squad_always_run = true; // SimSetup::behaviour.squad_always_run
+    bool blue_lights_full_response = true; // SimSetup::blue_lights_full_response
     bool traffic = false;    // NPC traffic from the map's spawn points
     bool log_orders = false; // orders, buttons and hose water marks to `log`
     std::string script_report; // if set: a report of stubs and script errors, to this file
