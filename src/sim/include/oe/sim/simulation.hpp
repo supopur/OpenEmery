@@ -1055,6 +1055,7 @@ class Simulation {
     const LandingStage* nearest_landing_stage(bool trailer, Vec3 p, float reach, bool free_only) const;
     // A diver may go under at `p` (terrain type "Diver" and the like); whether the map has such a place.
     bool is_submergible(Vec3 p) const;
+    bool water_at(Vec3 point) const;
     bool exists_dive_area() const { return dive_area_; }
     // Script sounds (sounds.hpp): what Audio::PlaySample/PlaySample3D started and has not
     // ended or been stopped, sorted by handle.
@@ -1653,6 +1654,7 @@ class Simulation {
     // Whether the prototype's surface type (TerrainNameN) lets every one of `movers` in: its
     // shapes are then no obstacle to them ("Road" on a gate). Unknown types block.
     bool surface_lets_in(const std::string& prototype, std::initializer_list<MoverClass> movers) const;
+    std::optional<float> engineer_support(Vec3 point) const;
     bool helicopter_pose_clear(const Mover& m, Vec3 point, float heading, MoverClass cls,
                                float margin = 0) const;
     void add_walk_shapes(ObjectId object, const std::vector<model::CollisionShape>& shapes);

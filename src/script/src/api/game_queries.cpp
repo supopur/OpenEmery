@@ -138,10 +138,7 @@ bool IsWater(const Vector& pos, bool /*checkDeepWater*/) {
     if (!s) {
         return false;
     }
-    if (const auto cell = s->grid().cell_at(pos.x, pos.y)) {
-        return s->grid().water_cell(*cell);
-    }
-    return false;
+    return s->water_at(bridge::vec_from_legacy(pos));
 }
 
 bool GetGameString(const char* name, char* buffer, int max_length) {
