@@ -58,7 +58,8 @@ namespace oe::net {
 // 60: a flash command can also end the current flash.
 // 61: scripts hold light and colour settings (OELook, cmd::SetLook).
 // 62: rotor dust at startup and touchdown in the recent effects stream.
-inline constexpr std::uint32_t kProtocolVersion = 62;
+// 63: EnteredHouse carries an ObjectId rather than a floating point setting.
+inline constexpr std::uint32_t kProtocolVersion = 63;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

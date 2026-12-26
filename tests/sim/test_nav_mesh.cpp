@@ -824,7 +824,7 @@ TEST_CASE("nav_mesh open house interior meshes route around partitions at interi
     sim.execute(cmd::Spawn{ObjectKind::Person, "", "walker", {-300, -100, 200}, 0, kNoPlayer});
     const ObjectId person = sim.world().find_by_name("walker");
     REQUIRE(person);
-    sim.execute(cmd::SetPersonBehaviour{person, cmd::BehaviourSetting::EnteredHouse, 10, false, {}});
+    sim.execute(cmd::SetPersonBehaviour{person, cmd::BehaviourSetting::EnteredHouse, 0, false, {}, ObjectId{10}});
     sim.submit(cmd::MoveTo{person, {300, -100, 0}});
 
     bool routed_through_doorway = false;

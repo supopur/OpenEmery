@@ -588,7 +588,7 @@ TEST_CASE("script: mission rope override permits a roof pickup for one action") 
     const auto patient = world.next_id();
     sim.execute(cmd::Spawn{ObjectKind::Person, "", "patient", {0, 0, 100}, 0, kNoPlayer});
     sim.execute(cmd::SetPersonBehaviour{patient, cmd::BehaviourSetting::EnteredHouse,
-                                        static_cast<float>(house.value), false, {}});
+                                        0, false, {}, house});
     REQUIRE(world.mover(patient)->house == house);
     vfs::Vfs vfs;
     auto host = LegacyScriptHost::create(vfs);

@@ -121,7 +121,7 @@ void Simulation::start_window_rescue(const model::FreeplayEventDef& def) {
     apply(CommandMessage{kSystemPlayer, cmd::SetPersonValue{person, PersonValue::Role,
                                                             static_cast<float>(PersonRole::Civilian)}});
     apply(CommandMessage{kSystemPlayer, cmd::SetPersonBehaviour{
-        person, cmd::BehaviourSetting::EnteredHouse, static_cast<float>(house.value), false, {}}});
+        person, cmd::BehaviourSetting::EnteredHouse, 0, false, {}, house}});
     apply(CommandMessage{kSystemPlayer, cmd::SetPersonBehaviour{
         person, cmd::BehaviourSetting::Behaviour, kCivilianPanic, false, {}}});
     apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{person, cmd::AnimOp::Play, "panic"}});

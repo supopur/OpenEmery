@@ -870,7 +870,7 @@ TEST_CASE("sim equipment: a jump pad evacuates a civilian assigned to the upper 
     cmd::SetPersonBehaviour inside;
     inside.person = victim;
     inside.what = cmd::BehaviourSetting::EnteredHouse;
-    inside.value = static_cast<float>(house.value);
+    inside.house = house;
     sim.execute(inside);
     sim.execute(cmd::SetEquipment{ff, model::kEquipJumppad});
     sim.execute(cmd::UseEquipment{ff, house, 0, {}, 1});

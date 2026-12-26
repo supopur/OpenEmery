@@ -486,7 +486,7 @@ TEST_CASE("sim freeplay: short circuits keep fire and resident rescue on the sam
     const auto resident = w.next_id();
     sim.execute(cmd::Spawn{ObjectKind::Person, "", "resident", {500, 0, 0}, 0, kNoPlayer});
     sim.execute(cmd::SetPersonBehaviour{resident, cmd::BehaviourSetting::EnteredHouse,
-                                        static_cast<float>(house.value), false, {}});
+                                        0, false, {}, house});
     REQUIRE(w.mover(resident)->house == house);
     for (int i = 0; i < 80 && sim.freeplay_events().empty(); ++i) sim.tick();
     sim.execute(cmd::SetEventFrequency{0});
@@ -1520,7 +1520,7 @@ TEST_CASE("sim freeplay: shoplifting needs a shop, two occupants and a pedestria
         sim.execute(cmd::Spawn{ObjectKind::Person, "", "guest", {x, 0, 0}, 0, kNoPlayer});
         if (both_inside || people.empty()) {
             sim.execute(cmd::SetPersonBehaviour{id, cmd::BehaviourSetting::EnteredHouse,
-                                                static_cast<float>(shop.value), false, {}});
+                                                0, false, {}, shop});
         }
         people.push_back(id);
     }

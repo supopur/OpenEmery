@@ -83,7 +83,7 @@ inline void player_escort_all(Scene& scene, const std::vector<sim::ObjectId>& su
         const auto house = world.mover(t.suspect)->house;
         if (house)
             scene.s.execute(sim::cmd::SetPersonBehaviour{t.cop, sim::cmd::BehaviourSetting::EnteredHouse,
-                                                         static_cast<float>(house.value), false, {}});
+                                                         0, false, {}, house});
         scene.teleport(t.cop, scene.at(t.suspect));
         order(scene, t.cop, "Arrest", t.suspect);
     }

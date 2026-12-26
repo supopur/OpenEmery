@@ -21,6 +21,13 @@ CommandMessage round_trip(const CommandMessage& m) {
 
 } // namespace
 
+TEST_CASE("sim commands: entered house preserves adjacent IDs above float precision") {
+    const ObjectId house{16'777'217};
+    const auto back = round_trip({kSystemPlayer, cmd::SetPersonBehaviour{
+        ObjectId{1}, cmd::BehaviourSetting::EnteredHouse, 0, false, {}, house}});
+    CHECK(back.command.get<cmd::SetPersonBehaviour>().house == house);
+}
+
 TEST_CASE("sim commands: every command survives encode and decode") {
     std::vector<Command> all = {
         cmd::MoveTo{ObjectId{7}, {1.5f, -2, 3}, ActionInsert::Append, true},

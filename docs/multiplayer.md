@@ -295,6 +295,9 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
 
+Protocol 63 sends the house in `SetPersonBehaviour::EnteredHouse` as a 32-bit
+object ID. This preserves IDs above 16,777,216 in commands and replays.
+
 Protocol 62 adds rotor dust to the numbered effects stream. The aircraft ID,
 position and simulation time let clients replace an earlier cloud from the same
 aircraft and skip expired effects on joining.

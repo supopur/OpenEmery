@@ -175,7 +175,7 @@ ObjectId Simulation::start_shoplifting(const model::FreeplayEventDef& def, Vec3&
                 people.push_back(id);
                 apply(CommandMessage{kSystemPlayer,
                                      cmd::SetPersonBehaviour{id, cmd::BehaviourSetting::EnteredHouse,
-                                                             static_cast<float>(shop.value), false, {}}});
+                                                             0, false, {}, shop}});
                 if (!event_civilian(id, shop)) break;
             }
             if (people.size() != 2 || !event_civilian(people.back(), shop)) {

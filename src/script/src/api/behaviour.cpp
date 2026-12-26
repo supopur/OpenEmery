@@ -138,7 +138,9 @@ bool Person::SetEnteredHouseID(int house) {
             return false;
         }
     }
-    set(*this, sim::cmd::BehaviourSetting::EnteredHouse, house > 0 ? static_cast<float>(house) : 0.0f);
+    const auto id = house > 0 ? sim::ObjectId{static_cast<std::uint32_t>(house)} : sim::kNoObject;
+    bridge::execute(sim::cmd::SetPersonBehaviour{bridge::as_object(*this),
+                                                sim::cmd::BehaviourSetting::EnteredHouse, 0, false, {}, id});
     return true;
 }
 

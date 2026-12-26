@@ -232,7 +232,7 @@ TEST_CASE("script: pulling nearby debris keeps a crew in the upper of two overla
     Simulation sim(map, setup());
     const auto worker = spawn(sim, ObjectKind::Person, "", "ff", {100, 0, 200});
     const auto debris = spawn(sim, ObjectKind::Object, "", "plank", {0, 0, 200}, kNoPlayer);
-    sim.execute(cmd::SetPersonBehaviour{worker, cmd::BehaviourSetting::EnteredHouse, 2, false, {}});
+    sim.execute(cmd::SetPersonBehaviour{worker, cmd::BehaviourSetting::EnteredHouse, 0, false, {}, ObjectId{2}});
     REQUIRE(sim.open_house_at({80, 0, 0}) == ObjectId{1});
     vfs::Vfs vfs;
     auto host = LegacyScriptHost::create(vfs);

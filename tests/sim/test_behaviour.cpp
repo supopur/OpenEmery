@@ -80,7 +80,7 @@ TEST_CASE("behaviour: stored values, squad default and the house") {
 
     const ObjectId house = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::House, "house.e4p", "", {900, 900, 0}, 0, kNoPlayer});
-    set(sim, civ, cmd::BehaviourSetting::EnteredHouse, static_cast<float>(house.value));
+    sim.execute(cmd::SetPersonBehaviour{civ, cmd::BehaviourSetting::EnteredHouse, 0, false, {}, house});
     CHECK(sim.world().mover(civ)->house == house);
     set(sim, civ, cmd::BehaviourSetting::EnteredHouse, 0);
     CHECK_FALSE(sim.world().mover(civ)->house);

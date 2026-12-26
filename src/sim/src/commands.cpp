@@ -286,7 +286,12 @@ template <class A> void fields(A& a, cmd::ShowCeiling& c) {
     a(c.object, c.show, c.operate_entrance, c.close_now, c.op);
 }
 template <class A> void fields(A& a, cmd::SetPersonBehaviour& c) {
-    a(c.person, c.what, c.value, c.flag, c.text);
+    a(c.person, c.what);
+    if (c.what == cmd::BehaviourSetting::EnteredHouse) {
+        a(c.house);
+    } else {
+        a(c.value, c.flag, c.text);
+    }
 }
 template <class A> void fields(A& a, cmd::StopMovement& c) {
     a(c.object);
@@ -1406,6 +1411,8 @@ std::string describe(const Command& command) {
             return "ShowCeiling " + id_text(c.object) + (c.show ? " on" : " off");
         }
         std::string operator()(const cmd::SetPersonBehaviour& c) const {
+            if (c.what == cmd::BehaviourSetting::EnteredHouse)
+                return "EnteredHouse " + id_text(c.person) + " " + id_text(c.house);
             return "SetPersonBehaviour " + id_text(c.person) + " " + std::to_string(static_cast<int>(c.what)) +
                    " = " + std::to_string(c.value) + (c.flag ? " on" : " off") + " '" + c.text + "'";
         }

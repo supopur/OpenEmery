@@ -572,10 +572,10 @@ TEST_CASE("sim freeplay: bank robbery and hostage demands share only the indoor 
     auto house = w.next_id();
     sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "home", bank ? "bank01" : "hostages", {}, 0, kNoPlayer});
     const auto resident = person(sim, "", {-100, 0, 0});
-    behave(sim, resident, cmd::BehaviourSetting::EnteredHouse, static_cast<float>(house.value));
+    sim.execute(cmd::SetPersonBehaviour{resident, cmd::BehaviourSetting::EnteredHouse, 0, false, {}, house});
     if (!bank) {
         const auto other = person(sim, "", {0, 50, 0});
-        behave(sim, other, cmd::BehaviourSetting::EnteredHouse, static_cast<float>(house.value));
+        sim.execute(cmd::SetPersonBehaviour{other, cmd::BehaviourSetting::EnteredHouse, 0, false, {}, house});
     }
     const auto bystander = person(sim, "", {400, 200, 0});
     run(sim, 1);
@@ -588,7 +588,7 @@ TEST_CASE("sim freeplay: bank robbery and hostage demands share only the indoor 
         sim.execute(cmd::Remove{house});
         house = w.next_id();
         sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "home", "Bank", {}, 0, kNoPlayer});
-        behave(sim, resident, cmd::BehaviourSetting::EnteredHouse, static_cast<float>(house.value));
+        sim.execute(cmd::SetPersonBehaviour{resident, cmd::BehaviourSetting::EnteredHouse, 0, false, {}, house});
     }
     sim.tick();
     CHECK(sim.freeplay_tasks().empty());
@@ -740,7 +740,7 @@ TEST_CASE("sim freeplay: hostage taking waits for entry and releases every resid
     const auto b = person(sim, "", {0, 50, 0});
     const auto guard = person(sim, "", {550, 0, 0});
     for (const auto id : {a, b})
-        behave(sim, id, cmd::BehaviourSetting::EnteredHouse, static_cast<float>(home.value));
+        sim.execute(cmd::SetPersonBehaviour{id, cmd::BehaviourSetting::EnteredHouse, 0, false, {}, home});
     behave(sim, a, cmd::BehaviourSetting::Behaviour, 1);
     bool interrupted = false, unavailable = false, fatal = false;
     SUBCASE("guard stopped") {}

@@ -523,7 +523,7 @@ TEST_CASE("open house: a full doorway delays entry and the last squad departure 
     const auto other = spawn(sim, ObjectKind::Person, "crew", "other", {50, -360, 0});
     const auto inside = [&](ObjectId person, bool enter) {
         sim.execute(cmd::SetPersonBehaviour{person, cmd::BehaviourSetting::EnteredHouse,
-                                            enter ? static_cast<float>(h.value) : 0.f, false, {}});
+                                            0, false, {}, enter ? h : kNoObject});
     };
     ObjectId centre;
     for (int i = -2; i <= 2; ++i) {
@@ -564,7 +564,7 @@ TEST_CASE("open house: a doorway that stays full lets the walker in after a wait
     for (int i = -2; i <= 2; ++i) {
         const auto civ = spawn(sim, ObjectKind::Person, "", "civ", {45.f * static_cast<float>(i), -240, 0});
         sim.execute(cmd::SetPersonBehaviour{civ, cmd::BehaviourSetting::EnteredHouse,
-                                            static_cast<float>(h.value), false, {}});
+                                            0, false, {}, h});
     }
     const auto p = spawn(sim, ObjectKind::Person, "", "p", {0, -360, 0});
     sim.execute(cmd::EnterHouse{p, h});
@@ -580,7 +580,7 @@ TEST_CASE("open house: getting out never strands anybody") {
     Simulation sim(setup);
     const auto assign = [&](ObjectId person, ObjectId h) {
         sim.execute(cmd::SetPersonBehaviour{person, cmd::BehaviourSetting::EnteredHouse,
-                                            static_cast<float>(h.value), false, {}});
+                                            0, false, {}, h});
     };
     const auto bare = spawn(sim, ObjectKind::OpenHouse, "bare.e4p", "bare", {});
     const auto high = spawn(sim, ObjectKind::OpenHouse, "high.e4p", "high", {2000, 0, 0});
@@ -608,7 +608,7 @@ TEST_CASE("open house: only people who walked in are hidden under the roof") {
     const auto walker = spawn(sim, ObjectKind::Person, "", "walker", {0, -360, 0});
     const auto assigned = spawn(sim, ObjectKind::Person, "", "assigned", {900, 900, 500});
     sim.execute(cmd::SetPersonBehaviour{assigned, cmd::BehaviourSetting::EnteredHouse,
-                                        static_cast<float>(h.value), false, {}});
+                                        0, false, {}, h});
     sim.execute(cmd::EnterHouse{walker, h});
     REQUIRE(run_until_idle(sim, walker, 5));
     Snapshot snapshot;

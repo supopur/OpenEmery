@@ -851,7 +851,7 @@ enum class BehaviourSetting : std::uint8_t {
     StandardPath,   // text
     CivilsFleeing,  // flag: civilians in range run from this person
     CivilsFleeRange, // value
-    EnteredHouse,   // value: the house id (<= 0: out of the house); puts the person there at once
+    EnteredHouse,   // house: assign the person at once, or clear with kNoObject
     // The active shooter (docs/sim.md "Gangsters and crowds", OEPolice::SetActiveShooter):
     ActiveShooter,     // flag: on or off; value: the radius it looks for people in (<= 0: 3000)
     ShooterSurrender,  // flag: gives up when outnumbered or hurt (false: fights to the end)
@@ -864,6 +864,7 @@ struct SetPersonBehaviour {
     float value = 0;
     bool flag = false;
     std::string text;
+    ObjectId house{};
 };
 // What cmd::SetCrowd does (docs/sim.md "Gangsters and crowds"; OEPolice).
 enum class CrowdOp : std::uint8_t {

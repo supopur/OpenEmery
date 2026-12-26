@@ -196,7 +196,7 @@ TEST_CASE("OpenHouse list, doors, ceiling and persons inside bridge") {
     sim.execute(cmd::EnterHouse{ff, house, ActionInsert::NewList});
     sim.execute(cmd::EnterHouse{civ, house, ActionInsert::NewList});
     sim.execute(cmd::SetPersonBehaviour{roof_civ, cmd::BehaviourSetting::EnteredHouse,
-                                        static_cast<float>(roof_house.value), false, {}});
+                                        0, false, {}, roof_house});
     for (int i = 0; i < 60; ++i) sim.tick();
     CHECK((sim.world().flags(sim.world().slot(house)) & kRoofOff) != 0);
     CHECK_FALSE((sim.world().flags(sim.world().slot(roof_house)) & kRoofOff) != 0);
