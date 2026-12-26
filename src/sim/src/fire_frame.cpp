@@ -74,6 +74,13 @@ float agent_spray(Agent agent) {
 std::uint64_t write_fire_frame(const Snapshot& snapshot, const PlaceOf& place_of, std::uint64_t seen,
                                model::FireFrame& out) {
     out.clear();
+    out.simulation_time = snapshot.time;
+    for (const auto& actor : snapshot.objects) {
+        if (actor.action == static_cast<unsigned>(Action::Type::Order) + 1 &&
+            actor.pose.mode == static_cast<unsigned>(OrderKind::ScoutHouse) &&
+            actor.pose.phase == kScoutAreaPhase && !(actor.flags & (kHidden | kUnplaced)))
+            out.scans.push_back({actor.id.value, actor.position});
+    }
     out.emitters.reserve(snapshot.fire_emitters.size());
     for (const FireEmitter& e : snapshot.fire_emitters) {
         model::FireEmitter f;

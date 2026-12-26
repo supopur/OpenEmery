@@ -77,7 +77,7 @@ void FireDemo::load_effects(AssetLoader& loader, drivers::Renderer& renderer, bo
     for (const auto& file : loader.vfs().list()) {
         auto key = vfs::fold_case(file);
         std::replace(key.begin(), key.end(), '\\', '/');
-        if (dust_only && key != "emitters/helidust01.xml") continue;
+        if (dust_only && key != "emitters/helidust01.xml" && key != "emitters/minescan.xml") continue;
         if (!key.starts_with("emitters/") || !key.ends_with(".xml") || key.find('/', 9) != key.npos) continue;
         auto bytes = loader.read(file);
         if (!bytes || bytes->size() > 2 * 1024 * 1024) continue;

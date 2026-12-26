@@ -1897,14 +1897,19 @@ Built (D-020, `src/audio`):
 - Volume buses as in the original's settings: effects, ambience, music, voice, interface.
 - **Helicopter rotors** use one positional voice per aircraft. The service and TV
   helicopters use the Rotor samples, with the Thwrotor set for technical rescue.
-  Startup plays 02. Above 15 units of clearance, 01 loops once startup has finished.
+  Mods can set `rotor_samples` and `technical_rotor_samples` under `[lists]`
+  in `OpenEmery/compat.toml`. Each takes three mounted audio paths in startup,
+  loop and shutdown order. Incomplete lists fall back to the stock paths.
+  With the defaults, startup plays 02. Above 15 units of clearance, 01 loops once startup has finished.
   Touchdown replaces the current voice with 03. The server reads each sample's
   frame count and rate once from the mounted audio. A missing startup sample
   allows the loop to begin as soon as the aircraft clears the ground.
   Startup and touchdown each release a `helidust01` cloud at the aircraft's
   position. The burst stays there, follows the layer delays and replaces any
   earlier cloud from that aircraft. A small procedural cloud covers missing
-  emitters. Rotor dust remains visible with fire effects off.
+  emitters. Rotor dust remains visible with fire effects off. In simulation
+  views, the event age and expiry both use the snapshot clock. A pause keeps
+  the burst alive and accelerated play advances it with the simulation.
   The viewer plays the model's `start`, `fly`, `stop` and `still` morph clips from the
   animation timestamp, including named rotor attachments that have a `fly` clip.
   Flight loops sample 60 phases including the transition back to the first key.

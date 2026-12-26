@@ -102,11 +102,19 @@ struct FireFrame {
     std::vector<FireEmitter> emitters;
     std::vector<AgentStream> streams;
     std::vector<FireEvent> events;
+    struct Scan {
+        std::uint32_t source;
+        Vec3 position;
+    };
+    std::vector<Scan> scans;
+    double simulation_time = -1; // snapshot clock for rotor dust, negative for standalone views
 
     void clear() {
         emitters.clear();
         streams.clear();
         events.clear();
+        scans.clear();
+        simulation_time = -1;
     }
 };
 

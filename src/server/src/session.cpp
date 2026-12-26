@@ -1,4 +1,5 @@
 #include "session.hpp"
+#include "oe/sim/rotor.hpp"
 #include "oe/script/script_report.hpp"
 
 #include "oe/codec/audio/sound.hpp"
@@ -108,9 +109,11 @@ float sample_duration(const vfs::Vfs& vfs, const std::string& path) {
     return static_cast<float>(info->frames) / static_cast<float>(info->sample_rate);
 }
 
-sim::RotorSamples rotor_samples(const vfs::Vfs& vfs, const std::string& prefix) {
-    return {sample_duration(vfs, prefix + "02.wav"), sample_duration(vfs, prefix + "01.wav"),
-            sample_duration(vfs, prefix + "03.wav")};
+sim::RotorSamples rotor_samples(const vfs::Vfs& vfs, const model::CompatRules& rules, bool technical) {
+    const auto duration = [&](sim::RotorClip clip) {
+        return sample_duration(vfs, sim::rotor_path(rules, technical, clip));
+    };
+    return {duration(sim::RotorClip::Start), duration(sim::RotorClip::Loop), duration(sim::RotorClip::Stop)};
 }
 
 // Cache durations once. The server sends only a path and timing, as for script sounds.
@@ -724,9 +727,10 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     sim::SimSetup setup;
     setup.compat = compat;
-    setup.rotor = rotor_samples(vfs, sim::kRotorPrefix);
-    setup.technical_rotor = rotor_samples(vfs, sim::kTechnicalRotorPrefix);
+    setup.rotor = rotor_samples(vfs, compat, false);
+    setup.technical_rotor = rotor_samples(vfs, compat, true);
     setup.crossing_bell_seconds = sample_duration(vfs, sim::kCrossingBell);
+    setup.scout_laptop_seconds = sample_duration(vfs, sim::kScoutLaptop);
     setup.gate_seconds = sample_duration(vfs, sim::kGateMotor);
     setup.jump_pad = codec::legacy::jump_pad_profile(read, compat.deployed_jumppad, compat.packed_jumppad);
     setup.terrain_types = session->terrain_types ? &*session->terrain_types : nullptr;

@@ -1377,16 +1377,22 @@ void FireEffects::update(const model::FireFrame& fires, const FireView& view, do
     stats_ = {};
     frame_.time = static_cast<float>(std::fmod(time, 4096.0));
     stats_.fires = static_cast<std::uint32_t>(fires.emitters.size());
+    const auto burst_time = [&](const model::FireEvent& ev) {
+        return ev.kind == model::FireEventKind::RotorDust && fires.simulation_time >= 0
+                   ? fires.simulation_time : time;
+    };
     for (const auto& ev : fires.events) {
         if (ev.kind == model::FireEventKind::RotorDust) {
             std::erase_if(bursts_, [&](const Burst& b) {
                 return b.event.kind == ev.kind && b.event.source == ev.source;
             });
         }
-        bursts_.push_back({ev, time - ev.age});
+        bursts_.push_back({ev, burst_time(ev) - ev.age});
     }
     // Bursts end when their longest particles have died.
-    std::erase_if(bursts_, [&](const Burst& b) { return time - b.start >= model::kBurstLifetime; });
+    std::erase_if(bursts_, [&](const Burst& b) {
+        return burst_time(b.event) - b.start >= model::kBurstLifetime;
+    });
     stats_.bursts = static_cast<std::uint32_t>(bursts_.size());
 
     // Scorch marks grow under burning fires and stay after they go out.
@@ -1418,10 +1424,14 @@ void FireEffects::update(const model::FireFrame& fires, const FireView& view, do
     update_blankets(fires, dt);
 
     std::uint32_t group = 0;
+    if (library_) {
+        for (const auto& scan : fires.scans)
+            add_effect("minescan", particle_hash(scan.source), scan.position, 0, view, group++);
+    }
     if (settings_.quality == FireQuality::Off) {
         light_count_ = 0;
         for (const auto& b : bursts_) {
-            if (b.event.kind == model::FireEventKind::RotorDust) add_burst(b, view, time, group++);
+            if (b.event.kind == model::FireEventKind::RotorDust) add_burst(b, view, burst_time(b.event), group++);
         }
         finish(time);
         return;
@@ -1442,7 +1452,7 @@ void FireEffects::update(const model::FireFrame& fires, const FireView& view, do
         add_stream(s, view, group++);
     }
     for (const auto& b : bursts_) {
-        add_burst(b, view, time, group++);
+        add_burst(b, view, burst_time(b.event), group++);
     }
     choose_lights(fires, view, time);
     finish(time);

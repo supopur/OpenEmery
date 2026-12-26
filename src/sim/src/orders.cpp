@@ -24,6 +24,8 @@ constexpr float kScoutReach = 750;
 constexpr float kSitDown = 2.333f;     // adult scout_sitdown
 constexpr float kOpenLaptop = 1.5f;
 constexpr float kScan = 3.5f;          // from laptop deployment, including opening
+constexpr float kAreaEffect = 3;    // lifetime of the stock scan effect
+constexpr float kStandUp = 2.333f; // fallback duration
 constexpr float kRepairRate = 50;      // energy per simulation second
 constexpr float kRepairReach = 100;    // gap between the worker and vehicle footprints
 constexpr float kPutToolbag = 0.633f;  // seconds for the adult putobj clip
@@ -481,7 +483,7 @@ void Simulation::order_step(Mover& m, Action& a) {
             a.path = animation_index("scout_sitdown");
             ++m.anim_serial;
             a.timer = 0;
-        } else if (a.phase < 4) {
+        } else if (a.phase != 4) {
             a.timer += dt_;
             if (a.phase == 1 && a.timer >= kSitDown) {
                 a.phase = 2;
@@ -489,10 +491,21 @@ void Simulation::order_step(Mover& m, Action& a) {
             } else if (a.phase == 2 && a.timer > kOpenLaptop) {
                 a.phase = 3;
                 a.path = animation_index("scout_work");
+                if (setup_.scout_laptop_seconds > 0) {
+                    apply(CommandMessage{kSystemPlayer, cmd::PlaySound{kScoutLaptop, pos, true, false,
+                                                                     setup_.scout_laptop_seconds, {}}});
+                }
                 ++m.anim_serial;
             } else if (a.phase == 3 && a.timer > kScan) {
-                if (a.other) a.phase = 4; // update_roofs keeps the house visible until interrupted
-                else finish_action(m, true);
+                a.phase = a.other ? 4 : kScoutAreaPhase;
+                a.timer = 0;
+            } else if (a.phase == kScoutAreaPhase && a.timer >= kAreaEffect) {
+                a.phase = 6;
+                a.timer = 0;
+                a.path = animation_index("scout_standup");
+                ++m.anim_serial;
+            } else if (a.phase == 6 && a.timer >= kStandUp) {
+                finish_action(m, true);
             }
         }
         break;

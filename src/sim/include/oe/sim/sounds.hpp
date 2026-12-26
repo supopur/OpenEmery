@@ -16,6 +16,7 @@ namespace oe::sim {
 inline constexpr auto kRotorPrefix = "mod:Audio/FX/Vehicles/Rotor";
 inline constexpr auto kTechnicalRotorPrefix = "mod:Audio/FX/Vehicles/Thwrotor";
 inline constexpr auto kCrossingBell = "mod:Audio/FX/misc/railcrossing01.wav";
+inline constexpr auto kScoutLaptop = "mod:Audio/FX/misc/scoutlaptop.wav";
 inline constexpr auto kGateMotor = "mod:Audio/FX/misc/gate01.wav";
 
 // Durations in seconds, read once when mounting the session's sound assets.

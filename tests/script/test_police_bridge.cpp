@@ -370,6 +370,14 @@ int Scan()
     CHECK_FALSE(scan_finished);
     CHECK(sim.equipment(cop) == 0);
     run(sim, 2);
+    REQUIRE_FALSE(q.empty());
+    CHECK(q.front().phase == kScoutAreaPhase);
+    CHECK_FALSE(scan_finished);
+    run(sim, 3);
+    REQUIRE_FALSE(q.empty());
+    CHECK(sim.animation_name(q.front().path) == "scout_standup");
+    CHECK_FALSE(scan_finished);
+    run(sim, 2);
     CHECK(scan_finished);
     CHECK(sim.equipment(cop) == model::kEquipLaptop);
     CHECK(w.mover(cop)->actions.empty());

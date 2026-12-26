@@ -105,6 +105,7 @@ TEST_CASE("sounds: replacement rotor samples control loop entry independently of
     unit.type = 22;
     unit.mover_class = model::MoverClass::Airplane;
     unit.animations = {"start", "fly", "stop", "still"};
+    setup.compat.lists["rotor_samples"] = {"mod:up.wav", "mod:cruise.wav", "mod:down.wav"};
     setup.rotor = {4.5f, 1.25f, 0};
     SUBCASE("a missing startup clip does not delay the loop") { setup.rotor.start = 0; }
     SUBCASE("a replacement startup clip outlasts liftoff") {}
@@ -115,10 +116,12 @@ TEST_CASE("sounds: replacement rotor samples control loop entry independently of
     run(sim, 4);
     REQUIRE(sim.sounds().size() == 1);
     CHECK(sim.sounds().front().loop == (setup.rotor.start == 0));
+    CHECK(sim.sounds().front().path == (setup.rotor.start == 0 ? "mod:cruise.wav" : "mod:up.wav"));
     run(sim, 1);
     REQUIRE(sim.sounds().size() == 1);
     CHECK(sim.sounds().front().loop);
     CHECK(sim.sounds().front().length == 1.25f);
+    CHECK(sim.sounds().front().path == "mod:cruise.wav");
     sim.execute(cmd::FlyTo{id, {800, 0, 0}, true});
     for (int i = 0; i < 300 && !sim.sounds().empty(); ++i) sim.tick();
     CHECK(sim.sounds().empty());

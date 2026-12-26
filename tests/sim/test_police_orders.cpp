@@ -1,5 +1,6 @@
 // Police and carrying orders (Action::Type::Order): halting, redirecting, tags, picking up,
 // dropping, evacuating (docs/sim.md "Police orders").
+#include "oe/sim/fire_frame.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 
@@ -456,4 +457,34 @@ TEST_CASE("orders: a scout reveals the house without operating its entrance") {
         sim.tick();
         CHECK(open());
     }
+}
+
+TEST_CASE("orders: area scouting plays the laptop, scans once and releases the queue") {
+    auto setup = order_setup();
+    setup.scout_laptop_seconds = 3;
+    Simulation sim(setup);
+    const auto scout = spawn(sim, ObjectKind::Person, "scout", {}, PlayerId{1});
+    sim.execute(order(scout, OrderKind::ScoutHouse));
+    sim.execute(cmd::Wait{scout, 10, ActionInsert::Append});
+    Snapshot snapshot;
+    model::FireFrame effects;
+    const auto scans = [&] {
+        sim.write_snapshot(snapshot);
+        write_fire_frame(snapshot, {}, 0, effects);
+        return effects.scans.size();
+    };
+    run(sim, 4.5f);
+    REQUIRE(sim.sounds().size() == 1);
+    CHECK(sim.sounds().front().path == kScoutLaptop);
+    CHECK(scans() == 0);
+    run(sim, 2);
+    REQUIRE(scans() == 1);
+    CHECK(effects.scans.front().source == scout.value);
+    run(sim, 3);
+    CHECK(scans() == 0);
+    REQUIRE_FALSE(sim.world().mover(scout)->actions.empty());
+    CHECK(sim.animation_name(sim.world().mover(scout)->actions.front().path) == "scout_standup");
+    run(sim, 3);
+    REQUIRE_FALSE(sim.world().mover(scout)->actions.empty());
+    CHECK(sim.world().mover(scout)->actions.front().type == Action::Type::Wait);
 }

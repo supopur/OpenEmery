@@ -1,5 +1,6 @@
 // Script sounds and messages (sounds.hpp; docs/sim.md, "Script sounds and messages").
 #include "oe/model/vehicle_type.hpp"
+#include "oe/sim/rotor.hpp"
 #include "oe/sim/simulation.hpp"
 
 #include "oe/sim/water_air.hpp"
@@ -9,6 +10,14 @@
 #include <type_traits>
 
 namespace oe::sim {
+
+std::string rotor_path(const model::CompatRules& rules, bool technical, RotorClip clip) {
+    const auto it = rules.lists.find(technical ? "technical_rotor_samples" : "rotor_samples");
+    if (it != rules.lists.end() && it->second.size() == 3)
+        return it->second[static_cast<std::size_t>(clip)];
+    const char* suffix = clip == RotorClip::Start ? "02.wav" : clip == RotorClip::Loop ? "01.wav" : "03.wav";
+    return std::string(technical ? kTechnicalRotorPrefix : kRotorPrefix) + suffix;
+}
 
 namespace {
 using SoundCommands = CommandSet<cmd::PlaySound, cmd::StopSound, cmd::MoveSound, cmd::AttachSound,
@@ -143,11 +152,11 @@ void Simulation::update_sounds() {
             m.rotor_sound = 0;
         };
         const auto& samples = technical ? setup_.technical_rotor : setup_.rotor;
-        auto play = [&](const char* suffix, float length, bool loop) {
+        auto play = [&](RotorClip clip, float length) {
             silence();
             if (length <= 0 || sounds_.size() >= kMaxScriptSounds) return;
-            std::string path = technical ? kTechnicalRotorPrefix : kRotorPrefix;
-            path += suffix;
+            auto path = rotor_path(setup_.compat, technical, clip);
+            const bool loop = clip == RotorClip::Loop;
             m.rotor_sound = next_sound_id();
             apply(CommandMessage{kSystemPlayer, cmd::PlaySound{std::move(path), at, true, loop, length, m.id}});
         };
@@ -159,15 +168,15 @@ void Simulation::update_sounds() {
                 apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{m.id, cmd::AnimOp::Play, clip}});
             if (next == Phase::Starting || next == Phase::Stopping) {
                 events_.push_back(event::RotorDust{m.id, at, time()});
-                if (next == Phase::Starting) play("02.wav", samples.start, false);
-                else play("03.wav", samples.stop, false);
+                if (next == Phase::Starting) play(RotorClip::Start, samples.start);
+                else play(RotorClip::Stop, samples.stop);
             }
             if (next == Phase::Idle && m.rotor != Phase::Stopping) silence();
             m.rotor = next;
         }
         if (!active && m.rotor_sound) silence();
         if (aloft && next == Phase::Flying && !sound_playing(m.rotor_sound))
-            play("01.wav", samples.loop, true);
+            play(RotorClip::Loop, samples.loop);
         if (m.rotor_sound && !find_sound(m.rotor_sound)) m.rotor_sound = 0;
     }
 

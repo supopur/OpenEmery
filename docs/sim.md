@@ -1032,7 +1032,10 @@ All numbers are **likely**; the original's are unknown.
   A house must stay within a gap of 750 units. The roof stays off while the scout
   works, without opening the entrance. Interrupting the order releases the view
   unless a second scout, an occupant or a script still holds it. An area scan
-  ends after the scan and reports target -2. Mine detection remains open.
+  plays the mounted `minescan` effect and reports target -2. OpenEmery gives
+  the effect three seconds, then allows 2.33 seconds for the scout to stand
+  before advancing the queue. Both scans play the mounted laptop sound if
+  available. These timings are implementation choices. Mine detection remains open.
 - **Evacuate** (house, or none for everyone within 800) and **EvacuatePerson** (within 600): a unit with transport
   places takes civilians aboard (`put_in_transport`); squad members and animals stay.
 - **Follow** (`PushActionMoveFollow` on a person): walks after the target until within the distance (at least

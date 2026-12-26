@@ -564,3 +564,20 @@ TEST_CASE("authored fire layers respect delay, lifetime and hose impact") {
     frame.events.push_back({model::FireEventKind::AirDrop, {}});
     CHECK(layers(7) == 2);
 }
+
+TEST_CASE("rotor dust follows snapshot time across a pause and fast forward") {
+    FireEffects fx;
+    model::FireFrame frame;
+    const auto view = view_at({0, -1500, 1200}, {});
+    frame.simulation_time = 40;
+    frame.events.push_back({model::FireEventKind::RotorDust, {}, 0});
+    fx.update(frame, view, 100, 0.05f);
+    frame.events.clear();
+    fx.update(frame, view, 120, 0.05f);
+    CHECK(fx.stats().bursts == 1);
+    CHECK(count_kind(fx.particles(), ParticleKind::Smoke) == 1);
+    frame.simulation_time += model::kBurstLifetime;
+    fx.update(frame, view, 120.05, 0.05f);
+    CHECK(fx.stats().bursts == 0);
+    CHECK(fx.particles().emitters.empty());
+}

@@ -101,6 +101,7 @@ enum class OrderKind : std::uint8_t {
     TurnToActor,    // same turn as TurnTo, retaining the object for mission callbacks
     Repair,         // restore a nearby vehicle's energy after working on it
 };
+inline constexpr std::uint8_t kScoutAreaPhase = 5; // active scan in the replicated order pose
 inline constexpr std::uint8_t kOrderKindCount = 24;
 
 // Where a new action goes in the queue. Values as the legacy ActionInsertMode.
