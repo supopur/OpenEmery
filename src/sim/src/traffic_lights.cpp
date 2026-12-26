@@ -192,7 +192,7 @@ void Simulation::update_signals() {
 }
 
 float Simulation::red_light_ahead(Vec3 nose, Vec3 forward, float reach, float comfortable) const {
-    float best = 1e30f;
+    float best = rail_stop_ahead(nose, forward, reach);
     for (const Signal& s : signals_) {
         if (distance_xy(nose, s.centre) > s.radius + reach) {
             continue;

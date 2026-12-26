@@ -76,3 +76,163 @@ TEST_CASE("sim freeplay: trains require a matching open track and free play") {
     CHECK(car->actions.empty());
     CHECK(sim.world().position(car->slot).y == 100);
 }
+
+namespace {
+model::Map crossing_map() {
+    auto map = train_map();
+    auto prop = [&](unsigned id, const char* name, float y) {
+        auto& object = map.objects.emplace_back();
+        object.name = name;
+        object.id = id;
+        object.position = {600, y, 0};
+    };
+    prop(4, "RailGate_a2_1", 500);
+    map.objects.back().object_flags = 8;
+    prop(5, "railgate_b2_1", -500);
+    prop(6, "RailGateLight_a2_1", 600);
+    prop(7, "railgatelight_b2_1", -600);
+    prop(8, "railgate_a2_2", 1500);
+    auto area = [&](const char* name, float y, model::MapEntityKind kind) {
+        auto& e = map.entities.emplace_back();
+        e.name = name;
+        e.kind = kind;
+        e.reference = "Road";
+        e.area.emplace().points = {{400, y - 70, 0}, {800, y - 70, 0},
+                                   {800, y + 70, 0}, {400, y + 70, 0}};
+    };
+    area("Railgatearea_a2_1", 500, model::MapEntityKind::VirtualObject);
+    area("railgatearea_b2_1", -500, model::MapEntityKind::VirtualObject);
+    area("railtrigger_2_1", 800, model::MapEntityKind::Trigger);
+    return map;
+}
+
+SimSetup failure_setup(float cycle) {
+    auto setup = train_setup(cycle);
+    auto& fp = *setup.freeplay_params;
+    fp.initial_event_wait_duration = 0;
+    auto& def = fp.events.emplace_back();
+    def.name = "EFPEventRailwayCrossingFailure";
+    def.supervisor_start = "warning";
+    def.enabled = true;
+    def.worth = 17;
+    def.average_frequency = 100000;
+    return setup;
+}
+} // namespace
+
+TEST_CASE("sim freeplay: railway crossing failure marks both arms until either is used") {
+    const ObjectId a{4}, b{5}, lamp_a{6}, lamp_b{7};
+    Simulation sim(crossing_map(), failure_setup(1));
+    sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    const auto call = sim.freeplay_events().front();
+    CHECK(call.target == a);
+    CHECK(call.key == "warning");
+    CHECK(call.position == sim.world().position(sim.world().slot(a)));
+    CHECK(sim.object_flags(a) == 12);
+    CHECK(sim.object_flags(b) == 4);
+    CHECK(sim.object_flags(ObjectId{8}) == 0);
+    sim.execute(cmd::SetEventFrequency{0});
+    for (int i = 0; i < 30; ++i) sim.tick();
+    CHECK(sim.world().lights(lamp_a).traffic == 2);
+    CHECK(sim.world().lights(lamp_b).traffic == 2);
+    CHECK(sim.world().anim_state(a).animation == "Opened");
+    CHECK(sim.world().anim_state(b).animation == "Opened");
+    SUBCASE("interruption leaves both arms available and a complete use on B earns the reward") {
+        const auto engineer = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "engineer", {600, -500, 0}, 0, kHostPlayer});
+        cmd::PushOrder use;
+        use.object = engineer;
+        use.kind = OrderKind::Use;
+        use.target = b;
+        sim.execute(use);
+        for (int i = 0; i < 50; ++i) sim.tick();
+        sim.execute(cmd::ClearActions{engineer});
+        CHECK(sim.object_flags(a) == 12);
+        sim.execute(use);
+        for (int i = 0; i < 195; ++i) sim.tick();
+        REQUIRE(sim.freeplay_events().size() == 1);
+        for (int i = 0; i < 10 && !sim.freeplay_events().empty(); ++i) sim.tick();
+        CHECK(sim.freeplay_score() == 17);
+    }
+    SUBCASE("external closure restores both arms and lights") {
+        sim.execute(cmd::FinishFreeplayEvent{call.id, false, 0});
+        CHECK(sim.freeplay_score() == 0);
+    }
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.object_flags(a) == 8);
+    CHECK(sim.object_flags(b) == 0);
+    CHECK(sim.world().lights(lamp_a).traffic == 0);
+    CHECK(sim.world().lights(lamp_b).traffic == 0);
+}
+
+TEST_CASE("sim freeplay: crossing gates wait for clear areas and reopen when the train leaves") {
+    Simulation sim(crossing_map(), failure_setup(0));
+    const auto person = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "walker", {600, 500, 0}, 0, kNoPlayer});
+    const ObjectId a{4}, b{5};
+    CHECK_FALSE(sim.is_trigger_active("railtrigger_2_1"));
+    for (int i = 0; i < 10; ++i) sim.tick();
+    CHECK(sim.is_trigger_active("railtrigger_2_1"));
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.world().lights(ObjectId{6}).traffic == 3);
+    CHECK(sim.world().lights(ObjectId{7}).traffic == 3);
+    CHECK(sim.world().anim_state(a).animation == "Opened");
+    CHECK(sim.world().anim_state(b).animation == "Close");
+    sim.execute(cmd::SetPosition{person, {100, 1200, 0}});
+    for (int i = 0; i < 10; ++i) sim.tick();
+    CHECK(sim.world().anim_state(a).animation == "Close");
+    sim.execute(cmd::SetEventFrequency{0});
+    for (int i = 0; i < 90 && sim.is_trigger_active("railtrigger_2_1"); ++i) sim.tick();
+    CHECK_FALSE(sim.is_trigger_active("railtrigger_2_1"));
+    CHECK(sim.world().lights(ObjectId{6}).traffic == 0);
+    CHECK(sim.world().lights(ObjectId{7}).traffic == 0);
+    CHECK(sim.world().anim_state(a).animation == "Open");
+    CHECK(sim.world().anim_state(b).animation == "Open");
+}
+
+TEST_CASE("sim freeplay: railway crossing failure cannot target an unmatched pair") {
+    auto map = crossing_map();
+    map.objects[4].name = "railgate_b3_1";
+    Simulation sim(map, failure_setup(240));
+    for (int i = 0; i < 10; ++i) sim.tick();
+    CHECK(sim.freeplay_tasks().empty());
+    CHECK(sim.object_flags(ObjectId{4}) == 8);
+}
+
+TEST_CASE("sim freeplay: a closed rail gate blocks road traffic and holds pedestrians until the train clears") {
+    auto map = crossing_map();
+    auto& road = map.entities.emplace_back();
+    road.kind = model::MapEntityKind::Path;
+    road.name = "road";
+    road.points = {{600, 1700, 0}, {600, -1700, 0}};
+    auto& walk = map.entities.emplace_back();
+    walk.kind = model::MapEntityKind::Path;
+    walk.name = "walk";
+    walk.points = {{450, 800, 0}, {450, -1500, 0}};
+    auto setup = train_setup(2);
+    model::TerrainTypes types;
+    types.types.emplace_back().name = "Barricade";
+    types.types.emplace_back().name = "Road";
+    types.types.back().speed.fill(1);
+    setup.terrain_types = &types;
+    Simulation sim(map, setup);
+    for (int i = 0; i < 50; ++i) sim.tick();
+    CHECK_FALSE(sim.grid().passable(MoverClass::Car, 600, 500));
+    CHECK(sim.sounds().size() == 2);
+    const auto car = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "traffic", {600, 1700, 0}, -kPi / 2, kNoPlayer});
+    const auto walker = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "walker", {450, 800, 0}, -kPi / 2, kNoPlayer});
+    sim.execute(cmd::FollowPath{walker, "walk", ActionInsert::NewList});
+    sim.execute(cmd::FollowPath{car, "road", ActionInsert::NewList});
+    auto y = [&](ObjectId id) { return sim.world().position(sim.world().slot(id)).y; };
+    for (int i = 0; i < 70; ++i) sim.tick();
+    CHECK(y(walker) == 800);
+    CHECK(y(car) >= 570);
+    CHECK(y(car) < 1500);
+    for (int i = 0; i < 40; ++i) sim.tick();
+    CHECK(sim.grid().passable(MoverClass::Car, 600, 500));
+    CHECK(y(walker) < 800);
+    CHECK(y(car) < 500);
+}

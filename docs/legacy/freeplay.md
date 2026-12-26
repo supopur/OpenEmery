@@ -203,7 +203,7 @@ Common child elements on every `<EFP*>` block (all use `value="..."`):
 | `EFPEventCarAccident` | `ID_SUPERV_EVENT01` (`45` MP/mods) | `SafetyRadius` (`12`/`6`/`0.1`), `LifeDrain` (`2.0` base) | Vehicle collision/wreck with trapped/injured driver; `LifeDrain` drains victim health (**likely**). Active in all 8. |
 | `EFPRabidDog` | `ID_SUPERV_EVENT15` | `Resistance` (`10000.0`), `MaxDistance` (`50.0`) | Aggressive dog attacks civilians (**likely**). Absent in `base_mp` & KH. |
 | `EFPEventTrafficLightFailure` | `ID_SUPERV_EVENT37` | *(common only)* | Traffic light fails causing intersection jam/crash (**likely**). Disabled in `bferf_mp`, enabled in `kh_mp`, absent in `base_mp`/`bferf_endless`/`kh_endless`. |
-| `EFPEventRailwayCrossingFailure` | `ID_SUPERV_EVENT38` | *(common only)* | Railway crossing barrier fails (**likely**). Base SP/deluxe/challenge only. |
+| `EFPEventRailwayCrossingFailure` | `ID_SUPERV_EVENT38` | *(common only)* | A pair of barriers fails open. The engineer can use either arm. Base SP/deluxe/challenge only. |
 | `EFPRowdy` | `ID_SUPERV_EVENT10` | `Resistance` (`100`/`300`), `MaxDistance` (`25.0`) | Rowdy civilian attacks people/objects (**likely**). Absent in `base_mp`. |
 | `EFPBomber` | `ID_SUPERV_EVENT14` | `MaxDistance` (`75`/`50`), `MinBombTime` (`90`/`120`), `MaxBombTime` (`120`/`160`), `Armed` (`75`/`100`) | Gangster plants timed bomb (**likely**). Commented out in BFERF/KH; absent in `base_mp`. |
 | `EFPHostageTaking` | `ID_SUPERV_EVENT13` (`40` mods) | `TimeFlightCar` (`180`/`300`), `MaxDistance` (`50`/`150`) | Hostage-taker in building demands getaway car (`TimeFlightCar`) (**likely**). Absent in `base_mp`. |

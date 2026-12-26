@@ -3,11 +3,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 
 namespace oe::sim {
 namespace {
 constexpr float kTrainSpeed = 30 * 50; // world units per second
 constexpr std::size_t kMaxCars = 10;
+constexpr std::uint32_t kUsable = 4;
+constexpr std::uint32_t kYellow = 2, kRed = 3;
 
 Vec3 extend(Vec3 end, Vec3 neighbour, float distance) {
     const Vec3 d = end - neighbour;
@@ -43,6 +46,7 @@ void Simulation::init_freeplay_trains() {
         execute(cmd::SetMoverClass{mover.id, static_cast<std::uint8_t>(MoverClass::TrackVehicle)});
         execute(cmd::SetPosition{mover.id, staging});
     }
+    bind_rail_crossings();
 }
 
 void Simulation::update_freeplay_trains() {
@@ -50,14 +54,16 @@ void Simulation::update_freeplay_trains() {
     for (auto& train : freeplay_.trains) {
         const ObjectId lead = train.cars.front();
         const auto* mover = world_.mover(lead);
-        if (!mover) continue;
         if (train.run) {
-            if (std::ranges::any_of(mover->actions, [&](const Action& a) { return a.serial == train.run; })) {
+            if (mover && std::ranges::any_of(mover->actions, [&](const Action& a) { return a.serial == train.run; })) {
+                if (tick_ % 10 == 0) update_rail_gates(train, true);
                 continue;
             }
             train.run = 0;
             train.stopped = tick_;
+            update_rail_gates(train, false);
         }
+        if (!mover) continue;
         if (!std::isfinite(cycle) || cycle < 0 || static_cast<float>(tick_ - train.stopped) * base_dt_ <= cycle ||
             !mover->actions.empty() || (world_.flags(mover->slot) & (kHidden | kUnplaced))) continue;
         for (const auto car : train.cars) {
@@ -68,7 +74,197 @@ void Simulation::update_freeplay_trains() {
         const auto& line = paths_[train.path];
         const cmd::PathOptions options{kTrainSpeed, cmd::PathDirection::Forward, train.path + 1};
         apply(CommandMessage{kSystemPlayer, cmd::SetObjectPath{lead, line.name, options}});
-        if (!mover->actions.empty()) train.run = mover->actions.front().serial;
+        if (!mover->actions.empty()) {
+            train.run = mover->actions.front().serial;
+            for (const auto& crossing : train.crossings) {
+                if (!crossing.triggers.empty()) {
+                    const auto& name = triggers_[crossing.triggers.front()].name;
+                    apply(CommandMessage{kSystemPlayer, cmd::SetTriggerActive{name, true}});
+                }
+            }
+            if (tick_ % 10 == 0) update_rail_gates(train, true);
+        }
     }
+}
+
+void Simulation::bind_rail_crossings() {
+    if (freeplay_.trains.empty()) return;
+    std::map<std::string, ObjectId> props;
+    for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
+        const auto& name = world_.name(slot);
+        if (world_.kind(slot) != ObjectKind::Object ||
+            !same_command_name(std::string_view(name).substr(0, 8), "railgate")) continue;
+        std::string key = name;
+        for (auto& c : key) {
+            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c - 'A' + 'a');
+        }
+        props.emplace(key, world_.id(slot));
+    }
+    for (auto& train : freeplay_.trains) {
+        const auto number = paths_[train.path].name.substr(5);
+        for (int i = 0; i < 10; ++i) {
+            const auto suffix = std::to_string(i) + "_" + number;
+            FreeplayState::RailCrossing crossing;
+            for (int side = 0; side < 2; ++side) {
+                auto& gate = crossing.sides[side];
+                const auto key = (side ? "b" : "a") + suffix;
+                const auto arm = props.find("railgate_" + key);
+                if (arm == props.end()) break;
+                gate.arm = arm->second;
+                if (auto lamp = props.find("railgatelight_" + key); lamp != props.end()) gate.lamp = lamp->second;
+                const auto area = "railgatearea_" + key;
+                for (std::uint32_t j = 0; j < virtual_areas_.size(); ++j) {
+                    if (!is_virtual_object_named(j, area)) continue;
+                    gate.area = j;
+                    gate.terrain = virtual_areas_[j].terrain.empty() ? "Road" : virtual_areas_[j].terrain;
+                    break;
+                }
+            }
+            if (!crossing.sides[1].arm) continue;
+            for (const auto& gate : crossing.sides) {
+                execute(cmd::SetObjectAnimation{gate.arm, cmd::AnimOp::Play, "Opened"});
+            }
+            const auto trigger = "railtrigger_" + suffix;
+            for (std::size_t j = 0; j < triggers_.size(); ++j) {
+                if (same_command_name(triggers_[j].name, trigger)) crossing.triggers.push_back(j);
+            }
+            if (!crossing.triggers.empty()) execute(cmd::SetTriggerActive{trigger, false});
+            train.crossings.push_back(std::move(crossing));
+        }
+    }
+}
+
+void Simulation::update_rail_gates(FreeplayState::Train& train, bool running) {
+    QueryFilter filter;
+    filter.kinds = kQueryPersons | kQueryVehicles;
+    std::vector<QueryHit> occupants;
+    for (auto& crossing : train.crossings) {
+        if (!running && !crossing.triggers.empty()) {
+            const auto& name = triggers_[crossing.triggers.front()].name;
+            apply(CommandMessage{kSystemPlayer, cmd::SetTriggerActive{name, false}});
+        }
+        if (crossing.event) continue;
+        for (auto& gate : crossing.sides) {
+            if (world_.exists(gate.lamp)) {
+                const auto colour = running ? kRed : 0u;
+                if (world_.lights(gate.lamp).traffic != colour) {
+                    apply(CommandMessage{kSystemPlayer, cmd::SetLight{gate.lamp, LightKind::TrafficLight, colour}});
+                }
+            }
+            if (running == gate.closed || !gate.area) continue;
+            if (running) {
+                if (!world_.exists(gate.arm)) continue;
+                query_virtual_objects({}, gate.area, filter, occupants);
+                if (!occupants.empty()) continue; // retry this side while the other can already close
+            }
+            gate.closed = running;
+            if (world_.exists(gate.arm)) {
+                apply(CommandMessage{kSystemPlayer,
+                                     cmd::SetObjectAnimation{gate.arm, cmd::AnimOp::Play, running ? "Close" : "Open"}});
+            }
+            if (&gate == &crossing.sides[0] && world_.exists(gate.arm)) {
+                const auto at = world_.position(world_.slot(gate.arm));
+                apply(CommandMessage{kSystemPlayer,
+                                     cmd::PlaySound{"mod:Audio/FX/misc/railcrossing01.wav", at, true, false,
+                                                    6.24f, gate.arm}});
+                apply(CommandMessage{kSystemPlayer,
+                                     cmd::PlaySound{"mod:Audio/FX/misc/gate01.wav", at, true, false,
+                                                    4.f, gate.arm}});
+            }
+            const auto* types = setup_.terrain_types;
+            if (types && types->find("Barricade") && types->find(gate.terrain)) {
+                apply(CommandMessage{kSystemPlayer,
+                                     cmd::SetAreaTerrain{*gate.area, running ? "Barricade" : gate.terrain}});
+            }
+        }
+    }
+}
+
+void Simulation::start_crossing_failure(const model::FreeplayEventDef& def) {
+    auto& trains = freeplay_.trains;
+    if (trains.empty()) return;
+    auto& train = trains[rng_index(freeplay_.rng, trains.size())];
+    if (train.run || !world_.exists(train.cars.front()) || train.crossings.empty()) return;
+    auto& crossing = train.crossings[rng_index(freeplay_.rng, train.crossings.size())];
+    if (crossing.event) return;
+    for (const auto& gate : crossing.sides) {
+        const auto slot = world_.slot(gate.arm);
+        if (slot == World::kNoSlot || (world_.flags(slot) & (kHidden | kUnplaced)) || gate.closed ||
+            fire_.destroyed(gate.arm) || (object_flags(gate.arm) & kUsable)) return;
+    }
+    const auto target = crossing.sides[0].arm;
+    crossing.event = announce_freeplay_event(def, target, world_.position(world_.slot(target)));
+    if (!crossing.event) return;
+    for (const auto& gate : crossing.sides) {
+        apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{gate.arm, object_flags(gate.arm) | kUsable}});
+        if (world_.exists(gate.lamp)) {
+            apply(CommandMessage{kSystemPlayer, cmd::SetLight{gate.lamp, LightKind::TrafficLight, kYellow}});
+        }
+    }
+}
+
+FreeplayState::RailCrossing* Simulation::failed_crossing(ObjectId arm) {
+    for (auto& train : freeplay_.trains) {
+        for (auto& crossing : train.crossings) {
+            if (crossing.event && (crossing.sides[0].arm == arm || crossing.sides[1].arm == arm)) {
+                return &crossing;
+            }
+        }
+    }
+    return nullptr;
+}
+
+void Simulation::restore_crossing(FreeplayState::RailCrossing& crossing) {
+    for (const auto& gate : crossing.sides) {
+        if (world_.exists(gate.arm)) {
+            apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{gate.arm, object_flags(gate.arm) & ~kUsable}});
+        }
+        if (world_.exists(gate.lamp)) {
+            apply(CommandMessage{kSystemPlayer, cmd::SetLight{gate.lamp, LightKind::TrafficLight, 0}});
+        }
+    }
+    crossing.event = 0;
+    crossing.repaired = false;
+}
+
+// Stop ordinary road traffic at the near edge of a lowered barrier's footprint.
+float Simulation::rail_stop_ahead(Vec3 nose, Vec3 forward, float reach) const {
+    float best = 1e30f;
+    for (const auto& train : freeplay_.trains) {
+        if (!train.run) continue;
+        for (const auto& crossing : train.crossings) {
+            for (const auto& gate : crossing.sides) {
+                if (!gate.closed) continue;
+                const auto& polygon = virtual_areas_[*gate.area].polygon;
+                Vec3 from = polygon.back();
+                for (const auto to : polygon) {
+                    const Vec3 edge = to - from, offset = from - nose;
+                    from = to;
+                    const float cross = forward.x * edge.y - forward.y * edge.x;
+                    if (std::abs(cross) < .001f) continue;
+                    const float t = (offset.x * forward.y - offset.y * forward.x) / cross;
+                    if (t < 0 || t > 1) continue;
+                    const float distance = (offset.x * edge.y - offset.y * edge.x) / cross;
+                    if (distance >= 0 && distance <= reach) best = std::min(best, distance);
+                }
+            }
+        }
+    }
+    return best;
+}
+
+bool Simulation::waits_at_crossing(const Mover& m) const {
+    if (m.actions.empty() || m.actions.front().type != Action::Type::FollowPath ||
+        world_.owner(m.slot) != kNoPlayer) return false;
+    for (const auto& train : freeplay_.trains) {
+        if (!train.run) continue;
+        for (const auto& crossing : train.crossings) {
+            for (const auto index : crossing.triggers) {
+                const auto& trigger = triggers_[index];
+                if (trigger.active && point_in_area(trigger.polygon, world_.position(m.slot))) return true;
+            }
+        }
+    }
+    return false;
 }
 } // namespace oe::sim

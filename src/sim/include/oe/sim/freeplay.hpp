@@ -143,9 +143,22 @@ struct FreeplayState {
         double leave_at = 0;
     };
     std::optional<TrackRescue> track;
+    struct RailGate {
+        ObjectId arm, lamp;
+        std::optional<std::uint32_t> area;
+        std::string terrain;
+        bool closed = false;
+    };
+    struct RailCrossing {
+        RailGate sides[2];
+        std::vector<std::size_t> triggers;
+        std::int32_t event = 0;
+        bool repaired = false;
+    };
     struct Train {
         std::uint32_t path = 0;
         std::vector<ObjectId> cars; // first placement leads
+        std::vector<RailCrossing> crossings;
         Vec3 exit;
         std::uint64_t run = 0; // serial of this departure's path action
         std::uint64_t stopped = 0;

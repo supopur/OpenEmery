@@ -596,3 +596,44 @@ TEST_CASE("sim: Montana barricaded suspect enters a populated ground floor and s
         CHECK((world.flags(world.slot(id)) & kHidden) == 0);
     }
 }
+
+TEST_CASE("sim freeplay: base railway crossing selects a numbered pair and leaves its neighbours working" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(v);
+    auto data = load(*v, "Maps/freeplay.e4m");
+    REQUIRE(data);
+    REQUIRE(data->types);
+    SimSetup setup;
+    setup.terrain_types = &*data->types;
+    setup.freeplay = true;
+    auto& fp = setup.freeplay_params.emplace();
+    fp.initial_event_wait_duration = 0;
+    fp.train_cycle = .25f;
+    fp.rating.upper_limit_hard = 100000;
+    auto& def = fp.events.emplace_back();
+    def.name = "EFPEventRailwayCrossingFailure";
+    def.average_frequency = 100000;
+    def.enabled = true;
+    Simulation sim(data->map, setup);
+    sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::SetEventFrequency{0});
+    for (int i = 1; i < 10; ++i) sim.tick();
+    int failures = 0;
+    for (int i = 1; i <= 4; ++i) {
+        const auto suffix = std::to_string(i) + "_1";
+        const bool failed = sim.world().find_by_name("railgate_a" + suffix) == sim.freeplay_events().front().target;
+        if (failed) ++failures;
+        for (const auto side : {"a", "b"}) {
+            const auto arm = sim.world().find_by_name("railgate_" + std::string(side) + suffix);
+            const auto lamp = sim.world().find_by_name("railgatelight_" + std::string(side) + suffix);
+            REQUIRE(arm);
+            REQUIRE(lamp);
+            CHECK(bool(sim.object_flags(arm) & 4) == failed);
+            CHECK(sim.world().lights(lamp).traffic == (failed ? 2 : 3));
+            CHECK(sim.world().anim_state(arm).animation == (failed ? "Opened" : "Close"));
+        }
+    }
+    CHECK(failures == 1);
+}

@@ -300,6 +300,9 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
             return true;
         }
         if (freeplay_.track && freeplay_.track->event == c->id) close_track_rescue();
+        if (it->type == "EFPEventRailwayCrossingFailure") {
+            if (auto* crossing = failed_crossing(it->target)) restore_crossing(*crossing);
+        }
         if (c->success) {
             freeplay_.score += c->score;
             // The event's closing clip, if its parameters name one (every one of the base game is empty;
@@ -589,6 +592,12 @@ void Simulation::update_freeplay() {
             resolved = !success || !guard || guard->dead || guard->arrested;
         } else if (freeplay_.track && freeplay_.track->event == ev.id) {
             resolved = track_rescue_finished(success);
+        } else if (ev.type == "EFPEventRailwayCrossingFailure") {
+            const auto* crossing = failed_crossing(ev.target);
+            called_off = !crossing || std::ranges::any_of(crossing->sides, [&](const auto& gate) {
+                return !world_.exists(gate.arm) || fire_.destroyed(gate.arm);
+            });
+            resolved = called_off || crossing->repaired;
         } else if (ev.type == "EFPEventShopLifting" || ev.type == "EFPPickpocketing") {
             const auto* p = persons_.find(ev.target);
             const auto* m = world_.mover(ev.target);
@@ -954,6 +963,10 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
         pos = roads_.nodes()[rng_index(freeplay_.rng, roads_.nodes().size())];
     }
 
+    if (def.name == "EFPEventRailwayCrossingFailure") {
+        start_crossing_failure(def);
+        return;
+    }
     if (def.name == "EFPEventSuicideTrack") {
         start_track_rescue(def);
         return;

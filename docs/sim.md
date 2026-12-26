@@ -3092,6 +3092,23 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   the next wait starts. Zero allows departure on the next tick. Pausing event
   selection leaves trains running. The track mover starts at the entrance and
   uses 1500 world units/s (**likely**). Cars follow in a straight line as above.
+- **Level crossings** (`freeplay_trains.cpp`). For train N, crossing I (0–9)
+  pairs `railgate_aI_N` with `railgate_bI_N`. The two sides can have
+  `railgatelight_` lamps and `railgatearea_` virtual objects with the same suffixes.
+  During a run, pedestrians following paths wait in the `railtrigger_I_N` strips.
+  Every ten ticks the lamps turn red and each arm checks its own area. A person
+  or vehicle in the way delays that arm. Closing changes the area to Barricade
+  where the terrain types are available. Civilian drivers brake at its edge.
+  The arms reopen and the lamps go dark when the train clears the route.
+  The engine uses the map's original terrain when reopening a crossing.
+- **Railway crossing failure** (`EFPEventRailwayCrossingFailure`). The director
+  draws a train and then a pair. It cannot fail a crossing during a run. The
+  call points to side A. Both lamps show yellow and both arms stay open and
+  gain `OF_USABLE`. The engineer's `Use` takes ten seconds on either arm.
+  Interrupted work leaves both arms available. Completing the action scores
+  the event once and clears the fault on both sides. A script closing the call
+  also removes the fault. An incomplete pair cannot start a call. Missing lamps
+  are tolerated so a mod's crossing remains repairable.
 - **Railway rescue** (`EFPEventSuicideTrack`, `freeplay_track.cpp`). The director looks for
   an available civilian within 50 world units of a `path_suicide_track*` segment. A loop,
   a path without a second point or an interrupted walk cannot open a call. The walk reserves

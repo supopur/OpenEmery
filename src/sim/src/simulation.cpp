@@ -2834,6 +2834,12 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
             negotiate_track_rescue(done.other);
         }
     }
+    if (success && done.type == Action::Type::Order && static_cast<OrderKind>(done.mode) == OrderKind::Use &&
+        done.rounds > 0) {
+        if (auto* crossing = failed_crossing(done.other); crossing && crossing->event == done.rounds) {
+            crossing->repaired = true;
+        }
+    }
     // Only commit departures once post-action callbacks have accepted completion.
     if (success && done.type == Action::Type::DeleteOwner) {
         doomed_.push_back(m.id);
@@ -5915,7 +5921,8 @@ bool Simulation::drive(Mover& m) {
             m.ignore_area = false;
         }
         // Traffic waits at a red light (traffic_lights.cpp).
-        if (!signals_.empty() && !chasing && m.response == Response::None && world_.owner(m.slot) == kNoPlayer) {
+        if ((!signals_.empty() || !freeplay_.trains.empty()) && !chasing &&
+            m.response == Response::None && world_.owner(m.slot) == kNoPlayer) {
             const Vec3 forward{std::cos(m.heading), std::sin(m.heading), 0};
             const float stopping = m.speed * m.speed / (2 * std::max(decel, 1.0f));
             const float line = red_light_ahead(pos + forward * (p.length * 0.5f), forward,
@@ -6464,6 +6471,10 @@ bool Simulation::walk(Mover& m, float factor) {
     if (r.size() < 2 || m.next >= r.size()) {
         m.speed = 0;
         return true;
+    }
+    if (!freeplay_.trains.empty() && waits_at_crossing(m)) {
+        m.speed = 0;
+        return false;
     }
     Vec3 pos = world_.position(m.slot);
     const MoverParams& p = m.params;

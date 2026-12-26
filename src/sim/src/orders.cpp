@@ -108,6 +108,10 @@ bool Simulation::start_order(Mover& m, Action& a) {
             return false;
         }
         a.target = world_.position(ts);
+        if (const auto* crossing = failed_crossing(a.other)) {
+            a.timer = 10;
+            a.rounds = crossing->event;
+        }
         a.value = kPickUpReach + world_.radius_xy(ts);
         return distance_xy(world_.position(m.slot), a.target) <= a.value || plan_walk(m, world_.position(m.slot), a.target);
     }
