@@ -15,14 +15,12 @@ namespace oe::sim {
 namespace {
 
 bool is_fire_event(std::string_view type) {
-    return type == "EFPRandomFire" || type == "EFPEventCigarette" || type == "EFPForestFire" ||
-           type == "EFPEventFlashStrike" || type == "EFPBombExplosion" || type == "EFPGasExplosion" || type == "EFPEventShortCircuit";
+    return type == "EFPForestFire" || type == "EFPEventFlashStrike" || type == "EFPBombExplosion" ||
+           type == "EFPGasExplosion";
 }
 
 bool is_medical_event(std::string_view type) {
-    return type == "EFPEventFall" || type == "EFPEventShock" || type == "EFPEventCirculatoryCollapse" ||
-           type == "EFPEventFoodPoisoning" || type == "EFPEventHeartAttack" || type == "EFPEventStroke" ||
-           type == "EFPHail" || type == "EFPElectricShock";
+    return type == "EFPHail" || type == "EFPElectricShock";
 }
 
 bool is_hazmat_event(std::string_view type) {
@@ -378,6 +376,8 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
                 scene->reset();
             }
         }
+        if (auto call = freeplay_.patients.extract(c->id))
+            freeplay_.rescued.erase(call.mapped().patient);
         freeplay_.incidents.erase(c->id);
         freeplay_.quake_fires.erase(c->id);
         freeplay_.casualties.erase(c->id);
@@ -490,6 +490,8 @@ void Simulation::update_freeplay() {
                                      [&](const FreeplayCrowd& c) { return c.event == ev.id; });
         if (auto scene = freeplay_.accidents.find(ev.id); scene != freeplay_.accidents.end()) {
             resolved = accident_finished(scene->second, success);
+        } else if (auto call = freeplay_.patients.find(ev.id); call != freeplay_.patients.end()) {
+            resolved = patient_call_finished(call->second, success);
         } else if (ev.type == "EFPEarthquake" || is_medical_event(ev.type) || is_hazmat_event(ev.type)) {
             // Ends when every casualty has left the map alive or is gone; fails when most of
             // them died (one casualty: when it died). Play observation, 2026-12-17.
@@ -1001,6 +1003,7 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
         start_crossing_failure(def);
         return;
     }
+    if (try_patient_or_fire_call(def)) return;
     if (def.name == "EFPEventSuicideDrowning") {
         start_water_rescue(def);
         return;

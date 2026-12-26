@@ -50,6 +50,7 @@ add_library(oe_sim
   src/freeplay_driving.cpp
   src/freeplay_theft.cpp
   src/freeplay_track.cpp
+  src/freeplay_incidents.cpp
   src/freeplay_rescues.cpp
   src/freeplay_trains.cpp
   src/fleet.cpp

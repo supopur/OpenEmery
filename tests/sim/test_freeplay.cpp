@@ -338,15 +338,182 @@ TEST_CASE("sim freeplay: a casualty event ends when its patient is delivered") {
 }
 
 TEST_CASE("sim freeplay: a casualty event fails when its patient dies") {
-    Simulation sim(casualty_setup());
+    auto setup = casualty_setup();
+    setup.freeplay_params->cleanup.wait_min = 2;
+    Simulation sim(setup);
     sim.execute(cmd::Spawn{ObjectKind::Person, "", "civilian", {0, 300, 0}, 0, kNoPlayer});
     const std::int32_t money = sim.money();
     const ObjectId patient = wait_for_casualty(sim);
     sim.execute(cmd::KillPerson{patient, InjuryReason::Unknown});
-    sim.tick();
+    for (int i = 0; i < 30; ++i) sim.tick();
+    CHECK(sim.world().exists(patient));
+    CHECK(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_score() == 0);
+    for (int i = 0; i < 10; ++i) sim.tick();
+    CHECK_FALSE(sim.world().exists(patient));
     CHECK(sim.freeplay_events().empty());
     CHECK(sim.freeplay_score() == -4);
     CHECK(sim.money() == money - 1000);
+}
+
+TEST_CASE("sim freeplay: medical dispatch picks an existing patient and sets the initial life fraction") {
+    struct Case {
+        const char* type;
+        float life;
+        bool adult_only;
+    };
+    for (const auto& test : {Case{"EFPEventFall", 1200, false}, Case{"EFPEventShock", 1200, false},
+                             Case{"EFPEventHeartAttack", 400, true}, Case{"EFPEventStroke", 400, true},
+                             Case{"EFPEventFoodPoisoning", 800, false},
+                             Case{"EFPEventCirculatoryCollapse", 800, true}}) {
+        INFO(test.type);
+        auto setup = make_freeplay_setup(21, 0, 100000);
+        setup.freeplay_params->events.front().name = test.type;
+        setup.units["child"].person.emplace().gender = 2;
+        setup.units["adult"].person.emplace().gender = 1;
+        Simulation sim(setup);
+        const auto& w = sim.world();
+        const auto before = w.next_id();
+        sim.tick();
+        CHECK(sim.freeplay_events().empty());
+        CHECK(w.next_id() == before);
+        const auto spawn = [&](const char* prototype) {
+            const auto id = w.next_id();
+            sim.execute(cmd::Spawn{ObjectKind::Person, prototype, "", {}, 0, kNoPlayer});
+            sim.execute(cmd::SetPersonValue{id, PersonValue::MaxLife, 1600});
+            sim.execute(cmd::SetPersonValue{id, PersonValue::InjuredLifeDrain, 0});
+            return id;
+        };
+        const auto child = spawn("child");
+        sim.tick();
+        ObjectId patient = child;
+        if (test.adult_only) {
+            REQUIRE(sim.freeplay_events().empty());
+            patient = spawn("adult");
+            sim.tick();
+            CHECK_FALSE(sim.persons().find(child)->injured);
+        }
+        REQUIRE(sim.freeplay_events().size() == 1);
+        CHECK(sim.freeplay_events().front().target == patient);
+        CHECK(sim.persons().find(patient)->injured);
+        CHECK(sim.persons().find(patient)->life == test.life);
+    }
+}
+
+TEST_CASE("sim freeplay: a random fire picks one outdoor point and respects the no houses variant") {
+    auto setup = make_freeplay_setup(11, 0, 100000);
+    auto& def = setup.freeplay_params->events.front();
+    auto& fires = setup.fire.prototypes.at("crate.e4p").children;
+    auto kind = ObjectKind::House;
+    bool starts = false;
+    SUBCASE("indoor only") { fires.front().inside = true; }
+    SUBCASE("not a vehicle fire") { kind = ObjectKind::Vehicle; }
+    SUBCASE("houses excluded") { def.name = "EFPRandomFireNoHouses"; }
+    SUBCASE("two outdoor points") {
+        kind = ObjectKind::Object;
+        def.name = "EFPRandomFireNoHouses";
+        auto second = fires.front();
+        second.id = 2;
+        second.position.x = 800;
+        fires.push_back(second);
+        starts = true;
+    }
+    Simulation sim(setup);
+    const auto target = sim.world().next_id();
+    sim.execute(cmd::Spawn{kind, "crate.e4p", "", {}, 0, kNoPlayer});
+    sim.tick();
+    CHECK(sim.fire().is_burning(target) == starts);
+    CHECK(sim.freeplay_events().size() == (starts ? 1 : 0));
+    if (starts) CHECK_FALSE(sim.fire().is_completely_burning(target));
+}
+
+TEST_CASE("sim freeplay: cigarette needs an adult with fuel in drop range") {
+    auto setup = make_freeplay_setup(17, 0, 100000);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPEventCigarette";
+    def.supervisor_start = "custom";
+    def.params["MaxDropDistance"] = "75";
+    auto kind = ObjectKind::House;
+    float distance = 70;
+    int gender = 0;
+    bool starts = false;
+    SUBCASE("first point in the next cell") { distance = 128; }
+    SUBCASE("same cell beyond the nominal radius") {
+        distance = 127;
+        starts = true;
+    }
+    SUBCASE("children do not start a fire") { gender = 2; }
+    SUBCASE("houses excluded") { def.name = "EFPEventCigaretteNoHouses"; }
+    SUBCASE("near a building") { starts = true; }
+    SUBCASE("near a prop") {
+        def.name = "EFPEventCigaretteNoHouses";
+        kind = ObjectKind::Object;
+        starts = true;
+    }
+    setup.units["walker"].person.emplace().gender = gender;
+    Simulation sim(setup);
+    const auto target = sim.world().next_id();
+    sim.execute(cmd::Spawn{kind, "crate.e4p", "", {distance, 0, 0}, 0, kNoPlayer});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    sim.execute(cmd::Spawn{ObjectKind::Person, "walker", "", {}, 0, kNoPlayer});
+    sim.tick();
+    CHECK(sim.fire().is_burning(target) == starts);
+    REQUIRE(sim.freeplay_events().size() == (starts ? 1 : 0));
+    if (starts) {
+        CHECK(sim.freeplay_events().front().target == target);
+        CHECK(sim.freeplay_events().front().key == "custom");
+    }
+}
+
+TEST_CASE("sim freeplay: short circuits keep fire and resident rescue on the same call") {
+    auto setup = make_freeplay_setup(42, 0, 100000);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPEventShortCircuit";
+    def.supervisor_start = "ID_SUPERV_EVENT03";
+    bool burn = true, injury = true, treat_first = false;
+    SUBCASE("neither") { burn = injury = false; }
+    SUBCASE("fire only") { injury = false; }
+    SUBCASE("patient only") { burn = false; }
+    SUBCASE("extinguish first") {}
+    SUBCASE("transport first") { treat_first = true; }
+    def.params = {{"BurnHouse", burn ? "100" : "0"}, {"InjureInhousePersons", injury ? "100" : "0"}};
+    setup.units["crate.e4p"].doors = {{{0, 0, 0}, model::DoorUse::None, true, {}, {}, 1}};
+    Simulation sim(setup);
+    const auto& w = sim.world();
+    const auto house = w.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "crate.e4p", "home", {}, 0, kNoPlayer});
+    const auto resident = w.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "resident", {500, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::SetPersonBehaviour{resident, cmd::BehaviourSetting::EnteredHouse,
+                                        static_cast<float>(house.value), false, {}});
+    REQUIRE(w.mover(resident)->house == house);
+    for (int i = 0; i < 80 && sim.freeplay_events().empty(); ++i) sim.tick();
+    sim.execute(cmd::SetEventFrequency{0});
+    CHECK(sim.fire().is_burning(house) == burn);
+    CHECK(sim.persons().find(resident)->injured == injury);
+    if (!burn && !injury) {
+        CHECK(sim.freeplay_events().empty());
+        return;
+    }
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().target == house);
+    const auto clip = !burn ? "ID_SUPERV_EVENT04" : injury ? "ID_SUPERV_EVENT05" : "ID_SUPERV_EVENT03";
+    CHECK(sim.freeplay_events().front().key == clip);
+    if (treat_first) {
+        sim.execute(cmd::Remove{resident});
+        sim.tick();
+        CHECK(sim.freeplay_events().size() == 1);
+    }
+    if (burn) sim.execute(cmd::StopBurning{house, {}});
+    sim.tick();
+    if (injury && !treat_first) {
+        CHECK(sim.freeplay_events().size() == 1);
+        sim.execute(cmd::Remove{resident});
+        sim.tick();
+    }
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_score() == 120);
 }
 
 // Free play maps hold ready-made car accident scenes (ccar_<n> wrecks, ccard_<n> debris and
@@ -1718,6 +1885,8 @@ TEST_CASE("sim freeplay: opening call limits grow only as director scenes close"
         event.average_frequency = 1;
     }
     Simulation sim(setup);
+    for (int i = 0; i < 10; ++i)
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {100.f * static_cast<float>(i), 0, 0}, 0, kNoPlayer});
     sim.execute(cmd::ShowFreeplayEvent{"notice", {}, "", 0});
     sim.tick();
     REQUIRE(sim.freeplay_events().size() == 2);
@@ -1746,6 +1915,8 @@ TEST_CASE("sim freeplay: idle boost uses time since completion and respects the 
     params.min_duration_between_events = 1;
     params.max_idle_duration = 0.5f;
     Simulation sim(setup);
+    for (int i = 0; i < 3; ++i)
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {100.f * static_cast<float>(i), 0, 0}, 0, kNoPlayer});
     sim.tick();
     REQUIRE(sim.freeplay_events().size() == 1);
     sim.execute(cmd::FinishFreeplayEvent{sim.freeplay_events().front().id, true, 0});
@@ -1783,11 +1954,13 @@ TEST_CASE("sim freeplay: an open theft leaves room for medical calls in fair wea
     auto map = test::flat_map();
     add_theft_scene(map, setup);
     Simulation sim(map, setup);
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "first patient", {800, 0, 0}, 0, kNoPlayer});
     sim.execute(cmd::Spawn{ObjectKind::Object, "crate.e4p", "crate", {}, 0, kNoPlayer});
     sim.tick();
     REQUIRE(sim.freeplay_events().size() == 1);
     sim.execute(cmd::FinishFreeplayEvent{sim.freeplay_events().front().id, true, 0});
     sim.execute(cmd::Spawn{ObjectKind::Person, "walker", "", {0, 80, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {1800, 80, 0}, 0, kNoPlayer});
     for (int i = 0; i < 100 && sim.freeplay_events().size() < 2; ++i) sim.tick();
     REQUIRE(sim.freeplay_events().size() == 2);
     const auto& events = sim.freeplay_events();

@@ -3087,20 +3087,33 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   - Tests in `test_freeplay.cpp` cover timed extraction, treatment, transport, towing,
     safety distance, a broken link and reuse after success and failure. `test_sim_game_data.cpp`
     cycles the installed maps three times, checking the trapped patients and object counts.
-- **Free play casualties** (play observation, 2026-12-17; `FreeplayState::casualties`, `rescued`, `died`):
-  a medical or hazmat event (`EFPEventHeartAttack`, ..., `EFPBirdFlu`) keeps the people it must
-  get rescued (today one: the event's target). A living injured patient is **rescued** when
-  a vehicle leaves the map with them in a transport place (`ReturnToBase`) or a carrier hands
-  them over at a scripted hospital (`PutInBase`). `Simulation::rescue_patient` credits the
-  master file's `InjuredSavedReward` (100) once per rescue. Applying the same reward at an
-  on-map hospital is an OpenEmery assumption. Treating or loading is not the end. The event
-  **fails** as soon as more than half of its casualties are dead (one casualty: when it dies),
-  and **succeeds** when none is left waiting (each rescued, gone from the world, or, for hazmat,
-  decontaminated and not injured). Other deaths normally leave fire and police calls open. Theft outcomes are described below. A finished
-  director event adds its `Score<Name>` from `Specs/freeplayparameters.xml` to the money on
-  success and takes it on failure (`ScoreHeartAttack` 1000 for `EFPEventHeartAttack`; **likely**,
-  the amounts are not known from play observation), besides the event's `Worth` to the score.
-  `MaxBudget` is not applied to this money (**unknown** whether it caps it).
+- **Medical calls** (`freeplay_incidents.cpp`). The director picks an available civilian
+  already on the map, including a resident of an open house. Falls and shock start at
+  75% of maximum life, food poisoning and circulatory collapse at 50%, heart attacks and
+  strokes at 25%. Collapse, heart attacks and strokes require an adult. An empty pool
+  skips the call. A dead patient fails the call after 90% of the minimum cleanup wait
+  once the body can be removed.
+- **Random and cigarette fires** draw one fire child on a prop or building. An indoor,
+  exhausted or inactive point cancels the draw. The `NoHouses` variants use props only.
+  Cigarette calls draw an adult near fuel. `MaxDropDistance` expands the search from
+  that adult to all overlapping 128-unit cells. OpenEmery tests object centres against
+  these cells. The standard supervisor clips rotate among 28–31 for cigarette fires
+  and 33–35 for random fires. Custom supervisor keys are preserved.
+- **Short circuits** draw an open house with ground access one time in five and a
+  closed house otherwise. `BurnHouse` and `InjureInhousePersons` are independent
+  percentage rolls, each defaulting to 50. Only the open house branch can injure
+  one resident. A fire starts on one usable exterior point. A call needs at least
+  one outcome. A combined call stays open for both firefighting and patient delivery.
+  The supervisor uses 03, 04 or 05 for a fire, injury or both.
+- **Free play casualties.** A living patient is rescued when a vehicle leaves the map
+  with them in a transport place (`ReturnToBase`) or a carrier hands them over at a
+  scripted hospital (`PutInBase`). `Simulation::rescue_patient` credits
+  `InjuredSavedReward` once per rescue. Giving this reward at an on-map hospital
+  is an OpenEmery assumption. Treatment and loading alone leave the call open.
+  Group casualties fail when more than half die. Decontamination clears an uninjured
+  hazmat victim. The director adds the configured `Score<Name>` to the budget on
+  success and deducts it on failure, separately from `Worth` in points. Whether
+  `MaxBudget` applies to this reward is unknown.
 - **A call closes only when it is over (2026-12-18).** A play test saw a demonstration complete on its own within seconds. Rules now (`Simulation::update_freeplay`): *fire* — over when the fire is out **after it burned** (seen burning, or burning at the start); a thing that never caught within 15 s is called off, and a car with no fire data is never picked. *Crowds* (demonstration, riot mob, brawl) — over when the crowd has gone **after it had two members**, whatever happens to its first person; a crowd that ended before it gathered, or is still one person after 120 s, is called off. A demonstration with a unit of ours near goes home after `CalmDownTime` seconds of it, not at once (its mood starts at 0, which used to count as "calmed down"). *Casualties* — as above. *Crime* — arrested, dead or gone. **Called off** means the task is Failed with 0 points and no money. *No scene, no call:* an event that finds no target (nobody to be the perpetrator, nothing that burns) is not shown at all, and the director tries the remaining passing classes in the same tick; the kinds it does not play out (for example `EFPZombie`) therefore never appear (they would stay in the list for ever). Tests: `tests/sim/test_gangsters.cpp` (lone demonstration, calm after `CalmDownTime`), `BFERF: calls of the director are still open half a minute after they came in`. The exact cause of the observed instant close is **not known** (it could not be run); these rules remove every path that could close a call before its scene existed, and the BFERF test lists a call that still closes early.
 - **Loading:** the server reads `Specs/fp_params_endless.xml` of the mod (else the game's); a file that does not load gives a note and **no director at all** (no calls, weather, clean-up or start budget). Comments end at their first `-->` ([formats/specs-xml.md](formats/specs-xml.md)): counting nested `<!--` made BFERF's and KH's files fail (BFERF free play had no calls; fixed 2026-12-17). Tests: `tests/codec/test_freeplay_params.cpp`, and `BFERF: the engine's director sends calls...` in `tests/script/test_freeplay_start_game_data.cpp` (the harness loads the params only with `start(mod, true)`).
 - **Script API:** `Game::ShowEvent` creates an active freeplay event and returns its id; `Game::SetEventFinished` closes an active event and updates score; `Game::Get/SetGlobalEventFrequencyFactor` read and update the simulation's frequency factor.

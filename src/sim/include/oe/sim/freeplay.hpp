@@ -248,6 +248,12 @@ struct FreeplayState {
         double fail_at = -1;
     };
     std::optional<HostageScene> hostage_scene, bank_scene;
+    struct PatientCall {
+        ObjectId patient;
+        ObjectId fire; // short circuits may need both medical and fire crews
+        double fail_at = -1;
+    };
+    std::map<std::int32_t, PatientCall> patients;
     std::map<std::int32_t, std::vector<ObjectId>> quake_fires;
     std::map<std::int32_t, std::vector<ObjectId>> casualties;
     std::set<ObjectId> rescued;
@@ -289,6 +295,7 @@ struct FreeplayState {
         trains.clear();
         incidents.clear();
         hail_until = 0;
+        patients.clear();
         quake_fires.clear();
         hostage_scene.reset();
         bank_scene.reset();

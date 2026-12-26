@@ -1953,6 +1953,8 @@ class Simulation {
     void dispatch_getaway(const model::FreeplayEventDef& def, ObjectId car, ObjectId driver,
                           std::uint32_t path, std::optional<std::uint32_t> foot_path);
     bool getaway_finished(FreeplayState::Getaway& scene, bool& success);
+    bool try_patient_or_fire_call(const model::FreeplayEventDef& def);
+    bool patient_call_finished(FreeplayState::PatientCall& call, bool& success);
     void start_water_rescue(const model::FreeplayEventDef& def);
     void update_water_approach();
     void start_window_rescue(const model::FreeplayEventDef& def);

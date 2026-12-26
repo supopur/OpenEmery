@@ -204,15 +204,15 @@ Common child elements on every `<EFP*>` block (all use `value="..."`):
 
 | Event tag | `SupervisorStart` | Sub-parameters (beyond common) | Behaviour & confidence |
 |---|---|---|---|
-| `EFPEventFall` | `ID_SUPERV_EVENT17` | *(common only)* | Spawns/injures a civilian from a fall (**confirmed**). Absent in `base_mp`. |
-| `EFPEventShock` | `ID_SUPERV_EVENT18` | *(common only)* | Civilian suffers medical shock (**confirmed**). Absent in `base_mp`. |
-| `EFPEventCirculatoryCollapse` | `ID_SUPERV_EVENT19` | *(common only)* | Civilian collapses (**confirmed**). Absent in `base_mp`. |
-| `EFPEventFoodPoisoning` | `ID_SUPERV_EVENT20` | *(common only)* | Civilian suffers food poisoning (**confirmed**). Absent in `base_mp`. |
-| `EFPEventHeartAttack` | `ID_SUPERV_EVENT21` | *(common only)* | Civilian suffers heart attack (**confirmed**). Active in all 8. |
-| `EFPEventStroke` | `ID_SUPERV_EVENT22` | *(common only)* | Civilian suffers stroke (**confirmed**). Active in all 8. |
+| `EFPEventFall` | `ID_SUPERV_EVENT17` | *(common only)* | An existing civilian suffers a fall and starts at 75% life. Absent in `base_mp`. |
+| `EFPEventShock` | `ID_SUPERV_EVENT18` | *(common only)* | An existing civilian suffers shock and starts at 75% life. Absent in `base_mp`. |
+| `EFPEventCirculatoryCollapse` | `ID_SUPERV_EVENT19` | *(common only)* | An adult civilian collapses and starts at 50% life. Absent in `base_mp`. |
+| `EFPEventFoodPoisoning` | `ID_SUPERV_EVENT20` | *(common only)* | A civilian suffers food poisoning and starts at 50% life. Absent in `base_mp`. |
+| `EFPEventHeartAttack` | `ID_SUPERV_EVENT21` | *(common only)* | An adult civilian suffers a heart attack and starts at 25% life. Active in all 8. |
+| `EFPEventStroke` | `ID_SUPERV_EVENT22` | *(common only)* | An adult civilian suffers a stroke and starts at 25% life. Active in all 8. |
 | `EFPEventFlashStrike` | `ID_SUPERV_EVENT36` | `DamageRadius` (`25`/`15`/`45`), `SearchDamageRounds` (`100`) | Lightning strike during storm/thunderstorm igniting/damaging within `DamageRadius` (**likely**; `SearchDamageRounds` **unknown**). |
-| `EFPRandomFire` | `ID_SUPERV_EVENT33` (`34` mods) | *(common only)* | Ignites a random burnable object/house (**confirmed**). Absent in `base_mp`. |
-| `EFPEventCigarette` | `ID_SUPERV_EVENT28` | `MaxDropDistance` (`10.0` base) | Pedestrian drops cigarette starting a fire within `MaxDropDistance` (**likely**). Absent in `base_mp`. |
+| `EFPRandomFire` | `ID_SUPERV_EVENT33` (`34` mods) | *(common only)* | Draws one fire point on a prop or building. An unusable point skips the call. Absent in `base_mp`. |
+| `EFPEventCigarette` | `ID_SUPERV_EVENT28` | `MaxDropDistance` (`10.0` base) | Looks for fuel in the 128-unit cells touched by the drop area around an adult pedestrian. Absent in `base_mp`. |
 | `EFPEventShopLifting` | `ID_SUPERV_EVENT23` | `IsArmed` (`0.5`/`0.3`), `VictimWaitTime` (`3.0`), `VictimMoveDistance` (`4.0`/`5.0`), `VictimWaveTime` (`30.0`) | Two occupants of a house named `shop`. The suspect uses the nearest `escapepath*`. The witness waits, walks outside, waves and returns. Absent in `base_mp`. |
 | `EFPEventCarTheft` | `ID_SUPERV_EVENT02` | `MaxRadius` (`75.0`/`300.0`) | A civilian with an eligible prototype label boards an empty parked `stolencar` within `MaxRadius` and follows the nearest `carthief*` lane. The call opens on boarding (**confirmed**). Absent in `base_mp`. |
 | `EFPEventCarAccident` | `ID_SUPERV_EVENT01` (`45` MP/mods) | `SafetyRadius` (`12`/`6`/`0.1`), `LifeDrain` (`2.0` base) | Vehicle collision/wreck with trapped/injured driver; `LifeDrain` drains victim health (**likely**). Active in all 8. |
@@ -231,7 +231,7 @@ Common child elements on every `<EFP*>` block (all use `value="..."`):
 | `EFPEventSuicideWindow` | `ID_SUPERV_EVENT27` | `ChanceChangeMind` (`25`), `WaitingTime` (`180`), `WaitingTimeIncrease` (`30`) | A civilian appears at a `person_suicide_window` marker. Negotiate at the house or deploy a jump pad. Refusal extends the timer. Disabled in `base_deluxe`, BFERF, KH; absent in `base_mp`. |
 | `EFPEventCivilcarDefect` | `ID_SUPERV_EVENT09` | `AverageTimeTillExplode` (`90`/`75`/`160`) | Already burning when announced. Extinguish and tow even after an explosion (play observation). XML specifies seconds and 50% spread. The exact distribution is unknown. Active in all 8. |
 | `EFPGasExplosion` | `ID_SUPERV_EVENT32` | *(common only)* | Gas leak explosion igniting area and injuring nearby persons (**likely**). Active in all 8. |
-| `EFPEventShortCircuit` | `ID_SUPERV_EVENT03` | `InjureInhousePersons` (`50`/`60`/`80`), `BurnHouse` (`50`/`100`/`80`) | Electrical short circuit in building; % chance to injure occupants / burn house (**likely**). Active in all 8. |
+| `EFPEventShortCircuit` | `ID_SUPERV_EVENT03` | `InjureInhousePersons` (`50`/`60`/`80`), `BurnHouse` (`50`/`100`/`80`) | Independent percentage rolls for a fire and one injured resident. Only the open house branch (one in five) can injure someone. Active in all 8. |
 | `EFPRunningAmok` | `ID_SUPERV_EVENT40` | `ReactionRange`, `ShootRange`, `Spread`, `ShootPower`, `ShotDuration`, `SightAngle`, `ResistanceShot` | Armed gunman shoots civilians/police (**likely**). Active in all 8. |
 | `EFPBecomingMurderer` | `ID_SUPERV_EVENT39` | `MaxDistanceToVictim` (`25.0`) | Civilian becomes murderer and attacks nearby victim (**likely**). Absent in `base_mp`. |
 | `EFPEarthquake` | `ID_SUPERV_EVENT16` | `AverageNumberOfBurningHouses`, `AverageNumberOfInjuredPersons`, `CameraShakeDuration`, `CameraShakeStrength` | Map-wide earthquake shaking camera, igniting houses, injuring civilians (**likely**). Active in all 8. |
