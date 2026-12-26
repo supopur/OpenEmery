@@ -545,6 +545,10 @@ void Simulation::order_step(Mover& m, Action& a) {
             pickup_jumppad(m, a, *pad);
             break;
         }
+        if (a.phase != 0) { // the cushion changed prototype during packing
+            finish_action(m, false);
+            break;
+        }
         const std::uint32_t ts = world_.slot(a.other);
         if (ts == World::kNoSlot || distance_xy(world_.position(ts), pos) > kPickUpReach) {
             finish_action(m, false);

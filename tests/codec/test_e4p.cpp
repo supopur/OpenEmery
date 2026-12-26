@@ -276,6 +276,24 @@ TEST_CASE("door actions distinguish a locked inner door from the entrance") {
     CHECK_FALSE(unit.doors[2].initially_locked);
 }
 
+TEST_CASE("jump pad identification uses the exact deployed prototype name ignoring case") {
+    Map map;
+    map.objects.resize(3);
+    map.objects[0].prototype = "mod:replacement.e4p";
+    map.objects[1].prototype = "mod:jumppad02.e4p";
+    map.objects[2].prototype = "mod:sign.e4p";
+    const FileReader read = [](const std::string& path) -> std::optional<Bytes> {
+        if (path == "mod:replacement.e4p") return utf16_file(R"(<Prototype Name="jUMP pAD 02"/>)");
+        if (path == "mod:jumppad02.e4p") return utf16_file(R"(<Prototype Name="Jump Pad 01"/>)");
+        if (path == "mod:sign.e4p") return utf16_file(R"(<Prototype Name="Jump Pad 02 sign"/>)");
+        return std::nullopt;
+    };
+    const auto units = unit_prototypes(read, map);
+    REQUIRE(units.size() == 1);
+    REQUIRE(units.contains("mod:replacement.e4p"));
+    CHECK(units.at("mod:replacement.e4p").jumppad);
+}
+
 TEST_CASE("open houses retain only enabled and complete jump pad targets") {
     PropertyDocument doc;
     doc.root.children.push_back(named("Prototype"));

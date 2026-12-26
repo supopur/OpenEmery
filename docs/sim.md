@@ -184,6 +184,8 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   zero when there is no pad. The `Houses for jumppad` counter counts visible houses with a target,
   even when occupied by a pad. `Installed Jumppads` counts visible pad objects independently
   of the house phase. The corresponding script queries test whether each counter is positive.
+  A [deployed pad prototype](formats/e4p.md) placed directly on a map or spawned by script
+  starts ready for pickup without a house. Changing the prototype updates this status.
   Inflation delays evacuation and prevents pickup. Once inflated, a person with empty hands
   can pick the pad up from less than 70 units beyond the two footprints. Cancelling leaves the
   pad available. Removing a house removes its pad too. Inflation and packing each take an

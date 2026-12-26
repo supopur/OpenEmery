@@ -883,6 +883,7 @@ TEST_CASE("sim equipment: a jump pad evacuates a civilian assigned to the upper 
 TEST_CASE("sim equipment: jump pad deployment, interrupted pickup and cleanup") {
     auto options = setup();
     options.compat.deployed_jumppad = "pad";
+    options.units["pad"].jumppad = true;
     options.units["house"].jumppad_target = Vec3{};
     Simulation sim(options);
     const auto house = spawn(sim, ObjectKind::OpenHouse, "house", {});
@@ -945,4 +946,54 @@ TEST_CASE("sim equipment: jump pad deployment, interrupted pickup and cleanup") 
     }
     CHECK_FALSE(sim.house_jumppad(house));
     CHECK(sim.mission_counter("Installed Jumppads") == 0);
+}
+
+TEST_CASE("sim equipment: jump pads placed on a map or spawned without a house can be picked up") {
+    auto options = setup();
+    options.units["pad"].jumppad = true;
+    model::Map map;
+    auto& placed = map.objects.emplace_back();
+    placed.id = 7;
+    placed.prototype = "pad";
+    const ObjectId first{placed.id};
+    Simulation sim(map, options);
+    REQUIRE(sim.jumppad(first));
+    CHECK(sim.jumppad(first)->state == JumpPad::State::Installed);
+    CHECK_FALSE(sim.house_jumppad(kNoObject));
+    const auto second = spawn(sim, ObjectKind::Object, "pad", {});
+    REQUIRE(sim.jumppad(second));
+    CHECK(sim.mission_counter("Installed Jumppads") == 2);
+    sim.execute(cmd::ChangePrototype{first, "crate"});
+    CHECK_FALSE(sim.jumppad(first));
+    CHECK(sim.mission_counter("Installed Jumppads") == 1);
+    sim.execute(cmd::ChangePrototype{first, "pad"});
+    sim.execute(cmd::ChangePrototype{first, "pad"});
+    CHECK(sim.mission_counter("Installed Jumppads") == 2);
+    const auto ff = spawn(sim, ObjectKind::Person, "rescuer", {});
+    cmd::PushOrder pickup;
+    pickup.object = ff;
+    pickup.kind = OrderKind::PickUp;
+    pickup.target = first;
+    sim.execute(cmd::Wait{first, 1});
+    sim.execute(pickup);
+    run(sim, 0.5f);
+    REQUIRE(sim.jumppad(first));
+    CHECK(sim.jumppad(first)->state == JumpPad::State::Installed);
+    run(sim, 1);
+    sim.execute(pickup);
+    run(sim, 0.5f);
+    REQUIRE(sim.jumppad(first));
+    CHECK(sim.jumppad(first)->state == JumpPad::State::Deinstalling);
+    sim.execute(cmd::ChangePrototype{first, "crate"});
+    sim.tick();
+    CHECK(sim.world().anim_state(first).animation.empty());
+    CHECK(sim.world().mover(ff)->carried_objects.empty());
+    CHECK(sim.equipment(ff) == 0);
+    sim.execute(cmd::ChangePrototype{first, "pad"});
+    sim.execute(pickup);
+    run(sim, 4);
+    CHECK(sim.equipment(ff) == model::kEquipJumppad);
+    CHECK_FALSE(sim.world().exists(first));
+    CHECK(sim.jumppad(second));
+    CHECK(sim.mission_counter("Installed Jumppads") == 1);
 }

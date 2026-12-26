@@ -406,7 +406,9 @@ model::UnitPrototype unit_prototype(const model::PropertyDocument& doc) {
     if (voice >= 0 && (gender == 0 || gender == 1)) {
         out.command_voice = std::string(gender == 1 ? "woman/" : "man/") + std::to_string(voice);
     }
-    out.hydrant = is_hydrant_name(proto->get_string("Name").value_or(""));
+    const auto prototype_label = proto->get_string("Name").value_or("");
+    out.hydrant = is_hydrant_name(prototype_label);
+    out.jumppad = equal_ci(prototype_label, "Jump Pad 02");
     out.surface_terrain = proto->get_string("TerrainNameN").value_or("");
     out.collision = proto->get_int("Collision").value_or(1) != 0;
     // Hose connectors: attached children named connector0, connector1, … (the GTF's
@@ -800,8 +802,8 @@ unit_prototypes(const FileReader& read, const model::Map& map,
         }
         model::UnitPrototype u = unit_prototype(*doc);
         merge_child_unit_prototypes(read, *doc, path, u, children);
-        if (only_if_relevant && u.object_flags == 0 && !u.hydrant && u.connectors.empty() && u.doors.empty() &&
-            u.animations.empty() && u.surface_terrain.empty()) {
+        if (only_if_relevant && u.object_flags == 0 && !u.hydrant && !u.jumppad && u.connectors.empty() &&
+            u.doors.empty() && u.animations.empty() && u.surface_terrain.empty()) {
             return; // plain scenery: nothing a unit uses
         }
         apply_seats(u, seats, key);

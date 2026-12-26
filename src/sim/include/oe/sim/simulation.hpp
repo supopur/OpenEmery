@@ -224,9 +224,9 @@ struct JumpPad {
     enum class State { Installing, Installed, Deinstalling };
     ObjectId house;
     ObjectId object;
-    State state = State::Installing;
+    State state = State::Installed;
     double ready_at = 0;
-    ObjectId picker;
+    ObjectId picker{};
     std::uint64_t pickup_serial = 0;
 };
 
@@ -1219,6 +1219,7 @@ class Simulation {
     // Equipment and hose commands (equipment.cpp); false if the command is another one.
     bool apply_equipment(const CommandMessage& message);
     bool start_equipment(Mover& m, Action& a);
+    JumpPad& ensure_jumppad(ObjectId object);
     void update_jumppads();
     void pickup_jumppad(Mover& m, Action& a, JumpPad& pad);
     void equipment_step(Mover& m, Action& a);
@@ -1419,7 +1420,7 @@ class Simulation {
     // Gives a new mover of a vehicle its seats and how it moves from SimSetup::units.
     // The commands objects made from this prototype get (SimSetup::units).
     std::vector<std::string> prototype_commands(const std::string& prototype) const;
-    void grant_child_commands(ObjectId id);
+    void apply_prototype_features(ObjectId id);
     void ensure_prototype(const std::string& prototype);
     void init_unit(Mover& m, const std::string& prototype);
     // ChangePrototype: the new prototype's commands and person role.

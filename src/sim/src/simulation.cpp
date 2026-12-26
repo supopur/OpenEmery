@@ -414,7 +414,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
                 }
             }
         }
-        grant_child_commands(id);
+        apply_prototype_features(id);
         const std::vector<model::CollisionShape>* shapes = nullptr;
         if (const auto it = setup.collision.find(lower_ascii(o.prototype));
             it != setup.collision.end() && !is_mover && !it->second.empty()) {
@@ -2380,7 +2380,7 @@ void Simulation::apply(const CommandMessage& msg) {
                     assign_radii(spec, nullptr, is_mover ? &p : nullptr);
                     const ObjectId id = world_.create(spec);
                     if (id && spec.kind == ObjectKind::OpenHouse) initialize_house_doors(id);
-                    grant_child_commands(id);
+                    apply_prototype_features(id);
                     if (is_mover) {
                         Mover& m = world_.ensure_mover(id, p);
                         m.heading = wrap_angle(c.heading);
@@ -3084,13 +3084,12 @@ std::vector<std::string> Simulation::prototype_commands(const std::string& proto
     return it != setup_.units.end() ? it->second.commands : std::vector<std::string>{};
 }
 
-// The commands of the attached child prototypes that are active, beside the object's own.
-void Simulation::grant_child_commands(ObjectId id) {
+// Register equipment placed as scenery and grant commands from active attachments.
+void Simulation::apply_prototype_features(ObjectId id) {
     const model::UnitPrototype* u = unit(id);
     const std::uint32_t slot = world_.slot(id);
-    if (!u || slot == World::kNoSlot) {
-        return;
-    }
+    if (!u || slot == World::kNoSlot) return;
+    if (u->jumppad && world_.kind(slot) == ObjectKind::Object) ensure_jumppad(id);
     for (const model::UnitChild& child : u->children) {
         if (child.name.empty() || !child_active(id, child.name)) {
             continue;
@@ -3108,9 +3107,13 @@ void Simulation::grant_child_commands(ObjectId id) {
 // machinist. A prototype nothing is known about leaves both as they are.
 void Simulation::adopt_prototype(ObjectId id, const std::string& prototype) {
     const auto it = setup_.units.find(lower_ascii(prototype));
-    if (it == setup_.units.end()) {
-        return;
+    if (it == setup_.units.end() || !it->second.jumppad) {
+        if (const auto* pad = jumppad(id); pad && pad->state == JumpPad::State::Deinstalling) {
+            apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{id, cmd::AnimOp::Stop, {}}});
+        }
+        std::erase_if(jumppads_, [id](const JumpPad& pad) { return pad.object == id; });
     }
+    if (it == setup_.units.end()) return;
     std::vector<ObjectCommand>& commands = world_.commands(world_.slot(id));
     commands.clear();
     for (const std::string& name : it->second.commands) {
@@ -3120,7 +3123,7 @@ void Simulation::adopt_prototype(ObjectId id, const std::string& prototype) {
             commands.push_back({name, true});
         }
     }
-    grant_child_commands(id);
+    apply_prototype_features(id);
     if (it->second.person) {
         persons_.change_prototype(id, *it->second.person);
     }
@@ -7645,7 +7648,7 @@ void Simulation::run_spawners() {
         if (!id) {
             continue;
         }
-        grant_child_commands(id);
+        apply_prototype_features(id);
         Mover& m = world_.ensure_mover(id, p);
         m.heading = heading;
         m.traffic = true;

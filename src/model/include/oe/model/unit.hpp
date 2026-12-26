@@ -149,6 +149,7 @@ struct UnitPrototype {
     std::uint32_t carries = 0;
     // A hydrant: a hose can be connected to it.
     bool hydrant = false;
+    bool jumppad = false; // a deployed cushion, including one placed directly on a map
     // Terrain type for walking onto this object's normal surface.
     std::string surface_terrain;
     // The prototype's `Collision` attribute: false for things that only mark a place (KH's

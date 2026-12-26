@@ -43,7 +43,14 @@ std::uint32_t Simulation::equipment(ObjectId person) const {
     return m ? m->equipment : 0;
 }
 
+JumpPad& Simulation::ensure_jumppad(ObjectId object) {
+    const auto it = std::ranges::find(jumppads_, object, &JumpPad::object);
+    if (it != jumppads_.end()) return *it;
+    return jumppads_.emplace_back(JumpPad{{}, object});
+}
+
 const JumpPad* Simulation::house_jumppad(ObjectId house) const {
+    if (!house) return nullptr;
     const auto it = std::ranges::find(jumppads_, house, &JumpPad::house);
     return it == jumppads_.end() ? nullptr : &*it;
 }
@@ -99,7 +106,9 @@ void Simulation::update_jumppads() {
 
 void Simulation::pickup_jumppad(Mover& m, Action& a, JumpPad& pad) {
     const auto slot = world_.slot(pad.object);
+    const auto* target = world_.mover(pad.object);
     if (slot == World::kNoSlot || world_.kind(m.slot) != ObjectKind::Person || m.equipment || hose_of(m.id) ||
+        (target && !target->actions.empty()) ||
         (world_.flags(slot) & (kHidden | kUnplaced)) ||
         distance_xy(world_.position(m.slot), world_.position(slot)) >=
             world_.radius_xy(m.slot) + world_.radius_xy(slot) + kPadPickupReach) {
@@ -107,6 +116,7 @@ void Simulation::pickup_jumppad(Mover& m, Action& a, JumpPad& pad) {
         return;
     }
     if (pad.state == JumpPad::State::Installed) {
+        a.phase = 1;
         pad.state = JumpPad::State::Deinstalling;
         pad.picker = m.id;
         pad.pickup_serial = a.serial;
@@ -858,8 +868,10 @@ void Simulation::equipment_step(Mover& m, Action& a) {
                 ok = world_.exists(object);
                 if (ok) {
                     // Inflation belongs to the pad. The firefighter can already walk away.
-                    jumppads_.push_back({a.other, object, JumpPad::State::Installing,
-                                         time() + kInflationSeconds, {}, 0});
+                    JumpPad& pad = ensure_jumppad(object);
+                    pad.house = a.other;
+                    pad.state = JumpPad::State::Installing;
+                    pad.ready_at = time() + kInflationSeconds;
                     a.path = m.equipment; // preserve the item for the equipment callback
                     m.equipment = 0;
                 }
