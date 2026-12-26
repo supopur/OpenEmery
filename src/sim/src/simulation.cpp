@@ -1540,7 +1540,15 @@ void Simulation::apply(const CommandMessage& msg) {
             if constexpr (std::is_same_v<T, cmd::AerialOrder>) {
                 if (system_only()) aerial_order(c);
             } else if constexpr (std::is_same_v<T, cmd::WaterOrder>) {
-                if (system_only()) water_order(c);
+                if (!system_only()) return;
+                if ((c.operation == WaterOperation::Feed || c.operation == WaterOperation::Stream) &&
+                    (!may_command(c.player, c.vehicle, &reason) || !may_command(c.player, c.person, &reason))) {
+                    rejection_ = "water connection: " + reason;
+                    events_.push_back(event::CommandRejected{c.player, static_cast<std::uint8_t>(msg.command.index()),
+                                                             rejection_});
+                    return;
+                }
+                water_order(c);
             } else if constexpr (std::is_same_v<T, cmd::MoveTo>) {
                 if (!std::isfinite(c.target.x) || !std::isfinite(c.target.y) || !std::isfinite(c.target.z)) {
                     reject("invalid target");

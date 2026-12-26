@@ -143,11 +143,12 @@ void WaterNetwork::solve(std::map<ObjectId, WaterTank>& tanks, float seconds) {
         auto& n = nodes.at(id);
         auto& t = tanks.at(id);
         t.flow = n.intake = n.demand = n.foam = n.head = 0;
-        n.available = n.enabled ? n.feed : 0;
+        const bool active = n.enabled && !n.blocked;
+        n.available = active ? n.feed : 0;
         for (auto& f : n.inputs) {
             f.requested = f.sent = 0;
             auto& src = nodes.at(f.source);
-            if (!n.enabled || !src.charged)
+            if (!active || !src.charged)
                 continue;
             WaterDemand line{};
             line.diameter = .075f;
@@ -162,9 +163,9 @@ void WaterNetwork::solve(std::map<ObjectId, WaterTank>& tanks, float seconds) {
         }
         if (n.type != SupplyType::Distributor)
             n.head = t.pressure;
-        if (n.type == SupplyType::External && n.enabled)
+        if (n.type == SupplyType::External && active)
             n.available = t.rated_flow;
-        n.available = n.enabled ? std::min(t.rated_flow, n.available + t.litres / minutes) : 0;
+        n.available = active ? std::min(t.rated_flow, n.available + t.litres / minutes) : 0;
         n.charged = n.available > 0 && n.head > 0;
     }
     for (auto& [_, s] : streams) {
@@ -188,7 +189,11 @@ void WaterNetwork::solve(std::map<ObjectId, WaterTank>& tanks, float seconds) {
     for (auto id : std::views::reverse(order)) {
         auto& n = nodes.at(id);
         auto& t = tanks.at(id);
-        float wanted = std::min(n.demand, t.rated_flow) + (t.capacity - t.litres) / minutes;
+        // The pump rating limits mixed flow, but only the water fraction
+        // has to come from the tank and upstream feeds.
+        n.foam = std::min(n.foam, t.foam / minutes);
+        const float water = std::max(0.f, n.demand - n.foam);
+        const float wanted = water * portion(t.rated_flow, n.demand) + (t.capacity - t.litres) / minutes;
         float offered = 0;
         for (auto& f : n.inputs)
             offered += f.requested;
@@ -208,7 +213,8 @@ void WaterNetwork::solve(std::map<ObjectId, WaterTank>& tanks, float seconds) {
         }
         if (n.type == SupplyType::External)
             available = t.rated_flow;
-        n.share = n.charged ? portion(std::min(t.rated_flow, available), n.demand) : 0;
+        n.share = n.charged ? std::min(portion(t.rated_flow, n.demand), portion(available, n.demand - n.foam))
+                            : 0;
         n.foam = 0;
     }
     for (auto& [_, s] : streams) {
@@ -226,7 +232,7 @@ void WaterNetwork::solve(std::map<ObjectId, WaterTank>& tanks, float seconds) {
         // Delivered flow is finished solution. Concentrate comes out of its own tank.
         const float water = std::max(0.f, t.flow - n.foam);
         float room = water + (t.capacity - t.litres) / minutes;
-        n.intake = n.enabled ? std::min(room, n.feed) : 0;
+        n.intake = n.enabled && !n.blocked ? std::min(room, n.feed) : 0;
         float offered = 0;
         for (auto& f : n.inputs)
             offered += f.sent;

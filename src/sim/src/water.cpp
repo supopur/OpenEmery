@@ -580,12 +580,11 @@ void Simulation::supply_order(const cmd::WaterOrder& c) {
         n.water_error = n.foam_error = 0;
         break;
     case Operation::Feed:
-        if (may_command(c.player, c.person) && within(c.person, hose_length()))
+        if (within(c.person, hose_length()))
             supply_.link(id, c.person, c.flow);
         break;
     case Operation::Stream:
-        if (may_command(c.player, c.person) && c.port >= 1 && c.port <= 3 && c.flow > 0 &&
-            c.foam >= 0 && c.foam <= 1) {
+        if (c.port >= 1 && c.port <= 3 && c.flow > 0 && c.foam >= 0 && c.foam <= 1) {
             auto& stream = supply_.streams[c.person];
             stream.demand = {};
             stream.source = id;
@@ -710,7 +709,9 @@ void Simulation::supply_step() {
         auto& t = water_tanks_.at(id);
         const auto slot = world_.slot(id);
         const auto at = world_.position(slot);
-        if (fire_.destroyed(id) || (world_.flags(slot) & (kHidden | kUnplaced))) {
+        const bool destroyed = fire_.destroyed(id);
+        n.blocked = destroyed || (world_.flags(slot) & (kHidden | kUnplaced));
+        if (destroyed || (n.blocked && n.type == SupplyType::Pump)) {
             t.attendant = {};
             n.enabled = false;
             n.feed = 0;
@@ -726,18 +727,21 @@ void Simulation::supply_step() {
                 n.feed = 0;
             }
         }
-        const auto removed = std::erase_if(n.inputs, [&](auto& f) {
+        for (auto& f : n.inputs) {
             auto origin = world_.position(world_.slot(f.source));
             f.rise = (at.z - origin.z) * scale;
             f.length = std::hypot(distance_xy(at, origin) * scale, f.rise);
-            return f.length > hose_length() * scale;
-        });
+        }
+        const float limit = hose_length() * scale;
+        const auto removed = std::erase_if(n.inputs, [limit](const auto& f) { return f.length > limit; });
         if (removed) supply_.order.clear();
     }
     std::erase_if(supply_.streams, [&](auto& p) { return !world_.exists(p.first); });
     for (auto& [id, stream] : supply_.streams) {
         const auto slot = world_.slot(id);
-        if (fire_.destroyed(id) || (world_.flags(slot) & (kHidden | kUnplaced))) {
+        const auto flags = world_.flags(slot);
+        const bool basket = (flags & kHidden) && world_.ladder(stream.source).basket_person == id;
+        if (fire_.destroyed(id) || (flags & kUnplaced) || ((flags & kHidden) && !basket)) {
             stream.demand = {};
             continue;
         }

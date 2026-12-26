@@ -185,6 +185,7 @@ void Supply(GameObject* v, float capacity, float foam, float rating, float bar, 
 }
 void RunPump(GameObject* v, GameObject* attendant, bool enabled, float feed) {
     auto c = order(Op::RunPump, v, attendant);
+    if (enabled && attendant && !c.person) return;
     c.open = enabled;
     c.flow = feed;
     bridge::execute(c);
