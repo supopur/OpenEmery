@@ -160,7 +160,11 @@ bool Simulation::is_submergible(Vec3 p) const {
 
 bool Simulation::water_at(Vec3 point) const {
     const auto cell = grid_.cell_at(point.x, point.y);
-    if (!cell || !grid_.water_cell(*cell) || grid_.deck_height(point.x, point.y)) return false;
+    if (!cell || !grid_.water_cell(*cell))
+        return false;
+    // On a bridge there is no water; under it there is.
+    if (const auto deck = grid_.deck_height(point.x, point.y); deck && point.z >= *deck - 50)
+        return false;
     // The flood footprint can extend under a raised casualty. Only discount
     // the water when a solid surface separates the person from it.
     if (point.z > terrain_height(point.x, point.y) + 20) {

@@ -38,4 +38,15 @@ inline float linear_gain(Vec3 to, Vec3 axis) {
            shape_lookup(kLinearUp, std::abs(to.z - axis.z) * 2);
 }
 
+// A headlight on low beam: soft sides, weak on the road right in front of the bumper and above the
+// horizon. `cone` is the cosine of its half angle.
+inline float head_gain(Vec3 to, Vec3 axis, float cone) {
+    const auto smooth = [](float a, float b, float v) {
+        const float t = std::clamp((v - a) / (b - a), 0.0f, 1.0f);
+        return t * t * (3 - 2 * t);
+    };
+    const float rise = to.z - axis.z, low = std::max(-rise, 0.0f) / 0.3f;
+    return smooth(cone, 1.0f, dot(to, axis)) * (1 - smooth(0.08f, 0.4f, rise)) / (1 + low * low);
+}
+
 } // namespace oe::render

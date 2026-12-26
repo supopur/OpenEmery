@@ -48,12 +48,13 @@
 #include "imgui_impl_sdl3.h"
 #include "imgui_impl_sdlgpu3.h"
 
-#include "oe/render/mesh_lod.hpp"
-#include "oe/render/texture_streaming.hpp"
 #include "oe/render/fire.hpp"
 #include "oe/render/math.hpp"
+#include "oe/render/mesh_lod.hpp"
+#include "oe/render/mesh_order.hpp"
 #include "oe/render/precipitation.hpp"
 #include "oe/render/target_highlight.hpp"
+#include "oe/render/texture_streaming.hpp"
 #include "oe/render/ui.hpp"
 #include "oe/render/weather_textures.hpp"
 
@@ -72,7 +73,24 @@
 #include <utility>
 #include <vector>
 
+#if defined(__unix__) || defined(__APPLE__)
+#include <sys/resource.h>
+#endif
+
 namespace oe::drivers {
+
+// NVIDIA's Linux driver keeps a file open for every fence and block of memory: a loaded map holds about
+// 1,200, more than the 1,024 a program may have by default. Past the limit Vulkan reports "out of memory".
+static void allow_open_files() {
+#if defined(__unix__) || defined(__APPLE__)
+    constexpr rlim_t kWanted = 10240; // macOS allows no more
+    rlimit files{};
+    if (getrlimit(RLIMIT_NOFILE, &files) == 0 && files.rlim_cur < kWanted) {
+        files.rlim_cur = files.rlim_max == RLIM_INFINITY ? kWanted : std::min(files.rlim_max, kWanted);
+        (void)setrlimit(RLIMIT_NOFILE, &files);
+    }
+#endif
+}
 
 class Window {
   public:
@@ -356,13 +374,16 @@ struct ShadowTextures {
     std::uint32_t resolution = 0, dynamic_resolution = 0, levels = 0;
 };
 
+constexpr int kDrySurfaces = 2;
+
 // Everything that draws into the multisampled scene, except the object lights.
 struct ScenePipelines {
     // The surface pipelines come twice: [0] plain, [1] with ray tracing, material maps and the photographic
     // style (shaders/lighting.glsl OE_PLAIN), made when a frame first needs them.
     SDL_GPUGraphicsPipeline* pipelines[2][kBucketCount] = {};
     SDL_GPUGraphicsPipeline* prepass_pipelines[kBucketCount] = {}; // depth only; the alpha-tested discard
-    SDL_GPUGraphicsPipeline* after_prepass_pipelines[2][2] = {}; // static, skinned opaque: depth equal, no write
+    // Static, skinned opaque: depth equal, no write. [kDrySurfaces]: plain, without weather (OE_DRY).
+    SDL_GPUGraphicsPipeline* after_prepass_pipelines[3][2] = {};
     SDL_GPUGraphicsPipeline* overlay_pipeline[2] = {};
     SDL_GPUGraphicsPipeline* detail_pipeline[2] = {};
     SDL_GPUGraphicsPipeline* water_pipeline[2] = {};
@@ -467,6 +488,9 @@ class SdlGpuRenderer final : public Renderer {
     const FrameStats& stats() const override { return stats_; }
     ClusterStats cluster_stats() override { return gpu_lights_.read_clusters(); }
     void set_wait_for_gpu(bool wait) override { wait_for_gpu_ = wait; }
+    void set_pipelined(bool pipelined) override { pipelined_ = pipelined; }
+    bool pipelined_ = false;
+    SDL_GPUFence* previous_fence_ = nullptr; // of the frame before (pipelined_)
     void set_vsync(bool vsync) override {
         if (!window_) {
             return;
@@ -792,6 +816,9 @@ SdlGpuRenderer::~SdlGpuRenderer() {
             (void)flush_uploads();
         }
         SDL_WaitForGPUIdle(device_);
+        if (previous_fence_) {
+            SDL_ReleaseGPUFence(device_, previous_fence_);
+        }
         if (debug_ui_enabled_) {
             ImGui_ImplSDLGPU3_Shutdown();
             ImGui_ImplSDL3_Shutdown();
@@ -895,6 +922,7 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
     if (!device_) {
         return make_error(sdl_error("SDL_CreateGPUDevice"));
     }
+    allow_open_files();
     const SDL_GPUBufferCreateInfo dummy{SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, 16, 0};
     ray_dummy_ = SDL_CreateGPUBuffer(device_, &dummy);
     if (!ray_dummy_) {
@@ -1213,6 +1241,7 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
     SDL_GPUShader* skinned_vs = make_shader(shaders::kSkinnedVert, SDL_GPU_SHADERSTAGE_VERTEX);
     SDL_GPUShader* opaque_fs =
         make_shader(full ? shaders::kMeshFrag : shaders::kMeshPlainFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
+    SDL_GPUShader* dry_fs = full ? nullptr : make_shader(shaders::kMeshDryFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     SDL_GPUShader* alpha_fs =
         make_shader(full ? shaders::kMeshAlphaFrag : shaders::kMeshAlphaPlainFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     SDL_GPUShader* overlay_vs = make_shader(shaders::kOverlayVert, SDL_GPU_SHADERSTAGE_VERTEX);
@@ -1232,16 +1261,16 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
         ui_fs_ = make_shader(shaders::kUiFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     }
     auto release = [&] {
-        for (auto* s : {mesh_vs, skinned_vs, opaque_fs, alpha_fs, overlay_vs, overlay_fs, water_fs, detail_fs,
-                        depth_fs, depth_alpha_fs, highlight_fs}) {
+        for (auto* s : {mesh_vs, skinned_vs, opaque_fs, dry_fs, alpha_fs, overlay_vs, overlay_fs, water_fs,
+                        detail_fs, depth_fs, depth_alpha_fs, highlight_fs}) {
             if (s) {
                 SDL_ReleaseGPUShader(device_, s);
             }
         }
     };
-    if (!mesh_vs || !skinned_vs || !opaque_fs || !alpha_fs || !overlay_vs || !overlay_fs || !water_fs ||
-        !detail_fs || !depth_fs || !depth_alpha_fs || !highlight_fs || !fullscreen_vs_ || !tonemap_fs_ ||
-        !ui_vs_ || !ui_fs_) {
+    if (!mesh_vs || !skinned_vs || !opaque_fs || (!full && !dry_fs) || !alpha_fs || !overlay_vs ||
+        !overlay_fs || !water_fs || !detail_fs || !depth_fs || !depth_alpha_fs || !highlight_fs ||
+        !fullscreen_vs_ || !tonemap_fs_ || !ui_vs_ || !ui_fs_) {
         const std::string error = sdl_error("SDL_CreateGPUShader");
         release();
         return make_error(error);
@@ -1376,6 +1405,13 @@ Result<void> SdlGpuRenderer::create_pipelines(int surfaces) {
         scene_.after_prepass_pipelines[surfaces][k] = create_graphics_pipeline(device_, &pi);
         if (!scene_.after_prepass_pipelines[surfaces][k]) {
             return failed();
+        }
+        if (!full) {
+            pi.fragment_shader = dry_fs;
+            scene_.after_prepass_pipelines[kDrySurfaces][k] = create_graphics_pipeline(device_, &pi);
+            if (!scene_.after_prepass_pipelines[kDrySurfaces][k]) {
+                return failed();
+            }
         }
     }
     // Overlays and water: static vertices, blended, depth tested but not written.
@@ -2691,9 +2727,18 @@ Result<std::uint32_t> SdlGpuRenderer::allocate_block(bool skinned, std::uint32_t
     return static_cast<std::uint32_t>(blocks_.size() - 1);
 }
 
-Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& mesh, bool dynamic) {
+Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& given, bool dynamic) {
     const bool skinned =
-        !mesh.skinned_vertices.empty() && mesh.skinned_vertices.size() == mesh.vertices.size();
+        !given.skinned_vertices.empty() && given.skinned_vertices.size() == given.vertices.size();
+    // A mesh that keeps its vertices is made cheaper to draw: each vertex once, in the order the GPU's
+    // caches want them. A caller may rewrite those of a dynamic one by their index.
+    const bool ordered = !dynamic && !given.lods && render::whole_triangles(given);
+    render::RenderMesh own_order;
+    if (ordered) {
+        own_order = given;
+        render::order_mesh(own_order);
+    }
+    const render::RenderMesh& mesh = ordered ? own_order : given;
     GpuMesh g;
     g.skinned = skinned;
     g.dynamic = dynamic && !skinned;
@@ -2759,9 +2804,14 @@ Result<std::uint32_t> SdlGpuRenderer::create_mesh(const render::RenderMesh& mesh
     g.shape.keep = skinned; // people are never too small to draw
     render::MeshLodData extra;
     if (mesh.allow_lod && !g.dynamic && g.shadow_contiguous && g.radius > 0 && ibytes < (1u << 27)) {
-        auto lods = render::build_mesh_lods(mesh, g.shadow_whole);
-        g.simplified = std::move(lods.levels);
-        extra = std::move(lods.extra);
+        render::MeshLods made_now;
+        if (!mesh.lods || mesh.lods->contiguous != g.shadow_whole) {
+            made_now = render::build_mesh_lods(mesh, g.shadow_whole);
+        }
+        const render::MeshLods& lods =
+            mesh.lods && mesh.lods->contiguous == g.shadow_whole ? *mesh.lods : made_now;
+        g.simplified = lods.levels;
+        extra = lods.extra;
         for (std::uint8_t level = 1; level <= render::kMeshLods; ++level) {
             const bool made = !g.simplified[level - 1u].empty();
             g.shape.level[level] = made ? level : g.shape.level[level - 1u];
@@ -3158,7 +3208,11 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
              {l.color.x, l.color.y, l.color.z},
              0.01f};
     }
-    if (auto r = gpu_lights_.upload(cmd, frame.object_lights, light_camera, extra_lights_); !r) {
+    // A rotating beacon's beam shows faintly in clear air too, and strongly in fog.
+    const bool beacon_beams = enhanced && frame.object_lights->beams;
+    if (auto r = gpu_lights_.upload(cmd, frame.object_lights, light_camera, extra_lights_,
+                                    frame.fog > 0 || beacon_beams);
+        !r) {
         return r;
     }
     gpu_lights_.record_clusters(cmd, frame.ray_links);
@@ -3392,12 +3446,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         lu.cluster_depth[3] = 1; // night
     }
     if (gpu_lights_.clustered()) {
-        lu.cluster_grid[0] = gpu_lights_.tiles_x();
-        lu.cluster_grid[1] = gpu_lights_.tiles_y();
-        lu.cluster_grid[2] = gpu_lights_.tile_size();
         lu.cluster_grid[3] = 1;
-        lu.cluster_depth[0] = kClusterNear;
-        lu.cluster_depth[1] = kClusterScale;
         lu.cluster_depth[3] = frame.object_lights->night ? 1.0f : 0.0f;
         for (std::size_t c = 0; c < 3; ++c) {
             lu.cluster_forward[c] = -frame.view.m[2][c];
@@ -3480,6 +3529,9 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     // the full surface shaders the alpha test may read moved texture coordinates (relief, a mod's
     // shader), which the pre-pass cannot know: alpha-tested surfaces are then tested and shaded at once.
     const bool prepass = depth_prepass_;
+    const bool dry =
+        surfaces == 0 && lu.ground_flags[0] == 0 && lu.ground_flags[2] == 0 && frame.ground.rain <= 0 &&
+        std::none_of(list.instances.begin(), list.instances.end(), [](const auto& i) { return i.snow > 0; });
     const auto in_prepass = [&](int bucket) {
         return prepass && (surfaces == 0 || (bucket != kStaticAlpha && bucket != kSkinnedAlpha));
     };
@@ -3513,9 +3565,10 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         }
         const bool skinned = bucket == kSkinnedOpaque || bucket == kSkinnedAlpha;
         const bool tested = bucket == kStaticAlpha || bucket == kSkinnedAlpha;
-        SDL_BindGPUGraphicsPipeline(pass, in_prepass(bucket)
-                                              ? scene_.after_prepass_pipelines[surfaces][skinned ? 1 : 0]
-                                              : scene_.pipelines[surfaces][bucket]);
+        SDL_BindGPUGraphicsPipeline(
+            pass, in_prepass(bucket)
+                      ? scene_.after_prepass_pipelines[dry ? kDrySurfaces : surfaces][skinned ? 1 : 0]
+                      : scene_.pipelines[surfaces][bucket]);
         push_frame();
         bind_shadow_maps(pass, shadows);
         if (skinned) {
@@ -3622,9 +3675,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
         gpu_ssr_.run(cmd, {target.hdr, target.dist, target.reflect, target.width, target.height}, frame);
     stats_.ssr_bytes = reflections ? gpu_ssr_.memory() : 0;
     fog_this_frame_ = false;
-    // A rotating beacon's beam shows faintly in clear air too, and strongly in fog.
-    const bool beams = frame.object_lights && frame.object_lights->beams && frame.object_lights->enhanced &&
-                       lu.cluster_grid[3] != 0;
+    const bool beams = beacon_beams && lu.cluster_grid[3] != 0;
     if ((frame.fog > 0 && (lu.cluster_grid[3] != 0 || lu.lamp_params[0] > 0)) || beams) {
         if (SDL_GPURenderPass* fog =
                 gpu_fog_.begin(cmd, target.dist, target.width, target.height, frame.fog_divide)) {
@@ -3637,8 +3688,11 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
                 fu.up[c] = frame.view.m[1][c] / frame.projection.m[1][1];
             }
             fu.forward[3] = static_cast<float>(lu.cluster_grid[3]);
-            std::copy(lu.cluster_grid, lu.cluster_grid + 4, fu.cluster_grid);
-            std::copy(lu.cluster_depth, lu.cluster_depth + 4, fu.cluster_depth);
+            fu.cluster_grid[0] = gpu_lights_.tiles_x();
+            fu.cluster_grid[1] = gpu_lights_.tiles_y();
+            fu.cluster_grid[2] = gpu_lights_.tile_size();
+            fu.cluster_depth[0] = kClusterNear;
+            fu.cluster_depth[1] = kClusterScale;
             fu.screen[0] = static_cast<float>(target.width);
             fu.screen[1] = static_cast<float>(target.height);
             std::copy(lu.lamp_map, lu.lamp_map + 4, fu.lamp_map);
@@ -3648,7 +3702,7 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
                 fu.lamp_params[0] = 0;
             }
             gpu_lamps_.bind(fog, 1);
-            gpu_lights_.bind_clusters(fog);
+            gpu_lights_.bind_volume(fog);
             gpu_fog_.draw(cmd, fog, fu);
             fog_this_frame_ = true;
         }
@@ -4894,8 +4948,13 @@ Result<void> SdlGpuRenderer::draw_and_wait(const render::FrameParams& frame, con
     if (!fence) {
         return make_error(sdl_error("SDL_SubmitGPUCommandBufferAndAcquireFence"));
     }
-    SDL_WaitForGPUFences(device_, true, &fence, 1);
-    SDL_ReleaseGPUFence(device_, fence);
+    if (pipelined_) {
+        std::swap(fence, previous_fence_);
+    }
+    if (fence) {
+        SDL_WaitForGPUFences(device_, true, &fence, 1);
+        SDL_ReleaseGPUFence(device_, fence);
+    }
     stats_.acquire_ms = ms_since(t1); // waiting for the GPU to finish the frame
     return {};
 }

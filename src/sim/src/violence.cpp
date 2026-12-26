@@ -210,7 +210,7 @@ bool Simulation::sees_target(ObjectId shooter, ObjectId target) const {
     const auto* from = world_.mover(shooter);
     const auto* to = world_.mover(target);
     if (from && to && from->house != to->house) return false;
-    return can_see(shooter, target);
+    return setup_.combat.instant_hits || can_see(shooter, target);
 }
 
 bool Simulation::target_down(ObjectId target) const {

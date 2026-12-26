@@ -145,7 +145,15 @@ TEST_CASE("sounds: technical helicopter hover uses its own loop above 15 units")
     REQUIRE(sim.sounds().size() == 1);
     CHECK(sim.sounds().front().path.ends_with("/Thwrotor01.wav"));
     const auto voice = sim.sounds().front().id;
+    // A script's stop holds until the rotor has been idle.
     sim.execute(cmd::StopSound{voice});
+    sim.tick();
+    sim.tick();
+    CHECK(sim.sounds().empty());
+    sim.execute(cmd::SetPosition{id, {0, 0, 15}});
+    sim.tick();
+    CHECK(sim.sounds().empty());
+    sim.execute(cmd::SetPosition{id, {0, 0, 16}});
     sim.tick();
     REQUIRE(sim.sounds().size() == 1);
     CHECK(sim.sounds().front().id != voice);

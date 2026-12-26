@@ -129,7 +129,7 @@ TEST_CASE("violence: a fleeing armed suspect carries out a scripted shot before 
     CHECK(sim.persons().find(suspect)->fleeing);
 }
 
-TEST_CASE("violence: the legacy mode shoots instantly and always hits, whatever stands between") {
+TEST_CASE("violence: the legacy mode shoots instantly and always hits, outside open house walls") {
     SimSetup s = setup();
     s.combat = CombatRules::legacy();
     s.combat.aim_time = 0;
@@ -151,6 +151,13 @@ TEST_CASE("violence: the legacy mode shoots instantly and always hits, whatever 
     }
     sim.execute(cmd::Shoot{a, b});
     const auto shots = run(sim, 3);
+    // Cars and other cover are ignored, the walls of an open house are not.
+    if (sim.world().mover(a)->house != sim.world().mover(b)->house) {
+        CHECK(shots.empty());
+        CHECK(health(sim, b) == doctest::Approx(1000));
+        CHECK_FALSE(sim.world().mover(a)->actions.empty()); // on the way to where it can see the target
+        return;
+    }
     REQUIRE(shots.size() == 1); // one shot per action
     CHECK(shots[0].hit == b);
     CHECK(shots[0].travel == 0);
@@ -965,10 +972,21 @@ TEST_CASE("ballistics: the legacy rules know no zones, bleeding or cover") {
     SimSetup s = setup();
     s.combat = CombatRules::legacy();
     s.combat.aim_time = 0;
-    Simulation sim(s);
+    auto map = test::flat_map();
+    bool house = false;
+    SUBCASE("a car in between") {}
+    SUBCASE("a house in between") {
+        house = true;
+        map.objects.push_back(house_at(50, {700, 0, 0}, 100));
+    }
+    Simulation sim(map, s);
     const ObjectId a = person(sim, "gangster.e4p", {0, 0, 0});
     const ObjectId b = person(sim, "", {1500, 0, 0});
-    spawn(sim, ObjectKind::Vehicle, "car.e4p", {700, 0, 0});
+    if (house) {
+        REQUIRE_FALSE(sim.can_see(a, b));
+    } else {
+        spawn(sim, ObjectKind::Vehicle, "car.e4p", {700, 0, 0});
+    }
     sim.execute(cmd::Shoot{a, b});
     const auto shots = run(sim, 2);
     REQUIRE(shots.size() == 1);

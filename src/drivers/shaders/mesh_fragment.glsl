@@ -256,7 +256,7 @@ void main() {
                 float paint_luma = photo_luma(c.rgb);
                 float glass = (1.0 - smoothstep(0.03, 0.07, paint_luma)) * (1.0 - smoothstep(0.85, 0.95, n.z));
                 bool movable = surface_snow >= 0.0; // a vehicle or prop: its own snow
-                float heavy_rain = smoothstep(0.5, 0.9, ground_params.z);
+                float heavy_rain = kDry ? 0.0 : smoothstep(0.5, 0.9, ground_params.z);
                 if ((reflect_flags.x & 4u) != 0u && glass > 0.5 && (!movable || heavy_rain > 0.0)) {
                     reflectance = 0.06 * (movable ? heavy_rain : 1.0);
                     roughness = 0.04;

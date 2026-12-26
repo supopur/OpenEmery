@@ -3,6 +3,27 @@
 Newest first. Each entry: decision, reason, rejected alternatives. Change a
 decision by adding a new entry that supersedes the old one; don't edit history.
 
+## D-158 — 2026-12-27 — Shade less: a light grid on the ground, a dry shader, targets with their own memory
+
+**Decision.** Second round on BFERF ([performance.md](performance.md) "BFERF: the renderer's costs"):
+- Surfaces find their lights in a grid of 2 m ground cells instead of screen tiles. Mod shaders that read
+  the light lists need rebuilding (mod interface 3).
+- The scene shader has a variant without ground weather, used while it is dry; shaders pass `spirv-opt`,
+  a new tool for whoever changes shaders.
+- Six detail levels, edge collapses for solid surfaces, merged and cache-ordered vertices, all on the
+  loader threads.
+- SDL's Vulkan driver gives each render target of 1 MiB and more its own allocation and says so to the
+  driver. NVIDIA compresses only those; without it clears, resolves and bandwidth cost 2.3 ms a frame.
+- SMAA's second pass runs only on edge pixels (a depth mask).
+- The game raises its limit of open files: NVIDIA's Linux driver holds over 1,200 for a large map, and at
+  the usual limit of 1,024 a window died with "out of device memory".
+- Legacy vehicles have two headlights at their lamps, with a shape of their own
+  ([presentation.md](presentation.md) "Headlights and surface lighting").
+
+**Rejected.** Small objects skipping the depth pre-pass, and a separate shader path for the common shadow
+case: measured, no gain. Coarser distant models at High: 0.3 ms for 1.5 times the threshold, not worth
+the risk of visible switching.
+
 ## D-157 — 2026-12-26 — Draw less: foliage in the pre-pass, detail per instance, render scale
 
 **Decision.** From measurements of BFERF freeplay on a GTX 1070 (28 fps at High,

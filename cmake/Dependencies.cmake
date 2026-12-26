@@ -71,7 +71,14 @@ add_library(oe::stb ALIAS oe_stb)
 # SDL3: window, input and GPU (SDL_GPU: Metal, Vulkan, D3D12). Only the viewer needs it.
 if(OE_BUILD_VIEWER)
   find_package(SDL3 3.2 CONFIG QUIET COMPONENTS SDL3)
+  if(SDL3_FOUND AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(WARNING "Using the system's SDL3 ${SDL3_VERSION}, which lacks our two Vulkan speed-ups "
+                    "(cmake/PatchSdl.cmake). For full speed configure with "
+                    "-DCMAKE_DISABLE_FIND_PACKAGE_SDL3=ON, which builds SDL with them.")
+  endif()
   if(NOT SDL3_FOUND)
+    # In the command below, so that a build folder made before a change of the patch applies it.
+    file(SHA256 ${CMAKE_CURRENT_LIST_DIR}/PatchSdl.cmake OE_SDL_PATCH)
     message(STATUS "SDL3 not found on the system, fetching 3.4.16")
     set(SDL_SHARED OFF CACHE BOOL "" FORCE)
     set(SDL_STATIC ON CACHE BOOL "" FORCE)
@@ -82,7 +89,8 @@ if(OE_BUILD_VIEWER)
     FetchContent_Declare(SDL3
       URL https://github.com/libsdl-org/SDL/releases/download/release-3.4.16/SDL3-3.4.16.tar.gz
       URL_HASH SHA256=7322236cd12090c3eb40b9728be4d49c76f66ad17d04369584d4ecad5cf77c68
-      PATCH_COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=<SOURCE_DIR> -P ${CMAKE_CURRENT_LIST_DIR}/PatchSdl.cmake
+      PATCH_COMMAND ${CMAKE_COMMAND} -DSOURCE_DIR=<SOURCE_DIR> -DPATCH=${OE_SDL_PATCH}
+                    -P ${CMAKE_CURRENT_LIST_DIR}/PatchSdl.cmake
       SYSTEM)
     FetchContent_MakeAvailable(SDL3)
   endif()

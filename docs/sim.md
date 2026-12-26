@@ -1033,7 +1033,8 @@ All numbers are **likely**; the original's are unknown.
 - `traffic_control.cpp` samples officers and stationary vehicle lights before movement.
   A stop takes precedence over redirection. Player units, responders and chase vehicles
   ignore these signals. See [traffic](#traffic) for vehicle-mounted controls.
-- **Negotiate** checks the horizontal gap throughout the conversation. A profiler
+- **Negotiate** checks the horizontal gap when the conversation starts; a started one finishes
+  even if the person walks on. A profiler
   within 100 units of a person talks for three seconds. Put other tools away first.
   An open house allows 225 units. The profiler stands outside, uses a megaphone
   and talks for five seconds. Removing either target interrupts the conversation.
@@ -1219,7 +1220,8 @@ D-132). Everything changes through commands (`cmd::Shoot`, `FistFight`, `ThrowAc
 Two rule sets (`SimSetup::combat`, `CombatRules`):
 
 - **`CombatRules::legacy()`, the original** (play observation, 2026-12-15): `instant_hits`, every
-  shot hits its target at once, nothing blocks it, one shot per `Shoot` action, no return fire,
+  shot hits its target at once, nothing blocks it (except the walls of an open house: nobody is
+  shot from the other side of them), one shot per `Shoot` action, no return fire,
   no hit zones (a person hit counts as a torso hit, power 1x), no bleeding.
 - **The default, OpenEmery's ballistic rules**, described below. **Every number below is an
   OpenEmery choice** (inspired by real weapons and bodies; 62.5 world units are about a metre,
@@ -2690,7 +2692,8 @@ hoisting and still uses ordinary transport seats for medical helicopter lifts.
 HeliFollow reports arrival once, within 1000 horizontal
 units and more than 15 units above the ground. In free play a police
 helicopter within that distance of an occupied getaway car, and at least half
-its cruise height up, clears both queues and the occupants bail out. A follow
+its cruise height up, that has had the moving car in sight for 1 s clears both queues and the
+occupants bail out. A follow
 climbs to cruise height even when the target is near. Other follows keep tracking the target within 400 units until another order.
 A landing stage is free when no vehicle stands in its circle.
 `GetValidLandingAngle` and the coordinate overload `IsValidLandingPosition`
@@ -2721,7 +2724,7 @@ second. Descent starts at 600 units per second and eases below 500 units
 of clearance to a minimum of 100 units per second.
 
 Flight steps test the proposed pose against fixed obstacles, people and vehicles
-at that height. A blocked descent waits half a second before trying to regain
+at that height. A blocked descent holds for 4 s before trying to regain
 cruising height at 600 units per second and failing the order. If the climb
 is also blocked it holds at the last clear position. The simulation treats
 the highest landing surface below the aircraft as ground, including a deck
@@ -3287,7 +3290,8 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
 - **Level crossings** (`freeplay_trains.cpp`). For train N, crossing I (0–9)
   pairs `railgate_aI_N` with `railgate_bI_N`. The two sides can have
   `railgatelight_` lamps and `railgatearea_` virtual objects with the same suffixes.
-  During a run, pedestrians following paths wait in the `railtrigger_I_N` strips.
+  During a run, pedestrians following paths wait in the `railtrigger_I_N` strips
+  (player units and squad members are never held).
   Those already between the arms can finish crossing. Each moving arm
   plays its own sound at its location.
   Every ten ticks the lamps turn red and each arm checks its own area. A person
@@ -3318,8 +3322,9 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
 - **Water rescue** (`EFPEventSuicideDrowning`, `freeplay_rescues.cpp`). The director
   picks an outdoor civilian, then looks for the nearest `drowning*` path within
   `MaxDistance` metres (one metre by default). The walk reserves a call slot.
-  Interrupting it cancels the setup without a dispatch. The call appears when
-  the civilian reaches the bank and jumps. OpenEmery projects the last leg
+  Interrupting the walk or the jump cancels the setup without a dispatch. The
+  civilian jumps at the bank and the call appears after the splashdown, where
+  they landed. OpenEmery projects the last leg
   another 200 world units and requires water there with no bridge deck.
   Injury and life loss start on entry. Pickup ends drowning and preserves the
   remaining life. The call stays open until the patient leaves the map.
@@ -3363,7 +3368,8 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   map, where indoor pedestrian traffic is still missing.
 - **Bank exit.** After `TimeInBank` (default 15 seconds) the robber releases
   the residents, leaves on foot and heads for the nearest `escapepath*`.
-  Arrest or removal resolves the call. Finishing the escape route fails it.
+  Arrest or removal resolves the call: arrest succeeds, removal without custody
+  counts as got away and fails. Finishing the escape route fails it.
   A dead robber fails it after the same cleanup delay as a dead car thief.
 - **Getaway demand.** A hostage site accepts a megaphone. The initial window
   is 300 seconds. The first completed negotiation at that building shows

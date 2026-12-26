@@ -1,6 +1,8 @@
 #include "oe/render/mesh_lod.hpp"
 
 #include "oe/render/math.hpp"
+#include "oe/render/mesh_order.hpp"
+#include "oe/render/mesh_simplify.hpp"
 
 #include <algorithm>
 #include <bit>
@@ -19,10 +21,16 @@ constexpr auto kNoKey = std::numeric_limits<std::uint64_t>::max();
 // alpha-tested too, but their faces touch.)
 constexpr std::uint32_t kLeafTriangles = 16;
 constexpr float kLeafSize = 0.3f;
-constexpr std::size_t kLeafPieces = 64;
+constexpr std::size_t kLeafPieces = 32;
+constexpr float kFewestLeaves = 16; // that a level keeps
 constexpr float kLeafShare = 0.7f;
 
-constexpr std::uint64_t kLeastSaved = 256; // triangles; a simpler copy of a small model saves nothing
+// A level must drop so many triangles and leave at most this share of the finer one's. Small models
+// matter too: hundreds of the same lamp or bush stand on a map.
+constexpr std::uint64_t kLeastSaved = 32;
+constexpr double kMostKept = 0.7;
+// Collapsing edges moves the surface by up to this share of a cluster, on top of the finer levels.
+constexpr float kCollapseError = 0.35f;
 constexpr float kSameUv = 1.0f / 32;       // of the texture: corners closer than this look the same
 
 // An open-addressed table of 64-bit keys.
@@ -141,6 +149,7 @@ bool thin_foliage(const RenderMesh& mesh, const Submesh& sm, float width, float 
         static_cast<float>(leaf_triangles) < kLeafShare * static_cast<float>(sm.index_count / 3)) {
         return false;
     }
+    share = std::max(share, kFewestLeaves / static_cast<float>(leaves));
     if (share >= 1) {
         return true; // every leaf: nothing to add
     }
@@ -180,9 +189,10 @@ float projected_diameter(Vec3 center, float radius, const Mat4& view, float foca
     return largest;
 }
 
-std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, const MeshLodSpec& spec, MeshLodData& extra) {
+std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, const MeshLodSpec& spec, MeshLodData& extra,
+                                    std::vector<std::vector<std::uint32_t>>* finer) {
     const unsigned cells = spec.cells;
-    if (cells < 2 || cells > 1024 || mesh.indices.size() < 288) {
+    if (cells < 2 || cells > 1024 || mesh.indices.size() < 96) {
         return {};
     }
     // The vertices' own box: `bounds` may be the file's, and corners outside the grid would all fall
@@ -256,8 +266,12 @@ std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, const MeshLodSpec& s
     };
     const auto start = extra.indices.size();
     auto ranges = mesh.submeshes;
-    for (auto& sm : ranges) {
-        if (sm.index_count < 96 || sm.index_count % 3 != 0 || sm.material >= mesh.materials.size() ||
+    if (finer) {
+        finer->resize(ranges.size());
+    }
+    for (std::size_t s = 0; s < ranges.size(); ++s) {
+        Submesh& sm = ranges[s];
+        if (sm.index_count < 48 || sm.index_count % 3 != 0 || sm.material >= mesh.materials.size() ||
             mesh.materials[sm.material].alpha == AlphaMode::Blend ||
             mesh.materials[sm.material].shading != Shading::Surface) {
             continue;
@@ -279,6 +293,20 @@ std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, const MeshLodSpec& s
                 }
             }
         }
+        if (!foliage && finer && !skinned) {
+            std::vector<std::uint32_t>& chain = (*finer)[s];
+            const auto from = chain.empty() ? std::span(mesh.indices).subspan(sm.first_index, sm.index_count)
+                                            : std::span<const std::uint32_t>(chain);
+            SimplifyParams params;
+            params.max_error = kCollapseError / scale;
+            chain = simplify(mesh.vertices, from, params);
+            const auto clustered = extra.indices.size() - base;
+            if (clustered < 3 || chain.size() <= clustered) {
+                extra.vertices.resize(base_vertices);
+                extra.indices.resize(base);
+                extra.indices.insert(extra.indices.end(), chain.begin(), chain.end());
+            }
+        }
         const auto count = extra.indices.size() - base;
         if (count < 3 || count > sm.index_count * 3ull / 4) {
             extra.indices.resize(base);
@@ -293,6 +321,8 @@ std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, const MeshLodSpec& s
 
 MeshLods build_mesh_lods(const RenderMesh& mesh, bool contiguous) {
     MeshLods out;
+    out.contiguous = contiguous;
+    std::vector<std::vector<std::uint32_t>> collapsed;
     const auto total = [](const std::vector<Submesh>& parts) {
         std::uint64_t n = 0;
         for (const auto& sm : parts) {
@@ -304,10 +334,10 @@ MeshLods build_mesh_lods(const RenderMesh& mesh, bool contiguous) {
     for (unsigned level = 0; level < kMeshLods; ++level) {
         const auto start = out.extra.indices.size();
         const auto start_vertices = out.extra.vertices.size();
-        auto parts = build_mesh_lod(mesh, kMeshLodSpecs[level], out.extra);
+        auto parts = build_mesh_lod(mesh, kMeshLodSpecs[level], out.extra, &collapsed);
         const auto count = total(parts);
-        // A level must earn its memory: half the triangles, and enough of them.
-        if (parts.empty() || count > finer / 2 || finer - count < kLeastSaved * 3) {
+        if (parts.empty() || static_cast<double>(count) > kMostKept * static_cast<double>(finer) ||
+            finer - count < kLeastSaved * 3) {
             out.extra.indices.resize(start);
             out.extra.vertices.resize(start_vertices);
             continue;
@@ -328,7 +358,44 @@ MeshLods build_mesh_lods(const RenderMesh& mesh, bool contiguous) {
         finer = count;
         out.levels[level] = std::move(parts);
     }
+    // In the order the GPU's vertex cache wants, like the mesh itself.
+    const auto vertices = static_cast<std::uint32_t>(mesh.vertices.size() + out.extra.vertices.size());
+    for (const auto& level : out.levels) {
+        for (const Submesh& sm : level) {
+            if (sm.first_index >= mesh.indices.size() && sm.material < mesh.materials.size() &&
+                mesh.materials[sm.material].alpha != AlphaMode::Blend) {
+                order_for_cache(std::span(out.extra.indices)
+                                    .subspan(sm.first_index - mesh.indices.size(), sm.index_count),
+                                vertices);
+            }
+        }
+    }
     return out;
+}
+
+bool casts_whole(const RenderMesh& mesh) {
+    std::uint64_t next = mesh.submeshes.empty() ? 0 : mesh.submeshes.front().first_index;
+    for (const Submesh& sm : mesh.submeshes) {
+        if (sm.first_index != next || (sm.material < mesh.materials.size() &&
+                                       (mesh.materials[sm.material].alpha == AlphaMode::Test ||
+                                        mesh.materials[sm.material].shading == Shading::Glass))) {
+            return false;
+        }
+        next += sm.index_count;
+    }
+    return !mesh.submeshes.empty();
+}
+
+void prepare_mesh(RenderMesh& mesh) {
+    mesh.lods.reset();
+    if (mesh.indices.empty() || !whole_triangles(mesh)) {
+        return;
+    }
+    if (mesh.skinned_vertices.empty()) {
+        order_mesh(mesh);
+    }
+    mesh.lods = std::make_shared<const MeshLods>(mesh.allow_lod ? build_mesh_lods(mesh, casts_whole(mesh))
+                                                                : MeshLods{});
 }
 
 float split_by_lod(const DrawList& list, const DrawRange& range, const LodShape& shape, const Mat4& view,

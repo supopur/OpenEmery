@@ -9,6 +9,7 @@
 #include "oe/model/mesh.hpp"
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace oe::render {
@@ -92,6 +93,8 @@ struct Submesh {
     std::uint32_t material = 0; // index into RenderMesh::materials
 };
 
+struct MeshLods;
+
 struct RenderMesh {
     std::vector<Vertex> vertices; // for skinned meshes: posed in the bind pose, or as stored
     // Non-empty for meshes skinned on the GPU: one entry per entry of `vertices`.
@@ -101,6 +104,9 @@ struct RenderMesh {
     std::vector<Material> materials;
     Aabb bounds;
     bool allow_lod = false; // only self-contained models, never terrain chunks with shared edges
+    // Set by prepare_mesh (mesh_lod.hpp), on a loader's thread: the renderer then does neither the ordering
+    // nor the levels again. Whoever changes the vertices, indices or submeshes afterwards clears it.
+    std::shared_ptr<const MeshLods> lods;
 };
 
 // Two-sided triangle hit on a rigid instance. Returns limit when the ray misses.

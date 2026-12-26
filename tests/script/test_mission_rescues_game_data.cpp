@@ -192,7 +192,8 @@ TEST_CASE("campaign: Mission 08 flood rescue objectives with forced setup" *
             order(scene, rescue, expected, person);
             REQUIRE_FALSE(world.mover(rescue)->actions.empty());
             REQUIRE(scene.until([&] { return world.mover(person)->vehicle == rescue; }, 240));
-            scene.teleport(rescue, staging);
+            // On the bank: a stretcher needs dry ground, and barrels explode in the flood.
+            scene.teleport(rescue, *bank);
             // Landing is forced. The stretcher uses its own handover command.
             if (world.mover(rescue)->stretcher_patient == person) {
                 order(scene, rescue, "UnfastenPerson", rescue);

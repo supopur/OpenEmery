@@ -14,8 +14,11 @@
 | Internet on the first configure | Missing libraries are downloaded at pinned versions |
 
 Optional: [ccache](https://ccache.dev/) (used automatically, much faster rebuilds), Python 3
-(research tools and code generators in `tools/`), `glslangValidator` and `spirv-cross` (only
-if you change shaders).
+(research tools and code generators in `tools/`), `glslangValidator`, `spirv-cross` and
+`spirv-opt` (the package `spirv-tools`; only if you change shaders).
+
+On Linux the build warns when it finds a system SDL3: that one lacks our two speed-ups
+(`cmake/PatchSdl.cmake`, D-157, D-158). `-DCMAKE_DISABLE_FIND_PACKAGE_SDL3=ON` fetches and patches it instead.
 
 The libraries (utf8proc, zlib, pugixml, toml++, SDL3, Dear ImGui, Jolt Physics, Recast Navigation, stb, cgltf, pl_mpeg,
 minimp3, doctest, Boost.Beast, mdns.h and OpenSSL 3 or 4 with a LibreSSL fallback) need no

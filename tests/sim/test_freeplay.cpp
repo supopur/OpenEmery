@@ -1093,18 +1093,31 @@ TEST_CASE("sim freeplay: water rescue starts at the bank and stays open through 
     sim.execute(cmd::SetEventFrequency{0});
     run_rescue(sim, 1);
     CHECK(sim.freeplay_tasks().empty());
-    for (int i = 0; i < 160 && sim.freeplay_events().empty(); ++i) sim.tick();
-    REQUIRE(sim.freeplay_events().size() == 1);
-    CHECK(sim.freeplay_events().front().target == person);
-    CHECK(sim.freeplay_events().front().position.y == doctest::Approx(200));
+    const auto in_jump = [&] {
+        return std::ranges::any_of(w.mover(person)->actions, [](const auto& a) {
+            return a.type == Action::Type::Order && static_cast<OrderKind>(a.mode) == OrderKind::Jump;
+        });
+    };
+    for (int i = 0; i < 160 && !in_jump(); ++i)
+        sim.tick();
+    REQUIRE(in_jump());
+    CHECK(sim.freeplay_events().empty()); // the call waits for the splashdown
     CHECK_FALSE(sim.persons().find(person)->drowning());
     SUBCASE("cancelling the jump cannot leave a permanent rescue on dry land") {
         sim.execute(cmd::ClearActions{person});
-        sim.tick();
+        run_rescue(sim, 2);
         CHECK(sim.freeplay_events().empty());
-        CHECK(sim.freeplay_score() == -4);
+        CHECK(sim.freeplay_tasks().empty());
+        CHECK(sim.freeplay_score() == 0);
+        CHECK_FALSE(sim.persons().find(person)->drowning());
         return;
     }
+    for (int i = 0; i < 160 && sim.freeplay_events().empty(); ++i)
+        sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().target == person);
+    // Announced from where the person landed, 200 units beyond the bank at y = 200.
+    CHECK(sim.freeplay_events().front().position.y == doctest::Approx(0));
     run_rescue(sim, 1);
     REQUIRE(sim.persons().find(person)->drowning());
     CHECK(sim.persons().find(person)->injured);
@@ -2201,8 +2214,12 @@ TEST_CASE("sim freeplay: amok driving hands the chase to the driver and waits fo
         CHECK(sim.money() == -90);
     }
     SUBCASE("stopping alone gives no points and arrest is remembered until removal") {
+        // The helicopter must see the moving car for a whole second, so it starts near enough to
+        // keep up. The other traffic waits, or it would hold the car up on the same road.
+        sim.execute(cmd::ClearActions{squad});
+        sim.execute(cmd::ClearActions{train});
         const auto heli = sim.world().next_id();
-        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "police_heli", "", {-600, 0, 0}, 0, kHostPlayer});
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "police_heli", "", {400, 300, 0}, 0, kHostPlayer});
         sim.execute(cmd::WaterAirAction{heli, WaterAirKind::HeliFollow, car, 0, ActionInsert::NewList});
         for (int i = 0; i < 80 && sim.world().mover(driver) && sim.world().mover(driver)->vehicle; ++i)
             sim.tick();
@@ -2404,13 +2421,35 @@ TEST_CASE("sim freeplay: a natural noon pays earnings once up to the budget cap"
     CHECK(capped.money() == 75000);
 }
 
+namespace {
+// A map charge "bomb": one BombExplosion fire point that burns out fast and blasts.
+void add_bomb_charge(SimSetup& setup, model::FireMaterials& materials) {
+    auto mat = materials.materials.front();
+    mat.name = "BombExplosion";
+    mat.growth_time = 0.1f;
+    mat.burn_time = 0.5f;
+    mat.explodes = true;
+    mat.force = 5000.0f;
+    mat.force_radius = 600.0f;
+    materials.materials.push_back(mat);
+    setup.fire.materials = &materials;
+    setup.fire.original = true; // as in a game: the charge burns for its material's own time
+    auto proto = setup.fire.prototypes.at("crate.e4p");
+    proto.children.front().material = "BombExplosion";
+    setup.fire.prototypes["bomb"] = proto;
+}
+} // namespace
+
 TEST_CASE("sim freeplay: bomber spawns fleeing gangster and resolves on arrest before detonation") {
     auto setup = make_freeplay_setup(55);
     auto& ev = setup.freeplay_params->events.front();
     ev.name = "EFPBomber";
     ev.worth = 250;
-    ev.params["MinTimeToExplosion"] = "10";
-    ev.params["MaxTimeToExplosion"] = "10";
+    ev.params["MinBombTime"] = "10";
+    ev.params["MaxBombTime"] = "10";
+    ev.params["Armed"] = "0";
+    model::FireMaterials materials = *setup.fire.materials;
+    add_bomb_charge(setup, materials);
 
     model::UnitPrototype cop_proto;
     cop_proto.person = model::PersonPrototype{};
@@ -2422,6 +2461,8 @@ TEST_CASE("sim freeplay: bomber spawns fleeing gangster and resolves on arrest b
     Simulation sim(setup);
     const auto house = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::House, "crate.e4p", "target_house", {600, 0, 0}, 0, kNoPlayer});
+    const auto charge = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Object, "bomb", "", {800, 0, 0}, 0, kNoPlayer});
     const auto bomber = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::Person, "", "civilian", {0, 0, 0}, 0, kNoPlayer});
     const auto cop = sim.world().next_id();
@@ -2453,6 +2494,7 @@ TEST_CASE("sim freeplay: bomber spawns fleeing gangster and resolves on arrest b
     REQUIRE(sim.freeplay_tasks().size() == 1);
     CHECK(sim.freeplay_tasks().front().state == TaskState::Complete);
     CHECK(!sim.fire().is_burning(house));
+    CHECK_FALSE(sim.fire().is_burning(charge));
 
     Snapshot after;
     sim.write_snapshot(after);
@@ -2467,12 +2509,15 @@ TEST_CASE("sim freeplay: bomber detonates on fuse expiry, ignites building, and 
     auto& ev = setup.freeplay_params->events.front();
     ev.name = "EFPBomber";
     ev.worth = 250;
-    ev.params["MinTimeToExplosion"] = "0.5";
-    ev.params["MaxTimeToExplosion"] = "0.5";
+    ev.params["MinBombTime"] = "0.5";
+    ev.params["MaxBombTime"] = "0.5";
+    model::FireMaterials materials = *setup.fire.materials;
+    add_bomb_charge(setup, materials);
 
     Simulation sim(setup);
     const auto house = sim.world().next_id();
-    sim.execute(cmd::Spawn{ObjectKind::House, "crate.e4p", "target_house", {800, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::House, "crate.e4p", "target_house", {850, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Object, "bomb", "", {800, 0, 0}, 0, kNoPlayer});
     const auto bomber = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::Person, "", "civilian", {0, 0, 0}, 0, kNoPlayer});
 
@@ -2481,11 +2526,16 @@ TEST_CASE("sim freeplay: bomber detonates on fuse expiry, ignites building, and 
     CHECK(sim.freeplay_events().front().target == bomber);
     sim.execute(cmd::SetEventFrequency{0});
 
-    // Advance past the 0.5s fuse while the bomber is still alive and unarrested.
-    for (int i = 0; i < 20; ++i) sim.tick();
+    // Past the 0.5 s fuse, with the bomber alive and at large, the charge burns through and blasts.
+    for (int i = 0; i < 60; ++i)
+        sim.tick();
 
     CHECK(sim.fire().is_burning(house));
-    CHECK(sim.freeplay_events().size() == 1);
+    // The call fails as soon as the fuse runs out.
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_score() == -250);
+    REQUIRE(sim.freeplay_tasks().size() == 1);
+    CHECK(sim.freeplay_tasks().front().state == TaskState::Failed);
 
     Snapshot after_blast;
     sim.write_snapshot(after_blast);
@@ -2499,7 +2549,7 @@ TEST_CASE("sim freeplay: bomber detonates on fuse expiry, ignites building, and 
     }
     CHECK(exploded_at_house);
 
-    // Resolving the bomber after detonation closes the call as failed.
+    // Dealing with the bomber afterwards changes nothing.
     sim.execute(cmd::KillPerson{bomber, InjuryReason::Shot});
     sim.tick();
     CHECK(sim.freeplay_events().empty());

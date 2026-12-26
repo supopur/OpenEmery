@@ -272,12 +272,17 @@ TEST_CASE("water air: a helicopter checks each descent step and does not climb t
     CHECK(at().z < 900);
     CHECK(at().z >= 440);
     SUBCASE("climb clear") {
-        run(sim, 4);
+        // It waits above the obstruction for a few seconds before it gives up.
+        run(sim, 3.5f);
+        CHECK(at().z >= 440);
+        CHECK(at().z <= 460);
+        CHECK_FALSE(sim.world().mover(heli)->actions.empty());
+        run(sim, 2.5f);
         CHECK(at().z == Simulation::kFlyHeight);
     }
     SUBCASE("hold between the two obstructions") {
         spawn(sim, ObjectKind::Vehicle, "heli.e4p", {0, 0, 800});
-        run(sim, 4);
+        run(sim, 6);
         CHECK(at().z >= 440);
         CHECK(at().z <= 625);
     }
@@ -402,13 +407,22 @@ TEST_CASE("water air: only a free play police helicopter stops a getaway at foll
         options.units["heli.e4p"].type = model::vehicle_type::kThwRescueHeli;
     }
     SUBCASE("ordinary traffic keeps its orders") { getaway = false; }
+    bool driving = true;
+    SUBCASE("a getaway still waiting at the scene is not a chase") {
+        driving = false;
+    }
     Simulation sim(water_map(), options);
     const auto car = spawn(sim, ObjectKind::Vehicle, "car", {0, 1000, 0});
     const auto driver = spawn(sim, ObjectKind::Person, "p.e4p", {0, 1000, 0});
     sim.execute(cmd::SetPersonValue{driver, PersonValue::Role, static_cast<float>(PersonRole::Gangster)});
     sim.execute(cmd::AddPassenger{car, driver});
     if (getaway) sim.execute(cmd::SetVehicleRole{car, model::vehicle_type::kGangsterGetaway});
-    sim.execute(cmd::Wait{car, 30});
+    if (driving) {
+        sim.execute(cmd::SetMaxSpeed{car, 100});
+        sim.execute(cmd::MoveTo{car, {3000, 1000, 0}, ActionInsert::NewList});
+    } else {
+        sim.execute(cmd::Wait{car, 30});
+    }
     const auto heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {1000, 1000, 0});
     sim.execute(cmd::WaterAirAction{heli, WaterAirKind::HeliFollow, car, 0, ActionInsert::NewList});
     sim.tick();
@@ -417,7 +431,8 @@ TEST_CASE("water air: only a free play police helicopter stops a getaway at foll
     run(sim, 0.6f);
     CHECK_FALSE(sim.world().mover(car)->gave_up); // barely off the ground
     run(sim, 6);
-    if (options.freeplay && getaway && options.units["heli.e4p"].type == model::vehicle_type::kPoliceHeli) {
+    if (options.freeplay && getaway && driving &&
+        options.units["heli.e4p"].type == model::vehicle_type::kPoliceHeli) {
         CHECK(sim.follow_target(heli) == kNoObject);
         CHECK(sim.world().mover(car)->gave_up);
         CHECK(sim.world().mover(car)->actions.empty());

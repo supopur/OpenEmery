@@ -622,7 +622,9 @@ TEST_CASE("sim freeplay: bank robbery and hostage demands share only the indoor 
             sim.tick();
             CHECK(sim.freeplay_events().empty());
             CHECK(sim.persons().find(resident)->behaviour == 0);
-            CHECK(sim.money() == 70);
+            // Gone without having been arrested counts as got away.
+            CHECK(sim.money() == -70);
+            CHECK(sim.freeplay_score() == -100);
             return;
         }
     } else {
@@ -832,13 +834,18 @@ TEST_CASE("sim freeplay: rabid dog picks an animal near a civilian and resolves 
 }
 
 TEST_CASE("sim freeplay: demonstration uses demotarget/demoarea pairs and escalates all members") {
-    Simulation sim(freeplay_setup("EFPDemonstration", {{"MaxDistance", "20"},
-                                                       {"MaxAttractRadius", "25"},
-                                                       {"MaxDemonstrants", "4"},
-                                                       {"MaxMolCockTime", "2"},
-                                                       {"CalmDownTime", "60"}}));
+    auto map = test::flat_map();
+    auto& area = map.entities.emplace_back();
+    area.kind = model::MapEntityKind::VirtualObject;
+    area.name = "demoarea_plaza";
+    area.area.emplace().points = {{350, -50, 0}, {450, -50, 0}, {450, 50, 0}, {350, 50, 0}};
+    // MaxDistance 2 is 200 units: only the first civilian is near the demo target.
+    Simulation sim(map, freeplay_setup("EFPDemonstration", {{"MaxDistance", "2"},
+                                                            {"MaxAttractRadius", "25"},
+                                                            {"MaxDemonstrants", "4"},
+                                                            {"MaxMolCockTime", "2"},
+                                                            {"CalmDownTime", "60"}}));
     sim.execute(cmd::Spawn{ObjectKind::Object, "", "demotarget_plaza", {0, 0, 0}, 0, kNoPlayer});
-    sim.execute(cmd::Spawn{ObjectKind::Object, "", "demoarea_plaza", {400, 0, 0}, 0, kNoPlayer});
     const ObjectId near_civ = person(sim, "", {100, 0, 0});
     person(sim, "", {420, 0, 0});
     person(sim, "", {440, 0, 0});
@@ -847,6 +854,8 @@ TEST_CASE("sim freeplay: demonstration uses demotarget/demoarea pairs and escala
     REQUIRE(sim.freeplay_events().size() == 1);
     CHECK(sim.freeplay_events().front().target == near_civ);
     CHECK(sim.freeplay_events().front().target != far_civ);
+    CHECK(sim.freeplay_events().front().position.x == doctest::Approx(400));
+    CHECK(sim.freeplay_events().front().position.y == doctest::Approx(0));
     run(sim, 5);
     CHECK(sim.persons().find(near_civ)->role == PersonRole::Gangster);
 }
@@ -869,6 +878,7 @@ TEST_CASE("sim freeplay: demonstration equips banners, plays curse animation, an
     int curse_count = 0;
     bool has_sign_01 = false;
     bool has_sign_02 = false;
+    bool has_sign_03 = false;
     for (const ObjectId id : civs) {
         const Mover* m = sim.world().mover(id);
         REQUIRE(m != nullptr);
@@ -881,13 +891,17 @@ TEST_CASE("sim freeplay: demonstration equips banners, plays curse animation, an
         if (m->equipment == model::kEquipDemoSign02) {
             has_sign_02 = true;
         }
+        if (m->equipment == model::kEquipDemoSign03) {
+            has_sign_03 = true;
+        }
         if (m->animation != 0 && sim.animation_name(m->animation) == "curse") {
             ++curse_count;
         }
     }
-    CHECK(sign_count == 2);
+    CHECK(sign_count == 8); // every empty-handed demonstrator carries one
     CHECK(has_sign_01);
     CHECK(has_sign_02);
+    CHECK(has_sign_03);
     CHECK(curse_count >= 1);
 
     const bool has_crowd_sound = std::any_of(sim.sounds().begin(), sim.sounds().end(), [](const ScriptSound& s) {

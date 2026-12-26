@@ -164,16 +164,16 @@ VoiceId Engine::play_stream(std::unique_ptr<model::SoundStream> source, const Vo
     fill(*s); // decode the beginning now, so the voice starts without a gap
     VoiceParams p = params;
     p.start_seconds = 0; // done by skipping frames
-    VoiceHandle handle = start(nullptr, s, p);
-    if (!handle) {
-        return {};
+    const VoiceId voice = start(nullptr, s, p);
+    if (!voice.valid()) {
+        return {}; // no voice free: nothing would ever read the stream
     }
     {
         std::lock_guard lock(streams_mutex_);
         streams_.push_back(std::move(s));
     }
     streams_wake_.notify_one();
-    return handle;
+    return voice;
 }
 
 // Decodes into the ring until it is full. Runs on the streaming thread, or on the

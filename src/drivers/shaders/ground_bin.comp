@@ -1,0 +1,70 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// Fills the ground grid (cluster_common.glsl): one group per block of 8 x 8 cells finds the lights that
+// touch the block, then every thread lists those that touch its own cell, in increasing order, so that
+// a full list drops the same lights on every GPU.
+
+#include "cluster_common.glsl"
+
+layout(local_size_x = 64) in;
+
+layout(std430, set = 0, binding = 0) readonly buffer Bounds {
+    LightBounds light_bounds[];
+};
+
+layout(std430, set = 1, binding = 0) writeonly buffer ClusterCounts {
+    uint cluster_counts[];
+};
+layout(std430, set = 1, binding = 1) writeonly buffer ClusterIndices {
+    uint cluster_indices[];
+};
+
+layout(set = 2, binding = 0) uniform ClusterGrid {
+    uvec4 tiles; // w: all lights
+};
+
+const uint batch = 512u;
+shared uint hits[batch / 32u];
+
+// True if the circle (xy, z: radius) touches the square around `middle`, on the wrapped plane.
+bool touches(vec3 circle, vec2 middle, float half_side) {
+    const float period = float(GROUND_SIDE) * GROUND_CELL;
+    vec2 d = circle.xy - middle;
+    d = max(abs(d - period * round(d / period)) - half_side, vec2(0.0));
+    return dot(d, d) <= circle.z * circle.z;
+}
+
+void main() {
+    uint lane = gl_LocalInvocationID.x;
+    const float block = float(GROUND_BLOCK) * GROUND_CELL;
+    vec2 block_middle = (vec2(gl_WorkGroupID.xy) + 0.5) * block;
+    uvec2 cell = gl_WorkGroupID.xy * GROUND_BLOCK + uvec2(lane % GROUND_BLOCK, lane / GROUND_BLOCK);
+    vec2 middle = (vec2(cell) + 0.5) * GROUND_CELL;
+    uint c = cell.y * GROUND_SIDE + cell.x;
+    uint count = 0u;
+    uint word_open = 0u; // the half-filled word
+    for (uint base = 0u; base < tiles.w; base += batch) {
+        if (lane < batch / 32u) hits[lane] = 0u;
+        barrier();
+        for (uint j = lane; j < batch && base + j < tiles.w; j += gl_WorkGroupSize.x) {
+            vec3 circle = light_bounds[base + j].ground.xyz;
+            if (circle.z >= 0.0 && touches(circle, block_middle, 0.5 * block)) {
+                atomicOr(hits[j >> 5], 1u << (j & 31u));
+            }
+        }
+        barrier();
+        for (uint word = 0u; word < batch / 32u; ++word) {
+            for (uint bits = hits[word]; bits != 0u; bits &= bits - 1u) {
+                uint i = base + word * 32u + uint(findLSB(bits));
+                if (!touches(light_bounds[i].ground.xyz, middle, 0.5 * GROUND_CELL)) continue;
+                if (count < GROUND_CAPACITY) {
+                    word_open = (count & 1u) == 0u ? i : word_open | i << 16;
+                    cluster_indices[c * (GROUND_CAPACITY / 2u) + (count >> 1)] = word_open;
+                }
+                ++count; // count overflow for the debug HUD
+            }
+        }
+        barrier(); // all readers finished before the next batch clears hits
+    }
+    cluster_counts[c] = count;
+}

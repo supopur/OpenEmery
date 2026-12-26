@@ -98,14 +98,15 @@ TEST_CASE("foam exhaustion scales just the foam discharges and keeps fractional 
     f.open(a, x, 120, .1f);
     f.open(a, y, 60);
     f.tick();
-    CHECK(f.tanks[a].litres == doctest::Approx(9998));
+    // 120 L of solution per minute, 6 of them concentrate from the foam tank.
+    CHECK(std::abs(f.tanks[a].litres - 9998.1f) < .001f);
     CHECK(f.tanks[a].foam == doctest::Approx(0));
     CHECK(f.network.streams[x].demand.delivered == doctest::Approx(60));
     f.tick();
     CHECK(f.tanks[a].flow == doctest::Approx(60));
     for (int i = 0; i < 1200; ++i)
         f.tick(.05f);
-    CHECK(std::abs(f.tanks[a].litres - 9937.f) < .001f);
+    CHECK(std::abs(f.tanks[a].litres - 9937.1f) < .001f);
 }
 
 TEST_CASE("water supply includes independent pumps registered after startup") {

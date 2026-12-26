@@ -32,6 +32,21 @@ TEST_CASE("campaign: Mission 17 laboratory objectives with forced setup" *
         // control only once it has opened the laboratory.
         REQUIRE(world.lights(generator).special);
         REQUIRE_FALSE(world.lights(control).special);
+        // Debris blocks the generator switch: the script makes it usable once that is gone.
+        // Moving the debris is forced here.
+        REQUIRE((s.object_flags(generator) & 4u) == 0); // OF_USABLE
+        std::vector<sim::ObjectId> blockers;
+        for (std::uint32_t slot = 0; slot < world.size(); ++slot) {
+            if (world.name(slot) == "blockGenerator")
+                blockers.push_back(world.id(slot));
+        }
+        REQUIRE_FALSE(blockers.empty());
+        for (const auto blocker : blockers) {
+            auto away = scene.at(generator);
+            away.x += 20000;
+            scene.teleport(blocker, away);
+        }
+        REQUIRE(scene.until([&] { return (s.object_flags(generator) & 4u) != 0; }, 100));
         for (const auto target : {generator, control}) {
             CAPTURE(world.name(world.slot(target)));
             scene.teleport(engineer, scene.at(target));

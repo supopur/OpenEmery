@@ -527,10 +527,10 @@ void draw_grid_section(DebugContext& ctx, const ViewLights& vl) {
         ImGui::TextDisabled("No grid (original's look, or nothing lit)");
         return;
     }
-    ImGui::Text("Clusters lit: %u of %u", c.lit, c.clusters);
+    ImGui::Text("Cells lit: %u of %u", c.lit, c.clusters);
     ImGui::Text("Most lights in one: %u (a list holds %u)", c.most, c.capacity);
     if (c.full > 0) {
-        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.4f, 1), "Overflowing: %u clusters drop lights", c.full);
+        ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.4f, 1), "Overflowing: %u cells drop lights", c.full);
     } else {
         ImGui::TextUnformatted("No overflow");
     }

@@ -9,10 +9,10 @@
 // The library (light table, polygon vertices, textures) is uploaded when it changes, the
 // visible objects every frame. Whether a light is lit is decided in the vertex shaders.
 //
-// The better look adds lights that shine on the surroundings: before the scene pass two compute
-// passes decide which are lit (cluster_expand.comp) and list, per tile and depth slice of the
-// view, those that reach it (cluster_bin.comp); the mesh shaders light each pixel from its
-// cluster's list (lighting.glsl).
+// The better look adds lights that shine on the surroundings: before the scene pass compute passes
+// decide which are lit (cluster_expand.comp) and list, per cell of the ground, those that reach it
+// (ground_bin.comp); the mesh shaders light each pixel from its cell's list (lighting.glsl). Frames
+// with fog or beams also list them per tile and depth slice of the view (cluster_bin.comp).
 
 #include "oe/core/math.hpp"
 #include "oe/core/result.hpp"
@@ -34,6 +34,9 @@ struct LightViewUniforms;
 inline constexpr std::uint32_t kClusterSlices = 24, kClusterCapacity = 64;
 inline constexpr float kClusterNear = 200, kClusterFar = 60000; // view depth where the slices lie
 inline constexpr float kClusterScale = 24 / 8.2288187f;         // kClusterSlices / log2(far / near)
+// The ground grid (GROUND_* there).
+inline constexpr std::uint32_t kGroundSide = 256, kGroundCapacity = 64, kGroundBlock = 8;
+inline constexpr std::uint32_t kGroundCells = kGroundSide * kGroundSide;
 
 // A light of the frame in world space, as the shaders read it (LiveLight).
 struct LiveLightGpu {
@@ -46,7 +49,7 @@ struct LiveLightGpu {
     float shadow[4] = {};    // a vehicle's: where its shadows are cast from, and its tile + 1
 };
 static_assert(sizeof(LiveLightGpu) == 64);
-inline constexpr std::uint32_t kLightBoundsBytes = 32; // LightBounds
+inline constexpr std::uint32_t kLightBoundsBytes = 48; // LightBounds
 
 // What the light shaders need of the camera and the frame.
 struct LightCamera {
@@ -72,8 +75,9 @@ class GpuLights {
 
     // Before the frame's render passes. False: nothing to draw (or it could not be uploaded).
     // `extras`: further lights for the grid (fire); used only when the frame has surface lights.
+    // `volume`: the frame draws fog or beams, which need the lights along the view rays too.
     Result<void> upload(SDL_GPUCommandBuffer* cmd, const render::LightFrame* frame, const LightCamera& camera,
-                        std::span<const LiveLightGpu> extras);
+                        std::span<const LiveLightGpu> extras, bool volume);
     bool active() const { return frame_ != nullptr; }
 
     // Fills the light grid, after upload() and before the passes that read it.
@@ -84,6 +88,8 @@ class GpuLights {
     std::uint32_t tiles_y() const { return tiles_y_; }
     // The grid for the mesh shaders' three storage buffers (bound also when it is off).
     void bind_clusters(SDL_GPURenderPass* pass) const;
+    // The screen grid instead, for the fog; only in a frame uploaded with `volume`.
+    void bind_volume(SDL_GPURenderPass* pass) const;
 
     // In the scene pass, after the surfaces and overlays.
     void record_polygons(SDL_GPUCommandBuffer* cmd, SDL_GPURenderPass* pass);
@@ -148,11 +154,12 @@ class GpuLights {
     const render::LightFrame* frame_ = nullptr;
     LightCamera camera_{};
     Buffer objects_, blocks_, surface_refs_, extras_;
-    // The light grid: the frame's lights in world space, per cluster a count and the lights.
+    // The light grids: the frame's lights in world space, per cell or cluster a count and the lights.
     SDL_GPUComputePipeline* expand_ = nullptr;
     SDL_GPUComputePipeline* bin_ = nullptr;
-    Buffer live_, bounds_, cluster_counts_, cluster_indices_;
-    bool clustered_ = false;
+    SDL_GPUComputePipeline* ground_ = nullptr;
+    Buffer live_, bounds_, cluster_counts_, cluster_indices_, ground_counts_, ground_indices_;
+    bool clustered_ = false, volume_ = false;
     std::uint32_t tile_size_ = 64;
     std::uint32_t tiles_x_ = 0, tiles_y_ = 0, surface_threads_ = 0, threads_ = 0;
     SDL_GPUTransferBuffer* transfer_ = nullptr;

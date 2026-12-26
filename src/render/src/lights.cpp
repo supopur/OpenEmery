@@ -248,8 +248,18 @@ struct Candidate {
     bool placed = true;      // false: the file gives the beam no place of its own
     float near_edge[3] = {}; // of a beam without a place: where its quad starts
     SurfaceNeed need;
+    float aim[2] = {}, aim_half = 0;     // of a beam: the middle of its quad and half its size
+    int side = 0;                        // 1 the left headlight, -1 the right one
     std::uint32_t shape = 0, beacon = 0; // bits of SurfaceLightGpu::record
 };
+
+constexpr float kLampAhead = 12;                            // a surface light stands off its lamp
+constexpr std::uint32_t kHeadShape = 3;                     // SurfaceLightGpu::record: head_gain()
+constexpr float kHeadConeMin = 0.45f, kHeadConeMax = 0.65f; // half angle of one headlight, radians
+constexpr float kHeadPairShare = 0.95f;                     // of the quad's light, each
+constexpr float kHeadRangeMin = 20 * kUnitsPerMetre;        // however short the quad
+constexpr float kTailLight = 0.26f;
+constexpr float kTailHue[3] = {1.0f, 0.04f, 0.02f};
 
 float distance3(const float a[3], const float b[3]) {
     const float x = a[0] - b[0], y = a[1] - b[1], z = a[2] - b[2];
@@ -291,49 +301,194 @@ void merge(Candidate& into, const Candidate& from) {
     into.need.emergency = into.need.emergency || from.need.emergency;
 }
 
-// Legacy vehicles store the headlights' beam as a radiation quad at the vehicle's centre, on the
-// ground, and the lamps as separate coronas in front. A light from the centre would light nothing
-// (it would lie in the road), so the beam goes to its lamps, and replaces their own lights.
-void place_beams(std::vector<Candidate>& lights) {
+// The light group of a surface light that comes from a legacy lamp; none for a sidecar's.
+std::optional<model::LightGroup> legacy_group(const Candidate& c) {
+    if ((c.key >> 56) != 0) {
+        return std::nullopt;
+    }
+    return static_cast<model::LightGroup>(c.key & 15);
+}
+
+bool same_lamps(const Candidate& a, const Candidate& b) {
+    return a.key == b.key && a.beam == b.beam && a.side == b.side;
+}
+
+// Legacy vehicles have one radiation quad for both headlights: at the vehicle's centre, or on one
+// of the two lamps. The other lamps of the group are separate coronas, and so are the tail lights
+// and the marker lamps along the sides. The quad becomes a left and a right beam at the lamps
+// furthest ahead; markers light nothing and tail lights are a weak red. Beams of other groups go
+// to the middle of their lamps.
+void place_beams(std::vector<Candidate>& lights, const Aabb& body) {
+    std::vector<Candidate> out;
+    std::vector<bool> used(lights.size(), false);
+    bool tails_done = false;
     for (std::size_t i = 0; i < lights.size(); ++i) {
         if (!lights[i].beam) {
             continue;
         }
-        const std::uint64_t key = lights[i].key;
-        const float dx = lights[i].light.direction[0], dy = lights[i].light.direction[1];
-        float sum[3] = {};
-        std::uint32_t lamps = 0;
-        for (std::size_t j = 0; j < lights.size();) {
+        used[i] = true;
+        Candidate beam = lights[i];
+        const auto group = legacy_group(beam);
+        const bool head = group == model::LightGroup::Head;
+        const float dx = beam.light.direction[0], dy = beam.light.direction[1];
+        const float flat = std::max(std::hypot(dx, dy), 1e-4f);
+        float ax = dx / flat, ay = dy / flat;
+        if (head) { // straight along the vehicle: from one lamp to the middle of the quad is askew
+            const bool along = std::abs(ax) >= std::abs(ay);
+            ax = along ? std::copysign(1.0f, ax) : 0.0f;
+            ay = along ? 0.0f : std::copysign(1.0f, ay);
+            beam.light.direction[0] = ax * flat;
+            beam.light.direction[1] = ay * flat;
+        }
+        // Along the beam, and to its left.
+        const auto ahead = [&](const float* p) { return p[0] * ax + p[1] * ay; };
+        const auto left = [&](const float* p) { return p[1] * ax - p[0] * ay; };
+        std::vector<Vec3> lamps;
+        if (beam.placed) {
+            lamps.push_back({beam.light.position[0], beam.light.position[1], beam.light.position[2]});
+        }
+        bool other_side = false; // the other headlamp has a quad of its own
+        for (std::size_t j = 0; j < lights.size(); ++j) {
             const Candidate& c = lights[j];
-            const float* at = c.light.position;
-            if (j != i && !c.beam && c.key == key && at[0] * dx + at[1] * dy > 0) { // on the beam's side
-                for (int k = 0; k < 3; ++k) {
-                    sum[k] += at[k];
+            if (j == i || c.key != beam.key) {
+                continue;
+            }
+            if (c.beam) {
+                other_side = other_side || (beam.placed && c.placed &&
+                                            left(c.light.position) * left(beam.light.position) < -100);
+            } else if (c.placed && ahead(c.light.position) > 0) {
+                used[j] = true;
+                lamps.push_back({c.light.position[0], c.light.position[1], c.light.position[2]});
+            }
+        }
+        const float front =
+            std::max(ax * body.min.x, ax * body.max.x) + std::max(ay * body.min.y, ay * body.max.y);
+        const float half =
+            0.5f * (std::abs(ax) * (body.max.y - body.min.y) + std::abs(ay) * (body.max.x - body.min.x));
+        if (!head) {
+            if (!beam.placed) {
+                Vec3 at{beam.near_edge[0], beam.near_edge[1], beam.near_edge[2]};
+                if (!lamps.empty()) {
+                    at = {0, 0, 0};
+                    for (const Vec3& p : lamps) {
+                        at = at + p * (1.0f / static_cast<float>(lamps.size()));
+                    }
                 }
-                ++lamps;
-                lights.erase(lights.begin() + static_cast<std::ptrdiff_t>(j));
-                i -= j < i ? 1 : 0;
+                beam.light.position[0] = at.x;
+                beam.light.position[1] = at.y;
+                beam.light.position[2] = at.z;
+            }
+            // A little ahead of the lamp, so that it does not glare on its own bumper.
+            beam.light.position[0] += dx * kLampAhead;
+            beam.light.position[1] += dy * kLampAhead;
+            out.push_back(beam);
+            continue;
+        }
+        // The lamps furthest ahead, on each side.
+        float first = -1e30f, wide = 0;
+        for (const Vec3& p : lamps) {
+            first = std::max(first, ahead(&p.x));
+        }
+        if (first < 0.2f * front) { // none at the front: the bumper. The box may be much too large.
+            first = front;
+            lamps.clear();
+        }
+        std::erase_if(lamps, [&](const Vec3& p) { return ahead(&p.x) < first - 0.5f * kUnitsPerMetre; });
+        for (const Vec3& p : lamps) {
+            wide = std::max(wide, std::abs(left(&p.x)));
+        }
+        float out_to = wide, height = 0;
+        std::uint32_t count = 0;
+        for (const Vec3& p : lamps) {
+            if (std::abs(left(&p.x)) >= 0.5f * wide) {
+                height += p.z;
+                ++count;
+            }
+        }
+        height = count > 0 ? height / static_cast<float>(count) : std::min(45.0f, 0.4f * body.max.z);
+        bool pair = !other_side;
+        if (wide < 8) {               // in the middle, or no lamps at all
+            pair = pair && half > 40; // narrower: a motorcycle has one
+            out_to = 0.65f * half;
+        }
+        const float to_x = beam.aim[0] - ax * first, to_y = beam.aim[1] - ay * first;
+        const float angle = std::atan2(beam.aim_half, std::max(to_x * ax + to_y * ay, 1.0f));
+        beam.light.cone_cos = std::cos(std::clamp(angle, kHeadConeMin, kHeadConeMax));
+        beam.shape = kHeadShape;
+        beam.light.range = std::max(beam.light.range, kHeadRangeMin);
+        const float own = beam.placed ? left(beam.light.position) : 0;
+        for (const float side : {1.0f, -1.0f}) {
+            if (!pair && side < 0) {
+                break;
+            }
+            const float across = pair ? side * out_to : own;
+            Candidate c = beam;
+            c.side = pair ? static_cast<int>(side) : (own > 8 ? 1 : own < -8 ? -1 : 0);
+            c.light.position[0] = ax * (first + kLampAhead) - ay * across;
+            c.light.position[1] = ay * (first + kLampAhead) + ax * across;
+            c.light.position[2] = height;
+            if (pair) {
+                for (float& v : c.light.color) {
+                    v *= kHeadPairShare;
+                }
+            }
+            out.push_back(c);
+        }
+        // What else the switch turns on: tail lights, and markers that light nothing.
+        if (ax < 0.5f || tails_done) {
+            continue;
+        }
+        tails_done = true;
+        for (std::size_t j = 0; j < lights.size(); ++j) {
+            Candidate& c = lights[j];
+            if (used[j] || c.beam || c.key != beam.key) {
+                continue;
+            }
+            if (c.placed && ahead(c.light.position) < -0.5f * first) {
+                const float level = kTailLight / std::max({c.light.color[0], c.light.color[1], 1e-6f});
+                const bool red = c.light.color[0] > 5 * c.light.color[1];
+                for (int k = 0; k < 3; ++k) {
+                    c.light.color[k] = red ? c.light.color[k] * level : kTailLight * kTailHue[k];
+                }
+                c.light.position[0] -= ax * kLampAhead;
+                c.light.position[1] -= ay * kLampAhead;
             } else {
-                ++j;
+                used[j] = true;
             }
         }
-        if (!lights[i].placed) {
-            for (int k = 0; k < 3; ++k) {
-                lights[i].light.position[k] =
-                    lamps > 0 ? sum[k] / static_cast<float>(lamps) : lights[i].near_edge[k];
-            }
-        }
-        // A little ahead of the lamp, so that it does not glare on its own bumper.
-        lights[i].light.position[0] += dx * 12;
-        lights[i].light.position[1] += dy * 12;
     }
+    for (std::size_t i = 0; i < lights.size(); ++i) {
+        if (used[i]) {
+            continue;
+        }
+        Candidate c = lights[i];
+        if (!c.placed && legacy_group(c)) {
+            // A quad all around the vehicle, stored at its centre: from its lamps, else the roof.
+            Vec3 sum{0, 0, 0};
+            float count = 0;
+            for (const Candidate& o : lights) {
+                if (o.placed && legacy_group(o) == legacy_group(c)) {
+                    sum = sum + Vec3{o.light.position[0], o.light.position[1], o.light.position[2]};
+                    ++count;
+                }
+            }
+            const Vec3 at =
+                count > 0 ? sum * (1 / count)
+                          : Vec3{(body.min.x + body.max.x) / 2, (body.min.y + body.max.y) / 2, body.max.z};
+            c.light.position[0] = at.x;
+            c.light.position[1] = at.y;
+            c.light.position[2] = at.z;
+        }
+        out.push_back(c);
+    }
+    lights = std::move(out);
 }
 
 // Merges lamps of one pattern that are close together, then keeps the most important ones.
 void merge_surface_lights(std::vector<Candidate>& lights, std::size_t cap = kMaxSurfaceLights) {
     for (std::size_t i = 0; i < lights.size(); ++i) {
         for (std::size_t j = i + 1; j < lights.size();) {
-            if (lights[j].key == lights[i].key &&
+            if (same_lamps(lights[i], lights[j]) &&
                 distance3(lights[i].light.position, lights[j].light.position) <= kSurfaceMergeDistance) {
                 merge(lights[i], lights[j]);
                 lights.erase(lights.begin() + static_cast<std::ptrdiff_t>(j));
@@ -342,14 +497,15 @@ void merge_surface_lights(std::vector<Candidate>& lights, std::size_t cap = kMax
             }
         }
     }
-    // Still too many: the closest two of one pattern, as long as there are any.
+    // Still too many: the closest two of one pattern, as long as they are near each other. Lamps
+    // from both ends of a vehicle would meet inside it.
     while (lights.size() > cap) {
         std::size_t best_i = 0, best_j = 0;
-        float best = 1e30f;
+        float best = 3 * kSurfaceMergeDistance;
         for (std::size_t i = 0; i < lights.size(); ++i) {
             for (std::size_t j = i + 1; j < lights.size(); ++j) {
                 const float d = distance3(lights[i].light.position, lights[j].light.position);
-                if (lights[j].key == lights[i].key && d < best) {
+                if (same_lamps(lights[i], lights[j]) && d < best) {
                     best = d;
                     best_i = i;
                     best_j = j;
@@ -1021,7 +1177,9 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
             // A quad away to one side of the lamp: the lamp points at it, slightly down.
             const Vec3 to{centre.x - at.x, centre.y - at.y, 0};
             const float length = std::hypot(to.x, to.y);
-            if (length > 0.45f * half && length > 1) {
+            // A headlight's often reaches back under the vehicle: ahead of the lamp is enough.
+            const bool ahead = l.group == model::LightGroup::Head && at.x > -1 && to.x > 20;
+            if ((length > 0.45f * half || ahead) && length > 1) {
                 const float scale = 1.0f / std::sqrt(1.0f + 0.1f * 0.1f);
                 c.light.direction[0] = to.x / length * scale;
                 c.light.direction[1] = to.y / length * scale;
@@ -1032,6 +1190,9 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
                 c.near_edge[0] = centre.x - to.x / length * half;
                 c.near_edge[1] = centre.y - to.y / length * half;
                 c.near_edge[2] = 30;
+                c.aim[0] = centre.x;
+                c.aim[1] = centre.y;
+                c.aim_half = half;
             }
             tint(l.glow->color, l.glow->texture);
             // The original brightens by the quad's colour: a dim one is a weak lamp. Most are
@@ -1048,9 +1209,15 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
             c.light.range = 3 * kUnitsPerMetre;
             importance *= 0.3f;
         }
+        // Lamps are nearly white, however orange the quad that stood for them.
+        const bool red = hue.x > 5 * hue.y && hue.x > 5 * hue.z; // not orange
+        if (l.group == model::LightGroup::Head && !red) {
+            hue = {hue.x * 0.35f + group.color.x * 0.65f, hue.y * 0.35f + group.color.y * 0.65f,
+                   hue.z * 0.35f + group.color.z * 0.65f};
+        }
         // The head group also holds the red tail lights: much weaker.
-        if (l.group == model::LightGroup::Head && hue.x > 2 * hue.y && hue.x > 2 * hue.z) {
-            group.strength = 0.3f;
+        if (l.group == model::LightGroup::Head && red) {
+            group.strength = kTailLight;
             importance *= 0.3f;
         }
         c.light.color[0] = hue.x * group.strength;
@@ -1058,9 +1225,11 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
         c.light.color[2] = hue.z * group.strength;
         c.weight = importance * c.light.range / (10 * kUnitsPerMetre);
         const auto bits = [](float v) { return static_cast<std::uint64_t>(std::lround(v * 1024)) & 0xffff; };
-        c.key = static_cast<std::uint64_t>(l.group) | (static_cast<std::uint64_t>(l.schedule) << 4) |
-                (std::uint64_t{l.flash.full} << 6) | (bits(l.flash.rate_hz) << 8) |
-                (bits(l.flash.phase) << 24) | (bits(l.flash.threshold) << 40);
+        c.key = static_cast<std::uint64_t>(l.group) | (static_cast<std::uint64_t>(l.schedule) << 4);
+        if (l.flash.rate_hz > 0) { // a steady lamp has no pattern to differ in
+            c.key |= (std::uint64_t{l.flash.full} << 6) | (bits(l.flash.rate_hz) << 8) |
+                     (bits(l.flash.phase) << 24) | (bits(l.flash.threshold) << 40);
+        }
         return c;
     };
     // A sidecar light's surface light: the legacy one's, with what the sidecar says on top.
@@ -1170,7 +1339,7 @@ std::optional<std::uint32_t> LightLibrary::add(std::span<const PlacedLights> par
             lamps.push_back(c);
         }
     }
-    place_beams(surface);
+    place_beams(surface, bounds);
     merge_surface_lights(surface, setup ? kMaxSetupSurfaceLights : kMaxSurfaceLights);
     set.surface_first = static_cast<std::uint32_t>(surfaces_.size());
     set.surface_count = static_cast<std::uint32_t>(surface.size());

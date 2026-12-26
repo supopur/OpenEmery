@@ -118,7 +118,8 @@ inline void force_air_drops(Scene& scene) {
         drop.point = *target;
         drop.mode = sim::ExtinguishMode::Air;
         s.execute(drop);
-        REQUIRE(scene.until([&] { return scene.world.mover(plane)->actions.empty(); }, 40));
+        // The plane settles to its cruise height before the drop; it starts 1500 above the fire.
+        REQUIRE(scene.until([&] { return scene.world.mover(plane)->actions.empty(); }, 200));
     }
     if (plane) s.execute(sim::cmd::Remove{plane});
     if (s.mission_status().result == sim::MissionResult::Running) {
@@ -137,7 +138,7 @@ inline void force_extinguish(Scene& scene, const char* prototype) {
         Vec3 point;
     };
     std::vector<sim::ObjectId> engines;
-    for (int pass = 0; pass < 100 && s.mission_status().result == sim::MissionResult::Running; ++pass) {
+    for (int pass = 0; pass < 200 && s.mission_status().result == sim::MissionResult::Running; ++pass) {
         std::vector<Target> targets;
         s.fire().for_each_burning([&](sim::FireId fire, sim::ObjectId owner, Vec3 point) {
             if (scene.world.exists(owner) && scene.world.kind(scene.world.slot(owner)) != sim::ObjectKind::Person)

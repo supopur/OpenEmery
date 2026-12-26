@@ -265,8 +265,8 @@ TEST_CASE("sim freeplay: a closed rail gate blocks road traffic and holds pedest
     auto y = [&](ObjectId id) { return sim.world().position(sim.world().slot(id)).y; };
     for (int i = 0; i < 70; ++i) sim.tick();
     CHECK(y(walker) == 800);
-    CHECK(y(officer) >= 570);
-    CHECK(y(officer) < 680);
+    // Emergency crews are not held: the officer is already through the closed gate.
+    CHECK(y(officer) < 430);
     CHECK_FALSE(sim.world().mover(officer)->actions.empty());
     CHECK(y(car) >= 570);
     CHECK(y(car) < 1500);

@@ -55,6 +55,8 @@ MSL_PIECE = 8000
 # These also get a k<Name>Plain<Stage> variant compiled with OE_PLAIN (shaders/lighting.glsl), with the same
 # resources, so that the renderer binds both alike.
 PLAIN = ("detail.frag", "mesh.frag", "mesh_alpha.frag", "mesh_overlay.frag", "water.frag")
+# And a k<Name>Dry<Stage> variant of the plain one, compiled with OE_DRY too.
+DRY = ("mesh.frag",)
 
 
 def ident(path: pathlib.Path) -> str:
@@ -77,7 +79,7 @@ def run(src, command):
     try:
         done = subprocess.run(command, capture_output=True, text=True)
     except FileNotFoundError:
-        raise SystemExit(f"{command[0]} is not on PATH (install glslang and spirv-cross, or the Vulkan SDK)")
+        raise SystemExit(f"{command[0]} is not on PATH (install glslang, spirv-tools and spirv-cross, or the Vulkan SDK)")
     if done.returncode:
         raise SystemExit(f"{src.name}: {command[0]} failed\n{done.stdout}{done.stderr}".rstrip())
     return done.stdout
@@ -120,6 +122,8 @@ def spirv(src, tmp, defines=()):
         if block["block_size"] > MAX_UNIFORM_BLOCK:
             raise SystemExit(f"{src.name}: uniform block {block['name']} is {block['block_size']} bytes; "
                              f"SDL_GPU on Vulkan reads only the first {MAX_UNIFORM_BLOCK}")
+    # After the reflection: the optimiser drops unused resources. Drivers do much of this again, not all.
+    run(src, ["spirv-opt", "-O", str(spv), "-o", str(spv)])
     return spv, msl, refl
 
 
@@ -186,8 +190,8 @@ def compute(src, tmp):
             f"k{name}Msl, {len(read)}, {len(write)}, {len(ubos)}, {x}, {y}, {z}}};\n")
 
 
-def graphics(src, tmp, plain=False):
-    spv, msl, refl = spirv(src, tmp, ["-DOE_PLAIN=1"] if plain else [])
+def graphics(src, tmp, variant="", defines=()):
+    spv, msl, refl = spirv(src, tmp, defines)
     vertex = src.suffix == ".vert"
     resource_set, uniform_set = (0, 1) if vertex else (2, 3)
     samplers = refl.get("textures", [])
@@ -201,8 +205,8 @@ def graphics(src, tmp, plain=False):
         raise SystemExit(f"{src.name}: storage textures are not supported by this script yet")
     msl = renumber_msl(src, msl, ubos, ssbos, len(samplers))
     name = ident(src)
-    if plain:
-        name = name[:-len("Frag")] + "PlainFrag"
+    if variant:
+        name = name[:-len("Frag")] + variant + "Frag"
     return (code_arrays(src, spv, msl, name) +
             f"inline constexpr ShaderCode k{name}{{k{name}Spirv, sizeof(k{name}Spirv), "
             f"k{name}Msl, {len(samplers)}, 0, {len(ssbos)}, {len(ubos)}}};\n")
@@ -238,7 +242,9 @@ def main() -> int:
         for src in sorted(SHADERS.glob("*.vert")) + sorted(SHADERS.glob("*.frag")):
             parts.append(graphics(src, tmp))
             if src.name in PLAIN:
-                parts.append(graphics(src, tmp, plain=True))
+                parts.append(graphics(src, tmp, "Plain", ["-DOE_PLAIN=1"]))
+            if src.name in DRY:
+                parts.append(graphics(src, tmp, "Dry", ["-DOE_PLAIN=1", "-DOE_DRY=1"]))
         # Native Metal and Vulkan ray queries use an acceleration structure at binding zero.
         for src in sorted(SHADERS.glob("*.query")):
             parts.append(query(src, tmp))

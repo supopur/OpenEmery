@@ -872,6 +872,7 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
         const auto variants = [&](const std::string& key, const std::vector<std::string>& defaults,
                                   sim::SimSetup::SoundVariants& sounds) {
             const auto it = compat.lists.find(key);
+            sounds.clear(); // only what loads: replaces the built-in defaults
             for (const auto& path : it == compat.lists.end() ? defaults : it->second) {
                 if (const float seconds = sample_duration(vfs, path); seconds > 0)
                     sounds.emplace_back(path, seconds);

@@ -88,6 +88,20 @@ TEST_CASE("light shapes: wide is broad, a bar head is wide sideways and narrow u
     CHECK(linear_gain({0, 0, 1}, ahead) == 0); // straight up does not divide by zero
 }
 
+TEST_CASE("light shapes: a headlight is soft at the sides and weak near the bumper and above") {
+    const Vec3 ahead{1, 0, 0};
+    const auto at = [](float side, float up) {
+        const float l = std::sqrt(1 + side * side + up * up);
+        return Vec3{1 / l, side / l, up / l};
+    };
+    const float cone = std::cos(0.6f);
+    CHECK(head_gain(ahead, ahead, cone) == doctest::Approx(1.0f));
+    CHECK(head_gain(at(0.2f, 0), ahead, cone) > 0.7f);
+    CHECK(head_gain(at(0.8f, 0), ahead, cone) == 0);
+    CHECK(head_gain(at(0, -0.3f), ahead, cone) < 0.6f * head_gain(at(0.3f, 0), ahead, cone));
+    CHECK(head_gain(at(0, 0.5f), ahead, cone) == 0);
+}
+
 TEST_CASE("beacon angle: spinning, held, sweeping and frozen") {
     model::Beacon b;
     b.id = "a";

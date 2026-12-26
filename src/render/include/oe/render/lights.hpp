@@ -37,7 +37,7 @@ inline constexpr std::uint32_t kNoLightTexture = 0xffffffffu;
 inline constexpr std::uint32_t kCoronaTextureSize = 64, kCoronaTextureLayers = 128;
 inline constexpr std::uint32_t kLightmapTextureSize = 64, kLightmapTextureLayers = 64;
 // The better look: lights that shine on the surroundings.
-inline constexpr std::uint32_t kMaxSurfaceLights = 8;  // per prototype, after merging
+inline constexpr std::uint32_t kMaxSurfaceLights = 12;      // per prototype, after merging
 inline constexpr std::uint32_t kMaxSetupSurfaceLights = 24; // of a prototype with a light sidecar
 inline constexpr std::uint32_t kMaxBeacons = 8;             // per object (model::kMaxSetupBeacons)
 inline constexpr float kUnitsPerMetre = 65;            // prototype and world units

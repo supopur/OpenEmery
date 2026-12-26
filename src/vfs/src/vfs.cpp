@@ -76,7 +76,7 @@ Result<void> DirectoryMount::index() {
         if (ec) {
             break;
         }
-        if (it->symlink_status(ec).type() != std::filesystem::file_type::regular || ec) {
+        if (!it->is_regular_file(ec)) { // follows links: players build mod folders with them
             continue;
         }
         const std::string filename = to_utf8(it->path().filename().u8string());

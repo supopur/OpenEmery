@@ -3770,7 +3770,9 @@ bool Simulation::fly(Mover& m, Action& a) {
         }
         done = false;
     }
-    if (a.type == Action::Type::Fly && a.phase == kFlightCruising) a.timer = 0;
+    // The timer counts one continuous block, also on a Move action flown by an aircraft.
+    if (a.type == Action::Type::Move || a.phase == kFlightCruising)
+        a.timer = 0;
     const auto role = vehicle_type(m.id);
     const bool helicopter = is_service_helicopter(role) || role == model::vehicle_type::kTvHeli;
     m.airborne = pos.z > landing_height(pos) + (helicopter ? kHeliGroundClearance : 1.f);

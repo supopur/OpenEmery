@@ -663,6 +663,37 @@ Findings worth knowing:
 - What is left at High: shading 7.3 ms, the 4× MSAA resolve 1.2 ms, both pre-passes 1.8 ms. Textures
   are roughly 750 MB of the memory, the MSAA targets 270 MB.
 
+#### Second round (D-158)
+
+What a player gets: a real window at 3440 × 1372 without vsync, the same town at night, 4-second runs,
+one per row. "Before" is the build before D-157. Low draws at 0.75 of the resolution since D-157, the others at
+full resolution.
+
+| Preset | Frame before → after (ms) | FPS | 1% low FPS | Speed-up |
+|---|---:|---:|---:|---:|
+| Low (render scale 0.75) | 15.8 → 4.0 | 63 → 250 | 43 → 127 | 3.9× |
+| Medium | 20.4 → 7.3 | 49 → 136 | 36 → 82 | 2.8× |
+| High | 29.0 → 9.1 | 35 → 110 | 27 → 73 | 3.2× |
+| High with 2× MSAA | 29.0 → 7.8 | 35 → 129 | 27 → 80 | 3.7× |
+| Ultra | 35.5 → 12.0 | 28 → 83 | 19 → 61 | 3.0× |
+
+Step by step at High, offscreen, processor and GPU taking turns (slower than a window):
+
+| Step | Frame (ms) | GPU in passes (ms) | Scene triangles |
+|---|---:|---:|---:|
+| After D-157 | 18.5 | 12.6 | 2.96 M |
+| Lights in a grid on the ground | 17.1 | 11.7 | 2.96 M |
+| Six detail levels, collapsed edges | 15.9 | 10.4 | 2.03 M |
+| Dry shader variant, `spirv-opt` | 14.8 | 9.3 | 2.03 M |
+| Merged and cache-ordered vertices, on the loader threads | 14.7 | 9.2 | 1.99 M |
+| Render targets with their own memory (SDL patch) | 12.2 | 8.5 | 1.99 M |
+| Shadow lookup in one loop, SMAA only on edges | 11.6 | 7.7 | 1.99 M |
+| Two headlights and tail lights per vehicle | 11.9 | 8.0 | 1.99 M |
+
+Video memory stayed at about 1,630 MB. What is left at High: shading 3.8 ms (1.6 of it textures and
+geometry, 1.0 sun shadows, 0.8 vehicle lights), both pre-passes 1.4, the MSAA resolve 0.5; the processor
+needs 2.3 ms, nearly all of it for uploads and draw recording.
+
 ### Longer steady-state check
 
 Measured before D-157.

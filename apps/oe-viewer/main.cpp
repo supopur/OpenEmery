@@ -191,6 +191,8 @@ options:
   --offscreen              with --benchmark: no window; every frame is drawn offscreen at
                            --size and waited for, so frame times show the GPU's work
                            without the display's pacing
+  --pipelined              with --offscreen: the CPU prepares a frame while the GPU draws the one
+                           before, as in a window: the frame rate a player gets without vsync
   --shadows <q>            sun shadows: off, low or high (default)
   --sun <azimuth,elevation>  sun direction in degrees (default 37,45)
   --sun-speed <deg/s>      turn the sun (time of day); with --benchmark the speed of
@@ -739,6 +741,7 @@ struct Options {
     bool check_prototypes = false;
     std::string look_file; // --look: a look.toml over every other
     bool offscreen = false;
+    bool pipelined = false;
     bool options = false; // the options menu before loading
     bool gpu_wait = false;
     unsigned threads = 0;
@@ -1103,6 +1106,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             opt.graphics_overrides.push_back([q](oe::render::GraphicsSettings& g) { g.reflections.quality = *q; });
         } else if (a == "--ssr-depth-only") {
             opt.ssr_depth_only = true;
+        } else if (a == "--pipelined") {
+            opt.pipelined = true;
         } else if (a == "--offscreen") {
             opt.offscreen = true;
         } else if (a == "--gpu-wait") {
@@ -1503,6 +1508,7 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
         return 1;
     }
     oe::drivers::Renderer& gpu = **renderer;
+    gpu.set_pipelined(opt.pipelined);
     gpu.set_debug_ui_visible(opt.debug_hud);
     const unsigned threads =
         opt.threads ? opt.threads : std::clamp(std::thread::hardware_concurrency(), 2u, 9u) - 1;
@@ -2801,20 +2807,20 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
             std::printf("RT vehicle peaks: %u linked, %u with blockers, %u with wall returns\n",
                         peak_links, peak_blockers, peak_returns);
         }
-        std::printf("benchmark: %s [%s] %ux%u%s, MSAA %u, vsync %s, %zu instances in the scene (%zu "
-                    "dynamic), shadows "
-                    "%s, water %s, decals %s, depth pre-pass %s, %s, %.1f s x %d\n",
-                    path.c_str(), gpu.backend().c_str(), w, h,
-                    opt.offscreen  ? " offscreen, each frame waited for"
-                    : opt.gpu_wait ? ", each frame waited for"
-                                   : "",
-                    gpu.msaa_samples(), config.vsync && !opt.offscreen ? "on" : "off",
-                    scene.instances.size(), scene.instances.dynamic_count(),
-                    oe::render::to_string(graphics.shadows.sun), oe::render::to_string(graphics.water.quality),
-                    opt.view.overlays ? "on" : "off",
-                    opt.depth_prepass ? "on" : "off",
-                    opt.view.camera && !opt.light_stress ? "fixed camera" : "camera path",
-                    opt.benchmark_s, passes);
+        std::printf(
+            "benchmark: %s [%s] %ux%u%s, MSAA %u, vsync %s, %zu instances in the scene (%zu "
+            "dynamic), shadows "
+            "%s, water %s, decals %s, depth pre-pass %s, %s, %.1f s x %d\n",
+            path.c_str(), gpu.backend().c_str(), w, h,
+            opt.offscreen
+                ? (opt.pipelined ? " offscreen, one frame in flight" : " offscreen, each frame waited for")
+            : opt.gpu_wait ? ", each frame waited for"
+                           : "",
+            gpu.msaa_samples(), config.vsync && !opt.offscreen ? "on" : "off", scene.instances.size(),
+            scene.instances.dynamic_count(), oe::render::to_string(graphics.shadows.sun),
+            oe::render::to_string(graphics.water.quality), opt.view.overlays ? "on" : "off",
+            opt.depth_prepass ? "on" : "off",
+            opt.view.camera && !opt.light_stress ? "fixed camera" : "camera path", opt.benchmark_s, passes);
         std::printf("graphics: %s%s, SMAA %s, fire %s, light shadows %s\n", oe::render::to_string(graphics.tier),
                     graphics.is_custom() ? " (custom)" : "",
                     graphics.anti_aliasing.smaa == oe::render::AntiAliasingSettings::Smaa::Off    ? "off"

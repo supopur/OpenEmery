@@ -57,6 +57,7 @@ class GpuSmaa {
     SDL_GPUTexture* color_ = nullptr;  // RGBA8: the picture
     SDL_GPUTexture* edges_texture_ = nullptr;   // RG8
     SDL_GPUTexture* weights_texture_ = nullptr; // RGBA8
+    SDL_GPUTexture* mask_ = nullptr;            // D16: 0 where there is an edge, else 1
     std::uint32_t width_ = 0, height_ = 0;
 };
 

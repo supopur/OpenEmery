@@ -293,10 +293,12 @@ class Renderer {
                                                std::uint32_t width, std::uint32_t height,
                                                const render::ShadowFrame* shadows = nullptr) = 0;
     // Draws a frame offscreen and waits until the GPU has finished it: for
-    // measuring the GPU's work without a window or the display's pacing.
+    // measuring the GPU's work without a window or the display's pacing. With set_pipelined it waits
+    // for the frame before instead, so that the CPU and the GPU work at the same time as in a window.
     virtual Result<void> draw_and_wait(const render::FrameParams& frame, const render::DrawList& list,
                                        std::uint32_t width, std::uint32_t height,
                                        const render::ShadowFrame* shadows = nullptr) = 0;
+    virtual void set_pipelined(bool pipelined) { (void)pipelined; }
 
     // Views shown inside the user interface (RendererConfig::debug_ui). Draws a frame into the
     // renderer's picture number `view` (below kViews) and returns it as an ImTextureID for

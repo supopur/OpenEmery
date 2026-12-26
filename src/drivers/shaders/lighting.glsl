@@ -37,8 +37,8 @@ layout(set = 3, binding = 0) uniform Lighting {
     vec4 view_x;         // the camera's right, up and backward axes (xyz)
     vec4 view_y;
     vec4 view_z;
-    uvec4 cluster_grid;   // x, y: tiles; z: tile size (pixels); w: 1 when the light grid is filled
-    vec4 cluster_depth;   // x: near, y: scale (cluster_slice); w: 1 at night
+    uvec4 cluster_grid;   // w: 1 when the light grid is filled
+    vec4 cluster_depth;   // w: 1 at night
     vec4 cluster_forward; // xyz: the camera's forward
     vec4 lamp_map;        // xy: world origin of the lamp map, zw: 1 / its size
     vec4 lamp_params;     // x: how much it shows (0: none), y: size of a texel
@@ -89,6 +89,13 @@ float photo_sun = 0.0;
 bool photographic() { return false; }
 #else
 bool photographic() { return fog_range.z > 0.5; }
+#endif
+// OE_DRY builds the variant of the plain one for frames without rain, wet ground and snow (also none on a
+// vehicle or a person): the weather on surfaces is compiled out.
+#ifdef OE_DRY
+const bool kDry = true;
+#else
+const bool kDry = false;
 #endif
 // How wide the lamps' images in wet ground are here, 0.7..1.3 (ground_weather sets it from the noise).
 float surface_streak = 1.0;
@@ -196,64 +203,59 @@ float hero_visibility(uint i, vec3 p, vec3 normal, vec3 toward) {
     return v * 0.25;
 }
 
-// What moving things take away of the hero lamps' light, which is in the lamp map whole.
-vec3 hero_shadowed(Surface s) {
-    vec3 lost = vec3(0.0);
-    for (uint i = 0u; i < uint(hero_count.x); ++i) {
-        if (hero[i].color.w >= -1.5) {
-            continue;
-        }
-        vec3 to = hero[i].position.xyz - s.position;
-        float across2 = dot(to.xy, to.xy);
-        float range2 = hero[i].position.w * hero[i].position.w;
-        if (across2 >= range2 || to.z <= 0.0) {
-            continue;
-        }
-        // As lamp_bake.frag.
-        float q = across2 / range2;
-        float window = clamp(1.0 - q * q, 0.0, 1.0);
-        vec3 toward = normalize(to);
-        float n_dot_l = max(dot(s.normal, toward), 0.0);
-        vec3 c = hero[i].color.rgb *
-                 (window * window * sqrt(n_dot_l) / (across2 + to.z * to.z + 0.04 * range2));
-        if (max(c.r, max(c.g, c.b)) > 0.003) {
-            lost += c * hero[i].direction.w * (1.0 - hero_visibility(i, s.position, s.normal, toward));
-        }
-    }
-    return lost;
-}
-
-// The searchlights: not in the lamp map, their light is all here.
-vec3 search_lighting(Surface s, inout vec3 retro) {
+// The hero lights, in one loop because every pixel runs it. The searchlights are not in the lamp map:
+// their light is the result. The hero lamps are in it whole: `lost` is what moving things take of it.
+vec3 hero_lighting(Surface s, inout vec3 retro, out vec3 lost) {
     vec3 light = vec3(0.0);
+    lost = vec3(0.0);
     for (uint i = 0u; i < uint(hero_count.x); ++i) {
-        if (hero[i].color.w < -1.5) {
-            continue;
+        vec4 place = hero[i].position;
+        vec3 to = place.xyz - s.position;
+        float across2 = dot(to.xy, to.xy);
+        float range2 = place.w * place.w;
+        if (across2 >= range2) {
+            continue; // out of reach of either kind
         }
-        vec3 to = hero[i].position.xyz - s.position;
-        float d2 = dot(to, to);
-        float range2 = hero[i].position.w * hero[i].position.w;
-        if (d2 >= range2) {
-            continue;
-        }
+        float d2 = across2 + to.z * to.z;
         vec3 toward = to * inversesqrt(d2);
-        float cone = smoothstep(hero[i].color.w, mix(hero[i].color.w, 1.0, 0.5),
-                                dot(-toward, hero[i].direction.xyz));
-        float n_dot_l = max(dot(s.normal, toward), 0.0);
-        if (cone <= 0.0 || n_dot_l <= 0.0) {
+        float n_dot_l = dot(s.normal, toward);
+        if (n_dot_l <= 0.0) {
             continue;
         }
-        float q = d2 / range2;
-        float window = clamp(1.0 - q * q, 0.0, 1.0);
-        vec3 c = hero[i].color.rgb * (cone * window * window / (d2 + 1.0)) * hero[i].direction.w *
-                 hero_visibility(i, s.position, s.normal, toward);
-        retro += min(c * 2.0, vec3(1.0)) * smoothstep(0.0, 0.35, n_dot_l);
-        light += c * sqrt(n_dot_l);
+        vec4 colour = hero[i].color;
+        bool lamp = colour.w < -1.5;
+        float gain;
+        if (lamp) { // as lamp_bake.frag
+            float q = across2 / range2;
+            float window = clamp(1.0 - q * q, 0.0, 1.0);
+            gain = to.z > 0.0 ? window * window / (d2 + 0.04 * range2) : 0.0;
+            if (max(colour.r, max(colour.g, colour.b)) * gain * sqrt(n_dot_l) <= 0.003) {
+                continue;
+            }
+        } else {
+            float cone = smoothstep(colour.w, mix(colour.w, 1.0, 0.5), dot(-toward, hero[i].direction.xyz));
+            float q = d2 / range2;
+            float window = clamp(1.0 - q * q, 0.0, 1.0);
+            gain = cone * window * window / (d2 + 1.0);
+            if (gain <= 0.0) {
+                continue;
+            }
+        }
+        vec3 c = colour.rgb * (gain * hero[i].direction.w);
+        float visible = hero_visibility(i, s.position, s.normal, toward);
+        if (lamp) {
+            lost += c * (sqrt(n_dot_l) * (1.0 - visible));
+        } else {
+            c *= visible;
+            retro += min(c * 2.0, vec3(1.0)) * smoothstep(0.0, 0.35, n_dot_l);
+            light += c * sqrt(n_dot_l);
+        }
     }
     return light;
 }
 
-vec3 lamp_lighting(Surface s, inout vec3 retro) {
+// `lost`: from hero_lighting.
+vec3 lamp_lighting(Surface s, vec3 lost, inout vec3 retro) {
     if (lamp_params.x <= 0.0) {
         return vec3(0.0);
     }
@@ -270,7 +272,7 @@ vec3 lamp_lighting(Surface s, inout vec3 retro) {
     to.z = max(to.z, 1.0);
     float n_dot_l = max(dot(s.normal, normalize(to)), 0.0);
     retro += min(light * 2.0, vec3(1.0)) * smoothstep(0.0, 0.35, n_dot_l);
-    return max(light * sqrt(n_dot_l) - hero_shadowed(s), vec3(0.0));
+    return max(light * sqrt(n_dot_l) - lost, vec3(0.0));
 }
 #endif
 
@@ -360,7 +362,7 @@ layout(std430, set = 2, binding = CLUSTER_STORAGE + 2) readonly buffer ClusterIn
     uint cluster_indices[];
 };
 
-// The lamps of this pixel's cluster: the light they put on the surface, in `retro` what
+// The lamps of this pixel's cell of the ground grid: the light they put on the surface, in `retro` what
 // reaches its reflective material (shine_back), and in `streak` their mirror image in a wet
 // surface (`wet` 0: dry; `puddle` 0..1 of it is standing water: sharper and stronger).
 vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out vec3 streak) {
@@ -377,14 +379,11 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
         side = normalize(vec2(-mirrored.y, mirrored.x) + vec2(0.0, 1e-5));
         across_width = mix(0.11, 0.04, puddle) * surface_streak;
     }
-    uvec2 tile = min(uvec2(gl_FragCoord.xy) / cluster_grid.z, cluster_grid.xy - 1u);
-    float depth = dot(s.position - eye.xyz, cluster_forward.xyz);
-    uint slice = cluster_slice(depth, cluster_depth.x, cluster_depth.y);
-    uint c = (slice * cluster_grid.y + tile.y) * cluster_grid.x + tile.x;
-    uint count = min(cluster_counts[c], uint(CLUSTER_CAPACITY));
+    uint c = ground_cell(s.position.xy);
+    uint count = min(cluster_counts[c], GROUND_CAPACITY);
     vec3 diffuse = vec3(0.0);
     for (uint i = 0u; i < count; ++i) {
-        uint index = cluster_indices[c * uint(CLUSTER_CAPACITY) + i];
+        uint index = cluster_indices[c * (GROUND_CAPACITY / 2u) + (i >> 1)] >> ((i & 1u) << 4) & 0xffffu;
         // Most lights of a cluster do not reach the pixel or face away from it: read only where the
         // light is until that is known.
         vec4 place = live_lights[index].position;
@@ -422,6 +421,7 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
         if (l.direction.w > -1.5 || shape != 0) {
             beam = shape == 1   ? wide_gain(-to_light, l.direction.xyz)
                    : shape == 2 ? linear_gain(-to_light, l.direction.xyz)
+                   : shape == 3 ? head_gain(-to_light, l.direction.xyz, l.direction.w)
                                 : smoothstep(l.direction.w, mix(l.direction.w, 1.0, 0.75),
                                              dot(-to_light, l.direction.xyz));
             // Lamps sit low and meet the road at a grazing angle, where rough ground answers more
@@ -451,7 +451,9 @@ vec3 cluster_lighting(Surface s, float wet, float puddle, out vec3 retro, out ve
             streak += l.color.rgb * (open * (1.0 - q) * max(beam, 0.15) * image / (0.1025 * range2));
         }
         // Reflective material looks about as bright anywhere in the lamp's reach.
-        retro += light * (smoothstep(0.0, 0.35, n_dot_l) / (0.1025 * range2));
+        if (surface_shine > 0.0) {
+            retro += light * (smoothstep(0.0, 0.35, n_dot_l) / (0.1025 * range2));
+        }
     }
     return diffuse;
 }
@@ -670,7 +672,12 @@ vec3 evaluate_lighting(Surface s) {
     float wet, puddle;
     vec3 mirror_normal;
     float shine;
+#ifdef OE_DRY
+    wet = puddle = shine = 0.0;
+    mirror_normal = s.normal;
+#else
     ground_weather(s, wet, puddle, shine, mirror_normal);
+#endif
     if ((reflect_flags.x & 1u) != 0u && shine > 0.0) {
         // Wet asphalt reflects weakly and roughly, a puddle strongly and sharply; wet grass hardly at
         // all (shine is low there). Dry ground reflects nothing.
@@ -681,7 +688,7 @@ vec3 evaluate_lighting(Surface s) {
         surface_mirror = mirror_normal;
         surface_wet_mirror = true;
     }
-    float streaks = ground_flags.x >= 2u ? wet : 0.0; // the lamps' images in wet ground
+    float streaks = !kDry && ground_flags.x >= 2u ? wet : 0.0; // the lamps' images in wet ground
     vec3 streak = vec3(0.0);
     ray_sample(s, (mirror_normal.xy - s.normal.xy) * 0.025);
     if (light_count.z != 0u && ray_weight > 0.1) {
@@ -708,7 +715,9 @@ vec3 evaluate_lighting(Surface s) {
     bool clustered = false;
 #endif
 #ifdef LAMP_MAP
-    irradiance += lamp_lighting(s, retro) + search_lighting(s, retro);
+    vec3 lost;
+    vec3 searchlights = hero_lighting(s, retro, lost);
+    irradiance += lamp_lighting(s, lost, retro) + searchlights;
 #endif
     for (int i = by_time ? 1 : 0; i < int(light_count.x) && i < MAX_LIGHTS; ++i) {
         if (clustered && lights[i].position.w != 0.0) {

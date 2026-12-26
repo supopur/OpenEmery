@@ -116,11 +116,9 @@ std::string format_cint_args(const char* format, const G__param* libp, int first
             append_formatted(out, spec + conv, G__double(v));
             break;
         case 's': {
-            const long raw = G__int(v);
+            const auto raw = G__int(v); // G__long: wider than long on 64-bit Windows
             const auto addr = static_cast<std::uintptr_t>(raw);
-            const char* s = (raw == -1 || (addr != 0 && addr < 4096))
-                                ? nullptr
-                                : reinterpret_cast<const char*>(raw);
+            const char* s = raw == -1 || addr < 4096 ? nullptr : reinterpret_cast<const char*>(addr);
             append_formatted(out, spec + "s", s != nullptr ? s : "(null)");
             break;
         }

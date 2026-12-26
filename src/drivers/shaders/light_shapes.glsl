@@ -12,6 +12,14 @@ float wide_gain(vec3 to, vec3 axis) {
     return mix(kWideLobe[i], kWideLobe[i + 1], x - float(i));
 }
 
+// A headlight on low beam: soft sides, weak on the road right in front of the bumper and above the
+// horizon. `cone` is the cosine of its half angle.
+float head_gain(vec3 to, vec3 axis, float cone) {
+    float rise = to.z - axis.z;
+    float low = max(-rise, 0.0) / 0.3;
+    return smoothstep(cone, 1.0, dot(to, axis)) * (1.0 - smoothstep(0.08, 0.4, rise)) / (1.0 + low * low);
+}
+
 // A light bar head: wide sideways, narrow up and down.
 float linear_gain(vec3 to, vec3 axis) {
     float a = length(to.xy), b = length(axis.xy);

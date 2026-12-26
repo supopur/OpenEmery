@@ -276,13 +276,13 @@ TEST_CASE("surface lights: switched lamps merge by pattern, static lamps keep th
     const LightSetRange& s = library.set(*set);
     CHECK(s.glow_count == 5 * 6);
     CHECK(s.glow_kept == 6); // the window's
-    REQUIRE(s.surface_count == 3);
+    REQUIRE(s.surface_count == 4);
     int directed = 0, round = 0;
     for (std::uint32_t i = 0; i < s.surface_count; ++i) {
         const SurfaceLightGpu& l = library.surfaces()[s.surface_first + i];
         CHECK(l.range >= 3 * kUnitsPerMetre);
         CHECK(l.record >= s.first_record);
-        CHECK(l.record < s.first_record + s.record_count);
+        CHECK((l.record & 0xffffffu) < s.first_record + s.record_count); // the shape is above
         if (l.cone_cos > -1.5f) {
             ++directed;
             CHECK(l.direction[0] > 0.9f); // forwards, a little down
@@ -292,7 +292,7 @@ TEST_CASE("surface lights: switched lamps merge by pattern, static lamps keep th
             CHECK(l.color[2] > l.color[0]); // blue although the quad is white
         }
     }
-    CHECK(directed == 1);
+    CHECK(directed == 2); // a left and a right headlight
     CHECK(round == 2);
 
     // In the better look the frame carries the surface lights and only the static quads.
@@ -302,8 +302,8 @@ TEST_CASE("surface lights: switched lamps merge by pattern, static lamps keep th
     builder.begin(library, nullptr, 0, 0, false);
     builder.add(*set, Mat4{}, on);
     const LightFrame& better = builder.end(kLightAllParts, true);
-    REQUIRE(better.surface_lights.size() == 3);
-    for (unsigned i = 0; i < 3; ++i) {
+    REQUIRE(better.surface_lights.size() == 4);
+    for (unsigned i = 0; i < 4; ++i) {
         CHECK(better.surface_lights[i].object == 0);
         CHECK(better.surface_lights[i].surface == library.set(*set).surface_first + i);
     }
@@ -321,45 +321,138 @@ TEST_CASE("surface lights: switched lamps merge by pattern, static lamps keep th
         builder.add(*set, Mat4{}, on);
         return builder.end(kLightAllParts, true).surface_lights.size();
     };
-    CHECK(count_at(2000) == 3);
+    CHECK(count_at(2000) == 4);
     CHECK(count_at(25000) == 2);
     CHECK(count_at(100000) == 0);
 }
 
-TEST_CASE("surface lights: a beam stored at the object's centre goes to its lamps") {
-    std::vector<model::Light> lamps;
-    // As legacy vehicles have headlights: the beam's quad on an entry at the origin, the two
-    // lamps as entries of their own, and a red tail light given only by its polygon.
-    lamps.push_back(lamp(model::LightGroup::Head, {0, 0, 0}, false, 1));
-    model::GroundGlow beam;
-    beam.corners = {Vec3{25, -200, 36}, Vec3{745, -200, 36}, Vec3{745, 200, 36}, Vec3{25, 200, 36}};
-    beam.texture = "glow.tga";
-    beam.color = {255, 255, 255, 255};
-    lamps.back().glow = beam;
-    lamps.push_back(lamp(model::LightGroup::Head, {92, -26, 28}, true, 2));
-    lamps.push_back(lamp(model::LightGroup::Head, {92, 26, 28}, true, 3));
-    lamps.push_back(lamp(model::LightGroup::Head, {0, 0, 0}, false, 4));
-    model::LitPolygon tail = quad_polygon();
-    tail.points = {{-97, -30, 30}, {-97, -20, 30}, {-97, -20, 36}, {-97, -30, 36}};
-    tail.color = {220, 0, 0, 255};
-    lamps.back().polygons.push_back(tail);
+namespace {
 
+struct Baked {
+    std::vector<SurfaceLightGpu> beams, others;
+};
+
+Baked bake(const std::vector<model::Light>& lamps) {
     LightLibrary library;
     const PlacedLights placed{&lamps, Mat4{}};
     const auto set = library.add({&placed, 1}, kBox, textures);
     REQUIRE(set);
+    Baked out;
     const LightSetRange& s = library.set(*set);
-    REQUIRE(s.surface_count == 2);
     for (std::uint32_t i = 0; i < s.surface_count; ++i) {
         const SurfaceLightGpu& l = library.surfaces()[s.surface_first + i];
-        if (l.cone_cos > -1.5f) {
-            CHECK(l.position[0] == doctest::Approx(104).epsilon(0.01)); // the lamps, a little ahead
-            CHECK(l.position[1] == doctest::Approx(0));
-            CHECK(l.position[2] == doctest::Approx(28));
-        } else {
-            CHECK(l.position[0] == doctest::Approx(-97)); // where the polygon is
-            CHECK(l.color[0] > 5 * l.color[2]);           // red
+        (l.cone_cos > -1.5f ? out.beams : out.others).push_back(l);
+    }
+    std::sort(out.beams.begin(), out.beams.end(),
+              [](const auto& a, const auto& b) { return a.position[1] < b.position[1]; });
+    return out;
+}
+
+model::GroundGlow head_quad(float near, float far, float half) {
+    model::GroundGlow beam;
+    beam.corners = {Vec3{near, -half, 0}, Vec3{far, -half, 0}, Vec3{far, half, 0}, Vec3{near, half, 0}};
+    beam.texture = "glow.tga";
+    beam.color = {255, 255, 255, 255};
+    return beam;
+}
+
+model::Light polygon_lamp(Vec3 at, model::Color8 color, std::uint32_t id) {
+    model::Light l = lamp(model::LightGroup::Head, {0, 0, 0}, false, id);
+    model::LitPolygon p;
+    p.points = {at + Vec3{0, -4, -3}, at + Vec3{0, 4, -3}, at + Vec3{0, 4, 3}, at + Vec3{0, -4, 3}};
+    p.color = color;
+    l.polygons.push_back(p);
+    return l;
+}
+
+} // namespace
+
+TEST_CASE("surface lights: a beam stored at the vehicle's centre becomes two headlights") {
+    // The base game's way: the quad on an entry at the origin, the lamps as entries of their own,
+    // red tail lights given only by their polygons.
+    std::vector<model::Light> lamps;
+    lamps.push_back(lamp(model::LightGroup::Head, {0, 0, 0}, false, 1));
+    lamps.back().glow = head_quad(25, 745, 200);
+    lamps.push_back(lamp(model::LightGroup::Head, {92, -26, 28}, true, 2));
+    lamps.push_back(lamp(model::LightGroup::Head, {92, 26, 28}, true, 3));
+    lamps.push_back(polygon_lamp({-98, -30, 36}, {220, 0, 0, 255}, 4));
+    lamps.push_back(polygon_lamp({-98, 30, 36}, {220, 0, 0, 255}, 5));
+    const Baked b = bake(lamps);
+    REQUIRE(b.beams.size() == 2);
+    for (std::size_t i = 0; i < 2; ++i) {
+        CHECK(b.beams[i].position[0] == doctest::Approx(104)); // a little ahead of the lamps
+        CHECK(b.beams[i].position[1] == doctest::Approx(i == 0 ? -26 : 26));
+        CHECK(b.beams[i].position[2] == doctest::Approx(28));
+        CHECK(b.beams[i].direction[0] > 0.99f);
+    }
+    REQUIRE(b.others.size() == 1); // the two tail lights are close together
+    CHECK(b.others[0].position[0] == doctest::Approx(-110));
+    CHECK(b.others[0].color[0] > 1000);
+    CHECK(b.others[0].color[0] > 5 * b.others[0].color[2]);
+}
+
+TEST_CASE("surface lights: a quad on one headlamp lights from both") {
+    // Most mod vehicles: one lamp carries the quad of the pair.
+    std::vector<model::Light> lamps;
+    lamps.push_back(lamp(model::LightGroup::Head, {133, -42, 47}, true, 1));
+    lamps.back().glow = head_quad(46, 800, 240);
+    lamps.push_back(lamp(model::LightGroup::Head, {133, 42, 47}, true, 2));
+    const Baked b = bake(lamps);
+    REQUIRE(b.beams.size() == 2);
+    CHECK(b.others.empty());
+    CHECK(b.beams[0].position[1] == doctest::Approx(-42));
+    CHECK(b.beams[1].position[1] == doctest::Approx(42));
+    CHECK(b.beams[0].color[0] == doctest::Approx(b.beams[1].color[0]));
+
+    // A quad that reaches back under the vehicle still points ahead.
+    lamps.front().glow = head_quad(-90, 620, 400);
+    const Baked under = bake(lamps);
+    CHECK(under.beams.size() == 2);
+    CHECK(under.others.empty());
+
+    // Both have one: still two.
+    lamps.back().glow = head_quad(46, 800, 240);
+    CHECK(bake(lamps).beams.size() == 2);
+}
+
+TEST_CASE("surface lights: marker lamps neither pull the headlights in nor light the road") {
+    std::vector<model::Light> lamps;
+    lamps.push_back(lamp(model::LightGroup::Head, {0, 0, 0}, false, 1));
+    lamps.back().glow = head_quad(136, 620, 213);
+    std::uint32_t id = 2;
+    for (const float y : {-1.0f, 1.0f}) {
+        lamps.push_back(lamp(model::LightGroup::Head, {136, 34 * y, 48}, true, id++));
+        for (const float x : {31.0f, -20.0f, -60.0f}) {
+            lamps.push_back(lamp(model::LightGroup::Head, {x, 49 * y, 35}, true, id++));
         }
+    }
+    const Baked b = bake(lamps);
+    REQUIRE(b.beams.size() == 2);
+    CHECK(b.others.empty());
+    CHECK(b.beams[0].position[0] == doctest::Approx(148));
+    CHECK(b.beams[0].position[1] == doctest::Approx(-34));
+}
+
+TEST_CASE("surface lights: a beam without lamps starts at the bumper") {
+    std::vector<model::Light> lamps{lamp(model::LightGroup::Head, {0, 0, 0}, false, 1)};
+    lamps.back().glow = head_quad(25, 745, 200);
+    const Baked b = bake(lamps);
+    REQUIRE(b.beams.size() == 2);
+    CHECK(b.beams[0].position[0] == doctest::Approx(kBox.max.x + 12));
+    CHECK(b.beams[0].position[1] == doctest::Approx(-52));
+}
+
+TEST_CASE("surface lights: a glow stored at the vehicle's centre comes from its lamps or the roof") {
+    std::vector<model::Light> lamps{lamp(model::LightGroup::Blue, {0, 0, 0}, false, 1)};
+    lamps.back().glow = head_quad(-300, 300, 300);
+    Baked b = bake(lamps);
+    REQUIRE(b.others.size() == 1);
+    CHECK(b.others[0].position[2] == doctest::Approx(kBox.max.z));
+    lamps.push_back(lamp(model::LightGroup::Blue, {60, 0, 120}, true, 2));
+    b = bake(lamps);
+    for (const SurfaceLightGpu& l : b.others) {
+        CHECK(l.position[0] == doctest::Approx(60));
+        CHECK(l.position[2] == doctest::Approx(120));
     }
 }
 

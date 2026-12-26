@@ -127,25 +127,26 @@ to the persistent hidden-object set and its lamp updates.
 
 ## Mesh detail and map overview
 
-The renderer builds up to five simpler versions of a model at upload (`render::build_mesh_lods`,
-D-157): vertex clusters on grids of 128, 64, 32, 12 and 6 cells along the longest side, so a cluster
-stays about one or two pixels. A version is kept only if it at least halves the triangles of the one
-before and saves 256 of them; a missing one falls back to the finer. Rewritten vertex buffers, terrain chunks, water and
-blended overlays keep their geometry.
+The renderer builds up to six simpler versions of a model on the loader threads (`render::build_mesh_lods`,
+D-157, D-158): vertex clusters on grids of 256, 128, 64, 32, 12 and 6 cells along the longest side, so a
+cluster stays about one or two pixels. A solid surface takes collapsed edges instead (`mesh_simplify.hpp`,
+quadric error) where they leave fewer triangles. A version is kept only if it saves enough; a missing one
+falls back to the finer. Before that, identical vertices are merged and triangles put in vertex-cache order
+(`mesh_order.hpp`). Rewritten vertex buffers, terrain chunks, water and blended overlays keep their geometry.
 
 - **Solid surfaces**: the corners of a cluster move to one of them. Each face keeps its own texture
   coordinates and normal (a new vertex where they differ), so textures do not smear.
 - **Skinned models** (people, vehicles with bones): corners on different bones never merge, and no
   vertices are added.
-- **Foliage** keeps 100, 50, 25, 20 and 20 % of its leaf cards, enlarged to cover the same area.
+- **Foliage** keeps 100, 50, 25, 12, 6 and 4 % of its leaf cards, enlarged to cover the same area.
   Clustering would eat the cards. Foliage is an alpha-tested surface of at least 64 loose pieces
   (faces that touch count as one piece) of at most 16 triangles and 30 % of the model's size, which make
   up at least 70 % of its triangles; larger pieces (trunks) stay. Vehicles are alpha-tested too
   and made of loose faces, but those touch.
 
 The projected diameter of the bounding sphere picks the level **for each instance**
-(`render::split_by_lod`), in scene pixels: up to half of *coarse*, *coarse*, *medium*, twice and four
-times *medium*; the full model above. Objects under *smallest* are not drawn (people always are).
+(`render::split_by_lod`), in scene pixels: up to half of *coarse*, *coarse*, *medium*, twice, four
+and eight times *medium*; the full model above. Objects under *smallest* are not drawn (people always are).
 
 | Preset | Coarse up to | Medium up to | Smallest |
 |---|---:|---:|---:|
@@ -453,35 +454,52 @@ still handle illumination of nearby objects. Legacy mode multiplies the whole ra
 
 #### Headlights and surface lighting
 
-- Legacy vehicles keep the headlights' beam as a radiation quad at the vehicle's centre, on
-  the ground; the light goes to the headlamps and replaces their own.
-- Red lamps of the head group (tail lights) are weak; lamps meet the ground with the square
-  root of the usual cosine, so grazing headlights still light the road.
+- **Two headlights.** Legacy vehicles have one radiation quad for both headlights, at the
+  vehicle's centre (base game, some mods) or on one of the two lamps (three quarters of BFERF).
+  `place_beams` (`render/src/lights.cpp`) turns it into a left and a right beam at the lamps
+  furthest ahead, straight along the vehicle, reaching at least 20 m. The quad gives colour (mostly
+  pulled to lamp white), width and length. A head quad whose middle is ahead of its lamp is a beam
+  even when it reaches back under the vehicle. Without lamps ahead the beams start at the model's box;
+  a vehicle under about 1.2 m wide gets one.
+- **Markers and tail lights.** Head lamps along the sides light nothing: they only have their
+  corona. Those at the back are weak red lights. They must not take part in placing the beam, nor
+  merge with it: that put the light inside the vehicle and made it shine all round.
+- **Shape.** A headlight has its own emission shape (`head_gain`, `light_shapes.hpp` and `.glsl`,
+  shape 3 of `SurfaceLightGpu::record`): soft sides, weak on the road at the bumper and above the
+  horizon. Its cone also bounds the light for the grid.
+- A glow around the vehicle that is stored at its centre (some blue lights) comes from the group's
+  lamps, else from the roof.
+- Lamps meet the ground with the square root of the usual cosine, so grazing headlights still light
+  the road.
 - Water is lit by the sun and fire only, not by lamps.
 
 **Surface lights** are merged per prototype at bake time: lights of one group with the same
 flash within 1 m become one (colour from radiation or polygon colour, range and direction from
-the radiation quad, else 5 m and all round), at most 8 per vehicle. Vehicles without
+the radiation quad, else 5 m and all round), at most 12 per vehicle, the weakest dropped. The left
+and right headlight never merge, nor lamps more than 3 m apart. Vehicles without
 radiation get ground light this way.
 
 #### Dynamic lights: clustered forward, binned on the GPU
 
-Each screen tile has 24 depth slices. Each slice holds up to 64 lights. Tiles start at
-64 × 64 pixels. The driver doubles both dimensions until at most 1,282 tiles
-cover the viewport. Each tile uses 24 × 65 four-byte words, keeping the index
-buffer under 8 MB. Candidate and light data use separate buffers.
+Two grids (`cluster_common.glsl`, D-158):
+- The **ground grid**, for surfaces: 256 × 256 square cells of 128 units (2 m) seen from above, each listing
+  up to 64 lights whose reach touches the column over it. It wraps around the map. From high up a screen tile
+  held a whole street's lights; a ground cell never does.
+- The **screen grid**, for the fog's view rays, built only when fog light is drawn: 24 depth slices per
+  screen tile, up to 64 lights each. Tiles start at 64 × 64 pixels. The driver doubles both dimensions
+  until at most 1,282 tiles cover the viewport.
 
 1. `LightFrameBuilder` packs one pair of object and surface indices per candidate in
    draw order. A distant vehicle with two candidates uses two slots. Previously every
    object with lights occupied a multiple of eight slots.
 2. `cluster_expand.comp` evaluates schedules and flash patterns, transforms the lights
-   into world space and computes tile and depth bounds. Dark lights get empty bounds.
-3. `cluster_bin.comp` assigns a group of 64 threads to each tile. They test up to 512
-   bounds at a time, recording hits in a shared bit mask. One thread per slice scans
-   set bits in ascending order, checks the sphere against that slice and writes the
+   into world space and computes tile, depth and ground bounds. Dark lights get empty bounds.
+3. `ground_bin.comp` runs a group of 64 threads per 8 × 8 cells, `cluster_bin.comp` one per tile. They test
+   up to 512 bounds at a time, recording hits in a shared bit mask. Then each cell or slice scans
+   set bits in ascending order, checks the light against itself and writes the
    first 64 matches. Counts include overflow for the debug HUD. The ordering makes the
    same lights win even if the threads finish in a different order.
-4. `lighting.glsl` reads the list for each pixel's tile and depth. Fire lights share
+4. `lighting.glsl` reads the list of the cell under each pixel. Fire lights share
    the lists when clustering is active. The sun stays a uniform. Fog follows the same
    slices along the view ray. The grid depends on light bounds and camera projection,
    so it can be built before the scene's depth prepass. Without ray tracing the loop reads only a light's
@@ -489,6 +507,9 @@ buffer under 8 MB. Candidate and light data use separate buffers.
 
 The live lights, their bounds and the grid are written and read by the GPU alone, so there is one copy
 of each, not one per frame under way.
+
+**Dry variant.** The scene's fragment shader is compiled a second time without the wet ground, puddles and
+snow code (`OE_DRY`), used while the ground is dry. The shaders go through `spirv-opt`.
 
 #### Static lights: a baked top-down light texture
 
@@ -1106,6 +1127,8 @@ into an RGBA8 texture instead of the output; `GpuSmaa` (`gpu_smaa.cpp`) then run
 2. **weights** (`smaa_weights.frag`, RGBA8, cleared): for every edge pixel, search along the edge for
    the line's ends (horizontal and vertical, and diagonals on High), then the covered area from the
    area texture with the search texture's help, and corner rounding on High;
+   The edges pass also marks its pixels in a D16 target, and an equal-depth test skips all others before
+   their shader runs (0.4 → 0.08 ms at 3440 × 1372);
 3. **blend** (`smaa_blend.frag`): each pixel is mixed with the neighbour its weights point to, written
    to the output; the game interface and then the debug HUD are drawn over it, unsmoothed.
 
@@ -1117,8 +1140,8 @@ into an RGBA8 texture instead of the output; `GpuSmaa` (`gpu_smaa.cpp`) then run
 
 - **Live changes.** SMAA uses shader uniforms. MSAA switches pipelines between frames.
   Screenshots also use `oe-viewer --smaa off|low|high` (default high).
-- **Memory:** colour RGBA8 + edges RG8 + weights RGBA8 at the output's size (10 bytes per pixel,
-  about 21 MB at 1920 x 1080; `FrameStats::smaa_bytes`) and 180 KB of lookup textures.
+- **Memory:** colour RGBA8 + edges RG8 + weights RGBA8 and the D16 mask at the output's size (12 bytes
+  per pixel, about 25 MB at 1920 x 1080; `FrameStats::smaa_bytes`) and 180 KB of lookup textures.
 - **Cost: to be measured** (docs/performance.md "SMAA"); expected well under 1 ms at 1080p on the
   reference laptop, as the weights pass only runs its searches on edge pixels.
 - **Not done:** SMAA's temporal and predicated modes; separate on/off for the diagonal and corner

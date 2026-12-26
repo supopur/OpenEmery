@@ -19,8 +19,13 @@ struct SmaaUniforms {
 };
 static_assert(sizeof(SmaaUniforms) == 48);
 
+constexpr SDL_GPUTextureFormat kMaskFormat = SDL_GPU_TEXTUREFORMAT_D16_UNORM;
+
+// The mask lets the GPU skip whole blocks of pixels without an edge in the costly weights pass.
+enum class Mask { None, Write, Test };
+
 SDL_GPUGraphicsPipeline* make_pipeline(SDL_GPUDevice* device, SDL_GPUShader* vs, SDL_GPUShader* fs,
-                                       SDL_GPUTextureFormat format) {
+                                       SDL_GPUTextureFormat format, Mask mask = Mask::None) {
     SDL_GPUColorTargetDescription color{};
     color.format = format;
     SDL_GPUGraphicsPipelineCreateInfo pi{};
@@ -32,13 +37,22 @@ SDL_GPUGraphicsPipeline* make_pipeline(SDL_GPUDevice* device, SDL_GPUShader* vs,
     pi.multisample_state.sample_count = SDL_GPU_SAMPLECOUNT_1;
     pi.target_info.color_target_descriptions = &color;
     pi.target_info.num_color_targets = 1;
+    if (mask != Mask::None) {
+        pi.target_info.depth_stencil_format = kMaskFormat;
+        pi.target_info.has_depth_stencil_target = true;
+        pi.depth_stencil_state.enable_depth_test = true;
+        pi.depth_stencil_state.enable_depth_write = mask == Mask::Write;
+        pi.depth_stencil_state.compare_op =
+            mask == Mask::Write ? SDL_GPU_COMPAREOP_ALWAYS : SDL_GPU_COMPAREOP_EQUAL;
+    }
     return create_graphics_pipeline(device, &pi);
 }
 
 SDL_GPUGraphicsPipeline* make_pipeline(SDL_GPUDevice* device, SDL_GPUShader* vs,
-                                       const shaders::ShaderCode& fragment, SDL_GPUTextureFormat format) {
+                                       const shaders::ShaderCode& fragment, SDL_GPUTextureFormat format,
+                                       Mask mask) {
     SDL_GPUShader* fs = make_shader(device, fragment, SDL_GPU_SHADERSTAGE_FRAGMENT);
-    SDL_GPUGraphicsPipeline* pipeline = fs ? make_pipeline(device, vs, fs, format) : nullptr;
+    SDL_GPUGraphicsPipeline* pipeline = fs ? make_pipeline(device, vs, fs, format, mask) : nullptr;
     if (fs) {
         SDL_ReleaseGPUShader(device, fs);
     }
@@ -105,8 +119,8 @@ Result<void> GpuSmaa::create(SDL_GPUDevice* device, SDL_GPUSampler* linear, SDL_
                      search.data(), static_cast<std::uint32_t>(search.size()));
     vertex_ = make_shader(device_, shaders::kFullscreenVert, SDL_GPU_SHADERSTAGE_VERTEX);
     if (vertex_) {
-        edges_ = make_pipeline(device_, vertex_, shaders::kSmaaEdgesFrag, kEdgesFormat);
-        weights_ = make_pipeline(device_, vertex_, shaders::kSmaaWeightsFrag, kWeightsFormat);
+        edges_ = make_pipeline(device_, vertex_, shaders::kSmaaEdgesFrag, kEdgesFormat, Mask::Write);
+        weights_ = make_pipeline(device_, vertex_, shaders::kSmaaWeightsFrag, kWeightsFormat, Mask::Test);
         blend_fs_ = make_shader(device_, shaders::kSmaaBlendFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     }
     if (!area_ || !search_ || !edges_ || !weights_ || !blend_fs_) {
@@ -116,7 +130,7 @@ Result<void> GpuSmaa::create(SDL_GPUDevice* device, SDL_GPUSampler* linear, SDL_
 }
 
 void GpuSmaa::release_targets() {
-    for (SDL_GPUTexture** texture : {&color_, &edges_texture_, &weights_texture_}) {
+    for (SDL_GPUTexture** texture : {&color_, &edges_texture_, &weights_texture_, &mask_}) {
         if (*texture) {
             SDL_ReleaseGPUTexture(device_, *texture);
             *texture = nullptr;
@@ -172,7 +186,10 @@ bool GpuSmaa::ensure(std::uint32_t width, std::uint32_t height) {
     edges_texture_ = SDL_CreateGPUTexture(device_, &ci);
     ci.format = kWeightsFormat;
     weights_texture_ = SDL_CreateGPUTexture(device_, &ci);
-    if (!color_ || !edges_texture_ || !weights_texture_) {
+    ci.format = kMaskFormat;
+    ci.usage = SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET;
+    mask_ = SDL_CreateGPUTexture(device_, &ci);
+    if (!color_ || !edges_texture_ || !weights_texture_ || !mask_) {
         release_targets();
         return false;
     }
@@ -215,13 +232,21 @@ SDL_GPURenderPass* GpuSmaa::finish(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* ou
         {params.corner_rounding, 0, 0, 0}};
     const SDL_GPUViewport vp{0, 0, static_cast<float>(width), static_cast<float>(height), 0, 1};
 
+    SDL_GPUDepthStencilTargetInfo mask{};
+    mask.texture = mask_;
+    mask.clear_depth = 1; // the full-screen triangle is at 0
+    mask.load_op = SDL_GPU_LOADOP_CLEAR;
+    mask.store_op = SDL_GPU_STOREOP_STORE;
+    mask.stencil_load_op = SDL_GPU_LOADOP_DONT_CARE;
+    mask.stencil_store_op = SDL_GPU_STOREOP_DONT_CARE;
+
     // Pass 1: edges. The target is cleared; pixels without an edge are discarded.
     {
         SDL_GPUColorTargetInfo target{};
         target.texture = edges_texture_;
         target.load_op = SDL_GPU_LOADOP_CLEAR;
         target.store_op = SDL_GPU_STOREOP_STORE;
-        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
+        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, &mask);
         if (!pass) {
             return nullptr;
         }
@@ -233,13 +258,15 @@ SDL_GPURenderPass* GpuSmaa::finish(SDL_GPUCommandBuffer* cmd, SDL_GPUTexture* ou
         SDL_DrawGPUPrimitives(pass, 3, 1, 0, 0);
         SDL_EndGPURenderPass(pass);
     }
-    // Pass 2: blending weights.
+    // Pass 2: blending weights, where there is an edge.
+    mask.load_op = SDL_GPU_LOADOP_LOAD;
+    mask.store_op = SDL_GPU_STOREOP_DONT_CARE;
     {
         SDL_GPUColorTargetInfo target{};
         target.texture = weights_texture_;
         target.load_op = SDL_GPU_LOADOP_CLEAR;
         target.store_op = SDL_GPU_STOREOP_STORE;
-        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, nullptr);
+        SDL_GPURenderPass* pass = SDL_BeginGPURenderPass(cmd, &target, 1, &mask);
         if (!pass) {
             return nullptr;
         }
@@ -274,7 +301,7 @@ std::uint32_t GpuSmaa::memory() const {
     std::uint32_t bytes = render::kSmaaAreaWidth * render::kSmaaAreaHeight * 2 +
                           render::kSmaaSearchWidth * render::kSmaaSearchHeight;
     if (color_) {
-        bytes += width_ * height_ * (4 + 2 + 4);
+        bytes += width_ * height_ * (4 + 2 + 4 + 2);
     }
     return bytes;
 }

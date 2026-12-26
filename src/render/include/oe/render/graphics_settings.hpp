@@ -260,7 +260,7 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
     v.real({"mesh_detail", "coarse_px", "Coarse mesh limit", "Maximum screen diameter in pixels."},
            s.mesh_detail.coarse_px, 0.f, 256.f);
     v.real(
-        {"mesh_detail", "medium_px", "Medium mesh limit", "Use full detail above four times this diameter."},
+        {"mesh_detail", "medium_px", "Medium mesh limit", "Use full detail above eight times this diameter."},
         s.mesh_detail.medium_px, 0.f, 512.f);
     v.real({"mesh_detail", "cull_px", "Smallest object",
             "Skip objects smaller than this many pixels (never people)."},

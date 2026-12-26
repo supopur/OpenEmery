@@ -1,10 +1,9 @@
 #include "oe/assets/assets.hpp"
 
-#include "oe/codec/legacy/collision.hpp"
 #include "oe/codec/gltf/gltf.hpp"
 #include "oe/codec/image/dds.hpp"
 #include "oe/codec/image/image.hpp"
-#include "oe/render/texture_streaming.hpp"
+#include "oe/codec/legacy/collision.hpp"
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/fire.hpp"
@@ -19,6 +18,8 @@
 #include "oe/codec/native/prototype.hpp"
 #include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
+#include "oe/render/mesh_lod.hpp"
+#include "oe/render/texture_streaming.hpp"
 #include "oe/vfs/path.hpp"
 
 #include <algorithm>
@@ -818,6 +819,10 @@ std::shared_ptr<const CpuModel> AssetLoader::load_model(const std::string& path,
             out->skinned = !out->render.skinned_vertices.empty();
             stats_.skin_influences_truncated += truncated;
             pose_bind(*out);
+        }
+        // Morphs rewrite the vertices in the order of the file.
+        if (out->mesh.morph_animations.empty()) {
+            render::prepare_mesh(out->render);
         }
         m = std::move(out);
     });

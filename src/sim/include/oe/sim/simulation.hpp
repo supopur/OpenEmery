@@ -198,7 +198,13 @@ struct SimSetup {
     std::string crossing_bell = kCrossingBell, gate_motor = kGateMotor, scout_laptop = kScoutLaptop;
     float scout_laptop_seconds = 0;
     using SoundVariants = std::vector<std::pair<std::string, float>>;
-    SoundVariants demonstration_chants, gas_explosions, bomb_explosions;
+    // Path and length in seconds. The server replaces these with the loaded (or overridden) files.
+    SoundVariants demonstration_chants{{"mod:Audio/FX/misc/crowd01.wav", 6.f},
+                                       {"mod:Audio/FX/misc/crowd02.wav", 6.f}};
+    SoundVariants gas_explosions{{"mod:Audio/FX/destruction/explosion05.wav", 5.f},
+                                 {"mod:Audio/FX/destruction/explosion06.wav", 5.f}};
+    SoundVariants bomb_explosions{{"mod:Audio/FX/destruction/explosion03.wav", 5.f},
+                                  {"mod:Audio/FX/destruction/explosion04.wav", 5.f}};
     float crossing_bell_seconds = 6.24f, gate_seconds = 4;
     RotorSamples rotor{7.515f, 7.272f, 5.673f};
     RotorSamples technical_rotor{9.617f, 6.298f, 7.545f};

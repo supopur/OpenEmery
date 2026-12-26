@@ -19,7 +19,7 @@ struct MeshLodThresholds {
 };
 
 // Level 0 is the full mesh, 1 to kMeshLods are simplified ones.
-inline constexpr unsigned kMeshLods = 5;
+inline constexpr unsigned kMeshLods = 6;
 
 // A level's vertex clusters along the mesh's longest side, and the share of leaves it keeps.
 struct MeshLodSpec {
@@ -27,15 +27,16 @@ struct MeshLodSpec {
     float leaves;
 };
 inline constexpr std::array<MeshLodSpec, kMeshLods> kMeshLodSpecs{
-    {{128, 1.0f}, {64, 0.5f}, {32, 0.25f}, {12, 0.2f}, {6, 0.2f}}};
+    {{256, 1.0f}, {128, 0.5f}, {64, 0.25f}, {32, 0.12f}, {12, 0.06f}, {6, 0.04f}}};
 
 // The level for an instance of this projected diameter: a cluster stays about one or two pixels.
 constexpr unsigned mesh_lod_level(float diameter_px, const MeshLodThresholds& t) {
-    return diameter_px <= t.coarse_px * 0.5f ? 5
-           : diameter_px <= t.coarse_px      ? 4
-           : diameter_px <= t.medium_px      ? 3
-           : diameter_px <= t.medium_px * 2  ? 2
-           : diameter_px <= t.medium_px * 4  ? 1
+    return diameter_px <= t.coarse_px * 0.5f ? 6
+           : diameter_px <= t.coarse_px      ? 5
+           : diameter_px <= t.medium_px      ? 4
+           : diameter_px <= t.medium_px * 2  ? 3
+           : diameter_px <= t.medium_px * 4  ? 2
+           : diameter_px <= t.medium_px * 8  ? 1
                                              : 0;
 }
 
@@ -50,15 +51,26 @@ struct MeshLodData {
 // reduction. Solid surfaces merge the vertices of a cluster. Foliage (alpha-tested, many small loose
 // pieces) keeps a share of its pieces instead, enlarged so that they cover as much as all did; a
 // coarser level's pieces are among the finer level's.
-std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, const MeshLodSpec& spec, MeshLodData& extra);
+// `finer`: per submesh the triangles of the finer level by collapsed edges (mesh_simplify.hpp; empty: the
+// mesh's own). With it a solid surface takes whichever is smaller, the clusters or the collapsed edges,
+// and it is brought to this level. Null: clusters only.
+std::vector<Submesh> build_mesh_lod(const RenderMesh& mesh, const MeshLodSpec& spec, MeshLodData& extra,
+                                    std::vector<std::vector<std::uint32_t>>* finer = nullptr);
 
 struct MeshLods {
     MeshLodData extra;
     std::array<std::vector<Submesh>, kMeshLods> levels; // empty: not worth it, use the finer one
     std::array<Submesh, kMeshLods> whole{};             // with `contiguous`: each level as one range
+    bool contiguous = false;
 };
 // All levels. `contiguous`: every level is one run of indices (opaque casters are one shadow draw).
 MeshLods build_mesh_lods(const RenderMesh& mesh, bool contiguous);
+
+// Whether the submeshes follow each other and all are solid: the mesh casts its shadow as one draw.
+bool casts_whole(const RenderMesh& mesh);
+// Orders the mesh (order_mesh, if it is not skinned) and builds its levels, into `mesh.lods`. Slow, for a
+// loader's thread. Not for a mesh whose vertices are rewritten by their index (morphs).
+void prepare_mesh(RenderMesh& mesh);
 
 // Largest projected diameter in an instanced draw.
 float projected_diameter(Vec3 center, float radius, const Mat4& view, float focal,

@@ -312,6 +312,18 @@ void Scene::morph_pose(drivers::Renderer& renderer, GpuAssets& gpu, render::Inst
     }
     auto& current = animated_meshes[id];
     auto& pool = pose_pool[&model];
+    if (current && current.use_count() == 2) { // the pool's and this instance's: nobody else shows it
+        // Changing an instance's mesh makes the whole set sort again, so it keeps its own.
+        if (current->clip != &clip || current->frame != frame) {
+            render::apply_morph(model.mesh, clip, time_ms, current->vertices, morph_scratch_);
+            renderer.update_vertices(current->mesh, current->vertices);
+            current->ray_dirty = true;
+            current->frame = frame;
+            current->clip = &clip;
+        }
+        instances.set_mesh(id, current->mesh);
+        return;
+    }
     for (const auto& pose : pool) {
         if (pose->clip == &clip && pose->frame == frame) {
             current = pose;
@@ -320,10 +332,10 @@ void Scene::morph_pose(drivers::Renderer& renderer, GpuAssets& gpu, render::Inst
         }
     }
 
-    // One owner is the pool, the other may be this instance. Never rewrite a
-    // buffer another instance still needs, even when two animations diverge.
+    // Only the pool holds it: never rewrite a buffer another instance still needs.
     for (const auto& pose : pool) {
-        if (pose.use_count() != (pose == current ? 2 : 1)) continue;
+        if (pose.use_count() != 1)
+            continue;
         render::apply_morph(model.mesh, clip, time_ms, pose->vertices, morph_scratch_);
         renderer.update_vertices(pose->mesh, pose->vertices);
         pose->ray_dirty = true;

@@ -191,7 +191,7 @@ TEST_CASE("orders: questioning turns a witness and sends the reply immediately")
     CHECK(second);
 }
 
-TEST_CASE("orders: negotiating in person checks range and target throughout") {
+TEST_CASE("orders: negotiating in person checks range on approach and the target throughout") {
     Simulation sim(order_setup());
     const auto officer = spawn(sim, ObjectKind::Person, "cop", {}, PlayerId{1});
     const auto person = spawn(sim, ObjectKind::Person, "visitor", {140, 0, 0});
@@ -214,13 +214,27 @@ TEST_CASE("orders: negotiating in person checks range and target throughout") {
         CHECK(sim.equipment(officer) == model::kEquipJumppad);
         CHECK(sim.world().mover(officer)->actions.empty());
     }
-    SUBCASE("a person leaving earshot interrupts the conversation") {
+    SUBCASE("a started conversation carries on while the person walks out of earshot") {
+        bool aborted = false, completed = false;
+        sim.set_mission_handler([&](const MissionCall& call) {
+            if (call.name == "EActionNegotiate") {
+                aborted |= call.kind == MissionCall::Kind::AbortAction;
+                completed |= call.kind == MissionCall::Kind::PostAction;
+            }
+            return 0;
+        });
+        sim.execute(cmd::SetMissionActive{true});
         sim.execute(talk);
         sim.tick();
         CHECK(sim.equipment(officer) == 0);
         sim.execute(cmd::SetPosition{person, {800, 0, 0}});
-        sim.tick();
+        run(sim, 2.5f);
+        CHECK_FALSE(sim.world().mover(officer)->actions.empty());
+        CHECK_FALSE(completed);
+        run(sim, 1);
         CHECK(sim.world().mover(officer)->actions.empty());
+        CHECK(completed);
+        CHECK_FALSE(aborted);
     }
     SUBCASE("a removed target aborts instead of completing the negotiation") {
         bool aborted = false, completed = false;

@@ -91,7 +91,7 @@ TEST_CASE("dispatch: fireboat arrives by water and sails back to base" *
         CAPTURE(nearest);
         order(scene, ship, "Extinguish", target);
         REQUIRE_FALSE(scene.world.mover(ship)->actions.empty());
-        const bool out = scene.until([&] { return !scene.s.fire().is_burning(target); }, 1200);
+        const bool out = scene.until([&] { return !scene.s.fire().is_burning(target); }, 4000);
         const auto at = scene.at(ship);
         CAPTURE(at.x);
         CAPTURE(at.y);

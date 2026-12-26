@@ -1,17 +1,31 @@
-// The screen grid of lights of the better look (docs/presentation.md "Lights"): the view is cut
-// into screen tiles times CLUSTER_SLICES depth slices, and each cluster lists the
-// lights that reach into it. The constants are repeated in gpu_lights.hpp.
+// The grids of lights of the better look (docs/presentation.md "Lights"). The constants are repeated
+// in gpu_lights.hpp.
+//   - The ground grid, for surfaces: square cells of the map seen from above, each listing the lights
+//     whose reach touches the column over it. It wraps around (cell = world cell modulo GROUND_SIDE),
+//     so it needs no bounds; a light from a map's length away only costs its test. As tight at any
+//     zoom as the lights are small, where a screen tile seen from far up holds a whole street.
+//   - The screen grid, for the fog's view rays: screen tiles times CLUSTER_SLICES depth slices.
 
 #define CLUSTER_SLICES 24
 #define CLUSTER_CAPACITY 64
+#define GROUND_SIDE 256u       // cells, a power of two
+#define GROUND_CELL 128.0      // world units
+#define GROUND_CAPACITY 64u    // lights of a cell, 16 bits each, two to a word
+#define GROUND_BLOCK 8u        // a work group of ground_bin.comp fills 8 x 8 cells
 
-// Where on the grid a light reaches: cluster_expand.comp writes it, cluster_bin.comp reads it.
+uint ground_cell(vec2 p) {
+    uvec2 c = uvec2(ivec2(floor(p / GROUND_CELL))) & (GROUND_SIDE - 1u);
+    return c.y * GROUND_SIDE + c.x;
+}
+
+// Where on the grids a light reaches: cluster_expand.comp writes it, the binning shaders read it.
 struct LightBounds {
     uint across; // first tile | last tile << 16; a dark light has first > last
     uint down;
     uint deep;   // first slice | last slice << 16
     uint pad;
     vec4 sphere; // xy: pixels from the screen's middle times depth; z: view depth; w: reach
+    vec4 ground; // xy: world, z: reach (below 0: dark or out of view)
 };
 
 struct LiveLight {
