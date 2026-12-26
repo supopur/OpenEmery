@@ -1229,7 +1229,7 @@ const FunctionInfo kFunctions[] = {
     {"Vehicle", "SetEnclosedPerson", "bool Vehicle::SetEnclosedPerson(const char*)", true},
     {"Vehicle", "RemoveEnclosedPerson", "bool Vehicle::RemoveEnclosedPerson()", true},
     {"Vehicle", "GetValidLandingAngle", "float Vehicle::GetValidLandingAngle(GameObject*, const Vector&) const", true},
-    {"Vehicle", "IsValidLandingPosition", "float Vehicle::IsValidLandingPosition(GameObject*, float, float, float) const", false},
+    {"Vehicle", "IsValidLandingPosition", "float Vehicle::IsValidLandingPosition(GameObject*, float, float, float) const", true},
     {"Vehicle", "IsValidRopeDropPosition", "bool Vehicle::IsValidRopeDropPosition(GameObject*, const Vector&) const", false},
     {"Vehicle", "IsValidEngineerDropPosition", "bool Vehicle::IsValidEngineerDropPosition(GameObject*, const Vector&) const", true},
     {"Vehicle", "IsValidRopeDropPosition", "bool Vehicle::IsValidRopeDropPosition(GameObject*, float, float, float) const", false},

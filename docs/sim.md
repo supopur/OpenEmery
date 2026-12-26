@@ -2628,7 +2628,28 @@ units and more than 15 units above the ground. In free play a police
 helicopter reaching a getaway car clears both queues and the occupants bail
 out. Other follows keep tracking the target within 400 units until another order.
 A landing stage is free when no vehicle stands in its circle.
-Landing angle: degrees, negative if the helicopter-landing terrain class is not allowed.
+`GetValidLandingAngle` and the coordinate overload `IsValidLandingPosition`
+try 0, 45, 90 and 135 degrees in that order. Both return a negative value
+when the site is blocked. Only police, medical and technical helicopters
+use the search. Other callers get −1 from the vector method and 0 from
+the coordinate method. OpenEmery checks helicopter terrain at the centre
+and the aircraft footprint against obstacles and vehicles. It does not yet
+use surface properties of the clicked object or sweep the full descent path.
+
+For helicopter `FlyTo` orders, takeoff waits for the start animation.
+After touchdown the stop animation runs before the next action. The
+simulation estimates these durations from base fleet clips when a prototype
+lists them. Start takes 3 s. Stop takes 5.101 s on the medical helicopter,
+4.6 s on the police helicopter, 6.733 s on the technical helicopter and
+2.934 s on the TV helicopter. Missing clip names use a half-second wait.
+These timings are approximations for mods. Follow and base return still use
+the direct flight path without the two waits.
+
+The landing turn runs at up to 0.3 radians per update. The descent step is
+30 units above 500 units of clearance. Below that it falls with the remaining
+height to a minimum of 5 units. OpenEmery checks the site again at the start
+of descent and before touchdown. On obstruction the helicopter regains
+cruising height in 30-unit steps and the order fails.
 
 ## Cost
 
@@ -2968,7 +2989,7 @@ Facts to get from play observation of the original game (not to guess):
 - Units: where a squad vehicle comes from and goes back to (`ReturnToBase`; no map field
   for it is known), whether people inside open houses can be seen, which door the
   original picks when a vehicle has several of one kind, and how fast helicopters climb
-  and turn (today 300 units/s and 2 rad/s, placeholders).
+  and turn in cruise (today 300 units/s and 2 rad/s, placeholders).
 
 - What exactly each response level allows: lights only vs lights and siren (lanes,
   red lights, speed). Today only `LightsAndSiren` drives in the middle.

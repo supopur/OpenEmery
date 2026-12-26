@@ -103,6 +103,8 @@ int TestHeli()
     if (Heli->IsValidEngineerDropPosition(0, Vector(0, 1000, 0))) mask |= 2;
     if (Heli->GetValidLandingAngle(0, Vector(0, 1000, 0)) >= 0) mask |= 4;
     if (Heli->GetValidLandingAngle(0, Vector(0, 0, 0)) < 0) mask |= 8;
+    if (Heli->IsValidLandingPosition(0, 0, 1000, 0) == 0.f) mask |= 16;
+    if (Heli->IsValidLandingPosition(0, 0, 0, 0) < 0.f) mask |= 32;
     Heli->PushActionLetDownEngineer(ACTION_NEWLIST);
     return mask;
 }
@@ -143,6 +145,13 @@ int StartJump()
     p.PushActionJump(ACTION_NEWLIST, Vector(400, 0, -10));
     p.SetObjectPath(NULL);
     return p.IsCurrentAction("EActionJump") ? 1 : 0;
+}
+
+int RotorSound()
+{
+    GameObjectList lh("heli");
+    Vehicle H(lh.GetObject(0));
+    return H.GetHeliSound();
 }
 
 int TestFollowTarget()
@@ -232,7 +241,7 @@ TEST_CASE("script: water and air bridge") {
     for (int i = 0; i < 5; ++i) sim.tick();
     CHECK_FALSE(sim.world().mover(patient)->vehicle);
     CHECK(sim.world().mover(rider)->vehicle == h);
-    CHECK(call_int(host, *sid, "TestHeli") == 15);
+    CHECK(call_int(host, *sid, "TestHeli") == 63);
     for (int i = 0; i < 100; ++i) {
         sim.tick();
     }
@@ -248,6 +257,8 @@ TEST_CASE("script: water and air bridge") {
     CHECK(call_int(host, *sid, "Arrivals") == 0);
     for (int i = 0; i < 300; ++i) sim.tick();
     CHECK(call_int(host, *sid, "Arrivals") == 1);
+    CHECK(sim.world().mover(h)->airborne);
+    CHECK(call_int(host, *sid, "RotorSound") == 0);
     CHECK(sim.follow_target(h) == diver);
     CHECK(call_int(host, *sid, "Dives") == 1);
     const ObjectId worker = spawn(ObjectKind::Person, "p.e4p", "worker", {400, 400, 0});

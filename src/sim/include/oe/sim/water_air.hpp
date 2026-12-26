@@ -17,6 +17,15 @@ class Simulation;
 bool is_service_helicopter(std::int32_t type);
 bool helicopter_on_ground(const Simulation& sim, ObjectId id);
 
+// Stages of a Fly action, shared with the rotor animation and sound updates.
+inline constexpr std::uint8_t kFlightStarting = 3;
+inline constexpr std::uint8_t kFlightCruising = 4;
+inline constexpr std::uint8_t kFlightDescending = 7;
+inline constexpr std::uint8_t kFlightStopping = 8;
+inline constexpr std::uint8_t kFlightGoAround = 9;
+
+bool helicopter_landing_clear(const Simulation& sim, ObjectId id, Vec3 point, float heading);
+
 // What cmd::WaterAirAction asks an object to do.
 enum class WaterAirKind : std::uint8_t {
     Dive,            // a diver goes under for `value` seconds

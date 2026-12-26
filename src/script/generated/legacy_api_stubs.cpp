@@ -164,7 +164,6 @@ ScriptSerializer::~ScriptSerializer() = default;
 bool ScriptSerializer::IsValid() const { return false; }
 unsigned int ScriptSerializer::GetVersion() const { return 0; }
 GameObject SpawnPoint::SpawnSingleObject(const char*) { return {}; }
-float Vehicle::IsValidLandingPosition(GameObject*, float, float, float) const { return 0; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, const Vector&) const { return false; }
 bool Vehicle::IsValidRopeDropPosition(GameObject*, float, float, float) const { return false; }
 const char* Vehicle::GetStandardPath() { return ""; }

@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <cctype>
 #include <cmath>
-#include <numbers>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -216,16 +215,21 @@ ObjectId Simulation::follow_target(ObjectId vehicle) const {
                : kNoObject;
 }
 
-float Simulation::valid_landing_angle(ObjectId vehicle, ObjectId clicked, Vec3 p) const {
-    const Mover* m = world_.mover(vehicle);
-    if (!m || (!grid_.empty() && !grid_.passable(MoverClass::HeliLanding, p.x, p.y))) {
-        return -1;
+bool helicopter_landing_clear(const Simulation& sim, ObjectId id, Vec3 point, float heading) {
+    const auto& grid = sim.grid();
+    return (grid.empty() || grid.passable(MoverClass::HeliLanding, point.x, point.y)) &&
+           sim.place_free(id, point, heading);
+}
+
+float Simulation::valid_landing_angle(ObjectId vehicle, ObjectId, Vec3 p) const {
+    if (!world_.mover(vehicle) || !is_service_helicopter(vehicle_type(vehicle)) ||
+        !std::isfinite(p.x) || !std::isfinite(p.y) || !std::isfinite(p.z)) return -1;
+    // The four axes cover all orientations of the symmetric landing footprint.
+    for (const int degrees : {0, 45, 90, 135}) {
+        if (helicopter_landing_clear(*this, vehicle, p, static_cast<float>(degrees) * kPi / 180))
+            return static_cast<float>(degrees);
     }
-    // likely: lands facing as the clicked object does, else as the helicopter does now.
-    const Mover* cm = clicked && clicked != vehicle ? world_.mover(clicked) : nullptr;
-    float deg = (cm ? cm->heading : m->heading) * 180.0f / std::numbers::pi_v<float>;
-    deg = std::fmod(deg, 360.0f);
-    return deg < 0 ? deg + 360.0f : deg;
+    return -1;
 }
 
 bool Simulation::valid_engineer_drop(ObjectId vehicle, Vec3 p) const {

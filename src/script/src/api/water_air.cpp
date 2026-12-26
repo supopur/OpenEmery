@@ -283,6 +283,14 @@ float Vehicle::GetValidLandingAngle(GameObject* obj, const Vector& pos) const {
     return s->valid_landing_angle(id, clicked, bridge::vec_from_legacy(pos));
 }
 
+// This older coordinate overload also returns an angle. Its invalid-caller result is zero.
+float Vehicle::IsValidLandingPosition(GameObject* obj, float x, float y, float z) const {
+    sim::ObjectId id;
+    const auto* s = sim_of(*this, id);
+    if (!s || !sim::is_service_helicopter(s->vehicle_type(id))) return 0;
+    return GetValidLandingAngle(obj, Vector(x, y, z));
+}
+
 bool Vehicle::IsValidEngineerDropPosition(GameObject*, const Vector& pos) const {
     sim::ObjectId id;
     const sim::Simulation* s = sim_of(*this, id);
@@ -340,12 +348,9 @@ GameObject Vehicle::GetFollowTarget() const {
     return object_handle(s ? s->follow_target(id) : sim::kNoObject);
 }
 
-// likely: 1 while the helicopter is in the air, else 0 (no sound handles yet).
+// The legacy query returns zero even while the internal rotor voice is playing.
 int Vehicle::GetHeliSound() {
-    sim::ObjectId id;
-    const sim::Simulation* s = sim_of(*this, id);
-    const sim::Mover* m = s ? s->world().mover(id) : nullptr;
-    return m && m->airborne ? 1 : 0;
+    return 0;
 }
 
 } // namespace oe::legacy_api

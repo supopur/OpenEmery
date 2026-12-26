@@ -327,6 +327,9 @@ struct Mover {
     ObjectId house;                   // people: the building they are in
     bool walked_in = false;           // through its door (not a script's SetEnteredHouseID)
     ObjectId linked;                  // people: the person they lead or carry (PersonState::carrying)
+    enum class RotorPhase : std::uint8_t { Idle, Starting, Flying, Stopping };
+    RotorPhase rotor = RotorPhase::Idle;
+    std::uint32_t rotor_sound = 0; // current positional start, flight loop or shutdown voice
     bool airborne = false;            // flying units: off the ground
     std::uint32_t animation = 0;      // last SwitchAnim (Simulation::animation_name); 0: none
     // For drawing (PoseState): counters of shots fired, fist hits dealt, hits taken, things thrown

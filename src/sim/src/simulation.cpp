@@ -160,6 +160,26 @@ constexpr std::uint8_t kEntryLane = 1; // Move action mode for the map's approac
 constexpr float kDirectDrive = 800;      // closer targets are driven to straight if the ground allows
 constexpr float kRoadReach = 4000;       // how far a vehicle looks for a road to join
 constexpr std::uint32_t kGridBudget = 150000; // cells a walk search may expand
+// FlyTo waits for rotor clips. The simulation has clip names, but no model timelines.
+// Use the service fleet's timings when a prototype declares a matching clip.
+float rotor_wait(const model::UnitPrototype* unit, std::int32_t role, bool starting) {
+    if (!unit || std::ranges::find(unit->animations, starting ? "start" : "stop") == unit->animations.end())
+        return 0.5f;
+    if (starting) return 3;
+    namespace vt = model::vehicle_type;
+    switch (role) {
+    case vt::kAmbulanceRhc: return 5.101f;
+    case vt::kPoliceHeli: return 4.6f;
+    case vt::kThwRescueHeli: return 6.733f;
+    case vt::kTvHeli: return 2.934f;
+    default: return 0.5f;
+    }
+}
+
+constexpr float kHeliVerticalStep = 30;
+constexpr float kHeliFlareHeight = 500;
+constexpr float kHeliMinDescent = 5;
+constexpr float kHeliLandingTurn = 0.3f;
 constexpr float kClimbRate = 300;        // flying units: height change per second
 constexpr float kFlyTurnRate = 2;        // flying units: radians per second
 constexpr std::uint32_t kEntranceLocked = 1u << 1;
@@ -3524,7 +3544,8 @@ bool Simulation::fly(Mover& m, const Action& a) {
     Vec3 pos = world_.position(m.slot);
     const float ground_here = ground_height(pos.x, pos.y);
     const float cruise = std::max(ground_here, ground_height(a.target.x, a.target.y)) + kFlyHeight;
-    const float climb = kClimbRate * dt_;
+    const bool going_around = a.type == Action::Type::Fly && a.phase == kFlightGoAround;
+    const float climb = going_around ? kHeliVerticalStep : kClimbRate * dt_;
     const float d = distance_xy(pos, a.target);
     bool done = false;
     if (d > 1) {
@@ -3547,15 +3568,25 @@ bool Simulation::fly(Mover& m, const Action& a) {
         m.speed = 0;
         pos.x = a.target.x;
         pos.y = a.target.y;
-        const float goal_z = a.land ? ground_height(pos.x, pos.y) : std::max(pos.z, cruise);
-        pos.z += std::clamp(goal_z - pos.z, -climb, climb);
-        bool facing = true;
-        if (a.land && a.value >= 0) {
-            const float err = wrap_angle(a.value - m.heading);
-            m.heading = wrap_angle(m.heading + std::clamp(err, -kFlyTurnRate * dt_, kFlyTurnRate * dt_));
-            facing = std::abs(err) < 0.02f;
+        const bool landing = a.land && !going_around;
+        const bool descending = landing && a.phase == kFlightDescending;
+        const float goal_z = landing ? ground_height(pos.x, pos.y) : std::max(pos.z, cruise);
+        float vertical_step = climb;
+        if (descending) {
+            // Ease the last 500 units of the approach. These are per-update distances.
+            const float scaled = (pos.z - goal_z) * kHeliVerticalStep / kHeliFlareHeight;
+            vertical_step = std::clamp(scaled, kHeliMinDescent, kHeliVerticalStep);
         }
-        done = std::abs(goal_z - pos.z) < 0.5f && facing;
+        bool facing = true;
+        if (landing && a.value >= 0) {
+            const float err = wrap_angle(a.value - m.heading);
+            const float turn = descending ? kHeliLandingTurn : kFlyTurnRate * dt_;
+            m.heading = wrap_angle(m.heading + std::clamp(err, -turn, turn));
+            facing = std::abs(err) <= turn;
+        }
+        pos.z += std::clamp(goal_z - pos.z, -vertical_step, vertical_step);
+        if (std::abs(goal_z - pos.z) < 0.5f) pos.z = goal_z;
+        done = pos.z == goal_z && facing;
     }
     m.airborne = pos.z > ground_height(pos.x, pos.y) + 1;
     place(m, pos);
@@ -3713,8 +3744,20 @@ bool Simulation::start_action(Mover& m, Action& a) {
             }
         }
         return plan_move(m, a.target);
-    case Action::Type::Fly:
-        return !inside && m.params.mover_class == MoverClass::Airplane;
+    case Action::Type::Fly: {
+        if (inside || m.params.mover_class != MoverClass::Airplane) return false;
+        const auto role = vehicle_type(m.id);
+        const bool helicopter = is_service_helicopter(role) || role == model::vehicle_type::kTvHeli;
+        if (helicopter && pos.z <= ground_height(pos.x, pos.y) + 15 &&
+            (!a.land || distance_xy(pos, a.target) > 1)) {
+            a.phase = kFlightStarting;
+            a.timer = rotor_wait(unit(m.id), role, true);
+            m.speed = 0;
+        } else {
+            a.phase = kFlightCruising;
+        }
+        return true;
+    }
     case Action::Type::EnterHouse: {
         const std::uint32_t hs = world_.slot(a.other);
         if (in_basket(m)) { // from the basket at its house, through an upper window
@@ -6826,11 +6869,41 @@ void Simulation::update(Mover& m) {
             }
         }
         break;
-    case Action::Type::Fly:
-        if (fly(m, a)) {
-            finish_action(m, true);
+    case Action::Type::Fly: {
+        if (a.phase == kFlightStarting || a.phase == kFlightStopping) {
+            a.timer -= dt_;
+            if (a.timer > 0) break;
+            if (a.phase == kFlightStopping) {
+                finish_action(m, true);
+                break;
+            }
+            a.phase = kFlightCruising;
+        }
+        const auto role = vehicle_type(m.id);
+        const bool helicopter = is_service_helicopter(role) || role == model::vehicle_type::kTvHeli;
+        if (helicopter && a.land && a.phase != kFlightGoAround) {
+            const auto at = world_.position(m.slot);
+            if (distance_xy(at, a.target) <= 1) {
+                const float above = at.z - ground_height(at.x, at.y);
+                // Check at the start of descent and again before touchdown. The landing
+                // area can become occupied after the script accepted the destination.
+                if (a.phase != kFlightDescending || above <= kHeliMinDescent + 1) {
+                    const float heading = a.value >= 0 ? a.value : m.heading;
+                    a.phase = helicopter_landing_clear(*this, m.id, a.target, heading)
+                                  ? kFlightDescending
+                                  : kFlightGoAround;
+                }
+            }
+        }
+        if (!fly(m, a)) break;
+        if (a.phase == kFlightDescending) {
+            a.phase = kFlightStopping;
+            a.timer = rotor_wait(unit(m.id), role, false);
+        } else {
+            finish_action(m, a.phase != kFlightGoAround);
         }
         break;
+    }
     case Action::Type::EnterHouse:
     case Action::Type::LeaveHouse:
         cross_house(m, a);

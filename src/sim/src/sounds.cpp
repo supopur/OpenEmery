@@ -1,5 +1,8 @@
 // Script sounds and messages (sounds.hpp; docs/sim.md, "Script sounds and messages").
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
+
+#include "oe/sim/water_air.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -112,6 +115,56 @@ bool Simulation::apply_sounds(const CommandMessage& msg) {
 }
 
 void Simulation::update_sounds() {
+    // A helicopter owns one positional voice. Startup can outlast the animation,
+    // so crossing the height threshold alone must not replace a playing sample.
+    using Phase = Mover::RotorPhase;
+    for (auto& m : world_.movers()) {
+        if (m.params.mover_class != MoverClass::Airplane && m.rotor == Phase::Idle && !m.rotor_sound)
+            continue;
+        const auto role = vehicle_type(m.id);
+        const bool technical = role == model::vehicle_type::kThwRescueHeli;
+        const bool helicopter = is_service_helicopter(role) || role == model::vehicle_type::kTvHeli;
+        const auto at = world_.position(m.slot);
+        const bool active = helicopter && !(world_.flags(m.slot) & (kUnplaced | kHidden)) &&
+                            !fire_.destroyed(m.id);
+        const auto stage = !m.actions.empty() && m.actions.front().type == Action::Type::Fly
+                               ? m.actions.front().phase : 0;
+        const bool aloft = active && at.z > ground_height(at.x, at.y) + 15;
+        Phase next = Phase::Idle;
+        if (active) {
+            if (stage == kFlightStarting) next = Phase::Starting;
+            else if (stage == kFlightStopping) next = Phase::Stopping;
+            else if (aloft || stage == kFlightCruising || stage == kFlightDescending ||
+                     stage == kFlightGoAround) next = Phase::Flying;
+        }
+        auto silence = [&] {
+            if (m.rotor_sound) apply(CommandMessage{kSystemPlayer, cmd::StopSound{m.rotor_sound}});
+            m.rotor_sound = 0;
+        };
+        auto play = [&](const char* suffix, float length, bool loop) {
+            silence();
+            if (sounds_.size() >= kMaxScriptSounds) return;
+            std::string path = technical ? "mod:Audio/FX/Vehicles/Thwrotor" : "mod:Audio/FX/Vehicles/Rotor";
+            path += suffix;
+            m.rotor_sound = next_sound_id();
+            apply(CommandMessage{kSystemPlayer, cmd::PlaySound{std::move(path), at, true, loop, length, m.id}});
+        };
+        if (m.rotor != next) {
+            const char* clip = next == Phase::Starting ? "start" : next == Phase::Stopping ? "stop"
+                                  : next == Phase::Flying ? "fly" : "still";
+            apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{m.id, cmd::AnimOp::Play, clip}});
+            // Durations of the stock samples, in seconds.
+            if (next == Phase::Starting) play("02.wav", technical ? 9.617f : 7.515f, false);
+            if (next == Phase::Stopping) play("03.wav", technical ? 7.545f : 5.673f, false);
+            if (next == Phase::Idle && m.rotor != Phase::Stopping) silence();
+            m.rotor = next;
+        }
+        if (!active && m.rotor_sound) silence();
+        if (aloft && next == Phase::Flying && !sound_playing(m.rotor_sound))
+            play("01.wav", technical ? 6.298f : 7.272f, true);
+        if (m.rotor_sound && !find_sound(m.rotor_sound)) m.rotor_sound = 0;
+    }
+
     std::erase_if(sounds_, [&](ScriptSound& s) {
         if (s.object) {
             if (const std::uint32_t slot = world_.slot(s.object); slot != World::kNoSlot) {

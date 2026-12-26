@@ -830,6 +830,7 @@ Vehicle::FindLandingStageFMB(float&,float&,float&,float)
 Vehicle::IsInLandingStage(bool,Vector&,float) const
 Vehicle::IsInLandingStage(bool,float&,float&,float&,float)
 Vehicle::GetValidLandingAngle(GameObject*,const Vector&) const
+Vehicle::IsValidLandingPosition(GameObject*,float,float,float) const
 Vehicle::GetHeliSound()
 Vehicle::GetFollowTarget() const
 Vehicle::HasEngineerOnBoard() const

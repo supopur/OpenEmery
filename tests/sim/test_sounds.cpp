@@ -31,6 +31,89 @@ void run(Simulation& sim, float seconds) {
 
 } // namespace
 
+TEST_CASE("sounds: a helicopter starts, loops in flight and shuts down without duplicating voices") {
+    SimSetup setup;
+    auto& unit = setup.units["heli"];
+    unit.type = 22;
+    unit.mover_class = model::MoverClass::Airplane;
+    unit.animations = {"start", "fly", "stop", "still"};
+    Simulation sim(setup);
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "heli", "", {}, 0, kHostPlayer});
+    sim.tick();
+    CHECK(sim.sounds().empty());
+    sim.execute(cmd::FlyTo{id, {800, 0, 0}});
+    sim.tick();
+    Snapshot snapshot;
+    sim.write_snapshot(snapshot);
+    REQUIRE(snapshot.sounds.size() == 1);
+    const auto start = snapshot.sounds.front();
+    CHECK(start.object == id);
+    CHECK(start.positional);
+    CHECK_FALSE(start.loop);
+    CHECK(start.path.ends_with("/Rotor02.wav"));
+    REQUIRE(snapshot.child_states.size() == 1);
+    CHECK(snapshot.child_states.front().animation == "start");
+    SUBCASE("interrupted before liftoff") {
+        sim.execute(cmd::ClearActions{id});
+        sim.tick();
+        CHECK(sim.sounds().empty());
+        CHECK(sim.world().anim_state(id).animation == "still");
+        return;
+    }
+    SUBCASE("normal flight") {
+        run(sim, 4);
+        CHECK(sim.world().anim_state(id).animation == "fly");
+        REQUIRE(sim.find_sound(start.id));
+        CHECK(sim.find_sound(start.id)->position.z > 15);
+        run(sim, 5);
+        REQUIRE(sim.sounds().size() == 1);
+        const auto loop = sim.sounds().front();
+        CHECK(loop.loop);
+        CHECK(loop.path.ends_with("/Rotor01.wav"));
+        CHECK(loop.id != start.id);
+        sim.execute(cmd::FlyTo{id, {1000, 0, 0}});
+        run(sim, 2);
+        REQUIRE(sim.sound_playing(loop.id));
+        CHECK(sim.find_sound(loop.id)->position.x == doctest::Approx(1000));
+        sim.execute(cmd::FlyTo{id, {1000, 0, 0}, true});
+        for (int i = 0; i < 300 && sim.sound_playing(loop.id); ++i) sim.tick();
+        REQUIRE(sim.sounds().size() == 1);
+        CHECK(sim.sounds().front().path.ends_with("/Rotor03.wav"));
+        CHECK_FALSE(sim.sounds().front().loop);
+        CHECK(sim.world().anim_state(id).animation == "stop");
+        run(sim, 7);
+        CHECK(sim.sounds().empty());
+        CHECK(sim.world().anim_state(id).animation == "still");
+    }
+}
+
+TEST_CASE("sounds: technical helicopter hover uses its own loop above 15 units") {
+    SimSetup setup;
+    auto& unit = setup.units["rescue"];
+    unit.type = 102;
+    unit.mover_class = model::MoverClass::Airplane;
+    setup.units["plane"].mover_class = model::MoverClass::Airplane;
+    Simulation sim(setup);
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "rescue", "", {0, 0, 15}, 0, kHostPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "plane", "", {500, 0, 500}, 0, kHostPlayer});
+    sim.tick();
+    CHECK(sim.sounds().empty());
+    sim.execute(cmd::SetPosition{id, {0, 0, 16}});
+    sim.tick();
+    REQUIRE(sim.sounds().size() == 1);
+    CHECK(sim.sounds().front().path.ends_with("/Thwrotor01.wav"));
+    const auto voice = sim.sounds().front().id;
+    sim.execute(cmd::StopSound{voice});
+    sim.tick();
+    REQUIRE(sim.sounds().size() == 1);
+    CHECK(sim.sounds().front().id != voice);
+    sim.execute(cmd::Remove{id});
+    sim.tick();
+    CHECK(sim.sounds().empty());
+}
+
 TEST_CASE("sounds: a one-shot ends after its length, a loop plays until stopped") {
     Simulation sim(SimSetup{});
     const std::uint32_t once = play(sim, false, 1.0f);
