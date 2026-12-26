@@ -92,7 +92,7 @@ struct MissionState {
     std::optional<float> saved_min_z, saved_max_z;
     MissionCountdown countdown;
     // Mission::IncCounter and SetCounter, by folded counter name: added to the live count.
-    std::map<std::string, std::int32_t> counter_offsets;
+    std::map<std::string, std::int32_t, std::less<>> counter_offsets;
     std::int32_t pickable_animals = 0; // last tick's recount, shared by mission and command queries
     // Running totals since the mission started ("Person injuries", "Civil deaths").
     std::array<std::int32_t, kCasualtyGroupCount> injuries{};

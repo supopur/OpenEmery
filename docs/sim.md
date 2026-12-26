@@ -3619,6 +3619,14 @@ values. Adjustments to live counts last until the next tick. Running totals
 such as `Civil deaths` and `Person injuries` and custom counters keep their
 adjustments. A name such as `Dead witnesses` is a custom counter.
 
+OpenEmery indexes vehicles, buildings, objects and hydrants by slot. A change
+to the object table or loaded prototypes refreshes these lists on demand.
+Prototype stamps let unchanged objects reuse their default flags. Each query
+still reads live flags and state, including edits made earlier in the same tick.
+An existence check may finish on the first match unless the script adjusted
+that counter. An offset requires the full signed sum, including wraparound.
+[Measurements](performance.md#incident-and-mission-queries) include misses.
+
 `Persons` counts all person actors, including animals and hidden actors. `Civils`
 counts civilians and `Drowning` counts a separate role. For casualties, a drowning
 person counts as a civilian. `Injured Persons` includes the dead and patients

@@ -125,12 +125,12 @@ bool Game::ExistsFreeBridgeInstallPoint() {
 
 bool Game::ExistsEmptyFGRR_RL() {
     const sim::Simulation* s = bridge::simulation();
-    return s && s->mission_counter("Empty FGRR_RL") > 0;
+    return s && s->mission_counter_positive("Empty FGRR_RL");
 }
 
 bool Game::ExistsEmptyFGRR_TRL() {
     const sim::Simulation* s = bridge::simulation();
-    return s && s->mission_counter("Empty FGRR_TRL") > 0;
+    return s && s->mission_counter_positive("Empty FGRR_TRL");
 }
 
 // --- GameObject --------------------------------------------------------------

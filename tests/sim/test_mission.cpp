@@ -1139,3 +1139,42 @@ TEST_CASE("sim mission: interrupting jump pad placement reports the equipment in
     CHECK(sim.equipment(worker) == model::kEquipJumppad);
     CHECK_FALSE(sim.house_jumppad(house));
 }
+
+TEST_CASE("mission counters see slot reuse, live flag edits and signed offsets in one tick") {
+    SimSetup setup;
+    setup.units["usable"].object_flags = 4;
+    setup.units["plain"] = {};
+    Simulation sim(setup);
+    sim.execute(cmd::SetMissionActive{true});
+    const auto add = [&](const char* prototype) {
+        const auto id = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Object, prototype, "", {}, 0, kNoPlayer});
+        return id;
+    };
+    const auto first = add("plain");
+    const auto last = add("usable");
+    const auto check = [&](int expected) {
+        CHECK(sim.mission_counter("Usable nb objects") == expected);
+        CHECK(sim.mission_counter_positive("USABLE NB OBJECTS") == (expected > 0));
+    };
+    check(1);
+    sim.execute(cmd::Remove{first}); // the usable object moves into the old plain slot
+    check(1);
+    sim.execute(cmd::SetHidden{last, true});
+    check(0);
+    sim.execute(cmd::SetHidden{last, false});
+    check(1);
+    sim.execute(cmd::ChangePrototype{last, "plain"});
+    check(0);
+    sim.execute(cmd::SetObjectFlags{last, 4});
+    check(1);
+    sim.execute(cmd::IncMissionCounter{"usable nb objects", -1});
+    check(0);
+    add("usable"); // the first match alone would still leave the adjusted count at zero
+    check(1);
+    sim.execute(cmd::SetMissionCounter{"usable nb objects", std::numeric_limits<int>::max()});
+    add("usable");
+    check(std::numeric_limits<int>::min());
+    sim.execute(cmd::SetMissionCounter{std::string(100, 'A'), 2});
+    CHECK(sim.mission_counter_positive(std::string(100, 'a')));
+}

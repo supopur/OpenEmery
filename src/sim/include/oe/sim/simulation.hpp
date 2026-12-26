@@ -828,6 +828,7 @@ class Simulation {
     float mission_timer_left(std::string_view name) const; // seconds; 0: no such timer
     double mission_time() const;                           // seconds since the mission started
     std::int32_t mission_counter(std::string_view name) const;
+    bool mission_counter_positive(std::string_view name) const;
     MissionScoring compute_mission_scoring(float rating_multiplier = 1.0f) const;
     bool is_comment_playing() const { return mission_.comment_ticks > 0; }
     bool mission_update_on_pause() const { return mission_.update_on_pause; }
@@ -2047,6 +2048,22 @@ class Simulation {
     model::LegacyMapScoring legacy_scoring_;
     bool condition_met(const model::MapCondition& condition) const;
     void check_conditions();
+    // Simulation-thread candidate lists. Never cache the answer to a predicate:
+    // actions and script commands can change it several times in one tick.
+    struct MissionCatalog {
+        std::uint64_t revision = 0;
+        std::size_t prototypes = 0;
+        struct Defaults {
+            std::uint64_t stamp = 0;
+            std::uint32_t flags = 0;
+            bool hydrant = false;
+        };
+        std::vector<Defaults> defaults;
+        std::vector<std::uint32_t> vehicles, houses, open_houses, objects, hydrants;
+    };
+    mutable MissionCatalog mission_catalog_;
+    void refresh_mission_catalog() const;
+    std::int32_t count_mission(std::string_view name, bool positive_only) const;
     MissionState mission_;
     MissionHandler mission_handler_;
     int call_mission(const MissionCall& call);

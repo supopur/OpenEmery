@@ -123,11 +123,25 @@ bool contains_listed(const model::CompatRules& compat, const char* key, std::str
     });
 }
 
-std::string lower_ascii(std::string s) {
-    for (char& c : s) {
+void fold_ascii(std::string& text) {
+    for (char& c : text) {
         c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
     }
+}
+
+std::string lower_ascii(std::string s) {
+    fold_ascii(s);
     return s;
+}
+
+// Vehicle placement and script queries look up the same long paths many times.
+// Only the iterator escapes this call. Workers never share the folding buffer.
+auto find_prototype(const auto& index, const std::string& path) {
+    if (path.size() > 4096) return index.find(lower_ascii(path));
+    thread_local std::string key;
+    key.assign(path);
+    fold_ascii(key);
+    return index.find(key);
 }
 
 constexpr float kTrafficStuck = 30;      // seconds standing before stuck NPC traffic is removed
@@ -3252,7 +3266,7 @@ const model::UnitPrototype* Simulation::unit(ObjectId id) const {
     if (s == World::kNoSlot || setup_.units.empty()) {
         return nullptr;
     }
-    const auto it = setup_.units.find(lower_ascii(world_.prototype(s)));
+    const auto it = find_prototype(setup_.units, world_.prototype(s));
     return it != setup_.units.end() ? &it->second : nullptr;
 }
 
@@ -3399,7 +3413,7 @@ bool Simulation::jumppad_clear(Vec3 pos, const Mat3& rotation, ObjectId ignore, 
                 const float r = world_.radius_xy(m.slot);
                 if (dx * dx + dy * dy < r * r) return false;
             } else if (m.vehicle_like()) {
-                const auto it = setup_.collision.find(lower_ascii(world_.prototype(m.slot)));
+                const auto it = find_prototype(setup_.collision, world_.prototype(m.slot));
                 if (it != setup_.collision.end() && !it->second.empty()) {
                     for (const auto& part : it->second) {
                         if (hits(obstacle_of(part, at, world_.rotation(m.slot), m.id))) return false;

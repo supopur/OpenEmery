@@ -307,7 +307,7 @@ bool Vehicle::GetUsedConnectorPosition(GameObject* person, Vector& out) {
 // A hydrant without a hose, or a free connector on a water tender (CPE_FREE_HOSE_CONNECTION).
 bool Game::ExistsFreeHoseConnection() {
     const auto* s = bridge::simulation();
-    return s && s->mission_counter("Free hose connections") > 0;
+    return s && s->mission_counter_positive("Free hose connections");
 }
 
 } // namespace oe::legacy_api

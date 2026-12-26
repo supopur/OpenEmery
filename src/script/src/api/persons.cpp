@@ -337,7 +337,7 @@ namespace Game {
 // Whether a particular patient can be picked up is a separate target check.
 bool ExistsInjuredPerson() {
     const auto* s = bridge::simulation();
-    return s && s->mission_counter("Injured Persons") > 0;
+    return s && s->mission_counter_positive("Injured Persons");
 }
 
 bool ExistsNonInjuredPerson() {
@@ -347,12 +347,12 @@ bool ExistsNonInjuredPerson() {
 
 bool ExistsDrowningPerson() {
     const auto* s = bridge::simulation();
-    return s && s->mission_counter("Drowning") > 0;
+    return s && s->mission_counter_positive("Drowning");
 }
 
 bool ExistsWoundedSquad() {
     const auto* s = bridge::simulation();
-    return s && s->mission_counter("Wounded Squads") > 0;
+    return s && s->mission_counter_positive("Wounded Squads");
 }
 
 int GetNumInjuredPersonNotOnTransport(bool with_dead) {

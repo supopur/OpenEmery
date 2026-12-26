@@ -41,7 +41,7 @@ bool has_flag_target(int flag, bool normal) {
     if (!s) return false;
     for (const auto& entry : sim::kMissionFlags) {
         if (entry.bit == static_cast<std::uint32_t>(flag))
-            return s->mission_counter(normal ? entry.normal : entry.all) > 0;
+            return s->mission_counter_positive(normal ? entry.normal : entry.all);
     }
     return false;
 }
@@ -173,12 +173,12 @@ namespace Game {
 
 bool ExistsFreeRescueDog() {
     const sim::Simulation* s = bridge::simulation();
-    return s && s->mission_counter("Free rescue dogs") > 0;
+    return s && s->mission_counter_positive("Free rescue dogs");
 }
 
 bool ExistsPickableAnimal() {
     const sim::Simulation* s = bridge::simulation();
-    return s && s->mission_counter("PickableAnimal") > 0;
+    return s && s->mission_counter_positive("PickableAnimal");
 }
 
 bool ExistsNormalObjectWithFlagSet(int flag) {

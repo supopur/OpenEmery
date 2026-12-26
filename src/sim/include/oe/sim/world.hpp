@@ -493,6 +493,7 @@ class World {
             return;
         }
         prototypes_[s] = std::move(p);
+        prototype_stamps_[s] = ++catalog_revision_;
         record_change(ids_[s]);
     }
     void set_model(std::uint32_t s, std::string m) {
@@ -502,6 +503,10 @@ class World {
         models_[s] = std::move(m);
         record_change(ids_[s]);
     }
+
+    // Stable across movement and flag edits. Stamps follow objects through slot compaction.
+    std::uint64_t catalog_revision() const { return catalog_revision_; }
+    std::uint64_t prototype_stamp(std::uint32_t slot) const { return prototype_stamps_[slot]; }
 
     // Grows when anything of the object table changes: an object appears, goes or starts to
     // move, its owner, prototype or model changes, or the place or flags of one that does not
@@ -588,6 +593,7 @@ class World {
         }
     }
     void record_change(ObjectId id);
+    std::uint64_t catalog_revision_ = 1;
     std::uint64_t static_revision_ = 1;
     std::vector<ObjectId> static_changes_;
     std::unordered_map<ObjectId, std::uint64_t> selected_by_;
@@ -603,6 +609,7 @@ class World {
     std::vector<PlayerId> owners_;
     std::vector<std::uint32_t> movers_of_; // index into movers_, or kNoSlot
     std::vector<std::string> names_;
+    std::vector<std::uint64_t> prototype_stamps_;
     std::vector<std::string> prototypes_;
     std::vector<std::string> models_;
     std::vector<std::vector<ObjectCommand>> commands_;

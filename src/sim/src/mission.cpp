@@ -5,6 +5,7 @@
 #include "oe/sim/simulation.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string_view>
 #include <utility>
@@ -577,13 +578,73 @@ double Simulation::mission_time() const {
     return mission_.status.active ? static_cast<double>(tick_ - mission_.started_tick) * dt_ : 0.0;
 }
 
+void Simulation::refresh_mission_catalog() const {
+    auto& catalog = mission_catalog_;
+    if (catalog.revision == world_.catalog_revision() && catalog.prototypes == setup_.units.size()) return;
+    const bool new_units = catalog.prototypes != setup_.units.size();
+    catalog.revision = world_.catalog_revision();
+    catalog.prototypes = setup_.units.size();
+    catalog.vehicles.clear();
+    catalog.houses.clear();
+    catalog.open_houses.clear();
+    catalog.objects.clear();
+    catalog.hydrants.clear();
+    catalog.defaults.resize(world_.size());
+    for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
+        switch (world_.kind(slot)) {
+        case ObjectKind::Vehicle: catalog.vehicles.push_back(slot); break;
+        case ObjectKind::OpenHouse:
+            catalog.open_houses.push_back(slot);
+            [[fallthrough]];
+        case ObjectKind::House: catalog.houses.push_back(slot); break;
+        case ObjectKind::Object: catalog.objects.push_back(slot); break;
+        case ObjectKind::Person: break;
+        }
+        auto& defaults = catalog.defaults[slot];
+        const auto stamp = world_.prototype_stamp(slot);
+        if (new_units || defaults.stamp != stamp) {
+            const auto* prototype = unit(world_.id(slot));
+            defaults = {stamp, prototype ? prototype->object_flags : 0u, prototype && prototype->hydrant};
+        }
+        if (defaults.hydrant) catalog.hydrants.push_back(slot);
+    }
+}
+
 std::int32_t Simulation::mission_counter(std::string_view name) const {
-    const std::string key = fold(name);
+    return count_mission(name, false);
+}
+
+bool Simulation::mission_counter_positive(std::string_view name) const {
+    return count_mission(name, true) > 0;
+}
+
+std::int32_t Simulation::count_mission(std::string_view name, bool positive_only) const {
+    // All built-in counter names fit on the stack. Preserve arbitrary script keys.
+    std::array<char, 64> buffer;
+    std::string long_key;
+    std::string_view key;
+    if (name.size() <= buffer.size()) {
+        std::transform(name.begin(), name.end(), buffer.begin(), [](char ch) {
+            return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch;
+        });
+        key = {buffer.data(), name.size()};
+    } else {
+        long_key = fold(name);
+        key = long_key;
+    }
+    const auto offset = mission_.counter_offsets.find(key);
+    // Offsets can be negative or wrap. In that case compute the complete count.
+    const bool stop_on_hit = positive_only && offset == mission_.counter_offsets.end();
     const auto [kind, group, flag] = counter_for(key);
     std::int32_t count = 0;
+    const auto& catalog = mission_catalog_;
+    const auto flags_at = [&](std::uint32_t slot) {
+        const auto it = object_flags_.find(world_.id(slot));
+        return it == object_flags_.end() ? catalog.defaults[slot].flags : it->second;
+    };
     const auto visible = [&](std::uint32_t slot) {
         constexpr std::uint32_t kHiddenObject = 1u << 13;
-        return !(world_.flags(slot) & (kHidden | kUnplaced)) && !(object_flags(world_.id(slot)) & kHiddenObject);
+        return !(world_.flags(slot) & (kHidden | kUnplaced)) && !(flags_at(slot) & kHiddenObject);
     };
     const auto matches_person = [&](const PersonState& p, std::uint32_t slot) {
         if (kind == Count::Population) {
@@ -616,16 +677,13 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
         const auto id = world_.id(slot);
         const bool house = type == ObjectKind::House || type == ObjectKind::OpenHouse;
         switch (kind) {
-        case Count::Objects: return type == ObjectKind::Object;
-        case Count::Houses: return house;
-        case Count::Vehicles: return type == ObjectKind::Vehicle;
         case Count::Flag:
         case Count::NormalFlag:
-            return (object_flags(id) & flag) &&
+            return (flags_at(slot) & flag) &&
                    (kind == Count::Flag || (visible(slot) && !fire_.destroyed(id)));
         case Count::AccessibleHouses:
             return type == ObjectKind::OpenHouse && visible(slot) && !(world_.flags(slot) & kRoofOff) &&
-                   (object_flags(id) & (1u << 6));
+                   (flags_at(slot) & (1u << 6));
         case Count::LockedHouses: {
             if (type != ObjectKind::OpenHouse || !visible(slot)) return false;
             const auto* u = unit(id);
@@ -636,16 +694,15 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
             return it != doors.end() && it->second.second;
         }
         case Count::Cutable:
-            return (object_flags(id) & (1u << 9)) && visible(slot) && !fire_.is_burning(id);
+            return (flags_at(slot) & (1u << 9)) && visible(slot) && !fire_.is_burning(id);
         case Count::Coolable:
         case Count::Extinguishable:
-            if (kind == Count::Coolable && !(object_flags(id) & (1u << 7))) return false;
+            if (kind == Count::Coolable && !(flags_at(slot) & (1u << 7))) return false;
             if (fire_.is_burning(id) != (kind == Count::Extinguishable) || !visible(slot)) return false;
             return !fire_.destroyed(id) &&
                    (type == ObjectKind::Vehicle || fire_.num_active_fire_children(id) > 0);
         case Count::FreeHose:
-            if (is_hydrant(id)) return visible(slot) && !hydrant_in_use(id);
-            return type == ObjectKind::Vehicle && vehicle_type(id) == model::vehicle_type::kFireSquad &&
+            return !catalog.defaults[slot].hydrant && vehicle_type(id) == model::vehicle_type::kFireSquad &&
                    visible(slot) && !fire_.destroyed(id) && used_connectors(id) < connector_count(id);
         case Count::Enclosed:
         case Count::FreeLadders:
@@ -654,7 +711,7 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
         case Count::EmptyLoaders:
         case Count::EmptyTrailers: {
             if (type != ObjectKind::Vehicle || !visible(slot) || fire_.destroyed(id)) return false;
-            if (kind == Count::Enclosed) return (object_flags(id) & 1u) != 0;
+            if (kind == Count::Enclosed) return (flags_at(slot) & 1u) != 0;
             const auto role = vehicle_type(id);
             if (kind == Count::FreeLadders) {
                 if (role != model::vehicle_type::kTurntableLadder) return false;
@@ -705,19 +762,24 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
     case Count::Askable:
     case Count::Wounded:
     case Count::Dogs:
+        if (kind == Count::Askable || kind == Count::Wounded || kind == Count::Dogs) refresh_mission_catalog();
         for (const PersonState& p : persons_.all()) {
             const auto slot = world_.slot(p.id);
-            if (slot != World::kNoSlot && matches_person(p, slot)) ++count;
+            if (slot == World::kNoSlot || !matches_person(p, slot)) continue;
+            ++count;
+            if (stop_on_hit) return 1;
         }
         break;
     case Count::Pickable: count = mission_.pickable_animals; break;
     case Count::Roadblocks:
+        refresh_mission_catalog();
         for (const auto id : roadblocks_) {
             const auto slot = world_.slot(id);
             if (slot != World::kNoSlot && visible(slot)) ++count;
         }
         break;
     case Count::JumpPads:
+        refresh_mission_catalog();
         for (const auto& pad : jumppads_) {
             const auto slot = world_.slot(pad.object);
             if (slot != World::kNoSlot && visible(slot)) ++count;
@@ -743,15 +805,55 @@ std::int32_t Simulation::mission_counter(std::string_view name) const {
             break;
         }
         [[fallthrough]];
-    default:
-        for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
-            if (matches_object(slot)) ++count;
+    default: {
+        refresh_mission_catalog();
+        const auto scan = [&](const auto& slots) {
+            for (const auto slot : slots) {
+                if (!matches_object(slot)) continue;
+                ++count;
+                if (stop_on_hit) break;
+            }
+        };
+        switch (kind) {
+        case Count::Objects: count = static_cast<std::int32_t>(catalog.objects.size()); break;
+        case Count::Houses: count = static_cast<std::int32_t>(catalog.houses.size()); break;
+        case Count::Vehicles: count = static_cast<std::int32_t>(catalog.vehicles.size()); break;
+        case Count::AccessibleHouses:
+        case Count::LockedHouses:
+        case Count::JumpSites: scan(catalog.open_houses); break;
+        case Count::BurningHouses:
+        case Count::BurntHouses: scan(catalog.houses); break;
+        case Count::BurningObjects:
+        case Count::BurntObjects: scan(catalog.objects); break;
+        case Count::FreeHose:
+            for (const auto slot : catalog.hydrants) {
+                if (!visible(slot) || hose_at(world_.id(slot))) continue;
+                ++count;
+                if (stop_on_hit) return 1;
+            }
+            [[fallthrough]];
+        case Count::Enclosed:
+        case Count::FreeLadders:
+        case Count::FreeBoats:
+        case Count::FreeTrailers:
+        case Count::EmptyLoaders:
+        case Count::EmptyTrailers:
+        case Count::BurntVehicles:
+        case Count::Exploded:
+        case Count::Smoking:
+        case Count::SquadVehicles:
+        case Count::Repairable: scan(catalog.vehicles); break;
+        default:
+            for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
+                if (!matches_object(slot)) continue;
+                ++count;
+                if (stop_on_hit) break;
+            }
         }
         break;
     }
-    if (const auto it = mission_.counter_offsets.find(key); it != mission_.counter_offsets.end()) {
-        count = counter_sum(count, it->second);
     }
+    if (offset != mission_.counter_offsets.end()) count = counter_sum(count, offset->second);
     return count;
 }
 

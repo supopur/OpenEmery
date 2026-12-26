@@ -62,6 +62,7 @@ ObjectId World::create(const ObjectSpec& spec) {
     next_id_ = std::max(next_id_, id.value + 1);
     record_change(id);
     const auto s = static_cast<std::uint32_t>(ids_.size());
+    prototype_stamps_.push_back(++catalog_revision_);
     ids_.push_back(id);
     kinds_.push_back(spec.kind);
     positions_.push_back(spec.position);
@@ -191,6 +192,7 @@ bool World::remove(ObjectId id) {
         owners_[s2] = owners_[last];
         movers_of_[s2] = movers_of_[last];
         names_[s2] = std::move(names_[last]);
+        prototype_stamps_[s2] = prototype_stamps_[last];
         prototypes_[s2] = std::move(prototypes_[last]);
         models_[s2] = std::move(models_[last]);
         commands_[s2] = std::move(commands_[last]);
@@ -199,6 +201,7 @@ bool World::remove(ObjectId id) {
             movers_[movers_of_[s2]].slot = s2;
         }
     }
+    ++catalog_revision_;
     ids_.pop_back();
     kinds_.pop_back();
     positions_.pop_back();
@@ -210,6 +213,7 @@ bool World::remove(ObjectId id) {
     owners_.pop_back();
     movers_of_.pop_back();
     names_.pop_back();
+    prototype_stamps_.pop_back();
     prototypes_.pop_back();
     models_.pop_back();
     commands_.pop_back();

@@ -197,7 +197,7 @@ namespace Game {
 
 bool ExistsInstalledRoadblock() {
     const auto* s = bridge::simulation();
-    return s && s->mission_counter("Installed Roadblocks") > 0;
+    return s && s->mission_counter_positive("Installed Roadblocks");
 }
 
 } // namespace Game

@@ -153,7 +153,7 @@ bool Vehicle::RemoveEnclosedPerson() {
 
 bool Game::ExistsCarWithEnclosedPerson() {
     const auto* s = bridge::simulation();
-    return s && s->mission_counter("Car with enclosed person") > 0;
+    return s && s->mission_counter_positive("Car with enclosed person");
 }
 
 } // namespace oe::legacy_api

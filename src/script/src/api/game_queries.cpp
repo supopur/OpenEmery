@@ -201,7 +201,7 @@ namespace {
 
 bool has_targets(std::string_view counter) {
     const auto* s = bridge::simulation();
-    return s && s->mission_counter(counter) > 0;
+    return s && s->mission_counter_positive(counter);
 }
 
 } // namespace

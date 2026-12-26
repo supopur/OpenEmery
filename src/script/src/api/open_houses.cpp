@@ -186,12 +186,12 @@ bool GameObject::IsJumppad() const {
 
 bool Game::ExistsInstalledJumppad() {
     const auto* s = bridge::simulation();
-    return s && s->mission_counter("Installed Jumppads") > 0;
+    return s && s->mission_counter_positive("Installed Jumppads");
 }
 
 bool Game::ExistsHouseForJumpad() {
     const auto* s = bridge::simulation();
-    return s && s->mission_counter("Houses for jumppad") > 0;
+    return s && s->mission_counter_positive("Houses for jumppad");
 }
 
 int OpenHouse::GetEntranceDoorID() const {

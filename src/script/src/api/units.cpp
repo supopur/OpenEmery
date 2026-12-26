@@ -755,12 +755,12 @@ bool Game::ExistsFreeVehicle(VehicleType a, VehicleType b, VehicleType c, Vehicl
 }
 bool Game::ExistsFreeFMB() {
     const auto* s = bridge::simulation();
-    return s && s->mission_counter("Free FMB") > 0;
+    return s && s->mission_counter_positive("Free FMB");
 }
 
 bool Game::ExistsFreeTFMB() {
     const auto* s = bridge::simulation();
-    return s && s->mission_counter("Free TFMB") > 0;
+    return s && s->mission_counter_positive("Free TFMB");
 }
 
 // --- PersonList --------------------------------------------------------------
