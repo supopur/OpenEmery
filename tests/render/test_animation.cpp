@@ -108,6 +108,20 @@ TEST_CASE("bone hierarchies with cycles do not hang") {
     CHECK(world.size() == 2);
 }
 
+TEST_CASE("rotor poses loop through the last transition while shutdown holds the last key") {
+    model::MorphAnimation clip;
+    CHECK(morph_pose_sample(clip, 4, true).time_ms == 0);
+    clip.keys.resize(2);
+    clip.keys[0].duration_ms = 300;
+    clip.keys[1].duration_ms = 100;
+    const auto flight = morph_pose_sample(clip, 0.95, true);
+    CHECK(flight.time_ms == doctest::Approx(380));
+    CHECK(morph_pose_sample(clip, 1.95, true).cache_key == flight.cache_key);
+    CHECK(morph_pose_sample(clip, 2, true).time_ms == 0);
+    CHECK(morph_pose_sample(clip, 5, false).time_ms == 300);
+    CHECK(morph_pose_sample(clip, 0, true).cache_key != morph_pose_sample(clip, 0, false).cache_key);
+}
+
 TEST_CASE("morph animations blend sparse offsets between keys") {
     model::Mesh m;
     m.vertices.resize(2);

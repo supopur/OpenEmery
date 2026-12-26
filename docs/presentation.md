@@ -1892,6 +1892,15 @@ Built (D-020, `src/audio`):
 - Many voices: 1,024 playing, the 64 most important (priority, then loudness) mixed,
   the rest virtual at almost no cost. A peak limiter keeps a loud scene from clipping.
 - Volume buses as in the original's settings: effects, ambience, music, voice, interface.
+- **Helicopter rotors** use one positional voice per aircraft. The service and TV
+  helicopters use the Rotor samples, with the Thwrotor set for technical rescue.
+  Startup plays 02. Above 15 units of clearance, 01 loops once startup has finished.
+  Touchdown replaces the current voice with 03. The simulation uses stock clip lengths,
+  so replacement sounds of different lengths can finish early or be cut short.
+  The viewer plays the model's `start`, `fly`, `stop` and `still` morph clips from the
+  animation timestamp, including named rotor attachments that have a `fly` clip.
+  Each flight loop shares 60 cached poses including the transition back to the first
+  key. One-shot clips use 30 intervals and hold their last pose.
 - **Script sounds** (`audio/script_sounds.hpp`, D-089): each frame the view hands the
   player the sounds that exist in the simulation ([sim.md](sim.md) "Script sounds and
   messages"), and it starts, moves and stops voices to match, with Doppler from the

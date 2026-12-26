@@ -104,7 +104,7 @@ class Scene {
     // Poses are shared across vehicles of the same model.
     void door_pose(drivers::Renderer& renderer, const Part& part, float openness, bool opening);
     void morph_pose(drivers::Renderer& renderer, GpuAssets& gpu, render::InstanceSet::Id id,
-                    const CpuModel& model, const model::MorphAnimation& clip, double phase);
+                    const CpuModel& model, const model::MorphAnimation& clip, double phase, bool loop = false);
     std::unordered_map<const model::MorphAnimation*, std::unordered_map<int, std::uint32_t>> morph_meshes;
 
     // Water and overlays (map_surfaces.hpp); time animates the water.

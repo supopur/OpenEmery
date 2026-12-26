@@ -7,6 +7,7 @@
 #include "oe/codec/legacy/e4m.hpp"
 #include "oe/codec/legacy/e4p.hpp"
 #include "oe/codec/legacy/v3o.hpp"
+#include "oe/render/animation.hpp"
 #include "oe/render/math.hpp"
 #include "oe/render/mesh.hpp"
 #include "oe/render/pick_grid.hpp"
@@ -45,6 +46,40 @@ bool fits(const Aabb& a, const Aabb& b, float tolerance) {
 }
 
 } // namespace
+
+TEST_CASE("base helicopter rotor meshes have playable startup, flight and shutdown keys" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto root = std::filesystem::path(std::getenv("OE_GAME_DIR"));
+    if (std::filesystem::is_directory(root / "Data")) root /= "Data";
+    auto mount = vfs::DirectoryMount::open(root);
+    REQUIRE(mount.ok());
+    vfs::Vfs fs;
+    fs.add_mount("base", std::move(*mount));
+    for (const std::string name : {"rhc", "phc", "fgr_t", "tvheli"}) {
+        CAPTURE(name);
+        const auto data = fs.read("Models/Objects/ObjectChildren/" + name + "_rotor.V3O");
+        REQUIRE(data);
+        const auto mesh = codec::legacy::read_v3o(*data);
+        REQUIRE(mesh);
+        for (const std::string action : {"start", "fly", "stop"}) {
+            CAPTURE(action);
+            const auto& clips = mesh->morph_animations;
+            const auto it = std::ranges::find(clips, action, &model::MorphAnimation::name);
+            REQUIRE(it != clips.end());
+            REQUIRE(it->keys.size() > 1);
+            const auto duration = render::morph_duration_ms(*it);
+            CHECK(duration > 0);
+            auto drawn = render::build_render_mesh(*mesh);
+            const auto sample = render::morph_pose_sample(*it, 0.4, action == "fly");
+            render::apply_morph(*mesh, *it, sample.time_ms, drawn.vertices);
+            bool moved = false;
+            for (std::size_t i = 0; i < std::min(mesh->vertices.size(), drawn.vertices.size()); ++i) {
+                if (drawn.vertices[i].position != mesh->vertices[i].position) moved = true;
+            }
+            CHECK(moved);
+        }
+    }
+}
 
 TEST_CASE("map object rotations are rows of the object-to-world matrix" *
           doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {

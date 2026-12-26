@@ -5,8 +5,10 @@
 
 #include <doctest/doctest.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -56,6 +58,44 @@ std::pair<float, float> level(Engine& e) {
 }
 
 } // namespace
+
+TEST_CASE("script sounds: the six base helicopter rotor samples reach the positional mixer" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto root = fs::path(std::getenv("OE_GAME_DIR"));
+    if (fs::is_directory(root / "Data")) root /= "Data";
+    auto mount = oe::vfs::DirectoryMount::open(root);
+    REQUIRE(mount);
+    oe::vfs::Vfs vfs;
+    vfs.add_mount("base", std::move(*mount));
+    EngineConfig config;
+    config.sample_rate = 48000;
+    config.streaming_thread = false;
+    Engine engine(config);
+    SoundLibrary library(vfs, [](const std::string&) {});
+    ScriptSoundPlayer player(engine, library);
+    engine.set_listener({{}, {}, {0, 1, 0}, {0, 0, 1}});
+    ScriptSoundState state;
+    state.position = {300, 0, 500};
+    for (const std::string prefix : {"Rotor", "Thwrotor"}) {
+        for (int i = 1; i <= 3; ++i) {
+            const auto path = "mod:Audio/FX/Vehicles/" + prefix + "0" + std::to_string(i) + ".wav";
+            CAPTURE(path);
+            state.path = path;
+            ++state.id;
+            state.loop = i == 1;
+            player.update({&state, 1});
+            REQUIRE(player.playing() == 1);
+            float peak = 0;
+            for (int n = 0; n < 15; ++n) {
+                const auto [left, right] = level(engine);
+                peak = std::max(peak, left + right);
+            }
+            CHECK(peak > 0.0001f);
+            player.update({});
+            level(engine);
+        }
+    }
+}
 
 TEST_CASE("script sounds: start, follow their position and stop with the list") {
     Sounds files;

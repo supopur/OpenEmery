@@ -92,6 +92,14 @@ void skin(const model::Mesh& mesh, std::span<const Mat4> bone_world, std::vector
 // Length of a morph animation in milliseconds (sum of its key durations).
 double morph_duration_ms(const model::MorphAnimation& animation);
 
+// Scene instances share a bounded set of mesh poses for each clip. A looping
+// clip includes the final transition to the first key. A one-shot holds the last.
+struct MorphPose {
+    int cache_key;
+    double time_ms;
+};
+MorphPose morph_pose_sample(const model::MorphAnimation& clip, double phase, bool loop);
+
 // Writes the vertices of a morph animation at `time_ms` (wrapping around the
 // animation's length) into `vertices`, starting from the mesh's rest pose.
 void apply_morph(const model::Mesh& mesh, const model::MorphAnimation& animation, double time_ms,

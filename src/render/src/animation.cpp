@@ -305,6 +305,22 @@ void skin(const model::Mesh& mesh, std::span<const Mat4> bone_world, std::vector
     }
 }
 
+MorphPose morph_pose_sample(const model::MorphAnimation& clip, double phase, bool loop) {
+    if (clip.keys.empty() || !std::isfinite(phase)) return {};
+    const double duration = morph_duration_ms(clip);
+    if (loop) {
+        // Use a separate range of keys for looping samples. Keep short, fast
+        // motion smooth without caching unbounded numbers of modded frames.
+        constexpr int steps = 60;
+        const double cycle = std::fmod(std::max(0.0, phase), 1.0);
+        const int frame = static_cast<int>(std::lround(steps * cycle)) % steps;
+        return {-1 - frame, duration * frame / steps};
+    }
+    constexpr int steps = 30;
+    const int frame = static_cast<int>(std::lround(steps * std::clamp(phase, 0.0, 1.0)));
+    return {frame, (duration - clip.keys.back().duration_ms) * frame / steps};
+}
+
 double morph_duration_ms(const model::MorphAnimation& animation) {
     double d = 0;
     for (const auto& k : animation.keys) {

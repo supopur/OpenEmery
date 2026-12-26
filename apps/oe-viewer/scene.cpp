@@ -284,17 +284,15 @@ void Scene::door_pose(drivers::Renderer& renderer, const Part& part, float openn
 // Quantize poses as for vehicle doors. All objects showing the same clip and
 // phase share one GPU mesh, including the final pose held after the clip ends.
 void Scene::morph_pose(drivers::Renderer& renderer, GpuAssets& gpu, render::InstanceSet::Id id,
-                       const CpuModel& model, const model::MorphAnimation& clip, double phase) {
-    constexpr int steps = 30;
-    const int frame = static_cast<int>(std::lround(steps * std::clamp(phase, 0.0, 1.0)));
+                       const CpuModel& model, const model::MorphAnimation& clip, double phase, bool loop) {
+    const auto [frame, time_ms] = render::morph_pose_sample(clip, phase, loop);
     auto& poses = morph_meshes[&clip];
     if (const auto it = poses.find(frame); it != poses.end()) {
         instances.set_mesh(id, it->second);
         return;
     }
-    const double duration = render::morph_duration_ms(clip) - clip.keys.back().duration_ms;
     render::RenderMesh mesh = model.render;
-    render::apply_morph(model.mesh, clip, duration * frame / steps, mesh.vertices);
+    render::apply_morph(model.mesh, clip, time_ms, mesh.vertices);
     gpu.bind_materials(mesh, model);
     if (auto result = renderer.create_mesh(mesh, false)) {
         poses.emplace(frame, *result);
@@ -1212,17 +1210,24 @@ void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint
         if (model.mesh.morph_animations.empty()) return;
         for (const auto& clip : model.mesh.morph_animations) {
             if (clip.keys.empty() || !same_name(clip.name, animation)) continue;
-            // The final key's duration belongs to the wrap back to key zero.
-            const double duration = render::morph_duration_ms(clip) - clip.keys.back().duration_ms;
+            const bool loop = same_name(animation, "fly");
+            const double duration = render::morph_duration_ms(clip) -
+                                    (loop ? 0 : clip.keys.back().duration_ms);
             const double phase = duration > 0 ? elapsed * 1000 / duration : 0;
-            scene.morph_pose(renderer, *gpu_, instance, model, clip, phase);
+            scene.morph_pose(renderer, *gpu_, instance, model, clip, phase, loop);
             return;
         }
         scene.instances.set_mesh(instance, gpu_->model(model).mesh);
     };
     if (const auto* placed = placed_object(id)) {
         for (const auto& part : placed->parts) {
-            if (part.morph_assets && part.attachment.empty()) pose(part.id, *part.model);
+            if (!part.morph_assets) continue;
+            // A helicopter's rotor can be a named attachment. Leave doors
+            // and other independent attachments on their own timelines.
+            if (part.attachment.empty() ||
+                std::ranges::any_of(part.model->mesh.morph_animations, [](const auto& clip) {
+                    return same_name(clip.name, "fly");
+                })) pose(part.id, *part.model);
         }
     } else if (const auto it = stationary_.find(id); it != stationary_.end() && it->second.first) {
         const auto& fixed = it->second;
