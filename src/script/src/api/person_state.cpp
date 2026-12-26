@@ -184,7 +184,7 @@ namespace Game {
 
 bool ExistsFreeRescueDog() {
     const sim::Simulation* s = bridge::simulation();
-    return s && s->exists_free_rescue_dog();
+    return s && s->mission_counter("Free rescue dogs") > 0;
 }
 
 bool ExistsPickableAnimal() {

@@ -1537,8 +1537,8 @@ Built (D-078): `oe-viewer --sim` draws the original's HUD from the game's (or mo
 - **Supervisor window** (right edge, above the info bar; `UI/Game/Supervisor/supervisor.xml`,
   `ui::SupervisorWindow`, `apps/oe-viewer/supervisor_view.cpp`, D-137): plays the dispatcher's clip with
   its sound when a free-play event starts (its `SupervisorStart` key, `ID_SUPERV_EVENT09` for a vehicle
-  fire), when its parameters name a `SupervisorFinish` clip and it is solved, for `Mission::PlayComment`
-  and `Mission::AddObjectivePlayComment` (the comment's key), and for `OEUI::ShowSupervisor`. The ticker
+  fire), when its parameters name a `SupervisorFinish` clip and it is solved, for `Mission::PlayComment`,
+  for objective state comments and for `OEUI::ShowSupervisor`. The ticker
   shows the clip's text as before. The server sends the clip's name as a text message of kind
   `Supervisor`; each view finds the file itself (`ui::find_supervisor_file`): a key in
   `Lang/<lang>/Supervisor/`, `Supervisor/` (BFERF), `Lang/us/`, `Lang/de/`, a mod's own file first; a

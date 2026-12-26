@@ -17,11 +17,6 @@ const sim::PersonState* state_of(const Actor& a) {
     return s && id ? s->persons().find(id) : nullptr;
 }
 
-const sim::Mover* mover_of(sim::ObjectId id) {
-    sim::Simulation* s = bridge::simulation();
-    return s && id ? s->world().mover(id) : nullptr;
-}
-
 sim::InjuryReason reason_of(InjuryReason r) {
     const int v = static_cast<int>(r);
     return v >= 0 && v < sim::kInjuryReasonCount ? static_cast<sim::InjuryReason>(v) : sim::InjuryReason::Unknown;
@@ -46,12 +41,6 @@ void contamination_area(const Actor& source, int kind, float radius, sim::cmd::A
         bridge::execute(sim::cmd::ContaminationArea{id, static_cast<sim::cmd::ContaminationKind>(kind),
                                                      radius, operation});
     }
-}
-
-// Injured persons scripts can still reach: not inside a vehicle and not carried.
-bool reachable_casualty(const sim::PersonState& p) {
-    const sim::Mover* m = mover_of(p.id);
-    return p.injured && !p.animal_casualty() && !p.carried_by && !(m && m->vehicle);
 }
 
 } // namespace
@@ -158,7 +147,7 @@ bool Person::IsDead() const {
 
 bool Person::IsWoundedSquad() const {
     const sim::PersonState* p = state_of(*this);
-    return p && p->wounded_squad();
+    return p && p->role == sim::PersonRole::Squad && !p->rescue_dog && p->health < p->max_health;
 }
 
 InjuryReason Person::GetInjuryReason() const {
@@ -344,56 +333,26 @@ void GameObject::PushActionUnloadPerson(ActionInsertMode mode) {
 
 namespace Game {
 
+// These are mission counter checks, including any script adjustment in this tick.
+// Whether a particular patient can be picked up is a separate target check.
 bool ExistsInjuredPerson() {
-    sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    for (const sim::PersonState& p : s->persons().all()) {
-        if (reachable_casualty(p)) {
-            return true;
-        }
-    }
-    return false;
+    const auto* s = bridge::simulation();
+    return s && s->mission_counter("Injured Persons") > 0;
 }
 
 bool ExistsNonInjuredPerson() {
-    sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    for (const sim::PersonState& p : s->persons().all()) {
-        if (!p.injured && p.role != sim::PersonRole::Squad && p.role != sim::PersonRole::Animal) {
-            return true;
-        }
-    }
-    return false;
+    const auto* s = bridge::simulation();
+    return s && s->mission_counter("Persons") > s->mission_counter("Injured Persons");
 }
 
 bool ExistsDrowningPerson() {
-    sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    for (const sim::PersonState& p : s->persons().all()) {
-        if (p.drowning() && !p.carried_by) {
-            return true;
-        }
-    }
-    return false;
+    const auto* s = bridge::simulation();
+    return s && s->mission_counter("Drowning") > 0;
 }
 
 bool ExistsWoundedSquad() {
-    sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    for (const sim::PersonState& p : s->persons().all()) {
-        if (p.wounded_squad()) {
-            return true;
-        }
-    }
-    return false;
+    const auto* s = bridge::simulation();
+    return s && s->mission_counter("Wounded Squads") > 0;
 }
 
 int GetNumInjuredPersonNotOnTransport(bool with_dead) {

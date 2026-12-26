@@ -2,7 +2,6 @@
 // map triggers and the calls the MissionScript is asked for (docs/sim.md "Missions").
 #include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
-#include "oe/sim/person_presence.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -43,13 +42,66 @@ CasualtyGroup casualty_group(const PersonState& p) {
     return p.animal_casualty() ? CasualtyGroup::Animals : group_of(p.role);
 }
 
-// "civil", "squad", ... as the counter names begin; nullopt: all persons.
-std::optional<CasualtyGroup> group_named(std::string_view word) {
-    if (word.starts_with("civil")) return CasualtyGroup::Civilians;
-    if (word.starts_with("squad")) return CasualtyGroup::Squads;
-    if (word.starts_with("gangster")) return CasualtyGroup::Gangsters;
-    if (word.starts_with("animal")) return CasualtyGroup::Animals;
-    return std::nullopt;
+// Keep the names exact. A script can have its own "Dead witnesses" or "Burning time".
+enum class Count {
+    Custom, Population, Injured, Dead, Contaminated, Injuries, Deaths, Drowning,
+    Askable, Wounded, Dogs, Pickable, Objects, Houses, Vehicles, SquadVehicles, Exploded,
+    Smoking, Repairable, JumpSites, JumpPads, BurningHouses, BurningObjects, BurntHouses,
+    BurntObjects, BurntVehicles
+};
+
+struct Counter {
+    Count kind;
+    std::optional<CasualtyGroup> group = std::nullopt;
+};
+
+Counter counter_for(std::string_view key) {
+    using enum Count;
+    if (key == "drowning" || key == "drowning persons") return {Drowning};
+    if (key == "askable persons") return {Askable};
+    if (key == "wounded squads") return {Wounded};
+    if (key == "free rescue dogs") return {Dogs};
+    if (key == "pickableanimal") return {Pickable};
+    if (key == "objects") return {Objects};
+    if (key == "houses") return {Houses};
+    if (key == "vehicles") return {Vehicles};
+    if (key == "squad vehicles" || key == "squad_vehicles") return {SquadVehicles};
+    if (key == "vehicles_exploded") return {Exploded};
+    if (key == "smoking vehicles") return {Smoking};
+    if (key == "repairable cars") return {Repairable};
+    if (key == "houses for jumppad") return {JumpSites};
+    if (key == "installed jumppads") return {JumpPads};
+    if (key == "burning houses") return {BurningHouses};
+    if (key == "burning objects") return {BurningObjects};
+    if (key == "burnt houses") return {BurntHouses};
+    if (key == "burnt objects") return {BurntObjects};
+    if (key == "burnt vehicles") return {BurntVehicles};
+
+    // Native map conditions use underscores and the longer spelling "civilians".
+    Count kind = Population;
+    const auto split = key.find_first_of(" _");
+    if (split != key.npos) {
+        const auto first = key.substr(0, split);
+        const auto last = key.substr(split + 1);
+        if (first == "injured") kind = Injured;
+        else if (first == "dead") kind = Dead;
+        else if (first == "contaminated") kind = Contaminated;
+        else if (last == "injuries") kind = Injuries;
+        else if (last == "deaths") kind = Deaths;
+        else return {Custom};
+        key = kind == Injuries || kind == Deaths ? first : last;
+    }
+    if (key == "persons" || key == "person") return {kind};
+    if (key == "civils" || key == "civilians" || key == "civil") return {kind, CasualtyGroup::Civilians};
+    if (key == "squads" || key == "squad") return {kind, CasualtyGroup::Squads};
+    if (key == "gangsters" || key == "gangster") return {kind, CasualtyGroup::Gangsters};
+    if (key == "animals" || key == "animal") return {kind, CasualtyGroup::Animals};
+    return {Custom};
+}
+
+// Counter arithmetic wraps at 32 bits, including the offset of a negative assignment.
+std::int32_t counter_sum(std::int32_t a, std::int32_t b) {
+    return static_cast<std::int32_t>(static_cast<std::uint32_t>(a) + static_cast<std::uint32_t>(b));
 }
 
 // A mission action's parameters (ActionCallback::Parameters; **likely**: [0] and [3] the
@@ -235,31 +287,23 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
     }
 
     if (const auto* c = msg.command.get_if<cmd::AddMissionObjective>()) {
-        if (c->key.empty()) {
-            return true;
-        }
-        const auto it = std::find_if(mission_.objectives.begin(), mission_.objectives.end(),
-                                     [&](const MissionObjective& o) { return o.key == c->key; });
-        if (it == mission_.objectives.end()) {
-            mission_.objectives.push_back({c->key, c->comment, c->hint, false, false});
-        } else {
-            it->comment = c->comment;
-            it->hint = c->hint;
-            it->accomplished = false;
-            it->failed = false;
-        }
+        // Register once. Only removal allows a new objective to take over the same key.
+        if (c->key.empty() || has_mission_objective(c->key)) return true;
+        mission_.objectives.push_back({c->key, c->comment, c->hint, false, false});
         mission_.had_objective = true;
         if (c->play_comment && !c->comment.empty()) {
             apply(CommandMessage{kSystemPlayer,
                                  cmd::ShowMessage{MessageKind::Ticker, kNoObject, c->comment, -1.0f, {1, 1, 1}}});
         }
     } else if (const auto* r = msg.command.get_if<cmd::RemoveMissionObjective>()) {
-        std::erase_if(mission_.objectives, [&](const MissionObjective& o) { return o.key == r->key; });
+        std::erase_if(mission_.objectives, [&](const MissionObjective& o) {
+            return same_command_name(o.key, r->key);
+        });
     } else if (msg.command.holds<cmd::RemoveAllMissionObjectives>()) {
         mission_.objectives.clear();
     } else if (const auto* s = msg.command.get_if<cmd::SetMissionObjectiveState>()) {
         for (MissionObjective& o : mission_.objectives) {
-            if (o.key == s->key) {
+            if (same_command_name(o.key, s->key)) {
                 o.accomplished = s->accomplished;
                 o.failed = s->failed;
             }
@@ -314,13 +358,16 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
         mission_.countdown.color = color->color;
     } else if (const auto* inc = msg.command.get_if<cmd::IncMissionCounter>()) {
         if (!inc->name.empty()) {
-            mission_.counter_offsets[fold(inc->name)] += inc->delta;
+            auto& offset = mission_.counter_offsets[fold(inc->name)];
+            offset = counter_sum(offset, inc->delta);
         }
     } else if (const auto* set = msg.command.get_if<cmd::SetMissionCounter>()) {
         if (!set->name.empty()) { // the live count goes on from the value set
             std::int32_t& offset = mission_.counter_offsets[fold(set->name)];
             offset = 0;
-            offset = set->value - mission_counter(set->name);
+            const auto base = mission_counter(set->name);
+            offset = static_cast<std::int32_t>(static_cast<std::uint32_t>(set->value) -
+                                               static_cast<std::uint32_t>(base));
         }
     } else if (msg.command.holds<cmd::ResetMissionCounters>()) {
         mission_.counter_offsets.clear();
@@ -463,12 +510,14 @@ bool Simulation::apply_mission(const CommandMessage& msg) {
 
 bool Simulation::has_mission_objective(std::string_view key) const {
     return std::any_of(mission_.objectives.begin(), mission_.objectives.end(),
-                       [&](const MissionObjective& o) { return o.key == key; });
+                       [&](const MissionObjective& o) { return same_command_name(o.key, key); });
 }
 
 bool Simulation::is_mission_objective_accomplished(std::string_view key) const {
     return std::any_of(mission_.objectives.begin(), mission_.objectives.end(),
-                       [&](const MissionObjective& o) { return o.key == key && o.accomplished; });
+                       [&](const MissionObjective& o) {
+                           return same_command_name(o.key, key) && o.accomplished;
+                       });
 }
 
 bool Simulation::all_mission_objectives_accomplished() const {
@@ -504,109 +553,112 @@ double Simulation::mission_time() const {
 
 std::int32_t Simulation::mission_counter(std::string_view name) const {
     const std::string key = fold(name);
+    const auto [kind, group] = counter_for(key);
     std::int32_t count = 0;
-    // Hidden things do not count (they are not there); people carried or inside a vehicle
-    // or a house still do.
-    const auto there = [&](std::uint32_t slot) {
-        if ((world_.flags(slot) & kHidden) == 0) {
-            return true;
-        }
-        const Mover* m = world_.mover(world_.id(slot));
-        return m && (m->vehicle || m->house) && !in_hidden_wreck(world_, *m);
+    const auto visible = [&](std::uint32_t slot) {
+        constexpr std::uint32_t kHiddenObject = 1u << 13;
+        return !(world_.flags(slot) & (kHidden | kUnplaced)) && !(object_flags(world_.id(slot)) & kHiddenObject);
     };
-    const auto count_persons = [&](std::optional<CasualtyGroup> group, auto&& test, bool casualties = false) {
+    const auto matches_person = [&](const PersonState& p, std::uint32_t slot) {
+        if (kind == Count::Population) {
+            // Drowning is a role in the population, but a civilian in the casualty totals.
+            return !group || (p.role != PersonRole::Drowning && p.role != PersonRole::Unknown &&
+                              group_of(p.role) == *group);
+        }
+        if (kind == Count::Drowning) return p.role == PersonRole::Drowning;
+        if (kind == Count::Askable) return p.can_be_asked && visible(slot);
+        if (kind == Count::Wounded)
+            return p.role == PersonRole::Squad && !p.rescue_dog && p.health < p.max_health && visible(slot);
+        if (kind == Count::Dogs)
+            return p.role == PersonRole::Squad && p.rescue_dog && !p.arrested && visible(slot) && dog_is_free(p.id);
+
+        const auto category = casualty_group(p);
+        if (group ? *group != category : category == CasualtyGroup::Animals) return false;
+        if (kind == Count::Dead) return p.dead;
+        if (kind == Count::Contaminated) return p.contamination != 0;
+        // The injury count includes bodies until removal. Staged casualties hidden
+        // for later are excluded, but a patient being carried or transported counts.
+        if (!p.injured) return false;
+        if (!(world_.flags(slot) & kHidden) || p.carried_by) return true;
+        const auto* mover = world_.mover(p.id);
+        if (!mover) return false;
+        const auto car = world_.slot(mover->vehicle);
+        return mover->house || (car != World::kNoSlot && !(world_.flags(car) & kHidden));
+    };
+    const auto matches_object = [&](std::uint32_t slot) {
+        const ObjectKind type = world_.kind(slot);
+        const auto id = world_.id(slot);
+        const bool house = type == ObjectKind::House || type == ObjectKind::OpenHouse;
+        switch (kind) {
+        case Count::Objects: return type == ObjectKind::Object;
+        case Count::Houses: return house;
+        case Count::Vehicles: return type == ObjectKind::Vehicle;
+        case Count::JumpSites:
+            return type == ObjectKind::OpenHouse && visible(slot) && jumppad_target(id).has_value();
+        case Count::BurningObjects: return type == ObjectKind::Object && fire_.is_burning(id);
+        case Count::BurningHouses: return house && fire_.is_burning(id);
+        case Count::BurntObjects: return type == ObjectKind::Object && fire_.destroyed(id) && !fire_.is_burning(id);
+        case Count::BurntHouses: return house && fire_.destroyed(id) && !fire_.is_burning(id);
+        case Count::BurntVehicles: return type == ObjectKind::Vehicle && fire_.destroyed(id);
+        case Count::Exploded: return type == ObjectKind::Vehicle && fire_.exploded(id);
+        case Count::Smoking: return type == ObjectKind::Vehicle && !fire_.destroyed(id) && fire_.is_smoking(id);
+        case Count::SquadVehicles:
+        case Count::Repairable: {
+            if (type != ObjectKind::Vehicle || fire_.destroyed(id)) return false;
+            const auto role = vehicle_type(id);
+            if (role == model::vehicle_type::kNone ||
+                (role >= model::vehicle_type::kTaxi && role <= model::vehicle_type::kTvHeli)) return false;
+            if (kind == Count::SquadVehicles) return true;
+            if (!visible(slot) || fire_.exploded(id)) return false;
+            const float energy = fire_.energy(id), maximum = fire_.max_energy(id);
+            return energy > 0.1f * maximum && energy < maximum;
+        }
+        default: return false;
+        }
+    };
+
+    switch (kind) {
+    case Count::Custom: break;
+    case Count::Population:
+    case Count::Drowning:
+    case Count::Injured:
+    case Count::Dead:
+    case Count::Contaminated:
+    case Count::Askable:
+    case Count::Wounded:
+    case Count::Dogs:
         for (const PersonState& p : persons_.all()) {
-            const std::uint32_t slot = world_.slot(p.id);
-            const auto category = casualties ? casualty_group(p) : group_of(p.role);
-            if (group ? category != *group : casualties && category == CasualtyGroup::Animals) continue;
-            if (slot != World::kNoSlot && (there(slot) || p.carried_by) && test(p)) {
-                ++count;
-            }
+            const auto slot = world_.slot(p.id);
+            if (slot != World::kNoSlot && matches_person(p, slot)) ++count;
         }
-    };
-    const auto total = [&](const std::array<std::int32_t, kCasualtyGroupCount>& totals,
-                           std::optional<CasualtyGroup> group) {
+        break;
+    case Count::Pickable: count = mission_.pickable_animals; break;
+    case Count::JumpPads:
+        for (const auto& pad : jumppads_) {
+            const auto slot = world_.slot(pad.object);
+            if (slot != World::kNoSlot && visible(slot)) ++count;
+        }
+        break;
+    case Count::Injuries:
+    case Count::Deaths: {
+        const auto& totals = kind == Count::Injuries ? mission_.injuries : mission_.deaths;
         for (std::size_t i = 0; i < totals.size(); ++i) {
             if (group ? static_cast<std::size_t>(*group) == i
                       : i != static_cast<std::size_t>(CasualtyGroup::Animals)) {
-                count += totals[i];
+                count = counter_sum(count, totals[i]);
             }
         }
-    };
-    const auto count_objects = [&](auto&& test) {
-        for (std::uint32_t s = 0; s < world_.size(); ++s) {
-            if (test(world_.kind(s), world_.id(s)) && there(s)) {
-                ++count;
-            }
-        }
-    };
-    const auto house = [](ObjectKind k) { return k == ObjectKind::House || k == ObjectKind::OpenHouse; };
-    const auto burnt = [&](ObjectId id) { return fire_.destroyed(id); };
-
-    if (key == "persons" || key == "squads" || key == "civilians" || key == "gangsters" || key == "animals") {
-        count_persons(group_named(key), [](const PersonState&) { return true; });
-    } else if (key == "houses" || key == "objects" || key == "vehicles" || key == "squad_vehicles" ||
-               key == "vehicles_exploded") {
-        count_objects([&](ObjectKind kind, ObjectId id) {
-            if (key == "objects") return kind == ObjectKind::Object;
-            if (key == "houses") return house(kind);
-            if (kind != ObjectKind::Vehicle) return false;
-            if (key == "vehicles_exploded") return fire_.exploded(id);
-            return key == "vehicles" || world_.owner(world_.slot(id)) != kNoPlayer;
-        });
-    } else if (key == "repairable cars") {
-        count_objects([&](ObjectKind kind, ObjectId id) {
-            if (kind != ObjectKind::Vehicle || (world_.flags(world_.slot(id)) & kUnplaced) ||
-                fire_.destroyed(id) || fire_.exploded(id)) return false;
-            const auto type = vehicle_type(id);
-            if (type == model::vehicle_type::kNone ||
-                (type >= model::vehicle_type::kTaxi && type <= model::vehicle_type::kTvHeli)) return false;
-            const float energy = fire_.energy(id), maximum = fire_.max_energy(id);
-            return energy > 0.1f * maximum && energy < maximum;
-        });
-    } else if (key == "houses for jumppad") {
-        count_objects([&](ObjectKind k, ObjectId id) {
-            return k == ObjectKind::OpenHouse && jumppad_target(id).has_value();
-        });
-    } else if (key == "installed jumppads") {
-        for (const auto& pad : jumppads_) {
-            if (there(world_.slot(pad.object))) ++count;
-        }
-    } else if (key == "burning objects") {
-        count_objects([&](ObjectKind k, ObjectId id) {
-            return k == ObjectKind::Object && fire_.is_burning(id);
-        });
-    } else if (key == "burning houses") {
-        count_objects([&](ObjectKind k, ObjectId id) { return house(k) && fire_.is_burning(id); });
-    } else if (key == "burnt objects") {
-        count_objects([&](ObjectKind k, ObjectId id) { return k == ObjectKind::Object && burnt(id); });
-    } else if (key == "burnt houses") {
-        count_objects([&](ObjectKind k, ObjectId id) { return house(k) && burnt(id); });
-    } else if (key == "burnt vehicles") {
-        count_objects([&](ObjectKind k, ObjectId id) { return k == ObjectKind::Vehicle && burnt(id); });
-    } else if (key == "pickableanimal") {
-        count = mission_.pickable_animals;
-    } else if (key == "drowning" || key == "drowning persons") {
-        count_persons(std::nullopt, [](const PersonState& p) { return p.drowning(); });
-    } else if (key.starts_with("contaminated")) {
-        count_persons(group_named(key.substr(std::min(key.size(), std::string_view("contaminated ").size()))),
-                      [](const PersonState& p) { return p.contamination != 0; }, true);
-    } else if (key.starts_with("injured")) {
-        count_persons(group_named(key.substr(std::min(key.size(), std::string_view("injured ").size()))),
-                      [](const PersonState& p) { return p.injured && !p.dead; }, true);
-    } else if (key.starts_with("dead")) {
-        count_persons(group_named(key.substr(std::min(key.size(), std::string_view("dead ").size()))),
-                      [](const PersonState& p) { return p.dead; }, true);
-    } else if (key.ends_with("injuries")) { // running totals: "Person injuries", "Civil injuries"
-        total(mission_.injuries, group_named(key));
-    } else if (key.ends_with("deaths")) {
-        total(mission_.deaths, group_named(key));
+        break;
     }
-
+    default:
+        for (std::uint32_t slot = 0; slot < world_.size(); ++slot) {
+            if (matches_object(slot)) ++count;
+        }
+    }
     if (const auto it = mission_.counter_offsets.find(key); it != mission_.counter_offsets.end()) {
-        count += it->second;
+        count = counter_sum(count, it->second);
     }
-    return std::max<std::int32_t>(0, count);
+    return count;
 }
 
 MissionScoring Simulation::compute_mission_scoring(float rating_multiplier) const {
@@ -1026,7 +1078,8 @@ void Simulation::check_conditions() {
         if (c.objective) {
             const bool achieved = c.positive && met, failed = !c.positive && met;
             for (const auto& o : mission_.objectives) {
-                if (o.key == label && (o.accomplished != achieved || o.failed != failed)) {
+                if (same_command_name(o.key, label) &&
+                    (o.accomplished != achieved || o.failed != failed)) {
                     apply(CommandMessage{kSystemPlayer, cmd::SetMissionObjectiveState{label, achieved, failed}});
                     break;
                 }
@@ -1046,16 +1099,11 @@ void Simulation::check_conditions() {
 }
 
 void Simulation::begin_mission_tick() {
-    mission_.counter_offsets.erase("pickableanimal");
-    if (!mission_running()) return;
-    // Counters of what is there now are counted anew each tick, as the original does
-    // (**likely**): the scripts add the people still waiting for rescue to "Injured Persons"
-    // before every check, so what IncCounter added to them does not stay. Running totals
-    // ("... deaths", "... injuries") and the scripts' own counters keep theirs.
+    // A census replaces overrides of live counters. Script counters and
+    // cumulative totals survive, even when their names share a prefix.
     std::erase_if(mission_.counter_offsets, [](const auto& entry) {
-        const std::string_view key = entry.first;
-        return key.starts_with("burning") || key.starts_with("burnt") || key.starts_with("drowning") ||
-               key.starts_with("contaminated") || key.starts_with("injured") || key.starts_with("dead");
+        const auto kind = counter_for(entry.first).kind;
+        return kind != Count::Custom && kind != Count::Injuries && kind != Count::Deaths;
     });
     if (mission_running()) update_trigger_events();
 }

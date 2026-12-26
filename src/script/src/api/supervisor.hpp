@@ -1,8 +1,7 @@
 #pragma once
 // Internal: asks the players' supervisor windows to play a clip (sim::MessageKind::Supervisor,
 // docs/presentation.md "In-game interface"). The name goes as the script gave it, a key or a file: each
-// view finds the clip in its own files. Used by Mission::PlayComment, Mission::AddObjectivePlayComment
-// and OEUI::ShowSupervisor.
+// view finds the clip in its own files. Used by Mission::PlayComment and OEUI::ShowSupervisor.
 
 #include "api/bridge.hpp"
 

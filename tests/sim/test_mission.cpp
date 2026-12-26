@@ -2,12 +2,14 @@
 // the mission handler in oe::sim.
 #include "sim_test_maps.hpp"
 #include "oe/model/map.hpp"
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/commands.hpp"
 #include "oe/sim/simulation.hpp"
 
 #include <doctest/doctest.h>
 
 #include <algorithm>
+#include <limits>
 #include <string>
 #include <variant>
 #include <vector>
@@ -127,6 +129,128 @@ TEST_CASE("sim mission: objectives, timers and the countdown") {
     CHECK_FALSE(sim.is_mission_timer_started("late"));
     sim.execute(cmd::EndMission{static_cast<std::uint8_t>(MissionResult::Failed), "r", "", 0.0f});
     CHECK(sim.mission_status().result == MissionResult::Succeeded);
+}
+
+TEST_CASE("sim mission: only built-in live counters lose their adjustments on recount") {
+    Simulation sim(SimSetup{});
+    sim.execute(cmd::SetMissionActive{true});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {}, 0, kNoPlayer});
+    const auto minimum = std::numeric_limits<std::int32_t>::min();
+    const auto maximum = std::numeric_limits<std::int32_t>::max();
+    sim.execute(cmd::SetMissionCounter{"Persons", minimum});
+    CHECK(sim.mission_counter("Persons") == minimum);
+    sim.execute(cmd::IncMissionCounter{"Persons", -1});
+    CHECK(sim.mission_counter("Persons") == maximum);
+    sim.execute(cmd::IncMissionCounter{"Persons"});
+    CHECK(sim.mission_counter("Persons") == minimum);
+    sim.execute(cmd::SetMissionCounter{"Vehicles", 2});
+    sim.execute(cmd::SetMissionCounter{"Injured Persons", 3});
+    sim.execute(cmd::SetMissionCounter{"Injured witnesses", -4});
+    sim.execute(cmd::IncMissionCounter{"Burning time", 6});
+    sim.execute(cmd::IncMissionCounter{"Civil deaths", 7});
+    sim.execute(cmd::IncMissionCounter{"Prevented deaths", 8});
+    sim.tick();
+    CHECK(sim.mission_counter("persons") == 1);
+    CHECK(sim.mission_counter("Vehicles") == 0);
+    CHECK(sim.mission_counter("Injured Persons") == 0);
+    CHECK(sim.mission_counter("Injured witnesses") == -4);
+    CHECK(sim.mission_counter("Burning time") == 6);
+    CHECK(sim.mission_counter("Civil deaths") == 7);
+    CHECK(sim.mission_counter("Prevented deaths") == 8);
+}
+
+TEST_CASE("sim mission: population, injuries and deaths use distinct filters") {
+    Simulation sim(SimSetup{});
+    sim.execute(cmd::SetMissionActive{true});
+    const auto victim = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {}, 0, kNoPlayer});
+    const auto swimmer = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {200, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::SetPersonValue{swimmer, PersonValue::Role, static_cast<float>(PersonRole::Drowning)});
+    sim.execute(cmd::InjurePerson{swimmer, InjuryReason::Drown});
+    sim.execute(cmd::Contaminate{victim, cmd::ContaminationKind::Chemical});
+    sim.execute(cmd::KillPerson{victim, InjuryReason::Energy});
+    CHECK(sim.mission_counter("Civils") == 1);
+    CHECK(sim.mission_counter("civilians") == 1);
+    CHECK(sim.mission_counter("Drowning") == 1);
+    CHECK(sim.mission_counter("Injured Civils") == 2);
+    CHECK(sim.mission_counter("injured_civilians") == 2);
+    CHECK(sim.mission_counter("Injured Persons") == 2);
+    CHECK(sim.mission_counter("Dead Civils") == 1);
+    sim.execute(cmd::SetHidden{victim, true});
+    CHECK(sim.mission_counter("Persons") == 2);
+    CHECK(sim.mission_counter("Civils") == 1);
+    CHECK(sim.mission_counter("Dead Persons") == 1);
+    CHECK(sim.mission_counter("Contaminated Persons") == 1);
+    CHECK(sim.mission_counter("Injured Persons") == 1);
+    sim.execute(cmd::Remove{victim});
+    CHECK(sim.mission_counter("Dead Persons") == 0);
+    CHECK(sim.mission_counter("Contaminated Persons") == 0);
+}
+
+TEST_CASE("sim mission: person availability filters hidden actors and distinguishes rescue dogs") {
+    auto map = test::flat_map();
+    map.groups = {{"info", {"message"}}};
+    SimSetup setup;
+    auto& dog = setup.units["dog"].person.emplace();
+    dog.role = static_cast<int>(PersonRole::Squad);
+    dog.rescue_dog = true;
+    Simulation sim(map, setup);
+    const auto medic = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "", {}, 0, kHostPlayer});
+    sim.execute(cmd::SetPersonValue{medic, PersonValue::Role, static_cast<float>(PersonRole::Squad)});
+    const auto dog_id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "dog", "", {300, 0, 0}, 0, kHostPlayer});
+    sim.execute(cmd::SetMessageGroup{"info", medic});
+    sim.execute(cmd::InjurePerson{medic, InjuryReason::Fire});
+    CHECK(sim.mission_counter("Askable Persons") == 1);
+    CHECK(sim.mission_counter("Wounded Squads") == 1);
+    CHECK(sim.mission_counter("Free rescue dogs") == 1);
+    sim.execute(cmd::SetHidden{medic, true});
+    sim.execute(cmd::SetObjectFlags{dog_id, 1u << 13});
+    CHECK(sim.mission_counter("Askable Persons") == 0);
+    CHECK(sim.mission_counter("Wounded Squads") == 0);
+    CHECK(sim.mission_counter("Free rescue dogs") == 0);
+    sim.execute(cmd::SetObjectFlags{dog_id, 0});
+    sim.execute(cmd::InjurePerson{dog_id, InjuryReason::Fire});
+    CHECK(sim.mission_counter("Wounded Squads") == 0);
+    CHECK(sim.mission_counter("Free rescue dogs") == 0);
+}
+
+TEST_CASE("sim mission: squad vehicle census follows the current role independently of ownership") {
+    SimSetup setup;
+    setup.units["police"].type = model::vehicle_type::kPoliceCar;
+    setup.units["taxi"].type = model::vehicle_type::kTaxi;
+    Simulation sim(setup);
+    const auto police = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "police", "", {}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "taxi", "", {750, 0, 0}, 0, kHostPlayer});
+    sim.execute(cmd::SetHidden{police, true});
+    CHECK(sim.mission_counter("Vehicles") == 2);
+    CHECK(sim.mission_counter("Squad Vehicles") == 1);
+    CHECK(sim.mission_counter("squad_vehicles") == 1);
+    sim.execute(cmd::SetVehicleRole{police, model::vehicle_type::kGangsterGetaway});
+    CHECK(sim.mission_counter("Squad Vehicles") == 0);
+}
+
+TEST_CASE("sim mission: duplicate objective keys keep their state and original comments") {
+    Simulation sim(SimSetup{});
+    sim.execute(cmd::SetMissionActive{true});
+    sim.execute(cmd::AddMissionObjective{"Evacuate", "complete", "pending", false});
+    sim.execute(cmd::SetMissionObjectiveState{"evacuate", true, false});
+    sim.execute(cmd::AddMissionObjective{"EVACUATE", "again", "new", false});
+    REQUIRE(sim.mission_objectives().size() == 1);
+    const auto& first = sim.mission_objectives().front();
+    CHECK(first.key == "Evacuate");
+    CHECK(first.hint == "pending");
+    CHECK(first.comment == "complete");
+    CHECK(sim.is_mission_objective_accomplished("EVACUATE"));
+    sim.execute(cmd::RemoveMissionObjective{"eVaCuAtE"});
+    CHECK_FALSE(sim.has_mission_objective("evacuate"));
+    sim.execute(cmd::AddMissionObjective{"EVACUATE", "again", "new", false});
+    REQUIRE(sim.mission_objectives().size() == 1);
+    CHECK(sim.mission_objectives().front().comment == "again");
+    CHECK_FALSE(sim.all_mission_objectives_accomplished());
 }
 
 TEST_CASE("sim mission: counters, injuries and triggers") {

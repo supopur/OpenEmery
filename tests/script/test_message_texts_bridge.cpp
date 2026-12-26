@@ -51,6 +51,24 @@ int Videos()
     return 1;
 }
 
+int Objective()
+{
+    Mission::AddObjectivePlayComment("Clear", "BASE_ONLY", "FHint_25");
+    if (Mission::IsCommentPlaying() || !Mission::HasObjective("CLEAR")) return -1;
+    Mission::SetObjectiveAccomplished("clear", true);
+    Mission::AddObjective("CLEAR", "replacement", "another");
+    if (!Mission::IsObjectiveAccomplished("Clear") || !Mission::IsCommentPlaying()) return -2;
+    if (Mission::GetNumObjectivesAccomplished() != 1 || Mission::GetNumObjectivesNotAccomplished()) return -3;
+    Mission::SetObjectiveAccomplished("CLEAR", false);
+    if (Mission::AllObjectivesAccomplished() || Mission::GetNumObjectivesNotAccomplished() != 1) return -4;
+    Mission::RemoveObjective("cLeAr");
+    Mission::SetObjectiveAccomplished("CLEAR", true);
+    if (Mission::HasObjective("Clear") || !Mission::IsObjectiveAccomplished("clear")) return -5;
+    Mission::AddObjective("Quiet");
+    Mission::SetObjectiveAccomplished("Quiet", true);
+    return 1;
+}
+
 int Windows()
 {
     Game::ShowHelpTextWindow("FHint_25", 3.0f);
@@ -182,4 +200,18 @@ TEST_CASE("script texts: hints, help windows, comments and ticker texts of the m
     REQUIRE(ticker.size() == 2); // the comment without a title shows nothing
     CHECK(ticker[0] == "Maly pozar");
     CHECK(ticker[1] == "Nahlaseno bylo");
+}
+
+TEST_CASE("script texts: objective completion and reopening play the original supervisor keys") {
+    Rig rig(load_tables(kBase, kMod));
+    rig.sim.execute(cmd::SetMissionActive{true});
+    CHECK(call_int(*rig.host, rig.sid, "Objective") == 1);
+    const auto clips = rig.texts(MessageKind::Supervisor);
+    REQUIRE(clips.size() == 2);
+    CHECK(clips[0] == "FHint_25");
+    CHECK(clips[1] == "BASE_ONLY");
+    const auto ticker = rig.texts(MessageKind::Ticker);
+    REQUIRE(ticker.size() == 2);
+    CHECK(ticker[0] == "Nahlaseno bylo");
+    CHECK(ticker[1] == "Base text");
 }

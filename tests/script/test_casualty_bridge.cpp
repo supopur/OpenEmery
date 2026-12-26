@@ -160,7 +160,8 @@ int Carrying()
     Person carried = t.GetCarried();
     if (carried.GetID() != v.GetID()) return -2;
     if (!v.IsCarried() || !Find("victim")->IsCarried()) return -3;
-    if (Game::ExistsInjuredPerson()) return -4; // the only casualty is carried
+    if (!Game::ExistsInjuredPerson()) return -4; // being carried still counts
+    if (Mission::GetCounter("Injured Persons") != 1) return -6;
     if (t.IsCarryingContaminatedPerson()) return -5;
     return 1;
 }

@@ -26,6 +26,47 @@ int call_int(LegacyScriptHost& host, ScriptId sid, const char* fn) {
 
 } // namespace
 
+TEST_CASE("script: mission counter overrides drive person command availability") {
+    Simulation sim(SimSetup{});
+    sim.execute(cmd::SetMissionActive{true});
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "medic", {}, 0, kHostPlayer});
+    vfs::Vfs vfs;
+    auto created = LegacyScriptHost::create(vfs);
+    REQUIRE(created);
+    LegacyScriptHost& host = **created;
+    host.set_simulation(&sim);
+    auto sid = host.load_source("counter.script", R"(
+int Override()
+{
+    if (!Game::ExistsNonInjuredPerson() || Game::ExistsInjuredPerson()) return -1;
+    if (Mission::DecCounter("Dead witnesses", 2) != -2) return -2;
+    if (Mission::IncCounter("Dead witnesses") != -1) return -3;
+    Mission::SetCounter("Injured Persons", 1);
+    Mission::SetCounter("Drowning", 1);
+    Mission::SetCounter("Wounded Squads", 1);
+    Mission::SetCounter("Free rescue dogs", 1);
+    Mission::SetCounter("Askable Persons", 1);
+    if (Game::ExistsNonInjuredPerson() || !Game::ExistsInjuredPerson()) return -4;
+    if (!Game::ExistsDrowningPerson() || !Game::ExistsWoundedSquad()) return -5;
+    if (!Game::ExistsFreeRescueDog() || !Game::ExistsAskablePerson()) return -6;
+    return 1;
+}
+
+int Recount()
+{
+    if (Mission::GetCounter("Dead witnesses") != -1) return -1;
+    if (!Game::ExistsNonInjuredPerson() || Game::ExistsInjuredPerson()) return -2;
+    if (Game::ExistsDrowningPerson() || Game::ExistsWoundedSquad()) return -3;
+    if (Game::ExistsFreeRescueDog() || Game::ExistsAskablePerson()) return -4;
+    return 1;
+}
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    CHECK(call_int(host, *sid, "Override") == 1);
+    sim.tick();
+    CHECK(call_int(host, *sid, "Recount") == 1);
+}
+
 TEST_CASE("script: Mission:: API, triggers, and MissionScript callbacks") {
     model::Map map = test::flat_map();
     model::MapEntity trig;

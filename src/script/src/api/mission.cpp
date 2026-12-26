@@ -2,7 +2,6 @@
 // cut-scene flags), map triggers and virtual objects (Game::..Trigger, ..VirtualObject),
 // and the calls of the MissionScript the simulation asks for (docs/sim.md "Missions").
 #include "api/bridge.hpp"
-#include "api/supervisor.hpp"
 #include "api/texts.hpp"
 #include "host_hooks.hpp"
 #include "oe/model/vehicle_type.hpp"
@@ -43,14 +42,6 @@ template <class C> void command(C c) {
     }
 }
 
-void add_objective(const char* key, const char* comment, const char* hint, bool play) {
-    if (!named(key)) return;
-    command(sim::cmd::AddMissionObjective{key, localized(comment), localized(hint), play});
-    if (play) {
-        play_supervisor(comment); // its clip, by the comment's key (the text goes to the ticker)
-    }
-}
-
 bool start_timer(const char* name, float seconds, bool repeat, bool physics_clock) {
     if (!bridge::simulation() || !named(name) || !std::isfinite(seconds) || seconds < 0.0f) return false;
     bridge::execute(sim::cmd::StartMissionTimer{name, seconds, repeat, physics_clock});
@@ -86,12 +77,14 @@ std::vector<sim::ObjectId> in_virtual_object(const sim::Simulation& s, const cha
 
 namespace Mission {
 
-void AddObjective(const char* key, const char* comment, const char* hint) {
-    add_objective(key, comment, hint, false);
+void AddObjective(const char* key, const char* pending, const char* completed) {
+    if (!named(key)) return;
+    // Keep both clip keys. The pending key doubles as the hint while the task is open.
+    command(sim::cmd::AddMissionObjective{key, completed ? completed : "", pending ? pending : "", false});
 }
 
-void AddObjectivePlayComment(const char* key, const char* comment, const char* hint) {
-    add_objective(key, comment, hint, true);
+void AddObjectivePlayComment(const char* key, const char* pending, const char* completed) {
+    AddObjective(key, pending, completed);
 }
 
 void RemoveObjective(const char* key) {
@@ -106,16 +99,21 @@ bool HasObjective(const char* key) {
 }
 
 void SetObjectiveAccomplished(const char* key, bool accomplished) {
-    if (named(key)) command(sim::cmd::SetMissionObjectiveState{key, accomplished, false});
+    const auto* s = bridge::simulation();
+    if (!s || !named(key)) return;
+    command(sim::cmd::SetMissionObjectiveState{key, accomplished, false});
+    for (const auto& objective : s->mission_objectives()) {
+        if (!sim::same_command_name(objective.key, key)) continue;
+        PlayComment((accomplished ? objective.comment : objective.hint).c_str());
+        break;
+    }
 }
 
 bool IsObjectiveAccomplished(const char* key) {
     const sim::Simulation* s = bridge::simulation();
     // Optional tasks impose no outstanding work until the script adds them.
     // A base mission checks its retreat task even if police never entered the square.
-    return s && named(key) &&
-           (s->is_mission_objective_accomplished(key) ||
-            (s->mission_status().active && !s->has_mission_objective(key)));
+    return s && named(key) && (s->is_mission_objective_accomplished(key) || !s->has_mission_objective(key));
 }
 
 bool AllObjectivesAccomplished() {
@@ -190,7 +188,9 @@ int IncCounter(const char* name, int delta) {
     return GetCounter(name);
 }
 
-int DecCounter(const char* name, int delta) { return IncCounter(name, -delta); }
+int DecCounter(const char* name, int delta) {
+    return IncCounter(name, static_cast<std::int32_t>(0u - static_cast<std::uint32_t>(delta)));
+}
 
 int SetCounter(const char* name, int value) {
     if (!bridge::simulation() || !named(name)) return 0;

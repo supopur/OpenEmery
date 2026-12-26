@@ -18,6 +18,14 @@ Choose the operation, select **Briefing**, then **Start** after reading the orde
 Missions 17 and 18 have a [deployment planner](game.md#overseas-deployment).
 Use **Next mission** on the results screen to continue in campaign order.
 
+## Checking rescue objectives
+
+When a rescue task stays open, check the script's [mission counters](sim.md#missions-and-triggers).
+`Injured Persons` includes patients in an ambulance and bodies awaiting removal.
+`Dead Persons` counts bodies still in the world. Adding the two gives a useful
+zero test for a cleared scene, but counts some people twice. `Person deaths`
+is cumulative and can still fail an objective after the bodies have left.
+
 ## Running the scenarios
 
 From the repository root with the game installed under `reference/game`:

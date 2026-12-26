@@ -2497,8 +2497,7 @@ their commands. What the engine does for that (D-090):
 - `Mission::PlayComment(key)` puts the key's text (KH: the call's title) in the ticker and plays the
   key's clip in the supervisor window (`Lang/us/Supervisor/<key>.mpg`, or the file a path names: KH's
   callers in `Lang/de/Melder/*.mpg`), as a `TextMessage` of kind `Supervisor` with the key as the
-  script gave it (docs/presentation.md "In-game interface"). `AddObjectivePlayComment` plays its
-  comment's clip the same way. Texts: see "Script texts" below.
+  script gave it (docs/presentation.md "In-game interface"). See "Script texts" below.
 - `Camera::Set(pos)` puts the player's eye there with its direction unchanged
   (`cmd::SetCamera`); `Camera::Get` and `GetDirection` answer from what the view reports
   (`cmd::ReportCamera`). KH's call list moves to a call this way.
@@ -2509,8 +2508,8 @@ Where a script passes a name and the interface shows text, the script layer look
 in the game's text tables before it makes the command, so a view only ever gets text
 (`src/script/src/api/texts.hpp`, `texts::resolve`). It covers `ShowMessageTickerTextForAll`,
 `ShowMessageTickerTextForSinglePlayer`, `Mission::ShowMessageTickerText`, `Game::ShowHelpTextWindow`
-and `ShowHelpText`, `Mission::PlayHint`, `Mission::PlayComment`, `Mission::AddObjective*` (comment
-and hint), `Game::ShowEvent` and a mission's end comment.
+and `ShowHelpText`, `Mission::PlayHint`, `Mission::PlayComment`, `Game::ShowEvent` and a
+mission's end comment. Objective comments retain their keys until playback.
 
 - **Tables.** The host's `set_game_string` lookup; the server fills it with every table of
   `Specs/metastrings.xml` (`codec::legacy::load_string_tables`). The manifest and each `mod:`
@@ -3467,18 +3466,38 @@ a source object has no callback.
 `[2]` the equipment (**likely**). A move is reported as `EActionMove` and again as
 `EActionFindPath`, which mission scripts test (**likely**).
 
+**Objective comments.** `AddObjective` and `AddObjectivePlayComment` register the
+same task without playing a clip. The two optional arguments are supervisor
+keys. `SetObjectiveAccomplished(key, false)` plays the first key and
+`SetObjectiveAccomplished(key, true)` plays the second, even for a repeated
+assignment. The pending key also supplies the hint while the task is open.
+Mission 01 uses both keys for the fire and transport tasks. Objective keys
+ignore case. Adding an existing key preserves the original comments and state.
+Remove the task first to register it afresh.
+
 **Win and lose rules.** `IsDefaultLogicPositive` checks that all positive map
 conditions hold, and `IsDefaultLogicNegative` checks for any matching negative
 condition. Empty sets give true and false respectively. Checking these gates
 does not by itself end the mission. Scripts can combine them with objectives.
 
-**Counters** (`Mission::GetCounter`, names without case) are read from the world
-(`Burning Houses`, `Burning Objects`, `Burnt *`, `Injured *`, `Dead *`,
-`Contaminated Persons`, `Drowning`; `*` = civil, squad, gangster, animal or persons), plus
-what `IncCounter`/`SetCounter` changed. What they add to such a count of what is there now
-lasts until the next tick (**likely**: base missions 8, 14 and 20 add the people still
-waiting for rescue to `Injured Persons` before each check). `... injuries` and `... deaths`
-are running totals. They and the scripts' own counters keep what was added.
+**Counters.** `Mission::GetCounter` reads signed 32-bit values. OpenEmery matches
+names without case. `SetCounter`, `IncCounter` and `DecCounter` can set negative
+values. Adjustments to live counts last until the next tick. Running totals
+such as `Civil deaths` and `Person injuries` and custom counters keep their
+adjustments. A name such as `Dead witnesses` is a custom counter.
+
+`Persons` counts all person actors, including animals and hidden actors. `Civils`
+counts civilians and `Drowning` counts a separate role. For casualties, a drowning
+person counts as a civilian. `Injured Persons` includes the dead and patients
+being carried or transported, but excludes casualties hidden for a later scene.
+The `Dead Persons` and `Contaminated Persons` counts include hidden people.
+`Squad Vehicles` uses each vehicle's current role and excludes burnt vehicles.
+
+The checks for injured people, drowning people, wounded squad members,
+askable people and free rescue dogs read the corresponding counters. The
+non-injured check compares `Persons` with `Injured Persons`. A positive check
+can enable a command even when the particular target requires another check.
+For example, a carried patient still counts, but cannot be lifted twice.
 
 Animals and rescue dogs count in the animal casualty group, excluded from
 person and squad casualty totals. Population counts still follow role. The HUD

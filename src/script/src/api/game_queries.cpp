@@ -314,21 +314,8 @@ bool ExistsLockedHouse() {
 }
 
 bool ExistsAskablePerson() {
-    const sim::Simulation* s = bridge::simulation();
-    if (!s) {
-        return false;
-    }
-    const sim::World& w = s->world();
-    for (std::uint32_t slot = 0; slot < w.size(); ++slot) {
-        if (w.kind(slot) != sim::ObjectKind::Person || (w.flags(slot) & sim::kHidden) != 0) {
-            continue;
-        }
-        const sim::PersonState* p = s->persons().find(w.id(slot));
-        if (p && p->can_be_asked && !p->dead && !p->injured && !p->arrested) {
-            return true;
-        }
-    }
-    return false;
+    const auto* s = bridge::simulation();
+    return s && s->mission_counter("Askable Persons") > 0;
 }
 
 bool ExistsFreeDLK() {
