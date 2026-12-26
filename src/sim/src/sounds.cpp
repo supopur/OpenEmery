@@ -143,7 +143,7 @@ void Simulation::update_sounds() {
                             !fire_.destroyed(m.id);
         const auto stage = !m.actions.empty() && m.actions.front().type == Action::Type::Fly
                                ? m.actions.front().phase : 0;
-        const bool aloft = active && at.z > landing_height(at) + 15;
+        const bool aloft = active && at.z > landing_height(at) + kHeliGroundClearance;
         Phase next = Phase::Idle;
         if (active) {
             if (stage == kFlightStarting) next = Phase::Starting;

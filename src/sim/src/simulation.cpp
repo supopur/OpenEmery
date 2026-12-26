@@ -3746,7 +3746,9 @@ bool Simulation::fly(Mover& m, Action& a) {
         done = false;
     }
     if (a.type == Action::Type::Fly && a.phase == kFlightCruising) a.timer = 0;
-    m.airborne = pos.z > landing_height(pos) + 1;
+    const auto role = vehicle_type(m.id);
+    const bool helicopter = is_service_helicopter(role) || role == model::vehicle_type::kTvHeli;
+    m.airborne = pos.z > landing_height(pos) + (helicopter ? kHeliGroundClearance : 1.f);
     place(m, pos);
     world_.set_rotation(m.slot, rotation_z(m.heading));
     world_.set_flags(m.slot, (world_.flags(m.slot) | kUpright) & ~kAirborne);
@@ -3910,7 +3912,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         if (inside || m.params.mover_class != MoverClass::Airplane) return false;
         const auto role = vehicle_type(m.id);
         const bool helicopter = is_service_helicopter(role) || role == model::vehicle_type::kTvHeli;
-        if (helicopter && pos.z <= landing_height(pos) + 15 &&
+        if (helicopter && pos.z <= landing_height(pos) + kHeliGroundClearance &&
             (!a.land || distance_xy(pos, a.target) > 1)) {
             a.phase = kFlightStarting;
             a.timer = rotor_wait(unit(m.id), role, true);

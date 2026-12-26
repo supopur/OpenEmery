@@ -17,6 +17,9 @@ class Simulation;
 bool is_service_helicopter(std::int32_t type);
 bool helicopter_on_ground(const Simulation& sim, ObjectId id);
 
+// Flight, script ground tests and the rotor controller agree on liftoff.
+inline constexpr float kHeliGroundClearance = 15;
+
 // Stages of a Fly action, shared with the rotor animation and sound updates.
 inline constexpr std::uint8_t kFlightStarting = 3;
 inline constexpr std::uint8_t kFlightCruising = 4;

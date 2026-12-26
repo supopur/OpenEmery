@@ -21,7 +21,6 @@ constexpr float kHoistSeconds = 3;     // likely
 constexpr float kEngineerSeconds = 2;  // before the engineer leaves the passenger seat
 constexpr float kFollowDistance = 400; // preferred following distance
 constexpr float kFollowArrival = 1000;
-constexpr float kGroundClearance = 15;
 constexpr float kBridgePointRadius = 300;
 
 ObjectId engineer_passenger(const Simulation& sim, ObjectId vehicle) {
@@ -30,7 +29,8 @@ ObjectId engineer_passenger(const Simulation& sim, ObjectId vehicle) {
         for (const ObjectId id : m->passengers) {
             const auto slot = world.slot(id);
             if (slot != World::kNoSlot &&
-                has_crew_command(world, slot, sim.compat_rules(), "repair_commands", {"Repair"})) return id;
+                (has_person_task(sim.unit(id), kEngineerTask) ||
+                 has_crew_command(world, slot, sim.compat_rules(), "repair_commands", {"Repair"}))) return id;
         }
     }
     return kNoObject;
@@ -206,7 +206,7 @@ bool is_service_helicopter(std::int32_t type) {
 bool helicopter_on_ground(const Simulation& sim, ObjectId id) {
     if (!is_service_helicopter(sim.vehicle_type(id))) return false;
     const auto at = sim.world().position(sim.world().slot(id));
-    return at.z <= sim.landing_height(at) + kGroundClearance;
+    return at.z <= sim.landing_height(at) + kHeliGroundClearance;
 }
 
 bool Simulation::has_engineer_on_board(ObjectId vehicle) const {
@@ -480,7 +480,7 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         const float gap = distance_xy(pos, world_.position(t->slot)) -
                           world_.radius_xy(m.slot) - world_.radius_xy(t->slot);
         const float height = pos.z - world_.position(t->slot).z;
-        if (gap > kRopeReach || height < 0 || height > kFlyHeight + kGroundClearance) {
+        if (gap > kRopeReach || height < 0 || height > kFlyHeight + kHeliGroundClearance) {
             finish_action(m, false);
             break;
         }
@@ -548,7 +548,7 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         const Vec3 tp = world_.position(ts);
         const float distance = distance_xy(pos, tp);
         const float above = pos.z - landing_height(pos);
-        const bool aloft = above > kGroundClearance;
+        const bool aloft = above > kHeliGroundClearance;
         if (!a.phase && aloft && distance <= kFollowArrival) {
             a.phase = 1;
             MissionCall call;
@@ -574,7 +574,7 @@ void Simulation::water_air_step(Mover& m, Action& a) {
             if (auto* target = world_.mover(car); target && !target->gave_up) bail_out(*target);
             return;
         }
-        if (above < kFlyHeight - kGroundClearance || distance > kFollowDistance) {
+        if (above < kFlyHeight - kHeliGroundClearance || distance > kFollowDistance) {
             Action f;
             f.type = Action::Type::Fly;
             f.phase = kFlightCruising;
