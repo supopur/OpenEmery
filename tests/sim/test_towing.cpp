@@ -23,7 +23,8 @@ SimSetup tow_setup() {
         s.units[name] = u;
         s.vehicle_sizes[name] = {300, 120};
     };
-    vehicle("crane.e4p", 4);   // VT_FIREFIGHTERS_ASF
+    vehicle("crane.e4p", 1);   // VT_THW_FGRR_BKF
+    vehicle("flatbed.e4p", 4); // VT_FIREFIGHTERS_ASF
     vehicle("wreck.e4p", 3);
     vehicle("dozer.e4p", 100); // VT_THW_FGRR_RL
     vehicle("trailer.e4p", 101); // VT_THW_FGRR_TRL
@@ -146,6 +147,29 @@ TEST_CASE("towing: a person who is hurt stops dragging") {
     CHECK_FALSE(sim.world().mover(ff)->pulling);
 }
 
+TEST_CASE("towing: crane deployment rechecks a moved target and excludes flatbeds") {
+    Simulation sim(tow_setup());
+    const auto crane = spawn(sim, ObjectKind::Vehicle, "crane.e4p", {}, kHostPlayer);
+    const auto flatbed = spawn(sim, ObjectKind::Vehicle, "flatbed.e4p", {0, 500, 0}, kHostPlayer);
+    const auto wreck = spawn(sim, ObjectKind::Vehicle, "wreck.e4p", {600, 0, 0});
+    sim.execute(order(flatbed, OrderKind::LiftWithCrane, wreck));
+    run(sim, 0.5f);
+    CHECK_FALSE(sim.world().ladder(flatbed).busy);
+    CHECK_FALSE(sim.world().mover(wreck)->loaded_on);
+    sim.execute(order(crane, OrderKind::LiftWithCrane, wreck));
+    run(sim, 0.5f);
+    REQUIRE(sim.world().ladder(crane).busy);
+    sim.execute(cmd::SetPosition{wreck, {4000, 0, 0}});
+    run(sim, 4.5f);
+    CHECK(sim.world().ladder(crane).installed);
+    CHECK(sim.world().mover(crane)->actions.empty());
+    CHECK_FALSE(sim.world().mover(wreck)->loaded_on);
+    sim.execute(cmd::SetPosition{wreck, {600, 0, 0}});
+    sim.execute(order(crane, OrderKind::LiftWithCrane, wreck));
+    run(sim, 0.3f);
+    CHECK(sim.world().mover(wreck)->loaded_on == crane); // already deployed
+}
+
 TEST_CASE("towing: a crane lifts a wreck, carries it and sets it down at a point") {
     Simulation sim(tow_setup());
     const ObjectId crane = spawn(sim, ObjectKind::Vehicle, "crane.e4p", {0, 0, 0}, PlayerId{1});
@@ -154,12 +178,17 @@ TEST_CASE("towing: a crane lifts a wreck, carries it and sets it down at a point
     sim.execute(order(crane, OrderKind::LiftWithCrane, far_wreck));
     run(sim, 0.3f);
     CHECK(sim.world().mover(crane)->carried_objects.empty()); // out of reach
+    CHECK_FALSE(sim.world().ladder(crane).installed);
     sim.execute(order(crane, OrderKind::LiftWithCrane, wreck));
     run(sim, 0.3f);
+    CHECK(sim.world().ladder(crane).busy);
+    CHECK_FALSE(sim.world().mover(wreck)->loaded_on);
+    run(sim, 4.5f);
+    REQUIRE(sim.world().ladder(crane).installed);
     REQUIRE(sim.world().mover(crane)->carried_objects.size() == 1);
     CHECK(sim.world().mover(wreck)->loaded_on == crane);
     CHECK((sim.world().flags(sim.world().slot(wreck)) & kHidden) == 0);
-    CHECK(pos(sim, wreck).z > pos(sim, crane).z);
+    CHECK(pos(sim, wreck).z == doctest::Approx(pos(sim, crane).z + 220));
     // The load cannot act and is not lifted twice.
     sim.execute(cmd::MoveTo{wreck, {3000, 0, 0}, ActionInsert::NewList});
     run(sim, 1);
@@ -170,6 +199,7 @@ TEST_CASE("towing: a crane lifts a wreck, carries it and sets it down at a point
 
     sim.execute(cmd::MoveTo{crane, {800, 0, 0}, ActionInsert::NewList});
     run(sim, 10);
+    CHECK(pos(sim, crane).x == doctest::Approx(0)); // outriggers still deployed
     CHECK(distance_xy(pos(sim, wreck), pos(sim, crane)) < 1);
 
     sim.execute(cmd::SetPhysics{wreck, PhysicsValue::Friction, 10, {}});
@@ -282,7 +312,7 @@ TEST_CASE("towing: mission callbacks identify cargo before and after detaching i
         const auto crane = spawn(sim, ObjectKind::Vehicle, "crane.e4p", {}, PlayerId{1});
         const auto wreck = spawn(sim, ObjectKind::Vehicle, "wreck.e4p", {600, 0, 0});
         sim.execute(order(crane, OrderKind::LiftWithCrane, wreck));
-        run(sim, 0.3f);
+        run(sim, 4.5f);
         REQUIRE(sim.world().mover(wreck)->loaded_on == crane);
         int before = 0, after = 0;
         sim.set_mission_handler([&](const MissionCall& call) {
@@ -307,7 +337,7 @@ TEST_CASE("towing: lifting static debris promotes it to a replicated mover") {
     const auto debris = spawn(sim, ObjectKind::Object, "debris", {600, 0, 0});
     REQUIRE_FALSE(sim.world().mover(debris));
     sim.execute(order(crane, OrderKind::LiftWithCrane, debris));
-    run(sim, 0.3f);
+    run(sim, 4.5f);
     REQUIRE(sim.world().mover(debris));
     CHECK(sim.world().mover(debris)->loaded_on == crane);
     CHECK(pos(sim, debris).z > pos(sim, crane).z);
@@ -321,7 +351,7 @@ TEST_CASE("towing: returning at a separate mission exit reports the loaded wreck
     auto setup = tow_setup();
     setup.base = Vec3{1000, 1000, 0};
     Simulation sim(setup);
-    const auto truck = spawn(sim, ObjectKind::Vehicle, "crane.e4p", *setup.base, kHostPlayer);
+    const auto truck = spawn(sim, ObjectKind::Vehicle, "flatbed.e4p", *setup.base, kHostPlayer);
     const auto wreck = spawn(sim, ObjectKind::Vehicle, "wreck.e4p", {1100, 1000, 0});
     sim.set_mission_handler([&](const MissionCall& call) {
         if (call.kind == MissionCall::Kind::MissionLeft && call.object == wreck)

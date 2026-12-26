@@ -34,7 +34,7 @@ constexpr float kPickUpReach = 600;    // an object is picked up from at most th
 constexpr float kDropGap = 80;         // objects are put down this far in front
 constexpr float kPullGap = 60;         // a dragged object trails this far behind the person's edge (**likely**)
 constexpr float kFlatbedLift = 60;     // a vehicle on a flatbed or trailer sits this high above it (**likely**)
-constexpr float kCraneLift = 300;      // a load on a crane hook hangs this high (**likely**)
+constexpr float kCraneLift = 220;      // hook travel height relative to the crane
 constexpr float kDefaultHalfLength = 250; // objects without a bounding radius: used for spacing loads and waggons
 constexpr float kJumpSpeed = 400;       // units per second across the ground
 constexpr float kJumpShortest = 0.5f;   // seconds in the air at least, so a hop is seen
@@ -140,12 +140,16 @@ bool Simulation::start_order(Mover& m, Action& a) {
         return static_cast<bool>(m.pulling);
     case OrderKind::LoadUp:
     case OrderKind::LiftWithCrane: {
+        if (kind == OrderKind::LiftWithCrane && vehicle_type(m.id) != model::vehicle_type::kBkf)
+            return false;
         const std::uint32_t ts = world_.slot(a.other);
         return m.vehicle_like() && !inside && ts != World::kNoSlot && a.other != m.id &&
                !(world_.flags(ts) & kHidden);
     }
     case OrderKind::Unload:
     case OrderKind::DropWithCrane:
+        if (kind == OrderKind::DropWithCrane && vehicle_type(m.id) != model::vehicle_type::kBkf)
+            return false;
         if (!m.vehicle_like() || m.carried_objects.empty()) return false;
         a.other = m.carried_objects.front(); // still needed after detach_load for OnPostAction
         return true;
@@ -298,7 +302,7 @@ void Simulation::follow_tow() {
             }
         }
         if (m.vehicle_like() && !m.carried_objects.empty()) {
-            const float lift = is_transporter(m.id) ? kFlatbedLift : kCraneLift;
+            const float lift = vehicle_type(m.id) == model::vehicle_type::kBkf ? kCraneLift : kFlatbedLift;
             for (auto it = m.carried_objects.begin(); it != m.carried_objects.end();) {
                 const std::uint32_t ls = world_.slot(*it);
                 if (ls == World::kNoSlot) {
@@ -739,8 +743,25 @@ void Simulation::order_step(Mover& m, Action& a) {
         if (!carrier || ls == World::kNoSlot ||
             (freeplay_.breakdowns.contains(load) && fire_.is_burning(load)) ||
             (kind == OrderKind::LoadUp && world_.mover(load) && world_.mover(load)->enclosed_person) ||
-            distance_xy(world_.position(carrier->slot), world_.position(ls)) > kCraneReach ||
-            !attach_load(*carrier, load)) {
+            distance_xy(world_.position(carrier->slot), world_.position(ls)) > kCraneReach) {
+            finish_action(m, false);
+            break;
+        }
+        // The first lift deploys the outriggers. Resume the lift through the
+        // normal queue so a moved or removed target is checked again.
+        if (kind == OrderKind::LiftWithCrane && !world_.ladder(m.id).installed) {
+            const Mover* cargo = world_.mover(load);
+            if (a.phase || !m.carried_objects.empty() || (cargo && cargo->loaded_on)) {
+                finish_action(m, false);
+                break;
+            }
+            a.phase = 1;
+            cmd::PushLadder install{m.id, LadderOp::Install, m.id, {}};
+            install.insert = ActionInsert::Insert;
+            apply(CommandMessage{kSystemPlayer, install});
+            break;
+        }
+        if (!attach_load(*carrier, load)) {
             finish_action(m, false);
             break;
         }

@@ -1137,8 +1137,10 @@ Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCr
   Its walking obstacle and fire geometry follow it. `TARGET_OBJECTSURFACE` approaches from
   the caller's side to avoid routing into solid debris.
 - A vehicle's load (crane, flatbed, trailer) is `Mover::carried_objects` of the carrier, with
-  `Mover::loaded_on` on the load: visible, sitting on the carrier (60 up on a flatbed or trailer, 300 on
-  a crane hook), and the load cannot act. One load at a time. Reach: `kCraneReach` (1500).
+  `Mover::loaded_on` on the load. It stays visible 60 units above a flatbed or trailer and 220
+  above a crane. The load cannot act. The carrier accepts one load within `kCraneReach` (1500).
+  The [recovery crane](campaign-actions.md) deploys its outriggers before lifting.
+  It remains installed through the drop and must take them in before driving.
   Lifting static debris makes it a mover so clients receive its position and orientation.
   Its walk obstacle and fire geometry follow it through pickup, movement and drop.
 - LoadUp: if the target is a transporter (vehicle type 101 trailer, 13 boat trailer) and the caller is

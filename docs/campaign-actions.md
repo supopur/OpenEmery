@@ -1,5 +1,26 @@
 # Campaign action targets
 
+Mission 04 uses the recovery crane to move the tire trapping a casualty.
+The first lift deploys the outriggers before attaching a load. Moving or
+removing the load during deployment can invalidate the lift. The crane stays
+installed through the drop. Taking in the outriggers frees it to drive.
+The stadium check waits for this deployment using the dispatched crane and
+the player's commands. Missions 07 and 13 also use crane recovery after dives.
+
+A stowed recovery crane can seek a working position with
+`FindReachablePosition`. It tries the side of the load facing the truck at
+five increasing extensions, then searches around the load in 20-degree
+steps. OpenEmery approximates the fixed section with the stowed arm and
+hook positions when present, and uses the common 1500-unit reach estimate.
+The pickup query rejects a load more than 350 units above the truck.
+The simulation represents the hook's final height, 220 units above the
+truck, without animating the intervening arm movements.
+
+The vector and coordinate forms of `CanBeDropped` check a crane destination.
+The object form checks space in front of a bulldozer. OpenEmery uses the
+placement footprint for that probe. The exact boom limits, obstructions
+above a load and intermediate hook clearances remain open.
+
 Mission 17 uses the first parameter of the crane drop callbacks to update
 debris recovery flags. Mission 19 uses the same slot after unloading a
 vehicle to restore its smoke timer. Both commands can be queued before

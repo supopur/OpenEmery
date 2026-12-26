@@ -3,6 +3,7 @@
 #include "api/bridge.hpp"
 
 #include "legacy_api.hpp"
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
@@ -300,7 +301,50 @@ bool GameObject::CanStopAction() const {
 
 // --- Vehicle -----------------------------------------------------------------
 
-// **likely**: finds the nearest reachable road/waterway/grid point to target for this vehicle.
+namespace {
+
+// Try the target's near side at successively longer boom extensions first.
+// A blocked approach falls back to the closest free spot on the first usable ring.
+std::optional<Vec3> crane_approach(const sim::Simulation& s, const sim::Mover& crane, Vec3 target) {
+    const auto here = s.world().position(crane.slot);
+    const float bearing = std::atan2(here.y - target.y, here.x - target.x);
+    // The stowed arm and hook approximate the fixed section. Full extension
+    // still uses the shared reach estimate until section lengths are available.
+    float fixed = 0;
+    if (const auto* unit = s.unit(crane.id)) {
+        const auto child = [&](std::string_view name) {
+            return std::ranges::find_if(unit->children, [&](const auto& c) {
+                return bridge::equal_ci(c.name, name);
+            });
+        };
+        const auto arm = child("arm"), hook = child("hook");
+        if (arm != unit->children.end() && hook != unit->children.end()) {
+            const float length = sim::distance_xy(arm->position, hook->position);
+            if (length < sim::kCraneReach) fixed = length;
+        }
+    }
+    const auto candidate = [&](float extension, float angle) {
+        const float reach = std::lerp(fixed, sim::kCraneReach, extension);
+        const Vec3 point{target.x + reach * std::cos(angle), target.y + reach * std::sin(angle), target.z};
+        return s.nearest_free_place(crane.id, point, crane.heading, 50);
+    };
+    constexpr float extensions[] = {0.25f, 0.4f, 0.55f, 0.7f, 0.85f};
+    for (float extension : extensions) {
+        if (auto result = candidate(extension, bearing)) return result;
+    }
+    for (float extension : extensions) {
+        std::optional<Vec3> best;
+        for (float angle = -180; angle < 180; angle += 20) {
+            const auto p = candidate(extension, angle * sim::kPi / 180);
+            if (p && (!best || sim::distance_sq_xy(*p, here) < sim::distance_sq_xy(*best, here))) best = p;
+        }
+        if (best) return best;
+    }
+    return std::nullopt;
+}
+
+} // namespace
+
 bool Vehicle::FindReachablePosition(GameObject* target, Vector& out_pos) const {
     sim::ObjectId vehi_id;
     std::uint32_t vehi_slot = sim::World::kNoSlot;
@@ -325,6 +369,13 @@ bool Vehicle::FindReachablePosition(GameObject* target, Vector& out_pos) const {
         out_pos = bridge::vec_to_legacy(p);
         return true;
     };
+
+    if (s->vehicle_type(vehi_id) == model::vehicle_type::kBkf) {
+        const auto* crane = s->world().mover(vehi_id);
+        if (!crane || target_id == vehi_id) return false;
+        const auto approach = crane_approach(*s, *crane, target_pos);
+        return approach && finish(*approach);
+    }
 
     if (is_air_class(mc)) {
         return finish(target_pos);

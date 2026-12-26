@@ -3,6 +3,7 @@
 // sim::cmd::PushLadder action.
 #include "api/bridge.hpp"
 
+#include "oe/model/vehicle_type.hpp"
 #include "legacy_api.hpp"
 
 #include <algorithm>
@@ -137,10 +138,18 @@ bool Vehicle::IsBucketMoving() {
     return l && l->bucket_moving;
 }
 
-// **likely**: set up and not busy setting up or taking in.
 bool Vehicle::IsReady() const {
-    const sim::LadderState* l = ladder_of(*this);
-    return l && l->installed && !l->busy;
+    const auto* l = ladder_of(*this);
+    if (!l || l->busy) return false;
+    const auto* s = bridge::simulation();
+    const auto id = bridge::as_object(*this);
+    if (s->vehicle_type(id) == model::vehicle_type::kBkf) {
+        // The crane can reposition while its arm is stowed, before
+        // deploying the outriggers as well as after releasing a load.
+        const auto* crane = s->world().mover(id);
+        return crane && crane->carried_objects.empty();
+    }
+    return l->installed;
 }
 
 // --- Person ------------------------------------------------------------------

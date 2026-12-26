@@ -50,13 +50,17 @@ TEST_CASE("campaign: Mission 04 stadium casualties with teleported units" *
         location.y += 700;
         scene.teleport(crane, location);
         order(scene, crane, "LiftWithCrane", tire);
+        REQUIRE(scene.until([&] { return world.ladder(crane).busy; }, 20));
+        CHECK(world.mover(crane)->carried_objects.empty());
         REQUIRE(scene.until([&] { return !world.mover(crane)->carried_objects.empty(); }, 180));
+        CHECK(world.ladder(crane).installed);
         net::Click drop{};
         drop.position = location;
         drop.position.x += 650;
         scene.client.send(net::Order{{crane}, "DropWithCrane", drop});
         scene.step();
         REQUIRE(scene.until([&] { return world.mover(crane)->carried_objects.empty(); }, 180));
+        CHECK(world.ladder(crane).installed);
         CHECK_FALSE(s.has_blocked_person(tire));
 
         // Treat all patients concurrently so the last casualty also gets a doctor in time.

@@ -40,7 +40,7 @@ SimSetup setup() {
         s.units[name] = u;
         s.vehicle_sizes[name] = {300, 120};
     };
-    vehicle("crane.e4p", 4);
+    vehicle("crane.e4p", 1);
     vehicle("wreck.e4p", 3);
     vehicle("dozer.e4p", 100);
     vehicle("trailer.e4p", 101);
@@ -84,6 +84,29 @@ int PullStop()
     return Ff->IsCurrentAction("EActionStopPulling") ? 1 : 0;
 }
 
+int CraneApproach()
+{
+    GameObjectList lc("crane"); Vehicle C(lc.GetObject(0));
+    GameObjectList lw("wreck"); Vehicle W(lw.GetObject(0));
+    GameObjectList lf("farwreck"); GameObject *Far = lf.GetObject(0);
+    GameObjectList ld("dozer"); Vehicle D(ld.GetObject(0));
+    if (!D.CanBeDropped(lw.GetObject(0))) return -5;
+    if (!C.IsReady() || C.IsInstalled() || W.CanBeTaken(lc.GetObject(0))) return -1;
+    Vector stand;
+    if (!C.FindReachablePosition(Far, stand)) return -2;
+    if (stand.x < 18500.f || stand.x > 19700.f || stand.y < -1.f || stand.y > 1.f) return -3;
+    float x = 0.f, y = 0.f, z = 0.f;
+    if (!C.FindReachablePosition(Far, x, y, z) || x != stand.x || y != stand.y) return -4;
+    return 1;
+}
+
+int CanReachWreck()
+{
+    GameObjectList lc("crane"); Vehicle C(lc.GetObject(0));
+    GameObjectList lw("wreck");
+    return C.CanBeTaken(lw.GetObject(0)) ? 1 : 0;
+}
+
 int CraneQueries()
 {
     GameObjectList lc("crane"); Vehicle C(lc.GetObject(0));
@@ -108,6 +131,7 @@ int CraneCarrying()
     Vector Near; Near.Set(100.0, 400.0, 0.0);
     Vector Far2; Far2.Set(100.0, 40000.0, 0.0);
     int mask = 0;
+    if (C.CanBeDropped(W)) return -1;
     if (C.IsCarryingAnything()) mask |= 1;
     if (C.GetCarriedObjects().GetNumObjects() == 1) mask |= 2;
     if (!C.CanBeTaken(Far)) mask |= 4;
@@ -259,9 +283,18 @@ TEST_CASE("script: towing, cranes and loading bridge") {
         run(sim, 0.3f);
         CHECK(call_int(host, *sid, "PullState") == 0);
     }
+    SUBCASE("crane approach and pickup height") {
+        sim.execute(cmd::SetPosition{dozer, {-3000, 5000, 0}});
+        CHECK(call_int(host, *sid, "CraneApproach") == 1);
+        sim.execute(cmd::SetPosition{wreck, {600, 0, 351}});
+        CHECK(call_int(host, *sid, "CanReachWreck") == 0);
+        sim.execute(cmd::SetPosition{wreck, {600, 0, 350}});
+        CHECK(call_int(host, *sid, "CanReachWreck") == 1);
+    }
     SUBCASE("crane") {
         CHECK(call_int(host, *sid, "CraneQueries") == 31);
-        run(sim, 0.4f);
+        run(sim, 4.5f);
+        CHECK(sim.world().ladder(crane).installed);
         CHECK(call_int(host, *sid, "CraneCarrying") == 63);
         CHECK(sim.world().mover(wreck)->loaded_on == crane);
         CHECK(call_int(host, *sid, "CraneDrop") == 1);

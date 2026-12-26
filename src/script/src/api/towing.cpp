@@ -49,8 +49,7 @@ const sim::Mover* mover_of(const Actor& a) {
 std::int32_t type_of(const Actor& a) {
     sim::Simulation* s = bridge::simulation();
     const sim::ObjectId id = bridge::as_object(a);
-    const model::UnitPrototype* u = s && id ? s->unit(id) : nullptr;
-    return u ? u->type : 0;
+    return s && id ? s->vehicle_type(id) : 0;
 }
 
 // True if `a` carries a vehicle (its load is a mover that drives).
@@ -78,7 +77,8 @@ bool within_reach(const Actor& vehicle, oe::Vec3 p) {
 
 bool can_drop(const Vehicle& v, oe::Vec3 p) {
     const sim::Mover* m = mover_of(v);
-    return m && m->vehicle_like() && !m->carried_objects.empty() && within_reach(v, p);
+    return m && type_of(v) == model::vehicle_type::kBkf && !m->carried_objects.empty() &&
+           within_reach(v, p);
 }
 
 bool unload_possible(const Vehicle& v, GameObject* obj) {
@@ -199,12 +199,14 @@ bool Vehicle::CanBeTaken(GameObject* obj) {
     const sim::Mover* m = mover_of(*this);
     const sim::ObjectId id = target_id(obj);
     const std::uint32_t slot = s && id ? s->world().slot(id) : sim::World::kNoSlot;
-    if (!m || !m->vehicle_like() || !m->carried_objects.empty() || slot == sim::World::kNoSlot ||
+    if (!m || type_of(*this) != model::vehicle_type::kBkf || !m->carried_objects.empty() ||
+        slot == sim::World::kNoSlot ||
         id == bridge::as_object(*this) || (s->world().flags(slot) & sim::kHidden)) {
         return false;
     }
     const sim::Mover* l = s->world().mover(id);
-    return !(l && l->loaded_on) && within_reach(*this, s->world().position(slot));
+    const auto at = s->world().position(slot);
+    return !(l && l->loaded_on) && at.z <= s->world().position(m->slot).z + 350 && within_reach(*this, at);
 }
 
 bool Vehicle::CanBeDropped(const Vector& point) const {
@@ -219,7 +221,20 @@ bool Vehicle::CanBeDropped(GameObject* obj) {
     sim::Simulation* s = bridge::simulation();
     const sim::ObjectId id = target_id(obj);
     const std::uint32_t slot = s && id ? s->world().slot(id) : sim::World::kNoSlot;
-    return slot != sim::World::kNoSlot && can_drop(*this, s->world().position(slot));
+    // The object overload probes a bulldozer's forward unloading space.
+    // The two position overloads belong to the recovery crane.
+    const auto* dozer = mover_of(*this);
+    if (!dozer || type_of(*this) != model::vehicle_type::kBulldozer || slot == sim::World::kNoSlot ||
+        dozer->id == id) return false;
+    const auto extent = [&](std::uint32_t index, const sim::Mover* mover) {
+        const float radius = s->world().radius_xy(index);
+        return radius > 0 ? radius : (mover ? mover->params.length * 0.5f : 50.f);
+    };
+    const float gap = extent(dozer->slot, dozer) + extent(slot, s->world().mover(id)) + 50;
+    auto point = s->world().position(dozer->slot);
+    point.x += gap * std::cos(dozer->heading);
+    point.y += gap * std::sin(dozer->heading);
+    return s->place_free(id, point, dozer->heading);
 }
 
 // **likely**: unloading works whenever the vehicle carries `obj`; the original may also test
