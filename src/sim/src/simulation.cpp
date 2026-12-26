@@ -557,7 +557,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
                 std::abs(dy * c - dx * s) <= floor.half_width - 15 &&
                 at.z >= bounds.min.z - 15 && at.z <= bounds.max.z + 15) {
                 m->house = floor.id;
-                m->walked_in = true;
+                m->house_entry = HouseEntry::Placed;
                 world_.set_flags(m->slot, world_.flags(m->slot) | kInHouse);
             }
         }
@@ -6863,7 +6863,7 @@ void Simulation::cross_house(Mover& m, Action& a) {
     const Vec3 here = world_.position(m.slot);
     const auto done = [&] {
         m.house = entering ? house : kNoObject;
-        m.walked_in = entering;
+        m.house_entry = entering ? HouseEntry::Door : HouseEntry::Assigned;
         const auto flags = world_.flags(m.slot);
         world_.set_flags(m.slot, entering ? flags | kInHouse : flags & ~kInHouse);
         finish_action(m, true);
@@ -7995,7 +7995,7 @@ void Simulation::lift_step(Mover& m, Action& a) {
         tm->next = 0;
         tm->speed = 0;
         tm->house = m.house;
-        tm->walked_in = m.walked_in;
+        tm->house_entry = m.house_entry;
     }
     world_.set_flags(ts, (world_.flags(ts) | kCarried) & ~kInHouse);
     world_.set_position(ts, world_.position(m.slot));
@@ -8649,6 +8649,7 @@ void Simulation::tick() {
         if (ps != World::kNoSlot && cs != World::kNoSlot) {
             if (pm && cm && pm->house != cm->house) {
                 pm->house = cm->house;
+                pm->house_entry = cm->house_entry;
                 const auto flags = world_.flags(ps);
                 world_.set_flags(ps, cm->house ? flags | kInHouse : flags & ~kInHouse);
             }
@@ -8968,7 +8969,8 @@ void Simulation::write_snapshot(Snapshot& out) const {
                   (is_player_unit(m.id) ? static_cast<std::uint32_t>(kPlayerUnit) : 0u);
         // Under a roof: map residents and people who walked in. A script's "virtual house" people stand out in the
         // world, and a casualty stays in sight to be found.
-        const auto house_slot = m.house && m.walked_in ? world_.slot(m.house) : World::kNoSlot;
+        const auto house_slot = m.house && m.house_entry != HouseEntry::Assigned
+                                    ? world_.slot(m.house) : World::kNoSlot;
         const PersonState* indoors = house_slot != World::kNoSlot ? persons_.find(m.id) : nullptr;
         if ((s.flags & kUnplaced) || (house_slot != World::kNoSlot &&
             world_.kind(house_slot) == ObjectKind::OpenHouse && !(world_.flags(house_slot) & kRoofOff) &&
