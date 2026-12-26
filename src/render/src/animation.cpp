@@ -305,6 +305,12 @@ void skin(const model::Mesh& mesh, std::span<const Mat4> bone_world, std::vector
     }
 }
 
+bool follows_object_animation(const model::Mesh& mesh, bool named_attachment) {
+    return !named_attachment || std::ranges::any_of(mesh.morph_animations, [](const auto& clip) {
+        return !clip.keys.empty() && equal_ascii_ci(clip.name, "fly");
+    });
+}
+
 MorphPose morph_pose_sample(const model::MorphAnimation& clip, double phase, bool loop) {
     if (clip.keys.empty() || !std::isfinite(phase)) return {};
     const double duration = morph_duration_ms(clip);

@@ -101,11 +101,17 @@ class Scene {
         Mat4 door_pose(const Mat4& rest) const;
     };
 
-    // Poses are shared across vehicles of the same model.
+    // Object animation reuses a dynamic mesh per instance.
     void door_pose(drivers::Renderer& renderer, const Part& part, float openness, bool opening);
     void morph_pose(drivers::Renderer& renderer, GpuAssets& gpu, render::InstanceSet::Id id,
                     const CpuModel& model, const model::MorphAnimation& clip, double phase, bool loop = false);
-    std::unordered_map<const model::MorphAnimation*, std::unordered_map<int, std::uint32_t>> morph_meshes;
+    struct AnimatedMesh {
+        const CpuModel* model;
+        const model::MorphAnimation* clip;
+        int frame;
+        std::uint32_t mesh;
+    };
+    std::unordered_map<render::InstanceSet::Id, AnimatedMesh> animated_meshes;
 
     // Water and overlays (map_surfaces.hpp); time animates the water.
     render::WaterQuality water = render::WaterQuality::High;
@@ -179,7 +185,7 @@ class Scene {
     std::uint32_t morph_mesh_ = 0; // dynamic copy of the mesh for morph animation
     std::vector<Mat4> bind_local_, local_, world_;
     std::vector<std::uint8_t> pose_scratch_;
-    std::vector<render::Vertex> vertices_;
+    std::vector<render::Vertex> vertices_, pose_vertices_;
     render::MorphScratch morph_scratch_;
 };
 

@@ -232,6 +232,7 @@ std::optional<GraphicsTier> parse_graphics_tier(std::string_view text) {
 GraphicsSettings GraphicsSettings::for_tier(GraphicsTier tier) {
     GraphicsSettings g;
     g.tier = tier;
+    g.mesh_detail = mesh_lod_thresholds(tier);
     switch (tier) {
     case GraphicsTier::Low:
         g.anti_aliasing = {1, AntiAliasingSettings::Smaa::Low};
@@ -313,6 +314,7 @@ bool GraphicsSettings::is_custom() const {
 void GraphicsSettings::sanitize() {
     Clamper clamper;
     visit_graphics_fields(*this, clamper);
+    mesh_detail.medium_px = std::max(mesh_detail.medium_px, mesh_detail.coarse_px);
 }
 
 std::string write_graphics_settings(const GraphicsSettings& settings) {

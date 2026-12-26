@@ -909,15 +909,18 @@ Result<void> SdlGpuRenderer::init(const RendererConfig& config) {
                                       SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER)) {
         dist_format_ = SDL_GPU_TEXTUREFORMAT_R32_FLOAT;
     }
-    samples_ = supported_samples(config.msaa_samples);
-    // Scene consumers sample RGB only. Pack HDR into 32 bits when the selected
-    // sample count is supported, saving bandwidth on both MSAA writes and resolve.
+    // Choose once for every supported sample count, independent of startup settings.
+    // The resolved HDR texture is shared by post-processing and live MSAA changes.
     constexpr auto packed = SDL_GPU_TEXTUREFORMAT_R11G11B10_UFLOAT;
     if (SDL_GPUTextureSupportsFormat(device_, packed, SDL_GPU_TEXTURETYPE_2D,
                                      SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPU_TEXTUREUSAGE_SAMPLER) &&
-        SDL_GPUTextureSupportsSampleCount(device_, packed, samples_)) {
+        SDL_GPUTextureSupportsSampleCount(device_, packed, supported_samples(1)) &&
+        SDL_GPUTextureSupportsSampleCount(device_, packed, supported_samples(2)) &&
+        SDL_GPUTextureSupportsSampleCount(device_, packed, supported_samples(4)) &&
+        SDL_GPUTextureSupportsSampleCount(device_, packed, supported_samples(8))) {
         hdr_format_ = packed;
     }
+    samples_ = supported_samples(config.msaa_samples);
     if (const char* mb = SDL_getenv("OE_TEXTURE_BUDGET_MB")) {
         streaming_budget_ = static_cast<std::uint64_t>(std::max(64, SDL_atoi(mb))) << 20;
     }
@@ -1727,6 +1730,9 @@ Result<void> SdlGpuRenderer::set_msaa_samples(std::uint32_t requested) {
     // on a busy GPU. Keep the resolved textures, uploaded assets and shadow caches in place.
     const auto previous = std::exchange(samples_, next);
     auto old = std::exchange(scene_, ScenePipelines{});
+    const auto previous_refusals = mods_.refused;
+    const auto message_count = mods_.messages.size();
+    const auto pending = mods_.refusals_new;
     std::array<Target*, 2 + kViews> targets{&window_target_, &image_target_};
     for (std::size_t i = 0; i < kViews; ++i) targets[i + 2] = &view_targets_[i];
     std::array<SampleTargets, 2 + kViews> replacements{};
@@ -1750,6 +1756,9 @@ Result<void> SdlGpuRenderer::set_msaa_samples(std::uint32_t requested) {
         }
     } else {
         samples_ = previous;
+        mods_.refused = previous_refusals;
+        mods_.messages.resize(message_count);
+        mods_.refusals_new = pending;
         std::swap(scene_, old);
     }
     // SDL defers destruction until submitted frames have finished using the old resources.
@@ -2996,6 +3005,15 @@ Result<void> SdlGpuRenderer::record_scene(SDL_GPUCommandBuffer* cmd, const Targe
     int surfaces = wants_full_surfaces(frame) ? 1 : 0;
     if (surfaces == 1 && !scene_.water_pipeline[1]) {
         if (auto r = create_pipelines(1); !r) {
+            // A lazy full-surface build owns only index 1. Release partial results
+            // before retrying, preserving the shared depth and highlight passes.
+            ScenePipelines partial;
+            std::swap(partial.pipelines[1], scene_.pipelines[1]);
+            std::swap(partial.after_prepass_pipelines[1], scene_.after_prepass_pipelines[1]);
+            std::swap(partial.overlay_pipeline[1], scene_.overlay_pipeline[1]);
+            std::swap(partial.detail_pipeline[1], scene_.detail_pipeline[1]);
+            std::swap(partial.water_pipeline[1], scene_.water_pipeline[1]);
+            partial.release(device_);
             return r;
         }
     }

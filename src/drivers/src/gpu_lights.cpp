@@ -482,13 +482,13 @@ Result<void> GpuLights::upload(SDL_GPUCommandBuffer* cmd, const render::LightFra
     camera_ = camera;
 
     if (grid) {
-        // Small tiles keep unrelated lights out of the fragment loop. Cap the index
-        // buffer at 48 MiB even on very large displays (8192 tiles x 24 x 64 indices).
-        tile_size_ = 32;
+        // Stay within 8 MB for counts and indices even at very large resolutions.
+        constexpr auto max_tiles = 8'000'000u / (kClusterSlices * (1 + kClusterCapacity) * 4);
+        tile_size_ = 64;
         for (;;) {
             tiles_x_ = (camera.width + tile_size_ - 1) / tile_size_;
             tiles_y_ = (camera.height + tile_size_ - 1) / tile_size_;
-            if (tiles_x_ * tiles_y_ <= 8192) break;
+            if (tiles_x_ * tiles_y_ <= max_tiles) break;
             tile_size_ *= 2;
         }
         surface_threads_ = static_cast<std::uint32_t>(frame->surface_lights.size());

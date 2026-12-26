@@ -142,7 +142,7 @@ void draw_detail_panel(DebugContext& ctx) {
     ImGui::Separator();
     if (ImGui::Button("Reset detail settings")) {
         d = {};
-        if (ctx.graphics) d.lod = render::mesh_lod_thresholds(ctx.graphics->tier);
+        if (ctx.graphics) d.lod = ctx.graphics->mesh_detail;
     }
     ImGui::SameLine();
     ImGui::TextDisabled("This session only");

@@ -479,6 +479,9 @@ TEST_CASE("rotor dust replaces only the previous burst from that helicopter") {
     frame.events.push_back(dust);
     fx.update(frame, view, 0, 0.05f);
     CHECK(count_kind(fx.particles(), ParticleKind::Smoke) == 2);
+    FireEffects off({.quality = FireQuality::Off});
+    off.update(frame, view, 0, 0.05f);
+    CHECK(count_kind(off.particles(), ParticleKind::Smoke) == 2);
     dust.position.x = 100;
     frame.events = {dust};
     fx.update(frame, view, 1, 0.05f);

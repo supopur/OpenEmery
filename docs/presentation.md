@@ -144,8 +144,8 @@ falls back to the next finer one.
 | High | 24 | 48 |
 | Ultra | 16 | 32 |
 
-The viewer, game and editor use `render::mesh_lod_thresholds` for the selected tier.
-Custom settings keep that tier's thresholds. Depth, shading, target tint and
+These are tier defaults. The viewer, game and editor read `coarse_px` and
+`medium_px` from `[mesh_detail]`. Medium cannot fall below coarse. Depth, shading, target tint and
 dynamic shadows share the choice. Cached static sun shadows stay independent of the camera.
 Thin parts and texture seams can change at the transitions. Picking still uses the original model.
 
@@ -408,6 +408,8 @@ them first in the brightening range. Enhanced mode draws that prefix additively 
 the authored colour, texture, flash and fog falloff. The result feeds bloom. Surface lights
 still handle illumination of nearby objects. Legacy mode multiplies the whole range as before.
 
+#### Headlights and surface lighting
+
 - Legacy vehicles keep the headlights' beam as a radiation quad at the vehicle's centre, on
   the ground; the light goes to the headlamps and replaces their own.
 - Red lamps of the head group (tail lights) are weak; lamps meet the ground with the square
@@ -422,8 +424,9 @@ radiation get ground light this way.
 #### Dynamic lights: clustered forward, binned on the GPU
 
 Each screen tile has 24 depth slices. Each slice holds up to 64 lights. Tiles start at
-32 × 32 pixels. The driver doubles their width and height until at most 8,192 tiles
-cover the viewport, limiting the index buffer to 48 MiB.
+64 × 64 pixels. The driver doubles both dimensions until at most 1,282 tiles
+cover the viewport. Each tile uses 24 × 65 four-byte words, keeping the index
+buffer under 8 MB. Candidate and light data use separate buffers.
 
 1. `LightFrameBuilder` packs one pair of object and surface indices per candidate in
    draw order. A distant vehicle with two candidates uses two slots. Previously every
@@ -1901,11 +1904,12 @@ Built (D-020, `src/audio`):
   Startup and touchdown each release a `helidust01` cloud at the aircraft's
   position. The burst stays there, follows the layer delays and replaces any
   earlier cloud from that aircraft. A small procedural cloud covers missing
-  emitters. Rotor dust uses the particle quality setting in both fire modes.
+  emitters. Rotor dust remains visible with fire effects off.
   The viewer plays the model's `start`, `fly`, `stop` and `still` morph clips from the
   animation timestamp, including named rotor attachments that have a `fly` clip.
-  Each flight loop shares 60 cached poses including the transition back to the first
-  key. One-shot clips use 30 intervals and hold their last pose.
+  Flight loops sample 60 phases including the transition back to the first key.
+  One-shot clips use 30 intervals and hold their last pose. Each animated instance
+  rewrites one dynamic mesh and its picking geometry as the pose changes.
 - **Script sounds** (`audio/script_sounds.hpp`, D-089): each frame the view hands the
   player the sounds that exist in the simulation ([sim.md](sim.md) "Script sounds and
   messages"), and it starts, moves and stops voices to match, with Doppler from the

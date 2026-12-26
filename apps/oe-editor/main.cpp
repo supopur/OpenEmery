@@ -541,7 +541,7 @@ int main(int argc, char** argv) {
         return 1;
     }
     drivers::Renderer& gpu = **renderer;
-    gpu.detail_debug.lod = render::mesh_lod_thresholds(graphics.tier);
+    gpu.detail_debug.lod = graphics.mesh_detail;
 
     Log log;
     log.add("oe-editor on " + gpu.backend());

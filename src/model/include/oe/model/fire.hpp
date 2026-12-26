@@ -53,6 +53,7 @@ struct FireEmitter {
 };
 
 // Short events.
+inline constexpr double kBurstLifetime = 12.0;
 enum class FireEventKind : std::uint8_t {
     Explosion, // a blast: fireball, debris, shock, smoke
     Collapse,  // a burned structure falls in: dust, embers, rumble

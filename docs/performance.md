@@ -537,9 +537,13 @@ These comparisons include traffic and simulation and exclude display pacing.
 
 The [presets](presentation.md#graphics-settings) now apply MSAA between frames in F12.
 These runs use the same seed and enhanced lighting at every tier. The benchmark reports
-the active sample count. The final column is the average of the slowest 1% in FPS.
+the active sample count. These historical three-second runs used 32 px tiles.
+At these frame counts the slowest 1% amounts to one frame per run. It cannot
+establish a stable tail rate. High on the GTX 1070 achieved 29.5 FPS against
+the 60 FPS target. Ultra took 8.16 ms longer than High, exceeding the planned
+4 ms allowance even before comparing with Low.
 
-| Preset | MSAA | Scene triangles | Frame (ms) | GPU wait (ms) | FPS | 1% low |
+| Preset | MSAA | Scene triangles | Frame (ms) | GPU wait (ms) | FPS | Worst frame (FPS) |
 |---|---:|---:|---:|---:|---:|---:|
 | Low | 1× | 3.89 M | 19.12 | 12.97 | 52.3 | 35.5 |
 | Medium | 2× | 4.25 M | 26.46 | 19.20 | 37.8 | 28.0 |
@@ -565,16 +569,17 @@ enhanced run on each build.
 | Previous Release executable | 27.79 | 40.65 | 12.86 | 24.6 |
 | Updated Release executable | 26.05 | 33.88 | 7.83 | 29.5 |
 
-The measured difference shrank by 39%. These are whole frames including CPU work.
-The two builds showed about 13,500 and 13,200 instances respectively, so the comparison
-includes some scene variation. Smaller tiles increased reported light resources from
+These whole-frame measurements include CPU work. The scenes differed by
+about 300 instances (13,500 versus 13,200), so they cannot isolate the effect
+of light binning. Smaller tiles increased reported light resources from
 30.29 to 51.25 MB on High. See [light binning](presentation.md#dynamic-lights-clustered-forward-binned-on-the-gpu).
 
 As a control, the updated executable was also linked with a temporary version of
 `gpu_lights.cpp` that repacked the candidates into eight-slot blocks and used the
 previous compute shaders, dispatch and 64 px tiles. High took 37.99 ms (26.3 FPS,
 29.98 ms GPU wait) with the old lighting path and 33.88 ms with the new one. Both
-drew 7.31 M triangles. A separate static High screenshot at 1440 × 810 with
+drew 7.31 M triangles. The 4.11 ms difference (10.8%) is exploratory. The
+temporary control was never committed and the current tile budget differs. A separate static High screenshot at 1440 × 810 with
 `--time-of-day 23:00 --lights blue,head --camera 0,0,0,0,48,10000` and the same seed
 matched in every RGB channel between those two versions.
 

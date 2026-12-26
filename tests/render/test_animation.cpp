@@ -11,6 +11,19 @@
 using namespace oe;
 using namespace oe::render;
 
+TEST_CASE("object animation follows named rotors but leaves doors independent") {
+    model::Mesh mesh;
+    auto& clip = mesh.morph_animations.emplace_back();
+    clip.name = "open";
+    clip.keys.emplace_back();
+    CHECK(follows_object_animation(mesh, false));
+    CHECK_FALSE(follows_object_animation(mesh, true));
+    clip.name = "Fly";
+    CHECK(follows_object_animation(mesh, true));
+    clip.keys.clear();
+    CHECK_FALSE(follows_object_animation(mesh, true));
+}
+
 namespace {
 
 bool near(Vec3 a, Vec3 b, float eps = 1e-4f) {

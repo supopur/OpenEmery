@@ -1958,20 +1958,26 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     // runs before the first frame and at the start of every one (a few compares), so a flag, the
     // debug HUD's panel and the saved file all take this one path.
     std::optional<oe::render::GraphicsTier> applied_tier;
+    std::optional<oe::render::MeshLodThresholds> applied_detail;
+    std::optional<std::uint32_t> failed_msaa;
     auto apply_graphics = [&] {
         // Preserve manual LOD inspection until a different preset is selected.
-        if (applied_tier != graphics.tier) {
+        if (applied_tier != graphics.tier || applied_detail != graphics.mesh_detail) {
             gpu.detail_debug.mesh = 0;
-            gpu.detail_debug.lod = oe::render::mesh_lod_thresholds(graphics.tier);
+            gpu.detail_debug.lod = graphics.mesh_detail;
+            applied_detail = graphics.mesh_detail;
             applied_tier = graphics.tier;
         }
-        auto& requested = graphics.anti_aliasing.msaa_samples;
-        if (config.msaa_samples != requested) {
+        const auto requested = graphics.anti_aliasing.msaa_samples;
+        if (failed_msaa != requested) failed_msaa.reset();
+        if (config.msaa_samples != requested && !failed_msaa) {
             if (auto changed = gpu.set_msaa_samples(requested); changed) {
                 config.msaa_samples = requested;
             } else {
                 std::fprintf(stderr, "MSAA: %s\n", changed.error().message.c_str());
-                requested = config.msaa_samples;
+                failed_msaa = requested;
+                std::fprintf(stderr, "Keeping %u samples. Will retry %u on restart.\n", gpu.msaa_samples(),
+                             requested);
             }
         }
         if (scene.shadows.quality() != graphics.shadows.sun) {

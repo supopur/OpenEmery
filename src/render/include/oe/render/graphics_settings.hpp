@@ -37,7 +37,7 @@ inline constexpr std::array<GraphicsTier, 4> kGraphicsTiers{GraphicsTier::Low, G
 const char* to_string(GraphicsTier tier);
 std::optional<GraphicsTier> parse_graphics_tier(std::string_view text); // "low", "medium", ...
 
-// The tier drives automatic mesh detail even when other settings are customized.
+// The tier supplies defaults for automatic mesh detail.
 constexpr MeshLodThresholds mesh_lod_thresholds(GraphicsTier tier) {
     switch (tier) {
     case GraphicsTier::Low: return {64, 128};
@@ -141,6 +141,7 @@ struct GraphicsSettings {
     bool mod_shaders = false;
     bool looks = true; // light and colour from look.toml files (docs/modding/look.md)
     GraphicsTier tier = GraphicsTier::High; // the last tier applied; fields may differ (Custom)
+    MeshLodThresholds mesh_detail;
     AntiAliasingSettings anti_aliasing;
     ShadowSettings shadows;
     LightSettings lights;
@@ -246,6 +247,10 @@ template <class S, class V> void visit_graphics_fields(S& s, V&& v) {
             "Darken ground that sees little of the sky (maps)."},
            s.rays.sky_occlusion);
 
+    v.real({"mesh_detail", "coarse_px", "Coarse mesh limit", "Maximum screen diameter in pixels."},
+           s.mesh_detail.coarse_px, 0.f, 256.f);
+    v.real({"mesh_detail", "medium_px", "Medium mesh limit", "Use full detail above this diameter."},
+           s.mesh_detail.medium_px, 0.f, 512.f);
     v.one_of({"anti_aliasing", "msaa_samples", "MSAA samples",
               "Multisampling of the scene. 1 disables MSAA. The GPU may use fewer samples."},
              s.anti_aliasing.msaa_samples, samples);

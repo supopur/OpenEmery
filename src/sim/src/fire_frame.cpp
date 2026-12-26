@@ -126,7 +126,7 @@ std::uint64_t write_fire_frame(const Snapshot& snapshot, const PlaceOf& place_of
         const Event& ev = numbered.event;
         if (const auto* dust = std::get_if<event::RotorDust>(&ev)) {
             const double age = std::max(0.0, snapshot.time - dust->time);
-            if (age < 12.0) {
+            if (age < model::kBurstLifetime) {
                 out.events.push_back({model::FireEventKind::RotorDust, dust->position, 0,
                                       model::FireType::Solid, dust->aircraft.value, static_cast<float>(age)});
             }

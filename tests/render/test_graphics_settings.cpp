@@ -296,7 +296,14 @@ TEST_CASE("mesh detail increases with the preset and follows a saved custom tier
         auto settings = GraphicsSettings{}.with_tier(tier);
         settings.lights.bloom = 0.25f;
         const auto saved = read_ok(write_graphics_settings(settings));
-        const auto lod = mesh_lod_thresholds(saved.settings.tier);
+        const auto lod = saved.settings.mesh_detail;
+        settings.mesh_detail = {17, 95};
+        const auto custom = read_ok(write_graphics_settings(settings));
+        CHECK(custom.settings.mesh_detail == settings.mesh_detail);
+        CHECK(custom.settings.with_tier(tier).mesh_detail == lod);
+        settings.mesh_detail = {130, 80};
+        settings.sanitize();
+        CHECK(settings.mesh_detail.medium_px == 130);
         CHECK(lod.coarse_px > 0);
         CHECK(lod.medium_px > lod.coarse_px);
         CHECK(lod.coarse_px < previous.coarse_px);

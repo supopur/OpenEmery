@@ -281,21 +281,29 @@ void Scene::door_pose(drivers::Renderer& renderer, const Part& part, float openn
     }
 }
 
-// Quantize poses as for vehicle doors. All objects showing the same clip and
-// phase share one GPU mesh, including the final pose held after the clip ends.
+// One dynamic vertex buffer and ray model per animated instance, across clips.
+// Keep the index buffer fixed, including for thin, rapidly moving rotor blades.
 void Scene::morph_pose(drivers::Renderer& renderer, GpuAssets& gpu, render::InstanceSet::Id id,
                        const CpuModel& model, const model::MorphAnimation& clip, double phase, bool loop) {
     const auto [frame, time_ms] = render::morph_pose_sample(clip, phase, loop);
-    auto& poses = morph_meshes[&clip];
-    if (const auto it = poses.find(frame); it != poses.end()) {
-        instances.set_mesh(id, it->second);
+    if (const auto it = animated_meshes.find(id); it != animated_meshes.end() && it->second.model == &model) {
+        auto& pose = it->second;
+        if (pose.clip != &clip || pose.frame != frame) {
+            pose_vertices_ = model.render.vertices;
+            render::apply_morph(model.mesh, clip, time_ms, pose_vertices_, morph_scratch_);
+            renderer.update_vertices(pose.mesh, pose_vertices_);
+            ray_models.update_vertices(pose.mesh, pose_vertices_);
+            pose.frame = frame;
+            pose.clip = &clip;
+        }
+        instances.set_mesh(id, pose.mesh);
         return;
     }
     render::RenderMesh mesh = model.render;
-    render::apply_morph(model.mesh, clip, time_ms, mesh.vertices);
+    render::apply_morph(model.mesh, clip, time_ms, mesh.vertices, morph_scratch_);
     gpu.bind_materials(mesh, model);
-    if (auto result = renderer.create_mesh(mesh, false)) {
-        poses.emplace(frame, *result);
+    if (auto result = renderer.create_mesh(mesh, true)) {
+        animated_meshes.insert_or_assign(id, AnimatedMesh{&model, &clip, frame, *result});
         instances.set_mesh(id, *result);
         ray_register(*result, std::move(mesh), model);
     }
@@ -1224,17 +1232,16 @@ void MapStream::pose_object(drivers::Renderer& renderer, Scene& scene, std::uint
             if (!part.morph_assets) continue;
             // A helicopter's rotor can be a named attachment. Leave doors
             // and other independent attachments on their own timelines.
-            if (part.attachment.empty() ||
-                std::ranges::any_of(part.model->mesh.morph_animations, [](const auto& clip) {
-                    return same_name(clip.name, "fly");
-                })) pose(part.id, *part.model);
+            if (render::follows_object_animation(part.model->mesh, !part.attachment.empty()))
+                pose(part.id, *part.model);
         }
     } else if (const auto it = stationary_.find(id); it != stationary_.end() && it->second.first) {
         const auto& fixed = it->second;
         const auto& parts = fixed.prototype->parts;
         for (std::size_t i = 0; i < parts.size(); ++i) {
-            if (parts[i].attachment.empty())
-                pose(*fixed.first + static_cast<render::InstanceSet::Id>(i), *parts[i].model);
+            const auto& part = parts[i];
+            if (part.model && render::follows_object_animation(part.model->mesh, !part.attachment.empty()))
+                pose(*fixed.first + static_cast<render::InstanceSet::Id>(i), *part.model);
         }
     }
 }

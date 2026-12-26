@@ -1386,7 +1386,7 @@ void FireEffects::update(const model::FireFrame& fires, const FireView& view, do
         bursts_.push_back({ev, time - ev.age});
     }
     // Bursts end when their longest particles have died.
-    std::erase_if(bursts_, [&](const Burst& b) { return time - b.start > 12.0; });
+    std::erase_if(bursts_, [&](const Burst& b) { return time - b.start >= model::kBurstLifetime; });
     stats_.bursts = static_cast<std::uint32_t>(bursts_.size());
 
     // Scorch marks grow under burning fires and stay after they go out.
@@ -1417,11 +1417,15 @@ void FireEffects::update(const model::FireFrame& fires, const FireView& view, do
 
     update_blankets(fires, dt);
 
+    std::uint32_t group = 0;
     if (settings_.quality == FireQuality::Off) {
         light_count_ = 0;
+        for (const auto& b : bursts_) {
+            if (b.event.kind == model::FireEventKind::RotorDust) add_burst(b, view, time, group++);
+        }
+        finish(time);
         return;
     }
-    std::uint32_t group = 0;
     for (const auto& s : scorches_) {
         add_scorch(s, view, group++);
     }

@@ -36,7 +36,7 @@ What already exists and is reused (docs/presentation.md "Lights"):
 | Night city | Lit house windows on a **schedule with randomness**: most lit in the evening, going dark one by one through the night, some stay on. **One schedule for every building:** the engine does not tell homes, offices and shops apart. They reuse the window finder that fire uses (`FireVent`). **Nothing else**: no shop signs, flicker or interiors. |
 | Reflections | SSR on wet roads and puddles, water, windows and glass, and car paint. |
 | Bounce light (GI) | The cheap version now: a coarse probe grid updated over several frames, sources **sun and sky** and **street lamps** (fires and emergency lights do not bounce). |
-| Cost | **Quality tiers** Low / Medium / High / Ultra: Low keeps today's cost (the reference laptop holds 60 fps), Ultra may spend about 4 ms more. **Every effect has its own user settings** (on/off and its quality knobs), beside the tiers. |
+| Cost | **Quality tiers** Low / Medium / High / Ultra: Low keeps today's cost (the reference laptop holds 60 fps), the target allowance for Ultra is 4 ms more. The [measured overview](performance.md#live-msaa-preset-mesh-detail-and-parallel-light-binning) exceeds it. **Every effect has its own user settings** (on/off and its quality knobs), beside the tiers. |
 | Plan shape | This one document, in stages. |
 
 Logged as **D-120** in docs/decisions.md.
