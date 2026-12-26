@@ -65,6 +65,9 @@ SDL_GPUTexture* GpuSmaa::upload(SDL_GPUTextureFormat format, std::uint32_t width
     auto* mapped = tb ? static_cast<std::uint8_t*>(SDL_MapGPUTransferBuffer(device_, tb, false)) : nullptr;
     SDL_GPUCommandBuffer* cmd = mapped ? SDL_AcquireGPUCommandBuffer(device_) : nullptr;
     if (!cmd) {
+        if (mapped) {
+            SDL_UnmapGPUTransferBuffer(device_, tb);
+        }
         if (tb) {
             SDL_ReleaseGPUTransferBuffer(device_, tb);
         }

@@ -277,7 +277,8 @@ bool Simulation::standoff_finished(FreeplayState::HostageScene& scene, bool& suc
         auto insert = ActionInsert::NewList;
         for (const auto& h : scene.residents) {
             const auto* resident = world_.mover(h.person);
-            if (!resident || resident->house != scene.house || persons_.find(h.person)->injured) continue;
+            const auto* person = persons_.find(h.person);
+            if (!resident || resident->house != scene.house || !person || person->injured) continue;
             apply(CommandMessage{kSystemPlayer, cmd::Shoot{guard, h.person, insert}});
             insert = ActionInsert::Append;
             apply(CommandMessage{kSystemPlayer, cmd::Wait{guard, 2, insert}});

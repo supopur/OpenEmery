@@ -30,19 +30,31 @@ Result<Bytes> unwrap_container(ByteView data, ContainerInfo* info) {
     ci.field12 = *r.u32();
     ci.field16 = *r.u32();
 
-    Bytes out(ci.declared_size);
+    constexpr std::uint32_t kMaxContainerOutput = 512U * 1024 * 1024;
+    if (ci.declared_size > kMaxContainerOutput) {
+        return make_error("container declared size too large");
+    }
+
+    const ByteView stream = data.subspan(kContainerHeaderSize);
+    Bytes out(std::min<std::size_t>(ci.declared_size, std::max<std::size_t>(stream.size() * 16, 4096)));
     z_stream zs{};
     if (inflateInit(&zs) != Z_OK) {
         return make_error("zlib init failed");
     }
-    const ByteView stream = data.subspan(kContainerHeaderSize);
     zs.next_in = const_cast<Bytef*>(stream.data());
     zs.avail_in = static_cast<uInt>(std::min<std::size_t>(stream.size(), std::numeric_limits<uInt>::max()));
-    zs.next_out = out.data();
-    zs.avail_out = static_cast<uInt>(out.size());
 
     int rc = Z_OK;
-    while (zs.avail_out > 0) {
+    while (zs.total_out < ci.declared_size) {
+        if (zs.total_out == out.size()) {
+            const std::size_t next_size = std::min<std::size_t>(ci.declared_size, out.size() * 2);
+            if (next_size == out.size()) {
+                break;
+            }
+            out.resize(next_size);
+        }
+        zs.next_out = out.data() + zs.total_out;
+        zs.avail_out = static_cast<uInt>(std::min<std::size_t>(out.size() - zs.total_out, ci.declared_size - zs.total_out));
         rc = inflate(&zs, Z_SYNC_FLUSH);
         if (rc == Z_STREAM_END || rc == Z_BUF_ERROR) {
             break; // finished, or input exhausted (unfinished stream)
@@ -59,6 +71,8 @@ Result<Bytes> unwrap_container(ByteView data, ContainerInfo* info) {
 
     if (ci.actual_size < out.size()) {
         out.resize(ci.actual_size);
+    }
+    if (ci.actual_size < ci.declared_size) {
         ci.short_payload = true;
     }
     if (info) {

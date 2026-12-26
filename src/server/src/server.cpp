@@ -1488,8 +1488,8 @@ struct GameServer::Impl {
         while (running.load() && !map_pending.load()) {
             bool stepping = false;
             if (paused) {
-                receive();
-                if (control_changed || someone_waits()) {
+                const bool ready = receive();
+                if (ready && (control_changed || someone_waits())) {
                     send_state(false);
                 }
                 if (paused) {

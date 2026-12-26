@@ -38,7 +38,7 @@ struct Channel {
             return fallback;
         }
         const std::uint32_t v = (pixel & mask) >> shift;
-        return static_cast<std::uint8_t>((v * 255 + max / 2) / max);
+        return static_cast<std::uint8_t>((std::uint64_t{v} * 255 + max / 2) / max);
     }
 };
 

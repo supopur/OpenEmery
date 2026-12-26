@@ -150,9 +150,14 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
     corona_fs_ = make_shader(device_, shaders::kCoronaFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     corona_bloom_fs_ = make_shader(device_, shaders::kCoronaBloomFrag, SDL_GPU_SHADERSTAGE_FRAGMENT);
     if (!corona_vs_ || !corona_fs_ || !corona_bloom_fs_) {
-        return make_error(sdl_error("SDL_CreateGPUShader (coronas)"));
+        const std::string err = sdl_error("SDL_CreateGPUShader (coronas)");
+        release();
+        return make_error(err);
     }
-    if (auto r = create_polygons(formats); !r) return r;
+    if (auto r = create_polygons(formats); !r) {
+        release();
+        return r;
+    }
 
     SDL_GPUSamplerCreateInfo si{};
     si.min_filter = SDL_GPU_FILTER_LINEAR;
@@ -180,13 +185,21 @@ Result<void> GpuLights::create(SDL_GPUDevice* device, const Formats& formats) {
         ci.num_levels = static_cast<Uint32>(std::bit_width(t->size));
         t->array = SDL_CreateGPUTexture(device_, &ci);
         if (!t->array) {
-            return make_error(sdl_error("creating the light textures"));
+            const std::string err = sdl_error("creating the light textures");
+            release();
+            return make_error(err);
         }
     }
     if (!linear_ || !nearest_) {
-        return make_error(sdl_error("SDL_CreateGPUSampler (lights)"));
+        const std::string err = sdl_error("SDL_CreateGPUSampler (lights)");
+        release();
+        return make_error(err);
     }
-    return create_compute();
+    if (auto r = create_compute(); !r) {
+        release();
+        return r;
+    }
+    return {};
 }
 
 Result<void> GpuLights::create_compute() {

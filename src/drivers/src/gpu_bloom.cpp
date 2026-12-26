@@ -62,7 +62,9 @@ Result<void> GpuBloom::create(SDL_GPUDevice* device, SDL_GPUSampler* linear) {
     down_ = make_pipeline(device_, shaders::kBloomDownFrag, format_, false);
     up_ = make_pipeline(device_, shaders::kBloomUpFrag, format_, true);
     if (!down_ || !up_) {
-        return make_error(std::string("creating the bloom pipelines: ") + SDL_GetError());
+        const std::string err = std::string("creating the bloom pipelines: ") + SDL_GetError();
+        release();
+        return make_error(err);
     }
     return {};
 }

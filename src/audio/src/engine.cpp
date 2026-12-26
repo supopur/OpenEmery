@@ -162,14 +162,18 @@ VoiceId Engine::play_stream(std::unique_ptr<model::SoundStream> source, const Vo
     s->ring.data = std::make_unique<std::int16_t[]>(s->ring.capacity * channels);
     s->skip = static_cast<std::uint64_t>(std::max(0.0, static_cast<double>(sane(params.start_seconds)) * rate));
     fill(*s); // decode the beginning now, so the voice starts without a gap
-    {
-        std::lock_guard lock(streams_mutex_);
-        streams_.push_back(s);
-    }
-    streams_wake_.notify_one();
     VoiceParams p = params;
     p.start_seconds = 0; // done by skipping frames
-    return start(nullptr, std::move(s), p);
+    VoiceHandle handle = start(nullptr, s, p);
+    if (!handle) {
+        return {};
+    }
+    {
+        std::lock_guard lock(streams_mutex_);
+        streams_.push_back(std::move(s));
+    }
+    streams_wake_.notify_one();
+    return handle;
 }
 
 // Decodes into the ring until it is full. Runs on the streaming thread, or on the

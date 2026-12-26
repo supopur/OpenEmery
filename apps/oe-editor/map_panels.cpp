@@ -693,6 +693,9 @@ void EditorApp::entity_fields(editor::MapDocument& document, ElementId primary, 
 void EditorApp::header_fields(editor::MapDocument& document, ElementId primary, bool several) {
     editor::MapEdit& edit = tools_->edit();
     const editor::MapElement* element = document.find(primary);
+    if (!element) {
+        return;
+    }
     const bool entry = element->layer == editor::MapLayer::EntryPoints;
     const std::uint32_t index = element->index;
     const editor::HeaderState& header = document.header();
@@ -702,7 +705,8 @@ void EditorApp::header_fields(editor::MapDocument& document, ElementId primary, 
     const bool start = !entry && index >= header.cameras.size();
     std::vector<ElementId> same; // the selected ones of this sort
     for (const ElementId id : edit.selected_header()) {
-        if (document.find(id)->layer == element->layer) {
+        const editor::MapElement* other = document.find(id);
+        if (other && other->layer == element->layer) {
             same.push_back(id);
         }
     }

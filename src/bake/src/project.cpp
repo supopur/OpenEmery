@@ -58,7 +58,7 @@ bool safe_target(const fs::path& root, const fs::path& relative) {
         }
     }
     path += ".tmp";
-    return !fs::is_symlink(path, ec);
+    return !fs::is_symlink(path, ec) && (!ec || ec == std::errc::no_such_file_or_directory);
 }
 
 struct Job {

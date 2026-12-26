@@ -76,7 +76,7 @@ Result<void> DirectoryMount::index() {
         if (ec) {
             break;
         }
-        if (!it->is_regular_file(ec)) {
+        if (it->symlink_status(ec).type() != std::filesystem::file_type::regular || ec) {
             continue;
         }
         const std::string filename = to_utf8(it->path().filename().u8string());
@@ -130,7 +130,8 @@ const std::string* DirectoryMount::find(std::string_view key) const {
 }
 
 Result<Bytes> DirectoryMount::read_raw(std::string_view key) const {
-    return read_limited(key, std::numeric_limits<std::size_t>::max());
+    constexpr std::size_t kMaxRawFile = 512ULL * 1024 * 1024;
+    return read_limited(key, kMaxRawFile);
 }
 
 Result<Bytes> DirectoryMount::read_limited(std::string_view key, std::size_t max_bytes) const {

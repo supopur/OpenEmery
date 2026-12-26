@@ -608,7 +608,7 @@ bool MapEdit::hide_selected() {
     std::vector<ElementId> ids;
     for (const ElementId id : selected_objects()) {
         const MapElement* e = document_.find(id);
-        if (!e->hidden) {
+        if (e && !e->hidden) {
             changes.push_back({id, false, e->locked, true, e->locked});
             ids.push_back(id);
         }

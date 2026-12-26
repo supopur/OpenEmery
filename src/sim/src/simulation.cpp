@@ -521,8 +521,9 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
             if (o.path.empty() && !equal_ci(o.name, "notinhouse")) residents.push_back(id);
             // A mission may wait for a click before promoting a civilian to a squad
             // member. Only offer inspection, and only for commands on this placement.
-            if (!setup.multiplayer && !setup.freeplay && !o.commands.empty() &&
-                persons_.find(id)->role == PersonRole::Civilian) {
+            if (const auto* person = persons_.find(id);
+                !setup.multiplayer && !setup.freeplay && !o.commands.empty() && person &&
+                person->role == PersonRole::Civilian) {
                 world_.set_flags(m.slot, world_.flags(m.slot) | kPublicSelection);
             }
         }
@@ -7915,7 +7916,9 @@ void Simulation::call_dog_step(Mover& m, Action& a) {
     if (distance_xy(world_.position(dm->slot), pos) <= kPersonReach * 1.5f) {
         // The script's GetArrested and Release use the same two-way link as an escort.
         handler->leading = a.other;
-        persons_.find(a.other)->led_by = m.id;
+        if (auto* dog = persons_.find(a.other)) {
+            dog->led_by = m.id;
+        }
         m.linked = a.other;
         dm->actions.clear();
         dm->route.clear();
