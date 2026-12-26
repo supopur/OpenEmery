@@ -16,13 +16,23 @@
 namespace oe::sim {
 namespace {
 
-constexpr float kRopeReach = 100;      // a hoisting helicopter hangs this close (horizontally)
+constexpr float kRopeReach = 30;      // horizontal gap between the aircraft and its target
 constexpr float kHoistSeconds = 3;     // likely
-constexpr float kEngineerSeconds = 3;  // likely
+constexpr float kEngineerSeconds = 2;  // before the engineer leaves the passenger seat
 constexpr float kFollowDistance = 400; // preferred following distance
 constexpr float kFollowArrival = 1000;
-constexpr float kFollowGroundClearance = 15;
+constexpr float kGroundClearance = 15;
 constexpr float kBridgePointRadius = 300;
+
+ObjectId engineer_passenger(const World& world, ObjectId vehicle) {
+    if (const auto* m = world.mover(vehicle)) {
+        for (const ObjectId id : m->passengers) {
+            const auto slot = world.slot(id);
+            if (slot != World::kNoSlot && world.find_command(slot, "Repair")) return id;
+        }
+    }
+    return kNoObject;
+}
 
 bool starts_with_ci(std::string_view s, std::string_view prefix) {
     if (s.size() < prefix.size()) {
@@ -175,9 +185,23 @@ std::int32_t Simulation::vehicle_type(ObjectId object) const {
     return u ? u->type : 0;
 }
 
+bool is_service_helicopter(std::int32_t type) {
+    namespace vt = model::vehicle_type;
+    return type == vt::kPoliceHeli || type == vt::kAmbulanceRhc || type == vt::kThwRescueHeli;
+}
+
+bool helicopter_on_ground(const Simulation& sim, ObjectId id) {
+    if (!is_service_helicopter(sim.vehicle_type(id))) return false;
+    const auto at = sim.world().position(sim.world().slot(id));
+    return at.z <= sim.ground_height(at.x, at.y) + kGroundClearance;
+}
+
 bool Simulation::has_engineer_on_board(ObjectId vehicle) const {
-    return vehicle_type(vehicle) == model::vehicle_type::kThwRescueHeli &&
-           !world_.water_air(vehicle).engineer_down;
+    const auto slot = world_.slot(vehicle);
+    if (slot == World::kNoSlot || world_.kind(slot) != ObjectKind::Vehicle) return false;
+    const auto override_value = world_.water_air(vehicle).engineer_on_board;
+    if (override_value >= 0) return override_value != 0;
+    return bool(engineer_passenger(world_, vehicle));
 }
 
 ObjectId Simulation::follow_target(ObjectId vehicle) const {
@@ -206,7 +230,8 @@ float Simulation::valid_landing_angle(ObjectId vehicle, ObjectId clicked, Vec3 p
 
 bool Simulation::valid_engineer_drop(ObjectId vehicle, Vec3 p) const {
     // likely: where a person could stand.
-    return has_engineer_on_board(vehicle) && (grid_.empty() || grid_.passable(MoverClass::Civilian, p.x, p.y));
+    return vehicle_type(vehicle) == model::vehicle_type::kThwRescueHeli && has_engineer_on_board(vehicle) &&
+           (grid_.empty() || grid_.passable(MoverClass::Civilian, p.x, p.y));
 }
 
 bool Simulation::bridge_layer_empty(ObjectId vehicle) const {
@@ -268,7 +293,9 @@ bool Simulation::apply_water_air(const CommandMessage& msg) {
                         case WaterAirValue::Floatage: st.floatage = c.value; break;
                         case WaterAirValue::BridgeEmpty: st.bridge_empty = c.value != 0; break;
                         case WaterAirValue::IsBridge: st.is_bridge = c.value != 0; break;
-                        case WaterAirValue::EngineerOnBoard: st.engineer_down = c.value == 0; break;
+                        case WaterAirValue::EngineerOnBoard:
+                            st.engineer_on_board = c.value < 0 ? -1 : (c.value != 0 ? 1 : 0);
+                            break;
                         }
                     }
                 }
@@ -290,11 +317,16 @@ bool Simulation::start_water_air(Mover& m, Action& a) {
         return m.vehicle_like();
     case WaterAirKind::LiftWithRope: {
         const Mover* t = world_.mover(a.other);
-        return flier && t && persons_.find(a.other) && !t->vehicle && !t->vehicle_like();
+        if (!flier || !t || !persons_.find(a.other) || t->vehicle || t->vehicle_like() ||
+            (t->house && !a.agent) || m.stretcher_patient) return false;
+        const auto type = vehicle_type(m.id);
+        if (type == model::vehicle_type::kThwRescueHeli) return has_engineer_on_board(m.id);
+        return type == model::vehicle_type::kAmbulanceRhc;
     }
     case WaterAirKind::LetDownEngineer:
         a.value = kEngineerSeconds;
-        return flier && has_engineer_on_board(m.id);
+        return flier && vehicle_type(m.id) == model::vehicle_type::kThwRescueHeli &&
+               has_engineer_on_board(m.id);
     case WaterAirKind::HeliFollow:
         return flier && a.other != m.id && world_.exists(a.other);
     }
@@ -360,17 +392,20 @@ void Simulation::water_air_step(Mover& m, Action& a) {
     }
     case WaterAirKind::LiftWithRope: {
         Mover* t = world_.mover(a.other);
-        if (!t || t->vehicle || (persons_.find(a.other) && persons_.find(a.other)->carried_by)) {
+        auto* person = persons_.find(a.other);
+        const auto type = vehicle_type(m.id);
+        const bool technical = type == model::vehicle_type::kThwRescueHeli;
+        if (!t || !person || t->vehicle || (t->house && !a.agent) || person->carried_by ||
+            person->led_by || m.stretcher_patient ||
+            (technical ? !has_engineer_on_board(m.id) : type != model::vehicle_type::kAmbulanceRhc)) {
             finish_action(m, false);
             break;
         }
-        const Vec3 tp = world_.position(t->slot);
-        if (distance_xy(pos, tp) > kRopeReach) {
-            Action f;
-            f.type = Action::Type::Fly;
-            f.target = tp;
-            f.value = -1;
-            fly(m, f);
+        // The script supplies the approach. A failed pickup must not start another flight.
+        const float gap = distance_xy(pos, world_.position(t->slot)) -
+                          world_.radius_xy(m.slot) - world_.radius_xy(t->slot);
+        if (gap > kRopeReach) {
+            finish_action(m, false);
             break;
         }
         if (a.phase == 0) {
@@ -378,15 +413,20 @@ void Simulation::water_air_step(Mover& m, Action& a) {
             a.timer = kHoistSeconds;
         }
         a.timer -= dt_;
-        if (a.timer > 0) {
-            break;
-        }
-        if (m.transports.size() >= m.max_transports) {
+        if (a.timer > 0) break;
+        if (technical) {
+            m.stretcher_patient = t->id;
+        } else if (m.transports.size() < m.max_transports) {
+            m.transports.push_back(t->id);
+        } else {
             finish_action(m, false);
             break;
         }
+        if (person->drowning()) rescue_from_water(*person);
         t->actions.clear();
-        m.transports.push_back(t->id);
+        if (t->house) {
+            apply_behaviour(cmd::SetPersonBehaviour{t->id, cmd::BehaviourSetting::EnteredHouse, 0, false, {}});
+        }
         t->vehicle = m.id;
         t->speed = 0;
         world_.set_flags(t->slot, world_.flags(t->slot) | kHidden | kInVehicle);
@@ -398,7 +438,17 @@ void Simulation::water_air_step(Mover& m, Action& a) {
     case WaterAirKind::LetDownEngineer:
         a.value -= dt_;
         if (a.value <= 0) {
-            world_.edit_water_air(m.id).engineer_down = true;
+            const auto engineer = engineer_passenger(world_, m.id);
+            if (vehicle_type(m.id) != model::vehicle_type::kThwRescueHeli || !engineer ||
+                !has_engineer_on_board(m.id)) {
+                finish_action(m, false);
+                break;
+            }
+            Vec3 spot = grid_.nearest_passable(MoverClass::Civilian, pos, 200).value_or(pos);
+            spot.z = ground_height(spot.x, spot.y);
+            apply(CommandMessage{kSystemPlayer, cmd::RemovePassenger{m.id, engineer}});
+            world_.set_position(world_.slot(engineer), spot);
+            world_.edit_water_air(m.id).engineer_on_board = -1;
             finish_action(m, true);
         }
         break;
@@ -410,7 +460,7 @@ void Simulation::water_air_step(Mover& m, Action& a) {
         }
         const Vec3 tp = world_.position(ts);
         const float distance = distance_xy(pos, tp);
-        const bool aloft = pos.z > ground_height(pos.x, pos.y) + kFollowGroundClearance;
+        const bool aloft = pos.z > ground_height(pos.x, pos.y) + kGroundClearance;
         if (!a.phase && aloft && distance <= kFollowArrival) {
             a.phase = 1;
             MissionCall call;

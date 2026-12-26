@@ -203,7 +203,10 @@ TEST_CASE("water air: a rescue helicopter hoists a person, lowers its engineer, 
     Simulation sim(water_map(), setup());
     const ObjectId heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {0, 1000, 0});
     const ObjectId p = spawn(sim, ObjectKind::Person, "p.e4p", {600, 1000, 0});
-    sim.execute(cmd::SetMaxTransports{heli, 1, true});
+    const auto engineer = spawn(sim, ObjectKind::Person, "p.e4p", {0, 1000, 0});
+    sim.execute(cmd::AddPassenger{heli, engineer});
+    CHECK_FALSE(sim.has_engineer_on_board(heli));
+    sim.execute(cmd::AssignCommand{engineer, "rEpAiR"});
     CHECK(sim.has_engineer_on_board(heli));
     CHECK(sim.valid_engineer_drop(heli, {0, 1000, 0}));
     CHECK(sim.valid_landing_angle(heli, kNoObject, {0, 1000, 0}) >= 0);
@@ -215,17 +218,105 @@ TEST_CASE("water air: a rescue helicopter hoists a person, lowers its engineer, 
     run(sim, 8);
     CHECK(distance_xy(sim.world().position(sim.world().slot(heli)), sim.world().position(sim.world().slot(p))) < 450);
 
+    sim.execute(cmd::SetPosition{heli, {600, 1000, 500}});
     sim.execute(cmd::WaterAirAction{heli, WaterAirKind::LiftWithRope, p, 0, ActionInsert::NewList});
-    run(sim, 20);
+    run(sim, 4);
     CHECK(sim.world().mover(p)->vehicle == heli);
-    CHECK(sim.world().mover(heli)->transports.size() == 1);
+    CHECK(sim.world().mover(heli)->stretcher_patient == p);
+    CHECK(sim.world().mover(heli)->transports.empty());
     CHECK(sim.follow_target(heli) == kNoObject);
 
     sim.execute(cmd::WaterAirAction{heli, WaterAirKind::LetDownEngineer, kNoObject, 0, ActionInsert::NewList});
     run(sim, 5);
     CHECK_FALSE(sim.has_engineer_on_board(heli));
-    sim.execute(cmd::SetWaterAir{heli, WaterAirValue::EngineerOnBoard, 1});
+    CHECK_FALSE(sim.world().mover(engineer)->vehicle);
+    CHECK(sim.world().position(sim.world().slot(engineer)).z == doctest::Approx(0));
+    sim.execute(cmd::AddPassenger{heli, engineer});
     CHECK(sim.has_engineer_on_board(heli));
+    sim.execute(cmd::RemoveCommand{engineer, "Repair"});
+    CHECK_FALSE(sim.has_engineer_on_board(heli));
+}
+
+TEST_CASE("water air: technical helicopter holds one rope patient separately until ground release") {
+    auto options = setup();
+    options.freeplay = true;
+    options.freeplay_params.emplace().injured_saved_reward = 83;
+    Simulation sim(water_map(), options);
+    const auto& w = sim.world();
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {400, 1000, 300});
+    const auto engineer = spawn(sim, ObjectKind::Person, "p.e4p", {400, 1000, 0});
+    const auto patient = spawn(sim, ObjectKind::Person, "p.e4p", {400, 1000, 0});
+    sim.execute(cmd::InjurePerson{patient, InjuryReason::Energy});
+    sim.execute(cmd::AssignCommand{engineer, "Repair"});
+    const auto lift = [&](ObjectId target) {
+        sim.execute(cmd::WaterAirAction{heli, WaterAirKind::LiftWithRope, target});
+        run(sim, 4);
+    };
+    lift(patient);
+    CHECK_FALSE(w.mover(patient)->vehicle);
+    sim.execute(cmd::AddPassenger{heli, engineer});
+    const auto other = spawn(sim, ObjectKind::Person, "p.e4p", {3000, 1000, 0});
+    lift(other);
+    CHECK_FALSE(w.mover(other)->vehicle);
+    CHECK(w.mover(heli)->actions.empty());
+    lift(patient);
+    REQUIRE(w.mover(heli)->stretcher_patient == patient);
+    REQUIRE(w.mover(patient)->vehicle == heli);
+    CHECK(w.mover(heli)->transports.empty());
+    CHECK((w.flags(w.slot(patient)) & (kHidden | kInVehicle)) == (kHidden | kInVehicle));
+    SUBCASE("a second order cannot replace the casualty") {
+        sim.execute(cmd::SetPosition{other, {400, 1000, 0}});
+        lift(other);
+        CHECK_FALSE(w.mover(other)->vehicle);
+        CHECK(w.mover(heli)->stretcher_patient == patient);
+    }
+    SUBCASE("carry, refuse to drop aloft and then unfasten on landing") {
+        sim.execute(cmd::SetPosition{heli, {900, 1400, 16}});
+        sim.execute(cmd::Release{heli, ActionInsert::NewList, true});
+        run(sim, 0.2f);
+        CHECK(w.position(w.slot(patient)) == w.position(w.slot(heli)));
+        CHECK(w.mover(heli)->stretcher_patient == patient);
+        sim.execute(cmd::SetPosition{heli, {900, 1400, 15}});
+        sim.execute(cmd::Release{heli, ActionInsert::NewList, true});
+        run(sim, 0.2f);
+        CHECK_FALSE(w.mover(heli)->stretcher_patient);
+        CHECK_FALSE(w.mover(patient)->vehicle);
+        CHECK((w.flags(w.slot(patient)) & (kHidden | kInVehicle)) == 0);
+        CHECK(w.position(w.slot(patient)).z == doctest::Approx(0));
+        CHECK(sim.persons().find(patient)->injured);
+        CHECK(w.mover(engineer)->vehicle == heli);
+    }
+    SUBCASE("returning to base delivers the patient exactly once") {
+        const auto balance = sim.money();
+        sim.execute(cmd::ReturnToBase{heli});
+        run(sim, 2);
+        CHECK_FALSE(w.exists(heli));
+        CHECK_FALSE(w.exists(engineer));
+        CHECK_FALSE(w.exists(patient));
+        CHECK(sim.money() == balance + 83);
+    }
+    SUBCASE("destruction ejects the crew and patient together") {
+        sim.execute(cmd::SetFireValue{heli, {}, FireValue::DestroyVehicle, 0});
+        sim.tick();
+        CHECK_FALSE(w.mover(heli)->stretcher_patient);
+        CHECK(w.mover(heli)->passengers.empty());
+        for (const auto id : {engineer, patient}) {
+            REQUIRE(w.mover(id));
+            CHECK_FALSE(w.mover(id)->vehicle);
+            CHECK((w.flags(w.slot(id)) & (kHidden | kInVehicle)) == 0);
+            CHECK(sim.persons().find(id)->injured);
+        }
+    }
+    SUBCASE("removing the patient clears the stretcher") {
+        sim.execute(cmd::Remove{patient});
+        CHECK_FALSE(w.mover(heli)->stretcher_patient);
+    }
+    SUBCASE("removing the helicopter also removes the stretcher patient") {
+        sim.execute(cmd::Remove{heli});
+        CHECK_FALSE(w.exists(patient));
+        CHECK_FALSE(w.exists(engineer));
+        CHECK(w.exists(other));
+    }
 }
 
 TEST_CASE("water air: one bridge layer opens a crossing and consumes its load") {

@@ -69,6 +69,26 @@ int TestStages()
     return mask;
 }
 
+int StartHoist()
+{
+    GameObjectList fleet("heli");
+    GameObjectList people("patient");
+    Vehicle heli(fleet.GetObject(0));
+    if (heli.HasTransportOnStretcher() || !heli.IsOnGround()) return -1;
+    if (heli.GetNumTransported() != 1) return -2;
+    heli.PushActionLiftWithRope(ACTION_NEWLIST, people.GetObject(0));
+    return 1;
+}
+
+int UnfastenPatient()
+{
+    GameObjectList fleet("heli");
+    Vehicle heli(fleet.GetObject(0));
+    if (!heli.HasTransportOnStretcher() || heli.GetNumTransported() != 1) return -1;
+    heli.PushActionUnfastenPerson(ACTION_NEWLIST);
+    return 1;
+}
+
 int TestHeli()
 {
     GameObjectList lh("heli");
@@ -183,6 +203,9 @@ TEST_CASE("script: water and air bridge") {
     spawn(ObjectKind::Vehicle, "boat.e4p", "boat", {0, 1500, 0});
     const ObjectId h = spawn(ObjectKind::Vehicle, "heli.e4p", "heli", {0, 1000, 0});
     const ObjectId diver = spawn(ObjectKind::Person, "p.e4p", "diver", {0, 0, 0});
+    const ObjectId engineer = spawn(ObjectKind::Person, "p.e4p", "operator", {0, 1000, 0});
+    sim.execute(cmd::AssignCommand{engineer, "Repair"});
+    sim.execute(cmd::AddPassenger{h, engineer});
 
     vfs::Vfs vfs;
     auto host_res = LegacyScriptHost::create(vfs);
@@ -194,12 +217,24 @@ TEST_CASE("script: water and air bridge") {
 
     CHECK(call_int(host, *sid, "TestGame") == 127);
     CHECK(call_int(host, *sid, "TestStages") == 31);
+    const auto patient = spawn(ObjectKind::Person, "p.e4p", "patient", {0, 1000, 0});
+    const auto rider = spawn(ObjectKind::Person, "p.e4p", "rider", {0, 1000, 0});
+    sim.execute(cmd::SetMaxTransports{h, 1, true});
+    sim.execute(cmd::AddTransport{h, rider});
+    CHECK(call_int(host, *sid, "StartHoist") == 1);
+    for (int i = 0; i < 80; ++i) sim.tick();
+    REQUIRE(sim.world().mover(h)->stretcher_patient == patient);
+    CHECK(call_int(host, *sid, "UnfastenPatient") == 1);
+    for (int i = 0; i < 5; ++i) sim.tick();
+    CHECK_FALSE(sim.world().mover(patient)->vehicle);
+    CHECK(sim.world().mover(rider)->vehicle == h);
     CHECK(call_int(host, *sid, "TestHeli") == 15);
     for (int i = 0; i < 100; ++i) {
         sim.tick();
     }
     CHECK(call_int(host, *sid, "TestEngineerGone") == 1);
-    CHECK(sim.world().water_air(h).engineer_down);
+    CHECK_FALSE(sim.world().mover(engineer)->vehicle);
+    CHECK((sim.world().flags(sim.world().slot(engineer)) & (kHidden | kInVehicle)) == 0);
     sim.execute(cmd::SetMissionActive{true});
     CHECK(call_int(host, *sid, "TestObjects") == 31);
     CHECK(sim.world().water_air(diver).inside_water == 0);

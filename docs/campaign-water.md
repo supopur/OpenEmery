@@ -47,8 +47,15 @@ barrel's separate rise from underwater is still missing.
 
 The flood scenario issues PickUp, Dive and the roof rescue orders
 through a local player connection. Conscious evacuees use EvacuatePerson,
-while injured people use LiftWithRope. All three dive sites must reveal
-their own victims before the mission can finish.
+while injured people use LiftWithRope. The test seats an engineer aboard
+the technical helicopter and forces the landing. It issues UnfastenPerson
+for a patient on the stretcher and forces the handover of seated evacuees.
+All three dive sites must reveal their own victims before the mission can finish.
+
+A rope pickup normally rejects a person assigned to a building. Mission 15
+can set the integer behind the second callback parameter in OnPreAction to
+allow a roof pickup. This override lasts for that action only. A successful
+lift clears the patient's building assignment.
 
 The Lift command for a drowning casualty queues Move, TurnTo and Lift.
 For the approach and any retry after the casualty drifts away, the

@@ -111,12 +111,10 @@ void GameObject::PushActionLinkPerson(ActionInsertMode mode, Person* person) {
     }
 }
 
-// **likely**: the base game uses it on a vehicle to unstrap a stretcher (UnfastenPerson);
-// stretchers are not modelled, so only a person caller does something: it lets go.
 void GameObject::PushActionUnfastenPerson(ActionInsertMode mode) {
     const sim::ObjectId self = bridge::as_object(*this);
     sim::Simulation* s = bridge::simulation();
-    if (self && s && s->persons().find(self)) {
+    if (self && s && bridge::is_kind(*this, sim::ObjectKind::Vehicle)) {
         bridge::execute(sim::cmd::Release{self, bridge::insert_mode(mode), true});
     }
 }

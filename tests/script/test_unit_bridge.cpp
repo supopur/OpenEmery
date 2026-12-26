@@ -196,7 +196,7 @@ int Queries()
     if (rtw.GetNumTransported() != 0 || rtw.GetFreeTransports() != 1) return -3;
     if (rtw.GetTransports().GetNumPersons() != 0) return -4;
     if (rtw.GetVehicleType() != VT_AMBULANCE_RTW || heli.GetVehicleType() != VT_AMBULANCE_RHC) return -5;
-    if (!heli.IsOnGround() || !rtw.IsOnGround()) return -6;
+    if (!heli.IsOnGround() || rtw.IsOnGround()) return -6;
     PersonList crew = rtw.GetPassengers();
     if (crew.GetNumPersons() != 2 || crew.GetPerson(0)->GetID() != medic.GetID()) return -7;
     if (crew.GetPerson(5)->IsValid()) return -8;

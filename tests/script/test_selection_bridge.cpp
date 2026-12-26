@@ -128,6 +128,11 @@ int CheckSquadLists()
     GameObjectList pol_person("pol_person");
     if (pol_person.ContainsSquad() && pol_person.ContainsPoliceSquad() && !pol_person.ContainsNonSquad()) mask |= 64;
 
+    pol_person.GetObject(0)->RemoveCommand("Aim");
+    if (pol_person.ContainsPoliceSquad() || !pol_person.ContainsSquad()) return -1;
+    ff.GetObject(0)->AssignCommand("Negotiate");
+    if (!ff.ContainsPoliceSquad()) return -2;
+
     GameObjectList empty("does_not_exist");
     if (!empty.ContainsSquad() && !empty.ContainsPoliceSquad() && !empty.ContainsNonSquad()) mask |= 128;
     return mask;
@@ -151,6 +156,7 @@ TEST_CASE("script: selection, visibility, commandable, SetPosition and squad lis
         setup.units.emplace("ff.e4p", ff);
 
         model::UnitPrototype pol_p;
+        pol_p.commands = {"AiM"};
         pol_p.person = model::PersonPrototype{.role = 2, .squad_type = 2};
         setup.units.emplace("pol_p.e4p", pol_p);
 

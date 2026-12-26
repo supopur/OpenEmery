@@ -110,7 +110,7 @@ bool Vehicle::HasTransportOnStretcher() const {
         return false;
     }
     const sim::Mover* v = s->world().mover(vehicle);
-    return v && !v->transports.empty();
+    return v && v->stretcher_patient && sim::is_service_helicopter(s->vehicle_type(vehicle));
 }
 
 bool Vehicle::HasEnclosedPerson() const {

@@ -560,14 +560,13 @@ int action_call(const Target& t, const char* method, const sim::MissionCall& cal
         }
         // Scripts write through these pointers, and some do so in OnPostAction or
         // OnAbortAction too, so every phase hands out real storage instead of the raw
-        // parameter. Only the Use duration set in OnPreAction reaches the simulation.
-        // The other three start at what the simulation does, and asking for anything
-        // else is reported. Never expose a mover's storage: nested script commands can
-        // replace it.
+        // parameter. Only OnPreAction can update the Use duration or the rope's
+        // house check. Keep these values local since nested commands can replace
+        // the mover or the current action.
         const bool pre = call.kind == sim::MissionCall::Kind::PreAction;
         float unused_seconds = call.value;
         float self_damage = 0;  // a fist fight never hurts the one who starts it
-        int ignore_house = 1;   // the rope lifts whether or not the person is on a house
+        int ignore_house = call.value != 0 ? 1 : 0;
         char activate = 1;      // a thrown stone always flies
         if (name == "EActionUse") data.Parameters[2].pValue = pre ? &call.value : &unused_seconds;
         if (name == "EActionFistFight") data.Parameters[1].pValue = &self_damage;
@@ -589,7 +588,7 @@ int action_call(const Target& t, const char* method, const sim::MissionCall& cal
         const Value args[] = {name, ObjectRef{"ActionCallback", &data}};
         const int answer = static_cast<int>(returned_number(t.call(method, args)));
         if (self_damage != 0) report_partial("EActionFistFight: the self damage factor is ignored");
-        if (ignore_house != 1) report_partial("EActionLiftWithRope: ignoreHouse = 0 is ignored");
+        if (pre && name == "EActionLiftWithRope") call.value = ignore_house != 0 ? 1.f : 0.f;
         if (activate != 1) report_partial("EActionThrowStone: cancelling the throw is ignored");
         if (answer == api::ACTION_CLEAR && call.kind == sim::MissionCall::Kind::PreAction) {
             result = api::ACTION_CLEAR;

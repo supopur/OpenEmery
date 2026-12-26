@@ -2606,15 +2606,28 @@ in a narrow channel cannot hold each other for good (OpenEmery rule).
 
 When a script activates Deep Water after a Diver zone, the local dive area remains active
 in both the grid and the navigation mesh. Mission 20 sets up its flooded harbour in this order.
-Actions (`cmd::WaterAirAction`, `Action::Type::WaterAir`), all **likely**: Dive (diver in a dive
-area, under for N seconds), EmptyBoat (everyone ashore around the boat), LiftWithRope (helicopter
-flies over the person, 3 s, then the person is a transport), LetDownEngineer (3 s, then
-`engineer_down`). HeliFollow reports arrival once, within 1000 horizontal
+Water and air orders use `cmd::WaterAirAction`. Dive sends a diver under
+for the requested time in a dive area. EmptyBoat puts everyone ashore.
+`HasEngineerOnBoard` looks for an actual passenger with the `Repair`
+command, including dynamic assignments. LetDownEngineer takes that crew
+member out of the technical helicopter after two seconds and places them
+on nearby ground.
+
+The script flies to a casualty before LiftWithRope. The action checks
+a horizontal gap of at most 30 units between the two footprints. The
+technical helicopter needs an engineer and one free stretcher. A hoisted
+patient moves with the helicopter and leaves with it, separately from
+transport seats. UnfastenPerson hands the patient over on the ground.
+`IsOnGround` checks the police, medical and technical helicopters against
+local ground height with a 15-unit tolerance. OpenEmery approximates the
+winch sequence with a three-second delay, keeps the engineer aboard during
+hoisting and still uses ordinary transport seats for medical helicopter lifts.
+
+HeliFollow reports arrival once, within 1000 horizontal
 units and more than 15 units above the ground. In free play a police
 helicopter reaching a getaway car clears both queues and the occupants bail
 out. Other follows keep tracking the target within 400 units until another order.
-Engineer on board =
-vehicle type 102 and not let down. A landing stage is free when no vehicle stands in its circle.
+A landing stage is free when no vehicle stands in its circle.
 Landing angle: degrees, negative if the helicopter-landing terrain class is not allowed.
 
 ## Cost

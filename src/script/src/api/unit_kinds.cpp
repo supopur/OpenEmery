@@ -1,6 +1,6 @@
 // Unit kind queries: Vehicle::IsPolice/IsAmbulance/IsFirefighter/IsThw/IsCivilCar and
 // Person::IsDoctor/IsEngineer/IsFireFighterABC/IsPolarBear/GetGender/GetPersonType.
-// Reads from sim::World / sim::Simulation unit prototypes (no state mutation).
+// Vehicle roles can change independently of their prototypes.
 #include "api/bridge.hpp"
 
 #include "legacy_api.hpp"
@@ -14,19 +14,6 @@
 
 namespace oe::legacy_api {
 namespace {
-
-const model::UnitPrototype* vehicle_unit(const Actor& a) {
-    sim::Simulation* s = bridge::simulation();
-    const sim::ObjectId id = bridge::as_object(a);
-    if (!s || !id) {
-        return nullptr;
-    }
-    const std::uint32_t slot = s->world().slot(id);
-    if (slot == sim::World::kNoSlot || s->world().kind(slot) != sim::ObjectKind::Vehicle) {
-        return nullptr;
-    }
-    return s->unit(id);
-}
 
 const model::UnitPrototype* person_unit(const Actor& a, sim::Simulation*& s_out, sim::ObjectId& id_out,
                                         std::uint32_t& slot_out) {
@@ -77,54 +64,35 @@ bool listed(const model::CompatRules& compat, const model::UnitPrototype& u, std
            any("_prototypes", [&](const std::string& part) { return contains_ci(prototype, part); });
 }
 
-bool is_thw_type(VehicleType vt) {
-    return vt == VT_THW_FGRR_BKF || vt == VT_THW_FGRB_BLF || vt == VT_THW_FGRI_EKW ||
-           vt == VT_THW_FGRR_RL || vt == VT_THW_FGRR_TRL || vt == VT_THW_FGRT_BH;
-}
-
-bool is_firefighter_type(VehicleType vt) {
-    return (vt >= VT_FIREFIGHTERS_ASF && vt <= VT_FIREFIGHTERS_TFMB) || vt == VT_FIREFIGHTERS_GTF;
-}
-
-bool is_police_type(VehicleType vt) {
-    return (vt >= VT_POLICE_SW && vt <= VT_POLICE_GETAWAY) || vt == VT_POLICE_GTW;
-}
-
-bool is_ambulance_type(VehicleType vt) {
-    return (vt >= VT_AMBULANCE_ITW && vt <= VT_AMBULANCE_RTW) || vt == VT_AMBULANCE_TRANSEVAC;
-}
-
 } // namespace
 
 // --- Vehicle -----------------------------------------------------------------
 
 bool Vehicle::IsFirefighter() const {
-    const model::UnitPrototype* u = vehicle_unit(*this);
-    return u && is_firefighter_type(static_cast<VehicleType>(u->type));
+    const auto type = GetVehicleType();
+    return (type >= VT_FIREFIGHTERS_DEKONP && type <= VT_FIREFIGHTERS_TFMB) || type == VT_FIREFIGHTERS_GTF;
 }
 
 bool Vehicle::IsAmbulance() const {
-    const model::UnitPrototype* u = vehicle_unit(*this);
-    return u && is_ambulance_type(static_cast<VehicleType>(u->type));
+    const auto type = GetVehicleType();
+    return (type >= VT_AMBULANCE_ITW && type <= VT_AMBULANCE_RTW) || type == VT_AMBULANCE_TRANSEVAC;
 }
 
 bool Vehicle::IsThw() const {
-    const model::UnitPrototype* u = vehicle_unit(*this);
-    return u && is_thw_type(static_cast<VehicleType>(u->type));
+    // Despite its enum name, the flatbed belongs to technical rescue.
+    const auto type = GetVehicleType();
+    return (type >= VT_THW_FGRR_BKF && type <= VT_FIREFIGHTERS_ASF) ||
+           (type >= VT_THW_FGRR_RL && type <= VT_THW_FGRT_BH);
 }
 
 bool Vehicle::IsPolice() const {
-    const model::UnitPrototype* u = vehicle_unit(*this);
-    return u && is_police_type(static_cast<VehicleType>(u->type));
+    const auto type = GetVehicleType();
+    return (type >= VT_POLICE_SW && type <= VT_POLICE_GETAWAY) || type == VT_POLICE_GTW;
 }
 
 bool Vehicle::IsCivilCar() const {
-    const model::UnitPrototype* u = vehicle_unit(*this);
-    if (!u) {
-        return false;
-    }
-    const auto vt = static_cast<VehicleType>(u->type);
-    return vt == VT_NOSQUAD || (vt >= VT_TAXI && vt <= VT_TV_HELI);
+    const auto type = GetVehicleType(); // invalid handles also return VT_NOSQUAD
+    return type == VT_NOSQUAD || (type >= VT_TAXI && type <= VT_TV_HELI);
 }
 
 // --- Person ------------------------------------------------------------------

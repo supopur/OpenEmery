@@ -20,43 +20,38 @@ bool has_flag(const Actor& a, sim::ObjectFlag flag) {
     return slot != sim::World::kNoSlot && (s->world().flags(slot) & flag) != 0;
 }
 
-bool is_squad_vehicle(VehicleType vt) {
-    // Likely: base/mod squad vehicle types; excludes VT_NOSQUAD, civilian traffic and VT_TV_HELI.
-    const int v = static_cast<int>(vt);
-    return (v >= VT_THW_FGRR_BKF && v <= VT_POLICE_GETAWAY) || (v >= VT_AMBULANCE_ITW && v <= VT_AMBULANCE_RTW) ||
-           v == VT_THW_FGRR_RL || v == VT_THW_FGRR_TRL || v == VT_THW_FGRT_BH || v == VT_FIREFIGHTERS_GTF ||
-           v == VT_POLICE_GTW || v == VT_AMBULANCE_TRANSEVAC || v == VT_ALL_SQUAD_VEHICLES;
-}
+enum class ListTest { Squad, Police, Civilian };
 
-bool is_police_vehicle(VehicleType vt) {
-    // Likely: police squad vehicle types.
-    return vt == VT_POLICE_SW || vt == VT_POLICE_MTW || vt == VT_POLICE_PHC || vt == VT_POLICE_STW ||
-           vt == VT_POLICE_WAW || vt == VT_POLICE_GETAWAY || vt == VT_POLICE_GTW;
-}
-
-void classify_object(const sim::Simulation& s, sim::ObjectId id, bool& squad, bool& police_squad) {
-    squad = false;
-    police_squad = false;
-    const std::uint32_t slot = s.world().slot(id);
-    if (slot == sim::World::kNoSlot) {
-        return;
-    }
-    const sim::ObjectKind kind = s.world().kind(slot);
-    if (kind == sim::ObjectKind::Person) {
-        const sim::PersonState* ps = s.persons().find(id);
-        const model::UnitPrototype* u = s.unit(id);
-        if (ps) {
-            squad = ps->role == sim::PersonRole::Squad;
-        } else if (u && u->person) {
-            squad = u->person->role == static_cast<std::int32_t>(sim::PersonRole::Squad);
+bool contains_unit(const GameObjectList& list, ListTest test) {
+    const auto* s = bridge::simulation();
+    const auto* items = bridge::read_list(list.oe_list_id_, list.oe_list_gen_);
+    if (!s || !items) return false;
+    const auto& world = s->world();
+    for (const auto& item : *items) {
+        if (item.kind != bridge::kObject) continue;
+        const sim::ObjectId id{item.id};
+        const auto slot = world.slot(id);
+        if (slot == sim::World::kNoSlot) continue;
+        if (world.kind(slot) == sim::ObjectKind::Vehicle) {
+            const auto type = s->vehicle_type(id);
+            if (test == ListTest::Squad && type != VT_NOSQUAD && (type < VT_TAXI || type > VT_TV_HELI))
+                return true;
+            // A supplied getaway is a police vehicle but does not count as a police squad.
+            if (test == ListTest::Police &&
+                ((type >= VT_POLICE_SW && type <= VT_POLICE_WAW) || type == VT_POLICE_GTW))
+                return true;
+        } else if (const auto* p = s->persons().find(id)) {
+            if (test == ListTest::Civilian && p->role == sim::PersonRole::Civilian) return true;
+            if (p->role != sim::PersonRole::Squad) continue;
+            if (test == ListTest::Squad) return true;
+            if (test == ListTest::Police) {
+                for (const auto* command : {"Arrest", "Aim", "ScoutHouse", "Negotiate", "Shoot"}) {
+                    if (world.find_command(slot, command)) return true;
+                }
+            }
         }
-        police_squad = squad && u && u->person && u->person->squad_type == 2;
-    } else if (kind == sim::ObjectKind::Vehicle) {
-        const model::UnitPrototype* u = s.unit(id);
-        const VehicleType vt = u ? static_cast<VehicleType>(u->type) : VT_NOSQUAD;
-        squad = is_squad_vehicle(vt);
-        police_squad = is_police_vehicle(vt);
     }
+    return false;
 }
 
 } // namespace
@@ -176,67 +171,15 @@ bool Actor::IsHidden() {
 // --- GameObjectList squad checks ---------------------------------------------
 
 bool GameObjectList::ContainsSquad() const {
-    sim::Simulation* s = bridge::simulation();
-    const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
-    if (!s || !items) {
-        return false;
-    }
-    for (const auto& item : *items) {
-        if (item.kind != bridge::kObject) {
-            continue;
-        }
-        bool squad = false;
-        bool police = false;
-        classify_object(*s, sim::ObjectId{item.id}, squad, police);
-        if (squad) {
-            return true;
-        }
-    }
-    return false;
+    return contains_unit(*this, ListTest::Squad);
 }
 
 bool GameObjectList::ContainsPoliceSquad() const {
-    sim::Simulation* s = bridge::simulation();
-    const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
-    if (!s || !items) {
-        return false;
-    }
-    for (const auto& item : *items) {
-        if (item.kind != bridge::kObject) {
-            continue;
-        }
-        bool squad = false;
-        bool police = false;
-        classify_object(*s, sim::ObjectId{item.id}, squad, police);
-        if (police) {
-            return true;
-        }
-    }
-    return false;
+    return contains_unit(*this, ListTest::Police);
 }
 
 bool GameObjectList::ContainsNonSquad() const {
-    sim::Simulation* s = bridge::simulation();
-    const auto* items = bridge::read_list(oe_list_id_, oe_list_gen_);
-    if (!s || !items) {
-        return false;
-    }
-    for (const auto& item : *items) {
-        if (item.kind != bridge::kObject) {
-            continue;
-        }
-        const sim::ObjectId id{item.id};
-        if (s->world().slot(id) == sim::World::kNoSlot) {
-            continue;
-        }
-        bool squad = false;
-        bool police = false;
-        classify_object(*s, id, squad, police);
-        if (!squad) {
-            return true;
-        }
-    }
-    return false;
+    return contains_unit(*this, ListTest::Civilian);
 }
 
 // --- Game selection ----------------------------------------------------------

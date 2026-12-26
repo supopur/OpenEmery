@@ -143,6 +143,7 @@ bool World::remove(ObjectId id) {
         }
         std::vector<ObjectId> inside = m->passengers;
         inside.insert(inside.end(), m->transports.begin(), m->transports.end());
+        if (m->stretcher_patient) inside.push_back(m->stretcher_patient);
         const ObjectId vehicle = m->vehicle;
         for (ObjectId p : inside) {
             remove(p);
@@ -154,6 +155,7 @@ bool World::remove(ObjectId id) {
         if (Mover* v = mover(vehicle)) {
             std::erase(v->passengers, id);
             std::erase(v->transports, id);
+            if (v->stretcher_patient == id) v->stretcher_patient = kNoObject;
         }
     }
     const std::uint32_t s2 = slot(id); // unchanged unless a passenger was swapped into it

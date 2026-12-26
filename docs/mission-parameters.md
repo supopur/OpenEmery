@@ -12,10 +12,13 @@ instead can cause an invalid memory access.
 | FistFight | 1 | float | Mission 17 sets the polar bear's self-damage factor to 0 |
 
 The bridge supplies temporary writable storage for each of these calls.
-A script must not retain these pointers beyond the call. Current simulation
-behaviour already matches the last three requested settings. Stones are
-active, rope rescues do not check house membership and attackers take no
-automatic self-damage. Other settings for these three fields are unsupported.
+A script must not retain these pointers beyond the call. Stones are
+always active and attackers take no automatic self-damage. Other settings
+for those two fields are unsupported.
+
+For LiftWithRope, the house override starts at zero. Setting it to a
+nonzero value permits this pickup even if the patient is assigned to a
+building. This lets Mission 15 rescue casualties from its summit building.
 
 For Use, the simulation copies the requested duration to the same action
 after the callback, checking the action serial in case the script replaced

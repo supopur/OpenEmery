@@ -301,6 +301,7 @@ struct Mover {
     std::uint8_t blinker_side = 0;  // 1 left, 2 right
 
     ObjectId vehicle;                 // people: the vehicle they are in (a seat or a transport place)
+    ObjectId stretcher_patient;      // helicopters: separate from transport seats
     ObjectId enclosed_person;         // vehicles: person trapped inside (SetEnclosedPerson)
     std::vector<ObjectId> passengers; // vehicles: the crew in its seats
     std::uint32_t max_passengers = 0;

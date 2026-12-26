@@ -40,6 +40,15 @@ rules below (default actions, the active command, right-click on the map), is in
 
 ## Selection and orders (engine)
 
+- **Vehicle roles and squad lists.** Script department checks use the current
+  role, including after `SetVehicleRole`. The flatbed (`VT_FIREFIGHTERS_ASF`)
+  counts as technical rescue. `IsCivilCar` includes the gangster getaway,
+  ordinary traffic, the TV helicopter and invalid vehicle handles.
+  `ContainsSquad` includes the police getaway but `ContainsPoliceSquad`
+  excludes it. For squad personnel the latter tests for an assigned `Arrest`,
+  `Aim`, `ScoutHouse`, `Negotiate` or `Shoot` command.
+  `ContainsNonSquad` looks specifically for people with the civilian role.
+
 - **Multiplayer selection and commands are separate.** In isolated checks of
   the original game's click handling, each of the four players could select
   the same type 7 vehicle independently. Disabling selection blocked the click.
@@ -286,8 +295,9 @@ Answered by play observation (2026-12-15); the numbers are **likely** (not measu
   transport place, the hold ends, and the person stays arrested.
 - The hold also ends when the officer is injured, gets into a vehicle or is removed.
 - `PushActionLinkPerson` (campaign missions) holds a person like an arrest but does not
-  mark it arrested. `PushActionUnfastenPerson` is the stretcher command of vehicles
-  (UnfastenPerson script) and is not built yet; for a person caller it releases.
+  mark it arrested. `PushActionUnfastenPerson` releases a patient from a
+  grounded technical helicopter's stretcher. To let go of a person use
+  `PushActionRelease`.
 
 ## Equipment and hoses
 

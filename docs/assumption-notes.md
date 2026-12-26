@@ -149,7 +149,7 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 - [L139](../src/sim/src/simulation.cpp#L139) `constexpr float kDogSearchRange = 4000;` — a searching dog finds casualties this near (likely)
 - [L158](../src/sim/src/simulation.cpp#L158) Placeholders until the vehicle specs are read (docs/sim.md, "Units and speeds").
 - [L503](../src/sim/src/simulation.cpp#L503) Ignore bounds without collision shapes for plants (their bounds are the crown), road and rail pieces, signs and poles, parts of other things, effects and helpers (likely; the prototypes' "router collision" flag is not read yet, docs/sim.md "People: the nav grid").
-- [L860](../src/sim/src/simulation.cpp#L860) `squad_vehicle_type` — Squad vehicle types of the legacy VehicleType (likely; the same set as the script API's is_squad_vehicle): no traffic (taxi, bus, driver car), no getaway car, no TV helicopter.
+- [L860](../src/sim/src/simulation.cpp#L860) `squad_vehicle_type` — Squad vehicle types of the legacy VehicleType (likely): no traffic (taxi, bus, driver car), no getaway car, no TV helicopter.
 - [L2399](../src/sim/src/simulation.cpp#L2399) The game's searchlight commands switch a helicopter's special lights and ask IsSearchlightOn (likely one and the same).
 - [L3174](../src/sim/src/simulation.cpp#L3174) `Simulation::uses_rear_door` — A stretcher goes in and out at the back (likely: BFERF's entercar sends its stretcher teams to the ambulance's rear point POS_G2, and its emptycar puts them there before they get out).
 - [L3496](../src/sim/src/simulation.cpp#L3496) Runs to the nearest casualty that is still on the ground (likely: the original's dogs find the trapped by smell; here the injured within kDogSearchRange).
@@ -192,7 +192,6 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/api/arrest.cpp
 
-- [L96](../src/script/src/api/arrest.cpp#L96) `GameObject::PushActionUnfastenPerson` — likely: the base game uses it on a vehicle to unstrap a stretcher (UnfastenPerson); stretchers are not modelled, so only a person caller does something: it lets go.
 
 ### src/api/audio.cpp
 
@@ -326,8 +325,6 @@ call in execute_command.cpp and distinguish the position flag in units.cpp.
 
 ### src/api/selection.cpp
 
-- [L24](../src/script/src/api/selection.cpp#L24) Likely: base/mod squad vehicle types; excludes VT_NOSQUAD, civilian traffic and VT_TV_HELI.
-- [L32](../src/script/src/api/selection.cpp#L32) Likely: police squad vehicle types.
 - [L142](../src/script/src/api/selection.cpp#L142) `GameObject::Hide` — Hidden: treated as not drawn, not selectable, no collision (likely).
 - [L246](../src/script/src/api/selection.cpp#L246) `IsParamedicWithInjuredInSelection` — likely: a selected paramedic who carries or leads a casualty.
 

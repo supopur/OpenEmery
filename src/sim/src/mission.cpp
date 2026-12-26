@@ -124,6 +124,8 @@ void fill_params(MissionCall& call, const Action& a, const Mover& m) {
     // The first two campaign missions read the requested item in slot 1.
     if (a.type == Action::Type::GetEquipment) call.params[1] = call.params[2];
     if (a.type == Action::Type::Arrest) call.params[1] = a.agent;
+    if (a.type == Action::Type::WaterAir && static_cast<WaterAirKind>(a.mode) == WaterAirKind::LiftWithRope)
+        call.value = a.agent; // Ignore the patient's building for this pickup only.
     if (a.type == Action::Type::ShowHide) call.params[0] = a.value != 0 ? 1 : 0;
     call.params[3] = id(target);
     if (a.type == Action::Type::UseEquipment && m.equipment == model::kEquipShears) {
@@ -954,6 +956,10 @@ void Simulation::mission_pre_actions() {
         } else {
             Action& action = m->actions.front();
             action.pre_checked = true;
+            if (action.type == Action::Type::WaterAir &&
+                static_cast<WaterAirKind>(action.mode) == WaterAirKind::LiftWithRope) {
+                action.agent = call.value != 0 ? 1 : 0;
+            }
             if (action.type == Action::Type::Order && action.mode == static_cast<unsigned>(OrderKind::Use) &&
                 std::isfinite(call.value) && call.value > 0 && call.value <= 86400) {
                 action.timer = call.value;

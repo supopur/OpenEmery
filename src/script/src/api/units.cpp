@@ -605,8 +605,9 @@ VehicleType Vehicle::GetVehicleType() const {
 }
 
 bool Vehicle::IsOnGround() const {
-    const sim::Mover* m = mover_of(*this);
-    return !m || !m->airborne;
+    sim::ObjectId id;
+    const auto* s = bound(*this, id);
+    return s && sim::helicopter_on_ground(*s, id);
 }
 
 int Vehicle::GetNumPassengers() const {

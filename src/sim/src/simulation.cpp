@@ -2864,6 +2864,7 @@ void Simulation::remove_finished_action(Mover& m, std::size_t index, bool succes
         for (const ObjectId patient : m.transports) {
             rescue_patient(patient);
         }
+        if (m.stretcher_patient) rescue_patient(m.stretcher_patient);
         for (const ObjectId load : m.carried_objects) {
             if (auto it = freeplay_.breakdowns.find(load); it != freeplay_.breakdowns.end()) {
                 it->second.recovered = true;
@@ -3596,6 +3597,7 @@ void Simulation::remove_object(ObjectId id) {
             detach_load(*m, load, at);
         }
         // Its passengers go with it (World::remove): report them too.
+        if (m->stretcher_patient) events_.push_back(event::Removed{m->stretcher_patient});
         for (const auto* inside : {&m->passengers, &m->transports}) {
             for (ObjectId p : *inside) {
                 events_.push_back(event::Removed{p});
@@ -3844,6 +3846,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
         return !inside && me && me->carrying;
     }
     case Action::Type::Release: {
+        if (a.mode == 1) return !inside && m.vehicle_like() && m.stretcher_patient;
         const PersonState* me = persons_.find(m.id);
         return !inside && me && me->leading;
     }
@@ -3927,7 +3930,7 @@ bool Simulation::start_action(Mover& m, Action& a) {
     }
     case Action::Type::LeaveVehicle: {
         Mover* v = world_.mover(m.vehicle);
-        if (!inside || !v || v->airborne || v->enclosed_person == m.id) {
+        if (!inside || !v || v->airborne || v->enclosed_person == m.id || v->stretcher_patient == m.id) {
             return false;
         }
         const Vec3 vp = world_.position(v->slot);
@@ -7124,7 +7127,26 @@ void Simulation::update(Mover& m) {
         arrest_step(m, a);
         break;
     case Action::Type::Release:
-        release_led(m, true);
+        if (a.mode == 1) {
+            auto* patient = world_.mover(m.stretcher_patient);
+            if (!patient || patient->vehicle != m.id ||
+                vehicle_type(m.id) != model::vehicle_type::kThwRescueHeli ||
+                !helicopter_on_ground(*this, m.id)) {
+                finish_action(m, false);
+                break;
+            }
+            Vec3 spot = world_.position(m.slot) + rotate(world_.rotation(m.slot), {33, -55, 35});
+            spot = grid_.nearest_passable(MoverClass::Civilian, spot, 50).value_or(spot);
+            spot.z = ground_height(spot.x, spot.y);
+            patient->vehicle = kNoObject;
+            m.stretcher_patient = kNoObject;
+            world_.set_position(patient->slot, spot);
+            const auto flags = world_.flags(patient->slot) & ~(kHidden | kInVehicle | kUnplaced);
+            world_.set_flags(patient->slot, flags);
+            events_.push_back(event::LeftVehicle{patient->id, m.id});
+        } else {
+            release_led(m, true);
+        }
         finish_action(m, true);
         break;
     case Action::Type::CallDog:
@@ -7262,6 +7284,10 @@ void Simulation::take_fire_events() {
                     inside.insert(inside.end(), m->transports.begin(), m->transports.end());
                     m->passengers.clear();
                     m->transports.clear();
+                    if (m->stretcher_patient) {
+                        inside.push_back(m->stretcher_patient);
+                        m->stretcher_patient = kNoObject;
+                    }
                     for (const ObjectId pid : inside) {
                         if (Mover* pm = world_.mover(pid)) {
                             pm->vehicle = kNoObject;
@@ -8311,6 +8337,10 @@ void Simulation::tick() {
     }
     // Passengers and transported people ride along.
     for (auto& v : movers) {
+        if (v.stretcher_patient) {
+            if (const auto* patient = world_.mover(v.stretcher_patient))
+                world_.set_position(patient->slot, world_.position(v.slot));
+        }
         for (const auto* inside : {&v.passengers, &v.transports}) {
             for (ObjectId pid : *inside) {
                 if (const std::uint32_t ps = world_.slot(pid); ps != World::kNoSlot) {
@@ -8332,6 +8362,10 @@ void Simulation::tick() {
                 call.object = id;
                 queue_mission_call(call);
                 if (m) {
+                    if (m->stretcher_patient) {
+                        call.object = m->stretcher_patient;
+                        queue_mission_call(call);
+                    }
                     for (const auto* inside : {&m->passengers, &m->transports}) {
                         for (const ObjectId p : *inside) {
                             call.object = p;

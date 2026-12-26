@@ -146,9 +146,29 @@ int TestVehicles()
         return -11;
 
     Vehicle empty;
-    if (empty.IsCivilCar() || empty.IsFirefighter() || empty.IsPolice() || empty.IsAmbulance() || empty.IsThw())
+    if (!empty.IsCivilCar() || empty.IsFirefighter() || empty.IsPolice() || empty.IsAmbulance() || empty.IsThw())
         return -12;
 
+    return 1;
+}
+
+int TestVehicleRoleChanges()
+{
+    GameObjectList cars("v_stw");
+    Vehicle car(cars.GetObject(0));
+    car.SetVehicleRole(VT_POLICE_GETAWAY);
+    if (!car.IsPolice() || !cars.ContainsSquad() || cars.ContainsPoliceSquad()) return -1;
+    car.SetVehicleRole(VT_GANGSTER_GETAWAY);
+    if (car.IsPolice() || !car.IsCivilCar() || cars.ContainsPoliceSquad()) return -2;
+    if (cars.ContainsSquad() || cars.ContainsNonSquad()) return -3;
+    car.SetVehicleRole(VT_FIREFIGHTERS_ASF);
+    if (!car.IsThw() || car.IsFirefighter() || !cars.ContainsSquad()) return -4;
+    car.SetVehicleRole(VT_FIREFIGHTERS_DEKONP);
+    if (car.IsThw() || !car.IsFirefighter()) return -5;
+    car.SetVehicleRole(VT_AMBULANCE_ITW);
+    if (!car.IsAmbulance() || car.IsFirefighter()) return -6;
+    car.SetVehicleRole(VT_POLICE_SW);
+    if (car.IsAmbulance() || !car.IsPolice() || !cars.ContainsPoliceSquad()) return -7;
     return 1;
 }
 
@@ -292,6 +312,7 @@ TEST_CASE("script: Vehicle and Person kind queries match prototypes") {
     REQUIRE_MESSAGE(sid, sid.error().message);
 
     CHECK(call_int(host, *sid, "TestVehicles") == 1);
+    CHECK(call_int(host, *sid, "TestVehicleRoleChanges") == 1);
     CHECK(call_int(host, *sid, "TestPersons") == 1);
     host.set_simulation(nullptr);
 }

@@ -11,6 +11,12 @@
 
 namespace oe::sim {
 
+class Simulation;
+
+// Only the police, medical and technical helicopters expose landing and stretcher state.
+bool is_service_helicopter(std::int32_t type);
+bool helicopter_on_ground(const Simulation& sim, ObjectId id);
+
 // What cmd::WaterAirAction asks an object to do.
 enum class WaterAirKind : std::uint8_t {
     Dive,            // a diver goes under for `value` seconds
@@ -27,7 +33,7 @@ enum class WaterAirValue : std::uint8_t {
     Floatage,       // GameObject::SetFloatage
     BridgeEmpty,    // 0 or 1: a bridge layer has laid its bridge
     IsBridge,       // 0 or 1: the object is a laid bridge
-    EngineerOnBoard // 0 or 1: a rescue helicopter has (or has not) its engineer back
+    EngineerOnBoard // override the crew query (0 or 1), or resume checking passenger commands (-1)
 };
 inline constexpr std::uint8_t kWaterAirValueCount = 5;
 
@@ -37,7 +43,7 @@ struct WaterAirState {
     float floatage = 0;
     bool bridge_empty = false;
     bool is_bridge = false;
-    bool engineer_down = false;
+    std::int8_t engineer_on_board = -1; // -1 scans the passenger commands, 0 or 1 overrides the query
 };
 
 // A landing stage of the map (a waiting point of type 6 or 7).

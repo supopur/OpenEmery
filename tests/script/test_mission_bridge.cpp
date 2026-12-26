@@ -569,6 +569,66 @@ object RatingMission : MissionScript
     CHECK(sim.mission_status().rating == doctest::Approx(0.6f));
 }
 
+TEST_CASE("script: mission rope override permits a roof pickup for one action") {
+    SimSetup setup;
+    auto& air = setup.units["heli"];
+    air.type = 102;
+    air.mover_class = model::MoverClass::Airplane;
+    Simulation sim(setup);
+    const auto& world = sim.world();
+    const auto heli = world.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "heli", "heli", {0, 0, 500}, 0, kHostPlayer});
+    const auto engineer = world.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "engineer", {}, 0, kHostPlayer});
+    sim.execute(cmd::AssignCommand{engineer, "Repair"});
+    sim.execute(cmd::AddPassenger{heli, engineer});
+    REQUIRE(sim.has_engineer_on_board(heli));
+    const auto house = world.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "", "house", {}, 0, kNoPlayer});
+    const auto patient = world.next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "patient", {0, 0, 100}, 0, kNoPlayer});
+    sim.execute(cmd::SetPersonBehaviour{patient, cmd::BehaviourSetting::EnteredHouse,
+                                        static_cast<float>(house.value), false, {}});
+    REQUIRE(world.mover(patient)->house == house);
+    vfs::Vfs vfs;
+    auto host = LegacyScriptHost::create(vfs);
+    REQUIRE(host);
+    (*host)->set_simulation(&sim);
+    sim.execute(cmd::SetMissionActive{true});
+    auto sid = (*host)->load_source("roof.script", R"(
+int attempts = 0;
+int Attempts() { return attempts; }
+object RoofMission : MissionScript
+{
+    ActionCallbackResult OnPreAction(const char *action, ActionCallback *data)
+    {
+        if (action == "EActionLiftWithRope") {
+            int *allow = reinterpret_cast<int*>(data->Parameters[1].pValue);
+            if (allow && *allow == 0) {
+                ++attempts;
+                if (attempts == 2) *allow = 1;
+            }
+        }
+        return ACTION_CONTINUE;
+    }
+};
+)");
+    REQUIRE_MESSAGE(sid, sid.error().message);
+    const auto lift = [&] {
+        sim.execute(cmd::WaterAirAction{heli, WaterAirKind::LiftWithRope, patient});
+        for (int i = 0; i < 80; ++i) sim.tick();
+    };
+    lift();
+    CHECK(world.mover(patient)->house == house);
+    CHECK_FALSE(world.mover(patient)->vehicle);
+    lift();
+    CHECK(call_int(**host, *sid, "Attempts") == 2);
+    CHECK(world.mover(heli)->stretcher_patient == patient);
+    CHECK(world.mover(patient)->vehicle == heli);
+    CHECK_FALSE(world.mover(patient)->house);
+    CHECK((world.flags(world.mover(patient)->slot) & kInHouse) == 0);
+}
+
 TEST_CASE("script: mission pre-actions can write through typed action parameters") {
     Simulation sim(SimSetup{});
     const auto actor = sim.world().next_id();

@@ -174,6 +174,9 @@ TEST_CASE("campaign: Mission 08 flood rescue objectives with forced setup" *
             REQUIRE(scene.until([&] { return !s.persons().find(person)->carried_by; }, 60));
         }
         const auto rescue = vehicle("mod:Prototypes/Vehicles/TEC/fgr_t.e4p");
+        const auto engineer = force_spawn(scene, "mod:Prototypes/Persons/TEC/engineer.e4p", rescue);
+        s.execute(sim::cmd::AddPassenger{rescue, engineer});
+        REQUIRE(s.has_engineer_on_board(rescue));
         std::vector<sim::ObjectId> roofs;
         for (const auto& p : s.persons().all()) {
             if (world.name(world.slot(p.id)) == "onhouse") roofs.push_back(p.id);
@@ -190,10 +193,15 @@ TEST_CASE("campaign: Mission 08 flood rescue objectives with forced setup" *
             REQUIRE_FALSE(world.mover(rescue)->actions.empty());
             REQUIRE(scene.until([&] { return world.mover(person)->vehicle == rescue; }, 240));
             scene.teleport(rescue, staging);
-            // Landing and handover are forced.
-            s.execute(sim::cmd::RemoveTransport{rescue, person});
-            REQUIRE_FALSE(world.mover(person)->vehicle);
-            scene.teleport(person, staging);
+            // Landing is forced. The stretcher uses its own handover command.
+            if (world.mover(rescue)->stretcher_patient == person) {
+                order(scene, rescue, "UnfastenPerson", rescue);
+                REQUIRE(scene.until([&] { return !world.mover(person)->vehicle; }, 60));
+            } else {
+                s.execute(sim::cmd::RemoveTransport{rescue, person});
+                REQUIRE_FALSE(world.mover(person)->vehicle);
+                scene.teleport(person, staging);
+            }
         }
         force_transport(scene, "RTW");
         victory(scene);
