@@ -18,6 +18,13 @@
 
 namespace oe::model {
 
+// Durations after playback speed, in seconds. Use these fallbacks only when
+// the mounted person animation set has no matching timeline.
+struct PersonActionTimes {
+    float scout_sit = 2.333f, scout_stand = 2.333f;
+    float put_toolbag = .633f, lift_toolbag = .500f;
+};
+
 struct BoneTrack {
     std::string bone;
     // One transform per key, parent-relative (local space). Row-major, acting on

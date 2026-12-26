@@ -760,7 +760,9 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     setup.crossing_bell_seconds = effect_sound("crossing_bell", setup.crossing_bell);
     setup.scout_laptop_seconds = effect_sound("scout_laptop", setup.scout_laptop);
     setup.gate_seconds = effect_sound("gate_motor", setup.gate_motor);
-    setup.jump_pad = codec::legacy::jump_pad_profile(read, compat.deployed_jumppad, compat.packed_jumppad);
+    auto profiles = codec::legacy::equipment_profiles(read, compat.deployed_jumppad, compat.packed_jumppad);
+    setup.jump_pad = std::move(profiles.jump_pad);
+    setup.person_actions = profiles.actions;
     setup.terrain_types = session->terrain_types ? &*session->terrain_types : nullptr;
     setup.multiplayer = options.multiplayer;
     setup.traffic = options.traffic;

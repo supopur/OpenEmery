@@ -6,6 +6,7 @@
 // records events. The class is single-threaded; SimRunner (runner.hpp) runs it on
 // a thread of its own and hands snapshots to the renderer.
 
+#include "oe/model/animation.hpp"
 #include "oe/model/look.hpp"
 #include "oe/model/compat.hpp"
 #include "oe/model/script_view.hpp"
@@ -135,6 +136,7 @@ struct BehaviourRules {
 
 struct SimSetup {
     model::JumpPadProfile jump_pad;
+    model::PersonActionTimes person_actions;
     bool multiplayer = false; // session mode, even while the host is alone
     // What the original knows by name and the game's files do not say (oe/model/compat.hpp).
     model::CompatRules compat;

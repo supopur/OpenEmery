@@ -7,6 +7,7 @@
 #include "oe/codec/legacy/vehicle_sizes.hpp" // FileReader
 #include "oe/core/bytes.hpp"
 #include "oe/core/result.hpp"
+#include "oe/model/animation.hpp"
 #include "oe/model/compat.hpp"
 #include "oe/model/map.hpp"
 #include "oe/model/mesh.hpp"
@@ -25,6 +26,12 @@
 
 namespace oe::codec::legacy {
 
+struct EquipmentProfiles {
+    model::JumpPadProfile jump_pad;
+    model::PersonActionTimes actions;
+};
+EquipmentProfiles equipment_profiles(const FileReader& read, const std::string& deployed,
+                                     const std::string& folded);
 model::JumpPadProfile jump_pad_profile(const FileReader& read, const std::string& deployed,
                                        const std::string& folded);
 

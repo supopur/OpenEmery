@@ -21,15 +21,11 @@ constexpr float kMegaphoneReach = 225; // open houses
 constexpr float kAskReach = 50;
 constexpr float kAskSeconds = 2.5f;        // upper bound while the talk animation runs
 constexpr float kScoutReach = 750;
-constexpr float kSitDown = 2.333f;     // adult scout_sitdown
 constexpr float kOpenLaptop = 1.5f;
 constexpr float kScan = 3.5f;          // from laptop deployment, including opening
 constexpr float kAreaEffect = 3;    // lifetime of the stock scan effect
-constexpr float kStandUp = 2.333f; // fallback duration
 constexpr float kRepairRate = 50;      // energy per simulation second
 constexpr float kRepairReach = 100;    // gap between the worker and vehicle footprints
-constexpr float kPutToolbag = 0.633f;  // seconds for the adult putobj clip
-constexpr float kLiftToolbag = 0.500f; // putobj_b
 constexpr float kEvacuateRadius = 800; // evacuating without a house: people this close to the unit
 constexpr float kHoistReach = 600;     // a flying unit takes one person aboard from this far
 constexpr float kPickUpReach = 600;    // an object is picked up from at most this far
@@ -470,20 +466,20 @@ void Simulation::order_step(Mover& m, Action& a) {
             break;
         }
         if (a.phase == 0) {
-            play(1, "putobj", kPutToolbag);
+            play(1, "putobj", setup_.person_actions.put_toolbag);
         } else if (a.phase == 3) {
             if (traffic_light || fire_.energy(a.other) >= fire_.max_energy(a.other)) {
-                play(4, "putobj", kPutToolbag);
+                play(4, "putobj", setup_.person_actions.put_toolbag);
             }
         } else {
             a.timer -= dt_;
             if (a.timer <= 0.00001f) {
                 if (a.phase == 1) {
-                    play(2, "putobj_b", kLiftToolbag);
+                    play(2, "putobj_b", setup_.person_actions.lift_toolbag);
                 } else if (a.phase == 2) {
                     play(3, "useobjmidloop", 0);
                 } else if (a.phase == 4) {
-                    play(5, "putobj_b", kLiftToolbag);
+                    play(5, "putobj_b", setup_.person_actions.lift_toolbag);
                 } else {
                     if (!traffic_light) {
                         fire_.set_value(world_, a.other, {}, FireValue::Smoking, 0, fire_events_);
@@ -518,7 +514,7 @@ void Simulation::order_step(Mover& m, Action& a) {
             a.timer = 0;
         } else {
             a.timer += dt_;
-            if (a.phase == 1 && a.timer >= kSitDown) {
+            if (a.phase == 1 && a.timer >= setup_.person_actions.scout_sit) {
                 a.phase = 2;
                 a.timer = 0;
             } else if (a.phase == 2 && a.timer > kOpenLaptop) {
@@ -538,7 +534,7 @@ void Simulation::order_step(Mover& m, Action& a) {
                 a.timer = 0;
                 a.path = animation_index("scout_standup");
                 ++m.anim_serial;
-            } else if (a.phase == 6 && a.timer >= kStandUp) {
+            } else if (a.phase == 6 && a.timer >= setup_.person_actions.scout_stand) {
                 finish_action(m, true);
             }
         }
