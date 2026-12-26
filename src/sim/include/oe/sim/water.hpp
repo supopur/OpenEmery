@@ -93,6 +93,7 @@ struct SupplyNode {
     double water_error = 0, foam_error = 0;
 };
 struct WaterNetwork {
+    std::uint64_t feed_revision = 0;
     std::map<ObjectId, SupplyNode> nodes;
     std::map<ObjectId, WaterStream> streams;
     std::vector<ObjectId> order;
