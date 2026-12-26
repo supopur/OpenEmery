@@ -3084,6 +3084,14 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   immediate scoring on arrest or death and the civilian filters. The base map has three
   empty shops. Until indoor traffic is simulated, a completely empty shop can draw two
   temporary actors from enabled pedestrian spawn points. Existing occupants take precedence.
+- **Automatic trains** (`freeplay_trains.cpp`). The first unassigned vehicle named
+  `train<number>` leads up to nine more with the same name in placement order.
+  A matching open path is required. Names ignore case. Cars wait 8000 units back
+  along the first segment. Once more than `TrainCycle` seconds have passed, the
+  train follows the path forward and continues 5000 units beyond its end before
+  the next wait starts. Zero allows departure on the next tick. Pausing event
+  selection leaves trains running. The track mover starts at the entrance and
+  uses 1500 world units/s (**likely**). Cars follow in a straight line as above.
 - **Railway rescue** (`EFPEventSuicideTrack`, `freeplay_track.cpp`). The director looks for
   an available civilian within 50 world units of a `path_suicide_track*` segment. A loop,
   a path without a second point or an interrupted walk cannot open a call. The walk reserves
@@ -3095,7 +3103,7 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   rescuer also succeeds. The task fails if the person dies or disappears without rescue.
   **Approximations** include choosing among civilians already near a path, immediate
   scoring on rescue or loss, and testing the footprint of a moving track vehicle at
-  the person's height. The event does not schedule trains. The base-map test disables
+  the person's height. The train schedule is independent of the call. The base-map test disables
   ordinary placed paths to isolate which pedestrian the director sends to the tracks.
 - **Specialized events (2026-12-21).** The following are approximations. Earthquakes shake the
   camera, ignite houses and injure civilians. The task tracks every selected house and casualty.

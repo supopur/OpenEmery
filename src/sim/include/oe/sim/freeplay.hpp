@@ -143,6 +143,14 @@ struct FreeplayState {
         double leave_at = 0;
     };
     std::optional<TrackRescue> track;
+    struct Train {
+        std::uint32_t path = 0;
+        std::vector<ObjectId> cars; // first placement leads
+        Vec3 exit;
+        std::uint64_t run = 0; // serial of this departure's path action
+        std::uint64_t stopped = 0;
+    };
+    std::vector<Train> trains;
     std::mt19937 rng{1};
     double last_event_time = 0.0;
     float next_min_gap = 0.0f;
@@ -207,6 +215,7 @@ struct FreeplayState {
         breakdowns.clear();
         pickpocket.reset();
         track.reset();
+        trains.clear();
         incidents.clear();
         hail_until = 0;
         quake_fires.clear();

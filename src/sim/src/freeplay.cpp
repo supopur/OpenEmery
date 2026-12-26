@@ -449,6 +449,7 @@ void Simulation::update_freeplay() {
     update_climate(params);
     update_cleanup(params);
     if (freeplay_.over) return;
+    update_freeplay_trains();
     // The limits rise by TimeFactor each tick (the mode file's own comment).
     const float rise = params.rating.time_factor * static_cast<float>(tick_);
     const float limit = params.rating.upper_limit_hard + rise;

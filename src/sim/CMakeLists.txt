@@ -48,6 +48,7 @@ add_library(oe_sim
   src/freeplay.cpp
   src/freeplay_theft.cpp
   src/freeplay_track.cpp
+  src/freeplay_trains.cpp
   src/fleet.cpp
   src/mission.cpp
   src/script_ui.cpp

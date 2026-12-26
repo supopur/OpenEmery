@@ -251,6 +251,7 @@ oe_add_tests(sim
     sim/test_weather.cpp sim/test_look_override.cpp
     sim/test_events.cpp
     sim/test_freeplay.cpp
+    sim/test_freeplay_trains.cpp
     sim/test_fleet.cpp
     sim/test_mission.cpp
     sim/test_fire.cpp

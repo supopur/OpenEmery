@@ -516,3 +516,29 @@ TEST_CASE("sim freeplay: base railway rescue uses a placed pedestrian and a trac
     CHECK(sim.freeplay_events().front().target == person);
     CHECK(distance_xy(sim.freeplay_events().front().position, destination) < 80);
 }
+
+TEST_CASE("sim freeplay: base train runs on its named track with both carriages" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto v = mount(std::filesystem::path(std::getenv("OE_GAME_DIR")) / "Data");
+    REQUIRE(v);
+    auto data = load(*v, "Maps/freeplay.e4m");
+    REQUIRE(data);
+    SimSetup setup;
+    setup.freeplay = true;
+    setup.freeplay_params.emplace().train_cycle = 0;
+    Simulation sim(data->map, setup);
+    sim.tick();
+    sim.tick();
+    int moving = 0;
+    for (const auto& m : sim.world().movers()) {
+        if (sim.world().name(m.slot) != "train1" || m.actions.empty()) continue;
+        ++moving;
+        REQUIRE(m.actions.front().assigned_track);
+        const auto& path = sim.paths()[m.actions.front().path];
+        CHECK(path.name == "train1");
+        CHECK(distance_xy(sim.world().position(m.slot), path.points.front()) == doctest::Approx(75));
+        REQUIRE(m.waggons.size() == 2);
+        for (const auto id : m.waggons) CHECK(sim.world().name(sim.world().slot(id)) == path.name);
+    }
+    CHECK(moving == 1);
+}

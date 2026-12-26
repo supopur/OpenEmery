@@ -539,6 +539,7 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     }
     if (setup_.freeplay) {
         hide_event_layouts(map, map_ids);
+        if (setup_.freeplay_params) init_freeplay_trains();
     } else {
         // Resolve forward references after every mover exists. Free play instead
         // links each accident's occupants when it activates that layout.
@@ -4606,6 +4607,13 @@ void Simulation::plan_path(Mover& m, const MapPath& path) {
         if (n && path.mode == 2) m.route.push_back(m.route.front());
         m.next = 1;
         Action& run = m.actions.front();
+        // Keep driving beyond the last point until the rear cars clear the map.
+        for (const auto& train : freeplay_.trains) {
+            if (train.run == run.serial) {
+                m.route.push_back({train.exit, 0, false});
+                break;
+            }
+        }
         // What drifts on the water is already where the current finds it. Trains and staged
         // actors start at the track entrance.
         const auto* drifter = persons_.find(m.id);

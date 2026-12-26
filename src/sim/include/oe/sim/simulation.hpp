@@ -1948,6 +1948,8 @@ class Simulation {
     std::int32_t announce_freeplay_event(const model::FreeplayEventDef& def, ObjectId target, Vec3 pos);
     void start_track_rescue(const model::FreeplayEventDef& def);
     void update_track_approach();
+    void init_freeplay_trains();
+    void update_freeplay_trains();
     void negotiate_track_rescue(ObjectId person);
     bool track_rescue_finished(bool& success);
     void close_track_rescue();

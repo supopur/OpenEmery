@@ -118,7 +118,7 @@ All scalar tags under `<freeplayparameters>` use `value="..."`.
 | `CheatPenaltyMinTrafficJamRatio` | `0.5` | `0.5` | `0.5` | `0.5` | `0.5` | `0.5` | Traffic-jam ratio threshold triggering anti-cheat/stall penalty (**unknown**). |
 | `CheatPenalityScaling` | `""` | `""` | `""` | `""` | `0` | `0` | Scaling factor for cheat penalty (`""` / `0` = disabled) (**unknown**). |
 | `ContaminationRange` | `10.0` | `10.0` | `10.0` | `10.0` | `50.0` | `50.0` | Radius around hazmat/contaminated sources that contaminates nearby persons (**likely**). |
-| `TrainCycle` | `240.0` | `240.0` | `240.0` | `240.0` | `0` | `0` | Seconds between ambient train spawns (`0` = disabled) (**likely**). |
+| `TrainCycle` | `240.0` | `240.0` | `240.0` | `240.0` | `0` | `0` | Seconds of rest before a train runs, including its first trip. Zero allows departure on the next tick if a train is present. |
 
 Commented-out legacy tags in base XMLs (unused): `CheatPenaltyMinSpawnsBlockedPerMinute`, `CheatPenaltyMaxSpawnsBlockedPerMinute`, `BurningHousePenalty`, `BurningObjectPenalty`, `InjuredPersonPenalty`, `ContaminatedPersonPenalty`, `DeadPersonPenalty`, `DestroyedVehiclesPenalty`, `UnarmedGangsterPenalty`, `ArmedGangsterPenalty`, `HostagePenalty`.
 
