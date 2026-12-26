@@ -693,7 +693,7 @@ the position. `HoseSize` is None (0), B (1), C (2) or D (3). `WaterDirection` is
 Input (0), Output (1) or Reversible (2). Only named parts with both properties and a
 real size become ports. Duplicate names are ignored. Counts come from the parts.
 A reversible port has a single occupant. An attack line can use a C or D output or
-reversible port. Supply connections and fittings are separate work.
+reversible port. Mods with their own fittings can use [supply networks](#oewater-supply-networks).
 
 | Call | Effect |
 |---|---|
@@ -722,6 +722,35 @@ Use the normal extinguish or cool actions directly on the target. Native lines
 evaluate the current location first, then test walkable firing positions against
 sight, hose length, reach, radiant heat and smoke. The solver works on isolated
 fixed-step inputs. See [simulation details](../sim.md#native-vehicle-water).
+
+### OEWater supply networks
+
+For mods with their own coupling and pump commands, register each actor with
+`Supply` instead of `Configure`. The two ownership models are mutually exclusive
+per actor. No additional buttons are required. The server solves the connected
+network each fixed step, independently of the mod's status refresh interval.
+Read `Litres`, `Capacity`, `Foam`, `Flow`, `Intake`, `Charged` and `Pumping` on
+the supply actor. Flow and intake are L/min, stored liquids are litres and
+`Pumping` indicates a dedicated operator. Automatic devices can be charged
+without one.
+
+| OEWater call | Effect |
+|---|---|
+| `Supply(actor, litres, foam, ratedFlow, bar, kind)` | Register once, initially full. Kind 0 is a stopped pump, 1 a passive distributor and 2 an unlimited external source with a flow limit. Use zero capacity for dry fittings. |
+| `RunPump(actor, operatorOrNull, enabled, draftRate)` | Start or stop. Only use positive draft for a verified external water source. For finite pools register a tank and feed the pump from it. |
+| `Feed(source, receiver, ratedFlow)` | Add or update a B line. Returns false for missing nodes, self-feeds and loops. |
+| `Stream(source, outlet, mode, ratedFlow, mixture, classB)` | Bind an outlet to one source. Mode 1 uses the person's connected hose. Mode 2 is a monitor or basket. Mode 3 sprays continuously. Use zero mixture for water or litres of concentrate per litre of water for foam. |
+| `SetLevels(actor, water, foam)` | Set both volumes within rated capacity for initial inventory, canisters and station service. |
+| `Unlink(a, b)`, `RemoveSupply(actor)` | Remove the connection or unregister a node and its connections. |
+
+The network uses the same friction, elevation and throw equations as native
+attack lines. It measures hand lines along the hose path and feeds between
+endpoints. Distributors inherit upstream head. Requests propagate upstream,
+then the solver shares available flow downstream and debits only accepted
+volumes. Foam depletion limits foam streams separately. Physical actions and
+reassignment, device eligibility, sounds and gauge updates stay with the mod.
+Poll network state for those effects. The events listed above apply to the
+separate port and action API.
 
 ## OEConfig data tables
 

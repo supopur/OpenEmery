@@ -723,7 +723,7 @@ constexpr std::uint8_t max_enum(PhysicsValue) {
 constexpr std::uint8_t max_enum(Agent) {
     return static_cast<std::uint8_t>(Agent::Count) - 1;
 }
-constexpr std::uint8_t max_enum(WaterOperation) { return static_cast<std::uint8_t>(WaterOperation::Refill); }
+constexpr std::uint8_t max_enum(WaterOperation) { return static_cast<std::uint8_t>(WaterOperation::RemoveSupply); }
 constexpr std::uint8_t max_enum(HoseSize) { return static_cast<std::uint8_t>(HoseSize::D); }
 constexpr std::uint8_t max_enum(PortDirection) { return static_cast<std::uint8_t>(PortDirection::Reversible); }
 constexpr std::uint8_t max_enum(ExtinguishMode) {

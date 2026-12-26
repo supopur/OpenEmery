@@ -377,3 +377,45 @@ TEST_CASE("ladder: a rescuer can link a civilian from a stationary raised basket
     CHECK(sc.sim.world().mover(sc.person)->linked == person);
     CHECK(pos(sc.sim, person).z < 50);
 }
+
+TEST_CASE("water supply: a staffed raised basket uses the pump and stops when dry") {
+    Scene sc;
+    sc.install_at_house();
+    sc.enter_basket();
+    sc.sim.execute(push(sc.dlk, LadderOp::BasketUp));
+    run(sc.sim, 7);
+    REQUIRE(sc.ls().basket_up);
+    REQUIRE(sc.sim.in_basket(sc.person));
+
+    cmd::WaterOrder c;
+    c.player = kSystemPlayer;
+    c.vehicle = sc.dlk;
+    c.operation = WaterOperation::Supply;
+    c.capacity = 20;
+    c.flow = 2000;
+    c.pressure = 10;
+    c.port = 0;
+    sc.sim.execute(c);
+    c.operation = WaterOperation::RunPump;
+    c.flow = 0;
+    c.open = true;
+    sc.sim.execute(c);
+    c.operation = WaterOperation::Stream;
+    c.person = sc.person;
+    c.port = 2;
+    c.flow = 800;
+    sc.sim.execute(c);
+    sc.sim.tick();
+    const auto* tank = sc.sim.water_tank(sc.dlk);
+    REQUIRE(tank);
+    auto point = pos(sc.sim, sc.person) + Vec3{0, 100, 0};
+    const auto crate = spawn(sc.sim, ObjectKind::Object, "crate.e4p", point);
+    sc.sim.execute(cmd::CoolAction{sc.person, crate, Agent::WaterJet, ExtinguishMode::Cannon});
+    run(sc.sim, 1);
+    CHECK(tank->flow == doctest::Approx(800));
+    CHECK(tank->litres == doctest::Approx(20 - 800.f / 60));
+    run(sc.sim, 2);
+    CHECK(tank->litres == 0);
+    CHECK(tank->flow == 0);
+    CHECK_FALSE(sc.ls().cannon_in_use);
+}

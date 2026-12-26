@@ -268,6 +268,7 @@ oe_add_tests(sim
     sim/test_towing.cpp
     sim/test_lod.cpp
     sim/test_equipment.cpp
+    sim/test_water_supply.cpp
     sim/test_persons.cpp
     sim/test_behaviour.cpp
     sim/test_violence.cpp

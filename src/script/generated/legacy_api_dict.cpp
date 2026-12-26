@@ -19364,6 +19364,92 @@ int oe_stub_1659(OE_STUB_ARGS)
 {
     ++g_call_counts[1659];
     oe::script::detail::report_call(1659, libp);
+    ::oe::legacy_api::OEWater::Supply((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (float) G__double(libp->para[1]), (float) G__double(libp->para[2]), (float) G__double(libp->para[3]), (float) G__double(libp->para[4]), (int) G__int(libp->para[5]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1660(OE_STUB_ARGS)
+{
+    ++g_call_counts[1660];
+    oe::script::detail::report_call(1660, libp);
+    ::oe::legacy_api::OEWater::RunPump((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]), (G__int(libp->para[2]) != 0), (float) G__double(libp->para[3]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1661(OE_STUB_ARGS)
+{
+    ++g_call_counts[1661];
+    oe::script::detail::report_call(1661, libp);
+    ::oe::legacy_api::OEWater::SetLevels((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (float) G__double(libp->para[1]), (float) G__double(libp->para[2]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1662(OE_STUB_ARGS)
+{
+    ++g_call_counts[1662];
+    oe::script::detail::report_call(1662, libp);
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEWater::Feed((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]), (float) G__double(libp->para[2]))));
+    return 1;
+}
+
+int oe_stub_1663(OE_STUB_ARGS)
+{
+    ++g_call_counts[1663];
+    oe::script::detail::report_call(1663, libp);
+    ::oe::legacy_api::OEWater::Stream((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]), (int) G__int(libp->para[2]), (float) G__double(libp->para[3]), (float) G__double(libp->para[4]), (G__int(libp->para[5]) != 0));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1664(OE_STUB_ARGS)
+{
+    ++g_call_counts[1664];
+    oe::script::detail::report_call(1664, libp);
+    ::oe::legacy_api::OEWater::Unlink((::oe::legacy_api::GameObject*) G__int(libp->para[0]), (::oe::legacy_api::GameObject*) G__int(libp->para[1]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1665(OE_STUB_ARGS)
+{
+    ++g_call_counts[1665];
+    oe::script::detail::report_call(1665, libp);
+    ::oe::legacy_api::OEWater::RemoveSupply((::oe::legacy_api::GameObject*) G__int(libp->para[0]));
+    G__setnull(result7);
+    return 1;
+}
+
+int oe_stub_1666(OE_STUB_ARGS)
+{
+    ++g_call_counts[1666];
+    oe::script::detail::report_call(1666, libp);
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::Foam((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1667(OE_STUB_ARGS)
+{
+    ++g_call_counts[1667];
+    oe::script::detail::report_call(1667, libp);
+    G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWater::Intake((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1668(OE_STUB_ARGS)
+{
+    ++g_call_counts[1668];
+    oe::script::detail::report_call(1668, libp);
+    G__letint(result7, 103, (G__long) (::oe::legacy_api::OEWater::Charged((::oe::legacy_api::GameObject*) G__int(libp->para[0]))));
+    return 1;
+}
+
+int oe_stub_1669(OE_STUB_ARGS)
+{
+    ++g_call_counts[1669];
+    oe::script::detail::report_call(1669, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OEWeather::SetRain((float) G__double(libp->para[0]), (float) G__double(libp->para[1]));
@@ -19379,10 +19465,10 @@ int oe_stub_1659(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1660(OE_STUB_ARGS)
+int oe_stub_1670(OE_STUB_ARGS)
 {
-    ++g_call_counts[1660];
-    oe::script::detail::report_call(1660, libp);
+    ++g_call_counts[1670];
+    oe::script::detail::report_call(1670, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OEWeather::SetSnow((float) G__double(libp->para[0]), (float) G__double(libp->para[1]));
@@ -19398,10 +19484,10 @@ int oe_stub_1660(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1661(OE_STUB_ARGS)
+int oe_stub_1671(OE_STUB_ARGS)
 {
-    ++g_call_counts[1661];
-    oe::script::detail::report_call(1661, libp);
+    ++g_call_counts[1671];
+    oe::script::detail::report_call(1671, libp);
     switch (libp->paran) {
     case 2: {
         ::oe::legacy_api::OEWeather::SetStorm((float) G__double(libp->para[0]), (float) G__double(libp->para[1]));
@@ -19417,10 +19503,10 @@ int oe_stub_1661(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1662(OE_STUB_ARGS)
+int oe_stub_1672(OE_STUB_ARGS)
 {
-    ++g_call_counts[1662];
-    oe::script::detail::report_call(1662, libp);
+    ++g_call_counts[1672];
+    oe::script::detail::report_call(1672, libp);
     switch (libp->paran) {
     case 3: {
         ::oe::legacy_api::OEWeather::SetWind((float) G__double(libp->para[0]), (float) G__double(libp->para[1]), (float) G__double(libp->para[2]));
@@ -19436,58 +19522,58 @@ int oe_stub_1662(OE_STUB_ARGS)
     return 1;
 }
 
-int oe_stub_1663(OE_STUB_ARGS)
+int oe_stub_1673(OE_STUB_ARGS)
 {
-    ++g_call_counts[1663];
-    oe::script::detail::report_call(1663, libp);
+    ++g_call_counts[1673];
+    oe::script::detail::report_call(1673, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetRain()));
     return 1;
 }
 
-int oe_stub_1664(OE_STUB_ARGS)
+int oe_stub_1674(OE_STUB_ARGS)
 {
-    ++g_call_counts[1664];
-    oe::script::detail::report_call(1664, libp);
+    ++g_call_counts[1674];
+    oe::script::detail::report_call(1674, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetSnow()));
     return 1;
 }
 
-int oe_stub_1665(OE_STUB_ARGS)
+int oe_stub_1675(OE_STUB_ARGS)
 {
-    ++g_call_counts[1665];
-    oe::script::detail::report_call(1665, libp);
+    ++g_call_counts[1675];
+    oe::script::detail::report_call(1675, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetStorm()));
     return 1;
 }
 
-int oe_stub_1666(OE_STUB_ARGS)
+int oe_stub_1676(OE_STUB_ARGS)
 {
-    ++g_call_counts[1666];
-    oe::script::detail::report_call(1666, libp);
+    ++g_call_counts[1676];
+    oe::script::detail::report_call(1676, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetWindSpeed()));
     return 1;
 }
 
-int oe_stub_1667(OE_STUB_ARGS)
+int oe_stub_1677(OE_STUB_ARGS)
 {
-    ++g_call_counts[1667];
-    oe::script::detail::report_call(1667, libp);
+    ++g_call_counts[1677];
+    oe::script::detail::report_call(1677, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetWindDirection()));
     return 1;
 }
 
-int oe_stub_1668(OE_STUB_ARGS)
+int oe_stub_1678(OE_STUB_ARGS)
 {
-    ++g_call_counts[1668];
-    oe::script::detail::report_call(1668, libp);
+    ++g_call_counts[1678];
+    oe::script::detail::report_call(1678, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetWetness((float) G__double(libp->para[0]), (float) G__double(libp->para[1]))));
     return 1;
 }
 
-int oe_stub_1669(OE_STUB_ARGS)
+int oe_stub_1679(OE_STUB_ARGS)
 {
-    ++g_call_counts[1669];
-    oe::script::detail::report_call(1669, libp);
+    ++g_call_counts[1679];
+    oe::script::detail::report_call(1679, libp);
     G__letdouble(result7, 102, (double) (::oe::legacy_api::OEWeather::GetSnowCover((float) G__double(libp->para[0]), (float) G__double(libp->para[1]))));
     return 1;
 }
@@ -22792,23 +22878,33 @@ void setup_memfunc_ns_OEWater()
     G__memfunc_setup("NozzlePressure", 1499, oe_stub_1656, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
     G__memfunc_setup("NozzleSpread", 1249, oe_stub_1657, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
     G__memfunc_setup("AutomaticNozzle", 1577, oe_stub_1658, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Supply", 653, oe_stub_1659, 121, -1, -1, 0, 6, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - - f - - 0 - - f - - 0 - - f - - 0 - - i - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RunPump", 727, oe_stub_1660, 121, -1, -1, 0, 4, 1, 1, 0, "U 'GameObject' - 0 - - U 'GameObject' - 0 - - g - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetLevels", 919, oe_stub_1661, 121, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Feed", 372, oe_stub_1662, 103, -1, -1, 0, 3, 1, 1, 0, "U 'GameObject' - 0 - - U 'GameObject' - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Stream", 620, oe_stub_1663, 121, -1, -1, 0, 6, 1, 1, 0, "U 'GameObject' - 0 - - U 'GameObject' - 0 - - i - - 0 - - f - - 0 - - f - - 0 - - g - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Unlink", 625, oe_stub_1664, 121, -1, -1, 0, 2, 1, 1, 0, "U 'GameObject' - 0 - - U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("RemoveSupply", 1275, oe_stub_1665, 121, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Foam", 387, oe_stub_1666, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Intake", 604, oe_stub_1667, 102, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("Charged", 686, oe_stub_1668, 103, -1, -1, 0, 1, 1, 1, 0, "U 'GameObject' - 0 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 
 void setup_memfunc_ns_OEWeather()
 {
     G__tag_memfunc_setup(G__get_linked_tagnum(&G__LN_oe_OEWeather));
-    G__memfunc_setup("SetRain", 694, oe_stub_1659, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetSnow", 723, oe_stub_1660, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetStorm", 833, oe_stub_1661, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("SetWind", 702, oe_stub_1662, 121, -1, -1, 0, 3, 1, 1, 0, "f - - 0 - - f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetRain", 682, oe_stub_1663, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetSnow", 711, oe_stub_1664, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetStorm", 821, oe_stub_1665, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetWindSpeed", 1187, oe_stub_1666, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetWindDirection", 1619, oe_stub_1667, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetWetness", 1033, oe_stub_1668, 102, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
-    G__memfunc_setup("GetSnowCover", 1222, oe_stub_1669, 102, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetRain", 694, oe_stub_1669, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetSnow", 723, oe_stub_1670, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetStorm", 833, oe_stub_1671, 121, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("SetWind", 702, oe_stub_1672, 121, -1, -1, 0, 3, 1, 1, 0, "f - - 0 - - f - - 0 - - f - - 0 '0.0f' -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetRain", 682, oe_stub_1673, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetSnow", 711, oe_stub_1674, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetStorm", 821, oe_stub_1675, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetWindSpeed", 1187, oe_stub_1676, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetWindDirection", 1619, oe_stub_1677, 102, -1, -1, 0, 0, 1, 1, 0, "", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetWetness", 1033, oe_stub_1678, 102, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
+    G__memfunc_setup("GetSnowCover", 1222, oe_stub_1679, 102, -1, -1, 0, 2, 1, 1, 0, "f - - 0 - - f - - 0 - -", (char*) NULL, (void*) NULL, 0);
     G__tag_memfunc_reset();
 }
 

@@ -1151,6 +1151,7 @@ class Simulation {
     const AerialState* aerial(ObjectId id) const;
     Vec3 aerial_station(ObjectId id, bool feed) const;
     const WaterTank* water_tank(ObjectId vehicle) const;
+    const WaterNetwork& water_network() const { return supply_; }
     int water_outlet(ObjectId vehicle, ObjectId person, HoseSize size) const;
     bool water_available(const Hose& hose) const;
     float hose_length() const { return setup_.hoses.hose_length; }
@@ -1354,6 +1355,10 @@ class Simulation {
     std::vector<Hose> hoses_;
     // Ordered: iterating them raises script events, whose order must not depend on the compiler.
     std::map<ObjectId, WaterTank> water_tanks_;
+    WaterNetwork supply_;
+    void supply_order(const cmd::WaterOrder& c);
+    void supply_step();
+    bool supply_attack(Mover& m, Action& a, bool walking);
     std::map<ObjectId, cmd::WaterOrder> water_jobs_;
     std::shared_ptr<WaterWorker> water_worker_;
     std::vector<PumpWork> water_work_;

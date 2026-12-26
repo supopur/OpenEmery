@@ -173,4 +173,70 @@ bool AutomaticNozzle(GameObject* p) {
 void Refill(GameObject* v) {
     bridge::execute(order(Op::Refill, v));
 }
+
+void Supply(GameObject* v, float capacity, float foam, float rating, float bar, int type) {
+    auto c = order(Op::Supply, v);
+    c.capacity = capacity;
+    c.foam = foam;
+    c.flow = rating;
+    c.pressure = bar;
+    c.port = type;
+    bridge::execute(c);
+}
+void RunPump(GameObject* v, GameObject* attendant, bool enabled, float feed) {
+    auto c = order(Op::RunPump, v, attendant);
+    c.open = enabled;
+    c.flow = feed;
+    bridge::execute(c);
+}
+void SetLevels(GameObject* v, float water, float foam) {
+    auto c = order(Op::SetLevels, v);
+    c.capacity = water;
+    c.foam = foam;
+    bridge::execute(c);
+}
+static const sim::SupplyNode* node(GameObject* v) {
+    auto* s = bridge::simulation();
+    if (!s)
+        return nullptr;
+    auto& nodes = s->water_network().nodes;
+    auto i = nodes.find(id(v));
+    return i == nodes.end() ? nullptr : &i->second;
+}
+bool Feed(GameObject* v, GameObject* receiver, float flow) {
+    auto c = order(Op::Feed, v, receiver);
+    c.flow = flow;
+    bridge::execute(c);
+    auto* n = node(receiver);
+    if (n)
+        for (auto& f : n->inputs)
+            if (f.source == c.vehicle)
+                return true;
+    return false;
+}
+void Stream(GameObject* v, GameObject* outlet, int type, float flow, float mixture, bool classB) {
+    auto c = order(Op::Stream, v, outlet);
+    c.port = type;
+    c.flow = flow;
+    c.foam = mixture;
+    c.open = classB;
+    bridge::execute(c);
+}
+void Unlink(GameObject* v, GameObject* other) {
+    bridge::execute(order(Op::Unlink, v, other));
+}
+void RemoveSupply(GameObject* v) {
+    bridge::execute(order(Op::RemoveSupply, v));
+}
+float Foam(GameObject* v) {
+    return tank(v) ? tank(v)->foam : 0;
+}
+float Intake(GameObject* v) {
+    auto* n = node(v);
+    return n ? n->intake : 0;
+}
+bool Charged(GameObject* v) {
+    auto* n = node(v);
+    return n && n->charged;
+}
 } // namespace oe::legacy_api::OEWater

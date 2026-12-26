@@ -2028,6 +2028,16 @@ void Refill(GameObject*);
 float NozzlePressure(GameObject*);
 float NozzleSpread(GameObject*);
 bool AutomaticNozzle(GameObject*);
+void Supply(GameObject*, float, float, float, float, int);
+void RunPump(GameObject*, GameObject*, bool, float);
+void SetLevels(GameObject*, float, float);
+bool Feed(GameObject*, GameObject*, float);
+void Stream(GameObject*, GameObject*, int, float, float, bool);
+void Unlink(GameObject*, GameObject*);
+void RemoveSupply(GameObject*);
+float Foam(GameObject*);
+float Intake(GameObject*);
+bool Charged(GameObject*);
 }
 
 namespace OEWeather {

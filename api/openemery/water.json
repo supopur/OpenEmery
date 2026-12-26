@@ -324,6 +324,178 @@
               "default": null
             }
           ]
+        },
+        {
+          "name": "Supply",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "RunPump",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "bool",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "SetLevels",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Feed",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Stream",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "int",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "float",
+              "default": null
+            },
+            {
+              "type": "bool",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Unlink",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            },
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "RemoveSupply",
+          "returns": "void",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Foam",
+          "returns": "float",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Intake",
+          "returns": "float",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
+        },
+        {
+          "name": "Charged",
+          "returns": "bool",
+          "params": [
+            {
+              "type": "GameObject*",
+              "default": null
+            }
+          ]
         }
       ]
     }

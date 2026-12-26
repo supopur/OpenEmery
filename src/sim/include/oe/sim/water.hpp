@@ -2,6 +2,7 @@
 #include "oe/core/math.hpp"
 #include "oe/sim/ids.hpp"
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -18,7 +19,14 @@ enum class WaterOperation : std::uint8_t {
     Disconnect,
     Valve,
     Nozzle,
-    Refill
+    Refill,
+    Supply,
+    RunPump,
+    SetLevels,
+    Feed,
+    Stream,
+    Unlink,
+    RemoveSupply
 };
 struct WaterPort {
     std::string name;
@@ -59,6 +67,40 @@ struct PumpWork {
 };
 // Pure solver. Requests are in L/min, storage is in litres, pressure in bar and distances in metres.
 void solve_water(PumpWork& pump);
+// Server-side graph for mods that own the physical connection actions.
+// Stored volumes and total flow still use the replicated WaterTank.
+enum class SupplyType { Pump, Distributor, External };
+enum class StreamType { Hand = 1, Monitor, Continuous };
+struct FeedLine {
+    ObjectId source;
+    float rating = 0;
+    float length = 0, rise = 0, requested = 0, sent = 0;
+};
+struct WaterStream {
+    ObjectId source;
+    StreamType type{};
+    float rating = 0, mixture = 0;
+    bool class_b = false;
+    WaterDemand demand{};
+};
+struct SupplyNode {
+    SupplyType type{};
+    bool enabled = false, charged = false;
+    float feed = 0, intake = 0;
+    std::vector<FeedLine> inputs;
+    // Intermediate values for one fixed step.
+    float head = 0, available = 0, demand = 0, foam = 0, share = 0;
+    double water_error = 0, foam_error = 0;
+};
+struct WaterNetwork {
+    std::map<ObjectId, SupplyNode> nodes;
+    std::map<ObjectId, WaterStream> streams;
+    std::vector<ObjectId> order;
+    bool link(ObjectId source, ObjectId receiver, float rating);
+    void unlink(ObjectId a, ObjectId b);
+    void remove(ObjectId id);
+    void solve(std::map<ObjectId, WaterTank>& tanks, float seconds);
+};
 class WaterWorker {
   public:
     WaterWorker();
