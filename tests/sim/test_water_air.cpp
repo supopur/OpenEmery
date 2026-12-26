@@ -1,4 +1,5 @@
 // Water and air: landing stages, diving, boats, rescue helicopters, bridge points.
+#include "oe/model/vehicle_type.hpp"
 #include "oe/sim/simulation.hpp"
 #include "oe/sim/vec.hpp"
 #include "sim_test_maps.hpp"
@@ -158,6 +159,44 @@ TEST_CASE("water air: a helicopter's special lights are its searchlight") {
     run(sim, 0.2f);
     sim.write_snapshot(snap);
     CHECK(snap.searchlights.empty());
+}
+
+TEST_CASE("water air: only a free play police helicopter stops a getaway at follow arrival") {
+    auto options = setup();
+    options.freeplay = true;
+    options.units["heli.e4p"].type = model::vehicle_type::kPoliceHeli;
+    bool getaway = true;
+    SUBCASE("police helicopter reaches an occupied getaway") {}
+    SUBCASE("mission scripts control campaign outcomes") { options.freeplay = false; }
+    SUBCASE("a rescue helicopter keeps following") {
+        options.units["heli.e4p"].type = model::vehicle_type::kThwRescueHeli;
+    }
+    SUBCASE("ordinary traffic keeps its orders") { getaway = false; }
+    Simulation sim(water_map(), options);
+    const auto car = spawn(sim, ObjectKind::Vehicle, "car", {0, 1000, 0});
+    const auto driver = spawn(sim, ObjectKind::Person, "p.e4p", {0, 1000, 0});
+    sim.execute(cmd::SetPersonValue{driver, PersonValue::Role, static_cast<float>(PersonRole::Gangster)});
+    sim.execute(cmd::AddPassenger{car, driver});
+    if (getaway) sim.execute(cmd::SetVehicleRole{car, model::vehicle_type::kGangsterGetaway});
+    sim.execute(cmd::Wait{car, 30});
+    const auto heli = spawn(sim, ObjectKind::Vehicle, "heli.e4p", {1000, 1000, 0});
+    sim.execute(cmd::WaterAirAction{heli, WaterAirKind::HeliFollow, car, 0, ActionInsert::NewList});
+    sim.tick();
+    CHECK(sim.follow_target(heli) == car); // still taking off
+    CHECK_FALSE(sim.world().mover(car)->gave_up);
+    run(sim, 0.6f);
+    if (options.freeplay && getaway && options.units["heli.e4p"].type == model::vehicle_type::kPoliceHeli) {
+        CHECK(sim.follow_target(heli) == kNoObject);
+        CHECK(sim.world().mover(car)->gave_up);
+        CHECK(sim.world().mover(car)->actions.empty());
+        CHECK_FALSE(sim.world().mover(driver)->vehicle);
+        CHECK(sim.persons().find(driver)->fleeing);
+    } else {
+        CHECK(sim.follow_target(heli) == car);
+        CHECK_FALSE(sim.world().mover(car)->gave_up);
+        CHECK_FALSE(sim.world().mover(car)->actions.empty());
+        CHECK(sim.world().mover(driver)->vehicle == car);
+    }
 }
 
 TEST_CASE("water air: a rescue helicopter hoists a person, lowers its engineer, follows") {

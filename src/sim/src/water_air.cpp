@@ -19,7 +19,9 @@ namespace {
 constexpr float kRopeReach = 100;      // a hoisting helicopter hangs this close (horizontally)
 constexpr float kHoistSeconds = 3;     // likely
 constexpr float kEngineerSeconds = 3;  // likely
-constexpr float kFollowDistance = 400; // likely: a following helicopter keeps within this
+constexpr float kFollowDistance = 400; // preferred following distance
+constexpr float kFollowArrival = 1000;
+constexpr float kFollowGroundClearance = 15;
 constexpr float kBridgePointRadius = 300;
 
 bool starts_with_ci(std::string_view s, std::string_view prefix) {
@@ -407,7 +409,26 @@ void Simulation::water_air_step(Mover& m, Action& a) {
             break;
         }
         const Vec3 tp = world_.position(ts);
-        if (distance_xy(pos, tp) > kFollowDistance) {
+        const float distance = distance_xy(pos, tp);
+        const bool aloft = pos.z > ground_height(pos.x, pos.y) + kFollowGroundClearance;
+        if (!a.phase && aloft && distance <= kFollowArrival) {
+            a.phase = 1;
+            MissionCall call;
+            call.kind = MissionCall::Kind::HeliReachedFollowTarget;
+            call.object = m.id;
+            call.other = a.other;
+            queue_mission_call(std::move(call));
+            if (setup_.freeplay && vehicle_type(m.id) == model::vehicle_type::kPoliceHeli &&
+                vehicle_type(a.other) == model::vehicle_type::kGangsterGetaway) {
+                const auto car = a.other;
+                m.speed = 0;
+                apply(CommandMessage{kSystemPlayer, cmd::ClearActions{m.id}});
+                apply(CommandMessage{kSystemPlayer, cmd::ClearActions{car}});
+                if (auto* target = world_.mover(car); target && !target->gave_up) bail_out(*target);
+                return;
+            }
+        }
+        if (!aloft || distance > kFollowDistance) {
             Action f;
             f.type = Action::Type::Fly;
             f.target = tp;
@@ -415,14 +436,6 @@ void Simulation::water_air_step(Mover& m, Action& a) {
             fly(m, f);
         } else {
             m.speed = 0;
-            if (!a.phase) {
-                a.phase = 1;
-                MissionCall call;
-                call.kind = MissionCall::Kind::HeliReachedFollowTarget;
-                call.object = m.id;
-                call.other = a.other;
-                queue_mission_call(std::move(call));
-            }
         }
         break;
     }

@@ -2605,7 +2605,11 @@ in both the grid and the navigation mesh. Mission 20 sets up its flooded harbour
 Actions (`cmd::WaterAirAction`, `Action::Type::WaterAir`), all **likely**: Dive (diver in a dive
 area, under for N seconds), EmptyBoat (everyone ashore around the boat), LiftWithRope (helicopter
 flies over the person, 3 s, then the person is a transport), LetDownEngineer (3 s, then
-`engineer_down`), HeliFollow (keeps within 400 units until another order). Engineer on board =
+`engineer_down`). HeliFollow reports arrival once, within 1000 horizontal
+units and more than 15 units above the ground. In free play a police
+helicopter reaching a getaway car clears both queues and the occupants bail
+out. Other follows keep tracking the target within 400 units until another order.
+Engineer on board =
 vehicle type 102 and not let down. A landing stage is free when no vehicle stands in its circle.
 Landing angle: degrees, negative if the helicopter-landing terrain class is not allowed.
 
@@ -3036,7 +3040,8 @@ Base-game script-less freeplay (`Specs/fp_params_*.xml` loaded by `codec::legacy
   takes the pedestrian path. Recovery includes towing the car and clearing
   casualties from the scene.
 - **Pursuit and scoring.** Both calls use occupied getaway cars, so normal
-  pursuit, spikestrips and bailouts apply. The car and driver escape together
+  pursuit and bailouts apply. A spikestrip can stop either car without
+  an active ground pursuit. The car and driver escape together
   on completing their route. A stop alone earns no points. The director
   remembers custody until the driver leaves the map. Death starts a timer
   lasting 90% of the minimum cleanup wait. Once that expires, an exposed

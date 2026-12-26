@@ -197,6 +197,21 @@ bool Simulation::has_roadblock() const noexcept {
 
 void Simulation::update_pursuits() {
     std::erase_if(roadblocks_, [&](ObjectId id) { return !world_.exists(id); });
+    const auto hit_strip = [&](const Mover& car) {
+        const auto pos = world_.position(car.slot);
+        const float reach = car.params.length * 0.5f + 60.0f;
+        return std::ranges::any_of(roadblocks_, [&](ObjectId strip) {
+            return distance_xy(pos, world_.position(world_.slot(strip))) <= reach;
+        });
+    };
+    // A free play route can cross an installed strip before anyone starts a pursuit.
+    if (!roadblocks_.empty()) {
+        for (const auto& [id, scene] : freeplay_.getaways) {
+            auto* car = world_.mover(scene.car);
+            if (car && !car->gave_up && !scene.on_foot && !scene.captured && hit_strip(*car))
+                bail_out(*car);
+        }
+    }
     auto& movers = world_.movers();
     for (Mover& m : movers) {
         if (m.bail_time > 0) {
@@ -267,12 +282,7 @@ void Simulation::update_pursuits() {
         }
         const Vec3 pos = world_.position(t->slot);
         // Driving over an installed spikestrip / roadblock stops the getaway immediately.
-        const float strip_reach = t->params.length * 0.5f + 60.0f;
-        const bool hit_roadblock = std::any_of(roadblocks_.begin(), roadblocks_.end(), [&](ObjectId rb) {
-            const std::uint32_t rs = world_.slot(rb);
-            return rs != World::kNoSlot && distance_xy(pos, world_.position(rs)) <= strip_reach;
-        });
-        if (hit_roadblock) {
+        if (hit_strip(*t)) {
             stop_getaway(*t);
             t->bail_time = 0;
             bail_out(*t);

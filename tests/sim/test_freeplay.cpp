@@ -1220,12 +1220,10 @@ TEST_CASE("sim freeplay: car theft dispatches only after boarding and follows th
         place.point = {};
         place.seconds = 0.1f;
         sim.execute(place);
-        const auto police = sim.world().next_id();
-        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "", "police", {-450, 0, 0}, 0, kHostPlayer});
         for (int i = 0; i < 150 && sim.freeplay_events().empty(); ++i) sim.tick();
         REQUIRE(sim.has_roadblock());
         REQUIRE(sim.freeplay_events().size() == 1);
-        sim.execute(cmd::Pursue{police, car});
+        // The base game has no ground pursuit order. The strip alone must work.
         for (int i = 0; i < 20 && sim.world().mover(thief)->vehicle; ++i) sim.tick();
         REQUIRE(sim.world().mover(car)->gave_up);
         REQUIRE_FALSE(sim.world().mover(thief)->vehicle);
@@ -1300,6 +1298,8 @@ TEST_CASE("sim freeplay: amok driving hands the chase to the driver and waits fo
     setup.compat.lists["amok_drivers"] = {"racer"};
     setup.compat.lists["rail_vehicle_folders"] = {"train"};
     setup.freeplay_params->event_scores["AmokDrive"] = 90;
+    setup.units["police_heli"].type = model::vehicle_type::kPoliceHeli;
+    setup.units["police_heli"].mover_class = model::MoverClass::Airplane;
     auto map = test::flat_map();
     add_drive_path(map, "traffic", 0);
     add_drive_path(map, "amokdrivepath1", 400);
@@ -1310,7 +1310,8 @@ TEST_CASE("sim freeplay: amok driving hands the chase to the driver and waits fo
     sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {800, 700, 0}, 0, kHostPlayer});
     sim.execute(cmd::FollowPath{squad, "traffic"});
     const auto train = sim.world().next_id();
-    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "Vehicles/Train/dieselloc01", "", {-500, 700, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "Vehicles/Train/dieselloc01", "",
+                            {-500, 700, 0}, 0, kNoPlayer});
     sim.execute(cmd::FollowPath{train, "traffic"});
     const auto car = sim.world().next_id();
     sim.execute(cmd::Spawn{ObjectKind::Vehicle, "car", "", {}, 0, kNoPlayer});
@@ -1358,9 +1359,15 @@ TEST_CASE("sim freeplay: amok driving hands the chase to the driver and waits fo
         CHECK(sim.money() == -90);
     }
     SUBCASE("stopping alone gives no points and arrest is remembered until removal") {
-        sim.execute(cmd::ClearActions{car});
-        for (int i = 0; i < 80 && sim.world().mover(driver)->vehicle; ++i) sim.tick();
+        const auto heli = sim.world().next_id();
+        sim.execute(cmd::Spawn{ObjectKind::Vehicle, "police_heli", "", {-600, 0, 0}, 0, kHostPlayer});
+        sim.execute(cmd::WaterAirAction{heli, WaterAirKind::HeliFollow, car, 0, ActionInsert::NewList});
+        for (int i = 0; i < 80 && sim.world().mover(driver) && sim.world().mover(driver)->vehicle; ++i)
+            sim.tick();
+        REQUIRE(sim.world().mover(driver));
         REQUIRE_FALSE(sim.world().mover(driver)->vehicle);
+        CHECK(sim.world().mover(car)->object_path == -1);
+        CHECK(sim.follow_target(heli) == kNoObject);
         CHECK(sim.world().mover(driver)->object_path == 3);
         CHECK(sim.freeplay_events().size() == 1);
         CHECK(sim.freeplay_score() == 0);

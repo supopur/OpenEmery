@@ -148,21 +148,26 @@ void Simulation::dispatch_getaway(const model::FreeplayEventDef& def, ObjectId c
     cmd::PathOptions options;
     options.id = path + 1;
     apply(CommandMessage{kSystemPlayer, cmd::SetObjectPath{car, paths_[path].name, options}});
-    apply(CommandMessage{kSystemPlayer, cmd::FollowPath{car, paths_[path].name, ActionInsert::NewList, options}});
+    apply(CommandMessage{kSystemPlayer,
+                         cmd::FollowPath{car, paths_[path].name, ActionInsert::NewList, options}});
     const auto route = action_serial_;
     const auto id = announce_freeplay_event(def, car, world_.position(world_.slot(car)));
-    if (id) freeplay_.getaways.emplace(id, FreeplayState::Getaway{car, driver, foot_path, route, false, false, {}});
+    if (id) {
+        freeplay_.getaways.emplace(id, FreeplayState::Getaway{car, driver, foot_path, route, false, false, {}});
+    }
 }
 
 bool Simulation::getaway_finished(FreeplayState::Getaway& scene, bool& success) {
     auto* car = world_.mover(scene.car);
     const auto* m = world_.mover(scene.driver);
     const auto* p = persons_.find(scene.driver);
+    if (car && car->gave_up && car->object_path >= 0)
+        apply(CommandMessage{kSystemPlayer, cmd::SetObjectPath{scene.car, ""}});
     if (car && scene.foot_path && (!m || m->vehicle != scene.car || car->gave_up)) {
         freeplay_.wrecks.insert(scene.car);
-        if (!(object_flags(scene.car) & kTransportable))
-            apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{scene.car,
-                                                                    object_flags(scene.car) | kTransportable}});
+        const auto flags = object_flags(scene.car);
+        if (!(flags & kTransportable))
+            apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{scene.car, flags | kTransportable}});
     }
     if (!m || !p) {
         success = scene.captured;
@@ -203,7 +208,6 @@ bool Simulation::getaway_finished(FreeplayState::Getaway& scene, bool& success) 
     if (!car || scene.on_foot) return false;
     if (car->gave_up || car->actions.empty() || fire_.destroyed(scene.car)) {
         if (!car->gave_up) bail_out(*car);
-        if (car->object_path >= 0) apply(CommandMessage{kSystemPlayer, cmd::SetObjectPath{scene.car, ""}});
         return false;
     }
     if (scene.foot_path && std::abs(car->speed) > 0) {
