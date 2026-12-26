@@ -901,10 +901,26 @@ The simulation and script tests cover these rules. With `OE_GAME_DIR`,
 the ABC protection test uses the game's two firefighter prototypes,
 vehicle catalogue and `EnterCar` and `GoHome` scripts.
 
+## Free play call outcomes
+
+These are OpenEmery's rules; how the original scores the same cases is **unknown**.
+
+- A shoplifter or pickpocket who leaves the map without being arrested is a failed call.
+- A fire call (including a flash strike) that lets the building or prop burn out completely fails.
+- A hail call closes once the storm is over, patients are dealt with and no car is
+  smoking or burning. A destroyed car makes it a failure.
+- Hail spares trains, occupied and loaded vehicles and the cars of other scenes.
+- A flash strike call stays open for every person it injured and every fire it lit.
+- A walker on the way to a water or track rescue who gets nowhere for 30 s ends the scene.
+- A confiscated police getaway car goes back to its owner, with its old role, seats and
+  weapon, when the call ends.
+- At a level crossing only the barrier on the near side stops traffic; a vehicle under
+  it or past the middle drives on.
+
 ## Rescue dogs
 
-A handler can call a specific free rescue dog. Calling on the handler selects
-the nearest free dog. When the dog arrives, the handler leads it through the
+A handler can call a specific free rescue dog that their player may command.
+Calling on the handler selects the nearest such dog. When the dog arrives, the handler leads it through the
 same two-way link that scripts query with `IsLinkedWithPerson` and
 `GetArrested`. The dog stays unarrested. It walks beside the handler at the
 same speed and heading. The 60-unit side offset is an estimate.
@@ -986,7 +1002,7 @@ The scripts queue a move and turn before `PushActionRepair`. At the start of
 One mechanic works on a vehicle at a time. Each active simulation tick adds 2.5
 energy, including the time spent setting down and picking up the toolbag. Cancelling
 keeps the energy already gained. Removing or hiding the vehicle, destroying it or
-reducing its energy to zero stops the work. Explicit smoke is independent of repair.
+reducing its energy to zero stops the work. A finished repair ends the smoke.
 
 The mechanic plays `putobj` (0.633 s) and `putobj_b` (0.500 s), works in
 `useobjmidloop` until energy is strictly above maximum, then repeats the first two
@@ -1178,7 +1194,7 @@ Order kinds `Pull`, `StopPull`, `LoadUp`, `Unload`, `LiftWithCrane`, `DropWithCr
   the carrier stood, free again, unless the same removal takes the load too.
 - Trains: `SetTrainWaggon` couples waggons (`Mover::waggons`, one train each); they line up straight
   behind the train, spaced by their bounding radii.
-- `PutInBase` delivers a carried patient or an escorted prisoner. A vehicle delivers its
+- `PutInBase` delivers a carried patient or an escorted prisoner (not a rescue dog). A vehicle delivers its
   arrested transports. The script chooses the drop-off location.
 - `Mover::uplift` (0 down, 1 moving, 2 up) is what `Vehicle::IsUplifted/IsUplifting` read; no action
   sets it yet (ladder basket).
@@ -2656,8 +2672,9 @@ hoisting and still uses ordinary transport seats for medical helicopter lifts.
 
 HeliFollow reports arrival once, within 1000 horizontal
 units and more than 15 units above the ground. In free play a police
-helicopter reaching a getaway car clears both queues and the occupants bail
-out. Other follows keep tracking the target within 400 units until another order.
+helicopter within that distance of an occupied getaway car, and at least half
+its cruise height up, clears both queues and the occupants bail out. A follow
+climbs to cruise height even when the target is near. Other follows keep tracking the target within 400 units until another order.
 A landing stage is free when no vehicle stands in its circle.
 `GetValidLandingAngle` and the coordinate overload `IsValidLandingPosition`
 try 0, 45, 90 and 135 degrees in that order. Both return a negative value

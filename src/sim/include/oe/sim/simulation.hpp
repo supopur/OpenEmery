@@ -976,6 +976,9 @@ class Simulation {
     // The nearest such place within `max_radius` of `pos` (on the ground), facing `heading`;
     // `pos` itself if it is free; nullopt if there is none or no such unit.
     std::optional<Vec3> nearest_free_place(ObjectId who, Vec3 pos, float heading, float max_radius) const;
+    // The same for several places near `centre`, gathering what is in the way once.
+    std::vector<std::optional<Vec3>> free_places(ObjectId who, std::span<const Vec3> points, Vec3 centre,
+                                                 float heading, float max_radius) const;
     // Name of an animation index (Mover::animation); "" for 0 and unknown indices.
     const std::string& animation_name(std::uint32_t index) const;
     // Flying height above the ground.
@@ -1129,7 +1132,6 @@ class Simulation {
     bool has_blocked_person(ObjectId object) const;
     bool is_decontaminating(ObjectId vehicle) const;
     // A rescue dog nobody leads and that can run: alive, not injured, carried or in a vehicle.
-    bool exists_free_rescue_dog() const { return nearest_free_dog({}) != kNoObject; }
     // The person whose equipment location the object is attached to (none: unattached).
     ObjectId attached_to(ObjectId object) const;
     bool is_hydrant(ObjectId object) const;
@@ -1786,6 +1788,9 @@ class Simulation {
     void drop_carried(Mover& carrier);
     // Puts `person` into a transport place of `v` (the caller checked there is room).
     void put_in_transport(Mover& v, ObjectId person);
+    void return_getaway_car(FreeplayState::HostageScene& scene);
+    bool approach_stalled(Vec3 at, Vec3& progress, double& progress_at) const;
+    bool reserved_vehicle(ObjectId vehicle) const; // a free play scene is using it
     // Where a person held by `officer` stands.
     Vec3 hold_point(const Mover& officer) const;
     // The officer lets go of the person it holds; `free_person` ends the arrest too.
@@ -1844,7 +1849,7 @@ class Simulation {
     void lift_step(Mover& m, Action& a);
     void call_dog_step(Mover& m, Action& a);
     bool dog_is_free(ObjectId dog) const;
-    ObjectId nearest_free_dog(Vec3 from) const;
+    ObjectId nearest_free_dog(Vec3 from, PlayerId caller) const;
     // Police and carrying orders (Action::Type::Order; orders.cpp).
     bool start_order(Mover& m, Action& a);
     // Towing and carrying (orders.cpp): loads on vehicles, dragged objects, train waggons.

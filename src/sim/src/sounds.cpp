@@ -143,12 +143,16 @@ void Simulation::update_sounds() {
         };
         const auto& samples = technical ? setup_.technical_rotor : setup_.rotor;
         auto play = [&](const char* suffix, float length, bool loop) {
+            // A script's volume (a mission fades its helicopter) carries to the next sample.
+            const auto* previous = m.rotor_sound ? find_sound(m.rotor_sound) : nullptr;
+            const float volume = previous ? previous->volume : 1.f;
             silence();
             if (length <= 0 || sounds_.size() >= kMaxScriptSounds) return;
             std::string path = technical ? "mod:Audio/FX/Vehicles/Thwrotor" : "mod:Audio/FX/Vehicles/Rotor";
             path += suffix;
             m.rotor_sound = next_sound_id();
             apply(CommandMessage{kSystemPlayer, cmd::PlaySound{std::move(path), at, true, loop, length, m.id}});
+            if (volume != 1.f) apply(CommandMessage{kSystemPlayer, cmd::SetSoundVolume{m.rotor_sound, volume}});
         };
         if (m.rotor != next) {
             const char* clip = next == Phase::Starting ? "start" : next == Phase::Stopping ? "stop"

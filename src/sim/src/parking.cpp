@@ -387,13 +387,21 @@ bool Simulation::place_free(ObjectId who, Vec3 pos, float heading) const {
 
 std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float heading,
                                                    float max_radius) const {
+    return free_places(who, {&pos, 1}, pos, heading, max_radius).front();
+}
+
+std::vector<std::optional<Vec3>> Simulation::free_places(ObjectId who, std::span<const Vec3> points,
+                                                         Vec3 centre, float heading,
+                                                         float max_radius) const {
+    std::vector<std::optional<Vec3>> result(points.size());
     const std::uint32_t slot = world_.slot(who);
-    if (slot == World::kNoSlot || !std::isfinite(pos.x) || !std::isfinite(pos.y) || !std::isfinite(heading)) {
-        return std::nullopt;
+    if (slot == World::kNoSlot || !std::isfinite(centre.x) || !std::isfinite(centre.y) ||
+        !std::isfinite(heading)) {
+        return result;
     }
     max_radius = std::isfinite(max_radius) ? std::clamp(max_radius, 0.0f, kMaxPlacementRadius) : 0.0f;
     const Mover* me = world_.mover(who);
-    const Footprint mine = footprint_of(me, slot, pos, heading);
+    const Footprint mine = footprint_of(me, slot, centre, heading);
     const float my_reach = reach_of(mine);
     const MoverClass cls = me                                              ? me->params.mover_class
                            : world_.kind(slot) == ObjectKind::Person       ? MoverClass::Civilian
@@ -401,14 +409,16 @@ std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float
 
     // Gather what could be in the way of any place the search may look at.
     std::vector<Footprint> boxes;
-    const float reach = max_radius + my_reach + kSearchMargin;
+    float spread = 0;
+    for (const Vec3& p : points) spread = std::max(spread, distance_xy(p, centre));
+    const float reach = spread + max_radius + my_reach + kSearchMargin;
     for (const Footprint& b : building_footprints_) {
         const std::uint32_t bs = world_.slot(b.id);
         if ((!nav_mesh_.empty() && b.shaped) || bs == World::kNoSlot || (world_.flags(bs) & kHidden) != 0) {
             continue;
         }
         const float r = reach + reach_of(b);
-        if ((b.x - pos.x) * (b.x - pos.x) + (b.y - pos.y) * (b.y - pos.y) <= r * r) {
+        if ((b.x - centre.x) * (b.x - centre.x) + (b.y - centre.y) * (b.y - centre.y) <= r * r) {
             boxes.push_back(b);
         }
     }
@@ -426,11 +436,12 @@ std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float
         const Vec3 op = world_.position(o.slot);
         const Footprint f = footprint_of(&o, o.slot, op, o.heading);
         const float r = reach + reach_of(f);
-        if (distance_sq_xy(op, pos) <= r * r) {
+        if (distance_sq_xy(op, centre) <= r * r) {
             boxes.push_back(f);
         }
     }
 
+    const auto search = [&](Vec3 pos) -> std::optional<Vec3> {
     // Keep an off-map spawn marker usable for FindFreePosition, including its
     // second check when the delayed unit appears. Still test all physical blockers.
     const auto entry = max_radius > 0 && me ? road_entry(*me, pos) : std::nullopt;
@@ -492,6 +503,11 @@ std::optional<Vec3> Simulation::nearest_free_place(ObjectId who, Vec3 pos, float
         }
     }
     return std::nullopt;
+    };
+    for (std::size_t i = 0; i < points.size(); ++i) {
+        if (std::isfinite(points[i].x) && std::isfinite(points[i].y)) result[i] = search(points[i]);
+    }
+    return result;
 }
 
 } // namespace oe::sim

@@ -450,6 +450,9 @@ void Simulation::order_step(Mover& m, Action& a) {
                     m.equipment = model::kEquipThwCase;
                     play(5, "putobj_b", kLiftToolbag);
                 } else {
+                    if (!traffic_light) {
+                        fire_.set_value(world_, a.other, {}, FireValue::Smoking, 0, fire_events_);
+                    }
                     finish_action(m, true);
                     break;
                 }
@@ -841,7 +844,7 @@ void Simulation::order_step(Mover& m, Action& a) {
             rescue_patient(patient);
             doomed_.push_back(patient);
             any = true;
-        } else if (me && me->leading) {
+        } else if (me && me->leading && !(persons_.find(me->leading) && persons_.find(me->leading)->rescue_dog)) {
             const ObjectId held = me->leading;
             release_led(m, false);
             doomed_.push_back(held);

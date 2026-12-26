@@ -295,7 +295,7 @@ void Start()
         sim.execute(cmd::SetPosition{car, {2000, 0, 0}});
         run(4);
         CHECK(sim.fire().energy(car) > 200);
-        CHECK(sim.fire().is_smoking(car));
+        CHECK_FALSE(sim.fire().is_smoking(car));
     }
     SUBCASE("vehicle lost its remaining energy") {
         run(2);

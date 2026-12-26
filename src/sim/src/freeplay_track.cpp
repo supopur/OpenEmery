@@ -57,7 +57,13 @@ void Simulation::update_track_approach() {
         freeplay_.track.reset();
         return;
     }
-    if (scene.approach) return;
+    if (scene.approach) {
+        if (approach_stalled(world_.position(mover->slot), scene.progress, scene.progress_at)) {
+            apply(CommandMessage{kSystemPlayer, cmd::ClearActions{person}});
+            freeplay_.track.reset();
+        }
+        return;
+    }
 
     // The profiler's command accepts an uninjured gangster. This person poses as
     // wounded but can still be talked to or taken into custody.

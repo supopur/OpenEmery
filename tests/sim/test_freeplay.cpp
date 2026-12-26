@@ -1484,6 +1484,27 @@ TEST_CASE("sim freeplay: armed pickpocket takes the nearest escape segment") {
     CHECK(sim.freeplay_score() == def.worth);
 }
 
+TEST_CASE("sim freeplay: a pickpocket who leaves the map is a failed call") {
+    auto setup = make_freeplay_setup(47);
+    auto& def = setup.freeplay_params->events.front();
+    def.name = "EFPPickpocketing";
+    auto map = test::flat_map();
+    auto& e = map.entities.emplace_back();
+    e.kind = model::MapEntityKind::Path;
+    e.name = "escapepath";
+    e.points = {{-1500, 40, 0}, {1500, 40, 0}};
+    Simulation sim(map, setup);
+    for (float x : {0.f, 30.f})
+        sim.execute(cmd::Spawn{ObjectKind::Person, "", "guest", {x, 0, 0}, 0, kNoPlayer});
+    for (int i = 0; i < 50 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    sim.execute(cmd::SetEventFrequency{0});
+    sim.execute(cmd::Remove{sim.freeplay_events().front().target});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_tasks().front().state == TaskState::Failed);
+}
+
 TEST_CASE("sim freeplay: shoplifting needs a shop, two occupants and a pedestrian escape path") {
     auto setup = make_freeplay_setup(44);
     auto& def = setup.freeplay_params->events.front();

@@ -369,6 +369,7 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
                     apply(CommandMessage{kSystemPlayer, cmd::SetCombat{car, CombatValue::AutoShoot, 0, {}}});
                 }
                 release_hostages(**scene);
+                return_getaway_car(**scene);
                 scene->reset();
             }
         }
@@ -397,6 +398,18 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
         }
         freeplay_.active_events.erase(it);
         return true;
+    }
+    return false;
+}
+
+bool Simulation::reserved_vehicle(ObjectId vehicle) const {
+    const auto* m = world_.mover(vehicle);
+    if (m && rail_vehicle(setup_.compat, world_, *m)) return true; // trains
+    if (freeplay_.car_theft && freeplay_.car_theft->car == vehicle) return true;
+    if (std::ranges::any_of(freeplay_.getaways, [&](const auto& g) { return g.second.car == vehicle; })) return true;
+    for (const auto* scene : {&freeplay_.hostage_scene, &freeplay_.bank_scene}) {
+        if (*scene && (*scene)->getaway == vehicle) return true;
+        if (*scene && (*scene)->suspect == vehicle) return true;
     }
     return false;
 }
@@ -541,7 +554,9 @@ void Simulation::update_freeplay() {
                 resolved = open == 0;
                 if (const auto fires = freeplay_.flash_fires.find(ev.id); fires != freeplay_.flash_fires.end()) {
                     for (const ObjectId house : fires->second) {
-                        if (world_.exists(house) && fire_.is_burning(house)) resolved = false;
+                        if (!world_.exists(house)) continue;
+                        if (fire_.is_burning(house)) resolved = false;
+                        if (fire_.burn_status(house) == BurnStatus::FullBurned) success = false;
                     }
                 }
             }
@@ -623,7 +638,8 @@ void Simulation::update_freeplay() {
             const auto* p = persons_.find(ev.target);
             const auto* m = world_.mover(ev.target);
             resolved = !m || !p || p->arrested || p->dead;
-            success = !p || !p->dead;
+            // A suspect who left the map got away; one taken to hospital did not.
+            success = (p && p->arrested && !p->dead) || freeplay_.rescued.contains(ev.target);
             if (!resolved && !m->house && !m->vehicle && !p->injured && !p->fleeing &&
                 !m->actions.empty() && m->actions.front().type == Action::Type::FollowPath) {
                 apply(CommandMessage{kSystemPlayer,
@@ -652,6 +668,7 @@ void Simulation::update_freeplay() {
         } else if (is_crime_event(ev.type)) {
             const PersonState* p = persons_.find(ev.target);
             resolved = !p || p->arrested || p->dead;
+            if (!p && !freeplay_.rescued.contains(ev.target)) success = false;
         }
         if (!resolved && ev.type == "EFPArsonist") {
             auto timer = freeplay_.incidents.find(ev.id);

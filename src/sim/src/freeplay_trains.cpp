@@ -284,9 +284,32 @@ float Simulation::rail_stop_ahead(Vec3 nose, Vec3 forward, float reach) const {
     for (const auto& train : freeplay_.trains) {
         if (!train.run) continue;
         for (const auto& crossing : train.crossings) {
+            const auto middle = [&](const FreeplayState::RailGate& side) {
+                Vec3 sum{};
+                const auto& points = virtual_areas_[*side.area].polygon;
+                for (const auto& point : points) sum = sum + point;
+                return sum * (1.f / static_cast<float>(points.size()));
+            };
+            if (!crossing.sides[0].area || !crossing.sides[1].area) continue;
+            const Vec3 centre = (middle(crossing.sides[0]) + middle(crossing.sides[1])) * .5f;
+            const Vec3 ahead = centre - nose;
+            // Past the middle of the crossing: get off the rails.
+            if (ahead.x * forward.x + ahead.y * forward.y <= 0) continue;
             for (const auto& gate : crossing.sides) {
                 if (!gate.closed) continue;
+                // Only the barrier on the near side of the rails stops a vehicle.
+                const Vec3 side = middle(gate) - centre;
+                if (side.x * forward.x + side.y * forward.y >= 0) continue;
                 const auto& polygon = virtual_areas_[*gate.area].polygon;
+                // Already under it: carry on rather than stop for its far edge.
+                bool inside = false;
+                Vec3 last = polygon.back();
+                for (const auto to : polygon) {
+                    if ((to.y > nose.y) != (last.y > nose.y) &&
+                        nose.x < (last.x - to.x) * (nose.y - to.y) / (last.y - to.y) + to.x) inside = !inside;
+                    last = to;
+                }
+                if (inside) continue;
                 Vec3 from = polygon.back();
                 for (const auto to : polygon) {
                     const Vec3 edge = to - from, offset = from - nose;

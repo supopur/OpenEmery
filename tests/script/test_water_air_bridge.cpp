@@ -261,7 +261,7 @@ TEST_CASE("script: water and air bridge") {
     for (int i = 0; i < 300; ++i) sim.tick();
     CHECK(call_int(host, *sid, "Arrivals") == 1);
     CHECK(sim.world().mover(h)->airborne);
-    CHECK(call_int(host, *sid, "RotorSound") == 0);
+    CHECK(call_int(host, *sid, "RotorSound") > 0); // a handle Audio::SetVolume takes
     CHECK(sim.follow_target(h) == diver);
     CHECK(call_int(host, *sid, "Dives") == 1);
     const ObjectId worker = spawn(ObjectKind::Person, "p.e4p", "worker", {400, 400, 0});
