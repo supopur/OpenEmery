@@ -13,20 +13,22 @@ send dispatched ambulances to base. They skip most travel, treatment and
 stretcher work by loading patients directly. Extra responders and suppression
 equipment are spawned without charge. The tests do not establish that the
 missions are playable within the available time, budget and command options.
-Mission 15's suspects are arrested, loaded and taken to base through client orders,
-with teleported journeys. The test clears the entry lane after each dispatch
-so the server can send the next patrol. Each patrol needs its own free parking
-space and an accessible door for the officer. Patrols unload away from the
-escape trigger. The test places each officer inside the suspect's building as
-well as at their coordinates, then moves the officer outside for boarding.
-Otherwise the officer walks back to the entrance while the suspect escapes.
+
+Mission 15 runs the escape trigger. A spawned officer with a strip uses
+the player command to install it on the getaway route and approaches the
+building. All suspects must board the car. When the strip stops the car,
+the mission script orders the occupants out. Dispatched patrols are placed
+in free spaces near the stop. Officers dismount, chase the suspects on foot,
+arrest them and walk them back to their vehicles through client orders.
+The test moves each loaded patrol to the exit before GoHome. It does not
+set any officer's indoor state or place them at the suspect's coordinates.
 
 | Mission | Exercised | Still to check |
 |---|---|---|
 | 07 | Signal switches, recovering the submerged truck by crane, three wrecks, fires and transports | Train evacuation and later escalation |
 | 13 | Two crane recoveries, eight wrecks, two swimmer rescues, client bridge installation at the map site, passable deck and all three collapse phases | Driving units across the new span from either bank |
 | 14 | Jump pad rescue, recovery of the sliding carriage and locomotive, cutting open carriages, passenger placement, four swimmer rescues and the falling carriage cutscene | Delayed train movement and the waterfall |
-| 15 | Water drops, police arrests and transport, two wrecks, fire and casualty objectives | Fire spread without immediate drops, window and later escape routes |
+| 15 | Water drops, escape by car, strip stop, foot pursuit, arrests and transport, two wrecks, fire and casualty objectives | Uninterrupted escape, fire spread without immediate drops |
 
 Mission 15 collects window routes with `Game::GetActors(ACTOR_PATH)` and
 `HasNamePrefix`. Path actors have the same indices as `PathList` entries

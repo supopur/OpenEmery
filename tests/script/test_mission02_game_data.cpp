@@ -1,5 +1,7 @@
 #include "patrol_mission.hpp"
 
+#include <cmath>
+
 using namespace oe;
 
 namespace {
@@ -50,30 +52,14 @@ void tyre_yard(test_campaign::Scene& scene) {
     const auto gtf = dispatch(engine);
     const auto crew = world.mover(gtf)->passengers;
     REQUIRE(crew.size() == 4);
-    // Shorten the journeys between assignments. Dispatch, equipment, spraying,
-    // treatment, stretcher work, boarding and returns all use the client orders.
     const Vec3 parking{-1600, -350, -782};
-    scene.teleport(gtf, {-2100, -250, -782});
+    scene.teleport(gtf, {-1850, 100, -782});
     order(gtf, "EmptyCar", gtf);
     REQUIRE(until([&] { return world.mover(gtf)->passengers.empty(); }));
-    advance(20);
-    for (const auto ff : crew) {
-        const auto locker = s.door_point(gtf, model::DoorUse::Equipment, scene.at(ff));
-        REQUIRE(locker);
-        scene.teleport(ff, *locker);
-        order(ff, "GetFirehose", gtf);
-    }
-    for (const auto ff : crew) {
-        REQUIRE(until([&] { return s.equipment(ff) == model::kEquipFireHose; }));
-    }
-    advance(20);
+    for (auto ff : crew) order(ff, "GetFirehose", gtf);
+    for (const auto ff : crew) REQUIRE(until([&] { return s.equipment(ff) == model::kEquipFireHose; }));
     CHECK_FALSE(s.is_mission_timer_started("CheckTutorialState"));
-    for (std::size_t n = 0; n < crew.size(); ++n) {
-        const auto stand = s.connector_stand_point(gtf, static_cast<int>(n), 40);
-        REQUIRE(stand);
-        scene.teleport(crew[n], *stand);
-        order(crew[n], "AttachFireHose", gtf);
-    }
+    for (auto ff : crew) order(ff, "AttachFireHose", gtf);
     for (const auto ff : crew) REQUIRE(until([&] { return s.hose_of(ff) != nullptr; }, 150));
     std::vector<sim::ObjectId> fires;
     s.fire().burning_objects(fires);
@@ -82,16 +68,12 @@ void tyre_yard(test_campaign::Scene& scene) {
     REQUIRE(hall);
     // One team per fire, then reinforce the warehouse with the freed lines.
     std::vector<sim::ObjectId> targets(crew.size());
-    for (int wave = 0; wave < 60 && !fires.empty(); ++wave) {
+    for (int wave = 0; wave < 120 && !fires.empty(); ++wave) {
         for (std::size_t n = 0; n < crew.size(); ++n) {
             const auto ff = crew[n];
-            if (targets[n] && s.fire().is_burning(targets[n])) continue;
+            if (targets[n] && s.fire().is_burning(targets[n]) && !world.mover(ff)->actions.empty()) continue;
             const auto id = wave && s.fire().is_burning(hall) ? hall : fires[n % fires.size()];
             targets[n] = id;
-            auto nozzle = scene.at(id);
-            nozzle.y -= 890; // hose stand-off plus the target radius
-            nozzle.z = s.ground_height(nozzle.x, nozzle.y);
-            scene.teleport(ff, nozzle);
             order(ff, "Extinguish", id);
         }
         advance(20);
@@ -103,9 +85,6 @@ void tyre_yard(test_campaign::Scene& scene) {
     // Return the first hose and send that firefighter through the unlocked
     // entrance. The office itself requires a click on its door child.
     const auto fireman = crew.front();
-    const auto stand = s.connector_stand_point(gtf, 0, 40);
-    REQUIRE(stand);
-    scene.teleport(fireman, *stand);
     order(fireman, "RemoveFirehose", gtf);
     REQUIRE(until([&] { return !s.hose_of(fireman); }));
     order(fireman, "GetAxe", gtf);
@@ -119,12 +98,21 @@ void tyre_yard(test_campaign::Scene& scene) {
     REQUIRE(door != building->doors.end());
     const int child = door->id;
     REQUIRE(world.house_state(hall).doors.at(child).second);
-    scene.teleport(fireman, *front);
-    order(fireman, "EnterHouse", hall);
-    REQUIRE(until([&] { return world.mover(fireman)->house == hall; }));
+    // An open cutaway accepts a floor click. EnterHouse is only offered
+    // while the roof is still on.
+    if (!(world.flags(world.slot(hall)) & sim::kRoofOff)) {
+        order(fireman, "EnterHouse", hall);
+        REQUIRE(until([&] { return world.mover(fireman)->house == hall; }));
+    }
     const auto office = s.house_door_point(hall, child, 60);
     REQUIRE(office);
-    scene.teleport(fireman, *office);
+    net::Click floor{};
+    floor.position = floor.floor = *office;
+    client.send(net::Order{{fireman}, "MoveTo", floor});
+    scene.step();
+    REQUIRE(until([&] { return world.mover(fireman)->actions.empty(); }));
+    REQUIRE(world.mover(fireman)->house == hall);
+    REQUIRE(std::hypot(office->x - scene.at(fireman).x, office->y - scene.at(fireman).y) < 100);
     net::Click click{};
     click.scenery = true;
     click.position = click.floor = *office;
@@ -140,11 +128,30 @@ void tyre_yard(test_campaign::Scene& scene) {
         if (person.injured && !person.dead) patients.push_back(person.id);
     }
     REQUIRE(patients.size() == 3);
+    // Masked crews can work in the smoke. Bring each casualty to the
+    // ambulance before sending an unprotected doctor to treat them.
+    order(fireman, "RemoveEquipment", fireman);
+    REQUIRE(until([&] { return !s.equipment(fireman); }));
+    const auto walk_outside = [&](sim::ObjectId who, Vec3 point) {
+        net::Click ground{};
+        ground.position = ground.floor = point;
+        client.send(net::Order{{who}, "MoveTo", ground});
+        scene.step();
+        REQUIRE(until([&] {
+            return !world.mover(who)->house && world.mover(who)->actions.empty();
+        }));
+    };
     net::CallUnit ambulance;
     ambulance.unit = "RTW";
     ambulance.service = 2;
     for (const auto patient : patients) {
         CAPTURE(patient.value);
+        order(fireman, "Lift", patient);
+        REQUIRE(until([&] { return s.persons().find(patient)->carried_by == fireman; }));
+        walk_outside(fireman, {-1190, -350, -782});
+        order(fireman, "UnloadPerson", fireman);
+        REQUIRE(until([&] { return !s.persons().find(patient)->carried_by; }));
+        REQUIRE_FALSE(world.mover(patient)->house);
         const auto rtw = dispatch(ambulance);
         const auto entry = scene.at(rtw);
         const auto medics = world.mover(rtw)->passengers;
@@ -153,18 +160,14 @@ void tyre_yard(test_campaign::Scene& scene) {
         scene.teleport(rtw, parking);
         order(rtw, "EmptyCar", rtw);
         REQUIRE(until([&] { return world.mover(rtw)->passengers.empty(); }));
-        scene.teleport(doctor, scene.at(patient));
         order(doctor, "Heal", patient);
         REQUIRE(until([&] { return s.persons().find(patient)->stable; }, 2400));
-        scene.teleport(doctor, parking);
-        scene.teleport(team, scene.at(patient));
+        CHECK_FALSE(s.persons().find(doctor)->injured);
+        walk_outside(doctor, {-1900, -500, -782});
         order(team, "Lift", patient);
         REQUIRE(until([&] { return s.persons().find(patient)->carried_by == team; }));
         const auto rear = s.door_point(rtw, model::DoorUse::Special, scene.at(team));
         REQUIRE(rear);
-        // The shortened journey to the rear doors also crosses the building exit.
-        s.execute(sim::cmd::SetPersonBehaviour{team, sim::cmd::BehaviourSetting::EnteredHouse, 0, false, {}});
-        scene.teleport(team, *rear);
         order(team, "EnterCar", rtw);
         REQUIRE(until([&] { return !world.mover(rtw)->transports.empty(); }));
         CHECK(world.mover(rtw)->transports.front() == patient);

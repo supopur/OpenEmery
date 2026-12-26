@@ -1,5 +1,6 @@
 // Police hand signals and vehicle-mounted traffic advisors. The simulation owns both the
 // decision and the driveable route. A light sidecar is optional.
+#include "oe/model/vehicle_type.hpp"
 #include "vehicle_geometry.hpp"
 
 #include <algorithm>
@@ -127,6 +128,15 @@ void Simulation::update_traffic_controls() {
             m.stopped_by_roadblock = false;
             m.halted_time = 0;
             m.queued = false;
+        }
+        // A mission can drive its own getaway on a path. Hold it while
+        // the strip overlaps and let the mission decide how passengers exit.
+        if (!roadblocks_.empty() && !m.gave_up && !m.passengers.empty() &&
+            vehicle_type(m.id) == model::vehicle_type::kGangsterGetaway && hit_strip(m)) {
+            m.stopped_by_roadblock = m.queued = true;
+            m.halted_time = dt_;
+            m.speed = 0;
+            continue;
         }
         m.redirect_retry = std::max(0.f, m.redirect_retry - dt_);
         if (m.redirect_source) {

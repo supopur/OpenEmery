@@ -5,6 +5,78 @@ using namespace oe;
 namespace {
 using test_campaign::Scene;
 
+// The same orders for several suspects, with all officers working at the same time.
+void intercept(Scene& scene, const std::vector<sim::ObjectId>& suspects, sim::ObjectId officer) {
+    const auto& world = scene.world;
+    const auto getaway = world.find_by_name("terroristcar");
+    REQUIRE(getaway);
+    net::Click ground{};
+    ground.position = ground.floor = scene.at(suspects.front());
+    scene.client.send(net::Order{{officer}, "MoveTo", ground});
+    scene.step();
+    REQUIRE(scene.until([&] { return world.mover(getaway)->stopped_by_roadblock; }, 800));
+    REQUIRE(world.mover(getaway)->passengers.size() == suspects.size());
+    const auto stop = scene.at(getaway);
+    struct Patrol {
+        sim::ObjectId suspect, car, cop;
+        Vec3 entry;
+    };
+    std::vector<Patrol> teams;
+    for (const auto suspect : suspects) {
+        REQUIRE(world.mover(suspect));
+        net::CallUnit call;
+        call.service = 1;
+        call.unit = "STW";
+        const auto car = world.next_id();
+        scene.client.send(call);
+        scene.step();
+        REQUIRE(world.mover(car));
+        REQUIRE_FALSE(world.mover(car)->passengers.empty());
+        teams.push_back({suspect, car, world.mover(car)->passengers.front(), scene.at(car)});
+        // Clear the shared entry before requesting another patrol. Otherwise
+        // the server queues it until the first car has driven off the lane.
+        // Use the nearest open parking spot. Officers still need to reach a moving suspect.
+        auto park = stop;
+        park.x += teams.size() % 2 ? 270.f : -270.f;
+        park.y += teams.size() <= 2 ? 180.f : -180.f;
+        const auto bay = scene.s.nearest_free_place(car, park, world.mover(car)->heading, 2000);
+        REQUIRE(bay);
+        scene.teleport(car, *bay);
+    }
+    for (const auto& t : teams) {
+        order(scene, t.car, "EmptyCar", t.car);
+    }
+    for (const auto& t : teams) {
+        REQUIRE(scene.until([&] { return world.mover(t.car)->passengers.empty(); }, 180));
+    }
+    REQUIRE(scene.until([&] { return world.mover(getaway)->passengers.empty(); }, 180));
+    for (const auto& t : teams) {
+        order(scene, t.cop, "Arrest", t.suspect);
+    }
+    for (const auto& t : teams) {
+        CAPTURE(world.name(world.slot(t.suspect)));
+        // A pursuit can cross several blocks. Fail early if the officer
+        // stops chasing without taking the suspect into custody.
+        REQUIRE(scene.until([&] {
+            const auto* cop = world.mover(t.cop);
+            return cop->linked == t.suspect || cop->actions.empty();
+        }, static_cast<int>(60 / scene.s.dt())));
+        REQUIRE(world.mover(t.cop)->linked == t.suspect);
+        order(scene, t.cop, "PutInCar", t.car);
+    }
+    for (const auto& t : teams) {
+        CAPTURE(world.name(world.slot(t.suspect)));
+        REQUIRE(scene.until([&] {
+            return world.mover(t.suspect)->vehicle == t.car || world.mover(t.cop)->actions.empty();
+        }, static_cast<int>(75 / scene.s.dt())));
+        REQUIRE(world.mover(t.suspect)->vehicle == t.car);
+        scene.teleport(t.car, scene.exit.value_or(t.entry));
+        order(scene, t.car, "GoHome", t.car);
+        REQUIRE(scene.until([&] { return !world.exists(t.car); }, 900));
+        REQUIRE_FALSE(world.exists(t.suspect));
+    }
+}
+
 // These scenarios place every responder at its work site and force the casualty transports,
 // fires and air drops (rescue_mission.hpp). Crane, diver, shears and bridge work are orders.
 void rescue_swimmers(Scene& scene, std::size_t expected) {
@@ -132,8 +204,7 @@ TEST_CASE("campaign: Mission 14 derailment rescue objectives with forced setup" 
         const auto pad = scene.s.jumppad_target(house);
         REQUIRE(pad);
         const auto ff = force_spawn(scene, "mod:Prototypes/Persons/Fire Department/firefightermask.e4p", house);
-        // Approach from beside the target so the scripted retreat has a direction.
-        scene.teleport(ff, {pad->x + 100, pad->y, pad->z});
+        scene.teleport(ff, *pad);
         scene.s.execute(sim::cmd::SetEquipment{ff, model::kEquipJumppad});
         order(scene, ff, "UseJumppad", house);
         REQUIRE(scene.until([&] { return !scene.world.mover(person)->house; }, 180));
@@ -158,7 +229,21 @@ TEST_CASE("campaign: Mission 15 summit rescue objectives with forced setup" *
         }
         REQUIRE_FALSE(suspects.empty());
         force_air_drops(scene);
-        test_campaign::player_escort_all(scene, suspects);
+        const auto& paths = scene.s.paths();
+        const auto route = std::ranges::find(paths, "path_terroristcar", &sim::Simulation::MapPath::name);
+        REQUIRE(route != paths.end());
+        REQUIRE(route->points.size() >= 2);
+        const auto stop = route->points[1];
+        const auto officer = scene.world.next_id();
+        scene.s.execute(sim::cmd::Spawn{sim::ObjectKind::Person, "mod:Prototypes/Persons/Police/policeman_m.e4p",
+                                        "", stop, 0, sim::kHostPlayer});
+        scene.s.execute(sim::cmd::SetEquipment{officer, model::kEquipRoadblock});
+        net::Click ground{};
+        ground.position = ground.floor = stop;
+        scene.client.send(net::Order{{officer}, "UseRoadBlock", ground});
+        scene.step();
+        REQUIRE(scene.until([&] { return scene.s.has_roadblock(); }, 120));
+        intercept(scene, suspects, officer);
         force_release(scene, true);
         clear_scene(scene);
     });

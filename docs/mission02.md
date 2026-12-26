@@ -15,11 +15,14 @@ no civilian deaths. It checks the GTF selection prompts and four masked
 firefighters acquiring and connecting hoses. They attack one fire each,
 then reinforce the warehouse as lines become available. One firefighter
 returns the hose, collects an axe, enters the warehouse and forces the office
-door with a client click on the inner door. Three ambulance crews receive
-Heal, Lift, EnterCar and GoHome orders. Doctors withdraw from the smoke after
-stabilizing each patient. All responders and vehicles come from paid dispatches.
-The test skips travel to the equipment lockers and places hose crews at
-the working distance for this yard. After a lift it moves the stretcher team
-out of the building to the ambulance rear doors, clearing the indoor state
-as part of that move. It skips the optional explosion sequence. The [fire model](fire.md) explains how a directed
-stream now works through the individual fire points on the building.
+door with a client click on the inner door. That firefighter puts the axe
+away and carries each casualty outside. The patient's room and indoor flag
+now follow the carrier through doorways. A doctor stabilizes the casualty
+outside. A stretcher team walks to the patient and boards the ambulance
+through player orders. GoHome takes each patient off the map.
+
+All responders and vehicles come from paid dispatches. The test shortens
+vehicle journeys by placing the truck and ambulances at the incident and
+returning the loaded ambulances to the exit. It skips the optional explosion
+sequence. The [fire model](fire.md) explains how a directed stream works
+through the individual fire points on the building.

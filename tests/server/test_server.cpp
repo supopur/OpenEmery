@@ -1100,12 +1100,14 @@ TEST_CASE("server: Montana dispatches an engineer and clears the electric box ca
     REQUIRE(world.mover(van));
     REQUIRE(world.mover(van)->passengers.size() == 1);
     const auto engineer = world.mover(van)->passengers.front();
-    // Skip travel, but use the actual passenger, exit command and scenery click.
-    s.execute(sim::cmd::ClearActions{van});
-    s.execute(sim::cmd::SetHidden{van, false});
-    auto at = position;
-    at.x -= 400;
-    s.execute(sim::cmd::SetPosition{van, at});
+    // Wait for the mod's dispatched truck to reach the scene before unloading.
+    const auto arrived = [&] {
+        const auto at = world.position(world.slot(van));
+        return !(world.flags(world.slot(van)) & (sim::kHidden | sim::kUnplaced)) &&
+               std::hypot(position.x - at.x, position.y - at.y) < 1000;
+    };
+    for (int i = 0; i < static_cast<int>(120 / s.dt()) && !arrived(); ++i) s.tick();
+    REQUIRE(arrived());
     host.client->send(net::Order{{van}, "EmptyCar", {}, true, 0});
     step(*game, {&host}, 2);
     for (int i = 0; i < 100 && world.mover(engineer)->vehicle; ++i) s.tick();
@@ -1122,8 +1124,19 @@ TEST_CASE("server: Montana dispatches an engineer and clears the electric box ca
         return a.type == sim::Action::Type::Order && a.mode == static_cast<unsigned>(sim::OrderKind::Use) &&
                a.other == box;
     }));
-    // Give the engineer time to walk and work, then allow the mission's interval timer to close the call.
-    for (int i = 0; i < 1200 && s.has_mission_objective("OBJECTIVE_EBOX"); ++i) s.tick();
+    const auto working = [&] {
+        const auto& queue = world.mover(engineer)->actions;
+        return !queue.empty() && queue.front().type == sim::Action::Type::Order &&
+               queue.front().mode == static_cast<unsigned>(sim::OrderKind::Use) && queue.front().phase == 1;
+    };
+    for (int i = 0; i < static_cast<int>(30 / s.dt()) && !working(); ++i) s.tick();
+    REQUIRE(working());
+    const auto started = s.time();
+    while (working() && s.time() - started < 17) s.tick();
+    CHECK(s.time() - started == doctest::Approx(15).epsilon(0.02));
+    // The mission checks the objective on a separate interval timer.
+    for (int i = 0; i < static_cast<int>(10 / s.dt()) && s.has_mission_objective("OBJECTIVE_EBOX"); ++i)
+        s.tick();
     for (const auto& error : errors) MESSAGE(error);
     CHECK(errors.empty());
     CHECK_FALSE(s.has_mission_objective("OBJECTIVE_EBOX"));
