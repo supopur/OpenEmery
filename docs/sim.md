@@ -180,7 +180,8 @@ Chain 4 of [legacy/scripts.md](legacy/scripts.md) (`src/sim/src/equipment.cpp`, 
   (`model::Equipment`; 0 = nothing). `Simulation::equipment()`.
 - **Jump pads.** A firefighter within reach of the open house's target checks space at their
   feet for the fully inflated pad. The check ignores the firefighter. A blocked placement leaves
-  the pad in hand. After the `putobj03` clip the firefighter can walk away empty-handed.
+  the pad in hand. Interrupting `putobj03` keeps the pad and reports its equipment ID
+  to the mission. After the clip the firefighter can walk away empty-handed.
   The packed model waits for everyone including the firefighter to clear the area before
   starting `blowup`. Only the start needs clearance. The house keeps one pad ID through
   installation, use and packing. `HasJumppad` covers all three phases. `GetJumppadID` returns

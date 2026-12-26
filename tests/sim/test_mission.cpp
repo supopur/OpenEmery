@@ -879,3 +879,26 @@ TEST_CASE("sim mission: rescue dogs keep squad drain but count as animal casualt
     CHECK(sim.mission_counter("Person deaths") == 1);
     CHECK(sim.mission_counter("Dead Persons") == 1);
 }
+
+TEST_CASE("sim mission: interrupting jump pad placement reports the equipment in hand") {
+    SimSetup setup;
+    setup.units["house"].jumppad_target = Vec3{};
+    Simulation sim(setup);
+    Calls calls;
+    calls.attach(sim);
+    const auto house = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::OpenHouse, "house", {}, {}, 0, kNoPlayer});
+    const auto worker = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "worker", {}, {}, 0, kNoPlayer});
+    sim.execute(cmd::SetEquipment{worker, model::kEquipJumppad});
+    sim.execute(cmd::UseEquipment{worker, house, 0, {}});
+    sim.tick();
+    sim.execute(cmd::ClearActions{worker});
+    sim.tick();
+    const auto aborted = calls.of(MissionCall::Kind::AbortAction);
+    REQUIRE(aborted.size() == 1);
+    CHECK(aborted.front().name == "EActionUseEquipment");
+    CHECK(aborted.front().params[2] == model::kEquipJumppad);
+    CHECK(sim.equipment(worker) == model::kEquipJumppad);
+    CHECK_FALSE(sim.house_jumppad(house));
+}

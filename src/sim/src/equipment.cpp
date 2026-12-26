@@ -859,7 +859,8 @@ void Simulation::equipment_step(Mover& m, Action& a) {
             }
             a.value -= dt_;
             if (a.value > 0.00001f) break;
-            a.path = m.equipment; // preserve the item for the equipment callback
+            a.phase = 2; // The callback needs the item ID after handoff.
+            a.path = m.equipment;
             const ObjectId object = world_.next_id();
             cmd::Spawn spawn;
             spawn.prototype = setup_.compat.deployed_jumppad;
