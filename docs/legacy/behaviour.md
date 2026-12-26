@@ -562,7 +562,8 @@ siren raises the response level further.
   in `oe-game`, off with `oe-viewer --no-full-response`), off sets None; `SetResponse` sets the
   blue lights. Within `kResponseRules.siren_off_distance` of the route end a siren drops to
   Lights and the speed is capped at `approach_speed` of top speed (both **likely** values).
-  Faster driving and right of way while responding are not implemented yet.
+  Faster driving and junction right-of-way rules while responding are not implemented yet;
+  traffic yielding, queue overtaking, and centre-lane driving apply to `LightsAndSiren`.
 
 Sirens with BFERF and KH (play observation, 2026-12-15, **confirmed**): the sound ends when the
 vehicle arrives or stops moving, the blue lights stay; nothing turns it off on the

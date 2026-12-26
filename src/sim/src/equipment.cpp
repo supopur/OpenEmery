@@ -736,8 +736,10 @@ void Simulation::equipment_step(Mover& m, Action& a) {
                 apply(CommandMessage{kSystemPlayer, sp});
                 if (world_.exists(rb)) {
                     roadblocks_.push_back(rb);
+                    m.equipment = 0;
+                } else {
+                    ok = false;
                 }
-                m.equipment = 0;
             } else {
                 ok = false;
             }

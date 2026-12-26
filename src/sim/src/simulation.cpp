@@ -591,6 +591,26 @@ Simulation::Simulation(const model::Map& map, const SimSetup& setup) : Simulatio
     if (!nav_mesh_.empty()) {
         walk_batch_ = std::make_shared<WalkBatch>();
         nav_scratch_ = std::make_unique<NavMeshScratch>();
+    } else if (!interior_houses_.empty()) {
+        // No navmesh was built to enforce interior walls: restore footprint/shape obstacles
+        // for open houses so they do not become walk-through.
+        for (const Footprint& f : building_footprints_) {
+            if (!f.shaped && interior_houses_.contains(f.id.value)) {
+                add_walk_obstacle(f.id, {f.x, f.y, house_extent(f.half_length), house_extent(f.half_width), f.heading});
+            }
+        }
+        for (std::size_t i = 0; i < map.objects.size(); ++i) {
+            const auto& o = map.objects[i];
+            if (kind_of(o.kind) != ObjectKind::OpenHouse || !map_ids[i] ||
+                !interior_houses_.contains(map_ids[i].value)) {
+                continue;
+            }
+            if (const auto found = setup_.collision.find(lower_ascii(o.prototype));
+                found != setup_.collision.end() && !found->second.empty()) {
+                add_walk_shapes(map_ids[i], found->second);
+            }
+        }
+        interior_houses_.clear();
     }
 }
 
@@ -2036,6 +2056,11 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetHidden>) {
                 if (check(c.object)) {
+                    if (!c.hidden) {
+                        if (const Mover* mv = world_.mover(c.object); mv && (mv->vehicle || mv->loaded_on)) {
+                            return; // passengers and loaded units stay hidden until they disembark
+                        }
+                    }
                     const std::uint32_t s = world_.slot(c.object);
                     const std::uint32_t f = world_.flags(s);
                     world_.set_flags(s, c.hidden ? f | kHidden : f & ~kHidden);
@@ -2320,7 +2345,9 @@ void Simulation::apply(const CommandMessage& msg) {
                 }
             } else if constexpr (std::is_same_v<T, cmd::SetResponse>) {
                 if (check_mover(c.object)) {
-                    world_.mover(c.object)->response = c.response;
+                    Mover* mv = world_.mover(c.object);
+                    mv->response = c.response;
+                    mv->response_approached = false;
                     LightState& l = world_.edit_lights(c.object);
                     const std::uint16_t before = l.groups();
                     l.blue = c.response != Response::None;
@@ -2512,11 +2539,13 @@ void Simulation::apply(const CommandMessage& msg) {
                                 (mv->response == Response::None ||
                                  (setup_.blue_lights_full_response && mv->response == Response::Lights))) {
                                 mv->response = active;
+                                mv->response_approached = false;
                             } else if (c.value == 0) {
                                 if (mv->response != Response::None) {
                                     world_.events().raise({"ResponseInterrupted", c.object, {}, 0, 0, 0.0f, {}, 0});
                                 }
                                 mv->response = Response::None;
+                                mv->response_approached = false;
                             }
                         }
                     }
@@ -5555,7 +5584,11 @@ bool Simulation::drive(Mover& m) {
     const bool approaching = !chasing && m.response != Response::None && to_end < cutoff;
     if (approaching && m.response == Response::LightsAndSiren) {
         m.response = Response::Lights;
+        m.response_approached = true;
         world_.events().raise({"ResponseApproach", m.id, {}, 0, 0, to_end, {}, 0});
+    } else if (!approaching && m.response_approached && m.response == Response::Lights) {
+        m.response = Response::LightsAndSiren;
+        m.response_approached = false;
     }
     const float err = wrap_angle(heading_to(pos, aim) - m.heading);
     // Reversing: a point close behind (within 70 degrees of straight back) is driven to

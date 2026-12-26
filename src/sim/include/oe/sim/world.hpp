@@ -240,6 +240,7 @@ struct Mover {
     float speed = 0;   // current, along the heading (negative: backing up)
     float heading = 0; // radians around +Z, 0 along +X
     Response response = Response::None;
+    bool response_approached = false; // dropped from LightsAndSiren on approach; restored on next trip
 
     std::vector<Action> actions; // front: the current action
     // An action kept going while the person walks (docs/sim.md "Move keeps the action"): a

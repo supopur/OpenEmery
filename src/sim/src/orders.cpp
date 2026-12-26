@@ -559,6 +559,10 @@ void Simulation::order_step(Mover& m, Action& a) {
             break;
         }
         if (is_roadblock(a.other)) {
+            if (world_.kind(m.slot) != ObjectKind::Person || hose_of(m.id)) {
+                finish_action(m, false);
+                break;
+            }
             std::erase(roadblocks_, a.other);
             remove_object(a.other);
             m.equipment = model::kEquipRoadblock;

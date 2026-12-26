@@ -666,3 +666,25 @@ TEST_CASE("local driving: blue_lights_full_response promotes blue lights to Ligh
         CHECK(m->response == Response::None);
     }
 }
+
+TEST_CASE("local driving: full siren response drops on approach and restores on the next trip") {
+    auto map = test::flat_map();
+    test::add_street(map, {{-1900, 0, 0}, {1900, 0, 0}}, 170);
+    map.objects.push_back(placed(model::MapObjectKind::Vehicle, 7, {-1800, -85, 0}));
+    SimSetup setup;
+    setup.blue_lights_full_response = true;
+    Simulation sim(map, std::move(setup));
+    const ObjectId id{7};
+    sim.submit(cmd::SetOwner{id, PlayerId{1}});
+    sim.submit(cmd::SetLight{id, LightKind::Blue, 1});
+    sim.submit(cmd::MoveTo{id, {-1000, -85, 0}});
+    for (int i = 0; i < 10; ++i) {
+        sim.tick();
+    }
+    const Mover* m = sim.world().mover(id);
+    REQUIRE(m != nullptr);
+    CHECK(m->response == Response::Lights);
+    sim.submit(cmd::MoveTo{id, {1800, -85, 0}});
+    sim.tick();
+    CHECK(m->response == Response::LightsAndSiren);
+}

@@ -589,12 +589,18 @@ NavMesh NavMesh::build(const model::Map& map, const Options& options) {
             }
         }
     }
+    auto mesh_valid = [&](const WalkMesh& m) {
+        return std::all_of(m.vertices.begin(), m.vertices.end(), [&](const Vec3& v) {
+            return std::isfinite(v.x) && std::isfinite(v.y) && std::isfinite(v.z) &&
+                   valid(v.x) && valid(v.y) && valid(v.z);
+        });
+    };
     for (const auto& m : options.meshes) {
+        if (!mesh_valid(m)) {
+            continue;
+        }
         for (const auto& v : m.vertices) {
-            if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z) ||
-                !valid(v.x) || !valid(v.y) || !include(v.z)) {
-                return {};
-            }
+            include(v.z);
         }
     }
     bottom -= kVertical;
@@ -647,7 +653,7 @@ NavMesh NavMesh::build(const model::Map& map, const Options& options) {
     impl->ny = ny;
     impl->inputs.resize(nx * ny);
     for (const auto& m : options.meshes) {
-        if (m.vertices.empty() || m.indices.size() < 3 || m.indices.size() % 3 != 0) {
+        if (!mesh_valid(m) || m.vertices.empty() || m.indices.size() < 3 || m.indices.size() % 3 != 0) {
             continue;
         }
         bool indices_ok = true;
