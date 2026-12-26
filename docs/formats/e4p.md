@@ -310,8 +310,7 @@ Read by `codec::legacy::unit_prototype()` (`src/codec/src/legacy/units.cpp`) int
   followed by the end, a space or a digit, and does not contain "sign" (**likely**:
   base `hydrant01.e4p` is "Hydrant 1"; mods have "Hydrant 2", KH "Hydrant 2 open"; the
   signs "Hydrant Sign" and "Hydrantenschild" and KH's vehicle "Z Hydrant" are left out).
-  Whether signs
-  also behave as usable hose connections in play is **unknown**.
+  Whether signs also behave as usable hose connections in play is **unknown**.
 - Jump pads (**confirmed** for the two base equipment prototypes). The deployed cushion
   has `Name` equal to `Jump Pad 02`, ignoring case. `Jump Pad 01` is the packed model.
   The server also recognizes the placement prototype configured by

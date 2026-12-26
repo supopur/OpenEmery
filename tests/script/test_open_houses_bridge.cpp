@@ -133,6 +133,17 @@ int TestOpenLockedDoor()
     return mask;
 }
 
+int LeaveWithInvalidHouse()
+{
+    OpenHouseList list("TestHouse");
+    OpenHouse *bad = list.GetOpenHouse(5);
+    if (bad->IsValid()) return 0;
+    PersonList squad = list.GetOpenHouse(0)->GetSquadPersonsInside();
+    Person *p = squad.GetPerson(0);
+    p->PushActionLeaveHouse(ACTION_NEWLIST, bad);
+    return 1;
+}
+
 int TestPersonsInside()
 {
     int mask = 0;
@@ -203,6 +214,10 @@ TEST_CASE("OpenHouse list, doors, ceiling and persons inside bridge") {
 
     CHECK(call_int(host, *sid, "TestPersonsInside") == 127);
 
+    REQUIRE(call_int(host, *sid, "LeaveWithInvalidHouse") == 1);
+    sim.tick();
+    CHECK(sim.world().mover(ff)->house == house);
+    CHECK(sim.world().mover(ff)->actions.empty());
     sim.execute(cmd::LeaveHouse{ff, house, ActionInsert::NewList});
     for (int i = 0; i < 60; ++i) sim.tick();
     CHECK_FALSE((sim.world().flags(sim.world().slot(house)) & kRoofOff) != 0);

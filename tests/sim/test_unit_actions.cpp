@@ -430,6 +430,9 @@ TEST_CASE("unit actions: AddPassenger seats a person at once, until the vehicle 
     REQUIRE(first);
     CHECK(first->vehicle == rtw);
     CHECK((sim.world().flags(first->slot) & kHidden) != 0);
+    sim.execute(cmd::SetHidden{crew.front(), false});
+    CHECK((sim.world().flags(first->slot) & kHidden) != 0);
+    CHECK(first->vehicle == rtw);
     CHECK(distance_xy(pos(sim, crew.front()), pos(sim, rtw)) < 1);
     CHECK_FALSE(sim.world().mover(crew.back())->vehicle); // no seat left
     sim.execute(cmd::AddPassenger{rtw, crew.front()}); // already inside: nothing changes

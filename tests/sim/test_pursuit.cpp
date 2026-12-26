@@ -394,6 +394,39 @@ TEST_CASE("sim pursuit: fleeing vehicle brakes for sharp corners and does not st
     CHECK(max_stall < 2.0f);
 }
 
+TEST_CASE("sim pursuit: recovering an installed strip requires free hands") {
+    Simulation s(block_map(), {});
+    const Vec3 at{-1035, -400, 0};
+    const auto officer = s.world().next_id();
+    s.execute(cmd::Spawn{ObjectKind::Person, "", "officer", at, 0, PlayerId{1}});
+    s.execute(cmd::SetEquipment{officer, model::kEquipRoadblock});
+    const auto strip = s.world().next_id();
+    cmd::UseEquipment place;
+    place.person = officer;
+    place.point = at;
+    place.seconds = 0.1f;
+    s.execute(place);
+    for (int i = 0; i < 10; ++i) s.tick();
+    REQUIRE(s.is_roadblock(strip));
+    CHECK(s.equipment(officer) == 0);
+
+    cmd::PushOrder pickup;
+    pickup.object = officer;
+    pickup.kind = OrderKind::PickUp;
+    pickup.target = strip;
+    s.execute(cmd::SetEquipment{officer, model::kEquipFireAxe});
+    s.execute(pickup);
+    for (int i = 0; i < 10; ++i) s.tick();
+    CHECK(s.world().mover(officer)->actions.empty());
+    CHECK(s.is_roadblock(strip));
+    CHECK(s.equipment(officer) == model::kEquipFireAxe);
+    s.execute(cmd::SetEquipment{officer, 0});
+    s.execute(pickup);
+    for (int i = 0; i < 10; ++i) s.tick();
+    CHECK_FALSE(s.world().exists(strip));
+    CHECK(s.equipment(officer) == model::kEquipRoadblock);
+}
+
 TEST_CASE("sim pursuit: spikestrip stops a chased getaway and civilian-type cars with gangsters bail out") {
     Simulation s(block_map(), {});
     // The getaway turns from east into the northbound lane, passing x = -1035 at the strip.

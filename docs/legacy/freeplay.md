@@ -243,6 +243,13 @@ Common child elements on every `<EFP*>` block (all use `value="..."`):
 | `EFPBecomingMurderer` | `ID_SUPERV_EVENT39` | `MaxDistanceToVictim` (`25.0`) | Civilian becomes murderer and attacks nearby victim (**likely**). Absent in `base_mp`. |
 | `EFPEarthquake` | `ID_SUPERV_EVENT16` | `AverageNumberOfBurningHouses`, `AverageNumberOfInjuredPersons`, `CameraShakeDuration`, `CameraShakeStrength` | Schedules house fires and injuries separately over the shake duration. Active in all 8. |
 
+**Lightning radius is uncertain.** The installed base `fp_params_endless.xml`
+labels `DamageRadius` in metres and supplies 25 with 100 search rounds.
+OpenEmery compares that number directly to scene distances. The fallback
+value of 5 applies only if the field is absent. Multiplying every distance
+by a single scale would change this search and several unrelated event
+types. A controlled comparison of strike locations is still needed.
+
 ### B. Base multiplayer-only events (4 in `base_mp`; 2 adopted by BFERF/KH)
 
 | Event tag | `SupervisorStart` | Sub-parameters | Availability & behaviour |
