@@ -219,6 +219,9 @@ void Simulation::apply_crowd(const cmd::SetCrowd& c) {
     case CrowdOp::Rioter:
     case CrowdOp::Calm: break; // above
     case CrowdOp::Remove:
+        for (auto who : cr->members) {
+            if (auto* m = world_.mover(who)) m->equipment &= ~kDemoSignMask;
+        }
         world_.events().raise({"CrowdEnded", cr->leader, {}, cr->id, 0, cr->mood, {}, 0});
         std::erase_if(npc_.crowds, [&](const Crowd& x) { return x.id == c.crowd; });
         break;
@@ -643,6 +646,10 @@ void Simulation::update_freeplay_crowds() {
         }
         if (!fc.escalated && c->mood >= 1.0f && c->leader) {
             fc.escalated = true;
+            if (fc.chant_sound) {
+                apply(CommandMessage{kSystemPlayer, cmd::StopSound{fc.chant_sound}});
+                fc.chant_sound = 0;
+            }
             c->recruit_riot = static_cast<std::int8_t>(RiotKind::Stones);
             make_rioter(c->leader, RiotKind::Molotovs);
             for (const ObjectId member : c->members) {
@@ -664,8 +671,10 @@ void Simulation::update_freeplay_crowds() {
             if (fc.chant_cooldown <= 0.f) {
                 const auto& chants = setup_.demonstration_chants;
                 const auto& [clip, seconds] = chants[rng_index(freeplay_.rng, chants.size())];
+                const auto sound = next_sound_id();
                 apply(CommandMessage{kSystemPlayer,
                                      cmd::PlaySound{clip, *centre, true, false, seconds, c->leader}});
+                fc.chant_sound = next_sound_id() != sound ? sound : 0;
                 fc.chant_cooldown = seconds;
             }
         }

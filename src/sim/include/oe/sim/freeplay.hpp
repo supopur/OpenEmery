@@ -246,6 +246,8 @@ struct FreeplayState {
         double due = 0;
         float interval = 0, radius = 0;
         ObjectId charge;
+        float previous_resistance = 0;
+        bool added_shootable = false;
     };
     std::map<std::int32_t, TimedIncident> incidents;
     struct Earthquake {

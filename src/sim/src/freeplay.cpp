@@ -15,6 +15,8 @@
 namespace oe::sim {
 namespace {
 
+constexpr std::uint32_t kShootable = 1u << 8;
+
 bool is_fire_event(std::string_view type) {
     return type == "EFPForestFire";
 }
@@ -445,7 +447,15 @@ bool Simulation::apply_freeplay(const CommandMessage& msg) {
             for (const auto id : freeplay_.electrical->patients) freeplay_.rescued.erase(id);
             freeplay_.electrical.reset();
         }
-        freeplay_.incidents.erase(c->id);
+        if (auto incident = freeplay_.incidents.extract(c->id);
+            incident && it->type == "EFPRabidDog" && persons_.find(it->target)) {
+            const auto& dog = incident.mapped();
+            apply(CommandMessage{kSystemPlayer, cmd::SetPersonResistance{
+                it->target, InjuryReason::Energy, dog.previous_resistance}});
+            if (dog.added_shootable)
+                apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{
+                    it->target, object_flags(it->target) & ~kShootable}});
+        }
         freeplay_.flash_fires.erase(c->id);
         if (auto people = freeplay_.casualties.extract(c->id)) {
             for (const auto id : people.mapped()) {
@@ -662,6 +672,7 @@ void Simulation::update_freeplay() {
                 called_off = true;
             }
             if (resolved) {
+                if (fc->chant_sound) apply(CommandMessage{kSystemPlayer, cmd::StopSound{fc->chant_sound}});
                 npc_.freeplay_crowds.erase(fc);
             }
         } else if (ev.type == kBreakdown) {
@@ -1315,8 +1326,6 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
             pos = world_.position(world_.slot(dog));
             if (const auto victim = nearby_civilian(pos, radius)) {
                 target = dog;
-                apply(CommandMessage{kSystemPlayer, cmd::SetPersonResistance{
-                    dog, InjuryReason::Energy, def.param_float("Resistance", 10000)}});
                 apply(CommandMessage{kSystemPlayer, cmd::FistFight{dog, victim, false, ActionInsert::NewList}});
                 break;
             }
@@ -1364,8 +1373,14 @@ void Simulation::spawn_freeplay_event(const model::FreeplayEventDef& def) {
                                        std::clamp(def.param_float("MaxDistance", 50), 0.f, 500.f) * 100,
                                        {}};
         } else if (def.name == "EFPRabidDog") {
-            freeplay_.incidents[id] = {time(), .5f, std::clamp(def.param_float("MaxDistance", 50), 0.f, 500.f) * 100,
-                                       {}};
+            const auto flags = object_flags(target);
+            const auto resistance = persons_.find(target)->resistance[static_cast<std::size_t>(InjuryReason::Energy)];
+            freeplay_.incidents[id] = {time(), .5f,
+                std::clamp(def.param_float("MaxDistance", 50), 0.f, 500.f) * 100, {},
+                resistance, !(flags & kShootable)};
+            apply(CommandMessage{kSystemPlayer, cmd::SetPersonResistance{
+                target, InjuryReason::Energy, def.param_float("Resistance", 10000)}});
+            apply(CommandMessage{kSystemPlayer, cmd::SetObjectFlags{target, flags | kShootable}});
         } else if (def.name == "EFPBomber") {
             freeplay_.incidents[id] = {time() + bomber_fuse, 0.f, 0.f, charge};
         }
