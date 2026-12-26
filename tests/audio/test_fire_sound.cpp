@@ -233,6 +233,18 @@ TEST_CASE("fires are not heard far away") {
     CHECK(engine.voices_playing() == 0);
 }
 
+TEST_CASE("rotor dust does not add a second voice to the helicopter sound") {
+    Engine engine(offline());
+    FireSounds sounds(engine, synthesized());
+    FireFrame frame;
+    frame.events.push_back({oe::model::FireEventKind::RotorDust, {100, 0, 0}});
+    Listener listener;
+    sounds.update(frame, listener, 0.016f);
+    frame.clear();
+    sounds.update(frame, listener, 0.1f);
+    CHECK(sounds.stats().events_played == 0);
+}
+
 TEST_CASE("reactions are heard: a flare-up and an arc") {
     Engine engine(offline());
     FireSounds sounds(engine, synthesized());

@@ -1,3 +1,5 @@
+#include "oe/codec/legacy/particle.hpp"
+#include "oe/vfs/vfs.hpp"
 #include "oe/render/fire.hpp"
 #include "oe/render/instances.hpp"
 #include "oe/render/math.hpp"
@@ -7,6 +9,8 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstdlib>
+#include <filesystem>
 #include <set>
 
 using namespace oe;
@@ -462,6 +466,57 @@ TEST_CASE("reactions: a flare-up throws flames and lights the scene; an arc flas
     frame.events.clear();
     arc.update(frame, view, 2, 0.016f);
     CHECK(arc.lights().empty()); // a short flash
+}
+
+TEST_CASE("rotor dust replaces only the previous burst from that helicopter") {
+    FireEffects fx;
+    model::FireFrame frame;
+    const auto view = view_at({0, -1500, 1200}, {});
+    model::FireEvent dust{model::FireEventKind::RotorDust, {}, 0};
+    dust.source = 4;
+    frame.events.push_back(dust);
+    dust.source = 5;
+    frame.events.push_back(dust);
+    fx.update(frame, view, 0, 0.05f);
+    CHECK(count_kind(fx.particles(), ParticleKind::Smoke) == 2);
+    dust.position.x = 100;
+    frame.events = {dust};
+    fx.update(frame, view, 1, 0.05f);
+    CHECK(count_kind(fx.particles(), ParticleKind::Smoke) == 2);
+    frame.clear();
+    fx.update(frame, view, 4, 0.05f);
+    CHECK(fx.particles().emitters.empty());
+}
+
+TEST_CASE("base rotor dust plays the mounted layers once and respects delayed starts" *
+          doctest::skip(std::getenv("OE_GAME_DIR") == nullptr)) {
+    auto root = std::filesystem::path(std::getenv("OE_GAME_DIR"));
+    if (std::filesystem::is_directory(root / "Data")) root /= "Data";
+    auto mount = vfs::DirectoryMount::open(root);
+    REQUIRE(mount);
+    vfs::Vfs fs;
+    fs.add_mount("base", std::move(*mount));
+    auto data = fs.read("mod:Emitters/helidust01.xml");
+    REQUIRE(data);
+    auto layers = codec::legacy::read_particle_effect(*data);
+    REQUIRE(layers);
+    auto lib = std::make_shared<render::ParticleLibrary>();
+    for (auto& layer : *layers) {
+        REQUIRE(fs.exists(layer.texture));
+        lib->add("helidust01", layer, 0);
+    }
+    FireEffects fx;
+    fx.set_library(lib);
+    const auto view = view_at({0, -1500, 1200}, {});
+    model::FireFrame frame;
+    frame.events.push_back({model::FireEventKind::RotorDust, {100, 0, 0}});
+    fx.update(frame, view, 0, 0.05f);
+    CHECK(count_kind(fx.particles(), ParticleKind::Authored) == 1);
+    frame.clear();
+    fx.update(frame, view, 0.55, 0.05f);
+    CHECK(count_kind(fx.particles(), ParticleKind::Authored) > 1);
+    fx.update(frame, view, 13, 0.05f);
+    CHECK(fx.particles().emitters.empty());
 }
 
 TEST_CASE("authored fire layers respect delay, lifetime and hose impact") {

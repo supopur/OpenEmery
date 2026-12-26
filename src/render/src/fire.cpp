@@ -1040,6 +1040,20 @@ void FireEffects::add_burst(const Burst& b, const FireView& view, double time, s
         return p;
     };
     switch (ev.kind) {
+    case model::FireEventKind::RotorDust: {
+        if (library_ && add_effect("helidust01", particle_hash(ev.source), ev.position, 0, view, group, age))
+            return;
+        // A small, short-lived dust cloud for maps without an authored emitter.
+        if (age >= 3) return;
+        Pending& dust = burst(ParticleKind::Smoke, 48, 0, 0.8f, 2.2f);
+        set4(dust.e.origin, ev.position, 90);
+        set4(dust.e.velocity, Vec3{0, 0, 60}, 160);
+        set4(dust.e.accel, settings_.wind * 0.25f, 0.6f);
+        set4(dust.e.shape, 30, 450, 2.2f, 0);
+        set4(dust.e.color0, Vec3{0.51f, 0.47f, 0.41f}, 0.09f);
+        set4(dust.e.color1, Vec3{0.67f, 0.63f, 0.57f}, 0);
+        return;
+    }
     case model::FireEventKind::AirDrop:
         if (library_) add_effect("watercloud01", seed, ev.position + Vec3{0, 0, 350}, 0, view, group, age);
         return;
@@ -1364,7 +1378,12 @@ void FireEffects::update(const model::FireFrame& fires, const FireView& view, do
     frame_.time = static_cast<float>(std::fmod(time, 4096.0));
     stats_.fires = static_cast<std::uint32_t>(fires.emitters.size());
     for (const auto& ev : fires.events) {
-        bursts_.push_back({ev, time});
+        if (ev.kind == model::FireEventKind::RotorDust) {
+            std::erase_if(bursts_, [&](const Burst& b) {
+                return b.event.kind == ev.kind && b.event.source == ev.source;
+            });
+        }
+        bursts_.push_back({ev, time - ev.age});
     }
     // Bursts end when their longest particles have died.
     std::erase_if(bursts_, [&](const Burst& b) { return time - b.start > 12.0; });

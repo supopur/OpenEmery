@@ -334,6 +334,23 @@ TEST_CASE("fire frame: the snapshot keeps the last fire events, numbered, whatev
     CHECK(newest == s.recent_fire_events[1].seq);
 }
 
+TEST_CASE("fire frame: rotor dust keeps its original location, age and sequence") {
+    Snapshot s;
+    s.time = 21;
+    s.recent_fire_events.push_back({1, event::RotorDust{ObjectId{42}, {}, 1}});
+    s.recent_fire_events.push_back({2, event::RotorDust{ObjectId{42}, {300, 200, 80}, 20.25}});
+    model::FireFrame frame;
+    const auto seen = write_fire_frame(s, kNoPlaces, 0, frame);
+    REQUIRE(frame.events.size() == 1);
+    const auto& burst = frame.events.front();
+    CHECK(burst.kind == model::FireEventKind::RotorDust);
+    CHECK(burst.position.z == 80);
+    CHECK(burst.source == 42);
+    CHECK(burst.age == 0.75f);
+    write_fire_frame(s, kNoPlaces, seen, frame);
+    CHECK(frame.events.empty());
+}
+
 TEST_CASE("fire frame: aircraft water drop plays once across snapshots") {
     Snapshot s;
     s.recent_fire_events.push_back({1, event::AirDrop{{200, 100, 0}}});

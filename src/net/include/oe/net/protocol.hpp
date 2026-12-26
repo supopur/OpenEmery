@@ -57,7 +57,8 @@ namespace oe::net {
 // 59: message group commands can address an individual person.
 // 60: a flash command can also end the current flash.
 // 61: scripts hold light and colour settings (OELook, cmd::SetLook).
-inline constexpr std::uint32_t kProtocolVersion = 61;
+// 62: rotor dust at startup and touchdown in the recent effects stream.
+inline constexpr std::uint32_t kProtocolVersion = 62;
 inline constexpr std::uint8_t kMaxLobbySeats = 16;
 
 // One team per frozen seat. Zero is private, including between two zeroes.

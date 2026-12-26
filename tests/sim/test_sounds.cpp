@@ -54,6 +54,11 @@ TEST_CASE("sounds: a helicopter starts, loops in flight and shuts down without d
     CHECK(start.path.ends_with("/Rotor02.wav"));
     REQUIRE(snapshot.child_states.size() == 1);
     CHECK(snapshot.child_states.front().animation == "start");
+    REQUIRE(snapshot.recent_fire_events.size() == 1);
+    const auto* dust = std::get_if<event::RotorDust>(&snapshot.recent_fire_events.front().event);
+    REQUIRE(dust);
+    CHECK(dust->aircraft == id);
+    CHECK(dust->position == Vec3{});
     SUBCASE("interrupted before liftoff") {
         sim.execute(cmd::ClearActions{id});
         sim.tick();
@@ -81,11 +86,43 @@ TEST_CASE("sounds: a helicopter starts, loops in flight and shuts down without d
         REQUIRE(sim.sounds().size() == 1);
         CHECK(sim.sounds().front().path.ends_with("/Rotor03.wav"));
         CHECK_FALSE(sim.sounds().front().loop);
+        sim.write_snapshot(snapshot);
+        REQUIRE(snapshot.recent_fire_events.size() == 2);
+        const auto* landing = std::get_if<event::RotorDust>(&snapshot.recent_fire_events.back().event);
+        REQUIRE(landing);
+        CHECK(landing->position.x == doctest::Approx(1000));
+        CHECK(landing->position.z == 0);
         CHECK(sim.world().anim_state(id).animation == "stop");
         run(sim, 7);
         CHECK(sim.sounds().empty());
         CHECK(sim.world().anim_state(id).animation == "still");
     }
+}
+
+TEST_CASE("sounds: replacement rotor samples control loop entry independently of takeoff") {
+    SimSetup setup;
+    auto& unit = setup.units["heli"];
+    unit.type = 22;
+    unit.mover_class = model::MoverClass::Airplane;
+    unit.animations = {"start", "fly", "stop", "still"};
+    setup.rotor = {4.5f, 1.25f, 0};
+    SUBCASE("a missing startup clip does not delay the loop") { setup.rotor.start = 0; }
+    SUBCASE("a replacement startup clip outlasts liftoff") {}
+    Simulation sim(setup);
+    const auto id = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Vehicle, "heli", "", {}, 0, kHostPlayer});
+    sim.execute(cmd::FlyTo{id, {800, 0, 0}});
+    run(sim, 4);
+    REQUIRE(sim.sounds().size() == 1);
+    CHECK(sim.sounds().front().loop == (setup.rotor.start == 0));
+    run(sim, 1);
+    REQUIRE(sim.sounds().size() == 1);
+    CHECK(sim.sounds().front().loop);
+    CHECK(sim.sounds().front().length == 1.25f);
+    sim.execute(cmd::FlyTo{id, {800, 0, 0}, true});
+    for (int i = 0; i < 300 && !sim.sounds().empty(); ++i) sim.tick();
+    CHECK(sim.sounds().empty());
+    CHECK(sim.world().anim_state(id).animation == "stop");
 }
 
 TEST_CASE("sounds: technical helicopter hover uses its own loop above 15 units") {

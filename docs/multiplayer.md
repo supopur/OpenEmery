@@ -295,6 +295,10 @@ leftover bytes, out-of-range enums and, from clients, numbers that are not finit
 `kProtocolVersion` must change with any change of the encoded form. See
 [`protocol.hpp`](../src/net/include/oe/net/protocol.hpp) for the current version.
 
+Protocol 62 adds rotor dust to the numbered effects stream. The aircraft ID,
+position and simulation time let clients replace an earlier cloud from the same
+aircraft and skip expired effects on joining.
+Protocol 61 includes script light and colour settings (`OELook`).
 Protocol 60 adds an active flag to the flash command so scripts can end a pulse early.
 Protocol 59 includes the person and inheritance flag in message group commands.
 

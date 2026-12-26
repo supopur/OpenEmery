@@ -100,6 +100,17 @@ void apply_default_transports(model::UnitPrototype& unit,
     if (const auto it = places.find(unit.type); it != places.end()) unit.transports = it->second;
 }
 
+sim::RotorSamples rotor_samples(const vfs::Vfs& vfs, const std::string& prefix) {
+    const auto duration = [&](const char* suffix) {
+        const auto bytes = vfs.read(prefix + suffix);
+        if (!bytes) return 0.f;
+        const auto info = codec::audio::probe_sound(*bytes);
+        if (!info || !info->sample_rate) return 0.f;
+        return static_cast<float>(info->frames) / static_cast<float>(info->sample_rate);
+    };
+    return {duration("02.wav"), duration("01.wav"), duration("03.wav")};
+}
+
 // Cache durations once. The server sends only a path and timing, as for script sounds.
 void load_campaign_audio(const vfs::Vfs& vfs, Session& session) {
     for (const std::string& path : compat_list(session.compat, "campaign_sirens")) {
@@ -711,6 +722,8 @@ Result<std::unique_ptr<Session>> Session::create(const vfs::Vfs& vfs, const Serv
     }
     sim::SimSetup setup;
     setup.compat = compat;
+    setup.rotor = rotor_samples(vfs, "mod:Audio/FX/Vehicles/Rotor");
+    setup.technical_rotor = rotor_samples(vfs, "mod:Audio/FX/Vehicles/Thwrotor");
     setup.jump_pad = codec::legacy::jump_pad_profile(read, compat.deployed_jumppad);
     setup.terrain_types = session->terrain_types ? &*session->terrain_types : nullptr;
     setup.multiplayer = options.multiplayer;

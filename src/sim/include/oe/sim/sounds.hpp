@@ -13,6 +13,12 @@
 
 namespace oe::sim {
 
+// Durations in seconds, read once when mounting the session's sound assets.
+// Zero marks an absent or undecodable clip.
+struct RotorSamples {
+    float start, loop, stop;
+};
+
 struct ScriptSound {
     std::uint32_t id = 0;   // the handle scripts keep; never 0, never used again
     std::string path;       // the file as the script gave it ("mod:Audio/...")

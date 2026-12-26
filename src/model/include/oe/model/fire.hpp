@@ -59,6 +59,7 @@ enum class FireEventKind : std::uint8_t {
     Flashover, // a room ignites at once: flames out of the openings
     // Reactions of a fire to an agent that does not suit it (the logic decides when):
     FlareUp,   // water on burning fat or fuel: a fireball of burning droplets and steam
+    RotorDust, // one cloud per aircraft, at startup or touchdown
     AirDrop,
     Arc,       // water on live electrical equipment: a flash, sparks and a crackle
 };
@@ -68,6 +69,8 @@ struct FireEvent {
     Vec3 position;
     float radius = 200; // how big: an explosion's fireball, a collapse's footprint
     FireType type = FireType::Solid;
+    std::uint32_t source = 0; // a new rotor burst replaces the previous one from this aircraft
+    float age = 0;
 };
 
 // An extinguishing agent being applied. Graphics and sound look each kind up in a

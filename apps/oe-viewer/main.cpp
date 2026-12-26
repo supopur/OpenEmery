@@ -1903,9 +1903,8 @@ int run_scene(std::span<const std::string> argv, Session& session, MapSequence& 
     oe::viewer::FireDemo fire;
     // With --sim the effects show the simulation's fire (sim_view.fire_frame()), not the stand-in logic.
     const bool sim_fire = opt.sim && is_map;
-    if (is_map && (sim_fire ? sim_view.original_fire() :
-                   (opt.lan.original_fire && (opt.fire_demo || opt.fire_test.enabled)))) {
-        fire.load_effects(loader, gpu);
+    if (sim_fire || (is_map && opt.lan.original_fire && (opt.fire_demo || opt.fire_test.enabled))) {
+        fire.load_effects(loader, gpu, sim_fire && !sim_view.original_fire());
     }
     fire.configure(graphics.fire.quality, is_map && !sim_fire ? opt.fire_demo : 0,
                    is_map && !sim_fire ? opt.fire_test : oe::viewer::FireTestConfig{});

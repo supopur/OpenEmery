@@ -191,6 +191,9 @@ struct SimSetup {
     // Where units going back to base go before they leave the game (the map's exit).
     // Unset: they leave at once.
     std::optional<Vec3> base;
+    // Defaults for simulations without mounted audio.
+    RotorSamples rotor{7.515f, 7.272f, 5.673f};
+    RotorSamples technical_rotor{9.617f, 6.298f, 7.545f};
     // Dedicated departure lanes for ships and aircraft. Use the entry when there is no exit.
     std::optional<Vec3> water_base, air_base;
     // Land entries from spawn to the end of the drive in, including starts inside the playable area.
@@ -285,7 +288,7 @@ using Event = std::variant<event::ActionFinished, event::CommandRejected, event:
                            event::Flashover, event::FlaredUp, event::Destroyed, event::Endangered,
                            event::Injured, event::PersonInjured, event::PersonDied, event::PersonTreated, event::ActionTag,
                            event::ShotFired, event::ThingThrown, event::FistHit, event::PhysicsEvent,
-                           event::Contact, event::AirDrop>;
+                           event::Contact, event::AirDrop, event::RotorDust>;
 
 // The player a single-player game is: the first one that joins a server.
 inline constexpr PlayerId kHostPlayer{1};

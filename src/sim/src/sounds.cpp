@@ -129,21 +129,22 @@ void Simulation::update_sounds() {
                             !fire_.destroyed(m.id);
         const auto stage = !m.actions.empty() && m.actions.front().type == Action::Type::Fly
                                ? m.actions.front().phase : 0;
-        const bool aloft = active && at.z > ground_height(at.x, at.y) + 15;
+        const bool aloft = active && at.z > landing_height(at) + 15;
         Phase next = Phase::Idle;
         if (active) {
             if (stage == kFlightStarting) next = Phase::Starting;
             else if (stage == kFlightStopping) next = Phase::Stopping;
             else if (aloft || stage == kFlightCruising || stage == kFlightDescending ||
-                     stage == kFlightGoAround) next = Phase::Flying;
+                     stage == kFlightTurning || stage == kFlightGoAround) next = Phase::Flying;
         }
         auto silence = [&] {
             if (m.rotor_sound) apply(CommandMessage{kSystemPlayer, cmd::StopSound{m.rotor_sound}});
             m.rotor_sound = 0;
         };
+        const auto& samples = technical ? setup_.technical_rotor : setup_.rotor;
         auto play = [&](const char* suffix, float length, bool loop) {
             silence();
-            if (sounds_.size() >= kMaxScriptSounds) return;
+            if (length <= 0 || sounds_.size() >= kMaxScriptSounds) return;
             std::string path = technical ? "mod:Audio/FX/Vehicles/Thwrotor" : "mod:Audio/FX/Vehicles/Rotor";
             path += suffix;
             m.rotor_sound = next_sound_id();
@@ -153,15 +154,17 @@ void Simulation::update_sounds() {
             const char* clip = next == Phase::Starting ? "start" : next == Phase::Stopping ? "stop"
                                   : next == Phase::Flying ? "fly" : "still";
             apply(CommandMessage{kSystemPlayer, cmd::SetObjectAnimation{m.id, cmd::AnimOp::Play, clip}});
-            // Durations of the stock samples, in seconds.
-            if (next == Phase::Starting) play("02.wav", technical ? 9.617f : 7.515f, false);
-            if (next == Phase::Stopping) play("03.wav", technical ? 7.545f : 5.673f, false);
+            if (next == Phase::Starting || next == Phase::Stopping) {
+                events_.push_back(event::RotorDust{m.id, at, time()});
+                if (next == Phase::Starting) play("02.wav", samples.start, false);
+                else play("03.wav", samples.stop, false);
+            }
             if (next == Phase::Idle && m.rotor != Phase::Stopping) silence();
             m.rotor = next;
         }
         if (!active && m.rotor_sound) silence();
         if (aloft && next == Phase::Flying && !sound_playing(m.rotor_sound))
-            play("01.wav", technical ? 6.298f : 7.272f, true);
+            play("01.wav", samples.loop, true);
         if (m.rotor_sound && !find_sound(m.rotor_sound)) m.rotor_sound = 0;
     }
 

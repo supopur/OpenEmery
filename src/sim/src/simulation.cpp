@@ -8264,6 +8264,7 @@ void Simulation::write_person_pose(const PersonState& p, PoseState& pose) const 
 void Simulation::remember_fire_events() {
     for (const Event& e : events_) {
         const bool show = std::holds_alternative<event::AirDrop>(e) ||
+                          std::holds_alternative<event::RotorDust>(e) ||
                           std::holds_alternative<event::Exploded>(e) || std::holds_alternative<event::Collapsed>(e) ||
                           std::holds_alternative<event::Flashover>(e) || std::holds_alternative<event::FlaredUp>(e) ||
                           (std::holds_alternative<event::ThingThrown>(e) &&

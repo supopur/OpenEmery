@@ -124,7 +124,13 @@ std::uint64_t write_fire_frame(const Snapshot& snapshot, const PlaceOf& place_of
             continue;
         }
         const Event& ev = numbered.event;
-        if (const auto* drop = std::get_if<event::AirDrop>(&ev)) {
+        if (const auto* dust = std::get_if<event::RotorDust>(&ev)) {
+            const double age = std::max(0.0, snapshot.time - dust->time);
+            if (age < 12.0) {
+                out.events.push_back({model::FireEventKind::RotorDust, dust->position, 0,
+                                      model::FireType::Solid, dust->aircraft.value, static_cast<float>(age)});
+            }
+        } else if (const auto* drop = std::get_if<event::AirDrop>(&ev)) {
             out.events.push_back({model::FireEventKind::AirDrop, drop->position});
         } else if (const auto* x = std::get_if<event::Exploded>(&ev)) {
             // The blast's radius is the damage radius (at least 300 units); the fireball is smaller.

@@ -235,6 +235,9 @@ template <class A> void fields(A& a, sim::event::BurntOut& e) {
 template <class A> void fields(A& a, sim::event::BurnStatusChanged& e) {
     a(e.object, e.status);
 }
+template <class A> void fields(A& a, sim::event::RotorDust& e) {
+    a(e.aircraft, e.position, e.time);
+}
 template <class A> void fields(A& a, sim::event::AirDrop& e) {
     a(e.position);
 }

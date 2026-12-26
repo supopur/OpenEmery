@@ -1895,8 +1895,13 @@ Built (D-020, `src/audio`):
 - **Helicopter rotors** use one positional voice per aircraft. The service and TV
   helicopters use the Rotor samples, with the Thwrotor set for technical rescue.
   Startup plays 02. Above 15 units of clearance, 01 loops once startup has finished.
-  Touchdown replaces the current voice with 03. The simulation uses stock clip lengths,
-  so replacement sounds of different lengths can finish early or be cut short.
+  Touchdown replaces the current voice with 03. The server reads each sample's
+  frame count and rate once from the mounted audio. A missing startup sample
+  allows the loop to begin as soon as the aircraft clears the ground.
+  Startup and touchdown each release a `helidust01` cloud at the aircraft's
+  position. The burst stays there, follows the layer delays and replaces any
+  earlier cloud from that aircraft. A small procedural cloud covers missing
+  emitters. Rotor dust uses the particle quality setting in both fire modes.
   The viewer plays the model's `start`, `fly`, `stop` and `still` morph clips from the
   animation timestamp, including named rotor attachments that have a `fly` clip.
   Each flight loop shares 60 cached poses including the transition back to the first

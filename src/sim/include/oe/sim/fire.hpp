@@ -381,6 +381,11 @@ struct BurnStatusChanged {
     ObjectId object;
     BurnStatus status = BurnStatus::Normal;
 };
+struct RotorDust {
+    ObjectId aircraft;
+    Vec3 position;
+    double time;
+};
 struct AirDrop { Vec3 position; };
 struct Exploded {
     ObjectId object; // or none

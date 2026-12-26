@@ -368,6 +368,7 @@ TEST_CASE("net: a state arrives whole and then as its changes") {
     second.snapshot.lights.write()[1].beacons = {{"roof", false, 0, true, -30, 30, true, 90, true, 12.5}};
     second.snapshot.lights.write()[1].sync = 2;
     second.snapshot.recent_fire_events.push_back({3, sim::event::Collapsed{sim::ObjectId{12}}});
+    second.snapshot.recent_fire_events.push_back({4, sim::event::RotorDust{sim::ObjectId{8}, {1, 2, 3}, 7.5}});
     ObjectList objects = *first.objects;
     objects[1].flags = sim::kHidden; // the house
     second.objects = std::make_shared<const ObjectList>(objects);
