@@ -10,8 +10,12 @@
 #include "oe/sim/vec.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cctype>
 #include <cmath>
 #include <optional>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace oe::sim {
@@ -22,6 +26,27 @@ using GB = GangsterBehaviour;
 // Metres of the free play mode files in world units (**likely**: the script scale of
 // SetShootRange; the original's is not known).
 constexpr float kUnitsPerMetre = 100;
+
+bool iequals(std::string_view a, std::string_view b) {
+    if (a.size() != b.size()) return false;
+    for (std::size_t i = 0; i < a.size(); ++i) {
+        if (std::tolower(static_cast<unsigned char>(a[i])) != std::tolower(static_cast<unsigned char>(b[i]))) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool istarts_with(std::string_view s, std::string_view prefix) {
+    return s.size() >= prefix.size() && iequals(s.substr(0, prefix.size()), prefix);
+}
+
+constexpr std::uint32_t kDemoSignMask =
+    model::kEquipDemoSign01 | model::kEquipDemoSign02 | model::kEquipDemoSign03;
+
+bool is_demo_sign(std::uint32_t equipment) {
+    return (equipment & kDemoSignMask) != 0;
+}
 
 bool is_weapon(std::uint32_t equipment) {
     return equipment == model::kEquipPistol || equipment == model::kEquipRifle;
@@ -135,8 +160,12 @@ void Simulation::calm_rioter(ObjectId person) {
             m->actions.front().started = false;
         }
     }
-    if (is_weapon(m->equipment)) {
+    if (is_weapon(m->equipment) || is_demo_sign(m->equipment)) {
         m->equipment = 0;
+    }
+    if (m->animation != 0 && animation_name(m->animation) == "curse") {
+        m->animation = 0;
+        ++m->anim_serial;
     }
     CombatState& cs = world_.edit_combat(person);
     cs.aim_target = kNoObject;
@@ -240,6 +269,15 @@ void Simulation::apply_crowd(const cmd::SetCrowd& c) {
             if (p->role == PersonRole::Gangster && (is_hostile_gangster(*p) || unarmed)) {
                 calm_rioter(who); // a dispersed crowd stops fighting
             }
+            if (Mover* mut = world_.mover(who)) {
+                if (is_demo_sign(mut->equipment)) {
+                    mut->equipment &= ~kDemoSignMask;
+                }
+                if (mut->animation != 0 && animation_name(mut->animation) == "curse") {
+                    mut->animation = 0;
+                    ++mut->anim_serial;
+                }
+            }
             if (m && !m->vehicle && !m->house && !m->vehicle_like()) {
                 p->fleeing = true;
                 p->flee_from = c.point;
@@ -330,12 +368,31 @@ void Simulation::update_crowds() {
                     if (!c.leader) {
                         c.leader = hit.id;
                     }
+                    const bool is_demo = std::any_of(
+                        npc_.freeplay_crowds.begin(), npc_.freeplay_crowds.end(),
+                        [&](const FreeplayCrowd& fc) {
+                            return fc.crowd == c.id && fc.kind == FreeplayCrowd::Kind::Demonstration;
+                        });
+                    if (is_demo && c.members.size() % 4 == 0) {
+                        static constexpr std::array<std::uint32_t, 3> kDemoSigns = {
+                            model::kEquipDemoSign01,
+                            model::kEquipDemoSign02,
+                            model::kEquipDemoSign03,
+                        };
+                        m->equipment = kDemoSigns[(c.members.size() / 4 - 1) % kDemoSigns.size()];
+                    }
                     const float angle = random01() * 2 * kPi;
                     const float dist = random01() * r.crowd_gather_radius;
                     Action a;
                     a.type = Action::Type::Move;
                     a.target = *centre + Vec3{std::cos(angle), std::sin(angle), 0} * dist;
                     push_action(hit.id, a, ActionInsert::NewList);
+                    if (is_demo) {
+                        Action curse;
+                        curse.type = Action::Type::SwitchAnim;
+                        curse.path = animation_index("curse");
+                        push_action(hit.id, curse, ActionInsert::Append);
+                    }
                     if (c.recruit_riot >= 0) {
                         make_rioter(hit.id, static_cast<RiotKind>(c.recruit_riot));
                     }
@@ -378,6 +435,51 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
     }
     target = pool[rng_index(freeplay_.rng, pool.size())];
     pos = world_.position(world_.slot(target));
+    std::optional<Vec3> demo_area_pos;
+    if (name == "EFPDemonstration") {
+        struct DemoSite {
+            Vec3 target_pos;
+            Vec3 area_pos;
+        };
+        std::vector<DemoSite> sites;
+        for (std::uint32_t s = 0; s < world_.size(); ++s) {
+            const std::string_view obj_name = world_.name(s);
+            if (!istarts_with(obj_name, "demotarget_")) {
+                continue;
+            }
+            const std::string area_name = std::string("demoarea_") + std::string(obj_name.substr(11));
+            for (std::uint32_t a = 0; a < world_.size(); ++a) {
+                if (iequals(world_.name(a), area_name)) {
+                    sites.push_back({world_.position(s), world_.position(a)});
+                    break;
+                }
+            }
+        }
+        if (!sites.empty()) {
+            const float max_dist = std::max(0.0f, def.param_float("MaxDistance", 50.0f)) * kUnitsPerMetre;
+            const float max_dist_sq = max_dist * max_dist;
+            struct Candidate {
+                ObjectId person;
+                Vec3 area_pos;
+            };
+            std::vector<Candidate> candidates;
+            for (const DemoSite& site : sites) {
+                for (const ObjectId id : pool) {
+                    if (distance_sq_xy(site.target_pos, world_.position(world_.slot(id))) <= max_dist_sq) {
+                        candidates.push_back({id, site.area_pos});
+                    }
+                }
+            }
+            if (candidates.empty()) {
+                target = kNoObject;
+                return true;
+            }
+            const Candidate chosen = candidates[rng_index(freeplay_.rng, candidates.size())];
+            target = chosen.person;
+            pos = chosen.area_pos;
+            demo_area_pos = chosen.area_pos;
+        }
+    }
     // The nearest other civilian within `range` of the target (a victim).
     auto victim_near = [&](float range) {
         ObjectId best;
@@ -454,6 +556,18 @@ bool Simulation::spawn_gang_event(const model::FreeplayEventDef& def, ObjectId& 
         // rises to 1 in MaxMolCockTime and one of them throws molotovs at the police; with police
         // near it falls to 0 in CalmDownTime and they go home.
         fc.kind = FreeplayCrowd::Kind::Demonstration;
+        Action curse;
+        curse.type = Action::Type::SwitchAnim;
+        curse.path = animation_index("curse");
+        if (demo_area_pos) {
+            Action move;
+            move.type = Action::Type::Move;
+            move.target = *demo_area_pos;
+            push_action(target, move, ActionInsert::NewList);
+            push_action(target, curse, ActionInsert::Append);
+        } else {
+            push_action(target, curse, ActionInsert::NewList);
+        }
         crowd(cmd::CrowdOp::Recruit, def.param_float("MaxAttractRadius", 25) * kUnitsPerMetre,
               std::max(2, def.param_int("MaxDemonstrants", 10)));
         fc.rise = 1.0f / std::max(1.0f, def.param_float("MaxMolCockTime", 30));
@@ -526,7 +640,13 @@ void Simulation::update_freeplay_crowds() {
         }
         if (!fc.escalated && c->mood >= 1.0f && c->leader) {
             fc.escalated = true;
+            c->recruit_riot = static_cast<std::int8_t>(RiotKind::Stones);
             make_rioter(c->leader, RiotKind::Molotovs);
+            for (const ObjectId member : c->members) {
+                if (member != c->leader) {
+                    make_rioter(member, RiotKind::Stones);
+                }
+            }
         }
         if (police && !fc.escalated && fc.formed && c->mood <= 0.0f &&
             fc.police_seconds >= 1.0f / std::max(fc.calm, 1.0e-6f)) {
@@ -535,6 +655,17 @@ void Simulation::update_freeplay_crowds() {
             const std::int32_t id = fc.crowd;
             apply(CommandMessage{kSystemPlayer,
                                  cmd::SetCrowd{id, cmd::CrowdOp::Disperse, kNoObject, 400, 0, false, at}});
+        } else if (fc.formed || c->members.size() >= 2) {
+            if (fc.chant_cooldown <= 0.0f) {
+                const std::string_view clip = rng_index(freeplay_.rng, 2) == 0
+                                                  ? "mod:Audio/FX/misc/crowd01.wav"
+                                                  : "mod:Audio/FX/misc/crowd02.wav";
+                apply(CommandMessage{kSystemPlayer,
+                                     cmd::PlaySound{std::string(clip), *centre, true, false, 6.0f, c->leader}});
+                fc.chant_cooldown = 6.0f;
+            } else {
+                fc.chant_cooldown -= 1.0f;
+            }
         }
     }
 }

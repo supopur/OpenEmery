@@ -48,6 +48,9 @@ enum Equipment : std::uint32_t {
     kEquipLaptop = 1u << 17,
     kEquipDealerCase = 1u << 18,
     kEquipTvCamera = 1u << 19,
+    kEquipDemoSign01 = 1u << 20,
+    kEquipDemoSign02 = 1u << 21,
+    kEquipDemoSign03 = 1u << 22,
 };
 
 struct UnitDoor {

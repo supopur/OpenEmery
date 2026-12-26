@@ -239,6 +239,9 @@ struct FreeplayState {
     struct TimedIncident {
         double due = 0;
         float interval = 0, radius = 0;
+        ObjectId building;
+        Vec3 position{};
+        bool detonated = false;
     };
     std::map<std::int32_t, TimedIncident> incidents;
     struct Earthquake {

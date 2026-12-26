@@ -807,3 +807,105 @@ TEST_CASE("sim freeplay: a street pair cannot trigger a barricaded suspect with 
     run(sim, 1);
     CHECK(sim.freeplay_tasks().empty());
 }
+
+TEST_CASE("sim freeplay: rabid dog picks an animal near a civilian and resolves when injured") {
+    SimSetup s = freeplay_setup("EFPRabidDog", {{"MaxDistance", "50"}, {"Resistance", "10000"}});
+    model::UnitPrototype dog_proto;
+    dog_proto.person = model::PersonPrototype{};
+    dog_proto.person->role = 5; // Animal
+    s.units["dog.e4p"] = dog_proto;
+    Simulation sim(std::move(s));
+    const ObjectId dog = person(sim, "dog.e4p", {0, 0, 0});
+    const ObjectId civ = person(sim, "", {200, 0, 0});
+    wait_for_event(sim);
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().target == dog);
+    CHECK(sim.persons().find(dog)->role == PersonRole::Animal);
+    CHECK(sim.persons().find(civ)->role == PersonRole::Civilian);
+    const Mover* m = sim.world().mover(dog);
+    REQUIRE(m != nullptr);
+    CHECK(!m->actions.empty());
+    CHECK(m->actions.front().type == Action::Type::FistFight);
+    sim.execute(cmd::InjurePerson{dog, InjuryReason::Shot});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+}
+
+TEST_CASE("sim freeplay: demonstration uses demotarget/demoarea pairs and escalates all members") {
+    Simulation sim(freeplay_setup("EFPDemonstration", {{"MaxDistance", "20"},
+                                                       {"MaxAttractRadius", "25"},
+                                                       {"MaxDemonstrants", "4"},
+                                                       {"MaxMolCockTime", "2"},
+                                                       {"CalmDownTime", "60"}}));
+    sim.execute(cmd::Spawn{ObjectKind::Object, "", "demotarget_plaza", {0, 0, 0}, 0, kNoPlayer});
+    sim.execute(cmd::Spawn{ObjectKind::Object, "", "demoarea_plaza", {400, 0, 0}, 0, kNoPlayer});
+    const ObjectId near_civ = person(sim, "", {100, 0, 0});
+    person(sim, "", {420, 0, 0});
+    person(sim, "", {440, 0, 0});
+    const ObjectId far_civ = person(sim, "", {50000, 0, 0});
+    wait_for_event(sim);
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().target == near_civ);
+    CHECK(sim.freeplay_events().front().target != far_civ);
+    run(sim, 5);
+    CHECK(sim.persons().find(near_civ)->role == PersonRole::Gangster);
+}
+
+TEST_CASE("sim freeplay: demonstration equips banners, plays curse animation, and emits crowd chants") {
+    Simulation sim(freeplay_setup("EFPDemonstration", {{"MaxAttractRadius", "25"},
+                                                       {"MaxDemonstrants", "8"},
+                                                       {"MaxMolCockTime", "100"},
+                                                       {"CalmDownTime", "2"}}));
+    std::vector<ObjectId> civs;
+    for (int i = 0; i < 8; ++i) {
+        civs.push_back(person(sim, "", {50.0f * static_cast<float>(i), 0, 0}));
+    }
+    wait_for_event(sim);
+    run(sim, 6);
+
+    constexpr std::uint32_t kDemoSigns =
+        model::kEquipDemoSign01 | model::kEquipDemoSign02 | model::kEquipDemoSign03;
+    int sign_count = 0;
+    int curse_count = 0;
+    bool has_sign_01 = false;
+    bool has_sign_02 = false;
+    for (const ObjectId id : civs) {
+        const Mover* m = sim.world().mover(id);
+        REQUIRE(m != nullptr);
+        if ((m->equipment & kDemoSigns) != 0) {
+            ++sign_count;
+        }
+        if (m->equipment == model::kEquipDemoSign01) {
+            has_sign_01 = true;
+        }
+        if (m->equipment == model::kEquipDemoSign02) {
+            has_sign_02 = true;
+        }
+        if (m->animation != 0 && sim.animation_name(m->animation) == "curse") {
+            ++curse_count;
+        }
+    }
+    CHECK(sign_count == 2);
+    CHECK(has_sign_01);
+    CHECK(has_sign_02);
+    CHECK(curse_count >= 1);
+
+    const bool has_crowd_sound = std::any_of(sim.sounds().begin(), sim.sounds().end(), [](const ScriptSound& s) {
+        return s.positional &&
+               (s.path == "mod:Audio/FX/misc/crowd01.wav" || s.path == "mod:Audio/FX/misc/crowd02.wav");
+    });
+    CHECK(has_crowd_sound);
+
+    // Police arrive: demonstration calms down, disperses, and clears banners/curse animation.
+    person(sim, "cop.e4p", {0, 0, 0});
+    run(sim, 5);
+    CHECK(sim.freeplay_events().empty());
+    for (const ObjectId id : civs) {
+        const Mover* m = sim.world().mover(id);
+        REQUIRE(m != nullptr);
+        CHECK((m->equipment & kDemoSigns) == 0);
+        if (m->animation != 0) {
+            CHECK(sim.animation_name(m->animation) != "curse");
+        }
+    }
+}

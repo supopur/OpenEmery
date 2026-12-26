@@ -2383,6 +2383,110 @@ TEST_CASE("sim freeplay: a natural noon pays earnings once up to the budget cap"
     CHECK(capped.money() == 75000);
 }
 
+TEST_CASE("sim freeplay: bomber spawns fleeing gangster and resolves on arrest before detonation") {
+    auto setup = make_freeplay_setup(55);
+    auto& ev = setup.freeplay_params->events.front();
+    ev.name = "EFPBomber";
+    ev.worth = 250;
+    ev.params["MinTimeToExplosion"] = "10";
+    ev.params["MaxTimeToExplosion"] = "10";
+
+    model::UnitPrototype cop_proto;
+    cop_proto.person = model::PersonPrototype{};
+    cop_proto.person->role = 2;
+    cop_proto.person->squad_type = 11;
+    cop_proto.type = 11;
+    setup.units["cop.e4p"] = cop_proto;
+
+    Simulation sim(setup);
+    const auto house = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::House, "crate.e4p", "target_house", {600, 0, 0}, 0, kNoPlayer});
+    const auto bomber = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "civilian", {0, 0, 0}, 0, kNoPlayer});
+    const auto cop = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "cop.e4p", "cop", {20, 0, 0}, 0, kHostPlayer});
+
+    for (int i = 0; i < 40 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().type == "EFPBomber");
+    CHECK(sim.freeplay_events().front().target == bomber);
+
+    const PersonState* suspect = sim.persons().find(bomber);
+    REQUIRE(suspect != nullptr);
+    CHECK(suspect->role == PersonRole::Gangster);
+    CHECK(suspect->behaviour == static_cast<std::int32_t>(GangsterBehaviour::CivilUnarmed));
+
+    Snapshot snap;
+    sim.write_snapshot(snap);
+    REQUIRE(snap.find(bomber) != nullptr);
+    CHECK((snap.find(bomber)->flags & kFleeingSuspect) != 0);
+
+    sim.execute(cmd::SetEventFrequency{0});
+    sim.execute(cmd::Arrest{cop, bomber, false, ActionInsert::NewList});
+    for (int i = 0; i < 120 && !sim.freeplay_events().empty(); ++i) sim.tick();
+
+    CHECK(sim.freeplay_events().empty());
+    REQUIRE(sim.persons().find(bomber) != nullptr);
+    CHECK(sim.persons().find(bomber)->arrested);
+    CHECK(sim.freeplay_score() == 250);
+    REQUIRE(sim.freeplay_tasks().size() == 1);
+    CHECK(sim.freeplay_tasks().front().state == TaskState::Complete);
+    CHECK(!sim.fire().is_burning(house));
+
+    Snapshot after;
+    sim.write_snapshot(after);
+    const bool exploded = std::ranges::any_of(after.recent_fire_events, [](const auto& entry) {
+        return std::holds_alternative<event::Exploded>(entry.event);
+    });
+    CHECK_FALSE(exploded);
+}
+
+TEST_CASE("sim freeplay: bomber detonates on fuse expiry, ignites building, and fails on resolution") {
+    auto setup = make_freeplay_setup(66);
+    auto& ev = setup.freeplay_params->events.front();
+    ev.name = "EFPBomber";
+    ev.worth = 250;
+    ev.params["MinTimeToExplosion"] = "0.5";
+    ev.params["MaxTimeToExplosion"] = "0.5";
+
+    Simulation sim(setup);
+    const auto house = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::House, "crate.e4p", "target_house", {800, 0, 0}, 0, kNoPlayer});
+    const auto bomber = sim.world().next_id();
+    sim.execute(cmd::Spawn{ObjectKind::Person, "", "civilian", {0, 0, 0}, 0, kNoPlayer});
+
+    for (int i = 0; i < 40 && sim.freeplay_events().empty(); ++i) sim.tick();
+    REQUIRE(sim.freeplay_events().size() == 1);
+    CHECK(sim.freeplay_events().front().target == bomber);
+    sim.execute(cmd::SetEventFrequency{0});
+
+    // Advance past the 0.5s fuse while the bomber is still alive and unarrested.
+    for (int i = 0; i < 20; ++i) sim.tick();
+
+    CHECK(sim.fire().is_burning(house));
+    CHECK(sim.freeplay_events().size() == 1);
+
+    Snapshot after_blast;
+    sim.write_snapshot(after_blast);
+    bool exploded_at_house = false;
+    for (const auto& entry : after_blast.recent_fire_events) {
+        if (const auto* ex = std::get_if<event::Exploded>(&entry.event)) {
+            if (ex->position.x == doctest::Approx(800.0f) && ex->position.y == doctest::Approx(0.0f)) {
+                exploded_at_house = true;
+            }
+        }
+    }
+    CHECK(exploded_at_house);
+
+    // Resolving the bomber after detonation closes the call as failed.
+    sim.execute(cmd::KillPerson{bomber, InjuryReason::Shot});
+    sim.tick();
+    CHECK(sim.freeplay_events().empty());
+    CHECK(sim.freeplay_score() == -250);
+    REQUIRE(sim.freeplay_tasks().size() == 1);
+    CHECK(sim.freeplay_tasks().front().state == TaskState::Failed);
+}
+
 TEST_CASE("sim freeplay: traffic light failure disables a signal lamp and resolves when repaired") {
     auto setup = make_freeplay_setup(11);
     setup.freeplay_params->events.front().name = "EFPEventTrafficLightFailure";

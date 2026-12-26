@@ -103,6 +103,7 @@ struct FreeplayCrowd {
     bool formed = false;      // the crowd has had a second member: only then can it have ended
     double opened = 0;        // sim time the call came in
     float police_seconds = 0; // how long the police have been near (a demonstration goes home after CalmDownTime)
+    float chant_cooldown = 0; // seconds until the next crowd chant
 };
 
 // A person that shoots at anybody around it (OEPolice::SetActiveShooter).

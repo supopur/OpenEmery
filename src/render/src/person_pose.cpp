@@ -242,6 +242,9 @@ std::string_view equipment_prototype(std::uint32_t equipment, bool hose_connecte
         {model::kEquipBottle, "mod:Prototypes/Objects/Equipment/bottle.e4p"},
         {model::kEquipLaptop, "mod:Prototypes/Objects/Equipment/scoutlaptop01.e4p"},
         {model::kEquipDealerCase, "mod:Prototypes/Objects/Equipment/dealerbag.e4p"},
+        {model::kEquipDemoSign01, "mod:Prototypes/Objects/Equipment/demosign01.e4p"},
+        {model::kEquipDemoSign02, "mod:Prototypes/Objects/Equipment/demosign02.e4p"},
+        {model::kEquipDemoSign03, "mod:Prototypes/Objects/Equipment/demosign03.e4p"},
     };
     if (equipment & model::kEquipFireHose) {
         return hose_connected ? "mod:Prototypes/Objects/Equipment/firehose02.e4p"
